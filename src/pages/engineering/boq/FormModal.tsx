@@ -8,7 +8,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { fetchNextDocNumber } from "@/pages/material/ExpenseBooking/DocNumberPreview";
 import { DateInput } from "@/components/ui/date-input";
-import { BoqItem, BoqActivity, BoqRecord, Company, Project, DocType, UomOption, ItemOption, ActivityOption, ActivityGroupOption, uid, apiFetch, rowToItem, rowToActivity, buildPayload, Field, FormState, defaultForm, recordToForm } from "./config";
+import { useQuery } from "@tanstack/react-query";
+import { getEquipment } from "@/api/equipmentMasterApi";
+import { BoqEquipmentLine, EquipmentOption, rowToEquipment } from "./config";
+import { type LineTab } from "./LineEditor";
+import { BoqItem, BoqActivity, BoqRecord, Company, Project, DocType, UomOption, ItemOption, ActivityOption, ActivityGroupOption, apiFetch, rowToItem, rowToActivity, buildPayload, Field, FormState, defaultForm, recordToForm } from "./config";
 import { LineEditor } from "./LineEditor";
 
 // BOQ Form Modal
@@ -61,7 +65,18 @@ export const FormModal: React.FC<FormModalProps> = ({
   const [activities, setActivities] = useState<BoqActivity[]>(
     (record?.BoqActivities ?? []).map(rowToActivity),
   );
-  const [lineTab, setLineTab] = useState<"items" | "activities">("activities");
+  const [equipment, setEquipment] = useState<BoqEquipmentLine[]>((record?.BoqEquipment ?? []).map(rowToEquipment));
+  const [lineTab, setLineTab] = useState<LineTab>("activities");
+  // The Equipment tab's picker: every Equipment Master record (switched-off ones stay on lines that already use them).
+  const { data: equipmentRaw = [] } = useQuery({ queryKey: ["equipment-options"], queryFn: () => getEquipment(), staleTime: 120_000 });
+  const equipmentOptions: EquipmentOption[] = equipmentRaw.map((e) => ({
+    id: String(e.id),
+    name: e.name,
+    code: e.code ?? "",
+    uom: e.uom ?? "",
+    rate: e.rate,
+    isActive: Boolean(e.isActive),
+  }));
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -105,48 +120,6 @@ export const FormModal: React.FC<FormModalProps> = ({
     set("CompanyId", v);
     set("ProjectId", "");
     clearLocation();
-  };
-
-  // When an Activity line is added, auto-fetch the items linked to that
-  // activity (Activity Master → "Add Item") and merge any not already on
-  // the Items tab — quantity/rate are left blank for the user to fill in.
-  const handleActivitySelected = async (activityId: string) => {
-    try {
-      const linked = await apiFetch(`/activity-items?activityId=${activityId}`);
-      const linkedList: any[] = Array.isArray(linked) ? linked : [];
-      if (linkedList.length === 0) return;
-
-      setItems((prev) => {
-        const existingIds = new Set(prev.map((it) => it.itemId));
-        const actName = activityOptions.find((o) => o.id === activityId)?.name ?? "";
-        const newRows = linkedList
-          .filter((li) => !existingIds.has(li.itemId))
-          .map((li) => ({
-            _key: uid(),
-            activityId,
-            activityName: actName,
-            itemId: li.itemId,
-            itemName: li.itemName,
-            itemCode: li.itemCode || "",
-            description: "",
-            quantity: "",
-            wastage: "",
-            uomName: li.uom || "",
-            rate: "",
-            tax: "18",
-            amount: 0,
-          }));
-        if (newRows.length === 0) return prev;
-        toast.success(
-          `${newRows.length} item${newRows.length > 1 ? "s" : ""} auto-added from this activity`,
-        );
-        // Newest on top, like a line added by hand.
-        return [...newRows, ...prev];
-      });
-    } catch (err) {
-      // Non-fatal — activity selection itself still succeeds either way.
-      console.warn("Failed to auto-fetch activity items:", err);
-    }
   };
 
   // Filter projects to only those belonging to the selected company.
@@ -217,7 +190,7 @@ export const FormModal: React.FC<FormModalProps> = ({
     if (!validate()) return;
     setSaving(true);
     try {
-      const payload = buildPayload(form, items, activities, activityOptions, activityGroups);
+      const payload = buildPayload(form, items, activities, activityOptions, activityGroups, equipment);
       if (isEdit) {
         if (amend && (await amend.intercept(record!.BoqID, payload))) return;
         await apiFetch(`/boq/${record!.BoqID}`, {
@@ -249,6 +222,7 @@ export const FormModal: React.FC<FormModalProps> = ({
     (s, r) => s + (parseFloat(String(r.amount)) || 0),
     0,
   );
+  const equipmentTotal = equipment.reduce((s, r) => s + (Number(r.amount) || 0), 0);
 
   return (
     <div
@@ -605,13 +579,13 @@ export const FormModal: React.FC<FormModalProps> = ({
                   color: "hsl(var(--muted-foreground))",
                 }}
               >
-                Items & Activities
+                Activities, items & equipment
               </span>
             </div>
 
             <LineEditor
-              mode={lineTab === "items" ? "item" : "activity"}
-              rows={lineTab === "items" ? items : activities}
+              mode={lineTab === "items" ? "item" : lineTab === "equipment" ? "equipment" : "activity"}
+              rows={lineTab === "items" ? items : lineTab === "equipment" ? equipment : activities}
               uoms={uoms}
               itemOptions={itemOptions}
               activityOptions={pickableActivities}
@@ -619,11 +593,12 @@ export const FormModal: React.FC<FormModalProps> = ({
               boqActivities={activities}
               itemsTotal={itemsTotal}
               activitiesTotal={activitiesTotal}
+              equipmentTotal={equipmentTotal}
+              equipmentOptions={equipmentOptions}
               onChange={
-                lineTab === "items" ? (setItems as any) : (setActivities as any)
+                lineTab === "items" ? (setItems as any) : lineTab === "equipment" ? (setEquipment as any) : (setActivities as any)
               }
               onTabChange={setLineTab}
-              onActivitySelected={handleActivitySelected}
             />
           </div>
         </div>

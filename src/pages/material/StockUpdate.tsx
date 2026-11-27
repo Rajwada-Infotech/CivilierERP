@@ -85,7 +85,7 @@ function EditStockUpdateDialog({ id, onClose }: { id: number; onClose: () => voi
   // dropped from the godown's list) must still show its name here rather
   // than looking blank.
   const itemOptions = useMemo(() => {
-    const byId = new Map((godownItems as any[]).map((i) => [String(i.M_Id), { value: String(i.M_Id), label: String(i.M_Name) }]));
+    const byId = new Map((godownItems as any[]).filter((i) => i.M_IsActive !== false).map((i) => [String(i.M_Id), { value: String(i.M_Id), label: String(i.M_Name) }]));
     for (const i of data?.items ?? []) {
       if (!byId.has(i.ItemId)) byId.set(i.ItemId, { value: i.ItemId, label: i.ItemName || i.ItemId });
     }
@@ -273,8 +273,9 @@ function EditStockUpdateDialog({ id, onClose }: { id: number; onClose: () => voi
   );
 }
 
-export default function StockUpdate() {
-  const rights = usePageRights("stock-update");
+/** Material → Stock Update, and the same page under Sales → Setup (its own page right, same stock ledger). */
+export default function StockUpdate({ module = "Material", pageKey = "stock-update" }: { module?: "Material" | "Sales"; pageKey?: string } = {}) {
+  const rights = usePageRights(pageKey);
   const { currentUser } = useAuth();
   const isSuperAdmin = isSuperAdminRole(currentUser?.role);
   const qc = useQueryClient();
@@ -352,8 +353,11 @@ export default function StockUpdate() {
   }, [items]);
 
   const itemOptions = useMemo(
-    () => (items as any[]).map((i) => ({ value: String(i.M_Id), label: String(i.M_Name) })),
-    [items],
+    () =>
+      (items as any[])
+        .filter((i) => i.M_IsActive !== false || lines.some((l) => l.itemId === String(i.M_Id)))
+        .map((i) => ({ value: String(i.M_Id), label: String(i.M_Name) })),
+    [items, lines],
   );
 
   const setLine = (key: number, patch: Partial<Line>) =>
@@ -421,8 +425,8 @@ export default function StockUpdate() {
 
   return (
     <>
-      <Breadcrumbs items={["Dashboard", "Material", "Stock Update"]} />
-      <SheetShell eyebrow="CivilierERP · Material" title="Stock update" subtitle="Add items to a project godown and raise its stock, for opening counts and corrections.">
+      <Breadcrumbs items={["Dashboard", module, "Stock Update"]} />
+      <SheetShell eyebrow={`CivilierERP · ${module}`} title="Stock update" subtitle="Add items to a project godown and raise its stock, for opening counts and corrections.">
         {rights.canCreate && (
           <div className="bg-card mb-6" style={{ border: RULE }}>
             <div className="px-5 py-3" style={{ borderBottom: RULE }}>
