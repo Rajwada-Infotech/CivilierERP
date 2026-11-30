@@ -150,6 +150,7 @@ const LegalVerificationWorkspacePage = lazy(() => import("./pages/legal/land/Leg
 const LegalMyTasksPage = lazy(() => import("./pages/legal/land/LegalMyTasksPage"));
 const LegalVerificationReportsPage = lazy(() => import("./pages/legal/land/LegalVerificationReportsPage"));
 const LandClearancePage = lazy(() => import("./pages/legal/land/LandClearancePage"));
+const LandPreRegistrationPage = lazy(() => import("./pages/legal/land/LandPreRegistrationPage"));
 const LegalFlowChartPage = lazy(() => import("./pages/legal/land/LegalFlowChartPage"));
 const LandProfilePage = lazy(() => import("./pages/legal/land/LandProfilePage"));
 const LandSalesPage = lazy(() => import("./pages/legal/land/LandSalesPage"));
@@ -359,6 +360,7 @@ const NamedEntryTypeMaster = lazy(
 const TypeOfDocMaster = lazy(() => import("./pages/masters/TypeOfDocMaster"));
 const ActivityMaster = lazy(() => import("./pages/masters/ActivityMaster"));
 const EngineeringActivityMaster = lazy(() => import("./pages/masters/EngineeringActivityMaster"));
+const EquipmentMaster = lazy(() => import("./pages/masters/EquipmentMaster"));
 const DebitNoteMaster = lazy(() => import("./pages/masters/DebitNoteMaster"));
 const BillingTermsMaster = lazy(
   () => import("./pages/masters/BillingTermsMaster"),
@@ -1147,6 +1149,7 @@ function AppRoutes() {
       <Route path="/legal/land/properties/:id/final-verify" element={<ProtectedRoute pageKey="legal-land-master"><LandDetailsPage verify /></ProtectedRoute>} />
       <Route path="/legal/land/deed-process" element={<ProtectedRoute pageKey="legal-land-master"><LandDeedProcessPage /></ProtectedRoute>} />
       <Route path="/legal/land/la-ulc" element={<ProtectedRoute pageKey="legal-land-master"><LandClearancePage /></ProtectedRoute>} />
+      <Route path="/legal/land/pre-registration" element={<ProtectedRoute pageKey="legal-land-master"><LandPreRegistrationPage /></ProtectedRoute>} />
       <Route path="/legal/flow-chart" element={<ProtectedRoute pageKey="legal-land-master"><LegalFlowChartPage /></ProtectedRoute>} />
       <Route path="/legal/versions" element={<ProtectedRoute pageKey="legal-land-master"><LegalFlowChartPage /></ProtectedRoute>} />
       <Route path="/legal/land/post-registration" element={<ProtectedRoute pageKey="legal-land-master"><LandPostRegistrationPage /></ProtectedRoute>} />
@@ -2003,6 +2006,14 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/sales/stock-update"
+        element={
+          <ProtectedRoute pageKey="sales-stock-update">
+            <StockUpdate module="Sales" pageKey="sales-stock-update" />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/material/stock-transfer"
         element={
           <ProtectedRoute pageKey="stock-transfers">
@@ -2192,6 +2203,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="engineering-activity-master">
             <EngineeringActivityMaster />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/masters/equipment"
+        element={
+          <ProtectedRoute pageKey="equipment-master">
+            <EquipmentMaster />
           </ProtectedRoute>
         }
       />
