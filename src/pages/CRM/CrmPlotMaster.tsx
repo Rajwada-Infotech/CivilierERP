@@ -355,7 +355,7 @@ const CrmPlotMaster: React.FC = () => {
       label: "Plot",
       sortKey: "PlotName",
       locked: true,
-      exportValue: (p) => `${p.PlotName} (${p.PlotNo})`,
+      csv: (p) => `${p.PlotName} (${p.PlotNo})`,
       cell: (p) => (
         <div className="min-w-0">
           <div className={cn("text-xs font-semibold text-foreground", NUM)}>{p.PlotName}</div>
@@ -367,7 +367,7 @@ const CrmPlotMaster: React.FC = () => {
       id: "project",
       label: "Project · Block",
       sortKey: "ProjectName",
-      exportValue: (p) => `${p.ProjectName} · Block ${p.BlockName}`,
+      csv: (p) => `${p.ProjectName} · Block ${p.BlockName}`,
       cell: (p) => (
         <div className="min-w-0">
           <div className="text-xs font-medium text-foreground truncate">{p.ProjectName}</div>
@@ -379,7 +379,7 @@ const CrmPlotMaster: React.FC = () => {
       id: "survey",
       label: "Survey No.",
       sortKey: "SurveyNo",
-      exportValue: (p) => p.SurveyNo || "",
+      csv: (p) => p.SurveyNo || "",
       cell: (p) => <span className="text-xs text-muted-foreground">{p.SurveyNo || "—"}</span>,
     },
     {
@@ -387,7 +387,7 @@ const CrmPlotMaster: React.FC = () => {
       label: "Area",
       sortKey: "AreaSqFt",
       align: "right",
-      exportValue: (p) => (p.AreaSqFt ? Number(p.AreaSqFt) : ""),
+      csv: (p) => (p.AreaSqFt ? Number(p.AreaSqFt) : ""),
       cell: (p) => <span className={cn("text-xs font-medium", NUM)}>{sqft(p.AreaSqFt)}</span>,
     },
     {
@@ -395,7 +395,7 @@ const CrmPlotMaster: React.FC = () => {
       label: "Rate / sq ft",
       sortKey: "RatePerSqFt",
       align: "right",
-      exportValue: (p) => (p.RatePerSqFt ? Number(p.RatePerSqFt) : ""),
+      csv: (p) => (p.RatePerSqFt ? Number(p.RatePerSqFt) : ""),
       cell: (p) => <span className={cn("text-xs text-muted-foreground", NUM)}>{rupees(p.RatePerSqFt)}</span>,
     },
     {
@@ -403,7 +403,7 @@ const CrmPlotMaster: React.FC = () => {
       label: "Est. Value",
       sortKey: "TotalValue",
       align: "right",
-      exportValue: (p) => plotTotalValue(p) ?? "",
+      csv: (p) => plotTotalValue(p) ?? "",
       cell: (p) => {
         const val = plotTotalValue(p);
         return <span className={cn("text-xs font-semibold text-foreground", NUM)}>{val ? rupees(val) : "—"}</span>;
@@ -412,7 +412,7 @@ const CrmPlotMaster: React.FC = () => {
     {
       id: "attributes",
       label: "Attributes",
-      exportValue: (p) => [facingName(p.Facing), p.IsCornerPlot ? "Corner" : "", p.RoadWidthFt ? `${p.RoadWidthFt} ft road` : "", p.PlannedVillaTypeName ? `Plans ${p.PlannedVillaTypeName}` : ""].filter(Boolean).join(" · "),
+      csv: (p) => [facingName(p.Facing), p.IsCornerPlot ? "Corner" : "", p.RoadWidthFt ? `${p.RoadWidthFt} ft road` : "", p.PlannedVillaTypeName ? `Plans ${p.PlannedVillaTypeName}` : ""].filter(Boolean).join(" · "),
       cell: (p) => {
         const parts = [
           facingName(p.Facing),
@@ -435,7 +435,7 @@ const CrmPlotMaster: React.FC = () => {
       id: "state",
       label: "Status",
       sortKey: "Status",
-      exportValue: (p) => plotStatus(p).label,
+      csv: (p) => plotStatus(p).label,
       cell: (p) => {
         const st = plotStatus(p);
         return (
@@ -910,7 +910,7 @@ const CrmPlotMaster: React.FC = () => {
                   <LayoutGrid size={12} /> <span className="hidden sm:inline">{denseLayout ? "Compact" : "Comfortable"}</span>
                 </button>
               )}
-              <GridSegment
+              <GridSegment<"map" | "list">
                 label="Plot view"
                 value={viewMode}
                 onChange={setViewMode}
