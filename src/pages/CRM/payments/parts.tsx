@@ -96,7 +96,7 @@ export function MoneyBand({ eyebrow, title, sub, status, actions, lead, leadNote
         </div>
         <dl className="grid grid-cols-2 sm:grid-cols-none sm:grid-flow-col sm:auto-cols-fr border-t border-border">
           {cells.map((c, i) => (
-            <div key={c.label} className={cn("min-w-0 px-4 sm:px-5 py-3", i > 0 && "sm:border-l border-border", i > 1 && "border-t sm:border-t-0", i % 2 === 1 && "border-l sm:border-l")}
+            <div key={c.label} className={cn("min-w-0 px-4 sm:px-5 py-3", i > 0 && "sm:border-l border-border", i > 1 && "border-t sm:border-t-0", i % 2 === 1 && "border-l sm:border-l", cells.length % 2 === 1 && i === cells.length - 1 && "col-span-2 sm:col-span-1")}
               title={[c.exact, c.note].filter(Boolean).join(" — ") || undefined}>
               <dt className="flex items-center gap-1.5 text-xs text-muted-foreground whitespace-nowrap">{c.dot && <span className={cn("w-2 h-2 rounded-full shrink-0", c.dot)} />}{c.label}</dt>
               <dd className={cn("mt-1 text-base sm:text-lg font-semibold tabular-nums tracking-tight whitespace-nowrap truncate", c.alert ? "text-destructive" : "text-foreground")}>{c.value}</dd>
