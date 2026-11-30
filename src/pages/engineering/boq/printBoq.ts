@@ -124,6 +124,8 @@ export function printBoq(record: BoqRecord) {
     <p><span>BOQ No</span>${e(docNo)}</p>
     ${record.DocNo && record.DocNo !== record.BoqNo ? `<p><span>Doc No</span>${e(record.DocNo)}</p>` : ""}
     <p><span>Date</span>${e(fmtDate(record.BoqDate))}</p>
+    ${record.BlockName ? `<p><span>Block</span>${e(record.BlockName)}</p>` : ""}
+    ${record.FloorNo ? `<p><span>Floor</span>${e(record.FloorNo)}</p>` : ""}
     <p><span>Created by</span>${e(record.CreatedBy)}</p>
     <h5>Summary</h5>
     <p><span>Items</span>${fmt(itemTotal)}</p>
