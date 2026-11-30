@@ -860,8 +860,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   // milestone, not whichever row a plain `.find` happens to hit first.
   const milestoneList = (data?.milestones || []) as any[];
   const firstMilestone = milestoneList.find((m: any) => Number(m.MilestoneNo) === 1 && !m.ParkingAllotmentId && !m.ExtraChargeId);
-  // Parking and extra charges change only until the sale deed is registered (the server refuses after that).
-  const canChangeCharges = canEdit && booking?.DeedStatus !== "Registered";
+  // Parking and extra charges change only until the booking closes or the sale deed is registered (the server refuses after that).
+  const canChangeCharges = canEdit && !isBookingClosed(booking?.Status) && booking?.DeedStatus !== "Registered";
   const bookingAmountDue = Number(firstMilestone?.AmountDue || booking?.BookingAmount || 0);
   const bookingAmountPaid = Number(firstMilestone?.AmountPaid || booking?.BookingAmountPaid || 0);
   // The On Account balance is real money received but not yet swept onto a
@@ -2283,15 +2283,13 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                   <div className="border border-border bg-card p-3 space-y-2 rounded-lg">
                     <div className="flex items-center justify-between">
                       <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5"><ShieldAlert size={14} /> Pending Amendments ({pendingAmendments.length})</h3>
-                      {isAmendmentApprover && (
-                        <a href="/admin/approval/inbox" className="text-[0.625rem] text-foreground underline underline-offset-2 hover:text-foreground">
-                          Review in Approval Inbox →
-                        </a>
-                      )}
+                      <button type="button" onClick={() => { onClose(); navigate("/crm/booking-amendments"); }} className="text-[0.6875rem] font-medium text-primary underline underline-offset-2 hover:text-primary/80">
+                        {isAmendmentApprover ? "Review in Amendments →" : "View Amendments →"}
+                      </button>
                     </div>
                     {(pendingAmendments as any[]).map((a: any) => (
                       <div key={a.Id} className="text-xs bg-card p-2 border border-border rounded-md">
-                        <span className="font-medium">{a.ChangeType === "ParkingAllotment" ? "Parking" : a.ChangeType === "ExtraCharge" ? "Extra Charge" : a.ChangeType}</span>
+                        <span className="font-medium">{a.ChangeType === "ParkingAllotment" ? "Parking" : a.ChangeType === "ExtraCharge" ? "Extra Charge" : a.ChangeType === "CoApplicant" ? "Co-Applicant" : a.ChangeType}</span>
                         {" — "}{a.Action}
                         <span className="text-muted-foreground"> by {a.RequestedByName || "—"}</span>
                         {a.RequestedAt && <span className="text-muted-foreground"> · {fmtIstDateTime(a.RequestedAt, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</span>}
@@ -2310,7 +2308,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                       {(parking as any[]).length > 0 && (
                         <span className="text-sm font-semibold tabular-nums text-foreground">{fmt((parking as any[]).reduce((s: number, p: any) => s + Number(p.TotalAmount || 0), 0))}</span>
                       )}
-                      {canEdit && booking.Status !== CrmStatus.APPROVED && !parkingLoading && !parkingError && !addingParking && (
+                      {canChangeCharges && !parkingLoading && !parkingError && !addingParking && (
                         <button onClick={() => setAddingParking(true)} className={`${KEY_LINE} h-8 px-3 text-xs`}>+ Add Parking</button>
                       )}
                     </div>
@@ -2601,6 +2599,11 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                                   <input type="number" placeholder="Amount" value={extraForm.Amount}
                                     onChange={(e) => setExtraForm((f) => ({ ...f, Amount: e.target.value }))}
                                     className="w-20 text-xs border border-border px-1.5 py-1 bg-background rounded-md" />
+                                  {legalWorkStarted && (
+                                    <input placeholder="Reason (required)" value={extraReason}
+                                      onChange={(e) => setExtraReason(e.target.value)}
+                                      className="w-36 text-xs border border-border px-1.5 py-1 bg-background rounded-md" />
+                                  )}
                                   <button onClick={handleAddExtra} disabled={chargesSaving}
                                     className={`${KEY_INK} h-8 px-3`}>
                                     Save
@@ -2624,7 +2627,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                       </table>
                     </div>
                   ) : null}
-                  {canEdit && !editingExtraId && booking.Status !== CrmStatus.APPROVED && !extrasLoading && !extrasError && (
+                  {canChangeCharges && !editingExtraId && !extrasLoading && !extrasError && (
                     <div className="px-4 sm:px-5 py-3 border-t border-border bg-muted/30 space-y-2">
                       {legalWorkStarted && (
                         <input placeholder="Reason for amendment (required)" value={extraReason}

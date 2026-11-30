@@ -603,7 +603,7 @@ export function openInModulePath(item: InboxItem, navPath: string): string {
     return hasValidId ? `${navPath}?id=${item.RecordId}` : navPath;
   }
   // The refunds page opens one refund by ?id= (its approval and its payout voucher step are on it).
-  if (item.Module === "crm-ownership-changes" || item.Module === "crm-noc" || item.Module === "crm-refunds" || item.Module === "crm-refunds-finance" || item.Module === "crm-cancellations" || item.Module === "crm-unit-change") {
+  if (item.Module === "crm-ownership-changes" || item.Module === "crm-noc" || item.Module === "crm-refunds" || item.Module === "crm-refunds-finance" || item.Module === "crm-cancellations" || item.Module === "crm-unit-change" || item.Module === "crm-booking-amendment") {
     return hasValidId ? `${navPath}?id=${item.RecordId}` : navPath;
   }
   // The sale deed page opens one deed by ?deedId=, at its approvals.
@@ -713,6 +713,7 @@ export const MODULE_ACCENT_BORDER: Record<string, string> = {
   "crm-brokerage":        "border-amber-500",
   "crm-cancellations":    "border-rose-500",
   "crm-unit-change":      "border-sky-500",
+  "crm-booking-amendment":"border-amber-600",
   "crm-noc":              "border-teal-500",
   "crm-refunds":          "border-orange-600",
   "crm-refunds-finance":  "border-orange-700",
