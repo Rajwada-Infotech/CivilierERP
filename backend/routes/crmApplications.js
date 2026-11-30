@@ -546,6 +546,15 @@ router.put("/:id", requirePageRight("crm-applications", "edit"), async (req, res
     if (!existing.recordset.length) return res.status(404).json({ error: "Application not found" });
     const unitChangeBlock = await require("../services/crmUnitChangeGuards").unitChangeApplicationEditBlock(pool, id);
     if (unitChangeBlock) return res.status(409).json({ error: unitChangeBlock });
+    if (preferredPlotIds.length > 0 || (Array.isArray(b.PreferredUnitIds) && b.PreferredUnitIds.length > 1)) {
+      const draftUc = await pool.request().input("id", sql.Int, id)
+        .query("SELECT TOP 1 RequestNo FROM dbo.CrmPropertyChangeRequest WHERE TargetApplicationId = @id AND Status = 'Draft'");
+      if (draftUc.recordset.length) {
+        return res.status(409).json({
+          error: `Unit change ${draftUc.recordset[0].RequestNo} requires a single constructed unit (plots and multi-unit selections are not supported).`,
+        });
+      }
+    }
     // A villa built on plots can only be picked by the plot's current owner.
     if (Array.isArray(b.PreferredUnitIds) && b.PreferredUnitIds.length > 0) {
       try {

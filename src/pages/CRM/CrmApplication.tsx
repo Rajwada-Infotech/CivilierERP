@@ -491,12 +491,13 @@ const CrmApplication: React.FC = () => {
   const projectHasPlots = plotsForProject.length > 0 || form.PreferredPlotIds.length > 0;
   const projectHasUnits = unitsForProject.length > 0 || form.PreferredUnitIds.length > 0;
   const saleKind: "plot" | "unit" =
-    form.PreferredPlotIds.length ? "plot"
+    unitChange ? "unit"
+    : form.PreferredPlotIds.length ? "plot"
     : form.PreferredUnitIds.length ? "unit"
     : saleKindChoice === "unit" && projectHasUnits ? "unit"
     : saleKindChoice === "plot" && projectHasPlots ? "plot"
     : projectHasPlots ? "plot" : "unit";
-  const canChooseSaleKind = projectHasPlots && projectHasUnits;
+  const canChooseSaleKind = !unitChange && projectHasPlots && projectHasUnits;
   const isPlottedProject = saleKind === "plot";
 
   const canEditUnitSelection = !bookingLockReason && (wizardAppStatus === null || wizardAppStatus === CrmStatus.DRAFT || wizardAppStatus === CrmStatus.PENDING || wizardAppStatus === CrmStatus.REJECTED);

@@ -582,6 +582,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
       setBankVerifiedAt(new Date().toISOString());
       setBankVerifiedByName(currentUser?.name || null);
       qc.invalidateQueries({ queryKey: ["crm-booking-detail", bookingId] });
+      qc.invalidateQueries({ queryKey: ["crm-booking-checklist", bookingId] });
     } catch (e: any) {
       toast.error(translateError(e.message));
     } finally {
@@ -593,6 +594,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     qc.invalidateQueries({ queryKey: ["crm-parking", bookingId] });
     qc.invalidateQueries({ queryKey: ["crm-extra-charges", bookingId] });
     qc.invalidateQueries({ queryKey: ["crm-booking-detail", bookingId] });
+    qc.invalidateQueries({ queryKey: ["crm-booking-checklist", bookingId] });
     qc.invalidateQueries({ queryKey: ["crm-bookings"] });
     qc.invalidateQueries({ queryKey: ["crm-booking-amendments", bookingId] });
   };
@@ -1060,6 +1062,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
       setPayForm({ Amount: "", PaymentMode: "Cash", ReceivedDate: "", TransactionRef: "", ChequeDate: "" });
       qc.invalidateQueries({ queryKey: ["crm-booking-detail", bookingId] });
       qc.invalidateQueries({ queryKey: ["crm-booking-money-receipts", bookingId] });
+      qc.invalidateQueries({ queryKey: ["crm-booking-checklist", bookingId] });
     } catch (e: any) {
       toast.error(translateError(e.message));
     } finally {
@@ -1077,6 +1080,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
       if (!res.ok) throw new Error((await res.json()).error);
       toast.success("File(s) uploaded");
       qc.invalidateQueries({ queryKey: ["crm-booking-attachments", bookingId] });
+      qc.invalidateQueries({ queryKey: ["crm-booking-checklist", bookingId] });
     } catch (e: any) {
       toast.error(translateError(e.message));
     } finally {
@@ -1090,6 +1094,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
       if (!res.ok) throw new Error((await res.json()).error);
       toast.success("Attachment removed");
       qc.invalidateQueries({ queryKey: ["crm-booking-attachments", bookingId] });
+      qc.invalidateQueries({ queryKey: ["crm-booking-checklist", bookingId] });
     } catch (e: any) {
       toast.error(translateError(e.message));
     }
@@ -1302,7 +1307,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
               const paymentTotalsError = onAccountError || moneyReceiptsError;
               const paymentTotalsState = paymentTotalsError ? "Unavailable" : paymentTotalsLoading ? "Checking…" : null;
               const overdueCount = closed ? 0 : milestoneList.filter((m: any) => m.Status === CrmStatus.PENDING && m.DueDate && new Date(m.DueDate) < new Date()).length;
-              const canCancel = !isBookingClosed(booking.Status) && booking.DeedStatus !== 'Registered' && (canDoAction("crm-cancellations", "create") || canEdit);
+              const canRequestCancel = !isBookingClosed(booking.Status) && booking.DeedStatus !== 'Registered' && canDoAction("crm-cancellations", "create");
+              const canChangeUnit = !isBookingClosed(booking.Status) && booking.DeedStatus !== 'Registered' && canEdit && !isPlotSale;
               return (
                 <MoneyBand eyebrow={`Booking · ${booking.BookingNo}`}
                   title={<span className="capitalize"><ApplicantNames name={asName(booking.ApplicantName)}
@@ -1338,16 +1344,18 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     )}
                     {/* Offered only to those who may raise a cancellation (the server checks the same right).
                         Kept in a menu: a red button beside the title read as the page's main action. */}
-                    {canCancel && (
+                    {(canRequestCancel || canChangeUnit) && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <button className={cn(GRID_KEY, "h-9 w-9 text-foreground")} title="More actions" aria-label="More actions"><MoreHorizontal size={15} /></button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-56">
-                          <DropdownMenuItem onClick={() => { onClose(); navigate(`/crm/cancellations?bookingId=${bookingId}`); }} className="gap-2 text-destructive focus:text-destructive">
-                            <AlertTriangle size={14} /> Request cancellation
-                          </DropdownMenuItem>
-                          {canEdit && !isPlotSale && (
+                          {canRequestCancel && (
+                            <DropdownMenuItem onClick={() => { onClose(); navigate(`/crm/cancellations?bookingId=${bookingId}`); }} className="gap-2 text-destructive focus:text-destructive">
+                              <AlertTriangle size={14} /> Request cancellation
+                            </DropdownMenuItem>
+                          )}
+                          {canChangeUnit && (
                             <DropdownMenuItem onClick={() => setUnitChangeOpen(true)} className="gap-2 text-destructive focus:text-destructive">
                               <Repeat size={14} /> Change unit
                             </DropdownMenuItem>

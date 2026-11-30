@@ -161,7 +161,7 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: any; onClose: 
   ] : [];
   const onApproval = [
     `${cur?.bookingNo || booking.BookingNo} closes as Unit Changed; its unit goes back on sale.`,
-    `A new booking opens on ${next ? join(next.projectName, next.blockName && `Block ${next.blockName}`, next.unitNo) : "the new unit"} for the same buyer, already confirmed.`,
+    `A new booking opens on ${next ? join(next.projectName, next.blockName && `Block ${next.blockName}`, next.unitNo) : "the new unit"} for the same buyer, starting at Data Review for booking approval.`,
     `${rs(received)} received moves to it in full; there is no separate unit-change fee${next?.isCrossCompany ? ", and the cross-company Fund Transfer needs Finance approval" : ""}.`,
     Number(money?.WithFinance) > 0 ? `${rs(money.WithFinance)} with Finance follows once verified.` : null,
     invoices.length ? `${invoices.map((i) => i.invoiceNo).join(", ")} ${invoices.length > 1 ? "are" : "is"} cancelled with a credit note.` : null,

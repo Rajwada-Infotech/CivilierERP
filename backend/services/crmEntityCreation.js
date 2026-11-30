@@ -1892,14 +1892,20 @@ async function executeUnitChange(pool, requestId, { actorUserId = null, userEmai
     //    the new sale still needs its own checklist, Marketing Head and Director approvals. There is no new
     //    booking-amount receipt: the buyer's money comes across from the old booking.
     if (!r.TargetBookingId) {
-      if (r.TargetApplicationStatus === CrmStatus.DRAFT) {
-        await require("./approvalService").transition("crm-applications", r.TargetApplicationId, CrmStatus.PENDING, userEmail, userRole);
+      let bk = (await pool.request().input("aid", sql.Int, r.TargetApplicationId).query(`
+        SELECT TOP 1 Id AS id, BookingNo FROM dbo.CrmBooking
+        WHERE ApplicationId = @aid AND IsActive = 1 AND Status NOT IN ${require("../constants/crmStatuses").DEAD_BOOKING_SQL}
+        ORDER BY Id DESC`)).recordset[0];
+      if (!bk) {
+        if (r.TargetApplicationStatus === CrmStatus.DRAFT) {
+          await require("./approvalService").transition("crm-applications", r.TargetApplicationId, CrmStatus.PENDING, userEmail, userRole);
+        }
+        bk = await createCrmBookingRecord(pool, {
+          ApplicationId: r.TargetApplicationId, UnitIds: [r.TargetUnitId], RatePerSqFt: r.RatePerSqFt,
+          PaymentPlanId: r.PaymentPlanId, AssignedTo: r.SourceAssignedTo, TokenType: "Amount", TokenValue: 0,
+          Notes: `Unit change ${r.RequestNo} from booking ${r.SourceBookingNo}. ${r.Reason}`,
+        }, actorUserId);
       }
-      const bk = await createCrmBookingRecord(pool, {
-        ApplicationId: r.TargetApplicationId, UnitIds: [r.TargetUnitId], RatePerSqFt: r.RatePerSqFt,
-        PaymentPlanId: r.PaymentPlanId, AssignedTo: r.SourceAssignedTo, TokenType: "Amount", TokenValue: 0,
-        Notes: `Unit change ${r.RequestNo} from booking ${r.SourceBookingNo}. ${r.Reason}`,
-      }, actorUserId);
       await pool.request().input("rid", sql.Int, requestId).input("bid", sql.Int, bk.id).input("u", sql.Int, actorUserId)
         .query(`UPDATE dbo.CrmPropertyChangeRequest SET TargetBookingId = @bid, UpdatedBy = @u, UpdatedAt = SYSDATETIME() WHERE Id = @rid;
                 UPDATE dbo.CrmBooking SET Status = '${CrmStatus.PENDING}', WorkflowStage = 'Review', ReadyForApprovalAt = NULL,
@@ -1991,7 +1997,7 @@ async function executeUnitChange(pool, requestId, { actorUserId = null, userEmai
 
 // The tables that describe the buyer of a booking (not the unit): copied to the new booking of a Unit Change. Each is
 // copied once (skipped when the new booking already has rows of it), every column as it is, with the new booking's ids.
-const BUYER_TABLES = ["CrmCoApplicant", "CrmBookingDocument", "CrmCustomerBankDetail", "CrmLoanDetail", "CrmWelcomeCallBankPreference"];
+const BUYER_TABLES = ["CrmCoApplicant", "CrmBookingDocument", "CrmBookingAttachment", "CrmCustomerBankDetail", "CrmLoanDetail", "CrmWelcomeCallBankPreference"];
 // The buyer's details travel in two steps. When the unit change starts (toBookingId null), the details an application
 // holds (co-applicants, KYC documents, bank details: tables with an ApplicationId) are copied onto the new application,
 // where the application wizard shows them to check or change, and the new booking takes them over like any
@@ -2034,6 +2040,30 @@ async function bounceAfterUnitChange(tx, { bookingId, amount, note, actorUserId 
     await tx.request().input("id", sql.Int, held.HeldId).input("c", sql.Decimal(18, 2), cut)
       .query("UPDATE dbo.CrmOnAccountPayment SET Amount = Amount - @c, Status = CASE WHEN ISNULL(AppliedAmount, 0) >= Amount - @c - 0.009 THEN 'Applied' ELSE Status END WHERE Id = @id");
     left = Math.round((left - cut) * 100) / 100;
+  }
+  if (left > 0.009) {
+    const pending = (await tx.request().input("rid", sql.Int, r.Id).query(`
+      SELECT t.Id, t.Amount, t.HeldOnAccountId, t.FundTransferId
+      FROM dbo.CrmRebookingTransfer t
+      JOIN dbo.CrmOnAccountPayment oa ON oa.Id = t.HeldOnAccountId
+      WHERE oa.HeldSourceType = N'UnitChange' AND oa.HeldSourceRefId = @rid AND t.Status = 'PendingTransfer'
+      ORDER BY t.Id DESC`)).recordset;
+    for (const pend of pending) {
+      if (left <= 0.009) break;
+      const cut = Math.min(left, Number(pend.Amount) || 0);
+      await tx.request().input("tid", sql.Int, pend.Id)
+        .input("msg", sql.NVarChar(300), `Payment bounced (${note || "cheque bounce"}) — pending transfer cancelled; retry for remaining credit.`)
+        .query("UPDATE dbo.CrmRebookingTransfer SET Status = 'Rejected', Notes = CONCAT(ISNULL(Notes + CHAR(10), ''), @msg), UpdatedAt = SYSDATETIME() WHERE Id = @tid");
+      if (pend.FundTransferId) {
+        await tx.request().input("ftId", sql.Int, pend.FundTransferId)
+          .query("UPDATE dbo.FundTransfer SET Status = 'Rejected' WHERE Id = @ftId AND Status NOT IN ('Approved', 'Rejected', 'Deleted')");
+      }
+      if (cut > 0.009 && pend.HeldOnAccountId) {
+        await tx.request().input("id", sql.Int, pend.HeldOnAccountId).input("c", sql.Decimal(18, 2), cut)
+          .query("UPDATE dbo.CrmOnAccountPayment SET Amount = Amount - @c, Status = CASE WHEN ISNULL(AppliedAmount, 0) >= Amount - @c - 0.009 THEN 'Applied' ELSE Status END WHERE Id = @id");
+        left = Math.round((left - cut) * 100) / 100;
+      }
+    }
   }
   let takenOffNew = 0;
   if (left > 0.009 && r.TargetBookingId) {

@@ -896,8 +896,16 @@ async function submitUnitChangeApplication(pool, applicationId, req) {
     throw fail(409, `A unit change keeps the same buyer (${row.ApplicantName}): put them back on the application. A new buyer is an Ownership Change.`);
   }
   if (!row.PreferredUnitId) throw fail(409, "Pick the new unit on the application.");
+  const invCheck = (await pool.request().input("aid", sql.Int, applicationId).query(`
+    SELECT
+      (SELECT COUNT(*) FROM dbo.CrmApplicationPlot WHERE ApplicationId = @aid AND IsActive = 1) AS PlotCount,
+      (SELECT COUNT(*) FROM dbo.CrmApplicationUnit WHERE ApplicationId = @aid AND IsActive = 1) AS UnitCount`)).recordset[0];
+  if (Number(invCheck?.PlotCount) > 0 || Number(invCheck?.UnitCount) > 1) {
+    throw fail(409, `Unit change ${row.RequestNo} supports a single constructed unit only — remove extra units or plots before submitting.`);
+  }
   const ctx = await unitChangeContext(pool, row.SourceBookingId, row.PreferredUnitId, {
     typedRate: row.RatePerSqFt, paymentPlanId: row.PaymentPlanId, applicationId, requestId: row.Id });
+  if (!projectAllowed(req.projectScope, ctx.source.ProjectId)) throw fail(403, "You don't have access to the current booking's project");
   if (!projectAllowed(req.projectScope, ctx.target.ProjectId)) throw fail(403, "You don't have access to the new unit's project");
   if (ctx.blockers.length) throw fail(409, ctx.blockers[0], { blockers: ctx.blockers });
   if (!ctx.planId) throw fail(409, `Choose the payment plan for the new unit${ctx.planError ? `: ${ctx.planError}` : ""}`);
@@ -983,10 +991,20 @@ router.get("/unit-changes", requirePageRight("crm-bookings", "view"), async (req
       AND (@search IS NULL OR r.RequestNo LIKE @search OR r.Reason LIKE @search OR sb.BookingNo LIKE @search OR tb.BookingNo LIKE @search
         OR sa.ApplicantName LIKE @search OR sa.Mobile LIKE @search OR sp.name LIKE @search OR tp.name LIKE @search
         OR su.UnitName LIKE @search OR tu.UnitName LIKE @search)`;
+    const sortDir = String(req.query.sortDir || "").toLowerCase() === "asc" ? "ASC" : "DESC";
+    const sortExpr = {
+      customer: "sa.ApplicantName",
+      from: "sb.BookingNo",
+      to: "COALESCE(tb.BookingNo, tu.UnitName)",
+      status: "r.Status",
+      received: "r.ClearedAtRequest",
+      estimate: "r.TargetEstimateAtRequest",
+      raised: "r.CreatedAt",
+    }[String(req.query.sortKey || "")] || "ISNULL(r.UpdatedAt, r.CreatedAt)";
     const bind = (r) => r.input("status", sql.NVarChar(40), status).input("search", sql.NVarChar(250), search ? `%${search}%` : null)
       .input("offset", sql.Int, (page - 1) * pageSize).input("pageSize", sql.Int, pageSize);
     const [rows, count, tally] = await Promise.all([
-      bind(pool.request()).query(`${UNIT_CHANGE_SELECT} ${where} ORDER BY ISNULL(r.UpdatedAt, r.CreatedAt) DESC, r.Id DESC OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY`),
+      bind(pool.request()).query(`${UNIT_CHANGE_SELECT} ${where} ORDER BY ${sortExpr} ${sortDir}, r.Id ${sortDir} OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY`),
       bind(pool.request()).query(`SELECT COUNT_BIG(1) AS Total FROM (${UNIT_CHANGE_SELECT} ${where}) x`),
       pool.request().query(`SELECT r.Status, COUNT(*) AS N FROM dbo.CrmPropertyChangeRequest r WHERE 1 = 1 ${unitChangeScope(req)} GROUP BY r.Status`),
     ]);

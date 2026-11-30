@@ -3,7 +3,7 @@
 // approved in Approval Setup ("CRM Unit Change") → on approval the old booking closes as Unit Changed, a new booking
 // opens on the new unit for the same buyer, and every rupee received moves to it in full. Between companies the money
 // waits for Finance's Fund Transfer approval. The server decides every rule.
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
@@ -12,14 +12,15 @@ import { useUrlParam } from "@/hooks/useUrlParam";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { translateError } from "@/lib/translateError";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
-import { cn } from "@/lib/utils";
-import { ArrowLeft, ArrowRightLeft, FileText, Home, Info, RefreshCw, RotateCcw, ShieldCheck, Wallet, XCircle } from "lucide-react";
+import { cn, naturalCompare } from "@/lib/utils";
+import { ArrowLeft, ArrowRightLeft, Download, FileText, Home, Info, RefreshCw, RotateCcw, ShieldCheck, Wallet, XCircle } from "lucide-react";
 import { ApprovalActions } from "@/components/ApprovalActions";
 import { ApprovalTrailTimeline } from "@/components/ApprovalStatusChain";
 import {
-  CrmGrid, GridDialog, GridFields, GridFormField, GridRelated, GridSearch, GridStatusPill, GridTabs, useGridPrefs,
+  CrmGrid, GridColumnChooser, GridDialog, GridFields, GridFormField, GridRelated, GridSearch, GridStatusPill, GridTabs, exportGrid, useGridPrefs,
   GRID_BTN, GRID_BTN_BRAND, GRID_CARD, GRID_INPUT, type GridCol,
 } from "@/components/crm/CrmDataTable";
+import type { CrmSort } from "@/hooks/useCrmListState";
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { BAND_DOT, BAND_KEY, BandNext, MoneyBand, StepBar, asName, personName, type StepState } from "./payments/parts";
 import { fmtShort } from "./payments/config";
@@ -57,19 +58,19 @@ function changeBar(r: any): { label: string; state: StepState }[] {
 }
 
 const COLS: GridCol<any>[] = [
-  { id: "customer", label: "Customer", locked: true, cell: (r) => (
+  { id: "customer", label: "Customer", sortKey: "customer", locked: true, csv: (r) => `${asName(r.CustomerName)}${r.RequestNo ? ` (${r.RequestNo})` : ""}`, cell: (r) => (
     <span className="block py-1.5 min-w-0">
       <span className="block font-semibold capitalize truncate max-w-[16rem]" title={r.CustomerName}>{asName(r.CustomerName)}</span>
       <span className="block text-xs text-muted-foreground tabular-nums">{r.RequestNo}</span>
     </span>
   ) },
-  { id: "from", label: "From", cell: (r) => <span className="block py-1.5"><span className="block tabular-nums">{r.SourceBookingNo || "—"}</span><span className="block text-xs text-muted-foreground truncate max-w-[14rem]">{[r.SourceProjectName, r.SourceUnitName].filter(Boolean).join(" · ")}</span></span> },
-  { id: "to", label: "To", cell: (r) => <span className="block py-1.5"><span className="block tabular-nums">{r.TargetBookingNo || "New booking on approval"}</span><span className="block text-xs text-muted-foreground truncate max-w-[14rem]">{[r.TargetProjectName, r.TargetUnitName].filter(Boolean).join(" · ")}</span></span> },
+  { id: "from", label: "From", sortKey: "from", csv: (r) => [r.SourceBookingNo, r.SourceProjectName, r.SourceUnitName].filter(Boolean).join(" · "), cell: (r) => <span className="block py-1.5"><span className="block tabular-nums">{r.SourceBookingNo || "—"}</span><span className="block text-xs text-muted-foreground truncate max-w-[14rem]">{[r.SourceProjectName, r.SourceUnitName].filter(Boolean).join(" · ")}</span></span> },
+  { id: "to", label: "To", sortKey: "to", csv: (r) => [r.TargetBookingNo || "New booking on approval", r.TargetProjectName, r.TargetUnitName].filter(Boolean).join(" · "), cell: (r) => <span className="block py-1.5"><span className="block tabular-nums">{r.TargetBookingNo || "New booking on approval"}</span><span className="block text-xs text-muted-foreground truncate max-w-[14rem]">{[r.TargetProjectName, r.TargetUnitName].filter(Boolean).join(" · ")}</span></span> },
   { id: "progress", label: "Progress", cell: (r) => <span className="block min-w-[15rem] py-1.5"><StepBar steps={changeBar(r)} /></span> },
-  { id: "status", label: "Status", cell: (r) => <GridStatusPill status={r.Status} label={statusText(r.Status)} /> },
-  { id: "received", label: "Received", align: "right", cell: (r) => <span className="tabular-nums">{r.ClearedAtRequest == null ? "—" : fmt(received(r))}</span> },
-  { id: "estimate", label: "New price", align: "right", cell: (r) => <span className="tabular-nums">{fmt(r.TargetEstimateAtRequest)}</span> },
-  { id: "raised", label: "Raised", cell: (r) => <span className="tabular-nums">{dt(r.CreatedAt)}</span> },
+  { id: "status", label: "Status", sortKey: "status", csv: (r) => statusText(r.Status), cell: (r) => <GridStatusPill status={r.Status} label={statusText(r.Status)} /> },
+  { id: "received", label: "Received", sortKey: "received", align: "right", csv: (r) => (r.ClearedAtRequest == null ? "" : received(r)), cell: (r) => <span className="tabular-nums">{r.ClearedAtRequest == null ? "—" : fmt(received(r))}</span> },
+  { id: "estimate", label: "New price", sortKey: "estimate", align: "right", csv: (r) => r.TargetEstimateAtRequest ?? "", cell: (r) => <span className="tabular-nums">{fmt(r.TargetEstimateAtRequest)}</span> },
+  { id: "raised", label: "Raised", sortKey: "raised", csv: (r) => dt(r.CreatedAt), cell: (r) => <span className="tabular-nums">{dt(r.CreatedAt)}</span> },
 ];
 
 // ── One request ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -97,7 +98,7 @@ function UnitChangeRecord({ id, canEdit, onBack, onWithdraw }: { id: number; can
   let next = ""; let action: { label: string; run: () => void } | null = null; let finished = false;
   if (r.Status === "Draft") { next = `Started: the buyer's application ${r.TargetApplicationNo || ""} for ${r.TargetUnitName} is being filled in. Agree the rate and set the payment plan, parking and extra charges there, then submit it for approval. The rate starts at the unit's current rate and can be changed.`; action = r.TargetApplicationId ? { label: "Continue in Application", run: () => navigate(`/crm/applications?edit=${r.TargetApplicationId}&step=1`) } : null; }
   else if (r.Status === "Pending") { next = `Waiting for approval (Approval Inbox). ${r.TargetUnitName} is held for it; the booking carries on as it is until then.`; action = { label: "Go to Approval", run: go("approval") }; }
-  else if (r.Status === "MovingMoney") { next = `New booking ${r.TargetBookingNo} is open. ${fmt(r.MoneyStillToMove)} moves to it once Finance approves Fund Transfer ${r.FundTransferDocNo || ""}.`.replace(/\s+\./, "."); action = r.TargetBookingId ? { label: "Open New Booking", run: () => navigate(`/crm/bookings?view=${r.TargetBookingId}`) } : null; }
+  else if (r.Status === "MovingMoney") { next = r.FundTransferDocNo ? `New booking ${r.TargetBookingNo} is open. ${fmt(r.MoneyStillToMove)} moves to it once Finance approves Fund Transfer ${r.FundTransferDocNo}.` : `New booking ${r.TargetBookingNo} is open, and ${fmt(r.MoneyStillToMove)} is still held without an active Fund Transfer${r.Note ? ` (${r.Note})` : ""}. Retry to raise a new transfer.`; action = !r.FundTransferDocNo && r.canApprove ? { label: retrying ? "Retrying…" : "Retry", run: retry } : r.TargetBookingId ? { label: "Open New Booking", run: () => navigate(`/crm/bookings?view=${r.TargetBookingId}`) } : null; }
   else if (r.Status === "Failed") { next = `Approved, but it stopped part-way: ${r.Note || "see the details"}. Fix the cause, then Retry${r.TargetBookingId ? "" : ", or Withdraw it (nothing has changed yet)"}.`; action = r.canApprove ? { label: retrying ? "Retrying…" : "Retry", run: retry } : null; }
   else if (r.Status === "Completed") { next = `Done: booking ${r.SourceBookingNo} is closed and the sale carries on in ${r.TargetBookingNo}, with ${fmt(r.CreditCarriedAmount)} moved to it.`; action = r.TargetBookingId ? { label: "Open New Booking", run: () => navigate(`/crm/bookings?view=${r.TargetBookingId}`) } : null; finished = true; }
   else if (r.Status === "Rejected" || r.Status === "Withdrawn") { next = `${statusText(r.Status)}${r.Note ? `: ${r.Note}` : ""}. The booking carries on as it was; a new request can be raised.`; finished = true; }
@@ -204,16 +205,70 @@ export default function CrmUnitChanges() {
   const [withdrawing, setWithdrawing] = useState<any | null>(null);
   const [withdrawReason, setWithdrawReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sort, setSort] = useState<CrmSort>({ key: "raised", dir: "desc" });
+  const toggleSort = (k: string) => {
+    setPage(1);
+    setSort((s) => (s.key === k ? { key: k, dir: s.dir === "asc" ? "desc" : "asc" } : { key: k, dir: "asc" }));
+  };
   const search = searchInput.trim();
   const { data, isLoading, isFetching, error, refetch } = useQuery({
-    queryKey: ["crm-unit-changes", status, search, page, pageSize], enabled: openId == null, staleTime: 20_000,
+    queryKey: ["crm-unit-changes", status, search, page, pageSize, sort.key, sort.dir], enabled: openId == null, staleTime: 20_000,
     queryFn: async () => {
-      const q = new URLSearchParams({ status, page: String(page), pageSize: String(pageSize) });
+      const q = new URLSearchParams({ status, page: String(page), pageSize: String(pageSize), sortKey: sort.key, sortDir: sort.dir });
       if (search) q.set("search", search);
       const res = await fetchWithAuth(`${API}?${q}`); const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(d.error); return d;
     },
   });
   const [prefs, setPrefs] = useGridPrefs("crm-unit-changes-cols", COLS);
+  const sortedRows = useMemo(() => {
+    const list = [...(data?.rows ?? [])];
+    const dir = sort.dir === "asc" ? 1 : -1;
+    const val = (r: any): string | number => {
+      switch (sort.key) {
+        case "customer": return asName(r.CustomerName);
+        case "from": return r.SourceBookingNo || "";
+        case "to": return r.TargetBookingNo || r.TargetUnitName || "";
+        case "status": return statusText(r.Status);
+        case "received": return Number(r.ClearedAtRequest ?? -1);
+        case "estimate": return Number(r.TargetEstimateAtRequest ?? -1);
+        case "raised": return r.CreatedAt || "";
+        default: return r.Id;
+      }
+    };
+    list.sort((a, b) => {
+      const va = val(a); const vb = val(b);
+      if (typeof va === "number" && typeof vb === "number") return (va - vb) * dir;
+      return naturalCompare(String(va), String(vb)) * dir;
+    });
+    return list;
+  }, [data?.rows, sort]);
+  const renderMobileCard = (r: any) => (
+    <article className="rounded-lg border border-border bg-card p-3.5 text-sm shadow-xs">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-foreground tabular-nums">{r.RequestNo}</p>
+          <p className="font-semibold text-foreground truncate">{personName(r.CustomerName)}</p>
+        </div>
+        <GridStatusPill status={r.Status} label={statusText(r.Status)} />
+      </div>
+      <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
+        <div>
+          <span className="block text-[0.625rem] uppercase tracking-wider text-muted-foreground">From</span>
+          <span className="font-medium tabular-nums">{r.SourceBookingNo || "—"}</span>
+          <span className="block text-muted-foreground truncate">{[r.SourceProjectName, r.SourceUnitName].filter(Boolean).join(" · ")}</span>
+        </div>
+        <div>
+          <span className="block text-[0.625rem] uppercase tracking-wider text-muted-foreground">To</span>
+          <span className="font-medium tabular-nums">{r.TargetBookingNo || "Pending approval"}</span>
+          <span className="block text-muted-foreground truncate">{[r.TargetProjectName, r.TargetUnitName].filter(Boolean).join(" · ")}</span>
+        </div>
+      </div>
+      <div className="mt-2.5 pt-2 border-t border-border/70 flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+        <span>Received: {r.ClearedAtRequest == null ? "—" : fmt(received(r))}</span>
+        <span>New price: {fmt(r.TargetEstimateAtRequest)}</span>
+      </div>
+    </article>
+  );
   const counts: Record<string, number> = data?.counts ?? {};
   const openCount = (counts.Draft ?? 0) + (counts.Pending ?? 0) + (counts.Approved ?? 0) + (counts.MovingMoney ?? 0) + (counts.Failed ?? 0);
   const allCount = Object.values(counts).reduce((n, v) => n + Number(v), 0);
@@ -247,10 +302,18 @@ export default function CrmUnitChanges() {
             <GridTabs label="Status" tabs={tabs} active={status} onChange={(k) => { setStatus(k); setPage(1); }} />
             <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-border">
               <GridSearch value={searchInput} onChange={(v) => { setSearchInput(v); setPage(1); }} placeholder="Search customer, booking, unit, request no." />
+              <div className="ml-auto flex items-center gap-2">
+                <GridColumnChooser cols={COLS} prefs={prefs} onChange={setPrefs} />
+                {rights.canExport && (
+                  <button type="button" onClick={() => exportGrid(sortedRows, COLS.filter((c) => c.locked || !prefs.hidden.includes(c.id)), "unit-changes")} disabled={!sortedRows.length} className={GRID_BTN} title="Export to Excel">
+                    <Download size={13} /> <span className="hidden md:inline">Export</span>
+                  </button>
+                )}
+              </div>
             </div>
-            <CrmGrid cols={COLS} prefs={prefs} onPrefs={setPrefs} rows={data?.rows ?? []} rowKey={(r) => r.Id} noRowNumbers
+            <CrmGrid cols={COLS} prefs={prefs} onPrefs={setPrefs} rows={sortedRows} rowKey={(r) => r.Id} noRowNumbers mobileCardRenderer={renderMobileCard}
               loading={isLoading} fetching={isFetching} error={error ? translateError((error as Error).message) : null} onRetry={() => refetch()}
-              sort={{ key: "", dir: "desc" }} onSort={() => {}} onRowClick={(r) => setIdParam(String(r.Id))}
+              sort={sort} onSort={toggleSort} onRowClick={(r) => setIdParam(String(r.Id))}
               empty={search ? "No unit change matches this search." : "No unit changes here."}
               page={page} pageSize={pageSize} total={data?.total ?? 0} onPage={setPage} onPageSize={(n) => { setPageSize(n); setPage(1); }} />
           </div>

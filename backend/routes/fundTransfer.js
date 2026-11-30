@@ -830,11 +830,16 @@ router.put("/:id/reject", authenticateToken, async (req, res) => {
     // A CRM re-booking transfer waiting on this fund transfer is off too —
     // release it, so the held credit it reserved can be refunded or moved again.
     if (result?.newStatus === "Rejected") {
+      const rejectMsg = `Fund transfer rejected${req.body?.note ? `: ${String(req.body.note).slice(0, 300)}` : ""} — the held credit is free again`;
       await getPool().request().input("ft", sql.Int, id)
-        .input("n", sql.NVarChar(500), `Fund transfer rejected${req.body?.note ? `: ${String(req.body.note).slice(0, 300)}` : ""} — the held credit is free again`)
+        .input("n", sql.NVarChar(500), rejectMsg)
         .query(`UPDATE dbo.CrmRebookingTransfer SET Status = 'Rejected', Notes = CONCAT(ISNULL(Notes + CHAR(10), ''), @n), UpdatedAt = SYSDATETIME()
-                WHERE FundTransferId = @ft AND Status = 'PendingTransfer'`);
-      await bumpCacheVersion("crm-refunds");
+                WHERE FundTransferId = @ft AND Status = 'PendingTransfer';
+                UPDATE pcr SET Note = LEFT(@n, 500), UpdatedAt = SYSDATETIME()
+                FROM dbo.CrmPropertyChangeRequest pcr
+                JOIN dbo.CrmRebookingTransfer rt ON rt.TargetApplicationId = pcr.TargetApplicationId AND rt.FromBookingId = pcr.SourceBookingId
+                WHERE rt.FundTransferId = @ft AND pcr.Status = 'MovingMoney';`);
+      await bumpCacheVersion("crm-refunds", "crm-bookings");
     }
     await bumpCacheVersion("fund-transfer");
     res.json({ message: "Fund Transfer rejected", ...result });
