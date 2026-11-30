@@ -12,12 +12,12 @@ import { translateError } from "@/lib/translateError";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { downloadAuthFile } from "@/components/crm/AuthFilePreview";
 import { useAuth } from "@/contexts/AuthContext";
-import { MoreHorizontal, Building2, IndianRupee, Paperclip, FileText, Upload, Download, Eye, Trash2, Wallet, Car, ShieldAlert, Check, CreditCard, ClipboardCheck, ArrowLeft, ArrowRight, KeyRound, ShieldCheck, AlertTriangle, RefreshCw, Mail, Phone, User, CalendarCheck, Lock, Clock, Hourglass, X, Repeat } from "lucide-react";
+import { MoreHorizontal, Building2, IndianRupee, Paperclip, FileText, Upload, Download, Eye, Trash2, Wallet, Car, ShieldAlert, Check, CreditCard, ClipboardCheck, ArrowLeft, ArrowRight, KeyRound, ShieldCheck, AlertTriangle, RefreshCw, Lock, Clock, Hourglass, X, Repeat } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { financialFigures, fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { GridStatusPill } from "@/components/crm/CrmDataTable";
-import { BAND_DOT, BAND_KEY, MoneyBand, asName } from "./payments/parts";
+import { BAND_DOT, MoneyBand, asName } from "./payments/parts";
 import { fmtShort } from "./payments/config";
 import { cn } from "@/lib/utils";
 import { BookingLifecycleBar } from "@/components/crm/BookingLifecycleBar";
@@ -75,6 +75,18 @@ const CHECK_STATE_LABEL: Record<string, string> = { Pending: "To verify", Checke
 
 const fmt = (n: number | null | undefined) =>
   n != null ? `₹${Number(n).toLocaleString("en-IN")}` : "—";
+
+/** A value that is read here, not typed: label over the value on a hairline, "—" when nothing is on file. */
+function ReadField({ label, value, strong }: { label: string; value: React.ReactNode; strong?: boolean }) {
+  const empty = value == null || value === "";
+  return (
+    <div className="min-w-0 border-b border-border/70 pb-1.5">
+      <dt className="text-[0.6875rem] font-medium text-muted-foreground">{label}</dt>
+      <dd className={cn("mt-0.5 text-sm truncate", empty ? "text-muted-foreground" : strong ? "font-semibold text-foreground" : "font-medium text-foreground")}
+        title={typeof value === "string" ? value : undefined}>{empty ? "—" : value}</dd>
+    </div>
+  );
+}
 
 async function fetchDetail(id: number): Promise<any> {
   const r = await fetchWithAuth(`${API}/${id}`);
@@ -839,6 +851,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   // milestone, not whichever row a plain `.find` happens to hit first.
   const milestoneList = (data?.milestones || []) as any[];
   const firstMilestone = milestoneList.find((m: any) => Number(m.MilestoneNo) === 1 && !m.ParkingAllotmentId && !m.ExtraChargeId);
+  // Parking and extra charges change only until the sale deed is registered (the server refuses after that).
+  const canChangeCharges = canEdit && booking?.DeedStatus !== "Registered";
   const bookingAmountDue = Number(firstMilestone?.AmountDue || booking?.BookingAmount || 0);
   const bookingAmountPaid = Number(firstMilestone?.AmountPaid || booking?.BookingAmountPaid || 0);
   // The On Account balance is real money received but not yet swept onto a
@@ -1142,10 +1156,20 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   // (checkBookingApprovalReadiness / submitForApproval) actually reads.
   const renderTabChecklist = (t: Tab) => {
     const keys = Object.keys(CHECKLIST_TAB).filter((k) => CHECKLIST_TAB[k] === t);
-    const rows = keys.map(renderChecklistItem).filter(Boolean);
-    return rows.length ? <div className="space-y-2">{rows}</div> : null;
+    const rows = keys.map((k) => renderChecklistItem(k, keys.length === 1)).filter(Boolean);
+    if (!rows.length) return null;
+    if (rows.length === 1 && keys.length === 1) return rows[0];
+    // Several checks on one tab: the Data Review heading once, over them all.
+    return (
+      <div className="space-y-2">
+        <p className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+          <ClipboardCheck size={11} /> Data Review — {canVerify ? "tick when correct, flag if something is wrong" : "a data verifier ticks this"}
+        </p>
+        {rows}
+      </div>
+    );
   };
-  const renderChecklistItem = (itemKey: string) => {
+  const renderChecklistItem = (itemKey: string, withHeading = true) => {
     const it = checklistItems.find((c: any) => c.ItemKey === itemKey);
     // One verify box per tab at a time: Data Review boxes only while the
     // booking is in Data Review; after that the tab shows the Welcome Call
@@ -1158,9 +1182,9 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
         it.CheckStatus === "Checked" ? "border-emerald-500/30 bg-emerald-500/5"
         : it.CheckStatus === "NeedsRecheck" ? "border-destructive/50 bg-destructive/5" : "border-primary/40 bg-primary/5"
       }`}>
-        <p className="text-xs font-medium text-muted-foreground mb-1.5 flex items-center gap-1">
+        {withHeading && <p className="text-xs font-medium text-muted-foreground mb-1.5 flex items-center gap-1">
           <ClipboardCheck size={11} /> Data Review — {canVerify ? "tick when correct, flag if something is wrong" : "a data verifier ticks this"}
-        </p>
+        </p>}
         <div className="flex items-start gap-2">
           <button
             type="button"
@@ -1238,7 +1262,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   return (<>
     {unitChangeOpen && booking && <ChangeUnitDialog booking={booking} onClose={() => setUnitChangeOpen(false)} />}
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent ref={detailScrollRef} className="max-w-6xl max-h-[92vh] overflow-y-auto thin-scroll rounded-xl p-5 gap-4">
+      {/* A steady height, so switching tabs doesn't move the dialog up and down. */}
+      <DialogContent ref={detailScrollRef} className="w-[96vw] max-w-[1440px] h-[92vh] overflow-y-auto thin-scroll rounded-xl p-4 sm:p-6 gap-4 content-start">
         {/* The band below carries the visible title; the dialog keeps one for screen readers. */}
         <DialogHeader className="sr-only">
           <DialogTitle>{booking ? `Booking ${booking.BookingNo}` : "Booking"}</DialogTitle>
@@ -1261,7 +1286,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
               const mrReceived = (moneyReceipts as any[]).filter((r: any) => r.Status !== "Bounced").reduce((s: number, r: any) => s + Number(r.Amount || 0), 0);
               const approvedOnAcc = Number(onAccountData?.availableBalance || 0);
               const pendingReceipts = Math.max(0, mrReceived - totalCleared - approvedOnAcc);
-              const { onAccount, outstanding, clearedPct, onAccPct } = financialFigures({ grandTotal, cleared: totalCleared, pendingReceipts, approvedOnAccount: approvedOnAcc });
+              const { onAccount, outstanding, clearedPct, onAccPct, excess, pendingSettle } = financialFigures({ grandTotal, cleared: totalCleared, pendingReceipts, approvedOnAccount: approvedOnAcc });
               const paymentTotalsLoading = onAccountLoading || moneyReceiptsLoading;
               const paymentTotalsError = onAccountError || moneyReceiptsError;
               const paymentTotalsState = paymentTotalsError ? "Unavailable" : paymentTotalsLoading ? "Checking…" : null;
@@ -1271,20 +1296,28 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                 <MoneyBand eyebrow={`Booking · ${booking.BookingNo}`}
                   title={<span className="capitalize"><ApplicantNames name={asName(booking.ApplicantName)}
                     coApplicants={coApplicantsOf(coNames, { bookingId: booking.Id, applicationId: booking.ApplicationId }, booking.ApplicantName).map(asName)} /></span>}
-                  status={<GridStatusPill status={booking.Status} />}
-                  sub={[booking.ProjectName, [booking.UnitNo, booking.BlockName].filter(Boolean).join(" / ")].filter(Boolean).join(" · ") || undefined}
-                  actions={<>
-                    {booking.Status !== 'Cancelled' && booking.DeedStatus === 'Registered' && (
-                      <span className="inline-flex items-center h-9 px-3 rounded-md border border-white/25 text-xs text-slate-200" title="Sale deed is Registered — title has legally transferred; standard cancellation is not applicable">
-                        Deed Registered — cancellation not applicable
+                  status={<>
+                    <GridStatusPill status={booking.Status} />
+                    {overdueCount > 0 && (
+                      <span className="inline-flex items-center gap-1 h-5 px-2 rounded-full border border-destructive/30 bg-destructive/10 text-[0.6875rem] font-semibold text-destructive">
+                        <AlertTriangle size={11} /> {overdueCount} milestone{overdueCount > 1 ? "s" : ""} overdue
                       </span>
                     )}
+                    {booking.Status !== "Cancelled" && booking.DeedStatus === "Registered" && (
+                      <span className="inline-flex items-center gap-1 h-5 px-2 rounded-full border border-border bg-muted/60 text-[0.6875rem] font-medium text-muted-foreground"
+                        title="Sale deed is Registered — title has legally transferred; standard cancellation is not applicable">
+                        <Lock size={10} /> Deed Registered — cancellation not applicable
+                      </span>
+                    )}
+                  </>}
+                  sub={[booking.ProjectName, [booking.UnitNo, booking.BlockName].filter(Boolean).join(" / ")].filter(Boolean).join(" · ") || undefined}
+                  actions={<>
                     {/* Offered only to those who may raise a cancellation (the server checks the same right).
                         Kept in a menu: a red button beside the title read as the page's main action. */}
                     {canCancel && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <button className={cn(BAND_KEY, "w-9 !px-0")} title="More actions" aria-label="More actions"><MoreHorizontal size={15} /></button>
+                          <button className={cn(GRID_KEY, "h-9 w-9 text-foreground")} title="More actions" aria-label="More actions"><MoreHorizontal size={15} /></button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-56">
                           <DropdownMenuItem onClick={() => { onClose(); navigate(`/crm/cancellations?bookingId=${bookingId}`); }} className="gap-2 text-destructive focus:text-destructive">
@@ -1299,11 +1332,11 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                       </DropdownMenu>
                     )}
                   </>}
-                  lead={fmtRupees(grandTotal)} leadNote="Grand total"
+                  compact lead={fmtRupees(grandTotal)} leadNote="Grand total"
                   bar={paymentTotalsState ? (
-                    <span role="status" className="block h-2.5 text-[0.6875rem] leading-3 text-slate-300">Payment totals {paymentTotalsState.toLowerCase()}</span>
+                    <span role="status" className="block h-1.5 text-[0.6875rem] leading-3 text-muted-foreground">Payment totals {paymentTotalsState.toLowerCase()}</span>
                   ) : (
-                    <span className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/15" role="img"
+                    <span className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted" role="img"
                       aria-label={`${fmtRupees(totalCleared)} cleared, ${fmtRupees(onAccount)} on account, ${fmtRupees(outstanding)} still due`}>
                       <span className={cn("h-full", BAND_DOT.collected)} style={{ width: `${clearedPct}%` }} title={`${fmtRupees(totalCleared)} cleared`} />
                       <span className={cn("h-full", BAND_DOT.finance)} style={{ width: `${onAccPct}%` }} title={`${fmtRupees(onAccount)} on account`} />
@@ -1313,14 +1346,31 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     { label: "Cleared", dot: BAND_DOT.collected, value: fmtShort(totalCleared), exact: fmtRupees(totalCleared), note: "Applied to milestones" },
                     { label: "On account", dot: BAND_DOT.finance, value: paymentTotalsState || (onAccount > 0 ? fmtShort(onAccount) : "—"), exact: paymentTotalsState || fmtRupees(onAccount),
                       note: paymentTotalsState || (onAccount > 0
-                        ? [pendingReceipts > 0 ? `${fmtRupees(pendingReceipts)} received, not yet settled` : null, approvedOnAcc > 0 ? `${fmtRupees(approvedOnAcc)} deposit, unapplied` : null].filter(Boolean).join(" · ")
+                        ? [pendingSettle > 0 ? `${fmtRupees(pendingSettle)} received, not yet settled` : null, approvedOnAcc > 0 ? `${fmtRupees(approvedOnAcc)} deposit, unapplied` : null].filter(Boolean).join(" · ")
                         : "Nothing held") },
                     { label: "Outstanding", dot: BAND_DOT.notDue, value: paymentTotalsState || (outstanding > 0 ? fmtShort(outstanding) : "Fully collected"), exact: paymentTotalsState || fmtRupees(outstanding),
                       note: paymentTotalsState || (outstanding > 0 ? "Not yet received" : "Nothing due"), alert: overdueCount > 0 },
+                    ...(!paymentTotalsState && excess > 0 ? [{ label: "Excess paid", dot: BAND_DOT.overdue, value: fmtShort(excess), exact: fmtRupees(excess),
+                      note: "Paid over the price — refund or adjust", alert: true }] : []),
                   ]}
-                  footer={overdueCount > 0
-                    ? <span className="flex items-center gap-1.5 text-rose-300 font-medium"><AlertTriangle size={13} /> {overdueCount} milestone{overdueCount > 1 ? "s" : ""} overdue</span>
-                    : undefined} />
+                  footer={<>
+                    <BookingLifecycleBar embedded bookingId={booking.Id} stage={`${currentStage}:${booking.Status}`} />
+                    {currentStage === "Review" && !closed && checklistItems.length > 0 && (
+                      <div className="px-4 sm:px-5 py-3 text-xs space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium flex items-center gap-1.5"><ClipboardCheck size={13} className="text-foreground" /> Data Review — {checkedCount} of {checklistItems.length} verified</span>
+                          {pendingStepMessage ? (
+                            <button onClick={() => setTab(pendingStepMessage.tab)} className="text-primary hover:underline text-left">{pendingStepMessage.text}</button>
+                          ) : (
+                            <span className="font-medium flex items-center gap-1"><Check size={12} /> All verified — ready for Verify &amp; Send for Approval</span>
+                          )}
+                        </div>
+                        <div className="h-1.5 rounded-full bg-muted overflow-hidden" role="progressbar" aria-valuenow={checkedCount} aria-valuemax={checklistItems.length}>
+                          <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${checklistItems.length ? (checkedCount / checklistItems.length) * 100 : 0}%` }} />
+                        </div>
+                      </div>
+                    )}
+                  </>} />
               );
             })()}
             {/* The current stage is on the Journey bar's "Now" line below; only
@@ -1385,40 +1435,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
             <PropertyCard bookingId={booking.Id} />
 
             {/* ── Booking Lifecycle Stepper ── */}
-            <BookingLifecycleBar bookingId={booking.Id} stage={`${currentStage}:${booking.Status}`} />
 
 
-            {/* 2-step required flow (Unit & Value, Payment Plan — both are
-                Data Review checklist items) plus a 3rd, INFORMATIONAL-ONLY
-                Money Receipt status chip. Money Receipt does not gate
-                the Verify/L1/L2 approval flow — that's the whole point of the
-                decoupled design — but it was invisible from this header
-                before, so staff had no way to tell it existed without
-                clicking into the Payment & Invoice tab. This chip answers
-                "where is the payment record" directly from the summary. */}
-            {booking.Status !== CrmStatus.APPROVED && !closed && (() => {
-              const latestReceipt = (moneyReceipts as any[])[0];
-              const mrStatus: string = moneyReceiptsError
-                ? "Could not verify"
-                : latestReceipt?.Status || (currentStage !== "Review" ? "Not created yet" : "Available once submitted for approval");
-              const mrChipClass = latestReceipt?.Status === CrmStatus.APPROVED
-                ? "text-foreground bg-card"
-                : latestReceipt?.Status === "Bounced"
-                ? "text-destructive bg-destructive/5"
-                : latestReceipt?.Status === CrmStatus.PENDING
-                ? "text-foreground bg-card"
-                : "text-muted-foreground bg-muted/40";
-              return (
-                <div className="flex items-center gap-1.5 px-1 py-2 text-xs overflow-x-auto scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  <button onClick={() => setTab("Payment & Invoice")}
-                    title="Not required to book — informational only"
-                    className={`flex items-center gap-1 h-7 px-2.5 rounded-full border border-border font-medium shrink-0 ${mrChipClass}`}>
-                    {latestReceipt?.Status === CrmStatus.APPROVED && <Check size={11} />} Money Receipt: {mrStatus}
-                  </button>
-                  <span className="shrink-0 whitespace-nowrap text-muted-foreground">(for information — not needed to send for approval)</span>
-                </div>
-              );
-            })()}
 
             {currentStage === "Review" && checklistError && (
               <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
@@ -1432,27 +1450,13 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                 the specific tab/card whose data they verify (see
                 renderChecklistItem calls below), not dumped here as one
                 block. */}
-            {currentStage === "Review" && !closed && checklistItems.length > 0 && (
-              <div className="rounded-lg border border-border bg-card px-4 py-3 text-xs space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium flex items-center gap-1.5"><ClipboardCheck size={13} className="text-foreground" /> Data Review — {checkedCount} of {checklistItems.length} verified</span>
-                  {pendingStepMessage ? (
-                    <button onClick={() => setTab(pendingStepMessage.tab)} className="text-primary hover:underline text-left">{pendingStepMessage.text}</button>
-                  ) : (
-                    <span className="font-medium flex items-center gap-1"><Check size={12} /> All verified — ready for Verify &amp; Send for Approval</span>
-                  )}
-                </div>
-                <div className="h-1.5 rounded-full bg-muted overflow-hidden" role="progressbar" aria-valuenow={checkedCount} aria-valuemax={checklistItems.length}>
-                  <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${checklistItems.length ? (checkedCount / checklistItems.length) * 100 : 0}%` }} />
-                </div>
-              </div>
-            )}
 
             {/* Wraps onto a second line instead of scrolling — simpler and
                 more robust than a custom horizontal scroller (which kept
                 clipping against the dialog's own bounds), and there's
                 always room to wrap inside the dialog's max width. */}
-            <div className="flex flex-wrap items-end gap-x-1 border-b border-border" role="tablist" aria-label="Booking sections">
+            {/* Pinned while the tab scrolls, so another section is always one click away. */}
+            <div className="sticky -top-4 sm:-top-6 z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 flex flex-nowrap sm:flex-wrap overflow-x-auto sm:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden items-end gap-x-1 border-b border-border" role="tablist" aria-label="Booking sections">
               {TABS.map((t) => (
                 <button key={t} id={`crm-booking-tab-${TABS.indexOf(t)}`} type="button" role="tab" aria-selected={tab === t}
                   aria-controls="crm-booking-tabpanel" tabIndex={tab === t ? 0 : -1} onClick={() => setTab(t)}
@@ -1487,32 +1491,17 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
             <div id="crm-booking-tabpanel" role="tabpanel" aria-labelledby={`crm-booking-tab-${TABS.indexOf(tab)}`} tabIndex={0}>
             {tab === "Booking" && (
               <div className="space-y-4 pt-2">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground block mb-1">Application</label>
-                    <div className="text-sm font-medium text-foreground px-3 py-2 rounded-md bg-muted/50">{booking.ApplicationNo}</div>
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground block mb-1">Company</label>
-                    <div className="text-sm font-medium text-foreground px-3 py-2 rounded-md bg-muted/50">{booking.CompanyName || "—"}</div>
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground block mb-1">Project</label>
-                    <div className="text-sm font-medium text-foreground px-3 py-2 rounded-md bg-muted/50">{booking.ProjectName || "—"}</div>
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground block mb-1">{isPlotSale ? "Plots / Block" : "Unit / Block"}</label>
-                    <div className="text-sm font-medium text-foreground px-3 py-2 rounded-md bg-muted/50">{[booking.UnitNo, booking.BlockName].filter(Boolean).join(" / ") || "—"}</div>
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground block mb-1">Rate / sqft</label>
-                    <div className="text-sm font-medium text-foreground px-3 py-2 rounded-md bg-muted/50">{fmt(booking.RatePerSqFt)}</div>
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground block mb-1">Grand Total</label>
-                    <div className="text-sm font-medium text-foreground px-3 py-2 rounded-md bg-muted/50 font-semibold">{fmt(grandTotal)}</div>
-                  </div>
-                </div>
+                <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-3">
+                  <ReadField label="Application" value={booking.ApplicationNo} />
+                  <ReadField label="Company" value={booking.CompanyName} />
+                  {/* Project and unit are on the band above; here only while Data Review checks them on this tab. */}
+                  {currentStage === "Review" && <>
+                    <ReadField label="Project" value={booking.ProjectName} />
+                    <ReadField label={isPlotSale ? "Plots / Block" : "Unit / Block"} value={[booking.UnitNo, booking.BlockName].filter(Boolean).join(" / ")} />
+                  </>}
+                  {/* A flat or villa shows its rate with its areas below; a plot sale has no area row. */}
+                  {isPlotSale && <ReadField label="Rate / sqft" value={booking.RatePerSqFt != null ? fmt(booking.RatePerSqFt) : null} />}
+                </dl>
                 {isPlotSale ? (
                   <div className="border border-border/60 overflow-x-auto rounded-lg">
                     <table className="w-full text-xs">
@@ -1546,46 +1535,23 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     </table>
                   </div>
                 ) : (
-                <div className="grid grid-cols-2 md:grid-cols-6 gap-2 border border-border/60 bg-muted/20 p-2 text-xs rounded-lg">
-                  <div>
-                    <span className="text-xs font-medium text-muted-foreground block">Carpet</span>
-                    <span className="font-medium">{booking.CarpetAreaSqFt != null ? `${Number(booking.CarpetAreaSqFt).toLocaleString("en-IN")} sqft` : "—"}</span>
-                  </div>
-                  <div>
-                    <span className="text-xs font-medium text-muted-foreground block">Built-up</span>
-                    <span className="font-medium">{booking.BuiltUpAreaSqFt != null ? `${Number(booking.BuiltUpAreaSqFt).toLocaleString("en-IN")} sqft` : "—"}</span>
-                  </div>
-                  <div>
-                    <span className="text-xs font-medium text-muted-foreground block">Saleable</span>
-                    <span className="font-medium">{booking.AreaSqFt != null ? `${Number(booking.AreaSqFt).toLocaleString("en-IN")} sqft` : "—"}</span>
-                  </div>
-                  <div>
-                    <span className="text-xs font-medium text-muted-foreground block">Super Built-up</span>
-                    <span className="font-medium">{booking.SuperBuiltUpAreaSqFt != null ? `${Number(booking.SuperBuiltUpAreaSqFt).toLocaleString("en-IN")} sqft` : "—"}</span>
-                  </div>
-                  <div>
-                    <span className="text-xs font-medium text-muted-foreground block">Open Terrace</span>
-                    <span className="font-medium">{booking.OpenTerraceAreaSqFt != null ? `${Number(booking.OpenTerraceAreaSqFt).toLocaleString("en-IN")} sqft` : "—"}</span>
-                  </div>
-                  <div>
-                    <span className="text-xs font-medium text-muted-foreground block">Inclusive Rate</span>
-                    <span className="font-medium">{booking.RatePerSqFt != null ? `₹${Number(booking.RatePerSqFt).toLocaleString("en-IN")}/sqft` : "—"}</span>
-                  </div>
-                  {/* What an approver needs to judge the price: the unit's list
-                      rate, how far below it this offer is, and whether a typed
-                      total has drifted from rate x area. */}
+                <dl className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-x-6 gap-y-3">
+                  <ReadField label="Carpet" value={booking.CarpetAreaSqFt != null ? `${Number(booking.CarpetAreaSqFt).toLocaleString("en-IN")} sqft` : null} />
+                  <ReadField label="Built-up" value={booking.BuiltUpAreaSqFt != null ? `${Number(booking.BuiltUpAreaSqFt).toLocaleString("en-IN")} sqft` : null} />
+                  <ReadField label="Saleable" value={booking.AreaSqFt != null ? `${Number(booking.AreaSqFt).toLocaleString("en-IN")} sqft` : null} />
+                  <ReadField label="Super Built-up" value={booking.SuperBuiltUpAreaSqFt != null ? `${Number(booking.SuperBuiltUpAreaSqFt).toLocaleString("en-IN")} sqft` : null} />
+                  <ReadField label="Open Terrace" value={booking.OpenTerraceAreaSqFt != null ? `${Number(booking.OpenTerraceAreaSqFt).toLocaleString("en-IN")} sqft` : null} />
+                  <ReadField label="Inclusive Rate" strong value={booking.RatePerSqFt != null ? `₹${Number(booking.RatePerSqFt).toLocaleString("en-IN")}/sqft` : null} />
+                  {/* What an approver needs to judge the price: the unit's list rate and how far below it this offer is. */}
                   {booking.ListRatePerSqFt != null && (
-                    <div>
-                      <span className="text-xs font-medium text-muted-foreground block">List Rate</span>
-                      <span className="font-medium">₹{Number(booking.ListRatePerSqFt).toLocaleString("en-IN")}/sqft</span>
+                    <ReadField label="List Rate" value={<>₹{Number(booking.ListRatePerSqFt).toLocaleString("en-IN")}/sqft
                       {booking.DiscountPercent != null && Number(booking.DiscountPercent) !== 0 && (
-                        <span className={`ml-1.5 text-[0.6875rem] font-semibold ${Number(booking.DiscountPercent) > 0 ? "text-foreground" : "text-foreground"}`}>
+                        <span className="ml-1.5 text-[0.6875rem] font-semibold">
                           {Number(booking.DiscountPercent) > 0 ? `${Number(booking.DiscountPercent)}% below list` : `${Math.abs(Number(booking.DiscountPercent))}% above list`}
                         </span>
-                      )}
-                    </div>
+                      )}</>} />
                   )}
-                </div>
+                </dl>
                 )}
                 {!isPlotSale && booking.TotalValue != null && booking.TotalDiffersFromRate && (
                   <p className="text-[0.6875rem] text-foreground">
@@ -1600,7 +1566,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     always 18%. The only way to change a rate is editing the
                     HSN Master row itself (9954AFH/9954OTH/9954EXW). */}
                 {isPlotSale ? (
-                <div className="border border-border p-3 space-y-1.5 text-xs rounded-lg">
+                <div className="border border-border p-3 space-y-1.5 text-xs rounded-lg max-w-2xl tabular-nums">
                   <p className="text-sm font-medium">Price</p>
                   <div className="flex items-center gap-1.5 text-foreground bg-card border border-border px-2.5 py-1.5 rounded-md">
                     <Check size={12} className="shrink-0" />
@@ -1628,7 +1594,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                   </div>
                 </div>
                 ) : (
-                <div className="border border-border p-3 space-y-1.5 text-xs rounded-lg">
+                <div className="border border-border p-3 space-y-1.5 text-xs rounded-lg max-w-2xl tabular-nums">
                   <div className="flex items-center justify-between">
                     <p className="text-sm font-medium">GST</p>
                     {booking.HsnCode && <span className="text-[0.6875rem] font-heading tabular-nums text-muted-foreground">{booking.HsnCode} · {booking.UnitParkingGstRate != null ? `${booking.UnitParkingGstRate}%` : "—"}</span>}
@@ -1768,9 +1734,14 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     <button type="button" onClick={() => refetchInvoices()} className="ml-2 font-semibold underline underline-offset-2">Try again</button>
                   </div>
                 )}
-                <div className="border border-border p-4 space-y-2 rounded-lg">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5"><ClipboardCheck size={15} className="text-foreground" /> {isPlotSale ? "Payment Schedule" : "Payment Plan"}</h3>
+                <div className="border border-border px-4 py-3 space-y-2 rounded-lg">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">
+                      <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5 shrink-0"><ClipboardCheck size={15} className="text-foreground" /> {isPlotSale ? "Payment Schedule" : "Payment Plan"}</h3>
+                      {!planEditOpen && <span className="text-sm text-foreground min-w-0">{isPlotSale
+                        ? "No payment plan — a plot sale is paid as the Booking Amount, then the balance"
+                        : (booking.PaymentPlanName || "No plan set — 7-stage default schedule")}</span>}
+                    </div>
                     {!isPlotSale && !planEditOpen && canEdit && booking.Status !== CrmStatus.APPROVED && (
                       <button onClick={() => { setPlanEditOpen(true); setPlanEditValue(booking.PaymentPlanId != null ? String(booking.PaymentPlanId) : ""); }}
                         className="text-xs text-foreground hover:underline shrink-0">
@@ -1799,64 +1770,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                         </button>
                       </div>
                     </div>
-                  ) : (
-                    <div className=" bg-muted/30 px-2.5 py-2">
-                      <span className="text-sm text-foreground">{isPlotSale
-                        ? "No payment plan — a plot sale is paid as the Booking Amount, then the balance"
-                        : (booking.PaymentPlanName || "No plan set — 7-stage default schedule")}</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Where the Grand Total actually comes from — base Unit
-                    Value plus whatever Parking/Extra Charges have been
-                    added on the Parking & Extra Charges tab. Pulled straight
-                    from the CrmBooking row's own TotalValue/ParkingTotal/
-                    ExtraChargesTotal/GrandTotal columns (GrandTotal is kept
-                    in sync with these server-side on every update — see
-                    crmBookings.js), so this can never drift from what the
-                    Book action itself is checking. */}
-                <div className="border border-border p-4 space-y-2 rounded-lg">
-                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5"><IndianRupee size={15} className="text-foreground" /> Total Price Breakdown</h3>
-                  {isPlotSale ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-sm">
-                    <div className=" bg-muted/30 px-2.5 py-2">
-                      <div className="text-xs text-muted-foreground mb-0.5">Land Value (no GST)</div>
-                      <div className="font-medium">{fmt(booking.TotalValue)}</div>
-                    </div>
-                    <div className=" bg-muted/30 px-2.5 py-2">
-                      <div className="text-xs text-muted-foreground mb-0.5">Extra incl. GST</div>
-                      <div className="font-medium">{fmt(booking.ExtraChargesTotal)}</div>
-                    </div>
-                    <div className=" bg-foreground/5 px-2.5 py-2">
-                      <div className="text-xs text-muted-foreground mb-0.5">Grand Total</div>
-                      <div className="font-semibold text-foreground">{fmt(grandTotal)}</div>
-                    </div>
-                  </div>
-                  ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-sm">
-                    <div className=" bg-muted/30 px-2.5 py-2">
-                      <div className="text-xs text-muted-foreground mb-0.5">Unit Base</div>
-                      <div className="font-medium">{fmt(booking.TotalValue)}</div>
-                    </div>
-                    <div className=" bg-muted/30 px-2.5 py-2">
-                      <div className="text-xs text-muted-foreground mb-0.5">Unit GST</div>
-                      <div className="font-medium">{fmt(booking.UnitGstAmount)}</div>
-                    </div>
-                    <div className=" bg-muted/30 px-2.5 py-2">
-                      <div className="text-xs text-muted-foreground mb-0.5">Parking incl. GST</div>
-                      <div className="font-medium">{fmt(booking.ParkingTotal)}</div>
-                    </div>
-                    <div className=" bg-muted/30 px-2.5 py-2">
-                      <div className="text-xs text-muted-foreground mb-0.5">Extra incl. GST</div>
-                      <div className="font-medium">{fmt(booking.ExtraChargesTotal)}</div>
-                    </div>
-                    <div className=" bg-foreground/5 px-2.5 py-2">
-                      <div className="text-xs text-muted-foreground mb-0.5">Grand Total</div>
-                      <div className="font-semibold text-foreground">{fmt(grandTotal)}</div>
-                    </div>
-                  </div>
-                  )}
+                  ) : null}
                 </div>
 
                 {/* Full payment breakdown across every milestone category —
@@ -1903,12 +1817,19 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                           <td className="px-2.5 py-1.5 text-right text-xs text-muted-foreground">{m.Percent != null ? `${m.Percent}%` : "—"}</td>
                           <td className="px-2.5 py-1.5 text-right font-medium">
                             {fmt(due)}{m.Status === "Waived" && <span className="ml-1 text-[0.625rem] text-muted-foreground">(waived)</span>}
-                            {due > 0 && (
-                              <div className="text-[0.625rem] text-muted-foreground font-normal leading-tight mt-0.5">
-                                Prin {fmt(due / (1 + (m.ExtraChargeId ? 18 : Number(booking?.UnitParkingGstRate || 0)) / 100))}<br/>
-                                GST {fmt(due - (due / (1 + (m.ExtraChargeId ? 18 : Number(booking?.UnitParkingGstRate || 0)) / 100)))}
-                              </div>
-                            )}
+                            {(() => {
+                              // The GST this row carries: extra work at its rate only when the booking charges GST on it
+                              // (an exempt booking has none), the unit and parking at the booking's own rate.
+                              const rate = m.ExtraChargeId ? (Number(booking?.ExtraWorkGstAmount) > 0 ? 18 : 0) : Number(booking?.UnitParkingGstRate || 0);
+                              if (!(due > 0) || !(rate > 0)) return null;
+                              const prin = due / (1 + rate / 100);
+                              return (
+                                <div className="text-[0.625rem] text-muted-foreground font-normal leading-tight mt-0.5">
+                                  Prin {fmt(prin)}<br/>
+                                  GST {fmt(due - prin)}
+                                </div>
+                              );
+                            })()}
                           </td>
                           <td className="px-2.5 py-1.5 text-right text-foreground">
                             {fmt(paid)}
@@ -1980,9 +1901,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5"><IndianRupee size={15} className="text-foreground" /> Payment Breakdown</h3>
                         <span className="text-xs text-muted-foreground">
-                          {fmt(totalPaid)} collected · {fmt(totalDue)} due
-                          {waivedMilestones.length > 0 && <span className="text-muted-foreground"> · {fmt(totalWaived)} waived</span>}
-                          {mrOnAccount > 0 && <span className="text-foreground"> · {fmt(mrOnAccount)} on account</span>}
+                          {/* Collected and due are the band's Cleared and Grand total. */}
+                          {[waivedMilestones.length > 0 ? `${fmt(totalWaived)} waived` : null, mrOnAccount > 0 ? `${fmt(mrOnAccount)} on account` : null].filter(Boolean).join(" · ")}
                         </span>
                       </div>
                       <div className="overflow-x-auto thin-scroll">
@@ -2037,6 +1957,15 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                 {/* Read-only: refreshed whenever a payment, receipt or on-account change lands. */}
                 <BookingStatement bookingId={booking.Id}
                   refreshKey={`${milestoneList.map((m: any) => m.AmountPaid).join(",")}|${(moneyReceipts as any[]).map((r: any) => r.Status).join(",")}|${bookingOnAccountBalance}`} />
+                {/* Once milestone 1 is paid the card has nothing left to act on: one line. */}
+                {firstMilestone?.Status === CrmStatus.PAID && bookingAmountBalance <= 0 ? (
+                <div className="border border-border px-4 py-3 rounded-lg flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <span className="font-semibold text-foreground flex items-center gap-1.5"><CreditCard size={15} /> Booking Amount</span>
+                  <span className="font-semibold tabular-nums">{fmt(bookingAmountDue)}</span>
+                  <GridStatusPill status={CrmStatus.PAID} />
+                  {firstMilestone?.DueDate && <span className="text-xs text-muted-foreground tabular-nums">Due {new Date(firstMilestone.DueDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span>}
+                </div>
+                ) : (
                 <div className="border border-border p-4 space-y-2 rounded-lg">
                   <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5"><CreditCard size={15} className="text-foreground" /> Booking Amount</h3>
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
@@ -2179,6 +2108,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     </p>
                   )}
                 </div>
+                )}
 
                 {/* On-account deposits — money received in excess of what's
                     currently due (CrmOnAccountPayment), auto-parked and later
@@ -2194,10 +2124,19 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                       {(onAccountData.payments as any[]).map((p: any) => {
                         const inv = (invoices as any[]).find((i: any) => i.OnAccountPaymentId === p.Id)
                           || (p.InvoiceId ? { Id: p.InvoiceId, InvoiceNo: p.InvoiceNo, InvoiceType: "OnAccount", Amount: p.Amount, InvoiceDate: p.InvoiceDate, Status: p.InvoiceStatus, OnAccountPaymentId: p.Id } : null);
+                        // The money receipt for the same payment (one Finance-approved payment: its receipt and this deposit).
+                        const mr = p.SourceReceivedPaymentId != null ? (moneyReceipts as any[]).find((m: any) => m.ReceivedPaymentId === p.SourceReceivedPaymentId) : null;
                         return (
                           <div key={p.Id} className="flex items-center justify-between gap-2 border border-border px-3 py-2 text-xs rounded-md">
                             <div className="space-y-0.5">
                               <div className="font-medium">{p.ReceiptNo} — {fmt(p.Amount)}</div>
+                              {mr && (
+                                <div className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
+                                  <span>Money Receipt <span className="font-medium text-foreground">{mr.ReceiptNo}</span>{(mr.ChequeNo || mr.TransactionRef) ? ` · ${mr.PaymentMode === "Cheque" ? "Cheque No" : "Ref / UTR"} ${mr.ChequeNo || mr.TransactionRef}` : ""}</span>
+                                  <button data-row-view onClick={() => setPreviewReceipt(mr)} className="flex items-center gap-1 text-foreground hover:underline"><Eye size={11} /> View</button>
+                                  <button onClick={() => downloadPdf(`/api/crm/money-receipts/${mr.Id}/pdf`, `${mr.ReceiptNo}.pdf`)} className="flex items-center gap-1 text-foreground hover:underline"><Download size={11} /> Download</button>
+                                </div>
+                              )}
                               <div className="text-muted-foreground">
                                 {p.ReceivedDate ? new Date(p.ReceivedDate).toLocaleDateString("en-IN") : "—"} · {p.PaymentMode || "—"}
                               </div>
@@ -2334,41 +2273,6 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     ))}
                   </div>
                 )}
-
-                {/* Parking & extras summary — counts and totals only; collection
-                    progress is already shown in FinancialStatusBar at the top. */}
-                {(() => {
-                  const parkingCount = (parking as any[]).length;
-                  const extrasCount = (extras as any[]).length;
-                  const parkingAmt = (parking as any[]).reduce((s: number, p: any) => s + Number(p.TotalAmount || 0), 0);
-                  const extrasAmt = (extras as any[]).reduce((s: number, c: any) => s + Number(c.TotalAmount || 0), 0);
-                  if (parkingCount === 0 && extrasCount === 0) return null;
-                  return (
-                    <div className="flex flex-wrap gap-3">
-                      {parkingCount > 0 && (
-                        <div className="border border-border bg-muted/10 px-3 py-2 text-xs rounded-md">
-                          <span className="text-muted-foreground">Parking: </span>
-                          <span className="font-medium">{parkingCount} slot{parkingCount > 1 ? "s" : ""}</span>
-                          <span className="text-muted-foreground ml-1.5">({fmt(parkingAmt)})</span>
-                        </div>
-                      )}
-                      {extrasCount > 0 && (
-                        <div className="border border-border bg-muted/10 px-3 py-2 text-xs rounded-md">
-                          <span className="text-muted-foreground">Extra charges: </span>
-                          <span className="font-medium">{extrasCount} item{extrasCount > 1 ? "s" : ""}</span>
-                          <span className="text-muted-foreground ml-1.5">({fmt(extrasAmt)})</span>
-                        </div>
-                      )}
-                      {grandTotal > 0 && (
-                        <div className="border border-border bg-foreground/5 px-3 py-2 text-xs rounded-md">
-                          <span className="text-muted-foreground">Grand total: </span>
-                          <span className="font-semibold text-foreground">{fmt(grandTotal)}</span>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-
 
                 {/* Parking */}
                 {!isPlotSale && (
@@ -2525,7 +2429,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                               </div>
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
-                              {editingParkingId !== p.Id && canEdit ? (
+                              {editingParkingId !== p.Id && canChangeCharges ? (
                                 <>
                                   <button onClick={() => startEditParking(p)}
                                     className="px-2 py-1 text-xs border border-border text-muted-foreground hover:bg-muted rounded-md">
@@ -2669,7 +2573,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                                     Cancel
                                   </button>
                                 </>
-                              ) : canEdit ? (
+                              ) : canChangeCharges ? (
                                 <>
                                   <button onClick={() => startEditExtra(c)}
                                     className="px-2 py-1 text-xs border border-border text-muted-foreground hover:bg-muted rounded-md">
@@ -2753,6 +2657,15 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                   </div>
                 ) : (
                   <>
+                    {(booking.Status === CrmStatus.APPROVED || bankLocked) ? (
+                      <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3">
+                        {[
+                          ["BankName", "Bank Name"], ["BranchName", "Branch Name"], ["AccountNo", "Account Number"], ["IfscCode", "IFSC Code"],
+                          ["AccountHolderName", "Account Holder Name"], ["PanNo", "PAN (Permanent Account Number)"], ["AadhaarNo", "Aadhaar Number"],
+                          ["Occupation", "Occupation"], ["AnnualIncome", "Annual Income"],
+                        ].map(([k, label]) => <ReadField key={k} label={label} value={(bank as any)[k]} />)}
+                      </dl>
+                    ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {[
                         { key: "BankName", label: "Bank Name", type: "text" },
@@ -2774,6 +2687,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                         </div>
                       ))}
                     </div>
+                    )}
                     {booking.Status === CrmStatus.APPROVED && (
                       <p className="text-xs text-muted-foreground">Locked — this Booking is Approved. Bank/KYC details can no longer be edited here.</p>
                     )}
@@ -2857,68 +2771,14 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     </div>
 
                     {/* Detail rows */}
-                    <div className="divide-y divide-border/60">
-                      <div className="px-5 py-3 flex items-center justify-between gap-4">
-                        <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
-                          <Phone size={13} className="text-foreground shrink-0" />
-                          <span>Login Mobile</span>
-                        </div>
-                        <span className="text-xs font-medium text-foreground font-heading tabular-nums">{portalStatus.loginMobile || "No 10-digit mobile on file"}</span>
-                      </div>
-                      {portalStatus.email && (
-                        <div className="px-5 py-3 flex items-center justify-between gap-4">
-                          <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
-                            <Mail size={13} className="text-foreground shrink-0" />
-                            <span>Email</span>
-                          </div>
-                          <span className="text-xs font-medium text-foreground">{portalStatus.email}</span>
-                        </div>
-                      )}
-                      <div className="px-5 py-3 flex items-center justify-between gap-4">
-                        <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
-                          <KeyRound size={13} className="text-foreground shrink-0" />
-                          <span>Password Status</span>
-                        </div>
-                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-[0.625rem] font-semibold border rounded-md ${
-                          portalStatus.mustChangePassword
-                            ? "bg-card text-foreground border-foreground/30"
-                            : "bg-card text-foreground border-foreground/30"
-                        }`}>
-                          {portalStatus.mustChangePassword ? "First password" : "Own password"}
-                        </span>
-                      </div>
-                      <div className="px-5 py-3 flex items-center justify-between gap-4">
-                        <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
-                          <Clock size={13} className="text-foreground shrink-0" />
-                          <span>Last Signed In</span>
-                        </div>
-                        <span className="text-xs text-foreground">
-                          {portalStatus.lastLoginAt
-                            ? new Date(portalStatus.lastLoginAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
-                            : "Never"}
-                        </span>
-                      </div>
-                      {portalStatus.customerName && (
-                        <div className="px-5 py-3 flex items-center justify-between gap-4">
-                          <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
-                            <User size={13} className="text-foreground shrink-0" />
-                            <span>Account Holder</span>
-                          </div>
-                          <span className="text-xs font-medium text-foreground">{portalStatus.customerName}</span>
-                        </div>
-                      )}
-                      {portalStatus.portalCreatedAt && (
-                        <div className="px-5 py-3 flex items-center justify-between gap-4">
-                          <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
-                            <CalendarCheck size={13} className="text-foreground shrink-0" />
-                            <span>Provisioned</span>
-                          </div>
-                          <span className="text-xs text-foreground">
-                            {new Date(portalStatus.portalCreatedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
-                          </span>
-                        </div>
-                      )}
-                    </div>
+                    <dl className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-3 px-5 py-4">
+                      <ReadField label="Login Mobile" value={portalStatus.loginMobile || "No 10-digit mobile on file"} />
+                      {portalStatus.email && <ReadField label="Email" value={portalStatus.email} />}
+                      <ReadField label="Password Status" value={portalStatus.mustChangePassword ? "First password" : "Own password"} />
+                      <ReadField label="Last Signed In" value={portalStatus.lastLoginAt ? new Date(portalStatus.lastLoginAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "Never"} />
+                      {portalStatus.customerName && <ReadField label="Account Holder" value={portalStatus.customerName} />}
+                      {portalStatus.portalCreatedAt && <ReadField label="Provisioned" value={new Date(portalStatus.portalCreatedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} />}
+                    </dl>
 
                     {/* The first password, and a reset back to it */}
                     <div className="px-5 py-3 bg-muted/30 border-t border-border flex items-start gap-2.5 text-xs text-muted-foreground">
@@ -3019,7 +2879,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                               <td className="px-2.5 py-2">
                                 <div className="flex items-center gap-1.5">
                                   <Paperclip size={12} className="text-muted-foreground shrink-0" />
-                                  <span className="truncate max-w-[200px] sm:max-w-[300px]">{a.FileName}</span>
+                                  <span className="truncate max-w-[200px] sm:max-w-[420px]" title={a.FileName}>{a.FileName}</span>
                                   {a.Source === "application" && (
                                     <span className="shrink-0 text-[0.625rem] px-1.5 py-0.5 bg-primary/10 text-primary border border-primary/20 rounded-full">From Application</span>
                                   )}
@@ -3088,7 +2948,13 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     )}
                   </div>
 
-                  {(moneyReceipts as any[]).length === 0 ? (
+                  {(() => {
+                    const shownWithDeposit = new Set(((onAccountData?.payments || []) as any[]).map((p: any) => p.SourceReceivedPaymentId).filter((x: any) => x != null));
+                    const receiptsHere = (moneyReceipts as any[]).filter((m: any) => m.ReceivedPaymentId == null || !shownWithDeposit.has(m.ReceivedPaymentId));
+                    if ((moneyReceipts as any[]).length > 0 && receiptsHere.length === 0) {
+                      return <p className="text-xs text-muted-foreground">Each money receipt is shown with its payment under On-Account Payments.</p>;
+                    }
+                    return (moneyReceipts as any[]).length === 0 ? (
                     <div className="space-y-2">
                       <p className="text-xs text-muted-foreground">
                         {currentStage === "Review"
@@ -3115,7 +2981,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     </div>
                   ) : (
                     <div className="space-y-2">
-                      {(moneyReceipts as any[]).map((mr: any) => {
+                      {receiptsHere.map((mr: any) => {
                         const statusColor =
                           mr.Status === CrmStatus.APPROVED ? "text-foreground bg-card border-foreground/30"
                           : mr.Status === "Bounced" ? "text-destructive bg-destructive/5 border-destructive/40"
@@ -3168,7 +3034,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                         );
                       })}
                     </div>
-                  )}
+                  );
+                  })()}
                 </div>
 
                 <div className="flex items-center justify-between gap-2 pt-3">
@@ -3202,7 +3069,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                 -> "Approve", Director (L2, final) -> "Final Approve", then
                 "Approved & Booked" once Confirmed. No separate Close button
                 here either — the dialog's own "X" (top-right) covers that. */}
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-border mt-4">
+            {/* Pinned to the dialog's foot, so Previous / Next and the stage action are always in reach. */}
+            <div className="sticky -bottom-4 sm:-bottom-6 z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 mt-4 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 border-t border-border flex items-center justify-end gap-3">
               {isLastTab && !closed && !mandatoryReady && booking.Status !== CrmStatus.APPROVED && pendingStepMessage && (
                 <button onClick={() => setTab(pendingStepMessage.tab)}
                   className="flex-1 text-left text-xs text-foreground bg-card border border-border px-3 py-2 hover:bg-primary/10 rounded-md">

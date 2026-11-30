@@ -278,6 +278,7 @@ const BOOKING_SELECT = `
     CAST(CASE WHEN lastNoc.LastNocStatus = 'Issued' THEN 1 ELSE 0 END AS BIT) AS NocIssued,
     CAST(CASE WHEN ho.HandoverStatus = 'Completed' THEN 1 ELSE 0 END AS BIT) AS HandoverDone,
     CAST(CASE WHEN sd.DirectorApprovalStatus = '${CrmStatus.APPROVED}' THEN 1 ELSE 0 END AS BIT) AS SalesDeedDone,
+    sd.DeedStatus,
     CAST(CASE WHEN reg.RegistryStatus = 'Completed' THEN 1 ELSE 0 END AS BIT) AS RegistryDone,
     CAST(CASE WHEN mut.MutationStatus = 'Approved' THEN 1 ELSE 0 END AS BIT) AS MutationDone
   FROM dbo.CrmBooking b

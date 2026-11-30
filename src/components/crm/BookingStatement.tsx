@@ -52,10 +52,9 @@ export const BookingStatement: React.FC<{ bookingId: number; refreshKey?: string
         <p className="text-xs text-destructive">{(error as Error)?.message || "Could not load the statement"}</p>
       ) : (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+          {/* Price and Paid are the booking band's Grand total and Cleared, shown above. */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
             {[
-              { label: "Price", value: data.totals.price },
-              { label: "Paid", value: data.totals.paid },
               { label: "On account (unused)", value: data.totals.onAccount },
               { label: "Balance to pay", value: data.totals.balance, strong: true },
               { label: "Demanded, unpaid", value: data.totals.demandedOpen, warn: data.totals.demandedOpen > 0 },
@@ -71,7 +70,7 @@ export const BookingStatement: React.FC<{ bookingId: number; refreshKey?: string
           {data.entries.length === 0 ? (
             <p className="text-xs text-muted-foreground">No demand or payment recorded yet.</p>
           ) : (
-            <div className="overflow-x-auto max-h-80 overflow-y-auto border border-border rounded-lg">
+            <div className="overflow-x-auto border border-border rounded-lg">
               <table className="w-full text-xs">
                 <thead className="sticky top-0 bg-card">
                   <tr className="border-b border-border text-left">
