@@ -219,6 +219,11 @@ export const IntakeDialog: React.FC<{
   };
 
   const vcState = useVerificationChecklist(booking.BookingId, invalidateAll);
+  // When a past call is opened from the History view (isEditingCall), the
+  // right-side verification panel is view-only — edits must come from the
+  // Queue / Checklist board where the booking is in an active stage.
+  // We also honour the hard dossier lock (IsLocked=1 on the submission).
+  const checklistLocked = isEditingCall || vcState.locked;
 
   const exitEditMode = () => {
     if (editingCall) onCancelEdit?.();
@@ -643,7 +648,7 @@ export const IntakeDialog: React.FC<{
             {/* ── Unified Verification Status & Action Strip ── */}
             <VerificationBanner
               vc={vcState.vc}
-              locked={vcState.locked}
+              locked={checklistLocked}
               submitting={vcState.submitting}
               reopening={vcState.reopening}
               onSubmit={vcState.handleSubmit}
@@ -660,7 +665,12 @@ export const IntakeDialog: React.FC<{
                     <div className="min-w-0">
                       <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
                         <Phone size={14} className="text-primary shrink-0" />
-                        {isEditingCall ? "Edit call log" : "Log this call"}
+                        {isEditingCall ? (vcState.locked ? "View call log" : "Edit call log") : "Log this call"}
+                        {isEditingCall && vcState.locked && (
+                          <span className="inline-flex items-center gap-0.5 text-[0.6rem] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground border border-border ml-1">
+                            <Lock size={8} /> Locked
+                          </span>
+                        )}
                       </h3>
                       {isEditingCall && (
                         <p className="text-[0.6875rem] text-muted-foreground mt-0.5 truncate">
@@ -785,15 +795,18 @@ export const IntakeDialog: React.FC<{
                       <div className="flex flex-wrap gap-1.5">
                         {OUTCOMES.map((o) => {
                           const selected = form.Outcome === o;
+                          const callLocked = isEditingCall && vcState.locked;
                           return (
                             <button
                               key={o}
                               type="button"
-                              onClick={() => setForm((f) => ({ ...f, Outcome: o }))}
+                              onClick={() => { if (!callLocked) setForm((f) => ({ ...f, Outcome: o })); }}
+                              disabled={callLocked && !selected}
                               className={cn(
                                 selected ? KEY_INK : KEY_LINE,
                                 "h-8 px-2.5",
                                 !selected && "text-foreground",
+                                callLocked && "pointer-events-none opacity-70",
                               )}
                             >
                               {selected && <Check size={11} />}
@@ -863,6 +876,7 @@ export const IntakeDialog: React.FC<{
                           value={form.NextCallDate}
                           onChange={(e) => setForm((f) => ({ ...f, NextCallDate: e.target.value }))}
                           className={INP}
+                          disabled={isEditingCall && vcState.locked}
                         />
                       </div>
                       <div>
@@ -873,6 +887,7 @@ export const IntakeDialog: React.FC<{
                           value={form.PreferredAgreementDate}
                           onChange={(e) => setForm((f) => ({ ...f, PreferredAgreementDate: e.target.value }))}
                           className={INP}
+                          disabled={isEditingCall && vcState.locked}
                         />
                       </div>
                     </div>
@@ -886,7 +901,8 @@ export const IntakeDialog: React.FC<{
                         onChange={(e) => setForm((f) => ({ ...f, Notes: e.target.value }))}
                         rows={3}
                         placeholder="Key discussion points from this call…"
-                        className={TEXTAREA}
+                        readOnly={isEditingCall && vcState.locked}
+                        className={cn(TEXTAREA, isEditingCall && vcState.locked && "opacity-70 cursor-not-allowed")}
                       />
                     </div>
 
@@ -896,35 +912,41 @@ export const IntakeDialog: React.FC<{
                         <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                           <ListPlus size={12} /> Additional fields
                         </label>
-                        <button
-                          type="button"
-                          onClick={() => setCustomFields((f) => [...f, { key: "", value: "" }])}
-                          className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-0.5"
-                        >
-                          <Plus size={12} /> Add field
-                        </button>
+                        {!(isEditingCall && vcState.locked) && (
+                          <button
+                            type="button"
+                            onClick={() => setCustomFields((f) => [...f, { key: "", value: "" }])}
+                            className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-0.5"
+                          >
+                            <Plus size={12} /> Add field
+                          </button>
+                        )}
                       </div>
                       {customFields.map((f, i) => (
                         <div key={i} className="flex items-center gap-2 mb-1.5">
                           <input
                             placeholder="Field name"
                             value={f.key}
+                            readOnly={isEditingCall && vcState.locked}
                             onChange={(e) => setCustomFields((cf) => cf.map((x, j) => j === i ? { ...x, key: e.target.value } : x))}
-                            className={cn(INP, "flex-1")}
+                            className={cn(INP, "flex-1", isEditingCall && vcState.locked && "opacity-70 cursor-not-allowed")}
                           />
                           <input
                             placeholder="Value"
                             value={f.value}
+                            readOnly={isEditingCall && vcState.locked}
                             onChange={(e) => setCustomFields((cf) => cf.map((x, j) => j === i ? { ...x, value: e.target.value } : x))}
-                            className={cn(INP, "flex-1")}
+                            className={cn(INP, "flex-1", isEditingCall && vcState.locked && "opacity-70 cursor-not-allowed")}
                           />
-                          <button
-                            type="button"
-                            onClick={() => setCustomFields((cf) => cf.filter((_, j) => j !== i))}
-                            className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-muted shrink-0"
-                          >
-                            <X size={14} />
-                          </button>
+                          {!(isEditingCall && vcState.locked) && (
+                            <button
+                              type="button"
+                              onClick={() => setCustomFields((cf) => cf.filter((_, j) => j !== i))}
+                              className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-muted shrink-0"
+                            >
+                              <X size={14} />
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -932,37 +954,55 @@ export const IntakeDialog: React.FC<{
                     {/* Submit actions */}
                     {isEditingCall ? (
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
-                        {rights.canDelete ? (
-                          <button
-                            type="button"
-                            onClick={handleDeleteEditedCall}
-                            disabled={deletingCall || saving}
-                            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-destructive/40 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-40"
-                          >
-                            {deletingCall ? "Removing…" : "Delete Call"}
-                          </button>
-                        ) : <span />}
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={exitEditMode}
-                            disabled={saving || deletingCall}
-                            className={`${KEY_LINE} h-8 px-3 text-foreground`}
-                          >
-                            Cancel
-                          </button>
-                          {rights.canEdit && (
+                        {vcState.locked ? (
+                          /* Dossier is locked — no mutations allowed on this call log */
+                          <>
+                            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                              <Lock size={11} /> Verification locked — call log is read-only
+                            </span>
                             <button
                               type="button"
-                              onClick={handleSaveEditedCall}
-                              disabled={saving || deletingCall || !form.Outcome}
-                              title={!form.Outcome ? "Select an outcome above first" : undefined}
-                              className={`${KEY_INK} h-8 px-3.5`}
+                              onClick={exitEditMode}
+                              className={`${KEY_LINE} h-8 px-3 text-foreground`}
                             >
-                              {saving ? "Saving…" : "Save Changes"}
+                              Close
                             </button>
-                          )}
-                        </div>
+                          </>
+                        ) : (
+                          <>
+                            {rights.canDelete ? (
+                              <button
+                                type="button"
+                                onClick={handleDeleteEditedCall}
+                                disabled={deletingCall || saving}
+                                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-destructive/40 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-40"
+                              >
+                                {deletingCall ? "Removing…" : "Delete Call"}
+                              </button>
+                            ) : <span />}
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={exitEditMode}
+                                disabled={saving || deletingCall}
+                                className={`${KEY_LINE} h-8 px-3 text-foreground`}
+                              >
+                                Cancel
+                              </button>
+                              {rights.canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={handleSaveEditedCall}
+                                  disabled={saving || deletingCall || !form.Outcome}
+                                  title={!form.Outcome ? "Select an outcome above first" : undefined}
+                                  className={`${KEY_INK} h-8 px-3.5`}
+                                >
+                                  {saving ? "Saving…" : "Save Changes"}
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        )}
                       </div>
                     ) : (
                       rights.canCreate && (
@@ -1053,24 +1093,24 @@ export const IntakeDialog: React.FC<{
                         <div className="min-w-0">
                           <label className={FIELD_LBL}>Name</label>
                           <div className={cn(FIELD_WELL, "capitalize")} title={customerName}>{asName(customerName)}</div>
-                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "applicant_name")} bookingId={booking.BookingId} locked={vcState.locked} onChanged={vcState.refetch} />
+                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "applicant_name")} bookingId={booking.BookingId} locked={checklistLocked} onChanged={vcState.refetch} />
                         </div>
                         <div className="min-w-0">
                           <label className={FIELD_LBL}>Mobile</label>
                           <div className={cn(FIELD_WELL, "tabular-nums")}>{customerMobile || "—"}</div>
-                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "mobile_number")} bookingId={booking.BookingId} locked={vcState.locked} onChanged={vcState.refetch} />
+                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "mobile_number")} bookingId={booking.BookingId} locked={checklistLocked} onChanged={vcState.refetch} />
                         </div>
                         <div className="min-w-0">
                           <label className={FIELD_LBL}>Email</label>
                           <div className={FIELD_WELL} title={customerEmail || undefined}>{customerEmail || "—"}</div>
-                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "email")} bookingId={booking.BookingId} locked={vcState.locked} onChanged={vcState.refetch} />
+                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "email")} bookingId={booking.BookingId} locked={checklistLocked} onChanged={vcState.refetch} />
                         </div>
                         <div className="min-w-0">
                           <label className={FIELD_LBL}>Communication address</label>
                           <div className={FIELD_WELL} title={fullAddress || undefined}>
                             {[cust?.Address, cust?.City].filter(Boolean).join(", ") || "—"}
                           </div>
-                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "address")} bookingId={booking.BookingId} locked={vcState.locked} onChanged={vcState.refetch} />
+                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "address")} bookingId={booking.BookingId} locked={checklistLocked} onChanged={vcState.refetch} />
                         </div>
                       </div>
                     </section>
@@ -1087,22 +1127,22 @@ export const IntakeDialog: React.FC<{
                         <div className="min-w-0">
                           <label className={FIELD_LBL}>Project</label>
                           <div className={FIELD_WELL} title={bk?.ProjectName || booking.ProjectName}>{bk?.ProjectName || booking.ProjectName || "—"}</div>
-                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "project_name")} bookingId={booking.BookingId} locked={vcState.locked} onChanged={vcState.refetch} />
+                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "project_name")} bookingId={booking.BookingId} locked={checklistLocked} onChanged={vcState.refetch} />
                         </div>
                         <div className="min-w-0">
                           <label className={FIELD_LBL}>{bk?.IsPlotSale ? "Plots" : "Unit"}{bk?.BlockName ? ` · ${bk.BlockName}` : ""}</label>
                           <div className={FIELD_WELL} title={bk?.UnitNo || booking.UnitNo}>{bk?.UnitNo || booking.UnitNo || "—"}</div>
-                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "unit_no")} bookingId={booking.BookingId} locked={vcState.locked} onChanged={vcState.refetch} />
+                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "unit_no")} bookingId={booking.BookingId} locked={checklistLocked} onChanged={vcState.refetch} />
                         </div>
                         <div className="min-w-0">
                           <label className={FIELD_LBL}>Booking date</label>
                           <div className={cn(FIELD_WELL, "tabular-nums")}>{bookingDateDisplay}</div>
-                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "booking_date")} bookingId={booking.BookingId} locked={vcState.locked} onChanged={vcState.refetch} />
+                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "booking_date")} bookingId={booking.BookingId} locked={checklistLocked} onChanged={vcState.refetch} />
                         </div>
                         <div className="min-w-0">
                           <label className={FIELD_LBL}>Grand total</label>
                           <div className={cn(FIELD_WELL, "tabular-nums font-semibold")}>{fmt(grandTotal > 0 ? grandTotal : null)}</div>
-                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "total_value")} bookingId={booking.BookingId} locked={vcState.locked} onChanged={vcState.refetch} />
+                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "total_value")} bookingId={booking.BookingId} locked={checklistLocked} onChanged={vcState.refetch} />
                         </div>
                       </div>
                     </section>
@@ -1145,14 +1185,14 @@ export const IntakeDialog: React.FC<{
                             <InlineVerify
                               item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "plan_structure")}
                               bookingId={booking.BookingId}
-                              locked={vcState.locked}
+                              locked={checklistLocked}
                               onChanged={vcState.refetch}
                               label="Plan schedule:"
                             />
                             <InlineVerify
                               item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "outstanding_balance")}
                               bookingId={booking.BookingId}
-                              locked={vcState.locked}
+                              locked={checklistLocked}
                               onChanged={vcState.refetch}
                               label="Outstanding balance:"
                             />
@@ -1273,7 +1313,7 @@ export const IntakeDialog: React.FC<{
                                 ))}
                               </div>
                             )}
-                            <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "parking_selection")} bookingId={booking.BookingId} locked={vcState.locked} onChanged={vcState.refetch} />
+                            <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "parking_selection")} bookingId={booking.BookingId} locked={checklistLocked} onChanged={vcState.refetch} />
                           </div>
                         )}
                         <div className="space-y-1.5">
@@ -1290,7 +1330,7 @@ export const IntakeDialog: React.FC<{
                               ))}
                             </div>
                           )}
-                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "extra_charges")} bookingId={booking.BookingId} locked={vcState.locked} onChanged={vcState.refetch} />
+                          <InlineVerify item={vcState.vc?.items.find((i: VcItem) => i.ItemKey === "extra_charges")} bookingId={booking.BookingId} locked={checklistLocked} onChanged={vcState.refetch} />
                         </div>
                       </div>
                     </section>
@@ -1401,7 +1441,7 @@ export const IntakeDialog: React.FC<{
                       </div>
                     </section>
 
-                    <ChecklistSectionBlock vc={vcState.vc} bookingId={booking.BookingId} locked={vcState.locked} onChanged={vcState.refetch} sectionKey="Documents" />
+                    <ChecklistSectionBlock vc={vcState.vc} bookingId={booking.BookingId} locked={checklistLocked} onChanged={vcState.refetch} sectionKey="Documents" />
                   </div>
                 )}
 
@@ -1494,7 +1534,7 @@ export const IntakeDialog: React.FC<{
                       </div>
                     </section>
 
-                    <ChecklistSectionBlock vc={vcState.vc} bookingId={booking.BookingId} locked={vcState.locked} onChanged={vcState.refetch} sectionKey="CoApplicant" />
+                    <ChecklistSectionBlock vc={vcState.vc} bookingId={booking.BookingId} locked={checklistLocked} onChanged={vcState.refetch} sectionKey="CoApplicant" />
                   </div>
                 )}
 

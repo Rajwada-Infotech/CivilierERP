@@ -71,44 +71,76 @@ export function RibbonLegend() {
 
 // ── The work queue ───────────────────────────────────────────────────────────
 /** The page's masthead: what this is, the money that matters most in large type, the rest beside it. */
-export function MoneyBand({ eyebrow, title, sub, status, actions, lead, leadNote, bar, figures, footer }: {
+export function MoneyBand({ eyebrow, title, sub, status, actions, lead, leadNote, bar, figures, footer, compact }: {
   eyebrow: string; title: React.ReactNode; sub?: React.ReactNode; status?: React.ReactNode; actions?: React.ReactNode;
   lead: string; leadNote: string; bar: React.ReactNode; footer?: React.ReactNode;
   figures: { label: string; dot?: string; value: string; note: string; exact?: string; alert?: boolean }[];
+  /** Inside a record dialog: tighter, so the record itself starts sooner. */
+  compact?: boolean;
 }) {
+  // Inside a record dialog: a light record header — who and what on one line, then every figure in one equal row.
+  if (compact) {
+    const cells = [{ label: leadNote, value: lead, note: "", dot: undefined as string | undefined, exact: undefined as string | undefined, alert: false, bar }, ...figures.map((f) => ({ ...f, bar: null as React.ReactNode }))];
+    return (
+      <section className="rounded-xl border border-border bg-card shadow-[0_1px_2px_hsl(var(--foreground)/0.06)]" aria-label={eyebrow}>
+        <div className="flex flex-wrap items-start justify-between gap-3 px-4 sm:px-5 pt-4 pb-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-[0.6875rem] font-medium uppercase tracking-[0.08em] text-muted-foreground">{eyebrow}</div>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground">{title}</h1>
+              {status}
+            </div>
+            {sub && <div className="mt-0.5 text-[0.8125rem] text-muted-foreground">{sub}</div>}
+          </div>
+          {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
+        </div>
+        <dl className="grid grid-cols-2 sm:grid-cols-none sm:grid-flow-col sm:auto-cols-fr border-t border-border">
+          {cells.map((c, i) => (
+            <div key={c.label} className={cn("min-w-0 px-4 sm:px-5 py-3", i > 0 && "sm:border-l border-border", i > 1 && "border-t sm:border-t-0", i % 2 === 1 && "border-l sm:border-l", cells.length % 2 === 1 && i === cells.length - 1 && "col-span-2 sm:col-span-1")}
+              title={[c.exact, c.note].filter(Boolean).join(" — ") || undefined}>
+              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground whitespace-nowrap">{c.dot && <span className={cn("w-2 h-2 rounded-full shrink-0", c.dot)} />}{c.label}</dt>
+              <dd className={cn("mt-1 text-base sm:text-lg font-semibold tabular-nums tracking-tight whitespace-nowrap truncate", c.alert ? "text-destructive" : "text-foreground")}>{c.value}</dd>
+              {c.bar ? <dd className="mt-2">{c.bar}</dd> : c.note ? <dd className="mt-0.5 text-[0.6875rem] text-muted-foreground truncate hidden sm:block">{c.note}</dd> : null}
+            </div>
+          ))}
+        </dl>
+        {footer && <div className="border-t border-border divide-y divide-border">{footer}</div>}
+      </section>
+    );
+  }
   return (
-    <section className="rounded-xl bg-slate-900 text-white px-6 py-5" aria-label={eyebrow}>
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <section className={cn("rounded-xl bg-slate-900 text-white", compact ? "px-4 py-3 sm:px-5 sm:py-4" : "px-6 py-5")} aria-label={eyebrow}>
+      <div className={cn("flex flex-wrap items-start justify-between", compact ? "gap-2 sm:gap-4" : "gap-4")}>
         {/* The title block takes the room left beside the buttons (a long subtitle wraps), so the buttons stay top right. */}
-        <div className="min-w-0 flex-1 basis-80">
+        <div className={cn("min-w-0 flex-1", compact ? "basis-48" : "basis-80")}>
           <div className="text-xs font-medium text-slate-400">{eyebrow}</div>
           <div className="mt-0.5 flex flex-wrap items-center gap-2.5">
-            <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+            <h1 className={cn("font-semibold tracking-tight", compact ? "text-lg sm:text-xl" : "text-xl")}>{title}</h1>
             {status}
           </div>
           {sub && <div className="mt-0.5 text-[0.8125rem] text-slate-400">{sub}</div>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
       </div>
-      <div className="mt-5 grid grid-cols-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,2fr)] gap-x-10 gap-y-4 items-end">
+      <div className={cn("grid grid-cols-1 gap-y-4 items-end", compact ? "mt-2 sm:mt-3 gap-y-2.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-x-8" : "mt-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,2fr)] gap-x-10")}>
         <div className="min-w-0">
           <div className="flex items-baseline gap-2">
-            <span className="text-[2rem] leading-none font-semibold tabular-nums tracking-tight whitespace-nowrap">{lead}</span>
+            <span className={cn("leading-none font-semibold tabular-nums tracking-tight whitespace-nowrap", compact ? "text-xl sm:text-2xl" : "text-[2rem]")}>{lead}</span>
             <span className="text-[0.8125rem] text-slate-400 tabular-nums">{leadNote}</span>
           </div>
-          <div className="mt-3">{bar}</div>
+          <div className={compact ? "mt-2 sm:mt-2.5 max-w-sm" : "mt-3"}>{bar}</div>
         </div>
-        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-3">
+        <dl className={compact ? "grid grid-cols-2 gap-y-2 sm:grid-cols-none sm:grid-flow-col sm:auto-cols-fr gap-x-3 sm:gap-x-5" : "grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-3"}>
           {figures.map((f) => (
-            <div key={f.label} className="min-w-0 border-l border-white/10 pl-4" title={f.exact}>
-              <dt className="flex items-center gap-1.5 text-xs text-slate-400">{f.dot && <span className={cn("w-2 h-2 rounded-full shrink-0", f.dot)} />}{f.label}</dt>
-              <dd className={cn("mt-1 text-lg xl:text-xl font-semibold tabular-nums tracking-tight whitespace-nowrap", f.alert && "text-rose-300")}>{f.value}</dd>
-              <dd className="mt-0.5 text-[0.6875rem] leading-snug text-slate-400 line-clamp-2" title={f.note}>{f.note}</dd>
+            <div key={f.label} className={cn("min-w-0 border-l border-white/10", compact ? "pl-2.5 sm:pl-4" : "pl-4")} title={compact ? [f.exact, f.note].filter(Boolean).join(" — ") : f.exact}>
+              <dt className={cn("flex items-center gap-1.5 text-xs text-slate-400", compact && "whitespace-nowrap")}>{f.dot && <span className={cn("w-2 h-2 rounded-full shrink-0", f.dot)} />}{f.label}</dt>
+              <dd className={cn("mt-1 font-semibold tabular-nums tracking-tight whitespace-nowrap", compact ? "text-sm sm:text-lg xl:text-xl truncate" : "text-lg xl:text-xl", f.alert && "text-rose-300")}>{f.value}</dd>
+              <dd className={cn("mt-0.5 text-[0.6875rem] leading-snug text-slate-400 line-clamp-2", compact && "hidden sm:block")} title={f.note}>{f.note}</dd>
             </div>
           ))}
         </dl>
       </div>
-      {footer && <div className="mt-4 pt-3 border-t border-white/10 text-[0.8125rem] text-slate-300">{footer}</div>}
+      {footer && <div className={cn("border-t border-white/10 text-[0.8125rem] text-slate-300", compact ? "mt-2.5 pt-2 sm:mt-4 sm:pt-3" : "mt-4 pt-3")}>{footer}</div>}
     </section>
   );
 }
