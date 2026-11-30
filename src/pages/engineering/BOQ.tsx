@@ -76,6 +76,15 @@ const COLUMNS: ColumnDef<any, unknown>[] = [
     ),
   },
   {
+    accessorKey: "FloorNo",
+    header: "Floor",
+    cell: ({ getValue }) => (
+      <span className="text-sm text-muted-foreground">
+        {String(getValue() || "—")}
+      </span>
+    ),
+  },
+  {
     accessorKey: "TotalAmount",
     header: "Total Amount",
     cell: ({ getValue }) => (
@@ -100,6 +109,7 @@ const EXPORT_COLUMNS: ExportColumn[] = [
   { header: "Company", accessor: "CompanyName" },
   { header: "Project", accessor: "ProjectName" },
   { header: "Block", accessor: (r) => (r.BlockName || "") as string },
+  { header: "Floor", accessor: (r) => (r.FloorNo || "") as string },
   { header: "Total Amount", accessor: (r) => Number(r.TotalAmount ?? 0) },
   { header: "Status", accessor: (r) => (r.Status || "Draft") as string },
 ];
