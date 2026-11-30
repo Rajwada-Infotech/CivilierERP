@@ -1365,8 +1365,9 @@ router.post("/", requirePageRight("grn-master", "create"), validateBody(grnBodyS
     const pool = getPool();
     // A GRN's project is its PO's: a project-restricted user must raise it against a PO of their projects
     // (a GRN without a PO has no project and would be hidden from them once saved).
-    if (req.projectScope && (!req.body?.POID || !projectAllowed(req.projectScope, await poProjectOf(parseInt(req.body.POID, 10))))) {
-      return res.status(403).json({ error: req.body?.POID ? "You don't have access to this project." : "Select a Purchase Order of your project." });
+    const requestedPoId = req.body?.poId ?? req.body?.POID;
+    if (req.projectScope && (!requestedPoId || !projectAllowed(req.projectScope, await poProjectOf(parseInt(requestedPoId, 10))))) {
+      return res.status(403).json({ error: requestedPoId ? "You don't have access to this project." : "Select a Purchase Order of your project." });
     }
     const { GRNID: grnId, DocNo: docNo } = await createGRNInternal(pool, req.body, userEmail);
     const grnNo = docNo;
