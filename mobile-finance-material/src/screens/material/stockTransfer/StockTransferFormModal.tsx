@@ -160,7 +160,7 @@ export function StockTransferFormModal({ visible, onClose, asScreen }: { visible
       queryClient.invalidateQueries({ queryKey: ["stock-ledger"], exact: false });
       onClose();
     } catch (err: any) {
-      Alert.alert("Transfer failed", err.message ?? "Please try again in a moment.");
+      Alert.alert("Couldn't save the stock transfer", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

@@ -1266,7 +1266,7 @@ export default function MaterialExpenseBooking() {
   const handleDelete = async (id: string) => {
     try {
       await apiFetch(`${API}/${id}`, { method: "DELETE" });
-      toast.success("Expense booking deleted.");
+      toast.success("Expense booking deleted");
       setDeleteId(null);
       await fetchRecords(page);
       fetchBookedSources();
@@ -1348,30 +1348,30 @@ export default function MaterialExpenseBooking() {
     if (saveInFlight.current) return;
 
     if (!form.bookingReference.trim()) {
-      toast.warning("Please select a document (PO, WO, or Doc Type) first.");
+      toast.warning("Choose a purchase order, work order or document type first.");
       return;
     }
     if (!form.bookingDate) {
-      toast.warning("Booking date is required.");
+      toast.warning("Pick the booking date.");
       return;
     }
     if (form.dueDate && form.bookingDate && form.dueDate < form.bookingDate) {
-      toast.error("Due date cannot be before the booking date.");
+      toast.warning("The due date can't be before the booking date.");
       return;
     }
     if (!form.companyId) {
-      toast.warning("Please select a company.");
+      toast.warning("Select the company.");
       return;
     }
     if (form.emi.enabled && !form.paymentType) {
-      toast.warning("Payment type is required for EMI bookings.");
+      toast.warning("Choose the payment type for this EMI booking.");
       return;
     }
     if (
       effectiveSourceKind !== "GRN" &&
       (!form.basicAmount || form.basicAmount <= 0)
     ) {
-      toast.warning("Basic amount is required and must be greater than 0.");
+      toast.warning("Enter a basic amount greater than zero.");
       return;
     }
     // For GRN bookings: use the shared computeGrnBd() which handles active billing
@@ -1397,7 +1397,7 @@ export default function MaterialExpenseBooking() {
     // re-runs, but catching it here avoids a round trip.
     if (isDirectPartyMode) {
       if ((form.expenseHeadAllocations?.length ?? 0) === 0) {
-        toast.warning("At least one Expense Head is required for this invoice.");
+        toast.warning("Add at least one Expense Head to this invoice.");
         return;
       }
       const allocSum = Math.round(
@@ -1411,7 +1411,7 @@ export default function MaterialExpenseBooking() {
         return;
       }
       if ((form.expenseHeadAllocations ?? []).some((r) => !r.lHeadId)) {
-        toast.error("Every Expense Head row needs a ledger selected.");
+        toast.warning("Select a ledger on every Expense Head row.");
         return;
       }
     }
@@ -1480,7 +1480,7 @@ export default function MaterialExpenseBooking() {
           },
           30000,
         );
-        toast.success("Expense booking updated.");
+        toast.success("Expense booking updated");
         setSaved(true);
         await fetchRecords(page);
         fetchBookedSources();
@@ -1789,8 +1789,8 @@ export default function MaterialExpenseBooking() {
     try {
       const text = await file.text();
       const rows = parseCsv(text);
-      if (!rows.length) { toast.error("CSV is empty"); return; }
-      toast.info("CSV import is not available yet. Please add records manually for now.");
+      if (!rows.length) { toast.warning("This file has no rows. Fill in the template and import it again."); return; }
+      toast.info("Importing expense bookings from a file isn't available yet. Enter them on the form for now.");
       return;
     } catch (err: any) {
       toast.error(err?.message || "Couldn't parse the CSV.");
@@ -2313,7 +2313,7 @@ export default function MaterialExpenseBooking() {
                         min={form.bookingDate || undefined}
                         onChange={(val) => {
                           if (form.bookingDate && val && val < form.bookingDate) {
-                            toast.error("Due date cannot be before the booking date.");
+                            toast.warning("The due date can't be before the booking date.");
                             return;
                           }
                           set("dueDate", val);

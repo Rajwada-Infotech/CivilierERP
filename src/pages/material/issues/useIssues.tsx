@@ -558,7 +558,7 @@ export function useIssues() {
         ].filter(Boolean) as string[], "issue");
       else
         toast.error(
-          "Each item needs item, UOM, and valid quantity ≤ available stock",
+          "Every line needs an item, a unit and a quantity above zero, no more than the stock available.",
         );
       return;
     }
@@ -774,7 +774,7 @@ export function useIssues() {
     try {
       const text = await file.text();
       const rows = parseCsv(text);
-      if (!rows.length) { toast.error("CSV is empty"); return; }
+      if (!rows.length) { toast.warning("This file has no rows. Fill in the template and import it again."); return; }
       const plan = await planImport(rows, {
         companies: companies as any[],
         projects: projects as any[],
@@ -783,7 +783,7 @@ export function useIssues() {
         uoms: uoms as any[],
         itemsFor: (gid) => issuesApi.getItemOptions(gid).then((d: any) => (Array.isArray(d) ? d : [])),
       });
-      if (!plan.length) { toast.error("No rows to import"); return; }
+      if (!plan.length) { toast.warning("This file has no rows to import. Fill in the template and import it again."); return; }
       setImportPlan({ fileName: file.name, plan });
     } catch (err: any) {
       toast.error(err?.message || "Couldn't parse the CSV.");

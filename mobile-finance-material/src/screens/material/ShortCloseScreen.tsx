@@ -91,7 +91,7 @@ export default function ShortCloseScreen() {
       if (failed.length) Alert.alert(`${res.succeeded} short closed, ${failed.length} skipped`, failed.map((f) => `${f.docNo ?? f.docId}: ${f.reason ?? "Unknown reason"}`).join("\n"));
       else Alert.alert("Done", res.message || `${res.succeeded} document(s) short closed.`);
     },
-    onError: (err: any) => Alert.alert("Short close failed", err.message ?? "Please try again in a moment."),
+    onError: (err: any) => Alert.alert("Couldn't short close", err.message ?? "Please try again in a moment."),
   });
 
   const handleSearch = () => {

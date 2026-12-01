@@ -746,7 +746,7 @@ export function usePurchaseOrder() {
     const win = window.open(blobUrl, "_blank", "width=960,height=720");
     if (!win) {
       URL.revokeObjectURL(blobUrl);
-      toast.error("Pop-up blocked — please allow pop-ups for this site.");
+      toast.warning("Your browser blocked the new window. Allow pop-ups for this site and try again.");
       return;
     }
     // Revoke after enough time for the window to load and print
@@ -1282,7 +1282,7 @@ export function usePurchaseOrder() {
         added++;
       }
       if (!added) {
-        toast.error(`${prefill.DocNo} has nothing left to order.`);
+        toast.warning(`${prefill.DocNo} has nothing left to order — every item is already on a purchase order.`);
         return;
       }
       setLineItems(next.filter((l) => l.itemId || l.itemName));
@@ -1930,7 +1930,7 @@ export function usePurchaseOrder() {
         }, 1200);
       }
     } catch (err: any) {
-      toast.error(`Operation failed: ${err.message}`);
+      toast.error(`Couldn't save the purchase order. ${err.message}`);
     } finally {
       setSaving(false);
     }
@@ -1974,7 +1974,7 @@ export function usePurchaseOrder() {
       }
       setDeleteConfirmId(id);
     } catch (err: any) {
-      toast.error(`Check failed: ${err.message}`);
+      toast.error(`Couldn't check whether this purchase order can be deleted. ${err.message}`);
     }
   };
 
@@ -1983,7 +1983,7 @@ export function usePurchaseOrder() {
     try {
       await deletePurchaseOrder(deleteConfirmId);
       await queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
-      toast.success("Purchase Order deleted.");
+      toast.success("Purchase Order deleted");
     } catch (err: any) {
       toast.error(`Couldn't delete the purchase order. ${err.message}`);
     } finally {
@@ -2377,10 +2377,10 @@ export function usePurchaseOrder() {
       const text = await file.text();
       const rows = parseCsv(text);
       if (!rows.length) {
-        toast.error("CSV is empty");
+        toast.warning("This file has no rows. Fill in the template and import it again.");
         return;
       }
-      toast.success(`${rows.length} rows read — full import coming soon`);
+      toast.info(`${rows.length} rows read, but importing purchase orders from a file isn't available yet. Enter them on the form for now.`);
     } catch (err: any) {
       toast.error(err?.message || "Couldn't parse the CSV.");
     } finally {

@@ -177,7 +177,7 @@ export function useQuotation() {
   const addSupplier = () => {
     if (!addSupplierId) return;
     if (supplierIds.includes(addSupplierId)) {
-      toast.error("Supplier already tagged");
+      toast.warning("This supplier is already on the quotation.");
       return;
     }
     setSupplierIds((p) => [...p, addSupplierId]);
@@ -342,7 +342,7 @@ export function useQuotation() {
 
   const onSave = () => {
     if (!headerIsValid) {
-      toast.warning("Select company, project, date and tag a Material Request with items");
+      toast.warning("Select the company, project and date, and tag a Material Request that has items.");
       return;
     }
     const payload = buildPayload();
@@ -511,7 +511,7 @@ ${printSuppliers.map(s => `<tr><td>${esc(s.SupplierName)}</td><td>${esc(s.Status
 </tbody></table>
 </body></html>`;
     const win = window.open("", "_blank");
-    if (!win) { toast.error("Pop-up blocked — allow pop-ups and try again"); return; }
+    if (!win) { toast.warning("Your browser blocked the new window. Allow pop-ups for this site and try again."); return; }
     win.document.write(html);
     win.document.close();
     win.focus();

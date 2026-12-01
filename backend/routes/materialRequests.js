@@ -948,7 +948,7 @@ router.post("/", authenticateToken, requirePageRight("material-request", "create
     if (!Reason?.trim())
       return res.status(400).json({ error: "Reason is required" });
     if (!items.length)
-      return res.status(400).json({ error: "At least one item required" });
+      return res.status(400).json({ error: "Add at least one item." });
 
     // Raised from an approved Work Order: the link is checked here, not trusted from the client.
     let sourceWO = null;

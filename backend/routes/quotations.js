@@ -178,7 +178,7 @@ router.post("/", authenticateToken, requirePageRight("quotation", "create"), asy
     } = req.body;
 
     if (!items.length)
-      return res.status(400).json({ error: "At least one item is required" });
+      return res.status(400).json({ error: "Add at least one item." });
 
     let dtId = null;
     try {

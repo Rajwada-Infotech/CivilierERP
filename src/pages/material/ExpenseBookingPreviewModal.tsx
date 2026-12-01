@@ -124,7 +124,7 @@ export function ExpenseBookingPreviewModal({
     setReversingOAId(oaId);
     try {
       await reverseOAAdjustment(oaId);
-      toast.success("Adjustment reversed");
+      toast.success("On-account adjustment reversed");
       reloadOAAdjustments();
     } catch (err: any) {
       toast.error(err?.message || "Couldn't reverse the adjustment.");

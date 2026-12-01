@@ -729,8 +729,8 @@ export function useVehicleInOut() {
     try {
       const text = await file.text();
       const rows = parseCsv(text);
-      if (!rows.length) { toast.error("CSV is empty"); return; }
-      toast.success(`${rows.length} rows read — full import coming soon`);
+      if (!rows.length) { toast.warning("This file has no rows. Fill in the template and import it again."); return; }
+      toast.info(`${rows.length} rows read, but importing Vehicle In/Out entries from a file isn't available yet. Enter them on the form for now.`);
     } catch (err: any) {
       toast.error(err?.message || "Couldn't parse the CSV.");
     } finally {

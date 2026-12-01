@@ -1931,7 +1931,7 @@ async function createExpenseBookingInternal(pool, payload, userEmail, userId) {
     {
       const grnId = parseInt(ESourceId, 10);
       if (!Number.isFinite(grnId) || grnId <= 0) {
-        const err = new Error("GRN source is required.");
+        const err = new Error("Choose the GRN source: a Vehicle In/Out entry, or the items remaining on the purchase order.");
         err.status = 400;
         throw err;
       }
@@ -2425,7 +2425,7 @@ router.post("/", requirePageRight("expense-booking", "create"), validateBody(exp
       const grnId = parseInt(ESourceId, 10);
       if (!Number.isFinite(grnId) || grnId <= 0) {
         await transaction.rollback();
-        return res.status(400).json({ error: "GRN source is required." });
+        return res.status(400).json({ error: "Choose the GRN source: a Vehicle In/Out entry, or the items remaining on the purchase order." });
       }
 
       const grnGst = await buildGrnGstData(pool, grnId);
@@ -2546,7 +2546,7 @@ router.post("/", requirePageRight("expense-booking", "create"), validateBody(exp
       const workDoneId = parseInt(ESourceId, 10);
       if (!Number.isFinite(workDoneId) || workDoneId <= 0) {
         await transaction.rollback();
-        return res.status(400).json({ error: "Work Done source is required." });
+        return res.status(400).json({ error: "Choose the work done entry this is for." });
       }
 
       // Enforce: an expense can only be booked against an Approved
@@ -3662,7 +3662,7 @@ router.put(
       if (ESourceType === "GRN") {
         const grnId = parseInt(ESourceId, 10);
         if (!Number.isFinite(grnId) || grnId <= 0) {
-          return res.status(400).json({ error: "GRN source is required." });
+          return res.status(400).json({ error: "Choose the GRN source: a Vehicle In/Out entry, or the items remaining on the purchase order." });
         }
 
         const grnGst = await buildGrnGstData(pool, grnId);

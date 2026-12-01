@@ -241,7 +241,7 @@ export function VehicleInOutFormModal({
       const added: FormAttachment[] = res.attachments.map((a, i) => ({ ...a, localUri: files[i]?.uri }));
       setForm((f) => ({ ...f, attachments: [...f.attachments, ...added] }));
     } catch (err: any) {
-      Alert.alert("Upload failed", err.message ?? "Please try again in a moment.");
+      Alert.alert("Couldn't upload the file", err.message ?? "Please try again in a moment.");
     } finally {
       setUploading(false);
     }

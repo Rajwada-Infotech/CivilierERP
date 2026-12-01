@@ -169,12 +169,12 @@ export function useIssueReturn() {
   };
 
   const handleSave = () => {
-    if (!form.ReturnDate) return void toast.warning("Return date is required");
-    if (!form.IssueId) return void toast.warning("Select the issue being returned");
-    if (!form.items.length) return void toast.warning("Add at least one item");
+    if (!form.ReturnDate) return void toast.warning("Pick the return date.");
+    if (!form.IssueId) return void toast.warning("Select the issue these items are coming back from.");
+    if (!form.items.length) return void toast.warning("Add at least one item to return.");
     const overMax = form.items.find((i) => i.maxQty != null && i.Quantity > i.maxQty);
     if (overMax) return void toast.error(`"${overMax.ItemName}": only ${overMax.maxQty} is still out on this issue`);
-    if (!form.items.some((i) => i.Quantity > 0)) return void toast.error("All items have zero quantity");
+    if (!form.items.some((i) => i.Quantity > 0)) return void toast.warning("Enter a return quantity for at least one item.");
     saveMut.mutate({ ...form });
   };
 
@@ -216,7 +216,7 @@ export function useIssueReturn() {
     try {
       const parsedRows = parseCsv(await file.text());
       if (!parsedRows.length) {
-        toast.error("CSV is empty");
+        toast.warning("This file has no rows. Fill in the template and import it again.");
         return;
       }
       const plan = await planImport(parsedRows, {
@@ -227,7 +227,7 @@ export function useIssueReturn() {
         linesFor: (issueId) => apiFetch<IssueItem[]>(`${API}/issues/${issueId}/items`),
       });
       if (!plan.length) {
-        toast.error("No rows to import");
+        toast.warning("This file has no rows to import. Fill in the template and import it again.");
         return;
       }
       setImportPlan({ fileName: file.name, plan });

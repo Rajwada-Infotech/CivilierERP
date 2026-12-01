@@ -173,7 +173,7 @@ export default function UnitOfMeasurementMaster() {
     if (!file) return;
 
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      toast.warning("Please select a .csv file.");
+      toast.warning("Choose a .csv file.");
       return;
     }
 
@@ -184,7 +184,7 @@ export default function UnitOfMeasurementMaster() {
       const rows = parseCsv(text);
 
       if (rows.length === 0) {
-        toast.error("The CSV file has no data rows.");
+        toast.warning("This file has no rows. Fill in the template and import it again.");
         setImporting(false);
         return;
       }

@@ -2691,7 +2691,7 @@ router.post(
         !Array.isArray(transfer.TransferItems) ||
         !transfer.TransferItems.length
       ) {
-        return res.status(400).json({ error: "Transfer has no items" });
+        return res.status(400).json({ error: "This transfer has no items to receive." });
       }
     } catch (err) {
       console.error("[grns] from-transfer fetch error:", err.message);

@@ -592,7 +592,7 @@ export function useMaterialRequest() {
           !header.requestDate && "Pick the request date.",
           !header.reason.trim() && "Enter the reason for this request.",
         ].filter(Boolean) as string[], "material request");
-      else toast.error("Each item needs item, UOM, and a valid quantity");
+      else toast.warning("Every line needs an item, a unit and a quantity above zero.");
       return;
     }
     const payload = {
@@ -868,7 +868,7 @@ export function useMaterialRequest() {
     try {
       const text = await file.text();
       const rows = parseCsv(text);
-      if (!rows.length) { toast.error("CSV is empty"); return; }
+      if (!rows.length) { toast.warning("This file has no rows. Fill in the template and import it again."); return; }
       const plan = await planImport(rows, {
         companies: companies as any[],
         projects: projects as any[],
@@ -877,7 +877,7 @@ export function useMaterialRequest() {
         uoms: uoms as any[],
         itemsFor: (projectId) => mrApi.getMRItemOptions(projectId),
       });
-      if (!plan.length) { toast.error("No rows with data in the CSV"); return; }
+      if (!plan.length) { toast.warning("This file has no rows with data. Fill in the template and import it again."); return; }
       setImportPlan({ fileName: file.name, plan });
     } catch (err: any) {
       toast.error(err?.message || "Couldn't parse the CSV.");

@@ -130,7 +130,7 @@ export default function L1Chart() {
   const createPO = async () => {
     const supplierId = winningSupplierId || String(cheapestSupplierId || "");
     if (!supplierId) {
-      toast.warning("Select a winning supplier first");
+      toast.warning("Select the winning supplier first.");
       return;
     }
     try {

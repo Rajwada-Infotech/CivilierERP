@@ -4,7 +4,7 @@
 // form names it, and saying what to do: "Select a Purchase Order.", "Item 2: Received Quantity is required."
 const WORDS = {
   po: "Purchase Order", grn: "GRN", mr: "Material Request", uom: "Unit", gst: "GST", gstin: "GSTIN", pan: "PAN",
-  tds: "TDS", hsn: "HSN", sac: "SAC", ifsc: "IFSC", qty: "Quantity", amt: "Amount", no: "No.", doc: "Document",
+  tds: "TDS", hsn: "HSN", sac: "SAC", ifsc: "IFSC", qty: "Quantity", amt: "Amount", no: "Number", jv: "Journal Voucher", doc: "Document",
   fin: "Financial", crm: "CRM", cert: "Certificate", qty2: "Quantity", emi: "EMI", noc: "NOC", rera: "RERA", url: "URL", dob: "Date of Birth",
 };
 const IDS_PICKED = /Id$|ID$/; // a field ending in Id is chosen from a list, so the person "selects" it
@@ -223,7 +223,7 @@ const sayRefusal = (status, said, w) => {
     return `${selectText(named(m[1]))}.`;
   // "BankName is required", "ActualHandoverDate is required to complete a handover" → "Enter the bank name.",
   // "Pick the actual handover date to complete a handover."
-  if ((m = s.match(/^((?:[a-z]+|[A-Z][a-z]+)(?:[A-Z][a-z0-9]*)+) (?:is|are) required( to .+)?$/))) {
+  if ((m = s.match(/^((?:[a-z]+|[A-Z][a-z]+|[A-Z]{2,}(?=[A-Z][a-z]))(?:[A-Z][a-z0-9]*)+) (?:is|are) required( to .+)?$/))) {
     const label = named(m[1]).split(" ").map((x) => (/^[A-Z0-9.]{2,}$/.test(x) ? x : x.toLowerCase())).join(" ");
     return `${/date$/i.test(m[1]) ? "Pick" : "Enter"} the ${label}${m[2] || ""}.`;
   }
@@ -236,6 +236,17 @@ const sayRefusal = (status, said, w) => {
   if ((m = s.match(/^Already (approved|completed|confirmed|submitted|sent|paid|cancelled|closed|registered|executed)$/i)))
     return `This ${w.thing} is already ${m[1].toLowerCase()}. Refresh to see its latest state.`;
   if (/^admin access required$/i.test(s)) return "Only an admin can do this. Ask your admin if it needs doing.";
+  if (/^invalid token\b/i.test(s)) return "Your session has ended. Sign in again to continue.";
+  // a setup gap in Finance: name the ledger and who fixes it
+  if ((m = s.match(/^(?:The )?(.+?) system ledger not configured(?: for (.+?))?$/i)))
+    return `The ${m[1]} ledger${m[2] ? ` for ${m[2]}` : ""} isn't set up yet. Ask your accounts admin to set it in System Ledgers, then try again.`;
+  if ((m = s.match(/^One or more required system ledgers \((.+)\) are not configured$/i)))
+    return `These ledgers aren't set up yet: ${m[1]}. Ask your accounts admin to set them in System Ledgers, then try again.`;
+  // only a broken request can trip these — code names, internal codes, several ids at once
+  if (/^[a-z]+(?:[A-Z_][a-zA-Z]*)+ must be a number$/.test(s) || /^[a-z][a-zA-Z]* must be [A-Za-z]{2,4} or [A-Za-z]{2,4}\b/.test(s)
+    || /^(?:Either )?[a-z]+[A-Z_][\w+]*(?:,| and| or) [\w+, ]*(?:is|are) required$/.test(s) || /^Valid [a-z]+[A-Z]\w* is required$/.test(s)
+    || /^[A-Z]_[A-Za-z]+ is required$/.test(s) || /^(method not allowed|invalid no)$/i.test(s))
+    return `This request to ${w.verb} ${w.the} was incomplete. Refresh the page and try again.`;
   // a message that opens with a code name ("ComputedAmount must be greater than 0") gets the field's own name
   if ((m = s.match(/^((?:[a-z]+|[A-Z][a-z]+)(?:[A-Z][a-z0-9]*)+)\b(.*)$/)) && !/\s/.test(m[1]))
     return `${named(m[1])}${m[2]}${/[.!?]$/.test(m[2]) ? "" : "."}`;

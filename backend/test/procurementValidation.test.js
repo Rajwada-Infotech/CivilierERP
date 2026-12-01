@@ -144,7 +144,7 @@ describe("Purchase Orders: PODate and SupplierID are required (not silently null
       });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/PODate is required/i);
+    expect(res.body.error).toMatch(/Pick the purchase order date./i);
   });
 
   test("POST /api/purchase-orders without SupplierID -> 400 'SupplierID is required.'", async () => {
@@ -173,7 +173,7 @@ describe("Purchase Orders: PODate and SupplierID are required (not silently null
       .send({ SupplierID: 17, CompanyId: 2, ProjectId: 3 });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/PODate is required/i);
+    expect(res.body.error).toMatch(/Pick the purchase order date./i);
   });
 
   test("PUT /api/purchase-orders/:id without SupplierID -> 400, not a 500", async () => {
@@ -459,7 +459,7 @@ describe("Debit Note: bill_id is required (same class as company_id/project_id/s
       .send(body);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/bill_id/i);
+    expect(res.body.error).toMatch(/the bill this debit note is against/i);
   });
 
   test("PUT /api/debit-note/:id without bill_id -> 400, not a 500", async () => {
@@ -474,7 +474,7 @@ describe("Debit Note: bill_id is required (same class as company_id/project_id/s
       .send(body);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/bill_id/i);
+    expect(res.body.error).toMatch(/the bill this debit note is against/i);
   });
 });
 

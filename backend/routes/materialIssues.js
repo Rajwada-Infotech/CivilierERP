@@ -615,7 +615,7 @@ router.post("/", authenticateToken, requirePageRight("material-issues", "create"
     }
 
     if (!Array.isArray(items) || items.length === 0)
-      return res.status(400).json({ error: "At least one item is required" });
+      return res.status(400).json({ error: "Add at least one item." });
 
     for (const it of items) {
       if (!it.ItemId || !it.Quantity || Number(it.Quantity) <= 0)
@@ -879,7 +879,7 @@ router.put("/:id", authenticateToken, requirePageRight("material-issues", "edit"
     }
 
     if (!Array.isArray(items) || items.length === 0)
-      return res.status(400).json({ error: "At least one item is required" });
+      return res.status(400).json({ error: "Add at least one item." });
 
     const existing = await pool
       .request()

@@ -138,10 +138,10 @@ function EditStockUpdateDialog({ id, onClose }: { id: number; onClose: () => voi
 
   const handleSave = () => {
     if (!updateDate) return toast.warning("Pick the date of the update.");
-    if (lines.some((l) => !l.itemId)) return toast.error("Every row needs an item.");
+    if (lines.some((l) => !l.itemId)) return toast.warning("Choose an item on every row.");
     if (lines.some((l) => !(Number(l.qty) > 0))) return toast.warning("Every quantity must be greater than zero.");
     const ids = lines.map((l) => l.itemId);
-    if (new Set(ids).size !== ids.length) return toast.error("An item is listed twice. Combine it into one row.");
+    if (new Set(ids).size !== ids.length) return toast.warning("An item is listed twice. Combine it into one row.");
     save.mutate();
   };
 
@@ -414,10 +414,10 @@ export default function StockUpdate({ module = "Material", pageKey = "stock-upda
     if (!companyId) return toast.warning("Select a company.");
     if (!projectId) return toast.warning("Select a project.");
     if (!godownId) return toast.warning("Select a godown.");
-    if (lines.some((l) => !l.itemId)) return toast.error("Every row needs an item.");
+    if (lines.some((l) => !l.itemId)) return toast.warning("Choose an item on every row.");
     if (lines.some((l) => !(Number(l.qty) > 0))) return toast.warning("Every quantity must be greater than zero.");
     const ids = lines.map((l) => l.itemId);
-    if (new Set(ids).size !== ids.length) return toast.error("An item is listed twice. Combine it into one row.");
+    if (new Set(ids).size !== ids.length) return toast.warning("An item is listed twice. Combine it into one row.");
     save.mutate();
   };
 
