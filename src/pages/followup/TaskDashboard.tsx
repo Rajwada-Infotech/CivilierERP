@@ -34,7 +34,7 @@ import {
 import { Chart } from "iconsax-react";
 import { FollowupShell } from "@/components/followup/FollowupShell";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useTheme, isLightTheme, bwChartColor } from "@/contexts/ThemeContext";
 import { usePageRights } from "@/hooks/usePageRights";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -113,13 +113,13 @@ const EMPTY_FILTERS: Filters = {
 
 async function fetchDropdowns(): Promise<{ companies: Company[]; projects: Project[] }> {
   const res = await fetchWithAuth("/api/business/dropdown");
-  if (!res.ok) throw new Error("Failed to fetch company/project list");
+  if (!res.ok) throw await failure(res, "Couldn't load the company/project list.");
   return res.json().catch(() => ({ companies: [], projects: [] }));
 }
 
 async function fetchUsers(): Promise<FilterUser[]> {
   const res = await fetchWithAuth("/api/task-master/assignable-users");
-  if (!res.ok) throw new Error("Failed to fetch users");
+  if (!res.ok) throw await failure(res, "Couldn't load the users.");
   return res.json().catch(() => []);
 }
 
@@ -135,7 +135,7 @@ async function fetchReport(filters: Filters): Promise<ReportRow[]> {
 
   const res = await fetchWithAuth(`${REPORT_API}?${params.toString()}`);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Failed to fetch dashboard data");
+  if (!res.ok) throw new Error(data.error || "Couldn't load the dashboard data.");
   return Array.isArray(data) ? data : [];
 }
 
@@ -469,7 +469,7 @@ const TaskDashboard: React.FC = () => {
       {isError && (
         <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 flex items-center gap-2 text-sm text-destructive">
           <AlertCircle size={16} className="shrink-0" />
-          <span>{(error as Error)?.message ?? "Failed to load dashboard data. Please refresh."}</span>
+          <span>{(error as Error)?.message ?? "Couldn't load the dashboard data. Please refresh."}</span>
           <button onClick={() => refetch()} className="ml-auto text-xs underline hover:no-underline">Retry</button>
         </div>
       )}

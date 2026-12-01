@@ -125,7 +125,7 @@ router.get("/:landId", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json({ documents: docs.recordset, required, sections: SECTIONS });
   } catch (err) {
     console.error("[legal-docs] list:", err.message);
-    res.status(500).json({ error: "Could not load the documents" });
+    res.status(500).json({ error: "Couldn't load the documents" });
   }
 });
 
@@ -142,7 +142,7 @@ router.get("/doc/:docId/versions", requirePageRight(PAGE, "view"), async (req, r
     res.json(r.recordset);
   } catch (err) {
     console.error("[legal-docs] versions:", err.message);
-    res.status(500).json({ error: "Could not load the versions" });
+    res.status(500).json({ error: "Couldn't load the versions" });
   }
 });
 
@@ -215,7 +215,7 @@ router.post("/:landId", requirePageRight(PAGE, "view"), docRight("create"), asyn
   } catch (err) {
     try { await tx.rollback(); } catch { /* already rolled back */ }
     console.error("[legal-docs] add:", err.message);
-    res.status(500).json({ error: "Could not add the document. Please try again." });
+    res.status(500).json({ error: "Couldn't add the document. Please try again." });
   }
 });
 
@@ -249,7 +249,7 @@ router.post("/doc/:docId/versions", requirePageRight(PAGE, "view"), docRight("ed
   } catch (err) {
     try { await tx.rollback(); } catch { /* already rolled back */ }
     console.error("[legal-docs] version:", err.message);
-    res.status(500).json({ error: "Could not upload the new version. Please try again." });
+    res.status(500).json({ error: "Couldn't upload the new version. Please try again." });
   }
 });
 
@@ -286,7 +286,7 @@ router.post("/version/:versionId/review", requirePageRight(PAGE, "view"), async 
     res.json({ message: `${row.DocumentCode} v${row.no}: ${status}` });
   } catch (err) {
     console.error("[legal-docs] review:", err.message);
-    res.status(500).json({ error: "Could not save the review" });
+    res.status(500).json({ error: "Couldn't save the review" });
   }
 });
 
@@ -313,7 +313,7 @@ router.post("/:landId/na", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json({ message: "Marked Not Applicable" });
   } catch (err) {
     console.error("[legal-docs] na:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -331,7 +331,7 @@ router.delete("/:landId/na/:docTypeId", requirePageRight(PAGE, "view"), async (r
     res.json({ message: "Required again" });
   } catch (err) {
     console.error("[legal-docs] na undo:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 

@@ -497,26 +497,26 @@ const DebitNoteMaster: React.FC = () => {
       try {
         await addDebitNote(toPayload(event.record));
         await queryClient.invalidateQueries({ queryKey: ["debit-notes"] });
-        toast.success("Debit note saved!");
+        toast.success("Debit note saved");
       } catch (err: any) {
-        toast.error("Save failed: " + err.message);
+        toast.error("Couldn't create the debit note. " + err.message);
         throw err;
       }
     }
     if (event.action === "update") {
       try {
         await updateDebitNote(Number(event.id), toPayload(event.record));
-        toast.success("Debit note updated!");
+        toast.success("Debit note updated");
         await queryClient.invalidateQueries({ queryKey: ["debit-notes"] });
       } catch (err: any) {
-        toast.error("Update failed: " + err.message);
+        toast.error("Couldn't update the debit note. " + err.message);
         throw err;
       }
     }
     if (event.action === "delete") {
       try {
         await deleteDebitNote(Number(event.id));
-        toast.success("Debit note cancelled!");
+        toast.success("Debit note cancelled");
         await queryClient.invalidateQueries({ queryKey: ["debit-notes"] });
       } catch (err: any) {
         toast.error("Cancel failed: " + err.message);

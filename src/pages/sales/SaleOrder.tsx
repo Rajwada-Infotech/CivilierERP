@@ -579,7 +579,7 @@ function SaleOrderHistory() {
       queryClient.invalidateQueries({ queryKey: ["sale-orders"] });
     },
     onError: (err: any) =>
-      toast.error(err?.message || "Failed to delete sale order"),
+      toast.error(err?.message || "Couldn't delete the sale order."),
   });
 
   const handleDelete = (order: SaleOrderDoc) => {

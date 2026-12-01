@@ -22,7 +22,7 @@ export interface AdminDashboardData {
 
 export async function fetchAdminDashboard(): Promise<AdminDashboardData> {
   const res = await fetchWithAuth("/api/admin-dashboard");
-  if (!res.ok) throw new Error("Failed to fetch admin dashboard");
+  if (!res.ok) throw new Error("Couldn't load the admin dashboard.");
   const json = await res.json();
   return { stats: json.stats, recentUsers: json.recentUsers ?? [], timestamp: json.timestamp };
 }
@@ -42,7 +42,7 @@ export interface ActivityRow {
 
 export async function fetchRecentActivity(limit = 6): Promise<{ data: ActivityRow[]; total: number }> {
   const res = await fetchWithAuth(`/api/user-activity?limit=${limit}&page=1`, { skipActivityLog: true });
-  if (!res.ok) throw new Error("Failed to fetch the activity log");
+  if (!res.ok) throw new Error("Couldn't load the activity log.");
   const json = await res.json().catch(() => ({}));
   return { data: Array.isArray(json?.data) ? json.data : [], total: Number(json?.total) || 0 };
 }

@@ -75,17 +75,21 @@ function computeStreak(orderedOutcomes) {
 
 // ─── Board helpers (paginated Welcome Calls work queues at enterprise scale) ─
 const CHECKLIST_ALWAYS_KEYS_SQL = [
-  "N'project_name'", "N'unit_no'", "N'booking_date'", "N'total_value'",
-  "N'plan_structure'", "N'outstanding_balance'",
-  "N'applicant_name'", "N'mobile_number'", "N'email'", "N'address'",
-  "N'documents_uploaded'", "N'documents_verified'",
+  "N'project_name'", "N'unit_no'", "N'total_value'", "N'outstanding_balance'",
 ].join(",");
 
+const HAS_BOOKING_DATE_SQL = "CASE WHEN b.BookingDate IS NOT NULL THEN 1 ELSE 0 END";
+const HAS_PLAN_SQL = "CASE WHEN b.PaymentPlanId IS NOT NULL OR EXISTS (SELECT 1 FROM dbo.CrmPaymentMilestone m WHERE m.BookingId = b.Id) THEN 1 ELSE 0 END";
+const HAS_NAME_SQL = "CASE WHEN NULLIF(LTRIM(RTRIM(COALESCE(c.CustomerName, a.ApplicantName, ''))), '') IS NOT NULL THEN 1 ELSE 0 END";
+const HAS_MOBILE_SQL = "CASE WHEN NULLIF(LTRIM(RTRIM(COALESCE(c.Mobile, a.Mobile, ''))), '') IS NOT NULL THEN 1 ELSE 0 END";
+const HAS_EMAIL_SQL = "CASE WHEN NULLIF(LTRIM(RTRIM(COALESCE(c.Email, a.Email, ''))), '') IS NOT NULL THEN 1 ELSE 0 END";
+const HAS_ADDRESS_SQL = "CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(c.CurrentAddress, '') + ISNULL(c.CurrentCity, '') + ISNULL(c.Address, '') + ISNULL(c.City, ''))), '') IS NOT NULL THEN 1 ELSE 0 END";
 const HAS_CO_SQL = "CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmCoApplicant ca WHERE ca.BookingId = b.Id AND ca.IsActive = 1) THEN 1 ELSE 0 END";
 const HAS_PARK_SQL = "CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmParkingAllotment pa WHERE pa.BookingId = b.Id AND pa.IsActive = 1) THEN 1 ELSE 0 END";
 const HAS_EXTRA_SQL = "CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmExtraCharge ec WHERE ec.BookingId = b.Id AND ec.IsActive = 1) THEN 1 ELSE 0 END";
+const HAS_DOCS_SQL = "CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingDocument d WHERE d.BookingId = b.Id OR (d.ApplicationId = b.ApplicationId AND d.BookingId IS NULL)) OR EXISTS (SELECT 1 FROM dbo.CrmBookingAttachment att WHERE att.BookingId = b.Id) THEN 1 ELSE 0 END";
 
-const CHECKLIST_TOTAL_EXPR = `(12 + ${HAS_CO_SQL} + ${HAS_PARK_SQL} + ${HAS_EXTRA_SQL})`;
+const CHECKLIST_TOTAL_EXPR = `(4 + ${HAS_BOOKING_DATE_SQL} + ${HAS_PLAN_SQL} + ${HAS_NAME_SQL} + ${HAS_MOBILE_SQL} + ${HAS_EMAIL_SQL} + ${HAS_ADDRESS_SQL} + ${HAS_CO_SQL} + ${HAS_PARK_SQL} + ${HAS_EXTRA_SQL} + (2 * ${HAS_DOCS_SQL}))`;
 const CHECKED_COUNT_EXPR = `(
   (SELECT COUNT(*) FROM dbo.CrmWelcomeChecklistItem ci
    WHERE ci.BookingId = b.Id
@@ -93,9 +97,16 @@ const CHECKED_COUNT_EXPR = `(
      AND ISNULL(ci.RecheckStatus, N'') <> N'Open'
      AND (
        ci.ItemKey IN (${CHECKLIST_ALWAYS_KEYS_SQL})
+       OR (ci.ItemKey = N'booking_date' AND b.BookingDate IS NOT NULL)
+       OR (ci.ItemKey = N'plan_structure' AND (b.PaymentPlanId IS NOT NULL OR EXISTS (SELECT 1 FROM dbo.CrmPaymentMilestone m WHERE m.BookingId = b.Id)))
+       OR (ci.ItemKey = N'applicant_name' AND NULLIF(LTRIM(RTRIM(COALESCE(c.CustomerName, a.ApplicantName, ''))), '') IS NOT NULL)
+       OR (ci.ItemKey = N'mobile_number' AND NULLIF(LTRIM(RTRIM(COALESCE(c.Mobile, a.Mobile, ''))), '') IS NOT NULL)
+       OR (ci.ItemKey = N'email' AND NULLIF(LTRIM(RTRIM(COALESCE(c.Email, a.Email, ''))), '') IS NOT NULL)
+       OR (ci.ItemKey = N'address' AND NULLIF(LTRIM(RTRIM(ISNULL(c.CurrentAddress, '') + ISNULL(c.CurrentCity, '') + ISNULL(c.Address, '') + ISNULL(c.City, ''))), '') IS NOT NULL)
        OR (ci.ItemKey = N'co_applicant_details' AND EXISTS (SELECT 1 FROM dbo.CrmCoApplicant ca WHERE ca.BookingId = b.Id AND ca.IsActive = 1))
        OR (ci.ItemKey = N'parking_selection' AND EXISTS (SELECT 1 FROM dbo.CrmParkingAllotment pa WHERE pa.BookingId = b.Id AND pa.IsActive = 1))
        OR (ci.ItemKey = N'extra_charges' AND EXISTS (SELECT 1 FROM dbo.CrmExtraCharge ec WHERE ec.BookingId = b.Id AND ec.IsActive = 1))
+       OR (ci.ItemKey IN (N'documents_uploaded', N'documents_verified') AND (EXISTS (SELECT 1 FROM dbo.CrmBookingDocument d WHERE d.BookingId = b.Id OR (d.ApplicationId = b.ApplicationId AND d.BookingId IS NULL)) OR EXISTS (SELECT 1 FROM dbo.CrmBookingAttachment att WHERE att.BookingId = b.Id)))
      )
   )
   + CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmCoApplicant ca WHERE ca.BookingId = b.Id AND ca.IsActive = 1)
@@ -123,6 +134,7 @@ const STREAK_AT_LEAST_3_SQL = `(
 const BOARD_BASE_FROM = `
   FROM dbo.CrmBooking b
   JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
+  LEFT JOIN dbo.CrmCustomer c ON c.Id = a.CustomerId
   LEFT JOIN dbo.vw_CrmBookingDisplay bn ON bn.BookingId = b.Id
   LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId
   LEFT JOIN dbo.BlockMaster blk ON blk.Id = COALESCE(um.BlockId, b.BlockId)
@@ -346,6 +358,7 @@ router.get("/board", requirePageRight("crm-welcome-calls", "view"), async (req, 
       FROM Paged p
       JOIN dbo.CrmBooking b ON b.Id = p.BookingId
       JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
+      LEFT JOIN dbo.CrmCustomer c ON c.Id = a.CustomerId
       LEFT JOIN dbo.vw_CrmBookingDisplay bn ON bn.BookingId = b.Id
       LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId
       LEFT JOIN dbo.BlockMaster blk ON blk.Id = COALESCE(um.BlockId, b.BlockId)

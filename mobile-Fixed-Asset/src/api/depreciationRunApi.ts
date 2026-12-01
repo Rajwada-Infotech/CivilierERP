@@ -66,10 +66,10 @@ async function call<T>(url: string, fallback: string, body?: unknown): Promise<T
 }
 
 export const getRunPreview = (projectId: number, year: number, month: number): Promise<RunPreview> =>
-  call(`${BASE}/assets?projectId=${projectId}&year=${year}&month=${month}`, "Failed to load assets");
+  call(`${BASE}/assets?projectId=${projectId}&year=${year}&month=${month}`, "Couldn't load the assets.");
 
 export const generateMonth = (projectId: number, year: number, month: number): Promise<GenerateResult> =>
-  call(`${BASE}/generate`, "Failed to generate depreciation", { projectId, year, month });
+  call(`${BASE}/generate`, "Couldn't generate the depreciation.", { projectId, year, month });
 
 /** Bulk run over a custom month range (inclusive), oldest month first. */
 export const generateRange = (
@@ -77,6 +77,6 @@ export const generateRange = (
   from: { year: number; month: number },
   to: { year: number; month: number },
 ): Promise<RangeResult> =>
-  call(`${BASE}/generate-range`, "Failed to run depreciation for the range", {
+  call(`${BASE}/generate-range`, "Couldn't run the depreciation for the range.", {
     projectId, fromYear: from.year, fromMonth: from.month, toYear: to.year, toMonth: to.month,
   });

@@ -90,7 +90,7 @@ export function RegistryTab({ detail, qpConfirmed, canCreate, canEdit, canComple
       method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    if (!res.ok) throw new Error(data.error || `The server couldn't complete this (code ${res.status}). Please try again.`);
     return data;
   };
 
@@ -104,10 +104,10 @@ export function RegistryTab({ detail, qpConfirmed, canCreate, canEdit, canComple
     finally { setStarting(false); }
   };
   const handleSchedule = async () => {
-    if (registryId == null || !date) { toast.error("Date is required"); return; }
+    if (registryId == null || !date) { toast.warning("Date is required"); return; }
     const re = scheduleOpen === "reschedule";
-    if (!re && !office.trim()) { toast.error("Sub-Registrar Office is required"); return; }
-    if (re && !reason.trim()) { toast.error("A reason is required to reschedule"); return; }
+    if (!re && !office.trim()) { toast.warning("Sub-Registrar Office is required"); return; }
+    if (re && !reason.trim()) { toast.warning("A reason is required to reschedule"); return; }
     setBusy(true);
     try {
       await send(`${API}/registry/${registryId}/${re ? "reschedule" : "schedule"}`, "PUT", re
@@ -131,7 +131,7 @@ export function RegistryTab({ detail, qpConfirmed, canCreate, canEdit, canComple
     finally { setBusy(false); }
   };
   const handleCancel = async () => {
-    if (registryId == null || !cancelReason.trim()) { toast.error("A reason is required"); return; }
+    if (registryId == null || !cancelReason.trim()) { toast.warning("A reason is required"); return; }
     setBusy(true);
     try {
       await send(`${API}/registry/${registryId}/cancel`, "PUT", { Reason: cancelReason.trim() });

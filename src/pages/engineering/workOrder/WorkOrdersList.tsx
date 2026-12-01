@@ -70,7 +70,7 @@ export const WorkOrdersList: React.FC<{
       const st = res?.stats;
       if (st) setStats({ total: st.totalAmount, approved: st.approved, pending: st.pending, count: st.count });
     } catch {
-      if (id === reqId.current) setError("Failed to load work orders.");
+      if (id === reqId.current) setError("Couldn't load the work orders.");
     } finally {
       if (id === reqId.current) setLoading(false);
     }

@@ -1055,7 +1055,7 @@ const CrmLegalMilestones: React.FC = () => {
     queryFn: async (): Promise<JourneyPage> => {
       const r = await fetchWithAuth(`${API}?${qs}`);
       const d = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(d?.error || `Could not load the legal journeys (${r.status}).`);
+      if (!r.ok) throw new Error(d?.error || `Couldn't load the legal journeys (${r.status}).`);
       return { rows: d?.rows || [], total: d?.total || 0, summary: d?.summary || EMPTY_SUMMARY };
     },
     staleTime: 30_000,
@@ -1085,7 +1085,7 @@ const CrmLegalMilestones: React.FC = () => {
 
   const startableBookings = bookings as any[];
   const handleStart = async () => {
-    if (!bookingId) return void toast.error("Select a booking.");
+    if (!bookingId) return void toast.warning("Select a booking.");
     setSaving(true);
     try {
       const res = await fetchWithAuth(API, {
@@ -1094,14 +1094,14 @@ const CrmLegalMilestones: React.FC = () => {
         body: JSON.stringify({ BookingId: parseInt(bookingId, 10) }),
       });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || "Could not start the legal workflow.");
+      if (!res.ok) throw new Error(d.error || "Couldn't start the legal workflow.");
       toast.success("Legal workflow started");
       setNewDialog(false);
       ["crm-legal-milestones", "crm-legal-milestones-eligible-bookings"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       setSp((p) => { p.set("bookingId", bookingId); return p; });
       setBookingId("");
     } catch (e: unknown) {
-      toast.error(translateError(e instanceof Error ? e.message : "Could not start the legal workflow."));
+      toast.error(translateError(e instanceof Error ? e.message : "Couldn't start the legal workflow."));
     } finally {
       setSaving(false);
     }
@@ -1116,10 +1116,10 @@ const CrmLegalMilestones: React.FC = () => {
       ["page", "pageSize", "focus", "order"].forEach((k) => p.delete(k));
       const r = await fetchWithAuth(`${API}?${p}`);
       const rows = await r.json().catch(() => null);
-      if (!r.ok || !Array.isArray(rows)) throw new Error(rows?.error || `Could not export (${r.status}).`);
+      if (!r.ok || !Array.isArray(rows)) throw new Error(rows?.error || `Couldn't export (${r.status}).`);
       exportGrid(rows.map((t: any) => ({ t, m: buildWorkflowModel(t) })), COLS, "legal-journeys");
     } catch (e: unknown) {
-      toast.error(translateError(e instanceof Error ? e.message : "Could not export."));
+      toast.error(translateError(e instanceof Error ? e.message : "Couldn't export."));
     } finally {
       setExporting(false);
     }

@@ -1,13 +1,13 @@
 // The Civilier Security app's web admin (Maintenance → Security Gates / Security Guards / Residents):
 // backend/routes/securityIntercom.js, mounted at /api/security.
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/security";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetchWithAuth(`${BASE}${path}`, init);
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body?.error || `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(body?.error || `The server couldn't complete this (code ${res.status}). Please try again.`);
   return body as T;
 }
 const send = <T>(method: string, path: string, data: unknown) =>
@@ -161,7 +161,7 @@ export const getVisitorLog = (p: { from?: string; to?: string; gateId?: number |
 /** The visitor photo through the signed-in request (it isn't a public link); returns an object URL to show. */
 export async function fetchVisitorPhoto(id: number): Promise<string> {
   const res = await fetchWithAuth(`${BASE}/visitors/${id}/photo`);
-  if (!res.ok) throw new Error("No photo.");
+  if (!res.ok) throw await failure(res, "No photo.");
   return URL.createObjectURL(await res.blob());
 }
 

@@ -30,7 +30,7 @@ export function MakeGRNModal({
       });
       onSuccess(result.grnNo);
     } catch (err: any) {
-      setError(err.message || "Failed to create GRN");
+      setError(err.message || "Couldn't create the GRN.");
     } finally {
       setIsSubmitting(false);
     }

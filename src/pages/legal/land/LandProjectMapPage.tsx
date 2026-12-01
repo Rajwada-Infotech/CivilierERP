@@ -64,7 +64,7 @@ export default function LandProjectMapPage() {
       toast.success(projectId ? `${l.LandCode} mapped to ${data?.projects.find((p) => p.id === projectId)?.name}` : `${l.LandCode} taken off its project`);
       await qc.invalidateQueries({ queryKey: ["legal-land-project-map"] });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not change the project");
+      toast.error(e instanceof Error ? e.message : "Couldn't change the project");
     } finally {
       setSaving(null);
     }
@@ -73,14 +73,14 @@ export default function LandProjectMapPage() {
   const createProject = async () => {
     if (!creating) return;
     const name = creating.name.trim();
-    if (!name) { toast.error("Enter the project name"); return; }
+    if (!name) { toast.warning("Enter the project name"); return; }
     setSaving(creating.land.LandId);
     try {
       // The ERP's own Project Master create (sets up the project the same way as Setup → Project Master).
       const res = await fetchWithAuth("/api/project-master", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, companyId: creating.companyId ? Number(creating.companyId) : null, status: "Planning", isActive: true }) });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(res.status === 403 ? "Only an admin can create a project" : body?.error || "Could not create the project");
+      if (!res.ok) throw new Error(res.status === 403 ? "Only an admin can create a project" : body?.error || "Couldn't create the project");
       const fresh = await getLandProjectMap();
       const made = fresh.projects.filter((p) => p.name === name).sort((a, b) => b.id - a.id)[0];
       if (!made) throw new Error("Project created, but it could not be found to map — pick it from the list");
@@ -89,7 +89,7 @@ export default function LandProjectMapPage() {
       setCreating(null);
       await qc.invalidateQueries({ queryKey: ["legal-land-project-map"] });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not create the project");
+      toast.error(e instanceof Error ? e.message : "Couldn't create the project");
     } finally { setSaving(null); }
   };
 

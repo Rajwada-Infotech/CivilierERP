@@ -66,7 +66,7 @@ export default function CrmTransferDeedScreen() {
   const call = async (key: string, path: string, body?: object, ok?: string, method: "PUT" | "POST" = "PUT") => {
     setBusy(key);
     try { const out = await crmSend<Row>(`${API}/${id}/${path}`, method, body || {}); toast.success(ok || "Done"); apply(out); return true; }
-    catch (e) { toast.error((e as Error).message || "Could not do that"); return false; }
+    catch (e) { toast.error((e as Error).message || "Couldn't do that"); return false; }
     finally { setBusy(null); }
   };
   const sendFile = async (url: string, fields: Record<string, string> = {}) => {
@@ -85,7 +85,7 @@ export default function CrmTransferDeedScreen() {
     } catch (e) { toast.error((e as Error).message); }
     finally { setBusy(null); }
   };
-  const view = (url: string, name: string) => openDocument(`${API}/${id}/${url}`, name).catch(() => toast.error("Could not open the file"));
+  const view = (url: string, name: string) => openDocument(`${API}/${id}/${url}`, name).catch(() => toast.error("Couldn't open the file"));
   const ask = (p: NonNullable<typeof prompt>) => { setPromptText(""); setPrompt(p); };
   const sendBack = (key: string, path: string, what: string) => ask({ title: "Send back", label: `${what} — say why (they see this).`, ok: "Send back", danger: true,
     go: (r) => { void call(key, path, { remarks: r, decision: "Rejected" }, "Sent back"); } });

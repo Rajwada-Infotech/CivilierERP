@@ -2,7 +2,7 @@ import { useState, useEffect, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNavigate, useParams } from "react-router-dom";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { DashboardBackground } from "@/components/DashboardBackground";
 import {
   Ticket, HardHat, ChevronRight, Clock, CheckCircle2, AlertCircle,
@@ -182,7 +182,7 @@ export default function CustomerPortal() {
       queryKey: ["customer-tickets"],
       queryFn: async () => {
         const res = await fetchWithAuth("/api/tickets/my");
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
         return res.json().catch(() => ({}));
       },
       staleTime: 60_000,
@@ -194,7 +194,7 @@ export default function CustomerPortal() {
       queryKey: ["customer-construction-updates", tab],
       queryFn: async () => {
         const res = await fetchWithAuth("/api/followup-construction-updates?pageSize=50");
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
         return res.json().catch(() => ({}));
       },
       staleTime: 5 * 60_000,

@@ -76,13 +76,13 @@ export const getContracts = async (params?: {
   if (params?.status) qs.set("status", params.status);
   if (params?.search) qs.set("search", params.search);
   const res = await fetchWithAuth(`${BASE}${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch contracts");
+  if (!res.ok) await handleError(res, "Couldn't load the contracts.");
   return res.json();
 };
 
 export const getContract = async (id: number): Promise<ContractDetail> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) await handleError(res, "Failed to fetch contract");
+  if (!res.ok) await handleError(res, "Couldn't load the contract.");
   return res.json();
 };
 
@@ -104,7 +104,7 @@ export const getContractOptions = async (params?: {
   if (params?.companyId) qs.set("companyId", String(params.companyId));
   if (params?.projectId) qs.set("projectId", String(params.projectId));
   const res = await fetchWithAuth(`${BASE}/options${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch contract options");
+  if (!res.ok) await handleError(res, "Couldn't load the contract options.");
   return res.json();
 };
 
@@ -136,13 +136,13 @@ export const getContractLedger = async (
   id: number,
 ): Promise<{ summary: ContractSummary; ledger: ContractLedgerEntry[] }> => {
   const res = await fetchWithAuth(`${BASE}/${id}/ledger`);
-  if (!res.ok) await handleError(res, "Failed to fetch contract ledger");
+  if (!res.ok) await handleError(res, "Couldn't load the contract ledger.");
   return res.json();
 };
 
 export const getContactPersons = async (): Promise<string[]> => {
   const res = await fetchWithAuth(`${BASE}/contact-persons`);
-  if (!res.ok) await handleError(res, "Failed to fetch contact persons");
+  if (!res.ok) await handleError(res, "Couldn't load the contact persons.");
   return res.json();
 };
 
@@ -152,7 +152,7 @@ export const createContract = async (data: ContractPayload): Promise<{ contractI
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to create contract");
+  if (!res.ok) await handleError(res, "Couldn't create the contract.");
   return res.json();
 };
 
@@ -162,10 +162,10 @@ export const updateContract = async (id: number, data: Partial<ContractPayload> 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to update contract");
+  if (!res.ok) await handleError(res, "Couldn't update the contract.");
 };
 
 export const deleteContract = async (id: number): Promise<void> => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) await handleError(res, "Failed to delete contract");
+  if (!res.ok) await handleError(res, "Couldn't delete the contract.");
 };

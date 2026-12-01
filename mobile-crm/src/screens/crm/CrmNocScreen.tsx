@@ -313,7 +313,7 @@ export default function CrmNocScreen() {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
         <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>
-          {(ctxQ.error as Error | null)?.message || "Could not load NOC details."}
+          {(ctxQ.error as Error | null)?.message || "Couldn't load NOC details."}
         </Text>
       </View>
     );

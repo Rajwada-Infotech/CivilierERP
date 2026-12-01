@@ -78,10 +78,10 @@ export const ParkingSelectionStep: React.FC<{
 
   const handleAdd = async () => {
     if (!currentType) return;
-    if (!currentType.HasSlots) { toast.error("No slots available for this parking type"); return; }
-    if (!selectedSlotId) { toast.error("Select a slot"); return; }
+    if (!currentType.HasSlots) { toast.warning("No slots available for this parking type"); return; }
+    if (!selectedSlotId) { toast.warning("Select a slot"); return; }
     if (currentType.NeedsRate && (!rateOverride || Number(rateOverride) <= 0)) {
-      toast.error("Enter a price for this parking type"); return;
+      toast.warning("Enter a price for this parking type"); return;
     }
     setAdding(true);
     try {

@@ -152,7 +152,7 @@ const Register: React.FC<{ name: string; rows: any[]; onOpen: () => void }> = ({
         ))}
       </div>
       <div className="mono" style={{ marginTop: 6, fontSize: 10, color: "var(--graphite)", lineHeight: 1.6 }}>
-        {total === 0 ? "No records" : sorted.slice(0, 4).map((r) => `${r.Status} ${r.Count}`).join("  ·  ")}
+        {total === 0 ? "None yet" : sorted.slice(0, 4).map((r) => `${r.Status} ${r.Count}`).join("  ·  ")}
       </div>
     </button>
   );

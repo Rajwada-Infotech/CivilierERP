@@ -22,7 +22,7 @@ export async function livePhoto(): Promise<string | null> {
   const shot = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], cameraType: ImagePicker.CameraType.front, quality: 0.7, allowsEditing: false });
   if (shot.canceled || !shot.assets?.[0]) return null;
   const small = await manipulateAsync(shot.assets[0].uri, [{ resize: { width: 640 } }], { compress: 0.6, format: SaveFormat.JPEG, base64: true });
-  if (!small.base64) throw new EvidenceError("Could not read the photo. Please try again.");
+  if (!small.base64) throw new EvidenceError("Couldn't read the photo. Please try again.");
   return `data:image/jpeg;base64,${small.base64}`;
 }
 

@@ -24,10 +24,10 @@ export interface EnterpriseOption {
 }
 
 export const getCompanies = (): Promise<EnterpriseOption[]> =>
-  getJson("/api/enterprises/options?type=C", "Failed to load companies");
+  getJson("/api/enterprises/options?type=C", "Couldn't load the companies.");
 
 export const getProjects = (): Promise<EnterpriseOption[]> =>
-  getJson("/api/enterprises/options?type=P", "Failed to load projects");
+  getJson("/api/enterprises/options?type=P", "Couldn't load the projects.");
 
 // ── Users (active) — same endpoint the web Asset Transfer form uses ────────
 export interface DirectoryUser {
@@ -39,7 +39,7 @@ export interface DirectoryUser {
 }
 
 export const getUsers = (): Promise<DirectoryUser[]> =>
-  getJson("/api/asset-transfer/users", "Failed to load users");
+  getJson("/api/asset-transfer/users", "Couldn't load the users.");
 
 // ── Departments ───────────────────────────────────────────────────────────
 export interface DepartmentOption {
@@ -49,7 +49,7 @@ export interface DepartmentOption {
 }
 
 export const getDepartments = (): Promise<DepartmentOption[]> =>
-  getJson("/api/department-master", "Failed to load departments");
+  getJson("/api/department-master", "Couldn't load the departments.");
 
 // ── Godowns ───────────────────────────────────────────────────────────────
 export interface Godown {
@@ -62,7 +62,7 @@ export interface Godown {
 }
 
 export const getGodowns = async (): Promise<Godown[]> => {
-  const r = await getJson<{ data?: Godown[] } | Godown[]>("/api/godowns", "Failed to load godowns");
+  const r = await getJson<{ data?: Godown[] } | Godown[]>("/api/godowns", "Couldn't load the godowns.");
   const list = Array.isArray(r) ? r : r.data ?? [];
   return list.filter((g) => g.IsActive);
 };
@@ -75,7 +75,7 @@ export interface Supplier {
 }
 
 export const getSuppliers = (): Promise<Supplier[]> =>
-  getJson("/api/account-head?type=S,V", "Failed to load suppliers");
+  getJson("/api/account-head?type=S,V", "Couldn't load the suppliers.");
 
 // ── SAC codes (HSN rows with the Is-SAC toggle) — "Type of Repairs" field ──
 export interface SacCode {
@@ -88,7 +88,7 @@ export interface SacCode {
 }
 
 export const getSacCodes = async (): Promise<SacCode[]> => {
-  const rows = await getJson<SacCode[]>("/api/hsn", "Failed to load SAC codes");
+  const rows = await getJson<SacCode[]>("/api/hsn", "Couldn't load the SAC codes.");
   return Array.isArray(rows) ? rows.filter((r) => r.HIsSAC && r.HStatus !== false) : [];
 };
 
@@ -103,7 +103,7 @@ export interface DepreciationSetup {
 }
 
 export const getActiveDepreciationSetups = (): Promise<DepreciationSetup[]> =>
-  getJson("/api/depreciation-setup/active", "Failed to load depreciation setups");
+  getJson("/api/depreciation-setup/active", "Couldn't load the depreciation setups.");
 
 // ── Maintenance vendors (ledger heads usable as a vendor) ──────────────────
 export interface Vendor {
@@ -114,7 +114,7 @@ export interface Vendor {
 }
 
 export const getVendors = (): Promise<Vendor[]> =>
-  getJson("/api/fixed-asset-maintenance/vendors", "Failed to load vendors");
+  getJson("/api/fixed-asset-maintenance/vendors", "Couldn't load the vendors.");
 
 // ── Financial years (unlocked + active) ───────────────────────────────────
 export interface FinYearRow {
@@ -127,6 +127,6 @@ export interface FinYearRow {
 }
 
 export const getFinYears = async (): Promise<FinYearRow[]> => {
-  const rows = await getJson<FinYearRow[]>("/api/fin-year", "Failed to load financial years");
+  const rows = await getJson<FinYearRow[]>("/api/fin-year", "Couldn't load the financial years.");
   return Array.isArray(rows) ? rows : [];
 };

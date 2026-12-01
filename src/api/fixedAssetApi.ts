@@ -122,13 +122,13 @@ export const getFixedAssets = async (params?: {
   if (params?.fromDate)    qs.set("fromDate",     params.fromDate);
   if (params?.toDate)      qs.set("toDate",       params.toDate);
   const res = await fetchWithAuth(`${BASE}${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch fixed assets");
+  if (!res.ok) await handleError(res, "Couldn't load the fixed assets.");
   return res.json();
 };
 
 export const getFixedAsset = async (id: number): Promise<FixedAssetDetail> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) await handleError(res, "Failed to fetch fixed asset");
+  if (!res.ok) await handleError(res, "Couldn't load the fixed asset.");
   return res.json();
 };
 
@@ -178,7 +178,7 @@ export const getAssetDepreciation = async (
   id: number, year: number, month: number,
 ): Promise<DepreciationResponse> => {
   const res = await fetchWithAuth(`${BASE}/${id}/depreciation?year=${year}&month=${month}`);
-  if (!res.ok) await handleError(res, "Failed to fetch depreciation");
+  if (!res.ok) await handleError(res, "Couldn't load the depreciation.");
   return res.json();
 };
 
@@ -189,7 +189,7 @@ export const postAssetDepreciation = async (
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ year, month }),
   });
-  if (!res.ok) await handleError(res, "Failed to post depreciation");
+  if (!res.ok) await handleError(res, "Couldn't post the depreciation.");
   return res.json();
 };
 
@@ -197,7 +197,7 @@ export const reverseAssetDepreciation = async (
   id: number, entryId: number,
 ): Promise<{ ok: true }> => {
   const res = await fetchWithAuth(`${BASE}/${id}/depreciation/${entryId}/reverse`, { method: "POST" });
-  if (!res.ok) await handleError(res, "Failed to reverse depreciation");
+  if (!res.ok) await handleError(res, "Couldn't reverse the depreciation.");
   return res.json();
 };
 
@@ -218,7 +218,7 @@ export const createFixedAsset = async (data: FixedAssetPayload): Promise<{ asset
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to create fixed asset");
+  if (!res.ok) await handleError(res, "Couldn't create the fixed asset.");
   return res.json();
 };
 
@@ -228,12 +228,12 @@ export const updateFixedAsset = async (id: number, data: Partial<FixedAssetPaylo
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to update fixed asset");
+  if (!res.ok) await handleError(res, "Couldn't update the fixed asset.");
 };
 
 export const deleteFixedAsset = async (id: number): Promise<void> => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) await handleError(res, "Failed to delete fixed asset");
+  if (!res.ok) await handleError(res, "Couldn't delete the fixed asset.");
 };
 
 // ── Delete & Reverse GRN ────────────────────────────────────────────────────
@@ -266,12 +266,12 @@ export interface ReversalResult {
 
 export const getFixedAssetReversalPlan = async (id: number): Promise<ReversalPlan> => {
   const res = await fetchWithAuth(`${BASE}/${id}/can-reverse`);
-  if (!res.ok) await handleError(res, "Failed to check reversal eligibility");
+  if (!res.ok) await handleError(res, "Couldn't check the reversal eligibility.");
   return res.json();
 };
 
 export const reverseFixedAsset = async (id: number): Promise<ReversalResult> => {
   const res = await fetchWithAuth(`${BASE}/${id}/reverse`, { method: "POST" });
-  if (!res.ok) await handleError(res, "Failed to reverse this asset");
+  if (!res.ok) await handleError(res, "Couldn't reverse this asset.");
   return res.json();
 };

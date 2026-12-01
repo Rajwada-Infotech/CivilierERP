@@ -165,7 +165,7 @@ function UploadDocDialog({ doc, applicationId, onClose, onUploaded }: { doc: any
   const isResubmit = doc.Status === "Rejected";
 
   const submit = async () => {
-    if (!file) { toast.error("Choose a file first"); return; }
+    if (!file) { toast.warning("Choose a file first"); return; }
     setSaving(true);
     try {
       await uploadAgreementDoc(doc.Id, file, applicationId);
@@ -223,7 +223,7 @@ function ProposeDateDialog({
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
-    if (!date) { toast.error("Pick a date"); return; }
+    if (!date) { toast.warning("Pick a date"); return; }
     setSaving(true);
     try {
       await proposeAgreementDate(date, applicationId);
@@ -286,7 +286,7 @@ function RespondDialog({
             className="w-full text-sm rounded-lg px-3 py-2 resize-none outline-none" style={{ border: `1px solid ${HAIRLINE}`, color: TEXT, background: SURFACE_ALT }} />
           <div className="flex justify-end gap-2 pt-2">
             <button onClick={() => setMode("choose")} className="px-3 py-1.5 text-sm rounded-lg hover:opacity-80" style={{ border: `1px solid ${HAIRLINE}`, color: TEXT_MUTED }}>Back</button>
-            <button onClick={() => { if (!remarks.trim()) { toast.error("Remarks are required"); return; } onSubmit("Recheck", remarks); }}
+            <button onClick={() => { if (!remarks.trim()) { toast.warning("Remarks are required"); return; } onSubmit("Recheck", remarks); }}
               className="px-4 py-1.5 text-sm bg-rose-600 text-white rounded-lg font-medium hover:bg-rose-700">Submit Recheck Request</button>
           </div>
         </DialogContent>

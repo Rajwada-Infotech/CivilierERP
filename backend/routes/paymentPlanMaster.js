@@ -75,13 +75,13 @@ router.post("/", requirePageRight("payment-plan-master", "create"), async (req, 
       .json({ error: "ValueType must be percent or fixed" });
   const val = parseFloat(TermValue);
   if (isNaN(val) || val < 0)
-    return res.status(400).json({ error: "TermValue must be >= 0" });
+    return res.status(400).json({ error: "The term value can't be negative." });
   const creditDays =
     CreditDays === undefined || CreditDays === null || CreditDays === ""
       ? null
       : parseInt(CreditDays, 10);
   if (creditDays !== null && (!Number.isFinite(creditDays) || creditDays < 0))
-    return res.status(400).json({ error: "CreditDays must be >= 0" });
+    return res.status(400).json({ error: "Credit days can't be negative." });
 
   try {
     const pool = getPool();
@@ -120,21 +120,21 @@ router.put("/:id", requirePageRight("payment-plan-master", "edit"), async (req, 
 
   if (TermName !== undefined) {
     if (!TermName?.trim())
-      return res.status(400).json({ error: "TermName cannot be empty" });
+      return res.status(400).json({ error: "Enter the term name." });
     sets.push("TermName = @TermName");
     request.input("TermName", sql.NVarChar(200), TermName.trim());
   }
   if (ValueType !== undefined) {
     const validTypes = ["percent", "fixed"];
     if (!validTypes.includes(ValueType))
-      return res.status(400).json({ error: "Invalid ValueType" });
+      return res.status(400).json({ error: "Choose whether the term is in days or a percentage." });
     sets.push("ValueType = @ValueType");
     request.input("ValueType", sql.NVarChar(20), ValueType);
   }
   if (TermValue !== undefined) {
     const val = parseFloat(TermValue);
     if (isNaN(val) || val < 0)
-      return res.status(400).json({ error: "TermValue must be >= 0" });
+      return res.status(400).json({ error: "The term value can't be negative." });
     sets.push("TermValue = @TermValue");
     request.input("TermValue", sql.Decimal(18, 4), val);
   }
@@ -144,7 +144,7 @@ router.put("/:id", requirePageRight("payment-plan-master", "edit"), async (req, 
         ? null
         : parseInt(CreditDays, 10);
     if (creditDays !== null && (!Number.isFinite(creditDays) || creditDays < 0))
-      return res.status(400).json({ error: "CreditDays must be >= 0" });
+      return res.status(400).json({ error: "Credit days can't be negative." });
     sets.push("CreditDays = @CreditDays");
     request.input("CreditDays", sql.Int, creditDays);
   }
@@ -152,7 +152,7 @@ router.put("/:id", requirePageRight("payment-plan-master", "edit"), async (req, 
     sets.push("IsActive = @IsActive");
     request.input("IsActive", sql.Bit, IsActive ? 1 : 0);
   }
-  if (!sets.length) return res.status(400).json({ error: "Nothing to update" });
+  if (!sets.length) return res.status(400).json({ error: "There are no changes to save." });
 
   sets.push("UpdatedAt = @UpdatedAt", "UpdatedBy = @UpdatedBy");
   request

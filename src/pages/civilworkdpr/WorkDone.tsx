@@ -271,7 +271,7 @@ export default function WorkDone() {
         else toast.error("That activity is not in Work Allocation (its chain may have been retired, or is outside your projects).");
       })
       .catch((e) => {
-        if (!cancelled) toast.error(e instanceof Error ? e.message : "Could not open that activity.");
+        if (!cancelled) toast.error(e instanceof Error ? e.message : "Couldn't open that activity.");
       })
       .finally(() => {
         if (cancelled) return;

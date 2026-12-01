@@ -19,7 +19,7 @@ describe("isChunkLoadError", () => {
 
   it("does not mistake an ordinary error for a stale tab", () => {
     expect(isChunkLoadError(new Error("Cannot read properties of undefined"))).toBe(false);
-    expect(isChunkLoadError(new Error("Network error. Please check your connection."))).toBe(false);
+    expect(isChunkLoadError(new Error("Can't reach the server. Check your internet connection and try again."))).toBe(false);
     expect(isChunkLoadError(undefined)).toBe(false);
     expect(isChunkLoadError({})).toBe(false);
   });

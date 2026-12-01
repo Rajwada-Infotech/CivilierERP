@@ -15,7 +15,7 @@ const PortalChangePassword: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (newPassword !== confirm) { toast.error("Passwords do not match"); return; }
-    if (newPassword.length < 6) { toast.error("Password must be at least 6 characters"); return; }
+    if (newPassword.length < 6) { toast.warning("Password must be at least 6 characters"); return; }
     setLoading(true);
     try {
       const token = localStorage.getItem("crm_portal_token");

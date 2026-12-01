@@ -107,7 +107,7 @@ export default function DailyAttendanceCheck() {
         <div className="bg-card mt-4 overflow-x-auto" style={{ border: HR_RULE }}>
           {from > to ? <p className="p-6 text-sm text-destructive">From date must be on or before To date.</p>
             : isLoading ? <div className="p-4"><HrSkeleton rows={4} /></div>
-            : isError ? <div className="p-4"><HrError text="Failed to load attendance." /></div>
+            : isError ? <div className="p-4"><HrError text="Couldn't load the attendance." /></div>
             : (
               <table className="w-full text-sm">
                 <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}>

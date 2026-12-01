@@ -87,7 +87,7 @@ const AddDocument: React.FC<{
   const [saving, setSaving] = useState(false);
   const up = useUpload();
   const save = async () => {
-    if (!file) return toast.error("Upload the file");
+    if (!file) return toast.warning("Choose the file to upload.");
     setSaving(true);
     try {
       toast.success((await addLandDocument(landId, {
@@ -97,7 +97,7 @@ const AddDocument: React.FC<{
       })).message);
       onDone();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not add the document");
+      toast.error(e instanceof Error ? e.message : "Couldn't add the document");
     } finally {
       setSaving(false);
     }
@@ -168,7 +168,7 @@ export const DocumentsStep: React.FC<{ landId: number; onSaved: () => void }> = 
   };
   const act = async (fn: () => Promise<{ message: string }>) => {
     setBusy(true);
-    try { toast.success((await fn()).message); await refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); } finally { setBusy(false); }
+    try { toast.success((await fn()).message); await refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
   };
   const review = async (d: LandDocument, status: ReviewStatus) => {
     let remarks: string | undefined;

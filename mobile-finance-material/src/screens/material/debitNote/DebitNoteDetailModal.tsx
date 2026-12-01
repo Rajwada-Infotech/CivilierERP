@@ -26,7 +26,7 @@ export function DebitNoteDetailModal({ recordId, onClose, onEdit }: { recordId: 
       subtitle={note ? [fmtDate(note.DebitDate), note.company_name, note.project_name].filter(Boolean).join(" · ") : undefined}
       actions={note && onEdit ? <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(note.id)} /> : null}
       loading={isLoading || !note}
-      error={isError ? (error as Error)?.message || "Could not load this debit note." : null}
+      error={isError ? (error as Error)?.message || "Couldn't load this debit note." : null}
       onRetry={() => refetch()}
     >
       {note && (

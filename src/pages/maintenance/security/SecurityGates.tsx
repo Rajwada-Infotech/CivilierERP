@@ -165,11 +165,11 @@ function GateDialog({ gate, projects, defaultProject, onClose, onSaved }: { gate
   const point: [number, number] | null = lat.trim() && lng.trim() && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) ? [Number(lat), Number(lng)] : null;
 
   const submit = async () => {
-    if (!projectId) return toast.error("Choose the project.");
-    if (!name.trim()) return toast.error("Enter the gate's name.");
-    if (!!lat.trim() !== !!lng.trim()) return toast.error("Enter both latitude and longitude, or neither.");
+    if (!projectId) return toast.warning("Choose the project.");
+    if (!name.trim()) return toast.warning("Enter the gate's name.");
+    if (!!lat.trim() !== !!lng.trim()) return toast.warning("Enter both latitude and longitude, or neither.");
     const body: GateInput = { projectId: Number(projectId), name: name.trim(), latitude: lat.trim() ? Number(lat) : null, longitude: lng.trim() ? Number(lng) : null, noResponsePolicy: policy, isActive: active };
-    if ((body.latitude != null && !Number.isFinite(body.latitude)) || (body.longitude != null && !Number.isFinite(body.longitude))) return toast.error("Coordinates must be numbers.");
+    if ((body.latitude != null && !Number.isFinite(body.latitude)) || (body.longitude != null && !Number.isFinite(body.longitude))) return toast.warning("Coordinates must be numbers.");
     setSaving(true);
     try {
       if (gate) await updateGate(gate.id, body);

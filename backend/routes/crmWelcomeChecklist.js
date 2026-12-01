@@ -17,41 +17,54 @@ const { emitNotification } = require("../services/notify");
 router.use(authMiddleware);
 
 // ─── Checklist template ──────────────────────────────────────────────────
-// ALWAYS_TEMPLATE applies to every booking — these facts exist for every
-// single booking with no exception, so there's always something real to
-// confirm. There is no admin UI to add/remove items — the set is small and
-// deliberate, matching what actually needs to be verified with the customer
-// on the welcome call.
+// ALWAYS_TEMPLATE applies to every booking — these core facts exist for
+// every booking with no exception.
 const ALWAYS_TEMPLATE = [
   { section: "ProjectUnit", key: "project_name", label: "Project name confirmed with customer" },
   { section: "ProjectUnit", key: "unit_no", label: "Unit number, type & structural area confirmed" },
-  { section: "ProjectUnit", key: "booking_date", label: "Booking date confirmed" },
   { section: "ProjectUnit", key: "total_value", label: "Total booking value / grand total confirmed" },
-
+  { section: "PaymentPlan", key: "outstanding_balance", label: "Outstanding balance confirmed" },
+];
+// CONDITIONAL_TEMPLATE items exist on the checklist ONLY when the booking
+// actually has that kind of data on file — a booking with no documents,
+// no email, no address, no co-applicant, no parking, or no extra charges has
+// nothing to verify there, so blank/empty sections never show a verify tick.
+// `existsCol` names the flag computed per-booking in getActiveTemplate()'s
+// existence query; the item is included only when it's truthy.
+const CONDITIONAL_TEMPLATE = [
+  {
+    section: "ProjectUnit", key: "booking_date",
+    label: "Booking date confirmed",
+    existsCol: "HasBookingDate",
+  },
   // One combined confirmation, not two — "which milestones are due when" is
   // part of explaining the plan structure itself, not a separately
   // verifiable fact with its own data to check against.
-  { section: "PaymentPlan", key: "plan_structure", label: "Payment plan structure & milestone schedule confirmed with customer" },
-  { section: "PaymentPlan", key: "outstanding_balance", label: "Outstanding balance confirmed" },
-
-  { section: "PersonalContact", key: "applicant_name", label: "Applicant name confirmed" },
-  { section: "PersonalContact", key: "mobile_number", label: "Mobile number confirmed" },
-  { section: "PersonalContact", key: "email", label: "Email address confirmed" },
-  { section: "PersonalContact", key: "address", label: "Communication address confirmed" },
-
-  { section: "Documents", key: "documents_uploaded", label: "All required KYC/booking documents uploaded" },
-  { section: "Documents", key: "documents_verified", label: "All uploaded documents verified against originals" },
-];
-// CONDITIONAL_TEMPLATE items exist on the checklist ONLY when the booking
-// actually has that kind of data on file — a booking with no co-applicant,
-// no parking, or no extra charges has nothing to verify there, so forcing a
-// checkbox (previously ticked as "N/A") added a click with no real fact
-// behind it. `existsCol` names the flag computed per-booking in
-// loadItems()'s existence query; the item is included only when it's truthy.
-// `legacyKeys` lets a booking that already had its old, more granular items
-// checked keep showing as verified under the new merged item instead of
-// silently reverting to unchecked.
-const CONDITIONAL_TEMPLATE = [
+  {
+    section: "PaymentPlan", key: "plan_structure",
+    label: "Payment plan structure & milestone schedule confirmed with customer",
+    existsCol: "HasPaymentPlan",
+  },
+  {
+    section: "PersonalContact", key: "applicant_name",
+    label: "Applicant name confirmed",
+    existsCol: "HasApplicantName",
+  },
+  {
+    section: "PersonalContact", key: "mobile_number",
+    label: "Mobile number confirmed",
+    existsCol: "HasMobile",
+  },
+  {
+    section: "PersonalContact", key: "email",
+    label: "Email address confirmed",
+    existsCol: "HasEmail",
+  },
+  {
+    section: "PersonalContact", key: "address",
+    label: "Communication address confirmed",
+    existsCol: "HasAddress",
+  },
   {
     section: "CoApplicant", key: "co_applicant_details",
     label: "Co-applicant name, relation, KYC & contact details confirmed",
@@ -67,6 +80,16 @@ const CONDITIONAL_TEMPLATE = [
     section: "ExtraCharges", key: "extra_charges",
     label: "Extra work / additional charges confirmed with customer",
     existsCol: "HasExtraCharges",
+  },
+  {
+    section: "Documents", key: "documents_uploaded",
+    label: "All required KYC/booking documents uploaded",
+    existsCol: "HasDocuments",
+  },
+  {
+    section: "Documents", key: "documents_verified",
+    label: "All uploaded documents verified against originals",
+    existsCol: "HasDocuments",
   },
 ];
 // A plot (land) sale confirms the same facts in land terms. Same keys, so
@@ -101,10 +124,22 @@ const ITEM_BY_KEY = Object.fromEntries([...ALWAYS_TEMPLATE, ...CONDITIONAL_TEMPL
 async function getActiveTemplate(pool, bookingId) {
   const ctx = await pool.request().input("bid", sql.Int, bookingId).query(`
     SELECT
-      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmCoApplicant WHERE BookingId = @bid AND IsActive = 1) THEN 1 ELSE 0 END AS HasCoApplicant,
-      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmParkingAllotment WHERE BookingId = @bid AND IsActive = 1) THEN 1 ELSE 0 END AS HasParking,
-      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmExtraCharge WHERE BookingId = @bid AND IsActive = 1) THEN 1 ELSE 0 END AS HasExtraCharges,
-      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot WHERE BookingId = @bid) THEN 1 ELSE 0 END AS IsPlotSale
+      CASE WHEN b.BookingDate IS NOT NULL THEN 1 ELSE 0 END AS HasBookingDate,
+      CASE WHEN b.PaymentPlanId IS NOT NULL OR EXISTS (SELECT 1 FROM dbo.CrmPaymentMilestone m WHERE m.BookingId = b.Id) THEN 1 ELSE 0 END AS HasPaymentPlan,
+      CASE WHEN NULLIF(LTRIM(RTRIM(COALESCE(c.CustomerName, a.ApplicantName, ''))), '') IS NOT NULL THEN 1 ELSE 0 END AS HasApplicantName,
+      CASE WHEN NULLIF(LTRIM(RTRIM(COALESCE(c.Mobile, a.Mobile, ''))), '') IS NOT NULL THEN 1 ELSE 0 END AS HasMobile,
+      CASE WHEN NULLIF(LTRIM(RTRIM(COALESCE(c.Email, a.Email, ''))), '') IS NOT NULL THEN 1 ELSE 0 END AS HasEmail,
+      CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(c.CurrentAddress, '') + ISNULL(c.CurrentCity, '') + ISNULL(c.Address, '') + ISNULL(c.City, ''))), '') IS NOT NULL THEN 1 ELSE 0 END AS HasAddress,
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmCoApplicant ca WHERE ca.BookingId = b.Id AND ca.IsActive = 1) THEN 1 ELSE 0 END AS HasCoApplicant,
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmParkingAllotment pa WHERE pa.BookingId = b.Id AND pa.IsActive = 1) THEN 1 ELSE 0 END AS HasParking,
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmExtraCharge ec WHERE ec.BookingId = b.Id AND ec.IsActive = 1) THEN 1 ELSE 0 END AS HasExtraCharges,
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingDocument d WHERE d.BookingId = b.Id OR (d.ApplicationId = b.ApplicationId AND d.BookingId IS NULL))
+             OR EXISTS (SELECT 1 FROM dbo.CrmBookingAttachment att WHERE att.BookingId = b.Id) THEN 1 ELSE 0 END AS HasDocuments,
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot WHERE BookingId = b.Id) THEN 1 ELSE 0 END AS IsPlotSale
+    FROM dbo.CrmBooking b
+    LEFT JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
+    LEFT JOIN dbo.CrmCustomer c ON c.Id = a.CustomerId
+    WHERE b.Id = @bid
   `);
   const flags = ctx.recordset[0] || {};
   const items = [

@@ -7,7 +7,7 @@ import React, {
   useEffect,
 } from "react";
 import { toast } from "sonner";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 export type TaskStatus = "open" | "in_progress" | "closed" | "reviewed";
@@ -102,11 +102,11 @@ export const TaskProvider = ({ children }: { children: React.ReactNode }) => {
 
     try {
       const res = await fetchWithAuth("/api/tasks");
-      if (!res.ok) throw new Error("Failed to load tasks");
+      if (!res.ok) throw await failure(res, "Couldn't load the tasks.");
       const data: Task[] = await res.json();
       setTasks(data);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to load tasks";
+      const msg = err instanceof Error ? err.message : "Couldn't load the tasks.";
       setError(msg);
       console.error("TaskContext refetch:", err);
     } finally {
@@ -139,7 +139,7 @@ export const TaskProvider = ({ children }: { children: React.ReactNode }) => {
 
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error((err as any).error || "Failed to create task");
+          throw new Error((err as any).error || "Couldn't create the task.");
         }
 
         const newTask: Task = await res.json();
@@ -147,7 +147,7 @@ export const TaskProvider = ({ children }: { children: React.ReactNode }) => {
         toast.success(`Task "${task.title}" created.`);
       } catch (err) {
         const msg =
-          err instanceof Error ? err.message : "Failed to create task";
+          err instanceof Error ? err.message : "Couldn't create the task.";
         toast.error(msg);
         throw err;
       }
@@ -166,14 +166,14 @@ export const TaskProvider = ({ children }: { children: React.ReactNode }) => {
 
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error((err as any).error || "Failed to update task");
+          throw new Error((err as any).error || "Couldn't update the task.");
         }
 
         const updated: Task = await res.json();
         setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
       } catch (err) {
         const msg =
-          err instanceof Error ? err.message : "Failed to update task";
+          err instanceof Error ? err.message : "Couldn't update the task.";
         toast.error(msg);
         throw err;
       }
@@ -190,13 +190,13 @@ export const TaskProvider = ({ children }: { children: React.ReactNode }) => {
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error((err as any).error || "Failed to delete task");
+        throw new Error((err as any).error || "Couldn't delete the task.");
       }
 
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
       toast.success("Task deleted.");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to delete task";
+      const msg = err instanceof Error ? err.message : "Couldn't delete the task.";
       toast.error(msg);
       throw err;
     }
@@ -212,14 +212,14 @@ export const TaskProvider = ({ children }: { children: React.ReactNode }) => {
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error((err as any).error || "Failed to close task");
+        throw new Error((err as any).error || "Couldn't close the task.");
       }
 
       const updated: Task = await res.json();
       setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
       toast.success("Task marked as closed. Pending review.");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to close task";
+      const msg = err instanceof Error ? err.message : "Couldn't close the task.";
       toast.error(msg);
       throw err;
     }
@@ -245,7 +245,7 @@ export const TaskProvider = ({ children }: { children: React.ReactNode }) => {
 
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error((err as any).error || "Failed to review task");
+          throw new Error((err as any).error || "Couldn't review the task.");
         }
 
         const updated: Task = await res.json();
@@ -255,7 +255,7 @@ export const TaskProvider = ({ children }: { children: React.ReactNode }) => {
         else toast.warning("Task sent back for rework.");
       } catch (err) {
         const msg =
-          err instanceof Error ? err.message : "Failed to review task";
+          err instanceof Error ? err.message : "Couldn't review the task.";
         toast.error(msg);
         throw err;
       }
@@ -298,7 +298,7 @@ export const TaskProvider = ({ children }: { children: React.ReactNode }) => {
 
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error((err as any).error || "Failed to add comment");
+          throw new Error((err as any).error || "Couldn't add the comment.");
         }
 
         const savedComment: TaskComment = await res.json();
@@ -327,7 +327,7 @@ export const TaskProvider = ({ children }: { children: React.ReactNode }) => {
           }),
         );
         const msg =
-          err instanceof Error ? err.message : "Failed to add comment";
+          err instanceof Error ? err.message : "Couldn't add the comment.";
         toast.error(msg);
         throw err;
       }
@@ -356,7 +356,7 @@ export const TaskProvider = ({ children }: { children: React.ReactNode }) => {
           body: JSON.stringify({ qualityCriteria: updatedQC }),
         });
       } catch {
-        toast.error("Failed to save quality criteria. Please try again.");
+        toast.error("Couldn't save the quality criteria. Please try again.");
         refetch(); // fallback
       }
     },

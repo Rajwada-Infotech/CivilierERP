@@ -32,7 +32,7 @@ export default function PayslipScreen({ route }: NativeStackScreenProps<MainPara
       const { uri } = await Print.printToFileAsync({ html: html(p) });
       await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Payslip" });
     } catch (e) {
-      Alert.alert("Could not create the PDF", e instanceof Error ? e.message : "");
+      Alert.alert("Couldn't create the PDF", e instanceof Error ? e.message : "");
     }
   };
   const Lines = ({ l }: { l: Payslip["Earnings"] }) => (

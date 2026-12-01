@@ -161,12 +161,12 @@ export default function AssetTransferFormScreen() {
   });
 
   const submit = () => {
-    if (!editingId && !projectId) return toast.error("Project is required");
+    if (!editingId && !projectId) return toast.error("Select the project.");
     if (!assetId) return toast.error("Select an FA Item Code");
     if (!fromUserId) return toast.error("This asset has no current holder");
     if (!toUserId) return toast.error("Select the To User");
     if (Number(toUserId) === fromUserId) return toast.error("From and To user must differ");
-    if (!departmentId) return toast.error("Department is required");
+    if (!departmentId) return toast.error("Select the department.");
     if (!remarks.trim()) return toast.error("Remarks are required");
     save.mutate();
   };

@@ -566,7 +566,7 @@ const CardMaster: React.FC = () => {
     try {
       if (editingId) {
         await updateCard(editingId, toPayload(form));
-        toast.success("Card updated!");
+        toast.success("Card updated");
       } else {
         await addCard(toPayload(form));
         toast.success(
@@ -581,7 +581,7 @@ const CardMaster: React.FC = () => {
       setEditingId(null);
       setShowCvc(false);
     } catch (err: any) {
-      toast.error("Failed: " + err.message);
+      toast.error("Couldn't save the card. " + err.message);
     }
   };
 
@@ -616,7 +616,7 @@ const CardMaster: React.FC = () => {
   const handleDelete = async (id: string) => {
     try {
       await deleteCard(id);
-      toast.success("Card deleted!");
+      toast.success("Card deleted");
       await queryClient.invalidateQueries({ queryKey: ["cards"] });
       setDeleteId(null);
       if (editingId === id) {
@@ -625,7 +625,7 @@ const CardMaster: React.FC = () => {
         reset(EMPTY);
       }
     } catch (err: any) {
-      toast.error("Delete failed: " + err.message);
+      toast.error("Couldn't delete the card. " + err.message);
     }
   };
 
@@ -679,7 +679,7 @@ const CardMaster: React.FC = () => {
     e.target.value = "";
     if (!file) return;
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      toast.error("Please select a .csv file.");
+      toast.warning("Please select a .csv file.");
       return;
     }
     setImporting(true);
@@ -852,7 +852,7 @@ const CardMaster: React.FC = () => {
       }
     } catch (err: any) {
       toast.error(
-        "Could not read CSV file: " + (err?.message || "Unknown error"),
+        "Couldn't read CSV file: " + (err?.message || "Unknown error"),
       );
     } finally {
       setImporting(false);

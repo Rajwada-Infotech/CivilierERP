@@ -232,7 +232,7 @@ export function ApprovalInboxDetailModal({
         fields: extraFields.map(([k, v]) => ({ label: labelizeKey(k), value: formatPreviewValue(v) })),
       });
     } catch (e: any) {
-      Alert.alert("Could not make the PDF", e?.message || "Something went wrong.");
+      Alert.alert("Couldn't make the PDF", e?.message || "Please try again in a moment.");
     } finally {
       setDownloading(false);
     }
@@ -256,7 +256,7 @@ export function ApprovalInboxDetailModal({
       onActionDone(item.RecordId, item.Module);
       onClose();
     } catch (e: any) {
-      Alert.alert(action === "approve" ? "Could not approve" : "Could not reject", e.message || "Something went wrong.");
+      Alert.alert(action === "approve" ? "Couldn't approve" : "Couldn't reject", e.message || "Please try again in a moment.");
     } finally {
       setActing(null);
     }
@@ -270,7 +270,7 @@ export function ApprovalInboxDetailModal({
       onActionDone(item.RecordId, item.Module);
       onClose();
     } catch (e: any) {
-      Alert.alert("Could not confirm", e.message || "Something went wrong.");
+      Alert.alert("Couldn't confirm", e.message || "Please try again in a moment.");
     } finally {
       setActing(null);
     }
@@ -322,7 +322,7 @@ export function ApprovalInboxDetailModal({
               onActionDone(item.RecordId, item.Module);
               onClose();
             } catch (e: any) {
-              Alert.alert("Could not complete", e.message || "Something went wrong.");
+              Alert.alert("Couldn't complete", e.message || "Please try again in a moment.");
             } finally {
               setActing(null);
             }
@@ -426,7 +426,7 @@ export function ApprovalInboxDetailModal({
         <Panel title="Deposit bank" icon={<Banknote size={14} color={S.ink} />}>
           <Body size={12.5} color={S.ink2}>{"The cheque is received — pick the company bank account it will be deposited to. This is saved and the payment is approved in one step."}</Body>
           {!projectId ? (
-            <Body size={12.5} color={S.graphite}>{loading ? "Loading payment details…" : "Could not read the project — set the deposit bank from the web app."}</Body>
+            <Body size={12.5} color={S.graphite}>{loading ? "Loading payment details…" : "Couldn't read the project — set the deposit bank from the web app."}</Body>
           ) : projectBanks && projectBanks.length > 0 ? (
             <BankField banks={projectBanks} selected={receivedPaymentBank} onOpen={() => setBankPickerOpen(true)} />
           ) : (

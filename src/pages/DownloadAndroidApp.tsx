@@ -116,7 +116,7 @@ export default function DownloadAndroidApp() {
     fetch(apiUrl("/api/app-releases/public"), { cache: "no-store" })
       .then(async (r) => {
         const body = await r.json().catch(() => null);
-        if (!r.ok || !Array.isArray(body)) throw new Error(body?.error || "Could not load the apps.");
+        if (!r.ok || !Array.isArray(body)) throw new Error(body?.error || "Couldn't load the apps.");
         setApps(body);
       })
       .catch((e: Error) => setError(e.message));

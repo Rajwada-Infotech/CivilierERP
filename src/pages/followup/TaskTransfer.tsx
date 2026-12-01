@@ -11,7 +11,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { FollowupShell } from "@/components/followup/FollowupShell";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useTheme, isLightTheme } from "@/contexts/ThemeContext";
 import { usePageRights } from "@/hooks/usePageRights";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -77,20 +77,20 @@ interface TransferHistoryRow {
 
 async function fetchUsers(): Promise<TransferUser[]> {
   const res = await fetchWithAuth(`${API}/users`);
-  if (!res.ok) throw new Error("Failed to fetch users");
+  if (!res.ok) throw await failure(res, "Couldn't load the users.");
   return res.json().catch(() => []);
 }
 
 async function fetchUserTasks(userId: number | null): Promise<TransferTask[]> {
   if (!userId) return [];
   const res = await fetchWithAuth(`${API}/tasks?userId=${userId}`);
-  if (!res.ok) throw new Error("Failed to fetch tasks");
+  if (!res.ok) throw await failure(res, "Couldn't load the tasks.");
   return res.json().catch(() => []);
 }
 
 async function fetchHistory(): Promise<TransferHistoryRow[]> {
   const res = await fetchWithAuth(`${API}/history?limit=50`);
-  if (!res.ok) throw new Error("Failed to fetch transfer history");
+  if (!res.ok) throw await failure(res, "Couldn't load the transfer history.");
   return res.json().catch(() => []);
 }
 
@@ -325,13 +325,13 @@ const TaskTransfer: React.FC = () => {
         body: JSON.stringify({ TaskIds: taskIds, FromUserId: fromUserId, ToUserId: toUserId }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Failed to transfer tasks");
+      if (!res.ok) throw new Error(data.error || "Couldn't transfer the tasks.");
       toast.success(data.message || "Tasks transferred successfully");
       setCheckedA(new Set());
       setCheckedB(new Set());
       await invalidateAll();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to transfer tasks");
+      toast.error(err instanceof Error ? err.message : "Couldn't transfer the tasks.");
     } finally {
       setIsTransferring(false);
       setConfirmDirection(null);

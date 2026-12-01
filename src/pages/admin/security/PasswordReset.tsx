@@ -85,7 +85,7 @@ function ResetDialog({
       toast.success(`Password reset for ${user.name}`);
       onClose();
     } catch (err: any) {
-      toast.error(err.message || "Failed to reset password.");
+      toast.error(err.message || "Couldn't reset the password.");
     } finally {
       setLoading(false);
     }
@@ -282,7 +282,7 @@ export default function PasswordReset() {
       setLocalUsers(mapped);
       toast.success(`Loaded ${mapped.length} user${mapped.length !== 1 ? "s" : ""}`);
     } catch (err: any) {
-      toast.error(err.message || "Failed to load users.");
+      toast.error(err.message || "Couldn't load the users.");
     } finally {
       setRefreshing(false);
     }

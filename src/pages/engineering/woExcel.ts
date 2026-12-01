@@ -221,7 +221,7 @@ export async function parseWoWorkbook(file: File, m: WoImportMasters): Promise<W
   try {
     book = await readWorkbook(await file.arrayBuffer());
   } catch (e: any) {
-    add("File", 0, e?.message ?? "Could not read the file.");
+    add("File", 0, e?.message ?? "Couldn't read the file.");
     return fail();
   }
   const sheet = (name: string) => {

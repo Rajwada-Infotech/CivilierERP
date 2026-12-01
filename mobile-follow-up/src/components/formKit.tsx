@@ -202,7 +202,7 @@ export function QueryState({
       <View className="flex-1 items-center justify-center gap-2 px-8 py-16" style={{ backgroundColor: colors.background }}>
         <AlertCircle size={22} color={colors.destructive} />
         <Text style={{ color: colors.destructive, fontSize: 13, fontFamily: fonts.body.medium, textAlign: "center" }}>
-          {error instanceof Error ? error.message : "Could not load."}
+          {error instanceof Error ? error.message : "Couldn't load."}
         </Text>
         <Pressable onPress={onRetry} className="mt-2 px-4 py-2 rounded-lg" style={{ borderWidth: 1, borderColor: colors.border }}>
           <Text style={{ color: colors.foreground, fontSize: 12, fontFamily: fonts.body.medium }}>Retry</Text>

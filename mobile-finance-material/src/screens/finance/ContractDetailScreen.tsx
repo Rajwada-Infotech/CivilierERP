@@ -116,11 +116,11 @@ export default function ContractDetailScreen() {
       qc.invalidateQueries({ queryKey: ["contracts"] });
       navigation.goBack();
     },
-    onError: (e: Error) => Alert.alert("Delete failed", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't delete", e.message),
   });
 
   const confirmDelete = () => {
-    Alert.alert("Delete Contract?", "This action cannot be undone.", [
+    Alert.alert("Delete contract?", "The contract will be removed. This can't be undone.", [
       { text: "Cancel", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: () => deleteMutation.mutate() },
     ]);
@@ -137,7 +137,7 @@ export default function ContractDetailScreen() {
         await Print.printAsync({ uri });
       }
     } catch (e: any) {
-      Alert.alert("Print failed", e?.message ?? "Could not generate the contract PDF.");
+      Alert.alert("Couldn't print", e?.message ?? "Couldn't generate the contract PDF.");
     }
   };
 

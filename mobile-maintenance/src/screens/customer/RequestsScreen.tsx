@@ -23,7 +23,7 @@ function ReopenRequest({ t, onDone }: { t: Ticket; onDone: () => void }) {
   const send = useMutation({
     mutationFn: () => portal.reopenTicket(appId as number, t.Id, why.trim()),
     onSuccess: () => { toast.success("Reopened. Our team will look at it again."); setOpen(false); setWhy(""); onDone(); },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not reopen it"),
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't reopen it"),
   });
   if (!open) return <Button label="Still not fixed? Reopen it" kind="line" onPress={() => setOpen(true)} />;
   return (
@@ -49,7 +49,7 @@ function RateRequest({ t, onDone }: { t: Ticket; onDone: () => void }) {
   const save = useMutation({
     mutationFn: () => portal.rateTicket(appId as number, t.Id, stars, note.trim()),
     onSuccess: () => { toast.success("Thank you for your feedback"); setEditing(false); onDone(); },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not save it"),
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't save it"),
   });
   const StarRow = ({ value, onPick }: { value: number; onPick?: (n: number) => void }) => (
     <View style={{ flexDirection: "row", gap: 6 }}>
@@ -113,7 +113,7 @@ export default function CustomerRequestsScreen() {
       setOpen(false); setSubject(""); setDescription("");
       qc.invalidateQueries({ queryKey: ["portal-tickets", appId] });
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not raise it"),
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't raise it"),
   });
 
   const openCount  = (list.data || []).filter((t) => t.Status !== "Resolved" && t.Status !== "Closed").length;

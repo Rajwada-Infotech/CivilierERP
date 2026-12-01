@@ -54,7 +54,7 @@ export function GRNDetailModal({ recordId, onClose }: { recordId: number | null;
       title={grn?.DocNo || grn?.GRNNo || "GRN"}
       subtitle={grn ? [fmtDate(grn.GRNDate), grn.SupplierName, grn.ProjectName].filter(Boolean).join(" · ") : undefined}
       loading={isLoading || !grn}
-      error={isError ? (error as Error)?.message || "Could not load this GRN." : null}
+      error={isError ? (error as Error)?.message || "Couldn't load this GRN." : null}
       onRetry={() => refetch()}
     >
       {grn && (

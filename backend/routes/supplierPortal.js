@@ -285,7 +285,7 @@ router.put("/catalog", async (req, res) => {
   try {
     const pool = getPool();
     const { items = [] } = req.body;
-    if (!items.length) return res.status(400).json({ error: "At least one item is required" });
+    if (!items.length) return res.status(400).json({ error: "Add at least one item." });
 
     // Same bug class found and fixed in materialRequests.js/quotations.js:
     // each MERGE previously ran on the plain pool, so a failure partway

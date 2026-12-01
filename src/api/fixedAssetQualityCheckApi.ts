@@ -103,13 +103,13 @@ export const getQCAssets = async (params: { companyId?: number; projectId?: numb
   if (params.companyId) qs.set("companyId", String(params.companyId));
   if (params.projectId) qs.set("projectId", String(params.projectId));
   const res = await fetchWithAuth(`${BASE}/assets${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch assets");
+  if (!res.ok) await handleError(res, "Couldn't load the assets.");
   return res.json();
 };
 
 export const getAssetContext = async (assetId: number): Promise<AssetContext> => {
   const res = await fetchWithAuth(`${BASE}/asset-context/${assetId}`);
-  if (!res.ok) await handleError(res, "Failed to fetch asset details");
+  if (!res.ok) await handleError(res, "Couldn't load the asset details.");
   return res.json();
 };
 
@@ -124,13 +124,13 @@ export const getQualityChecks = async (params?: {
   if (params?.followUpStatus) qs.set("followUpStatus", params.followUpStatus);
   if (params?.overdue) qs.set("overdue", "1");
   const res = await fetchWithAuth(`${BASE}${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch quality checks");
+  if (!res.ok) await handleError(res, "Couldn't load the quality checks.");
   return res.json();
 };
 
 export const getQualityCheck = async (id: number): Promise<QualityCheckItem> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) await handleError(res, "Failed to fetch quality check");
+  if (!res.ok) await handleError(res, "Couldn't load the quality check.");
   return res.json();
 };
 
@@ -138,7 +138,7 @@ export const createQualityCheck = async (data: QualityCheckPayload): Promise<{ q
   const res = await fetchWithAuth(BASE, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to create quality check");
+  if (!res.ok) await handleError(res, "Couldn't create the quality check.");
   return res.json();
 };
 
@@ -146,7 +146,7 @@ export const updateQualityCheck = async (id: number, data: QualityCheckPayload):
   const res = await fetchWithAuth(`${BASE}/${id}`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to update quality check");
+  if (!res.ok) await handleError(res, "Couldn't update the quality check.");
   return res.json();
 };
 
@@ -154,13 +154,13 @@ export const setFollowUpStatus = async (id: number, status: FollowUpStatus): Pro
   const res = await fetchWithAuth(`${BASE}/${id}/follow-up-status`, {
     method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }),
   });
-  if (!res.ok) await handleError(res, "Failed to update follow-up status");
+  if (!res.ok) await handleError(res, "Couldn't update the follow-up status.");
   return res.json();
 };
 
 export const deleteQualityCheck = async (id: number): Promise<{ ok: true }> => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) await handleError(res, "Failed to delete quality check");
+  if (!res.ok) await handleError(res, "Couldn't delete the quality check.");
   return res.json();
 };
 

@@ -491,26 +491,26 @@ export function useApprovalReview({ item, open, onClose, onActionDone }: Approva
           if (useVioDocument) {
             downloadVehicleInOutPdf({ ...(detail as Record<string, any>), Status: (detail as any).Status ?? item.Status }, filename)
               .then(() => toast.success("PDF downloaded", { id: toastId }))
-              .catch(() => toast.error("Could not generate PDF", { id: toastId }));
+              .catch(() => toast.error("Couldn't generate PDF", { id: toastId }));
             return;
           }
           if (useGrnDocument) {
             downloadGrnPdf({ ...(detail as Record<string, any>), Status: (detail as any).Status ?? item.Status }, filename)
               .then(() => toast.success("PDF downloaded", { id: toastId }))
-              .catch(() => toast.error("Could not generate PDF", { id: toastId }));
+              .catch(() => toast.error("Couldn't generate PDF", { id: toastId }));
             return;
           }
           if (usePoDocument) {
             downloadPurchaseOrderPdf({ ...(detail as Record<string, any>), Status: (detail as any).Status ?? item.Status }, filename)
               .then(() => toast.success("PDF downloaded", { id: toastId }))
-              .catch(() => toast.error("Could not generate PDF", { id: toastId }));
+              .catch(() => toast.error("Couldn't generate PDF", { id: toastId }));
             return;
           }
           if (useMrDocument) {
             mrDocument()
               .then((doc) => downloadMaterialRequestPdf(doc, filename))
               .then(() => toast.success("PDF downloaded", { id: toastId }))
-              .catch(() => toast.error("Could not generate PDF", { id: toastId }));
+              .catch(() => toast.error("Couldn't generate PDF", { id: toastId }));
             return;
           }
           downloadMasterPreviewPdf({
@@ -522,7 +522,7 @@ export function useApprovalReview({ item, open, onClose, onActionDone }: Approva
             filename: `${(item.Reference || item.RecordId || "document").replace(/[^\w-]+/g, "_")}.pdf`,
           })
             .then(() => toast.success("PDF downloaded", { id: toastId }))
-            .catch(() => toast.error("Could not generate PDF", { id: toastId }));
+            .catch(() => toast.error("Couldn't generate PDF", { id: toastId }));
         }}
         title="Generate PDF"
         className="w-8 h-8 flex items-center justify-center border border-transparent text-muted-foreground hover:text-foreground hover:border-foreground transition-colors"

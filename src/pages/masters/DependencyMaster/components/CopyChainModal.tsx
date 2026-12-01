@@ -72,7 +72,7 @@ export function CopyChainModal({ open, onClose, onCopy }: Props) {
       toast.success(`Copied ${copied.length} activit${copied.length === 1 ? "y" : "ies"} from "${detail.alias}"`);
       onClose();
     } catch (err: any) {
-      toast.error(err.message || "Failed to copy chain");
+      toast.error(err.message || "Couldn't copy the chain.");
     } finally {
       setCopyingId(null);
     }

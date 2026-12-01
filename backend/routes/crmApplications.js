@@ -349,7 +349,7 @@ router.get("/focus-counts", requirePageRight("crm-applications", "view"), async 
     res.json(Object.fromEntries(Object.keys(APPLICATION_FOCUS).map((k) => [k, Number(r.recordset[0]?.[k]) || 0])));
   } catch (e) {
     console.error("[crm-applications] GET /focus-counts error:", e.message);
-    res.status(500).json({ error: "Could not count the applications." });
+    res.status(500).json({ error: "Couldn't count the applications." });
   }
 });
 
@@ -546,6 +546,15 @@ router.put("/:id", requirePageRight("crm-applications", "edit"), async (req, res
     if (!existing.recordset.length) return res.status(404).json({ error: "Application not found" });
     const unitChangeBlock = await require("../services/crmUnitChangeGuards").unitChangeApplicationEditBlock(pool, id);
     if (unitChangeBlock) return res.status(409).json({ error: unitChangeBlock });
+    if (preferredPlotIds.length > 0 || (Array.isArray(b.PreferredUnitIds) && b.PreferredUnitIds.length > 1)) {
+      const draftUc = await pool.request().input("id", sql.Int, id)
+        .query("SELECT TOP 1 RequestNo FROM dbo.CrmPropertyChangeRequest WHERE TargetApplicationId = @id AND Status = 'Draft'");
+      if (draftUc.recordset.length) {
+        return res.status(409).json({
+          error: `Unit change ${draftUc.recordset[0].RequestNo} requires a single constructed unit (plots and multi-unit selections are not supported).`,
+        });
+      }
+    }
     // A villa built on plots can only be picked by the plot's current owner.
     if (Array.isArray(b.PreferredUnitIds) && b.PreferredUnitIds.length > 0) {
       try {
@@ -1466,7 +1475,7 @@ router.delete("/:id", requirePageRight("crm-applications", "delete"), async (req
       try {
         await softDeleteBooking(pool, b.Id, actorId(req));
       } catch (e) {
-        return res.status(e.status || 500).json({ error: e.status ? e.message : "Could not delete the booking of this application." });
+        return res.status(e.status || 500).json({ error: e.status ? e.message : "Couldn't delete the booking of this application." });
       }
       // The booking delete cancelled the application; re-read for the steps below.
       app.Status = (await pool.request().input("id", sql.Int, id)

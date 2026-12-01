@@ -67,7 +67,7 @@ export function InlineRecordEditor({ master, id, landId, title, onDone }: { mast
     setBusy(true);
     try {
       const r = id == null ? await addLegalRow(master, payload) : await updateLegalRow(master, id, payload);
-      toast.success(r.message || "Saved");
+      toast.success(r.message || "Changes saved");
       ["legal-review", "legal-master", "legal-land-profile", "legal-flow"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       qc.invalidateQueries();
       onDone();

@@ -78,7 +78,7 @@ export function NewCustomerDialog({
           setDups((prev) => (prev.some((d) => d.Id === data.existingCustomerId) ? prev : [{ Id: data.existingCustomerId, _error: data.error }, ...prev]));
           return void toast.warning("A matching customer already exists; see below.");
         }
-        throw new Error(data.error || "Could not register the customer.");
+        throw new Error(data.error || "Couldn't register the customer.");
       }
       toast.success(`Customer ${data.CustomerNo} registered`);
       ["crm-customers", "crm-customers-counts", "crm-leads-pool"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));

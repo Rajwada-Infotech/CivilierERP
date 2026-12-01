@@ -40,7 +40,7 @@ export interface ConnectionProvider { id: string; label: string; settings: Provi
 /** Rejects with status 403 when the viewer isn't allowed to manage connections. */
 export const getConnections = async (): Promise<{ channels: IntegrationConnection[]; providers: ConnectionProvider[] }> => {
   const res = await fetchWithAuth("/api/communicator/channels");
-  if (!res.ok) throw Object.assign(await errorOf(res, "Could not read the connections"), { status: res.status });
+  if (!res.ok) throw Object.assign(await errorOf(res, "Couldn't read the connections"), { status: res.status });
   const body = await res.json().catch(() => ({}));
   return { channels: body.channels ?? [], providers: body.providers ?? [] };
 };
@@ -55,7 +55,7 @@ export interface ConnectionCredentials {
 
 export const saveConnectionCredentials = async (id: number, body: ConnectionCredentials) => {
   const res = await fetchWithAuth(`/api/communicator/channels/${id}/credentials`, { method: "PUT", body: JSON.stringify(body) });
-  if (!res.ok) throw await errorOf(res, "Could not save the connection");
+  if (!res.ok) throw await errorOf(res, "Couldn't save the connection");
   return res.json().catch(() => ({}));
 };
 
@@ -70,7 +70,7 @@ export const startConnect = async (id: number): Promise<string> => {
   const res = await fetchWithAuth(`/api/communicator/channels/${id}/oauth/start`, {
     method: "POST", body: JSON.stringify({ redirectUri: oauthRedirectUri(), returnTo }),
   });
-  if (!res.ok) throw await errorOf(res, "Could not start the sign-in");
+  if (!res.ok) throw await errorOf(res, "Couldn't start the sign-in");
   return (await res.json()).url;
 };
 
@@ -78,7 +78,7 @@ export const turnOnInstantLeads = async (id: number): Promise<{ pages: { id: str
   const res = await fetchWithAuth(`/api/communicator/channels/${id}/instant-leads`, {
     method: "POST", body: JSON.stringify({ callbackUrl: metaLeadsUrl(id) }),
   });
-  if (!res.ok) throw await errorOf(res, "Could not switch on instant leads");
+  if (!res.ok) throw await errorOf(res, "Couldn't switch on instant leads");
   return res.json();
 };
 
@@ -115,18 +115,18 @@ export interface PartnerApiRules { fields: string[]; required: string[]; maxBatc
 
 export const getPartnerKeys = async (): Promise<{ keys: PartnerApiKey[]; partners: PartnerOption[]; api: PartnerApiRules }> => {
   const res = await fetchWithAuth(KEYS_API);
-  if (!res.ok) throw await errorOf(res, "Could not read the partner keys");
+  if (!res.ok) throw await errorOf(res, "Couldn't read the partner keys");
   return res.json();
 };
 
 /** Resolves with the new key — the only time it is ever shown. */
 export const createPartnerKey = async (channelPartnerId: number, label: string): Promise<{ key: string; partnerName: string }> => {
   const res = await fetchWithAuth(KEYS_API, { method: "POST", body: JSON.stringify({ channelPartnerId, label }) });
-  if (!res.ok) throw await errorOf(res, "Could not make the key");
+  if (!res.ok) throw await errorOf(res, "Couldn't make the key");
   return res.json();
 };
 
 export const revokePartnerKey = async (id: number) => {
   const res = await fetchWithAuth(`${KEYS_API}/${id}/revoke`, { method: "POST" });
-  if (!res.ok) throw await errorOf(res, "Could not revoke the key");
+  if (!res.ok) throw await errorOf(res, "Couldn't revoke the key");
 };

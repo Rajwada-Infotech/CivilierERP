@@ -24,7 +24,7 @@ function StartPanel({ onDone }: { onDone: (id: number) => void }) {
   const [f, setF] = useState({ enquiryId: "", targetDate: "", leadUserId: "" });
   const [busy, setBusy] = useState(false);
   const start = async () => {
-    if (!f.enquiryId) { toast.error("Choose an enquiry"); return; }
+    if (!f.enquiryId) { toast.warning("Choose an enquiry"); return; }
     setBusy(true);
     try {
       const r = await startVerification({ enquiryId: Number(f.enquiryId), targetDate: f.targetDate || undefined, leadUserId: f.leadUserId ? Number(f.leadUserId) : null });

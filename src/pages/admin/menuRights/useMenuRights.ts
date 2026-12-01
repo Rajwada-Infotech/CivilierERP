@@ -7,7 +7,7 @@ import { PRIVILEGED_ROLES } from "@/contexts/auth.utils";
 import { toast } from "sonner";
 import { getUsersForRights, getUserPermissions, saveUserPermissions, PagePermission } from "@/api/userApi";
 import { getRolesList, getRolePermissions, saveRolePermissions } from "@/api/roleApi";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth} from "@/lib/fetchWithAuth";
 import { PageAction, PageDef, ROLE_PRESETS } from "./config";
 import { naturalCompare } from "@/lib/utils";
 
@@ -24,7 +24,7 @@ export function useMenuRights() {
         return res.json().catch(() => ({}));
       })
       .then((json) => setPageDefs(json.data ?? []))
-      .catch(() => toast.error("Failed to load page definitions"))
+      .catch(() => toast.error("Couldn't load the page definitions."))
       .finally(() => setLoadingDefs(false));
   }, []);
 
@@ -63,7 +63,7 @@ export function useMenuRights() {
     if (!isAdminTier) { setLoadingUsers(false); return; }
     getUsersForRights()
       .then(setUsers)
-      .catch(() => toast.error("Failed to load users"))
+      .catch(() => toast.error("Couldn't load the users."))
       .finally(() => setLoadingUsers(false));
   }, [isAdminTier]);
 
@@ -71,7 +71,7 @@ export function useMenuRights() {
   useEffect(() => {
     getRolesList()
       .then(setRoles)
-      .catch(() => toast.error("Failed to load roles"))
+      .catch(() => toast.error("Couldn't load the roles."))
       .finally(() => setLoadingRoles(false));
   }, []);
 
@@ -96,7 +96,7 @@ export function useMenuRights() {
     getUserPermissions(selectedUserId)
       .then(setPermissions)
       .catch(() => {
-        toast.error("Failed to load permissions");
+        toast.error("Couldn't load the permissions.");
         setPermissions([]);
       })
       .finally(() => setLoadingPerms(false));
@@ -110,7 +110,7 @@ export function useMenuRights() {
     getRolePermissions(selectedRoleId)
       .then(setPermissions)
       .catch(() => {
-        toast.error("Failed to load role permissions");
+        toast.error("Couldn't load the role permissions.");
         setPermissions([]);
       })
       .finally(() => setLoadingPerms(false));
@@ -305,10 +305,10 @@ export function useMenuRights() {
       setSaving(true);
       try {
         await saveUserPermissions(selectedUserId, permissions);
-        toast.success("Permissions saved successfully");
+        toast.success("Permissions saved");
         setDirty(false);
       } catch {
-        toast.error("Failed to save permissions");
+        toast.error("Couldn't save the permissions.");
       } finally {
         setSaving(false);
       }
@@ -323,7 +323,7 @@ export function useMenuRights() {
       );
       setDirty(false);
     } catch {
-      toast.error("Failed to save role permissions");
+      toast.error("Couldn't save the role permissions.");
     } finally {
       setSaving(false);
     }

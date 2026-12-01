@@ -1,3 +1,4 @@
+import { failure } from "@/lib/fetchWithAuth";
 // Shared fetch helpers for every Customer Portal page — one auth scheme
 // (crm_portal_token), one set of endpoints, reused across the dashboard,
 // booking, agreement, payments, documents, construction, tickets and
@@ -17,7 +18,7 @@ async function get(path: string) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error || "Forbidden");
   }
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Request failed");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "The server didn't accept this request. Please try again.");
   return res.json();
 }
 
@@ -77,7 +78,7 @@ export const downloadReceiptPdf = async (receiptId: number, appId?: number): Pro
   const res = await fetch(`${BASE}/receipts/${receiptId}/pdf${query}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!res.ok) throw new Error("Failed to download receipt");
+  if (!res.ok) throw await failure(res, "Couldn't download the receipt.");
   return res.blob();
 };
 
@@ -107,17 +108,17 @@ async function openPortalFile(path: string, failMsg: string) {
 }
 
 export const openPossessionLetter = (noticeId: number, applicationId: number) =>
-  openPortalFile(`/possession-notice/${noticeId}/pdf?applicationId=${applicationId}`, "Could not open the letter");
+  openPortalFile(`/possession-notice/${noticeId}/pdf?applicationId=${applicationId}`, "Couldn't open the letter");
 
 /** The sale deed sent to the customer, with its papers (GET /sales-deed). */
 export const fetchSalesDeed = (applicationId: number) => get(withAppId("/sales-deed", applicationId));
 export const openSalesDeedDoc = (docId: number, applicationId: number) =>
-  openPortalFile(`/sales-deed/documents/${docId}/download?applicationId=${applicationId}`, "Could not open the document");
+  openPortalFile(`/sales-deed/documents/${docId}/download?applicationId=${applicationId}`, "Couldn't open the document");
 
 /** A site photo as an object URL (signed-in fetch); the caller revokes it. */
 export async function sitePhotoUrl(photoId: number, applicationId: number) {
   const res = await fetch(`${API}/site-photos/${photoId}?applicationId=${applicationId}`, { headers: authHeaders() });
-  if (!res.ok) throw new Error("Could not load the photo");
+  if (!res.ok) throw await failure(res, "Couldn't load the photo");
   return URL.createObjectURL(await res.blob());
 }
 
@@ -126,7 +127,7 @@ export async function reopenTicket(applicationId: number, ticketId: number, reas
   const res = await fetch(`${API}/tickets/${ticketId}/reopen?applicationId=${applicationId}`, {
     method: "PUT", headers: authHeaders(), body: JSON.stringify({ reason }),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Could not reopen it");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't reopen it");
   return res.json();
 }
 
@@ -135,7 +136,7 @@ export async function rateTicket(applicationId: number, ticketId: number, rating
   const res = await fetch(`${API}/tickets/${ticketId}/feedback?applicationId=${applicationId}`, {
     method: "PUT", headers: authHeaders(), body: JSON.stringify({ rating, feedback }),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Could not save the rating");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't save the rating");
   return res.json();
 }
 
@@ -145,7 +146,7 @@ export async function respondPossessionNotice(decision: "Acknowledge" | "Dispute
     headers: authHeaders(),
     body: JSON.stringify({ decision, reason }),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to respond");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't respond.");
   return res.json();
 }
 
@@ -155,7 +156,7 @@ export async function proposeAgreementDate(proposedDate: string, applicationId: 
     headers: authHeaders(),
     body: JSON.stringify({ proposedDate }),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to propose date");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't propose the date.");
   return res.json();
 }
 
@@ -167,7 +168,7 @@ export async function acceptAgreementDate(applicationId: number) {
     method: "POST",
     headers: authHeaders(),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to accept date");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't accept the date.");
   return res.json();
 }
 
@@ -182,7 +183,7 @@ export async function respondAgreement(
     headers: authHeaders(),
     body: JSON.stringify({ decision, remarks, proposedDate }),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to respond to agreement");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't respond to agreement.");
   return res.json();
 }
 
@@ -192,7 +193,7 @@ export async function respondSalesDeed(applicationId: number, decision: "Approve
     headers: authHeaders(),
     body: JSON.stringify({ decision, remarks }),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to respond to sales deed");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't respond to sales deed.");
   return res.json();
 }
 
@@ -220,7 +221,7 @@ export async function uploadQueryPaymentProof(applicationId: number, file: File)
     headers: authHeaders(),
     body: JSON.stringify({ fileName: file.name, mimeType: file.type, base64 }),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to upload proof of payment");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't upload the proof of payment.");
   return res.json();
 }
 

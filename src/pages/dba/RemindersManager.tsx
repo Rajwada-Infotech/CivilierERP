@@ -42,7 +42,7 @@ export default function RemindersManager() {
         setReminders(Array.isArray(data) ? data : data.data || []);
       }
     } catch {
-      toast.error("Failed to sync billing data");
+      toast.error("Couldn't sync billing data.");
     } finally {
       setLoading(false);
     }

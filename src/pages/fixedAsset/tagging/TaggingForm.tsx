@@ -81,13 +81,13 @@ export function TaggingForm({ prefill, onClose }: { prefill: TaggingPrefill | nu
   const countOk = Number.isFinite(count) && count > 0 && String(count) === numberOfItems.trim();
 
   const handleSave = () => {
-    if (!companyId) return toast.error("Pick the company.");
-    if (!docDate) return toast.error("Enter the date.");
+    if (!companyId) return toast.warning("Pick the company.");
+    if (!docDate) return toast.warning("Enter the date.");
     if (!finYear) return toast.error("This date isn't in any financial year set up.");
-    if (!projectId) return toast.error("Pick the project.");
-    if (!godownId) return toast.error("Pick the godown.");
-    if (!itemId) return toast.error("Pick the item.");
-    if (!countOk) return toast.error("Enter a whole number of items.");
+    if (!projectId) return toast.warning("Pick the project.");
+    if (!godownId) return toast.warning("Pick the godown.");
+    if (!itemId) return toast.warning("Pick the item.");
+    if (!countOk) return toast.warning("Enter a whole number of items.");
     if (!selected) return toast.error("That item is no longer available.");
     if (count > selected.UntaggedQty) return toast.error(`Only ${fmt(selected.UntaggedQty)} unit(s) of this item are untagged.`);
     createMut.mutate({ docDate, companyId: Number(companyId), projectId: Number(projectId), finYear, godownId: Number(godownId), itemId, numberOfItems: count, remarks: remarks || undefined });

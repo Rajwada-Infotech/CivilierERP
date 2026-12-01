@@ -278,7 +278,7 @@ export default function ProfitLossScreen() {
           </Panel>
 
           {!valid && <Notice tone="ink">Type both dates as YYYY-MM-DD.</Notice>}
-          {isError && <Notice>{(error as Error)?.message || "Could not load the statement."}</Notice>}
+          {isError && <Notice>{(error as Error)?.message || "Couldn't load the statement."}</Notice>}
 
           {isLoading && valid ? (
             <>

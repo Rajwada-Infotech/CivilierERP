@@ -128,7 +128,7 @@ describe("Journal Voucher: validation", () => {
       .send({ lines: [{ LHeadId: 1, DebitAmount: 100 }, { LHeadId: 2, CreditAmount: 100 }] });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/JVDate is required/i);
+    expect(res.body.error).toMatch(/Pick the journal voucher date./i);
   });
 
   test("POST / with fewer than 2 lines -> 400", async () => {

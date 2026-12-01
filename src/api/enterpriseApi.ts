@@ -45,8 +45,8 @@ export interface Enterprise {
 
 async function handle<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: "Request failed" }));
-    throw new Error(err.error || "Request failed");
+    const err = await res.json().catch(() => ({ error: "The server didn't accept this request. Please try again." }));
+    throw new Error(err.error || "The server didn't accept this request. Please try again.");
   }
   return res.json().catch(() => ({}));
 }

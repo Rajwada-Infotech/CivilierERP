@@ -52,7 +52,7 @@ const CrmPaymentPlans: React.FC = () => {
     try {
       const res = await fetchWithAuth(`${API}/${plan.Id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not delete the plan");
+      if (!res.ok) throw new Error(data.error || "Couldn't delete the plan");
       toast.success("Payment plan deleted");
       setPreviewPlan(null);
       qc.invalidateQueries({ queryKey: ["crm-payment-plans"] });

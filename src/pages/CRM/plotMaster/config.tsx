@@ -1,6 +1,6 @@
 // Plot Master and its parts: the APIs and loaders, a plot's state, and shared styles for the dialogs.
 import React from "react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import type { MarkTone } from "@/components/sheet/Sheet";
 import {
   GRID_BTN,
@@ -39,23 +39,23 @@ export type PlotFacing = { Id: number; Code: string; Name: string; PremiumPercen
 
 export async function fetchFacings(all = false): Promise<PlotFacing[]> {
   const response = await fetchWithAuth(`${FACING_API}${all ? "?all=1" : ""}`);
-  if (!response.ok) throw new Error("Could not load plot facings");
+  if (!response.ok) throw await failure(response, "Couldn't load plot facings");
   return response.json();
 }
 export async function fetchPlots(): Promise<Plot[]> {
   const response = await fetchWithAuth(PLOT_API);
-  if (!response.ok) throw new Error("Could not load Plot Master");
+  if (!response.ok) throw await failure(response, "Couldn't load Plot Master");
   return response.json();
 }
 export async function fetchPlotBlocks(): Promise<PlotBlock[]> {
   const response = await fetchWithAuth(`${PLOT_API}/blocks`);
-  if (!response.ok) throw new Error("Could not load blocks");
+  if (!response.ok) throw await failure(response, "Couldn't load blocks");
   return response.json();
 }
 export async function fetchConstructedAssetKinds(projectId?: number | null): Promise<ConstructedAssetKind[]> {
   // With a project: only the kinds that project's type sells.
   const response = await fetchWithAuth(`${PLOT_API}/constructed-kinds${projectId ? `?projectId=${projectId}` : ""}`);
-  if (!response.ok) throw new Error("Could not load constructed asset kinds");
+  if (!response.ok) throw await failure(response, "Couldn't load constructed asset kinds");
   return response.json();
 }
 

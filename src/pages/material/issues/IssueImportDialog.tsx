@@ -34,7 +34,7 @@ export function IssueImportDialog({
         const rec: any = await issuesApi.createIssue(p.payload!);
         setResults((prev) => ({ ...prev, [p.key]: { ok: true, docNo: rec?.DocNo || rec?.IssueNo || "created" } }));
       } catch (err: any) {
-        setResults((prev) => ({ ...prev, [p.key]: { ok: false, error: err?.message || "Could not create" } }));
+        setResults((prev) => ({ ...prev, [p.key]: { ok: false, error: err?.message || "Couldn't create" } }));
       }
     }
     setRunning(false);

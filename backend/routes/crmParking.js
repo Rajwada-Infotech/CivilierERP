@@ -957,9 +957,17 @@ router.post("/:bookingId", requirePageRight("crm-bookings", "edit"), async (req,
 
     if (await shouldQueueParkingAmendment(pool, bookingId)) {
       if (!b.Reason?.trim()) return res.status(400).json({ error: "A reason is required to request this change — legal documents are already under verification for this booking" });
+      const slotRow = b.ParkingSlotId ? (await pool.request().input("sid", sql.Int, parseInt(b.ParkingSlotId, 10)).query("SELECT SlotNo FROM dbo.ParkingSlot WHERE Id = @sid")).recordset[0] : null;
+      const pmRow = b.ParkingMasterId ? (await pool.request().input("pmid", sql.Int, parseInt(b.ParkingMasterId, 10)).query("SELECT ParkingType, Charge FROM dbo.ParkingMaster WHERE Id = @pmid")).recordset[0] : null;
       const requestId = await createAmendmentRequest(pool, {
         bookingId, changeType: "ParkingAllotment", action: "Add", targetId: null,
-        proposedChange: b, reason: b.Reason.trim(), requestedBy: actorId(req),
+        proposedChange: {
+          ...b,
+          ...(slotRow?.SlotNo ? { SlotNo: slotRow.SlotNo } : {}),
+          ...(pmRow?.ParkingType && !b.ParkingType ? { ParkingType: pmRow.ParkingType } : {}),
+          ...(pmRow?.Charge != null && !b.RateOverride && !b.Charge ? { Rate: pmRow.Charge } : {}),
+        },
+        reason: b.Reason.trim(), requestedBy: actorId(req),
       });
       return res.status(202).json({ pending: true, requestId, message: "Legal documents are already under verification — this change needs approval before it applies." });
     }
@@ -982,8 +990,10 @@ router.put("/:id", requireAnyPageRight(["crm-bookings", "crm-parking-booking", "
     if (id === null) return res.status(400).json({ error: "Invalid id" });
     const b = req.body || {};
 
-    const existing = await pool.request().input("id", sql.Int, id)
-      .query("SELECT BookingId, ApplicationId FROM dbo.CrmParkingAllotment WHERE Id = @id AND IsActive = 1");
+    const existing = await pool.request().input("id", sql.Int, id).query(`
+      SELECT pa.BookingId, pa.ApplicationId, pa.ParkingSlotNo, pa.Quantity, pa.TotalAmount, pm.ParkingType
+      FROM dbo.CrmParkingAllotment pa LEFT JOIN dbo.ParkingMaster pm ON pm.Id = pa.ParkingMasterId
+      WHERE pa.Id = @id AND pa.IsActive = 1`);
     if (!existing.recordset.length) return res.status(404).json({ error: "Allotment not found" });
     const bookingId = existing.recordset[0].BookingId;
     if (bookingId == null && existing.recordset[0].ApplicationId != null) {
@@ -1003,9 +1013,10 @@ router.put("/:id", requireAnyPageRight(["crm-bookings", "crm-parking-booking", "
 
     if (bookingId != null && await shouldQueueParkingAmendment(pool, bookingId)) {
       if (!b.Reason?.trim()) return res.status(400).json({ error: "A reason is required to request this change — legal documents are already under verification for this booking" });
+      const cur = existing.recordset[0];
       const requestId = await createAmendmentRequest(pool, {
         bookingId, changeType: "ParkingAllotment", action: "Edit", targetId: id,
-        proposedChange: b, reason: b.Reason.trim(), requestedBy: actorId(req),
+        proposedChange: { ...b, TargetSlotNo: cur.ParkingSlotNo, TargetParkingType: cur.ParkingType, TargetTotalAmount: cur.TotalAmount }, reason: b.Reason.trim(), requestedBy: actorId(req),
       });
       return res.status(202).json({ pending: true, requestId, message: "Legal documents are already under verification — this change needs approval before it applies." });
     }
@@ -1104,8 +1115,10 @@ router.delete("/:id", async (req, res) => {
     if (id === null) return res.status(400).json({ error: "Invalid id" });
     const reason = (req.query.reason || req.body?.Reason || "").trim();
 
-    const row = await pool.request().input("id", sql.Int, id)
-      .query("SELECT BookingId, ApplicationId FROM dbo.CrmParkingAllotment WHERE Id = @id AND IsActive = 1");
+    const row = await pool.request().input("id", sql.Int, id).query(`
+      SELECT pa.BookingId, pa.ApplicationId, pa.ParkingSlotNo, pa.Quantity, pa.TotalAmount, pm.ParkingType
+      FROM dbo.CrmParkingAllotment pa LEFT JOIN dbo.ParkingMaster pm ON pm.Id = pa.ParkingMasterId
+      WHERE pa.Id = @id AND pa.IsActive = 1`);
     if (!row.recordset.length) return res.status(404).json({ error: "Allotment not found" });
     const bookingId = row.recordset[0].BookingId;
     if (bookingId == null && row.recordset[0].ApplicationId != null) {
@@ -1125,9 +1138,10 @@ router.delete("/:id", async (req, res) => {
 
     if (bookingId != null && await shouldQueueParkingAmendment(pool, bookingId)) {
       if (!reason) return res.status(400).json({ error: "A reason is required — the Agreement is executed and this change must go through the amendment queue" });
+      const cur = row.recordset[0];
       const requestId = await createAmendmentRequest(pool, {
         bookingId, changeType: "ParkingAllotment", action: "Release", targetId: id,
-        proposedChange: {}, reason, requestedBy: actorId(req),
+        proposedChange: { TargetSlotNo: cur.ParkingSlotNo, TargetParkingType: cur.ParkingType, Quantity: cur.Quantity, TargetTotalAmount: cur.TotalAmount }, reason, requestedBy: actorId(req),
       });
       return res.status(202).json({ pending: true, requestId, message: "Legal documents are already under verification — this change needs approval before it applies." });
     }

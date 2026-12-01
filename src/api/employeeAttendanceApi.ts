@@ -173,31 +173,31 @@ const qs = (f: HrFilters & { date?: string }) => {
 };
 
 // ── Employee self-service ──
-export const getMyAttendance = async () => parse<MyAttendance>(await fetchWithAuth(`${BASE}/me`), "Failed to load your attendance");
-export const clockIn = async (projectId?: number) => parse<MyAttendance>(await post("/me/in", { projectId }), "Could not record In Time");
-export const clockOut = async () => parse<MyAttendance>(await post("/me/out"), "Could not record Out Time");
-export const startBreak = async () => parse<MyAttendance>(await post("/me/break-start"), "Could not start the break");
-export const stopBreak = async () => parse<MyAttendance>(await post("/me/break-stop"), "Could not stop the break");
+export const getMyAttendance = async () => parse<MyAttendance>(await fetchWithAuth(`${BASE}/me`), "Couldn't load your attendance.");
+export const clockIn = async (projectId?: number) => parse<MyAttendance>(await post("/me/in", { projectId }), "Couldn't record In Time");
+export const clockOut = async () => parse<MyAttendance>(await post("/me/out"), "Couldn't record Out Time");
+export const startBreak = async () => parse<MyAttendance>(await post("/me/break-start"), "Couldn't start the break");
+export const stopBreak = async () => parse<MyAttendance>(await post("/me/break-stop"), "Couldn't stop the break");
 
 // ── HR ──
-export const getHrFilterOptions = async () => parse<HrFilterOptions>(await fetchWithAuth(`${BASE}/hr/filters`), "Failed to load filters");
-export const getHrRecords = async (f: HrFilters) => parse<AttendanceRecord[]>(await fetchWithAuth(`${BASE}/hr/records?${qs(f)}`), "Failed to load attendance");
-export const getHrSummary = async (f: HrFilters) => parse<AttendanceSummary>(await fetchWithAuth(`${BASE}/hr/summary?${qs(f)}`), "Failed to load summary");
-export const getNotMarked = async (f: HrFilters & { date: string }) => parse<NotMarkedEmployee[]>(await fetchWithAuth(`${BASE}/hr/not-marked?${qs(f)}`), "Failed to load employees");
+export const getHrFilterOptions = async () => parse<HrFilterOptions>(await fetchWithAuth(`${BASE}/hr/filters`), "Couldn't load the filters.");
+export const getHrRecords = async (f: HrFilters) => parse<AttendanceRecord[]>(await fetchWithAuth(`${BASE}/hr/records?${qs(f)}`), "Couldn't load the attendance.");
+export const getHrSummary = async (f: HrFilters) => parse<AttendanceSummary>(await fetchWithAuth(`${BASE}/hr/summary?${qs(f)}`), "Couldn't load the summary.");
+export const getNotMarked = async (f: HrFilters & { date: string }) => parse<NotMarkedEmployee[]>(await fetchWithAuth(`${BASE}/hr/not-marked?${qs(f)}`), "Couldn't load the employees.");
 export const getHrRecord = async (id: number) =>
-  parse<{ record: AttendanceRecord; audit: AuditEntry[]; movements?: AttendanceMovement[]; points?: LocationPointAudit[] }>(await fetchWithAuth(`${BASE}/hr/records/${id}`), "Failed to load the record");
+  parse<{ record: AttendanceRecord; audit: AuditEntry[]; movements?: AttendanceMovement[]; points?: LocationPointAudit[] }>(await fetchWithAuth(`${BASE}/hr/records/${id}`), "Couldn't load the record.");
 
 export const getHrPunchPhoto = async (id: number, which: "in" | "out") =>
-  parse<{ photo: string | null }>(await fetchWithAuth(`${BASE}/hr/records/${id}/photo/${which}`), "Failed to load the photo");
+  parse<{ photo: string | null }>(await fetchWithAuth(`${BASE}/hr/records/${id}/photo/${which}`), "Couldn't load the photo.");
 
 type Corrected = { record: AttendanceRecord; audit: AuditEntry[] };
 export const hrUpdateRecord = async (id: number, body: { inTime?: string; outTime?: string | null; inLocationId?: number | null; outLocationId?: number | null; reason: string }) =>
-  parse<Corrected>(await post(`/hr/records/${id}`, body, "PUT"), "Could not save the correction");
+  parse<Corrected>(await post(`/hr/records/${id}`, body, "PUT"), "Couldn't save the correction");
 export const hrAddBreak = async (id: number, body: { start: string; end?: string | null; reason: string }) =>
-  parse<Corrected>(await post(`/hr/records/${id}/breaks`, body), "Could not add the break");
+  parse<Corrected>(await post(`/hr/records/${id}/breaks`, body), "Couldn't add the break");
 export const hrUpdateBreak = async (breakId: number, body: { start?: string; end?: string | null; reason: string }) =>
-  parse<Corrected>(await post(`/hr/breaks/${breakId}`, body, "PUT"), "Could not save the break");
+  parse<Corrected>(await post(`/hr/breaks/${breakId}`, body, "PUT"), "Couldn't save the break");
 export const hrDeleteRecord = async (id: number, reason: string) =>
-  parse<{ message: string }>(await post(`/hr/records/${id}`, { reason }, "DELETE"), "Could not delete the record");
+  parse<{ message: string }>(await post(`/hr/records/${id}`, { reason }, "DELETE"), "Couldn't delete the record");
 export const hrDeleteBreak = async (breakId: number, reason: string) =>
-  parse<Corrected>(await post(`/hr/breaks/${breakId}`, { reason }, "DELETE"), "Could not delete the break");
+  parse<Corrected>(await post(`/hr/breaks/${breakId}`, { reason }, "DELETE"), "Couldn't delete the break");

@@ -53,7 +53,7 @@ export const ActivityDrawer: React.FC<{ record: DbActivity; groupName?: string; 
       await qc.invalidateQueries({ queryKey: ["engineeringActivityItems", record.id] });
       closeAdd();
     } catch (err: any) {
-      toast.error("Could not link the item: " + err.message);
+      toast.error("Couldn't link the item: " + err.message);
     } finally {
       setBusy(false);
     }
@@ -63,7 +63,7 @@ export const ActivityDrawer: React.FC<{ record: DbActivity; groupName?: string; 
       await deleteActivityItem(id);
       await qc.invalidateQueries({ queryKey: ["engineeringActivityItems", record.id] });
     } catch (err: any) {
-      toast.error("Could not unlink the item: " + err.message);
+      toast.error("Couldn't unlink the item: " + err.message);
     }
   };
 

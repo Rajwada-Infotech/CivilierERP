@@ -1,4 +1,5 @@
 import { CrmStatus, bookingWorkflowStageLabel, isBookingClosed, bookingSendBack, bookingSendBackChain, bookingSendBackChoices, CERTIFICATE_TERMS } from "@/constants/crmStatuses";
+import { useSheetAsk } from "@/components/sheet/SheetAsk";
 import { BookingReminders } from "./CrmReminderSetup";
 import { round2, sumMoney } from "@/lib/crmPriceQuote";
 import { SendBackChoices } from "@/components/ApprovalActions";
@@ -9,7 +10,7 @@ import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { translateError } from "@/lib/translateError";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { downloadAuthFile } from "@/components/crm/AuthFilePreview";
 import { useAuth } from "@/contexts/AuthContext";
 import { MoreHorizontal, Building2, IndianRupee, Paperclip, FileText, Upload, Download, Eye, Trash2, Wallet, Car, ShieldAlert, Check, CreditCard, ClipboardCheck, ArrowLeft, ArrowRight, KeyRound, ShieldCheck, AlertTriangle, RefreshCw, Lock, Clock, Hourglass, X, Repeat } from "lucide-react";
@@ -92,7 +93,7 @@ async function fetchDetail(id: number): Promise<any> {
   const r = await fetchWithAuth(`${API}/${id}`);
   const data = await r.json().catch(() => ({}));
   if (r.status === 404) return null;
-  if (!r.ok) throw new Error(data?.error || "Could not load this booking.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load this booking.");
   return data;
 }
 // The merged Data Review checklist — the former Application-level Level-1
@@ -103,43 +104,43 @@ async function fetchChecklist(id: number): Promise<any> {
   const r = await fetchWithAuth(`${API}/${id}/checklist`);
   const data = await r.json().catch(() => ({}));
   if (r.status === 404) return null;
-  if (!r.ok) throw new Error(data?.error || "Could not load the booking review checklist.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load the booking review checklist.");
   return data;
 }
 async function fetchInvoices(id: number): Promise<any[]> {
   const r = await fetchWithAuth(`${API}/${id}/invoices`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load booking invoices.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load booking invoices.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchUnitChangeLog(id: number): Promise<any[]> {
   const r = await fetchWithAuth(`${API}/${id}/unit-change-log`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load unit change history.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load unit change history.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchUnitChange(id: number): Promise<any | null> {
   const r = await fetchWithAuth(`${API}/${id}/unit-change`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load the unit change.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load the unit change.");
   return data;
 }
 async function fetchMoneyReceipts(bookingId: number): Promise<any[]> {
   const r = await fetchWithAuth(`/api/crm/money-receipts?bookingId=${bookingId}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load money receipts.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load money receipts.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchAttachments(id: number): Promise<any[]> {
   const r = await fetchWithAuth(`${API}/${id}/attachments`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load booking attachments.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load booking attachments.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchOnAccount(id: number): Promise<any | null> {
   const r = await fetchWithAuth(`${PAY_API}/booking/${id}/on-account`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not check the on-account balance.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't check the on-account balance.");
   return data;
 }
 // Same Company/Project/Block/Unit scope filter every other payment-plan
@@ -154,36 +155,37 @@ async function fetchScopedPaymentPlans(b: any): Promise<any[]> {
   if (b.UnitId) params.set("unitId", String(b.UnitId));
   const r = await fetchWithAuth(`/api/crm/payment-plans?${params}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load payment plans for this booking.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load payment plans for this booking.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchParkingAllotments(bookingId: number): Promise<any[]> {
   const r = await fetchWithAuth(`/api/crm/parking/${bookingId}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load parking allotments.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load parking allotments.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchExtraCharges(bookingId: number): Promise<any[]> {
   const r = await fetchWithAuth(`/api/crm/extra-charges/${bookingId}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load extra charges.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load extra charges.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchExtraChargeTypes(): Promise<any[]> {
   const r = await fetchWithAuth("/api/extra-charge-master");
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load extra charge types.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load extra charge types.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchPendingAmendments(bookingId: number): Promise<any[]> {
   const r = await fetchWithAuth(`${AMEND_API}/booking/${bookingId}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load pending amendments.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load pending amendments.");
   return Array.isArray(data) ? data : [];
 }
 
 export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; onClose: () => void }) {
   const qc = useQueryClient();
+  const ask = useSheetAsk();
   usePageRights("crm-bookings");
   const { canDoAction, currentUser } = useAuth();
   // Co-applicants, so the band names every buyer: "Abir Manna & Satyaki Chakrabarti".
@@ -233,7 +235,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
     fetchWithAuth(previewAttachment.fileUrl)
       .then(async (res) => {
-        if (!res.ok) throw new Error("Preview unavailable");
+        if (!res.ok) throw await failure(res, "Preview unavailable");
         return res.blob();
       })
       .then((blob) => {
@@ -258,7 +260,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     const toastId = toast.loading("Generating PDF…");
     try {
       const res = await fetchWithAuth(apiUrl);
-      if (!res.ok) throw new Error("Could not load PDF");
+      if (!res.ok) throw await failure(res, "Couldn't load PDF");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -404,7 +406,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     queryFn: async () => {
       const r = await fetchWithAuth(`${API}/${bookingId}/portal-status`);
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data?.error || "Could not check Civilier Home access.");
+      if (!r.ok) throw new Error(data?.error || "Couldn't check Civilier Home access.");
       return data;
     },
     enabled: tab === "Civilier Home",
@@ -416,7 +418,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     try {
       const r = await fetchWithAuth(`${API}/${bookingId}/portal/${deactivate ? "deactivate" : "reactivate"}`, { method: "PUT" });
       const body = await r.json().catch(() => ({}));
-      if (!r.ok) { toast.error(body.error || "Could not update portal access"); return; }
+      if (!r.ok) { toast.error(body.error || "Couldn't update portal access"); return; }
       toast.success(deactivate ? "Portal access deactivated" : "Portal access reactivated");
       refetchPortal();
     } finally {
@@ -431,7 +433,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     try {
       const r = await fetchWithAuth("/api/crm-portal/admin/reset-password", { method: "POST", body: JSON.stringify({ customerId: portalStatus?.customerId }) });
       const body = await r.json().catch(() => ({}));
-      if (!r.ok) { toast.error(body.error || "Could not reset the password"); return; }
+      if (!r.ok) { toast.error(body.error || "Couldn't reset the password"); return; }
       toast.success(body.message || "Password reset");
       setConfirmReset(false);
       refetchPortal();
@@ -485,7 +487,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     queryFn: async () => {
       const r = await fetchWithAuth(`/api/crm/welcome-checklist/${bookingId}`);
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data?.error || "Could not load the parking verification checklist.");
+      if (!r.ok) throw new Error(data?.error || "Couldn't load the parking verification checklist.");
       return data;
     },
     enabled: tab === "Parking & Extra Charges" && bookingId != null,
@@ -499,7 +501,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
       if (booking.BlockId) params.set("blockId", String(booking.BlockId));
       const r = await fetchWithAuth(`/api/crm/parking/available?${params}`);
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data?.error || "Could not load available parking.");
+      if (!r.ok) throw new Error(data?.error || "Couldn't load available parking.");
       return data;
     },
     enabled: tab === "Parking & Extra Charges" && addingParking && !!booking?.ProjectId,
@@ -544,7 +546,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     fetchWithAuth(`${BANK_DETAIL_API}/application/${booking.ApplicationId}`)
       .then(async (r) => {
         const data = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(data?.error || "Could not load bank and KYC details.");
+        if (!r.ok) throw new Error(data?.error || "Couldn't load bank and KYC details.");
         return data;
       })
       .then((d) => {
@@ -559,16 +561,16 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
         setBankVerifiedAt(d?.BookingStageVerifiedAt || null);
         setBankVerifiedByName(d?.BookingStageVerifiedByName || null);
       })
-      .catch((e: any) => { if (!cancelled) setBankLoadError(translateError(e?.message || "Could not load bank and KYC details.")); })
+      .catch((e: any) => { if (!cancelled) setBankLoadError(translateError(e?.message || "Couldn't load bank and KYC details.")); })
       .finally(() => { if (!cancelled) setBankLoaded(true); });
     return () => { cancelled = true; };
   }, [tab, booking?.ApplicationId, bankReloadToken]);
 
   const handleSaveBank = async () => {
     if (!booking?.ApplicationId) return;
-    if (bank.PanNo && !/^[A-Z]{5}\d{4}[A-Z]$/i.test(bank.PanNo.trim())) { toast.error("PAN must be in the format ABCDE1234F"); return; }
-    if (bank.AadhaarNo && !/^\d{12}$/.test(bank.AadhaarNo.trim())) { toast.error("Aadhaar must be exactly 12 digits"); return; }
-    if (bank.IfscCode && !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(bank.IfscCode.trim())) { toast.error("IFSC must be in the format ABCD0123456"); return; }
+    if (bank.PanNo && !/^[A-Z]{5}\d{4}[A-Z]$/i.test(bank.PanNo.trim())) { toast.warning("PAN must be in the format ABCDE1234F"); return; }
+    if (bank.AadhaarNo && !/^\d{12}$/.test(bank.AadhaarNo.trim())) { toast.warning("Aadhaar must be exactly 12 digits"); return; }
+    if (bank.IfscCode && !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(bank.IfscCode.trim())) { toast.warning("IFSC must be in the format ABCD0123456"); return; }
     setBankSaving(true);
     try {
       const res = await fetchWithAuth(`${BANK_DETAIL_API}/application/${booking.ApplicationId}`, {
@@ -582,6 +584,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
       setBankVerifiedAt(new Date().toISOString());
       setBankVerifiedByName(currentUser?.name || null);
       qc.invalidateQueries({ queryKey: ["crm-booking-detail", bookingId] });
+      qc.invalidateQueries({ queryKey: ["crm-booking-checklist", bookingId] });
     } catch (e: any) {
       toast.error(translateError(e.message));
     } finally {
@@ -593,17 +596,18 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     qc.invalidateQueries({ queryKey: ["crm-parking", bookingId] });
     qc.invalidateQueries({ queryKey: ["crm-extra-charges", bookingId] });
     qc.invalidateQueries({ queryKey: ["crm-booking-detail", bookingId] });
+    qc.invalidateQueries({ queryKey: ["crm-booking-checklist", bookingId] });
     qc.invalidateQueries({ queryKey: ["crm-bookings"] });
     qc.invalidateQueries({ queryKey: ["crm-booking-amendments", bookingId] });
   };
 
   const handleAddParkingFromDetail = async () => {
-    if (!addParkingForm.ParkingType) { toast.error("Select a parking type"); return; }
-    if (legalWorkStarted && !addParkingForm.Reason.trim()) { toast.error("A reason is required — legal documents are already under verification"); return; }
+    if (!addParkingForm.ParkingType) { toast.warning("Select a parking type"); return; }
+    if (legalWorkStarted && !addParkingForm.Reason.trim()) { toast.warning("A reason is required — legal documents are already under verification"); return; }
     const selectedRate = (availableParking.rates as any[]).find((r: any) => r.ParkingType === addParkingForm.ParkingType);
     const isUnrated = selectedRate?.NeedsRate;
     if (isUnrated && (!addParkingForm.RateOverride || Number(addParkingForm.RateOverride) <= 0)) {
-      toast.error("Enter a price for this parking type"); return;
+      toast.warning("Enter a price for this parking type"); return;
     }
     setChargesSaving(true);
     try {
@@ -638,7 +642,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
   const handleAddParking = async () => {
     if (!editingParkingId) return;
-    if (legalWorkStarted && !parkingReason.trim()) { toast.error("A reason is required — legal documents are already under verification for this booking"); return; }
+    if (legalWorkStarted && !parkingReason.trim()) { toast.warning("A reason is required — legal documents are already under verification for this booking"); return; }
     setChargesSaving(true);
     try {
       const res = await fetchWithAuth(`/api/crm/parking/${editingParkingId}`, {
@@ -703,8 +707,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   };
 
   const handleAddExtra = async () => {
-    if (!extraForm.Description.trim() || !extraForm.Amount) { toast.error("Description and Amount are required"); return; }
-    if (legalWorkStarted && !extraReason.trim()) { toast.error("A reason is required — legal documents are already under verification for this booking"); return; }
+    if (!extraForm.Description.trim() || !extraForm.Amount) { toast.warning("Description and Amount are required"); return; }
+    if (legalWorkStarted && !extraReason.trim()) { toast.warning("A reason is required — legal documents are already under verification for this booking"); return; }
     setChargesSaving(true);
     try {
       const isEdit = editingExtraId != null;
@@ -833,7 +837,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
         body: JSON.stringify({ PaymentPlanId: planEditValue || null }),
       });
       const resData = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(resData.error || "Could not update payment plan");
+      if (!res.ok) throw new Error(resData.error || "Couldn't update payment plan");
       toast.success(resData.milestonesRegenerated
         ? "Payment Plan updated — milestone schedule regenerated"
         : "Payment Plan updated");
@@ -858,8 +862,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   // milestone, not whichever row a plain `.find` happens to hit first.
   const milestoneList = (data?.milestones || []) as any[];
   const firstMilestone = milestoneList.find((m: any) => Number(m.MilestoneNo) === 1 && !m.ParkingAllotmentId && !m.ExtraChargeId);
-  // Parking and extra charges change only until the sale deed is registered (the server refuses after that).
-  const canChangeCharges = canEdit && booking?.DeedStatus !== "Registered";
+  // Parking and extra charges change only until the booking closes or the sale deed is registered (the server refuses after that).
+  const canChangeCharges = canEdit && !isBookingClosed(booking?.Status) && booking?.DeedStatus !== "Registered";
   const bookingAmountDue = Number(firstMilestone?.AmountDue || booking?.BookingAmount || 0);
   const bookingAmountPaid = Number(firstMilestone?.AmountPaid || booking?.BookingAmountPaid || 0);
   // The On Account balance is real money received but not yet swept onto a
@@ -958,7 +962,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
   const handleStageReject = async () => {
     if (!rejectRemark.trim()) {
-      toast.error("Remarks are required when sending a booking back for correction");
+      toast.warning("Remarks are required when sending a booking back for correction");
       return;
     }
     setStageActioning("reject");
@@ -1007,7 +1011,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
   const handleFinalBook = async () => {
     if (!checklistAllChecked) {
-      toast.error("Complete the data review checklist before booking approval.");
+      toast.warning("Complete the data review checklist before booking approval.");
       return;
     }
     if (booking.Status === CrmStatus.APPROVED) {
@@ -1018,7 +1022,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     try {
       const res = await fetchWithAuth(`${API}/${bookingId}/ready-for-approval`, { method: "PUT" });
       const resData = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(resData.error || "Could not mark ready for approval");
+      if (!res.ok) throw new Error(resData.error || "Couldn't mark ready for approval");
       toast.success(`Data review complete — sent to ${resData.label || "Marketing Head Approval"}`);
       if (resData.mrWarning) {
         toast.warning(`Money Receipt could not be auto-created — use the payment form to submit it manually. (${resData.mrWarning})`, { duration: 8000 });
@@ -1038,7 +1042,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   // this purpose, instead of duplicating that math client-side.
 
   const handleRecordPayment = async () => {
-    if (!payForm.Amount || parseFloat(payForm.Amount) <= 0) { toast.error("Enter a valid amount"); return; }
+    if (!payForm.Amount || parseFloat(payForm.Amount) <= 0) { toast.warning("Enter a valid amount"); return; }
     setPaySaving(true);
     try {
       const res = await fetchWithAuth(`/api/crm/money-receipts`, {
@@ -1060,6 +1064,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
       setPayForm({ Amount: "", PaymentMode: "Cash", ReceivedDate: "", TransactionRef: "", ChequeDate: "" });
       qc.invalidateQueries({ queryKey: ["crm-booking-detail", bookingId] });
       qc.invalidateQueries({ queryKey: ["crm-booking-money-receipts", bookingId] });
+      qc.invalidateQueries({ queryKey: ["crm-booking-checklist", bookingId] });
     } catch (e: any) {
       toast.error(translateError(e.message));
     } finally {
@@ -1077,6 +1082,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
       if (!res.ok) throw new Error((await res.json()).error);
       toast.success("File(s) uploaded");
       qc.invalidateQueries({ queryKey: ["crm-booking-attachments", bookingId] });
+      qc.invalidateQueries({ queryKey: ["crm-booking-checklist", bookingId] });
     } catch (e: any) {
       toast.error(translateError(e.message));
     } finally {
@@ -1084,12 +1090,14 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     }
   };
 
-  const handleDeleteAttachment = async (attId: number) => {
+  const handleDeleteAttachment = async (attId: number, fileName: string) => {
+    if (!(await ask.confirm(`Delete ${fileName}? It cannot be recovered.`, { okLabel: "Delete", danger: true }))) return;
     try {
       const res = await fetchWithAuth(`${API}/${bookingId}/attachments/${attId}`, { method: "DELETE" });
       if (!res.ok) throw new Error((await res.json()).error);
       toast.success("Attachment removed");
       qc.invalidateQueries({ queryKey: ["crm-booking-attachments", bookingId] });
+      qc.invalidateQueries({ queryKey: ["crm-booking-checklist", bookingId] });
     } catch (e: any) {
       toast.error(translateError(e.message));
     }
@@ -1267,6 +1275,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   };
 
   return (<>
+    {ask.node}
     {unitChangeOpen && booking && <ChangeUnitDialog booking={booking} onClose={() => setUnitChangeOpen(false)} />}
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       {/* A steady height, so switching tabs doesn't move the dialog up and down. */}
@@ -1280,7 +1289,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
           <div className="py-16 text-center text-muted-foreground text-sm">Loading…</div>
         ) : isError ? (
           <div role="alert" className="py-16 text-center text-sm text-destructive">
-            <p>{translateError((error as Error)?.message || "Could not load this booking.")}</p>
+            <p>{translateError((error as Error)?.message || "Couldn't load this booking.")}</p>
             <button type="button" onClick={() => refetch()} className="mt-2 underline underline-offset-2">Try again</button>
           </div>
         ) : !booking ? (
@@ -1302,7 +1311,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
               const paymentTotalsError = onAccountError || moneyReceiptsError;
               const paymentTotalsState = paymentTotalsError ? "Unavailable" : paymentTotalsLoading ? "Checking…" : null;
               const overdueCount = closed ? 0 : milestoneList.filter((m: any) => m.Status === CrmStatus.PENDING && m.DueDate && new Date(m.DueDate) < new Date()).length;
-              const canCancel = !isBookingClosed(booking.Status) && booking.DeedStatus !== 'Registered' && (canDoAction("crm-cancellations", "create") || canEdit);
+              const canRequestCancel = !isBookingClosed(booking.Status) && booking.DeedStatus !== 'Registered' && canDoAction("crm-cancellations", "create");
+              const canChangeUnit = !isBookingClosed(booking.Status) && booking.DeedStatus !== 'Registered' && canEdit && !isPlotSale;
               return (
                 <MoneyBand eyebrow={`Booking · ${booking.BookingNo}`}
                   title={<span className="capitalize"><ApplicantNames name={asName(booking.ApplicantName)}
@@ -1338,16 +1348,18 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     )}
                     {/* Offered only to those who may raise a cancellation (the server checks the same right).
                         Kept in a menu: a red button beside the title read as the page's main action. */}
-                    {canCancel && (
+                    {(canRequestCancel || canChangeUnit) && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <button className={cn(GRID_KEY, "h-9 w-9 text-foreground")} title="More actions" aria-label="More actions"><MoreHorizontal size={15} /></button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-56">
-                          <DropdownMenuItem onClick={() => { onClose(); navigate(`/crm/cancellations?bookingId=${bookingId}`); }} className="gap-2 text-destructive focus:text-destructive">
-                            <AlertTriangle size={14} /> Request cancellation
-                          </DropdownMenuItem>
-                          {canEdit && !isPlotSale && (
+                          {canRequestCancel && (
+                            <DropdownMenuItem onClick={() => { onClose(); navigate(`/crm/cancellations?bookingId=${bookingId}`); }} className="gap-2 text-destructive focus:text-destructive">
+                              <AlertTriangle size={14} /> Request cancellation
+                            </DropdownMenuItem>
+                          )}
+                          {canChangeUnit && (
                             <DropdownMenuItem onClick={() => setUnitChangeOpen(true)} className="gap-2 text-destructive focus:text-destructive">
                               <Repeat size={14} /> Change unit
                             </DropdownMenuItem>
@@ -1433,7 +1445,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     </Link>
                   )
                 ) : canActOnStage ? (
-                  <span className="shrink-0 self-center text-xs font-semibold text-foreground">Yours — Approve or Reject at the foot of the page</span>
+                  <span className="shrink-0 self-center text-xs font-semibold text-foreground">Your turn — approve or reject below</span>
                 ) : null}
               </div>
             )}
@@ -1442,14 +1454,14 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
               <div className="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs">
                 <Lock size={13} className="text-destructive shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-semibold text-destructive">Booking Frozen</span>
-                  {booking.FreezeReason && <span className="text-destructive"> — {booking.FreezeReason}</span>}
+                  <span className="font-semibold text-destructive">Frozen</span>
+                  {booking.FreezeReason && <span className="text-destructive"> — {booking.FreezeReason}.</span>}
                   {booking.FreezeExpiresAt && (
                     <span className="text-destructive block mt-0.5">
                       Freeze expires {new Date(booking.FreezeExpiresAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
                     </span>
                   )}
-                  <span className="text-destructive/80 block mt-0.5">All changes are blocked — contact an admin to unfreeze.</span>
+                  <span className="text-destructive/80 block mt-0.5">Only an admin can unfreeze.</span>
                 </div>
               </div>
             )}
@@ -1464,7 +1476,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
             {currentStage === "Review" && checklistError && (
               <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
-                <span>{translateError((checklistLoadError as Error)?.message || "Could not load the booking review checklist.")}</span>
+                <span>{translateError((checklistLoadError as Error)?.message || "Couldn't load the booking review checklist.")}</span>
                 <button type="button" onClick={() => refetchChecklist()} className="ml-2 font-semibold underline underline-offset-2">Try again</button>
               </div>
             )}
@@ -1697,7 +1709,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     for why there's no longer a separate Confirm button
                     here. */}
                 {renderTabChecklist("Booking")}
-                {unitChangeError && <p role="alert" className="text-xs text-destructive">{translateError((unitChangeLoadError as Error)?.message || "Could not load the unit change.")} <button type="button" onClick={() => refetchUnitChange()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                {unitChangeError && <p role="alert" className="text-xs text-destructive">{translateError((unitChangeLoadError as Error)?.message || "Couldn't load the unit change.")} <button type="button" onClick={() => refetchUnitChange()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                 {unitChange && <section className="border border-border p-4 space-y-2 rounded-lg">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-foreground">Unit change {unitChange.RequestNo}</h3>
@@ -1717,7 +1729,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     {unitChange.Status === "Draft" && unitChange.TargetApplicationId && <Link to={`/crm/applications?edit=${unitChange.TargetApplicationId}&step=1`} className="inline-flex text-xs underline underline-offset-2">Continue in application</Link>}
                   </div>
                 </section>}
-                {unitChangeLogError && <p role="alert" className="text-xs text-destructive">{translateError((unitChangeLogLoadError as Error)?.message || "Could not load unit change history.")} <button type="button" onClick={() => refetchUnitChangeLog()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                {unitChangeLogError && <p role="alert" className="text-xs text-destructive">{translateError((unitChangeLogLoadError as Error)?.message || "Couldn't load unit change history.")} <button type="button" onClick={() => refetchUnitChangeLog()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                 {unitChangeLog.length > 0 && <section className="border border-border p-4 space-y-3 rounded-lg">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-foreground">Unit change history</h3>
@@ -1753,7 +1765,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
               <div className="space-y-4 pt-2">
                 {invoicesError && (
                   <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
-                    <span>{translateError((invoicesLoadError as Error)?.message || "Could not load booking invoices.")}</span>
+                    <span>{translateError((invoicesLoadError as Error)?.message || "Couldn't load booking invoices.")}</span>
                     <button type="button" onClick={() => refetchInvoices()} className="ml-2 font-semibold underline underline-offset-2">Try again</button>
                   </div>
                 )}
@@ -1908,7 +1920,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                           <option key={p.Id} value={String(p.Id)}>{p.PlanName}</option>
                         ))}
                       </select>
-                      {scopedPlansError && <p role="alert" className="text-[0.6875rem] text-destructive">{translateError((scopedPlansLoadError as Error)?.message || "Could not load payment plans for this booking.")} <button type="button" onClick={() => refetchScopedPlans()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                      {scopedPlansError && <p role="alert" className="text-[0.6875rem] text-destructive">{translateError((scopedPlansLoadError as Error)?.message || "Couldn't load payment plans for this booking.")} <button type="button" onClick={() => refetchScopedPlans()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                       <div className="flex justify-end gap-2">
                         <button onClick={() => setPlanEditOpen(false)}
                           className="px-2.5 py-1 text-xs border border-border text-muted-foreground hover:bg-muted rounded-md">
@@ -1960,13 +1972,13 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
               <div className="space-y-3 pt-2">
                 {invoicesError && (
                   <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
-                    <span>{translateError((invoicesLoadError as Error)?.message || "Could not load booking invoices.")}</span>
+                    <span>{translateError((invoicesLoadError as Error)?.message || "Couldn't load booking invoices.")}</span>
                     <button type="button" onClick={() => refetchInvoices()} className="ml-2 font-semibold underline underline-offset-2">Try again</button>
                   </div>
                 )}
                 {moneyReceiptsError && (
                   <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
-                    <span>{translateError((moneyReceiptsLoadError as Error)?.message || "Could not load money receipts.")}</span>
+                    <span>{translateError((moneyReceiptsLoadError as Error)?.message || "Couldn't load money receipts.")}</span>
                     <button type="button" onClick={() => refetchMoneyReceipts()} className="ml-2 font-semibold underline underline-offset-2">Try again</button>
                   </div>
                 )}
@@ -2116,7 +2128,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                   )}
                   {onAccountError && (
                     <p role="alert" className="text-[0.6875rem] text-destructive">
-                      {translateError((onAccountLoadError as Error)?.message || "Could not check the on-account balance.")} Refresh the balance before submitting another Booking Amount payment.
+                      {translateError((onAccountLoadError as Error)?.message || "Couldn't check the on-account balance.")} Refresh the balance before submitting another Booking Amount payment.
                       <button type="button" onClick={() => refetchOnAccount()} className="ml-1 font-semibold underline underline-offset-2">Try again</button>
                     </p>
                   )}
@@ -2268,22 +2280,20 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
             {tab === "Parking & Extra Charges" && (
               <div className="space-y-4 pt-2">
-                {parkingChecklistError && <p role="alert" className="text-xs text-destructive">{translateError((parkingChecklistLoadError as Error)?.message || "Could not load the verification checklist.")} <button type="button" onClick={() => refetchParkingChecklist()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                {parkingChecklistError && <p role="alert" className="text-xs text-destructive">{translateError((parkingChecklistLoadError as Error)?.message || "Couldn't load the verification checklist.")} <button type="button" onClick={() => refetchParkingChecklist()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                 {/* Pending amendments banner */}
-                {pendingAmendmentsError && <p role="alert" className="text-xs text-destructive">{translateError((pendingAmendmentsLoadError as Error)?.message || "Could not load pending amendments.")} <button type="button" onClick={() => refetchPendingAmendments()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                {pendingAmendmentsError && <p role="alert" className="text-xs text-destructive">{translateError((pendingAmendmentsLoadError as Error)?.message || "Couldn't load pending amendments.")} <button type="button" onClick={() => refetchPendingAmendments()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                 {(pendingAmendments as any[]).length > 0 && (
                   <div className="border border-border bg-card p-3 space-y-2 rounded-lg">
                     <div className="flex items-center justify-between">
                       <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5"><ShieldAlert size={14} /> Pending Amendments ({pendingAmendments.length})</h3>
-                      {isAmendmentApprover && (
-                        <a href="/admin/approval/inbox" className="text-[0.625rem] text-foreground underline underline-offset-2 hover:text-foreground">
-                          Review in Approval Inbox →
-                        </a>
-                      )}
+                      <button type="button" onClick={() => { onClose(); navigate("/crm/booking-amendments"); }} className="text-[0.6875rem] font-medium text-primary underline underline-offset-2 hover:text-primary/80">
+                        {isAmendmentApprover ? "Review in Amendments →" : "View Amendments →"}
+                      </button>
                     </div>
                     {(pendingAmendments as any[]).map((a: any) => (
                       <div key={a.Id} className="text-xs bg-card p-2 border border-border rounded-md">
-                        <span className="font-medium">{a.ChangeType === "ParkingAllotment" ? "Parking" : a.ChangeType === "ExtraCharge" ? "Extra Charge" : a.ChangeType}</span>
+                        <span className="font-medium">{a.ChangeType === "ParkingAllotment" ? "Parking" : a.ChangeType === "ExtraCharge" ? "Extra Charge" : a.ChangeType === "CoApplicant" ? "Co-Applicant" : a.ChangeType}</span>
                         {" — "}{a.Action}
                         <span className="text-muted-foreground"> by {a.RequestedByName || "—"}</span>
                         {a.RequestedAt && <span className="text-muted-foreground"> · {fmtIstDateTime(a.RequestedAt, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</span>}
@@ -2302,18 +2312,18 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                       {(parking as any[]).length > 0 && (
                         <span className="text-sm font-semibold tabular-nums text-foreground">{fmt((parking as any[]).reduce((s: number, p: any) => s + Number(p.TotalAmount || 0), 0))}</span>
                       )}
-                      {canEdit && booking.Status !== CrmStatus.APPROVED && !parkingLoading && !parkingError && !addingParking && (
+                      {canChangeCharges && !parkingLoading && !parkingError && !addingParking && (
                         <button onClick={() => setAddingParking(true)} className={`${KEY_LINE} h-8 px-3 text-xs`}>+ Add Parking</button>
                       )}
                     </div>
                   </div>
-                  {parkingError && <p role="alert" className="px-4 sm:px-5 pt-3 text-xs text-destructive">{translateError((parkingLoadError as Error)?.message || "Could not load parking allotments.")} <button type="button" onClick={() => refetchParking()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                  {parkingError && <p role="alert" className="px-4 sm:px-5 pt-3 text-xs text-destructive">{translateError((parkingLoadError as Error)?.message || "Couldn't load parking allotments.")} <button type="button" onClick={() => refetchParking()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                   {addingParking && <div className="px-4 sm:px-5 pt-3">
                   {addingParking && (
                     <div className="border border-border p-3 space-y-2 bg-muted/20 rounded-lg">
                       <div className="text-xs font-medium text-foreground mb-1">Add Parking Allotment</div>
                       {availableParkingError ? (
-                        <p role="alert" className="text-xs text-destructive">{translateError((availableParkingLoadError as Error)?.message || "Could not load available parking.")} <button type="button" onClick={() => refetchAvailableParking()} className="font-semibold underline underline-offset-2">Try again</button></p>
+                        <p role="alert" className="text-xs text-destructive">{translateError((availableParkingLoadError as Error)?.message || "Couldn't load available parking.")} <button type="button" onClick={() => refetchAvailableParking()} className="font-semibold underline underline-offset-2">Try again</button></p>
                       ) : availableParkingLoading ? (
                         <p className="text-xs text-muted-foreground">Loading available parking…</p>
                       ) : (availableParking.rates as any[])?.length === 0 ? (
@@ -2559,7 +2569,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                       <span className="text-sm font-semibold tabular-nums text-foreground">{fmt((extras as any[]).reduce((s: number, c: any) => s + Number(c.TotalAmount || 0), 0))}</span>
                     )}
                   </div>
-                  {extrasError && <p role="alert" className="px-4 sm:px-5 pt-3 text-xs text-destructive">{translateError((extrasLoadError as Error)?.message || "Could not load extra charges.")} <button type="button" onClick={() => refetchExtras()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                  {extrasError && <p role="alert" className="px-4 sm:px-5 pt-3 text-xs text-destructive">{translateError((extrasLoadError as Error)?.message || "Couldn't load extra charges.")} <button type="button" onClick={() => refetchExtras()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                   {extrasLoading && (extras as any[]).length === 0 ? (
                     <p className="px-4 sm:px-5 py-6 text-center text-xs text-muted-foreground">Loading extra charges…</p>
                   ) : (extras as any[]).length === 0 && !extrasError ? (
@@ -2593,6 +2603,11 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                                   <input type="number" placeholder="Amount" value={extraForm.Amount}
                                     onChange={(e) => setExtraForm((f) => ({ ...f, Amount: e.target.value }))}
                                     className="w-20 text-xs border border-border px-1.5 py-1 bg-background rounded-md" />
+                                  {legalWorkStarted && (
+                                    <input placeholder="Reason (required)" value={extraReason}
+                                      onChange={(e) => setExtraReason(e.target.value)}
+                                      className="w-36 text-xs border border-border px-1.5 py-1 bg-background rounded-md" />
+                                  )}
                                   <button onClick={handleAddExtra} disabled={chargesSaving}
                                     className={`${KEY_INK} h-8 px-3`}>
                                     Save
@@ -2616,7 +2631,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                       </table>
                     </div>
                   ) : null}
-                  {canEdit && !editingExtraId && booking.Status !== CrmStatus.APPROVED && !extrasLoading && !extrasError && (
+                  {canChangeCharges && !editingExtraId && !extrasLoading && !extrasError && (
                     <div className="px-4 sm:px-5 py-3 border-t border-border bg-muted/30 space-y-2">
                       {legalWorkStarted && (
                         <input placeholder="Reason for amendment (required)" value={extraReason}
@@ -2762,7 +2777,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                   </div>
                 ) : portalStatusError ? (
                   <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-6 text-center text-xs text-destructive">
-                    <p>{translateError((portalStatusLoadError as Error)?.message || "Could not check Civilier Home access.")}</p>
+                    <p>{translateError((portalStatusLoadError as Error)?.message || "Couldn't check Civilier Home access.")}</p>
                     <button type="button" onClick={() => refetchPortal()} className="mt-2 font-semibold underline underline-offset-2">Try again</button>
                   </div>
                 ) : portalStatus?.hasPortal ? (
@@ -2873,7 +2888,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                 {booking.Status === CrmStatus.APPROVED && (
                   <p className="text-xs text-muted-foreground">Locked — this Booking is Approved. Attachments can no longer be added or removed here.</p>
                 )}
-                {attachmentsError && <p role="alert" className="text-xs text-destructive">{translateError((attachmentsLoadError as Error)?.message || "Could not load booking attachments.")} <button type="button" onClick={() => refetchAttachments()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                {attachmentsError && <p role="alert" className="text-xs text-destructive">{translateError((attachmentsLoadError as Error)?.message || "Couldn't load booking attachments.")} <button type="button" onClick={() => refetchAttachments()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                 {attachmentsLoading && (attachments as any[]).length === 0 ? (
                   <p className="text-xs text-muted-foreground py-4">Loading attachments…</p>
                 ) : (attachments as any[]).length === 0 && !attachmentsError ? (
@@ -2926,7 +2941,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                                     <Download size={11} /> Download
                                   </button>
                                   {canEdit && booking.Status !== CrmStatus.APPROVED && a.Source !== "application" && (
-                                    <button onClick={() => handleDeleteAttachment(a.Id)}
+                                    <button onClick={() => handleDeleteAttachment(a.Id, a.FileName)}
                                       className="inline-flex items-center gap-1 px-2 py-1 text-xs text-destructive hover:bg-destructive/5 ml-1">
                                       <Trash2 size={11} /> Delete
                                     </button>
@@ -3258,7 +3273,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
         <form onSubmit={async (e) => {
           e.preventDefault();
           if (!reasonDialog) return;
-          if (reasonDialog.required && !reasonText.trim()) { toast.error("Reason is required"); return; }
+          if (reasonDialog.required && !reasonText.trim()) { toast.warning("Reason is required"); return; }
           await reasonDialog.onConfirm(reasonText);
           setReasonDialog(null);
           setReasonText("");

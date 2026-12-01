@@ -64,7 +64,7 @@ const PortalForm: React.FC<{ link: PortalApiLink; placeholders: string[]; canEdi
       set("Secret", "");
       await qc.invalidateQueries({ queryKey: ["legal-portal-apis"] });
       qc.invalidateQueries({ queryKey: ["legal-portal-enabled"] });
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); } finally { setBusy(false); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
   };
   const test = async () => {
     setBusy(true); setResult(null);

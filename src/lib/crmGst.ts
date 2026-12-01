@@ -9,7 +9,7 @@
 // villa land or a completed building came into it. That is gone: the form
 // shows the server's quote.
 import { useQuery } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 /** The rate (%) an extra charge on this booking is taxed at. */
 export function useExtraWorkRate(bookingId: number | null | undefined) {
@@ -17,7 +17,7 @@ export function useExtraWorkRate(bookingId: number | null | undefined) {
     queryKey: ["crm-extra-work-rate", bookingId],
     queryFn: async () => {
       const r = await fetchWithAuth(`/api/crm/extra-charges/${bookingId}/gst-rate`);
-      if (!r.ok) throw new Error("Couldn't read the GST rate");
+      if (!r.ok) throw await failure(r, "Couldn't read the GST rate");
       return Number((await r.json()).rate) || 0;
     },
     enabled: bookingId != null,

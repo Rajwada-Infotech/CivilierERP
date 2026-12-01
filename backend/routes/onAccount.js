@@ -78,7 +78,7 @@ router.get(/^\/balance-by-ref\/(.+)$/, requirePageRight("on-account-adjustment",
 router.post("/record", requirePageRight("on-account-adjustment", "create"), async (req, res) => {
   const { partyId, partyType, txnDate, txnType, amount, refType, refDocNo, refId, adjRefDocNo, companyId, projectId, notes } = req.body;
   const createdBy = req.user?.email || "system";
-  if (!partyId || !txnType || !amount || amount <= 0) return res.status(400).json({ error: "Missing required fields" });
+  if (!partyId || !txnType || !amount || amount <= 0) return res.status(400).json({ error: "Some required details are missing. Fill every field marked * and try again." });
   try {
     const pool = getPool();
 
@@ -96,7 +96,7 @@ router.post("/record", requirePageRight("on-account-adjustment", "create"), asyn
     // flag if RPPartyId (or equivalent) exists and should be added here.
     if (String(txnType).toUpperCase() === "CREDIT") {
       if (!refId || !refType) {
-        return res.status(400).json({ error: "refId and refType are required for a CREDIT entry" });
+        return res.status(400).json({ error: "Choose what this credit is against." });
       }
       const rid = parseInt(refId, 10);
       const amt = parseFloat(amount);
@@ -115,11 +115,11 @@ router.post("/record", requirePageRight("on-account-adjustment", "create"), asyn
         const row = src.recordset[0];
         sourceOk = !!row && row.RPStatus === "Approved" && parseFloat(row.RPAmount) >= amt;
       } else {
-        return res.status(400).json({ error: `Unrecognized refType '${refType}' for a CREDIT entry` });
+        return res.status(400).json({ error: `This credit is against an unsupported record type (${refType}).` });
       }
 
       if (!sourceOk) {
-        return res.status(400).json({ error: "refId does not reference an approved payment for this party/amount" });
+        return res.status(400).json({ error: "The chosen payment isn't an approved payment for this party and amount." });
       }
 
       const dup = await pool.request().input("rt", sql.NVarChar(30), refType).input("rid", sql.Int, rid).query(
@@ -297,8 +297,8 @@ router.post("/apply-adjustment", requirePageRight("on-account-adjustment", "crea
   } = req.body;
   const mode = modeRaw || "Cash";
   const createdBy = req.user?.email || "system";
-  if (!expenseRef || !amount || amount <= 0) return res.status(400).json({ error: "expenseRef and amount required" });
-  if (!VALID_OA_MODES.includes(mode)) return res.status(400).json({ error: "Invalid payment Mode." });
+  if (!expenseRef || !amount || amount <= 0) return res.status(400).json({ error: "Choose the expense booking and enter the amount." });
+  if (!VALID_OA_MODES.includes(mode)) return res.status(400).json({ error: "Choose a valid payment mode." });
   try {
     const pool = getPool();
 
@@ -320,7 +320,7 @@ router.post("/apply-adjustment", requirePageRight("on-account-adjustment", "crea
       SELECT ISNULL(OnAccountBalance, 0) AS balance FROM dbo.AccountHeadMaster WHERE LHeadId = @PartyId
     `);
     const balance = parseFloat(balRes.recordset[0]?.balance ?? 0);
-    if (balance <= 0) return res.status(400).json({ error: "No On Account balance available" });
+    if (balance <= 0) return res.status(400).json({ error: "There's no on-account balance left to adjust." });
 
     // Get invoice details for companyId/projectId, and — critically — how
     // much is actually still owed. This endpoint only ever checked the

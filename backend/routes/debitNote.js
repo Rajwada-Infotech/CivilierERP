@@ -343,7 +343,7 @@ router.post("/", requirePageRight("debit-note", "create"), async (req, res) => {
   const partyType = String(party_type || "").toUpperCase();
 
   if (!company_id_val || !project_id_val || !party_id_val || !bill_id_val || !PARTY_TYPES[partyType]) {
-    return res.status(400).json({ error: "company_id, project_id, party_id, party_type, bill_id are required" });
+    return res.status(400).json({ error: "Choose the company, project, party and the bill this debit note is against." });
   }
 
   try {
@@ -440,7 +440,7 @@ router.put("/:id", requirePageRight("debit-note", "edit"), async (req, res) => {
   const partyType = String(party_type || "").toUpperCase();
 
   if (!company_id_val || !project_id_val || !party_id_val || !bill_id_val || !PARTY_TYPES[partyType]) {
-    return res.status(400).json({ error: "company_id, project_id, party_id, party_type, bill_id are required" });
+    return res.status(400).json({ error: "Choose the company, project, party and the bill this debit note is against." });
   }
 
   try {

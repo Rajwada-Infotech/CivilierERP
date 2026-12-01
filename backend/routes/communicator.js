@@ -247,7 +247,7 @@ router.put("/channels/:id/credentials", superAdminOnly, async (req, res) => {
     res.json({ channel: publicChannel(result.recordset[0]) });
   } catch (err) {
     console.error("ERROR in PUT /communicator/channels/:id/credentials:", err);
-    res.status(500).json({ error: "Could not save the connection" });
+    res.status(500).json({ error: "Couldn't save the connection" });
   }
 });
 
@@ -285,7 +285,7 @@ router.post("/channels/:id/oauth/start", superAdminOnly, async (req, res) => {
     res.json({ url: r.url });
   } catch (err) {
     console.error("ERROR in POST /communicator/channels/:id/oauth/start:", err);
-    res.status(500).json({ error: "Could not start the sign-in" });
+    res.status(500).json({ error: "Couldn't start the sign-in" });
   }
 });
 
@@ -304,7 +304,7 @@ router.post("/channels/:id/instant-leads", superAdminOnly, async (req, res) => {
     res.json(await turnOnInstantLeads(getPool(), id, callbackUrl));
   } catch (err) {
     console.error("ERROR in POST /communicator/channels/:id/instant-leads:", err.message);
-    res.status(400).json({ error: err.message || "Could not switch on instant leads" });
+    res.status(400).json({ error: err.message || "Couldn't switch on instant leads" });
   }
 });
 

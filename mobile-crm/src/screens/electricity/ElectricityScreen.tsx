@@ -360,8 +360,8 @@ function MeterFormSheet({ meter, providers, onClose, onDone }: { meter: MeterRow
 
   const save = async () => {
     if (!isEdit && !f.bookingId) return toast.error("Select a customer/booking");
-    if (!String(f.meterNumber ?? "").trim()) return toast.error("Meter Number is required");
-    if (!f.providerId) return toast.error("Electricity Provider is required");
+    if (!String(f.meterNumber ?? "").trim()) return toast.error("Enter the meter number.");
+    if (!f.providerId) return toast.error("Select the electricity provider.");
     setSaving(true);
     try {
       const common = { meterBoxNumber: f.meterBoxNumber || undefined, providerId: Number(f.providerId), connectionType: f.connectionType || undefined,
@@ -371,7 +371,7 @@ function MeterFormSheet({ meter, providers, onClose, onDone }: { meter: MeterRow
         await createMeter({ ...common, bookingId: Number(f.bookingId), meterNumber: f.meterNumber.trim(), openingReading: Number(f.openingReading) || 0, openingReadingDate: f.openingReadingDate || undefined });
         onDone("Meter created");
       }
-    } catch (err) { toast.error((err as Error).message || "Failed to save meter"); }
+    } catch (err) { toast.error((err as Error).message || "Couldn't save the meter."); }
     finally { setSaving(false); }
   };
 
@@ -423,7 +423,7 @@ function AddReadingSheet({ meter, onClose, onDone }: { meter: MeterRow; onClose:
       const res = await recordReading(meter.Id, { currentReading: val, readingDate: new Date().toISOString().slice(0, 10), readingType });
       onDone(`${meter.MeterNumber} — ${res.unitsConsumed} units recorded`);
     } catch (err) {
-      toast.error((err as Error).message || "Failed to record reading.");
+      toast.error((err as Error).message || "Couldn't record reading.");
     } finally {
       setSaving(false);
     }
@@ -485,7 +485,7 @@ function GenerateBillSheet({ meter, onClose, onDone }: { meter: MeterRow; onClos
     try {
       setPreview(await previewBill(meter.Id, periodFrom, periodTo));
     } catch (err) {
-      setPreviewError((err as Error).message || "Failed to preview bill.");
+      setPreviewError((err as Error).message || "Couldn't preview the bill.");
     } finally {
       setLoadingPreview(false);
     }
@@ -497,7 +497,7 @@ function GenerateBillSheet({ meter, onClose, onDone }: { meter: MeterRow; onClos
       await generateBill({ meterId: meter.Id, periodFrom, periodTo });
       onDone(`Bill generated — ${formatINR(preview?.totalAmount ?? 0)}`);
     } catch (err) {
-      toast.error((err as Error).message || "Failed to generate bill.");
+      toast.error((err as Error).message || "Couldn't generate the bill.");
     } finally {
       setGenerating(false);
     }
@@ -608,7 +608,7 @@ function CorrectReadingSheet({ reading, onClose, onDone }: { reading: MeterReadi
       await correctReading(reading.Id, { correctedCurrentReading: Number(correctedCurrentReading), reason: reason.trim(), approvedBy: approvedBy.trim() });
       onDone();
     } catch (err) {
-      toast.error((err as Error).message || "Failed to correct reading.");
+      toast.error((err as Error).message || "Couldn't correct reading.");
     } finally {
       setSaving(false);
     }
@@ -664,7 +664,7 @@ function BillsTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
       invalidate();
       fireBurst(`Bill for ${bill.CustomerName} verified`);
     } catch (err) {
-      toast.error((err as Error).message || "Failed to verify bill.");
+      toast.error((err as Error).message || "Couldn't verify the bill.");
     }
   };
 
@@ -760,14 +760,14 @@ function CancelBillSheet({ bill, onClose, onDone }: { bill: ElectricityBillRow; 
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
-    if (!reason.trim()) { toast.error("A reason is required."); return; }
+    if (!reason.trim()) { toast.error("Enter the reason."); return; }
     setSaving(true);
     try {
       await cancelBill(bill.Id, reason.trim());
       toast.success("Bill cancelled.");
       onDone();
     } catch (err) {
-      toast.error((err as Error).message || "Failed to cancel bill.");
+      toast.error((err as Error).message || "Couldn't cancel the bill.");
     } finally {
       setSaving(false);
     }
@@ -806,7 +806,7 @@ function AddToCustomerBillSheet({ bill, onClose, onDone }: { bill: ElectricityBi
       await addBillToCustomerBill(bill.Id, maintenanceBillId);
       onDone();
     } catch (err) {
-      toast.error((err as Error).message || "Failed to add to customer bill.");
+      toast.error((err as Error).message || "Couldn't add to customer bill.");
     } finally {
       setSaving(false);
     }

@@ -1,6 +1,6 @@
 // The agreement list, detail, history and eligible-booking fetches.
 import React from "react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { API } from "./config";
 
 export async function fetchAgreements(): Promise<any[]> {
@@ -12,7 +12,7 @@ export async function fetchAgreementsList(params: URLSearchParams): Promise<{ ro
   // Throws, so a failed load shows as one instead of an empty list.
   const r = await fetchWithAuth(`${API}?${params}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || `Could not load the agreements (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load the agreements (${r.status}).`);
   return { rows: data.rows || [], total: data.total || 0, statusCounts: data.statusCounts || {} };
 }
 /** Every agreement matching the query, sorted (the Excel export). */
@@ -21,13 +21,13 @@ export async function fetchAllAgreements(params: URLSearchParams): Promise<any[]
   p.delete("page"); p.delete("pageSize");
   const r = await fetchWithAuth(`${API}?${p}`);
   const data = await r.json().catch(() => []);
-  if (!r.ok) throw new Error((data as any)?.error || `Could not export the agreements (${r.status}).`);
+  if (!r.ok) throw new Error((data as any)?.error || `Couldn't export the agreements (${r.status}).`);
   return data;
 }
 
 export async function fetchAgreementDetail(id: number): Promise<any> {
   const r = await fetchWithAuth(`${API}/${id}`);
-  if (!r.ok) throw new Error("Could not load agreement");
+  if (!r.ok) throw await failure(r, "Couldn't load agreement");
   return r.json();
 }
 export async function fetchAgreementIdByBooking(bookingId: string): Promise<number | null> {

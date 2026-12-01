@@ -281,13 +281,13 @@ const NamedEntryTypeMaster: React.FC = () => {
     );
     if (event.action === "add") {
       await addEntryType(toPayload(event.record));
-      toast.success("Entry type added successfully!");
+      toast.success("Entry type added");
     } else if (event.action === "update") {
       await updateEntryType(event.id, toPayload(event.record));
-      toast.success("Entry type updated successfully!");
+      toast.success("Entry type updated");
     } else if (event.action === "delete") {
       await deleteEntryType(event.id);
-      toast.success("Entry type deleted successfully!");
+      toast.success("Entry type deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["entry-types"] });
   };

@@ -8,7 +8,7 @@ import {
   ArrowRight, RefreshCw, Wallet, Loader2, X, CheckCircle2, ChevronDown,
   ArrowUpCircle, ArrowDownCircle,
 } from "lucide-react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { formatINR } from "@/utils/formatCurrency";
 import { Button } from "@/components/ui/button";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -137,7 +137,7 @@ function AdjustDialog({
     setLoading(true);
     getInvoicesForParty(entry.PartyId)
       .then(setInvoices)
-      .catch(() => toast.error("Failed to load invoices"))
+      .catch(() => toast.error("Couldn't load the invoices."))
       .finally(() => setLoading(false));
   }, [entry.PartyId]);
 
@@ -178,7 +178,7 @@ function AdjustDialog({
       setDone({ applied: result.applied, remaining: result.remainingBalance });
       onSuccess(result.remainingBalance);
     } catch (err: any) {
-      toast.error(err.message ?? "Adjustment failed");
+      toast.error(err.message ?? "Couldn't adjust the on-account balance.");
     } finally {
       setSubmitting(false);
     }
@@ -414,7 +414,7 @@ export default function OnAccountAdjustment() {
     queryKey: ["oa-party-summary"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/on-account/party-summary");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
       return res.json();
     },
     staleTime: 30_000,
@@ -431,7 +431,7 @@ export default function OnAccountAdjustment() {
         ? `/api/on-account/adjustable?partyId=${selectedPartyId}`
         : "/api/on-account/adjustable";
       const res = await fetchWithAuth(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
       return res.json();
     },
     staleTime: 30_000,
@@ -798,7 +798,7 @@ export default function OnAccountAdjustment() {
           onClose={() => setAdjustingEntry(null)}
           onSuccess={(newBal) => {
             handleAdjustSuccess(adjustingEntry.PartyId, newBal);
-            toast.success("On A/C balance adjusted successfully");
+            toast.success("On-account balance adjusted");
           }}
         />
       )}

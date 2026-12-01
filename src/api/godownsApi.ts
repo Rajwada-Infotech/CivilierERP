@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/godowns";
 
@@ -29,7 +29,7 @@ export interface GodownsResponse {
 
 export const getGodowns = async (): Promise<GodownsResponse> => {
   const res = await fetchWithAuth(BASE);
-  if (!res.ok) throw new Error(`Failed to fetch godowns: ${res.status}`);
+  if (!res.ok) throw await failure(res, `Failed to fetch godowns: ${res.status}`);
   return res.json().catch(() => ({}));
 };
 
@@ -71,7 +71,7 @@ export const updateGodown = async (
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `Update failed: ${res.status}`);
+    throw new Error(err.error || "Couldn't update the godown. Please try again.");
   }
   return res.json().catch(() => ({}));
 };
@@ -82,7 +82,7 @@ export const deleteGodown = async (
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || `Delete failed: ${res.status}`);
+    throw new Error(err.error || "Couldn't delete the godown. Please try again.");
   }
   return res.json().catch(() => ({}));
 };

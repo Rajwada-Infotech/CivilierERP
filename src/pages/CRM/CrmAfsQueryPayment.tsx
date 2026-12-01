@@ -168,12 +168,12 @@ async function fetchAll(cpb?: AfsQpCpb): Promise<any[]> {
   if (cpb?.blockId) params.set("blockId", cpb.blockId);
   const qs = params.toString();
   const r = await fetchWithAuth(`${API}${qs ? `?${qs}` : ""}`);
-  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Could not load AFS Query Payments");
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Couldn't load AFS Query Payments");
   return r.json();
 }
 async function fetchBookings(): Promise<any[]> {
   const r = await fetchWithAuth(BKG_API);
-  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Could not load bookings");
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Couldn't load bookings");
   return r.json();
 }
 // Used only for the "Start" dialog's dropdown — mirrors the real POST / gate
@@ -185,13 +185,13 @@ async function fetchBookings(): Promise<any[]> {
 // tracked, or Agreement not yet Executed), which this deliberately excludes.
 async function fetchEligibleBookings(): Promise<any[]> {
   const r = await fetchWithAuth(`${API}/eligible-bookings`);
-  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Could not load eligible bookings");
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Couldn't load eligible bookings");
   return r.json();
 }
 async function fetchDetail(id: number | null): Promise<any> {
   if (!id) return null;
   const r = await fetchWithAuth(`${API}/${id}`);
-  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Could not load the registration fees.");
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Couldn't load the registration fees.");
   return r.json();
 }
 
@@ -233,7 +233,7 @@ function AmountEditor({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      toast.success("Amounts updated");
+      toast.success("Stamp duty and registration fee updated");
       setEditing(false);
       onSaved();
     } catch (e: any) {
@@ -516,7 +516,7 @@ const CrmAfsQueryPayment: React.FC<{
   }, [deepLinkBookingId, (rows as any[]).length, (bookings as any[]).length]);
 
   const handleStart = async () => {
-    if (!newForm.BookingId) { toast.error("Booking is required"); return; }
+    if (!newForm.BookingId) { toast.warning("Booking is required"); return; }
     setSaving(true);
     try {
       const res = await fetchWithAuth(API, {
@@ -562,7 +562,7 @@ const CrmAfsQueryPayment: React.FC<{
       const staged = await Promise.all(arr.map(fileToStaged));
       setPendingInfoFiles((prev) => [...prev, ...staged]);
     } catch {
-      toast.error("Could not read one or more files");
+      toast.error("Couldn't read one or more files");
     } finally {
       if (infoInputRef.current) infoInputRef.current.value = "";
     }
@@ -583,7 +583,7 @@ const CrmAfsQueryPayment: React.FC<{
     try {
       setProofFile(await fileToStaged(file));
     } catch {
-      toast.error("Could not read the file");
+      toast.error("Couldn't read the file");
     }
   };
 

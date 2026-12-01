@@ -11,6 +11,7 @@ import { printPurchaseOrder, downloadPurchaseOrderPdf } from "@/utils/purchaseOr
 import { printStatusLabel } from "@/utils/printStatus";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { showProblems } from "@/components/ui/sonner";
 import { ApprovalActions } from "@/components/ApprovalActions";
 import { ItemPicker } from "../ItemPicker";
 import { useFinYear } from "@/contexts/FinYearContext";
@@ -745,7 +746,7 @@ export function usePurchaseOrder() {
     const win = window.open(blobUrl, "_blank", "width=960,height=720");
     if (!win) {
       URL.revokeObjectURL(blobUrl);
-      toast.error("Pop-up blocked — please allow pop-ups for this site.");
+      toast.warning("Your browser blocked the new window. Allow pop-ups for this site and try again.");
       return;
     }
     // Revoke after enough time for the window to load and print
@@ -1188,7 +1189,7 @@ export function usePurchaseOrder() {
       applyMRPrefill(prefill);
       setViewMode("create");
     } catch (err: any) {
-      setMrDropdownError(err.message ?? "Could not load Material Request.");
+      setMrDropdownError(err.message ?? "Couldn't load Material Request.");
     } finally {
       setMrDropdownLoading(false);
     }
@@ -1281,14 +1282,14 @@ export function usePurchaseOrder() {
         added++;
       }
       if (!added) {
-        toast.error(`${prefill.DocNo} has nothing left to order.`);
+        toast.warning(`${prefill.DocNo} has nothing left to order — every item is already on a purchase order.`);
         return;
       }
       setLineItems(next.filter((l) => l.itemId || l.itemName));
       setSourceMRs((prev) => [...prev, { id: prefill.MRId, docNo: prefill.DocNo }]);
       toast.success(`${prefill.DocNo} added — its items are summed into this PO.`);
     } catch (err: any) {
-      toast.error(err.message ?? "Could not load that Material Request.");
+      toast.error(err.message ?? "Couldn't load that Material Request.");
     } finally {
       setAddMrValue("");
       setAddMrLoading(false);
@@ -1750,12 +1751,16 @@ export function usePurchaseOrder() {
       e.lineItems = true;
     setErrors(e);
     if (Object.keys(e).length > 0) {
-      toast.error("Please fill in all required fields.");
+      const say: Record<string, string> = {
+        poNumber: "Enter the PO number.", poDate: "Pick the PO date.", supplierId: "Select the supplier.",
+        companyId: "Select the company.", projectId: "Select the project.", lineItems: "Add at least one item line.",
+      };
+      showProblems(Object.keys(e).map((k) => say[k]), "Purchase Order");
       return false;
     }
     if (supplierDeviations.length && !supplierChangeReason.trim()) {
       setErrors({ supplierChangeReason: true });
-      toast.error("Give a reason for choosing a supplier other than the L1.");
+      toast.warning("Give a reason for choosing a supplier other than the L1.");
       return false;
     }
 
@@ -1887,7 +1892,7 @@ export function usePurchaseOrder() {
       try {
         setAmendPreview(await previewAmendment("purchase-order", editingId, toPayload()));
       } catch (err: any) {
-        toast.error(err?.message || "Could not check the amendment.");
+        toast.error(err?.message || "Couldn't check the amendment.");
       } finally {
         setAmendChecking(false);
       }
@@ -1906,7 +1911,7 @@ export function usePurchaseOrder() {
           }));
           setPoDocNo(created.PurchaseOrderNo);
         }
-        toast.success("Purchase Order created and sent for approval!");
+        toast.success("Purchase Order created and sent for approval");
         const savedDocTypeId = form.docTypeId ?? poDocTypeId;
         await refreshPoDocNumber(savedDocTypeId);
         setSaved(true);
@@ -1917,7 +1922,7 @@ export function usePurchaseOrder() {
       } else if (viewMode === "edit" && editingId) {
         await updatePurchaseOrder(editingId, toPayload());
         await queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
-        toast.success("Purchase Order updated successfully!");
+        toast.success("Purchase Order updated");
         setSaved(true);
         setTimeout(() => {
           setSaved(false);
@@ -1925,7 +1930,7 @@ export function usePurchaseOrder() {
         }, 1200);
       }
     } catch (err: any) {
-      toast.error(`Operation failed: ${err.message}`);
+      toast.error(`Couldn't save the purchase order. ${err.message}`);
     } finally {
       setSaving(false);
     }
@@ -1934,7 +1939,7 @@ export function usePurchaseOrder() {
   const submitAmendment = async () => {
     if (!editingId) return;
     if (!amendReason.trim()) {
-      toast.error("Give a reason for the amendment.");
+      toast.warning("Give a reason for the amendment.");
       return;
     }
     setAmendSubmitting(true);
@@ -1945,7 +1950,7 @@ export function usePurchaseOrder() {
       setAmendPreview(null);
       goToList();
     } catch (err: any) {
-      toast.error(err?.message || "Could not raise the amendment.");
+      toast.error(err?.message || "Couldn't raise the amendment.");
     } finally {
       setAmendSubmitting(false);
     }
@@ -1969,7 +1974,7 @@ export function usePurchaseOrder() {
       }
       setDeleteConfirmId(id);
     } catch (err: any) {
-      toast.error(`Check failed: ${err.message}`);
+      toast.error(`Couldn't check whether this purchase order can be deleted. ${err.message}`);
     }
   };
 
@@ -1978,9 +1983,9 @@ export function usePurchaseOrder() {
     try {
       await deletePurchaseOrder(deleteConfirmId);
       await queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
-      toast.success("Purchase Order deleted.");
+      toast.success("Purchase Order deleted");
     } catch (err: any) {
-      toast.error(`Delete failed: ${err.message}`);
+      toast.error(`Couldn't delete the purchase order. ${err.message}`);
     } finally {
       setDeleteConfirmId(null);
     }
@@ -2081,7 +2086,7 @@ export function usePurchaseOrder() {
       await downloadPurchaseOrderPdf(po, `${String(poNumber).replace(/[^\w-]+/g, "_")}.pdf`);
       toast.success("PDF downloaded", { id: toastId });
     } catch {
-      toast.error("Could not generate PDF", { id: toastId });
+      toast.error("Couldn't generate PDF", { id: toastId });
     }
   };
 
@@ -2372,12 +2377,12 @@ export function usePurchaseOrder() {
       const text = await file.text();
       const rows = parseCsv(text);
       if (!rows.length) {
-        toast.error("CSV is empty");
+        toast.warning("This file has no rows. Fill in the template and import it again.");
         return;
       }
-      toast.success(`${rows.length} rows read — full import coming soon`);
+      toast.info(`${rows.length} rows read, but importing purchase orders from a file isn't available yet. Enter them on the form for now.`);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to parse CSV");
+      toast.error(err?.message || "Couldn't parse the CSV.");
     } finally {
       setImporting(false);
     }

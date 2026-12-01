@@ -133,7 +133,7 @@ router.get("/:enquiryId/records", requirePageRight(PAGE, "view"), async (req, re
     res.json({ ...out, maps, unlinked, matchStatuses: MATCH });
   } catch (err) {
     console.error("[legal-enquiry-search] records:", err.message);
-    res.status(500).json({ error: "Could not load the records" });
+    res.status(500).json({ error: "Couldn't load the records" });
   }
 });
 
@@ -146,7 +146,7 @@ router.get("/:enquiryId/summary", requirePageRight(PAGE, "view"), async (req, re
     res.json(s);
   } catch (err) {
     console.error("[legal-enquiry-search] summary:", err.message);
-    res.status(500).json({ error: "Could not build the summary" });
+    res.status(500).json({ error: "Couldn't build the summary" });
   }
 });
 router.get("/:enquiryId/snapshot", requirePageRight(PAGE, "view"), async (req, res) => {
@@ -157,7 +157,7 @@ router.get("/:enquiryId/snapshot", requirePageRight(PAGE, "view"), async (req, r
     res.json({ hash: r.SnapshotHash, at: r.CreatedAt, data: JSON.parse(r.SnapshotJson) });
   } catch (err) {
     console.error("[legal-enquiry-search] snapshot:", err.message);
-    res.status(500).json({ error: "Could not load the snapshot" });
+    res.status(500).json({ error: "Couldn't load the snapshot" });
   }
 });
 
@@ -193,7 +193,7 @@ router.post("/map/:id/discrepancy", requirePageRight(PAGE, "edit"), async (req, 
     res.status(added ? 201 : 200).json({ message: added ? `${added} discrepanc${added === 1 ? "y" : "ies"} raised — see the Discrepancies tab` : rows.length ? "Already raised from this link" : "No differences on this link" });
   } catch (err) {
     console.error("[legal-enquiry-search] map discrepancy:", err.message);
-    res.status(500).json({ error: "Could not raise the discrepancies" });
+    res.status(500).json({ error: "Couldn't raise the discrepancies" });
   }
 });
 
@@ -227,7 +227,7 @@ router.post("/:enquiryId/map", requirePageRight(PAGE, "edit"), async (req, res) 
     res.status(201).json({ id: r.recordset[0].MapId, message: `${b.fromType} → ${b.toType} link saved (${st})` });
   } catch (err) {
     console.error("[legal-enquiry-search] map add:", err.message);
-    res.status(500).json({ error: "Could not save the link" });
+    res.status(500).json({ error: "Couldn't save the link" });
   }
 });
 // PUT /map/:id { matchStatus, matchBasis, remarks, evidenceFileId } · DELETE /map/:id (kept, deactivated, audited)
@@ -246,7 +246,7 @@ router.put("/map/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
     res.json({ message: "Link updated" });
   } catch (err) {
     console.error("[legal-enquiry-search] map edit:", err.message);
-    res.status(500).json({ error: "Could not update the link" });
+    res.status(500).json({ error: "Couldn't update the link" });
   }
 });
 router.delete("/map/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
@@ -260,7 +260,7 @@ router.delete("/map/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
     res.json({ message: "Link removed" });
   } catch (err) {
     console.error("[legal-enquiry-search] map delete:", err.message);
-    res.status(500).json({ error: "Could not remove the link" });
+    res.status(500).json({ error: "Couldn't remove the link" });
   }
 });
 
@@ -279,7 +279,7 @@ router.get("/options", requirePageRight(PAGE, "view"), async (_req, res) => {
     res.json({ officeTypes: sla, offices, years });
   } catch (err) {
     console.error("[legal-enquiry-search] options:", err.message);
-    res.status(500).json({ error: "Could not load the search options" });
+    res.status(500).json({ error: "Couldn't load the search options" });
   }
 });
 
@@ -315,7 +315,7 @@ router.post("/offices", requirePageRight(PAGE, "edit"), async (req, res) => {
     res.status(201).json({ ...row, DistrictName: d.DistrictName, message: `${name} added to the office master` });
   } catch (err) {
     console.error("[legal-enquiry-search] add office:", err.message);
-    res.status(500).json({ error: "Could not add the office" });
+    res.status(500).json({ error: "Couldn't add the office" });
   }
 });
 
@@ -364,7 +364,7 @@ router.post("/:enquiryId/add-search", requirePageRight(PAGE, "edit"), async (req
     res.status(201).json({ message: `${t.TypeName} search added${added ? " (and saved in Setup → Registration Office Types)" : ""}` });
   } catch (err) {
     console.error("[legal-enquiry-search] add search:", err.message);
-    res.status(500).json({ error: "Could not add the search" });
+    res.status(500).json({ error: "Couldn't add the search" });
   }
 });
 
@@ -403,7 +403,7 @@ router.get("/find", requirePageRight(PAGE, "view"), pageable(null, { kinds: {
     res.json(rows);
   } catch (err) {
     console.error("[legal-enquiry-search] find:", err.message);
-    res.status(500).json({ error: "Could not search the enquiries" });
+    res.status(500).json({ error: "Couldn't search the enquiries" });
   }
 });
 
@@ -422,7 +422,7 @@ router.get("/overdue", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json(scoped);
   } catch (err) {
     console.error("[legal-enquiry-search] overdue:", err.message);
-    res.status(500).json({ error: "Could not load overdue searches" });
+    res.status(500).json({ error: "Couldn't load overdue searches" });
   }
 });
 
@@ -477,7 +477,7 @@ router.get("/report", requirePageRight(PAGE, "view"), async (_req, res) => {
     res.json({ projects, offices, total, investigation });
   } catch (err) {
     console.error("[legal-enquiry-search] report:", err.message);
-    res.status(500).json({ error: "Could not load the Deed Registry Search report" });
+    res.status(500).json({ error: "Couldn't load the Deed Registry Search report" });
   }
 });
 
@@ -501,7 +501,7 @@ router.get("/:enquiryId", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json({ offices, years });
   } catch (err) {
     console.error("[legal-enquiry-search] list:", err.message);
-    res.status(500).json({ error: "Could not load the searches" });
+    res.status(500).json({ error: "Couldn't load the searches" });
   }
 });
 
@@ -525,7 +525,7 @@ router.put("/office/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
     res.json({ message: "Office set" });
   } catch (err) {
     console.error("[legal-enquiry-search] set office:", err.message);
-    res.status(500).json({ error: "Could not set the office" });
+    res.status(500).json({ error: "Couldn't set the office" });
   }
 });
 
@@ -563,7 +563,7 @@ router.post("/office/:id/year", requirePageRight(PAGE, "edit"), async (req, res)
     res.status(201).json({ message: result === "Found" ? `Deed ${deedNo} (${year}) stored on the enquiry` : `${o.OfficeType} ${year}: ${result.toLowerCase()}` });
   } catch (err) {
     console.error("[legal-enquiry-search] year:", err.message);
-    res.status(500).json({ error: "Could not save the result" });
+    res.status(500).json({ error: "Couldn't save the result" });
   }
 });
 
@@ -596,7 +596,7 @@ router.put("/item/:searchId", requirePageRight(PAGE, "edit"), async (req, res) =
     res.json({ message: "Result updated" });
   } catch (err) {
     console.error("[legal-enquiry-search] edit:", err.message);
-    res.status(500).json({ error: "Could not save the result" });
+    res.status(500).json({ error: "Couldn't save the result" });
   }
 });
 router.delete("/item/:searchId", requirePageRight(PAGE, "edit"), async (req, res) => {
@@ -610,7 +610,7 @@ router.delete("/item/:searchId", requirePageRight(PAGE, "edit"), async (req, res
     res.json({ message: "Result removed" });
   } catch (err) {
     console.error("[legal-enquiry-search] delete:", err.message);
-    res.status(500).json({ error: "Could not remove the result" });
+    res.status(500).json({ error: "Couldn't remove the result" });
   }
 });
 
@@ -641,7 +641,7 @@ router.post("/office/:id/range", requirePageRight(PAGE, "edit"), async (req, res
     res.status(201).json({ message: n ? `${o.OfficeType}: ${n} year${n > 1 ? "s" : ""} (${from}–${to}) recorded as ${st.toLowerCase()}` : "Every year in that range is already recorded" });
   } catch (err) {
     console.error("[legal-enquiry-search] range:", err.message);
-    res.status(500).json({ error: "Could not save the range" });
+    res.status(500).json({ error: "Couldn't save the range" });
   }
 });
 
@@ -662,7 +662,7 @@ router.put("/office/:id/from-year", requirePageRight(PAGE, "edit"), async (req, 
     res.json({ message: `${o.OfficeType}: search now covers ${y}–${thisYear()}` });
   } catch (err) {
     console.error("[legal-enquiry-search] from-year:", err.message);
-    res.status(500).json({ error: "Could not change the start year" });
+    res.status(500).json({ error: "Couldn't change the start year" });
   }
 });
 
@@ -700,7 +700,7 @@ router.post("/office/:id/complete", requirePageRight(PAGE, "edit"), async (req, 
     res.json({ message: `${o.OfficeType} search complete` });
   } catch (err) {
     console.error("[legal-enquiry-search] complete:", err.message);
-    res.status(500).json({ error: "Could not complete the search" });
+    res.status(500).json({ error: "Couldn't complete the search" });
   }
 });
 router.post("/office/:id/reopen", requirePageRight(PAGE, "edit"), async (req, res) => {
@@ -718,7 +718,7 @@ router.post("/office/:id/reopen", requirePageRight(PAGE, "edit"), async (req, re
     res.json({ message: `${o.OfficeType} search reopened` });
   } catch (err) {
     console.error("[legal-enquiry-search] reopen:", err.message);
-    res.status(500).json({ error: "Could not reopen" });
+    res.status(500).json({ error: "Couldn't reopen" });
   }
 });
 

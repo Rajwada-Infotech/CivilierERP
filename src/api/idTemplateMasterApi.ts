@@ -27,14 +27,14 @@ async function handleError(res: Response, fallback: string) {
 
 export const getIDTemplates = async (): Promise<IDTemplate[]> => {
   const res = await fetchWithAuth(BASE);
-  if (!res.ok) await handleError(res, "Failed to fetch ID templates");
+  if (!res.ok) await handleError(res, "Couldn't load the ID templates.");
   return res.json();
 };
 
 export const getIDTemplateByProject = async (projectId: number): Promise<IDTemplate | null> => {
   const res = await fetchWithAuth(`${BASE}/by-project/${projectId}`);
   if (res.status === 404) return null;
-  if (!res.ok) await handleError(res, "Failed to fetch ID template");
+  if (!res.ok) await handleError(res, "Couldn't load the ID template.");
   return res.json();
 };
 
@@ -45,7 +45,7 @@ export const createIDTemplate = async (data: IDTemplatePayload): Promise<{ id: n
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to create ID template");
+  if (!res.ok) await handleError(res, "Couldn't create the ID template.");
   return res.json();
 };
 
@@ -55,11 +55,11 @@ export const updateIDTemplate = async (id: number, data: IDTemplatePayload): Pro
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to update ID template");
+  if (!res.ok) await handleError(res, "Couldn't update the ID template.");
   return res.json();
 };
 
 export const deleteIDTemplate = async (id: number): Promise<void> => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) await handleError(res, "Failed to delete ID template");
+  if (!res.ok) await handleError(res, "Couldn't delete the ID template.");
 };

@@ -16,7 +16,7 @@ export class PortalError extends Error {
 async function get<T>(path: string): Promise<T> {
   const res = await fetchWithAuth(`${API}${path}`);
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new PortalError((body as { error?: string }).error || "Could not load", res.status);
+  if (!res.ok) throw new PortalError((body as { error?: string }).error || "Couldn't load", res.status);
   return body as T;
 }
 
@@ -24,7 +24,7 @@ async function send<T>(path: string, body: unknown, method = "POST"): Promise<T>
   const form = typeof FormData !== "undefined" && body instanceof FormData;
   const res = await fetchWithAuth(`${API}${path}`, { method, body: form ? (body as FormData) : JSON.stringify(body ?? {}) });
   const out = await res.json().catch(() => ({}));
-  if (!res.ok) throw new PortalError((out as { error?: string }).error || "Could not save", res.status);
+  if (!res.ok) throw new PortalError((out as { error?: string }).error || "Couldn't save", res.status);
   return out as T;
 }
 

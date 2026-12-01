@@ -291,7 +291,7 @@ router.get("/dashboard", requirePageRight(PAGE, "view"), async (req, res) => {
     });
   } catch (err) {
     console.error("[legal-verification-reports] dashboard:", err.message);
-    res.status(500).json({ error: "Could not load the verification dashboard" });
+    res.status(500).json({ error: "Couldn't load the verification dashboard" });
   }
 });
 
@@ -310,7 +310,7 @@ router.get("/:key", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json({ key: req.params.key, title: rep.title, ...out, rows, options });
   } catch (err) {
     console.error("[legal-verification-reports]", req.params.key, err.message);
-    res.status(500).json({ error: "Could not build the report" });
+    res.status(500).json({ error: "Couldn't build the report" });
   }
 });
 

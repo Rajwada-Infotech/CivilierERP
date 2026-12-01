@@ -108,7 +108,7 @@ export default function JournalVoucherFormScreen() {
       Alert.alert(editingId ? "Journal Voucher updated" : "Journal Voucher created", editingId ? undefined : "Submitted for approval.");
       navigation.goBack();
     },
-    onError: (e: Error) => Alert.alert("Save failed", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't save", e.message),
   });
 
   const started = totals.debit > 0 || totals.credit > 0;
@@ -124,7 +124,7 @@ export default function JournalVoucherFormScreen() {
               <Skel h={180} />
             </>
           ) : (
-            <Notice>{`Could not load Journal Voucher #${editingId}.`}</Notice>
+            <Notice>{`Couldn't load Journal Voucher #${editingId}.`}</Notice>
           )}
         </SheetShell>
       </ScrollView>

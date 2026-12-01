@@ -142,7 +142,7 @@ describe("POST /api/dependency-master — payload validation", () => {
       .set("Authorization", `Bearer ${token()}`)
       .send({ ...base, scope: { projectId: 1, towerId: 1, floor: "1", flatId: 1, roomId: 1 }, workType: "SOMETHING_ELSE" });
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/workType/i);
+    expect(res.body.error).toMatch(/Work Type/i);
   });
 
   test("rejects an empty activities list", async () => {

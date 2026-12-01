@@ -10,7 +10,7 @@
 
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -71,7 +71,7 @@ const BLANK: Omit<CatalogWidget, "isActive" | "createdAt" | "updatedAt"> = {
 // ── API helpers ───────────────────────────────────────────────────────────────
 async function fetchCatalog(): Promise<CatalogWidget[]> {
   const res = await fetchWithAuth("/api/widget-catalog");
-  if (!res.ok) throw new Error("Failed to load widget catalog");
+  if (!res.ok) throw await failure(res, "Couldn't load the widget catalog.");
   return res.json().catch(() => ({}));
 }
 
@@ -83,7 +83,7 @@ async function createWidget(body: typeof BLANK): Promise<void> {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to create widget");
+    throw new Error(err.error || "Couldn't create the widget.");
   }
 }
 
@@ -95,7 +95,7 @@ async function updateWidget(key: string, body: Partial<typeof BLANK>): Promise<v
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update widget");
+    throw new Error(err.error || "Couldn't update the widget.");
   }
 }
 
@@ -106,7 +106,7 @@ async function toggleWidget(key: string): Promise<{ isActive: boolean }> {
   );
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to toggle widget");
+    throw new Error(err.error || "Couldn't toggle the widget.");
   }
   return res.json().catch(() => ({}));
 }
@@ -118,7 +118,7 @@ async function deleteWidget(key: string): Promise<void> {
   );
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to delete widget");
+    throw new Error(err.error || "Couldn't delete the widget.");
   }
 }
 

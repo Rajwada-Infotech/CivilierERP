@@ -86,7 +86,7 @@ router.post("/", pageRightByMethod("interview"), async (req, res) => {
         // collision on DocNo — loop and try the next serial
       }
     }
-    if (newId === null) return res.status(500).json({ error: "Could not allocate a document number, please retry" });
+    if (newId === null) return res.status(500).json({ error: "Couldn't allocate a document number, please retry" });
     await bumpCacheVersion("interview");
     res.json({ message: "Interview added successfully", InterviewId: newId });
   } catch (err) {

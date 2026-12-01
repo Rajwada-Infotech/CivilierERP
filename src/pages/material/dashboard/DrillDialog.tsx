@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { SHEET_FRAME_CSS } from "@/components/sheet/Sheet";
 import { SheetMark, statusTone } from "@/components/sheet/Sheet";
 import { EXP_COLS, GRN_COLS, ISSUE_COLS, ITEM_COLS, PO_COLS, REQUEST_COLS, TRANSFER_COLS, isOpenPO, fmt, fmtDate } from "./shared";
@@ -75,7 +75,7 @@ export function DrillDialog({ open, onClose }: { open: DrillKey | null; onClose:
     queryKey: ["materialDashboard-drill", open],
     queryFn: async () => {
       const res = await fetchWithAuth(d!.url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
       const rows = rowsOf(await res.json().catch(() => []));
       return d!.pick ? rows.filter(d!.pick) : rows;
     },

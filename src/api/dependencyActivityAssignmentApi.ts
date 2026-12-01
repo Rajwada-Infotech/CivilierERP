@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/dependency-activity-assignment";
 
@@ -111,7 +111,7 @@ export const deleteCheckpointUpdate = async (id: number): Promise<{ success: boo
 /** The photo needs the auth header, so it's fetched as a blob and shown via an object URL. */
 export const fetchCheckpointUpdatePhoto = async (id: number): Promise<string> => {
   const res = await fetchWithAuth(`${BASE}/checkpoint-update/${id}/photo`);
-  if (!res.ok) throw new Error("Photo not available");
+  if (!res.ok) throw await failure(res, "Photo not available");
   return URL.createObjectURL(await res.blob());
 };
 
@@ -961,6 +961,6 @@ export interface SourceLogEntry {
 /** Every labour / material source period of an activity, newest first. */
 export const getSourceLog = async (rungId: number): Promise<SourceLogEntry[]> => {
   const res = await fetchWithAuth(`${BASE}/${rungId}/source-log`);
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to load the source history");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't load the source history.");
   return res.json();
 };

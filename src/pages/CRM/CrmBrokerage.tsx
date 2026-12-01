@@ -1,32 +1,66 @@
-import { panDisplay } from "@/lib/panDisplay";
-import { CrmStatus } from "@/constants/crmStatuses";
-import { useCanApprove } from "@/hooks/useCanApprove";
 import React, { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
-import { translateError } from "@/lib/translateError";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
-import { Plus, IndianRupee, Lock, RefreshCw, ExternalLink, ShieldAlert } from "lucide-react";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
+import {
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  IndianRupee,
+  Loader2,
+  Lock,
+  Pencil,
+  Plus,
+  RefreshCw,
+} from "lucide-react";
 import { ApprovalActions } from "@/components/ApprovalActions";
-import { usePageRights } from "@/hooks/usePageRights";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
-import { useTds } from "@/contexts/TdsContext";
-import { CrmCompanyProjectBlockFilter, type CrmCompanyProjectBlockValue } from "@/components/crm/CrmCompanyProjectBlockFilter";
-import { CrmPaginationBar } from "@/components/crm/CrmPaginationBar";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { ApplicantNames } from "@/components/crm/ApplicantNames";
+import { CrmCompanyProjectBlockFilter, type CrmCompanyProjectBlockValue } from "@/components/crm/CrmCompanyProjectBlockFilter";
+import {
+  CrmGrid,
+  CrmRowMenu,
+  GridColumnChooser,
+  GridSearch,
+  GridStatusPill,
+  GridTabs,
+  exportGrid,
+  useGridPrefs,
+  GRID_BTN,
+  GRID_BTN_BRAND,
+  GRID_CARD,
+  GRID_INPUT,
+  GRID_LABEL,
+  type GridCol,
+} from "@/components/crm/CrmDataTable";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CrmStatus } from "@/constants/crmStatuses";
+import { useTds } from "@/contexts/TdsContext";
+import { useCanApprove } from "@/hooks/useCanApprove";
+import type { CrmSort } from "@/hooks/useCrmListState";
+import { usePageRights } from "@/hooks/usePageRights";
 import { useSearchAsYouType } from "@/hooks/useSearchAsYouType";
-import { SheetShell } from "@/components/sheet/Sheet";
-import { API, BrokerageMark, fmt, trancheText } from "./brokerage/config";
-import { INP, KEY_INK, KEY_LINE, LBL, RULE, RULE_SOFT, TEXTAREA } from "./customers/config";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { panDisplay } from "@/lib/panDisplay";
+import { translateError } from "@/lib/translateError";
+import { cn } from "@/lib/utils";
+import { API, fmt, trancheText } from "./brokerage/config";
+import { BAND_DOT, CollectionBar, MoneyBand, personName } from "./payments/parts";
 
 const BKG_API = "/api/crm/bookings";
 const BROKER_API = "/api/account-head?type=BR";
-const PAGE_SIZE = 20;
-const DIALOG = "rounded-none p-5 gap-4";
-const EMPTY_FORM = { BookingId: "", BrokerId: "", BrokerFirm: "", RateType: "Percentage", RateValue: "", ComputedAmount: "", TDSId: "", Notes: "" };
+const EMPTY_FORM = {
+  BookingId: "",
+  BrokerId: "",
+  BrokerFirm: "",
+  RateType: "Percentage",
+  RateValue: "",
+  ComputedAmount: "",
+  TDSId: "",
+  Notes: "",
+};
+
 const STATUS_TABS = [
   { value: "", label: "All" },
   { value: CrmStatus.PENDING, label: "Pending" },
@@ -35,74 +69,175 @@ const STATUS_TABS = [
 ];
 
 type StatusCounts = Record<string, { count: number; net: number }>;
-interface ListFilters { search: string; status: string; companyId: string; projectId: string; blockId: string }
 
-async function fetchBrokerageList(f: ListFilters, page: number): Promise<{ rows: any[]; total: number; statusCounts: StatusCounts }> {
-  const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
-  for (const k of ["search", "status", "companyId", "projectId", "blockId"] as const) if (f[k]) params.set(k, f[k]);
+interface BrokerageRow {
+  Id: number;
+  BookingId: number;
+  BookingNo: string;
+  ApplicationId?: number | null;
+  ProjectName?: string | null;
+  UnitNo?: string | null;
+  ApplicantName?: string | null;
+  BrokerId: number;
+  BrokerName: string;
+  BrokerFirm?: string | null;
+  RateType: string;
+  RateValue: number;
+  ComputedAmount: number;
+  TDSId?: number | null;
+  TDSPercentage?: number | null;
+  TDSAmount?: number | null;
+  NetPayable?: number | null;
+  Status: string;
+  IsLocked?: boolean | number;
+  TrancheNo?: number | null;
+  TotalTranches?: number | null;
+  MilestoneName?: string | null;
+  FinancePaymentId?: number | null;
+  FinancePaymentDocNo?: string | null;
+  Notes?: string | null;
+}
+
+interface ListFilters {
+  search: string;
+  status: string;
+  companyId: string;
+  projectId: string;
+  blockId: string;
+}
+
+async function fetchBrokerageList(
+  f: ListFilters,
+  page: number,
+  pageSize: number,
+  sort: CrmSort,
+): Promise<{ rows: BrokerageRow[]; total: number; statusCounts: StatusCounts }> {
+  const params = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+    sortKey: sort.key,
+    sortDir: sort.dir,
+  });
+  for (const k of ["search", "status", "companyId", "projectId", "blockId"] as const) {
+    if (f[k]) params.set(k, f[k]);
+  }
   const r = await fetchWithAuth(`${API}?${params}`);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || "Could not load the brokerage records.");
+  if (!r.ok) throw new Error(d?.error || "Couldn't load the brokerage records.");
   return { rows: d.rows || [], total: d.total || 0, statusCounts: d.statusCounts || {} };
 }
+
 async function fetchBookings(): Promise<any[]> {
-  try { const r = await fetchWithAuth(BKG_API); return r.ok ? r.json() : []; } catch { return []; }
+  try {
+    const r = await fetchWithAuth(BKG_API);
+    return r.ok ? r.json() : [];
+  } catch {
+    return [];
+  }
 }
+
 async function fetchBrokers(): Promise<any[]> {
-  try { const r = await fetchWithAuth(BROKER_API); return r.ok ? r.json() : []; } catch { return []; }
+  try {
+    const r = await fetchWithAuth(BROKER_API);
+    return r.ok ? r.json() : [];
+  } catch {
+    return [];
+  }
+}
+
+function BrokeragePill({ r }: { r: BrokerageRow }) {
+  if (r.IsLocked) return <GridStatusPill status="Draft" label="Locked" />;
+  if (r.Status === CrmStatus.PAID) return <GridStatusPill status="Completed" label="Paid" />;
+  if (r.Status === CrmStatus.APPROVED) return <GridStatusPill status="Approved" label="With Finance" />;
+  if (r.Status === CrmStatus.REJECTED) return <GridStatusPill status="Cancelled" label="Rejected" />;
+  return <GridStatusPill status="Pending" label="Pending" />;
 }
 
 const CrmBrokerage: React.FC = () => {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const rights = usePageRights("crm-brokerage");
-  // Who sees "Approve & send to Finance" is set in Approval Setup (crm-brokerage).
   const isApprover = useCanApprove("crm-brokerage");
   const [searchParams, setSearchParams] = useSearchParams();
+
   const [dialogOpen, setDialogOpen] = useState(false);
   const [form, setForm] = useState({ ...EMPTY_FORM });
-  const [editing, setEditing] = useState<any | null>(null);
+  const [editing, setEditing] = useState<BrokerageRow | null>(null);
   const [saving, setSaving] = useState(false);
   const [approving, setApproving] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [cpb, setCpb] = useState<CrmCompanyProjectBlockValue>({ companyId: "", projectId: "", blockId: "" });
+  const [sort, setSort] = useState<CrmSort>({ key: "CreatedAt", dir: "desc" });
   const [page, setPage] = useState(1);
-  const reset = <T,>(setter: (v: T) => void) => (v: T) => { setter(v); setPage(1); };
-  // Searches as you type (after a short pause); Enter still searches at once.
+  const [pageSize, setPageSize] = useState(25);
+
+  const reset = <T,>(setter: (v: T) => void) => (v: T) => {
+    setter(v);
+    setPage(1);
+  };
   useSearchAsYouType(searchInput, (v) => reset(setSearch)(v));
 
-  const listFilters: ListFilters = useMemo(() => ({ search, status, companyId: cpb.companyId, projectId: cpb.projectId, blockId: cpb.blockId }), [search, status, cpb]);
+  const listFilters: ListFilters = useMemo(
+    () => ({ search, status, companyId: cpb.companyId, projectId: cpb.projectId, blockId: cpb.blockId }),
+    [search, status, cpb],
+  );
+
   const { data: listResult, isLoading, isError, error, isFetching, refetch } = useQuery({
-    queryKey: ["crm-brokerage", listFilters, page],
-    queryFn: () => fetchBrokerageList(listFilters, page),
+    queryKey: ["crm-brokerage", listFilters, page, pageSize, sort],
+    queryFn: () => fetchBrokerageList(listFilters, page, pageSize, sort),
     placeholderData: (prev) => prev,
     staleTime: 30_000,
   });
+
   const records = listResult?.rows ?? [];
   const total = listResult?.total ?? 0;
   const counts = listResult?.statusCounts ?? {};
-  const { data: bookings = [] } = useQuery({ queryKey: ["crm-bookings"], queryFn: fetchBookings, staleTime: 5 * 60_000, enabled: dialogOpen && !editing });
-  const { data: brokers = [] } = useQuery({ queryKey: ["broker-master"], queryFn: fetchBrokers, staleTime: 5 * 60_000, enabled: dialogOpen });
-  const { tdsRecords } = useTds();
-  // Broker Master is the broker's identity — shown read-only once picked; firm and rate are per deal.
-  const selectedBroker = useMemo(() => (brokers as any[]).find((b: any) => String(b.LHeadId) === form.BrokerId) || null, [brokers, form.BrokerId]);
 
-  const closeDialog = () => { setDialogOpen(false); setForm({ ...EMPTY_FORM }); setEditing(null); };
-  const openCreate = () => { setEditing(null); setForm({ ...EMPTY_FORM }); setDialogOpen(true); };
-  const openEdit = (r: any) => {
+  const { data: bookings = [] } = useQuery({
+    queryKey: ["crm-bookings"],
+    queryFn: fetchBookings,
+    staleTime: 5 * 60_000,
+    enabled: dialogOpen && !editing,
+  });
+  const { data: brokers = [] } = useQuery({
+    queryKey: ["broker-master"],
+    queryFn: fetchBrokers,
+    staleTime: 5 * 60_000,
+    enabled: dialogOpen,
+  });
+  const { tdsRecords } = useTds();
+  const selectedBroker = useMemo(
+    () => (brokers as any[]).find((b: any) => String(b.LHeadId) === form.BrokerId) || null,
+    [brokers, form.BrokerId],
+  );
+
+  const closeDialog = () => {
+    setDialogOpen(false);
+    setForm({ ...EMPTY_FORM });
+    setEditing(null);
+  };
+  const openCreate = () => {
+    setEditing(null);
+    setForm({ ...EMPTY_FORM });
+    setDialogOpen(true);
+  };
+  const openEdit = (r: BrokerageRow) => {
     setEditing(r);
     setForm({
-      BookingId: String(r.BookingId || ""), BrokerId: String(r.BrokerId || ""), BrokerFirm: r.BrokerFirm || "",
-      RateType: r.RateType || "Percentage", RateValue: r.RateValue != null ? String(r.RateValue) : "",
-      ComputedAmount: r.ComputedAmount != null ? String(r.ComputedAmount) : "", TDSId: r.TDSId != null ? String(r.TDSId) : "", Notes: r.Notes || "",
+      BookingId: String(r.BookingId || ""),
+      BrokerId: String(r.BrokerId || ""),
+      BrokerFirm: r.BrokerFirm || "",
+      RateType: r.RateType || "Percentage",
+      RateValue: r.RateValue != null ? String(r.RateValue) : "",
+      ComputedAmount: r.ComputedAmount != null ? String(r.ComputedAmount) : "",
+      TDSId: r.TDSId != null ? String(r.TDSId) : "",
+      Notes: r.Notes || "",
     });
     setDialogOpen(true);
   };
 
-  // ?view= (the Approval Inbox's Review & Approve, Broker Payments' Review) opens that record — looked up directly,
-  // since it's often not on the page loaded.
   const viewId = searchParams.get("view");
   useEffect(() => {
     if (!viewId) return;
@@ -118,10 +253,20 @@ const CrmBrokerage: React.FC = () => {
       } catch (e: any) {
         if (!cancelled) toast.error(e.message);
       } finally {
-        if (!cancelled) setSearchParams((sp) => { sp.delete("view"); return sp; }, { replace: true });
+        if (!cancelled) {
+          setSearchParams(
+            (sp) => {
+              sp.delete("view");
+              return sp;
+            },
+            { replace: true },
+          );
+        }
       }
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewId]);
 
@@ -129,7 +274,10 @@ const CrmBrokerage: React.FC = () => {
     if (!editing) return;
     setApproving(true);
     try {
-      const res = await fetchWithAuth(`${API}/${editing.Id}/approve`, { method: "PUT", headers: { "Content-Type": "application/json" } });
+      const res = await fetchWithAuth(`${API}/${editing.Id}/approve`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok && res.status !== 207) throw new Error(data.error || `HTTP ${res.status}`);
       if (data.financeHandoffError) toast.warning(data.financeHandoffError);
@@ -144,9 +292,18 @@ const CrmBrokerage: React.FC = () => {
   };
 
   const handleSave = async () => {
-    if (!editing && (!form.BookingId || !form.BrokerId || !form.RateValue)) { toast.error("Booking, broker and rate are required"); return; }
-    if (editing && (!form.RateValue || !form.ComputedAmount)) { toast.error("Rate and approved amount are required"); return; }
-    if (!(Number(form.RateValue) > 0)) { toast.error("Enter a rate above zero"); return; }
+    if (!editing && (!form.BookingId || !form.BrokerId || !form.RateValue)) {
+      toast.warning("Booking, broker and rate are required");
+      return;
+    }
+    if (editing && (!form.RateValue || !form.ComputedAmount)) {
+      toast.warning("Rate and approved amount are required");
+      return;
+    }
+    if (!(Number(form.RateValue) > 0)) {
+      toast.warning("Enter a rate above zero");
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetchWithAuth(editing ? `${API}/${editing.Id}` : API, {
@@ -175,226 +332,485 @@ const CrmBrokerage: React.FC = () => {
 
   const c = (k: string) => counts[k] ?? { count: 0, net: 0 };
   const allCount = Object.values(counts).reduce((s, x) => s + x.count, 0);
-  const figures = [
-    { label: "Pending", value: fmt(c(CrmStatus.PENDING).net), note: `${c(CrmStatus.PENDING).count} to approve`, tab: CrmStatus.PENDING as string },
-    { label: "With Finance", value: fmt(c(CrmStatus.APPROVED).net), note: `${c(CrmStatus.APPROVED).count} approved, being paid`, tab: CrmStatus.APPROVED as string },
-    { label: "Paid", value: fmt(c(CrmStatus.PAID).net), note: `${c(CrmStatus.PAID).count} paid out`, tab: CrmStatus.PAID as string },
-    { label: "Locked", value: String(c("Locked").count), note: "Unlock when the agreement is executed", tab: "" },
-  ];
-  const tabClass = (on: boolean) => `inline-flex items-center gap-2 px-3 h-9 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] shrink-0 transition-colors ${on ? "bg-foreground text-card" : "text-muted-foreground hover:text-foreground hover:bg-primary/5"}`;
-  const th = `!px-4 !py-2.5 text-left ${LBL}`;
-  const td = "!px-4 !py-3";
-  const SEL = `${INP} text-sm`;
+  const totalNet = c(CrmStatus.PENDING).net + c(CrmStatus.APPROVED).net + c(CrmStatus.PAID).net;
+  const paidPct = totalNet > 0 ? Math.round((c(CrmStatus.PAID).net / totalNet) * 100) : 0;
   const tdsAllowed = selectedBroker?.IsTdsApplicable !== false;
 
+  const toggleSort = (key: string) => {
+    setPage(1);
+    setSort((prev) => (prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
+  };
+
+  const columns: GridCol<BrokerageRow>[] = useMemo(
+    () => [
+      {
+        id: "booking",
+        label: "Booking",
+        sortKey: "BookingNo",
+        csv: (r) => `${r.BookingNo}${r.ApplicantName ? ` (${personName(r.ApplicantName)})` : ""}`,
+        cell: (r) => (
+          <div>
+            <div className="font-mono text-xs font-semibold text-foreground">{r.BookingNo}</div>
+            {r.ApplicantName && (
+              <div className="mt-0.5 text-xs text-muted-foreground truncate max-w-[200px]">
+                <ApplicantNames name={personName(r.ApplicantName)} bookingId={r.BookingId} applicationId={r.ApplicationId ?? undefined} />
+              </div>
+            )}
+            {(r.ProjectName || r.UnitNo) && (
+              <div className="text-[0.6875rem] text-muted-foreground mt-0.5">
+                {[r.ProjectName, r.UnitNo].filter(Boolean).join(" · ")}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: "broker",
+        label: "Broker",
+        sortKey: "BrokerName",
+        csv: (r) => [r.BrokerName, r.BrokerFirm].filter(Boolean).join(" · "),
+        cell: (r) => (
+          <div>
+            <div className="font-medium text-foreground">{r.BrokerName}</div>
+            {r.BrokerFirm && <div className="text-[0.6875rem] text-muted-foreground mt-0.5">{r.BrokerFirm}</div>}
+          </div>
+        ),
+      },
+      {
+        id: "rate",
+        label: "Rate · Tranche",
+        csv: (r) => `${r.RateType === "Percentage" ? `${r.RateValue}%` : fmt(r.RateValue)} · ${trancheText(r)}`,
+        cell: (r) => (
+          <div>
+            <div className="font-mono text-xs font-medium text-foreground">
+              {r.RateType === "Percentage" ? `${r.RateValue}%` : fmt(r.RateValue)}
+            </div>
+            <div className="mt-0.5 text-[0.6875rem] text-muted-foreground inline-flex items-center gap-1">
+              {Boolean(r.IsLocked) && <Lock size={10} />}
+              {trancheText(r)}
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: "amount",
+        label: "Net Payable",
+        align: "right",
+        sortKey: "ComputedAmount",
+        csv: (r) => String(r.NetPayable ?? r.ComputedAmount ?? 0),
+        cell: (r) => {
+          const gross = Number(r.ComputedAmount || 0);
+          const tds = Number(r.TDSAmount || 0);
+          const net = Number(r.NetPayable ?? gross);
+          return (
+            <div className="tabular-nums">
+              <div className="font-semibold text-foreground">{fmt(net)}</div>
+              <div className="text-[0.6875rem] text-muted-foreground mt-0.5">
+                {fmt(gross)}
+                {tds > 0 ? ` − TDS ${r.TDSPercentage}%` : ""}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: "state",
+        label: "State",
+        sortKey: "Status",
+        csv: (r) => (r.IsLocked ? "Locked" : r.Status),
+        cell: (r) => <BrokeragePill r={r} />,
+      },
+      {
+        id: "actions",
+        label: "",
+        locked: true,
+        align: "right",
+        cell: (r) => (
+          <div className="inline-flex items-center gap-2 justify-end" onClick={(e) => e.stopPropagation()}>
+            {r.IsLocked ? (
+              <span className="text-[0.6875rem] text-muted-foreground whitespace-nowrap">Unlocks at agreement</span>
+            ) : (
+              <>
+                <ApprovalActions
+                  status={r.Status}
+                  recordId={r.Id}
+                  endpoint={API}
+                  submitOnly
+                  sheet
+                  onSuccess={() => qc.invalidateQueries({ queryKey: ["crm-brokerage"] })}
+                />
+                <CrmRowMenu
+                  items={[
+                    ...(rights.canEdit && r.Status === CrmStatus.PENDING
+                      ? [{ label: "Customise amount", icon: Pencil, onClick: () => openEdit(r) }]
+                      : []),
+                    ...(r.Status === CrmStatus.APPROVED
+                      ? [
+                          {
+                            label: r.FinancePaymentDocNo ? `Finance ${r.FinancePaymentDocNo}` : "Open in Finance",
+                            icon: ExternalLink,
+                            onClick: () => navigate(r.FinancePaymentId != null ? `/payments?view=${r.FinancePaymentId}` : "/payments"),
+                          },
+                        ]
+                      : []),
+                    {
+                      label: "View Booking",
+                      icon: ExternalLink,
+                      onClick: () => navigate(`/crm/bookings?bookingId=${r.BookingId}`),
+                    },
+                  ]}
+                />
+              </>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [navigate, qc, rights.canEdit],
+  );
+
+  const [prefs, setPrefs] = useGridPrefs("crm-brokerage", columns);
+
   return (
-    <>
-      <Breadcrumbs items={["Dashboard", "CRM", "Brokerage"]} />
-      <SheetShell
-        eyebrow="CivilierERP · CRM · Finance"
+    <div className="p-4 sm:p-6 max-w-[1400px] mx-auto space-y-5">
+      <Breadcrumbs items={[{ label: "CRM" }, { label: "Brokerage" }]} />
+
+      <MoneyBand
+        eyebrow="CRM · Finance"
         title="Brokerage"
-        subtitle="Each booking's broker and the brokerage owed — approved here, paid by Finance. Internal only: never shown to the customer."
-        action={
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button onClick={() => refetch()} disabled={isFetching} className={`${KEY_LINE} h-9 w-9`} title="Refresh"><RefreshCw size={13} className={isFetching ? "animate-spin" : ""} /></button>
-            <button onClick={() => navigate("/crm/broker-payments")} className={`${KEY_LINE} h-9 px-4`}><IndianRupee size={13} /> Broker payments</button>
-            {rights.canCreate && <button onClick={openCreate} className={`${KEY_INK} h-9 px-4`}><Plus size={13} /> Add broker</button>}
+        sub="Each booking's broker and the brokerage owed — approved here and handed off to Finance for payment."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => refetch()} disabled={isFetching} className={GRID_BTN} aria-label="Refresh brokerage">
+              <RefreshCw size={13} className={isFetching ? "animate-spin" : ""} /> Refresh
+            </button>
+            <button type="button" onClick={() => navigate("/crm/broker-payments")} className={GRID_BTN}>
+              <IndianRupee size={13} /> Broker payments
+            </button>
+            {rights.canCreate && (
+              <button type="button" onClick={openCreate} className={GRID_BTN_BRAND}>
+                <Plus size={13} /> Add broker
+              </button>
+            )}
           </div>
         }
-      >
-        <div className="space-y-5">
-          <div className="bg-card" style={{ border: RULE }}>
-            <div className="statrow four" style={{ padding: "16px 16px 18px" }}>
-              {figures.map((x) => (
-                <div key={x.label}>
-                  <button onClick={() => reset(setStatus)(x.tab)} className="label link">{x.label}</button>
-                  <p className="figure" style={{ fontSize: "clamp(16px, 1.8vw, 24px)", marginTop: 9 }}>{isLoading && !listResult ? "…" : x.value}</p>
-                  <p style={{ fontSize: 11.5, color: "var(--graphite)", marginTop: 6 }} className="tabular-nums">{x.note}</p>
-                </div>
-              ))}
-            </div>
-          </div>
+        lead={totalNet > 0 ? `${paidPct}%` : `${allCount}`}
+        leadNote={
+          totalNet > 0
+            ? `${fmt(c(CrmStatus.PAID).net)} paid out of ${fmt(totalNet)} unlocked brokerage`
+            : `${allCount} brokerage tranche${allCount === 1 ? "" : "s"} tracked`
+        }
+        bar={
+          <CollectionBar
+            onDark
+            due={totalNet || 1}
+            collected={c(CrmStatus.PAID).net}
+            finance={c(CrmStatus.APPROVED).net}
+            recorded={c(CrmStatus.PENDING).net}
+          />
+        }
+        figures={[
+          {
+            label: "Pending",
+            value: isLoading && !listResult ? "…" : fmt(c(CrmStatus.PENDING).net),
+            note: `${c(CrmStatus.PENDING).count} to approve`,
+            dot: BAND_DOT.recorded,
+          },
+          {
+            label: "With Finance",
+            value: isLoading && !listResult ? "…" : fmt(c(CrmStatus.APPROVED).net),
+            note: `${c(CrmStatus.APPROVED).count} approved, being paid`,
+            dot: BAND_DOT.finance,
+          },
+          {
+            label: "Paid",
+            value: isLoading && !listResult ? "…" : fmt(c(CrmStatus.PAID).net),
+            note: `${c(CrmStatus.PAID).count} paid out`,
+            dot: BAND_DOT.collected,
+          },
+          {
+            label: "Locked",
+            value: isLoading && !listResult ? "…" : String(c("Locked").count),
+            note: "Unlock at agreement",
+            dot: BAND_DOT.notDue,
+          },
+        ]}
+      />
 
-          <div className="bg-card" style={{ border: RULE }}>
-            <div className="px-5 py-4 space-y-3" style={{ borderBottom: RULE }}>
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <div className="inline-flex items-stretch flex-wrap" style={{ border: RULE }}>
-                  {STATUS_TABS.map((t) => (
-                    <button key={t.value || "all"} onClick={() => reset(setStatus)(t.value)} className={tabClass(status === t.value)} style={{ borderRight: RULE_SOFT }}>
-                      {t.label} <span className="tabular-nums">{t.value ? c(t.value).count : allCount}</span>
-                    </button>
-                  ))}
-                </div>
-                <span className="ml-auto text-[0.6875rem] text-muted-foreground inline-flex items-center gap-1.5"><ShieldAlert size={12} /> Internal only — never shown on Civilier Home</span>
-              </div>
-              <div className="flex gap-2.5 flex-wrap items-center">
-                <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") reset(setSearch)(searchInput.trim()); }}
-                  placeholder="Search customer, booking, broker…"
-                  className="h-9 flex-1 min-w-48 border border-foreground/40 focus:border-foreground bg-card px-3 text-xs text-foreground outline-none" />
-                <CrmCompanyProjectBlockFilter value={cpb} onChange={reset(setCpb)} />
-              </div>
-            </div>
+      <div className={GRID_CARD}>
+        <GridTabs
+          label="Brokerage status"
+          active={status}
+          onChange={reset(setStatus)}
+          tabs={STATUS_TABS.map((t) => ({
+            key: t.value,
+            label: t.label,
+            count: t.value ? c(t.value).count : allCount,
+          }))}
+        />
 
-            <div className="overflow-x-auto thin-scroll">
-              <table className="w-full text-sm min-w-[1000px]">
-                <thead>
-                  <tr style={{ borderBottom: RULE }}>
-                    <th className={th}>Booking</th><th className={th}>Broker</th><th className={th}>Rate · tranche</th>
-                    <th className={`${th} !text-right`}>Amount · TDS · net</th><th className={th}>State</th><th className={th} />
-                  </tr>
-                </thead>
-                <tbody>
-                  {isError ? (
-                    <tr><td colSpan={6} className={`${td} text-center text-destructive`}>{(error as Error)?.message}</td></tr>
-                  ) : isLoading && !listResult ? (
-                    <tr><td colSpan={6} className={`${td} text-center text-muted-foreground`}>Loading…</td></tr>
-                  ) : records.length === 0 ? (
-                    <tr><td colSpan={6} className={`${td} text-center text-muted-foreground`}>{search || status || cpb.projectId ? "No brokerage matches." : "No brokerage recorded yet."}</td></tr>
-                  ) : records.map((r: any) => {
-                    const gross = Number(r.ComputedAmount || 0);
-                    const tds = Number(r.TDSAmount || 0);
-                    const net = Number(r.NetPayable ?? gross);
-                    return (
-                      <tr key={r.Id} className={`align-top ${r.IsLocked ? "text-muted-foreground" : ""}`} style={{ borderBottom: RULE_SOFT }}>
-                        <td className={td}>
-                          <div className="font-heading text-xs font-semibold tabular-nums text-foreground">{r.BookingNo}</div>
-                          {r.ApplicantName && <div className="mt-1 text-[0.6875rem] text-muted-foreground truncate max-w-[180px]"><ApplicantNames name={r.ApplicantName} bookingId={r.BookingId} /></div>}
-                        </td>
-                        <td className={td}>
-                          <div className="text-xs font-medium text-foreground">{r.BrokerName}</div>
-                          {r.BrokerFirm && <div className="mt-1 text-[0.6875rem] text-muted-foreground">{r.BrokerFirm}</div>}
-                        </td>
-                        <td className={td}>
-                          <div className="font-heading text-xs tabular-nums">{r.RateType === "Percentage" ? `${r.RateValue}%` : fmt(r.RateValue)}</div>
-                          <div className="mt-1 text-[0.6875rem] text-muted-foreground inline-flex items-center gap-1">{r.IsLocked && <Lock size={10} />}{trancheText(r)}</div>
-                        </td>
-                        <td className={`${td} text-right tabular-nums`}>
-                          <div className="font-heading text-xs">{fmt(gross)}</div>
-                          {tds > 0 && <div className="mt-1 text-[0.6875rem] text-muted-foreground">− TDS {r.TDSPercentage}%: {fmt(tds)}</div>}
-                          <div className="mt-1 font-heading font-semibold text-foreground">{fmt(net)}</div>
-                        </td>
-                        <td className={td}><BrokerageMark r={r} /></td>
-                        <td className={`${td} text-right`}>
-                          {r.IsLocked ? (
-                            <span className="text-[0.6875rem]">Unlocks once the agreement is executed</span>
-                          ) : (
-                            <div className="inline-flex items-center gap-2 flex-wrap justify-end">
-                              {/* Approve / reject happen in the Approval Inbox; this only submits. */}
-                              <ApprovalActions status={r.Status} recordId={r.Id} endpoint={API} submitOnly sheet onSuccess={() => qc.invalidateQueries({ queryKey: ["crm-brokerage"] })} />
-                              {rights.canEdit && r.Status === CrmStatus.PENDING && <button onClick={() => openEdit(r)} className={`${KEY_LINE} h-8 px-3`}>Customise amount</button>}
-                              {r.Status === CrmStatus.APPROVED && (
-                                <button onClick={() => navigate(r.FinancePaymentId != null ? `/payments?view=${r.FinancePaymentId}` : "/payments")} className={`${KEY_LINE} h-8 px-3`}>
-                                  {r.FinancePaymentDocNo ? `Finance ${r.FinancePaymentDocNo}` : "In Finance"} <ExternalLink size={11} />
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            <div style={{ borderTop: RULE_SOFT }}><CrmPaginationBar page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} /></div>
+        <div className="px-4 py-3 border-b border-border flex flex-wrap items-center gap-2.5">
+          <GridSearch
+            value={searchInput}
+            onChange={setSearchInput}
+            placeholder="Search customer, booking, broker…"
+          />
+          <CrmCompanyProjectBlockFilter value={cpb} onChange={reset(setCpb)} />
+          <div className="ml-auto flex items-center gap-2">
+            <GridColumnChooser cols={columns} prefs={prefs} onChange={setPrefs} />
+            <button
+              type="button"
+              onClick={() => exportGrid(records, columns, "crm-brokerage.csv")}
+              disabled={!records.length}
+              className={GRID_BTN}
+            >
+              <Download size={13} /> Export
+            </button>
           </div>
         </div>
 
-        <Dialog open={dialogOpen} onOpenChange={(o) => { if (!o) closeDialog(); }}>
-          <DialogContent className={`max-w-md max-h-[90vh] overflow-y-auto ${DIALOG}`} style={{ border: RULE }}>
-            <DialogHeader>
-              <DialogTitle className="font-heading">{editing ? "Customise brokerage" : "Add broker to a booking"}</DialogTitle>
-              {editing && <DialogDescription className="text-xs tabular-nums">{editing.BookingNo} · {editing.BrokerName} · {trancheText(editing)}</DialogDescription>}
-            </DialogHeader>
-            <div className="space-y-3">
-              {!editing && (
-                <>
+        <CrmGrid
+          cols={columns}
+          prefs={prefs}
+          onPrefs={setPrefs}
+          rows={records}
+          rowKey={(r) => r.Id}
+          loading={isLoading && !listResult}
+          fetching={isFetching}
+          error={isError ? (error as Error)?.message || "Couldn't load brokerage" : null}
+          onRetry={() => refetch()}
+          sort={sort}
+          onSort={toggleSort}
+          onRowClick={(r) => {
+            if (!r.IsLocked && rights.canEdit && r.Status === CrmStatus.PENDING) openEdit(r);
+          }}
+          activeKey={editing?.Id ?? null}
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          onPage={setPage}
+          onPageSize={(n) => {
+            setPageSize(n);
+            setPage(1);
+          }}
+          empty={search || status || cpb.projectId ? "No brokerage matches." : "No brokerage recorded yet."}
+          mobileCardRenderer={(r) => {
+            const gross = Number(r.ComputedAmount || 0);
+            const net = Number(r.NetPayable ?? gross);
+            return (
+              <div
+                onClick={() => {
+                  if (!r.IsLocked && rights.canEdit && r.Status === CrmStatus.PENDING) openEdit(r);
+                }}
+                className="rounded-xl border border-border bg-card p-4 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
                   <div>
-                    <label className={`block mb-1 ${LBL}`}>Booking *</label>
-                    <SearchableNativeSelect value={form.BookingId} searchPlaceholder="Search booking, customer…" onChange={(e) => setForm((f) => ({ ...f, BookingId: e.target.value }))} className={SEL}>
-                      <option value="">Select booking</option>
-                      {(bookings as any[]).map((b: any) => (
-                        <option key={b.Id} value={String(b.Id)}>{`${b.BookingNo} — ${b.ApplicantName} (${fmt(b.TotalValue)})`}</option>
-                      ))}
-                    </SearchableNativeSelect>
+                    <div className="font-mono text-xs font-semibold text-primary">{r.BookingNo}</div>
+                    <div className="font-medium text-sm text-foreground mt-0.5">{r.BrokerName}</div>
                   </div>
-                  <div>
-                    <label className={`block mb-1 ${LBL}`}>Broker * (from Broker Master)</label>
-                    <SearchableNativeSelect value={form.BrokerId} searchPlaceholder="Search broker…"
-                      onChange={(e) => {
-                        const broker = (brokers as any[]).find((b: any) => String(b.LHeadId) === e.target.value);
-                        // A broker marked TDS not applicable clears the TDS choice.
-                        setForm((f) => ({ ...f, BrokerId: e.target.value, TDSId: broker && !broker.IsTdsApplicable ? "" : f.TDSId }));
-                      }} className={SEL}>
-                      <option value="">Select broker</option>
-                      {(brokers as any[]).map((b: any) => (
-                        <option key={b.LHeadId} value={String(b.LHeadId)}>{`${b.LHeadName}${b.LHeadPhone ? ` — ${b.LHeadPhone}` : ""}`}</option>
-                      ))}
-                    </SearchableNativeSelect>
-                    {!brokers.length && <p className="mt-1 text-xs text-muted-foreground">No brokers yet — add one in Broker Master first.</p>}
-                  </div>
-                </>
-              )}
-              {selectedBroker && (
-                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 px-3 py-2 text-xs" style={{ border: RULE_SOFT }}>
-                  {selectedBroker.LHeadPhone && <div><span className="text-muted-foreground">Phone </span><span className="tabular-nums">{selectedBroker.LHeadPhone}</span></div>}
-                  {selectedBroker.LHeadPan && <div><span className="text-muted-foreground">PAN </span><span className="font-heading tabular-nums">{panDisplay(selectedBroker.LHeadPan)}</span></div>}
-                  {selectedBroker.LHeadRera && <div><span className="text-muted-foreground">RERA </span><span className="font-heading tabular-nums">{selectedBroker.LHeadRera}</span></div>}
-                  {selectedBroker.LHeadPaymentTerms && <div><span className="text-muted-foreground">Terms </span>{selectedBroker.LHeadPaymentTerms}</div>}
-                  <div><span className="text-muted-foreground">TDS </span><span className="font-medium">{tdsAllowed ? "Applicable (s.194H)" : "Not applicable"}</span></div>
+                  <BrokeragePill r={r} />
                 </div>
-              )}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className={`block mb-1 ${LBL}`}>Firm (this deal)</label>
-                  <input value={form.BrokerFirm} onChange={(e) => setForm((f) => ({ ...f, BrokerFirm: e.target.value }))} className={INP} />
+                <div className="text-xs text-muted-foreground">
+                  {r.ApplicantName ? personName(r.ApplicantName) : "—"} · {r.RateType === "Percentage" ? `${r.RateValue}%` : fmt(r.RateValue)} · {trancheText(r)}
                 </div>
-                <div>
-                  <label className={`block mb-1 ${LBL}`}>Rate type</label>
-                  <select value={form.RateType} onChange={(e) => setForm((f) => ({ ...f, RateType: e.target.value }))} className={SEL}>
-                    <option value="Percentage">Percentage</option>
-                    <option value="Amount">Fixed amount</option>
-                  </select>
+                <div className="flex items-center justify-between pt-2 border-t border-border text-xs tabular-nums">
+                  <span className="text-muted-foreground">Net payable</span>
+                  <span className="font-semibold text-foreground">{fmt(net)}</span>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+            );
+          }}
+        />
+      </div>
+
+      <Dialog open={dialogOpen} onOpenChange={(o) => { if (!o) closeDialog(); }}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-border bg-card p-6 gap-4 shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold">
+              {editing ? "Customise Brokerage" : "Add Broker to Booking"}
+            </DialogTitle>
+            {editing && (
+              <DialogDescription className="text-xs tabular-nums">
+                {editing.BookingNo} · {editing.BrokerName} · {trancheText(editing)}
+              </DialogDescription>
+            )}
+          </DialogHeader>
+
+          <div className="space-y-4">
+            {!editing && (
+              <>
                 <div>
-                  <label className={`block mb-1 ${LBL}`}>Rate * ({form.RateType === "Percentage" ? "%" : "₹"})</label>
-                  <input type="number" value={form.RateValue} onChange={(e) => setForm((f) => ({ ...f, RateValue: e.target.value }))} className={`${INP} tabular-nums`} />
+                  <label className={cn("block mb-1", GRID_LABEL)}>Booking *</label>
+                  <SearchableNativeSelect
+                    value={form.BookingId}
+                    searchPlaceholder="Search booking, customer…"
+                    onChange={(e) => setForm((f) => ({ ...f, BookingId: e.target.value }))}
+                    className={cn(GRID_INPUT, "h-9")}
+                  >
+                    <option value="">Select booking</option>
+                    {(bookings as any[]).map((b: any) => (
+                      <option key={b.Id} value={String(b.Id)}>
+                        {`${b.BookingNo} — ${b.ApplicantName} (${fmt(b.TotalValue)})`}
+                      </option>
+                    ))}
+                  </SearchableNativeSelect>
                 </div>
+
                 <div>
-                  <label className={`block mb-1 ${LBL}`}>TDS (s.194H)</label>
-                  <select value={form.TDSId} onChange={(e) => setForm((f) => ({ ...f, TDSId: e.target.value }))} disabled={!tdsAllowed} className={`${SEL} disabled:opacity-50`}>
-                    <option value="">None / nil certificate</option>
-                    {tdsRecords.filter((t) => t.status).map((t) => <option key={t.id} value={t.id}>{`${t.name} (${t.percentage}%)`}</option>)}
-                  </select>
+                  <label className={cn("block mb-1", GRID_LABEL)}>Broker * (from Broker Master)</label>
+                  <SearchableNativeSelect
+                    value={form.BrokerId}
+                    searchPlaceholder="Search broker…"
+                    onChange={(e) => {
+                      const broker = (brokers as any[]).find((b: any) => String(b.LHeadId) === e.target.value);
+                      setForm((f) => ({
+                        ...f,
+                        BrokerId: e.target.value,
+                        TDSId: broker && !broker.IsTdsApplicable ? "" : f.TDSId,
+                      }));
+                    }}
+                    className={cn(GRID_INPUT, "h-9")}
+                  >
+                    <option value="">Select broker</option>
+                    {(brokers as any[]).map((b: any) => (
+                      <option key={b.LHeadId} value={String(b.LHeadId)}>
+                        {`${b.LHeadName}${b.LHeadPhone ? ` — ${b.LHeadPhone}` : ""}`}
+                      </option>
+                    ))}
+                  </SearchableNativeSelect>
+                  {!brokers.length && <p className="mt-1 text-xs text-muted-foreground">No brokers yet — add one in Broker Master first.</p>}
+                </div>
+              </>
+            )}
+
+            {selectedBroker && (
+              <div className="rounded-xl border border-border bg-muted/25 grid grid-cols-2 gap-x-4 gap-y-2 p-3 text-xs">
+                {selectedBroker.LHeadPhone && (
+                  <div>
+                    <span className="text-muted-foreground">Phone </span>
+                    <span className="tabular-nums font-medium">{selectedBroker.LHeadPhone}</span>
+                  </div>
+                )}
+                {selectedBroker.LHeadPan && (
+                  <div>
+                    <span className="text-muted-foreground">PAN </span>
+                    <span className="font-mono tabular-nums font-medium">{panDisplay(selectedBroker.LHeadPan)}</span>
+                  </div>
+                )}
+                {selectedBroker.LHeadRera && (
+                  <div>
+                    <span className="text-muted-foreground">RERA </span>
+                    <span className="font-mono tabular-nums font-medium">{selectedBroker.LHeadRera}</span>
+                  </div>
+                )}
+                {selectedBroker.LHeadPaymentTerms && (
+                  <div>
+                    <span className="text-muted-foreground">Terms </span>
+                    <span className="font-medium">{selectedBroker.LHeadPaymentTerms}</span>
+                  </div>
+                )}
+                <div className="col-span-2">
+                  <span className="text-muted-foreground">TDS </span>
+                  <span className="font-medium">{tdsAllowed ? "Applicable (s.194H)" : "Not applicable"}</span>
                 </div>
               </div>
-              {editing && (
-                <div>
-                  <label className={`block mb-1 ${LBL}`}>Approved amount *</label>
-                  <input type="number" value={form.ComputedAmount} onChange={(e) => setForm((f) => ({ ...f, ComputedAmount: e.target.value }))} className={`${INP} tabular-nums`} />
-                </div>
-              )}
+            )}
+
+            <div className="grid grid-cols-2 gap-3.5">
               <div>
-                <label className={`block mb-1 ${LBL}`}>Notes</label>
-                <textarea value={form.Notes} onChange={(e) => setForm((f) => ({ ...f, Notes: e.target.value }))} rows={2} className={TEXTAREA} />
+                <label className={cn("block mb-1", GRID_LABEL)}>Firm (this deal)</label>
+                <input
+                  value={form.BrokerFirm}
+                  onChange={(e) => setForm((f) => ({ ...f, BrokerFirm: e.target.value }))}
+                  className={cn(GRID_INPUT, "h-9")}
+                />
+              </div>
+              <div>
+                <label className={cn("block mb-1", GRID_LABEL)}>Rate type</label>
+                <select
+                  value={form.RateType}
+                  onChange={(e) => setForm((f) => ({ ...f, RateType: e.target.value }))}
+                  className={cn(GRID_INPUT, "h-9")}
+                >
+                  <option value="Percentage">Percentage</option>
+                  <option value="Amount">Fixed amount</option>
+                </select>
               </div>
             </div>
-            <DialogFooter className="gap-2">
-              <button onClick={closeDialog} className={`${KEY_LINE} h-9 px-4`}>Cancel</button>
-              <button onClick={handleSave} disabled={saving || approving} className={`${KEY_LINE} h-9 px-4 ${editing ? "" : "!bg-foreground !text-card"}`}>
-                {saving ? "Saving…" : editing ? "Save changes" : "Add"}
+
+            <div className="grid grid-cols-2 gap-3.5">
+              <div>
+                <label className={cn("block mb-1", GRID_LABEL)}>Rate * ({form.RateType === "Percentage" ? "%" : "₹"})</label>
+                <input
+                  type="number"
+                  value={form.RateValue}
+                  onChange={(e) => setForm((f) => ({ ...f, RateValue: e.target.value }))}
+                  className={cn(GRID_INPUT, "h-9 tabular-nums")}
+                />
+              </div>
+              <div>
+                <label className={cn("block mb-1", GRID_LABEL)}>TDS (s.194H)</label>
+                <select
+                  value={form.TDSId}
+                  onChange={(e) => setForm((f) => ({ ...f, TDSId: e.target.value }))}
+                  disabled={!tdsAllowed}
+                  className={cn(GRID_INPUT, "h-9 disabled:opacity-50")}
+                >
+                  <option value="">None / nil certificate</option>
+                  {tdsRecords
+                    .filter((t) => t.status)
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>{`${t.name} (${t.percentage}%)`}</option>
+                    ))}
+                </select>
+              </div>
+            </div>
+
+            {editing && (
+              <div>
+                <label className={cn("block mb-1", GRID_LABEL)}>Approved amount *</label>
+                <input
+                  type="number"
+                  value={form.ComputedAmount}
+                  onChange={(e) => setForm((f) => ({ ...f, ComputedAmount: e.target.value }))}
+                  className={cn(GRID_INPUT, "h-9 tabular-nums")}
+                />
+              </div>
+            )}
+
+            <div>
+              <label className={cn("block mb-1", GRID_LABEL)}>Notes</label>
+              <textarea
+                value={form.Notes}
+                onChange={(e) => setForm((f) => ({ ...f, Notes: e.target.value }))}
+                rows={2}
+                className="w-full rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-border">
+            <button type="button" onClick={closeDialog} className={GRID_BTN}>Cancel</button>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saving || approving}
+              className={editing ? GRID_BTN : GRID_BTN_BRAND}
+            >
+              {saving && <Loader2 size={13} className="animate-spin" />}
+              {saving ? "Saving…" : editing ? "Save changes" : "Add"}
+            </button>
+            {editing && editing.Status === CrmStatus.PENDING && isApprover && (
+              <button type="button" onClick={handleApprove} disabled={saving || approving} className={GRID_BTN_BRAND}>
+                {approving ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />}
+                {approving ? "Approving…" : "Approve & send to Finance"}
               </button>
-              {editing && editing.Status === CrmStatus.PENDING && isApprover && (
-                <button onClick={handleApprove} disabled={saving || approving} className={`${KEY_INK} h-9 px-4`}>{approving ? "Approving…" : "Approve & send to Finance"}</button>
-              )}
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </SheetShell>
-    </>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 };
 

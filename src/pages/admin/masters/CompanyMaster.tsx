@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
 import {
@@ -583,7 +583,7 @@ export default function CompanyMaster() {
     queryKey: ["company-master"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/company-master");
-      if (!res.ok) throw new Error("Failed to load");
+      if (!res.ok) throw await failure(res, "Couldn't load the companies.");
       return res.json().catch(() => ({}));
     },
     staleTime: 5 * 60 * 1000,
@@ -594,7 +594,7 @@ export default function CompanyMaster() {
     queryKey: ["enterprises-options"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/enterprises");
-      if (!res.ok) throw new Error("Failed to load enterprises");
+      if (!res.ok) throw await failure(res, "Couldn't load the enterprises.");
       const data = await res.json().catch(() => ({}));
       return Array.isArray(data) ? data.filter((e: any) => !e.discontinue) : [];
     },

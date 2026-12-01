@@ -1004,7 +1004,7 @@ const CustomerMaster: React.FC = () => {
               getRowId={(row) => String(row.LHeadId)}
               emptyMessage={
                 isError
-                  ? "Failed to load customers."
+                  ? "Couldn't load the customers."
                   : customers.length === 0
                     ? "No customers yet."
                     : "No results match your search."

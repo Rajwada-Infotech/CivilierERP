@@ -108,7 +108,7 @@ export default function ProfileScreen() {
       setEditingName(false);
       Alert.alert("Saved", "Your profile was updated.");
     },
-    onError: (e: Error) => Alert.alert("Could not save", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't save", e.message),
   });
   const pwMutation = useMutation({
     mutationFn: () => changePassword(userId, pw.current, pw.next),
@@ -117,7 +117,7 @@ export default function ProfileScreen() {
       setEditingPw(false);
       Alert.alert("Password changed", "Use the new password the next time you sign in.");
     },
-    onError: (e: Error) => Alert.alert("Could not change the password", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't change the password", e.message),
   });
   const uploadMutation = useMutation({
     mutationFn: (dataUri: string) => uploadAvatar(userId, dataUri),
@@ -126,7 +126,7 @@ export default function ProfileScreen() {
       setPhotoOpen(false);
       setPreview(null);
     },
-    onError: (e: Error) => Alert.alert("Could not upload the photo", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't upload the photo", e.message),
   });
   const removeMutation = useMutation({
     mutationFn: () => removeAvatar(userId),
@@ -134,12 +134,12 @@ export default function ProfileScreen() {
       afterPhoto();
       setPhotoOpen(false);
     },
-    onError: (e: Error) => Alert.alert("Could not remove the photo", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't remove the photo", e.message),
   });
   const remindersMutation = useMutation({
     mutationFn: (v: boolean) => updateUserPreferences(userId, { showLoginReminders: v }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["user-profile", userId] }),
-    onError: (e: Error) => Alert.alert("Could not save", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't save", e.message),
   });
 
   const pick = async (from: "library" | "camera") => {
@@ -344,7 +344,7 @@ export default function ProfileScreen() {
                   <Skel h={36} />
                 </>
               ) : activityQ.isError ? (
-                <Notice>{(activityQ.error as Error)?.message || "Could not load your activity."}</Notice>
+                <Notice>{(activityQ.error as Error)?.message || "Couldn't load your activity."}</Notice>
               ) : (activityQ.data ?? []).length === 0 ? (
                 <Body color={S.graphite}>No activity recorded yet.</Body>
               ) : (

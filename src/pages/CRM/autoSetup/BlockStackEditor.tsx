@@ -146,7 +146,7 @@ export function BlockStackEditor({ blockId, blockName, kinds, layoutTypes, canEd
     queryKey: key,
     queryFn: async () => {
       const r = await fetchWithAuth(`${API}/blocks/${blockId}/stack`);
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Could not load floors");
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Couldn't load floors");
       return r.json();
     },
   });
@@ -171,7 +171,7 @@ export function BlockStackEditor({ blockId, blockName, kinds, layoutTypes, canEd
     try {
       const r = await fetchWithAuth(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const res = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(res.error || "Couldn't save");
+      if (!r.ok) throw new Error(res.error || "Couldn't save the block layout.");
       toast.success(ok);
       refresh();
       return true;
@@ -182,7 +182,7 @@ export function BlockStackEditor({ blockId, blockName, kinds, layoutTypes, canEd
   // Payment plans every unit generated in this block gets (saved with the typical floor).
   const togglePlan = (id: number) => {
     if (!data) return;
-    if (!data.typical.length) { toast.error("Save the typical floor first, then pick payment plans."); return; }
+    if (!data.typical.length) { toast.warning("Save the typical floor first, then pick payment plans."); return; }
     const cur = data.paymentPlanIds ?? [];
     const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
     call(`${API}/blocks/${blockId}/unit-template`, "PUT", { Items: data.typical, PaymentPlanIds: next }, "Payment plans updated");
@@ -330,7 +330,7 @@ export function BlockStackEditor({ blockId, blockName, kinds, layoutTypes, canEd
                                   )}
                                   <button type="button"
                                     onClick={() => {
-                                      if (!data.mixReady) { toast.error("Editing one floor needs database migration 530 — run the migrations and reload."); return; }
+                                      if (!data.mixReady) { toast.warning("Editing a single floor needs the latest system update. Ask your admin to apply it, then reload this page."); return; }
                                       setFloorDraft(rows.map((r) => ({ ...r }))); setEditingFloor(f.Id);
                                     }}
                                     className={`${KEY_LINE} h-8 px-3`}>

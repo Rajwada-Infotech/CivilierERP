@@ -491,12 +491,13 @@ const CrmApplication: React.FC = () => {
   const projectHasPlots = plotsForProject.length > 0 || form.PreferredPlotIds.length > 0;
   const projectHasUnits = unitsForProject.length > 0 || form.PreferredUnitIds.length > 0;
   const saleKind: "plot" | "unit" =
-    form.PreferredPlotIds.length ? "plot"
+    unitChange ? "unit"
+    : form.PreferredPlotIds.length ? "plot"
     : form.PreferredUnitIds.length ? "unit"
     : saleKindChoice === "unit" && projectHasUnits ? "unit"
     : saleKindChoice === "plot" && projectHasPlots ? "plot"
     : projectHasPlots ? "plot" : "unit";
-  const canChooseSaleKind = projectHasPlots && projectHasUnits;
+  const canChooseSaleKind = !unitChange && projectHasPlots && projectHasUnits;
   const isPlottedProject = saleKind === "plot";
 
   const canEditUnitSelection = !bookingLockReason && (wizardAppStatus === null || wizardAppStatus === CrmStatus.DRAFT || wizardAppStatus === CrmStatus.PENDING || wizardAppStatus === CrmStatus.REJECTED);
@@ -782,7 +783,7 @@ const CrmApplication: React.FC = () => {
   // application for the plot's owner, the villa already chosen.
   const [villaOfferOpened, setVillaOfferOpened] = useState(false);
   useEffect(() => {
-    if (villaOfferOpened) return;
+    if (villaOfferOpened || !canCreateApplications) return;
     const unit = searchParams.get("newVilla");
     if (!unit) return;
     setVillaOfferOpened(true);
@@ -797,8 +798,12 @@ const CrmApplication: React.FC = () => {
       PreferredUnitIds: [unit],
     }));
     setDialogOpen(true);
+    setSearchParams((sp) => {
+      ["newVilla", "customer", "company", "project", "block"].forEach((k) => sp.delete(k));
+      return sp;
+    }, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, villaOfferOpened]);
+  }, [searchParams, villaOfferOpened, canCreateApplications]);
 
   const loadApplicationIntoWizard = async (id: number, wantStep?: number) => {
     setLoadingApplication(true);
@@ -806,7 +811,7 @@ const CrmApplication: React.FC = () => {
       const res = await fetchWithAuth(`${API}/${id}`);
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Could not load application");
+        throw new Error(data.error || "Couldn't load application");
       }
       const body = await res.json();
       const app = body.application;
@@ -914,12 +919,12 @@ const CrmApplication: React.FC = () => {
   // detail/parking capture can't happen against a record that doesn't
   // exist yet) — every step after this edits/attaches to that same id.
   const handleCreateAndNext = async () => {
-    if (!form.CustomerId) { toast.error("Select a customer"); return; }
-    if (!form.CompanyId || !form.ProjectId) { toast.error("Select a company and project"); return; }
-    if (!form.PreferredUnitIds?.length && !form.PreferredPlotIds?.length) { toast.error("Select a unit or plot"); return; }
-    if (form.RatePerSqFt === "" || Number(form.RatePerSqFt) <= 0) { toast.error("Enter a valid Rate (₹/sqft)"); return; }
+    if (!form.CustomerId) { toast.warning("Select a customer"); return; }
+    if (!form.CompanyId || !form.ProjectId) { toast.warning("Select a company and project"); return; }
+    if (!form.PreferredUnitIds?.length && !form.PreferredPlotIds?.length) { toast.warning("Select a unit or plot"); return; }
+    if (form.RatePerSqFt === "" || Number(form.RatePerSqFt) <= 0) { toast.warning("Enter a valid Rate (₹/sqft)"); return; }
     // Plot sales have no payment plan: Booking Amount, then the balance.
-    if (!form.PreferredPlotIds?.length && !form.PaymentPlanId) { toast.error("Select a Payment Plan for this unit"); return; }
+    if (!form.PreferredPlotIds?.length && !form.PaymentPlanId) { toast.warning("Select a Payment Plan for this unit"); return; }
     setSaving(true);
     try {
       // Shared Company/Project/Unit/Payment Plan + intake fields step 1 owns.
@@ -958,7 +963,7 @@ const CrmApplication: React.FC = () => {
           body: JSON.stringify(step1Fields),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Could not save changes");
+        if (!res.ok) throw new Error(data.error || "Couldn't save changes");
         setUnitLocked(true);
         toast.success("Property selection updated");
         window.dispatchEvent(new CustomEvent("approval-action"));
@@ -977,7 +982,7 @@ const CrmApplication: React.FC = () => {
         body: JSON.stringify({ CustomerId: parseInt(form.CustomerId), ...step1Fields }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not create application");
+      if (!res.ok) throw new Error(data.error || "Couldn't create application");
       setApplicationId(data.id);
       setApplicationNo(data.ApplicationNo);
       setHasBooking(false);
@@ -1151,7 +1156,7 @@ const CrmApplication: React.FC = () => {
         body: JSON.stringify({ Remarks: cancelRemarks.trim() || null }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not cancel application");
+      if (!res.ok) throw new Error(data.error || "Couldn't cancel application");
       toast.success("Application cancelled — any unit/parking hold has been released");
       const cancelledId = cancellingApp.Id;
       setCancellingApp(null);
@@ -1175,7 +1180,7 @@ const CrmApplication: React.FC = () => {
       try {
         const res = await fetchWithAuth(`${API}/${a.Id}`, { method: "DELETE" });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Could not delete application");
+        if (!res.ok) throw new Error(data.error || "Couldn't delete application");
         toast.success(data.message || "Application deleted");
         qc.invalidateQueries({ queryKey: ["crm-apps"] });
         qc.invalidateQueries({ queryKey: ["unit-master"] });
@@ -1194,7 +1199,7 @@ const CrmApplication: React.FC = () => {
         method: "POST",
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not create booking");
+      if (!res.ok) throw new Error(data.error || "Couldn't create booking");
       toast.success(`Booking ${data.booking?.BookingNo || "created"} — payment milestones auto-generated`);
       qc.invalidateQueries({ queryKey: ["crm-apps"] });
       qc.invalidateQueries({ queryKey: ["unit-master"] });
@@ -1698,7 +1703,7 @@ const CrmApplication: React.FC = () => {
             </div>
           </div>
           <CrmGrid cols={COLS} prefs={prefs} onPrefs={setPrefs} rows={apps} rowKey={(a: any) => a.Id} noRowNumbers mobileCardRenderer={renderMobileApplicationCard}
-            loading={isLoading} fetching={isFetching} error={isError ? translateError((error as Error)?.message || "Could not load applications.") : null} onRetry={() => refetchApplications()}
+            loading={isLoading} fetching={isFetching} error={isError ? translateError((error as Error)?.message || "Couldn't load applications.") : null} onRetry={() => refetchApplications()}
             sort={sort} onSort={(k) => { setSort((s) => (s.key === k ? { key: k, dir: s.dir === "asc" ? "desc" : "asc" } : { key: k, dir: "asc" })); setPage(1); }}
             onRowClick={(a: any) => openApplication(a.Id)} activeKey={viewingAppId}
             empty={emptyQueueMessage}

@@ -152,11 +152,11 @@ export default function AllocationFormScreen() {
       qc.invalidateQueries({ queryKey: ["cwd-detail", rungId] });
       navigation.goBack();
     },
-    onError: (e: Error) => Alert.alert("Couldn't save", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't save the allocation", e.message),
   });
 
   if (rowQ.isLoading || detailQ.isLoading) return <View style={{ flex: 1, backgroundColor: colors.background }}><SheetFrame still><View style={{ padding: 16 }}><Skel h={18} w="40%" /><Skel h={30} /><Skel h={160} /></View></SheetFrame></View>;
-  if (detailQ.error || !detail) return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Notice>{(detailQ.error as Error)?.message || "Could not load this activity."}</Notice></View>;
+  if (detailQ.error || !detail) return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Notice>{(detailQ.error as Error)?.message || "Couldn't load this activity."}</Notice></View>;
 
   const shown = row ? displayStatus(row.status, row.resumedAt) : "";
   const checkpoints = detail.assignment?.checkpoints ?? [];

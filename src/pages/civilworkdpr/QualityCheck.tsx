@@ -80,7 +80,7 @@ function InspectDialog({
   const upload = useMutation({
     mutationFn: (file: File) => uploadActivityPhoto(row.rungId, "after", file, "QC inspection"),
     onSuccess: () => {
-      toast.success("Photo added.");
+      toast.success("Quality check photo added");
       qc.invalidateQueries({ queryKey: ["activity-photos", row.rungId] });
     },
     onError: (e: any) => toast.error(e?.message || "Photo upload failed."),
@@ -104,7 +104,7 @@ function InspectDialog({
       qc.invalidateQueries({ queryKey: ["civilworkdpr-work-done-saved-flow"] });
       onClose();
     },
-    onError: (e: any) => toast.error(e?.message || "Failed to save the QC decision."),
+    onError: (e: any) => toast.error(e?.message || "Couldn't save the QC decision."),
   });
 
   const hasCheckpoints = checkpoints.length > 0;

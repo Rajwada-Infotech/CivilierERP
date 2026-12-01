@@ -66,7 +66,7 @@ export default function Login() {
         setIsLoading(false);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Something went wrong");
+      toast.error(err instanceof Error ? err.message : "Couldn't sign you in. Check your email and password, then try again.");
       setError("Unable to connect. Please check your connection and try again.");
       setIsLoading(false);
     }

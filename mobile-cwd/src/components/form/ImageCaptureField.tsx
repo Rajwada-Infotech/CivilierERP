@@ -58,7 +58,7 @@ export function ImageCaptureField({
       }
       onChange(dataUri);
     } catch (e) {
-      toast.error((e as Error).message || "Could not open the image");
+      toast.error((e as Error).message || "Couldn't open the image");
     } finally {
       setBusy(false);
     }

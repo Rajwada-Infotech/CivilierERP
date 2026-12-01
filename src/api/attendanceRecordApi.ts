@@ -31,7 +31,7 @@ export interface PunchEvidence {
 export const getAttendancePunch = async (id: number): Promise<PunchEvidence | null> => {
   const res = await fetchWithAuth(`${BASE}/${id}/punch`);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string })?.error || "Failed to load the punch details");
+  if (!res.ok) throw new Error((data as { error?: string })?.error || "Couldn't load the punch details.");
   return (data as { punch: PunchEvidence | null }).punch;
 };
 

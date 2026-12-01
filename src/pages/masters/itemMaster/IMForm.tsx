@@ -2,6 +2,7 @@ import { Check, Loader2, RotateCcw, Save, Plus, Ruler } from "lucide-react";
 import { AlternateUomTagger } from "../ItemUomAlternatesEditor";
 import { GLAccountSelect } from "@/components/finance/GLAccountSelect";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
+import { MultiSelectDropdown } from "@/components/ui/MultiSelectDropdown";
 import { Item, HsnDropdown, Field, inputCls } from "./config";
 import type { ItemMasterState } from "./useItemMaster";
 
@@ -180,6 +181,33 @@ export function IMForm({ m }: { m: ItemMasterState }) {
                 </option>
               ))}
             </SearchableNativeSelect>
+          </Field>
+          {/* Tagged Suppliers — synced bidirectionally with Supplier Master */}
+          <Field label="Suppliers (Tagged)">
+            <MultiSelectDropdown
+              options={[
+                ...supplierOptions.map((s) => ({
+                  id: s.value,
+                  label: s.label,
+                })),
+                ...(form.suppliedBy ?? [])
+                  .filter(
+                    (s) => !supplierOptions.some((opt) => opt.value === String(s.LHeadId)),
+                  )
+                  .map((s) => ({
+                    id: String(s.LHeadId),
+                    label: s.LHeadName || `Supplier #${s.LHeadId}`,
+                    hint: "Inactive",
+                  })),
+              ]}
+              value={form.supplierIds ?? []}
+              onChange={(next) => set("supplierIds", next)}
+              placeholder="Tag suppliers for this item…"
+              searchPlaceholder="Search suppliers…"
+              itemNoun="supplier"
+              emptyMessage="No suppliers found in Vendor Master."
+              maxChipsInTrigger={3}
+            />
           </Field>
           {/* GL Account tag — the account this item's spend is booked under */}
           <Field label="GL Account">

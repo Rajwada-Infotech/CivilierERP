@@ -39,7 +39,7 @@ export function MRSourcePicker({ m }: { m: MRState }) {
       if (kind === "wo") applySourcePrefill("wo", await getMaterialRequestPrefillFromWO(id), true);
       else applySourcePrefill("boq", await getMaterialRequestPrefillFromBoq(id), true);
     } catch (err: unknown) {
-      toast.error(err instanceof MaterialRequestExistsError || err instanceof Error ? err.message : "Could not load its materials.");
+      toast.error(err instanceof MaterialRequestExistsError || err instanceof Error ? err.message : "Couldn't load its materials.");
     } finally {
       setLoading(false);
     }

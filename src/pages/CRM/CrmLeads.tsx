@@ -44,7 +44,7 @@ const daysSince = (d: string | null) => (d ? Math.floor((Date.now() - new Date(d
 async function fetchPool(): Promise<PoolLead[]> {
   const res = await fetchWithAuth("/api/crm/leads");
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body?.error || `Could not load the leads (${res.status}).`);
+  if (!res.ok) throw new Error(body?.error || `Couldn't load the leads (${res.status}).`);
   return Array.isArray(body) ? body : [];
 }
 

@@ -139,7 +139,7 @@ export function AddWorkerDialog({
       onAdded();
       onOpenChange(false);
     } catch (err: any) {
-      toast.error(err.message || "Failed to add workers");
+      toast.error(err.message || "Couldn't add the workers.");
     } finally {
       setBusy(false);
     }
@@ -155,7 +155,7 @@ export function AddWorkerDialog({
       onAdded();
       onOpenChange(false);
     } catch (err: any) {
-      toast.error(err.message || "Failed to create worker");
+      toast.error(err.message || "Couldn't create the worker.");
     } finally {
       setBusy(false);
     }
@@ -634,7 +634,7 @@ const WorkerAttendance: React.FC = () => {
       toast.success("Worker removed from this activity");
       refreshRoster();
     } catch (err: any) {
-      toast.error(err.message || "Failed to remove worker");
+      toast.error(err.message || "Couldn't remove the worker.");
     }
   };
 
@@ -648,7 +648,7 @@ const WorkerAttendance: React.FC = () => {
       toast.success("Attendance saved");
       queryClient.invalidateQueries({ queryKey: ["workerAttendanceAttendance", rungId, date] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to save attendance");
+      toast.error(err.message || "Couldn't save the attendance.");
     } finally {
       setSaving(false);
     }

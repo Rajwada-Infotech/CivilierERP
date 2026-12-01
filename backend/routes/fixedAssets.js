@@ -293,7 +293,7 @@ router.get("/dashboard", requirePageRight("fixed-asset-dashboard", "view"), asyn
     res.json(await buildFixedAssetDashboard(getPool(), req.projectScope ?? null));
   } catch (err) {
     console.error("[fixedAssets] GET /dashboard:", err.message);
-    res.status(500).json({ error: "Could not load the fixed asset figures." });
+    res.status(500).json({ error: "Couldn't load the fixed asset figures." });
   }
 });
 

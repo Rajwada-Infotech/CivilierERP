@@ -122,7 +122,7 @@ export const FinYearProvider = ({ children }: { children: ReactNode }) => {
       } catch (error) {
         // Step 4 — rollback: flip back if the request failed
         optimisticPatch(id, { locked: !newLockedState });
-        console.error("Failed to toggle lock:", error);
+        console.error("Couldn't toggle the lock.", error);
         throw error;
       }
     },

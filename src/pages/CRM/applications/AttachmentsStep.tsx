@@ -3,7 +3,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { translateError } from "@/lib/translateError";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { downloadAuthFile } from "@/components/crm/AuthFilePreview";
 import { Upload, Trash2, FileText, X, Eye, Download } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
@@ -38,7 +38,7 @@ export const AttachmentsStep: React.FC<{
 
     fetchWithAuth(`${DOC_API}/file/${previewDoc.Id}`)
       .then(async (res) => {
-        if (!res.ok) throw new Error("Preview unavailable");
+        if (!res.ok) throw await failure(res, "Preview unavailable");
         return res.blob();
       })
       .then((blob) => {
@@ -69,7 +69,7 @@ export const AttachmentsStep: React.FC<{
 
   const handleUploadFiles = async (files: FileList | null) => {
     if (!files?.length) return;
-    if (!docType) { toast.error("Select a document type before uploading"); return; }
+    if (!docType) { toast.warning("Select a document type before uploading"); return; }
     setUploading(true);
     try {
       const formData = new FormData();

@@ -139,7 +139,7 @@ export const ConvertDialog: React.FC<{
       try {
         const response = await fetchWithAuth(`${SETUP_API}/plots/convert`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(job.body) });
         const body = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(body.error || body.message || "Could not convert");
+        if (!response.ok) throw new Error(body.error || body.message || "Couldn't convert");
         done++;
         dprChains += Number(body.DprChainsCreated) || 0;
         (body.DprRoomsWithoutTemplate || []).forEach((room: string) => noSteps.add(room.replace(/\s*\d+$/, "")));
@@ -155,11 +155,11 @@ export const ConvertDialog: React.FC<{
   };
 
   const convert = async () => {
-    if (!unitKind) { toast.error("Select the constructed asset kind"); return; }
-    if (many && !confirmed) { toast.error("Tick the confirmation under the preview first"); return; }
+    if (!unitKind) { toast.warning("Select the constructed asset kind"); return; }
+    if (many && !confirmed) { toast.warning("Tick the confirmation under the preview first"); return; }
     if (separate) { await convertEach(); return; }
-    if (!unitName.trim() || !unitType) { toast.error("Select the constructed unit name, type, and kind"); return; }
-    if (!(Number(builtUpArea) > 0)) { toast.error("Enter the villa's built-up area"); return; }
+    if (!unitName.trim() || !unitType) { toast.warning("Select the constructed unit name, type, and kind"); return; }
+    if (!(Number(builtUpArea) > 0)) { toast.warning("Enter the villa's built-up area"); return; }
     setConverting(true);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30_000);
@@ -174,7 +174,7 @@ export const ConvertDialog: React.FC<{
         }),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || body.message || "Could not convert plots");
+      if (!response.ok) throw new Error(body.error || body.message || "Couldn't convert plots");
       toast.success(`${plots.length} plot${plots.length === 1 ? "" : "s"} converted to ${unitName.trim()} in Unit Master — ${Number(body.DprChainsCreated) || 0} DPR room chains set up`);
       if (body.DprRoomsWithoutTemplate?.length) toast.warning(`No DPR steps exist yet for: ${body.DprRoomsWithoutTemplate.join(", ")}. Set up one chain for each in Dependency Master.`, { duration: 12000 });
       onDone([]); onOpenChange(false);

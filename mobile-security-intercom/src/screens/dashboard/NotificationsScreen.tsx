@@ -34,7 +34,7 @@ export default function NotificationsScreen() {
       const res = await fetchWithAuth(`/api/security/alerts/${a.id}/acknowledge`, { method: "POST" });
       if (!res.ok) {
         const b = await res.json().catch(() => ({}));
-        throw new Error(b.error || "Could not acknowledge.");
+        throw new Error(b.error || "Couldn't acknowledge.");
       }
       await refetch();
     } catch (e) {

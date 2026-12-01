@@ -108,7 +108,7 @@ export function ApprovalControlPanel() {
       setEditing(null);
       await qc.invalidateQueries({ queryKey: ["legal-approval-roles"] });
       qc.invalidateQueries({ queryKey: ["legal-master"] });
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); } finally { setBusy(false); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
   };
 
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;

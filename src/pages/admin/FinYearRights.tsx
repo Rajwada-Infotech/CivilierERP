@@ -420,7 +420,7 @@ export default function FinYearRights() {
         await toggleLock(id, !locked);
         toast.success(!locked ? "Year locked" : "Year unlocked");
       } catch (err: any) {
-        toast.error(err?.message || "Failed to change lock");
+        toast.error(err?.message || "Couldn't change the lock.");
       } finally {
         setPendingLockId(null);
       }

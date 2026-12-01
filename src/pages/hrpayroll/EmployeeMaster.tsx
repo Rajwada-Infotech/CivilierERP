@@ -181,7 +181,7 @@ const PhotoField: React.FC<{
           const file = e.target.files?.[0];
           if (!file) return;
           if (file.size > 2 * 1024 * 1024) {
-            toast.error("Photo must be under 2 MB");
+            toast.warning("Choose a photo under 2 MB.");
             return;
           }
           const dataUri = await fileToBase64(file);
@@ -219,7 +219,7 @@ const SalaryBreakupModal: React.FC<{
         </div>
         <div className="p-5">
           {isLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
-          {error && <p className="text-sm text-destructive">{(error as Error).message || "Failed to load salary breakup"}</p>}
+          {error && <p className="text-sm text-destructive">{(error as Error).message || "Couldn't load the salary breakup."}</p>}
           {result && !result.valid && (
             <div className="space-y-1">
               {result.errors.map((e, i) => (
@@ -352,7 +352,7 @@ export default function EmployeeMaster() {
       try {
         await addEmployee(toPayload(event.record));
       } catch (err: any) {
-        throw new Error("Save failed: " + (err?.message || "Unknown error"));
+        throw new Error(err?.message || "Couldn't save the employee. Please try again.");
       }
       toast.success("Employee added");
       await refresh();
@@ -361,7 +361,7 @@ export default function EmployeeMaster() {
       try {
         await updateEmployee(Number(event.id), toPayload(event.record));
       } catch (err: any) {
-        throw new Error("Update failed: " + (err?.message || "Unknown error"));
+        throw new Error(err?.message || "Couldn't update the employee. Please try again.");
       }
       toast.success("Employee updated");
       await refresh();
@@ -371,7 +371,7 @@ export default function EmployeeMaster() {
       try {
         res = await deleteEmployee(Number(event.id));
       } catch (err: any) {
-        throw new Error("Delete failed: " + (err?.message || "Unknown error"));
+        throw new Error(err?.message || "Couldn't delete the employee. Please try again.");
       }
       toast.success(res?.message || "Employee removed");
       await refresh();
@@ -636,7 +636,7 @@ export default function EmployeeMaster() {
         {isLoading ? (
           <HrSkeleton rows={2} />
         ) : error ? (
-          <HrError text="Failed to load employees." />
+          <HrError text="Couldn't load the employees." />
         ) : (
         <>
         <div className="mb-4">

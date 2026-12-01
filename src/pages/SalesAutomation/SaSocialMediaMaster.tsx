@@ -12,7 +12,7 @@ import {
   type FieldDef,
 } from "@/components/MasterPage";
 import type { ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { PlugZap, Megaphone, Share2, KeyRound } from "lucide-react";
 import { Link } from "react-router-dom";
 
@@ -20,7 +20,7 @@ const API = "/api/sa/social-media";
 
 async function fetchPlatforms(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch social media platforms");
+  if (!res.ok) throw await failure(res, "Couldn't load the social media platforms.");
   return res.json().catch(() => ({}));
 }
 
@@ -169,16 +169,16 @@ const SaSocialMediaMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       const created = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(created.error || "Failed to add platform");
+      if (!res.ok) throw new Error(created.error || "Couldn't add the platform.");
       if (created.id) {
         const apiRes = await fetchWithAuth(`${API}/${created.id}/api-config`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(toApiPayload(event.record)),
         });
-        if (!apiRes.ok) throw new Error((await apiRes.json()).error || "Failed to update API configuration");
+        if (!apiRes.ok) throw new Error((await apiRes.json()).error || "Couldn't update the API configuration.");
       }
-      toast.success("Platform added!");
+      toast.success("Platform added");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, {
@@ -186,19 +186,19 @@ const SaSocialMediaMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to update platform");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the platform.");
       const apiRes = await fetchWithAuth(`${API}/${event.id}/api-config`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toApiPayload(event.record)),
       });
-      if (!apiRes.ok) throw new Error((await apiRes.json()).error || "Failed to update API configuration");
-      toast.success("Platform updated!");
+      if (!apiRes.ok) throw new Error((await apiRes.json()).error || "Couldn't update the API configuration.");
+      toast.success("Platform updated");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to delete platform");
-      toast.success("Platform deleted!");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the platform.");
+      toast.success("Platform deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["sa-social-media"] });
   };

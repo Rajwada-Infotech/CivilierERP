@@ -47,7 +47,7 @@ export type PlotSummary = {
 export async function fetchDropdown(): Promise<{ companies: any[]; projects: any[] }> {
   const r = await fetchWithAuth(DROPDOWN_API);
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body?.error || `Could not load the companies and projects (${r.status}).`);
+  if (!r.ok) throw new Error(body?.error || `Couldn't load the companies and projects (${r.status}).`);
   return { companies: body.companies || [], projects: body.projects || [] };
 }
 
@@ -55,7 +55,7 @@ export async function fetchDropdown(): Promise<{ companies: any[]; projects: any
 export async function fetchStatus(projectId: string): Promise<any> {
   const r = await fetchWithAuth(`${API}/status?projectId=${projectId}`);
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body?.error || `Could not load this project's setup (${r.status}).`);
+  if (!r.ok) throw new Error(body?.error || `Couldn't load this project's setup (${r.status}).`);
   return body;
 }
 

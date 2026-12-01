@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE_URL = "/api/account-group";
 
@@ -25,7 +25,7 @@ export class AccountGroupDeleteError extends Error {
 
 export const getAccountGroups = async () => {
   const res = await fetchWithAuth(BASE_URL);
-  if (!res.ok) throw new Error("Couldn't load account groups. Please try again.");
+  if (!res.ok) throw await failure(res, "Couldn't load account groups. Please try again.");
   return res.json().catch(() => ({}));
 };
 

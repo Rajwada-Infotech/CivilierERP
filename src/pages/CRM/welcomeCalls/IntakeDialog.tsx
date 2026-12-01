@@ -234,11 +234,11 @@ export const IntakeDialog: React.FC<{
     const list = await fetchBookingInvoices(booking.BookingId);
     const found = list.find((i: any) => i.InvoiceNo === invoiceNo);
     if (found) setViewingInvoice(found);
-    else toast.error("Could not load invoice detail");
+    else toast.error("Couldn't load invoice detail");
   };
 
   const handleLogCall = async () => {
-    if (!form.Outcome) { toast.error("Select an outcome before logging the call"); return; }
+    if (!form.Outcome) { toast.warning("Select an outcome before logging the call"); return; }
     if (paymentPlanConfirmed === false && !paymentPlanDisputeReason.trim()) {
       toast.error("Describe the customer's objection before logging — required when payment plan is not confirmed");
       return;
@@ -263,7 +263,7 @@ export const IntakeDialog: React.FC<{
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not log call");
+      if (!res.ok) throw new Error(data.error || "Couldn't log call");
       setForm({ ...EMPTY_FORM, CalledBy: currentUser?.id || "", CallDate: nowLocal() });
       setCustomFields([]);
       setPaymentPlanConfirmed(null);
@@ -296,7 +296,7 @@ export const IntakeDialog: React.FC<{
 
   const handleSaveEditedCall = async () => {
     if (!activeEditingCall) return;
-    if (!form.Outcome) { toast.error("Select an outcome before saving"); return; }
+    if (!form.Outcome) { toast.warning("Select an outcome before saving"); return; }
     setSaving(true);
     try {
       const res = await fetchWithAuth(`${API}/${activeEditingCall.Id}`, {
@@ -311,7 +311,7 @@ export const IntakeDialog: React.FC<{
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not update call");
+      if (!res.ok) throw new Error(data.error || "Couldn't update call");
       toast.success("Call updated");
       refetchChecklist();
       refetchCallContext();
@@ -331,7 +331,7 @@ export const IntakeDialog: React.FC<{
     try {
       const res = await fetchWithAuth(`${API}/${activeEditingCall.Id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not remove call log");
+      if (!res.ok) throw new Error(data.error || "Couldn't remove call log");
       toast.success("Call log removed");
       refetchChecklist();
       refetchCallContext();
@@ -346,8 +346,8 @@ export const IntakeDialog: React.FC<{
   };
 
   const handleAddDoc = async () => {
-    if (!docType) { toast.error("Select a document type"); return; }
-    if (!docUrl.trim()) { toast.error("Enter a URL, or use the upload button to attach a file"); return; }
+    if (!docType) { toast.warning("Select a document type"); return; }
+    if (!docUrl.trim()) { toast.warning("Enter a URL, or use the upload button to attach a file"); return; }
     try {
       const res = await fetchWithAuth(`${DOC_API}/booking/${booking.BookingId}`, {
         method: "POST",
@@ -365,7 +365,7 @@ export const IntakeDialog: React.FC<{
 
   const handleUploadFiles = async (files: FileList | null) => {
     if (!files?.length) return;
-    if (!docType) { toast.error("Select a document type before uploading"); return; }
+    if (!docType) { toast.warning("Select a document type before uploading"); return; }
     setUploading(true);
     try {
       const formData = new FormData();
@@ -414,7 +414,7 @@ export const IntakeDialog: React.FC<{
   };
 
   const handleAddCoApplicant = async () => {
-    if (!coForm.Name.trim()) { toast.error("Name is required"); return; }
+    if (!coForm.Name.trim()) { toast.warning("Name is required"); return; }
     try {
       const res = await fetchWithAuth(`${CO_API}/booking/${booking.BookingId}`, {
         method: "POST",
@@ -463,7 +463,7 @@ export const IntakeDialog: React.FC<{
   };
 
   const handleAddBankPreference = async () => {
-    if (!bpBankName.trim()) { toast.error("Enter a bank name before adding"); return; }
+    if (!bpBankName.trim()) { toast.warning("Enter a bank name before adding"); return; }
     setBpSaving(true);
     try {
       const res = await fetchWithAuth(`${API}/${booking.BookingId}/bank-preferences`, {
@@ -472,7 +472,7 @@ export const IntakeDialog: React.FC<{
         body: JSON.stringify({ BankName: bpBankName.trim(), Remarks: bpRemarks.trim() || null }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not save");
+      if (!res.ok) throw new Error(data.error || "Couldn't save");
       setBpBankName("");
       setBpRemarks("");
       refetchBankPreferences();
@@ -489,7 +489,7 @@ export const IntakeDialog: React.FC<{
     try {
       const res = await fetchWithAuth(`${API}/${booking.BookingId}/bank-preferences/${id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not remove");
+      if (!res.ok) throw new Error(data.error || "Couldn't remove");
       refetchBankPreferences();
       invalidateAll();
       toast.success(`Removed — ${bankName}`);
@@ -507,7 +507,7 @@ export const IntakeDialog: React.FC<{
         body: JSON.stringify({ FinancingType: ft }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not save");
+      if (!res.ok) throw new Error(data.error || "Couldn't save");
       toast.success(ft === "SelfFunded" ? "Marked as self-funded" : "Marked as loan-financed");
       refetchCallContext();
       invalidateAll();
@@ -1417,7 +1417,7 @@ export const IntakeDialog: React.FC<{
                               />
                               <button
                                 type="button"
-                                onClick={() => { if (!docType) { toast.error("Select a document type first"); return; } fileInputRef.current?.click(); }}
+                                onClick={() => { if (!docType) { toast.warning("Select a document type first"); return; } fileInputRef.current?.click(); }}
                                 disabled={uploading}
                                 className={`${KEY_LINE} h-9 px-3 text-foreground shrink-0`}
                               >

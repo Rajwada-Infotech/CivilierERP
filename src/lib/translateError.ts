@@ -94,7 +94,7 @@ const ERROR_MAP: [RegExp, string][] = [
 
   // ── Auth / permissions ─────────────────────────────────────────────────────
   [/forbidden|insufficient.*rights|not.*authorized|access.*denied/i,
-    "You do not have permission to perform this action. Please contact your administrator."],
+    "You don't have permission for this. Ask your admin for access if you need it."],
   [/unauthorized|token.*expired|session.*expired/i,
     "Your session has expired. Please refresh the page and log in again."],
 
@@ -104,7 +104,7 @@ const ERROR_MAP: [RegExp, string][] = [
   [/timeout|ETIMEDOUT|request.*timed out/i,
     "The request took too long. Please try again. If the problem persists, contact support."],
   [/500|internal server error/i,
-    "Something went wrong on the server. Please try again."],
+    "The server hit a problem and couldn't finish this. Please try again; if it keeps happening, tell your admin."],
   [/too many requests|rate limit|429/i,
     "Too many requests. Please wait a moment and try again."],
   [/database.*error|sql.*error|DB error/i,

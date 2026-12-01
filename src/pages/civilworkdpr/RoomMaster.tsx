@@ -27,7 +27,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
 import type { ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 import { isSuperAdminRole } from "@/contexts/auth.utils";
 import { naturalCompare } from "@/lib/utils";
@@ -53,7 +53,7 @@ async function openBlueprint(roomId: string | number) {
     const res = await fetchWithAuth(`${API}/${roomId}/blueprint`);
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      throw new Error(body.error || "Could not load blueprint");
+      throw new Error(body.error || "Couldn't load blueprint");
     }
     const { mimeType, dataBase64 } = await res.json();
     const byteChars = atob(dataBase64);
@@ -64,7 +64,7 @@ async function openBlueprint(roomId: string | number) {
     window.open(url, "_blank", "noopener,noreferrer");
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   } catch (err: any) {
-    toast.error(err.message || "Could not open blueprint");
+    toast.error(err.message || "Couldn't open blueprint");
   }
 }
 
@@ -141,7 +141,7 @@ function BlueprintUploadField({
           const file = e.target.files?.[0];
           if (!file) return;
           if (!BLUEPRINT_MIME_TYPES.has(file.type)) {
-            toast.error("Blueprint must be a PDF, JPG, or PNG file");
+            toast.warning("Choose a PDF, JPG or PNG file for the blueprint.");
             e.target.value = "";
             return;
           }
@@ -164,7 +164,7 @@ function BlueprintUploadField({
 // ── API helpers ────────────────────────────────────────────────────────────────
 async function fetchRooms(): Promise<any[]> {
   const res = await fetchWithAuth(`${API}?activeOnly=1`);
-  if (!res.ok) throw new Error("Failed to fetch rooms");
+  if (!res.ok) throw await failure(res, "Couldn't load the rooms.");
   return res.json().catch(() => []);
 }
 
@@ -172,7 +172,7 @@ async function fetchProjectOptions(): Promise<
   { value: string; label: string }[]
 > {
   const res = await fetchWithAuth(`${API}/projects`);
-  if (!res.ok) throw new Error("Failed to fetch projects");
+  if (!res.ok) throw await failure(res, "Couldn't load the projects.");
   const data: { Id: number; Name: string }[] = await res.json().catch(() => []);
   return data.map((p) => ({ value: String(p.Id), label: p.Name }));
 }
@@ -215,7 +215,7 @@ type UnitRoomsResponse = {
 
 async function fetchUnitRooms(unitId: string): Promise<UnitRoomsResponse> {
   const res = await fetchWithAuth(`${API}/unit-rooms/${unitId}`);
-  if (!res.ok) throw new Error("Failed to fetch this unit's rooms");
+  if (!res.ok) throw await failure(res, "Failed to fetch this unit's rooms");
   return res.json();
 }
 
@@ -243,11 +243,11 @@ function UnitRoomConfigCard({ unitId }: { unitId: string }) {
     try {
       const res = await fetchWithAuth(`${API}/generate/${unitId}`, { method: "POST" });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Failed to create rooms");
+      if (!res.ok) throw new Error(body.error || "Couldn't create the rooms.");
       toast.success(body.message || "Rooms created");
       await invalidateRoomData(qc);
     } catch (e: any) {
-      toast.error(e.message ?? "Failed to create rooms");
+      toast.error(e.message ?? "Couldn't create the rooms.");
     } finally {
       setGenerating(false);
     }
@@ -342,7 +342,7 @@ function BulkGenerateRoomsPanel({ units }: { units: UnitOption[] }) {
     queryKey: ["room-master-projects"],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/projects`);
-      if (!res.ok) throw new Error("Failed to fetch projects");
+      if (!res.ok) throw await failure(res, "Couldn't load the projects.");
       return res.json().catch(() => []);
     },
     staleTime: 10 * 60 * 1000,
@@ -370,12 +370,12 @@ function BulkGenerateRoomsPanel({ units }: { units: UnitOption[] }) {
         body: JSON.stringify({ ProjectId: parseInt(projectId, 10), BlockId: blockId ? parseInt(blockId, 10) : null }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Failed to generate rooms");
+      if (!res.ok) throw new Error(body.error || "Couldn't generate the rooms.");
       if (body.failed?.length) toast.warning(body.message);
       else toast.success(body.message || "Rooms generated");
       await invalidateRoomData(qc);
     } catch (e: any) {
-      toast.error(e.message ?? "Failed to generate rooms");
+      toast.error(e.message ?? "Couldn't generate the rooms.");
     } finally {
       setRunning(false);
     }
@@ -691,7 +691,7 @@ const RoomMaster: React.FC = () => {
     queryKey: ["room-master-units"],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/units`);
-      if (!res.ok) throw new Error("Failed to fetch units");
+      if (!res.ok) throw await failure(res, "Couldn't load the units.");
       return res.json().catch(() => []);
     },
     staleTime: 5 * 60 * 1000,
@@ -731,7 +731,7 @@ const RoomMaster: React.FC = () => {
     queryKey: ["room-master-projects"],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/projects`);
-      if (!res.ok) throw new Error("Failed to fetch projects");
+      if (!res.ok) throw await failure(res, "Couldn't load the projects.");
       return res.json().catch(() => []);
     },
     staleTime: 10 * 60 * 1000,
@@ -966,14 +966,14 @@ const RoomMaster: React.FC = () => {
       // path tried to read it again and always got {}, so body.id was always
       // undefined and the blueprint upload received "undefined" as roomId.
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error((body as any).error || "Failed to add room");
+      if (!res.ok) throw new Error((body as any).error || "Couldn't add the room.");
       const newId = (body as any).id;
       if (!newId) throw new Error("Server did not return the new room ID");
-      toast.success("Room added!");
+      toast.success("Room added");
       try {
         await uploadBlueprintIfStaged(String(newId), event.record);
       } catch (err: any) {
-        toast.error(`Room saved, but blueprint upload failed: ${err.message}`);
+        toast.warning(`Room saved, but the blueprint didn't upload: ${err.message} Open the room and upload it again.`);
       }
     }
     if (event.action === "update") {
@@ -988,12 +988,12 @@ const RoomMaster: React.FC = () => {
         body: JSON.stringify(payload),
       });
       if (!res.ok)
-        throw new Error((await res.json()).error || "Failed to update room");
-      toast.success("Room updated!");
+        throw new Error((await res.json()).error || "Couldn't update the room.");
+      toast.success("Room updated");
       try {
         await uploadBlueprintIfStaged(event.id, event.record);
       } catch (err: any) {
-        toast.error(`Room updated, but blueprint upload failed: ${err.message}`);
+        toast.warning(`Room updated, but the blueprint didn't upload: ${err.message} Open the room and upload it again.`);
       }
     }
     if (event.action === "delete") {
@@ -1001,8 +1001,8 @@ const RoomMaster: React.FC = () => {
         method: "DELETE",
       });
       if (!res.ok)
-        throw new Error((await res.json()).error || "Failed to delete room");
-      toast.success("Room deleted!");
+        throw new Error((await res.json()).error || "Couldn't delete the room.");
+      toast.success("Room deleted");
     }
     await invalidateRoomData(queryClient);
   };
@@ -1385,13 +1385,13 @@ const RoomMaster: React.FC = () => {
                     body: JSON.stringify({ level: deletingLevel.level, position: deletingLevel.position }),
                   });
                   const body = await res.json().catch(() => ({}));
-                  if (!res.ok) throw new Error(body.error || "Failed to delete rooms");
+                  if (!res.ok) throw new Error(body.error || "Couldn't delete the rooms.");
                   if (body.count === 0 && body.skipped > 0) toast.warning(body.message);
                   else toast.success(body.message || "Rooms deleted");
                   await invalidateRoomData(queryClient);
                   setDeletingLevel(null);
                 } catch (e: any) {
-                  toast.error(e.message || "Failed to delete rooms");
+                  toast.error(e.message || "Couldn't delete the rooms.");
                 } finally {
                   setDeletingLevelInFlight(false);
                 }

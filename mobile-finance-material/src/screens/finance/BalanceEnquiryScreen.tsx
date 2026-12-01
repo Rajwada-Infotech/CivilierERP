@@ -182,7 +182,7 @@ export default function BalanceEnquiryScreen() {
             </View>
           </Panel>
 
-          {(summaryQ.isError || passbookQ.isError) && <Notice>{((summaryQ.error || passbookQ.error) as Error)?.message || "Could not load this account."}</Notice>}
+          {(summaryQ.isError || passbookQ.isError) && <Notice>{((summaryQ.error || passbookQ.error) as Error)?.message || "Couldn't load this account."}</Notice>}
 
           {!bankId ? (
             <View style={{ borderWidth: 1, borderColor: S.ink, paddingVertical: 36, paddingHorizontal: 16 }}>

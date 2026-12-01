@@ -288,7 +288,7 @@ export function ErrorText({ error }: { error: unknown }) {
   return (
     <View style={{ borderRadius: 18, backgroundColor: b.dangerSoft, padding: 16 }}>
       <Text style={{ color: b.danger, fontFamily: fonts.body.medium, fontSize: 14 }}>
-        {error instanceof Error ? error.message : "Could not load"}
+        {error instanceof Error ? error.message : "Couldn't load"}
       </Text>
     </View>
   );

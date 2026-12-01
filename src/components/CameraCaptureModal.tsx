@@ -57,7 +57,7 @@ export function CameraCaptureModal({
       const blob = await cam.capture();
       if (!blob) {
         setShooting(false);
-        toast.error("Could not capture — try again");
+        toast.error("Couldn't capture — try again");
         return;
       }
       const dataUrl = await frameToDataUrl(blob, maxDim, quality);
@@ -66,7 +66,7 @@ export function CameraCaptureModal({
       onClose();
     } catch {
       setShooting(false);
-      toast.error("Could not process the photo — try again");
+      toast.error("Couldn't process the photo — try again");
     }
   };
 
@@ -80,7 +80,7 @@ export function CameraCaptureModal({
       onCapture(dataUrl);
       onClose();
     } catch {
-      toast.error("Could not read that image — try another file");
+      toast.error("Couldn't read that image — try another file");
     }
   };
 

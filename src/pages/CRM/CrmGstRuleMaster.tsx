@@ -20,7 +20,7 @@ type Options = { appliesTo: string[]; hsn: { code: string; label: string }[]; co
 async function fetchOptions(): Promise<Options> {
   const r = await fetchWithAuth(`${API}/options`);
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.error || "Could not load the GST rule options");
+  if (!r.ok) throw new Error(body.error || "Couldn't load the GST rule options");
   return body;
 }
 const OPTIONS_KEY = ["crm-gst-rules", "options"];
@@ -31,7 +31,7 @@ const tri = (v: unknown) => (v === true || v === 1 ? "1" : v === false || v === 
 async function fetchRules(): Promise<RecordWithId[]> {
   const res = await fetchWithAuth(API);
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(body?.error || "Could not load GST rules");
+  if (!res.ok) throw new Error(body?.error || "Couldn't load GST rules");
   return (Array.isArray(body) ? body : []).map((r: any) => ({
     ...r,
     id: r.Id,
@@ -97,7 +97,7 @@ const CrmGstRuleMaster: React.FC = () => {
   const send = async (url: string, method: string, record?: Record<string, unknown>) => {
     const res = await fetchWithAuth(url, { method, headers: { "Content-Type": "application/json" }, body: record ? JSON.stringify(record) : undefined });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.error || "Request failed");
+    if (!res.ok) throw new Error(body.error || "The server didn't accept this request. Please try again.");
   };
 
   const handleChange = async (e: DataChangeEvent) => {

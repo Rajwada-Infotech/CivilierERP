@@ -699,7 +699,7 @@ router.post("/", requirePageRight("crm-refunds", "create"), async (req, res) => 
         }
       }
     }
-    if (customerId == null) return res.status(400).json({ error: "Could not resolve the customer for this refund" });
+    if (customerId == null) return res.status(400).json({ error: "Couldn't resolve the customer for this refund" });
 
     const deductionAmt = Math.round(gross * deductionPct / 100 * 100) / 100;
     const netAmount = Math.max(0, Math.round((gross - deductionAmt) * 100) / 100);
@@ -1610,7 +1610,7 @@ async function startRebookingTransfer(pool, { heldId, toBookingId, amount, actor
       } catch (applyErr) {
         // Left Draft, it reserved the held credit for good (a live claim) with
         // no way to retry or cancel - release it, as the cross-company path does.
-        await pool.request().input("id", sql.Int, rtId).input("n", sql.NVarChar(500), `Could not be applied: ${String(applyErr.message).slice(0, 400)}`)
+        await pool.request().input("id", sql.Int, rtId).input("n", sql.NVarChar(500), `Couldn't be applied: ${String(applyErr.message).slice(0, 400)}`)
           .query("UPDATE dbo.CrmRebookingTransfer SET Status = 'Rejected', Notes = @n, UpdatedAt = SYSDATETIME() WHERE Id = @id AND Status = 'Draft'");
         throw applyErr;
       }

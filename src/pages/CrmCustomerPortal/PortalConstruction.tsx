@@ -28,7 +28,7 @@ function DisputeDialog({ applicationId, onClose, onSubmitted }: { applicationId:
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
-    if (!reason.trim()) { toast.error("A reason is required"); return; }
+    if (!reason.trim()) { toast.warning("A reason is required"); return; }
     setSaving(true);
     try {
       await respondPossessionNotice("Dispute", applicationId, reason);

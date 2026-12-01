@@ -45,7 +45,7 @@ export interface ShortCloseProcessResponse {
 async function handle<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body?.error ?? `Request failed (${res.status})`);
+    throw new Error(body?.error ?? `The server couldn't complete this (code ${res.status}). Please try again.`);
   }
   return res.json();
 }

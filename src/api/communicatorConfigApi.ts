@@ -6,7 +6,7 @@ export const getCommunicatorConfig = async <TConfig = Record<string, unknown>>(
   const res = await fetchWithAuth(`/api/communicator/${channel}`);
   if (!res.ok) {
     const error = await res.json().catch(() => ({}));
-    throw new Error(error.error || "Failed to load communicator config");
+    throw new Error(error.error || "Couldn't load the communicator config.");
   }
 
   const data = await res.json().catch(() => ({}));
@@ -24,7 +24,7 @@ export const saveCommunicatorConfig = async (
 
   if (!res.ok) {
     const error = await res.json().catch(() => ({}));
-    throw new Error(error.error || "Failed to save communicator config");
+    throw new Error(error.error || "Couldn't save the communicator config.");
   }
 
   return res.json().catch(() => ({}));
@@ -46,7 +46,7 @@ export const getMessagingStatus = async (): Promise<MessagingStatus[]> => {
   const res = await fetchWithAuth("/api/communicator/messaging/status");
   if (!res.ok) {
     const error = await res.json().catch(() => ({}));
-    throw new Error(error.error || "Failed to load messaging status");
+    throw new Error(error.error || "Couldn't load messaging status.");
   }
   const data = await res.json().catch(() => ({}));
   return data?.channels ?? [];

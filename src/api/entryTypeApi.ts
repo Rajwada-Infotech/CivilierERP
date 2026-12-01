@@ -1,10 +1,10 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 const BASE_URL = "/api/entry-type";
 
 export const getEntryTypes = async () => {
   const res = await fetchWithAuth(BASE_URL, {
   });
-  if (!res.ok) throw new Error(`GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
   return res.json().catch(() => ({}));
 };
 
@@ -48,6 +48,6 @@ export const deleteEntryType = async (id: string) => {
 export const getProjects = async () => {
   const res = await fetchWithAuth(`${BASE_URL}/projects`, {
   });
-  if (!res.ok) throw new Error(`GET projects failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `GET projects failed: ${res.status}`);
   return res.json().catch(() => ({}));
 };

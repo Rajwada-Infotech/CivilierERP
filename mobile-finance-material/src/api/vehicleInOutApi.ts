@@ -114,13 +114,13 @@ export async function getVehicleInOuts(params: {
   if (params.search) qs.set("search", params.search);
 
   const res = await fetchWithAuth(`${BASE}?${qs}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to load Vehicle In/Out records"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the Vehicle In/Out records."));
   return res.json().catch(() => ({}));
 }
 
 export async function getVehicleInOut(id: number): Promise<VehicleInOutRecord> {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to load record"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the record."));
   return res.json().catch(() => ({}));
 }
 
@@ -148,7 +148,7 @@ export async function createVehicleInOut(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to create Vehicle In/Out"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't create the Vehicle In/Out."));
   return res.json().catch(() => ({}));
 }
 
@@ -158,12 +158,12 @@ export async function updateVehicleInOut(id: number, payload: VehicleInOutPayloa
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to update Vehicle In/Out"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't update the Vehicle In/Out."));
 }
 
 export async function deleteVehicleInOut(id: number): Promise<void> {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to delete Vehicle In/Out"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't delete the Vehicle In/Out."));
 }
 
 // One picked/captured image ready to upload, in the shape RN's fetch/FormData expects.
@@ -196,7 +196,7 @@ export async function uploadVehicleAttachments(
 
 export async function deleteVehicleAttachment(attachmentId: number): Promise<void> {
   const res = await fetchWithAuth(`${BASE}/attachment/${attachmentId}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to remove attachment"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't remove the attachment."));
 }
 
 // ─── Option fetchers (Company/Project/Supplier/PO) ─────────────────────────

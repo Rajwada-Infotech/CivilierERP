@@ -95,7 +95,7 @@ async function parse<T>(res: Response, fallback: string): Promise<T> {
 }
 
 export const getGeneratePreview = async (projectId: number, year: number, month: number) =>
-  parse<GeneratePreview>(await fetchWithAuth(`${BASE}/assets?projectId=${projectId}&year=${year}&month=${month}`), "Failed to load assets");
+  parse<GeneratePreview>(await fetchWithAuth(`${BASE}/assets?projectId=${projectId}&year=${year}&month=${month}`), "Couldn't load the assets.");
 
 export const generateDepreciation = async (projectId: number, year: number, month: number) =>
   parse<GenerateResult>(
@@ -104,7 +104,7 @@ export const generateDepreciation = async (projectId: number, year: number, mont
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ projectId, year, month }),
     }),
-    "Failed to generate depreciation",
+    "Couldn't generate the depreciation.",
   );
 
 export interface GenerateRangeMonth {
@@ -135,15 +135,15 @@ export const generateDepreciationRange = async (
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ projectId, fromYear: from.year, fromMonth: from.month, toYear: to.year, toMonth: to.month }),
     }),
-    "Failed to run depreciation for the range",
+    "Couldn't run the depreciation for the range.",
   );
 
 export const getPostingHistory = async (projectId: number, year?: number, month?: number) => {
   const qs = new URLSearchParams({ projectId: String(projectId) });
   if (year) qs.set("year", String(year));
   if (month) qs.set("month", String(month));
-  return parse<PostingHistoryRow[]>(await fetchWithAuth(`${BASE}/history?${qs}`), "Failed to load posting history");
+  return parse<PostingHistoryRow[]>(await fetchWithAuth(`${BASE}/history?${qs}`), "Couldn't load posting history.");
 };
 
 export const getGenerateRuns = async (projectId: number) =>
-  parse<GenerateRunRow[]>(await fetchWithAuth(`${BASE}/runs?projectId=${projectId}`), "Failed to load generation log");
+  parse<GenerateRunRow[]>(await fetchWithAuth(`${BASE}/runs?projectId=${projectId}`), "Couldn't load the generation log.");

@@ -17,6 +17,7 @@ const { requirePageRight } = require("../middleware/requirePageRight");
 const { actorId } = require("../services/saAccess");
 const { canApproveBookingAmendment } = require("../services/approvalService");
 const { emitNotification } = require("../services/notify");
+const { bumpCacheVersion } = require("../redis");
 const extraChargesRouter = require("./crmExtraCharges");
 const parkingRouter = require("./crmParking");
 const coApplicantRouter = require("./crmCoApplicant");
@@ -30,13 +31,21 @@ const LIST_SELECT = `
          COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName,
          COALESCE(bn.UnitNo,      b.UnitNo)      AS UnitNo,
          a.ApplicantName,
-         reqBy.name AS RequestedByName, revBy.name AS ReviewedByName
+         reqBy.name AS RequestedByName, revBy.name AS ReviewedByName,
+         ec.Description AS TargetExtraDescription, ec.TotalAmount AS TargetExtraTotalAmount,
+         pa.ParkingSlotNo AS TargetParkingSlotNo, pm.ParkingType AS TargetParkingType, pa.TotalAmount AS TargetParkingTotalAmount,
+         ca.Name AS TargetCoApplicantName, ca.Relation AS TargetCoApplicantRelation
   FROM dbo.CrmBookingAmendmentRequest r
   JOIN dbo.CrmBooking b ON b.Id = r.BookingId
   JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
   LEFT JOIN dbo.vw_CrmBookingDisplay bn ON bn.BookingId = b.Id
+  LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId
   LEFT JOIN dbo.Users reqBy ON reqBy.id = r.RequestedBy
   LEFT JOIN dbo.Users revBy ON revBy.id = r.ReviewedBy
+  LEFT JOIN dbo.CrmExtraCharge ec ON r.ChangeType = 'ExtraCharge' AND ec.Id = r.TargetId
+  LEFT JOIN dbo.CrmParkingAllotment pa ON r.ChangeType = 'ParkingAllotment' AND pa.Id = r.TargetId
+  LEFT JOIN dbo.ParkingMaster pm ON pm.Id = pa.ParkingMasterId
+  LEFT JOIN dbo.CrmCoApplicant ca ON r.ChangeType = 'CoApplicant' AND ca.Id = r.TargetId
 `;
 
 // ── List: server-side paging / search / sort / status counts ─────────────────
@@ -50,10 +59,13 @@ const AMD_STATUSES = ["Pending", "Approved", "Rejected"];
 const AMD_SORT = {
   BookingNo: "b.BookingNo",
   ApplicantName: "a.ApplicantName",
+  ChangeType: "r.ChangeType",
+  RequestedByName: "reqBy.name",
   Status: "r.Status",
   RequestedAt: "r.RequestedAt",
   ReviewedAt: "r.ReviewedAt",
 };
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 function buildAmdWhere(request, query, includeStatus, projectScope = null) {
   const conds = [];
   if (projectScope) conds.push(require("../services/projectScope").projectPredicate(projectScope, "b.ProjectId", "").trim());
@@ -63,21 +75,23 @@ function buildAmdWhere(request, query, includeStatus, projectScope = null) {
   const blockId = intOf(query.blockId);
   if (companyId) { request.input("companyId", sql.Int, companyId); conds.push("b.CompanyId = @companyId"); }
   if (projectId) { request.input("projectId", sql.Int, projectId); conds.push("b.ProjectId = @projectId"); }
-  if (blockId)   { request.input("blockId", sql.Int, blockId);     conds.push("b.BlockId = @blockId"); }
+  if (blockId)   { request.input("blockId", sql.Int, blockId);     conds.push("COALESCE(um.BlockId, b.BlockId) = @blockId"); }
   const search = String(query.search || "").trim().slice(0, 100);
   if (search) {
     request.input("search", sql.NVarChar(220), `%${search.replace(/[\[%_]/g, "[$&]")}%`);
-    conds.push("(a.ApplicantName LIKE @search OR b.BookingNo LIKE @search)");
+    conds.push("(a.ApplicantName LIKE @search OR b.BookingNo LIKE @search OR ISNULL(b.UnitNo, N'') LIKE @search OR ISNULL(b.ProjectName, N'') LIKE @search OR ISNULL(r.Reason, N'') LIKE @search)");
   }
   if (includeStatus && AMD_STATUSES.includes(query.status)) {
     request.input("status", sql.NVarChar(20), query.status);
     conds.push("r.Status = @status");
   }
   if (query.from) {
+    if (!DATE_RE.test(String(query.from))) throw Object.assign(new Error("Invalid 'from' date (expected YYYY-MM-DD)"), { status: 400 });
     request.input("from", sql.Date, query.from);
     conds.push("CAST(r.RequestedAt AS DATE) >= @from");
   }
   if (query.to) {
+    if (!DATE_RE.test(String(query.to))) throw Object.assign(new Error("Invalid 'to' date (expected YYYY-MM-DD)"), { status: 400 });
     request.input("to", sql.Date, query.to);
     conds.push("CAST(r.RequestedAt AS DATE) <= @to");
   }
@@ -89,12 +103,11 @@ function buildAmdWhere(request, query, includeStatus, projectScope = null) {
 router.get("/", requirePageRight("crm-bookings", "view"), async (req, res) => {
   try {
     const pool = getPool();
-    const SELECT_WITH_BLOCK = `${LIST_SELECT} LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId`;
 
     if (req.query.page === undefined) {
       const r0 = pool.request();
       const where = buildAmdWhere(r0, req.query, true, req.projectScope);
-      const result = await r0.query(`${SELECT_WITH_BLOCK} ${where} ORDER BY r.RequestedAt DESC`);
+      const result = await r0.query(`${LIST_SELECT} ${where} ORDER BY r.RequestedAt DESC`);
       return res.json(result.recordset);
     }
 
@@ -109,6 +122,7 @@ router.get("/", requirePageRight("crm-bookings", "view"), async (req, res) => {
       `SELECT r.Status, COUNT(*) AS C FROM dbo.CrmBookingAmendmentRequest r
        JOIN dbo.CrmBooking b ON b.Id = r.BookingId
        JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
+       LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId
        ${countWhere} GROUP BY r.Status`
     );
     const counts = { All: 0 };
@@ -120,14 +134,14 @@ router.get("/", requirePageRight("crm-bookings", "view"), async (req, res) => {
     pageReq.input("offset", sql.Int, (page - 1) * pageSize);
     pageReq.input("pageSize", sql.Int, pageSize);
     const rowsRes = await pageReq.query(
-      `${SELECT_WITH_BLOCK} ${pageWhere} ORDER BY ${sortCol} ${dir}, r.Id DESC OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY`
+      `${LIST_SELECT} ${pageWhere} ORDER BY ${sortCol} ${dir}, r.Id DESC OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY`
     );
     // statusCounts (no All) for the sheet page's tabs; counts kept for other callers.
     const { All: _all, ...statusCounts } = counts;
     res.json({ rows: rowsRes.recordset, total, counts, statusCounts, page, pageSize });
   } catch (e) {
     console.error("[crm-booking-amendments] GET / error:", e.message);
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ error: e.message });
   }
 });
 
@@ -148,19 +162,42 @@ router.get("/booking/:bookingId", requirePageRight("crm-bookings", "view"), asyn
   }
 });
 
+// GET /:id — single amendment detail (supports deep-links & Approval Inbox preview).
+router.get("/:id", requirePageRight("crm-bookings", "view"), async (req, res) => {
+  try {
+    const pool = getPool();
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "Invalid id" });
+    const result = await pool.request().input("id", sql.Int, id)
+      .query(`${LIST_SELECT} WHERE r.Id = @id`);
+    if (!result.recordset.length) return res.status(404).json({ error: "Amendment request not found" });
+    res.json(result.recordset[0]);
+  } catch (e) {
+    console.error("[crm-booking-amendments] GET /:id error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+const readDecisionNotes = (body) => {
+  const raw = body?.Notes ?? body?.note ?? body?.Remarks ?? body?.reason ?? null;
+  if (raw == null) return null;
+  const s = String(raw).trim();
+  return s ? s.slice(0, 500) : null;
+};
+
 // PUT /:id/approve — apply the queued change for real, then notify the
 // Agreement's assigned legal executive (if any) that a booking's financial
 // details changed after documents were already under verification, so they
 // know to check whether anything needs re-issuing. Admin/super_admin/
 // marketing_head only, same approver set crm-bookings itself uses.
-router.put("/:id/approve", requirePageRight("crm-bookings", "edit"), async (req, res) => {
+router.put("/:id/approve", requirePageRight("crm-bookings", "view"), async (req, res) => {
   if (!(await canApproveBookingAmendment(req.user?.userId ?? req.user?.id ?? null, req.user?.role)))
     return res.status(403).json({ error: "You are not authorised to approve booking amendments" });
   try {
     const pool = getPool();
     const id = parseId(req.params.id);
     if (id === null) return res.status(400).json({ error: "Invalid id" });
-    const notes = req.body?.Notes || null;
+    const notes = readDecisionNotes(req.body);
 
     const row = await pool.request().input("id", sql.Int, id)
       .query("SELECT * FROM dbo.CrmBookingAmendmentRequest WHERE Id = @id");
@@ -168,7 +205,12 @@ router.put("/:id/approve", requirePageRight("crm-bookings", "edit"), async (req,
     const reqRow = row.recordset[0];
     if (reqRow.Status !== CrmStatus.PENDING) return res.status(400).json({ error: `This request is already ${reqRow.Status}` });
 
-    const proposedChange = JSON.parse(reqRow.ProposedChange || "{}");
+    let proposedChange;
+    try {
+      proposedChange = JSON.parse(reqRow.ProposedChange || "{}");
+    } catch {
+      return res.status(400).json({ error: "Stored ProposedChange JSON on this amendment request is invalid" });
+    }
     const actor = actorId(req);
     let applyResult;
 
@@ -233,6 +275,8 @@ router.put("/:id/approve", requirePageRight("crm-bookings", "edit"), async (req,
       throw txErr;
     }
 
+    await bumpCacheVersion("crm-bookings", "crm-applications").catch(() => {});
+
     // Legal visibility — this booking's financial details just changed
     // after its Agreement documents were already under verification.
     const agreement = await pool.request().input("bid", sql.Int, reqRow.BookingId)
@@ -243,6 +287,13 @@ router.put("/:id/approve", requirePageRight("crm-bookings", "edit"), async (req,
         "Booking Details Changed — Recheck Documents",
         `${ag.AgreementNo}: a ${reqRow.ChangeType} ${reqRow.Action.toLowerCase()} was approved after documents were already under verification (reason: ${reqRow.Reason}). Please check whether anything needs re-issuing.`,
         ag.Id, "crm_agreement");
+    }
+
+    if (reqRow.RequestedBy && Number(reqRow.RequestedBy) !== Number(actor)) {
+      await emitNotification(pool, reqRow.RequestedBy, "crm_booking_amendment_approved_requester",
+        "Amendment Request Approved",
+        `Your requested ${reqRow.ChangeType} ${reqRow.Action.toLowerCase()} has been approved and applied to the booking.`,
+        id, "crm_booking_amendment");
     }
 
     // If releasing parking on a fully-paid booking generated a credit,
@@ -262,14 +313,14 @@ router.put("/:id/approve", requirePageRight("crm-bookings", "edit"), async (req,
 });
 
 // PUT /:id/reject — close the request without applying anything.
-router.put("/:id/reject", requirePageRight("crm-bookings", "edit"), async (req, res) => {
+router.put("/:id/reject", requirePageRight("crm-bookings", "view"), async (req, res) => {
   if (!(await canApproveBookingAmendment(req.user?.userId ?? req.user?.id ?? null, req.user?.role)))
     return res.status(403).json({ error: "You are not authorised to reject booking amendments" });
   try {
     const pool = getPool();
     const id = parseId(req.params.id);
     if (id === null) return res.status(400).json({ error: "Invalid id" });
-    const notes = req.body?.Notes || null;
+    const notes = readDecisionNotes(req.body);
 
     const row = await pool.request().input("id", sql.Int, id)
       .query("SELECT Status, RequestedBy FROM dbo.CrmBookingAmendmentRequest WHERE Id = @id");
@@ -290,6 +341,8 @@ router.put("/:id/reject", requirePageRight("crm-bookings", "edit"), async (req, 
     // Single write — reject applies nothing, so there's no compound-write
     // atomicity risk here the way approve above has.
 
+    await bumpCacheVersion("crm-bookings").catch(() => {});
+
     if (row.recordset[0].RequestedBy) {
       await emitNotification(pool, row.recordset[0].RequestedBy, "crm_booking_amendment_rejected",
         "Amendment Request Rejected",
@@ -300,6 +353,45 @@ router.put("/:id/reject", requirePageRight("crm-bookings", "edit"), async (req, 
     res.json({ success: true });
   } catch (e) {
     console.error("[crm-booking-amendments] reject error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// PUT /:id/withdraw — lets the requester (or a booking editor) withdraw a still-Pending request.
+router.put("/:id/withdraw", requirePageRight("crm-bookings", "view"), async (req, res) => {
+  try {
+    const pool = getPool();
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "Invalid id" });
+    const row = await pool.request().input("id", sql.Int, id)
+      .query("SELECT Status, RequestedBy FROM dbo.CrmBookingAmendmentRequest WHERE Id = @id");
+    if (!row.recordset.length) return res.status(404).json({ error: "Amendment request not found" });
+    const actor = actorId(req);
+    const { hasAnyPageAction } = require("../middleware/requirePageRight");
+    const isRequester = row.recordset[0].RequestedBy != null && Number(row.recordset[0].RequestedBy) === Number(actor);
+    const canEditBookings = await hasAnyPageAction(req, "crm-bookings", ["edit"]).catch(() => false);
+    if (!isRequester && !canEditBookings) {
+      return res.status(403).json({ error: "Only the requester or a booking editor can withdraw this amendment." });
+    }
+    if (row.recordset[0].Status !== CrmStatus.PENDING) {
+      return res.status(409).json({ error: `This request is already ${row.recordset[0].Status}` });
+    }
+    const reason = readDecisionNotes(req.body);
+    const note = reason ? `Withdrawn by requester: ${reason}`.slice(0, 500) : "Withdrawn by requester";
+    const upd = await pool.request()
+      .input("id", sql.Int, id)
+      .input("rb", sql.Int, actor)
+      .input("notes", sql.NVarChar(500), note)
+      .query(`
+        UPDATE dbo.CrmBookingAmendmentRequest SET
+          Status = '${CrmStatus.REJECTED}', ReviewedBy = @rb, ReviewedAt = SYSDATETIME(), ReviewNotes = @notes
+        WHERE Id = @id AND Status = '${CrmStatus.PENDING}'
+      `);
+    if (!upd.rowsAffected[0]) return res.status(409).json({ error: "This request was just reviewed — refresh" });
+    await bumpCacheVersion("crm-bookings").catch(() => {});
+    res.json({ success: true });
+  } catch (e) {
+    console.error("[crm-booking-amendments] withdraw error:", e.message);
     res.status(500).json({ error: e.message });
   }
 });

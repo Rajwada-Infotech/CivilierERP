@@ -127,7 +127,7 @@ export default function UserProfile() {
       toast.success("Profile updated");
       setEditingProfile(false);
     },
-    onError: () => toast.error("Failed to update profile"),
+    onError: () => toast.error("Couldn't update the profile."),
   });
 
   const pwMutation = useMutation({
@@ -161,18 +161,18 @@ export default function UserProfile() {
       toast.success("Avatar removed");
       setAvatarModalOpen(false);
     },
-    onError: () => toast.error("Failed to remove avatar"),
+    onError: () => toast.error("Couldn't remove the avatar."),
   });
 
   const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith("image/")) {
-      toast.error("Please select an image file");
+      toast.warning("Please select an image file");
       return;
     }
     if (file.size > 400 * 1024) {
-      toast.error("Image must be under 400 KB");
+      toast.warning("Image must be under 400 KB");
       return;
     }
     setAvatarFile(file);

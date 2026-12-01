@@ -79,8 +79,8 @@ export function useDependencyMasterForm(editing: DependencyMasterDetail | null, 
 
   const submit = () => {
     if (!cascade.resolvedScope) return toast.error("Complete the task scope first");
-    if (!alias.trim()) return toast.error("Alias is required");
-    if (ladder.rungs.length === 0) return toast.error("Add at least one activity to the chain");
+    if (!alias.trim()) return toast.warning("Alias is required");
+    if (ladder.rungs.length === 0) return toast.warning("Add at least one activity to the chain");
 
     const payload = {
       scope: cascade.resolvedScope,

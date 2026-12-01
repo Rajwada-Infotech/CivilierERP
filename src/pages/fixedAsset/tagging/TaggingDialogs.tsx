@@ -45,7 +45,7 @@ export function EditTaggingDialog({ tag, onClose }: { tag: TaggingListItem; onCl
       actions={
         <>
           <button onClick={onClose} className={`${KEY_LINE} h-9 px-4`}>Cancel</button>
-          <button onClick={() => (docDate ? save.mutate() : toast.error("Enter the date."))} disabled={save.isPending} className={`${KEY_INK} h-9 px-4`}>
+          <button onClick={() => (docDate ? save.mutate() : toast.warning("Enter the date."))} disabled={save.isPending} className={`${KEY_INK} h-9 px-4`}>
             <Check size={13} /> {save.isPending ? "Saving…" : "Save"}
           </button>
         </>

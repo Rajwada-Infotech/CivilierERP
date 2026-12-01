@@ -49,7 +49,7 @@ export function PasswordDialog({ employee, mode, onClose }: { employee: PortalEm
     onSuccess: (r) => { toast.success(r.message); qc.invalidateQueries({ queryKey: ["portal-employees"] }); },
     onError: (e: Error) => toast.error(e.message),
   });
-  const copy = () => navigator.clipboard?.writeText(generated).then(() => toast.success("Password copied"), () => toast.error("Could not copy. Select it and copy manually."));
+  const copy = () => navigator.clipboard?.writeText(generated).then(() => toast.success("Password copied"), () => toast.error("Couldn't copy. Select it and copy manually."));
   const opt = (k: "auto" | "custom", text: string) => (
     <label className={`flex-1 flex items-center gap-2 px-3 h-10 cursor-pointer text-sm font-semibold ${kind === k ? "bg-foreground text-card" : "hover:bg-muted/60"}`} style={{ border: HR_RULE }}>
       <input type="radio" name="pw-kind" className="sr-only" checked={kind === k} disabled={save.isSuccess} onChange={() => setKind(k)} />{text}
@@ -256,7 +256,7 @@ export default function EmployeePortalAccess() {
           ))}
         </div>
 
-        {tab === "breaks" ? <BreakRulesPanel canEdit={rights.canEdit} /> : tab === "policy" ? <PolicyPanel canEdit={rights.canEdit} /> : isLoading ? <HrSkeleton rows={4} /> : isError ? <HrError text="Failed to load employees." /> : (
+        {tab === "breaks" ? <BreakRulesPanel canEdit={rights.canEdit} /> : tab === "policy" ? <PolicyPanel canEdit={rights.canEdit} /> : isLoading ? <HrSkeleton rows={4} /> : isError ? <HrError text="Couldn't load the employees." /> : (
           <div className="bg-card" style={{ border: HR_RULE }}>
             <div className="p-3" style={{ borderBottom: HR_RULE }}>
               <input className={`${HR_FIELD} max-w-xs`} placeholder="Search name, code, e-mail…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search employees" />

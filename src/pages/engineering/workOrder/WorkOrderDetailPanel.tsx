@@ -85,7 +85,7 @@ export const WorkOrderDetailPanel: React.FC<{
         );
         setExpandedGroups(exp);
       } catch (err) {
-        setError("Failed to load work order details.");
+        setError("Couldn't load the work order details.");
       } finally {
         setLoading(false);
       }
@@ -103,10 +103,10 @@ export const WorkOrderDetailPanel: React.FC<{
     setDeleting(true);
     try {
       await deleteWorkOrder(workOrderId);
-      toast.success("Work order deleted successfully");
+      toast.success("Work order deleted");
       onDelete(workOrderId);
     } catch {
-      toast.error("Failed to delete work order");
+      toast.error("Couldn't delete the work order.");
       setDeleting(false);
       setConfirmDelete(false);
     }
@@ -160,7 +160,7 @@ export const WorkOrderDetailPanel: React.FC<{
         await queryClient.invalidateQueries({ queryKey: ["document-chain"] });
         openMaterialRequest(err.mrId);
       } else {
-        toast.error(err instanceof Error ? err.message : "Could not create the Material Request.");
+        toast.error(err instanceof Error ? err.message : "Couldn't create the Material Request.");
       }
     } finally {
       setCreatingMR(false);

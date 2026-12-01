@@ -235,7 +235,7 @@ export const ActivityBrowserProvider: React.FC<{
         setActivity(result);
         setRawSessions(result.data.map((e, i) => normalizeEvent(e, i)));
       } catch (err) {
-        console.error("Failed to fetch activity:", err);
+        console.error("Couldn't load the activity.", err);
       } finally {
         setIsLoading(false);
         fetchingRef.current = false;

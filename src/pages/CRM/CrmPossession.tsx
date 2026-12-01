@@ -448,11 +448,11 @@ function HandoverSection({ r, refresh, focus, setPrimary }: { r: any; refresh: (
   const canSchedule = rights.canCreate && !live && r.HandoverStatus !== "Completed" && r.NoticeStatus === "Acknowledged" && r.Stage !== "Closed";
 
   const submitComplete = async () => {
-    if (!complete.ActualHandoverDate) return void toast.error("Enter the handover date.");
+    if (!complete.ActualHandoverDate) return void toast.warning("Enter the handover date.");
     if (complete.ActualHandoverDate > localDay()) return void toast.error("The handover date can't be in the future.");
-    if (!complete.KeyHandoverBy) return void toast.error("Select who handed over the keys.");
-    if (!complete.FinalDuesCleared) return void toast.error("Confirm that every final due is cleared.");
-    if (!complete.CustomerAcknowledged) return void toast.error("Confirm that the customer took possession.");
+    if (!complete.KeyHandoverBy) return void toast.warning("Select who handed over the keys.");
+    if (!complete.FinalDuesCleared) return void toast.warning("Confirm that every final due is cleared.");
+    if (!complete.CustomerAcknowledged) return void toast.warning("Confirm that the customer took possession.");
     const ok = await finish(() => api(url, "PUT", { Status: "Completed", ActualHandoverDate: complete.ActualHandoverDate, KeyHandoverBy: parseInt(complete.KeyHandoverBy), FinalDuesCleared: true, CustomerAcknowledged: true }), "Handover completed");
     if (ok) promptNextStep(navigate, "Handover completed: raise after-sales service tickets for any warranty or follow-up issue.", "/crm/service-tickets", "Go to Service Tickets");
   };
@@ -576,7 +576,7 @@ function SignedDocuments({ r }: { r: any }) {
       fd.append("DocumentType", type || types[0]);
       const res = await fetchWithAuth(`${DOCS_API}/booking/${r.BookingId}/possession-upload`, { method: "POST", body: fd });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d?.error || "Could not upload the file.");
+      if (!res.ok) throw new Error(d?.error || "Couldn't upload the file.");
       toast.success("Document uploaded");
       setOpen(false); setFile(null);
       qc.invalidateQueries({ queryKey });
@@ -658,7 +658,7 @@ function PossessionRecord({ id, onBack, refresh }: { id: string; onBack: () => v
   return (
     <div className="space-y-4">
       <MoneyBand eyebrow={`${POSSESSION_PAGE} · ${r.BookingNo}`} title={<span className="capitalize">{asName(r.ApplicantName)}</span>}
-        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-white/30 text-[0.6875rem] font-semibold text-white">{STAGE_LABEL[r.Stage]}</span>}
+        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{STAGE_LABEL[r.Stage]}</span>}
         sub={[r.ProjectName, r.BlockName && `Block ${r.BlockName}`, r.UnitNo && `Unit ${r.UnitNo}`, r.Mobile].filter(Boolean).join(" · ")}
         actions={<>
           <button type="button" onClick={onBack} className={BAND_KEY}><ArrowLeft size={13} /> All bookings</button>

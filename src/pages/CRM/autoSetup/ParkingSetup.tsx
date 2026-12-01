@@ -169,8 +169,8 @@ const ParkingSetup: React.FC = () => {
 
   const handleSaveTemplate = async (blockId: number) => {
     const rows = parkingTemplates[blockId] || [];
-    if (!rows.length) { toast.error("Add at least one Parking Type row"); return false; }
-    if (rows.some((r) => !r.ParkingType || !parseInt(r.Count, 10))) { toast.error("Every row needs a Parking Type and a Count of at least 1"); return false; }
+    if (!rows.length) { toast.warning("Add at least one Parking Type row"); return false; }
+    if (rows.some((r) => !r.ParkingType || !parseInt(r.Count, 10))) { toast.warning("Every row needs a Parking Type and a Count of at least 1"); return false; }
     setSavingTemplateBlockId(blockId);
     try {
       const res = await fetchWithAuth(`${API}/blocks/${blockId}/parking-template`, {
@@ -179,7 +179,7 @@ const ParkingSetup: React.FC = () => {
         body: JSON.stringify({ Items: rows.map((r) => ({ ParkingType: r.ParkingType, Count: r.Count, Charge: r.Charge, GstRate: r.GstRate })) }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not save parking template");
+      if (!res.ok) throw new Error(data.error || "Couldn't save parking template");
       toast.success(`Saved — ${data.total} slot(s)`);
       setSavedMix((m) => ({ ...m, [blockId]: rows.map((r) => ({ ...r })) }));
       return true;
@@ -202,7 +202,7 @@ const ParkingSetup: React.FC = () => {
         body: JSON.stringify({ ProjectId: parseInt(projectId), ...(blockId ? { BlockIds: [blockId] } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not generate parking slots");
+      if (!res.ok) throw new Error(data.error || "Couldn't generate parking slots");
       // After a save that added nothing (a charge, GST or a lowered count), stay quiet.
       if (data.createdCount === 0) { if (!blockId) toast.info("Nothing to create — every block already has the slots its mix asks for"); }
       else toast.success(`${plural(data.createdCount, "parking slot")} created — e.g. ${data.sample.slice(0, 3).join(", ")}`);
@@ -222,7 +222,7 @@ const ParkingSetup: React.FC = () => {
     try {
       const res = await fetchWithAuth(`/api/parking-slot-master/${slot.Id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not delete parking slot");
+      if (!res.ok) throw new Error(data.error || "Couldn't delete parking slot");
       toast.success(data.message || "Parking slot deleted");
       setOpenSlotId(null);
       refetchAll();
@@ -237,7 +237,7 @@ const ParkingSetup: React.FC = () => {
   const handleSaveSlot = async (slot: Slot) => {
     if (!editingSlot) return;
     const slotNo = editingSlot.SlotNo.trim();
-    if (!slotNo) { toast.error("Slot number is required"); return; }
+    if (!slotNo) { toast.warning("Slot number is required"); return; }
     setSavingSlot(true);
     try {
       const res = await fetchWithAuth(`/api/parking-slot-master/${slot.Id}`, {
@@ -246,7 +246,7 @@ const ParkingSetup: React.FC = () => {
         body: JSON.stringify({ ProjectId: slot.ProjectId, BlockId: slot.BlockId, SlotNo: slotNo, ParkingType: editingSlot.ParkingType, IsActive: slot.IsActive !== false }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not update parking slot");
+      if (!res.ok) throw new Error(data.error || "Couldn't update parking slot");
       toast.success(data.message || "Parking slot updated");
       setEditingSlot(null);
       refetchAll();

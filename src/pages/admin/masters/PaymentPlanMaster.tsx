@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { FollowupShell } from "@/components/followup/FollowupShell";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Button } from "@/components/ui/button";
 import {
   Landmark,
@@ -55,7 +55,7 @@ const EMPTY_DRAFT: DraftRow = {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 async function fetchTerms(): Promise<PaymentTerm[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch payment terms");
+  if (!res.ok) throw await failure(res, "Couldn't load the payment terms.");
   return res.json().catch(() => ({}));
 }
 
@@ -194,7 +194,7 @@ const PaymentPlanMaster: React.FC = () => {
       setDraft(EMPTY_DRAFT);
       setShowAddRow(false);
     } catch (e: any) {
-      toast.error(e.message || "Failed to add term");
+      toast.error(e.message || "Couldn't add the term.");
     } finally {
       setSaving(false);
     }
@@ -238,7 +238,7 @@ const PaymentPlanMaster: React.FC = () => {
       await invalidate();
       setEditId(null);
     } catch (e: any) {
-      toast.error(e.message || "Failed to update term");
+      toast.error(e.message || "Couldn't update the term.");
     } finally {
       setSaving(false);
     }
@@ -450,7 +450,7 @@ const PaymentPlanMaster: React.FC = () => {
             <div className="py-16 text-center text-muted-foreground">
               <Landmark className="w-10 h-10 opacity-20 mx-auto mb-2" />
               <p className="text-sm font-heading">
-                {terms.length === 0 ? "No payment terms yet" : "No results"}
+                {terms.length === 0 ? "No payment terms yet" : "No payment terms match your search."}
               </p>
             </div>
           ) : (

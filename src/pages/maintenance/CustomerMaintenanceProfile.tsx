@@ -99,7 +99,7 @@ export default function CustomerMaintenanceProfile() {
       toast.success("Charge added");
       qc.invalidateQueries({ queryKey: ["maintenance-charges", bookingId] });
       setAddChargeOpen(false);
-    } catch (err: unknown) { toast.error((err as Error).message || "Failed to add charge"); }
+    } catch (err: unknown) { toast.error((err as Error).message || "Couldn't add the charge."); }
   };
   const handleRemoveCharge = async (chargeId: number) => {
     setRemovingChargeId(chargeId);
@@ -107,7 +107,7 @@ export default function CustomerMaintenanceProfile() {
       await removeMaintenanceCharge(bookingId!, chargeId);
       toast.success("Charge removed");
       qc.invalidateQueries({ queryKey: ["maintenance-charges", bookingId] });
-    } catch (err: unknown) { toast.error((err as Error).message || "Failed to remove charge"); }
+    } catch (err: unknown) { toast.error((err as Error).message || "Couldn't remove the charge."); }
     finally { setRemovingChargeId(null); }
   };
   const handleMarkInProgress = async (id: number) => {
@@ -410,13 +410,13 @@ function RaiseTicketDialog({ bookingId, customerName, onClose, onSaved }: { book
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
-    if (!subject.trim()) { toast.error("Subject is required"); return; }
+    if (!subject.trim()) { toast.warning("Subject is required"); return; }
     setSaving(true);
     try {
       await createServiceTicket({ BookingId: bookingId, Category: category, Priority: priority, Subject: subject.trim(), Description: description.trim() || undefined });
       toast.success("Ticket raised");
       onSaved();
-    } catch (err: unknown) { toast.error((err as Error).message || "Failed to raise ticket"); }
+    } catch (err: unknown) { toast.error((err as Error).message || "Couldn't raise the ticket."); }
     finally { setSaving(false); }
   };
 

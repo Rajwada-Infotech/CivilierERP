@@ -13,7 +13,7 @@ import {
   type FieldDef,
 } from "@/components/MasterPage";
 import type { ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { LayoutList, BarChart2, RefreshCw, Image as ImageIcon, Upload, Download, Trash2, Wallet, Receipt, Users, CheckCircle2, IndianRupee, TrendingUp } from "lucide-react";
 import { formatINR } from "@/utils/formatCurrency";
 import { CodeCell, CountCell, fmtPct, MoneyCell, MoneyView, PctView, RoiCell, StatusCell, TitleCell } from "@/components/sa/saCells";
@@ -24,7 +24,7 @@ const API = "/api/sa/ads";
 
 async function fetchAds(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch ads");
+  if (!res.ok) throw await failure(res, "Couldn't load the ads.");
   return res.json().catch(() => ({}));
 }
 
@@ -384,7 +384,7 @@ const SaAdMaster: React.FC = () => {
         body: JSON.stringify({ Mode: "Preview" }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Failed to sync ad");
+      if (!res.ok) throw new Error(data.error || "Couldn't sync the ad.");
       toast.success(data.message || "Ad sync payload prepared");
       await queryClient.invalidateQueries({ queryKey: ["sa-ads"] });
     } catch (err: any) {
@@ -399,8 +399,8 @@ const SaAdMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to add ad");
-      toast.success("Ad added!");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the ad.");
+      toast.success("Ad added");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, {
@@ -408,13 +408,13 @@ const SaAdMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to update ad");
-      toast.success("Ad updated!");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the ad.");
+      toast.success("Ad updated");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to delete ad");
-      toast.success("Ad deleted!");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the ad.");
+      toast.success("Ad deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["sa-ads"] });
   };

@@ -157,7 +157,7 @@ router.get("/messaging-status", requirePageRight("sa-lead-activities", "view"), 
     });
   } catch (e) {
     console.error("[sa-lead-activities] GET /messaging-status error:", e.message);
-    res.status(500).json({ error: "Could not read the messaging channels" });
+    res.status(500).json({ error: "Couldn't read the messaging channels" });
   }
 });
 

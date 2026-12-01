@@ -1,35 +1,69 @@
-import { CrmStatus } from "@/constants/crmStatuses";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
-import { ExternalLink, RefreshCw, RotateCcw } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
-import { usePageRights } from "@/hooks/usePageRights";
+import { toast } from "sonner";
+import { Download, ExternalLink, FileText, Loader2, RefreshCw, RotateCcw } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
-import { CrmCompanyProjectBlockFilter, type CrmCompanyProjectBlockValue } from "@/components/crm/CrmCompanyProjectBlockFilter";
 import { ApplicantNames } from "@/components/crm/ApplicantNames";
-import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
-import { KEY_LINE, LBL, RULE, RULE_SOFT } from "./customers/config";
-import { API, BrokerageMark, fmt } from "./brokerage/config";
-
+import { CrmCompanyProjectBlockFilter, type CrmCompanyProjectBlockValue } from "@/components/crm/CrmCompanyProjectBlockFilter";
+import {
+  CrmGrid,
+  CrmRowMenu,
+  GridColumnChooser,
+  GridSearch,
+  GridStatusPill,
+  GridTabs,
+  exportGrid,
+  useGridPrefs,
+  GRID_BTN,
+  GRID_CARD,
+  type GridCol,
+} from "@/components/crm/CrmDataTable";
+import { CrmStatus } from "@/constants/crmStatuses";
+import type { CrmSort } from "@/hooks/useCrmListState";
+import { usePageRights } from "@/hooks/usePageRights";
 import { useUrlParam } from "@/hooks/useUrlParam";
-// Still fetched in full — the pending / with Finance / paid totals are worked out over the whole set (as on
-// Demands); company / project / block narrow it on the server. Same endpoint as Brokerage, without ?page=.
-async function fetchBrokerages(cpb: CrmCompanyProjectBlockValue): Promise<any[]> {
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { API, fmt } from "./brokerage/config";
+import { BAND_DOT, CollectionBar, MoneyBand, personName } from "./payments/parts";
+
+interface BrokerPaymentRow {
+  Id: number;
+  BookingId: number;
+  BookingNo: string;
+  ApplicationId?: number | null;
+  ProjectName?: string | null;
+  UnitNo?: string | null;
+  ApplicantName?: string | null;
+  BrokerName: string;
+  BrokerFirm?: string | null;
+  RateType: string;
+  RateValue: number;
+  ComputedAmount: number;
+  TDSAmount?: number | null;
+  NetPayable?: number | null;
+  Status: string;
+  IsLocked?: boolean | number;
+  TotalPaid?: number | null;
+  FinancePaymentId?: number | null;
+  FinancePaymentDocNo?: string | null;
+  FinancePaymentStatus?: string | null;
+}
+
+async function fetchBrokerages(cpb: CrmCompanyProjectBlockValue): Promise<BrokerPaymentRow[]> {
   const params = new URLSearchParams();
   if (cpb.companyId) params.set("companyId", cpb.companyId);
   if (cpb.projectId) params.set("projectId", cpb.projectId);
   if (cpb.blockId) params.set("blockId", cpb.blockId);
   const r = await fetchWithAuth(`${API}${params.toString() ? `?${params}` : ""}`);
   const body = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(body?.error || `Could not load the broker records (${r.status})`);
+  if (!r.ok) throw new Error(body?.error || `Couldn't load the broker records (${r.status})`);
   return Array.isArray(body) ? body : [];
 }
 
-const net = (r: any) => Number((r.NetPayable ?? r.ComputedAmount) || 0);
-// Approved but with no Finance payment raised: the hand-off failed and can be retried.
-const handoffFailed = (r: any) => r.Status === CrmStatus.APPROVED && !r.FinancePaymentId;
+const net = (r: BrokerPaymentRow) => Number((r.NetPayable ?? r.ComputedAmount) || 0);
+const handoffFailed = (r: BrokerPaymentRow) => r.Status === CrmStatus.APPROVED && !r.FinancePaymentId;
+
 const TABS = [
   { k: "", l: "All" },
   { k: CrmStatus.PENDING, l: "Pending approval" },
@@ -38,14 +72,25 @@ const TABS = [
   { k: "failed", l: "Hand-off failed" },
 ];
 
+function BrokerageStatusPill({ r }: { r: BrokerPaymentRow }) {
+  if (r.IsLocked) return <GridStatusPill status="Draft" label="Locked" />;
+  if (r.Status === CrmStatus.PAID) return <GridStatusPill status="Completed" label="Paid" />;
+  if (r.Status === CrmStatus.APPROVED) return <GridStatusPill status="Approved" label="With Finance" />;
+  if (r.Status === CrmStatus.REJECTED) return <GridStatusPill status="Cancelled" label="Rejected" />;
+  return <GridStatusPill status="Pending" label="Pending" />;
+}
+
 const CrmBrokerPayments: React.FC = () => {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const rights = usePageRights("crm-brokerage");
+
   const [search, setSearch] = useState("");
-  // In the address, so a refresh or a shared link keeps it.
   const [tab, setTab] = useUrlParam<string>("tab", "", TABS.map((t) => t.k));
   const [cpb, setCpb] = useState<CrmCompanyProjectBlockValue>({ companyId: "", projectId: "", blockId: "" });
+  const [sort, setSort] = useState<CrmSort>({ key: "BookingNo", dir: "desc" });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [retrying, setRetrying] = useState<number | null>(null);
 
   const { data: records = [], isLoading, isError, error, isFetching, refetch } = useQuery({
@@ -55,17 +100,57 @@ const CrmBrokerPayments: React.FC = () => {
     staleTime: 30_000,
   });
 
+  useEffect(() => {
+    setPage(1);
+  }, [search, tab, cpb, sort]);
+
   const searched = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return q ? records.filter((r: any) => [r.ApplicantName, r.BrokerName, r.BookingNo, r.BrokerFirm].some((v) => String(v || "").toLowerCase().includes(q))) : records;
+    return q
+      ? records.filter((r) =>
+          [r.ApplicantName, r.BrokerName, r.BookingNo, r.BrokerFirm, r.ProjectName, r.UnitNo, r.FinancePaymentDocNo]
+            .some((v) => String(v || "").toLowerCase().includes(q)),
+        )
+      : records;
   }, [records, search]);
-  const inTab = (r: any, k: string) => !k || (k === "failed" ? handoffFailed(r) : r.Status === k && !r.IsLocked);
-  const shown = searched.filter((r: any) => inTab(r, tab));
-  const totalOf = (k: string) => searched.filter((r: any) => inTab(r, k)).reduce((s: number, r: any) => s + net(r), 0);
-  const countOf = (k: string) => searched.filter((r: any) => inTab(r, k)).length;
 
-  // The Finance hand-off can fail after approval (the approval itself stays); this raises the payment again.
-  const retry = async (r: any) => {
+  const inTab = (r: BrokerPaymentRow, k: string) =>
+    !k || (k === "failed" ? handoffFailed(r) : r.Status === k && !r.IsLocked);
+
+  const sorted = useMemo(() => {
+    const list = searched.filter((r) => inTab(r, tab));
+    const dir = sort.dir === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => {
+      switch (sort.key) {
+        case "BrokerName":
+          return String(a.BrokerName || "").localeCompare(String(b.BrokerName || "")) * dir;
+        case "NetPayable":
+          return (net(a) - net(b)) * dir;
+        case "Status":
+          return String(a.Status || "").localeCompare(String(b.Status || "")) * dir;
+        case "BookingNo":
+        default:
+          return String(a.BookingNo || "").localeCompare(String(b.BookingNo || "")) * dir;
+      }
+    });
+  }, [searched, tab, sort]);
+
+  const pagedRows = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return sorted.slice(start, start + pageSize);
+  }, [sorted, page, pageSize]);
+
+  const totalOf = (k: string) => searched.filter((r) => inTab(r, k)).reduce((s, r) => s + net(r), 0);
+  const countOf = (k: string) => searched.filter((r) => inTab(r, k)).length;
+
+  const pendingNet = totalOf(CrmStatus.PENDING);
+  const approvedNet = totalOf(CrmStatus.APPROVED);
+  const paidNet = totalOf(CrmStatus.PAID);
+  const totalNet = pendingNet + approvedNet + paidNet;
+  const paidPct = totalNet > 0 ? Math.round((paidNet / totalNet) * 100) : 0;
+  const failedCount = countOf("failed");
+
+  const retry = async (r: BrokerPaymentRow) => {
     setRetrying(r.Id);
     try {
       const res = await fetchWithAuth(`${API}/${r.Id}/retry-finance-handoff`, { method: "PUT" });
@@ -81,134 +166,300 @@ const CrmBrokerPayments: React.FC = () => {
     }
   };
 
-  const figures = [
-    { label: "Pending approval", value: fmt(totalOf(CrmStatus.PENDING)), note: `${countOf(CrmStatus.PENDING)} to approve`, k: CrmStatus.PENDING as string },
-    { label: "With Finance", value: fmt(totalOf(CrmStatus.APPROVED)), note: `${countOf(CrmStatus.APPROVED)} being paid`, k: CrmStatus.APPROVED as string },
-    { label: "Paid", value: fmt(totalOf(CrmStatus.PAID)), note: `${countOf(CrmStatus.PAID)} paid out`, k: CrmStatus.PAID as string },
-    { label: "Hand-off failed", value: String(countOf("failed")), note: "Approved, not yet in Finance", k: "failed", red: countOf("failed") > 0 },
-  ];
-  const tabClass = (on: boolean) => `inline-flex items-center gap-2 px-3 h-9 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] shrink-0 transition-colors ${on ? "bg-foreground text-card" : "text-muted-foreground hover:text-foreground hover:bg-primary/5"}`;
-  const th = `!px-4 !py-2.5 text-left ${LBL}`;
-  const td = "!px-4 !py-3";
+  const toggleSort = (key: string) => {
+    setSort((prev) => (prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
+  };
+
+  const columns: GridCol<BrokerPaymentRow>[] = useMemo(
+    () => [
+      {
+        id: "booking",
+        label: "Booking",
+        sortKey: "BookingNo",
+        csv: (r) => `${r.BookingNo}${r.ApplicantName ? ` (${personName(r.ApplicantName)})` : ""}`,
+        cell: (r) => (
+          <div>
+            <div className="font-mono text-xs font-semibold text-foreground">{r.BookingNo}</div>
+            {r.ApplicantName && (
+              <div className="mt-0.5 text-xs text-muted-foreground truncate max-w-[200px]">
+                <ApplicantNames name={personName(r.ApplicantName)} bookingId={r.BookingId} applicationId={r.ApplicationId ?? undefined} />
+              </div>
+            )}
+            {(r.ProjectName || r.UnitNo) && (
+              <div className="text-[0.6875rem] text-muted-foreground mt-0.5">
+                {[r.ProjectName, r.UnitNo].filter(Boolean).join(" · ")}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: "broker",
+        label: "Broker",
+        sortKey: "BrokerName",
+        csv: (r) => [r.BrokerName, r.BrokerFirm].filter(Boolean).join(" · "),
+        cell: (r) => (
+          <div>
+            <div className="font-medium text-foreground">{r.BrokerName}</div>
+            <div className="mt-0.5 text-[0.6875rem] text-muted-foreground tabular-nums">
+              {r.BrokerFirm ? `${r.BrokerFirm} · ` : ""}
+              {r.RateType === "Percentage" ? `${r.RateValue}%` : fmt(r.RateValue)}
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: "amount",
+        label: "Net Payable",
+        align: "right",
+        sortKey: "NetPayable",
+        csv: (r) => String(net(r)),
+        cell: (r) => {
+          const gross = Number(r.ComputedAmount || 0);
+          const tds = Number(r.TDSAmount || 0);
+          return (
+            <div className="tabular-nums">
+              <div className="font-semibold text-foreground">{fmt(net(r))}</div>
+              <div className="text-[0.6875rem] text-muted-foreground mt-0.5">
+                {fmt(gross)}
+                {tds > 0 ? ` − TDS ${fmt(tds)}` : ""}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: "brokerage",
+        label: "Brokerage",
+        sortKey: "Status",
+        csv: (r) => (r.IsLocked ? "Locked" : r.Status),
+        cell: (r) => <BrokerageStatusPill r={r} />,
+      },
+      {
+        id: "finance",
+        label: "Finance Payment",
+        csv: (r) =>
+          r.Status === CrmStatus.PENDING
+            ? "Awaiting approval"
+            : r.Status === CrmStatus.PAID
+              ? `Paid ${fmt(r.TotalPaid)}`
+              : handoffFailed(r)
+                ? "Hand-off failed"
+                : r.FinancePaymentDocNo || `#${r.FinancePaymentId}`,
+        cell: (r) => {
+          const failed = handoffFailed(r);
+          if (r.Status === CrmStatus.PENDING) {
+            return <span className="text-xs text-muted-foreground">Awaiting approval</span>;
+          }
+          if (r.Status === CrmStatus.PAID) {
+            return (
+              <div>
+                <GridStatusPill status="Completed" label="Paid" />
+                {Number(r.TotalPaid) > 0 && (
+                  <div className="mt-0.5 text-[0.6875rem] font-medium tabular-nums text-foreground">{fmt(r.TotalPaid)}</div>
+                )}
+              </div>
+            );
+          }
+          if (failed) {
+            return <GridStatusPill status="Cancelled" label="Hand-off failed" />;
+          }
+          return (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate(`/payments?view=${r.FinancePaymentId}`);
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-mono font-medium text-primary hover:underline"
+            >
+              <span>{r.FinancePaymentDocNo || `#${r.FinancePaymentId}`}</span>
+              {r.FinancePaymentStatus && <span className="font-sans text-muted-foreground">· {r.FinancePaymentStatus}</span>}
+              <ExternalLink size={11} />
+            </button>
+          );
+        },
+      },
+      {
+        id: "actions",
+        label: "",
+        locked: true,
+        align: "right",
+        cell: (r) => {
+          const failed = handoffFailed(r);
+          return (
+            <div className="inline-flex items-center gap-1.5 justify-end" onClick={(e) => e.stopPropagation()}>
+              {failed && rights.canEdit && (
+                <button
+                  type="button"
+                  onClick={() => retry(r)}
+                  disabled={retrying === r.Id}
+                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-destructive/40 bg-destructive/10 text-destructive text-xs font-medium hover:bg-destructive/15 disabled:opacity-50"
+                >
+                  {retrying === r.Id ? <Loader2 size={11} className="animate-spin" /> : <RotateCcw size={11} />}
+                  {retrying === r.Id ? "Sending…" : "Retry"}
+                </button>
+              )}
+              <CrmRowMenu
+                items={[
+                  {
+                    label: r.Status === CrmStatus.PENDING ? "Review in Brokerage" : "View in Brokerage",
+                    icon: FileText,
+                    onClick: () => navigate(`/crm/brokerage?view=${r.Id}`),
+                  },
+                  ...(r.FinancePaymentId
+                    ? [
+                        {
+                          label: "Open Finance Payment",
+                          icon: ExternalLink,
+                          onClick: () => navigate(`/payments?view=${r.FinancePaymentId}`),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            </div>
+          );
+        },
+      },
+    ],
+    [navigate, retrying, rights.canEdit],
+  );
+
+  const [prefs, setPrefs] = useGridPrefs("crm-broker-payments", columns);
 
   return (
-    <>
-      <Breadcrumbs items={["Dashboard", "CRM", "Broker Payments"]} />
-      <SheetShell
-        eyebrow="CivilierERP · CRM · Finance"
+    <div className="p-4 sm:p-6 max-w-[1400px] mx-auto space-y-5">
+      <Breadcrumbs items={[{ label: "CRM" }, { label: "Broker Payments" }]} />
+
+      <MoneyBand
+        eyebrow="CRM · Finance"
         title="Broker Payments"
-        subtitle="Brokerage approved on the Brokerage page goes to Finance as a payment; when Finance pays it, the status here follows."
-        action={
-          <button onClick={() => refetch()} disabled={isFetching} className={`${KEY_LINE} h-9 w-9`} title="Refresh"><RefreshCw size={13} className={isFetching ? "animate-spin" : ""} /></button>
+        sub="Brokerage approved on the Brokerage page goes to Finance as a payment; when Finance pays it, the status here follows."
+        actions={
+          <button type="button" onClick={() => refetch()} disabled={isFetching} className={GRID_BTN} aria-label="Refresh broker payments">
+            <RefreshCw size={13} className={isFetching ? "animate-spin" : ""} /> Refresh
+          </button>
         }
-      >
-        <div className="space-y-5">
-          <div className="bg-card" style={{ border: RULE }}>
-            <div className="statrow four" style={{ padding: "16px 16px 18px" }}>
-              {figures.map((x) => (
-                <div key={x.label}>
-                  <button onClick={() => setTab(x.k)} className="label link">{x.label}</button>
-                  <p className="figure" style={{ fontSize: "clamp(16px, 1.8vw, 24px)", marginTop: 9, color: x.red ? "var(--red)" : undefined }}>{isLoading ? "…" : x.value}</p>
-                  <p style={{ fontSize: 11.5, color: "var(--graphite)", marginTop: 6 }} className="tabular-nums">{x.note}</p>
-                </div>
-              ))}
-            </div>
-          </div>
+        lead={totalNet > 0 ? `${paidPct}%` : String(records.length)}
+        leadNote={
+          totalNet > 0
+            ? `${fmt(paidNet)} paid out of ${fmt(totalNet)} total brokerage`
+            : `${records.length} broker record${records.length === 1 ? "" : "s"} tracked`
+        }
+        bar={
+          <CollectionBar
+            onDark
+            due={totalNet || 1}
+            collected={paidNet}
+            finance={approvedNet}
+            recorded={pendingNet}
+          />
+        }
+        figures={[
+          {
+            label: "Pending approval",
+            value: isLoading ? "…" : fmt(pendingNet),
+            note: `${countOf(CrmStatus.PENDING)} to approve`,
+            dot: BAND_DOT.recorded,
+          },
+          {
+            label: "With Finance",
+            value: isLoading ? "…" : fmt(approvedNet),
+            note: `${countOf(CrmStatus.APPROVED)} being paid`,
+            dot: BAND_DOT.finance,
+          },
+          {
+            label: "Paid",
+            value: isLoading ? "…" : fmt(paidNet),
+            note: `${countOf(CrmStatus.PAID)} paid out`,
+            dot: BAND_DOT.collected,
+          },
+          {
+            label: "Hand-off failed",
+            value: isLoading ? "…" : String(failedCount),
+            note: "Approved, not yet in Finance",
+            dot: BAND_DOT.overdue,
+            alert: failedCount > 0,
+          },
+        ]}
+      />
 
-          <div className="bg-card" style={{ border: RULE }}>
-            <div className="px-5 py-4 space-y-3" style={{ borderBottom: RULE }}>
-              <div className="inline-flex items-stretch flex-wrap" style={{ border: RULE }}>
-                {TABS.map((t) => (
-                  <button key={t.k || "all"} onClick={() => setTab(t.k)} style={{ borderRight: RULE_SOFT }}
-                    className={`${tabClass(tab === t.k)} ${t.k === "failed" && countOf("failed") > 0 && tab !== t.k ? "!text-destructive" : ""}`}>
-                    {t.l} <span className="tabular-nums">{countOf(t.k)}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="flex gap-2.5 flex-wrap items-center">
-                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search broker, customer, booking…"
-                  className="h-9 flex-1 min-w-48 border border-foreground/40 focus:border-foreground bg-card px-3 text-xs text-foreground outline-none" />
-                <CrmCompanyProjectBlockFilter value={cpb} onChange={setCpb} />
-              </div>
-            </div>
+      <div className={GRID_CARD}>
+        <GridTabs
+          label="Broker payment status"
+          active={tab}
+          onChange={setTab}
+          tabs={TABS.map((t) => ({
+            key: t.k,
+            label: t.l,
+            count: countOf(t.k),
+          }))}
+        />
 
-            <div className="overflow-x-auto thin-scroll">
-              <table className="w-full text-sm min-w-[980px]">
-                <thead>
-                  <tr style={{ borderBottom: RULE }}>
-                    <th className={th}>Booking</th><th className={th}>Broker</th><th className={`${th} !text-right`}>Gross · TDS · net</th>
-                    <th className={th}>Brokerage</th><th className={th}>Finance payment</th><th className={th} />
-                  </tr>
-                </thead>
-                <tbody>
-                  {isError ? (
-                    <tr><td colSpan={6} className={`${td} text-center text-destructive`}>
-                      {(error as Error)?.message} <button onClick={() => refetch()} className="ml-2 underline underline-offset-2">Retry</button>
-                    </td></tr>
-                  ) : isLoading ? (
-                    <tr><td colSpan={6} className={`${td} text-center text-muted-foreground`}>Loading…</td></tr>
-                  ) : shown.length === 0 ? (
-                    <tr><td colSpan={6} className={`${td} text-center text-muted-foreground`}>{records.length ? "No broker record matches." : "No brokerage recorded yet."}</td></tr>
-                  ) : shown.map((r: any) => {
-                    const gross = Number(r.ComputedAmount || 0);
-                    const tds = Number(r.TDSAmount || 0);
-                    const failed = handoffFailed(r);
-                    return (
-                      <tr key={r.Id} className="align-top" style={{ borderBottom: RULE_SOFT, boxShadow: failed ? "inset 3px 0 0 hsl(var(--destructive))" : undefined }}>
-                        <td className={td}>
-                          <div className="font-heading text-xs font-semibold tabular-nums">{r.BookingNo}</div>
-                          <div className="mt-1 text-[0.6875rem] text-muted-foreground truncate max-w-[180px]"><ApplicantNames name={r.ApplicantName} bookingId={r.BookingId} applicationId={r.ApplicationId} /></div>
-                        </td>
-                        <td className={td}>
-                          <div className="text-xs font-medium">{r.BrokerName}</div>
-                          <div className="mt-1 text-[0.6875rem] text-muted-foreground tabular-nums">
-                            {r.BrokerFirm ? `${r.BrokerFirm} · ` : ""}{r.RateType === "Percentage" ? `${r.RateValue}%` : fmt(r.RateValue)}
-                          </div>
-                        </td>
-                        <td className={`${td} text-right tabular-nums`}>
-                          <div className="font-heading text-xs text-muted-foreground">{fmt(gross)}</div>
-                          {tds > 0 && <div className="mt-1 text-[0.6875rem] text-muted-foreground">− TDS {fmt(tds)}</div>}
-                          <div className="mt-1 font-heading font-semibold">{fmt(net(r))}</div>
-                        </td>
-                        <td className={td}><BrokerageMark r={r} /></td>
-                        <td className={td}>
-                          {r.Status === CrmStatus.PENDING ? (
-                            <span className="text-xs text-muted-foreground">Awaiting approval</span>
-                          ) : r.Status === CrmStatus.PAID ? (
-                            <>
-                              <SheetMark text="Paid" tone="done" />
-                              {Number(r.TotalPaid) > 0 && <div className="mt-1 font-heading text-xs tabular-nums">{fmt(r.TotalPaid)}</div>}
-                            </>
-                          ) : failed ? (
-                            <span className="text-xs font-semibold text-destructive">Hand-off to Finance failed</span>
-                          ) : (
-                            <button onClick={() => navigate(`/payments?view=${r.FinancePaymentId}`)} className={`${KEY_LINE} h-8 px-3`}>
-                              <span className="tabular-nums">{r.FinancePaymentDocNo || `#${r.FinancePaymentId}`}</span>
-                              {r.FinancePaymentStatus ? <span className="font-normal normal-case tracking-normal text-muted-foreground">· {r.FinancePaymentStatus}</span> : null}
-                              <ExternalLink size={11} />
-                            </button>
-                          )}
-                        </td>
-                        <td className={`${td} text-right`}>
-                          <div className="inline-flex items-center gap-2">
-                            {failed && rights.canEdit && (
-                              <button onClick={() => retry(r)} disabled={retrying === r.Id} className={`${KEY_LINE} h-8 px-3 !text-destructive !border-destructive`}>
-                                <RotateCcw size={11} /> {retrying === r.Id ? "Sending…" : "Retry hand-off"}
-                              </button>
-                            )}
-                            <button onClick={() => navigate(`/crm/brokerage?view=${r.Id}`)} className={`${KEY_LINE} h-8 px-3`}>{r.Status === CrmStatus.PENDING ? "Review" : "View"}</button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+        <div className="px-4 py-3 border-b border-border flex flex-wrap items-center gap-2.5">
+          <GridSearch value={search} onChange={setSearch} placeholder="Search broker, customer, booking…" />
+          <CrmCompanyProjectBlockFilter value={cpb} onChange={setCpb} />
+          <div className="ml-auto flex items-center gap-2">
+            <GridColumnChooser cols={columns} prefs={prefs} onChange={setPrefs} />
+            <button
+              type="button"
+              onClick={() => exportGrid(sorted, columns, "crm-broker-payments.csv")}
+              disabled={!sorted.length}
+              className={GRID_BTN}
+            >
+              <Download size={13} /> Export
+            </button>
           </div>
         </div>
-      </SheetShell>
-    </>
+
+        <CrmGrid
+          cols={columns}
+          prefs={prefs}
+          onPrefs={setPrefs}
+          rows={pagedRows}
+          rowKey={(r) => r.Id}
+          loading={isLoading}
+          fetching={isFetching}
+          error={isError ? (error as Error)?.message || "Couldn't load broker payments" : null}
+          onRetry={() => refetch()}
+          sort={sort}
+          onSort={toggleSort}
+          onRowClick={(r) => navigate(`/crm/brokerage?view=${r.Id}`)}
+          page={page}
+          pageSize={pageSize}
+          total={sorted.length}
+          onPage={setPage}
+          onPageSize={(n) => {
+            setPageSize(n);
+            setPage(1);
+          }}
+          empty={records.length ? "No broker record matches." : "No brokerage recorded yet."}
+          mobileCardRenderer={(r) => (
+            <div
+              onClick={() => navigate(`/crm/brokerage?view=${r.Id}`)}
+              className="rounded-xl border border-border bg-card p-4 space-y-2.5 cursor-pointer"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="font-mono text-xs font-semibold text-primary">{r.BookingNo}</div>
+                  <div className="font-medium text-sm text-foreground mt-0.5">{r.BrokerName}</div>
+                </div>
+                <BrokerageStatusPill r={r} />
+              </div>
+              <div className="text-xs text-muted-foreground">
+                {r.ApplicantName ? personName(r.ApplicantName) : "—"}
+                {r.BrokerFirm ? ` · ${r.BrokerFirm}` : ""}
+              </div>
+              <div className="flex items-center justify-between pt-2 border-t border-border text-xs tabular-nums">
+                <span className="text-muted-foreground">Net payable</span>
+                <span className="font-semibold text-foreground">{fmt(net(r))}</span>
+              </div>
+            </div>
+          )}
+        />
+      </div>
+    </div>
   );
 };
 

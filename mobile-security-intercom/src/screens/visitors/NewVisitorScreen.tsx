@@ -95,7 +95,7 @@ export default function NewVisitorScreen() {
           )}
           {isError && (
             <View style={{ borderTopWidth: 1, borderTopColor: S.rule, padding: 16 }}>
-              <Notice>{(flatsError as Error)?.message || "Could not reach the server."}</Notice>
+              <Notice>{(flatsError as Error)?.message || "Couldn't reach the server."}</Notice>
             </View>
           )}
 

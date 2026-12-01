@@ -23,7 +23,7 @@ export interface FixedAssetDashboardData {
 export async function getFixedAssetDashboard(): Promise<FixedAssetDashboardData> {
   const res = await fetchWithAuth("/api/fixed-assets/dashboard");
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body?.error ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(body?.error ?? `The server couldn't complete this (code ${res.status}). Please try again.`);
   return body as FixedAssetDashboardData;
 }
 

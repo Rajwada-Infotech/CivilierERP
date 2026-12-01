@@ -1,3 +1,4 @@
+import { failure } from "@/lib/fetchWithAuth";
 /**
  * WidgetsRights.tsx
  *
@@ -56,13 +57,13 @@ function getAuthHeaders(): Record<string, string> {
 
 async function fetchUsers(): Promise<UserEntry[]> {
   const res = await fetch("/api/user-widget-rights/users", { headers: getAuthHeaders() });
-  if (!res.ok) throw new Error("Failed to fetch users");
+  if (!res.ok) throw await failure(res, "Couldn't load the users.");
   return res.json().catch(() => ({}));
 }
 
 async function fetchUserWidgets(userId: number): Promise<string[]> {
   const res = await fetch(`/api/user-widget-rights/${userId}`, { headers: getAuthHeaders() });
-  if (!res.ok) throw new Error("Failed to fetch widget rights");
+  if (!res.ok) throw await failure(res, "Couldn't load the widget rights.");
   const data = await res.json().catch(() => ({}));
   return data.allowedWidgets ?? [];
 }
@@ -73,12 +74,12 @@ async function saveUserWidgets(userId: number, allowedWidgets: string[]): Promis
     headers: getAuthHeaders(),
     body: JSON.stringify({ allowedWidgets }),
   });
-  if (!res.ok) throw new Error("Failed to save widget rights");
+  if (!res.ok) throw await failure(res, "Couldn't save the widget rights.");
 }
 
 async function fetchRoleWidgets(roleId: number): Promise<string[]> {
   const res = await fetch(`/api/user-widget-rights/role/${roleId}`, { headers: getAuthHeaders() });
-  if (!res.ok) throw new Error("Failed to fetch role widget rights");
+  if (!res.ok) throw await failure(res, "Couldn't load the role widget rights.");
   const data = await res.json().catch(() => ({}));
   return data.allowedWidgets ?? [];
 }
@@ -89,7 +90,7 @@ async function saveRoleWidgets(roleId: number, allowedWidgets: string[]): Promis
     headers: getAuthHeaders(),
     body: JSON.stringify({ allowedWidgets }),
   });
-  if (!res.ok) throw new Error("Failed to save role widget rights");
+  if (!res.ok) throw await failure(res, "Couldn't save the role widget rights.");
 }
 
 // ── Main component ─────────────────────────────────────────────────────────────

@@ -463,7 +463,7 @@ router.get("/stats", requirePageRight(LAND_PAGE, "view"), async (req, res) => {
     res.json({ ...counts[0], ...more[0], recent, approvals, awaitingApproval, payments, cases, transfers, allLands, deedOverdue, pipeline: await pipelineCounters(getPool(), sc) });
   } catch (err) {
     console.error("[legal-land] stats:", err.message);
-    res.status(500).json({ error: "Could not load land statistics" });
+    res.status(500).json({ error: "Couldn't load land statistics" });
   }
 });
 
@@ -491,7 +491,7 @@ router.get("/project-map", requirePageRight(LAND_PAGE, "view"), pageable("lands"
     res.json({ lands, projects });
   } catch (err) {
     console.error("[legal-land] project-map:", err.message);
-    res.status(500).json({ error: "Could not load the land-project map" });
+    res.status(500).json({ error: "Couldn't load the land-project map" });
   }
 });
 
@@ -520,7 +520,7 @@ router.put("/:id/project", requirePageRight(LAND_PAGE, "edit"), async (req, res)
     res.json({ ok: true });
   } catch (err) {
     console.error("[legal-land] set project:", err.message);
-    res.status(500).json({ error: "Could not change the land's project" });
+    res.status(500).json({ error: "Couldn't change the land's project" });
   }
 });
 
@@ -549,7 +549,7 @@ router.get("/pending-queue", requirePageRight(LAND_PAGE, "view"), pageable(null,
     res.json(r.recordset);
   } catch (err) {
     console.error("[legal-land] pending-queue error:", err.message);
-    res.status(500).json({ error: "Could not load land approval queue" });
+    res.status(500).json({ error: "Couldn't load land approval queue" });
   }
 });
 
@@ -616,7 +616,7 @@ router.get("/:id/overview", requirePageRight(LAND_PAGE, "view"), async (req, res
     res.json({ land, owners: r.recordsets[1], counts: r.recordsets[2][0] });
   } catch (err) {
     console.error("[legal-land] overview:", err.message);
-    res.status(500).json({ error: "Could not load the land overview" });
+    res.status(500).json({ error: "Couldn't load the land overview" });
   }
 });
 
@@ -656,7 +656,7 @@ router.get("/:id", requirePageRight(LAND_PAGE, "view"), async (req, res) => {
     });
   } catch (err) {
     console.error("[legal-land] pipeline:", err.message);
-    res.status(500).json({ error: "Could not load the land pipeline" });
+    res.status(500).json({ error: "Couldn't load the land pipeline" });
   }
 });
 
@@ -722,7 +722,7 @@ router.post("/:id/steps/:code", requirePageRight(LAND_PAGE, "edit"), async (req,
   } catch (err) {
     try { await tx.rollback(); } catch { /* already rolled back */ }
     console.error("[legal-land] step:", err.message);
-    res.status(500).json({ error: "Could not update the step. Please try again." });
+    res.status(500).json({ error: "Couldn't update the step. Please try again." });
   }
 });
 
@@ -754,7 +754,7 @@ router.post("/:id/hold", requirePageRight(LAND_PAGE, "edit"), async (req, res) =
     res.json({ message: "Land put on hold" });
   } catch (err) {
     console.error("[legal-land] hold:", err.message);
-    res.status(500).json({ error: "Could not put the land on hold" });
+    res.status(500).json({ error: "Couldn't put the land on hold" });
   }
 });
 
@@ -778,7 +778,7 @@ router.post("/:id/resume", requirePageRight(LAND_PAGE, "edit"), async (req, res)
     res.json({ message: "Land resumed" });
   } catch (err) {
     console.error("[legal-land] resume:", err.message);
-    res.status(500).json({ error: "Could not resume the land" });
+    res.status(500).json({ error: "Couldn't resume the land" });
   }
 });
 
@@ -794,7 +794,7 @@ router.get("/:id/audit", requirePageRight(LAND_PAGE, "view"), async (req, res) =
     res.json(r.recordset);
   } catch (err) {
     console.error("[legal-land] audit:", err.message);
-    res.status(500).json({ error: "Could not load the audit trail" });
+    res.status(500).json({ error: "Couldn't load the audit trail" });
   }
 });
 
@@ -816,7 +816,7 @@ router.post("/:id/due-diligence/init", requirePageRight(LAND_PAGE, "edit"), asyn
     res.json({ message: r.recordset.length ? `${r.recordset.length} check(s) added` : "Every check is already on the list" });
   } catch (err) {
     console.error("[legal-land] dd init:", err.message);
-    res.status(500).json({ error: "Could not create the checklist" });
+    res.status(500).json({ error: "Couldn't create the checklist" });
   }
 });
 
@@ -838,7 +838,7 @@ router.get("/:id/finance", requirePageRight(LAND_PAGE, "view"), async (req, res)
     res.json({ transactions: txns.map((t) => ({ ...t, Balance: Number(t.TotalValue) - Number(t.Verified) })), expenses, registrationFees: fees[0].Fees });
   } catch (err) {
     console.error("[legal-land] finance:", err.message);
-    res.status(500).json({ error: "Could not load the financial summary" });
+    res.status(500).json({ error: "Couldn't load the financial summary" });
   }
 });
 
@@ -1053,7 +1053,7 @@ router.post("/:id/ownership/change", requirePageRight(LAND_PAGE, "edit"), async 
   } catch (err) {
     try { await tx.rollback(); } catch { /* already rolled back */ }
     console.error("[legal-land] ownership change:", err.message);
-    res.status(500).json({ error: "Could not record the ownership change. Please try again." });
+    res.status(500).json({ error: "Couldn't record the ownership change. Please try again." });
   }
 });
 
@@ -1094,7 +1094,7 @@ router.post("/:id/ownership/undo", requirePageRight(LAND_PAGE, "edit"), async (r
   } catch (err) {
     try { await tx.rollback(); } catch { /* already rolled back */ }
     console.error("[legal-land] ownership undo:", err.message);
-    res.status(500).json({ error: "Could not undo. Please try again." });
+    res.status(500).json({ error: "Couldn't undo. Please try again." });
   }
 });
 
@@ -1173,7 +1173,7 @@ router.put("/:id/ownership/change/:date", requirePageRight(LAND_PAGE, "edit"), a
   } catch (err) {
     try { await tx.rollback(); } catch { /* already rolled back */ }
     console.error("[legal-land] ownership edit:", err.message);
-    res.status(500).json({ error: "Could not update the change. Please try again." });
+    res.status(500).json({ error: "Couldn't update the change. Please try again." });
   }
 });
 
@@ -1215,7 +1215,7 @@ router.post("/:id/ownership-transfer", requirePageRight(LAND_PAGE, "edit"), asyn
   } catch (err) {
     try { await tx.rollback(); } catch { /* already rolled back */ }
     console.error("[legal-land] transfer:", err.message);
-    res.status(500).json({ error: "Could not record the transfer. Please try again." });
+    res.status(500).json({ error: "Couldn't record the transfer. Please try again." });
   }
 });
 
@@ -1235,7 +1235,7 @@ router.post("/:id/final-checks/init", requirePageRight(LAND_PAGE, "edit"), async
     res.json({ message: r.recordset.length ? `${r.recordset.length} check(s) added` : "Every check is already on the list" });
   } catch (err) {
     console.error("[legal-land] final init:", err.message);
-    res.status(500).json({ error: "Could not create the checklist" });
+    res.status(500).json({ error: "Couldn't create the checklist" });
   }
 });
 
@@ -1286,7 +1286,7 @@ router.get("/:id/register", requirePageRight(LAND_PAGE, "view"), async (req, res
     res.json({ current, snapshots: snaps.recordset.map((x) => ({ ...x, SnapshotJson: undefined, snapshot: JSON.parse(x.SnapshotJson) })) });
   } catch (err) {
     console.error("[legal-land] register:", err.message);
-    res.status(500).json({ error: "Could not load the land register" });
+    res.status(500).json({ error: "Couldn't load the land register" });
   }
 });
 
@@ -1305,7 +1305,7 @@ router.post("/:id/register/snapshot", requirePageRight(LAND_PAGE, "edit"), async
     res.status(201).json({ message: "Land register updated" });
   } catch (err) {
     console.error("[legal-land] snapshot:", err.message);
-    res.status(500).json({ error: "Could not update the land register" });
+    res.status(500).json({ error: "Couldn't update the land register" });
   }
 });
 
@@ -1406,7 +1406,7 @@ router.delete("/:id", requirePageRight(LAND_PAGE, "delete"), async (req, res) =>
     res.json({ message: `${land.LandCode} and all its records were deleted` });
   } catch (err) {
     console.error("[legal-land] delete:", err.message);
-    res.status(500).json({ error: "Could not delete the land. Nothing was changed." });
+    res.status(500).json({ error: "Couldn't delete the land. Nothing was changed." });
   }
 });
 
@@ -1426,7 +1426,7 @@ router.post("/:id/cancel", requirePageRight(LAND_PAGE, "edit"), async (req, res)
     res.json({ message: "Cancelled — every record is kept" });
   } catch (err) {
     console.error("[legal-land] cancel:", err.message);
-    res.status(500).json({ error: "Could not cancel" });
+    res.status(500).json({ error: "Couldn't cancel" });
   }
 });
 
@@ -1471,7 +1471,7 @@ router.post("/:id/purchase/from-owners", requirePageRight(LAND_PAGE, "create"), 
     res.status(201).json({ message: `Purchase ${r.recordset[0].no}: ${buyer} buys the whole land from ${owners.length} owner(s)` });
   } catch (err) {
     console.error("[legal-land] purchase from owners:", err.message);
-    res.status(500).json({ error: "Could not start the purchase" });
+    res.status(500).json({ error: "Couldn't start the purchase" });
   }
 });
 
@@ -1502,7 +1502,7 @@ router.post("/:id/approvals/from-owners", requirePageRight(LAND_PAGE, "create"),
     res.json({ message: added ? `${added} part${added > 1 ? "ies" : "y"} added — record each one's consent` : "Every owner and the buyer are already listed" });
   } catch (err) {
     console.error("[legal-land] approvals from owners:", err.message);
-    res.status(500).json({ error: "Could not add the parties" });
+    res.status(500).json({ error: "Couldn't add the parties" });
   }
 });
 
@@ -1570,7 +1570,7 @@ router.get("/:id/dossier", requirePageRight(LAND_PAGE, "view"), async (req, res)
     res.json({ land: land[0], owners, chain, records, documents, legal, transactions, deeds, mutations, steps, legalRecords, loans, payments, taxes, valuations });
   } catch (err) {
     console.error("[legal-land] dossier:", err.message);
-    res.status(500).json({ error: "Could not load the land details" });
+    res.status(500).json({ error: "Couldn't load the land details" });
   }
 });
 
@@ -1599,7 +1599,7 @@ router.post("/enquiries/:id/status", requirePageRight(ENQUIRY_PAGE, "edit"), asy
     res.json({ message: `${r.recordset[0].no}: ${status}` });
   } catch (err) {
     console.error("[legal-land] enquiry status:", err.message);
-    res.status(500).json({ error: "Could not change the status" });
+    res.status(500).json({ error: "Couldn't change the status" });
   }
 });
 
@@ -1688,7 +1688,7 @@ router.post("/enquiries/:id/convert", requirePageRight(LAND_PAGE, "create"), req
   } catch (err) {
     try { await tx.rollback(); } catch { /* already rolled back */ }
     console.error("[legal-land] convert:", err.message);
-    res.status(500).json({ error: "Could not convert the enquiry. Please try again." });
+    res.status(500).json({ error: "Couldn't convert the enquiry. Please try again." });
   }
 });
 
@@ -1758,7 +1758,7 @@ router.get("/:id/final-status", requirePageRight(LAND_PAGE, "view"), async (req,
     });
   } catch (err) {
     console.error("[legal-land] final-status:", err.message);
-    res.status(500).json({ error: "Could not load the verification status" });
+    res.status(500).json({ error: "Couldn't load the verification status" });
   }
 });
 
@@ -1792,7 +1792,7 @@ router.post("/:id/final-verify", requirePageRight(LAND_PAGE, "view"), async (req
     res.json({ message: `${l.LandCode} verified and sent to Deed Process` });
   } catch (err) {
     console.error("[legal-land] final-verify:", err.message);
-    res.status(500).json({ error: "Could not verify the land" });
+    res.status(500).json({ error: "Couldn't verify the land" });
   }
 });
 
@@ -1833,7 +1833,7 @@ router.get("/deed-process/list", requirePageRight(LAND_PAGE, "view"), pageable("
       canApprove: await canAct(req, "Approver", LAND_PAGE), canRequest: await hasAnyPageAction(req, LAND_PAGE, ["edit"]) });
   } catch (err) {
     console.error("[legal-land] deed-process list:", err.message);
-    res.status(500).json({ error: "Could not load the Deed Process list" });
+    res.status(500).json({ error: "Couldn't load the Deed Process list" });
   }
 });
 
@@ -1899,7 +1899,7 @@ router.put("/:id/deed-process", requirePageRight(LAND_PAGE, "view"), async (req,
     res.status(400).json({ error: "Nothing to change" });
   } catch (err) {
     console.error("[legal-land] deed-process save:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -1922,7 +1922,7 @@ router.post("/:id/deed-process/reverify", requirePageRight(LAND_PAGE, "view"), a
     res.json({ message: `${l.LandCode}: changes verified` });
   } catch (err) {
     console.error("[legal-land] reverify:", err.message);
-    res.status(500).json({ error: "Could not re-verify" });
+    res.status(500).json({ error: "Couldn't re-verify" });
   }
 });
 
@@ -1969,7 +1969,7 @@ router.post("/:id/deed-process/request-approval", requirePageRight(LAND_PAGE, "e
     res.json({ message: `${l.LandCode}: sent for final approval` });
   } catch (err) {
     console.error("[legal-land] request deed approval:", err.message);
-    res.status(500).json({ error: "Could not send" });
+    res.status(500).json({ error: "Couldn't send" });
   }
 });
 
@@ -2025,7 +2025,7 @@ router.post("/:id/deed-process/approve", requirePageRight(LAND_PAGE, "view"), as
     res.json({ message });
   } catch (err) {
     console.error("[legal-land] deed approve:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -2057,7 +2057,7 @@ router.get("/registry-search/lookup", requirePageRight(LAND_PAGE, "view"), async
     res.json({ land: l, records: recs, results: SEARCH_RESULTS });
   } catch (err) {
     console.error("[legal-land] registry lookup:", err.message);
-    res.status(500).json({ error: "Could not find the land" });
+    res.status(500).json({ error: "Couldn't find the land" });
   }
 });
 
@@ -2078,7 +2078,7 @@ router.get("/:id/registry-search", requirePageRight(LAND_PAGE, "view"), async (r
     res.json(r.recordset);
   } catch (err) {
     console.error("[legal-land] registry list:", err.message);
-    res.status(500).json({ error: "Could not load the searches" });
+    res.status(500).json({ error: "Couldn't load the searches" });
   }
 });
 
@@ -2124,7 +2124,7 @@ router.post("/:id/registry-search", requirePageRight(LAND_PAGE, "edit"), async (
     res.status(201).json({ message: "Search result saved" });
   } catch (err) {
     console.error("[legal-land] registry save:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -2190,7 +2190,7 @@ router.post("/:id/deed-registration", requirePageRight(LAND_PAGE, "view"), async
     res.json({ message: `${l.LandCode}: deed registered — now in Land & Projects` });
   } catch (err) {
     console.error("[legal-land] deed registration:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -2213,7 +2213,7 @@ router.put("/registry-search/:searchId", requirePageRight(LAND_PAGE, "edit"), as
     res.json({ message: "Search updated" });
   } catch (err) {
     console.error("[legal-land] registry edit:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -2229,7 +2229,7 @@ router.delete("/registry-search/:searchId", requirePageRight(LAND_PAGE, "edit"),
     res.json({ message: "Search deleted" });
   } catch (err) {
     console.error("[legal-land] registry delete:", err.message);
-    res.status(500).json({ error: "Could not delete" });
+    res.status(500).json({ error: "Couldn't delete" });
   }
 });
 
@@ -2316,7 +2316,7 @@ router.get("/post-registration/list", requirePageRight(LAND_PAGE, "view"), pagea
       statuses: POST_REG_STATUS });
   } catch (err) {
     console.error("[legal-land] post-reg list:", err.message);
-    res.status(500).json({ error: "Could not load post-registration tasks" });
+    res.status(500).json({ error: "Couldn't load post-registration tasks" });
   }
 });
 
@@ -2339,7 +2339,7 @@ router.post("/post-registration/:landId/task", requirePageRight(LAND_PAGE, "edit
     res.status(201).json({ message: `Task added: ${task}` });
   } catch (err) {
     console.error("[legal-land] post-reg add:", err.message);
-    res.status(500).json({ error: "Could not add the task" });
+    res.status(500).json({ error: "Couldn't add the task" });
   }
 });
 
@@ -2368,7 +2368,7 @@ router.put("/post-registration/task/:taskId", requirePageRight(LAND_PAGE, "edit"
     res.json({ message: `${t.Task}: ${b.status}` });
   } catch (err) {
     console.error("[legal-land] post-reg task:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -2421,7 +2421,7 @@ router.get("/clearance/list", requirePageRight(LAND_PAGE, "view"), pageable("lan
       clearances: Object.keys(CLEARANCE_KINDS).map((k) => ({ Kind: k, Label: CLEARANCE_KINDS[k], Status: "Not Applied", LandId: l.LandId, ...rows.find((c) => c.LandId === l.LandId && c.Kind === k) })) })) });
   } catch (err) {
     console.error("[legal-land] clearance list:", err.message);
-    res.status(500).json({ error: "Could not load LA / ULC clearance" });
+    res.status(500).json({ error: "Couldn't load LA / ULC clearance" });
   }
 });
 
@@ -2435,7 +2435,7 @@ router.get("/:id/clearance", requirePageRight(LAND_PAGE, "view"), async (req, re
     res.json({ items: await clearanceRows(pool, landId), statuses: CLEARANCE_STATUS });
   } catch (err) {
     console.error("[legal-land] clearance get:", err.message);
-    res.status(500).json({ error: "Could not load LA / ULC clearance" });
+    res.status(500).json({ error: "Couldn't load LA / ULC clearance" });
   }
 });
 
@@ -2534,7 +2534,7 @@ router.post("/:id/clearance/:kind", requirePageRight(LAND_PAGE, "edit"), async (
   } catch (err) {
     if (err.number === 50001) return res.status(404).json({ error: "Land not found" });
     console.error("[legal-land] clearance save:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 

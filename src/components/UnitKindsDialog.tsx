@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { SheetMark } from "@/components/sheet/Sheet";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 // Unit kinds — Flat, Villa, Shop, Office… — managed from Unit Master. Each kind
 // is land (outside GST), commercial (commercial GST rule) or neither
@@ -31,7 +31,7 @@ export function UnitKindsDialog({ open, onOpenChange, canCreate, canEdit }: {
     queryKey: ["unit-kinds", "manage"],
     queryFn: async () => {
       const r = await fetchWithAuth(`${API}/manage`);
-      if (!r.ok) throw new Error("Failed to load unit kinds");
+      if (!r.ok) throw await failure(r, "Couldn't load the unit kinds.");
       return r.json();
     },
     enabled: open,
@@ -51,7 +51,7 @@ export function UnitKindsDialog({ open, onOpenChange, canCreate, canEdit }: {
         body: JSON.stringify({ ...draft, SortOrder: Number(draft.SortOrder), BuiltOn: draft.BuiltOn || null }),
       });
       const body = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(body.error || "Could not save the unit kind");
+      if (!r.ok) throw new Error(body.error || "Couldn't save the unit kind");
       toast.success("Unit kind saved");
       edit();
       // Every place that lists kinds picks the change up.

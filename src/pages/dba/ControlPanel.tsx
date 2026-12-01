@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { DbaShell } from "@/components/dba/DbaShell";
@@ -145,7 +145,7 @@ export default function ControlPanel() {
     queryKey: ["dba-control-panel"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/dba/control-panel");
-      if (!res.ok) throw new Error("Failed to load tenants");
+      if (!res.ok) throw await failure(res, "Couldn't load the tenants.");
       return res.json().catch(() => ({}));
     },
   });
@@ -163,7 +163,7 @@ export default function ControlPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error("Update failed");
+      if (!res.ok) throw await failure(res, "Update failed");
       return res.json().catch(() => ({}));
     },
     onSuccess: () =>
@@ -224,7 +224,7 @@ export default function ControlPanel() {
 
   const handleGrant = () => {
     if (!grantForm.tenantId) {
-      toast.error("Please select a tenant");
+      toast.warning("Please select a tenant");
       return;
     }
     const tenant = {
@@ -233,7 +233,7 @@ export default function ControlPanel() {
         grantForm.tenantId,
     };
     if (!grantForm.isTrial && !grantForm.paidAmount) {
-      toast.error("Please enter the amount paid");
+      toast.warning("Please enter the amount paid");
       return;
     }
 
@@ -290,7 +290,7 @@ export default function ControlPanel() {
           setRevokeTarget(null);
           toast.success(`Access suspended for ${access.name}`);
         },
-        onError: () => toast.error("Failed to suspend access"),
+        onError: () => toast.error("Couldn't suspend the access."),
       },
     );
   };
@@ -300,7 +300,7 @@ export default function ControlPanel() {
       { tenant_id: access.tenant_id, body: { status: "active" } },
       {
         onSuccess: () => toast.success(`Access reactivated for ${access.name}`),
-        onError: () => toast.error("Failed to reactivate access"),
+        onError: () => toast.error("Couldn't reactivate the access."),
       },
     );
   };

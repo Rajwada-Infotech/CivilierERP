@@ -44,7 +44,7 @@ function TaskRow({ t, statuses, canEdit, onSaved }: { t: PostRegTask; statuses: 
   };
   const save = async () => {
     setBusy(true);
-    try { toast.success((await updatePostRegTask(t.TaskId, { ...f, assignedUserId: f.assignedUserId ? Number(f.assignedUserId) : null })).message); onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); } finally { setBusy(false); }
+    try { toast.success((await updatePostRegTask(t.TaskId, { ...f, assignedUserId: f.assignedUserId ? Number(f.assignedUserId) : null })).message); onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
   };
   return (
     <tr className={`border-t border-border/60 align-top ${dueRow(t.DueDate, t.Status === "Completed" || t.Status === "Rejected")}`}>

@@ -22,7 +22,7 @@ export const fmtMoney = (n: number | null | undefined) => (n != null ? `₹${Num
 export async function fetchOptions<T>(url: string): Promise<T[]> {
   const res = await fetchWithAuth(url);
   const data = await res.json().catch(() => []);
-  if (!res.ok) throw new Error((data as any)?.error || `Could not load (${res.status}).`);
+  if (!res.ok) throw new Error((data as any)?.error || `Couldn't load (${res.status}).`);
   return Array.isArray(data) ? data : [];
 }
 
@@ -120,7 +120,7 @@ export function PlaceHoldDialog({ entityType, entityId, label, projectId, canPla
   const { data: customers = [], isLoading } = useMatrixCustomers(projectId);
 
   const place = async () => {
-    if (!applicationId) return void toast.error("Select a customer.");
+    if (!applicationId) return void toast.warning("Select a customer.");
     setSaving(true);
     try {
       await holdCall(HOLDS_API, "POST", { EntityType: entityType, EntityId: entityId, ApplicationId: parseInt(applicationId, 10), Reason: reason || null });
@@ -198,7 +198,7 @@ export function ModernPlaceHoldDialog({ entityType, entityId, label, subtitle, p
   const { data: customers = [], isLoading } = useMatrixCustomers(projectId);
 
   const place = async () => {
-    if (!applicationId) return void toast.error("Select a customer.");
+    if (!applicationId) return void toast.warning("Select a customer.");
     setSaving(true);
     try {
       await holdCall(HOLDS_API, "POST", { EntityType: entityType, EntityId: entityId, ApplicationId: parseInt(applicationId, 10), Reason: reason || null });

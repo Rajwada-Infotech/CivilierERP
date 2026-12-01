@@ -79,7 +79,7 @@ export function useTypeOfDoc() {
       toast.success("Document type created");
       closeDrawer();
     },
-    onError: (err: any) => toast.error(err.message || "Failed to create"),
+    onError: (err: any) => toast.error(err.message || "Couldn't create."),
   });
 
   const updateMutation = useMutation({
@@ -90,7 +90,7 @@ export function useTypeOfDoc() {
       toast.success("Document type updated");
       closeDrawer();
     },
-    onError: (err: any) => toast.error(err.message || "Failed to update"),
+    onError: (err: any) => toast.error(err.message || "Couldn't update the document type."),
   });
 
   const deleteMutation = useMutation({
@@ -100,7 +100,7 @@ export function useTypeOfDoc() {
       setDeleteId(null);
       toast.success("Document type deactivated");
     },
-    onError: () => toast.error("Failed to deactivate"),
+    onError: () => toast.error("Couldn't deactivate."),
   });
 
   // ── Helpers ───────────────────────────────────────────────────────────────
@@ -119,7 +119,7 @@ export function useTypeOfDoc() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.Prefix || !form.Description || !form.EntryTypeId) {
-      toast.error("Entry Type, Prefix and Description are required");
+      toast.warning("Entry Type, Prefix and Description are required");
       return;
     }
 

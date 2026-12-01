@@ -6,7 +6,7 @@ import { translateError } from "@/lib/translateError";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Plus, Trash2, ChevronDown, ChevronRight, Play, ToggleLeft, ToggleRight, Shuffle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
@@ -17,7 +17,7 @@ const API = "/api/sa/distribution-rules";
 
 async function fetchRules(): Promise<any[]> {
   const r = await fetchWithAuth(API);
-  if (!r.ok) throw new Error("Failed to fetch rules");
+  if (!r.ok) throw await failure(r, "Couldn't load the rules.");
   return r.json().catch(() => ({}));
 }
 async function fetchUserOptions(): Promise<{ value: string; label: string; role: string }[]> {
@@ -108,9 +108,9 @@ const SaDistributionRules: React.FC = () => {
     setMembers((m) => m.map((item, idx) => idx === i ? { ...item, [field]: val } : item));
 
   const handleSave = async () => {
-    if (!form.Method) return toast.error("Select a method");
+    if (!form.Method) return toast.warning("Select a method");
     const validMembers = members.filter((m) => m.UserId);
-    if (!validMembers.length) return toast.error("Add at least one member");
+    if (!validMembers.length) return toast.warning("Add at least one member");
     setSaving(true);
     try {
       const r = await fetchWithAuth(API, {

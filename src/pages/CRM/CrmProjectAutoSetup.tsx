@@ -5,7 +5,7 @@ import { invalidateRoomData } from "@/lib/roomQueries";
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import { translateError } from "@/lib/translateError";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { ArrowRight, Building2, Car, ChevronDown, ChevronRight, ExternalLink, Grid3X3, Pencil, Plus, RefreshCw, X } from "lucide-react";
 import { useUrlParam } from "@/hooks/useUrlParam";
 import { usePageRights } from "@/hooks/usePageRights";
@@ -141,7 +141,7 @@ const CrmProjectAutoSetup: React.FC = () => {
     queryKey: ["plot-summary", projectId],
     queryFn: async () => {
       const r = await fetchWithAuth(`${API}/projects/${projectId}/plot-summary`);
-      if (!r.ok) throw new Error("Could not load plot summary");
+      if (!r.ok) throw await failure(r, "Couldn't load plot summary");
       return r.json();
     },
     enabled: !!projectId && hasPlots,
@@ -174,8 +174,8 @@ const CrmProjectAutoSetup: React.FC = () => {
   });
 
   const handleSaveBlocks = async () => {
-    if (!projectId) { toast.error("Select a project"); return; }
-    if (blockNames.some((n) => !n.trim())) { toast.error("Every block name is required"); return; }
+    if (!projectId) { toast.warning("Select a project"); return; }
+    if (blockNames.some((n) => !n.trim())) { toast.warning("Every block name is required"); return; }
     // The server's case-insensitive uniqueness rule, checked first: against this project's blocks and this batch.
     const dupeIdx = blockNames.findIndex((n, i) => isDuplicateBlockName(n, i, blockNames, existingBlockNamesLower));
     if (dupeIdx !== -1) { toast.error(`Block "${blockNames[dupeIdx].trim()}" already exists — choose a different name.`); return; }
@@ -187,7 +187,7 @@ const CrmProjectAutoSetup: React.FC = () => {
         body: JSON.stringify({ ProjectId: parseInt(projectId), Names: blockNames }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not save blocks");
+      if (!res.ok) throw new Error(data.error || "Couldn't save blocks");
       toast.success(`${data.blocks.length} block(s) created`);
       setBlockNames(generateNames(Math.max(1, Math.min(100, parseInt(blockCount, 10) || 1)), namingScheme));
       setShowAddBlockForm(false);
@@ -205,7 +205,7 @@ const CrmProjectAutoSetup: React.FC = () => {
     const payload = towerBlocks
       .map((b) => ({ BlockId: b.Id, FloorCount: parseInt(floorCounts[b.Id] || "", 10) }))
       .filter((p) => Number.isFinite(p.FloorCount) && p.FloorCount >= 1);
-    if (!payload.length) { toast.error("Enter a floor count for at least one block"); return false; }
+    if (!payload.length) { toast.warning("Enter a floor count for at least one block"); return false; }
     setSavingFloors(true);
     try {
       const res = await fetchWithAuth(`${API}/floors`, {
@@ -214,7 +214,7 @@ const CrmProjectAutoSetup: React.FC = () => {
         body: JSON.stringify({ ProjectId: parseInt(projectId), Blocks: payload }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not save floors");
+      if (!res.ok) throw new Error(data.error || "Couldn't save floors");
       toast.success("Floors generated");
       changed();
       return true;
@@ -238,7 +238,7 @@ const CrmProjectAutoSetup: React.FC = () => {
         body: JSON.stringify({ BlockName: name }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not rename block");
+      if (!res.ok) throw new Error(data.error || "Couldn't rename block");
       toast.success("Block renamed");
       changed();
     } catch (e: any) {
@@ -254,7 +254,7 @@ const CrmProjectAutoSetup: React.FC = () => {
     try {
       const res = await fetchWithAuth(`${API}/blocks/${b.Id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not delete block");
+      if (!res.ok) throw new Error(data.error || "Couldn't delete block");
       toast.success(data.message || "Block deleted");
       changed();
     } catch (e: any) {
@@ -267,7 +267,7 @@ const CrmProjectAutoSetup: React.FC = () => {
     try {
       const res = await fetchWithAuth(`${API}/floors/${f.Id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not delete floor");
+      if (!res.ok) throw new Error(data.error || "Couldn't delete floor");
       toast.success(data.message || "Floor deleted");
       changed();
     } catch (e: any) {
@@ -284,7 +284,7 @@ const CrmProjectAutoSetup: React.FC = () => {
         body: JSON.stringify({ ProjectId: parseInt(projectId) }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not generate units");
+      if (!res.ok) throw new Error(data.error || "Couldn't generate units");
       if (data.createdCount === 0) {
         toast.info("No eligible floors to generate — set a unit count on at least one floor first");
       } else {

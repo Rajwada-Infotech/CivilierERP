@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/sale-orders";
 
@@ -76,13 +76,13 @@ export const getSaleOrders = async (params?: {
   if (params?.page) qs.set("page", String(params.page));
   if (params?.limit) qs.set("limit", String(params.limit));
   const res = await fetchWithAuth(`${BASE}?${qs}`);
-  if (!res.ok) throw new Error(`Failed to fetch sale orders: ${res.status}`);
+  if (!res.ok) throw await failure(res, `Failed to fetch sale orders: ${res.status}`);
   return res.json().catch(() => ({}));
 };
 
 export const getSaleOrderById = async (id: number): Promise<SaleOrder> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) throw new Error(`Failed to fetch sale order: ${res.status}`);
+  if (!res.ok) throw await failure(res, `Failed to fetch sale order: ${res.status}`);
   return res.json().catch(() => ({}));
 };
 
