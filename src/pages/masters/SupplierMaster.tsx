@@ -15,6 +15,11 @@ import {
   MultiSelectDropdown,
   type MultiSelectOption,
 } from "@/components/ui/MultiSelectDropdown";
+import {
+  LinkedTagsCell,
+  LinkedTagsPanel,
+} from "@/components/ui/LinkedTagsCell";
+import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { usePageRights } from "@/hooks/usePageRights";
 import { useDraftForm, preventEnterSubmit } from "@/hooks/useDraftForm";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -412,31 +417,19 @@ function buildSupplierColumns(
     {
       id: "suppliedItems",
       header: "Supplied Items",
+      size: 195,
       enableSorting: false,
       cell: ({ row }) => {
         const items = row.original.SuppliedItems ?? [];
-        if (items.length === 0) {
-          return <span className="text-xs text-muted-foreground/50">—</span>;
-        }
-        const visible = items.slice(0, 3);
-        const remaining = items.length - visible.length;
-        const allNames = items.map((i) => i.ItemName).join(", ");
         return (
-          <div className="flex flex-wrap items-center gap-1 max-w-[260px]" title={allNames}>
-            {visible.map((item) => (
-              <span
-                key={item.ItemId}
-                className="inline-flex items-center px-1.5 py-0.5 text-[0.6875rem] border border-foreground/30 bg-muted/40 text-foreground truncate max-w-[140px]"
-              >
-                {item.ItemName}
-              </span>
-            ))}
-            {remaining > 0 && (
-              <span className="font-heading text-[0.625rem] font-semibold uppercase tracking-[0.06em] text-muted-foreground px-1">
-                +{remaining} more
-              </span>
-            )}
-          </div>
+          <LinkedTagsCell
+            noun="item"
+            items={items.map((item) => ({
+              id: item.ItemId,
+              label: item.ItemName,
+              hint: [item.ItemCode, item.UOM].filter(Boolean).join(" · ") || null,
+            }))}
+          />
         );
       },
     },
@@ -548,6 +541,7 @@ const SupplierMaster: React.FC = () => {
   const [search, setSearch] = useState("");
   const [filterCategory, setFilterCategory] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
+  const [filterItemId, setFilterItemId] = useState("");
   const [sortField] = useState<
     "LHeadName" | "LHeadContactPerson" | "LHeadPhone"
   >("LHeadName");
@@ -1108,7 +1102,12 @@ const SupplierMaster: React.FC = () => {
       const matchStatus =
         !filterStatus ||
         (filterStatus === "active" ? s.LHeadStatus : !s.LHeadStatus);
-      return matchSearch && matchCat && matchStatus;
+      const matchItem =
+        !filterItemId ||
+        (s.SuppliedItems ?? []).some(
+          (i) => i.ItemId.toLowerCase() === filterItemId.toLowerCase(),
+        );
+      return matchSearch && matchCat && matchStatus && matchItem;
     });
 
     return [...list].sort((a, b) => {
@@ -1126,7 +1125,7 @@ const SupplierMaster: React.FC = () => {
             : b.LHeadPhone) ?? "";
       return sortAsc ? naturalCompare(av, bv) : naturalCompare(bv, av);
     });
-  }, [suppliers, search, filterCategory, filterStatus, sortField, sortAsc]);
+  }, [suppliers, search, filterCategory, filterStatus, filterItemId, sortField, sortAsc]);
 
   // ── Shared field class ─────────────────────────────────────────────────────
   const inputCls =
@@ -1833,7 +1832,7 @@ const SupplierMaster: React.FC = () => {
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name, phone, GST…"
+                placeholder="Search name, phone, GST, items…"
                 className="w-full sm:w-56 h-9 text-sm border border-foreground/40 focus:border-foreground pl-9 pr-3 bg-card text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
               />
             </div>
@@ -1857,24 +1856,45 @@ const SupplierMaster: React.FC = () => {
               placeholder="All Status"
             />
 
-            {(search || filterCategory || filterStatus) && (
+            <div className="w-full sm:w-52">
+              <SearchableNativeSelect
+                value={filterItemId}
+                onChange={(e) => setFilterItemId(e.target.value)}
+                className="w-full h-9 px-2.5 text-xs bg-card border border-foreground/40 text-foreground focus:border-foreground focus:outline-none"
+              >
+                <option value="">All Supplied Items</option>
+                {itemOptions.map((item) => (
+                  <option key={item.id} value={String(item.id)}>
+                    {item.label}
+                  </option>
+                ))}
+              </SearchableNativeSelect>
+            </div>
+
+            {(search || filterCategory || filterStatus || filterItemId) && (
               <button
                 onClick={() => {
                   setSearch("");
                   setFilterCategory("");
                   setFilterStatus("");
+                  setFilterItemId("");
                 }}
                 className={`${KEY} h-9 px-3 border border-foreground/40 text-muted-foreground hover:text-foreground hover:border-foreground`}
               >
                 <X size={11} /> Clear
               </button>
             )}
+            <span className={`${LBL} tabular-nums ml-auto`}>
+              {search || filterCategory || filterStatus || filterItemId
+                ? `${filtered.length} of ${suppliers.length} vendors`
+                : `${suppliers.length} vendors`}
+            </span>
           </div>
 
           {/* Table */}
           <div className="[&_th:last-child]:text-left [&_td:last-child]:text-left">
             <DataTable
-              key={`${search}|${filterCategory}|${filterStatus}`}
+              key={`${search}|${filterCategory}|${filterStatus}|${filterItemId}`}
               data={filtered}
               columns={columns}
               loading={isLoading}
@@ -2013,24 +2033,21 @@ const SupplierMaster: React.FC = () => {
                 </div>
               ))}
               <div>
-                <p className={`${LBL} mb-1.5`}>Supplied Items</p>
-                {viewRecord.SuppliedItems && viewRecord.SuppliedItems.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {viewRecord.SuppliedItems.map((item) => (
-                      <span
-                        key={item.ItemId}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 text-xs border border-foreground/40 bg-muted/40 text-foreground"
-                      >
-                        <span>{item.ItemName}</span>
-                        {item.UOM && (
-                          <span className="text-[0.625rem] text-muted-foreground">({item.UOM})</span>
-                        )}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">—</p>
-                )}
+                <p className={`${LBL} mb-1.5`}>
+                  Supplied Items
+                  {viewRecord.SuppliedItems && viewRecord.SuppliedItems.length > 0
+                    ? ` (${viewRecord.SuppliedItems.length})`
+                    : ""}
+                </p>
+                <LinkedTagsPanel
+                  key={viewRecord.LHeadId}
+                  noun="item"
+                  items={(viewRecord.SuppliedItems ?? []).map((item) => ({
+                    id: item.ItemId,
+                    label: item.ItemName,
+                    hint: [item.ItemCode, item.UOM].filter(Boolean).join(" · ") || null,
+                  }))}
+                />
               </div>
               <div>
                 <p className={`${LBL} mb-1.5`}>Status</p>

@@ -1,5 +1,6 @@
 import { Printer } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { LinkedTagsPanel } from "@/components/ui/LinkedTagsCell";
 import { Item } from "./config";
 import type { ItemMasterState } from "./useItemMaster";
 
@@ -13,8 +14,8 @@ export function IMViewDialog({ m }: { m: ItemMasterState }) {
         open={!!viewRow}
         onOpenChange={(open) => !open && setViewRow(null)}
       >
-        <DialogContent className="sheet-frame max-w-lg" style={{ margin: 0 }}>
-          <DialogHeader>
+        <DialogContent className="sheet-frame max-w-xl max-h-[85vh] flex flex-col overflow-hidden" style={{ margin: 0 }}>
+          <DialogHeader className="shrink-0">
             <DialogTitle className="font-heading text-base">
               Item Details
             </DialogTitle>
@@ -34,8 +35,9 @@ export function IMViewDialog({ m }: { m: ItemMasterState }) {
                   ? `${uomRaw.UOMName} (${uomRaw.Symbol})`
                   : uomRaw.UOMName
                 : viewRow.uomCode;
+              const suppliedBy = viewRow.suppliedBy ?? [];
               return (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 pt-1">
+                <div className="overflow-y-auto thin-scroll flex-1 pr-1 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 pt-1">
                   {[
                     { label: "Item Name", value: viewRow.itemName },
                     {
@@ -75,33 +77,26 @@ export function IMViewDialog({ m }: { m: ItemMasterState }) {
                     </div>
                   ))}
                   <div className="sm:col-span-2">
-                    <p className="text-[0.625rem] uppercase tracking-[0.12em] font-heading text-muted-foreground mb-1">
-                      Suppliers
+                    <p className="text-[0.625rem] uppercase tracking-[0.12em] font-heading text-muted-foreground mb-1.5">
+                      Suppliers{suppliedBy.length > 0 ? ` (${suppliedBy.length})` : ""}
                     </p>
-                    {viewRow.suppliedBy && viewRow.suppliedBy.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {viewRow.suppliedBy.map((s) => (
-                          <span
-                            key={s.LHeadId}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 text-xs border border-foreground/40 bg-muted/40 text-foreground"
-                          >
-                            <span>{s.LHeadName}</span>
-                            {String(s.LHeadId) === viewRow.defaultSupplierId && (
-                              <span className="text-[0.625rem] text-muted-foreground">
-                                (Default)
-                              </span>
-                            )}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">—</p>
-                    )}
+                    <LinkedTagsPanel
+                      key={viewRow._id}
+                      noun="supplier"
+                      items={suppliedBy.map((s) => ({
+                        id: s.LHeadId,
+                        label: s.LHeadName,
+                        badge:
+                          String(s.LHeadId) === viewRow.defaultSupplierId
+                            ? "Default"
+                            : null,
+                      }))}
+                    />
                   </div>
                 </div>
               );
             })()}
-          <div className="flex justify-end gap-2 pt-2 border-t border-foreground/30 mt-2">
+          <div className="shrink-0 flex justify-end gap-2 pt-2 border-t border-foreground/30 mt-2">
             {viewRow && (
               <button
                 onClick={() => handleItemPrint(viewRow)}
