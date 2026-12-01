@@ -84,7 +84,8 @@ export function printBoq(record: BoqRecord) {
   .topbar { position: absolute; top: 0; left: 64mm; right: 0; height: 40mm; background: #fff7ea; overflow: hidden; }
   .topbar::before { content: ""; position: absolute; top: 0; left: 6mm; width: 22mm; height: 100%; background: #34373a; transform: skewX(-32deg); transform-origin: top left; }
   .topbar::after { content: ""; position: absolute; top: 0; left: 34mm; right: 0; height: 15mm; background: #f26a21; }
-  .topbar h1 { position: absolute; z-index: 3; top: 4.5mm; right: 10mm; color: #fff; font-size: 25px; font-weight: 900; letter-spacing: 5px; text-transform: uppercase; }
+  .topbar h1 { position: absolute; z-index: 3; top: 2.2mm; right: 10mm; margin: 0; color: #fff; font-size: 23px; line-height: 1.1; font-weight: 900; letter-spacing: 5px; text-transform: uppercase; text-align: right; }
+  .topbar h1 small { display: block; margin-top: 1mm; font-size: 10px; font-weight: 700; letter-spacing: 3px; }
   .topbar .status { position: absolute; z-index: 3; top: 20mm; right: 10mm; font-size: 9px; letter-spacing: 1px; text-transform: uppercase; color: #9a4a12; font-weight: 800; }
   /* Content column */
   .main { margin-left: 64mm; padding: 0 10mm 0 9mm; }
@@ -124,6 +125,8 @@ export function printBoq(record: BoqRecord) {
     <p><span>BOQ No</span>${e(docNo)}</p>
     ${record.DocNo && record.DocNo !== record.BoqNo ? `<p><span>Doc No</span>${e(record.DocNo)}</p>` : ""}
     <p><span>Date</span>${e(fmtDate(record.BoqDate))}</p>
+    ${record.BlockName ? `<p><span>Block</span>${e(record.BlockName)}</p>` : ""}
+    ${record.FloorNo ? `<p><span>Floor</span>${e(record.FloorNo)}</p>` : ""}
     <p><span>Created by</span>${e(record.CreatedBy)}</p>
     <h5>Summary</h5>
     <p><span>Items</span>${fmt(itemTotal)}</p>
@@ -131,7 +134,7 @@ export function printBoq(record: BoqRecord) {
     <p class="big"><span>Total</span>${fmt(grand)}</p>
   </aside>
   <div class="brand">${logoSrc ? `<img class="logo" src="${escapeHtml(logoSrc)}" alt="" />` : `<div class="mark"></div>`}<div class="name">${e(project)}</div><div class="tag">${escapeHtml(company)}</div></div>
-  <div class="topbar"><h1>Bills of Quantities</h1><div class="status">${e(printStatusLabel(record.Status) || "Draft")}</div></div>
+  <div class="topbar"><h1>Bills of Quantities<small>(Estimation)</small></h1><div class="status">${e(printStatusLabel(record.Status) || "Draft")}</div></div>
 
   <div class="main">
     <div class="first-gap"></div>
