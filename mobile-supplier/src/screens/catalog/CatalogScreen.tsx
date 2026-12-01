@@ -106,7 +106,7 @@ export default function CatalogScreen() {
       queryClient.invalidateQueries({ queryKey: ["supplier-catalog"] });
       setDirty(new Set());
     },
-    onError: (err: any) => Alert.alert("Save failed", err?.message ?? "Couldn't save the catalog."),
+    onError: (err: any) => Alert.alert("Couldn't save", err?.message ?? "Couldn't save the catalog."),
   });
 
   const onRefresh = async () => {

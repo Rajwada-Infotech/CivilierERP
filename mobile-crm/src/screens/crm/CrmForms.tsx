@@ -1041,7 +1041,7 @@ export function AfsStartScreen() {
   const [saving, setSaving] = useState(false);
   const bk = list.find((x) => String(x.Id) === bookingId);
   const start = async () => {
-    if (!bookingId) { toast.error("Booking is required"); return; }
+    if (!bookingId) { toast.error("Select the booking."); return; }
     setSaving(true);
     try {
       const d = await crmSend<Row>(base, "POST", qp ? { BookingId: parseInt(bookingId), StampDuty: fees.StampDuty || undefined, RegistrationFee: fees.RegistrationFee || undefined } : { BookingId: parseInt(bookingId) });
@@ -1281,7 +1281,7 @@ export function ParkingAllotmentScreen() {
     finally { setPaying(false); }
   };
   const release = async () => {
-    if (!reason.trim()) { toast.error("A reason is required"); return; }
+    if (!reason.trim()) { toast.error("Enter the reason."); return; }
     if (confirm.toUpperCase() !== "RELEASE") { toast.error("Type RELEASE to confirm"); return; }
     setBusy(true);
     try {
@@ -1774,7 +1774,7 @@ export function BookingChargesScreen() {
             <View style={{ flexDirection: "row", gap: 8 }}>
               <ActionKey outline label="Cancel" onPress={() => setReasonFor(null)} />
               <ActionKey label="Confirm" onPress={() => {
-                if (!reasonText.trim()) { toast.error("A reason is required"); return; }
+                if (!reasonText.trim()) { toast.error("Enter the reason."); return; }
                 const r = reasonFor; setReasonFor(null); void r?.go(reasonText);
               }} />
             </View>
@@ -2065,7 +2065,7 @@ export function ApplicationFormScreen() {
   const [co, setCo] = useState<Row | null>(null); // the co-applicant being added (Id "new") or edited
   const saveCo = () => {
     if (!co) return;
-    if (!String(co.Name ?? "").trim()) return toast.error("Name is required");
+    if (!String(co.Name ?? "").trim()) return toast.error("Enter the name.");
     const isNew = co.Id === "new";
     const { Id, ...body } = co;
     stepRun(() => crmSend(isNew ? `/api/crm/co-applicants/application/${editId}` : `/api/crm/co-applicants/${Id}`, isNew ? "POST" : "PUT", body),
@@ -2136,7 +2136,7 @@ export function ApplicationFormScreen() {
     }), (d) => `Booking ${d?.BookingNo ?? ""} created — payment milestones auto-generated`).then(() => { afterApp(); nav.goBack(); });
   };
   const addExtra = () => {
-    if (!extraDesc.trim()) return toast.error("Description is required");
+    if (!extraDesc.trim()) return toast.error("Enter the description.");
     const amt = parseFloat(extraAmt);
     if (!Number.isFinite(amt) || amt <= 0) return toast.error("Enter a valid amount");
     stepRun(() => crmSend<Row>(`/api/crm/extra-charges/application/${editId}`, "POST", { Description: extraDesc.trim(), Amount: amt }), (r) => `${extraDesc.trim()} added — ${money(r?.TotalAmount)}`)

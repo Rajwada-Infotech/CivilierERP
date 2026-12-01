@@ -367,10 +367,10 @@ export function PurchaseOrderFormModal({
   }, [visible, editingId, qtPrefill, companies, projects, uoms, suppliers]);
 
   const validate = (): string | null => {
-    if (!form.companyId) return "Company is required.";
-    if (!form.projectId) return "Project is required.";
-    if (!form.supplierId) return "Supplier is required.";
-    if (!form.costCenterId) return "Cost Center is required.";
+    if (!form.companyId) return "Select the company.";
+    if (!form.projectId) return "Select the project.";
+    if (!form.supplierId) return "Select the supplier.";
+    if (!form.costCenterId) return "Enter the cost center.";
     if (lineItems.every((li) => !li.itemName && !li.quantity)) return "Add at least one line item.";
     const overCap = lineItems.find((li) => li.mrItemId != null && li.mrPendingQty != null && li.quantity - li.mrPendingQty > 0.0001);
     if (overCap) return `"${overCap.itemName}" exceeds the pending Material Request quantity (max ${overCap.mrPendingQty}).`;

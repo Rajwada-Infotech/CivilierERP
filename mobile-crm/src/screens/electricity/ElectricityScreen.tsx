@@ -360,8 +360,8 @@ function MeterFormSheet({ meter, providers, onClose, onDone }: { meter: MeterRow
 
   const save = async () => {
     if (!isEdit && !f.bookingId) return toast.error("Select a customer/booking");
-    if (!String(f.meterNumber ?? "").trim()) return toast.error("Meter Number is required");
-    if (!f.providerId) return toast.error("Electricity Provider is required");
+    if (!String(f.meterNumber ?? "").trim()) return toast.error("Enter the meter number.");
+    if (!f.providerId) return toast.error("Select the electricity provider.");
     setSaving(true);
     try {
       const common = { meterBoxNumber: f.meterBoxNumber || undefined, providerId: Number(f.providerId), connectionType: f.connectionType || undefined,
@@ -760,7 +760,7 @@ function CancelBillSheet({ bill, onClose, onDone }: { bill: ElectricityBillRow; 
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
-    if (!reason.trim()) { toast.error("A reason is required."); return; }
+    if (!reason.trim()) { toast.error("Enter the reason."); return; }
     setSaving(true);
     try {
       await cancelBill(bill.Id, reason.trim());

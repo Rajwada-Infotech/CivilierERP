@@ -129,11 +129,11 @@ export function WorkDoneForm({
     };
     showProblems(Object.keys(e).map((k) => say[k]), "work done entry");
     if (!Object.keys(e).length && form.PeriodFrom && form.PeriodTo && form.PeriodTo < form.PeriodFrom) {
-      toast.error("The period ends before it starts.");
+      toast.warning("The period's end date is before its start date — fix one of the dates.");
       return false;
     }
     if (!Object.keys(e).length && certified < 0) {
-      toast.error("Deductions are more than the gross amount.");
+      toast.warning("Deductions can't be more than the gross amount — lower the deductions.");
       return false;
     }
     return Object.keys(e).length === 0;

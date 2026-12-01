@@ -1117,7 +1117,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
       // The web's unit edit (autoSetup/UnitTree.tsx): name, floor, type, the areas and rate; it sends the unit's own
       // project, block, status, kind and plans with them; units are made by Auto Project Setup (no New here).
       pages: ["followup-unit-master"], path: "/api/unit-master", noun: "unit", noAdd: true,
-      check: (v) => (!String(v.UnitName ?? "").trim() ? "Unit name is required" : null),
+      check: (v) => (!String(v.UnitName ?? "").trim() ? "Enter the unit name." : null),
       extra: (r) => ({ ProjectId: r.ProjectId, BlockId: r.BlockId, IsActive: r.IsActive !== false, UnitKind: r.UnitKind || undefined,
         PaymentPlanIds: r.PaymentPlanIds ? String(r.PaymentPlanIds).split(",").map((x) => parseInt(x, 10)).filter(Number.isFinite) : [] }),
       saved: (d) => `${d?.message || "Unit updated"}${d?.roomSync?.added ? ` — ${d.roomSync.added} room(s) added from the ${d.roomSync.layout} layout` : ""}${d?.roomSync?.deactivated ? `, ${d.roomSync.deactivated} old room(s) deactivated` : ""}`,

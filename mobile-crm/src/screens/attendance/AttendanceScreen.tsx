@@ -619,8 +619,8 @@ function PersonnelFormSheet({
   const shiftOptions: PickerOption[] = shifts.map((s) => ({ key: String(s.Id), label: s.Name }));
 
   const handleSave = async () => {
-    if (!isEdit && !securityCode.trim()) { toast.error("Security ID is required."); return; }
-    if (!name.trim()) { toast.error("Name is required."); return; }
+    if (!isEdit && !securityCode.trim()) { toast.error("Enter the security ID."); return; }
+    if (!name.trim()) { toast.error("Enter the name."); return; }
     setSaving(true);
     try {
       if (isEdit) {

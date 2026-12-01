@@ -137,10 +137,10 @@ export function MaterialRequestFormModal({
   const removeCartRow = (idx: number) => setCart((p) => (p.length > 1 ? p.filter((_, i) => i !== idx) : p));
 
   const validate = (): string | null => {
-    if (!form.companyId) return "Company is required.";
-    if (!form.projectId) return "Project is required.";
-    if (!form.requestDate) return "Request date is required.";
-    if (!form.reason.trim()) return "Reason is required.";
+    if (!form.companyId) return "Select the company.";
+    if (!form.projectId) return "Select the project.";
+    if (!form.requestDate) return "Pick the request date.";
+    if (!form.reason.trim()) return "Enter the reason.";
     if (cart.length === 0 || cart.some((ci) => !ci.itemId || !ci.uomCode || !ci.quantity || Number(ci.quantity) <= 0)) {
       return "Each item needs an item, UOM, and a valid quantity.";
     }

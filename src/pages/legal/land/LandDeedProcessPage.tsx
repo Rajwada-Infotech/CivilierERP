@@ -68,7 +68,7 @@ export default function LandDeedProcessPage() {
     input.onchange = async () => {
       const f = input.files?.[0];
       if (!f) return;
-      if (f.size > 15 * 1024 * 1024) { toast.error("File is larger than 15 MB"); return; }
+      if (f.size > 15 * 1024 * 1024) { toast.warning("This file is larger than 15 MB. Choose a smaller file, or compress it first."); return; }
       setUploading(l.LandId);
       try { await save(l, { deedFileId: (await uploadLegalFile(f)).id }); } catch (e) { toast.error(e instanceof Error ? e.message : "Upload failed"); } finally { setUploading(null); }
     };

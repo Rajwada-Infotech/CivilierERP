@@ -373,7 +373,7 @@ describe("Material Issues: CompanyId, ProjectId, Date, Reason are required", () 
       .send({ CompanyId: 1, ProjectId: 3, Reason: "test", items: validItems });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/Date is required/i);
+    expect(res.body.error).toMatch(/Pick the date./i);
   });
 
   test("POST /api/material-issues without Reason -> 400", async () => {

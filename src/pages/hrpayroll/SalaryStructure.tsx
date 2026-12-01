@@ -285,8 +285,8 @@ const SalaryStructure: React.FC = () => {
     try {
       const res = await validateSalaryStructure(buildPayload());
       setValidationErrors(res.errors || []);
-      if (!res.errors?.length) toast.success("No validation errors found");
-      else toast.error(`${res.errors.length} validation issue(s) found`);
+      if (!res.errors?.length) toast.success("This salary structure checks out — no problems found");
+      else toast.warning(`${res.errors.length} problem${res.errors.length === 1 ? "" : "s"} in this salary structure — see the list below.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Validation failed");
     } finally {
@@ -297,7 +297,7 @@ const SalaryStructure: React.FC = () => {
   const runPreview = async () => {
     const ctcNum = Number(testCtc);
     if (!Number.isFinite(ctcNum) || ctcNum <= 0) {
-      toast.warning("Enter a valid Test CTC");
+      toast.warning("Enter a test CTC amount above zero.");
       return;
     }
     setPreviewLoading(true);
@@ -308,7 +308,7 @@ const SalaryStructure: React.FC = () => {
           : { ...buildPayload(), TestCTC: ctcNum, TestCTCFrequency: testCtcFrequency };
       const res = await previewCalculate(payload);
       setPreviewResult(res);
-      if (!res.valid) toast.error("Preview failed validation -- see errors below");
+      if (!res.valid) toast.warning("The preview found problems in this salary structure — see the list below.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Preview failed");
     } finally {

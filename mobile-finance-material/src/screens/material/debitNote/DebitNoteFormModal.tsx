@@ -135,9 +135,9 @@ export function DebitNoteFormModal({
   const totalAmount = useMemo(() => cart.reduce((s, ci) => s + (Number(ci.amount) || 0), 0), [cart]);
 
   const validate = (): string | null => {
-    if (!form.companyId) return "Company is required.";
-    if (!form.projectId) return "Project is required.";
-    if (!form.supplierId) return "Supplier is required.";
+    if (!form.companyId) return "Select the company.";
+    if (!form.projectId) return "Select the project.";
+    if (!form.supplierId) return "Select the supplier.";
     if (!form.billId) return "A bill is required — pick one from the Financial Year + Bill fields.";
     if (cart.some((ci) => ci.description.trim() && Number(ci.amount) < 0)) return "Line item amounts can't be negative.";
     return null;

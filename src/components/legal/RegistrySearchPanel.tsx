@@ -149,7 +149,7 @@ export const RegistrySearchPanel: React.FC<{ landCode?: string }> = ({ landCode 
     el.onchange = async () => {
       const file = el.files?.[0];
       if (!file) return;
-      if (file.size > 15 * 1024 * 1024) { toast.error("File is larger than 15 MB"); return; }
+      if (file.size > 15 * 1024 * 1024) { toast.warning("This file is larger than 15 MB. Choose a smaller file, or compress it first."); return; }
       try { const up = await uploadLegalFile(file); set({ fileId: up.id, fileName: up.fileName }); } catch (err) { toast.error(err instanceof Error ? err.message : "Upload failed"); }
     };
     el.click();

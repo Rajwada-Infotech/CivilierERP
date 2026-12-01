@@ -88,7 +88,7 @@ export default function RoomCompositionBuilder() {
 
   const setQty = (categoryId: number, next: number) => {
     if (next > MAX_ROOM_QTY) {
-      toast.error(`${MAX_ROOM_QTY} is the most of one room category a single unit can have.`);
+      toast.warning(`A unit can have at most ${MAX_ROOM_QTY} rooms of one category.`);
       next = MAX_ROOM_QTY;
     }
     setQuantities((q) => ({ ...q, [categoryId]: Math.max(0, next) }));

@@ -27,7 +27,7 @@ export function AssignmentStatusSelect({
   const mutation = useMutation({
     mutationFn: (next: AssignmentStatus) => updateAssignmentStatus(rungId, next),
     onSuccess: () => {
-      toast.success("Status updated.");
+      toast.success("Assignment status updated");
       queryClient.invalidateQueries({ queryKey: ["civilworkdpr-activity-reporting"] });
       queryClient.invalidateQueries({ queryKey: ["civilworkdpr-work-done-saved-flow"] });
     },

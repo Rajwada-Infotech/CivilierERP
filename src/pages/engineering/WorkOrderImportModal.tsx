@@ -116,7 +116,7 @@ function ImportDialog({ finYears, onClose, onImported }: { finYears: FinYears; o
     setImporting(false);
     const ok = done.filter((d) => d.ok).length;
     if (ok === done.length) toast.success(`${ok} Work Order${ok === 1 ? "" : "s"} imported`);
-    else if (ok === 0) toast.error("Import failed — no Work Order was created");
+    else if (ok === 0) toast.error("No work orders were imported. Check the rows marked in the list, fix them and import again.");
     else toast.warning(`${ok} of ${done.length} Work Orders imported — see the list`);
     if (ok > 0) onImported();
   };

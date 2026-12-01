@@ -253,7 +253,7 @@ const ResumeField: React.FC<{
           const file = e.target.files?.[0];
           if (!file) return;
           if (file.size > 5 * 1024 * 1024) {
-            toast.warning("Resume must be under 5 MB");
+            toast.warning("Choose a resume file under 5 MB.");
             return;
           }
           const stored = await compressFileForStorage(file);

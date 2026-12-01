@@ -92,7 +92,7 @@ function openGeneratedLetter(offer: OfferLetterRow, template: string) {
   const body = fillTemplate(template, offer);
   const win = window.open("", "_blank", "width=800,height=900");
   if (!win) {
-    toast.error("Pop-up blocked — please allow pop-ups to generate the letter");
+    toast.warning("Your browser blocked the letter window. Allow pop-ups for this site and try again.");
     return;
   }
   win.document.write(safeHtml`<html><head><title>Offer Letter — ${offer.CandidateName}</title>
@@ -346,7 +346,7 @@ const OfferLetterJoining: React.FC = () => {
 
   const handleGenerate = (row: OfferLetterRow) => {
     if (!templateData?.Body) {
-      toast.error("No letter body configured yet — set one in the Letter Body tab");
+      toast.warning("There's no letter text yet. Write it in the Letter Body tab first.");
       return;
     }
     openGeneratedLetter(row, templateData.Body);
@@ -354,8 +354,8 @@ const OfferLetterJoining: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.candidateId) return toast.warning("Please select a candidate");
-    if (!form.documentDate) return toast.warning("Please select a document date");
+    if (!form.candidateId) return toast.warning("Select the candidate.");
+    if (!form.documentDate) return toast.warning("Pick the letter's date.");
 
     const payload = {
       CandidateId: Number(form.candidateId),

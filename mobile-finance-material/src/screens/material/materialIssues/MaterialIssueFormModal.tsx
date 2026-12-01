@@ -174,11 +174,11 @@ export function MaterialIssueFormModal({
   };
 
   const validate = (): string | null => {
-    if (!form.companyId) return "Company is required.";
-    if (!form.projectId) return "Project is required.";
-    if (!form.godownId) return "Source godown is required.";
-    if (!form.date) return "Date is required.";
-    if (!form.reason.trim()) return "Reason is required.";
+    if (!form.companyId) return "Select the company.";
+    if (!form.projectId) return "Select the project.";
+    if (!form.godownId) return "Select the source godown.";
+    if (!form.date) return "Pick the date.";
+    if (!form.reason.trim()) return "Enter the reason.";
     if (cart.length === 0) return "Add at least one item.";
     for (let i = 0; i < cart.length; i++) {
       const ci = cart[i];

@@ -36,7 +36,7 @@ export function RecordMapping({ enquiryId, canEdit }: { enquiryId: number; canEd
   const save = async () => {
     if (!form) return;
     const [ft, tt] = PAIRS[form.pair];
-    if (!form.from || !form.to) { toast.error(`Pick the ${ft} and the ${tt} record`); return; }
+    if (!form.from || !form.to) { toast.warning(`Pick the ${ft} record and the ${tt} record to link.`); return; }
     try {
       toast.success((await addRecordMap(enquiryId, { fromType: ft, fromId: Number(form.from), toType: tt, toId: Number(form.to), matchStatus: form.status,
         matchBasis: form.basis || undefined, remarks: form.remarks || undefined, evidenceFileId: form.ev?.id })).message);

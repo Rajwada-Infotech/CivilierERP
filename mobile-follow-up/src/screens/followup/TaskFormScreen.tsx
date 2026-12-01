@@ -36,7 +36,7 @@ export default function TaskFormScreen() {
   });
 
   const submit = () => {
-    if (!subject.trim()) return Alert.alert("Subject is required");
+    if (!subject.trim()) return Alert.alert("Enter the subject.");
     if (due.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(due.trim())) return Alert.alert("Due date must be YYYY-MM-DD");
     save.mutate();
   };

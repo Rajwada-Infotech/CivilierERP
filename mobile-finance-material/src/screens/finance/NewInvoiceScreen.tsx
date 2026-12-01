@@ -304,9 +304,9 @@ export default function NewInvoiceScreen() {
 
   const saveMutation = useMutation({
     mutationFn: () => {
-      if (!companyId) throw new Error("Please select a company.");
-      if (!bookingDate) throw new Error("Booking date is required.");
-      if (!docNo.trim()) throw new Error("Please select a document first.");
+      if (!companyId) throw new Error("Select a company.");
+      if (!bookingDate) throw new Error("Pick the booking date.");
+      if (!docNo.trim()) throw new Error("Select a document first.");
       const amt = Number(basicAmount) || 0;
       if (amt <= 0) throw new Error("Basic amount must be greater than 0.");
       if (emiEnabled && (!emiStartDate || Number(emiCount) <= 0)) throw new Error("EMI needs an installment count and start date.");

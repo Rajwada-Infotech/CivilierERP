@@ -492,7 +492,7 @@ export function RungAssignmentModal({ rung, chain, onClose }: Props) {
       });
     },
     onSuccess: () => {
-      toast.success("Assignment saved.");
+      toast.success("Assignment saved");
       queryClient.invalidateQueries({ queryKey: ["dependency-activity-assignment", rungId] });
       queryClient.invalidateQueries({ queryKey: ["dependency-activity-source-log", rungId] });
       // Prefix match — refreshes Work Allocation's "Saved Flow" list for

@@ -181,7 +181,7 @@ const PhotoField: React.FC<{
           const file = e.target.files?.[0];
           if (!file) return;
           if (file.size > 2 * 1024 * 1024) {
-            toast.warning("Photo must be under 2 MB");
+            toast.warning("Choose a photo under 2 MB.");
             return;
           }
           const dataUri = await fileToBase64(file);

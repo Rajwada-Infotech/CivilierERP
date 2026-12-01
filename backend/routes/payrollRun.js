@@ -237,7 +237,7 @@ router.post("/:id/lock", pageRightByMethod("payroll-run"), async (req, res) => {
       .query("SELECT Status FROM dbo.PayrollRun WHERE PayrollRunId = @Id");
     if (!runRes.recordset.length) return res.status(404).json({ error: "Payroll run not found" });
     if (runRes.recordset[0].Status !== "Processed") {
-      return res.status(400).json({ error: "Only a Processed run can be locked -- process it first" });
+      return res.status(400).json({ error: "Only a processed payroll run can be locked — process it first." });
     }
     await pool.request().input("Id", sql.Int, id).query("UPDATE dbo.PayrollRun SET Status = N'Locked' WHERE PayrollRunId = @Id");
     res.json({ message: "Payroll run locked" });

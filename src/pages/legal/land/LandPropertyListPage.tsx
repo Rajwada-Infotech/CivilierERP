@@ -109,7 +109,7 @@ export default function LandPropertyListPage() {
       tone: "danger",
     });
     if (typed === null) return;
-    if (typed.trim() !== code) { toast.error(`The Land ID did not match — ${code} was not deleted`); return; }
+    if (typed.trim() !== code) { toast.warning(`The Land ID you typed doesn't match, so ${code} was not deleted. Type it exactly to confirm.`); return; }
     try {
       toast.success((await deleteLand(Number(raw.LandId), typed.trim())).message);
       await queryClient.invalidateQueries({ queryKey: ["legal-master"] });

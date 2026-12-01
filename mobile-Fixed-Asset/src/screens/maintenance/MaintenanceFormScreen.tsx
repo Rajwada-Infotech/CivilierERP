@@ -134,11 +134,11 @@ export default function MaintenanceFormScreen() {
   });
 
   const submit = () => {
-    if (!companyId) return toast.error("Company is required");
-    if (!projectId) return toast.error("Project is required");
-    if (!itemName) return toast.error("Item selection is required");
-    if (!assetId) return toast.error("FA Item Code is required");
-    if (!vendorId) return toast.error("Vendor is required");
+    if (!companyId) return toast.error("Select the company.");
+    if (!projectId) return toast.error("Select the project.");
+    if (!itemName) return toast.error("Select the item.");
+    if (!assetId) return toast.error("Enter the FA item code.");
+    if (!vendorId) return toast.error("Select the vendor.");
     const amt = parseFloat(amount);
     if (!Number.isFinite(amt) || amt <= 0) return toast.error("Amount must be greater than zero");
     save.mutate();

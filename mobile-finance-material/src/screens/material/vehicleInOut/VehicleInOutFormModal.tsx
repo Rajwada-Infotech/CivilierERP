@@ -60,11 +60,11 @@ function blankForm(): FormState {
 }
 
 function validateForm(f: FormState): string | null {
-  if (!f.companyId) return "Company is required.";
-  if (!f.projectId) return "Project is required.";
+  if (!f.companyId) return "Select the company.";
+  if (!f.projectId) return "Select the project.";
   if (!f.poId) return "A Purchase Order must be selected.";
-  if (!f.vehicleNo.trim()) return "Vehicle number is required.";
-  if (!f.entryTime) return "Entry time is required.";
+  if (!f.vehicleNo.trim()) return "Enter the vehicle number.";
+  if (!f.entryTime) return "Pick the entry time.";
   return null;
 }
 

@@ -33,7 +33,7 @@ export default function TagMasterScreen() {
   const save = useMutation({
     mutationFn: () => {
       const n = name.trim();
-      if (!n) throw new Error("Tag name is required");
+      if (!n) throw new Error("Enter the tag name.");
       return editing === "new" || !editing ? createDprTag(n) : updateDprTag(editing.id, { tagName: n, isActive: active });
     },
     onSuccess: () => { toast.success(editing === "new" ? "Tag added" : "Tag updated"); setEditing(null); refresh(); },

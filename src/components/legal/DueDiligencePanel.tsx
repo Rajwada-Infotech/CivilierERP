@@ -29,7 +29,7 @@ const pickFile = (onDone: (f: { id: number; fileName: string }) => void) => {
   el.onchange = async () => {
     const f = el.files?.[0];
     if (!f) return;
-    if (f.size > 15 * 1024 * 1024) { toast.error("File is larger than 15 MB"); return; }
+    if (f.size > 15 * 1024 * 1024) { toast.warning("This file is larger than 15 MB. Choose a smaller file, or compress it first."); return; }
     try { onDone(await uploadLegalFile(f)); } catch (e) { toast.error(e instanceof Error ? e.message : "Upload failed"); }
   };
   el.click();

@@ -329,7 +329,7 @@ function Payments({ l, payments, schedule, editable, onSaved }: { l: DeedRegLand
     el.onchange = async () => {
       const file = el.files?.[0];
       if (!file) return;
-      if (file.size > 15 * 1024 * 1024) { toast.error("File is larger than 15 MB"); return; }
+      if (file.size > 15 * 1024 * 1024) { toast.warning("This file is larger than 15 MB. Choose a smaller file, or compress it first."); return; }
       try { const up = await uploadLegalFile(file); setP((x) => ({ ...x, receiptFileId: up.id, receiptName: file.name })); } catch (e) { toast.error(e instanceof Error ? e.message : "Upload failed"); }
     };
     el.click();
@@ -656,7 +656,7 @@ function FinalRegistration({ l, editable, canSubmit, onSaved }: { l: DeedRegLand
     el.onchange = async () => {
       const file = el.files?.[0];
       if (!file) return;
-      if (file.size > 15 * 1024 * 1024) { toast.error("File is larger than 15 MB"); return; }
+      if (file.size > 15 * 1024 * 1024) { toast.warning("This file is larger than 15 MB. Choose a smaller file, or compress it first."); return; }
       if (!(await askLegal({ title: `Submit ${l.LandCode} as registered?`, message: `Registered deed copy: ${file.name}. The land then moves to Post-Registration and Land & Projects.`, confirmText: "Submit" }))) return;
       setBusy(true);
       try { const up = await uploadLegalFile(file); toast.success((await deedRegistrationAction(l.LandId, "submit", up.id)).message); onSaved(); }

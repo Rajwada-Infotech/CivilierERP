@@ -235,7 +235,7 @@ export function GRNFormModal({
   };
 
   const validate = (): string | null => {
-    if (!form.poId) return "Purchase Order is required.";
+    if (!form.poId) return "Select the purchase order.";
     if (!form.vehicleInOutId && form.grnSourceMode !== "remaining") return "Select a Vehicle In/Out document, or use \"Create GRN for Remaining Items\".";
     if (!form.supplierId) return "Supplier could not be determined.";
     if (items.every((i) => i.receivedQty <= 0)) return "Enter received quantity for at least one item.";

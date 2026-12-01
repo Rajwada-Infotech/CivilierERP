@@ -858,7 +858,7 @@ function OverviewTab({ row }: { row: ReportedAssignment }) {
       queryClient.invalidateQueries({ queryKey: ["civilworkdpr-work-done-saved-flow"] });
       queryClient.invalidateQueries({ queryKey: ["activity-progress-log", row.rungId] });
       queryClient.invalidateQueries({ queryKey: ["activity-daily-log", row.rungId] });
-      toast.success("Remark added.");
+      toast.success("Remark added");
     },
     onError: (err: any) => toast.error(err?.message || "Couldn't save the remarks."),
   });
@@ -1036,7 +1036,7 @@ function ProgressDragBar({ row }: { row: ReportedAssignment }) {
       queryClient.invalidateQueries({ queryKey: ["qc-queue"] });
       queryClient.invalidateQueries({ queryKey: ["activity-progress-log", row.rungId] });
       if (patch.status === "COMPLETED") toast.success("Activity completed — sent to Quality Check.");
-      else toast.success("Progress saved.");
+      else toast.success("Progress saved");
     },
     onError: (err: any) => {
       toast.error(err?.message || "Couldn't save the progress.");
@@ -1353,7 +1353,7 @@ function DailyLogTab({ rungId }: { rungId: number }) {
     setDeletingId(entry.id);
     try {
       await deleteDailyLogEntry(rungId, entry.id);
-      toast.success("Daily log entry deleted.");
+      toast.success("Daily log entry deleted");
       queryClient.invalidateQueries({ queryKey: ["activity-daily-log", rungId] });
     } catch (err: any) {
       toast.error(err.message || "Couldn't delete the entry.");

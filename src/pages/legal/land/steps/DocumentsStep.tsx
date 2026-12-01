@@ -87,7 +87,7 @@ const AddDocument: React.FC<{
   const [saving, setSaving] = useState(false);
   const up = useUpload();
   const save = async () => {
-    if (!file) return toast.warning("Upload the file");
+    if (!file) return toast.warning("Choose the file to upload.");
     setSaving(true);
     try {
       toast.success((await addLandDocument(landId, {

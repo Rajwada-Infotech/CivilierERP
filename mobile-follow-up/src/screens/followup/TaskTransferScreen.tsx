@@ -26,7 +26,7 @@ export default function TaskTransferScreen() {
       qc.invalidateQueries();
       Alert.alert("Tasks transferred");
     },
-    onError: (e: Error) => Alert.alert("Transfer failed", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't save the stock transfer", e.message),
   });
 
   const toggle = (id: number) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));

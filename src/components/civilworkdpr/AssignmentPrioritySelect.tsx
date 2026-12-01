@@ -14,7 +14,7 @@ export function AssignmentPrioritySelect({ rungId, priority }: { rungId: number;
   const mutation = useMutation({
     mutationFn: (next: AssignmentPriority | "") => updateAssignmentPriority(rungId, next || null),
     onSuccess: () => {
-      toast.success("Priority updated.");
+      toast.success("Assignment priority updated");
       queryClient.invalidateQueries({ queryKey: ["civilworkdpr-activity-reporting"] });
       queryClient.invalidateQueries({ queryKey: ["civilworkdpr-work-done-saved-flow"] });
       queryClient.invalidateQueries({ queryKey: ["dependency-activity-assignment", rungId] });

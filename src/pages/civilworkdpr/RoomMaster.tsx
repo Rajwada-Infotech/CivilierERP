@@ -141,7 +141,7 @@ function BlueprintUploadField({
           const file = e.target.files?.[0];
           if (!file) return;
           if (!BLUEPRINT_MIME_TYPES.has(file.type)) {
-            toast.warning("Blueprint must be a PDF, JPG, or PNG file");
+            toast.warning("Choose a PDF, JPG or PNG file for the blueprint.");
             e.target.value = "";
             return;
           }
@@ -973,7 +973,7 @@ const RoomMaster: React.FC = () => {
       try {
         await uploadBlueprintIfStaged(String(newId), event.record);
       } catch (err: any) {
-        toast.error(`Room saved, but blueprint upload failed: ${err.message}`);
+        toast.warning(`Room saved, but the blueprint didn't upload: ${err.message} Open the room and upload it again.`);
       }
     }
     if (event.action === "update") {
@@ -993,7 +993,7 @@ const RoomMaster: React.FC = () => {
       try {
         await uploadBlueprintIfStaged(event.id, event.record);
       } catch (err: any) {
-        toast.error(`Room updated, but blueprint upload failed: ${err.message}`);
+        toast.warning(`Room updated, but the blueprint didn't upload: ${err.message} Open the room and upload it again.`);
       }
     }
     if (event.action === "delete") {

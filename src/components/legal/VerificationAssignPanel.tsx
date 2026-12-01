@@ -29,8 +29,8 @@ export function VerificationAssignPanel({ w, canEdit, onSaved }: { w: Workspace;
     return [id, open(a) ? { ...v, emp: allEmp || v.emp, ver: allVer || v.ver } : v];
   })));
   const save = async () => {
-    if (!changed.length) { toast.info("Nothing changed"); return; }
-    if (reassigning && !handover.trim()) { toast.error("Write a handover note for the reassigned activities"); return; }
+    if (!changed.length) { toast.info("No assignments were changed, so there was nothing to save."); return; }
+    if (reassigning && !handover.trim()) { toast.warning("Write a handover note for the reassigned activities."); return; }
     setBusy(true);
     try {
       const r = await saveAssignments(w.VerificationId, changed.map((a) => ({ activityId: a.ActivityId, assignedUserId: rows[a.ActivityId].emp ? Number(rows[a.ActivityId].emp) : null,

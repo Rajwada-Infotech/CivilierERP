@@ -113,7 +113,7 @@ export function IssueReturnFormModal({
   const removeCartRow = (idx: number) => setCart((prev) => prev.filter((_, i) => i !== idx));
 
   const validate = (): string | null => {
-    if (!form.returnDate) return "Return date is required.";
+    if (!form.returnDate) return "Pick the return date.";
     if (cart.length === 0) return "Add at least one item.";
     const overMax = cart.find((ci) => Number(ci.quantity) > ci.maxQty);
     if (overMax) return `Return qty for "${overMax.itemName}" exceeds issued quantity.`;

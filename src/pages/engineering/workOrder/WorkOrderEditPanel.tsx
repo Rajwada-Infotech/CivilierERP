@@ -317,7 +317,7 @@ export const WorkOrderEditPanel: React.FC<{
     setConfirming(true);
     try {
       await confirmWorkOrder(workOrderId, null);
-      toast.success("Work order confirmed.");
+      toast.success("Work order confirmed");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       toast.error(msg || "Confirm failed.");

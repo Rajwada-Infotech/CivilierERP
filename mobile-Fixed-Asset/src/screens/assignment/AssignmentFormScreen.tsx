@@ -97,7 +97,7 @@ export default function AssignmentFormScreen() {
     if (!editingId && !assetId) return toast.error("Select an FA Item Code");
     if (!userId) return toast.error("Select the holder");
     if (!responsibleUserId) return toast.error("Select the responsible user");
-    if (!finYear) return toast.error("Financial year is required");
+    if (!finYear) return toast.error("Select the financial year.");
     if (!editingId && (companyId == null || projectId == null)) return toast.error("Selected FA Item Code has no company/project");
     save.mutate();
   };

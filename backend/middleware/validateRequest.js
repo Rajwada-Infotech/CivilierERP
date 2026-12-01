@@ -237,6 +237,18 @@ const sayRefusal = (status, said, w) => {
     return `This ${w.thing} is already ${m[1].toLowerCase()}. Refresh to see its latest state.`;
   if (/^admin access required$/i.test(s)) return "Only an admin can do this. Ask your admin if it needs doing.";
   if (/^invalid token\b/i.test(s)) return "Your session has ended. Sign in again to continue.";
+  // dates and months sent in the wrong shape, or missing
+  if (/^(date|from and to dates|from date and to date) (is|are) required$/i.test(s)) return /from/i.test(s) ? "Pick both the from and to dates." : "Pick the date.";
+  if (/^date must be YYYY-MM-DD$/i.test(s)) return "The date isn't valid. Pick it again from the calendar.";
+  if (/^month must be in YYYY-MM format$/i.test(s)) return "The month isn't valid. Pick it again.";
+  // "Invalid employee", "Unknown party": the chosen record isn't there any more
+  if ((m = s.match(/^(?:Invalid|Unknown) ([a-z][a-z ]{2,30})$/i)) && !/\b(id|token|request|input|data|payload)\b/i.test(m[1]))
+    return /\b(mode|type|status|format|kind|option|value|term)$/i.test(m[1])
+      ? `Choose a valid ${m[1].toLowerCase()}.` // a fixed choice, not a record that can disappear
+      : `That ${m[1].toLowerCase()} isn't available any more. Refresh the page and choose it again.`;
+  // lower-case field names and shapes come from the code, never from what the person typed
+  if (/^[a-z]+(?: and [a-z]+)? (?:must be an? (?:array|object|list|number|string)|(?:is|are) required)$/.test(s) || /^Unknown action\b/i.test(s) || /^Invalid [a-z]+[A-Z]\w*(?:\/[a-z]+[A-Z]\w*)+$/.test(s))
+    return `This request to ${w.verb} ${w.the} was incomplete. Refresh the page and try again.`;
   // a setup gap in Finance: name the ledger and who fixes it
   if ((m = s.match(/^(?:The )?(.+?) system ledger not configured(?: for (.+?))?$/i)))
     return `The ${m[1]} ledger${m[2] ? ` for ${m[2]}` : ""} isn't set up yet. Ask your accounts admin to set it in System Ledgers, then try again.`;

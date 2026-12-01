@@ -136,8 +136,8 @@ const InterviewPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.candidateId) return toast.warning("Please select a candidate");
-    if (!form.interviewDate) return toast.warning("Please select a date");
+    if (!form.candidateId) return toast.warning("Select the candidate.");
+    if (!form.interviewDate) return toast.warning("Pick the interview date.");
 
     const payload = {
       CandidateId: Number(form.candidateId),

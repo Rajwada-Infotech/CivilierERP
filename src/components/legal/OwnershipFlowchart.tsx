@@ -102,7 +102,7 @@ function FlowSvg({ rows, svgRef }: { rows: { EntryId: number; data: Data }[]; sv
 function printSvg(svg: SVGSVGElement | null, title: string) {
   if (!svg) return;
   const w = window.open("", "_blank", "noopener,noreferrer,width=1100,height=800");
-  if (!w) { toast.error("Allow pop-ups to print the flowchart"); return; }
+  if (!w) { toast.warning("Your browser blocked the print window. Allow pop-ups for this site and try again."); return; }
   const clone = svg.cloneNode(true) as SVGSVGElement;
   clone.style.color = "#111";
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>body{font-family:system-ui,sans-serif;margin:24px;color:#111} :root{--card:0 0% 100%;--muted-foreground:0 0% 40%} @page{size:landscape}</style></head><body><h2 style="margin:0 0 4px">${title}</h2><p style="margin:0 0 16px;font-size:12px;color:#555">Printed ${new Date().toLocaleString("en-IN")} · links are verified only where marked Verified.</p>${clone.outerHTML}</body></html>`);
