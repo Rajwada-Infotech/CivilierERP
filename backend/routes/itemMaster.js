@@ -31,6 +31,152 @@ async function getItemOptionalCols(pool) {
   };
 }
 
+// ── Item–Supplier tagging helpers (dbo.SupplierItems) ───────────────────────
+// Keeps Item Master's supplier list (default_supplier_id + supplier_ids)
+// synced bidirectionally with Supplier Master's SuppliedItems.
+let _hasSupplierItemsTable = false;
+
+async function hasSupplierItemsTable(poolOrTx) {
+  if (_hasSupplierItemsTable) return true;
+  const r = await poolOrTx
+    .request()
+    .query("SELECT OBJECT_ID('dbo.SupplierItems', 'U') AS tid");
+  if (r.recordset[0]?.tid) {
+    _hasSupplierItemsTable = true;
+    return true;
+  }
+  return false;
+}
+
+function normalizeSupplierIds(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const val of raw) {
+    const id = parseInt(val, 10);
+    if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+async function attachItemSuppliers(pool, rows, singleItemId = null) {
+  if (!rows.length) return rows;
+  const hasTable = await hasSupplierItemsTable(pool);
+  const byItem = new Map();
+
+  if (hasTable) {
+    const req = pool.request();
+    const whereClause = singleItemId
+      ? (req.input("itemId", sql.UniqueIdentifier, singleItemId), "WHERE si.ItemId = @itemId")
+      : "";
+    const result = await req.query(`
+      SELECT
+        CONVERT(NVARCHAR(36), si.ItemId) AS ItemId,
+        si.SupplierLHeadId               AS LHeadId,
+        ISNULL(supp.DisplayName, supp.LHeadName) AS LHeadName,
+        supp.LHeadCategory               AS LHeadCategory
+      FROM dbo.SupplierItems si
+      JOIN dbo.AccountHeadMaster supp ON supp.LHeadId = si.SupplierLHeadId
+      ${whereClause}
+      ORDER BY ISNULL(supp.DisplayName, supp.LHeadName) ASC
+    `);
+    for (const r of result.recordset) {
+      const key = String(r.ItemId).toLowerCase();
+      if (!byItem.has(key)) byItem.set(key, []);
+      byItem.get(key).push({
+        LHeadId: r.LHeadId,
+        LHeadName: r.LHeadName || "",
+        LHeadCategory: r.LHeadCategory || null,
+      });
+    }
+  }
+
+  for (const row of rows) {
+    const key = String(row.M_Id || "").toLowerCase();
+    const list = [...(byItem.get(key) || [])];
+    if (
+      row.default_supplier_id &&
+      !list.some((s) => s.LHeadId === row.default_supplier_id)
+    ) {
+      list.unshift({
+        LHeadId: row.default_supplier_id,
+        LHeadName: row.DefaultSupplierName || "",
+        LHeadCategory: null,
+      });
+    }
+    row.SuppliedBy = list;
+    row.SuppliedByIds = list.map((s) => s.LHeadId);
+  }
+  return rows;
+}
+
+async function syncItemSuppliers(tx, itemId, supplierIds, defaultSupplierId, actor, hasExplicitList) {
+  if (!(await hasSupplierItemsTable(tx))) return;
+  const defId = defaultSupplierId && Number.isInteger(defaultSupplierId) ? defaultSupplierId : null;
+
+  if (hasExplicitList) {
+    const cleanIds = normalizeSupplierIds(supplierIds);
+    if (defId && !cleanIds.includes(defId)) cleanIds.push(defId);
+
+    await tx
+      .request()
+      .input("itemId", sql.UniqueIdentifier, itemId)
+      .query("DELETE FROM dbo.SupplierItems WHERE ItemId = @itemId");
+
+    for (const supplierId of cleanIds) {
+      await tx
+        .request()
+        .input("supplierId", sql.Int, supplierId)
+        .input("itemId", sql.UniqueIdentifier, itemId)
+        .input("createdBy", sql.NVarChar(100), actor || null)
+        .query(`
+          INSERT INTO dbo.SupplierItems (SupplierLHeadId, ItemId, CreatedBy)
+          VALUES (@supplierId, @itemId, @createdBy)
+        `);
+    }
+    return;
+  }
+
+  // Legacy / CSV import path where only default_supplier_id was supplied:
+  // ensure the default supplier is also tagged in dbo.SupplierItems without
+  // wiping any additional suppliers already tagged to this item.
+  if (defId) {
+    await tx
+      .request()
+      .input("supplierId", sql.Int, defId)
+      .input("itemId", sql.UniqueIdentifier, itemId)
+      .input("createdBy", sql.NVarChar(100), actor || null)
+      .query(`
+        IF NOT EXISTS (
+          SELECT 1 FROM dbo.SupplierItems
+          WHERE SupplierLHeadId = @supplierId AND ItemId = @itemId
+        )
+        INSERT INTO dbo.SupplierItems (SupplierLHeadId, ItemId, CreatedBy)
+        VALUES (@supplierId, @itemId, @createdBy)
+      `);
+  }
+}
+
+async function withTransaction(pool, fn) {
+  if (typeof pool.transaction !== "function") return fn(pool);
+  const tx = pool.transaction();
+  await tx.begin();
+  try {
+    const out = await fn(tx);
+    await tx.commit();
+    return out;
+  } catch (err) {
+    try {
+      await tx.rollback();
+    } catch {
+      /* best-effort — original error propagates */
+    }
+    throw err;
+  }
+}
+
 // ─── GET all items ────────────────────────────────────────────────────────────
 router.get("/", cache("item-master", 300), async (req, res) => {
   try {
@@ -77,6 +223,7 @@ router.get("/", cache("item-master", 300), async (req, res) => {
          OR item.M_IdentityCode = 1
       ORDER BY grp.M_Name, item.M_Name
     `);
+    await attachItemSuppliers(pool, result.recordset);
     res.json(result.recordset);
   } catch (err) {
     console.error("ITEM_MASTER GET ERROR:", err.message);
@@ -161,6 +308,7 @@ router.get("/:id", async (req, res) => {
       `);
     if (!result.recordset.length)
       return res.status(404).json({ error: "Item not found" });
+    await attachItemSuppliers(pool, result.recordset, id);
     res.json(result.recordset[0]);
   } catch (err) {
     console.error("ITEM_MASTER GET_ONE ERROR:", err.message);
@@ -212,6 +360,7 @@ router.post("/", requirePageRight("item-master", "create"), async (req, res) => 
     M_UOM,
     Parent_Id, // ← group M_Id (UUID)
     default_supplier_id,
+    supplier_ids,
     M_GLHeadId,
     M_CostCenterId,
     M_DaysOfSupply,
@@ -234,74 +383,87 @@ router.post("/", requirePageRight("item-master", "create"), async (req, res) => 
       if (clash) return res.status(409).json({ error: duplicateCodeMessage(shortCode, clash) });
     }
     const { hasUOM, hasDS, hasGL, hasCC, hasDOS2 } = await getItemOptionalCols(pool);
+    const defaultSuppId = default_supplier_id ? parseInt(default_supplier_id, 10) : null;
+    const validDefaultSuppId = defaultSuppId && Number.isInteger(defaultSuppId) ? defaultSuppId : null;
+    const actor = req.user?.name || req.user?.email || null;
 
-    const req2 = pool
-      .request()
-      .input("M_Name", sql.NVarChar(200), M_Name)
-      .input("M_Description", sql.NVarChar(500), M_Description || null)
-      .input("M_Type", sql.NVarChar(50), M_Type || null)
-      .input("M_BelongsTo", sql.UniqueIdentifier, M_BelongsTo || null) // ← UUID
-      .input("M_Group", sql.NVarChar(200), M_Group || null) // ← Name
-      .input("M_code", sql.NVarChar(SHORT_CODE_MAX), shortCode) // ← short code
-      .input("M_IdentityCode", sql.Bit, M_IdentityCode ? 1 : 0)
-      .input("M_HSN", sql.NVarChar(20), M_HSN || null)
-      .input("M_CGST", sql.Decimal(5, 2), M_CGST ?? null)
-      .input("M_IGST", sql.Decimal(5, 2), M_IGST ?? null)
-      .input("M_SGST", sql.Decimal(5, 2), M_SGST ?? null)
-      .input("M_CreatedBy", sql.Int, req.user?.userId || null)
-      .input("M_CreatedDate", sql.DateTime2(3), new Date())
-      .input("Parent_Id", sql.UniqueIdentifier, Parent_Id); // ← UUID
+    const newItemId = await withTransaction(pool, async (tx) => {
+      const req2 = tx
+        .request()
+        .input("M_Name", sql.NVarChar(200), M_Name)
+        .input("M_Description", sql.NVarChar(500), M_Description || null)
+        .input("M_Type", sql.NVarChar(50), M_Type || null)
+        .input("M_BelongsTo", sql.UniqueIdentifier, M_BelongsTo || null) // ← UUID
+        .input("M_Group", sql.NVarChar(200), M_Group || null) // ← Name
+        .input("M_code", sql.NVarChar(SHORT_CODE_MAX), shortCode) // ← short code
+        .input("M_IdentityCode", sql.Bit, M_IdentityCode ? 1 : 0)
+        .input("M_HSN", sql.NVarChar(20), M_HSN || null)
+        .input("M_CGST", sql.Decimal(5, 2), M_CGST ?? null)
+        .input("M_IGST", sql.Decimal(5, 2), M_IGST ?? null)
+        .input("M_SGST", sql.Decimal(5, 2), M_SGST ?? null)
+        .input("M_CreatedBy", sql.Int, req.user?.userId || null)
+        .input("M_CreatedDate", sql.DateTime2(3), new Date())
+        .input("Parent_Id", sql.UniqueIdentifier, Parent_Id); // ← UUID
 
-    if (hasUOM) req2.input("M_UOM", sql.NVarChar(20), M_UOM || null);
-    if (hasDS)
-      req2.input(
-        "default_supplier_id",
-        sql.Int,
-        default_supplier_id ? parseInt(default_supplier_id) : null,
+      if (hasUOM) req2.input("M_UOM", sql.NVarChar(20), M_UOM || null);
+      if (hasDS)
+        req2.input("default_supplier_id", sql.Int, validDefaultSuppId);
+      if (hasGL)
+        req2.input("M_GLHeadId", sql.Int, M_GLHeadId ? parseInt(M_GLHeadId, 10) : null);
+      if (hasCC)
+        req2.input("M_CostCenterId", sql.Int, M_CostCenterId !== undefined && M_CostCenterId !== null && M_CostCenterId !== "" ? parseInt(M_CostCenterId, 10) : null);
+      if (hasDOS2)
+        req2.input("M_DaysOfSupply", sql.Int, M_DaysOfSupply != null && M_DaysOfSupply !== "" ? parseInt(M_DaysOfSupply, 10) : null);
+
+      const result = await req2.query(`
+        INSERT INTO dbo.Item_Master_Group (
+          M_Id,
+          M_Name, M_Description, M_Type,
+          M_BelongsTo, M_Group, M_code,
+          M_IdentityCode,
+          M_HSN, M_CGST, M_IGST, M_SGST,
+          ${hasUOM ? "M_UOM," : ""}
+          ${hasDS ? "default_supplier_id," : ""}
+          ${hasGL ? "M_GLHeadId," : ""}
+          ${hasCC ? "M_CostCenterId," : ""}
+          ${hasDOS2 ? "M_DaysOfSupply," : ""}
+          M_CreatedBy, M_CreatedDate, Parent_Id
+        )
+        OUTPUT INSERTED.M_Id
+        VALUES (
+          NEWID(),
+          @M_Name, @M_Description, @M_Type,
+          @M_BelongsTo, @M_Group, @M_code,
+          @M_IdentityCode,
+          @M_HSN, @M_CGST, @M_IGST, @M_SGST,
+          ${hasUOM ? "@M_UOM," : ""}
+          ${hasDS ? "@default_supplier_id," : ""}
+          ${hasGL ? "@M_GLHeadId," : ""}
+          ${hasCC ? "@M_CostCenterId," : ""}
+          ${hasDOS2 ? "@M_DaysOfSupply," : ""}
+          @M_CreatedBy, @M_CreatedDate, @Parent_Id
+        )
+      `);
+
+      const createdId = result.recordset[0].M_Id;
+      await syncItemSuppliers(
+        tx,
+        createdId,
+        supplier_ids,
+        validDefaultSuppId,
+        actor,
+        Array.isArray(supplier_ids),
       );
-    if (hasGL)
-      req2.input("M_GLHeadId", sql.Int, M_GLHeadId ? parseInt(M_GLHeadId, 10) : null);
-    if (hasCC)
-      req2.input("M_CostCenterId", sql.Int, M_CostCenterId !== undefined && M_CostCenterId !== null && M_CostCenterId !== "" ? parseInt(M_CostCenterId, 10) : null);
-    if (hasDOS2)
-      req2.input("M_DaysOfSupply", sql.Int, M_DaysOfSupply != null && M_DaysOfSupply !== "" ? parseInt(M_DaysOfSupply, 10) : null);
-
-    const result = await req2.query(`
-      INSERT INTO dbo.Item_Master_Group (
-        M_Id,
-        M_Name, M_Description, M_Type,
-        M_BelongsTo, M_Group, M_code,
-        M_IdentityCode,
-        M_HSN, M_CGST, M_IGST, M_SGST,
-        ${hasUOM ? "M_UOM," : ""}
-        ${hasDS ? "default_supplier_id," : ""}
-        ${hasGL ? "M_GLHeadId," : ""}
-        ${hasCC ? "M_CostCenterId," : ""}
-        ${hasDOS2 ? "M_DaysOfSupply," : ""}
-        M_CreatedBy, M_CreatedDate, Parent_Id
-      )
-      OUTPUT INSERTED.M_Id
-      VALUES (
-        NEWID(),
-        @M_Name, @M_Description, @M_Type,
-        @M_BelongsTo, @M_Group, @M_code,
-        @M_IdentityCode,
-        @M_HSN, @M_CGST, @M_IGST, @M_SGST,
-        ${hasUOM ? "@M_UOM," : ""}
-        ${hasDS ? "@default_supplier_id," : ""}
-        ${hasGL ? "@M_GLHeadId," : ""}
-        ${hasCC ? "@M_CostCenterId," : ""}
-        ${hasDOS2 ? "@M_DaysOfSupply," : ""}
-        @M_CreatedBy, @M_CreatedDate, @Parent_Id
-      )
-    `);
+      return createdId;
+    });
 
     await bumpCacheVersion("item-master");
     await bumpCacheVersion("stock-ledger");
+    await bumpCacheVersion("account-head-master");
 
     res.status(201).json({
       message: "Item created successfully",
-      M_Id: result.recordset[0].M_Id,
+      M_Id: newItemId,
     });
   } catch (err) {
     console.error("ITEM_MASTER INSERT ERROR:", err.message);
@@ -328,6 +490,7 @@ router.put("/:id", requirePageRight("item-master", "edit"), async (req, res) => 
     M_ApprovedBy,
     Parent_Id, // ← group M_Id (UUID)
     default_supplier_id,
+    supplier_ids,
     M_GLHeadId,
     M_CostCenterId,
     M_DaysOfSupply,
@@ -357,72 +520,87 @@ router.put("/:id", requirePageRight("item-master", "edit"), async (req, res) => 
     }
     const { hasUOM, hasDS, hasGL, hasCC, hasDOS2, hasActive } = await getItemOptionalCols(pool);
     const setActive = hasActive && M_IsActive !== undefined && M_IsActive !== null;
+    const defaultSuppId = default_supplier_id ? parseInt(default_supplier_id, 10) : null;
+    const validDefaultSuppId = defaultSuppId && Number.isInteger(defaultSuppId) ? defaultSuppId : null;
+    const actor = req.user?.name || req.user?.email || null;
 
-    const req2 = pool
-      .request()
-      .input("M_Id", sql.UniqueIdentifier, id)
-      .input("M_Name", sql.NVarChar(200), M_Name)
-      .input("M_Description", sql.NVarChar(500), M_Description || null)
-      .input("M_Type", sql.NVarChar(50), M_Type || null)
-      .input("M_BelongsTo", sql.UniqueIdentifier, M_BelongsTo || null) // ← UUID
-      .input("M_Group", sql.NVarChar(200), M_Group || null) // ← Name
-      .input("M_code", sql.NVarChar(SHORT_CODE_MAX), shortCode) // ← short code
-      .input("M_IdentityCode", sql.Bit, M_IdentityCode ? 1 : 0)
-      .input("M_HSN", sql.NVarChar(20), M_HSN || null)
-      .input("M_CGST", sql.Decimal(5, 2), M_CGST ?? null)
-      .input("M_IGST", sql.Decimal(5, 2), M_IGST ?? null)
-      .input("M_SGST", sql.Decimal(5, 2), M_SGST ?? null)
-      .input("M_UpdatedBy", sql.Int, req.user?.userId || null)
-      .input("UpdatedAt", sql.DateTime2(3), new Date())
-      .input("M_ApprovedBy", sql.Int, M_ApprovedBy || null)
-      .input("Parent_Id", sql.UniqueIdentifier, Parent_Id || null); // ← UUID
+    const rowsAffected = await withTransaction(pool, async (tx) => {
+      const req2 = tx
+        .request()
+        .input("M_Id", sql.UniqueIdentifier, id)
+        .input("M_Name", sql.NVarChar(200), M_Name)
+        .input("M_Description", sql.NVarChar(500), M_Description || null)
+        .input("M_Type", sql.NVarChar(50), M_Type || null)
+        .input("M_BelongsTo", sql.UniqueIdentifier, M_BelongsTo || null) // ← UUID
+        .input("M_Group", sql.NVarChar(200), M_Group || null) // ← Name
+        .input("M_code", sql.NVarChar(SHORT_CODE_MAX), shortCode) // ← short code
+        .input("M_IdentityCode", sql.Bit, M_IdentityCode ? 1 : 0)
+        .input("M_HSN", sql.NVarChar(20), M_HSN || null)
+        .input("M_CGST", sql.Decimal(5, 2), M_CGST ?? null)
+        .input("M_IGST", sql.Decimal(5, 2), M_IGST ?? null)
+        .input("M_SGST", sql.Decimal(5, 2), M_SGST ?? null)
+        .input("M_UpdatedBy", sql.Int, req.user?.userId || null)
+        .input("UpdatedAt", sql.DateTime2(3), new Date())
+        .input("M_ApprovedBy", sql.Int, M_ApprovedBy || null)
+        .input("Parent_Id", sql.UniqueIdentifier, Parent_Id || null); // ← UUID
 
-    if (hasUOM) req2.input("M_UOM", sql.NVarChar(20), M_UOM || null);
-    if (hasDS)
-      req2.input(
-        "default_supplier_id",
-        sql.Int,
-        default_supplier_id ? parseInt(default_supplier_id) : null,
-      );
-    if (hasGL)
-      req2.input("M_GLHeadId", sql.Int, M_GLHeadId ? parseInt(M_GLHeadId, 10) : null);
-    if (hasCC)
-      req2.input("M_CostCenterId", sql.Int, M_CostCenterId !== undefined && M_CostCenterId !== null && M_CostCenterId !== "" ? parseInt(M_CostCenterId, 10) : null);
-    if (hasDOS2)
-      req2.input("M_DaysOfSupply", sql.Int, M_DaysOfSupply != null && M_DaysOfSupply !== "" ? parseInt(M_DaysOfSupply, 10) : null);
-    if (setActive) req2.input("M_IsActive", sql.Bit, M_IsActive === false || M_IsActive === 0 || M_IsActive === "0" ? 0 : 1);
+      if (hasUOM) req2.input("M_UOM", sql.NVarChar(20), M_UOM || null);
+      if (hasDS)
+        req2.input("default_supplier_id", sql.Int, validDefaultSuppId);
+      if (hasGL)
+        req2.input("M_GLHeadId", sql.Int, M_GLHeadId ? parseInt(M_GLHeadId, 10) : null);
+      if (hasCC)
+        req2.input("M_CostCenterId", sql.Int, M_CostCenterId !== undefined && M_CostCenterId !== null && M_CostCenterId !== "" ? parseInt(M_CostCenterId, 10) : null);
+      if (hasDOS2)
+        req2.input("M_DaysOfSupply", sql.Int, M_DaysOfSupply != null && M_DaysOfSupply !== "" ? parseInt(M_DaysOfSupply, 10) : null);
+      if (setActive) req2.input("M_IsActive", sql.Bit, M_IsActive === false || M_IsActive === 0 || M_IsActive === "0" ? 0 : 1);
 
-    const result = await req2.query(`
-      UPDATE dbo.Item_Master_Group SET
-        M_Name         = @M_Name,
-        M_Description  = @M_Description,
-        M_Type         = @M_Type,
-        M_BelongsTo    = @M_BelongsTo,
-        M_Group        = @M_Group,
-        M_code         = @M_code,
-        M_IdentityCode = @M_IdentityCode,
-        M_HSN          = @M_HSN,
-        M_CGST         = @M_CGST,
-        M_IGST         = @M_IGST,
-        M_SGST         = @M_SGST,
-        ${hasUOM ? "M_UOM = @M_UOM," : ""}
-        ${hasDS ? "default_supplier_id = @default_supplier_id," : ""}
-        ${hasGL ? "M_GLHeadId = @M_GLHeadId," : ""}
-        ${hasCC ? "M_CostCenterId = @M_CostCenterId," : ""}
-        ${hasDOS2 ? "M_DaysOfSupply = @M_DaysOfSupply," : ""}
-        ${setActive ? "M_IsActive = @M_IsActive," : ""}
-        M_UpdatedBy    = @M_UpdatedBy,
-        UpdatedAt      = @UpdatedAt,
-        M_ApprovedBy   = @M_ApprovedBy,
-        Parent_Id      = @Parent_Id
-      WHERE M_Id = @M_Id
-    `);
+      const result = await req2.query(`
+        UPDATE dbo.Item_Master_Group SET
+          M_Name         = @M_Name,
+          M_Description  = @M_Description,
+          M_Type         = @M_Type,
+          M_BelongsTo    = @M_BelongsTo,
+          M_Group        = @M_Group,
+          M_code         = @M_code,
+          M_IdentityCode = @M_IdentityCode,
+          M_HSN          = @M_HSN,
+          M_CGST         = @M_CGST,
+          M_IGST         = @M_IGST,
+          M_SGST         = @M_SGST,
+          ${hasUOM ? "M_UOM = @M_UOM," : ""}
+          ${hasDS ? "default_supplier_id = @default_supplier_id," : ""}
+          ${hasGL ? "M_GLHeadId = @M_GLHeadId," : ""}
+          ${hasCC ? "M_CostCenterId = @M_CostCenterId," : ""}
+          ${hasDOS2 ? "M_DaysOfSupply = @M_DaysOfSupply," : ""}
+          ${setActive ? "M_IsActive = @M_IsActive," : ""}
+          M_UpdatedBy    = @M_UpdatedBy,
+          UpdatedAt      = @UpdatedAt,
+          M_ApprovedBy   = @M_ApprovedBy,
+          Parent_Id      = @Parent_Id
+        WHERE M_Id = @M_Id
+      `);
 
-    if (result.rowsAffected[0] === 0)
+      const updated = result.rowsAffected[0] || 0;
+      if (updated > 0) {
+        await syncItemSuppliers(
+          tx,
+          id,
+          supplier_ids,
+          validDefaultSuppId,
+          actor,
+          Array.isArray(supplier_ids),
+        );
+      }
+      return updated;
+    });
+
+    if (rowsAffected === 0)
       return res.status(404).json({ error: "Item not found" });
 
     await bumpCacheVersion("item-master");
     await bumpCacheVersion("stock-ledger");
+    await bumpCacheVersion("account-head-master");
 
     res.json({ message: "Item updated successfully" });
   } catch (err) {
@@ -436,15 +614,25 @@ router.delete("/:id", requirePageRight("item-master", "delete"), async (req, res
   const { id } = req.params;
   try {
     const pool = getPool();
-    const result = await pool
-      .request()
-      .input("M_Id", sql.UniqueIdentifier, id)
-      .query("DELETE FROM dbo.Item_Master_Group WHERE M_Id = @M_Id");
-    if (result.rowsAffected[0] === 0)
+    const rowsAffected = await withTransaction(pool, async (tx) => {
+      if (await hasSupplierItemsTable(tx)) {
+        await tx
+          .request()
+          .input("itemId", sql.UniqueIdentifier, id)
+          .query("DELETE FROM dbo.SupplierItems WHERE ItemId = @itemId");
+      }
+      const result = await tx
+        .request()
+        .input("M_Id", sql.UniqueIdentifier, id)
+        .query("DELETE FROM dbo.Item_Master_Group WHERE M_Id = @M_Id");
+      return result.rowsAffected[0] || 0;
+    });
+    if (rowsAffected === 0)
       return res.status(404).json({ error: "Item not found" });
 
     await bumpCacheVersion("item-master");
     await bumpCacheVersion("stock-ledger");
+    await bumpCacheVersion("account-head-master");
 
     res.json({ message: "Item deleted successfully" });
   } catch (err) {

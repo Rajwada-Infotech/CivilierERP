@@ -200,6 +200,21 @@ export function useItemMaster() {
           next.sgst = 0;
           next.igst = 0;
         }
+        // Keep Default Supplier and Tagged Suppliers in sync on the form:
+        // picking a Default Supplier auto-tags it; untagging the Default
+        // Supplier from Tagged Suppliers clears Default Supplier.
+        if (key === "defaultSupplierId") {
+          const supId = String(val || "");
+          if (supId && !(next.supplierIds ?? []).includes(supId)) {
+            next.supplierIds = [...(next.supplierIds ?? []), supId];
+          }
+        }
+        if (key === "supplierIds") {
+          const list = Array.isArray(val) ? val.map(String) : [];
+          if (next.defaultSupplierId && !list.includes(next.defaultSupplierId)) {
+            next.defaultSupplierId = "";
+          }
+        }
         return next;
       });
       if (errors[key]) setErrors((p) => ({ ...p, [key]: false }));
@@ -277,6 +292,7 @@ export function useItemMaster() {
       setEditingId(null);
       await queryClient.invalidateQueries({ queryKey: ["item-master"] });
       await queryClient.invalidateQueries({ queryKey: ["item-uom-alternates"] });
+      await queryClient.invalidateQueries({ queryKey: ["account-head"] });
       setFormState(EMPTY_FORM);
       setAlternateUoms([]);
       setShowAlternateUoms(false);
@@ -339,6 +355,7 @@ export function useItemMaster() {
       await deleteItem(id);
       toast.success("Item deleted");
       await queryClient.invalidateQueries({ queryKey: ["item-master"] });
+      await queryClient.invalidateQueries({ queryKey: ["account-head"] });
     } catch (err: any) {
       toast.error("Couldn't delete the item. " + err.message);
     }
@@ -386,6 +403,7 @@ export function useItemMaster() {
     }
     if (successCount > 0) {
       await queryClient.invalidateQueries({ queryKey: ["item-master"] });
+      await queryClient.invalidateQueries({ queryKey: ["account-head"] });
     }
     if (failures.length === 0) {
       toast.success(`Deleted ${successCount} item${successCount === 1 ? "" : "s"} ✓`);
@@ -435,6 +453,8 @@ export function useItemMaster() {
         <tr><td>HSN Code</td><td>${item.hsnCode || "—"}</td></tr>
         <tr><td>CGST / SGST / IGST</td><td>${item.cgst}% / ${item.sgst}% / ${item.igst}%</td></tr>
         <tr><td>UOM</td><td>${uomLabel || "—"}</td></tr>
+        <tr><td>Default Supplier</td><td>${supplierOptions.find((s) => s.value === item.defaultSupplierId)?.label || "—"}</td></tr>
+        <tr><td>Suppliers</td><td>${item.suppliedBy?.length ? item.suppliedBy.map((s) => s.LHeadName).join(", ") : "—"}</td></tr>
       </table>
       </body></html>
     `);
@@ -468,16 +488,17 @@ export function useItemMaster() {
         [{ v: `Item Master — ${data.length} items in ${names.length} groups`, s: "title" }],
         [],
         ["Item Group", "Item Name", "Short Code", "Type", "UOM", "HSN / SAC", "CGST %", "SGST %", "IGST %",
-          "Default Supplier", "GL Account", "Cost Centre", "Days of Supply", "Description"].map(H),
+          "Default Supplier", "Suppliers", "GL Account", "Cost Centre", "Days of Supply", "Description"].map(H),
       ];
       for (const g of names) {
         const items = (groups.get(g) ?? []).sort((a, b) => naturalCompare(a.itemName, b.itemName));
         rows.push([{ v: `${g}  (${items.length})`, s: "label" }]);
         for (const it of items) {
+          const allSuppliers = (it.suppliedBy ?? []).map((s) => s.LHeadName).filter(Boolean).join(", ");
           rows.push([
             g, it.itemName, it.shortCode, it.itemType, uomName(it.uomCode), { v: it.hsnCode, s: "text" },
             Number(it.cgst) || 0, Number(it.sgst) || 0, Number(it.igst) || 0,
-            supplierName(it.defaultSupplierId), byId.get(it._id)?.GLHeadName || "", costCentreName(it.costCenterId),
+            supplierName(it.defaultSupplierId), allSuppliers, byId.get(it._id)?.GLHeadName || "", costCentreName(it.costCenterId),
             it.daysOfSupply === "" ? "" : Number(it.daysOfSupply), it.description,
           ]);
         }
@@ -485,7 +506,7 @@ export function useItemMaster() {
       const blob = await buildWorkbook([{
         name: "Items by group",
         rows,
-        widths: [24, 36, 12, 12, 16, 12, 8, 8, 8, 28, 28, 20, 10, 40],
+        widths: [24, 36, 12, 12, 16, 12, 8, 8, 8, 28, 36, 28, 20, 10, 40],
         freezeBelowRow: 4,
       }]);
       downloadBlob(blob, `item-master-by-group-${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -657,6 +678,7 @@ export function useItemMaster() {
               belongsTo: group.id,
               uomCode,
               defaultSupplierId,
+              supplierIds: defaultSupplierId ? [defaultSupplierId] : [],
               glHeadId,
               costCenterId,
               // No Days of Supply column in the CSV format — same
@@ -686,6 +708,7 @@ export function useItemMaster() {
 
       if (successCount > 0) {
         await queryClient.invalidateQueries({ queryKey: ["item-master"] });
+        await queryClient.invalidateQueries({ queryKey: ["account-head"] });
       }
       if (errorCount === 0) {
         toast.success(
@@ -709,13 +732,19 @@ export function useItemMaster() {
     }
   };
 
-  const filtered = data.filter(
-    (r) =>
-      !search ||
-      Object.values(r).some((v) =>
-        String(v).toLowerCase().includes(search.toLowerCase()),
-      ),
-  );
+  const filtered = data.filter((r) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    const matchPrimitive = Object.values(r).some(
+      (v) =>
+        (typeof v === "string" || typeof v === "number" || typeof v === "boolean") &&
+        String(v).toLowerCase().includes(q),
+    );
+    const matchSupplier = (r.suppliedBy ?? []).some((s) =>
+      s.LHeadName.toLowerCase().includes(q),
+    );
+    return matchPrimitive || matchSupplier;
+  });
 
   // ── Column Definitions ────────────────────────────────────────────────────
   // Defined inside the component so handlers and itemGroups are in scope
@@ -848,10 +877,42 @@ export function useItemMaster() {
         const sup = supplierOptions.find(
           (s) => s.value === row.original.defaultSupplierId,
         );
+        const fallbackName = dbItems?.find((i) => i.M_Id === row.original._id)?.DefaultSupplierName;
         return (
           <span className="text-sm text-muted-foreground">
-            {sup?.label || "-"}
+            {sup?.label || fallbackName || "-"}
           </span>
+        );
+      },
+    },
+    {
+      id: "suppliers",
+      header: "Suppliers",
+      size: 220,
+      cell: ({ row }) => {
+        const list = row.original.suppliedBy ?? [];
+        if (list.length === 0) {
+          return <span className="text-xs text-muted-foreground/50">-</span>;
+        }
+        const visible = list.slice(0, 3);
+        const remaining = list.length - visible.length;
+        const allNames = list.map((s) => s.LHeadName).join(", ");
+        return (
+          <div className="flex flex-wrap items-center gap-1 max-w-[240px]" title={allNames}>
+            {visible.map((s) => (
+              <span
+                key={s.LHeadId}
+                className="inline-flex items-center px-1.5 py-0.5 text-[0.6875rem] border border-foreground/30 bg-muted/40 text-foreground truncate max-w-[130px]"
+              >
+                {s.LHeadName}
+              </span>
+            ))}
+            {remaining > 0 && (
+              <span className="font-heading text-[0.625rem] font-semibold uppercase tracking-[0.06em] text-muted-foreground px-1">
+                +{remaining} more
+              </span>
+            )}
+          </div>
         );
       },
     },

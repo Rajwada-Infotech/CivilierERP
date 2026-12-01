@@ -193,6 +193,134 @@ const requireUserName = (req, res) => {
   return email;
 };
 
+// ── Supplier–Item tagging helpers (dbo.SupplierItems) ───────────────────────
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let _hasSupplierItemsTable = false;
+
+async function hasSupplierItemsTable(poolOrTx) {
+  if (_hasSupplierItemsTable) return true;
+  const r = await poolOrTx
+    .request()
+    .query("SELECT OBJECT_ID('dbo.SupplierItems', 'U') AS tid");
+  if (r.recordset[0]?.tid) {
+    _hasSupplierItemsTable = true;
+    return true;
+  }
+  return false;
+}
+
+function normalizeSuppliedItemIds(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const val of raw) {
+    const s = String(val ?? "").trim();
+    if (!UUID_RE.test(s)) continue;
+    const key = s.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+  }
+  return out;
+}
+
+async function attachSupplierItems(pool, rows) {
+  if (!rows.length) return rows;
+  const vendorIds = [
+    ...new Set(
+      rows
+        .filter((r) => isVendorType(String(r.LHeadType || "").trim()))
+        .map((r) => r.LHeadId)
+        .filter((id) => Number.isInteger(id)),
+    ),
+  ];
+  if (!vendorIds.length) return rows;
+  if (!(await hasSupplierItemsTable(pool))) return rows;
+
+  const bySupplier = new Map();
+  // Chunk IN (...) parameters so large lists never hit SQL Server's 2100-param limit.
+  for (let offset = 0; offset < vendorIds.length; offset += 500) {
+    const chunk = vendorIds.slice(offset, offset + 500);
+    const req = pool.request();
+    const placeholders = chunk.map((id, i) => {
+      req.input(`sid${i}`, sql.Int, id);
+      return `@sid${i}`;
+    });
+    const result = await req.query(`
+      SELECT
+        si.SupplierLHeadId,
+        CONVERT(NVARCHAR(36), si.ItemId) AS ItemId,
+        im.M_Name AS ItemName,
+        im.M_code AS ItemCode,
+        im.M_UOM  AS UOM
+      FROM dbo.SupplierItems si
+      JOIN dbo.Item_Master_Group im ON im.M_Id = si.ItemId
+      WHERE si.SupplierLHeadId IN (${placeholders.join(", ")})
+      ORDER BY im.M_Name ASC
+    `);
+    for (const row of result.recordset) {
+      if (!bySupplier.has(row.SupplierLHeadId)) bySupplier.set(row.SupplierLHeadId, []);
+      bySupplier.get(row.SupplierLHeadId).push({
+        ItemId: row.ItemId,
+        ItemName: row.ItemName,
+        ItemCode: row.ItemCode || null,
+        UOM: row.UOM || null,
+      });
+    }
+  }
+
+  for (const row of rows) {
+    if (!isVendorType(String(row.LHeadType || "").trim())) continue;
+    const items = bySupplier.get(row.LHeadId) || [];
+    row.SuppliedItems = items;
+    row.SuppliedItemIds = items.map((i) => i.ItemId);
+  }
+  return rows;
+}
+
+async function syncSupplierItems(tx, supplierLHeadId, itemIds, actor) {
+  if (!(await hasSupplierItemsTable(tx))) return;
+  await tx
+    .request()
+    .input("supplierId", sql.Int, supplierLHeadId)
+    .query("DELETE FROM dbo.SupplierItems WHERE SupplierLHeadId = @supplierId");
+
+  const cleanIds = normalizeSuppliedItemIds(itemIds);
+  for (const itemId of cleanIds) {
+    await tx
+      .request()
+      .input("supplierId", sql.Int, supplierLHeadId)
+      .input("itemId", sql.UniqueIdentifier, itemId)
+      .input("createdBy", sql.NVarChar(100), actor || null)
+      .query(`
+        INSERT INTO dbo.SupplierItems (SupplierLHeadId, ItemId, CreatedBy)
+        VALUES (@supplierId, @itemId, @createdBy)
+      `);
+  }
+
+  // Bidirectional sync: if an item previously pointed to this supplier via
+  // Item_Master_Group.default_supplier_id and was untagged here, clear that
+  // default_supplier_id so Item Master never shows a stale supplier link.
+  const colRes = await tx
+    .request()
+    .query("SELECT COL_LENGTH('dbo.Item_Master_Group', 'default_supplier_id') AS colLen");
+  if (colRes.recordset[0]?.colLen) {
+    await tx
+      .request()
+      .input("supplierId", sql.Int, supplierLHeadId)
+      .query(`
+        UPDATE img
+        SET img.default_supplier_id = NULL
+        FROM dbo.Item_Master_Group img
+        WHERE img.default_supplier_id = @supplierId
+          AND NOT EXISTS (
+            SELECT 1 FROM dbo.SupplierItems si
+            WHERE si.SupplierLHeadId = @supplierId AND si.ItemId = img.M_Id
+          )
+      `);
+  }
+}
+
 // ─── GET single by id ───────────────────────────────────────────────────────
 router.get("/:id", async (req, res, next) => {
   if (!/^\d+$/.test(req.params.id)) return next();
@@ -263,6 +391,7 @@ router.get("/:id", async (req, res, next) => {
     if (!result.recordset.length) {
       return res.status(404).json({ error: "Not found" });
     }
+    await attachSupplierItems(pool, result.recordset);
     res.json(result.recordset[0]);
   } catch (err) {
     console.error("GET BY ID ERROR:", err.message);
@@ -401,6 +530,7 @@ router.get("/", cache("account-head-master", 300), async (req, res) => {
     }
 
     const result = await request.query(query);
+    await attachSupplierItems(pool, result.recordset);
     res.json(result.recordset);
   } catch (err) {
     console.error("GET ERROR:", err.message);
@@ -444,6 +574,7 @@ router.post("/", headRight("create"), async (req, res) => {
     LIFSCCode,
     LBankName,
     LBranchCode,
+    SuppliedItemIds,
   } = req.body;
 
   try {
@@ -716,6 +847,10 @@ router.post("/", headRight("create"), async (req, res) => {
         `);
     }
 
+    if (isVendorType(LHeadType) && Array.isArray(SuppliedItemIds) && SuppliedItemIds.length > 0) {
+      await syncSupplierItems(tx, newLHeadId, SuppliedItemIds, userName);
+    }
+
     await tx.commit();
     } catch (txErr) {
       try {
@@ -727,6 +862,9 @@ router.post("/", headRight("create"), async (req, res) => {
     }
 
     await bumpCacheVersion("account-head-master");
+    if (isVendorType(LHeadType)) {
+      await bumpCacheVersion("item-master");
+    }
     res.json({
       message: "Ledger head added successfully",
       LHeadId: newLHeadId,
@@ -988,6 +1126,7 @@ router.put("/:id", headRight("edit"), async (req, res) => {
     LIFSCCode,
     LBankName,
     LBranchCode,
+    SuppliedItemIds,
   } = req.body;
 
   try {
@@ -1200,6 +1339,10 @@ router.put("/:id", headRight("edit"), async (req, res) => {
         .query("UPDATE dbo.users SET password=@password WHERE LinkedLHeadId=@id AND RoleId = (SELECT RId FROM dbo.Role WHERE LOWER(RName) = 'supplier')");
     }
 
+    if (isVendorType(LHeadType || row.LHeadType) && Array.isArray(SuppliedItemIds)) {
+      await syncSupplierItems(tx, parseInt(req.params.id, 10), SuppliedItemIds, userName);
+    }
+
     await tx.commit();
     } catch (txErr) {
       try {
@@ -1211,6 +1354,9 @@ router.put("/:id", headRight("edit"), async (req, res) => {
     }
 
     await bumpCacheVersion("account-head-master");
+    if (isVendorType(LHeadType || row.LHeadType)) {
+      await bumpCacheVersion("item-master");
+    }
     res.json({ message: "Ledger head updated" });
   } catch (err) {
     console.error("UPDATE ERROR:", err.message);
@@ -1236,12 +1382,45 @@ router.delete("/:id", headRight("delete"), async (req, res) => {
         .json({ error: "Cannot delete an approved record" });
     }
 
-    await pool
-      .request()
-      .input("id", sql.Int, req.params.id)
-      .query("DELETE FROM dbo.AccountHeadMaster WHERE LHeadId = @id");
+    const tx = pool.transaction();
+    await tx.begin();
+    try {
+      if (await hasSupplierItemsTable(tx)) {
+        await tx
+          .request()
+          .input("id", sql.Int, req.params.id)
+          .query("DELETE FROM dbo.SupplierItems WHERE SupplierLHeadId = @id");
+      }
+      if (isVendorType(row?.LHeadType)) {
+        const colRes = await tx
+          .request()
+          .query("SELECT COL_LENGTH('dbo.Item_Master_Group', 'default_supplier_id') AS colLen");
+        if (colRes.recordset[0]?.colLen) {
+          await tx
+            .request()
+            .input("id", sql.Int, req.params.id)
+            .query("UPDATE dbo.Item_Master_Group SET default_supplier_id = NULL WHERE default_supplier_id = @id");
+        }
+      }
+
+      await tx
+        .request()
+        .input("id", sql.Int, req.params.id)
+        .query("DELETE FROM dbo.AccountHeadMaster WHERE LHeadId = @id");
+      await tx.commit();
+    } catch (txErr) {
+      try {
+        await tx.rollback();
+      } catch {
+        /* best-effort */
+      }
+      throw txErr;
+    }
 
     await bumpCacheVersion("account-head-master");
+    if (isVendorType(row?.LHeadType)) {
+      await bumpCacheVersion("item-master");
+    }
     res.json({ message: "Ledger head deleted" });
   } catch (err) {
     console.error("DELETE ERROR:", err.message);

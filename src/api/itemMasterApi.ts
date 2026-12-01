@@ -4,6 +4,12 @@ import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 // Activity Browser's record of item creates / edits / deletes.
 const BASE_URL = "/api/item-master";
 
+export interface ItemSuppliedBy {
+  LHeadId: number;
+  LHeadName: string;
+  LHeadCategory?: string | null;
+}
+
 export interface DbItem {
   M_Id: string;
   M_Name: string;
@@ -25,6 +31,8 @@ export interface DbItem {
   ParentGroupName: string | null;
   default_supplier_id: number | null;
   DefaultSupplierName: string | null;
+  SuppliedBy?: ItemSuppliedBy[];
+  SuppliedByIds?: number[];
   M_GLHeadId: number | null;
   GLHeadName: string | null;
   M_CostCenterId: number | null;

@@ -5,7 +5,7 @@ import type { ItemMasterState } from "./useItemMaster";
 
 // One item opened read-only.
 export function IMViewDialog({ m }: { m: ItemMasterState }) {
-  const { dbUoms, itemGroups, viewRow, setViewRow, handleItemPrint } = m;
+  const { dbUoms, itemGroups, supplierOptions, viewRow, setViewRow, handleItemPrint } = m;
   return (
     <>
       {/* View Detail Modal */}
@@ -54,6 +54,13 @@ export function IMViewDialog({ m }: { m: ItemMasterState }) {
                       label: "Days of Supply",
                       value: viewRow.daysOfSupply,
                     },
+                    {
+                      label: "Default Supplier",
+                      value:
+                        supplierOptions.find(
+                          (s) => s.value === viewRow.defaultSupplierId,
+                        )?.label || "",
+                    },
                     { label: "Description", value: viewRow.description },
                   ].map(({ label, value, mono }) => (
                     <div key={label}>
@@ -67,6 +74,30 @@ export function IMViewDialog({ m }: { m: ItemMasterState }) {
                       </p>
                     </div>
                   ))}
+                  <div className="sm:col-span-2">
+                    <p className="text-[0.625rem] uppercase tracking-[0.12em] font-heading text-muted-foreground mb-1">
+                      Suppliers
+                    </p>
+                    {viewRow.suppliedBy && viewRow.suppliedBy.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {viewRow.suppliedBy.map((s) => (
+                          <span
+                            key={s.LHeadId}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-xs border border-foreground/40 bg-muted/40 text-foreground"
+                          >
+                            <span>{s.LHeadName}</span>
+                            {String(s.LHeadId) === viewRow.defaultSupplierId && (
+                              <span className="text-[0.625rem] text-muted-foreground">
+                                (Default)
+                              </span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">—</p>
+                    )}
+                  </div>
                 </div>
               );
             })()}
