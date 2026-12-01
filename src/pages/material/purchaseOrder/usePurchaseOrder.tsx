@@ -1903,6 +1903,8 @@ export function usePurchaseOrder() {
       if (viewMode === "create") {
         const created = await addPurchaseOrder(toPayload());
         await queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
+        queryClient.invalidateQueries({ queryKey: ["item-master"] });
+        queryClient.invalidateQueries({ queryKey: ["account-head"] });
         if (created?.PurchaseOrderNo) {
           setForm((p) => ({
             ...p,
@@ -1922,6 +1924,8 @@ export function usePurchaseOrder() {
       } else if (viewMode === "edit" && editingId) {
         await updatePurchaseOrder(editingId, toPayload());
         await queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
+        queryClient.invalidateQueries({ queryKey: ["item-master"] });
+        queryClient.invalidateQueries({ queryKey: ["account-head"] });
         toast.success("Purchase Order updated");
         setSaved(true);
         setTimeout(() => {

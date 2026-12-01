@@ -335,6 +335,59 @@ const syncLineItems = async (
   }
 };
 
+// Keep dbo.SupplierItems automatically enriched whenever a PO is created or
+// edited for a real vendor/supplier: additive-only (never removes manual tags),
+// ignores StockTransfer / Rejected / Cancelled / Deleted POs and Landlords.
+let _hasSupplierItemsTable = false;
+async function autoTagSupplierItemsFromPo(pool, purchaseOrderId, actor) {
+  try {
+    if (!_hasSupplierItemsTable) {
+      const tbl = await pool.request().query("SELECT OBJECT_ID('dbo.SupplierItems', 'U') AS tid");
+      if (!tbl.recordset[0]?.tid) return;
+      _hasSupplierItemsTable = true;
+    }
+    const res = await pool
+      .request()
+      .input("poId", sql.Int, purchaseOrderId)
+      .input("actor", sql.NVarChar(100), actor || "po-auto-tag")
+      .query(`
+        INSERT INTO dbo.SupplierItems (SupplierLHeadId, ItemId, CreatedBy)
+        SELECT DISTINCT
+          po.SupplierID,
+          im.M_Id,
+          @actor
+        FROM dbo.PurchaseOrders po
+        JOIN dbo.PurchaseOrderItems poi
+          ON poi.PurchaseOrderID = po.PurchaseOrderID
+        JOIN dbo.AccountHeadMaster supp
+          ON supp.LHeadId = po.SupplierID
+        JOIN dbo.Item_Master_Group im
+          ON CONVERT(NVARCHAR(50), im.M_Id) = LTRIM(RTRIM(CONVERT(NVARCHAR(100), poi.ItemId)))
+        WHERE po.PurchaseOrderID = @poId
+          AND ISNULL(po.Status, '') NOT IN ('Rejected', 'Cancelled', 'Deleted')
+          AND ISNULL(po.POType, '') <> 'StockTransfer'
+          AND RTRIM(supp.LHeadType) IN ('S', 'V')
+          AND ISNULL(supp.LHeadCode, '') NOT LIKE 'PRJ-%-SUPP'
+          AND ISNULL(supp.LHeadCategory, '') <> 'Landlord'
+          AND (im.Parent_Id IS NOT NULL OR im.M_IdentityCode = 1)
+          AND NOT EXISTS (
+            SELECT 1
+            FROM dbo.SupplierItems si
+            WHERE si.SupplierLHeadId = po.SupplierID
+              AND si.ItemId = im.M_Id
+          )
+      `);
+    if (res.rowsAffected[0] > 0) {
+      await Promise.all([
+        bumpCacheVersion("account-head-master"),
+        bumpCacheVersion("item-master"),
+      ]);
+    }
+  } catch (e) {
+    console.warn("[purchase-orders] autoTagSupplierItemsFromPo warning:", e?.message || e);
+  }
+}
+
 // ─── Internal creation function ──────────────────────────────────────────────
 // Extracted from POST / so other server-side callers (the Inter-Company
 // Stock Transfer orchestrator) can create a real, fully-validated Purchase
@@ -1241,6 +1294,7 @@ router.post("/", requirePageRight("purchase-orders", "create"), validateBody(pur
     }
 
     await bumpCacheVersion("purchase-orders");
+    await autoTagSupplierItemsFromPo(pool, newId, userEmail);
 
     const { SourceQTId } = req.body;
 
@@ -1518,6 +1572,7 @@ router.put(
           .catch((e) => console.error("PO supplier-change notification failed:", e.message));
       }
       await bumpCacheVersion("purchase-orders");
+      await autoTagSupplierItemsFromPo(pool, id, userEmail);
       // Quantities on MR-linked lines may have changed: bring every source MR's status up to date.
       recomputePoMrs(pool, await getPoMrIds(pool, id), userEmail).catch(() => {});
 
