@@ -163,7 +163,7 @@ export default function InvoicePreviewScreen() {
         await Print.printAsync({ uri });
       }
     } catch (e: any) {
-      Alert.alert("Print failed", e?.message ?? "Couldn't generate the invoice PDF.");
+      Alert.alert("Couldn't print", e?.message ?? "Couldn't generate the invoice PDF.");
     }
   };
 

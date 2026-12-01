@@ -175,7 +175,7 @@ export async function sharePdf(title: string, subtitle: string, bodyHtml: string
     if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: title });
     else await Print.printAsync({ uri });
   } catch (e: any) {
-    Alert.alert("Export failed", e?.message ?? `Couldn't make the ${title} PDF.`);
+    Alert.alert("Couldn't export", e?.message ?? `Couldn't make the ${title} PDF.`);
   }
 }
 

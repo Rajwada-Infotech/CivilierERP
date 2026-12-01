@@ -972,7 +972,7 @@ router.patch("/:id/deposit-bank", requirePageRight("received-payment", "edit"), 
       const cur = await pool.request().input("id", sql.Int, pid)
         .query("SELECT RPStatus, CrmBookingId FROM dbo.ReceivedPayment WHERE RPPaymentID = @id");
       if (!cur.recordset.length) return res.status(404).json({ error: "Received payment not found" });
-      if (cur.recordset[0].CrmBookingId == null) return res.status(400).json({ error: "Only CRM payments get their deposit bank set here" });
+      if (cur.recordset[0].CrmBookingId == null) return res.status(400).json({ error: "Only customer (CRM) payments get their deposit bank set here." });
       return res.status(400).json({ error: `The deposit bank can only be set while the payment is Pending (it is ${cur.recordset[0].RPStatus})` });
     }
     try {

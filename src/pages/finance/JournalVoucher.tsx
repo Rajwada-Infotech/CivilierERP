@@ -365,8 +365,8 @@ export default function JournalVoucher() {
 
   const submit = async () => {
     if (!companyId) { toast.warning("Select the Company this voucher belongs to."); return; }
-    if (!totals.balanced) { toast.error("Debit and Credit totals must match before saving."); return; }
-    if (lines.some((l) => !l.LHeadId)) { toast.error("Every line requires an account head."); return; }
+    if (!totals.balanced) { toast.warning("Debit and credit totals must match before saving."); return; }
+    if (lines.some((l) => !l.LHeadId)) { toast.warning("Choose an account head on every line."); return; }
     const modeProblem = settlementError(settlement);
     if (modeProblem) { toast.error(modeProblem); return; }
     setSaving(true);

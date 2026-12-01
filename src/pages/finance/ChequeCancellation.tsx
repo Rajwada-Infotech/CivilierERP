@@ -100,7 +100,7 @@ export default function ChequeCancellation() {
       setSearched(true);
       if (!data.length) toast.info("This cheque number isn't linked to a payment or any active cheque lot.");
     } catch (err: any) {
-      toast.error(err?.response?.data?.error ?? "Search failed.");
+      toast.error(err?.response?.data?.error ?? "Couldn't search for that cheque. Please try again.");
     } finally {
       setSearching(false);
     }
@@ -112,13 +112,13 @@ export default function ChequeCancellation() {
     setCancellingId(key);
     try {
       await cancelCheque(row.PPaymentID, row.PChequeNo, reason || undefined, row.PChequeLotId);
-      toast.success(`Cheque ${row.PChequeNo} cancelled.`);
+      toast.success(`Cheque ${row.PChequeNo} cancelled`);
       setResults((prev) =>
         prev.map((r) => (rowKey(r) === key ? { ...r, PIsChequeCancelled: 1 } : r)),
       );
       loadCancelled();
     } catch (err: any) {
-      toast.error(err?.response?.data?.error ?? "Cancellation failed.");
+      toast.error(err?.response?.data?.error ?? "Couldn't cancel the cheques. Please try again.");
     } finally {
       setCancellingId(null);
     }
@@ -155,7 +155,7 @@ export default function ChequeCancellation() {
 
   const runBulkCancel = async () => {
     if (!validBulkEntries.length) {
-      toast.error("No valid cheque entries to cancel.");
+      toast.warning("None of these cheque numbers can be cancelled — check the numbers and try again.");
       return;
     }
     if (

@@ -358,7 +358,7 @@ const Payment: React.FC = () => {
     fetchWithAuth(url, { method: "POST" })
       .then(async (r) => {
         const body = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(body?.error ?? "Posting failed");
+        if (!r.ok) throw new Error(body?.error ?? "Couldn't post this payment to the ledger.");
         setPmtPostingData((prev: any) => ({
           ...prev,
           entries: prev.entries.map((e: any) =>
@@ -369,7 +369,7 @@ const Payment: React.FC = () => {
         }));
       })
       .catch((err: any) => {
-        setPmtPostingError(err.message ?? "Posting failed");
+        setPmtPostingError(err.message ?? "Couldn't post this payment to the ledger.");
         setPmtPostFailed((prev) => new Set(prev).add(failKey));
       })
       .finally(() => setPmtPosting(false));
@@ -398,7 +398,7 @@ const Payment: React.FC = () => {
     getPaymentById(id)
       .then((row) => {
         if (row) openViewRec(dbToRecord(row));
-        else toast.error(`Payment #${id} not found`);
+        else toast.error(`Payment #${id} no longer exists — it may have been deleted. Refresh the list.`);
       })
       .catch(() => toast.error("Couldn't load the linked payment."));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1055,7 +1055,7 @@ const Payment: React.FC = () => {
       toast.success(`${loan.LoanNo} disbursed — JV ${res.voucherNo}`);
       refetchUndisbursedLoans();
     } catch (err: any) {
-      toast.error(err.message || "Disbursement failed");
+      toast.error(err.message || "Couldn't disburse the loan.");
     } finally {
       setDisbursingLoanId(null);
     }
@@ -1855,15 +1855,15 @@ const Payment: React.FC = () => {
 
   const validate = (): boolean => {
     if (!form.paymentName.trim()) {
-      toast.warning("Payment purpose is required.");
+      toast.warning("Enter what this payment is for.");
       return false;
     }
     if (!form.mode) {
-      toast.warning("Please select a payment mode.");
+      toast.warning("Select how this is being paid.");
       return false;
     }
     if (!form.date) {
-      toast.warning("Payment date is required.");
+      toast.warning("Pick the payment date.");
       return false;
     }
 
@@ -1875,19 +1875,19 @@ const Payment: React.FC = () => {
 
     if (isChequeMode) {
       if (!form.bankId) {
-        toast.warning("Please select a bank account.");
+        toast.warning("Select the bank account to pay from.");
         return false;
       }
       if (!form.chequeLotId) {
-        toast.error("No active cheque lot found for the selected bank.");
+        toast.warning("This bank has no active cheque book. Add one in Cheque Master, or pick another bank.");
         return false;
       }
       if (!form.chequeNo) {
-        toast.warning("Please select a cheque number from the lot.");
+        toast.warning("Select a cheque number from the cheque book.");
         return false;
       }
       if (form.mode === "Post-Dated Cheque" && !form.chequeDate) {
-        toast.error("Post-dated cheque requires a cheque date.");
+        toast.warning("Pick the date written on the post-dated cheque.");
         return false;
       }
       if (form.mode === "Post-Dated Cheque" && form.chequeDate) {
@@ -1896,7 +1896,7 @@ const Payment: React.FC = () => {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
         if (validUntil < today) {
-          toast.error("This post-dated cheque has expired. Please select a valid cheque date.");
+          toast.warning("This post-dated cheque's date has passed. Pick a current cheque date.");
           return false;
         }
       }
@@ -1913,7 +1913,7 @@ const Payment: React.FC = () => {
     }
 
     if (form.mode === "Cash" && !form.amount) {
-      toast.warning("Amount is required for Cash payment.");
+      toast.warning("Enter the cash amount.");
       return false;
     }
 
@@ -1929,7 +1929,7 @@ const Payment: React.FC = () => {
         return false;
       }
       if ((form.expenseHeadAllocations ?? []).some((r) => !r.lHeadId)) {
-        toast.error("Every Expense Head row needs a ledger selected.");
+        toast.warning("Select a ledger on every Expense Head row.");
         return false;
       }
     }
@@ -1942,7 +1942,7 @@ const Payment: React.FC = () => {
     // check misread that as "no invoice linked, TDS due" for a payment that
     // in fact settles several TDS-already-handled invoices.
     if (form.mergedInvoices.length === 0 && (!form.expenseRef || selectedContract) && tdsEligibility?.thresholdMet && !form.tdsId) {
-      toast.error("TDS is due on this payment — please select a TDS.");
+      toast.warning("TDS is due on this payment — select the TDS section.");
       return false;
     }
 
@@ -1958,27 +1958,27 @@ const Payment: React.FC = () => {
 
     if (isDigitalMode) {
       if (!form.bankId) {
-        toast.warning("Please select a bank account.");
+        toast.warning("Select the bank account to pay from.");
         return false;
       }
       if (form.mode === "NEFT" && !form.neftNumber.trim()) {
-        toast.warning("NEFT UTR number is required.");
+        toast.warning("Enter the NEFT UTR number.");
         return false;
       }
       if (form.mode === "UPI" && !form.upiTransactionId.trim()) {
-        toast.warning("UPI Transaction ID is required.");
+        toast.warning("Enter the UPI transaction ID.");
         return false;
       }
       if (form.mode === "RTGS" && !form.rtgsReference.trim()) {
-        toast.warning("RTGS reference is required.");
+        toast.warning("Enter the RTGS reference number.");
         return false;
       }
       if (form.mode === "IMPS" && !form.impsReference.trim()) {
-        toast.warning("IMPS reference is required.");
+        toast.warning("Enter the IMPS reference number.");
         return false;
       }
       if (form.mode === "Card" && !form.cardReference.trim()) {
-        toast.warning("Card transaction/approval ID is required.");
+        toast.warning("Enter the card transaction or approval ID.");
         return false;
       }
     }
@@ -2078,7 +2078,7 @@ const Payment: React.FC = () => {
       if (editingId) {
         if (await amend.intercept(editingId, payload)) return;
         await updatePayment(editingId, payload);
-        toast.success("Payment updated.");
+        toast.success("Payment updated");
       } else {
         await addPayment(payload);
         toast.success(reissueCtx ? "Re-issue payment saved. Linked to original." : "Payment saved.");
@@ -2099,7 +2099,7 @@ const Payment: React.FC = () => {
   const handleDelete = async (id: string) => {
     try {
       await deletePayment(id);
-      toast.success("Payment deleted.");
+      toast.success("Payment deleted");
       queryClient.invalidateQueries({ queryKey: ["payments"], exact: false });
       queryClient.invalidateQueries({ queryKey: ["expense-options-payment"] });
       queryClient.invalidateQueries({ queryKey: ["payment-payable-jv-lines"] });
@@ -2383,7 +2383,7 @@ const Payment: React.FC = () => {
                                 await queryClient.invalidateQueries({ queryKey: ["expense-options-payment"] });
                                 toast.success(`Balances synced (${d.updated ?? 0} invoices updated)`);
                               } catch {
-                                toast.error("Sync failed — please try again.");
+                                toast.error("Couldn't recalculate the invoice balances. Please try again.");
                               } finally {
                                 setSyncingBalances(false);
                               }

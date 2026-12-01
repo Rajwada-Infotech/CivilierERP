@@ -60,7 +60,7 @@ function validateTransfer(b) {
 
   const mode = b.Mode || null;
   const VALID_MODES = ["Cash", "Cheque", "Post-Dated Cheque", "NEFT", "UPI", "RTGS", "IMPS", "Card"];
-  if (mode && !VALID_MODES.includes(mode)) return "Invalid payment Mode.";
+  if (mode && !VALID_MODES.includes(mode)) return "Choose a valid payment mode.";
   if (mode === "Cheque" || mode === "Post-Dated Cheque") {
     if (!b.ChequeLotId || !b.ChequeNo) return "Select a cheque lot and cheque number for this mode.";
     if (!b.ChequeDate) return "Cheque date is required for this mode.";
@@ -515,7 +515,7 @@ router.put("/:id", authenticateToken, requirePageRight("fund-transfer", "edit"),
         `);
       if (updateResult.rowsAffected[0] === 0) {
         await tx.rollback();
-        return res.status(409).json({ error: "Update failed: the transfer status changed before the update could be applied. Reload and try again." });
+        return res.status(409).json({ error: "The transfer's status changed before your changes were saved. Reload it and try again." });
       }
       // The old numbers no longer describe the transfer — drop what it posted; it re-posts
       // (idempotently) once it's approved again.

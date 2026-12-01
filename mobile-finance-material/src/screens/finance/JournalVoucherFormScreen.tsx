@@ -108,7 +108,7 @@ export default function JournalVoucherFormScreen() {
       Alert.alert(editingId ? "Journal Voucher updated" : "Journal Voucher created", editingId ? undefined : "Submitted for approval.");
       navigation.goBack();
     },
-    onError: (e: Error) => Alert.alert("Save failed", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't save", e.message),
   });
 
   const started = totals.debit > 0 || totals.credit > 0;

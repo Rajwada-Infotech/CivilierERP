@@ -134,7 +134,7 @@ export default function InvoiceScreen() {
             await deleteInvoice(rec.id);
             queryClient.invalidateQueries({ queryKey: ["invoices"], exact: false });
           } catch (err: any) {
-            Alert.alert("Delete failed", err.message ?? "Couldn't delete booking.");
+            Alert.alert("Couldn't delete", err.message ?? "Couldn't delete booking.");
           }
         },
       },

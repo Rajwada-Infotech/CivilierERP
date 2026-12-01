@@ -124,7 +124,7 @@ export function PaymentDetailModal({
       qc.invalidateQueries({ queryKey: ["payments-mobile"], exact: false });
       onDeleted?.();
     },
-    onError: (e: Error) => Alert.alert("Delete failed", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't delete", e.message),
   });
 
   const approveMutation = useMutation({
@@ -133,7 +133,7 @@ export function PaymentDetailModal({
       qc.invalidateQueries({ queryKey: ["payments-mobile"], exact: false });
       onDeleted?.(); // closes the modal; the list refetch shows the new status
     },
-    onError: (e: Error) => Alert.alert("Approve failed", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't approve", e.message),
   });
 
   const rejectMutation = useMutation({
@@ -142,17 +142,17 @@ export function PaymentDetailModal({
       qc.invalidateQueries({ queryKey: ["payments-mobile"], exact: false });
       onDeleted?.();
     },
-    onError: (e: Error) => Alert.alert("Reject failed", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't reject", e.message),
   });
 
   const postMutation = useMutation({
     mutationFn: (kind: "payment" | "bounce_charge") => (kind === "payment" ? postPaymentToGL(record!.id) : postBounceChargeToGL(record!.id)),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["payment-posting", record?.id] }),
-    onError: (e: Error) => Alert.alert("Posting failed", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't post to the ledger", e.message),
   });
 
   const confirmDelete = () => {
-    Alert.alert("Delete Payment?", "This action cannot be undone.", [
+    Alert.alert("Delete payment?", "The payment will be removed. This can't be undone.", [
       { text: "Cancel", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: () => deleteMutation.mutate() },
     ]);
@@ -180,7 +180,7 @@ export function PaymentDetailModal({
         await Print.printAsync({ uri });
       }
     } catch (e: any) {
-      Alert.alert("Print failed", e?.message ?? "Couldn't generate the payment receipt.");
+      Alert.alert("Couldn't print", e?.message ?? "Couldn't generate the payment receipt.");
     }
   };
 

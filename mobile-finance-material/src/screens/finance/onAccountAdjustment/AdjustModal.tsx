@@ -92,7 +92,7 @@ export function AdjustModal({
       setDone({ applied: result.applied, remaining: result.remainingBalance });
       onSuccess(entry.PartyId, result.remainingBalance);
     } catch (err: any) {
-      Alert.alert("Adjustment failed", err.message ?? "Please try again in a moment.");
+      Alert.alert("Couldn't adjust the balance", err.message ?? "Please try again in a moment.");
     } finally {
       setSubmitting(false);
     }

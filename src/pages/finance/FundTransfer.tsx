@@ -868,18 +868,18 @@ export default function FundTransfer() {
     if (!sourceCompanyId) { toast.warning("Select the source company."); return; }
     if (!destCompanyId) { toast.warning("Select the destination company."); return; }
     if (!sourceBankId || !destBankId) { toast.warning("Select both the source and destination bank accounts."); return; }
-    if (sourceBankId === destBankId) { toast.error("Source and destination bank accounts must differ."); return; }
+    if (sourceBankId === destBankId) { toast.warning("Pick a different bank account to transfer to — money can't move into the same account."); return; }
     if (transferType === "Intra" && sourceCompanyId !== destCompanyId) {
-      toast.error("Intra-company transfer requires the same company on both sides.");
+      toast.warning("An intra-company transfer stays within one company — pick the same company on both sides.");
       return;
     }
     if (transferType === "Inter" && sourceCompanyId === destCompanyId) {
-      toast.error("Inter-company transfer requires two different companies — pick a destination company.");
+      toast.warning("An inter-company transfer needs two different companies — pick the destination company.");
       return;
     }
-    if (!mode) { toast.warning("Select a payment mode."); return; }
+    if (!mode) { toast.warning("Select how the money is being transferred."); return; }
     if (isChequeMode && (!chequeLotId || !chequeNo)) {
-      toast.warning("Select a cheque lot and cheque number.");
+      toast.warning("Select a cheque book and a cheque number.");
       return;
     }
     if (isChequeMode && !chequeDate) { toast.warning("Enter the cheque date."); return; }

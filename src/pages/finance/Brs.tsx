@@ -554,7 +554,7 @@ export default function Brs() {
       setTogglingId(key);
       try {
         await markUnclear(entry.SourceType, entry.SourceID);
-        toast.success("Reverted to Unclear");
+        toast.success("Marked as not yet cleared");
         await fetchData();
       } catch (err) {
         console.error("BRS unclear error", err);
@@ -572,7 +572,7 @@ export default function Brs() {
     setClearSaving(true);
     try {
       await markClear(clearEntry.SourceType, clearEntry.SourceID, bankClearingDate);
-      toast.success("Marked as Clear ✓");
+      toast.success("Marked as cleared in the bank");
       setClearEntry(null);
       await fetchData();
     } catch (err) {

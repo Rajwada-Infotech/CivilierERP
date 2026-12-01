@@ -355,7 +355,7 @@ export default function NewInvoiceScreen() {
         [{ text: "OK", onPress: () => navigation.goBack() }],
       );
     },
-    onError: (e: Error) => Alert.alert("Save failed", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't save", e.message),
   });
 
   if (isEditing && existingLoading) {

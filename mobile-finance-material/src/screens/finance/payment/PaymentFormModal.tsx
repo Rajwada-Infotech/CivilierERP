@@ -98,10 +98,10 @@ const DIGITAL_FIELD: Record<string, { key: keyof FormState; label: string; place
 };
 
 function validateForm(f: FormState): string | null {
-  if (!f.paymentName.trim()) return "Payment purpose is required.";
-  if (!f.mode) return "Please select a payment mode.";
-  if (!f.date) return "Payment date is required.";
-  if (!f.amount || Number(f.amount) <= 0) return "Amount must be greater than zero.";
+  if (!f.paymentName.trim()) return "Enter what this payment is for.";
+  if (!f.mode) return "Select how this is being paid.";
+  if (!f.date) return "Pick the payment date.";
+  if (!f.amount || Number(f.amount) <= 0) return "Enter an amount greater than zero.";
 
   const isChequeMode = f.mode === "Cheque" || f.mode === "Post-Dated Cheque";
   const isDigitalMode = ["NEFT", "UPI", "RTGS", "IMPS", "Card"].includes(f.mode);
@@ -109,21 +109,21 @@ function validateForm(f: FormState): string | null {
   if (f.mode === "Bank Charges" && !f.bankId) return "Select the bank account that charged it.";
 
   if (isChequeMode) {
-    if (!f.bankId) return "Please select a bank account.";
-    if (!f.chequeLotId) return "No active cheque lot found for the selected bank.";
-    if (!f.chequeNo) return "Please select a cheque number from the lot.";
+    if (!f.bankId) return "Select the bank account to pay from.";
+    if (!f.chequeLotId) return "This bank has no active cheque book. Add one in Cheque Master, or pick another bank.";
+    if (!f.chequeNo) return "Select a cheque number from the cheque book.";
     if (f.mode === "Post-Dated Cheque") {
       if (!f.chequeDate) return "Post-dated cheque requires a cheque date.";
       const validUntil = new Date(f.chequeDate); // "YYYY-MM-DD" reads as UTC midnight, so use the UTC month calendar
       validUntil.setUTCMonth(validUntil.getUTCMonth() + 3);
-      if (validUntil.toISOString().slice(0, 10) < istToday()) return "This post-dated cheque has expired. Please select a valid cheque date.";
+      if (validUntil.toISOString().slice(0, 10) < istToday()) return "This post-dated cheque's date has passed. Pick a current cheque date.";
     }
   }
 
   if (isDigitalMode) {
-    if (!f.bankId) return "Please select a bank account.";
+    if (!f.bankId) return "Select the bank account to pay from.";
     const cfg = DIGITAL_FIELD[f.mode];
-    if (cfg && !(f[cfg.key] as string).trim()) return `${cfg.label} is required.`;
+    if (cfg && !(f[cfg.key] as string).trim()) return `Enter the ${cfg.label}.`;
   }
 
   return null;

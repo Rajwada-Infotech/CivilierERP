@@ -178,7 +178,7 @@ function AdjustDialog({
       setDone({ applied: result.applied, remaining: result.remainingBalance });
       onSuccess(result.remainingBalance);
     } catch (err: any) {
-      toast.error(err.message ?? "Adjustment failed");
+      toast.error(err.message ?? "Couldn't adjust the on-account balance.");
     } finally {
       setSubmitting(false);
     }
@@ -798,7 +798,7 @@ export default function OnAccountAdjustment() {
           onClose={() => setAdjustingEntry(null)}
           onSuccess={(newBal) => {
             handleAdjustSuccess(adjustingEntry.PartyId, newBal);
-            toast.success("On A/C balance adjusted");
+            toast.success("On-account balance adjusted");
           }}
         />
       )}

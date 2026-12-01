@@ -478,7 +478,7 @@ export default function ReceivedPaymentPage() {
     if (id > 0) {
       getReceivedPayment(id)
         .then((row) => setViewingPayment(mapReceivedPaymentRow(row)))
-        .catch(() => toast.error(`Received payment #${id} not found`));
+        .catch(() => toast.error(`Received payment #${id} no longer exists — it may have been deleted. Refresh the list.`));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams.get("view")]);
@@ -870,31 +870,31 @@ export default function ReceivedPaymentPage() {
 
   const handleSubmit = async () => {
     if (!form.companyId) {
-      toast.warning("Company is required");
+      toast.warning("Select the company.");
       return;
     }
     if (!form.projectId) {
-      toast.warning("Project is required");
+      toast.warning("Select the project.");
       return;
     }
     if (!form.finYear) {
-      toast.warning("Financial year is required");
+      toast.warning("Select the financial year.");
       return;
     }
     if (!date) {
-      toast.warning("Date of receipt is required");
+      toast.warning("Pick the date the money was received.");
       return;
     }
     if (!form.customerName.trim()) {
-      toast.warning("Customer name is required");
+      toast.warning("Enter the customer's name.");
       return;
     }
     if (form.mode !== "Cash" && !form.depositBankId) {
-      toast.warning("Deposit bank is required");
+      toast.warning("Select the bank it was deposited into.");
       return;
     }
     if (!form.amount || Number(form.amount) <= 0) {
-      toast.warning("Valid amount is required");
+      toast.warning("Enter an amount greater than zero.");
       return;
     }
 
@@ -926,10 +926,10 @@ export default function ReceivedPaymentPage() {
       if (editingId) {
         if (await amend.intercept(editingId, payload)) return;
         await updateReceivedPayment(Number(editingId), payload as any);
-        toast.success("Payment updated");
+        toast.success("Received payment updated");
       } else {
         const created = await addReceivedPayment(payload as any);
-        toast.success("Payment recorded");
+        toast.success("Received payment recorded");
 
         // This Received Payment IS a Customer Loan repayment settling —
         // link it back to the loan (migration 356) the same way Finance >
@@ -992,7 +992,7 @@ export default function ReceivedPaymentPage() {
   const deletePayment = async (id: string) => {
     try {
       await deleteReceivedPayment(Number(id));
-      toast.success("Payment deleted");
+      toast.success("Received payment deleted");
       await loadPayments(currentPage);
     } catch (err: any) {
       toast.error(err?.message || "Couldn't delete the payment.");
