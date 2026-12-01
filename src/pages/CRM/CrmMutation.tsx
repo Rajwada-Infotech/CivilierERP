@@ -179,7 +179,7 @@ function MutationRecord({ id, onBack, refreshAll }: { id: number; onBack: () => 
   return (
     <div className="space-y-4">
       <MoneyBand eyebrow={`Property Mutation · ${m.MutationNo}`} title={<span className="capitalize">{personName(m.ApplicantName)}</span>}
-        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-white/30 text-[0.6875rem] font-semibold text-white">{statusText(m.Status)}</span>}
+        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{statusText(m.Status)}</span>}
         sub={[m.ProjectName, m.UnitNo && `Unit ${m.UnitNo}`, m.BookingNo, m.Mobile].filter(Boolean).join(" · ")}
         actions={<>
           <button type="button" onClick={onBack} className={BAND_KEY}><ArrowLeft size={13} /> All mutations</button>

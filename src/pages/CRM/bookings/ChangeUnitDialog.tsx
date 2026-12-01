@@ -203,7 +203,7 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: any; onClose: 
       <div className="space-y-4">
         <MoneyBand eyebrow={`${cur?.bookingNo || booking.BookingNo} · booked ${dt(cur?.bookingDate)}`}
           title={<span className="capitalize">{asName(cur?.customerName || booking.ApplicantName)}</span>}
-          status={cur?.status ? <span className="inline-flex items-center h-5 px-2 rounded-full border border-white/30 text-[0.6875rem] font-semibold text-white">{cur.status}</span> : undefined}
+          status={cur?.status ? <span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{cur.status}</span> : undefined}
           sub={cur ? join(cur.projectName, cur.blockName && `Block ${cur.blockName}`, cur.unitNo, cur.unitType, sqft(cur.areaSqFt)) : "Loading…"}
           lead={fmtShort(received)} leadNote="Received · moves in full"
           bar={<StepBar steps={steps} onDark />}

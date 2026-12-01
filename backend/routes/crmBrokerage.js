@@ -27,7 +27,7 @@ router.use(authMiddleware);
 const { calculateTds } = require("../services/tds");
 
 const BROKERAGE_SELECT = `
-  SELECT br.*, b.BookingNo, COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo, b.TotalValue, a.ApplicantName,
+  SELECT br.*, b.BookingNo, b.ApplicationId, COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName, COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo, b.TotalValue, a.ApplicantName,
          ahm.LHeadName AS BrokerMasterName, ahm.LHeadPhone AS BrokerMasterPhone,
          m.MilestoneName,
          ISNULL((SELECT SUM(Amount) FROM dbo.CrmBrokerPayment WHERE BrokerageId = br.Id), 0) AS TotalPaid,
@@ -73,7 +73,7 @@ function buildBrkWhere(request, query, includeStatus, projectScope = null) {
   const blockId = intOf(query.blockId);
   if (companyId) { request.input("companyId", sql.Int, companyId); conds.push("b.CompanyId = @companyId"); }
   if (projectId) { request.input("projectId", sql.Int, projectId); conds.push("b.ProjectId = @projectId"); }
-  if (blockId)   { request.input("blockId", sql.Int, blockId);     conds.push("b.BlockId = @blockId"); }
+  if (blockId)   { request.input("blockId", sql.Int, blockId);     conds.push("COALESCE(um.BlockId, b.BlockId) = @blockId"); }
   const search = String(query.search || "").trim().slice(0, 100);
   if (search) {
     request.input("search", sql.NVarChar(220), `%${search.replace(/[\[%_]/g, "[$&]")}%`);
@@ -107,6 +107,7 @@ router.get("/", requirePageRight("crm-brokerage", "view"), async (req, res) => {
       FROM dbo.CrmBrokerageMaster br
       JOIN dbo.CrmBooking b ON b.Id = br.BookingId
       JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
+      LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId
       LEFT JOIN dbo.AccountHeadMaster ahm ON ahm.LHeadId = br.BrokerId`;
 
     // One filter definition for the rows, the total and the status counts (the count used to skip the project scope).

@@ -207,13 +207,13 @@ const CancellationRecord: React.FC<{ id: number; canEdit: boolean; onBack: () =>
   return (
     <div className="space-y-4">
       <MoneyBand eyebrow={`Cancellation · ${c.CancellationNo}`} title={<span className="capitalize">{asName(c.ApplicantName)}</span>}
-        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-white/30 text-[0.6875rem] font-semibold text-white">{statusText(c.Status)}</span>}
+        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{statusText(c.Status)}</span>}
         sub={[c.BookingNo, c.ProjectName, c.UnitNo].filter(Boolean).join(" · ")}
         actions={<>
           <button type="button" onClick={onBack} className={BAND_KEY}><ArrowLeft size={13} /> All Cancellations</button>
           <button type="button" onClick={() => navigate(`/crm/bookings?view=${c.BookingId}`)} className={BAND_KEY}><Home size={13} /> Open Booking</button>
           {editable && <button type="button" onClick={() => onEdit(c)} className={BAND_KEY}><PenLine size={13} /> Edit Details</button>}
-          {editable && <button type="button" onClick={() => onWithdraw(c)} className={cn(BAND_KEY, "!text-rose-300")}><XCircle size={13} /> Withdraw</button>}
+          {editable && <button type="button" onClick={() => onWithdraw(c)} className={cn(BAND_KEY, "!text-destructive")}><XCircle size={13} /> Withdraw</button>}
           <button type="button" onClick={() => refetch()} disabled={isFetching} className={cn(BAND_KEY, "w-9 !px-0")} title="Refresh" aria-label="Refresh"><RefreshCw size={13} className={isFetching ? "animate-spin" : ""} /></button>
         </>}
         lead={fmtShort(Number(c.AmountPaidTillDate || 0))} leadNote="Paid till date"

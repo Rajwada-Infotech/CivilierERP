@@ -783,7 +783,7 @@ const CrmApplication: React.FC = () => {
   // application for the plot's owner, the villa already chosen.
   const [villaOfferOpened, setVillaOfferOpened] = useState(false);
   useEffect(() => {
-    if (villaOfferOpened) return;
+    if (villaOfferOpened || !canCreateApplications) return;
     const unit = searchParams.get("newVilla");
     if (!unit) return;
     setVillaOfferOpened(true);
@@ -798,8 +798,12 @@ const CrmApplication: React.FC = () => {
       PreferredUnitIds: [unit],
     }));
     setDialogOpen(true);
+    setSearchParams((sp) => {
+      ["newVilla", "customer", "company", "project", "block"].forEach((k) => sp.delete(k));
+      return sp;
+    }, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, villaOfferOpened]);
+  }, [searchParams, villaOfferOpened, canCreateApplications]);
 
   const loadApplicationIntoWizard = async (id: number, wantStep?: number) => {
     setLoadingApplication(true);

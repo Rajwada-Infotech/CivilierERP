@@ -438,14 +438,14 @@ function RefundRecord({ id, canEdit, onBack, onEdit, onFinance, onSendBack, onSu
   return (
     <div className="space-y-4">
       <MoneyBand eyebrow={`Refund · ${r.RefundNo}`} title={<span className="capitalize">{asName(r.CustomerName)}</span>}
-        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-white/30 text-[0.6875rem] font-semibold text-white">{statusText(r.Status)}</span>}
+        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{statusText(r.Status)}</span>}
         sub={[r.BookingNo, r.UnitNo, r.ProjectName, r.Mobile].filter(Boolean).join(" · ")}
         actions={<>
           <button type="button" onClick={onBack} className={BAND_KEY}><ArrowLeft size={13} /> All refunds</button>
           {r.BookingId != null && <Link to={`/crm/bookings?view=${r.BookingId}`} className={BAND_KEY}><ExternalLink size={13} /> Open Booking</Link>}
           {editable && <button type="button" onClick={() => onEdit(r)} className={BAND_KEY}><PenLine size={13} /> Edit Details</button>}
-          {editable && r.FinanceNewPaymentId == null && <button type="button" onClick={() => onWithdraw(r)} className={cn(BAND_KEY, "!text-rose-300")}><XCircle size={13} /> Withdraw</button>}
-          {canEdit && r.Status === "Paid" && <button type="button" onClick={() => onPayoutReturned(r)} className={cn(BAND_KEY, "!text-rose-300")}><Undo2 size={13} /> Payout Returned</button>}
+          {editable && r.FinanceNewPaymentId == null && <button type="button" onClick={() => onWithdraw(r)} className={cn(BAND_KEY, "!text-destructive")}><XCircle size={13} /> Withdraw</button>}
+          {canEdit && r.Status === "Paid" && <button type="button" onClick={() => onPayoutReturned(r)} className={cn(BAND_KEY, "!text-destructive")}><Undo2 size={13} /> Payout Returned</button>}
           <button type="button" onClick={() => refetch()} disabled={isFetching} className={cn(BAND_KEY, "w-9 !px-0")} title="Refresh" aria-label="Refresh"><RefreshCw size={13} className={isFetching ? "animate-spin" : ""} /></button>
         </>}
         lead={fmtShort(r.NetAmount)} leadNote={Number(r.DeductionAmount) > 0 ? `net payout · ${fmtShort(r.GrossAmount)} less ${r.DeductionPercent}%` : "net payout"}

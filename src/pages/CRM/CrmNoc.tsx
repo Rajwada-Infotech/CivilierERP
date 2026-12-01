@@ -171,7 +171,7 @@ function NocRecord({ id, onBack, refreshAll }: { id: number; onBack: () => void;
   return (
     <div className="space-y-4">
       <MoneyBand eyebrow={`${typeText(n.NocType)} NOC · ${n.NocNo}`} title={<span className="capitalize">{personName(n.ApplicantName)}</span>}
-        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-white/30 text-[0.6875rem] font-semibold text-white">{statusText(n.Status)}</span>}
+        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{statusText(n.Status)}</span>}
         sub={[n.ProjectName, n.UnitNo && `Unit ${n.UnitNo}`, n.BookingNo, n.Mobile].filter(Boolean).join(" · ")}
         actions={<>
           <button type="button" onClick={onBack} className={BAND_KEY}><ArrowLeft size={13} /> All NOCs</button>

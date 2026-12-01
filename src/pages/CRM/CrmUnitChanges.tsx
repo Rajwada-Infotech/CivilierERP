@@ -106,14 +106,14 @@ function UnitChangeRecord({ id, canEdit, onBack, onWithdraw }: { id: number; can
   return (
     <div className="space-y-4">
       <MoneyBand eyebrow={`Unit change · ${r.RequestNo}`} title={<span className="capitalize">{asName(r.CustomerName)}</span>}
-        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-white/30 text-[0.6875rem] font-semibold text-white">{statusText(r.Status)}</span>}
+        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{statusText(r.Status)}</span>}
         sub={`${[r.SourceProjectName, r.SourceUnitName].filter(Boolean).join(" · ")} → ${[r.TargetProjectName, r.TargetUnitName].filter(Boolean).join(" · ")}`}
         actions={<>
           <button type="button" onClick={onBack} className={BAND_KEY}><ArrowLeft size={13} /> All Unit Changes</button>
           {r.SourceBookingId && <button type="button" onClick={() => navigate(`/crm/bookings?view=${r.SourceBookingId}`)} className={BAND_KEY}><Home size={13} /> Old Booking</button>}
           {r.TargetBookingId && <button type="button" onClick={() => navigate(`/crm/bookings?view=${r.TargetBookingId}`)} className={BAND_KEY}><Home size={13} /> New Booking</button>}
           {r.TargetApplicationId && <button type="button" onClick={() => navigate(r.Status === "Draft" ? `/crm/applications?edit=${r.TargetApplicationId}&step=1` : `/crm/applications?id=${r.TargetApplicationId}`)} className={BAND_KEY}><FileText size={13} /> Application</button>}
-          {canEdit && (r.Status === "Draft" || r.Status === "Pending" || (r.Status === "Failed" && !r.TargetBookingId)) && <button type="button" onClick={() => onWithdraw(r)} className={cn(BAND_KEY, "!text-rose-300")}><XCircle size={13} /> Withdraw</button>}
+          {canEdit && (r.Status === "Draft" || r.Status === "Pending" || (r.Status === "Failed" && !r.TargetBookingId)) && <button type="button" onClick={() => onWithdraw(r)} className={cn(BAND_KEY, "!text-destructive")}><XCircle size={13} /> Withdraw</button>}
           {r.canApprove && ["Failed", "MovingMoney"].includes(r.Status) && <button type="button" onClick={retry} disabled={retrying} className={BAND_KEY}><RotateCcw size={13} /> Retry</button>}
           <button type="button" onClick={() => refetch()} disabled={isFetching} className={cn(BAND_KEY, "w-9 !px-0")} title="Refresh" aria-label="Refresh"><RefreshCw size={13} className={isFetching ? "animate-spin" : ""} /></button>
         </>}

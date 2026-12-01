@@ -421,8 +421,9 @@ router.get("/villa-offers", requirePageRight("crm-bookings", "view"), async (req
       conds.push("u.ProjectId = @pid");
     }
     const live = (alias) => `${alias}.IsActive = 1 AND ${alias}.Status NOT IN ${require("../constants/crmStatuses").DEAD_BOOKING_SQL}`;
+    const liveAppStatuses = `(N'Rejected', N'Cancelled', N'Expired', N'Converted')`;
     const rows = (await request.query(`
-      SELECT DISTINCT u.Id AS UnitId, u.UnitName, u.ProjectId, u.BlockId, e.company_id AS CompanyId, e.name AS ProjectName, vt.Code AS VillaTypeCode, vt.Name AS VillaTypeName,
+      SELECT DISTINCT u.Id AS UnitId, u.UnitName, u.ProjectId, u.BlockId, COALESCE(lb.CompanyId, e.company_id) AS CompanyId, e.name AS ProjectName, vt.Code AS VillaTypeCode, vt.Name AS VillaTypeName,
              (SELECT STRING_AGG(x.PlotName, N', ') FROM (
                 SELECT DISTINCT p2.PlotName
                 FROM dbo.PlotMaster p2
@@ -433,7 +434,7 @@ router.get("/villa-offers", requirePageRight("crm-bookings", "view"), async (req
              -- What the owner still owes on the plot booking: its unpaid milestones less the money already held on
              -- account for it (the same available on-account figure the payment pages and resale cases count).
              (SELECT CASE WHEN d.Due > oa.Held THEN d.Due - oa.Held ELSE 0 END
-                FROM (SELECT ISNULL(SUM(m.AmountDue - ISNULL(m.AmountPaid, 0)), 0) AS Due FROM dbo.CrmPaymentMilestone m
+                FROM (SELECT ISNULL(SUM(CASE WHEN m.AmountDue > ISNULL(m.AmountPaid, 0) THEN m.AmountDue - ISNULL(m.AmountPaid, 0) ELSE 0 END), 0) AS Due FROM dbo.CrmPaymentMilestone m
                        WHERE m.BookingId = lb.Id AND m.Status NOT IN (N'Paid', N'Waived')) d
                 CROSS JOIN (SELECT ISNULL(SUM(o.AvailableAmount), 0) AS Held FROM ${onAccountWithAvailableSql("o")}
                        WHERE o.BookingId = lb.Id) oa) AS LandDue
@@ -446,9 +447,33 @@ router.get("/villa-offers", requirePageRight("crm-bookings", "view"), async (req
       LEFT JOIN dbo.enterprise e ON e.id = u.ProjectId
       LEFT JOIN dbo.VillaTypeMaster vt ON vt.Id = u.VillaTypeId
       WHERE ${conds.join(" AND ")}
+        -- Not already claimed by any direct or multi-unit booking, application, or active unit hold.
         AND NOT EXISTS (SELECT 1 FROM dbo.CrmBooking vb WHERE vb.UnitId = u.Id AND ${live("vb")})
+        AND NOT EXISTS (SELECT 1 FROM dbo.CrmBookingUnit bu JOIN dbo.CrmBooking vb2 ON vb2.Id = bu.BookingId
+                         WHERE bu.UnitId = u.Id AND bu.Status = N'Active' AND ${live("vb2")})
         AND NOT EXISTS (SELECT 1 FROM dbo.CrmApplication va WHERE va.PreferredUnitId = u.Id AND va.IsActive = 1
-                          AND va.Status NOT IN (N'Rejected', N'Cancelled', N'Expired', N'Converted'))
+                          AND va.Status NOT IN ${liveAppStatuses})
+        AND NOT EXISTS (SELECT 1 FROM dbo.CrmApplicationUnit au JOIN dbo.CrmApplication va2 ON va2.Id = au.ApplicationId
+                         WHERE au.UnitId = u.Id AND au.Status = N'Active' AND va2.IsActive = 1 AND va2.Status NOT IN ${liveAppStatuses})
+        AND NOT EXISTS (SELECT 1 FROM dbo.CrmInventoryHold uh
+                         WHERE uh.EntityType = N'Unit' AND uh.EntityId = u.Id AND uh.Status = N'Active'
+                           AND uh.HoldUntil >= SYSDATETIME())
+        -- Every active source plot under this villa must be held by the same plot owner (assertVillaBuyerOwnsLand).
+        AND NOT EXISTS (
+          SELECT 1 FROM dbo.PlotMaster p_req
+          WHERE p_req.ConvertedUnitId = u.Id AND p_req.IsActive = 1
+            AND NOT EXISTS (
+              SELECT 1 FROM dbo.CrmBookingPlot bp_req
+              JOIN dbo.CrmBooking lb_req ON lb_req.Id = bp_req.BookingId AND ${live("lb_req")}
+              JOIN dbo.CrmApplication a_req ON a_req.Id = lb_req.ApplicationId
+              WHERE bp_req.PlotId = p_req.Id AND bp_req.Status = N'Active' AND a_req.CustomerId = a.CustomerId
+            )
+        )
+        -- Do not offer a villa whose plot booking is currently pending cancellation or unit change.
+        AND NOT EXISTS (SELECT 1 FROM dbo.CrmCancellation cxl WHERE cxl.BookingId = lb.Id AND cxl.Status = N'Pending')
+        AND NOT EXISTS (SELECT 1 FROM dbo.CrmPropertyChangeRequest pcr
+                         WHERE (pcr.SourceBookingId = lb.Id OR pcr.TargetBookingId = lb.Id)
+                           AND pcr.Status NOT IN ${require("../constants/crmStatuses").PROPERTY_CHANGE_CLOSED_SQL})
         AND NOT EXISTS (SELECT 1 FROM dbo.CrmUnitResale r
                           LEFT JOIN dbo.PlotMaster rp ON rp.Id = r.PlotId AND rp.IsActive = 1
                          WHERE r.IsActive = 1 AND r.Status NOT IN (N'Completed', N'Cancelled')
@@ -456,7 +481,7 @@ router.get("/villa-offers", requirePageRight("crm-bookings", "view"), async (req
                            -- (a part sale, CrmUnitResale.PlotIds) one of the plots this villa is built on
                            AND (rp.ConvertedUnitId = u.Id OR (r.FromBookingId = lb.Id AND (r.PlotIds IS NULL
                              OR EXISTS (SELECT 1 FROM dbo.PlotMaster vp WHERE vp.ConvertedUnitId = u.Id AND vp.IsActive = 1
-                                          AND N',' + r.PlotIds + N',' LIKE N'%,' + CAST(vp.Id AS NVARCHAR(20)) + N',%')))))
+                                          AND N',' + REPLACE(r.PlotIds, N' ', N'') + N',' LIKE N'%,' + CAST(vp.Id AS NVARCHAR(20)) + N',%')))))
       ORDER BY e.name, u.UnitName`)).recordset;
     res.json(sortNatural(rows, "ProjectName", "UnitName"));
   } catch (e) {

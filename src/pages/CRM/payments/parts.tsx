@@ -24,8 +24,8 @@ const dash = <span className="text-muted-foreground">—</span>;
 /** A plan as one slim bar: each milestone a segment as wide as its amount, filled with the money against it. */
 export function PlanRibbon({ plan, activeId, onPick, onDark }: { plan: any[]; activeId?: number | null; onPick: (m: any) => void; onDark?: boolean }) {
   // On the masthead's dark ground the empty parts sit back and the late money stands out.
-  const lateCls = onDark ? BAND_DOT.overdue : RIBBON.overdue.cls;
-  const openCls = onDark ? "bg-white/15" : RIBBON.open.cls;
+  const lateCls = onDark ? "bg-rose-500/20" : RIBBON.overdue.cls;
+  const openCls = onDark ? "bg-muted [[data-theme]_&]:bg-slate-200/80" : RIBBON.open.cls;
   if (!plan.length) return null;
   return (
     <div className="flex h-2.5 gap-0.5 rounded-full overflow-hidden" role="group" aria-label="The payment plan: open a milestone">
@@ -43,7 +43,7 @@ export function PlanRibbon({ plan, activeId, onPick, onDark }: { plan: any[]; ac
         return (
           <button key={m.Id} type="button" onClick={() => onPick(m)} title={tip} aria-label={tip} aria-pressed={activeId === m.Id}
             style={{ flex: `${Math.max(Number(m.AmountDue) || 0, 1)} 1 0`, minWidth: 6 }}
-            className={cn("flex h-full outline-none focus-visible:ring-2 focus-visible:ring-primary hover:opacity-75", f.waived ? RIBBON.waived.cls : late ? lateCls : openCls, activeId === m.Id && (onDark ? "ring-2 ring-inset ring-white" : "ring-2 ring-inset ring-foreground"))}>
+            className={cn("flex h-full outline-none focus-visible:ring-2 focus-visible:ring-primary hover:opacity-75", f.waived ? RIBBON.waived.cls : late ? lateCls : openCls, activeId === m.Id && "ring-2 ring-inset ring-foreground")}>
             {!f.waived && f.due > 0 && (
               <>
                 {f.settled > 0 && <span className={RIBBON.settled.cls} style={{ width: `${(f.settled / f.due) * 100}%` }} />}
@@ -109,47 +109,60 @@ export function MoneyBand({ eyebrow, title, sub, status, actions, lead, leadNote
     );
   }
   return (
-    <section className={cn("rounded-xl bg-slate-900 text-white", compact ? "px-4 py-3 sm:px-5 sm:py-4" : "px-6 py-5")} aria-label={eyebrow}>
+    <section
+      className={cn(
+        "rounded-xl border border-border bg-gradient-to-br from-card via-card to-primary/[0.05] text-foreground shadow-[0_1px_2px_hsl(var(--foreground)/0.05)]",
+        compact ? "px-4 py-3 sm:px-5 sm:py-4" : "px-6 py-5",
+      )}
+      aria-label={eyebrow}
+    >
       <div className={cn("flex flex-wrap items-start justify-between", compact ? "gap-2 sm:gap-4" : "gap-4")}>
         {/* The title block takes the room left beside the buttons (a long subtitle wraps), so the buttons stay top right. */}
         <div className={cn("min-w-0 flex-1", compact ? "basis-48" : "basis-80")}>
-          <div className="text-xs font-medium text-slate-400">{eyebrow}</div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-2.5">
-            <h1 className={cn("font-semibold tracking-tight", compact ? "text-lg sm:text-xl" : "text-xl")}>{title}</h1>
+          <div className="text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{eyebrow}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-2.5">
+            <h1 className={cn("font-semibold tracking-tight text-foreground", compact ? "text-lg sm:text-xl" : "text-xl")}>{title}</h1>
             {status}
           </div>
-          {sub && <div className="mt-0.5 text-[0.8125rem] text-slate-400">{sub}</div>}
+          {sub && <div className="mt-0.5 text-[0.8125rem] text-muted-foreground">{sub}</div>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
       </div>
       <div className={cn("grid grid-cols-1 gap-y-4 items-end", compact ? "mt-2 sm:mt-3 gap-y-2.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-x-8" : "mt-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,2fr)] gap-x-10")}>
         <div className="min-w-0">
           <div className="flex items-baseline gap-2">
-            <span className={cn("leading-none font-semibold tabular-nums tracking-tight whitespace-nowrap", compact ? "text-xl sm:text-2xl" : "text-[2rem]")}>{lead}</span>
-            <span className="text-[0.8125rem] text-slate-400 tabular-nums">{leadNote}</span>
+            <span className={cn("leading-none font-semibold tabular-nums tracking-tight whitespace-nowrap text-foreground", compact ? "text-xl sm:text-2xl" : "text-[2rem]")}>{lead}</span>
+            <span className="text-[0.8125rem] text-muted-foreground tabular-nums">{leadNote}</span>
           </div>
           <div className={compact ? "mt-2 sm:mt-2.5 max-w-sm" : "mt-3"}>{bar}</div>
         </div>
         <dl className={compact ? "grid grid-cols-2 gap-y-2 sm:grid-cols-none sm:grid-flow-col sm:auto-cols-fr gap-x-3 sm:gap-x-5" : "grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-3"}>
           {figures.map((f) => (
-            <div key={f.label} className={cn("min-w-0 border-l border-white/10", compact ? "pl-2.5 sm:pl-4" : "pl-4")} title={compact ? [f.exact, f.note].filter(Boolean).join(" — ") : f.exact}>
-              <dt className={cn("flex items-center gap-1.5 text-xs text-slate-400", compact && "whitespace-nowrap")}>{f.dot && <span className={cn("w-2 h-2 rounded-full shrink-0", f.dot)} />}{f.label}</dt>
-              <dd className={cn("mt-1 font-semibold tabular-nums tracking-tight whitespace-nowrap", compact ? "text-sm sm:text-lg xl:text-xl truncate" : "text-lg xl:text-xl", f.alert && "text-rose-300")}>{f.value}</dd>
-              <dd className={cn("mt-0.5 text-[0.6875rem] leading-snug text-slate-400 line-clamp-2", compact && "hidden sm:block")} title={f.note}>{f.note}</dd>
+            <div key={f.label} className={cn("min-w-0 border-l border-border", compact ? "pl-2.5 sm:pl-4" : "pl-4")} title={compact ? [f.exact, f.note].filter(Boolean).join(" — ") : f.exact}>
+              <dt className={cn("flex items-center gap-1.5 text-xs text-muted-foreground", compact && "whitespace-nowrap")}>{f.dot && <span className={cn("w-2 h-2 rounded-full shrink-0", f.dot)} />}{f.label}</dt>
+              <dd className={cn("mt-1 font-semibold tabular-nums tracking-tight whitespace-nowrap text-foreground", compact ? "text-sm sm:text-lg xl:text-xl truncate" : "text-lg xl:text-xl", f.alert && "text-destructive")}>{f.value}</dd>
+              <dd className={cn("mt-0.5 text-[0.6875rem] leading-snug text-muted-foreground line-clamp-2", compact && "hidden sm:block")} title={f.note}>{f.note}</dd>
             </div>
           ))}
         </dl>
       </div>
-      {footer && <div className={cn("border-t border-white/10 text-[0.8125rem] text-slate-300", compact ? "mt-2.5 pt-2 sm:mt-4 sm:pt-3" : "mt-4 pt-3")}>{footer}</div>}
+      {footer && <div className={cn("border-t border-border text-[0.8125rem] text-foreground/90", compact ? "mt-2.5 pt-2 sm:mt-4 sm:pt-3" : "mt-4 pt-3")}>{footer}</div>}
     </section>
   );
 }
 
-export const BAND_KEY = "inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-md border border-white/25 text-xs font-medium text-white hover:bg-white/10 disabled:opacity-50";
-export const BAND_KEY_MAIN = "inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-md bg-white text-xs font-semibold text-slate-900 hover:bg-slate-100";
+export const BAND_KEY = "inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border border-border bg-card text-xs font-medium text-foreground hover:bg-muted/60 disabled:opacity-50";
+export const BAND_KEY_MAIN = "inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg bg-primary text-xs font-semibold text-primary-foreground hover:bg-primary/90";
 
-// The money's colours on the masthead's dark ground and on the rows' white one.
-export const BAND_DOT = { collected: "bg-emerald-400", held: RIBBON.held.cls, finance: "bg-amber-300", recorded: RIBBON.recorded.cls, notDue: "bg-slate-500", overdue: "bg-rose-400" };
+// Theme-adaptive status dots: high-contrast in both dark and light themes.
+export const BAND_DOT = {
+  collected: "bg-emerald-500",
+  held: RIBBON.held.cls,
+  finance: "bg-amber-500",
+  recorded: "bg-sky-500",
+  notDue: "bg-slate-400",
+  overdue: "bg-rose-500",
+};
 const ROW_FILL = { collected: "bg-emerald-500", finance: "bg-amber-400", overdue: "bg-rose-500" };
 
 /** Every rupee received (plus overdue exposure) as one line against all that is due. */
@@ -165,7 +178,7 @@ export function CollectionBar({ due, collected, finance, recorded, overdue = 0, 
   const recordedWidth = w(recorded);
   const overdueWidth = w(overdue);
   return (
-    <span aria-hidden="true" className={cn("flex w-full rounded-full overflow-hidden", onDark ? "h-2.5 bg-white/15" : "h-1.5 bg-muted [[data-theme]_&]:bg-slate-200")} title={title}>
+    <span aria-hidden="true" className={cn("flex w-full rounded-full overflow-hidden", onDark ? "h-2.5 bg-muted [[data-theme]_&]:bg-slate-200/80" : "h-1.5 bg-muted [[data-theme]_&]:bg-slate-200")} title={title}>
       {collected > 0 && <span className={onDark ? BAND_DOT.collected : "bg-emerald-500"} style={{ width: collectedWidth }} />}
       {finance > 0 && <span className={onDark ? BAND_DOT.finance : "bg-amber-400"} style={{ width: financeWidth }} />}
       {recorded > 0 && <span className={RIBBON.recorded.cls} style={{ width: recordedWidth }} />}
@@ -190,12 +203,16 @@ export type StepState = "done" | "active" | "stopped" | "off";
  *  many steps, one caption naming where it stands. */
 export function StepBar({ steps, onDark, caption }: { steps: { label: string; state: StepState }[]; onDark?: boolean; caption?: React.ReactNode }) {
   const fill: Record<StepState, string> = {
-    done: onDark ? BAND_DOT.collected : "bg-emerald-500", active: onDark ? BAND_DOT.finance : "bg-amber-400", stopped: "bg-rose-500",
-    off: onDark ? "bg-white/15" : "bg-muted border border-border/50 [[data-theme]_&]:bg-slate-200/80 [[data-theme]_&]:border-transparent",
+    done: "bg-emerald-500",
+    active: "bg-amber-400",
+    stopped: "bg-rose-500",
+    off: "bg-muted border border-border/50 [[data-theme]_&]:bg-slate-200/80 [[data-theme]_&]:border-transparent",
   };
   const ink: Record<StepState, string> = {
-    done: onDark ? "text-slate-200" : "text-foreground", active: onDark ? "text-white font-semibold" : "text-foreground font-semibold",
-    stopped: onDark ? "text-rose-300 font-semibold" : "text-destructive font-semibold", off: onDark ? "text-slate-400" : "text-muted-foreground",
+    done: "text-foreground",
+    active: "text-foreground font-semibold",
+    stopped: "text-destructive font-semibold",
+    off: "text-muted-foreground",
   };
   return (
     <span className="block w-full">
@@ -207,7 +224,7 @@ export function StepBar({ steps, onDark, caption }: { steps: { label: string; st
           </span>
         ))}
       </span>
-      {caption !== undefined && <span className={cn("mt-1.5 block text-[0.6875rem] truncate", onDark ? "text-slate-200" : "text-muted-foreground")}>{caption}</span>}
+      {caption !== undefined && <span className={cn("mt-1.5 block text-[0.6875rem] truncate", "text-muted-foreground")}>{caption}</span>}
     </span>
   );
 }
@@ -216,7 +233,7 @@ export function StepBar({ steps, onDark, caption }: { steps: { label: string; st
 export function BandNext({ text, finished, action }: { text: string; finished?: boolean; action?: { label: string; run: () => void } | null }) {
   return (
     <span className="flex flex-wrap items-center justify-between gap-3">
-      <span>{finished ? text : <>Next step: <strong className="font-semibold text-white">{text}</strong></>}</span>
+      <span>{finished ? text : <>Next step: <strong className="font-semibold text-foreground">{text}</strong></>}</span>
       {action && <button type="button" onClick={action.run} className={BAND_KEY_MAIN}>{action.label} <ArrowRight size={13} /></button>}
     </span>
   );
@@ -526,9 +543,9 @@ export function MoneyTrail({ trail, totalDue }: { trail: any; totalDue: number }
 export function WaiverNotes({ agreed, waived, net, excess, bookingId }: { agreed: number; waived: number; net: number; excess: number; bookingId: number | string }) {
   if (!(waived > 0) && !(excess > 0)) return null;
   return (
-    <span className="block mt-1 text-slate-300 space-y-0.5">
+    <span className="block mt-1 text-muted-foreground space-y-0.5">
       {waived > 0 && <span className="block">Agreed price {fmt(agreed)}, less {fmt(waived)} waived: {fmt(net)} to be billed.</span>}
-      {excess > 0 && <span className="block text-amber-200">{fmt(excess)} on account is more than is still billable. <Link to={`/crm/refunds?newForBooking=${bookingId}`} className="underline underline-offset-2 hover:text-white">Refund or adjust it</Link>.</span>}
+      {excess > 0 && <span className="block text-amber-700 dark:text-amber-300">{fmt(excess)} on account is more than is still billable. <Link to={`/crm/refunds?newForBooking=${bookingId}`} className="underline underline-offset-2 hover:text-foreground">Refund or adjust it</Link>.</span>}
     </span>
   );
 }

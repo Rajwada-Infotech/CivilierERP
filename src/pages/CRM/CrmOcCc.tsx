@@ -165,7 +165,7 @@ async function fetchBoard(): Promise<Board> {
 
 /** A project's blocks as one line: filled when the block is certified. */
 function BlockBar({ blocks, onDark }: { blocks: any[]; onDark?: boolean }) {
-  const off = onDark ? "bg-white/15" : "bg-slate-200 dark:bg-slate-700";
+  const off = onDark ? "bg-muted" : "bg-slate-200 dark:bg-slate-700";
   return (
     <span className="flex gap-0.5 w-full">
       {blocks.map((b) => <span key={b.BlockId} title={`Block ${b.BlockName}: ${b.Covered === 1 ? "certified" : "not certified"}`} className={cn("flex-1 rounded-full", onDark ? "h-2.5" : "h-1.5", b.Covered === 1 ? (onDark ? BAND_DOT.collected : "bg-emerald-500") : off)} />)}
@@ -205,14 +205,14 @@ function ProjectRecord({ project, blocks, certs, held, canCreate, canEdit, onBac
   const keyCls = cn(GRID_SHEET_KEYS.KEY_LINE, "h-7 px-2.5");
   return (
     <div className="space-y-4">
-      <MoneyBand eyebrow={CERTIFICATE_TERMS.PAGE} title={project.ProjectName} status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-white/30 text-[0.6875rem] font-semibold text-white">{certificationText(project)}</span>}
+      <MoneyBand eyebrow={CERTIFICATE_TERMS.PAGE} title={project.ProjectName} status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{certificationText(project)}</span>}
         sub={project.Received === 1 && project.ReceivedDate ? `Certified since ${fmtDate(project.ReceivedDate)}` : "Certified once every active block holds an issued certificate."}
         actions={<>
           <button type="button" onClick={onBack} className={BAND_KEY}><ArrowLeft size={13} /> All projects</button>
           {canCreate && <button type="button" onClick={() => onAdd(String(project.ProjectId), undefined, "Received")} className={BAND_KEY_MAIN}><Plus size={13} /> Record Certificate</button>}
         </>}
         lead={`${project.CoveredBlocks} of ${project.ActiveBlocks}`} leadNote="blocks certified"
-        bar={blocks.length ? <BlockBar blocks={blocks} onDark /> : <span className="block h-2.5 rounded-full bg-white/15" />}
+        bar={blocks.length ? <BlockBar blocks={blocks} onDark /> : <span className="block h-2.5 rounded-full bg-muted" />}
         figures={[
           { label: "Blocks certified", dot: BAND_DOT.collected, value: String(project.CoveredBlocks), note: `of ${project.ActiveBlocks} active` },
           { label: "Not certified", dot: uncovered > 0 ? BAND_DOT.overdue : undefined, value: String(uncovered), note: uncovered > 0 ? "Still need a certificate" : "None", alert: uncovered > 0 },

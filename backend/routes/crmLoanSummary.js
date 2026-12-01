@@ -1,5 +1,6 @@
 const express = require("express");
 const router = express.Router();
+{ const { crmProjectGuards } = require("../services/projectScope"); crmProjectGuards(router, null); }
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
@@ -30,10 +31,11 @@ router.get("/", requirePageRight("crm-loan-details", "view"), async (req, res) =
     if (companyId) { req0.input("companyId", sql.Int, companyId); conds.push("b.CompanyId = @companyId"); }
     if (projectId) { req0.input("projectId", sql.Int, projectId); conds.push("b.ProjectId = @projectId"); }
     if (req.projectScope) conds.push(require("../services/projectScope").projectPredicate(req.projectScope, "b.ProjectId", "").trim());
-    if (blockId) { req0.input("blockId", sql.Int, blockId); conds.push("b.BlockId = @blockId"); }
+    if (blockId) { req0.input("blockId", sql.Int, blockId); conds.push("COALESCE(um.BlockId, b.BlockId) = @blockId"); }
     const sql2 = [
       "SELECT",
-      "  b.Id AS BookingId, b.BookingNo, b.Status AS BookingStatus,",
+      "  b.Id AS BookingId, b.BookingNo, b.ApplicationId, b.ProjectId, b.Status AS BookingStatus,",
+      "  COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName,",
       "  COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo,",
       "  a.ApplicantName, a.Mobile,",
       "  ISNULL(b.GrandTotal, b.TotalValue) AS TotalValue,",

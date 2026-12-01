@@ -215,7 +215,7 @@ const CrmDemands: React.FC = () => {
           <button type="button" onClick={() => refetch()} disabled={isFetching} className={cn(BAND_KEY, "w-9 !px-0")} title="Refresh" aria-label="Refresh"><RefreshCw size={13} className={isFetching ? "animate-spin" : ""} /></button>
         </>}
         lead={fmtShort(outstanding)} leadNote={result ? `balance to collect · ${counts.all - paid.count} open milestones` : ""}
-        bar={<span className="flex w-full h-2.5 rounded-full overflow-hidden bg-white/15" title={`Overdue ${fmt(overdue.amount)} · Raised ${fmt(raised.amount)} · Not raised ${fmt(ready.amount)}`}>
+        bar={<span className="flex w-full h-2.5 rounded-full overflow-hidden bg-muted" title={`Overdue ${fmt(overdue.amount)} · Raised ${fmt(raised.amount)} · Not raised ${fmt(ready.amount)}`}>
           {overdue.amount > 0 && <span className={BAND_DOT.overdue} style={{ width: w(overdue.amount), minWidth: 3 }} />}
           {raised.amount > 0 && <span className={BAND_DOT.finance} style={{ width: w(raised.amount), minWidth: 3 }} />}
           {ready.amount > 0 && <span className={BAND_DOT.notDue} style={{ width: w(ready.amount), minWidth: 3 }} />}

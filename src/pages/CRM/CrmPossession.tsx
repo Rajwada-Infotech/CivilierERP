@@ -658,7 +658,7 @@ function PossessionRecord({ id, onBack, refresh }: { id: string; onBack: () => v
   return (
     <div className="space-y-4">
       <MoneyBand eyebrow={`${POSSESSION_PAGE} · ${r.BookingNo}`} title={<span className="capitalize">{asName(r.ApplicantName)}</span>}
-        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-white/30 text-[0.6875rem] font-semibold text-white">{STAGE_LABEL[r.Stage]}</span>}
+        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{STAGE_LABEL[r.Stage]}</span>}
         sub={[r.ProjectName, r.BlockName && `Block ${r.BlockName}`, r.UnitNo && `Unit ${r.UnitNo}`, r.Mobile].filter(Boolean).join(" · ")}
         actions={<>
           <button type="button" onClick={onBack} className={BAND_KEY}><ArrowLeft size={13} /> All bookings</button>
