@@ -1,4 +1,5 @@
 import { CrmStatus, bookingWorkflowStageLabel, isBookingClosed, bookingSendBack, bookingSendBackChain, bookingSendBackChoices, CERTIFICATE_TERMS } from "@/constants/crmStatuses";
+import { useSheetAsk } from "@/components/sheet/SheetAsk";
 import { BookingReminders } from "./CrmReminderSetup";
 import { round2, sumMoney } from "@/lib/crmPriceQuote";
 import { SendBackChoices } from "@/components/ApprovalActions";
@@ -184,6 +185,7 @@ async function fetchPendingAmendments(bookingId: number): Promise<any[]> {
 
 export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; onClose: () => void }) {
   const qc = useQueryClient();
+  const ask = useSheetAsk();
   usePageRights("crm-bookings");
   const { canDoAction, currentUser } = useAuth();
   // Co-applicants, so the band names every buyer: "Abir Manna & Satyaki Chakrabarti".
@@ -1088,7 +1090,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     }
   };
 
-  const handleDeleteAttachment = async (attId: number) => {
+  const handleDeleteAttachment = async (attId: number, fileName: string) => {
+    if (!(await ask.confirm(`Delete ${fileName}? It cannot be recovered.`, { okLabel: "Delete", danger: true }))) return;
     try {
       const res = await fetchWithAuth(`${API}/${bookingId}/attachments/${attId}`, { method: "DELETE" });
       if (!res.ok) throw new Error((await res.json()).error);
@@ -1272,6 +1275,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   };
 
   return (<>
+    {ask.node}
     {unitChangeOpen && booking && <ChangeUnitDialog booking={booking} onClose={() => setUnitChangeOpen(false)} />}
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       {/* A steady height, so switching tabs doesn't move the dialog up and down. */}
@@ -2937,7 +2941,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                                     <Download size={11} /> Download
                                   </button>
                                   {canEdit && booking.Status !== CrmStatus.APPROVED && a.Source !== "application" && (
-                                    <button onClick={() => handleDeleteAttachment(a.Id)}
+                                    <button onClick={() => handleDeleteAttachment(a.Id, a.FileName)}
                                       className="inline-flex items-center gap-1 px-2 py-1 text-xs text-destructive hover:bg-destructive/5 ml-1">
                                       <Trash2 size={11} /> Delete
                                     </button>
