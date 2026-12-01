@@ -8,7 +8,7 @@ import Webcam from "react-webcam";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useFinYear } from "@/contexts/FinYearContext";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth} from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApprovalTrailsBulk } from "@/hooks/useApprovalTrailsBulk";
 import { Camera, Upload } from "lucide-react";
@@ -352,9 +352,9 @@ export function useVehicleInOut() {
       setQualityByItem({});
       setBrandByItem({});
       setWeightByItem({});
-      toast.success("Record updated");
+      toast.success("Vehicle In/Out entry updated");
     },
-    onError: (err: any) => toast.error(err.message || "Couldn't update."),
+    onError: (err: any) => toast.error(err.message || "Couldn't update the Vehicle In/Out entry."),
   });
 
   const deleteMut = useMutation({
@@ -362,7 +362,7 @@ export function useVehicleInOut() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["vehicle-in-out"] });
       setPage(1);
-      toast.success("Record deleted");
+      toast.success("Vehicle In/Out entry deleted");
     },
     onError: (err: any) => toast.error(err.message || "Couldn't delete."),
   });
@@ -635,7 +635,7 @@ export function useVehicleInOut() {
       await downloadVehicleInOutPdf(rec);
       toast.success("PDF downloaded", { id: toastId });
     } catch {
-      toast.error("Could not generate PDF", { id: toastId });
+      toast.error("Couldn't generate PDF", { id: toastId });
     }
   };
   bridge.onGeneratePdf = handleGeneratePdfVehicleRec;
@@ -648,7 +648,7 @@ export function useVehicleInOut() {
   const capturePhoto = useCallback(async () => {
     const dataUrl = webcamRef.current?.getScreenshot();
     if (!dataUrl) {
-      toast.error("Could not capture photo — try again");
+      toast.error("Couldn't capture photo — try again");
       return;
     }
     if (capturingPoItemId != null) {

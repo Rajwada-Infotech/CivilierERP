@@ -160,7 +160,7 @@ function MilestonePill({ m }: { m: Milestone }) {
 async function fetchBooking(bookingId: number): Promise<BookingDetail> {
   const r = await fetchWithAuth(`${API}/booking/${bookingId}`);
   const data = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(data?.error || "Could not load the booking's milestones.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load the booking's milestones.");
   return data;
 }
 
@@ -220,11 +220,11 @@ function AdjustDialog({ deposit, onClose, onDone }: { deposit: Deposit; onClose(
         body: JSON.stringify({ MilestoneId: selId, ...(n ? { Amount: n } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { toast.error(data.error || "Apply failed"); return; }
+      if (!res.ok) { toast.error(data.error || "Couldn't apply this payment to the milestone."); return; }
       toast.success(`${fmt(data.applied)} applied · ${fmt(data.remaining)} left`);
       onDone();
     } catch {
-      toast.error("Network error");
+      toast.error("Can't reach the server. Check your internet connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -568,7 +568,7 @@ export default function CrmOnAccount() {
       q.set("pageSize", String(pageSize));
       const r = await fetchWithAuth(`${API}/on-account?${q}`);
       const body = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(body?.error || "Could not load deposits");
+      if (!r.ok) throw new Error(body?.error || "Couldn't load deposits");
       return body as { deposits: Deposit[]; total: number };
     },
     placeholderData: (prev) => prev,
@@ -586,7 +586,7 @@ export default function CrmOnAccount() {
     queryFn: async () => {
       const r = await fetchWithAuth(`${API}/on-account/summary?${summaryQuery}`);
       const body = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(body?.error || "Could not load the totals");
+      if (!r.ok) throw new Error(body?.error || "Couldn't load the totals");
       return body as Summary;
     },
     placeholderData: (prev) => prev,
@@ -909,7 +909,7 @@ export default function CrmOnAccount() {
           rowKey={(d) => d.Id}
           loading={isLoading && !data}
           fetching={isFetching}
-          error={isError ? (error as Error)?.message || "Could not load deposits" : null}
+          error={isError ? (error as Error)?.message || "Couldn't load deposits" : null}
           onRetry={() => refetch()}
           sort={sort}
           onSort={toggleSort}

@@ -57,7 +57,7 @@ async function fetchBrokerages(cpb: CrmCompanyProjectBlockValue): Promise<Broker
   if (cpb.blockId) params.set("blockId", cpb.blockId);
   const r = await fetchWithAuth(`${API}${params.toString() ? `?${params}` : ""}`);
   const body = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(body?.error || `Could not load the broker records (${r.status})`);
+  if (!r.ok) throw new Error(body?.error || `Couldn't load the broker records (${r.status})`);
   return Array.isArray(body) ? body : [];
 }
 
@@ -421,7 +421,7 @@ const CrmBrokerPayments: React.FC = () => {
           rowKey={(r) => r.Id}
           loading={isLoading}
           fetching={isFetching}
-          error={isError ? (error as Error)?.message || "Could not load broker payments" : null}
+          error={isError ? (error as Error)?.message || "Couldn't load broker payments" : null}
           onRetry={() => refetch()}
           sort={sort}
           onSort={toggleSort}

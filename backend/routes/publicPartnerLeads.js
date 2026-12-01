@@ -62,7 +62,7 @@ router.post("/", partnerLimiter, async (req, res) => {
     res.status(added ? 201 : 400).json({ added, rejected: results.length - added, results });
   } catch (err) {
     console.error("[public-partner-leads] error:", err.message);
-    res.status(500).json({ error: "Could not take the leads — try again later" });
+    res.status(500).json({ error: "Couldn't take the leads — try again later" });
   }
 });
 

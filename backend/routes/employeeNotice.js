@@ -57,7 +57,7 @@ router.get("/", requirePageRight(PAGE, "view"), async (_req, res) => {
     res.json(rows.map((r) => ({ ...r, DepartmentIds: r.DepartmentIds ? r.DepartmentIds.split(",").map(Number) : [] })));
   } catch (err) {
     console.error("[notices] list:", err.message);
-    res.status(500).json({ error: "Could not load notices" });
+    res.status(500).json({ error: "Couldn't load notices" });
   }
 });
 
@@ -78,7 +78,7 @@ router.get("/:id/readers", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json(r.recordset);
   } catch (err) {
     console.error("[notices] readers:", err.message);
-    res.status(500).json({ error: "Could not load who has read it" });
+    res.status(500).json({ error: "Couldn't load who has read it" });
   }
 });
 
@@ -90,7 +90,7 @@ router.get("/departments", requirePageRight(PAGE, "view"), async (_req, res) => 
       FROM dbo.DepartmentMaster d WHERE d.IsActive = 1 ORDER BY d.DepartmentName`)).recordset);
   } catch (err) {
     console.error("[notices] departments:", err.message);
-    res.status(500).json({ error: "Could not load departments" });
+    res.status(500).json({ error: "Couldn't load departments" });
   }
 });
 
@@ -123,7 +123,7 @@ async function save(req, res, id) {
   } catch (err) {
     await tx.rollback().catch(() => {});
     console.error("[notices] save:", err.message);
-    res.status(500).json({ error: "Could not save the notice" });
+    res.status(500).json({ error: "Couldn't save the notice" });
   }
 }
 router.post("/", requirePageRight(PAGE, "create"), (req, res) => save(req, res, null));
@@ -142,7 +142,7 @@ router.delete("/:id", requirePageRight(PAGE, "delete"), async (req, res) => {
     res.json({ message: "Notice removed" });
   } catch (err) {
     console.error("[notices] delete:", err.message);
-    res.status(500).json({ error: "Could not remove the notice" });
+    res.status(500).json({ error: "Couldn't remove the notice" });
   }
 });
 

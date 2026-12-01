@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { invalidateTicketQueries } from "@/lib/ticketQuerySync";
 import { unwrapTicketList } from "@/lib/ticketListResponse";
 import { useTicketSync } from "@/hooks/useTicketSync";
@@ -254,7 +254,7 @@ function RecentlyResolvedPanel() {
     queryKey: ["admin-resolution-recent"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/tickets?limit=100");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
       const all = unwrapTicketList<Ticket>(await res.json().catch(() => ({}))).data;
       return all
         .filter((t) => t.status === "Resolved" || t.status === "Closed")
@@ -319,7 +319,7 @@ export default function TicketResolution() {
     queryKey: ["admin-resolution-tickets"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/tickets?limit=100");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
       const all = unwrapTicketList<Ticket>(await res.json().catch(() => ({}))).data;
       // Only unresolved: Pending or InProgress
       return all.filter(
@@ -341,7 +341,7 @@ export default function TicketResolution() {
         method: "PUT",
         body: JSON.stringify({ resolution_note: note }),
       });
-      if (!res.ok) throw new Error("Couldn't resolve.");
+      if (!res.ok) throw await failure(res, "Couldn't resolve.");
     },
     onSuccess: () => {
       toast.success("Ticket marked as resolved");

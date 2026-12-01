@@ -175,7 +175,7 @@ async function fetchList(cpb: CrmCompanyProjectBlockValue): Promise<BankDetailRo
   const r = await fetchWithAuth(`${BASE}${q ? `?${q}` : ""}`);
   if (!r.ok) {
     const err = await r.json().catch(() => ({}));
-    throw new Error(err.error || "Could not load customer bank details");
+    throw new Error(err.error || "Couldn't load customer bank details");
   }
   const data = await r.json();
   return Array.isArray(data) ? data : [];
@@ -296,13 +296,13 @@ function BankDetailDialog({
       });
       if (!r.ok) {
         const err = await r.json().catch(() => ({}));
-        throw new Error(err.error || "Could not save bank details");
+        throw new Error(err.error || "Couldn't save bank details");
       }
       toast.success(`Bank & KYC saved for ${row.BookingNo} (${completedCount}/${REQUIRED_KEYS.length} fields filled).`);
       onSaved();
       onClose();
     } catch (err: any) {
-      toast.error(err?.message || "Could not save bank details");
+      toast.error(err?.message || "Couldn't save bank details");
     } finally {
       setSaving(false);
     }
@@ -961,7 +961,7 @@ const CrmCustomerBankDetails: React.FC = () => {
           rowKey={(r) => r.BookingId}
           loading={isLoading}
           fetching={isFetching}
-          error={isError ? (error as Error)?.message || "Could not load bank details" : null}
+          error={isError ? (error as Error)?.message || "Couldn't load bank details" : null}
           onRetry={() => refetch()}
           sort={sort}
           onSort={toggleSort}

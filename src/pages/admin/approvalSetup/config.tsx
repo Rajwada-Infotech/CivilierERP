@@ -1,6 +1,6 @@
 // Approval Setup's catalogue: the workflow and level types, every module that can carry an approval
 // workflow and how they group, and the workflow API calls.
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -475,7 +475,7 @@ export const APPROVAL_API = "/api/approval-workflows";
 
 export async function fetchWorkflows(): Promise<ApprovalWorkflow[]> {
   const res = await fetchWithAuth(APPROVAL_API);
-  if (!res.ok) throw new Error("Couldn't load the workflows.");
+  if (!res.ok) throw await failure(res, "Couldn't load the workflows.");
   return res.json().catch(() => ({}));
 }
 
@@ -494,12 +494,12 @@ export async function apiToggle(id: number) {
   const res = await fetchWithAuth(`${APPROVAL_API}/${id}/toggle`, {
     method: "PATCH",
   });
-  if (!res.ok) throw new Error("Toggle failed");
+  if (!res.ok) throw await failure(res, "Toggle failed");
 }
 
 export async function apiDelete(id: number) {
   const res = await fetchWithAuth(`${APPROVAL_API}/${id}`, {
     method: "DELETE",
   });
-  if (!res.ok) throw new Error("Delete failed");
+  if (!res.ok) throw await failure(res, "Delete failed");
 }

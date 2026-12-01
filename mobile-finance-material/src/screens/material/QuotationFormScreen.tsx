@@ -124,7 +124,7 @@ export default function QuotationFormScreen() {
       setHeader((p) => ({ ...p, sourceMRId: String(prefill.MRId), sourceMRDocNo: prefill.DocNo }));
       setItems(prefill.items.map((it) => ({ MRItemId: it.MRItemId, ItemId: it.ItemId, ItemName: it.ItemName, UOMCode: it.UOMCode, UOMName: it.UOMName, Quantity: it.Quantity })));
     } catch (err: any) {
-      Alert.alert("Could not load the items", err.message || "That material request's items could not be loaded.");
+      Alert.alert("Couldn't load the items", err.message || "That material request's items could not be loaded.");
     }
   };
 
@@ -161,7 +161,7 @@ export default function QuotationFormScreen() {
       if (editingId != null) qc.invalidateQueries({ queryKey: ["qt-detail", editingId] });
       navigation.goBack();
     } catch (err: any) {
-      Alert.alert("Could not save", err.message ?? "Please try again in a moment.");
+      Alert.alert("Couldn't save", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

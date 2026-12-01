@@ -7,7 +7,7 @@ import { SaTabs } from "@/components/sa/SaTabs";
 import { StatusCell, TitleCell } from "@/components/sa/saCells";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
 import { DateTimeInput } from "@/components/ui/date-input";
@@ -17,7 +17,7 @@ const API = "/api/sa/lead-tasks";
 
 async function fetchTasks(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Couldn't load the lead tasks.");
+  if (!res.ok) throw await failure(res, "Couldn't load the lead tasks.");
   return res.json().catch(() => []);
 }
 

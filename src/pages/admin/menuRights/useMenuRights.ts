@@ -7,7 +7,7 @@ import { PRIVILEGED_ROLES } from "@/contexts/auth.utils";
 import { toast } from "sonner";
 import { getUsersForRights, getUserPermissions, saveUserPermissions, PagePermission } from "@/api/userApi";
 import { getRolesList, getRolePermissions, saveRolePermissions } from "@/api/roleApi";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth} from "@/lib/fetchWithAuth";
 import { PageAction, PageDef, ROLE_PRESETS } from "./config";
 import { naturalCompare } from "@/lib/utils";
 
@@ -305,7 +305,7 @@ export function useMenuRights() {
       setSaving(true);
       try {
         await saveUserPermissions(selectedUserId, permissions);
-        toast.success("Permissions saved successfully");
+        toast.success("Permissions saved");
         setDirty(false);
       } catch {
         toast.error("Couldn't save the permissions.");

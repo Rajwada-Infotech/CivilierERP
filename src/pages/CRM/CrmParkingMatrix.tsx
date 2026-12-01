@@ -236,14 +236,14 @@ function SellDialog({ slot, projectId, onClose }: { slot: MatrixSlot; projectId:
         body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not sell the slot.");
+      if (!res.ok) throw new Error(data.error || "Couldn't sell the slot.");
       toast.success(`Slot ${slot.SlotNo} sold for ${fmtMoney(data.TotalAmount)}`);
       ["parking-matrix", "crm-parking-all", "crm-parking-available"].forEach((k) =>
         qc.invalidateQueries({ queryKey: [k] }),
       );
       onClose();
     } catch (e: unknown) {
-      toast.error(translateError(errMessage(e, "Could not sell the slot.")));
+      toast.error(translateError(errMessage(e, "Couldn't sell the slot.")));
     } finally {
       setSaving(false);
     }
@@ -391,7 +391,7 @@ function TileInfoDialog({ slot, onClose }: { slot: MatrixSlot; onClose: () => vo
       refresh();
       onClose();
     } catch (e: unknown) {
-      toast.error(translateError(errMessage(e, "Could not release the hold.")));
+      toast.error(translateError(errMessage(e, "Couldn't release the hold.")));
     } finally {
       setBusy(false);
     }
@@ -1127,7 +1127,7 @@ export function ParkingMatrixPage() {
             </div>
           ) : isError ? (
             <div role="alert" className="py-14 px-4 text-center space-y-2">
-              <p className="text-sm text-destructive">{translateError((error as Error)?.message || "Could not load parking matrix.")}</p>
+              <p className="text-sm text-destructive">{translateError((error as Error)?.message || "Couldn't load parking matrix.")}</p>
               <button type="button" onClick={() => refetch()} className={GRID_BTN}>Try again</button>
             </div>
           ) : viewMode === "table" ? (

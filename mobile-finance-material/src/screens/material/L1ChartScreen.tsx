@@ -119,7 +119,7 @@ export default function L1ChartScreen() {
       const prefill = await getQTPOPrefill(quotationId, winnerId);
       navigation.navigate("PurchaseOrderForm", { qtPrefill: prefill });
     } catch (err: any) {
-      Alert.alert("Could not prepare Purchase Order", err.message ?? "Please try again in a moment.");
+      Alert.alert("Couldn't prepare Purchase Order", err.message ?? "Please try again in a moment.");
     } finally {
       setPrefillLoading(false);
     }

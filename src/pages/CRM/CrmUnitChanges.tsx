@@ -83,12 +83,12 @@ function UnitChangeRecord({ id, canEdit, onBack, onWithdraw }: { id: number; can
     queryFn: async () => { const res = await fetchWithAuth(`${API}/${id}`); const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(d.error); return d; },
   });
   if (isLoading) return <div className={cn(GRID_CARD, "py-16 text-center text-sm text-muted-foreground")}>Loading…</div>;
-  if (isError || !r) return <div className={cn(GRID_CARD, "py-16 text-center text-sm text-destructive")}>{translateError((error as Error)?.message) || "Could not load this unit change."}</div>;
+  if (isError || !r) return <div className={cn(GRID_CARD, "py-16 text-center text-sm text-destructive")}>{translateError((error as Error)?.message) || "Couldn't load this unit change."}</div>;
 
   const refreshAll = () => { refetch(); ["crm-unit-changes", "crm-bookings"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); };
   const retry = async () => {
     setRetrying(true);
-    try { await putJson(`${API}/${r.Id}/retry`, {}); toast.success("Carried on"); }
+    try { await putJson(`${API}/${r.Id}/retry`, {}); toast.success("Unit change resumed — the money transfer is running again"); }
     catch (e: any) { toast.error(translateError(e.message)); }
     finally { setRetrying(false); refreshAll(); }
   };

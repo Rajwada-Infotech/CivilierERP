@@ -87,7 +87,7 @@ export default function WorkDone() {
       if (filterCompanyId) params.set("companyId", String(filterCompanyId));
       const r = await fetchWithAuth(`/api/engineering/work-done?${params}`);
       const json = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(json?.error || "Could not load work done entries.");
+      if (!r.ok) throw new Error(json?.error || "Couldn't load work done entries.");
       const rows: WorkDoneEntry[] = Array.isArray(json) ? json : (json.data ?? []);
       return { rows, total: json.total ?? rows.length, summary: json.summary ?? { certified: 0, pending: 0, approved: 0 } };
     },

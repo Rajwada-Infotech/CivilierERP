@@ -66,7 +66,7 @@ export const PlotDetailDialog: React.FC<{
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ UnitName: renameTo.trim() }),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "Could not rename the villa");
+      if (!response.ok) throw new Error(body.error || "Couldn't rename the villa");
       const extra = [body.chainsRenamed ? `${body.chainsRenamed} DPR chain(s)` : "", body.bookingsUpdated ? `${body.bookingsUpdated} booking(s)` : "", body.applicationsUpdated ? `${body.applicationsUpdated} application(s)` : ""].filter(Boolean).join(", ");
       toast.success(`Renamed to ${body.UnitName}${extra ? ` — ${extra} updated` : ""}`);
       setRenameTo(null);
@@ -85,7 +85,7 @@ export const PlotDetailDialog: React.FC<{
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ VillaTypeId: Number(builtVillaType), TakeAreas: takeAreas }),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "Could not set the villa type");
+      if (!response.ok) throw new Error(body.error || "Couldn't set the villa type");
       const missing = body.roomsWithoutSteps?.length ? ` · ${body.roomsWithoutSteps.length} room(s) have no DPR steps yet — set those room types in Dependency Master` : "";
       toast.success(`${type?.Code} applied: ${body.rooms} rooms${body.areasTaken ? ", areas updated" : ""}${missing}`);
       setBuiltVillaType(""); setChangingType(false);
@@ -101,13 +101,13 @@ export const PlotDetailDialog: React.FC<{
       const url = `${SETUP_API}/villas/${p.ConvertedUnitId}/add-missing-rooms`;
       const preview = await fetchWithAuth(`${url}?dryRun=1`, { method: "POST" });
       const pb = await preview.json().catch(() => ({}));
-      if (!preview.ok) throw new Error(pb.error || "Could not check the plan");
+      if (!preview.ok) throw new Error(pb.error || "Couldn't check the plan");
       if (!pb.added) { toast.info(pb.message); return; }
       const steps = pb.withoutSteps?.length ? `\n\n${pb.withoutSteps.length} of them have no DPR step list yet (${pb.withoutSteps.slice(0, 6).join(", ")}${pb.withoutSteps.length > 6 ? "…" : ""}) — they get steps once their room type has one.` : "";
       if (!(await confirm(`Add ${pb.added} room(s) from the ${p.ConvertedVillaTypeCode} floor plan to ${p.ConvertedUnitName}?\nExisting rooms and their DPR work stay exactly as they are.${steps}`, { okLabel: "Go ahead" }))) return;
       const response = await fetchWithAuth(url, { method: "POST" });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "Could not add the rooms");
+      if (!response.ok) throw new Error(body.error || "Couldn't add the rooms");
       toast.success(body.message);
       await refresh();
     } catch (e: any) { toast.error(e.message); } finally { setAddingRooms(false); }
@@ -119,7 +119,7 @@ export const PlotDetailDialog: React.FC<{
     try {
       const response = await fetchWithAuth(`${SETUP_API}/plots/unconvert`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ UnitId: p.ConvertedUnitId }) });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || body.message || "Could not undo the conversion");
+      if (!response.ok) throw new Error(body.error || body.message || "Couldn't undo the conversion");
       toast.success(body.message || "Conversion undone");
       onOpenChange(false);
       await refresh(true);

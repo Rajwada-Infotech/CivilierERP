@@ -714,7 +714,7 @@ const ContractorMaster: React.FC = () => {
       }
     } catch (err: any) {
       toast.error(
-        "Could not read CSV file: " + (err?.message || "Unknown error"),
+        "Couldn't read CSV file: " + (err?.message || "Unknown error"),
       );
     } finally {
       setImporting(false);

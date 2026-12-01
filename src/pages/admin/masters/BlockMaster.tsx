@@ -12,7 +12,7 @@ import {
   type FieldDef,
 } from "@/components/MasterPage";
 import type { ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const RULE = "1px solid hsl(var(--foreground))";
 const RULE_SOFT = "1px solid hsl(var(--foreground) / 0.15)";
@@ -53,7 +53,7 @@ const SpecPanel: React.FC<{ blocks: RecordWithId[]; canEdit: boolean }> = ({ blo
     queryFn: async () => {
       if (!blockId) return { unitTypes: [], specs: [] };
       const res = await fetchWithAuth(`/api/block-master/${blockId}/unit-type-specs`);
-      if (!res.ok) throw new Error("Couldn't load the specs.");
+      if (!res.ok) throw await failure(res, "Couldn't load the specs.");
       return res.json().catch(() => ({ unitTypes: [], specs: [] }));
     },
     enabled: !!blockId,
@@ -104,7 +104,7 @@ const SpecPanel: React.FC<{ blocks: RecordWithId[]; canEdit: boolean }> = ({ blo
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't save the specs.");
     },
     onSuccess: () => {
-      toast.success("Specs saved!");
+      toast.success("Specs saved");
       setDirty(false);
       queryClient.invalidateQueries({ queryKey: ["block-unit-type-specs", blockId] });
       queryClient.invalidateQueries({ queryKey: ["unit-master"] });
@@ -210,7 +210,7 @@ const DROPDOWN_API = "/api/business/dropdown";
 
 async function fetchBlocks(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Couldn't load the blocks.");
+  if (!res.ok) throw await failure(res, "Couldn't load the blocks.");
   return res.json().catch(() => []);
 }
 
@@ -354,7 +354,7 @@ const BlockMaster: React.FC = () => {
     queryKey: ["block-master-payment-plans"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/crm/payment-plans");
-      if (!res.ok) throw new Error("Couldn't load the payment plans.");
+      if (!res.ok) throw await failure(res, "Couldn't load the payment plans.");
       return res.json().catch(() => ([]));
     },
     staleTime: 5 * 60 * 1000,
@@ -370,7 +370,7 @@ const BlockMaster: React.FC = () => {
     queryKey: ["business-dropdown"],
     queryFn: async () => {
       const res = await fetchWithAuth(DROPDOWN_API);
-      if (!res.ok) throw new Error("Couldn't load the company/project dropdown.");
+      if (!res.ok) throw await failure(res, "Couldn't load the company/project dropdown.");
       return res.json().catch(() => ({ companies: [], projects: [] }));
     },
     staleTime: 5 * 60 * 1000,
@@ -430,7 +430,7 @@ const BlockMaster: React.FC = () => {
       });
       if (!res.ok)
         throw new Error((await res.json().catch(() => ({}))).error || "Couldn't add the block.");
-      toast.success("Block added!");
+      toast.success("Block added");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, {
@@ -440,7 +440,7 @@ const BlockMaster: React.FC = () => {
       });
       if (!res.ok)
         throw new Error((await res.json().catch(() => ({}))).error || "Couldn't update the block.");
-      toast.success("Block updated!");
+      toast.success("Block updated");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, {
@@ -448,7 +448,7 @@ const BlockMaster: React.FC = () => {
       });
       if (!res.ok)
         throw new Error((await res.json().catch(() => ({}))).error || "Couldn't delete the block.");
-      toast.success("Block deleted!");
+      toast.success("Block deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["block-master"] });
   };

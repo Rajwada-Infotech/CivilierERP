@@ -8,7 +8,7 @@ import { Search, XCircle, ClipboardList } from "lucide-react";
 import { FollowupShell } from "@/components/followup/FollowupShell";
 import { TaskDrawer } from "@/components/followup/TaskDrawer";
 import { ExportMenu } from "@/components/ExportMenu";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useTheme, isLightTheme } from "@/contexts/ThemeContext";
 import type { ExportColumn } from "@/lib/export";
 
@@ -56,7 +56,7 @@ interface CancelledTask {
 
 async function fetchCancelledBoard(): Promise<CancelledTask[]> {
   const res = await fetchWithAuth(`${API}/cancelled-board`);
-  if (!res.ok) throw new Error("Couldn't load the cancelled tasks.");
+  if (!res.ok) throw await failure(res, "Couldn't load the cancelled tasks.");
   return res.json().catch(() => []);
 }
 
@@ -224,7 +224,7 @@ const CancelledTasks: React.FC = () => {
       body: JSON.stringify({ Status: status, CancelReasonId: cancelReasonId }),
     });
     if (!res.ok) {
-      toast.error((await res.json().catch(() => ({}))).error || "Couldn't update the status.");
+      toast.error((await res.json().catch(() => ({}))).error || "Couldn't change the follow-up's status.");
       return;
     }
     toast.success(status === "Cancel" ? "Task cancelled" : `Task marked ${status}`);

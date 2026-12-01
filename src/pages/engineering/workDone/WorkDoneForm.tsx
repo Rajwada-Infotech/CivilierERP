@@ -100,7 +100,7 @@ export function WorkDoneForm({
         }));
       }
     } catch {
-      toast.error("Could not load the work order's figures.");
+      toast.error("Couldn't load the work order's figures.");
     } finally {
       setWoLoading(false);
     }

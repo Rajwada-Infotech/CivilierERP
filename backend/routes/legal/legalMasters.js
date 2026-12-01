@@ -337,7 +337,7 @@ function sendDbError(res, cfg, err, where) {
   if (n === 2627 || n === 2601) return res.status(409).json({ error: cfg.unique?.[1] || "This record already exists" });
   if (n === 547) return res.status(409).json({ error: `This ${cfg.title} is used by other records, so it cannot be deleted. Mark it inactive instead.` });
   console.error(`[legal-masters] ${where} ${cfg.table}:`, err.message);
-  return res.status(500).json({ error: "Could not save. Please try again." });
+  return res.status(500).json({ error: "Couldn't save. Please try again." });
 }
 
 // ── Routes ────────────────────────────────────────────────────────────────────────────────────────
@@ -385,7 +385,7 @@ router.get("/summary", anyLegalView, listCache, async (req, res) => {
     res.json({ masters, staleLinks: links.recordset, staleLinkDays: STALE_LINK_DAYS, templates: templates.recordset, mouzas: land.recordset });
   } catch (err) {
     console.error("[legal-masters] summary:", err.message);
-    res.status(500).json({ error: "Could not load the Legal summary" });
+    res.status(500).json({ error: "Couldn't load the Legal summary" });
   }
 });
 
@@ -400,7 +400,7 @@ router.get("/portal-links", anyLegalView, listCache, async (_req, res) => {
     res.json(r.recordset);
   } catch (err) {
     console.error("[legal-masters] portal links:", err.message);
-    res.status(500).json({ error: "Could not load the portal links" });
+    res.status(500).json({ error: "Couldn't load the portal links" });
   }
 });
 
@@ -421,7 +421,7 @@ router.get("/lookup/:ref", anyLegalView, listCache, async (req, res) => {
     res.json(rows);
   } catch (err) {
     console.error("[legal-masters] lookup:", err.message);
-    res.status(500).json({ error: "Could not load options" });
+    res.status(500).json({ error: "Couldn't load options" });
   }
 });
 
@@ -456,7 +456,7 @@ router.post("/files", async (req, res, next) => {
       res.status(201).json({ id: result.recordset[0].id, fileName: name });
     } catch (e) {
       console.error("[legal-masters] upload:", e.message);
-      res.status(500).json({ error: "Could not store the file. Please try again." });
+      res.status(500).json({ error: "Couldn't store the file. Please try again." });
     }
   });
 });
@@ -475,7 +475,7 @@ router.get("/files/:id", anyLegalView, async (req, res) => {
     res.send(Buffer.from(f.FileBase64, "base64"));
   } catch (e) {
     console.error("[legal-masters] file:", e.message);
-    res.status(500).json({ error: "Could not load the file" });
+    res.status(500).json({ error: "Couldn't load the file" });
   }
 });
 
@@ -688,7 +688,7 @@ router.get("/approval-authority/by-role", requirePageRight("legal-approval-autho
     }));
   } catch (err) {
     console.error("[legal-masters] approval by role:", err.message);
-    res.status(500).json({ error: "Could not load Approval Control" });
+    res.status(500).json({ error: "Couldn't load Approval Control" });
   }
 });
 
@@ -722,7 +722,7 @@ router.put("/approval-authority/by-role", requirePageRight("legal-approval-autho
   } catch (err) {
     try { await tx.rollback(); } catch { /* rolled back */ }
     console.error("[legal-masters] approval by role save:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -780,7 +780,7 @@ router.post("/:master", withRight("create"), async (req, res, next) => {
     res.status(201).json({ message: `${stage}: ${added.join(", ")} added${skipped.length ? ` (already: ${skipped.join(", ")})` : ""}` });
   } catch (err) {
     console.error("[legal-masters] approval-authority multi:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -859,7 +859,7 @@ router.put("/:master/:id", withRight("edit"), async (req, res, next) => {
     next();
   } catch (err) {
     console.error("[legal-masters] approval-authority multi edit:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 

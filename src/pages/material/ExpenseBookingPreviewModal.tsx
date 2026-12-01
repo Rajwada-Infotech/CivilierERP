@@ -519,7 +519,7 @@ export function ExpenseBookingPreviewModal({
       await downloadInvoicePdf(previewRecord, buildInvoiceFigures());
       toast.success("PDF downloaded", { id: toastId });
     } catch {
-      toast.error("Could not generate PDF", { id: toastId });
+      toast.error("Couldn't generate PDF", { id: toastId });
     }
   };
 

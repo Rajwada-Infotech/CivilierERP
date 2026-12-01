@@ -75,7 +75,7 @@ function PicturePicker({ value, onChange }: { value: string; onChange: (dataUrl:
     if (file.size > PICTURE_MAX_BYTES) return void toast.error("The picture is over 4 MB.");
     const reader = new FileReader();
     reader.onload = () => onChange(String(reader.result || ""));
-    reader.onerror = () => toast.error("Could not read the picture.");
+    reader.onerror = () => toast.error("Couldn't read the picture.");
     reader.readAsDataURL(file);
   };
   return (

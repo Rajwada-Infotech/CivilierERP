@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { FollowupShell } from "@/components/followup/FollowupShell";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Button } from "@/components/ui/button";
 import {
   Landmark,
@@ -55,7 +55,7 @@ const EMPTY_DRAFT: DraftRow = {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 async function fetchTerms(): Promise<PaymentTerm[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Couldn't load the payment terms.");
+  if (!res.ok) throw await failure(res, "Couldn't load the payment terms.");
   return res.json().catch(() => ({}));
 }
 

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 // Single shared source for "log an interaction against a lead" — was
 // reimplemented independently in SaLeadActivities.tsx and SaFollowups.tsx
@@ -82,7 +82,7 @@ export function useSaMessagingStatus() {
     queryKey: ["sa-messaging-status"],
     queryFn: async (): Promise<LeadMessagingChannel[]> => {
       const res = await fetchWithAuth(`${ACTIVITIES_API}/messaging-status`);
-      if (!res.ok) throw new Error("Could not read the messaging channels");
+      if (!res.ok) throw await failure(res, "Couldn't read the messaging channels");
       return (await res.json().catch(() => ({}))).channels ?? [];
     },
     staleTime: 60_000,

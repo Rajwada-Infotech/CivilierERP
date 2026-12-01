@@ -8,7 +8,7 @@ import { FollowupShell } from "@/components/followup/FollowupShell";
 import { TaskDrawer } from "@/components/followup/TaskDrawer";
 import { ProgressBar } from "@/components/followup/ProgressBar";
 import { ExportMenu } from "@/components/ExportMenu";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useTheme, isLightTheme } from "@/contexts/ThemeContext";
 import type { ExportColumn } from "@/lib/export";
 import { usePageRights } from "@/hooks/usePageRights";
@@ -53,7 +53,7 @@ interface ClosedTask {
 
 async function fetchClosedBoard(): Promise<ClosedTask[]> {
   const res = await fetchWithAuth(`${API}/closed-board`);
-  if (!res.ok) throw new Error("Couldn't load the closed tasks.");
+  if (!res.ok) throw await failure(res, "Couldn't load the closed tasks.");
   return res.json().catch(() => []);
 }
 
@@ -212,7 +212,7 @@ const ClosedTasks: React.FC = () => {
       body: JSON.stringify({ Status: status, CancelReasonId: cancelReasonId }),
     });
     if (!res.ok) {
-      toast.error((await res.json().catch(() => ({}))).error || "Couldn't update the status.");
+      toast.error((await res.json().catch(() => ({}))).error || "Couldn't change the follow-up's status.");
       return;
     }
     toast.success(status === "Cancel" ? "Task cancelled" : `Task marked ${status}`);

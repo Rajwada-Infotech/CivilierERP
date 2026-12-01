@@ -352,7 +352,7 @@ export default function CrmSaleDeedScreen() {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
         <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>
-          {(ctxQ.error as Error | null)?.message || "Could not load sale deed details."}
+          {(ctxQ.error as Error | null)?.message || "Couldn't load sale deed details."}
         </Text>
       </View>
     );

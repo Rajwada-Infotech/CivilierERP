@@ -139,7 +139,7 @@ export default function RoomCompositionBuilder() {
       setNewTypeLabel("");
       setAddingType(false);
     } catch (e: any) {
-      toast.error(e.message ?? "Couldn't add type");
+      toast.error(e.message ?? "Couldn't add the room type.");
     } finally {
       setAddingSaving(false);
     }
@@ -154,7 +154,7 @@ export default function RoomCompositionBuilder() {
       if (bhkType === t.typeKey) setBhkType(null);
       await qc.invalidateQueries({ queryKey: LAYOUT_TYPES_QUERY_KEY });
     } catch (e: any) {
-      toast.error(e.message ?? "Couldn't remove type");
+      toast.error(e.message ?? "Couldn't remove the room type.");
     } finally {
       setRemovingTypeKey(null);
     }

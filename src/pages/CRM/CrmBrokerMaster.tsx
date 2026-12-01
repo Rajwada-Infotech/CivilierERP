@@ -9,7 +9,7 @@ import {
   updateRecord,
   deleteRecord,
 } from "@/api/accountHeadApi";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { usePageRights } from "@/hooks/usePageRights";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
@@ -31,7 +31,7 @@ function AuthDownloadLink({ url, filename, label }: { url: string; filename: str
     setLoading(true);
     try {
       const res = await fetchWithAuth(url);
-      if (!res.ok) throw new Error("Could not load file");
+      if (!res.ok) throw await failure(res, "Couldn't load file");
       const blob = await res.blob();
       const objectUrl = window.URL.createObjectURL(blob);
       const anchor = document.createElement("a");
@@ -40,7 +40,7 @@ function AuthDownloadLink({ url, filename, label }: { url: string; filename: str
       anchor.click();
       setTimeout(() => window.URL.revokeObjectURL(objectUrl), 10000);
     } catch (err: any) {
-      toast.error(err.message || "Could not download file");
+      toast.error(err.message || "Couldn't download file");
     } finally {
       setLoading(false);
     }
@@ -466,7 +466,7 @@ const CrmBrokerMaster: React.FC = () => {
               data={filtered} columns={columns} loading={isLoading} searchable={false}
               getRowId={(row) => String(row.LHeadId)}
               // A failed load gives its reason; it used to read "Couldn't load the brokers." whatever went wrong.
-              emptyMessage={isError ? ((error as Error)?.message || "Could not load brokers.") : brokers.length === 0 ? "No brokers yet." : "No broker matches."}
+              emptyMessage={isError ? ((error as Error)?.message || "Couldn't load brokers.") : brokers.length === 0 ? "No brokers yet." : "No broker matches."}
               exportConfig={rights.canExport ? { title: "Broker Master", filename: "broker-master", columns: EXPORT_COLUMNS } : undefined}
             />
           </div>

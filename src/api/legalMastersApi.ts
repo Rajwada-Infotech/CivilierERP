@@ -142,7 +142,7 @@ export const uploadLegalFile = async (file: File) => {
 /** Fetch an uploaded document (with the session) as a local object URL, for the in-page preview. Revoke it when done. */
 export const fetchLegalFile = async (id: number | string) => {
   const res = await fetchWithAuth(`${BASE}/files/${id}`);
-  if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || "Could not load the document");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || "Couldn't load the document");
   const blob = await res.blob();
   return { url: URL.createObjectURL(blob), type: blob.type };
 };
@@ -153,7 +153,7 @@ export const openLegalFile = async (id: number | string) => {
   const res = await fetchWithAuth(`${BASE}/files/${id}`);
   if (!res.ok) {
     tab?.close();
-    throw new Error((await res.json().catch(() => ({})))?.error || "Could not open the document");
+    throw new Error((await res.json().catch(() => ({})))?.error || "Couldn't open the document");
   }
   const url = URL.createObjectURL(await res.blob());
   if (tab) tab.location.href = url;

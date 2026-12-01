@@ -117,7 +117,7 @@ export const pendingWaiverIds = (waivers?: { Status: string; MilestoneId: number
 export async function reverseWaiver(id: number, reason: string) {
   const r = await fetchWithAuth(`${API}/waivers/${id}/reverse`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ Reason: reason }) });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || "Could not send the reversal");
+  if (!r.ok) throw new Error(d.error || "Couldn't send the reversal");
   return d;
 }
 
@@ -140,7 +140,7 @@ export interface LedgerSummary {
 export async function fetchLedger(params: URLSearchParams): Promise<{ rows: LedgerRow[]; total: number }> {
   const r = await fetchWithAuth(`${API}/ledger?${params}`);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || `Could not load the bookings (${r.status}).`);
+  if (!r.ok) throw new Error(d?.error || `Couldn't load the bookings (${r.status}).`);
   if (!d || !Array.isArray(d.rows) || !Number.isFinite(Number(d.total))) {
     throw new Error("The bookings list response was invalid. Retry to load the queue.");
   }
@@ -149,7 +149,7 @@ export async function fetchLedger(params: URLSearchParams): Promise<{ rows: Ledg
 export async function fetchLedgerSummary(params: URLSearchParams): Promise<LedgerSummary> {
   const r = await fetchWithAuth(`${API}/ledger/summary?${params}`);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || `Could not load the figures (${r.status}).`);
+  if (!r.ok) throw new Error(d?.error || `Couldn't load the figures (${r.status}).`);
   const countKeys: DeskTab[] = ["everything", "all", "attention", "overdue", "soon", "finance", "recorded", "collected", "closed"];
   const amountKeys = ["totalDue", "settled", "held", "withFinance", "recorded", "toCollect", "overdue"] as const;
   if (!d || typeof d !== "object" || !d.counts || !countKeys.every((k) => Number.isFinite(Number(d.counts[k])))
@@ -163,7 +163,7 @@ export async function fetchLedgerSummary(params: URLSearchParams): Promise<Ledge
 export async function fetchLedgerExport(params: URLSearchParams): Promise<LedgerRow[]> {
   const r = await fetchWithAuth(`${API}/ledger?${params}`);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || `Could not export the bookings (${r.status}).`);
+  if (!r.ok) throw new Error(d?.error || `Couldn't export the bookings (${r.status}).`);
   if (!Array.isArray(d)) throw new Error("The bookings export response was invalid. Retry the export.");
   return d;
 }
@@ -209,7 +209,7 @@ export async function fetchMoneyReceipts(bookingId: string): Promise<any[]> {
   if (!bookingId) return [];
   const r = await fetchWithAuth(`/api/crm/money-receipts?bookingId=${bookingId}`);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || `Could not load money receipts (${r.status}).`);
+  if (!r.ok) throw new Error(d?.error || `Couldn't load money receipts (${r.status}).`);
   if (!Array.isArray(d)) throw new Error("The money receipts response was invalid.");
   return d;
 }
@@ -217,7 +217,7 @@ export async function fetchOnAccount(bookingId: string): Promise<any> {
   if (!bookingId) return null;
   const r = await fetchWithAuth(`${API}/booking/${bookingId}/on-account`);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || `Could not load on-account deposits (${r.status}).`);
+  if (!r.ok) throw new Error(d?.error || `Couldn't load on-account deposits (${r.status}).`);
   const paymentsValid = Array.isArray(d?.payments) && d.payments.every((payment: any) =>
     !!payment && typeof payment === "object"
     && isFiniteNumericValue(payment.Id) && isFiniteNumericValue(payment.Amount)
@@ -232,7 +232,7 @@ export async function fetchCustomerBank(bookingId: string): Promise<any> {
   if (!bookingId) return null;
   const r = await fetchWithAuth(`${CUSTOMER_BANK_API}/booking/${bookingId}`);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || `Could not load the customer's bank on file (${r.status}).`);
+  if (!r.ok) throw new Error(d?.error || `Couldn't load the customer's bank on file (${r.status}).`);
   if (!d || typeof d !== "object") throw new Error("The customer's bank details response was invalid.");
   return d;
 }

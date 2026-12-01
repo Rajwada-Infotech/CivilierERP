@@ -157,7 +157,7 @@ export default function CrmCustomers() {
       try {
         const res = await fetchWithAuth(`${API}/${c.Id}`, { method: "DELETE" });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error || "Could not delete the customer.");
+        if (!res.ok) throw new Error(body.error || "Couldn't delete the customer.");
         toast.success(`${c.CustomerNo} deleted`);
         ["crm-customers", "crm-customers-counts", "crm-leads-pool"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       } catch (e: any) {
@@ -583,7 +583,7 @@ export default function CrmCustomers() {
               rowKey={(c) => c.Id}
               loading={listQ.isLoading}
               fetching={listQ.isFetching}
-              error={listQ.isError ? translateError((listQ.error as Error)?.message || "Could not load customers.") : null}
+              error={listQ.isError ? translateError((listQ.error as Error)?.message || "Couldn't load customers.") : null}
               onRetry={() => listQ.refetch()}
               sort={sort}
               onSort={handleSort}

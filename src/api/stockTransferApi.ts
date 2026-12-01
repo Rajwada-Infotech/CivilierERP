@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/stock-transfers";
 
@@ -29,7 +29,7 @@ export const getStockTransferById = async (
   id: number,
 ): Promise<StockTransfer> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) throw new Error(`Failed to fetch transfer: ${res.status}`);
+  if (!res.ok) throw await failure(res, `Failed to fetch transfer: ${res.status}`);
   return res.json().catch(() => ({}));
 };
 
@@ -70,6 +70,6 @@ export const getTransferHistory = async (params: { page: number; limit: number }
 }> => {
   const qs = new URLSearchParams({ page: String(params.page), limit: String(params.limit) });
   const res = await fetchWithAuth(`${BASE}/history?${qs}`);
-  if (!res.ok) throw new Error(`Failed to fetch transfer history: ${res.status}`);
+  if (!res.ok) throw await failure(res, `Failed to fetch transfer history: ${res.status}`);
   return res.json();
 };

@@ -8,7 +8,7 @@ import { SaTabs } from "@/components/sa/SaTabs";
 import { MoneyCell, MoneyView, moneyText, StatusCell, TitleCell } from "@/components/sa/saCells";
 import { formatINR } from "@/utils/formatCurrency";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
 import { MasterPage, type DataChangeEvent, type RecordWithId, type FieldDef } from "@/components/MasterPage";
 
@@ -16,7 +16,7 @@ const API = "/api/sa/commissions";
 
 async function fetchCommissions(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Couldn't load the commissions.");
+  if (!res.ok) throw await failure(res, "Couldn't load the commissions.");
   return res.json().catch(() => []);
 }
 

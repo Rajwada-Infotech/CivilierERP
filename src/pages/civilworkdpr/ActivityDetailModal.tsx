@@ -164,7 +164,7 @@ function PhotoThumb({
       await deleteActivityPhoto(rungId, photo.id);
       onDeleted();
     } catch (err: any) {
-      toast.error(err.message || "Could not delete photo");
+      toast.error(err.message || "Couldn't delete photo");
       setDeleting(false);
     }
   };

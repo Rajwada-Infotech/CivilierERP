@@ -160,7 +160,7 @@ describe("Purchase Orders: PODate and SupplierID are required (not silently null
       });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/SupplierID is required/i);
+    expect(res.body.error).toMatch(/Select an? supplier./i);
   });
 
   test("PUT /api/purchase-orders/:id without PODate -> 400, not a 500 (update overwrites unconditionally)", async () => {
@@ -186,7 +186,7 @@ describe("Purchase Orders: PODate and SupplierID are required (not silently null
       .send({ PODate: "2026-07-02", CompanyId: 2, ProjectId: 3 });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/SupplierID is required/i);
+    expect(res.body.error).toMatch(/Select an? supplier./i);
   });
 });
 
@@ -213,7 +213,7 @@ describe("Expense Booking: EDocumentType, EDocDate, ECompanyId are required", ()
       .send(body);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(new RegExp(`${field} is required`, "i"));
+    expect(res.body.error).toMatch(new RegExp(field === "ECompanyId" ? "Select a company\." : `${field} is required`, "i")); // a picked field reads "Select a company."
   });
 
   // EProjectName is intentionally NOT required — Project is optional on
@@ -250,7 +250,7 @@ describe("Expense Booking: EDocumentType, EDocDate, ECompanyId are required", ()
       .send(body);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(new RegExp(`${field} is required`, "i"));
+    expect(res.body.error).toMatch(new RegExp(field === "ECompanyId" ? "Select a company\." : `${field} is required`, "i")); // a picked field reads "Select a company."
   });
 });
 
@@ -265,7 +265,7 @@ describe("Work Orders: CompanyId, ProjectId, DocumentDate, ContractorId, Documen
       .send({ ProjectId: 3, DocumentDate: "2026-07-02", ContractorId: 1, DocTypeId: 1 });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/CompanyId is required/i);
+    expect(res.body.error).toMatch(/Select an? company./i);
   });
 
   test("POST /api/work-orders without ProjectId -> 400", async () => {
@@ -278,7 +278,7 @@ describe("Work Orders: CompanyId, ProjectId, DocumentDate, ContractorId, Documen
       .send({ CompanyId: 2, DocumentDate: "2026-07-02", ContractorId: 1, DocTypeId: 1 });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/ProjectId is required/i);
+    expect(res.body.error).toMatch(/Select an? project./i);
   });
 
   test("POST /api/work-orders without DocumentDate -> 400", async () => {
@@ -291,7 +291,7 @@ describe("Work Orders: CompanyId, ProjectId, DocumentDate, ContractorId, Documen
       .send({ CompanyId: 2, ProjectId: 3, ContractorId: 1, DocTypeId: 1 });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/DocumentDate is required/i);
+    expect(res.body.error).toMatch(/Pick the document date./i);
   });
 
   test("POST /api/work-orders without ContractorId -> 400", async () => {
@@ -304,7 +304,7 @@ describe("Work Orders: CompanyId, ProjectId, DocumentDate, ContractorId, Documen
       .send({ CompanyId: 2, ProjectId: 3, DocumentDate: "2026-07-02", DocTypeId: 1 });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/ContractorId is required/i);
+    expect(res.body.error).toMatch(/Select an? contractor./i);
   });
 
   test("POST /api/work-orders without DocumentNumber/DocTypeId -> 400 (doc number cannot be resolved)", async () => {
@@ -317,7 +317,7 @@ describe("Work Orders: CompanyId, ProjectId, DocumentDate, ContractorId, Documen
       .send({ CompanyId: 2, ProjectId: 3, DocumentDate: "2026-07-02", ContractorId: 1 });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/DocumentNumber is required/i);
+    expect(res.body.error).toMatch(/document number/i);
   });
 
   test("PUT /api/work-orders/:id without DocumentNumber -> 400 (no DocNo fallback on update, unlike create)", async () => {
@@ -330,7 +330,7 @@ describe("Work Orders: CompanyId, ProjectId, DocumentDate, ContractorId, Documen
       .send({ CompanyId: 2, ProjectId: 3, DocumentDate: "2026-07-02", ContractorId: 1 });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/DocumentNumber is required/i);
+    expect(res.body.error).toMatch(/document number/i);
   });
 });
 
@@ -347,7 +347,7 @@ describe("Material Issues: CompanyId, ProjectId, Date, Reason are required", () 
       .send({ ProjectId: 3, Date: "2026-07-02", Reason: "test", items: validItems });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/CompanyId is required/i);
+    expect(res.body.error).toMatch(/Select an? company./i);
   });
 
   test("POST /api/material-issues without ProjectId -> 400", async () => {
@@ -360,7 +360,7 @@ describe("Material Issues: CompanyId, ProjectId, Date, Reason are required", () 
       .send({ CompanyId: 1, Date: "2026-07-02", Reason: "test", items: validItems });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/ProjectId is required/i);
+    expect(res.body.error).toMatch(/Select an? project./i);
   });
 
   test("POST /api/material-issues without Date -> 400", async () => {
@@ -399,7 +399,7 @@ describe("Material Issues: CompanyId, ProjectId, Date, Reason are required", () 
       .send({ ProjectId: 3, Date: "2026-07-02", Reason: "test", items: validItems });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/CompanyId is required/i);
+    expect(res.body.error).toMatch(/Select an? company./i);
   });
 });
 
@@ -516,7 +516,7 @@ describe("Room Master: ProjectId, UnitId, RoomName are required", () => {
       .send({ UnitId: 1, RoomName: "Room 101" });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/ProjectId is required/i);
+    expect(res.body.error).toMatch(/Select an? project./i);
   });
 
   test("POST /api/room-master without UnitId -> 400, not a 500", async () => {
@@ -529,7 +529,7 @@ describe("Room Master: ProjectId, UnitId, RoomName are required", () => {
       .send({ ProjectId: 3, RoomName: "Room 101" });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/UnitId is required/i);
+    expect(res.body.error).toMatch(/Select an? unit./i);
   });
 
   test("POST /api/room-master without RoomName -> 400, not a 500", async () => {
@@ -542,7 +542,7 @@ describe("Room Master: ProjectId, UnitId, RoomName are required", () => {
       .send({ ProjectId: 3, UnitId: 1 });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/RoomName is required/i);
+    expect(res.body.error).toMatch(/Enter the room name./i);
   });
 
   test("PUT /api/room-master/:id without RoomName -> 400, not a 500", async () => {
@@ -555,7 +555,7 @@ describe("Room Master: ProjectId, UnitId, RoomName are required", () => {
       .send({ ProjectId: 3, UnitId: 1 });
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/RoomName is required/i);
+    expect(res.body.error).toMatch(/Enter the room name./i);
   });
 });
 

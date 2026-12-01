@@ -35,7 +35,7 @@ async function allowApprover(req, res, next) {
     return res.status(403).json({ error: stepRefusal(step) });
   } catch (err) {
     console.error("[received-payment] approval step check failed:", err.message);
-    return res.status(500).json({ error: "Could not check your approval rights" });
+    return res.status(500).json({ error: "Couldn't check your approval rights" });
   }
 }
 

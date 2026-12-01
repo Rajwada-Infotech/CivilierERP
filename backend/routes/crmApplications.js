@@ -349,7 +349,7 @@ router.get("/focus-counts", requirePageRight("crm-applications", "view"), async 
     res.json(Object.fromEntries(Object.keys(APPLICATION_FOCUS).map((k) => [k, Number(r.recordset[0]?.[k]) || 0])));
   } catch (e) {
     console.error("[crm-applications] GET /focus-counts error:", e.message);
-    res.status(500).json({ error: "Could not count the applications." });
+    res.status(500).json({ error: "Couldn't count the applications." });
   }
 });
 
@@ -1475,7 +1475,7 @@ router.delete("/:id", requirePageRight("crm-applications", "delete"), async (req
       try {
         await softDeleteBooking(pool, b.Id, actorId(req));
       } catch (e) {
-        return res.status(e.status || 500).json({ error: e.status ? e.message : "Could not delete the booking of this application." });
+        return res.status(e.status || 500).json({ error: e.status ? e.message : "Couldn't delete the booking of this application." });
       }
       // The booking delete cancelled the application; re-read for the steps below.
       app.Status = (await pool.request().input("id", sql.Int, id)

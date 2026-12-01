@@ -106,7 +106,7 @@ interface Holding {
 
 const getJson = async (url: string) => {
   const r = await fetchWithAuth(url);
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Could not load");
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Couldn't load");
   return r.json();
 };
 
@@ -307,7 +307,7 @@ const CrmResales: React.FC = () => {
         body: JSON.stringify({ reason: cancelReason.trim() }),
       });
       const out = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(out.error || "Could not cancel it");
+      if (!r.ok) throw new Error(out.error || "Couldn't cancel it");
       toast.success(out.message || "Cancelled");
       if (out.ledgerWarning) toast.warning(out.ledgerWarning);
       setCancelFor(null);
@@ -338,7 +338,7 @@ const CrmResales: React.FC = () => {
         body: JSON.stringify(body),
       });
       const out = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(out.error || "Could not record it");
+      if (!r.ok) throw new Error(out.error || "Couldn't record it");
       toast.success(out.message || "Recorded");
       setOpen(false);
       setForm(emptyForm());
@@ -625,7 +625,7 @@ const CrmResales: React.FC = () => {
           rowKey={(d) => d.Id}
           loading={isLoading}
           fetching={isFetching}
-          error={isError ? (error as Error)?.message || "Could not load resale cases" : null}
+          error={isError ? (error as Error)?.message || "Couldn't load resale cases" : null}
           onRetry={() => refetch()}
           sort={sort}
           onSort={toggleSort}

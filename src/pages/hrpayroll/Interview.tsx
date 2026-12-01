@@ -109,7 +109,7 @@ const InterviewPage: React.FC = () => {
       await refresh();
       await queryClient.invalidateQueries({ queryKey: ["candidate-master"] });
     },
-    onError: (err: any) => toast.error(err?.message || "Couldn't update the status."),
+    onError: (err: any) => toast.error(err?.message || "Couldn't change the interview's status."),
   });
 
   const handleEdit = (row: InterviewRow) => {

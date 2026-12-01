@@ -479,7 +479,7 @@ const ChequeMaster: React.FC = () => {
   const handleDelete = async (id: string) => {
     try {
       await deleteCheque(id);
-      toast.success("Cheque lot deleted!");
+      toast.success("Cheque lot deleted");
       await queryClient.invalidateQueries({ queryKey: ["cheques"] });
       setDeleteId(null);
       if (editingId === id) {
@@ -488,7 +488,7 @@ const ChequeMaster: React.FC = () => {
         reset(EMPTY as ChequeMasterForm);
       }
     } catch (err: any) {
-      toast.error("Delete failed: " + err.message);
+      toast.error("Couldn't delete the cheque book. " + err.message);
     }
   };
 
@@ -516,17 +516,17 @@ const ChequeMaster: React.FC = () => {
     try {
       if (editingId) {
         await updateCheque(editingId, toPayload(padded));
-        toast.success("Cheque lot updated!");
+        toast.success("Cheque lot updated");
       } else {
         await addCheque(toPayload(padded));
-        toast.success("Cheque lot saved!");
+        toast.success("Cheque lot saved");
       }
       await queryClient.invalidateQueries({ queryKey: ["cheques"] });
       setForm(EMPTY);
       reset(EMPTY as ChequeMasterForm);
       setEditingId(null);
     } catch (err: any) {
-      toast.error("Failed: " + err.message);
+      toast.error("Couldn't save the cheque book. " + err.message);
     }
   };
 
@@ -668,7 +668,7 @@ const ChequeMaster: React.FC = () => {
       }
     } catch (err: any) {
       toast.error(
-        "Could not read CSV file: " + (err?.message || "Unknown error"),
+        "Couldn't read CSV file: " + (err?.message || "Unknown error"),
       );
     } finally {
       setImporting(false);

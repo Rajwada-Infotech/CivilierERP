@@ -1,28 +1,28 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/material-issues";
 
 export const getCompanies = async () => {
   const res = await fetchWithAuth("/api/enterprises/options?business_type=C");
-  if (!res.ok) throw new Error("Couldn't load the companies.");
+  if (!res.ok) throw await failure(res, "Couldn't load the companies.");
   return res.json().catch(() => ({}));
 };
 
 export const getProjects = async () => {
   const res = await fetchWithAuth(`${BASE}/projects`);
-  if (!res.ok) throw new Error("Couldn't load the projects.");
+  if (!res.ok) throw await failure(res, "Couldn't load the projects.");
   return res.json().catch(() => ({}));
 };
 
 export const getFinYears = async () => {
   const res = await fetchWithAuth(`${BASE}/fin-years`);
-  if (!res.ok) throw new Error("Couldn't load the financial years.");
+  if (!res.ok) throw await failure(res, "Couldn't load the financial years.");
   return res.json().catch(() => ({}));
 };
 
 export const getGodowns = async () => {
   const res = await fetchWithAuth(`${BASE}/godowns`);
-  if (!res.ok) throw new Error("Couldn't load the godowns.");
+  if (!res.ok) throw await failure(res, "Couldn't load the godowns.");
   return res.json().catch(() => ({})) as Promise<
     {
       id: number;
@@ -38,7 +38,7 @@ export const getGodowns = async () => {
 
 export const getBlocks = async () => {
   const res = await fetchWithAuth("/api/block-master");
-  if (!res.ok) throw new Error("Couldn't load the blocks.");
+  if (!res.ok) throw await failure(res, "Couldn't load the blocks.");
   return res.json().catch(() => []) as Promise<
     { Id: number; ProjectId: number | null; BlockName: string; IsActive: boolean }[]
   >;
@@ -48,20 +48,20 @@ export const getBlocks = async () => {
  *  no standalone Floor Master, so this is the closest thing to a floor list. */
 export const getBlockFloors = async (blockId: number) => {
   const res = await fetchWithAuth(`/api/block-master/${blockId}/floors`);
-  if (!res.ok) throw new Error("Couldn't load the floors.");
+  if (!res.ok) throw await failure(res, "Couldn't load the floors.");
   return res.json().catch(() => []) as Promise<number[]>;
 };
 
 export const getItemOptions = async (godownId?: number | null) => {
   const q = godownId ? `?godownId=${godownId}` : "";
   const res = await fetchWithAuth(`${BASE}/item-options${q}`);
-  if (!res.ok) throw new Error("Couldn't load the items.");
+  if (!res.ok) throw await failure(res, "Couldn't load the items.");
   return res.json().catch(() => ({}));
 };
 
 export const getUomOptions = async () => {
   const res = await fetchWithAuth("/api/uom-master");
-  if (!res.ok) throw new Error("Couldn't load the UOMs.");
+  if (!res.ok) throw await failure(res, "Couldn't load the UOMs.");
   const data = await res.json().catch(() => ({}));
   return Array.isArray(data) ? data : [];
 };
@@ -79,13 +79,13 @@ export const getIssues = async (params: {
   });
   if (params.status) q.set("status", params.status);
   const res = await fetchWithAuth(`${BASE}?${q}`);
-  if (!res.ok) throw new Error("Couldn't load the issues.");
+  if (!res.ok) throw await failure(res, "Couldn't load the issues.");
   return res.json().catch(() => ({}));
 };
 
 export const getIssue = async (id: number) => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) throw new Error("Couldn't load the issue.");
+  if (!res.ok) throw await failure(res, "Couldn't load the issue.");
   return res.json().catch(() => ({}));
 };
 
@@ -139,7 +139,7 @@ export interface IssueWorkOrder {
 
 export const getIssueWorkOrders = async (companyId: number, projectId: number): Promise<IssueWorkOrder[]> => {
   const res = await fetchWithAuth(`${BASE}/work-orders?companyId=${companyId}&projectId=${projectId}`);
-  if (!res.ok) throw new Error("Couldn't load the work orders.");
+  if (!res.ok) throw await failure(res, "Couldn't load the work orders.");
   const data = await res.json().catch(() => []);
   return Array.isArray(data) ? data : [];
 };

@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { DbaShell } from "@/components/dba/DbaShell";
@@ -127,7 +127,7 @@ export default function AdsManager() {
     queryKey: ["dba-ads"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/dba/ads");
-      if (!res.ok) throw new Error("Couldn't load the ads.");
+      if (!res.ok) throw await failure(res, "Couldn't load the ads.");
       const rows = await res.json().catch(() => ({}));
       // Normalize DB snake_case to component shape
       return rows.map((r: any) => ({
@@ -178,7 +178,7 @@ export default function AdsManager() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
       });
-      if (!res.ok) throw new Error("Couldn't update the status.");
+      if (!res.ok) throw await failure(res, "Couldn't change the ad's status.");
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["dba-ads"] }),
   });
@@ -190,7 +190,7 @@ export default function AdsManager() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error("Couldn't create the ad.");
+      if (!res.ok) throw await failure(res, "Couldn't create the ad.");
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["dba-ads"] }),
     onError: (e: Error) => toast.error(e.message || "Couldn't create the ad."),
@@ -251,7 +251,7 @@ export default function AdsManager() {
               ? `"${ad.title}" paused`
               : `"${ad.title}" resumed`,
           ),
-        onError: () => toast.error("Couldn't update the status."),
+        onError: () => toast.error("Couldn't change the ad's status."),
       },
     );
   };
@@ -288,7 +288,7 @@ export default function AdsManager() {
       },
       {
         onSuccess: () =>
-          toast.success("Campaign created! Tenant will be contacted."),
+          toast.success("Campaign created. Tenant will be contacted."),
         onError: () => toast.error("Couldn't create the campaign."),
       },
     );

@@ -40,7 +40,7 @@ export default function EmployeePayslips() {
     try {
       printPayslip(await getPortalPayslip(id));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not open the payslip");
+      toast.error(e instanceof Error ? e.message : "Couldn't open the payslip");
     } finally {
       setDownloading(null);
     }

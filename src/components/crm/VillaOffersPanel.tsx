@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { ChevronDown, ChevronUp, Home, MoreHorizontal } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/contexts/AuthContext";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { cn } from "@/lib/utils";
 import { GRID_CARD, GRID_KEY, GRID_TD, GRID_TH } from "@/components/crm/CrmDataTable";
 import { personName } from "@/pages/CRM/payments/parts";
@@ -47,7 +47,7 @@ export function VillaOffersPanel() {
     queryKey: ["crm-villa-offers"],
     queryFn: async () => {
       const r = await fetchWithAuth("/api/crm/bookings/villa-offers");
-      if (!r.ok) throw new Error("Couldn't load the villa offers.");
+      if (!r.ok) throw await failure(r, "Couldn't load the villa offers.");
       return r.json();
     },
   });

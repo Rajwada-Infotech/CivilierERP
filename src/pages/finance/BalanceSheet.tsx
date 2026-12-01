@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState, useCallback, type ReactNode } from "reac
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth} from "@/lib/fetchWithAuth";
 import { formatINR } from "@/utils/formatCurrency";
 import { ExportMenu } from "@/components/ExportMenu";
 import type { ExportColumn } from "@/lib/export";
@@ -620,7 +620,7 @@ export default function BalanceSheet() {
     fetchWithAuth(`/api/financial-statements/balance-sheet?${qs.toString()}`)
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((d) => setData(d))
-      .catch((e) => setError(e.message || "Couldn't load."))
+      .catch((e) => setError(e.message || "Couldn't load the balance sheet."))
       .finally(() => setLoading(false));
   }, [asOf, companyId, projectId]);
 

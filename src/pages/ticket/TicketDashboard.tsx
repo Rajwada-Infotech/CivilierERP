@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { invalidateTicketQueries } from "@/lib/ticketQuerySync";
 import { unwrapTicketList } from "@/lib/ticketListResponse";
 import { useTicketSync } from "@/hooks/useTicketSync";
@@ -206,7 +206,7 @@ export default function TicketDashboard() {
         method: "PUT",
         body: JSON.stringify({ resolution_note: "Resolved from dashboard" }),
       });
-      if (!res.ok) throw new Error("Couldn't resolve the ticket.");
+      if (!res.ok) throw await failure(res, "Couldn't resolve the ticket.");
     },
     onSuccess: () => {
       toast.success("Ticket resolved");

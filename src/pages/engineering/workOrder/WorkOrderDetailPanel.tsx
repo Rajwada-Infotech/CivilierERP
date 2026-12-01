@@ -103,7 +103,7 @@ export const WorkOrderDetailPanel: React.FC<{
     setDeleting(true);
     try {
       await deleteWorkOrder(workOrderId);
-      toast.success("Work order deleted successfully");
+      toast.success("Work order deleted");
       onDelete(workOrderId);
     } catch {
       toast.error("Couldn't delete the work order.");
@@ -160,7 +160,7 @@ export const WorkOrderDetailPanel: React.FC<{
         await queryClient.invalidateQueries({ queryKey: ["document-chain"] });
         openMaterialRequest(err.mrId);
       } else {
-        toast.error(err instanceof Error ? err.message : "Could not create the Material Request.");
+        toast.error(err instanceof Error ? err.message : "Couldn't create the Material Request.");
       }
     } finally {
       setCreatingMR(false);

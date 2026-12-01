@@ -1,5 +1,5 @@
 // src/api/grnApi.ts
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/grns";
 
@@ -189,7 +189,7 @@ export const getGRNs = async (
   query: PaginationQuery = {},
 ): Promise<PaginatedResponse<any>> => {
   const res = await fetchWithAuth(buildUrl(BASE, query));
-  if (!res.ok) throw new Error("Couldn't load the GRNS.");
+  if (!res.ok) throw await failure(res, "Couldn't load the GRNS.");
   return normalizePaginated(await res.json().catch(() => ({})));
 };
 
@@ -248,7 +248,7 @@ export const getSuppliers = async (): Promise<Supplier[]> => {
   // Vendors and Suppliers, not Landlords — see purchaseOrdersApi.ts's getSuppliers.
   const res = await fetchWithAuth("/api/account-head?type=S,V&excludeCategory=Landlord", {
   });
-  if (!res.ok) throw new Error("Couldn't load the suppliers.");
+  if (!res.ok) throw await failure(res, "Couldn't load the suppliers.");
   const data = await res.json().catch(() => ({}));
   return Array.isArray(data) ? data : [];
 };
@@ -260,7 +260,7 @@ export const getPurchaseOrders = async (
   if (fyId) params.fyId = String(fyId);
   const res = await fetchWithAuth(buildUrl("/api/grns/po-list", params), {
   });
-  if (!res.ok) throw new Error("Couldn't load the Purchase Orders.");
+  if (!res.ok) throw await failure(res, "Couldn't load the Purchase Orders.");
   return normalizeArray<PurchaseOrder>(await res.json().catch(() => ({})));
 };
 
@@ -269,21 +269,21 @@ export const getPurchaseOrderById = async (
 ): Promise<PurchaseOrder> => {
   const res = await fetchWithAuth(`/api/grns/po/${id}`, {
   });
-  if (!res.ok) throw new Error("Couldn't load the PO details.");
+  if (!res.ok) throw await failure(res, "Couldn't load the PO details.");
   return res.json().catch(() => ({}));
 };
 
 export const getItems = async (): Promise<Item[]> => {
   const res = await fetchWithAuth("/api/item-master", {
   });
-  if (!res.ok) throw new Error("Couldn't load the Items.");
+  if (!res.ok) throw await failure(res, "Couldn't load the Items.");
   const data = await res.json().catch(() => ({}));
   return Array.isArray(data) ? data : [];
 };
 
 export const getUoms = async (): Promise<UOM[]> => {
   const res = await fetchWithAuth("/api/uom-master");
-  if (!res.ok) throw new Error("Couldn't load the UOMs.");
+  if (!res.ok) throw await failure(res, "Couldn't load the UOMs.");
   const data = await res.json().catch(() => ({}));
   return Array.isArray(data)
     ? data.filter((u: UOM) => u.IsActive !== false)
@@ -296,7 +296,7 @@ export const getProjects = async (companyId?: string | number | null): Promise<
   const params = new URLSearchParams({ business_type: "P" });
   if (companyId) params.set("enterprise_id", String(companyId));
   const res = await fetchWithAuth(`/api/enterprises/options?${params.toString()}`);
-  if (!res.ok) throw new Error("Couldn't load the projects.");
+  if (!res.ok) throw await failure(res, "Couldn't load the projects.");
   const data = await res.json().catch(() => ({}));
   return Array.isArray(data)
     ? (data as { id: number; label: string; short_name?: string | null; enterprise_id?: number | null }[]).map(
@@ -309,7 +309,7 @@ export const getCompanies = async (): Promise<
   { id: number; name: string }[]
 > => {
   const res = await fetchWithAuth("/api/enterprises/options?business_type=C");
-  if (!res.ok) throw new Error("Couldn't load the companies.");
+  if (!res.ok) throw await failure(res, "Couldn't load the companies.");
   const data = await res.json().catch(() => ({}));
   return Array.isArray(data)
     ? (data as { id: number; label: string }[]).map((c) => ({ id: c.id, name: c.label }))

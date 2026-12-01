@@ -12,13 +12,13 @@ import {
   type FieldDef,
 } from "@/components/MasterPage";
 import { type ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const API = "/api/tag-master";
 
 async function fetchTags(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Couldn't load the tags.");
+  if (!res.ok) throw await failure(res, "Couldn't load the tags.");
   return res.json().catch(() => ({}));
 }
 
@@ -79,7 +79,7 @@ const TagMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the tag.");
-      toast.success("Tag added!");
+      toast.success("Tag added");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, {
@@ -88,12 +88,12 @@ const TagMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the tag.");
-      toast.success("Tag updated!");
+      toast.success("Tag updated");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the tag.");
-      toast.success("Tag deleted!");
+      toast.success("Tag deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["tag-master"] });
     // The task drawer's tag picker reads from this same active-tags list.

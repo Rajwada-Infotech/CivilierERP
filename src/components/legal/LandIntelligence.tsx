@@ -230,7 +230,7 @@ function InheritanceCasePanel({ id, landId, editable }: { id: number; landId: nu
     run(() => inheritanceAction(id, action, r || undefined));
   };
   if (q.isLoading) return <p className="mt-2 text-xs text-muted-foreground">Loading…</p>;
-  if (q.error || !q.data) return <p className="mt-2 text-xs text-destructive">{(q.error as Error)?.message ?? "Could not load"}</p>;
+  if (q.error || !q.data) return <p className="mt-2 text-xs text-destructive">{(q.error as Error)?.message ?? "Couldn't load"}</p>;
   const { case: c, calcs, flags, members } = q.data;
   const st = c.ReviewStatus;
   const ACTIONS: Record<string, [string, string, boolean][]> = {

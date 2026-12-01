@@ -6,7 +6,7 @@ import { TicketShell } from "@/components/ticket/TicketShell";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { escapeHtml } from "@/utils/escapeHtml";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { unwrapTicketList } from "@/lib/ticketListResponse";
 import { invalidateTicketQueries } from "@/lib/ticketQuerySync";
 import { useTicketSync } from "@/hooks/useTicketSync";
@@ -237,7 +237,7 @@ function openAttachmentViewer(url: string, filename: string) {
         if (cachedBlobUrl) { blobUrl = cachedBlobUrl; }
         else {
           const r = await fetchWithAuth(url);
-          if (!r.ok) throw new Error(`Attachment fetch failed: ${r.status}`);
+          if (!r.ok) throw await failure(r, `Attachment fetch failed: ${r.status}`);
           const blob = await r.blob();
           if (blob.type === "application/pdf") isPdf = true;
           else if (blob.type.startsWith("image/")) isPdf = false;
@@ -362,7 +362,7 @@ function TicketDetailView({
     queryKey: ["ticket-detail", ticketId],
     queryFn: async () => {
       const res = await fetchWithAuth(`/api/tickets/${ticketId}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
       return res.json().catch(() => ({}));
     },
     staleTime: 0,
@@ -391,7 +391,7 @@ function TicketDetailView({
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: formData,
       });
-      if (!res.ok) throw new Error(`Failed to upload ${file.name}`);
+      if (!res.ok) throw await failure(res, `Failed to upload ${file.name}`);
       const data = await res.json().catch(() => ({}));
       const firstId = data.attachments?.[0]?.id;
       if (firstId) allIds.push(firstId);
@@ -425,7 +425,7 @@ function TicketDetailView({
         method: "POST",
         body: JSON.stringify({ comment: text, attachmentIds }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
       if (ticket?.status === "Pending") {
         try {
           await fetchWithAuth(`/api/tickets/status/${ticketId}`, {
@@ -451,10 +451,10 @@ function TicketDetailView({
         method: "PUT",
         body: JSON.stringify({ resolution_note: null }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
     },
     onSuccess: () => {
-      toast.success("Ticket resolved!");
+      toast.success("Ticket resolved");
       setShowResolveFlow(false);
       setShowReviewSection(true);
       refetch();
@@ -467,7 +467,7 @@ function TicketDetailView({
   const reopenMutation = useMutation({
     mutationFn: async () => {
       const res = await fetchWithAuth(`/api/tickets/reopen/${ticketId}`, { method: "PUT" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
     },
     onSuccess: () => {
       toast.success("Ticket reopened");
@@ -483,7 +483,7 @@ function TicketDetailView({
   const closeMutation = useMutation({
     mutationFn: async () => {
       const res = await fetchWithAuth(`/api/tickets/close/${ticketId}`, { method: "PUT" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
     },
     onSuccess: () => {
       toast.success("Ticket closed");
@@ -511,7 +511,7 @@ function TicketDetailView({
         });
         if (!res.ok) throw new Error();
       }
-      toast.success("Review submitted, thank you!");
+      toast.success("Review submitted, thank you");
       setReviewDone(true);
       setShowReviewSection(false);
       refetch();
@@ -816,7 +816,7 @@ function TicketDetailView({
                   <p className="text-xs text-muted-foreground/60">Please allow camera access in your browser settings and try again.</p>
                 </div>
               ) : (
-                <Webcam ref={webcamRef} screenshotFormat="image/jpeg" className="rounded-xl w-full" width={640} height={480} mirrored={true} videoConstraints={{ width: 640, height: 480, facingMode: { ideal: "environment" } }} onUserMediaError={(err) => { const msg = err instanceof Error ? err.message : String(err); setCameraError(msg.toLowerCase().includes("permission") ? "Camera permission denied." : "Could not access camera: " + msg); }} />
+                <Webcam ref={webcamRef} screenshotFormat="image/jpeg" className="rounded-xl w-full" width={640} height={480} mirrored={true} videoConstraints={{ width: 640, height: 480, facingMode: { ideal: "environment" } }} onUserMediaError={(err) => { const msg = err instanceof Error ? err.message : String(err); setCameraError(msg.toLowerCase().includes("permission") ? "Camera permission denied." : "Couldn't access camera: " + msg); }} />
               )}
             </div>
             <div className="flex gap-3 px-5 py-4 border-t border-border">
@@ -864,7 +864,7 @@ const PendingTickets: React.FC = () => {
     queryKey: ["tickets", "all"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/tickets?limit=100");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
       const payload = await res.json().catch(() => ({}));
       return unwrapTicketList<Ticket>(payload).data;
     },

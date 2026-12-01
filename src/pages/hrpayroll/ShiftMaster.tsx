@@ -121,11 +121,11 @@ const ShiftMaster: React.FC = () => {
     try {
       if (event.action === "add") {
         await addShift(toPayload(event.record));
-        toast.success("Shift added!");
+        toast.success("Shift added");
       }
       if (event.action === "update") {
         await updateShift(Number(event.id), toPayload(event.record));
-        toast.success("Shift updated!");
+        toast.success("Shift updated");
       }
       if (event.action === "delete") {
         const res = await deleteShift(Number(event.id));

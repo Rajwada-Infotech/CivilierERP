@@ -61,7 +61,7 @@ interface CancellationList { rows: any[]; total: number; statusCounts: Record<st
 async function fetchCancellationsList(q: CrmListQuery, x: ExtraFilters): Promise<CancellationList> {
   const r = await fetchWithAuth(`${API}?${queryString(q, x)}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || `Could not load the cancellations (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load the cancellations (${r.status}).`);
   return { rows: data.rows || [], total: data.total || 0, statusCounts: data.statusCounts || {}, summary: data.summary || { paidTillDate: 0, refundsOverdue: 0 } };
 }
 async function fetchAllCancellations(q: CrmListQuery, x: ExtraFilters): Promise<any[]> {
@@ -69,13 +69,13 @@ async function fetchAllCancellations(q: CrmListQuery, x: ExtraFilters): Promise<
   p.delete("page"); p.delete("pageSize");
   const r = await fetchWithAuth(`${API}?${p}`);
   const data = await r.json().catch(() => []);
-  if (!r.ok) throw new Error((data as any)?.error || `Could not export the cancellations (${r.status}).`);
+  if (!r.ok) throw new Error((data as any)?.error || `Couldn't export the cancellations (${r.status}).`);
   return data;
 }
 async function fetchCancellation(id: number): Promise<any> {
   const r = await fetchWithAuth(`${API}/${id}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || `Could not load this cancellation (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load this cancellation (${r.status}).`);
   return data;
 }
 async function fetchBookings(): Promise<any[]> {
@@ -187,7 +187,7 @@ const CancellationRecord: React.FC<{ id: number; canEdit: boolean; onBack: () =>
   const navigate = useNavigate();
   const { data: c, isLoading, isError, error, isFetching, refetch } = useQuery({ queryKey: ["crm-cancellation", id], queryFn: () => fetchCancellation(id), staleTime: 15_000, retry: false });
   if (isLoading) return <div className={cn(GRID_CARD, "py-16 text-center text-sm text-muted-foreground")}>Loading…</div>;
-  if (isError || !c) return <div className={cn(GRID_CARD, "py-16 text-center text-sm text-destructive")}>{(error as Error)?.message || "Could not load this cancellation."}</div>;
+  if (isError || !c) return <div className={cn(GRID_CARD, "py-16 text-center text-sm text-destructive")}>{(error as Error)?.message || "Couldn't load this cancellation."}</div>;
 
   const heldBalance = c.HeldOnAccountId != null ? Math.max(0, round2(Number(c.HeldAmount || 0) - Number(c.HeldApplied || 0))) : null;
   const editable = canEdit && CORRECTABLE.includes(c.Status);

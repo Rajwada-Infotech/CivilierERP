@@ -282,7 +282,7 @@ export function useItemMaster() {
       setShowAlternateUoms(false);
       setErrors({});
     } catch (err: any) {
-      toast.error("Save failed: " + err.message);
+      toast.error("Couldn't save the item. " + err.message);
     } finally {
       setSaving(false);
     }
@@ -340,7 +340,7 @@ export function useItemMaster() {
       toast.success("Item deleted");
       await queryClient.invalidateQueries({ queryKey: ["item-master"] });
     } catch (err: any) {
-      toast.error("Delete failed: " + err.message);
+      toast.error("Couldn't delete the item. " + err.message);
     }
     setDeleteConfirmId(null);
   };
@@ -702,7 +702,7 @@ export function useItemMaster() {
       }
     } catch (err: any) {
       toast.error(
-        "Could not read CSV file: " + (err?.message || "Unknown error"),
+        "Couldn't read CSV file: " + (err?.message || "Unknown error"),
       );
     } finally {
       setImporting(false);

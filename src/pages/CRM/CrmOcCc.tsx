@@ -51,7 +51,7 @@ function daysSince(d: any) {
 async function fetchAll(): Promise<any[]> {
   const r = await fetchWithAuth(API);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load the certificates.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load the certificates.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchProjects(): Promise<any[]> {
@@ -159,7 +159,7 @@ type Board = { projects: any[]; blocks: any[]; held: any[] };
 async function fetchBoard(): Promise<Board> {
   const r = await fetchWithAuth(`${API}/board`);
   const data = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(data?.error || `Could not load the projects (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load the projects (${r.status}).`);
   return { projects: data?.projects ?? [], blocks: data?.blocks ?? [], held: data?.held ?? [] };
 }
 
@@ -327,7 +327,7 @@ const CrmOcCc: React.FC = () => {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not record the certificate.");
+      if (!res.ok) throw new Error(data.error || "Couldn't record the certificate.");
       toast.success(createForm.Status === "Received" ? `Certificate recorded. Bookings in this ${createForm.BlockId ? "block" : "project"} are cleared for the Pre-Possession check.` : "Application recorded");
       setCreateOpen(false);
       setCreateForm({ ...EMPTY_FORM });
@@ -350,7 +350,7 @@ const CrmOcCc: React.FC = () => {
       }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || "Could not save the certificate.");
+    if (!res.ok) throw new Error(data.error || "Couldn't save the certificate.");
   };
   const handleUpdate = async () => {
     if (!detailRow) return;

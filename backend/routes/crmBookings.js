@@ -742,7 +742,7 @@ router.get("/:id/unit-change-units", requirePageRight("crm-bookings", "view"), a
     });
   } catch (e) {
     console.error("[crm-bookings] unit-change-units error:", e.message);
-    res.status(e.status || 500).json({ error: e.status ? e.message : "Could not load the units" });
+    res.status(e.status || 500).json({ error: e.status ? e.message : "Couldn't load the units" });
   }
 });
 
@@ -787,7 +787,7 @@ router.get("/:id/unit-change-options", requirePageRight("crm-bookings", "view"),
     });
   } catch (e) {
     console.error("[crm-bookings] unit-change-options error:", e.message);
-    res.status(e.status || 500).json({ error: e.status ? e.message : "Could not load the unit change details" });
+    res.status(e.status || 500).json({ error: e.status ? e.message : "Couldn't load the unit change details" });
   }
 });
 
@@ -897,7 +897,7 @@ router.post("/:id/unit-change", requirePageRight("crm-bookings", "edit"), async 
       message: `Unit change ${requestNo} started. ${targetUnitName} is held for it: finish the application and submit it for approval.` });
   } catch (e) {
     console.error("[crm-bookings] unit-change start error:", e.message);
-    res.status(e.status || 500).json({ error: e.status ? e.message : "Could not start the unit change" });
+    res.status(e.status || 500).json({ error: e.status ? e.message : "Couldn't start the unit change" });
   }
 });
 
@@ -1037,7 +1037,7 @@ router.get("/unit-changes", requirePageRight("crm-bookings", "view"), async (req
       counts: Object.fromEntries(tally.recordset.map((t) => [t.Status, t.N])) });
   } catch (e) {
     console.error("[crm-bookings] unit-changes list error:", e.message);
-    res.status(500).json({ error: "Could not load unit changes" });
+    res.status(500).json({ error: "Couldn't load unit changes" });
   }
 });
 
@@ -1051,7 +1051,7 @@ router.get("/:id/unit-change", requirePageRight("crm-bookings", "view"), async (
     res.json(redactUnitChange(req, row));
   } catch (e) {
     console.error("[crm-bookings] unit-change get error:", e.message);
-    res.status(500).json({ error: "Could not load the unit change" });
+    res.status(500).json({ error: "Couldn't load the unit change" });
   }
 });
 
@@ -1088,7 +1088,7 @@ router.get("/unit-changes/:rid", requirePageRight("crm-bookings", "view"), async
     res.json({ ...row, creditNotes, pendingInvoices, canApprove: await require("../services/approvalService").isApproverFor(UNIT_CHANGE_MODULE, req.user?.userId ?? req.user?.id, req.user?.role) });
   } catch (e) {
     console.error("[crm-bookings] unit-change detail error:", e.message);
-    res.status(500).json({ error: "Could not load the unit change" });
+    res.status(500).json({ error: "Couldn't load the unit change" });
   }
 });
 
@@ -2907,7 +2907,7 @@ router.post("/:id/invoices/final", requireAnyPageRight(["crm-bookings", "crm-inv
     res.status(201).json({ success: true, ...out, message: `Final invoice ${out.InvoiceNo} generated` });
   } catch (e) {
     if (e.number === 2601 || e.number === 2627) return res.status(409).json({ error: "This booking already has its final invoice" });
-    res.status(e.status || 500).json({ error: e.status ? e.message : "Could not generate the final invoice" });
+    res.status(e.status || 500).json({ error: e.status ? e.message : "Couldn't generate the final invoice" });
   }
 });
 

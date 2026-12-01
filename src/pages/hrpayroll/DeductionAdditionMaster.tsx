@@ -109,11 +109,11 @@ const DeductionAdditionMaster: React.FC = () => {
     try {
       if (event.action === "add") {
         await addDeductionAddition(toPayload(event.record));
-        toast.success("Deduction/Addition added!");
+        toast.success("Deduction/Addition added");
       }
       if (event.action === "update") {
         await updateDeductionAddition(Number(event.id), toPayload(event.record));
-        toast.success("Deduction/Addition updated!");
+        toast.success("Deduction/Addition updated");
       }
       if (event.action === "delete") {
         const res = await deleteDeductionAddition(Number(event.id));

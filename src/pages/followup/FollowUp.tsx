@@ -10,7 +10,7 @@ import { FollowupShell } from "@/components/followup/FollowupShell";
 import { TaskDrawer } from "@/components/followup/TaskDrawer";
 import { ProgressBar } from "@/components/followup/ProgressBar";
 import { ExportMenu } from "@/components/ExportMenu";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useTheme, isLightTheme } from "@/contexts/ThemeContext";
 import type { ExportColumn } from "@/lib/export";
 import { usePageRights } from "@/hooks/usePageRights";
@@ -53,7 +53,7 @@ interface Task {
 // it fetches its own board feed and refetches whenever a task is plugged in.
 async function fetchFollowUpBoard(): Promise<Task[]> {
   const res = await fetchWithAuth(`${API}/followup-board`);
-  if (!res.ok) throw new Error("Couldn't load the tasks.");
+  if (!res.ok) throw await failure(res, "Couldn't load the tasks.");
   return res.json().catch(() => []);
 }
 
@@ -486,7 +486,7 @@ const FollowUp: React.FC = () => {
       body: JSON.stringify({ Status: status, CancelReasonId: cancelReasonId }),
     });
     if (!res.ok) {
-      toast.error((await res.json().catch(() => ({}))).error || "Couldn't update the status.");
+      toast.error((await res.json().catch(() => ({}))).error || "Couldn't change the follow-up's status.");
       return;
     }
     toast.success(status === "Cancel" ? "Task cancelled" : `Task marked ${status}`);

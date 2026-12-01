@@ -34,7 +34,7 @@ export const FacingsDialog: React.FC<{
         body: JSON.stringify({ ...draft, Code: code, Name: name }),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "Could not save the facing");
+      if (!response.ok) throw new Error(body.error || "Couldn't save the facing");
       toast.success(editing ? "Facing updated" : "Facing added");
       setDraft({});
       queryClient.invalidateQueries({ queryKey: ["plot-facings"] });
@@ -45,7 +45,7 @@ export const FacingsDialog: React.FC<{
     try {
       const response = await fetchWithAuth(`${FACING_API}/${facing.Id}`, { method: "DELETE" });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "Could not remove the facing");
+      if (!response.ok) throw new Error(body.error || "Couldn't remove the facing");
       toast.success("Facing removed");
       queryClient.invalidateQueries({ queryKey: ["plot-facings"] });
     } catch (e: any) { toast.error(e.message); }

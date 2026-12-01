@@ -278,7 +278,7 @@ export default function TrialBalanceScreen() {
         await Print.printAsync({ uri });
       }
     } catch (e: any) {
-      Alert.alert("Export failed", e?.message ?? "Could not generate the Trial Balance PDF.");
+      Alert.alert("Export failed", e?.message ?? "Couldn't generate the Trial Balance PDF.");
     } finally {
       setExporting(false);
     }

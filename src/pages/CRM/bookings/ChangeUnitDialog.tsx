@@ -58,7 +58,7 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: any; onClose: 
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${booking.Id}/unit-change-units?projectId=${projectId}`);
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || "Could not load the units");
+      if (!res.ok) throw new Error(d.error || "Couldn't load the units");
       return d as { units: any[]; currentUnitValue: number | null };
     },
   });
@@ -67,7 +67,7 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: any; onClose: 
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${booking.Id}/unit-change-options${unitId ? `?unitId=${unitId}` : ""}`);
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || "Could not load the unit change details");
+      if (!res.ok) throw new Error(d.error || "Couldn't load the unit change details");
       return d;
     },
     placeholderData: (prev) => prev,
@@ -136,7 +136,7 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: any; onClose: 
         body: JSON.stringify({ TargetUnitId: Number(unitId), Reason: reason.trim() }),
       });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || "Could not start the unit change");
+      if (!res.ok) throw new Error(d.error || "Couldn't start the unit change");
       toast.success(d.message);
       ["crm-bookings", "crm-unit-changes", "unit-master", "crm-unit-change-units", "crm-apps"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onClose();

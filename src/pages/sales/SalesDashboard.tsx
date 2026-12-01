@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { usePageRights } from "@/hooks/usePageRights";
 import { SHEET_CSS, Detail, Skel, SheetMark } from "@/components/sheet/Sheet";
 
@@ -73,7 +73,7 @@ export default function SalesDashboard() {
     queryKey: ["salesDashboard"],
     queryFn: async () => {
       const res = await fetchWithAuth(`/api/sales-dashboard`);
-      if (!res.ok) throw new Error("Couldn't load the dashboard data.");
+      if (!res.ok) throw await failure(res, "Couldn't load the dashboard data.");
       return res.json();
     },
     staleTime: 2 * 60_000,

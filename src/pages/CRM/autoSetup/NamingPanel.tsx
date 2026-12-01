@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CheckCircle2, GripVertical, Pencil, Undo2, Wand2 } from "lucide-react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { GridToneMark } from "@/components/crm/CrmDataTable";
 import { KEY_INK, KEY_LINE, NUM, TEXT_LINK, TONE_ROSE_TEXT } from "./config";
 
@@ -129,7 +129,7 @@ export function NamingPanel({ projectId, shortName, blocks, floorsByBlock, canEd
     queryKey: ["auto-setup-naming", projectId],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/naming?ProjectId=${projectId}`);
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Could not load naming");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't load naming");
       return res.json();
     },
     enabled: !!projectId,
@@ -167,7 +167,7 @@ export function NamingPanel({ projectId, shortName, blocks, floorsByBlock, canEd
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ProjectId: projectId, Draft: { Template: draftTemplate, SkipLetters: effective.skipIO ? "IO" : null, GroundLabel: effective.ground, BlockId: target === "project" ? null : Number(target) } }),
       });
-      if (!res.ok) throw new Error("Could not check names");
+      if (!res.ok) throw await failure(res, "Couldn't check names");
       return res.json();
     },
     enabled: !!projectId && isOpen,
@@ -182,7 +182,7 @@ export function NamingPanel({ projectId, shortName, blocks, floorsByBlock, canEd
       body: JSON.stringify({ Level: "block", Id: Number(target), Scope: "UNIT", PatternId: null }),
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) return toast.error(body.error || "Couldn't reset naming");
+    if (!res.ok) return toast.error(body.error || "Couldn't reset the naming pattern.");
     toast.success("This block now follows the project naming");
     queryClient.invalidateQueries({ queryKey: ["auto-setup-naming", projectId] });
   };
@@ -206,7 +206,7 @@ export function NamingPanel({ projectId, shortName, blocks, floorsByBlock, canEd
           body: JSON.stringify({ Name: template.replace("{P}", "Project"), Scope: "UNIT", Template: template, GroundLabel: effective.ground, SkipLetters: skip, NumberStart: 1 }),
         });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error || "Couldn't save naming");
+        if (!res.ok) throw new Error(body.error || "Couldn't save the naming pattern.");
         pattern = { Id: body.id };
       }
       const res = await fetchWithAuth(`${API}/naming`, {
@@ -214,7 +214,7 @@ export function NamingPanel({ projectId, shortName, blocks, floorsByBlock, canEd
         body: JSON.stringify({ Level: target === "project" ? "project" : "block", Id: target === "project" ? projectId : Number(target), Scope: "UNIT", PatternId: pattern.Id }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Couldn't save naming");
+      if (!res.ok) throw new Error(body.error || "Couldn't save the naming pattern.");
       toast.success("Naming saved — new units will use it");
       setOpen(false);
       queryClient.invalidateQueries({ queryKey: ["auto-setup-naming", projectId] });
@@ -415,7 +415,7 @@ export function ParkingNamingPanel({ projectId, shortName, blocks, canEdit }: {
     queryKey: ["auto-setup-naming", projectId],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/naming?ProjectId=${projectId}`);
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Could not load naming");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't load naming");
       return res.json();
     },
     enabled: !!projectId,
@@ -440,7 +440,7 @@ export function ParkingNamingPanel({ projectId, shortName, blocks, canEdit }: {
           body: JSON.stringify({ Name: chosen.replace("{P}", "Project"), Scope: "PARKING", Template: chosen, GroundLabel: "G", NumberStart: 1 }),
         });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error || "Couldn't save naming");
+        if (!res.ok) throw new Error(body.error || "Couldn't save the naming pattern.");
         pattern = { Id: body.id };
       }
       const res = await fetchWithAuth(`${API}/naming`, {
@@ -448,7 +448,7 @@ export function ParkingNamingPanel({ projectId, shortName, blocks, canEdit }: {
         body: JSON.stringify({ Level: "project", Id: projectId, Scope: "PARKING", PatternId: pattern.Id }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Couldn't save naming");
+      if (!res.ok) throw new Error(body.error || "Couldn't save the naming pattern.");
       toast.success("Parking naming saved — new slots will use it");
       await queryClient.invalidateQueries({ queryKey: ["auto-setup-naming", projectId] });
       setPick(null);

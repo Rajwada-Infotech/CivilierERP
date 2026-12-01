@@ -15,7 +15,7 @@ import {
   type FieldDef,
 } from "@/components/MasterPage";
 import type { ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { MultiSelectDropdown } from "@/components/ui/MultiSelectDropdown";
 import { getLayoutTypes, unitTypeOptions, LAYOUT_TYPES_QUERY_KEY, type LayoutType } from "@/api/unitBhkConfigApi";
 
@@ -52,7 +52,7 @@ function toastUnitSaved(base: string, roomSync: RoomSync) {
 // ── API helpers ────────────────────────────────────────────────────────────────
 async function fetchUnits(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Couldn't load the units.");
+  if (!res.ok) throw await failure(res, "Couldn't load the units.");
   return res.json().catch(() => []);
 }
 
@@ -338,7 +338,7 @@ const UnitMaster: React.FC = () => {
     queryKey: ["unit-master-blocks"],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/blocks`);
-      if (!res.ok) throw new Error("Couldn't load the blocks.");
+      if (!res.ok) throw await failure(res, "Couldn't load the blocks.");
       return res.json().catch(() => []);
     },
     staleTime: 5 * 60 * 1000,
@@ -351,7 +351,7 @@ const UnitMaster: React.FC = () => {
     queryKey: ["unit-master-payment-plans"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/crm/payment-plans");
-      if (!res.ok) throw new Error("Couldn't load the payment plans.");
+      if (!res.ok) throw await failure(res, "Couldn't load the payment plans.");
       return res.json().catch(() => ([]));
     },
     staleTime: 5 * 60 * 1000,
@@ -365,7 +365,7 @@ const UnitMaster: React.FC = () => {
     queryKey: ["unit-master-block-plan-tags"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/block-master");
-      if (!res.ok) throw new Error("Couldn't load the block payment plan tags.");
+      if (!res.ok) throw await failure(res, "Couldn't load the block payment plan tags.");
       return res.json().catch(() => ([]));
     },
     staleTime: 5 * 60 * 1000,
@@ -381,7 +381,7 @@ const UnitMaster: React.FC = () => {
     queryKey: ["business-dropdown"],
     queryFn: async () => {
       const res = await fetchWithAuth(DROPDOWN_API);
-      if (!res.ok) throw new Error("Couldn't load the company/project dropdown.");
+      if (!res.ok) throw await failure(res, "Couldn't load the company/project dropdown.");
       return res.json().catch(() => ({ companies: [], projects: [] }));
     },
     staleTime: 5 * 60 * 1000,
@@ -399,7 +399,7 @@ const UnitMaster: React.FC = () => {
     queryKey: ["unit-master-kinds"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/unit-master/kinds");
-      if (!res.ok) throw new Error("Couldn't load the unit kinds.");
+      if (!res.ok) throw await failure(res, "Couldn't load the unit kinds.");
       const data = await res.json().catch(() => []);
       return Array.isArray(data) ? data : [];
     },
@@ -519,7 +519,7 @@ const UnitMaster: React.FC = () => {
       });
       if (!res.ok)
         throw new Error((await res.json().catch(() => ({}))).error || "Couldn't delete the unit.");
-      toast.success("Unit deleted!");
+      toast.success("Unit deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["unit-master"] });
     // Flat Master — a unit add/edit/delete builds/adjusts/removes its rooms.

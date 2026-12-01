@@ -66,7 +66,7 @@ export function VIOCamera({ m }: { m: VIOState }) {
                       setCameraError(
                         msg.toLowerCase().includes("permission")
                           ? "Camera permission denied."
-                          : "Could not access camera: " + msg,
+                          : "Couldn't access camera: " + msg,
                       );
                     }}
                   />

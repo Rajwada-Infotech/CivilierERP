@@ -321,7 +321,7 @@ export function useLoanSanction() {
       const updated = fresh.find((l) => l.LoanId === viewingLoan.LoanId);
       if (updated) setViewingLoan(updated);
     } catch (e: any) {
-      toast.error(friendlyErrorMessage(e, "Could not update loan details"));
+      toast.error(friendlyErrorMessage(e, "Couldn't update loan details"));
     } finally {
       setSavingDetails(false);
     }
@@ -346,7 +346,7 @@ export function useLoanSanction() {
       const updated = fresh.find((l) => l.LoanId === viewingLoan.LoanId);
       if (updated) setViewingLoan(updated);
     } catch (e: any) {
-      toast.error(friendlyErrorMessage(e, "Could not close loan"));
+      toast.error(friendlyErrorMessage(e, "Couldn't close loan"));
     } finally {
       setClosingLoan(false);
     }
@@ -414,7 +414,7 @@ export function useLoanSanction() {
       await qc.invalidateQueries({ queryKey: ["loan-sanctions"] });
       closeForm();
     } catch (e: any) {
-      toast.error(e.message ?? "Could not sanction this loan");
+      toast.error(e.message ?? "Couldn't sanction this loan");
     } finally {
       setSaving(false);
     }
@@ -431,7 +431,7 @@ export function useLoanSanction() {
       const updated = fresh.find((l) => l.LoanId === viewingLoan.LoanId);
       if (updated) setViewingLoan(updated);
     } catch (e: any) {
-      toast.error(friendlyErrorMessage(e, "Could not upload NOC"));
+      toast.error(friendlyErrorMessage(e, "Couldn't upload NOC"));
     } finally {
       setUploadingNoc(false);
       if (nocInputRef.current) nocInputRef.current.value = "";
@@ -446,7 +446,7 @@ export function useLoanSanction() {
       toast.success("Document uploaded — available in Records module");
       await qc.invalidateQueries({ queryKey: ["loan-documents", viewingLoan.LoanId] });
     } catch (e: any) {
-      toast.error(friendlyErrorMessage(e, "Could not upload document"));
+      toast.error(friendlyErrorMessage(e, "Couldn't upload document"));
     } finally {
       setUploadingDocument(false);
       if (documentInputRef.current) documentInputRef.current.value = "";

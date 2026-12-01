@@ -190,12 +190,12 @@ export const getRoomBlueprint = async (roomId: number): Promise<RoomBlueprint | 
   if (res.status === 404) return null;
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as { error?: string }).error || "Could not load the blueprint");
+    throw new Error((err as { error?: string }).error || "Couldn't load the blueprint");
   }
   return res.json();
 };
 export const getBlueprintAnnotation = (rungId: number, roomId: number, context: "allocation" | "reporting" = "allocation"): Promise<BlueprintAnnotation | null> =>
-  getJson(`/api/dependency-activity-assignment/${rungId}/blueprint-annotation?roomId=${roomId}&context=${context}`, "Could not load the blueprint markup");
+  getJson(`/api/dependency-activity-assignment/${rungId}/blueprint-annotation?roomId=${roomId}&context=${context}`, "Couldn't load the blueprint markup");
 
 export const getRungDetail = (rungId: number): Promise<RungDetail> =>
   getJson(`/api/dependency-activity-assignment/${rungId}`, "Couldn't load the activity.");
@@ -225,7 +225,7 @@ async function send<T>(method: string, url: string, body: unknown, fallback: str
 export const updateAssignment = (
   rungId: number,
   patch: { status?: AssignmentStatus; remarks?: string; append?: boolean; progressPercent?: number },
-) => send("PATCH", `/api/dependency-activity-assignment/${rungId}/status`, patch, "Couldn't save.");
+) => send("PATCH", `/api/dependency-activity-assignment/${rungId}/status`, patch, "Couldn't save the activity status.");
 
 export type QcRating = "POOR" | "GOOD" | "EXCELLENT";
 

@@ -680,7 +680,7 @@ export function LandStageStepper({ landId }: { landId: number }) {
 export function LandVersionsPanel({ landId }: { landId: number }) {
   const { data, isLoading, error } = useQuery({ queryKey: ["legal-flow", landId, null], queryFn: () => getFlowLand(landId) });
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading versions…</p>;
-  if (error || !data) return <p className="text-sm text-destructive">{(error as Error)?.message ?? "Could not load versions"}</p>;
+  if (error || !data) return <p className="text-sm text-destructive">{(error as Error)?.message ?? "Couldn't load versions"}</p>;
   return (
     <div className="space-y-4">
       <NextVersionCard landId={landId} />

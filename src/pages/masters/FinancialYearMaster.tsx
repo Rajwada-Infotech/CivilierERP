@@ -71,17 +71,17 @@ const FinancialYearMaster: React.FC = () => {
   const handleDataEvent = async (event: DataChangeEvent) => {
     if (event.action === "add") {
       await addFinYear(toPayload(event.record));
-      toast.success("Financial year saved!");
+      toast.success("Financial year saved");
       await queryClient.invalidateQueries({ queryKey: ["fin-years"] });
     }
     if (event.action === "update") {
       await updateFinYear(event.id, toPayload(event.record));
-      toast.success("Financial year updated!");
+      toast.success("Financial year updated");
       await queryClient.invalidateQueries({ queryKey: ["fin-years"] });
     }
     if (event.action === "delete") {
       await deleteFinYear(event.id);
-      toast.success("Financial year deleted!");
+      toast.success("Financial year deleted");
       await queryClient.invalidateQueries({ queryKey: ["fin-years"] });
     }
   };

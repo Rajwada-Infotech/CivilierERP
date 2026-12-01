@@ -192,7 +192,7 @@ export default function ApprovalSetupFormScreen() {
       qc.invalidateQueries({ queryKey: ["approval-workflows"] });
       navigation.goBack();
     } catch (e: any) {
-      Alert.alert("Could not save", e.message || "Please try again in a moment.");
+      Alert.alert("Couldn't save", e.message || "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

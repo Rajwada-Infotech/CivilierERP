@@ -139,5 +139,5 @@ export const saveKeyCustodian = async (unitId: number, record: KeyCustodianRecor
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(record),
-  }), "Couldn't save.");
+  }), "Couldn't save the key custodian.");
 };

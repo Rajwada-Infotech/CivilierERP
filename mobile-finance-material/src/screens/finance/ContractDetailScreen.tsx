@@ -137,7 +137,7 @@ export default function ContractDetailScreen() {
         await Print.printAsync({ uri });
       }
     } catch (e: any) {
-      Alert.alert("Print failed", e?.message ?? "Could not generate the contract PDF.");
+      Alert.alert("Print failed", e?.message ?? "Couldn't generate the contract PDF.");
     }
   };
 

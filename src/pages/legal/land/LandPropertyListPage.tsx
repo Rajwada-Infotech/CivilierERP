@@ -115,7 +115,7 @@ export default function LandPropertyListPage() {
       await queryClient.invalidateQueries({ queryKey: ["legal-master"] });
       queryClient.invalidateQueries({ queryKey: ["legal-land-stats"] });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not delete the land");
+      toast.error(e instanceof Error ? e.message : "Couldn't delete the land");
     }
   };
 

@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 // Through fetchWithAuth like the rest of the app: API base, session-expiry redirect and the
 // Activity Browser's record of item creates / edits / deletes.
@@ -35,7 +35,7 @@ export interface DbItem {
 
 export const getItems = async (): Promise<DbItem[]> => {
   const res = await fetchWithAuth(BASE_URL);
-  if (!res.ok) throw new Error(`GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
   return res.json().catch(() => []);
 };
 

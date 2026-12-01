@@ -929,7 +929,7 @@ export default function ReceivedPaymentPage() {
         toast.success("Payment updated");
       } else {
         const created = await addReceivedPayment(payload as any);
-        toast.success("Payment recorded successfully");
+        toast.success("Payment recorded");
 
         // This Received Payment IS a Customer Loan repayment settling —
         // link it back to the loan (migration 356) the same way Finance >

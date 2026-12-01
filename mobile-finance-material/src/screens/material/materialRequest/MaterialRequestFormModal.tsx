@@ -174,7 +174,7 @@ export function MaterialRequestFormModal({
       queryClient.invalidateQueries({ queryKey: ["material-requests-mobile"], exact: false });
       onClose();
     } catch (err: any) {
-      Alert.alert("Couldn't save.", err.message ?? "Please try again in a moment.");
+      Alert.alert("Couldn't save the material request.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

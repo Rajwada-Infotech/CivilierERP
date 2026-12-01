@@ -117,7 +117,7 @@ export default function InvoiceScreen() {
     try {
       result = await canDeleteInvoice(rec.id);
     } catch (err: any) {
-      Alert.alert("Couldn't check", err.message ?? "Could not verify whether this booking can be deleted.");
+      Alert.alert("Couldn't check this invoice", err.message ?? "Couldn't verify whether this booking can be deleted.");
       return;
     }
     if (!result.deletable) {

@@ -389,7 +389,7 @@ const WorkOrderMaster: React.FC = () => {
         },
         activities,
       });
-      toast.success("Work order saved successfully!");
+      toast.success("Work order saved");
       await resetAll(!!woDocTypeId);
       // Open the saved work order, where it can be sent for approval, and refresh the list behind it.
       setListKey((k) => k + 1);
@@ -428,7 +428,7 @@ const WorkOrderMaster: React.FC = () => {
       else if (msg.includes("FOREIGN KEY"))
         friendly = "A selected value references data that doesn't exist.";
       else if (msg.includes("Cannot insert") || msg.includes("INSERT"))
-        friendly = "Could not save the work order. Please check all fields.";
+        friendly = "Couldn't save the work order. Please check all fields.";
       toast.error(friendly);
     } finally {
       setSaving(false);

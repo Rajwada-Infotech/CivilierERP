@@ -234,7 +234,7 @@ export const IntakeDialog: React.FC<{
     const list = await fetchBookingInvoices(booking.BookingId);
     const found = list.find((i: any) => i.InvoiceNo === invoiceNo);
     if (found) setViewingInvoice(found);
-    else toast.error("Could not load invoice detail");
+    else toast.error("Couldn't load invoice detail");
   };
 
   const handleLogCall = async () => {
@@ -263,7 +263,7 @@ export const IntakeDialog: React.FC<{
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not log call");
+      if (!res.ok) throw new Error(data.error || "Couldn't log call");
       setForm({ ...EMPTY_FORM, CalledBy: currentUser?.id || "", CallDate: nowLocal() });
       setCustomFields([]);
       setPaymentPlanConfirmed(null);
@@ -311,7 +311,7 @@ export const IntakeDialog: React.FC<{
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not update call");
+      if (!res.ok) throw new Error(data.error || "Couldn't update call");
       toast.success("Call updated");
       refetchChecklist();
       refetchCallContext();
@@ -331,7 +331,7 @@ export const IntakeDialog: React.FC<{
     try {
       const res = await fetchWithAuth(`${API}/${activeEditingCall.Id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not remove call log");
+      if (!res.ok) throw new Error(data.error || "Couldn't remove call log");
       toast.success("Call log removed");
       refetchChecklist();
       refetchCallContext();
@@ -472,7 +472,7 @@ export const IntakeDialog: React.FC<{
         body: JSON.stringify({ BankName: bpBankName.trim(), Remarks: bpRemarks.trim() || null }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not save");
+      if (!res.ok) throw new Error(data.error || "Couldn't save");
       setBpBankName("");
       setBpRemarks("");
       refetchBankPreferences();
@@ -489,7 +489,7 @@ export const IntakeDialog: React.FC<{
     try {
       const res = await fetchWithAuth(`${API}/${booking.BookingId}/bank-preferences/${id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not remove");
+      if (!res.ok) throw new Error(data.error || "Couldn't remove");
       refetchBankPreferences();
       invalidateAll();
       toast.success(`Removed — ${bankName}`);
@@ -507,7 +507,7 @@ export const IntakeDialog: React.FC<{
         body: JSON.stringify({ FinancingType: ft }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not save");
+      if (!res.ok) throw new Error(data.error || "Couldn't save");
       toast.success(ft === "SelfFunded" ? "Marked as self-funded" : "Marked as loan-financed");
       refetchCallContext();
       invalidateAll();

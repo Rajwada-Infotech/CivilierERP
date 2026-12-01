@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { RULE, RULE_SOFT, LBL, KEY_INK, KEY_LINE, INP } from "./customers/config";
 import { useSheetAsk } from "@/components/sheet/SheetAsk";
 import { VILLA_TYPE_API, type VillaType } from "./VillaTypesDialog";
@@ -32,7 +32,7 @@ const newLine = (storey: string, categoryId = "", quantity = "1"): Line => ({
 
 async function loadPlan(id: number): Promise<Line[]> {
   const r = await fetchWithAuth(`${VILLA_TYPE_API}/${id}/plan`);
-  if (!r.ok) throw new Error("Could not load the room plan");
+  if (!r.ok) throw await failure(r, "Couldn't load the room plan");
   const body = await r.json();
   return (body.rooms || []).map((x: any) =>
     newLine(String(x.storey), String(x.categoryId), String(x.quantity))
@@ -89,7 +89,7 @@ export function VillaRoomPlanEditor({
         try {
           const r = await fetchWithAuth(villasUrl, { method: "POST" });
           const b = await r.json().catch(() => ({}));
-          if (!r.ok) throw new Error(b.error || "Could not update the villas");
+          if (!r.ok) throw new Error(b.error || "Couldn't update the villas");
           toast.success(`${b.roomsAdded} room(s) added to ${(b.changed || []).length} villa(s)` + (b.failed?.length ? ` — ${b.failed.length} left unchanged: ${b.failed[0]}` : ""));
           setBehind(null);
           onSaved();
@@ -110,7 +110,7 @@ export function VillaRoomPlanEditor({
     queryKey: ["room-category-options"],
     queryFn: async () => {
       const r = await fetchWithAuth("/api/room-category-master/options");
-      if (!r.ok) throw new Error("Could not load room types");
+      if (!r.ok) throw await failure(r, "Couldn't load room types");
       return r.json();
     },
     staleTime: 60_000,
@@ -121,7 +121,7 @@ export function VillaRoomPlanEditor({
     queryKey: ["villa-dpr-ready-categories", type.ProjectId],
     queryFn: async () => {
       const r = await fetchWithAuth(`${VILLA_TYPE_API}/dpr-ready-categories?projectId=${type.ProjectId}`);
-      if (!r.ok) throw new Error("Could not load DPR readiness");
+      if (!r.ok) throw await failure(r, "Couldn't load DPR readiness");
       return r.json();
     },
     staleTime: 60_000,
@@ -239,7 +239,7 @@ export function VillaRoomPlanEditor({
         body: JSON.stringify({ rooms }),
       });
       const body = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(body.error || "Could not save the rooms");
+      if (!r.ok) throw new Error(body.error || "Couldn't save the rooms");
       toast.success(
         `${type.Name}: ${body.roomCount} rooms saved` +
           (body.villasUpdated

@@ -83,7 +83,7 @@ export default function CustomerConstructionScreen() {
       setDisputing(false); setReason("");
       qc.invalidateQueries({ queryKey: ["portal-timeline"] });
     },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not send it"),
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't send it"),
   });
 
   const t = timeline.data;

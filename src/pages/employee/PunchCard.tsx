@@ -23,7 +23,7 @@ export const place = (l: PunchLocation | null) =>
 
 const geoMessage = (e: GeolocationPositionError) =>
   e.code === e.PERMISSION_DENIED ? "Location access is blocked. Allow location for this site in your browser, then try again."
-  : e.code === e.TIMEOUT ? "Could not get your location in time. Move to an open area and try again."
+  : e.code === e.TIMEOUT ? "Couldn't get your location in time. Move to an open area and try again."
   : "Your device could not find its location. Turn on location services and try again.";
 
 const getPosition = () =>
@@ -91,7 +91,7 @@ export function CaptureDialog({ kind, onClose, onDone }: { kind: "in" | "out"; o
       stop();
       onDone();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not record the punch");
+      toast.error(e instanceof Error ? e.message : "Couldn't record the punch");
     } finally {
       setBusy(false);
     }

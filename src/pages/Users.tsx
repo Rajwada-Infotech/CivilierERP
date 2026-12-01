@@ -20,7 +20,7 @@ import { getDepartmentOptions } from "@/api/departmentMasterApi";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { makeAvatarThumb } from "@/lib/avatarThumb";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { UserStatusDialog } from "@/components/UserStatusDialog";
 import { fmtIstDateTime } from "@/lib/istTime";
 import { deactivateHeldUntil, fmtHeldUntil } from "@/lib/userStatusHold";
@@ -61,7 +61,7 @@ const authHeaders = () => ({
 
 const getUsers = async (): Promise<User[]> => {
   const res = await fetch(BASE_URL, { headers: authHeaders() });
-  if (!res.ok) throw new Error("Couldn't load the users.");
+  if (!res.ok) throw await failure(res, "Couldn't load the users.");
   return res.json().catch(() => ({}));
 };
 
@@ -353,7 +353,7 @@ const Users = () => {
     mutationFn: addUserApi,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["users"] });
-      toast.success("User added successfully.");
+      toast.success("User added.");
       resetForm();
       setDrawerOpen(false);
     },
@@ -365,7 +365,7 @@ const Users = () => {
       updateUserApi(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["users"] });
-      toast.success("User updated successfully.");
+      toast.success("User updated.");
       setStatusChange(null);
       resetForm();
       setDrawerOpen(false);

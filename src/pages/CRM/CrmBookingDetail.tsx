@@ -10,7 +10,7 @@ import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { translateError } from "@/lib/translateError";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { downloadAuthFile } from "@/components/crm/AuthFilePreview";
 import { useAuth } from "@/contexts/AuthContext";
 import { MoreHorizontal, Building2, IndianRupee, Paperclip, FileText, Upload, Download, Eye, Trash2, Wallet, Car, ShieldAlert, Check, CreditCard, ClipboardCheck, ArrowLeft, ArrowRight, KeyRound, ShieldCheck, AlertTriangle, RefreshCw, Lock, Clock, Hourglass, X, Repeat } from "lucide-react";
@@ -93,7 +93,7 @@ async function fetchDetail(id: number): Promise<any> {
   const r = await fetchWithAuth(`${API}/${id}`);
   const data = await r.json().catch(() => ({}));
   if (r.status === 404) return null;
-  if (!r.ok) throw new Error(data?.error || "Could not load this booking.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load this booking.");
   return data;
 }
 // The merged Data Review checklist — the former Application-level Level-1
@@ -104,43 +104,43 @@ async function fetchChecklist(id: number): Promise<any> {
   const r = await fetchWithAuth(`${API}/${id}/checklist`);
   const data = await r.json().catch(() => ({}));
   if (r.status === 404) return null;
-  if (!r.ok) throw new Error(data?.error || "Could not load the booking review checklist.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load the booking review checklist.");
   return data;
 }
 async function fetchInvoices(id: number): Promise<any[]> {
   const r = await fetchWithAuth(`${API}/${id}/invoices`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load booking invoices.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load booking invoices.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchUnitChangeLog(id: number): Promise<any[]> {
   const r = await fetchWithAuth(`${API}/${id}/unit-change-log`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load unit change history.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load unit change history.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchUnitChange(id: number): Promise<any | null> {
   const r = await fetchWithAuth(`${API}/${id}/unit-change`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load the unit change.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load the unit change.");
   return data;
 }
 async function fetchMoneyReceipts(bookingId: number): Promise<any[]> {
   const r = await fetchWithAuth(`/api/crm/money-receipts?bookingId=${bookingId}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load money receipts.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load money receipts.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchAttachments(id: number): Promise<any[]> {
   const r = await fetchWithAuth(`${API}/${id}/attachments`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load booking attachments.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load booking attachments.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchOnAccount(id: number): Promise<any | null> {
   const r = await fetchWithAuth(`${PAY_API}/booking/${id}/on-account`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not check the on-account balance.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't check the on-account balance.");
   return data;
 }
 // Same Company/Project/Block/Unit scope filter every other payment-plan
@@ -155,31 +155,31 @@ async function fetchScopedPaymentPlans(b: any): Promise<any[]> {
   if (b.UnitId) params.set("unitId", String(b.UnitId));
   const r = await fetchWithAuth(`/api/crm/payment-plans?${params}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load payment plans for this booking.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load payment plans for this booking.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchParkingAllotments(bookingId: number): Promise<any[]> {
   const r = await fetchWithAuth(`/api/crm/parking/${bookingId}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load parking allotments.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load parking allotments.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchExtraCharges(bookingId: number): Promise<any[]> {
   const r = await fetchWithAuth(`/api/crm/extra-charges/${bookingId}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load extra charges.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load extra charges.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchExtraChargeTypes(): Promise<any[]> {
   const r = await fetchWithAuth("/api/extra-charge-master");
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load extra charge types.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load extra charge types.");
   return Array.isArray(data) ? data : [];
 }
 async function fetchPendingAmendments(bookingId: number): Promise<any[]> {
   const r = await fetchWithAuth(`${AMEND_API}/booking/${bookingId}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load pending amendments.");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load pending amendments.");
   return Array.isArray(data) ? data : [];
 }
 
@@ -235,7 +235,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
     fetchWithAuth(previewAttachment.fileUrl)
       .then(async (res) => {
-        if (!res.ok) throw new Error("Preview unavailable");
+        if (!res.ok) throw await failure(res, "Preview unavailable");
         return res.blob();
       })
       .then((blob) => {
@@ -260,7 +260,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     const toastId = toast.loading("Generating PDF…");
     try {
       const res = await fetchWithAuth(apiUrl);
-      if (!res.ok) throw new Error("Could not load PDF");
+      if (!res.ok) throw await failure(res, "Couldn't load PDF");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -406,7 +406,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     queryFn: async () => {
       const r = await fetchWithAuth(`${API}/${bookingId}/portal-status`);
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data?.error || "Could not check Civilier Home access.");
+      if (!r.ok) throw new Error(data?.error || "Couldn't check Civilier Home access.");
       return data;
     },
     enabled: tab === "Civilier Home",
@@ -418,7 +418,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     try {
       const r = await fetchWithAuth(`${API}/${bookingId}/portal/${deactivate ? "deactivate" : "reactivate"}`, { method: "PUT" });
       const body = await r.json().catch(() => ({}));
-      if (!r.ok) { toast.error(body.error || "Could not update portal access"); return; }
+      if (!r.ok) { toast.error(body.error || "Couldn't update portal access"); return; }
       toast.success(deactivate ? "Portal access deactivated" : "Portal access reactivated");
       refetchPortal();
     } finally {
@@ -433,7 +433,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     try {
       const r = await fetchWithAuth("/api/crm-portal/admin/reset-password", { method: "POST", body: JSON.stringify({ customerId: portalStatus?.customerId }) });
       const body = await r.json().catch(() => ({}));
-      if (!r.ok) { toast.error(body.error || "Could not reset the password"); return; }
+      if (!r.ok) { toast.error(body.error || "Couldn't reset the password"); return; }
       toast.success(body.message || "Password reset");
       setConfirmReset(false);
       refetchPortal();
@@ -487,7 +487,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     queryFn: async () => {
       const r = await fetchWithAuth(`/api/crm/welcome-checklist/${bookingId}`);
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data?.error || "Could not load the parking verification checklist.");
+      if (!r.ok) throw new Error(data?.error || "Couldn't load the parking verification checklist.");
       return data;
     },
     enabled: tab === "Parking & Extra Charges" && bookingId != null,
@@ -501,7 +501,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
       if (booking.BlockId) params.set("blockId", String(booking.BlockId));
       const r = await fetchWithAuth(`/api/crm/parking/available?${params}`);
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data?.error || "Could not load available parking.");
+      if (!r.ok) throw new Error(data?.error || "Couldn't load available parking.");
       return data;
     },
     enabled: tab === "Parking & Extra Charges" && addingParking && !!booking?.ProjectId,
@@ -546,7 +546,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     fetchWithAuth(`${BANK_DETAIL_API}/application/${booking.ApplicationId}`)
       .then(async (r) => {
         const data = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(data?.error || "Could not load bank and KYC details.");
+        if (!r.ok) throw new Error(data?.error || "Couldn't load bank and KYC details.");
         return data;
       })
       .then((d) => {
@@ -561,7 +561,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
         setBankVerifiedAt(d?.BookingStageVerifiedAt || null);
         setBankVerifiedByName(d?.BookingStageVerifiedByName || null);
       })
-      .catch((e: any) => { if (!cancelled) setBankLoadError(translateError(e?.message || "Could not load bank and KYC details.")); })
+      .catch((e: any) => { if (!cancelled) setBankLoadError(translateError(e?.message || "Couldn't load bank and KYC details.")); })
       .finally(() => { if (!cancelled) setBankLoaded(true); });
     return () => { cancelled = true; };
   }, [tab, booking?.ApplicationId, bankReloadToken]);
@@ -837,7 +837,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
         body: JSON.stringify({ PaymentPlanId: planEditValue || null }),
       });
       const resData = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(resData.error || "Could not update payment plan");
+      if (!res.ok) throw new Error(resData.error || "Couldn't update payment plan");
       toast.success(resData.milestonesRegenerated
         ? "Payment Plan updated — milestone schedule regenerated"
         : "Payment Plan updated");
@@ -1011,7 +1011,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
   const handleFinalBook = async () => {
     if (!checklistAllChecked) {
-      toast.error("Complete the data review checklist before booking approval.");
+      toast.warning("Complete the data review checklist before booking approval.");
       return;
     }
     if (booking.Status === CrmStatus.APPROVED) {
@@ -1022,7 +1022,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
     try {
       const res = await fetchWithAuth(`${API}/${bookingId}/ready-for-approval`, { method: "PUT" });
       const resData = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(resData.error || "Could not mark ready for approval");
+      if (!res.ok) throw new Error(resData.error || "Couldn't mark ready for approval");
       toast.success(`Data review complete — sent to ${resData.label || "Marketing Head Approval"}`);
       if (resData.mrWarning) {
         toast.warning(`Money Receipt could not be auto-created — use the payment form to submit it manually. (${resData.mrWarning})`, { duration: 8000 });
@@ -1289,7 +1289,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
           <div className="py-16 text-center text-muted-foreground text-sm">Loading…</div>
         ) : isError ? (
           <div role="alert" className="py-16 text-center text-sm text-destructive">
-            <p>{translateError((error as Error)?.message || "Could not load this booking.")}</p>
+            <p>{translateError((error as Error)?.message || "Couldn't load this booking.")}</p>
             <button type="button" onClick={() => refetch()} className="mt-2 underline underline-offset-2">Try again</button>
           </div>
         ) : !booking ? (
@@ -1476,7 +1476,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
             {currentStage === "Review" && checklistError && (
               <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
-                <span>{translateError((checklistLoadError as Error)?.message || "Could not load the booking review checklist.")}</span>
+                <span>{translateError((checklistLoadError as Error)?.message || "Couldn't load the booking review checklist.")}</span>
                 <button type="button" onClick={() => refetchChecklist()} className="ml-2 font-semibold underline underline-offset-2">Try again</button>
               </div>
             )}
@@ -1709,7 +1709,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     for why there's no longer a separate Confirm button
                     here. */}
                 {renderTabChecklist("Booking")}
-                {unitChangeError && <p role="alert" className="text-xs text-destructive">{translateError((unitChangeLoadError as Error)?.message || "Could not load the unit change.")} <button type="button" onClick={() => refetchUnitChange()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                {unitChangeError && <p role="alert" className="text-xs text-destructive">{translateError((unitChangeLoadError as Error)?.message || "Couldn't load the unit change.")} <button type="button" onClick={() => refetchUnitChange()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                 {unitChange && <section className="border border-border p-4 space-y-2 rounded-lg">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-foreground">Unit change {unitChange.RequestNo}</h3>
@@ -1729,7 +1729,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     {unitChange.Status === "Draft" && unitChange.TargetApplicationId && <Link to={`/crm/applications?edit=${unitChange.TargetApplicationId}&step=1`} className="inline-flex text-xs underline underline-offset-2">Continue in application</Link>}
                   </div>
                 </section>}
-                {unitChangeLogError && <p role="alert" className="text-xs text-destructive">{translateError((unitChangeLogLoadError as Error)?.message || "Could not load unit change history.")} <button type="button" onClick={() => refetchUnitChangeLog()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                {unitChangeLogError && <p role="alert" className="text-xs text-destructive">{translateError((unitChangeLogLoadError as Error)?.message || "Couldn't load unit change history.")} <button type="button" onClick={() => refetchUnitChangeLog()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                 {unitChangeLog.length > 0 && <section className="border border-border p-4 space-y-3 rounded-lg">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-foreground">Unit change history</h3>
@@ -1765,7 +1765,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
               <div className="space-y-4 pt-2">
                 {invoicesError && (
                   <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
-                    <span>{translateError((invoicesLoadError as Error)?.message || "Could not load booking invoices.")}</span>
+                    <span>{translateError((invoicesLoadError as Error)?.message || "Couldn't load booking invoices.")}</span>
                     <button type="button" onClick={() => refetchInvoices()} className="ml-2 font-semibold underline underline-offset-2">Try again</button>
                   </div>
                 )}
@@ -1920,7 +1920,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                           <option key={p.Id} value={String(p.Id)}>{p.PlanName}</option>
                         ))}
                       </select>
-                      {scopedPlansError && <p role="alert" className="text-[0.6875rem] text-destructive">{translateError((scopedPlansLoadError as Error)?.message || "Could not load payment plans for this booking.")} <button type="button" onClick={() => refetchScopedPlans()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                      {scopedPlansError && <p role="alert" className="text-[0.6875rem] text-destructive">{translateError((scopedPlansLoadError as Error)?.message || "Couldn't load payment plans for this booking.")} <button type="button" onClick={() => refetchScopedPlans()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                       <div className="flex justify-end gap-2">
                         <button onClick={() => setPlanEditOpen(false)}
                           className="px-2.5 py-1 text-xs border border-border text-muted-foreground hover:bg-muted rounded-md">
@@ -1972,13 +1972,13 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
               <div className="space-y-3 pt-2">
                 {invoicesError && (
                   <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
-                    <span>{translateError((invoicesLoadError as Error)?.message || "Could not load booking invoices.")}</span>
+                    <span>{translateError((invoicesLoadError as Error)?.message || "Couldn't load booking invoices.")}</span>
                     <button type="button" onClick={() => refetchInvoices()} className="ml-2 font-semibold underline underline-offset-2">Try again</button>
                   </div>
                 )}
                 {moneyReceiptsError && (
                   <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
-                    <span>{translateError((moneyReceiptsLoadError as Error)?.message || "Could not load money receipts.")}</span>
+                    <span>{translateError((moneyReceiptsLoadError as Error)?.message || "Couldn't load money receipts.")}</span>
                     <button type="button" onClick={() => refetchMoneyReceipts()} className="ml-2 font-semibold underline underline-offset-2">Try again</button>
                   </div>
                 )}
@@ -2128,7 +2128,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                   )}
                   {onAccountError && (
                     <p role="alert" className="text-[0.6875rem] text-destructive">
-                      {translateError((onAccountLoadError as Error)?.message || "Could not check the on-account balance.")} Refresh the balance before submitting another Booking Amount payment.
+                      {translateError((onAccountLoadError as Error)?.message || "Couldn't check the on-account balance.")} Refresh the balance before submitting another Booking Amount payment.
                       <button type="button" onClick={() => refetchOnAccount()} className="ml-1 font-semibold underline underline-offset-2">Try again</button>
                     </p>
                   )}
@@ -2280,9 +2280,9 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
             {tab === "Parking & Extra Charges" && (
               <div className="space-y-4 pt-2">
-                {parkingChecklistError && <p role="alert" className="text-xs text-destructive">{translateError((parkingChecklistLoadError as Error)?.message || "Could not load the verification checklist.")} <button type="button" onClick={() => refetchParkingChecklist()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                {parkingChecklistError && <p role="alert" className="text-xs text-destructive">{translateError((parkingChecklistLoadError as Error)?.message || "Couldn't load the verification checklist.")} <button type="button" onClick={() => refetchParkingChecklist()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                 {/* Pending amendments banner */}
-                {pendingAmendmentsError && <p role="alert" className="text-xs text-destructive">{translateError((pendingAmendmentsLoadError as Error)?.message || "Could not load pending amendments.")} <button type="button" onClick={() => refetchPendingAmendments()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                {pendingAmendmentsError && <p role="alert" className="text-xs text-destructive">{translateError((pendingAmendmentsLoadError as Error)?.message || "Couldn't load pending amendments.")} <button type="button" onClick={() => refetchPendingAmendments()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                 {(pendingAmendments as any[]).length > 0 && (
                   <div className="border border-border bg-card p-3 space-y-2 rounded-lg">
                     <div className="flex items-center justify-between">
@@ -2317,13 +2317,13 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                       )}
                     </div>
                   </div>
-                  {parkingError && <p role="alert" className="px-4 sm:px-5 pt-3 text-xs text-destructive">{translateError((parkingLoadError as Error)?.message || "Could not load parking allotments.")} <button type="button" onClick={() => refetchParking()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                  {parkingError && <p role="alert" className="px-4 sm:px-5 pt-3 text-xs text-destructive">{translateError((parkingLoadError as Error)?.message || "Couldn't load parking allotments.")} <button type="button" onClick={() => refetchParking()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                   {addingParking && <div className="px-4 sm:px-5 pt-3">
                   {addingParking && (
                     <div className="border border-border p-3 space-y-2 bg-muted/20 rounded-lg">
                       <div className="text-xs font-medium text-foreground mb-1">Add Parking Allotment</div>
                       {availableParkingError ? (
-                        <p role="alert" className="text-xs text-destructive">{translateError((availableParkingLoadError as Error)?.message || "Could not load available parking.")} <button type="button" onClick={() => refetchAvailableParking()} className="font-semibold underline underline-offset-2">Try again</button></p>
+                        <p role="alert" className="text-xs text-destructive">{translateError((availableParkingLoadError as Error)?.message || "Couldn't load available parking.")} <button type="button" onClick={() => refetchAvailableParking()} className="font-semibold underline underline-offset-2">Try again</button></p>
                       ) : availableParkingLoading ? (
                         <p className="text-xs text-muted-foreground">Loading available parking…</p>
                       ) : (availableParking.rates as any[])?.length === 0 ? (
@@ -2569,7 +2569,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                       <span className="text-sm font-semibold tabular-nums text-foreground">{fmt((extras as any[]).reduce((s: number, c: any) => s + Number(c.TotalAmount || 0), 0))}</span>
                     )}
                   </div>
-                  {extrasError && <p role="alert" className="px-4 sm:px-5 pt-3 text-xs text-destructive">{translateError((extrasLoadError as Error)?.message || "Could not load extra charges.")} <button type="button" onClick={() => refetchExtras()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                  {extrasError && <p role="alert" className="px-4 sm:px-5 pt-3 text-xs text-destructive">{translateError((extrasLoadError as Error)?.message || "Couldn't load extra charges.")} <button type="button" onClick={() => refetchExtras()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                   {extrasLoading && (extras as any[]).length === 0 ? (
                     <p className="px-4 sm:px-5 py-6 text-center text-xs text-muted-foreground">Loading extra charges…</p>
                   ) : (extras as any[]).length === 0 && !extrasError ? (
@@ -2777,7 +2777,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                   </div>
                 ) : portalStatusError ? (
                   <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-6 text-center text-xs text-destructive">
-                    <p>{translateError((portalStatusLoadError as Error)?.message || "Could not check Civilier Home access.")}</p>
+                    <p>{translateError((portalStatusLoadError as Error)?.message || "Couldn't check Civilier Home access.")}</p>
                     <button type="button" onClick={() => refetchPortal()} className="mt-2 font-semibold underline underline-offset-2">Try again</button>
                   </div>
                 ) : portalStatus?.hasPortal ? (
@@ -2888,7 +2888,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                 {booking.Status === CrmStatus.APPROVED && (
                   <p className="text-xs text-muted-foreground">Locked — this Booking is Approved. Attachments can no longer be added or removed here.</p>
                 )}
-                {attachmentsError && <p role="alert" className="text-xs text-destructive">{translateError((attachmentsLoadError as Error)?.message || "Could not load booking attachments.")} <button type="button" onClick={() => refetchAttachments()} className="font-semibold underline underline-offset-2">Try again</button></p>}
+                {attachmentsError && <p role="alert" className="text-xs text-destructive">{translateError((attachmentsLoadError as Error)?.message || "Couldn't load booking attachments.")} <button type="button" onClick={() => refetchAttachments()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                 {attachmentsLoading && (attachments as any[]).length === 0 ? (
                   <p className="text-xs text-muted-foreground py-4">Loading attachments…</p>
                 ) : (attachments as any[]).length === 0 && !attachmentsError ? (

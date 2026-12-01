@@ -37,7 +37,7 @@ export default function TagMasterScreen() {
       return editing === "new" || !editing ? createDprTag(n) : updateDprTag(editing.id, { tagName: n, isActive: active });
     },
     onSuccess: () => { toast.success(editing === "new" ? "Tag added" : "Tag updated"); setEditing(null); refresh(); },
-    onError: (e: Error) => Alert.alert("Couldn't save", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't save the tag", e.message),
   });
 
   const remove = (t: DprTag) =>
@@ -47,7 +47,7 @@ export default function TagMasterScreen() {
         text: "Delete", style: "destructive",
         onPress: async () => {
           try { await deleteDprTag(t.id); toast.success("Tag deleted"); refresh(); }
-          catch (e) { Alert.alert("Couldn't delete", (e as Error).message); }
+          catch (e) { Alert.alert("Couldn't delete the tag", (e as Error).message); }
         },
       },
     ]);

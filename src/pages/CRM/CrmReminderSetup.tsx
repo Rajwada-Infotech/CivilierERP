@@ -47,7 +47,7 @@ const STATUS_LABEL: Record<string, string> = { Sent: "Sent", NotSent: "Not sent"
 const getJson = async (url: string) => {
   const r = await fetchWithAuth(url);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || `Could not load (${r.status}).`);
+  if (!r.ok) throw new Error(d?.error || `Couldn't load (${r.status}).`);
   return d;
 };
 const send = async (url: string, method: string, body?: unknown) => {
@@ -495,7 +495,7 @@ const CrmReminderSetup: React.FC = () => {
   const resend = async (id: number) => {
     try {
       const d = await send(`${API}/log/${id}/resend`, "POST");
-      if (d.status === "Sent") toast.success("Sent"); else toast.error(d.detail || "Still not sent");
+      if (d.status === "Sent") toast.success("Reminder sent again"); else toast.error(d.detail || "The reminder still couldn't be sent.");
       refreshAll();
     } catch (e: any) { toast.error(translateError(e.message)); }
   };
@@ -852,7 +852,7 @@ export const SendReminderDialog: React.FC<{ bookingId: number; onClose: () => vo
       const sent = out.results.filter((r: any) => r.status === "Sent").map((r: any) => CHANNEL_LABEL[r.channel] || r.channel);
       const missed = out.results.filter((r: any) => r.status !== "Sent").map((r: any) => `${CHANNEL_LABEL[r.channel] || r.channel}: ${r.detail || r.status}`);
       if (sent.length) toast.success(`Reminder sent on ${sent.join(", ")}`, missed.length ? { description: missed.join(" · ") } : undefined);
-      else toast.error("Not sent", { description: missed.join(" · ") });
+      else toast.error("The reminder wasn't sent on any channel", { description: missed.join(" · ") });
       qc.invalidateQueries({ queryKey: [PAGE_KEY] });
       if (sent.length) onClose();
     } catch (e: any) { toast.error(translateError(e.message)); }

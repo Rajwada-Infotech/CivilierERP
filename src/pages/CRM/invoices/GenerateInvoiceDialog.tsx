@@ -119,7 +119,7 @@ export function GenerateInvoiceDialog({ initialBookingId, onClose, onGenerated }
       else { body.Amount = parseFloat(amount); body.InvoiceDate = invoiceDate; }
       const res = await fetchWithAuth(`${BKG_API}/${bookingId}/invoices`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not generate the invoice");
+      if (!res.ok) throw new Error(data.error || "Couldn't generate the invoice");
       toast.success(`Invoice ${data.InvoiceNo} generated`);
       onGenerated(bookingId);
     } catch (e: any) {
@@ -184,7 +184,7 @@ export function GenerateInvoiceDialog({ initialBookingId, onClose, onGenerated }
             <p className="text-[0.6875rem] text-muted-foreground">The newest 25 matches are shown. Search to find any other booking.</p>
           </div>
         ) : bookingError ? (
-          <p className="p-6 text-sm text-destructive">{translateError((bookingErr as Error)?.message || "Could not load the booking.")}</p>
+          <p className="p-6 text-sm text-destructive">{translateError((bookingErr as Error)?.message || "Couldn't load the booking.")}</p>
         ) : !booking ? (
           <p className="p-6 text-xs text-muted-foreground">Loading the booking…</p>
         ) : (

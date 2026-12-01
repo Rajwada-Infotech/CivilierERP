@@ -1,11 +1,11 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { makeAvatarThumb } from "@/lib/avatarThumb";
 
 const BASE = "/api/user-profile";
 
 export const getUserProfile = async (id: number) => {
   const res = await fetchWithAuth(`${BASE}/${id}/profile`);
-  if (!res.ok) throw new Error("Couldn't load the profile.");
+  if (!res.ok) throw await failure(res, "Couldn't load the profile.");
   return res.json().catch(() => ({}));
 };
 
@@ -14,7 +14,7 @@ export const updateUserProfile = async (id: number, data: { name: string }) => {
     method: "PATCH",
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error("Couldn't update the profile.");
+  if (!res.ok) throw await failure(res, "Couldn't update the profile.");
   return res.json().catch(() => ({}));
 };
 
@@ -26,7 +26,7 @@ export const updateUserPreferences = async (
     method: "PATCH",
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error("Couldn't update the preferences.");
+  if (!res.ok) throw await failure(res, "Couldn't update the preferences.");
   return res.json().catch(() => ({}));
 };
 
@@ -49,13 +49,13 @@ export const changePassword = async (
 
 export const getUserPermissions = async (id: number) => {
   const res = await fetchWithAuth(`${BASE}/${id}/permissions`);
-  if (!res.ok) throw new Error("Couldn't load the permissions.");
+  if (!res.ok) throw await failure(res, "Couldn't load the permissions.");
   return res.json().catch(() => ({}));
 };
 
 export const getUserActivity = async (id: number, limit = 50) => {
   const res = await fetchWithAuth(`${BASE}/${id}/activity?limit=${limit}`);
-  if (!res.ok) throw new Error("Couldn't load the activity.");
+  if (!res.ok) throw await failure(res, "Couldn't load the activity.");
   return res.json().catch(() => ({}));
 };
 
@@ -76,6 +76,6 @@ export const uploadAvatar = async (id: number, dataUri: string) => {
 
 export const removeAvatar = async (id: number) => {
   const res = await fetchWithAuth(`${BASE}/${id}/avatar`, { method: "DELETE" });
-  if (!res.ok) throw new Error("Couldn't remove the avatar.");
+  if (!res.ok) throw await failure(res, "Couldn't remove the avatar.");
   return res.json().catch(() => ({}));
 };

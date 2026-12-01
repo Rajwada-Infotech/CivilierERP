@@ -62,7 +62,7 @@ export default function GRNListScreen() {
             await deleteGRN(grn.GRNID);
             queryClient.invalidateQueries({ queryKey: ["grns-mobile"], exact: false });
           } catch (err: any) {
-            Alert.alert("Could not delete", err.message ?? "Please try again in a moment.");
+            Alert.alert("Couldn't delete", err.message ?? "Please try again in a moment.");
           }
         },
       },

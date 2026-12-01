@@ -13,13 +13,13 @@ import {
   type FieldDef,
 } from "@/components/MasterPage";
 import { exportToCsv, parseCsv, type ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const API = "/api/department-master";
 
 async function fetchDepartments(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Couldn't load the departments.");
+  if (!res.ok) throw await failure(res, "Couldn't load the departments.");
   return res.json().catch(() => ({}));
 }
 
@@ -86,7 +86,7 @@ const DepartmentMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the department.");
-      toast.success("Department added!");
+      toast.success("Department added");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, {
@@ -95,12 +95,12 @@ const DepartmentMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the department.");
-      toast.success("Department updated!");
+      toast.success("Department updated");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the department.");
-      toast.success("Department deleted!");
+      toast.success("Department deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["department-master"] });
     // Task Master's Department dropdown reads from this same list.

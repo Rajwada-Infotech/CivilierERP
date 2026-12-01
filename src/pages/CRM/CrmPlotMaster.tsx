@@ -270,7 +270,7 @@ const CrmPlotMaster: React.FC = () => {
   const loadPlotDetail = async (plot: Plot) => {
     const response = await fetchWithAuth(`${PLOT_API}/${plot.Id}`);
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.error || "Could not load plot details");
+    if (!response.ok) throw new Error(body.error || "Couldn't load plot details");
     setDetailPlot(body);
     return body as Plot;
   };
@@ -327,7 +327,7 @@ const CrmPlotMaster: React.FC = () => {
         body: JSON.stringify(plotDraft),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "Could not update plot");
+      if (!response.ok) throw new Error(body.error || "Couldn't update plot");
       toast.success(creatingPlot ? "Plot created — place it on the layout" : "Plot updated");
       setEditOpen(false);
       setCreatingPlot(false);
@@ -341,7 +341,7 @@ const CrmPlotMaster: React.FC = () => {
     try {
       const response = await fetchWithAuth(`${PLOT_API}/${plot.Id}`, { method: "DELETE" });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "Could not delete plot");
+      if (!response.ok) throw new Error(body.error || "Couldn't delete plot");
       toast.success("Plot deleted");
       setSelectedIds((ids) => ids.filter((id) => id !== plot.Id));
       await queryClient.invalidateQueries({ queryKey: ["plot-master"] });
@@ -1042,7 +1042,7 @@ const CrmPlotMaster: React.FC = () => {
               <div className="rounded-xl border border-border bg-card p-10 text-center text-sm text-muted-foreground">Loading plots…</div>
             ) : error ? (
               <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center text-sm text-destructive">
-                {(error as Error)?.message || "Could not load Plot Master."}
+                {(error as Error)?.message || "Couldn't load Plot Master."}
               </div>
             ) : blockSections.length === 0 ? (
               <div className="rounded-xl border border-border bg-card p-10 text-center space-y-2">
@@ -1066,7 +1066,7 @@ const CrmPlotMaster: React.FC = () => {
             mobileCardRenderer={renderMobilePlotCard}
             loading={isLoading}
             fetching={isFetching}
-            error={error ? (error as Error)?.message || "Could not load Plot Master." : null}
+            error={error ? (error as Error)?.message || "Couldn't load Plot Master." : null}
             onRetry={() => refetch()}
             sort={sort}
             onSort={(k) => {

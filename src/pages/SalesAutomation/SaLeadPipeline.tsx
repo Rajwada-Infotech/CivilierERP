@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES } from "@/components/sa/leadStages";
 import { StatusBadge } from "@/components/StatusBadge";
 
@@ -18,7 +18,7 @@ const API = "/api/sa/leads";
 
 async function fetchLeads(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Couldn't load the leads.");
+  if (!res.ok) throw await failure(res, "Couldn't load the leads.");
   return res.json().catch(() => []);
 }
 

@@ -108,7 +108,7 @@ export function LocationAreaPicker({ value, onChange }: { value: GeoValue; onCha
     if (my !== seq.current) return;
     setBusy("");
     if (addr) patch({ address: addr });
-    else if (announce) toast.error("Could not fetch an address for this point. You can type it in.");
+    else if (announce) toast.error("Couldn't fetch an address for this point. You can type it in.");
   }, [patch]);
 
   const setPoint = useCallback((la: number, ln: number) => {
@@ -130,7 +130,7 @@ export function LocationAreaPicker({ value, onChange }: { value: GeoValue; onCha
     setBusy("gps");
     navigator.geolocation.getCurrentPosition(
       (p) => { setBusy(""); setPoint(p.coords.latitude, p.coords.longitude); },
-      () => { setBusy(""); toast.error("Could not read your location. Allow location access and try again."); },
+      () => { setBusy(""); toast.error("Couldn't read your location. Allow location access and try again."); },
       { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },
     );
   };

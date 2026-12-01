@@ -148,7 +148,7 @@ async function generateSupplierLoginEmail(pool, supplierName) {
     if (!existing.recordset.length) return candidate;
   }
   // Astronomically unlikely (1000 same-named suppliers), but never loop forever.
-  throw new Error("Could not generate a unique supplier login email — too many name collisions.");
+  throw new Error("Couldn't generate a unique supplier login email — too many name collisions.");
 }
 
 let accountHeadColumnMetaPromise = null;

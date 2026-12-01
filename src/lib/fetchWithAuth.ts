@@ -57,6 +57,34 @@ export function activityHeaders(): Record<string, string> {
 
 // True when `token` is still this tab's session and the server rejects it on a plain authenticated
 // read as well. A network failure or any other answer leaves the user signed in.
+/**
+ * The error to throw for a reply that is not ok. The server's own reason wins ("Item 2: Received Quantity must be a
+ * number.", "This unit is still used by other records…"); only when it sent none is the caller's own words used,
+ * finished with what that status means for the person: `if (!res.ok) throw await failure(res, "Couldn't load the units.")`.
+ */
+export async function failure(res: Response, fallback: string): Promise<ApiError> {
+  let reason = "";
+  try {
+    const body = await res.clone().json();
+    const said = typeof body?.error === "string" ? body.error : typeof body?.message === "string" ? body.message : "";
+    // a bare status word is not a reason
+    if (said && !/^(error|failed|forbidden|not found|bad request|internal server error|validation failed)\.?$/i.test(said.trim())) reason = said.trim();
+  } catch {
+    // not JSON — use the caller's words
+  }
+  if (reason) return new ApiError(reason, res.status);
+  const base = fallback.trim().replace(/([^.!?])$/, "$1.");
+  const next =
+    res.status === 400 ? " Check the details and try again." :
+    res.status === 404 ? " It may have been deleted or moved — refresh the page." :
+    res.status === 409 ? " It was changed by someone else meanwhile — refresh and try again." :
+    res.status === 413 ? " The file or data is too large." :
+    res.status === 429 ? " Too many attempts — wait a minute and try again." :
+    res.status >= 500 ? " The server hit a problem — try again in a moment; if it keeps happening, tell your admin." :
+    " Please try again.";
+  return new ApiError(base + next, res.status);
+}
+
 async function sessionIsDead(token: string | null): Promise<boolean> {
   if (!token || sessionStorage.getItem("token") !== token) return false;
   try {

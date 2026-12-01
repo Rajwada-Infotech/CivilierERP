@@ -531,17 +531,17 @@ const BankMaster: React.FC = () => {
       const payload = { ...toPayload(values), ProjectIds: projectIds.map((x) => parseInt(x, 10)) };
       if (editingId) {
         await updateBank(editingId, payload);
-        toast.success("Bank updated successfully!");
+        toast.success("Bank updated");
       } else {
         await addBank(payload);
-        toast.success("Bank added successfully!");
+        toast.success("Bank added");
       }
       await queryClient.invalidateQueries({ queryKey: ["bank-master"] });
       reset(EMPTY);
       setEditingId(null);
       setProjectIds([]);
     } catch (err: any) {
-      toast.error("Failed: " + (err.message || "Unknown error"));
+      toast.error("Couldn't save the bank. " + (err.message || "Please try again."));
     }
   };
 
@@ -575,7 +575,7 @@ const BankMaster: React.FC = () => {
   const handleDelete = async (id: string) => {
     try {
       await deleteBank(id);
-      toast.success("Bank deleted successfully!");
+      toast.success("Bank deleted");
       await queryClient.invalidateQueries({ queryKey: ["bank-master"] });
       setDeleteId(null);
       if (editingId === id) {
@@ -584,7 +584,7 @@ const BankMaster: React.FC = () => {
         setProjectIds([]);
       }
     } catch (err: any) {
-      toast.error("Delete failed: " + (err.message || "Unknown error"));
+      toast.error("Couldn't delete the bank. " + (err.message || "Please try again."));
     }
   };
 
@@ -785,7 +785,7 @@ const BankMaster: React.FC = () => {
       }
     } catch (err: any) {
       toast.error(
-        "Could not read CSV file: " + (err?.message || "Unknown error"),
+        "Couldn't read CSV file: " + (err?.message || "Unknown error"),
       );
     } finally {
       setImporting(false);

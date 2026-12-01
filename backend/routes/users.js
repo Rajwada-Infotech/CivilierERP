@@ -367,7 +367,7 @@ router.get("/me/whatsapp", authMiddleware, async (req, res) => {
     const r = await pool.request().input("id", sql.Int, req.user?.userId).query("SELECT WhatsAppNo FROM dbo.users WHERE id = @id");
     res.json({ available: true, WhatsAppNo: r.recordset[0]?.WhatsAppNo ?? null });
   } catch (err) {
-    res.status(500).json({ error: "Could not load your WhatsApp number" });
+    res.status(500).json({ error: "Couldn't load your WhatsApp number" });
   }
 });
 
@@ -396,7 +396,7 @@ async function saveWhatsApp(req, res) {
     if (!r.rowsAffected[0]) return res.status(404).json({ error: "User not found" });
     res.json({ message: "WhatsApp number saved", WhatsAppNo: no });
   } catch (err) {
-    res.status(500).json({ error: "Could not save the WhatsApp number" });
+    res.status(500).json({ error: "Couldn't save the WhatsApp number" });
   }
 }
 

@@ -78,7 +78,7 @@ export function CustomerDialog({
         body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not save the customer.");
+      if (!res.ok) throw new Error(data.error || "Couldn't save the customer.");
       toast.success("Customer saved");
       refresh();
       setLocked(true);
@@ -94,7 +94,7 @@ export function CustomerDialog({
     try {
       const res = await fetchWithAuth(`${API}/${customer.Id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not delete the customer.");
+      if (!res.ok) throw new Error(data.error || "Couldn't delete the customer.");
       toast.success(`${customer.CustomerNo} deleted`);
       refresh();
       onClose();

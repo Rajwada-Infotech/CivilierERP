@@ -31,7 +31,7 @@ import { ExportMenu } from "@/components/ExportMenu";
 import type { ExportColumn } from "@/lib/export";
 import { printMasterPreview } from "@/utils/masterPreviewPrint";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { friendlyErrorMessage } from "@/lib/friendlyError";
 
 const GST_TYPES = ["Registered", "Unregistered"];
@@ -475,7 +475,7 @@ export default function EnterpriseMaster() {
     queryKey: ["fin-year"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/fin-year");
-      if (!res.ok) throw new Error("Couldn't load the financial years.");
+      if (!res.ok) throw await failure(res, "Couldn't load the financial years.");
       return res.json().catch(() => []);
     },
     staleTime: 5 * 60 * 1000,

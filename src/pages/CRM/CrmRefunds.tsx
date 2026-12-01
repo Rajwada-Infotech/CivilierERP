@@ -72,14 +72,14 @@ async function getJson<T>(url: string, fallback: string): Promise<T> {
   return d as T;
 }
 async function fetchList(params: URLSearchParams): Promise<{ rows: any[]; total: number; statusCounts: StatusCounts }> {
-  const d = await getJson<any>(`${API}?${params}`, "Could not load the refunds.");
+  const d = await getJson<any>(`${API}?${params}`, "Couldn't load the refunds.");
   return { rows: d.rows || [], total: d.total || 0, statusCounts: d.statusCounts || {} };
 }
-const fetchExport = async (params: URLSearchParams) => { const d = await getJson<any>(`${API}?${params}`, "Could not export the refunds."); return Array.isArray(d) ? d : []; };
-const fetchRefund = (id: string) => getJson<any>(`${API}/${encodeURIComponent(id)}`, "Could not load this refund.");
+const fetchExport = async (params: URLSearchParams) => { const d = await getJson<any>(`${API}?${params}`, "Couldn't export the refunds."); return Array.isArray(d) ? d : []; };
+const fetchRefund = (id: string) => getJson<any>(`${API}/${encodeURIComponent(id)}`, "Couldn't load this refund.");
 const fetchRefundNotes = async (id: string) => { try { const d = await getJson<any>(`${API}/${encodeURIComponent(id)}/gst-notes`, ""); return Array.isArray(d) ? d : []; } catch { return []; } };
-const fetchEligibleSources = async () => { const d = await getJson<any>(`${API}/eligible-sources`, "Could not load the held credits and overpayments."); return Array.isArray(d) ? d : []; };
-const fetchPayModes = () => getJson<{ modes: string[]; transfer: string[] }>(`${API}/payment-modes`, "Could not load the payment modes.");
+const fetchEligibleSources = async () => { const d = await getJson<any>(`${API}/eligible-sources`, "Couldn't load the held credits and overpayments."); return Array.isArray(d) ? d : []; };
+const fetchPayModes = () => getJson<{ modes: string[]; transfer: string[] }>(`${API}/payment-modes`, "Couldn't load the payment modes.");
 // excludeCash=1: a refund is always paid by bank transfer or cheque, never from Cash in Hand.
 const fetchProjectBanks = async (projectId?: number | null) => {
   if (projectId == null) return [];
@@ -557,9 +557,9 @@ function EditDialog({ r, thenSubmit, onClose, onDone }: { r: any; thenSubmit: bo
       if (thenSubmit) {
         const s = await fetchWithAuth(`${API}/${r.Id}/submit`, { method: "PUT" });
         const x = await s.json().catch(() => ({}));
-        if (!s.ok) { toast.warning(`Saved, but not sent: ${translateError(x.error)}`); onDone(); onClose(); return; }
+        if (!s.ok) { toast.warning(`Refund saved, but not sent for approval: ${translateError(x.error)}`); onDone(); onClose(); return; }
         toast.success("Corrected and sent for approval");
-      } else toast.success("Details saved");
+      } else toast.success("Refund details saved — not yet sent for approval");
       onDone(); onClose();
     } catch (e: any) { toast.error(translateError(e.message)); }
     finally { setSaving(false); }
@@ -605,7 +605,7 @@ function rebookState(t: any): { text: string; tone: "done" | "waiting" | "stoppe
 function RebookingCredits({ search, cpb, canEdit }: { search: string; cpb: URLSearchParams; canEdit: boolean }) {
   const navigate = useNavigate();
   const qs = useMemo(() => { const p = new URLSearchParams(cpb); if (search) p.set("search", search); return p.toString(); }, [search, cpb]);
-  const { data: rows = [], refetch, isFetching } = useQuery({ queryKey: ["crm-refunds", "rebooking", qs], queryFn: () => getJson<any[]>(`${API}/rebooking-transfers?${qs}`, "Could not load the re-booking credits."), staleTime: 30_000 });
+  const { data: rows = [], refetch, isFetching } = useQuery({ queryKey: ["crm-refunds", "rebooking", qs], queryFn: () => getJson<any[]>(`${API}/rebooking-transfers?${qs}`, "Couldn't load the re-booking credits."), staleTime: 30_000 });
   const [busy, setBusy] = useState<number | null>(null);
   const act = async (t: any, path: string, done: string) => {
     setBusy(t.Id);

@@ -3254,7 +3254,7 @@ router.post("/:id/post-to-gl", async (req, res) => {
       bankId = await getCashInHandBankId(pool, parseInt(ownDims.PCompany, 10) || pmt.CompanyId || null, userEmail).catch(() => null);
     }
 
-    if (!supplierId && allocations.length === 0) return res.status(422).json({ error: "Could not resolve this payment's supplier/party account." });
+    if (!supplierId && allocations.length === 0) return res.status(422).json({ error: "Couldn't resolve this payment's supplier/party account." });
     if (!bankId) {
       return res.status(422).json({
         error: isCash ? "Cash-in-Hand system ledger not configured." : "No bank account linked to this payment.",

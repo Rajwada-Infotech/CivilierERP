@@ -112,7 +112,7 @@ function start({ id, script, env, timeoutMs, user, name, onFinish }) {
   child.stdout.on("data", (b) => push("o", b));
   child.stderr.on("data", (b) => push("e", b));
   child.stdin.on("error", () => { /* the script may exit before reading all of stdin */ });
-  child.on("error", (err) => { push("e", Buffer.from(`Could not start the script: ${err.message}\n`)); done("failed", null); });
+  child.on("error", (err) => { push("e", Buffer.from(`Couldn't start the script: ${err.message}\n`)); done("failed", null); });
   child.on("close", (code, signal) => {
     if (run.killedBy === "timeout") done("timeout", code);
     else if (run.killedBy) done("killed", code);

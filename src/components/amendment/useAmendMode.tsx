@@ -85,7 +85,7 @@ export function useAmendMode(docType: AmendableDocType, label: string, opts: { o
       setProposed(payload);
       setPreview(await previewAmendment(docType, id, payload));
     } catch (e: any) {
-      toast.error(e?.message || "Could not check the amendment.");
+      toast.error(e?.message || "Couldn't check the amendment.");
     } finally {
       setChecking(false);
     }
@@ -106,7 +106,7 @@ export function useAmendMode(docType: AmendableDocType, label: string, opts: { o
       stop();
       opts.onRaised?.();
     } catch (e: any) {
-      toast.error(e?.message || "Could not raise the amendment.");
+      toast.error(e?.message || "Couldn't raise the amendment.");
     } finally {
       setSubmitting(false);
     }

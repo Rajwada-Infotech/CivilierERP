@@ -116,7 +116,7 @@ export default function FinYearRightsScreen() {
       setFailed(false);
     } catch (e: any) {
       setFailed(true);
-      Alert.alert("Could not load", e?.message || "The financial years could not be loaded.");
+      Alert.alert("Couldn't load", e?.message || "The financial years could not be loaded.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -146,7 +146,7 @@ export default function FinYearRightsScreen() {
       await toggleFinYearLock(fy.id, !fy.locked);
       await load(true);
     } catch (e: any) {
-      Alert.alert("Could not change the lock", e?.message || "Please try again in a moment.");
+      Alert.alert("Couldn't change the lock", e?.message || "Please try again in a moment.");
     } finally {
       setPendingLockId(null);
     }
@@ -163,7 +163,7 @@ export default function FinYearRightsScreen() {
             await deleteFinYear(fy.id);
             load(true);
           } catch (e: any) {
-            Alert.alert("Could not delete", e?.message || "Please try again in a moment.");
+            Alert.alert("Couldn't delete", e?.message || "Please try again in a moment.");
           }
         },
       },

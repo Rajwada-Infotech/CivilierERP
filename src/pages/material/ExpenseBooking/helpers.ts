@@ -739,7 +739,7 @@ export function parseGRNItemsFromRaw(raw: unknown): GRNItemLine[] {
       if (Array.isArray(parsed)) return parsed as GRNItemLine[];
     }
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : "Couldn't finish this. Please try again.");
+    toast.error(err instanceof Error ? err.message : "Couldn't read this GRN's items.");
     /* fall through */
   }
   return [];

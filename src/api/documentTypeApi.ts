@@ -1,5 +1,5 @@
 ﻿// src/api/documentTypeApi.ts
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE_URL = "/api/document-type";
 
@@ -73,28 +73,28 @@ export interface DocTypePayload {
 
 export const getDocumentTypes = async (): Promise<DocTypeRecord[]> => {
   const res = await fetchWithAuth(BASE_URL);
-  if (!res.ok) throw new Error("Couldn't load the document types.");
+  if (!res.ok) throw await failure(res, "Couldn't load the document types.");
   return res.json().catch(() => []);
 };
 
 /** Entry_Type master — provides EntryType label + Eprefix */
 export const getEntryTypes = async (): Promise<EntryTypeOption[]> => {
   const res = await fetchWithAuth(`${BASE_URL}/entrytypes`);
-  if (!res.ok) throw new Error("Couldn't load the entry types.");
+  if (!res.ok) throw await failure(res, "Couldn't load the entry types.");
   return res.json().catch(() => []);
 };
 
 /** Companies dropdown (enterprise where business_type = 'C') */
 export const getCompanies = async (): Promise<CompanyOption[]> => {
   const res = await fetchWithAuth(`${BASE_URL}/companies`);
-  if (!res.ok) throw new Error("Couldn't load the companies.");
+  if (!res.ok) throw await failure(res, "Couldn't load the companies.");
   return res.json().catch(() => []);
 };
 
 /** Projects dropdown (enterprise where business_type = 'P') */
 export const getProjects = async (): Promise<ProjectOption[]> => {
   const res = await fetchWithAuth(`${BASE_URL}/projects`);
-  if (!res.ok) throw new Error("Couldn't load the projects.");
+  if (!res.ok) throw await failure(res, "Couldn't load the projects.");
   return res.json().catch(() => []);
 };
 
@@ -133,6 +133,6 @@ export const deleteDocumentType = async (
   id: number,
 ): Promise<{ message: string }> => {
   const res = await fetchWithAuth(`${BASE_URL}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error("Couldn't deactivate the document type.");
+  if (!res.ok) throw await failure(res, "Couldn't deactivate the document type.");
   return res.json().catch(() => ({}));
 };

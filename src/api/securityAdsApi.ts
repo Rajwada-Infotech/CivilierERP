@@ -1,5 +1,5 @@
 // Maintenance → Ads (super admins only): video ads for the Civilier Security app's residents. backend/routes/securityAds.js.
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 export type AdKind = "POPUP" | "BANNER";
 export interface SecurityAd {
@@ -37,6 +37,6 @@ export const deleteAd = async (id: number) => read<{ success: true }>(await fetc
 /** The video as a local object URL for the preview (the route needs the sign-in header, which <video src> can't send). */
 export async function adVideoUrl(id: number): Promise<string> {
   const res = await fetchWithAuth(`/api/security-ads/${id}/video`);
-  if (!res.ok) throw new Error(`The video could not be read (${res.status}).`);
+  if (!res.ok) throw await failure(res, `The video could not be read (${res.status}).`);
   return URL.createObjectURL(await res.blob());
 }

@@ -6,7 +6,7 @@ import { translateError } from "@/lib/translateError";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Phone, MapPin, Clock, AlertTriangle, Search } from "lucide-react";
 import { LEAD_CLASSIFICATIONS } from "@/components/sa/leadStages";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -37,7 +37,7 @@ type QueueFilter = (typeof QUEUE_FILTERS)[number]["key"];
 
 async function fetchPendingFollowups(): Promise<any[]> {
   const res = await fetchWithAuth(`${ACTIVITIES_API}/pending-followups`);
-  if (!res.ok) throw new Error("Couldn't load pending followups.");
+  if (!res.ok) throw await failure(res, "Couldn't load pending followups.");
   return res.json().catch(() => []);
 }
 // Leads already in the FollowUp stage that have no activity logged yet at

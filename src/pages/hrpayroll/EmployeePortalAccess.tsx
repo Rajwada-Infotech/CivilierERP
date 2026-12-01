@@ -49,7 +49,7 @@ export function PasswordDialog({ employee, mode, onClose }: { employee: PortalEm
     onSuccess: (r) => { toast.success(r.message); qc.invalidateQueries({ queryKey: ["portal-employees"] }); },
     onError: (e: Error) => toast.error(e.message),
   });
-  const copy = () => navigator.clipboard?.writeText(generated).then(() => toast.success("Password copied"), () => toast.error("Could not copy. Select it and copy manually."));
+  const copy = () => navigator.clipboard?.writeText(generated).then(() => toast.success("Password copied"), () => toast.error("Couldn't copy. Select it and copy manually."));
   const opt = (k: "auto" | "custom", text: string) => (
     <label className={`flex-1 flex items-center gap-2 px-3 h-10 cursor-pointer text-sm font-semibold ${kind === k ? "bg-foreground text-card" : "hover:bg-muted/60"}`} style={{ border: HR_RULE }}>
       <input type="radio" name="pw-kind" className="sr-only" checked={kind === k} disabled={save.isSuccess} onChange={() => setKind(k)} />{text}

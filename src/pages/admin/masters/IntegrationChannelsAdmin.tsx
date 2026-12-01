@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { Plus, Pencil, Search, X } from "lucide-react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { usePageRights } from "@/hooks/usePageRights";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
@@ -78,11 +78,11 @@ export default function IntegrationChannelsAdmin() {
     setLoading(true);
     try {
       const res = await fetchWithAuth("/api/communicator/channels");
-      if (!res.ok) throw new Error("Couldn't load the channels.");
+      if (!res.ok) throw await failure(res, "Couldn't load the channels.");
       const data = await res.json();
       setChannels(data.channels ?? []);
     } catch (err) {
-      toast.error("Could not load integration channels");
+      toast.error("Couldn't load integration channels");
     } finally {
       setLoading(false);
     }

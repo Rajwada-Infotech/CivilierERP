@@ -358,7 +358,7 @@ export function PaymentFormModal({
       await deductChequeFromLot(form.chequeLotId, chequeNo);
       set("chequeNo", chequeNo);
     } catch (err: any) {
-      Alert.alert("Cheque unavailable", err.message ?? "Could not reserve this cheque number.");
+      Alert.alert("Cheque unavailable", err.message ?? "Couldn't reserve this cheque number.");
     } finally {
       setChequeValidating(false);
     }
@@ -525,7 +525,7 @@ export function PaymentFormModal({
       }
       onClose();
     } catch (err: any) {
-      Alert.alert("Couldn't save.", err.message ?? "Please try again in a moment.");
+      Alert.alert("Couldn't save the payment.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

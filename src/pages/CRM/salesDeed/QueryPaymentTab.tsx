@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CrmStatus } from "@/constants/crmStatuses";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { translateError } from "@/lib/translateError";
 import { FileText, Pencil, ReceiptIndianRupee, Send, Upload, X } from "lucide-react";
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
@@ -99,7 +99,7 @@ export function QueryPaymentTab({ detail, canCreate, canEdit, canConfirm, onChan
     try {
       const staged = await Promise.all(arr.map(toStaged));
       if (multi) setPending((p) => [...p, ...staged]); else setProof(staged[0]);
-    } catch { toast.error("Could not read file"); }
+    } catch { toast.error("Couldn't read file"); }
   };
 
   const post = async (url: string, body?: any, method = "POST") => {
@@ -173,12 +173,12 @@ export function QueryPaymentTab({ detail, canCreate, canEdit, canConfirm, onChan
   const openAttachment = async (a: any) => {
     try {
       const res = await fetchWithAuth(`${API}/query-payment/attachment/${a.AttachmentId}`);
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) throw await failure(res, "Failed");
       const url = URL.createObjectURL(await res.blob());
       const win = window.open(url, "_blank");
       if (!win) { const anchor = document.createElement("a"); anchor.href = url; anchor.download = a.FileName; anchor.click(); }
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    } catch { toast.error("Could not open attachment"); }
+    } catch { toast.error("Couldn't open attachment"); }
   };
 
   const fileList = (list: any[]) => (

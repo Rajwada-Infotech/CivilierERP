@@ -49,7 +49,7 @@ export const ExtraWorkSelectionStep: React.FC<{
         body: JSON.stringify({ Description: description.trim(), Amount: amt }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not add extra work");
+      if (!res.ok) throw new Error(data.error || "Couldn't add extra work");
       toast.success(`${description.trim()} added — ${fmtInr(data.TotalAmount)}`);
       setDescription(""); setAmount("");
       refetch();

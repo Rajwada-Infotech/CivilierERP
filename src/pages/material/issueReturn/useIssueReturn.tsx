@@ -67,7 +67,7 @@ export function useIssueReturn() {
     onSuccess: (res: any) => {
       qc.invalidateQueries({ queryKey: ["issue-returns"] });
       qc.invalidateQueries({ queryKey: ["issue-return-items"] });
-      toast.success(res?.resubmitted ? "Updated and re-submitted for approval" : editId ? "Updated" : "Created and submitted for approval");
+      toast.success(res?.resubmitted ? "Updated and re-submitted for approval" : editId ? "Issue return updated" : "Created and submitted for approval");
       setView("list");
       setEditId(null);
       setForm(emptyForm());
@@ -79,7 +79,7 @@ export function useIssueReturn() {
     mutationFn: (id: number) => apiFetch(`${API}/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["issue-returns"] });
-      toast.success("Deleted");
+      toast.success("Issue return deleted");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -157,14 +157,14 @@ export function useIssueReturn() {
       });
       setView("form");
     } catch (e: any) {
-      toast.error(e?.message || "Could not open this return");
+      toast.error(e?.message || "Couldn't open this return");
     }
   };
   const openDetail = async (row: ReturnRow) => {
     try {
       setDetailRecord(await apiFetch<any>(`${API}/${row.ReturnId}`));
     } catch (e: any) {
-      toast.error(e?.message || "Could not open this return");
+      toast.error(e?.message || "Couldn't open this return");
     }
   };
 

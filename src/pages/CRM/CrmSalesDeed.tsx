@@ -161,7 +161,7 @@ const CrmSalesDeed: React.FC = () => {
   const getJson = async (url: string) => {
     const r = await fetchWithAuth(url);
     const d = await r.json().catch(() => null);
-    if (!r.ok) throw new Error(d?.error || `Could not load (${r.status}).`);
+    if (!r.ok) throw new Error(d?.error || `Couldn't load (${r.status}).`);
     return d;
   };
   const { data: insights } = useQuery({ queryKey: [KEY, "insights", scopeQs.toString()], queryFn: () => getJson(`${API}/insights?${scopeQs}`), staleTime: 60_000, enabled: detailId == null });

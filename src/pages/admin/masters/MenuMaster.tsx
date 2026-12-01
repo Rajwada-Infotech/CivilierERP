@@ -69,10 +69,10 @@ const MenuMasterPage: React.FC = () => {
     mutationFn: addMenuMaster,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["menuMaster"] });
-      toast.success("Menu entry created successfully!");
+      toast.success("Menu entry created");
       closeDialog();
     },
-    onError: (err: Error) => toast.error(`Failed: ${err.message}`),
+    onError: (err: Error) => toast.error(`Couldn't create the menu. ${err.message}`),
   });
 
   const updateMutation = useMutation({
@@ -80,10 +80,10 @@ const MenuMasterPage: React.FC = () => {
       updateMenuMaster(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["menuMaster"] });
-      toast.success("Menu entry updated successfully!");
+      toast.success("Menu entry updated");
       closeDialog();
     },
-    onError: (err: Error) => toast.error(`Failed: ${err.message}`),
+    onError: (err: Error) => toast.error(`Couldn't update the menu. ${err.message}`),
   });
 
   const deleteMutation = useMutation({
@@ -93,7 +93,7 @@ const MenuMasterPage: React.FC = () => {
       toast.success("Menu entry deleted.");
       setDeleteId(null);
     },
-    onError: (err: Error) => toast.error(`Failed: ${err.message}`),
+    onError: (err: Error) => toast.error(`Couldn't delete the menu. ${err.message}`),
   });
 
   // ── Helpers ───────────────────────────────────────────────────────────────

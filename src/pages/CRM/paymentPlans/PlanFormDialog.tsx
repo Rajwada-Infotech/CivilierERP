@@ -108,7 +108,7 @@ export const PlanFormDialog: React.FC<{
         method: editingId != null ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not save the plan");
+      if (!res.ok) throw new Error(data.error || "Couldn't save the plan");
       if (editingId != null && data.bookingsUsingPlan > 0) {
         toast.success(`Payment plan updated. ${data.bookingsUsingPlan} existing booking(s) already made their schedule from the old split and keep it — only new bookings use the new one.`, { duration: 7000 });
       } else {

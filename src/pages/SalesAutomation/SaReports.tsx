@@ -2,7 +2,7 @@ import React, { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { exportToXlsx, exportToPdf, type ExportColumn } from "@/lib/export";
 import { Download, FileSpreadsheet, ArrowUpDown, ArrowUp, ArrowDown, Search } from "lucide-react";
 import { DateInput } from "@/components/ui/date-input";
@@ -48,7 +48,7 @@ async function fetchReport(key: string, from?: string, to?: string): Promise<any
   if (to) params.set("to", to);
   const qs = params.toString();
   const res = await fetchWithAuth(`/api/sa/reports/${key}${qs ? `?${qs}` : ""}`);
-  if (!res.ok) throw new Error("Couldn't load the report.");
+  if (!res.ok) throw await failure(res, "Couldn't load the report.");
   const data = await res.json().catch(() => []);
   return Array.isArray(data) ? data : [];
 }

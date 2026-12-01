@@ -111,14 +111,14 @@ async function fetchAllotments(cpb: CrmCompanyProjectBlockValue): Promise<Allotm
   if (cpb.blockId) params.set("blockId", cpb.blockId);
   const r = await fetchWithAuth(`${API}${params.toString() ? `?${params}` : ""}`);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || "Could not load the parking allotments.");
+  if (!r.ok) throw new Error(d?.error || "Couldn't load the parking allotments.");
   return Array.isArray(d) ? d : [];
 }
 
 async function fetchApplications(): Promise<AppOption[]> {
   const r = await fetchWithAuth(`${APP_API}?includeConverted=1`);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || "Could not load the applications.");
+  if (!r.ok) throw new Error(d?.error || "Couldn't load the applications.");
   return Array.isArray(d) ? d : [];
 }
 
@@ -136,7 +136,7 @@ async function fetchAvailable(projectId: number, blockId?: string): Promise<Avai
   if (blockId) params.set("blockId", blockId);
   const r = await fetchWithAuth(`${API}/available?${params}`);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || "Could not load the parking slots.");
+  if (!r.ok) throw new Error(d?.error || "Couldn't load the parking slots.");
   return d?.rates || [];
 }
 
@@ -179,7 +179,7 @@ function DetailDialog({
     try {
       await onMarkPaid(mode, date);
     } catch (e: unknown) {
-      toast.error(translateError(errMessage(e, "Could not record the payment.")));
+      toast.error(translateError(errMessage(e, "Couldn't record the payment.")));
     } finally {
       setPaying(false);
     }
@@ -563,12 +563,12 @@ const CrmParkingBooking: React.FC = () => {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not create standalone parking sale.");
+      if (!res.ok) throw new Error(data.error || "Couldn't create standalone parking sale.");
       toast.success(`Parking allotted — ${inr(data.TotalAmount)}`);
       resetForm();
       invalidateAllParking();
     } catch (e: unknown) {
-      toast.error(translateError(errMessage(e, "Could not create standalone parking sale.")));
+      toast.error(translateError(errMessage(e, "Couldn't create standalone parking sale.")));
     } finally {
       setSaving(false);
     }
@@ -582,7 +582,7 @@ const CrmParkingBooking: React.FC = () => {
       body: JSON.stringify({ PaymentMode: mode || null, ReceivedDate: date || null }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || "Could not record the payment");
+    if (!res.ok) throw new Error(data.error || "Couldn't record the payment");
     toast.success(`Payment recorded — receipt ${data.ReceiptNo}`);
     closeAllotment();
     invalidateAllParking();
@@ -1002,7 +1002,7 @@ const CrmParkingBooking: React.FC = () => {
 
           {isError ? (
             <div role="alert" className="py-14 px-4 text-center space-y-2">
-              <p className="text-sm text-destructive">{translateError(errMessage(error, "Could not load parking allotments."))}</p>
+              <p className="text-sm text-destructive">{translateError(errMessage(error, "Couldn't load parking allotments."))}</p>
               <button type="button" onClick={() => refetch()} className={GRID_BTN}>Try again</button>
             </div>
           ) : (
@@ -1166,7 +1166,7 @@ const CrmParkingBooking: React.FC = () => {
                     label: [a.ApplicantName || "—", a.Mobile || "—", a.ApplicationNo].join(" · "),
                   }))}
               />
-              {appsError && <p className="text-xs text-destructive pt-0.5">{errMessage(appsErr, "Could not load applications.")}</p>}
+              {appsError && <p className="text-xs text-destructive pt-0.5">{errMessage(appsErr, "Couldn't load applications.")}</p>}
             </label>
 
             {selectedApp && (
@@ -1200,7 +1200,7 @@ const CrmParkingBooking: React.FC = () => {
 
             {formProjectId != null && (
               ratesError ? (
-                <p className="text-xs text-destructive">{errMessage(ratesErr, "Could not load available slots.")}</p>
+                <p className="text-xs text-destructive">{errMessage(ratesErr, "Couldn't load available slots.")}</p>
               ) : ratesLoading ? (
                 <p className="text-xs text-muted-foreground py-2">Loading available parking types &amp; slots…</p>
               ) : sellableRates.length === 0 ? (

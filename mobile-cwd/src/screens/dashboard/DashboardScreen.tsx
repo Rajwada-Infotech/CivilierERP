@@ -193,7 +193,7 @@ export default function DashboardScreen() {
           </View>
         ) : q.isError || !q.data ? (
           <View style={{ borderTopWidth: 1, borderTopColor: S.rule, padding: 14 }}>
-            <Notice>{(q.error as Error)?.message || "Could not load the dashboard."} Use Re-read or pull down to try again.</Notice>
+            <Notice>{(q.error as Error)?.message || "Couldn't load the dashboard."} Use Re-read or pull down to try again.</Notice>
           </View>
         ) : null}
 

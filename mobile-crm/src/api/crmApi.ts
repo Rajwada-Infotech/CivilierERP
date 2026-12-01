@@ -9,7 +9,7 @@ export async function crmGet<T = any>(path: string): Promise<T> {
   const res = await fetchWithAuth(path);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as { error?: string }).error || "Could not load this page.");
+    throw new Error((err as { error?: string }).error || "Couldn't load this page.");
   }
   return res.json();
 }

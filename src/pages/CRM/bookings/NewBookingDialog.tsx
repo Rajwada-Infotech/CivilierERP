@@ -203,7 +203,7 @@ export function NewBookingDialog({ applicationId, onClose }: { applicationId: st
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not create the booking.");
+      if (!res.ok) throw new Error(data.error || "Couldn't create the booking.");
       toast.success(`Booking ${data.BookingNo} created; payment milestones generated`);
       if (data.tokenWarning) toast.warning(data.tokenWarning, { duration: 8000 });
       // The Application just became Converted: the application list must drop it at once.

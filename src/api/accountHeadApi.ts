@@ -1,11 +1,11 @@
-﻿import { fetchWithAuth } from "@/lib/fetchWithAuth";
+﻿import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE_URL = "/api/account-head";
 
 export const getList = async (type?: string) => {
   const url = type ? `${BASE_URL}?type=${encodeURIComponent(type)}` : BASE_URL;
   const res = await fetchWithAuth(url);
-  if (!res.ok) throw new Error(`GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
   return res.json().catch(() => ({}));
 };
 
@@ -58,7 +58,7 @@ export const getOptions = async (type?: string) => {
     ? `${BASE_URL}/options?type=${encodeURIComponent(type)}`
     : `${BASE_URL}/options`;
   const res = await fetchWithAuth(url);
-  if (!res.ok) throw new Error(`Options GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `Options GET failed: ${res.status}`);
   return res.json().catch(() => ({}));
 };
 
@@ -70,6 +70,6 @@ export interface AccountGroup {
 
 export const getAccountGroups = async (): Promise<AccountGroup[]> => {
   const res = await fetchWithAuth("/api/account-group");
-  if (!res.ok) throw new Error(`Account Groups GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `Account Groups GET failed: ${res.status}`);
   return res.json().catch(() => []);
 };

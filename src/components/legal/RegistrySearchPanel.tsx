@@ -26,7 +26,7 @@ const CopyField: React.FC<{ name: string; value: string | null | undefined }> = 
       <span className="truncate">{value || "—"}</span>
       {value && (
         <button type="button" aria-label={`Copy ${name}`} title="Copy" className="text-muted-foreground hover:text-foreground"
-          onClick={() => { navigator.clipboard?.writeText(value).then(() => toast.success(`${name} copied`), () => toast.error("Could not copy")); }}>
+          onClick={() => { navigator.clipboard?.writeText(value).then(() => toast.success(`${name} copied`), () => toast.error("Couldn't copy")); }}>
           <Copy size={12} />
         </button>
       )}
@@ -45,12 +45,12 @@ export const RegistrySearchTable: React.FC<{ rows: RegistrySearch[]; landId: num
   const save = async () => {
     if (!editing) return;
     try { toast.success((await updateRegistrySearch(editing.id, editing)).message); setEditing(null); refresh(); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); }
   };
   const remove = async (h: RegistrySearch) => {
     if (!(await askLegal({ title: "Delete this search?", message: `${h.OfficeName ?? ""} · ${h.FinYear ?? ""} — ${h.Result}. This cannot be undone.`, confirmText: "Delete" }))) return;
     try { toast.success((await deleteRegistrySearch(h.SearchId)).message); refresh(); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Could not delete"); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't delete"); }
   };
   if (!history.length) return <p className="mt-1 text-xs text-muted-foreground">None yet.</p>;
   return (
@@ -162,7 +162,7 @@ export const RegistrySearchPanel: React.FC<{ landCode?: string }> = ({ landCode 
       toast.success((await saveRegistrySearch(landId, { ...f, officeId: Number(f.officeId) || null })).message);
       set({ result: "", deedNoFound: "", details: "", sourceUrl: "", matchResult: "", fileId: null, fileName: "" });
       qc.invalidateQueries({ queryKey: ["legal-registry-search", landId] });
-    } catch (err) { toast.error(err instanceof Error ? err.message : "Could not save"); } finally { setBusy(false); }
+    } catch (err) { toast.error(err instanceof Error ? err.message : "Couldn't save"); } finally { setBusy(false); }
   };
 
   const L = found?.land;

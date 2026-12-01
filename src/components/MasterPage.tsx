@@ -601,7 +601,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
         setData(next);
         onDataChange?.(stripped);
         setEditingId(null);
-        toast.success("Record updated successfully ✓");
+        toast.success(`${title.replace(/ Master$/, "")} updated`);
         setForm({ ...getDefaults(fields), ...(externalFormPatch ?? {}) });
         if (collapsibleAddForm) setFormOpen(false);
       } catch (err) {
@@ -625,7 +625,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
         });
         setData(next);
         onDataChange?.(stripped);
-        toast.success("Record saved successfully ✓");
+        toast.success(`${title.replace(/ Master$/, "")} saved`);
         setForm({
           ...getDefaults(fields),
           ...(externalFormPatch ?? {}),
@@ -682,7 +682,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
         setEditingId(null);
         setForm({ ...getDefaults(fields), ...(externalFormPatch ?? {}) });
       }
-      toast.success("Record deleted");
+      toast.success(`${title.replace(/ Master$/, "")} deleted`);
     } catch (err) {
       setDeleteConfirmId(null);
       toast.error(

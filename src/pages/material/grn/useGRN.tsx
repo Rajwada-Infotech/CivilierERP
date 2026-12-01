@@ -17,7 +17,7 @@ import { createQualityDebitNote } from "@/api/qualityRejectionDebitNoteApi";
 import { getProjects, getCompanies, type GRNFormDataPayload, type PurchaseOrder } from "@/api/grnApi";
 import { getGodowns } from "@/api/godownsApi";
 import { useFinYear } from "@/contexts/FinYearContext";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useApprovalTrailsBulk } from "@/hooks/useApprovalTrailsBulk";
 import { GRNItemLine, PendingItemsData, RemainingItemsPanel, createEmptyItem, parseJsonArray, round3, deriveFYFromDate, bridge, GRN_TEMPLATE_COLUMNS, supplierChargesGst } from "./config";
 
@@ -466,7 +466,7 @@ export function useGRN() {
       setEditingId(null);
       setShowForm(false);
       setErrors({});
-      toast.success("GRN updated successfully");
+      toast.success("GRN updated");
     },
     onError: (err: any) => toast.error(err.message || "Couldn't update the GRN."),
   });
@@ -534,7 +534,7 @@ export function useGRN() {
     setLoadingPO(true);
     try {
       const res = await fetchWithAuth(`/api/grns/po/${poId}`);
-      if (!res.ok) throw new Error("Couldn't load the PO details.");
+      if (!res.ok) throw await failure(res, "Couldn't load the PO details.");
       const po = await res.json();
 
       setPoRemainingItems(computeRemainingPOItems(po));
@@ -611,7 +611,7 @@ export function useGRN() {
       const res = await fetchWithAuth(
         `/api/vehicle-in-out/${vehicleInOutId}/items-enriched`,
       );
-      if (!res.ok) throw new Error("Couldn't load the Vehicle In/Out items.");
+      if (!res.ok) throw await failure(res, "Couldn't load the Vehicle In/Out items.");
       const items = await res.json();
 
       const lineItems: GRNItemLine[] = (items ?? []).map((it: any) => {
@@ -707,7 +707,7 @@ export function useGRN() {
     setLoadingPO(true);
     try {
       const res = await fetchWithAuth(`/api/grns/po/${pending.poId}`);
-      if (!res.ok) throw new Error("Couldn't load the PO details.");
+      if (!res.ok) throw await failure(res, "Couldn't load the PO details.");
       const po = await res.json();
 
       // Same "what's left on this PO" logic used by the main form's
@@ -865,10 +865,10 @@ export function useGRN() {
   bridge.onView = async (grn: any) => {
     try {
       const res = await fetchWithAuth(`/api/grns/${grn.GRNID}`);
-      if (!res.ok) throw new Error("Couldn't load the GRN details.");
+      if (!res.ok) throw await failure(res, "Couldn't load the GRN details.");
       setViewingGrn(await res.json());
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't finish this. Please try again.");
+      toast.error(err instanceof Error ? err.message : "Couldn't open this GRN.");
       setViewingGrn(grn);
     }
   };
@@ -890,7 +890,7 @@ export function useGRN() {
       const res = await fetchWithAuth(`/api/grns/${grn.GRNID}`);
       if (res.ok) fullGrn = await res.json();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't finish this. Please try again.");
+      toast.error(err instanceof Error ? err.message : "Couldn't open this GRN for editing.");
     }
     const parsedItems = parseJsonArray<GRNItemLine>(fullGrn.GRNItems).map(
       (item) => ({
@@ -993,7 +993,7 @@ export function useGRN() {
       await downloadGrnPdf(grn);
       toast.success("PDF downloaded", { id: toastId });
     } catch {
-      toast.error("Could not generate PDF", { id: toastId });
+      toast.error("Couldn't generate PDF", { id: toastId });
     }
   };
 

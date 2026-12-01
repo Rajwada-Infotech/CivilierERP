@@ -108,7 +108,7 @@ const ExtraChargeMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't add the charge type.");
-      toast.success("Extra charge type added!");
+      toast.success("Extra charge type added");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, {
@@ -117,12 +117,12 @@ const ExtraChargeMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't update the charge type.");
-      toast.success("Extra charge type updated!");
+      toast.success("Extra charge type updated");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't delete the charge type.");
-      toast.success("Extra charge type deleted!");
+      toast.success("Extra charge type deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["extra-charge-master"] });
   };

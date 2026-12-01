@@ -123,7 +123,7 @@ async function fetchBrokerageList(
   }
   const r = await fetchWithAuth(`${API}?${params}`);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || "Could not load the brokerage records.");
+  if (!r.ok) throw new Error(d?.error || "Couldn't load the brokerage records.");
   return { rows: d.rows || [], total: d.total || 0, statusCounts: d.statusCounts || {} };
 }
 
@@ -577,7 +577,7 @@ const CrmBrokerage: React.FC = () => {
           rowKey={(r) => r.Id}
           loading={isLoading && !listResult}
           fetching={isFetching}
-          error={isError ? (error as Error)?.message || "Could not load brokerage" : null}
+          error={isError ? (error as Error)?.message || "Couldn't load brokerage" : null}
           onRetry={() => refetch()}
           sort={sort}
           onSort={toggleSort}

@@ -322,11 +322,11 @@ const SalaryStructure: React.FC = () => {
     try {
       if (editingId !== null) {
         const res = await updateSalaryStructure(editingId, buildPayload());
-        toast.success("Salary structure updated successfully");
+        toast.success("Salary structure updated");
         if (res.warnings?.length) setValidationErrors(res.warnings);
       } else {
         const res = await addSalaryStructure(buildPayload());
-        toast.success("Salary structure saved successfully");
+        toast.success("Salary structure saved");
         if (res.warnings?.length) setValidationErrors(res.warnings);
         else setValidationErrors([]);
         if (andCalculate) {
@@ -389,7 +389,7 @@ const SalaryStructure: React.FC = () => {
     if (copyTargetId === null || !copyCode.trim()) return;
     try {
       await copySalaryStructure(copyTargetId, copyCode.trim().toUpperCase(), copyName.trim() || undefined);
-      toast.success("Salary structure copied successfully");
+      toast.success("Salary structure copied");
       setCopyTargetId(null);
       setCopyCode("");
       setCopyName("");

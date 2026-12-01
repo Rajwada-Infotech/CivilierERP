@@ -50,7 +50,7 @@ const TAGBOX = "inline-flex items-center gap-1.5 border border-foreground/40 px-
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
 const OUTPUT_STYLE = { fontFamily: MONO, whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
 
-const message = (e: unknown) => (e instanceof Error ? e.message : "Couldn't finish this. Please try again.");
+const message = (e: unknown) => (e instanceof Error ? e.message : "The script couldn't be run. Please try again.");
 const STATUS_TONE: Record<RunStatus, MarkTone> = { running: "moving", done: "done", failed: "stopped", killed: "stopped", timeout: "stopped", interrupted: "stopped" };
 const STATUS_TEXT: Record<RunStatus, string> = { running: "Running", done: "Finished", failed: "Failed", killed: "Stopped", timeout: "Timed out", interrupted: "Interrupted" };
 

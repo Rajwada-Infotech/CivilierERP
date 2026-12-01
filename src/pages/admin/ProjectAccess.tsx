@@ -176,7 +176,7 @@ export default function ProjectAccess() {
       }
       setDirty(false);
     } catch (err: any) {
-      toast.error(err.message || "Couldn't save.");
+      toast.error(err.message || "Couldn't save the project access.");
     } finally {
       setSaving(false);
     }

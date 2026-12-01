@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { CheckCircle2, Download, FileSpreadsheet, Loader2, Upload } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { FieldDef } from "@/components/MasterPage";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { exportToCsv } from "@/lib/export";
 import { readSheetFile } from "@/lib/sheetFile";
 
@@ -63,7 +63,7 @@ export const LeadImportDialog: React.FC<Props> = ({ open, onClose, sourceFields 
     queryKey: ["lead-import-fields"],
     queryFn: async (): Promise<{ fields: ImportField[]; batch: number }> => {
       const r = await fetchWithAuth(`${API}/fields`);
-      if (!r.ok) throw new Error("Could not load the import fields");
+      if (!r.ok) throw await failure(r, "Couldn't load the import fields");
       return r.json();
     },
     enabled: open,
@@ -91,7 +91,7 @@ export const LeadImportDialog: React.FC<Props> = ({ open, onClose, sourceFields 
       setRemembered(m.remembered);
       setSource(Object.fromEntries(Object.entries(m.source ?? {}).map(([k, v]) => [k, String(v)])));
     } catch (e: any) {
-      toast.error(e.message || "Could not read the file");
+      toast.error(e.message || "Couldn't read the file");
     } finally {
       setBusy("");
       if (fileRef.current) fileRef.current.value = "";

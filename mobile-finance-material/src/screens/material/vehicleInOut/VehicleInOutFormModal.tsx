@@ -292,7 +292,7 @@ export function VehicleInOutFormModal({
     try {
       if (editingId) {
         await updateVehicleInOut(editingId, payload);
-        Alert.alert("Saved", "Record updated.");
+        Alert.alert("Saved", "Vehicle In/Out entry updated.");
       } else {
         const res = await createVehicleInOut(payload);
         Alert.alert("Saved", `Vehicle In/Out ${res.docNo} created.`);
@@ -300,7 +300,7 @@ export function VehicleInOutFormModal({
       queryClient.invalidateQueries({ queryKey: ["vehicle-in-out-mobile"], exact: false });
       onClose();
     } catch (err: any) {
-      Alert.alert("Couldn't save.", err.message ?? "Please try again in a moment.");
+      Alert.alert("Couldn't save the Vehicle In/Out entry.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

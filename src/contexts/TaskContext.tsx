@@ -7,7 +7,7 @@ import React, {
   useEffect,
 } from "react";
 import { toast } from "sonner";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 export type TaskStatus = "open" | "in_progress" | "closed" | "reviewed";
@@ -102,7 +102,7 @@ export const TaskProvider = ({ children }: { children: React.ReactNode }) => {
 
     try {
       const res = await fetchWithAuth("/api/tasks");
-      if (!res.ok) throw new Error("Couldn't load the tasks.");
+      if (!res.ok) throw await failure(res, "Couldn't load the tasks.");
       const data: Task[] = await res.json();
       setTasks(data);
     } catch (err) {

@@ -20,7 +20,7 @@ type Options = { appliesTo: string[]; hsn: { code: string; label: string }[]; co
 async function fetchOptions(): Promise<Options> {
   const r = await fetchWithAuth(`${API}/options`);
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.error || "Could not load the GST rule options");
+  if (!r.ok) throw new Error(body.error || "Couldn't load the GST rule options");
   return body;
 }
 const OPTIONS_KEY = ["crm-gst-rules", "options"];
@@ -31,7 +31,7 @@ const tri = (v: unknown) => (v === true || v === 1 ? "1" : v === false || v === 
 async function fetchRules(): Promise<RecordWithId[]> {
   const res = await fetchWithAuth(API);
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(body?.error || "Could not load GST rules");
+  if (!res.ok) throw new Error(body?.error || "Couldn't load GST rules");
   return (Array.isArray(body) ? body : []).map((r: any) => ({
     ...r,
     id: r.Id,

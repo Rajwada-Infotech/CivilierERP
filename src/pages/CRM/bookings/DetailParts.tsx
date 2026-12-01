@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { translateError } from "@/lib/translateError";
 import { GRID_KEY_BRAND as KEY_INK } from "@/components/crm/CrmDataTable";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth} from "@/lib/fetchWithAuth";
 import { FileText, Download, Check, ClipboardCheck, ShieldCheck, AlertTriangle, RefreshCw, X } from "lucide-react";
 import { useExtraWorkRate, computeExtraWorkGst, fmtInr } from "@/lib/crmGst";
 
@@ -49,7 +49,7 @@ export function PdfPreviewDialog({ pdfUrl, title, subtitle, filename, onClose }:
         setBlobUrl(objectUrl);
       })
       .catch((e) => {
-        if (!cancelled) setLoadError(e?.message || "Could not load PDF");
+        if (!cancelled) setLoadError(e?.message || "Couldn't load PDF");
       });
     return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [pdfUrl]);

@@ -4,7 +4,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import type { useQueryClient } from "@tanstack/react-query";
 import { CrmStatus } from "@/constants/crmStatuses";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { GridToneMark } from "@/components/crm/CrmDataTable";
 import { cn } from "@/lib/utils";
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
@@ -78,11 +78,11 @@ async function getJson(url: string, failure: string) {
   if (!res.ok) throw new Error(data?.error || failure);
   return data;
 }
-export const fetchLedger = (p: URLSearchParams): Promise<{ rows: LedgerRow[]; total: number }> => getJson(`${API}/ledger?${p}`, "Could not load the bookings");
-export const fetchLedgerExport = (p: URLSearchParams): Promise<LedgerRow[]> => getJson(`${API}/ledger?${p}`, "Could not export the bookings");
-export const fetchLedgerSummary = (p: URLSearchParams): Promise<LedgerSummary> => getJson(`${API}/ledger/summary?${p}`, "Could not load the figures");
-export const fetchInvoiceRows = (p: URLSearchParams): Promise<{ rows: InvoiceRow[]; total: number }> => getJson(`${API}?${p}`, "Could not load invoices");
-export const fetchInvoiceExport = (p: URLSearchParams): Promise<InvoiceRow[]> => getJson(`${API}?${p}`, "Could not export invoices");
+export const fetchLedger = (p: URLSearchParams): Promise<{ rows: LedgerRow[]; total: number }> => getJson(`${API}/ledger?${p}`, "Couldn't load the bookings");
+export const fetchLedgerExport = (p: URLSearchParams): Promise<LedgerRow[]> => getJson(`${API}/ledger?${p}`, "Couldn't export the bookings");
+export const fetchLedgerSummary = (p: URLSearchParams): Promise<LedgerSummary> => getJson(`${API}/ledger/summary?${p}`, "Couldn't load the figures");
+export const fetchInvoiceRows = (p: URLSearchParams): Promise<{ rows: InvoiceRow[]; total: number }> => getJson(`${API}?${p}`, "Couldn't load invoices");
+export const fetchInvoiceExport = (p: URLSearchParams): Promise<InvoiceRow[]> => getJson(`${API}?${p}`, "Couldn't export invoices");
 async function postJson(url: string, body?: unknown) {
   const res = await fetchWithAuth(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
@@ -95,7 +95,7 @@ export const generateFinalInvoice = (bookingId: number) => postJson(`${BKG_API}/
 export const raiseDemand = (milestoneId: number) => postJson(`${PAY_API}/${milestoneId}/demand`, {});
 export async function downloadFinalStatement(r: { BookingId: number; BookingNo: string }) {
   const res = await fetchWithAuth(`${API}/booking/${r.BookingId}/statement`);
-  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Could not download the final statement.");
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Couldn't download the final statement.");
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
   a.href = url; a.download = `Final-Statement-${r.BookingNo}.pdf`;
@@ -104,14 +104,14 @@ export async function downloadFinalStatement(r: { BookingId: number; BookingNo: 
 }
 export async function downloadInvoicePdf(inv: Pick<InvoiceRow, "BookingId" | "Id" | "InvoiceNo">) {
   const res = await fetchWithAuth(`${BKG_API}/${inv.BookingId}/invoices/${inv.Id}/pdf`);
-  if (!res.ok) throw new Error("Could not download the invoice PDF.");
+  if (!res.ok) throw await failure(res, "Couldn't download the invoice PDF.");
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
   a.href = url; a.download = `${inv.InvoiceNo}.pdf`;
   a.click();
   URL.revokeObjectURL(url);
 }
-export const fetchBookingBilling = (id: string): Promise<BookingBilling> => getJson(`${API}/booking/${encodeURIComponent(id)}`, "Could not load the booking");
+export const fetchBookingBilling = (id: string): Promise<BookingBilling> => getJson(`${API}/booking/${encodeURIComponent(id)}`, "Couldn't load the booking");
 
 export async function fetchInvoice(id: string): Promise<InvoiceRow> {
   const res = await fetchWithAuth(`${API}/${encodeURIComponent(id)}`);
@@ -131,7 +131,7 @@ export async function fetchBookingsForPicker(f: { search: string; companyId: str
 export async function fetchBookingDetail(id: number): Promise<any> {
   const res = await fetchWithAuth(`${BKG_API}/${id}`);
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error || "Could not load the booking.");
+  if (!res.ok) throw new Error(data?.error || "Couldn't load the booking.");
   return data;
 }
 export async function fetchOnAccount(id: number): Promise<any | null> {

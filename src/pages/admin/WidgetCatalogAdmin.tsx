@@ -10,7 +10,7 @@
 
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -71,7 +71,7 @@ const BLANK: Omit<CatalogWidget, "isActive" | "createdAt" | "updatedAt"> = {
 // ── API helpers ───────────────────────────────────────────────────────────────
 async function fetchCatalog(): Promise<CatalogWidget[]> {
   const res = await fetchWithAuth("/api/widget-catalog");
-  if (!res.ok) throw new Error("Couldn't load the widget catalog.");
+  if (!res.ok) throw await failure(res, "Couldn't load the widget catalog.");
   return res.json().catch(() => ({}));
 }
 

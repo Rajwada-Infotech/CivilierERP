@@ -5,11 +5,17 @@
 const WORDS = {
   po: "Purchase Order", grn: "GRN", mr: "Material Request", uom: "Unit", gst: "GST", gstin: "GSTIN", pan: "PAN",
   tds: "TDS", hsn: "HSN", sac: "SAC", ifsc: "IFSC", qty: "Quantity", amt: "Amount", no: "No.", doc: "Document",
-  fin: "Financial", crm: "CRM", emi: "EMI", noc: "NOC", rera: "RERA", url: "URL", dob: "Date of Birth",
+  fin: "Financial", crm: "CRM", cert: "Certificate", qty2: "Quantity", emi: "EMI", noc: "NOC", rera: "RERA", url: "URL", dob: "Date of Birth",
 };
 const IDS_PICKED = /Id$|ID$/; // a field ending in Id is chosen from a list, so the person "selects" it
+// "Select a supplier.", "Select an item." — the article follows the sound; acronyms (GRN, PO) keep their capitals.
+const selectText = (label) => {
+  const words = label.split(" ").map((w) => (/^[A-Z0-9.]{2,}$/.test(w) ? w : w.toLowerCase())).join(" ");
+  return `Select ${/^[aeiou]/i.test(words) && !/^(u[a-z]|eu)/i.test(words) ? "an" : "a"} ${words}`;
+};
 const labelOf = (key) => {
-  const raw = String(key);
+  // a one-letter module prefix (ECompanyId, EDocDate in expense booking) is not part of the field's name
+  const raw = String(key).replace(/^[A-Z](?=[A-Z][a-z])/, "");
   const base = raw.replace(IDS_PICKED, "") || raw;
   return base
     .replace(/_/g, " ")
@@ -48,7 +54,7 @@ const sentenceFor = (issue) => {
   switch (issue.code) {
     case "invalid_type":
       s = missing
-        ? (picked ? `Select a ${label}` : `${label} is required`)
+        ? (picked ? selectText(label) : `${label} is required`)
         : issue.expected === "number" ? `${label} must be a number`
         : issue.expected === "array" ? `${label} must be a list`
         : issue.expected === "boolean" ? `${label} must be Yes or No`
@@ -57,7 +63,7 @@ const sentenceFor = (issue) => {
     case "too_small":
       if (issue.origin === "array") s = issue.minimum <= 1 ? `Add at least one ${label.replace(/s$/, "")}` : `Add at least ${issue.minimum} ${label}`;
       else if (issue.origin === "string") s = issue.minimum <= 1 ? `${label} is required` : `${label} must be at least ${issue.minimum} characters`;
-      else if (picked && Number(issue.minimum) === 0) s = `Select a ${label}`;
+      else if (picked && Number(issue.minimum) === 0) s = selectText(label);
       else s = Number(issue.minimum) === 0 && !issue.inclusive ? `${label} must be more than 0` : `${label} must be at least ${issue.minimum}`;
       break;
     case "too_big":
@@ -198,9 +204,52 @@ const sayFailure = (w) => {
   const verbText = { load: "load", open: "open", save: "save", delete: "delete" }[w.verb] || w.verb;
   return `Couldn't ${verbText} ${w.the} — the server hit a problem. ${step}; if it keeps happening, tell your admin.`;
 };
+// Terse refusals written for developers ("Invalid id", "Not found", "projectId is required", "Forbidden") are
+// rephrased the same way; a refusal that already explains itself is left exactly as written.
+const named = (raw) => labelOf(String(raw).replace(/\s+/g, "")).replace(/\bID\b/g, "").trim();
+const sayRefusal = (status, said, w) => {
+  const s = said.trim().replace(/\.$/, "");
+  if (status === 401 && /^(user context missing|unauthori[sz]ed|no token|invalid token|token expired)$/i.test(s))
+    return "Your session has ended. Sign in again to continue.";
+  if (status === 403 && /^(forbidden|access denied|not allowed|permission denied)$/i.test(s))
+    return `You don't have permission to ${w.verb} ${w.the}. Ask your admin for access if you need it.`;
+  let m;
+  if ((m = s.match(/^invalid ([a-z]+)?\s?_?id$/i)))
+    return `This link points to a ${m[1] ? named(m[1]).toLowerCase() : w.thing} that doesn't exist. Go back to the list and open it again.`;
+  if (/^not found$/i.test(s)) return `This ${w.thing} no longer exists — it may have been deleted. Refresh the list.`;
+  if ((m = s.match(/^([A-Za-z][A-Za-z /-]{0,40}) not found$/)))
+    return `This ${m[1].split(" ").map((w) => (/^[A-Z0-9]{2,}$/.test(w) ? w : w.toLowerCase())).join(" ")} no longer exists — it may have been deleted. Refresh the list.`;
+  if ((m = s.match(/^([a-zA-Z]+(?:Id|ID))s? (?:is|are) required$/)))
+    return `${selectText(named(m[1]))}.`;
+  // "BankName is required", "ActualHandoverDate is required to complete a handover" → "Enter the bank name.",
+  // "Pick the actual handover date to complete a handover."
+  if ((m = s.match(/^((?:[a-z]+|[A-Z][a-z]+)(?:[A-Z][a-z0-9]*)+) (?:is|are) required( to .+)?$/))) {
+    const label = named(m[1]).split(" ").map((x) => (/^[A-Z0-9.]{2,}$/.test(x) ? x : x.toLowerCase())).join(" ");
+    return `${/date$/i.test(m[1]) ? "Pick" : "Enter"} the ${label}${m[2] || ""}.`;
+  }
+  if (/^no file (uploaded|provided|attached)$/i.test(s)) return "Choose a file to upload.";
+  if (/^(invalid request|bad request|invalid input|invalid payload|invalid data)$/i.test(s) || /\bmust be (a )?booleans?$/i.test(s))
+    return `This request to ${w.verb} ${w.the} was incomplete. Refresh the page and try again.`;
+  // a workflow step asked of a record at the wrong stage: say its stage and what to do
+  if ((m = s.match(/^Cannot [a-z -]+? (?:from|in) status '?([A-Za-z ]+?)'?$/i)) || (m = s.match(/^Cannot [a-z -]+? a [a-z ]+ in status '?([A-Za-z ]+?)'?$/i)))
+    return `This ${w.thing}'s status is ${m[1].trim()}, so this step isn't available now. Refresh to see where it stands.`;
+  if ((m = s.match(/^Already (approved|completed|confirmed|submitted|sent|paid|cancelled|closed|registered|executed)$/i)))
+    return `This ${w.thing} is already ${m[1].toLowerCase()}. Refresh to see its latest state.`;
+  if (/^admin access required$/i.test(s)) return "Only an admin can do this. Ask your admin if it needs doing.";
+  // a message that opens with a code name ("ComputedAmount must be greater than 0") gets the field's own name
+  if ((m = s.match(/^((?:[a-z]+|[A-Z][a-z]+)(?:[A-Z][a-z0-9]*)+)\b(.*)$/)) && !/\s/.test(m[1]))
+    return `${named(m[1])}${m[2]}${/[.!?]$/.test(m[2]) ? "" : "."}`;
+  return null;
+};
+
 const plainServerErrors = (req, res, next) => {
   const json = res.json.bind(res);
   res.json = (body) => {
+    if (res.statusCode >= 400 && res.statusCode < 500 && body && typeof body === "object" && !Array.isArray(body)) {
+      const key = typeof body.error === "string" ? "error" : typeof body.message === "string" ? "message" : null;
+      const text = key ? sayRefusal(res.statusCode, body[key], situationOf(req)) : null;
+      if (text) body = { ...body, [key]: text };
+    }
     if (res.statusCode >= 500 && body && typeof body === "object" && !Array.isArray(body)) {
       const key = typeof body.error === "string" ? "error" : typeof body.message === "string" ? "message" : null;
       const said = key ? body[key].trim() : "";

@@ -14,7 +14,7 @@ import {
   type FieldDef,
 } from "@/components/MasterPage";
 import { exportToCsv, parseCsv, type ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,7 @@ const STATUSES = ["Active", "Hold", "Cancel", "Closed"];
 
 async function fetchAssigneeOptions(): Promise<{ value: string; label: string }[]> {
   const res = await fetchWithAuth(`${API}/assignable-users`);
-  if (!res.ok) throw new Error("Couldn't load the users.");
+  if (!res.ok) throw await failure(res, "Couldn't load the users.");
   const data: { id: number; name: string }[] = await res.json().catch(() => ([]));
   return data.map((u) => ({ value: String(u.id), label: u.name }));
 }
@@ -46,7 +46,7 @@ async function fetchAssigneeOptions(): Promise<{ value: string; label: string }[
 // real, de-duplicated master record.
 async function fetchDepartmentOptions(): Promise<{ value: string; label: string }[]> {
   const res = await fetchWithAuth("/api/department-master");
-  if (!res.ok) throw new Error("Couldn't load the departments.");
+  if (!res.ok) throw await failure(res, "Couldn't load the departments.");
   const data: { Id: number; DepartmentName: string; IsActive: boolean }[] = await res.json().catch(() => ([]));
   return data.filter((d) => d.IsActive).map((d) => ({ value: d.DepartmentName, label: d.DepartmentName }));
 }
@@ -206,7 +206,7 @@ function toDatetimeLocalValue(iso: string | null | undefined): string {
 
 async function fetchTasks(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Couldn't load the tasks.");
+  if (!res.ok) throw await failure(res, "Couldn't load the tasks.");
   return res.json().catch(() => ({}));
 }
 
@@ -248,14 +248,14 @@ function toTreeOrder(rows: RecordWithId[], expandedIds: Set<string>): RecordWith
 
 async function fetchCompanyOptions(): Promise<{ value: string; label: string }[]> {
   const res = await fetchWithAuth("/api/company-master");
-  if (!res.ok) throw new Error("Couldn't load the companies.");
+  if (!res.ok) throw await failure(res, "Couldn't load the companies.");
   const data: { Id: number; Name: string }[] = await res.json().catch(() => ({}));
   return data.map((c) => ({ value: String(c.Id), label: c.Name }));
 }
 
 async function fetchFinYearOptions(): Promise<{ value: string; label: string }[]> {
   const res = await fetchWithAuth("/api/fin-year");
-  if (!res.ok) throw new Error("Couldn't load the financial years.");
+  if (!res.ok) throw await failure(res, "Couldn't load the financial years.");
   const data: { FId: number; FName: string }[] = await res.json().catch(() => ({}));
   return data.map((f) => ({ value: String(f.FId), label: f.FName }));
 }
@@ -264,7 +264,7 @@ async function fetchFinYearOptions(): Promise<{ value: string; label: string }[]
 // every module's document numbering is built on.
 async function fetchEntryTypeOptions(): Promise<{ value: string; label: string }[]> {
   const res = await fetchWithAuth("/api/document-type/entrytypes");
-  if (!res.ok) throw new Error("Couldn't load the entry types.");
+  if (!res.ok) throw await failure(res, "Couldn't load the entry types.");
   const data: { EntryTypeId: string; EntryType: string }[] = await res.json().catch(() => ([]));
   return data.map((e) => ({ value: e.EntryTypeId, label: e.EntryType }));
 }
@@ -283,7 +283,7 @@ interface AnyModuleDocType {
 // used for Company -> Project elsewhere on this page.
 async function fetchAllDocTypes(): Promise<AnyModuleDocType[]> {
   const res = await fetchWithAuth("/api/document-type");
-  if (!res.ok) throw new Error("Couldn't load the document types.");
+  if (!res.ok) throw await failure(res, "Couldn't load the document types.");
   return res.json().catch(() => ([]));
 }
 
@@ -841,7 +841,7 @@ const TaskMaster: React.FC = () => {
     queryKey: ["task-master-projects"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/project-master");
-      if (!res.ok) throw new Error("Couldn't load the projects.");
+      if (!res.ok) throw await failure(res, "Couldn't load the projects.");
       return res.json().catch(() => ({}));
     },
     staleTime: 5 * 60 * 1000,
@@ -851,7 +851,7 @@ const TaskMaster: React.FC = () => {
     queryKey: ["task-master-doctypes"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/document-type?module=TASK");
-      if (!res.ok) throw new Error("Couldn't load the task document types.");
+      if (!res.ok) throw await failure(res, "Couldn't load the task document types.");
       const data = await res.json().catch(() => ({}));
       return Array.isArray(data)
         ? data.map((d: any) => ({
@@ -1011,7 +1011,7 @@ const TaskMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the task.");
-      toast.success("Task added!");
+      toast.success("Task added");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, {
@@ -1020,12 +1020,12 @@ const TaskMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the task.");
-      toast.success("Task updated!");
+      toast.success("Task updated");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the task.");
-      toast.success("Task deleted!");
+      toast.success("Task deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["task-master"] });
   };
@@ -1037,7 +1037,7 @@ const TaskMaster: React.FC = () => {
       body: JSON.stringify({ Status: status, CancelReasonId: cancelReasonId }),
     });
     if (!res.ok) {
-      toast.error((await res.json().catch(() => ({}))).error || "Couldn't update the status.");
+      toast.error((await res.json().catch(() => ({}))).error || "Couldn't change the task's status.");
       return;
     }
     toast.success(status === "Cancel" ? "Task cancelled" : `Task marked ${status}`);
@@ -1091,7 +1091,7 @@ const TaskMaster: React.FC = () => {
         }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't add the subtask.");
-      toast.success("Subtask added!");
+      toast.success("Subtask added");
       setSubtaskParent(null);
       await queryClient.invalidateQueries({ queryKey: ["task-master"] });
     } catch (err: any) {

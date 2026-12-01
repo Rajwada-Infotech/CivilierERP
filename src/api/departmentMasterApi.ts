@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 export interface DepartmentOption {
   Id: number;
@@ -8,6 +8,6 @@ export interface DepartmentOption {
 
 export const getDepartmentOptions = async (): Promise<DepartmentOption[]> => {
   const res = await fetchWithAuth("/api/department-master");
-  if (!res.ok) throw new Error("Couldn't load the departments.");
+  if (!res.ok) throw await failure(res, "Couldn't load the departments.");
   return res.json().catch(() => ([]));
 };

@@ -2133,7 +2133,7 @@ async function createExpenseBookingInternal(pool, payload, userEmail, userId) {
 
       if (!reserved) {
         const err = new Error(
-          "Could not reserve a document number after multiple attempts.",
+          "Couldn't reserve a document number after multiple attempts.",
         );
         err.status = 500;
         throw err;
@@ -2775,7 +2775,7 @@ router.post("/", requirePageRight("expense-booking", "create"), validateBody(exp
       if (!reserved) {
         await transaction.rollback();
         return res.status(500).json({
-          error: "Could not reserve a document number after multiple attempts.",
+          error: "Couldn't reserve a document number after multiple attempts.",
         });
       }
     }
@@ -3452,7 +3452,7 @@ router.put(
               }
             } catch (docErr) {
               console.warn(
-                "Could not auto-assign doc number to lump-sum booking:",
+                "Couldn't auto-assign doc number to lump-sum booking:",
                 docErr.message,
               );
             }
@@ -4654,7 +4654,7 @@ router.post("/:id/post-to-gl", async (req, res) => {
         }
       }
     }
-    if (!supplierId) return res.status(422).json({ error: "Could not resolve this invoice's supplier account." });
+    if (!supplierId) return res.status(422).json({ error: "Couldn't resolve this invoice's supplier account." });
     if (isGrnLinked && !pgrnId) return res.status(422).json({ error: "Provision for Pending GRN system ledger not configured." });
     if (isGrnLinked && taxAmount > 0 && !gstCreditId) return res.status(422).json({ error: "GST Credit Available system ledger not configured." });
     if (!isGrnLinked && taxAmount > 0.5 && !gstCreditId) return res.status(422).json({ error: "GST Credit Available system ledger not configured." });

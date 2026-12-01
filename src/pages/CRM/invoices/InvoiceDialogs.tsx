@@ -165,7 +165,7 @@ export function VoidInvoiceDialog({
       toast.success(`${invoice.InvoiceNo} voided`);
       onVoided();
     } catch {
-      toast.error("Network error — could not void invoice");
+      toast.error("Can't reach the server, so the invoice was not voided. Check your connection and try again.");
     } finally {
       setBusy(false);
     }

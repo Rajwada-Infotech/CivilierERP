@@ -146,7 +146,7 @@ const PortalPayments: React.FC = () => {
       const url = URL.createObjectURL(blob);
       window.open(url, "_blank");
     } catch (err) {
-      console.error("Could not download receipt:", err);
+      console.error("Couldn't download receipt:", err);
     } finally {
       setDownloadingReceiptId(null);
     }

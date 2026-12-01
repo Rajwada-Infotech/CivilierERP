@@ -82,11 +82,11 @@ const GraceTimeMaster: React.FC = () => {
     try {
       if (event.action === "add") {
         await addGraceTime(toPayload(event.record) as any);
-        toast.success("Grace time added!");
+        toast.success("Grace time added");
       }
       if (event.action === "update") {
         await updateGraceTime(Number(event.id), toPayload(event.record) as any);
-        toast.success("Grace time updated!");
+        toast.success("Grace time updated");
       }
       if (event.action === "delete") {
         const res = await deleteGraceTime(Number(event.id));

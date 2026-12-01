@@ -454,7 +454,7 @@ const ActivityMaster: React.FC = () => {
     if (event.action === "add") {
       const payload = toPayload(event.record, groupOptions);
       const res = await addActivity(payload);
-      toast.success("Activity saved!");
+      toast.success("Activity saved");
       await refetch();
       // Items can only be linked to an Activity (not a Group) — open its
       // detail drawer immediately so the "Add Item" button is right there,
@@ -467,12 +467,12 @@ const ActivityMaster: React.FC = () => {
     }
     if (event.action === "update") {
       await updateActivity(event.id, toPayload(event.record, groupOptions));
-      toast.success("Activity updated!");
+      toast.success("Activity updated");
       await refetch();
     }
     if (event.action === "delete") {
       await deleteActivity(event.id);
-      toast.success("Activity deleted!");
+      toast.success("Activity deleted");
       await refetch();
     }
   };

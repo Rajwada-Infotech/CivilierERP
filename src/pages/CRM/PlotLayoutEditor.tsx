@@ -5,7 +5,7 @@ import { Minus, Move, Network, Plus, RotateCcw, Save, Sparkles, Trash2 } from "l
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { SheetMark } from "@/components/sheet/Sheet";
 import { useSheetAsk } from "@/components/sheet/SheetAsk";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { naturalCompare } from "@/lib/utils";
 
 const PLOT_API = "/api/plot-master";
@@ -40,7 +40,7 @@ const KEY = "font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1e
 
 async function fetchLayout(blockId: number): Promise<LayoutResponse> {
   const response = await fetchWithAuth(`${PLOT_API}/layout/${blockId}`);
-  if (!response.ok) throw new Error("Could not load the block layout");
+  if (!response.ok) throw await failure(response, "Couldn't load the block layout");
   return response.json();
 }
 
@@ -162,7 +162,7 @@ export function PlotLayoutEditor({ open, onOpenChange, blockId, title, plots, in
   const autoArrange = () => {
     const width = Math.max(1, cols);
     const needed = Math.ceil(sorted.length / width);
-    if (needed > MAX_GRID) { toast.error("Too many plots for this many columns - add columns first"); return; }
+    if (needed > MAX_GRID) { toast.warning("Too many plots for this many columns - add columns first"); return; }
     const next: Record<number, Cell> = {};
     sorted.forEach((plot, i) => { next[plot.Id] = { r: Math.floor(i / width), c: i % width }; });
     setPos(next); setRows(Math.max(1, needed)); setPicked(null); touch();
@@ -193,7 +193,7 @@ export function PlotLayoutEditor({ open, onOpenChange, blockId, title, plots, in
 
   const onChipClick = (plot: LayoutPlot) => {
     if (mode === "arrange") { setPicked((current) => (current === plot.Id ? null : plot.Id)); return; }
-    if (plot.ConvertedUnitId) { toast.error("Converted plots cannot have neighbours"); return; }
+    if (plot.ConvertedUnitId) { toast.warning("Converted plots cannot have neighbours"); return; }
     if (focusId == null) setFocusId(plot.Id);
     else if (focusId !== plot.Id) toggleLink(focusId, plot.Id);
   };
@@ -220,7 +220,7 @@ export function PlotLayoutEditor({ open, onOpenChange, blockId, title, plots, in
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || "Could not save the layout");
+      if (!response.ok) throw new Error(result.error || "Couldn't save the layout");
       toast.success("Layout saved");
       setDirty(false);
       onSaved();

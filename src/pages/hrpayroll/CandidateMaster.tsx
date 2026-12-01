@@ -374,11 +374,11 @@ const CandidateMaster: React.FC = () => {
     try {
       if (event.action === "add") {
         await addCandidate(toPayload(event.record));
-        toast.success("Candidate added!");
+        toast.success("Candidate added");
       }
       if (event.action === "update") {
         await updateCandidate(Number(event.id), toPayload(event.record));
-        toast.success("Candidate updated!");
+        toast.success("Candidate updated");
       }
       if (event.action === "delete") {
         const res = await deleteCandidate(Number(event.id));

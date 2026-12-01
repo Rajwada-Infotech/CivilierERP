@@ -94,11 +94,11 @@ const DesignationMaster: React.FC = () => {
     try {
       if (event.action === "add") {
         await addDesignation(toPayload(event.record));
-        toast.success("Designation added!");
+        toast.success("Designation added");
       }
       if (event.action === "update") {
         await updateDesignation(Number(event.id), toPayload(event.record));
-        toast.success("Designation updated!");
+        toast.success("Designation updated");
       }
       if (event.action === "delete") {
         const res = await deleteDesignation(Number(event.id));

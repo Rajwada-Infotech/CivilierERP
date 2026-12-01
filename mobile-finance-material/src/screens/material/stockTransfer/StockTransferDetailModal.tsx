@@ -35,7 +35,7 @@ export function StockTransferDetailModal({ recordId, onClose }: { recordId: numb
       title={transfer?.DocNo || "Stock transfer"}
       subtitle={transfer ? [fmtDate(transfer.TransferDate), transfer.CreatedBy ? transfer.CreatedBy.split("@")[0] : null].filter(Boolean).join(" · ") : undefined}
       loading={isLoading || !transfer}
-      error={isError ? (error as Error)?.message || "Could not load this transfer." : null}
+      error={isError ? (error as Error)?.message || "Couldn't load this transfer." : null}
       onRetry={() => refetch()}
     >
       {transfer && (

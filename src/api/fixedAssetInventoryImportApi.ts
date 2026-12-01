@@ -79,6 +79,6 @@ export const deleteInventoryImport = async (id: number): Promise<void> => {
 /** What reversing an import would remove, or why it can't be reversed (same plan as the asset register's Delete & Reverse). */
 export const getInventoryImportReversalPlan = async (id: number): Promise<ReversalPlan> => {
   const res = await fetchWithAuth(`${BASE}/${id}/can-reverse`);
-  if (!res.ok) await handleError(res, "Could not check whether this import can be reversed");
+  if (!res.ok) await handleError(res, "Couldn't check whether this import can be reversed");
   return res.json();
 };

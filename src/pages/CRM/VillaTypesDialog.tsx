@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useSheetAsk } from "@/components/sheet/SheetAsk";
 import { SheetMark } from "@/components/sheet/Sheet";
 import { RULE, RULE_SOFT, LBL, KEY_INK, KEY_LINE, INP } from "./customers/config";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import type { LayoutType } from "@/api/unitBhkConfigApi";
 import { VillaRoomPlanEditor } from "./VillaRoomPlanEditor";
 
@@ -24,7 +24,7 @@ export type VillaType = {
 
 export async function fetchVillaTypes(projectId: number | string, all = false): Promise<VillaType[]> {
   const response = await fetchWithAuth(`${VILLA_TYPE_API}?projectId=${projectId}${all ? "&all=1" : ""}`);
-  if (!response.ok) throw new Error("Could not load villa types");
+  if (!response.ok) throw await failure(response, "Couldn't load villa types");
   return response.json();
 }
 
@@ -117,7 +117,7 @@ export function VillaTypesDialog({
         }
       );
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "Could not save the villa type");
+      if (!response.ok) throw new Error(body.error || "Couldn't save the villa type");
       toast.success(editing ? "Villa type updated" : "Villa type added");
       setDraft({}); refresh();
     } catch (e: any) { toast.error(e.message); } finally { setSaving(false); }
@@ -128,7 +128,7 @@ export function VillaTypesDialog({
       try {
         const response = await fetchWithAuth(`${VILLA_TYPE_API}/${type.Id}`, { method: "DELETE" });
         const body = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(body.error || "Could not remove the villa type");
+        if (!response.ok) throw new Error(body.error || "Couldn't remove the villa type");
         toast.success("Villa type removed"); refresh();
       } catch (e: any) { toast.error(e.message); }
     });
@@ -141,7 +141,7 @@ export function VillaTypesDialog({
         body: JSON.stringify({ ...type, IsActive: true }),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "Could not restore the villa type");
+      if (!response.ok) throw new Error(body.error || "Couldn't restore the villa type");
       toast.success(`Villa type ${type.Code} restored`); refresh();
     } catch (e: any) { toast.error(e.message); }
   };
@@ -153,7 +153,7 @@ export function VillaTypesDialog({
         body: JSON.stringify({ PlotIds: selectedPlotIds, VillaTypeId: assignTo ? Number(assignTo) : null }),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "Could not set the villa type");
+      if (!response.ok) throw new Error(body.error || "Couldn't set the villa type");
       toast.success(
         assignTo
           ? `Villa type planned on ${body.updated} plot(s)`

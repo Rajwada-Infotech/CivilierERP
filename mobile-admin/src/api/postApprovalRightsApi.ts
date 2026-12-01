@@ -28,7 +28,7 @@ export const fetchPageDefinitions = async (): Promise<PageDef[]> => {
 
 export const getUsersForRights = async (): Promise<{ id: number; name: string; role: string }[]> => {
   const res = await fetchWithAuth("/api/user-rights/users");
-  if (!res.ok) throw new Error("Couldn't load the users for rights.");
+  if (!res.ok) throw new Error("Couldn't load the users for the rights screen.");
   return res.json().catch(() => []);
 };
 

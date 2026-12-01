@@ -10,7 +10,7 @@ import {
   type RecordWithId,
   type FieldDef,
 } from "@/components/MasterPage";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const API = "/api/project-type-master";
 
@@ -83,7 +83,7 @@ const behaviour = (r: any) =>
 
 async function fetchProjectTypes(): Promise<RecordWithId[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Couldn't load the project types.");
+  if (!res.ok) throw await failure(res, "Couldn't load the project types.");
   const data = await res.json().catch(() => []);
   return (Array.isArray(data) ? data : []).map((r: any) => ({
     ...r,
@@ -148,7 +148,7 @@ const ProjectTypeMaster: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["project-type-master"] });
       queryClient.invalidateQueries({ queryKey: ["project-master"] });
     } catch (err: any) {
-      toast.error(err.message || "Couldn't finish this. Please try again.");
+      toast.error(err.message || "Couldn't save the project type.");
     }
   };
 

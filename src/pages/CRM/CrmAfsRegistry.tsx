@@ -111,12 +111,12 @@ async function fetchAll(cpb?: AfsRegistryCpb): Promise<any[]> {
   if (cpb?.blockId) params.set("blockId", cpb.blockId);
   const qs = params.toString();
   const r = await fetchWithAuth(`${API}${qs ? `?${qs}` : ""}`);
-  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Could not load the registry.");
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Couldn't load the registry.");
   return r.json();
 }
 async function fetchEligibleBookings(): Promise<any[]> {
   const r = await fetchWithAuth(`${API}/eligible-bookings`);
-  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Could not load eligible bookings");
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "Couldn't load eligible bookings");
   return r.json();
 }
 
@@ -274,7 +274,7 @@ const CrmAfsRegistry: React.FC<{ embeddedBookingId?: number; onChanged?: () => v
   };
 
   const handleSchedule = async () => {
-    if (scheduleId == null || !scheduledDate) { toast.warning("Date is required"); return; }
+    if (scheduleId == null || !scheduledDate) { toast.warning("Pick the registry date."); return; }
     setSaving(true);
     try {
       const res = await fetchWithAuth(`${API}/${scheduleId}/schedule`, {
@@ -283,7 +283,7 @@ const CrmAfsRegistry: React.FC<{ embeddedBookingId?: number; onChanged?: () => v
         body: JSON.stringify({ ScheduledDate: scheduledDate }),
       });
       if (!res.ok) throw new Error((await res.json()).error);
-      toast.success("Scheduled");
+      toast.success(`Registry scheduled for ${new Date(scheduledDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`);
       setScheduleId(null);
       setScheduledDate("");
       qc.invalidateQueries({ queryKey: ["crm-afs-registry"] });

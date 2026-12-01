@@ -375,7 +375,7 @@ router.post("/import/preview", requirePageRight("crm-customers", "create"), asyn
   } catch (e) {
     if (e.status) return res.status(e.status).json({ error: e.message });
     console.error("[crm-customers] POST /import/preview:", e.message);
-    res.status(500).json({ error: "Could not check the file" });
+    res.status(500).json({ error: "Couldn't check the file" });
   }
 });
 

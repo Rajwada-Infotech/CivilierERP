@@ -483,7 +483,7 @@ const Payment: React.FC = () => {
       await downloadPaymentPdf(rec, companyDetail, chain);
       toast.success("PDF downloaded", { id: toastId });
     } catch {
-      toast.error("Could not generate PDF", { id: toastId });
+      toast.error("Couldn't generate PDF", { id: toastId });
     }
   };
   const [loadingExpense, setLoadingExpense] = useState(false);
@@ -1598,7 +1598,7 @@ const Payment: React.FC = () => {
           setFormLiveRemaining(amountOverride);
         }
       } catch {
-        toast.error("Could not load expense booking details.");
+        toast.error("Couldn't load expense booking details.");
       } finally {
         setLoadingExpense(false);
       }
@@ -2088,7 +2088,7 @@ const Payment: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["payment-payable-jv-lines"] });
       cancelForm();
     } catch (err: any) {
-      toast.error("Save failed: " + err.message);
+      toast.error("Couldn't save the payment. " + err.message);
     } finally {
       setSaving(false);
     }
@@ -2105,7 +2105,7 @@ const Payment: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["payment-payable-jv-lines"] });
       setDeleteId(null);
     } catch (err: any) {
-      toast.error("Delete failed: " + err.message);
+      toast.error("Couldn't delete the payment. " + err.message);
     }
   };
 
@@ -4479,7 +4479,7 @@ const Payment: React.FC = () => {
                     ? "Too many requests just now - the server asks for a short pause. Try again in a few seconds."
                     : /log ?in|session|token|unauthori[sz]ed|401/i.test(loadError?.message ?? "")
                       ? "Your session has ended. Please log in again."
-                      : `Could not load payments${loadError?.message ? `: ${loadError.message}` : "."}`}
+                      : `Couldn't load payments${loadError?.message ? `: ${loadError.message}` : "."}`}
                 </p>
                 <button
                   type="button"

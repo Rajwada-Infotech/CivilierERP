@@ -217,7 +217,7 @@ export function MaterialIssueFormModal({
       queryClient.invalidateQueries({ queryKey: ["material-issues-mobile"], exact: false });
       onClose();
     } catch (err: any) {
-      Alert.alert("Couldn't save.", err.message ?? "Please try again in a moment.");
+      Alert.alert("Couldn't save the material issue.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

@@ -116,7 +116,7 @@ async function fetchTicketsList(
   if (filters.blockId) params.set("blockId", filters.blockId);
   const r = await fetchWithAuth(`${API}?${params}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || `Could not load the tickets (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load the tickets (${r.status}).`);
   return { rows: data.rows || [], total: data.total || 0, statusCounts: data.statusCounts || {} };
 }
 
@@ -627,7 +627,7 @@ const CrmServiceTickets: React.FC = () => {
           rowKey={(t) => t.Id}
           loading={isLoading}
           fetching={isFetching}
-          error={isError ? (error as Error)?.message || "Could not load tickets" : null}
+          error={isError ? (error as Error)?.message || "Couldn't load tickets" : null}
           onRetry={() => refetch()}
           sort={sort}
           onSort={toggleSort}

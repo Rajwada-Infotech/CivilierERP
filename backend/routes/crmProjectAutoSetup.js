@@ -2602,7 +2602,7 @@ router.post("/villas/:unitId/add-missing-rooms", requirePageRight("crm-auto-proj
         : `${dryRun ? "Would add" : "Added"} ${r.added} room(s)${r.withoutSteps.length ? ` — ${r.withoutSteps.length} without DPR steps yet (no step list for their room type)` : ""}` });
   } catch (e) {
     try { await tx.rollback(); } catch (_) { /* rolled back */ }
-    res.status(e.status || 500).json({ error: e.status ? e.message : "Could not add the rooms" });
+    res.status(e.status || 500).json({ error: e.status ? e.message : "Couldn't add the rooms" });
   }
 });
 

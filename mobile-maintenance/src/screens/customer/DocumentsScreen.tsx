@@ -18,7 +18,7 @@ import { openDocument, type PickedFile } from "@/utils/documents";
 
 const docLabel = (d: { Label?: string | null; DocumentType: string }) => d.Label || d.DocumentType.replace(/([A-Z])/g, " $1").trim();
 const fmtBytes = (n: number | null) => (n == null ? "" : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
-const fail = (e: unknown) => toast.error(e instanceof Error ? e.message : "Couldn't finish this. Please try again.");
+const fail = (e: unknown) => toast.error(e instanceof Error ? e.message : "Couldn't open this document. Please try again.");
 
 /** Approve, or ask for a recheck with what needs correcting (agreement and sale deed). */
 function Respond({ which, onDone }: { which: "agreement" | "salesDeed"; onDone: () => void }) {

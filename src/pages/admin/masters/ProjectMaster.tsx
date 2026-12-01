@@ -40,7 +40,7 @@ import {
   deleteProject,
   deleteProjectCascade,
 } from "@/api/projectMasterApi";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { printMasterPreview } from "@/utils/masterPreviewPrint";
 import { useLookup } from "@/hooks/useLookup";
 import { usePageRights } from "@/hooks/usePageRights";
@@ -761,7 +761,7 @@ export default function ProjectMaster() {
     queryKey: ["enterprises-list"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/enterprises");
-      if (!res.ok) throw new Error("Couldn't load the enterprises.");
+      if (!res.ok) throw await failure(res, "Couldn't load the enterprises.");
       const data = await res.json().catch(() => ({}));
       return Array.isArray(data) ? data.filter((e: any) => !e.discontinue) : [];
     },
@@ -775,7 +775,7 @@ export default function ProjectMaster() {
     queryKey: ["project-type-master"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/project-master/types");
-      if (!res.ok) throw new Error("Couldn't load the project types.");
+      if (!res.ok) throw await failure(res, "Couldn't load the project types.");
       const data = await res.json().catch(() => []);
       return Array.isArray(data) ? data : [];
     },
@@ -786,7 +786,7 @@ export default function ProjectMaster() {
     queryKey: ["companies-list"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/company-master");
-      if (!res.ok) throw new Error("Couldn't load the companies.");
+      if (!res.ok) throw await failure(res, "Couldn't load the companies.");
       const data = await res.json().catch(() => ({}));
       return Array.isArray(data)
         ? data.filter((c: any) => c.IsActive !== 0)
@@ -809,7 +809,7 @@ export default function ProjectMaster() {
       const res = await fetchWithAuth(
         `/api/project-type-master/impact?projectId=${editId}&typeId=${form.projectTypeId}`,
       );
-      if (!res.ok) throw new Error("Couldn't check the project type.");
+      if (!res.ok) throw await failure(res, "Couldn't check the project type.");
       return res.json();
     },
     staleTime: 30 * 1000,
@@ -934,7 +934,7 @@ export default function ProjectMaster() {
   const deleteMutation = useMutation({
     mutationFn: deleteProject,
     onSuccess: () => {
-      toast.success("Project deleted successfully");
+      toast.success("Project deleted");
       invalidateProjectCompanyQueries(qc);
       setDeleteConfirm(null);
     },

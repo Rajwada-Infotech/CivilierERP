@@ -12,7 +12,7 @@ import {
   type FieldDef,
 } from "@/components/MasterPage";
 import type { ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const API = "/api/parking-slot-master";
 const DROPDOWN_API = "/api/business/dropdown";
@@ -163,7 +163,7 @@ const ParkingSlotMaster: React.FC = () => {
     queryKey: ["parking-slot-master-blocks"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/unit-master/blocks");
-      if (!res.ok) throw new Error("Couldn't load the blocks.");
+      if (!res.ok) throw await failure(res, "Couldn't load the blocks.");
       return res.json().catch(() => ({}));
     },
     staleTime: 5 * 60 * 1000,
@@ -179,7 +179,7 @@ const ParkingSlotMaster: React.FC = () => {
     queryKey: ["business-dropdown"],
     queryFn: async () => {
       const res = await fetchWithAuth(DROPDOWN_API);
-      if (!res.ok) throw new Error("Couldn't load the company/project dropdown.");
+      if (!res.ok) throw await failure(res, "Couldn't load the company/project dropdown.");
       return res.json().catch(() => ({ companies: [], projects: [] }));
     },
     staleTime: 5 * 60 * 1000,
@@ -241,7 +241,7 @@ const ParkingSlotMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't add parking slot.");
-      toast.success("Parking slot added!");
+      toast.success("Parking slot added");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, {
@@ -250,12 +250,12 @@ const ParkingSlotMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't update parking slot.");
-      toast.success("Parking slot updated!");
+      toast.success("Parking slot updated");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't delete parking slot.");
-      toast.success("Parking slot deleted!");
+      toast.success("Parking slot deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["parking-slot-master"] });
   };

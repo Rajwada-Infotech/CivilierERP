@@ -77,7 +77,7 @@ function ImportDialog({ finYears, onClose, onImported }: { finYears: FinYears; o
       // Masters are re-read at the moment of checking so the file is judged against current data.
       setResult(await parseWoWorkbook(f, await loadMasters(finYears)));
     } catch (e: any) {
-      setResult({ issues: [{ sheet: "File", row: 0, message: e?.message ?? "Could not read the file." }], plans: [] });
+      setResult({ issues: [{ sheet: "File", row: 0, message: e?.message ?? "Couldn't read the file." }], plans: [] });
     } finally {
       setChecking(false);
     }
@@ -231,7 +231,7 @@ export function WorkOrderImportButtons({ onImported }: { onImported: () => void 
     try {
       await downloadWoTemplate(await loadMasters(fy));
     } catch (e: any) {
-      toast.error(e?.message ?? "Could not create the template");
+      toast.error(e?.message ?? "Couldn't create the template");
     } finally {
       setBusy(false);
     }

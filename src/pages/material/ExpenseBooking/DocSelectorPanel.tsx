@@ -94,7 +94,7 @@ export function DocSelectorPanel({
       });
     } catch (err) {
       onTodSelected?.(null);
-      toast.error(err instanceof Error ? err.message : "Couldn't finish this. Please try again.");
+      toast.error(err instanceof Error ? err.message : "Couldn't get the next document number.");
     } finally {
       setTodFetching(false);
     }
@@ -718,7 +718,7 @@ export function DocSelectorPanel({
                     toast.error(
                       err instanceof Error
                         ? err.message
-                        : "Couldn't finish this. Please try again.",
+                        : "Couldn't read this GRN's items.",
                     );
                     /* ignore */
                   }
@@ -789,7 +789,7 @@ export function DocSelectorPanel({
                                   toast.error(
                                     err instanceof Error
                                       ? err.message
-                                      : "Couldn't finish this. Please try again.",
+                                      : "Couldn't read this GRN's GST details.",
                                   );
                                   return null;
                                 }

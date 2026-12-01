@@ -77,7 +77,7 @@ export default function CrmDemandDetailScreen() {
       setRaiseNotes("");
       void demandsQ.refetch();
     } catch (e: any) {
-      toast.error(e?.message || "Could not raise demand");
+      toast.error(e?.message || "Couldn't raise demand");
     } finally {
       setBusy(false);
     }
@@ -94,7 +94,7 @@ export default function CrmDemandDetailScreen() {
       setUndoSheet(false);
       void demandsQ.refetch();
     } catch (e: any) {
-      toast.error(e?.message || "Could not undo demand");
+      toast.error(e?.message || "Couldn't undo demand");
     } finally {
       setBusy(false);
     }

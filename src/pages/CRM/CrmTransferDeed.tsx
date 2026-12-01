@@ -76,7 +76,7 @@ export function TransferDeedDetail({ id, canEdit: canEditRight, initialTab }: { 
     queryKey: ["crm-transfer-deed", id],
     queryFn: async () => {
       const r = await fetchWithAuth(`${API}/${id}`);
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Could not load the deed");
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Couldn't load the deed");
       return r.json();
     },
   });
@@ -105,7 +105,7 @@ export function TransferDeedDetail({ id, canEdit: canEditRight, initialTab }: { 
     try {
       const r = await fetchWithAuth(`${API}/${id}/${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
       const out = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(out.error || "Could not do that");
+      if (!r.ok) throw new Error(out.error || "Couldn't complete this step.");
       toast.success(ok || "Done");
       apply(out);
       return true;
@@ -123,15 +123,15 @@ export function TransferDeedDetail({ id, canEdit: canEditRight, initialTab }: { 
       for (const [k, v] of Object.entries(p.fields)) if (v) fd.append(k, v);
       const r = await fetchWithAuth(`${API}/${id}/${p.url}`, { method: "POST", body: fd });
       const out = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(out.error || "Upload failed");
-      toast.success("Uploaded");
+      if (!r.ok) throw new Error(out.error || `Couldn't upload ${file.name}.`);
+      toast.success(`${file.name} uploaded`);
       apply(out);
     } catch (e: any) { toast.error(translateError(e.message)); }
     finally { setBusy(null); if (fileRef.current) fileRef.current.value = ""; pending.current = null; }
   };
   const view = async (url: string) => {
     const r = await fetchWithAuth(`${API}/${id}/${url}`);
-    if (!r.ok) { toast.error("Could not open the file"); return; }
+    if (!r.ok) { toast.error("Couldn't open the file"); return; }
     const u = URL.createObjectURL(await r.blob());
     window.open(u, "_blank", "noopener");
     setTimeout(() => URL.revokeObjectURL(u), 60_000);

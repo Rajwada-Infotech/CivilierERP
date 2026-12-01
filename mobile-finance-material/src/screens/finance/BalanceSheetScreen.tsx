@@ -285,7 +285,7 @@ export default function BalanceSheetScreen() {
           </Panel>
 
           {!validDate && <Notice tone="ink">Type the date as YYYY-MM-DD.</Notice>}
-          {isError && <Notice>{(error as Error)?.message || "Could not load the balance sheet."}</Notice>}
+          {isError && <Notice>{(error as Error)?.message || "Couldn't load the balance sheet."}</Notice>}
 
           {isLoading && validDate ? (
             <>

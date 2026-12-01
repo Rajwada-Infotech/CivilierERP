@@ -180,7 +180,7 @@ export function PaymentDetailModal({
         await Print.printAsync({ uri });
       }
     } catch (e: any) {
-      Alert.alert("Print failed", e?.message ?? "Could not generate the payment receipt.");
+      Alert.alert("Print failed", e?.message ?? "Couldn't generate the payment receipt.");
     }
   };
 

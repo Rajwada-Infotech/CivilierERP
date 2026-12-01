@@ -527,7 +527,7 @@ function OrdersSection({ orders, loading, initialOrderId }: {
       qc.invalidateQueries({ queryKey: ["supplier-order-detail", vars.id] });
       setMarkSuppliedOrderId(null);
     },
-    onError: (err: any) => toast.error(err.message ?? "Couldn't update."),
+    onError: (err: any) => toast.error(err.message ?? "Couldn't update the order acknowledgement."),
   });
 
   const chatOrder = orders.find((o) => o.PurchaseOrderID === chatOrderId) ?? null;
@@ -991,7 +991,7 @@ function PriceCatalogSection({ catalog, loading }: {
       qc.invalidateQueries({ queryKey: ["supplier-catalog"] });
       setEditingId(null);
     },
-    onError: (err: any) => toast.error(err.message ?? "Couldn't save."),
+    onError: (err: any) => toast.error(err.message ?? "Couldn't save your catalogue."),
   });
 
   const priced = catalog.filter((c) => c.Rate !== null).length;

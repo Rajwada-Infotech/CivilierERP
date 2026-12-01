@@ -352,7 +352,7 @@ export default function EmployeeMaster() {
       try {
         await addEmployee(toPayload(event.record));
       } catch (err: any) {
-        throw new Error("Save failed: " + (err?.message || "Unknown error"));
+        throw new Error(err?.message || "Couldn't save the employee. Please try again.");
       }
       toast.success("Employee added");
       await refresh();
@@ -361,7 +361,7 @@ export default function EmployeeMaster() {
       try {
         await updateEmployee(Number(event.id), toPayload(event.record));
       } catch (err: any) {
-        throw new Error("Update failed: " + (err?.message || "Unknown error"));
+        throw new Error(err?.message || "Couldn't update the employee. Please try again.");
       }
       toast.success("Employee updated");
       await refresh();
@@ -371,7 +371,7 @@ export default function EmployeeMaster() {
       try {
         res = await deleteEmployee(Number(event.id));
       } catch (err: any) {
-        throw new Error("Delete failed: " + (err?.message || "Unknown error"));
+        throw new Error(err?.message || "Couldn't delete the employee. Please try again.");
       }
       toast.success(res?.message || "Employee removed");
       await refresh();

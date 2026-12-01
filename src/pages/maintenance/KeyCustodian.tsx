@@ -203,7 +203,7 @@ function UnitDialog({ unitId, onClose }: { unitId: number; onClose: () => void }
       await queryClient.invalidateQueries({ queryKey: ["key-custodian-unit", unitId] });
       onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save");
+      toast.error(err instanceof Error ? err.message : "Couldn't save");
     } finally {
       setSaving(false);
     }

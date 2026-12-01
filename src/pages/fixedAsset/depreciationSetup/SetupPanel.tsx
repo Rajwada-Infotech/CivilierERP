@@ -138,7 +138,7 @@ export function DeleteSetupDialog({ setup, onClose }: { setup: DepreciationSetup
   const del = useMutation({
     mutationFn: () => deleteDepreciationSetup(setup.SetupId),
     onSuccess: () => {
-      toast.success("Deleted");
+      toast.success("Depreciation setup deleted");
       SETUP_REFRESH.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onClose();
     },

@@ -56,7 +56,7 @@ export default function WidgetRightsScreen() {
   };
 
   useEffect(() => {
-    fetchWidgetRightsUsers().then(setUsers).catch(() => Alert.alert("Could not load", "The users could not be loaded.")).finally(() => setUsersLoading(false));
+    fetchWidgetRightsUsers().then(setUsers).catch(() => Alert.alert("Couldn't load", "The users could not be loaded.")).finally(() => setUsersLoading(false));
   }, []);
   useEffect(() => {
     getRolesList().then(setRoles).catch(() => {}).finally(() => setRolesLoading(false));

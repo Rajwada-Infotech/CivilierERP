@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/project-master";
 
@@ -13,7 +13,7 @@ export interface ProjectMasterPayload {
 
 export const getProjects = async () => {
   const res = await fetchWithAuth(BASE);
-  if (!res.ok) throw new Error("Couldn't load the projects.");
+  if (!res.ok) throw await failure(res, "Couldn't load the projects.");
   return res.json().catch(() => ({}));
 };
 

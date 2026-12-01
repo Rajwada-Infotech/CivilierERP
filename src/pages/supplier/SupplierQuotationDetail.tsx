@@ -75,7 +75,7 @@ export default function SupplierQuotationDetail() {
         })),
       ),
     onSuccess: () => {
-      toast.success("Prices submitted successfully");
+      toast.success("Prices submitted");
       queryClient.invalidateQueries({ queryKey: ["supplier-quotation-detail", qtId] });
       queryClient.invalidateQueries({ queryKey: ["supplier-quotations"] });
       navigate(-1);

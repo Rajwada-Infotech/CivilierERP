@@ -119,7 +119,7 @@ const IncentiveMaster: React.FC = () => {
       }
       if (event.action === "update") {
         await updateIncentiveRecord(Number(event.id), toPayload(event.record));
-        toast.success("Incentive updated!");
+        toast.success("Incentive updated");
       }
       if (event.action === "delete") {
         const res = await deleteIncentiveRecord(Number(event.id));

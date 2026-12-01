@@ -7,7 +7,8 @@ vi.mock("sonner", () => ({ toast: { info: vi.fn(), error: vi.fn() } }));
 const capture = () => {
   let blob: Blob | null = null;
   vi.stubGlobal("URL", { createObjectURL: (b: Blob) => ((blob = b), "blob:x"), revokeObjectURL: () => {} });
-  const win = { focus: vi.fn(), print: vi.fn(), onload: null as null | (() => void) };
+  // The print window waits for its web fonts before printing, so the fake window carries a document with fonts.
+  const win = { focus: vi.fn(), print: vi.fn(), onload: null as null | (() => void), document: { fonts: { ready: Promise.resolve() } } };
   const open = vi.spyOn(window, "open").mockReturnValue(win as unknown as Window);
   return { html: async () => (blob ? await blob.text() : ""), open, win };
 };
@@ -34,7 +35,7 @@ describe("printList", () => {
     expect(html).toContain("WO/1");
     expect(html).toContain('<td style="text-align:right">1500</td>');
     c.win.onload?.();
-    expect(c.win.print).toHaveBeenCalled();
+    await vi.waitFor(() => expect(c.win.print).toHaveBeenCalled());
   });
 
   it("escapes what it prints", async () => {

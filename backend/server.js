@@ -732,6 +732,11 @@ async function createApp() {
     logger.info(`[OK] Routes loaded: ${routeResults.loaded.length}`);
   }
 
+  // An address no route answers: a sentence the screens can show, not Express's "Cannot GET …" HTML page.
+  app.use("/api", (req, res) => {
+    res.status(404).json({ error: "This page or record isn't available — it may have been moved or removed. Refresh the page and try again." });
+  });
+
   // ── Global error handler ──────────────────────────────────────────────────
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {

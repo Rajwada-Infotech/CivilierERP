@@ -811,7 +811,7 @@ const CrmApplication: React.FC = () => {
       const res = await fetchWithAuth(`${API}/${id}`);
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Could not load application");
+        throw new Error(data.error || "Couldn't load application");
       }
       const body = await res.json();
       const app = body.application;
@@ -963,7 +963,7 @@ const CrmApplication: React.FC = () => {
           body: JSON.stringify(step1Fields),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Could not save changes");
+        if (!res.ok) throw new Error(data.error || "Couldn't save changes");
         setUnitLocked(true);
         toast.success("Property selection updated");
         window.dispatchEvent(new CustomEvent("approval-action"));
@@ -982,7 +982,7 @@ const CrmApplication: React.FC = () => {
         body: JSON.stringify({ CustomerId: parseInt(form.CustomerId), ...step1Fields }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not create application");
+      if (!res.ok) throw new Error(data.error || "Couldn't create application");
       setApplicationId(data.id);
       setApplicationNo(data.ApplicationNo);
       setHasBooking(false);
@@ -1156,7 +1156,7 @@ const CrmApplication: React.FC = () => {
         body: JSON.stringify({ Remarks: cancelRemarks.trim() || null }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not cancel application");
+      if (!res.ok) throw new Error(data.error || "Couldn't cancel application");
       toast.success("Application cancelled — any unit/parking hold has been released");
       const cancelledId = cancellingApp.Id;
       setCancellingApp(null);
@@ -1180,7 +1180,7 @@ const CrmApplication: React.FC = () => {
       try {
         const res = await fetchWithAuth(`${API}/${a.Id}`, { method: "DELETE" });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Could not delete application");
+        if (!res.ok) throw new Error(data.error || "Couldn't delete application");
         toast.success(data.message || "Application deleted");
         qc.invalidateQueries({ queryKey: ["crm-apps"] });
         qc.invalidateQueries({ queryKey: ["unit-master"] });
@@ -1199,7 +1199,7 @@ const CrmApplication: React.FC = () => {
         method: "POST",
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not create booking");
+      if (!res.ok) throw new Error(data.error || "Couldn't create booking");
       toast.success(`Booking ${data.booking?.BookingNo || "created"} — payment milestones auto-generated`);
       qc.invalidateQueries({ queryKey: ["crm-apps"] });
       qc.invalidateQueries({ queryKey: ["unit-master"] });
@@ -1703,7 +1703,7 @@ const CrmApplication: React.FC = () => {
             </div>
           </div>
           <CrmGrid cols={COLS} prefs={prefs} onPrefs={setPrefs} rows={apps} rowKey={(a: any) => a.Id} noRowNumbers mobileCardRenderer={renderMobileApplicationCard}
-            loading={isLoading} fetching={isFetching} error={isError ? translateError((error as Error)?.message || "Could not load applications.") : null} onRetry={() => refetchApplications()}
+            loading={isLoading} fetching={isFetching} error={isError ? translateError((error as Error)?.message || "Couldn't load applications.") : null} onRetry={() => refetchApplications()}
             sort={sort} onSort={(k) => { setSort((s) => (s.key === k ? { key: k, dir: s.dir === "asc" ? "desc" : "asc" } : { key: k, dir: "asc" })); setPage(1); }}
             onRowClick={(a: any) => openApplication(a.Id)} activeKey={viewingAppId}
             empty={emptyQueueMessage}

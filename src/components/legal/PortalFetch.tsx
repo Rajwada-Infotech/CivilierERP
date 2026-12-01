@@ -55,7 +55,7 @@ export const PortalFetchButtons: React.FC<{ values: PortalValues; className?: st
   const run = async (linkId: number, label: string) => {
     setBusy(linkId);
     try { setShown({ label, linkId, r: await fetchFromPortal(linkId, values) }); setMatch(""); setNote(""); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Could not fetch"); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't fetch"); }
     finally { setBusy(null); }
   };
 
@@ -92,7 +92,7 @@ export const PortalFetchButtons: React.FC<{ values: PortalValues; className?: st
                     toast.success((await savePortalFetch(landId, { linkId: shown.linkId, siteName: shown.label, sourceUrl: shown.r.sourceUrl, matchResult: match, remarks: note,
                       response: shown.r.text ?? JSON.stringify(shown.r.data ?? null) })).message);
                     setShown(null);
-                  } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); }
+                  } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); }
                 }}>Save as evidence</button>
               </div>
             </div>

@@ -1,16 +1,16 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/tenants";
 
 export const getTenants = async () => {
   const res = await fetchWithAuth(BASE);
-  if (!res.ok) throw new Error("Couldn't load the tenants.");
+  if (!res.ok) throw await failure(res, "Couldn't load the tenants.");
   return res.json().catch(() => ({}));
 };
 
 export const getTenant = async (id: string) => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) throw new Error("Tenant not found");
+  if (!res.ok) throw await failure(res, "Tenant not found");
   return res.json().catch(() => ({}));
 };
 
@@ -29,7 +29,7 @@ export const createTenant = async (data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error("Couldn't create the tenant.");
+  if (!res.ok) throw await failure(res, "Couldn't create the tenant.");
   return res.json().catch(() => ({}));
 };
 
@@ -49,7 +49,7 @@ export const updateTenant = async (id: string, data: Partial<{
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error("Couldn't update the tenant.");
+  if (!res.ok) throw await failure(res, "Couldn't update the tenant.");
   return res.json().catch(() => ({}));
 };
 
@@ -58,12 +58,12 @@ export const patchTenantStatus = async (id: string, status: "active" | "suspende
     method: "PATCH",
     body: JSON.stringify({ status }),
   });
-  if (!res.ok) throw new Error("Couldn't update the tenant status.");
+  if (!res.ok) throw await failure(res, "Couldn't update the tenant status.");
   return res.json().catch(() => ({}));
 };
 
 export const deleteTenant = async (id: string) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error("Couldn't delete the tenant.");
+  if (!res.ok) throw await failure(res, "Couldn't delete the tenant.");
   return res.json().catch(() => ({}));
 };

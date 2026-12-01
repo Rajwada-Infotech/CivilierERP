@@ -451,8 +451,8 @@ function HandoverSection({ r, refresh, focus, setPrimary }: { r: any; refresh: (
     if (!complete.ActualHandoverDate) return void toast.warning("Enter the handover date.");
     if (complete.ActualHandoverDate > localDay()) return void toast.error("The handover date can't be in the future.");
     if (!complete.KeyHandoverBy) return void toast.warning("Select who handed over the keys.");
-    if (!complete.FinalDuesCleared) return void toast.error("Confirm that every final due is cleared.");
-    if (!complete.CustomerAcknowledged) return void toast.error("Confirm that the customer took possession.");
+    if (!complete.FinalDuesCleared) return void toast.warning("Confirm that every final due is cleared.");
+    if (!complete.CustomerAcknowledged) return void toast.warning("Confirm that the customer took possession.");
     const ok = await finish(() => api(url, "PUT", { Status: "Completed", ActualHandoverDate: complete.ActualHandoverDate, KeyHandoverBy: parseInt(complete.KeyHandoverBy), FinalDuesCleared: true, CustomerAcknowledged: true }), "Handover completed");
     if (ok) promptNextStep(navigate, "Handover completed: raise after-sales service tickets for any warranty or follow-up issue.", "/crm/service-tickets", "Go to Service Tickets");
   };
@@ -576,7 +576,7 @@ function SignedDocuments({ r }: { r: any }) {
       fd.append("DocumentType", type || types[0]);
       const res = await fetchWithAuth(`${DOCS_API}/booking/${r.BookingId}/possession-upload`, { method: "POST", body: fd });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d?.error || "Could not upload the file.");
+      if (!res.ok) throw new Error(d?.error || "Couldn't upload the file.");
       toast.success("Document uploaded");
       setOpen(false); setFile(null);
       qc.invalidateQueries({ queryKey });

@@ -27,7 +27,7 @@ import {
   AlertTriangle,
   RefreshCw,
 } from "lucide-react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { usePageRights } from "@/hooks/usePageRights";
 import { BodyPortal } from "@/components/ui/body-portal";
 
@@ -100,7 +100,7 @@ const emptyForm: FormState = {
 
 async function fetchAll(): Promise<PageDef[]> {
   const res = await fetchWithAuth("/api/page-definitions/all");
-  if (!res.ok) throw new Error("Couldn't load the page definitions.");
+  if (!res.ok) throw await failure(res, "Couldn't load the page definitions.");
   const json = await res.json().catch(() => ({}));
   return json.data ?? [];
 }

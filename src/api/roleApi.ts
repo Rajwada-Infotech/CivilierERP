@@ -1,4 +1,4 @@
-﻿import { fetchWithAuth } from "@/lib/fetchWithAuth";
+﻿import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import type { PagePermission } from "@/contexts/types";
 
 // Types
@@ -86,7 +86,7 @@ export const getRolePermissions = async (
   roleId: number,
 ): Promise<PagePermission[]> => {
   const res = await fetchWithAuth(`/api/roles/${roleId}/rights`);
-  if (!res.ok) throw new Error("Couldn't load the role permissions.");
+  if (!res.ok) throw await failure(res, "Couldn't load the role permissions.");
   const data = await res.json().catch(() => []);
   return Array.isArray(data) ? data : [];
 };

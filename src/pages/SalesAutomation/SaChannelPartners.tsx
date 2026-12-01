@@ -8,7 +8,7 @@ import { Handshake, Users, CheckCircle2, Trophy } from "lucide-react";
 import { usePageRights } from "@/hooks/usePageRights";
 import { MasterPage, type DataChangeEvent, type FieldDef, type RecordWithId } from "@/components/MasterPage";
 import type { ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
 
 const API = "/api/sa/channel-partners";
@@ -59,7 +59,7 @@ const exportColumns: ExportColumn[] = [
 
 async function fetchPartners(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Couldn't load the channel partners.");
+  if (!res.ok) throw await failure(res, "Couldn't load the channel partners.");
   return res.json().catch(() => []);
 }
 

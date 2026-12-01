@@ -28,7 +28,7 @@ export function RecordMapping({ enquiryId, canEdit }: { enquiryId: number; canEd
   const [edit, setEdit] = useState<{ id: number; status: string; basis: string; remarks: string } | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ["legal-enq-records", enquiryId] });
   if (isLoading) return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
-  if (error || !data) return <p className="p-4 text-sm text-destructive">{(error as Error)?.message ?? "Could not load"}</p>;
+  if (error || !data) return <p className="p-4 text-sm text-destructive">{(error as Error)?.message ?? "Couldn't load"}</p>;
   const rec = (t: RecordType, id: number) => data[t].find((x) => x.Id === id);
   const total = data.CS.length + data.RS.length + data.LR.length;
   const alerts = data.maps.reduce((a, m) => a + m.differences.length, 0);

@@ -19,7 +19,7 @@ interface Statement {
 
 export async function fetchStatement(bookingId: number): Promise<Statement> {
   const r = await fetchWithAuth(`/api/crm/booking-statement/${bookingId}`);
-  if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error || "Could not load the statement");
+  if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error || "Couldn't load the statement");
   return r.json();
 }
 
@@ -49,7 +49,7 @@ export const BookingStatement: React.FC<{ bookingId: number; refreshKey?: string
       {isLoading ? (
         <p className="text-xs text-muted-foreground">Loading…</p>
       ) : isError || !data ? (
-        <p className="text-xs text-destructive">{(error as Error)?.message || "Could not load the statement"}</p>
+        <p className="text-xs text-destructive">{(error as Error)?.message || "Couldn't load the statement"}</p>
       ) : (
         <>
           {/* Price and Paid are the booking band's Grand total and Cleared, shown above. */}

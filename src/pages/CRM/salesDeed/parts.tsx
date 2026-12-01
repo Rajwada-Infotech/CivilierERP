@@ -277,7 +277,7 @@ export function DocumentCentre(p: DocCentreProps) {
   };
   const verifyOne = (d: any) => run(d.Id, async () => { await review(d, true); toast.success(`${docName(d)} verified`); });
   const rejectOne = (d: any) => {
-    if (!reason.trim()) { toast.error("Say what is wrong, so the uploader can fix it."); return; }
+    if (!reason.trim()) { toast.warning("Say what is wrong, so the uploader can fix it."); return; }
     return run(d.Id, async () => { await review(d, false, reason.trim()); toast.success(`${docName(d)} rejected`); setRejecting(null); setReason(""); });
   };
   const attachTo = (d: any, file: File) => attach && run(d.Id, async () => { await attach(d, file); toast.success(`File attached to ${docName(d)}`); });
@@ -656,7 +656,7 @@ function CameraDialog({ mode, onClose, onDone }: { mode: PickMode; onClose: () =
         ? [await photosToPdf(shots.map((s) => s.blob), `scan-${stamp()}.pdf`)]
         : [new File([shots[0].blob], `photo-${stamp()}.jpg`, { type: "image/jpeg" })];
       onDone(files);
-    } catch (e: any) { toast.error(translateError(e.message || "Could not make the file")); }
+    } catch (e: any) { toast.error(translateError(e.message || "Couldn't make the file")); }
     finally { setMaking(false); }
   };
 

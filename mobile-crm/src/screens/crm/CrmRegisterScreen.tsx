@@ -100,7 +100,7 @@ export function useCrmOpen() {
     else if (o.to === "booking-amendment") nav.navigate("CrmBookingAmendment", { amendmentId: o.amendmentId, title: o.title, amendment: o.amendment });
     else if (o.to === "demand-detail") nav.navigate("CrmDemandDetail", { milestoneId: o.milestoneId, title: o.title, demand: o.demand });
     else if (o.to === "payment") nav.navigate("CrmPayment", { bookingId: o.bookingId, milestoneId: o.milestoneId, title: o.title });
-    else openDocument(o.path, o.name).catch((e: Error) => Alert.alert("Could not open", e.message));
+    else openDocument(o.path, o.name).catch((e: Error) => Alert.alert("Couldn't open", e.message));
   };
 }
 

@@ -4,7 +4,7 @@ import { usePageRights } from "@/hooks/usePageRights";
 import { useDraftForm, preventEnterSubmit } from "@/hooks/useDraftForm";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import {
   getAccountGroups,
   addAccountGroup,
@@ -319,7 +319,7 @@ const AccountGroupMaster: React.FC = () => {
       const res = await fetchWithAuth(
         `/api/account-head?type=GL&groupId=${selectedGroupId}`,
       );
-      if (!res.ok) throw new Error("Couldn't load the GL accounts.");
+      if (!res.ok) throw await failure(res, "Couldn't load the GL accounts.");
       return res.json().catch(() => ({}));
     },
     enabled: !!selectedGroupId,

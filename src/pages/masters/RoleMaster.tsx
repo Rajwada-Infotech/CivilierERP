@@ -253,7 +253,7 @@ const RoleMaster: React.FC = () => {
   const handleDelete = async (id: number) => {
     try {
       await deleteRole(id);
-      toast.success("Role deleted!");
+      toast.success("Role deleted");
       await queryClient.invalidateQueries({ queryKey: ["roles"] });
       setDeleteId(null);
       if (editingId === id) {
@@ -262,7 +262,7 @@ const RoleMaster: React.FC = () => {
         reset(EMPTY);
       }
     } catch (err: any) {
-      toast.error("Delete failed: " + err.message);
+      toast.error("Couldn't delete the role. " + err.message);
     }
   };
 
@@ -288,17 +288,17 @@ const RoleMaster: React.FC = () => {
     try {
       if (editingId != null) {
         await updateRole(editingId, toPayload());
-        toast.success("Role updated!");
+        toast.success("Role updated");
       } else {
         await addRole(toPayload());
-        toast.success("Role saved!");
+        toast.success("Role saved");
       }
       await queryClient.invalidateQueries({ queryKey: ["roles"] });
       setForm(EMPTY);
       reset(EMPTY);
       setEditingId(null);
     } catch (err: any) {
-      toast.error("Failed: " + err.message);
+      toast.error("Couldn't save the role. " + err.message);
     }
   };
 

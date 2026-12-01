@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { Link } from "react-router-dom";
@@ -18,17 +18,17 @@ const RULES_API = "/api/sa/distribution-rules";
 
 async function fetchPending(level: number): Promise<any[]> {
   const res = await fetchWithAuth(`${API}/pending?level=${level}`);
-  if (!res.ok) throw new Error("Couldn't load pending leads.");
+  if (!res.ok) throw await failure(res, "Couldn't load pending leads.");
   return res.json().catch(() => ({}));
 }
 async function fetchUsers(): Promise<any[]> {
   const res = await fetchWithAuth("/api/sa/leads/users");
-  if (!res.ok) throw new Error("Couldn't load the users.");
+  if (!res.ok) throw await failure(res, "Couldn't load the users.");
   return res.json().catch(() => ({}));
 }
 async function fetchHistory(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Couldn't load the distribution history.");
+  if (!res.ok) throw await failure(res, "Couldn't load the distribution history.");
   return res.json().catch(() => ({}));
 }
 
@@ -157,7 +157,7 @@ const SaLeadDistribution: React.FC = () => {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Distribution failed");
-      toast.success(`${data.distributed ?? selectedLeads.length} leads distributed!`);
+      toast.success(`${data.distributed ?? selectedLeads.length} leads distributed`);
       if (data.skipped) toast.warning(`${data.skipped} lead${data.skipped === 1 ? " had" : "s had"} already moved on and ${data.skipped === 1 ? "was" : "were"} skipped`);
       setSelectedLeads([]);
       setAssignments({});

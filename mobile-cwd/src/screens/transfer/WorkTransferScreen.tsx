@@ -58,7 +58,7 @@ export default function WorkTransferScreen() {
     if (allSelected) { setSelected(new Set()); return; }
     setSelectingAll(true);
     try { setSelected(new Set(await getTransferCandidateIds({ engineerId: Number(fromId), projectId, search: term || undefined }))); }
-    catch (e) { Alert.alert("Couldn't select all", (e as Error).message); }
+    catch (e) { Alert.alert("Couldn't select all the activities", (e as Error).message); }
     finally { setSelectingAll(false); }
   };
   const toggle = (id: number) => setSelected((p) => { const n = new Set(p); if (!n.delete(id)) n.add(id); return n; });
@@ -74,7 +74,7 @@ export default function WorkTransferScreen() {
       setRemarks("");
       for (const k of ["cwd-transfer-candidates", "cwd-room", "cwd-scope-summary", "cwd-activities", "cwd-chain", "cwd-dashboard"]) qc.invalidateQueries({ queryKey: [k] });
     },
-    onError: (e: Error) => Alert.alert("Couldn't transfer", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't transfer the work", e.message),
   });
 
   const canSubmit = rights.canEdit && !!fromId && !!toId && fromId !== toId && selected.size > 0 && !mutation.isPending;

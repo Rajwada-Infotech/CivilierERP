@@ -62,7 +62,7 @@ function ago(value: unknown) {
 async function getJson(url: string, what: string) {
   const response = await fetchWithAuth(url);
   const payload = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(payload?.error || `Could not load ${what} (${response.status}).`);
+  if (!response.ok) throw new Error(payload?.error || `Couldn't load ${what} (${response.status}).`);
   return payload;
 }
 
@@ -293,7 +293,7 @@ const CrmConstructionUpdates: React.FC = () => {
   const submitNote = async () => {
     const pid = parseInt(noteForm.projectId, 10);
     if (!pid) { toast.warning("Select a project first"); return; }
-    if (!noteForm.summary.trim()) { toast.error("Write the update summary for buyers"); return; }
+    if (!noteForm.summary.trim()) { toast.warning("Write the update summary for buyers"); return; }
     setSavingNote(true);
     try {
       const targetProj = allProjects.find((p) => p.projectId === pid);
@@ -309,7 +309,7 @@ const CrmConstructionUpdates: React.FC = () => {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not publish buyer update");
+      if (!res.ok) throw new Error(data.error || "Couldn't publish buyer update");
       toast.success("Buyer construction update published");
       setNoteDialogOpen(false);
       qc.invalidateQueries({ queryKey: ["crm-construction-notes"] });
@@ -831,7 +831,7 @@ const CrmConstructionUpdates: React.FC = () => {
         {(projectsQ.isError || (selected && detailQ.isError)) && (
           <GridGuidance
             tone="stopped"
-            title="Could not load construction progress"
+            title="Couldn't load construction progress"
             text={((projectsQ.error || detailQ.error) as Error).message}
           />
         )}

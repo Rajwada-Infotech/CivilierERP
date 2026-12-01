@@ -85,7 +85,7 @@ export async function fetchCustomersList(filters: CustomerListFilters, page: num
   if (filters.sortKey) { params.set("sortKey", filters.sortKey); params.set("sortDir", filters.sortDir || "desc"); }
   const res = await fetchWithAuth(`${API}?${params}`);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || `Could not load the customers (${res.status}).`);
+  if (!res.ok) throw new Error(data?.error || `Couldn't load the customers (${res.status}).`);
   return { rows: data.rows || [], total: data.total || 0 };
 }
 
@@ -97,7 +97,7 @@ export async function fetchCustomerCounts(filters: Pick<CustomerListFilters, "se
   if (filters.blockId) params.set("blockId", filters.blockId);
   const res = await fetchWithAuth(`${API}/counts?${params}`);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || `Could not load customer counts (${res.status}).`);
+  if (!res.ok) throw new Error(data?.error || `Couldn't load customer counts (${res.status}).`);
   return data;
 }
 

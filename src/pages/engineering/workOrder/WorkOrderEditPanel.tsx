@@ -392,7 +392,7 @@ export const WorkOrderEditPanel: React.FC<{
       };
       if (amend && (await amend.intercept(workOrderId, fullBody))) return;
       await saveFullWorkOrder(workOrderId, fullBody);
-      toast.success("Work order updated successfully!");
+      toast.success("Work order updated");
       setSaved(true);
       setTimeout(() => {
         setSaved(false);

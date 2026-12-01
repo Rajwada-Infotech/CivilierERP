@@ -32,7 +32,7 @@ export default function TaskFormScreen() {
       qc.invalidateQueries();
       nav.goBack();
     },
-    onError: (e: Error) => Alert.alert("Could not create task", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't create task", e.message),
   });
 
   const submit = () => {

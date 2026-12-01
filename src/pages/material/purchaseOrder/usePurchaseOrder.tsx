@@ -1189,7 +1189,7 @@ export function usePurchaseOrder() {
       applyMRPrefill(prefill);
       setViewMode("create");
     } catch (err: any) {
-      setMrDropdownError(err.message ?? "Could not load Material Request.");
+      setMrDropdownError(err.message ?? "Couldn't load Material Request.");
     } finally {
       setMrDropdownLoading(false);
     }
@@ -1289,7 +1289,7 @@ export function usePurchaseOrder() {
       setSourceMRs((prev) => [...prev, { id: prefill.MRId, docNo: prefill.DocNo }]);
       toast.success(`${prefill.DocNo} added — its items are summed into this PO.`);
     } catch (err: any) {
-      toast.error(err.message ?? "Could not load that Material Request.");
+      toast.error(err.message ?? "Couldn't load that Material Request.");
     } finally {
       setAddMrValue("");
       setAddMrLoading(false);
@@ -1892,7 +1892,7 @@ export function usePurchaseOrder() {
       try {
         setAmendPreview(await previewAmendment("purchase-order", editingId, toPayload()));
       } catch (err: any) {
-        toast.error(err?.message || "Could not check the amendment.");
+        toast.error(err?.message || "Couldn't check the amendment.");
       } finally {
         setAmendChecking(false);
       }
@@ -1911,7 +1911,7 @@ export function usePurchaseOrder() {
           }));
           setPoDocNo(created.PurchaseOrderNo);
         }
-        toast.success("Purchase Order created and sent for approval!");
+        toast.success("Purchase Order created and sent for approval");
         const savedDocTypeId = form.docTypeId ?? poDocTypeId;
         await refreshPoDocNumber(savedDocTypeId);
         setSaved(true);
@@ -1922,7 +1922,7 @@ export function usePurchaseOrder() {
       } else if (viewMode === "edit" && editingId) {
         await updatePurchaseOrder(editingId, toPayload());
         await queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
-        toast.success("Purchase Order updated successfully!");
+        toast.success("Purchase Order updated");
         setSaved(true);
         setTimeout(() => {
           setSaved(false);
@@ -1950,7 +1950,7 @@ export function usePurchaseOrder() {
       setAmendPreview(null);
       goToList();
     } catch (err: any) {
-      toast.error(err?.message || "Could not raise the amendment.");
+      toast.error(err?.message || "Couldn't raise the amendment.");
     } finally {
       setAmendSubmitting(false);
     }
@@ -1985,7 +1985,7 @@ export function usePurchaseOrder() {
       await queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
       toast.success("Purchase Order deleted.");
     } catch (err: any) {
-      toast.error(`Delete failed: ${err.message}`);
+      toast.error(`Couldn't delete the purchase order. ${err.message}`);
     } finally {
       setDeleteConfirmId(null);
     }
@@ -2086,7 +2086,7 @@ export function usePurchaseOrder() {
       await downloadPurchaseOrderPdf(po, `${String(poNumber).replace(/[^\w-]+/g, "_")}.pdf`);
       toast.success("PDF downloaded", { id: toastId });
     } catch {
-      toast.error("Could not generate PDF", { id: toastId });
+      toast.error("Couldn't generate PDF", { id: toastId });
     }
   };
 

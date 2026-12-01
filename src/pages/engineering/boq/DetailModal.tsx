@@ -69,7 +69,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
         toast.info(err.message);
         navigate(`/material/material-request?view=${err.mrId}`);
       } else {
-        toast.error(err instanceof Error ? err.message : "Could not open the Material Request.");
+        toast.error(err instanceof Error ? err.message : "Couldn't open the Material Request.");
       }
     } finally {
       setCreatingMR(false);

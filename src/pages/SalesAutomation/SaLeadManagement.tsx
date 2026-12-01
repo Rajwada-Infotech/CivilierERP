@@ -7,7 +7,7 @@ import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
 import { MasterPage, type DataChangeEvent, type RecordWithId, type FieldDef } from "@/components/MasterPage";
 import type { ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 let unitOptionsPromise: Promise<{ kinds: { Code: string; Name: string }[]; layouts: string[] }> | null = null;
 const fetchUnitOptions = () => {
@@ -34,7 +34,7 @@ const API = "/api/sa/leads";
 
 async function fetchLeads(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Couldn't load the leads.");
+  if (!res.ok) throw await failure(res, "Couldn't load the leads.");
   return res.json().catch(() => ({}));
 }
 async function fetchTeamLeadOptions(): Promise<{ value: string; label: string }[]> {
@@ -266,7 +266,7 @@ const SaLeadManagement: React.FC = () => {
       });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || "Failed");
-      toast.success("Transfer request submitted! Waiting for admin approval.");
+      toast.success("Transfer request submitted. Waiting for admin approval.");
       setTransferOpen(false);
       setTransferSelectedIds(new Set());
       setTransferToTLId("");
@@ -385,17 +385,17 @@ const SaLeadManagement: React.FC = () => {
     if (event.action === "add") {
       const res = await fetchWithAuth(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toPayload(event.record)) });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the lead.");
-      toast.success("Lead added!");
+      toast.success("Lead added");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toPayload(event.record)) });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the lead.");
-      toast.success("Lead updated!");
+      toast.success("Lead updated");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the lead.");
-      toast.success("Lead deleted!");
+      toast.success("Lead deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["sa-leads"] });
   };

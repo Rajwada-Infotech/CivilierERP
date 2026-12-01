@@ -125,17 +125,17 @@ const TdsMaster: React.FC = () => {
   const handleDataEvent = async (event: DataChangeEvent) => {
     if (event.action === "add") {
       await addTds(toPayload(event.record));
-      toast.success("TDS saved!");
+      toast.success("TDS saved");
       await queryClient.invalidateQueries({ queryKey: ["tds"] });
     }
     if (event.action === "update") {
       await updateTds(event.id, toPayload(event.record));
-      toast.success("TDS updated!");
+      toast.success("TDS updated");
       await queryClient.invalidateQueries({ queryKey: ["tds"] });
     }
     if (event.action === "delete") {
       await deleteTds(event.id);
-      toast.success("TDS deleted!");
+      toast.success("TDS deleted");
       await queryClient.invalidateQueries({ queryKey: ["tds"] });
     }
   };
@@ -260,7 +260,7 @@ const TdsMaster: React.FC = () => {
       }
     } catch (err: any) {
       toast.error(
-        "Could not read CSV file: " + (err?.message || "Unknown error"),
+        "Couldn't read CSV file: " + (err?.message || "Unknown error"),
       );
     } finally {
       setImporting(false);

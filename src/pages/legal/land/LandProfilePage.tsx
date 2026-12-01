@@ -676,7 +676,7 @@ export default function LandProfilePage() {
 function AcquisitionRecord({ landId, onOpen }: { landId: number; onOpen: () => void }) {
   const { data, error, isLoading } = useQuery({ queryKey: ["legal-deed-reg-land", landId], queryFn: () => getDeedRegLand(landId) });
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (error || !data) return <p className="text-sm text-destructive">{(error as Error)?.message ?? "Could not load"}</p>;
+  if (error || !data) return <p className="text-sm text-destructive">{(error as Error)?.message ?? "Couldn't load"}</p>;
   const l = data.land;
   const stamp = data.queries.reduce((a, q) => a + Number(q.Amount), 0);
   const box = "border border-border bg-card p-4";

@@ -90,7 +90,7 @@ export function useTypeOfDoc() {
       toast.success("Document type updated");
       closeDrawer();
     },
-    onError: (err: any) => toast.error(err.message || "Couldn't update."),
+    onError: (err: any) => toast.error(err.message || "Couldn't update the document type."),
   });
 
   const deleteMutation = useMutation({

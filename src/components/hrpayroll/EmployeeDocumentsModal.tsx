@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { X, Upload, FileText, Trash2, Download, Loader2 } from "lucide-react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { usePageRights } from "@/hooks/usePageRights";
 import { HR_HEAD, HR_NUM, HR_RULE } from "@/components/hrpayroll/HrUi";
 import { KEY_LINE } from "@/components/sheet/sheetParts";
@@ -41,7 +41,7 @@ function formatSize(bytes: number): string {
 async function openDocument(attachmentId: number, fileName: string) {
   try {
     const res = await fetchWithAuth(employeeDocumentUrl(attachmentId));
-    if (!res.ok) throw new Error("Couldn't load the document.");
+    if (!res.ok) throw await failure(res, "Couldn't load the document.");
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const win = window.open(url, "_blank");

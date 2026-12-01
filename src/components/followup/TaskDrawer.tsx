@@ -13,7 +13,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ProgressBar } from "@/components/followup/ProgressBar";
 import { CancelReasonDialog } from "@/components/followup/CancelReasonDialog";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { getSocket } from "@/lib/socket";
 import { useAuth } from "@/contexts/AuthContext";
 import { DateTimeInput } from "@/components/ui/date-input";
@@ -115,7 +115,7 @@ const ACCEPTED_FILE_TYPES = ".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xl
 async function openAttachment(id: number, fileName: string, forceDownload = false) {
   try {
     const res = await fetchWithAuth(`${API}/attachment/${id}${forceDownload ? "?download=1" : ""}`);
-    if (!res.ok) throw new Error("Couldn't load the attachment.");
+    if (!res.ok) throw await failure(res, "Couldn't load the attachment.");
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     if (forceDownload) {
@@ -186,7 +186,7 @@ const TagPicker: React.FC<{ taskId: string }> = ({ taskId }) => {
     queryKey: ["task-tags", taskId],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${taskId}/tags`);
-      if (!res.ok) throw new Error("Couldn't load the tags.");
+      if (!res.ok) throw await failure(res, "Couldn't load the tags.");
       return res.json().catch(() => []);
     },
     enabled: !!taskId,
@@ -196,7 +196,7 @@ const TagPicker: React.FC<{ taskId: string }> = ({ taskId }) => {
     queryKey: ["tag-master-active"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/tag-master/active");
-      if (!res.ok) throw new Error("Couldn't load the tags.");
+      if (!res.ok) throw await failure(res, "Couldn't load the tags.");
       return res.json().catch(() => []);
     },
     staleTime: 60_000,
@@ -356,7 +356,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
     queryKey: ["followup-task", taskId],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${taskId}`);
-      if (!res.ok) throw new Error("Couldn't load the task.");
+      if (!res.ok) throw await failure(res, "Couldn't load the task.");
       return res.json();
     },
     enabled: !!taskId,
@@ -366,7 +366,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
     queryKey: ["task-followups", taskId],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${taskId}/followups`);
-      if (!res.ok) throw new Error("Couldn't load the follow-ups.");
+      if (!res.ok) throw await failure(res, "Couldn't load the follow-ups.");
       return res.json().catch(() => []);
     },
     enabled: !!taskId,
@@ -376,7 +376,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
     queryKey: ["task-chat", taskId],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${taskId}/chat`);
-      if (!res.ok) throw new Error("Couldn't load the chat.");
+      if (!res.ok) throw await failure(res, "Couldn't load the chat.");
       return res.json().catch(() => []);
     },
     enabled: !!taskId,
@@ -386,7 +386,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
     queryKey: ["task-attachments", taskId],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${taskId}/attachments`);
-      if (!res.ok) throw new Error("Couldn't load the files.");
+      if (!res.ok) throw await failure(res, "Couldn't load the files.");
       return res.json().catch(() => []);
     },
     enabled: !!taskId,

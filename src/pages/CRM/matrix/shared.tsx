@@ -22,7 +22,7 @@ export const fmtMoney = (n: number | null | undefined) => (n != null ? `₹${Num
 export async function fetchOptions<T>(url: string): Promise<T[]> {
   const res = await fetchWithAuth(url);
   const data = await res.json().catch(() => []);
-  if (!res.ok) throw new Error((data as any)?.error || `Could not load (${res.status}).`);
+  if (!res.ok) throw new Error((data as any)?.error || `Couldn't load (${res.status}).`);
   return Array.isArray(data) ? data : [];
 }
 

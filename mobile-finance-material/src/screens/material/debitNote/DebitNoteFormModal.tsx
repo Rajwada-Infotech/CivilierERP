@@ -171,7 +171,7 @@ export function DebitNoteFormModal({
       queryClient.invalidateQueries({ queryKey: ["debit-notes-mobile"], exact: false });
       onClose();
     } catch (err: any) {
-      Alert.alert("Couldn't save.", err.message ?? "Please try again in a moment.");
+      Alert.alert("Couldn't save the debit note.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

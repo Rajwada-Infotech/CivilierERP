@@ -3,7 +3,7 @@ import { usePageRights } from "@/hooks/usePageRights";
 import { useUserMap } from "@/hooks/useUserMap";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { FinanceShell } from "@/components/finance/FinanceShell";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import {
   CreditCard,
   ArrowUpRight,
@@ -169,7 +169,7 @@ export default function Transactions() {
       const res = await fetchWithAuth(
         `/api/transactions?page=${pg}&limit=${PAGE_SIZE}`,
       );
-      if (!res.ok) throw new Error("Couldn't load the transactions.");
+      if (!res.ok) throw await failure(res, "Couldn't load the transactions.");
       const data = await res.json();
       setTransactions(data.transactions);
       setSummary(data.summary);

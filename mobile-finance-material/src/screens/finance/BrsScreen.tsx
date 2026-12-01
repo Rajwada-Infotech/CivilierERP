@@ -194,7 +194,7 @@ export default function BrsScreen() {
       else await markClear(entry.SourceType, entry.SourceID);
       invalidateAll();
     } catch (err: any) {
-      Alert.alert("Couldn't update the status.", err?.message ?? "Please try again in a moment.");
+      Alert.alert("Couldn't change the reconciliation status.", err?.message ?? "Please try again in a moment.");
     } finally {
       setTogglingKey(null);
     }
@@ -333,7 +333,7 @@ export default function BrsScreen() {
               </>
             ) : isError ? (
               <View style={{ gap: 10 }}>
-                <Notice>{(error as Error)?.message || "Could not load the BRS. Try again."}</Notice>
+                <Notice>{(error as Error)?.message || "Couldn't load the BRS. Try again."}</Notice>
                 <Key label="Retry" onPress={() => refetch()} style={{ alignSelf: "flex-start" }} />
               </View>
             ) : filtered.length === 0 ? (

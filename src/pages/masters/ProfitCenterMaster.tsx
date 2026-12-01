@@ -127,7 +127,7 @@ const ProfitCenterMaster: React.FC = () => {
         ProjectId: record.ProjectId ? Number(record.ProjectId) : null,
         GLAccountIds: (record.GLAccountIds as string[]) ?? [],
       });
-      toast.success("Profit center added!");
+      toast.success("Profit center added");
       await refetch();
     } else if (event.action === "update") {
       const record = event.record as Record<string, unknown>;
@@ -139,11 +139,11 @@ const ProfitCenterMaster: React.FC = () => {
         ProjectId: record.ProjectId ? Number(record.ProjectId) : null,
         GLAccountIds: (record.GLAccountIds as string[]) ?? [],
       });
-      toast.success("Profit center updated!");
+      toast.success("Profit center updated");
       await refetch();
     } else if (event.action === "delete") {
       await deleteProfitCenter(Number(event.id));
-      toast.success("Profit center deleted!");
+      toast.success("Profit center deleted");
       await refetch();
     }
   };

@@ -36,7 +36,7 @@ router.get("/", requireAnyPageRight(["crm-leads", "crm-customers", "crm-applicat
     res.json(result.recordset);
   } catch (e) {
     console.error("[crm-leads] GET error:", e.message);
-    res.status(500).json({ error: "Could not load the leads." });
+    res.status(500).json({ error: "Couldn't load the leads." });
   }
 });
 

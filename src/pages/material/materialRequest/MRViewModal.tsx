@@ -80,7 +80,7 @@ export function MRViewModal({ m }: { m: MRState }) {
                     );
                     toast.success("PDF downloaded", { id: toastId });
                   } catch {
-                    toast.error("Could not generate PDF", { id: toastId });
+                    toast.error("Couldn't generate PDF", { id: toastId });
                   }
                 }}
                 className={`${KEY_LINE} h-8 px-2.5`}

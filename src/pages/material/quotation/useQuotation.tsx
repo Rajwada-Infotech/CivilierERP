@@ -240,7 +240,7 @@ export function useQuotation() {
     queryFn: async () => {
       const r = await fetchWithAuth("/api/payment-terms/options");
       const body = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(body?.error || "Could not load payment terms");
+      if (!r.ok) throw new Error(body?.error || "Couldn't load payment terms");
       return Array.isArray(body) ? body : [];
     },
   });

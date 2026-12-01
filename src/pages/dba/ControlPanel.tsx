@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { DbaShell } from "@/components/dba/DbaShell";
@@ -145,7 +145,7 @@ export default function ControlPanel() {
     queryKey: ["dba-control-panel"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/dba/control-panel");
-      if (!res.ok) throw new Error("Couldn't load the tenants.");
+      if (!res.ok) throw await failure(res, "Couldn't load the tenants.");
       return res.json().catch(() => ({}));
     },
   });
@@ -163,7 +163,7 @@ export default function ControlPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error("Update failed");
+      if (!res.ok) throw await failure(res, "Update failed");
       return res.json().catch(() => ({}));
     },
     onSuccess: () =>

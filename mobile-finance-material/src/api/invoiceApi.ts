@@ -205,7 +205,7 @@ export type CanDeleteResult = { deletable: true } | ({ deletable: false } & Dele
 
 export async function canDeleteInvoice(id: string): Promise<CanDeleteResult> {
   const res = await fetchWithAuth(`${INVOICE_API}/${id}/can-delete`);
-  if (!res.ok) throw new Error("Could not verify whether this booking can be deleted.");
+  if (!res.ok) throw new Error("Couldn't verify whether this booking can be deleted.");
   return res.json();
 }
 

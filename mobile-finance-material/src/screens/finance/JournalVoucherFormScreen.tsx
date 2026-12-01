@@ -124,7 +124,7 @@ export default function JournalVoucherFormScreen() {
               <Skel h={180} />
             </>
           ) : (
-            <Notice>{`Could not load Journal Voucher #${editingId}.`}</Notice>
+            <Notice>{`Couldn't load Journal Voucher #${editingId}.`}</Notice>
           )}
         </SheetShell>
       </ScrollView>

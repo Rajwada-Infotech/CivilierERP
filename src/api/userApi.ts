@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import type { PagePermission } from "@/contexts/types";
 
 export type { PagePermission };
@@ -28,7 +28,7 @@ export interface User {
 export const getUsers = async (): Promise<User[]> => {
   const res = await fetchWithAuth(BASE_URL, {
   });
-  if (!res.ok) throw new Error("Couldn't load the users.");
+  if (!res.ok) throw await failure(res, "Couldn't load the users.");
   return res.json().catch(() => []);
 };
 
@@ -42,7 +42,7 @@ export const addUser = async (user: {
     method: "POST",
     body: JSON.stringify(user),
   });
-  if (!res.ok) throw new Error("Couldn't add the user.");
+  if (!res.ok) throw await failure(res, "Couldn't add the user.");
   return res.json().catch(() => ({}));
 };
 
@@ -63,7 +63,7 @@ export const deleteUser = async (id: number) => {
   const res = await fetchWithAuth(`${BASE_URL}/${id}`, {
     method: "DELETE",
   });
-  if (!res.ok) throw new Error("Couldn't delete the user.");
+  if (!res.ok) throw await failure(res, "Couldn't delete the user.");
   return res.json().catch(() => ({}));
 };
 
@@ -72,7 +72,7 @@ export const getUsersForRights = async (): Promise<
 > => {
   const res = await fetchWithAuth(`${RIGHTS_BASE_URL}/users`, {
   });
-  if (!res.ok) throw new Error("Couldn't load the users for rights.");
+  if (!res.ok) throw await failure(res, "Couldn't load the users for the rights screen.");
   return res.json().catch(() => ({}));
 };
 
@@ -81,7 +81,7 @@ export const getUserPermissions = async (
 ): Promise<PagePermission[]> => {
   const res = await fetchWithAuth(`${RIGHTS_BASE_URL}/${userId}`, {
   });
-  if (!res.ok) throw new Error("Couldn't load the user permissions.");
+  if (!res.ok) throw await failure(res, "Couldn't load the user permissions.");
   const data = await res.json().catch(() => ({}));
   return data.rightsJson || [];
 };

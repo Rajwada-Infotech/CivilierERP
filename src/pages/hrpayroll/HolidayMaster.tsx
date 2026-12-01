@@ -95,11 +95,11 @@ const HolidayMaster: React.FC = () => {
     try {
       if (event.action === "add") {
         await addHoliday(toPayload(event.record));
-        toast.success("Holiday added!");
+        toast.success("Holiday added");
       }
       if (event.action === "update") {
         await updateHoliday(Number(event.id), toPayload(event.record));
-        toast.success("Holiday updated!");
+        toast.success("Holiday updated");
       }
       if (event.action === "delete") {
         const res = await deleteHoliday(Number(event.id));

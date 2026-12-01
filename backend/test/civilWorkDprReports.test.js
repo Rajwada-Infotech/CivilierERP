@@ -95,7 +95,7 @@ describe("every report answers a page the Reports screen can walk through", () =
     mockFail = true;
     const res = await get("overdue");
     expect(res.status).toBe(500);
-    expect(res.body.error).toBe("Could not load the report.");
+    expect(res.body.error).toBe("Couldn't load the report.");
     expect(JSON.stringify(res.body)).not.toMatch(/secret sql/);
   });
 });

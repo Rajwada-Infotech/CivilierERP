@@ -24,7 +24,7 @@ import {
   getRolePermissions,
   saveRolePermissions,
 } from "@/api/roleApi";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth} from "@/lib/fetchWithAuth";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
 interface PageDef {
@@ -208,7 +208,7 @@ export default function PostApprovalRights() {
         toast.success("Post-approval rights saved");
         setDirty(false);
       } catch {
-        toast.error("Couldn't save.");
+        toast.error("Couldn't save the post-approval rights.");
       } finally {
         setSaving(false);
       }
@@ -221,7 +221,7 @@ export default function PostApprovalRights() {
       toast.success("Post-approval rights saved — every user with this role gets this immediately");
       setDirty(false);
     } catch {
-      toast.error("Couldn't save.");
+      toast.error("Couldn't save the post-approval rights.");
     } finally {
       setSaving(false);
     }

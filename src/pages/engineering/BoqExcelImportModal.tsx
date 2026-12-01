@@ -35,7 +35,7 @@ export const BoqExcelImportModal: React.FC<Props> = ({ masters, onClose, onImpor
     try {
       await downloadBoqTemplate(masters);
     } catch (e: any) {
-      toast.error(e?.message ?? "Could not create the template");
+      toast.error(e?.message ?? "Couldn't create the template");
     }
   };
 
@@ -55,7 +55,7 @@ export const BoqExcelImportModal: React.FC<Props> = ({ masters, onClose, onImpor
     try {
       setResult(await parseBoqWorkbook(f, masters));
     } catch (e: any) {
-      setResult({ issues: [{ sheet: "File", row: 0, message: e?.message ?? "Could not read the file." }], payload: null, summary: null });
+      setResult({ issues: [{ sheet: "File", row: 0, message: e?.message ?? "Couldn't read the file." }], payload: null, summary: null });
     } finally {
       setChecking(false);
     }

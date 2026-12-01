@@ -558,7 +558,7 @@ export default function Brs() {
         await fetchData();
       } catch (err) {
         console.error("BRS unclear error", err);
-        toast.error("Couldn't update the status.");
+        toast.error("Couldn't change the reconciliation status.");
       } finally {
         setTogglingId(null);
       }
@@ -577,7 +577,7 @@ export default function Brs() {
       await fetchData();
     } catch (err) {
       console.error("BRS clear error", err);
-      toast.error((err as any)?.response?.data?.error || "Couldn't update the status.");
+      toast.error((err as any)?.response?.data?.error || "Couldn't change the reconciliation status.");
     } finally {
       setClearSaving(false);
     }

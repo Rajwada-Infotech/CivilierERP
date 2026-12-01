@@ -133,7 +133,7 @@ router.get("/pending", requirePageRight(PAGE, "view"), pageable("items"), async 
     res.json({ items: r.recordset.map(shape), canApprove: await canAct(req, STAGE, PAGE), userId: userOf(req) });
   } catch (err) {
     console.error("[legal-amendment] pending:", err.message);
-    res.status(500).json({ error: "Could not load amendments" });
+    res.status(500).json({ error: "Couldn't load amendments" });
   }
 });
 
@@ -150,7 +150,7 @@ router.get("/land/:landId", requirePageRight(PAGE, "view"), async (req, res) => 
       land: l ? Object.fromEntries(FIELDS.map((f) => [f.field, l[f.field] ?? null])) : null });
   } catch (err) {
     console.error("[legal-amendment] land:", err.message);
-    res.status(500).json({ error: "Could not load amendments" });
+    res.status(500).json({ error: "Couldn't load amendments" });
   }
 });
 
@@ -229,7 +229,7 @@ router.post("/land/:landId", requirePageRight(PAGE, "edit"), async (req, res) =>
     res.status(201).json({ id: AmendmentId, message: `Amendment ${AmendmentNo} sent for approval` });
   } catch (err) {
     console.error("[legal-amendment] request:", err.message);
-    res.status(500).json({ error: "Could not save the amendment" });
+    res.status(500).json({ error: "Couldn't save the amendment" });
   }
 });
 
@@ -342,7 +342,7 @@ router.post("/:id/approve", requirePageRight(PAGE, "view"), async (req, res) => 
     res.json({ message: `Amendment ${a.AmendmentNo} approved — saved as version ${no ?? ""}`.trim() });
   } catch (err) {
     console.error("[legal-amendment] approve:", err.message);
-    res.status(500).json({ error: "Could not approve the amendment" });
+    res.status(500).json({ error: "Couldn't approve the amendment" });
   }
 });
 
@@ -365,7 +365,7 @@ router.post("/:id/reject", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json({ message: `Amendment ${a.AmendmentNo} rejected` });
   } catch (err) {
     console.error("[legal-amendment] reject:", err.message);
-    res.status(500).json({ error: "Could not reject the amendment" });
+    res.status(500).json({ error: "Couldn't reject the amendment" });
   }
 });
 
@@ -384,7 +384,7 @@ router.post("/:id/withdraw", requirePageRight(PAGE, "edit"), async (req, res) =>
     res.json({ message: `Amendment ${a.AmendmentNo} withdrawn` });
   } catch (err) {
     console.error("[legal-amendment] withdraw:", err.message);
-    res.status(500).json({ error: "Could not withdraw the amendment" });
+    res.status(500).json({ error: "Couldn't withdraw the amendment" });
   }
 });
 

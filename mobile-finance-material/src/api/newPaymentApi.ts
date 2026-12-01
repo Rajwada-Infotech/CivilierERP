@@ -450,7 +450,7 @@ export const deductChequeFromLot = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ lotId, chequeNo }),
   });
-  if (!res.ok) throw new Error(await parseError(res, "Couldn't deduct the cheque from lot."));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't take this cheque out of its cheque book."));
   return res.json().catch(() => ({}));
 };
 

@@ -173,7 +173,7 @@ async function fetchAmendmentsList(filters: AmendmentListFilters, sort: CrmSort,
   if (filters.projectId) params.set("projectId", filters.projectId);
   if (filters.blockId) params.set("blockId", filters.blockId);
   const r = await fetchWithAuth(`${BASE}?${params}`);
-  if (!r.ok) throw await readError(r, "Could not load booking amendments");
+  if (!r.ok) throw await readError(r, "Couldn't load booking amendments");
   const data = await r.json();
   return {
     rows: (data.rows || []) as AmendmentRow[],
@@ -185,7 +185,7 @@ async function fetchAmendmentsList(filters: AmendmentListFilters, sort: CrmSort,
 async function fetchOneAmendment(id: number): Promise<AmendmentRow | null> {
   const r = await fetchWithAuth(`${BASE}/${id}`);
   if (r.status === 404) return null;
-  if (!r.ok) throw await readError(r, "Could not load amendment");
+  if (!r.ok) throw await readError(r, "Couldn't load amendment");
   return r.json();
 }
 
@@ -195,7 +195,7 @@ async function decideAmendment(id: number, action: "approve" | "reject" | "withd
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ Notes: notes.trim() || null }),
   });
-  if (!r.ok) throw await readError(r, `Could not ${action} the amendment`);
+  if (!r.ok) throw await readError(r, `Couldn't ${action} the amendment`);
   return r.json();
 }
 
@@ -503,7 +503,7 @@ export default function CrmBookingAmendments() {
           mobileCardRenderer={renderMobileCard}
           loading={isLoading}
           fetching={isFetching}
-          error={isError ? translateError((error as Error)?.message || "Could not load amendments.") : null}
+          error={isError ? translateError((error as Error)?.message || "Couldn't load amendments.") : null}
           onRetry={() => refetch()}
           sort={sort}
           onSort={toggleSort}

@@ -223,7 +223,7 @@ router.get("/list", requirePageRight(PAGE, "view"), pageable("items"), async (_r
     res.json({ items: (await pool.request().query(`${WORKSPACE_SELECT} ORDER BY v.VerificationId DESC`)).recordset });
   } catch (err) {
     console.error("[legal-verification] list:", err.message);
-    res.status(500).json({ error: "Could not load verifications" });
+    res.status(500).json({ error: "Couldn't load verifications" });
   }
 });
 
@@ -241,7 +241,7 @@ router.get("/startable", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json(rows.filter((r) => inScope(req, r.ProjectId)));
   } catch (err) {
     console.error("[legal-verification] startable:", err.message);
-    res.status(500).json({ error: "Could not load enquiries" });
+    res.status(500).json({ error: "Couldn't load enquiries" });
   }
 });
 
@@ -290,7 +290,7 @@ router.post("/start", requirePageRight(PAGE, "create"), async (req, res) => {
   } catch (err) {
     try { await tx.rollback(); } catch { /* not begun */ }
     console.error("[legal-verification] start:", err.message);
-    res.status(500).json({ error: "Could not start verification" });
+    res.status(500).json({ error: "Couldn't start verification" });
   }
 });
 
@@ -355,7 +355,7 @@ router.get("/my-tasks", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json({ activities: rows.filter((r) => inScope(req, r.ProjectId)), other: other.filter((r) => inScope(req, r.ProjectId)) });
   } catch (err) {
     console.error("[legal-verification] my-tasks:", err.message);
-    res.status(500).json({ error: "Could not load your tasks" });
+    res.status(500).json({ error: "Couldn't load your tasks" });
   }
 });
 
@@ -412,7 +412,7 @@ router.put("/:id/assignments", requirePageRight(PAGE, "edit"), async (req, res) 
     res.json({ message: plan.length ? `${plan.length} activit${plan.length === 1 ? "y" : "ies"} saved` : "Nothing changed" });
   } catch (err) {
     console.error("[legal-verification] assignments:", err.message);
-    res.status(500).json({ error: "Could not save the assignments" });
+    res.status(500).json({ error: "Couldn't save the assignments" });
   }
 });
 
@@ -431,7 +431,7 @@ router.get("/activity/:activityId/history", requirePageRight(PAGE, "view"), asyn
     res.json(rows);
   } catch (err) {
     console.error("[legal-verification] history:", err.message);
-    res.status(500).json({ error: "Could not load history" });
+    res.status(500).json({ error: "Couldn't load history" });
   }
 });
 
@@ -445,7 +445,7 @@ router.get("/activity/:activityId/comments", requirePageRight(PAGE, "view"), asy
       WHERE c.ActivityId = @A ORDER BY c.CommentId DESC`)).recordset);
   } catch (err) {
     console.error("[legal-verification] comments:", err.message);
-    res.status(500).json({ error: "Could not load comments" });
+    res.status(500).json({ error: "Couldn't load comments" });
   }
 });
 
@@ -461,7 +461,7 @@ router.post("/activity/:activityId/comment", requirePageRight(PAGE, "view"), asy
     res.status(201).json({ message: "Comment added" });
   } catch (err) {
     console.error("[legal-verification] comment:", err.message);
-    res.status(500).json({ error: "Could not add the comment" });
+    res.status(500).json({ error: "Couldn't add the comment" });
   }
 });
 
@@ -542,7 +542,7 @@ router.put("/activity/:activityId", editOrSearch, async (req, res) => {
     res.json({ message: "Saved" });
   } catch (err) {
     console.error("[legal-verification] activity update:", err.message);
-    res.status(500).json({ error: "Could not save the activity" });
+    res.status(500).json({ error: "Couldn't save the activity" });
   }
 });
 
@@ -596,7 +596,7 @@ router.post("/activity/:activityId/submit", editOrSearch, async (req, res) => {
     res.json({ message: exceptions.length ? `Submitted — ${exceptions.map((x) => x.kind.toLowerCase()).join(" and ")} recorded` : "Submitted for verification" });
   } catch (err) {
     console.error("[legal-verification] submit:", err.message);
-    res.status(500).json({ error: "Could not submit" });
+    res.status(500).json({ error: "Couldn't submit" });
   }
 });
 
@@ -634,7 +634,7 @@ router.post("/activity/:activityId/verify", requirePageRight(PAGE, "view"), asyn
     res.json({ message: `${ref(a)}. ${a.ActivityName}: ${decision}`, workspaceStatus: ws });
   } catch (err) {
     console.error("[legal-verification] verify:", err.message);
-    res.status(500).json({ error: "Could not save the decision" });
+    res.status(500).json({ error: "Couldn't save the decision" });
   }
 });
 
@@ -658,7 +658,7 @@ router.post("/activity/:activityId/na-request", editOrSearch, async (req, res) =
     res.json({ message: "N/A requested — waiting for approval" });
   } catch (err) {
     console.error("[legal-verification] na-request:", err.message);
-    res.status(500).json({ error: "Could not request N/A" });
+    res.status(500).json({ error: "Couldn't request N/A" });
   }
 });
 
@@ -691,7 +691,7 @@ router.post("/activity/:activityId/na-decision", requirePageRight(PAGE, "view"),
     res.json({ message: approve ? "Marked N/A" : "N/A refused", workspaceStatus: ws });
   } catch (err) {
     console.error("[legal-verification] na-decision:", err.message);
-    res.status(500).json({ error: "Could not save the decision" });
+    res.status(500).json({ error: "Couldn't save the decision" });
   }
 });
 
@@ -717,7 +717,7 @@ router.post("/activity/:activityId/reopen", requirePageRight(PAGE, "view"), asyn
     res.json({ message: "Activity reopened", workspaceStatus: ws });
   } catch (err) {
     console.error("[legal-verification] reopen activity:", err.message);
-    res.status(500).json({ error: "Could not reopen" });
+    res.status(500).json({ error: "Couldn't reopen" });
   }
 });
 
@@ -751,7 +751,7 @@ router.get("/activity/:activityId/entries", requirePageRight(PAGE, "view"), asyn
     res.json(await withFileNames(pool, got.a.ActivityCode, rows));
   } catch (err) {
     console.error("[legal-verification] entries:", err.message);
-    res.status(500).json({ error: "Could not load entries" });
+    res.status(500).json({ error: "Couldn't load entries" });
   }
 });
 
@@ -816,7 +816,7 @@ async function entryWrite(req, res, mode) {
     res.json({ message: `${cfg.entry} saved` });
   } catch (err) {
     console.error("[legal-verification] entry", mode, err.message);
-    res.status(500).json({ error: "Could not save the entry" });
+    res.status(500).json({ error: "Couldn't save the entry" });
   }
 }
 router.post("/activity/:activityId/entries", editOrSearch, (req, res) => entryWrite(req, res, "add"));
@@ -856,7 +856,7 @@ router.post("/activity/:activityId/import-deed-chain", requirePageRight(PAGE, "e
     res.json({ message: added ? `${added} transfer${added === 1 ? "" : "s"} imported as Unverified${skipped ? ` · ${skipped} skipped (already there or no executant / claimant)` : ""}` : "Nothing new to import from the deed chain" });
   } catch (err) {
     console.error("[legal-verification] import deed chain:", err.message);
-    res.status(500).json({ error: "Could not import the deed chain" });
+    res.status(500).json({ error: "Couldn't import the deed chain" });
   }
 });
 
@@ -871,7 +871,7 @@ router.get("/activity/:activityId/flow-versions", requirePageRight(PAGE, "view")
     res.json(rows.map((r, i) => ({ versionNo: rows.length - i, HistoryId: r.HistoryId, remarks: r.Remarks, savedBy: r.SavedBy, savedAt: r.ChangedAt, entries: JSON.parse(r.OldDataJson || "[]") })));
   } catch (err) {
     console.error("[legal-verification] flow versions:", err.message);
-    res.status(500).json({ error: "Could not load versions" });
+    res.status(500).json({ error: "Couldn't load versions" });
   }
 });
 
@@ -892,7 +892,7 @@ router.post("/activity/:activityId/flow-version", requirePageRight(PAGE, "edit")
     res.status(201).json({ message: `Flowchart version ${n} saved` });
   } catch (err) {
     console.error("[legal-verification] flow version:", err.message);
-    res.status(500).json({ error: "Could not save the version" });
+    res.status(500).json({ error: "Couldn't save the version" });
   }
 });
 
@@ -962,7 +962,7 @@ router.get("/:id/reviews", requirePageRight(PAGE, "view"), async (req, res) => {
       exceptions: await exceptionsOf(pool, id), unverifiedDocs, canReview: await canReview(req) });
   } catch (err) {
     console.error("[legal-verification] reviews:", err.message);
-    res.status(500).json({ error: "Could not load reviews" });
+    res.status(500).json({ error: "Couldn't load reviews" });
   }
 });
 
@@ -1028,7 +1028,7 @@ router.post("/:id/review", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json({ message: `Version ${versionNo} saved — ${decision === "Verified" ? "Approved" : decision}`, versionNo, hash });
   } catch (err) {
     console.error("[legal-verification] review:", err.message);
-    res.status(500).json({ error: "Could not save the review" });
+    res.status(500).json({ error: "Couldn't save the review" });
   }
 });
 
@@ -1054,7 +1054,7 @@ router.post("/:id/reopen", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json({ message: `${w.VerificationNo} reopened` });
   } catch (err) {
     console.error("[legal-verification] reopen:", err.message);
-    res.status(500).json({ error: "Could not reopen" });
+    res.status(500).json({ error: "Couldn't reopen" });
   }
 });
 
@@ -1077,7 +1077,7 @@ router.get("/by-land/:landId", requirePageRight(PAGE, "view"), async (req, res) 
     res.json({ ...w, lastReview: last, issues: open, exceptions: await exceptionsOf(pool, w.VerificationId) });
   } catch (err) {
     console.error("[legal-verification] by-land:", err.message);
-    res.status(500).json({ error: "Could not load the verification" });
+    res.status(500).json({ error: "Couldn't load the verification" });
   }
 });
 
@@ -1147,7 +1147,7 @@ router.get("/:id/documents", requirePageRight(PAGE, "view"), async (req, res) =>
     res.json({ documents: docs.map((d) => ({ ...d, links: links.filter((l) => l.DocId === d.DocId) })), docTypes: DOC_TYPES, copyTypes: COPY_TYPES, canVerify: await canVerify(req) });
   } catch (err) {
     console.error("[legal-verification] documents:", err.message);
-    res.status(500).json({ error: "Could not load documents" });
+    res.status(500).json({ error: "Couldn't load documents" });
   }
 });
 
@@ -1185,7 +1185,7 @@ router.post("/:id/documents", editOrSearch, async (req, res) => {
     res.status(201).json({ message: "Document added — not verified yet", docId });
   } catch (err) {
     console.error("[legal-verification] add document:", err.message);
-    res.status(500).json({ error: "Could not add the document" });
+    res.status(500).json({ error: "Couldn't add the document" });
   }
 });
 
@@ -1240,7 +1240,7 @@ router.put("/documents/:docId", editOrSearch, async (req, res) => {
     res.json({ message: newFile ? `New version ${d.VersionNo + 1} saved — not verified yet` : "Document saved", docId: target });
   } catch (err) {
     console.error("[legal-verification] update document:", err.message);
-    res.status(500).json({ error: "Could not save the document" });
+    res.status(500).json({ error: "Couldn't save the document" });
   }
 });
 
@@ -1269,7 +1269,7 @@ router.post("/documents/:docId/verify", requirePageRight(PAGE, "view"), async (r
     res.json({ message: `Document ${decision.toLowerCase()}` });
   } catch (err) {
     console.error("[legal-verification] verify document:", err.message);
-    res.status(500).json({ error: "Could not save the decision" });
+    res.status(500).json({ error: "Couldn't save the decision" });
   }
 });
 
@@ -1311,7 +1311,7 @@ router.get("/:id", requirePageRight(PAGE, "view"), async (req, res) => {
       canEdit: !!edit, searchOnly: !edit && (await canAct(req, "Search Executive", null)) });
   } catch (err) {
     console.error("[legal-verification] get:", err.message);
-    res.status(500).json({ error: "Could not load the verification" });
+    res.status(500).json({ error: "Couldn't load the verification" });
   }
 });
 
@@ -1330,7 +1330,7 @@ router.put("/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
     res.json({ message: "Saved" });
   } catch (err) {
     console.error("[legal-verification] update:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 

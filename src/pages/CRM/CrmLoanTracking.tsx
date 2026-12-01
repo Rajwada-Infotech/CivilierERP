@@ -109,7 +109,7 @@ async function fetchLoanSummary(cpb?: LoanCpb): Promise<LoanRow[]> {
   const qs = params.toString();
   const r = await fetchWithAuth(`/api/crm/loan-summary${qs ? `?${qs}` : ""}`);
   const data = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(data?.error || `Could not load the loans (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load the loans (${r.status}).`);
   return Array.isArray(data) ? data : [];
 }
 
@@ -571,7 +571,7 @@ const CrmLoanTracking: React.FC = () => {
           rowKey={(r) => r.BookingId}
           loading={isLoading}
           fetching={isFetching}
-          error={isError ? (error as Error)?.message || "Could not load loans" : null}
+          error={isError ? (error as Error)?.message || "Couldn't load loans" : null}
           onRetry={() => refetch()}
           sort={sort}
           onSort={toggleSort}
