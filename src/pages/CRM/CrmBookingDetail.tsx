@@ -1441,7 +1441,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     </Link>
                   )
                 ) : canActOnStage ? (
-                  <span className="shrink-0 self-center text-xs font-semibold text-foreground">Yours — Approve or Reject at the foot of the page</span>
+                  <span className="shrink-0 self-center text-xs font-semibold text-foreground">Your turn — approve or reject below</span>
                 ) : null}
               </div>
             )}
@@ -1450,14 +1450,14 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
               <div className="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs">
                 <Lock size={13} className="text-destructive shrink-0 mt-0.5" />
                 <div>
-                  <span className="font-semibold text-destructive">Booking Frozen</span>
-                  {booking.FreezeReason && <span className="text-destructive"> — {booking.FreezeReason}</span>}
+                  <span className="font-semibold text-destructive">Frozen</span>
+                  {booking.FreezeReason && <span className="text-destructive"> — {booking.FreezeReason}.</span>}
                   {booking.FreezeExpiresAt && (
                     <span className="text-destructive block mt-0.5">
                       Freeze expires {new Date(booking.FreezeExpiresAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}
                     </span>
                   )}
-                  <span className="text-destructive/80 block mt-0.5">All changes are blocked — contact an admin to unfreeze.</span>
+                  <span className="text-destructive/80 block mt-0.5">Only an admin can unfreeze.</span>
                 </div>
               </div>
             )}
