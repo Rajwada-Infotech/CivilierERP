@@ -3221,14 +3221,17 @@ router.post("/:id/attachments", requirePageRight("crm-bookings", "edit"), upload
         .input("bid",   sql.Int,           id)
         .input("label", sql.NVarChar(200), req.body.Label || null)
         .input("fname", sql.NVarChar(300), file.originalname)
+        // StoredName is still required by the table (migration 287 kept it when files moved into FileBase64): a unique
+        // name per upload, the file itself is in FileBase64.
+        .input("sname", sql.NVarChar(300), `${require("crypto").randomUUID()}${require("path").extname(file.originalname || "").slice(0, 20)}`)
         .input("fb64",  sql.NVarChar(sql.MAX), file.buffer.toString("base64"))
         .input("fsize", sql.Int,           file.size)
         .input("mime",  sql.NVarChar(150), file.mimetype)
         .input("cb",    sql.Int,           actorId(req))
         .query(`
-          INSERT INTO dbo.CrmBookingAttachment (BookingId, Label, FileName, FileBase64, FileSize, MimeType, UploadedBy, UploadedAt)
+          INSERT INTO dbo.CrmBookingAttachment (BookingId, Label, FileName, StoredName, FileBase64, FileSize, MimeType, UploadedBy, UploadedAt)
           OUTPUT INSERTED.Id
-          VALUES (@bid, @label, @fname, @fb64, @fsize, @mime, @cb, SYSDATETIME())
+          VALUES (@bid, @label, @fname, @sname, @fb64, @fsize, @mime, @cb, SYSDATETIME())
         `);
       inserted.push(result.recordset[0].Id);
     }
