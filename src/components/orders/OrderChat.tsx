@@ -222,7 +222,7 @@ export function OrderChat({ poId, apiBase, currentUser, className, onClose }: Or
       });
     } catch (err) {
       setMessages((current) => current.filter((m) => m.tempId !== tempId));
-      toast.error(err instanceof Error ? err.message : "Failed to send message");
+      toast.error(err instanceof Error ? err.message : "Couldn't send the message.");
     } finally {
       setIsSending(false);
     }

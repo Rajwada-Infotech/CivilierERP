@@ -683,7 +683,7 @@ export default function ProfitAndLoss() {
     fetchWithAuth(`/api/financial-statements/profit-loss?${qs.toString()}`)
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((d) => setData(d))
-      .catch((e) => setError(e.message || "Failed to load"))
+      .catch((e) => setError(e.message || "Couldn't load."))
       .finally(() => setLoading(false));
 
     // Prior period (shifted by -1 year)

@@ -357,13 +357,13 @@ export function useLoanSanction() {
     const isBankLoan = form.loanType === "Bank Loan";
     const isCustomerToCompany = isCustomerLoan && form.customerLoanDirection === "toCompany";
     const isExternalLenderLoan = isBankLoan || isCustomerToCompany;
-    if (isBankLoan && !form.lenderBankName.trim()) return toast.error("Select or enter the lender bank");
-    if (isCustomerToCompany && !form.lenderCustomerId) return toast.error("Select the lender customer");
-    if (!isBankLoan && !isCustomerToCompany && !form.lenderCompanyId) return toast.error("Select the lender company");
-    if (isCustomerLoan && !isCustomerToCompany && !form.borrowerCustomerId) return toast.error("Select the borrower customer");
-    if ((!isCustomerLoan || isCustomerToCompany) && !form.borrowerCompanyId) return toast.error("Select the borrower company");
-    if (!form.loanDate) return toast.error("Loan date is required");
-    if (!form.amount || Number(form.amount) <= 0) return toast.error("Enter a valid amount");
+    if (isBankLoan && !form.lenderBankName.trim()) return toast.warning("Select or enter the lender bank");
+    if (isCustomerToCompany && !form.lenderCustomerId) return toast.warning("Select the lender customer");
+    if (!isBankLoan && !isCustomerToCompany && !form.lenderCompanyId) return toast.warning("Select the lender company");
+    if (isCustomerLoan && !isCustomerToCompany && !form.borrowerCustomerId) return toast.warning("Select the borrower customer");
+    if ((!isCustomerLoan || isCustomerToCompany) && !form.borrowerCompanyId) return toast.warning("Select the borrower company");
+    if (!form.loanDate) return toast.warning("Loan date is required");
+    if (!form.amount || Number(form.amount) <= 0) return toast.warning("Enter a valid amount");
 
     setSaving(true);
     try {

@@ -174,7 +174,7 @@ function dbToRecord(row: any): InvoiceRecord {
 
 export async function fetchInvoices(page: number, statusFilter?: string): Promise<InvoiceListResponse> {
   const res = await fetchWithAuth(`${INVOICE_API}?page=${page}&limit=${PAGE_SIZE}`);
-  if (!res.ok) throw new Error("Failed to fetch invoices");
+  if (!res.ok) throw new Error("Couldn't load the invoices.");
   const raw = await res.json().catch(() => ({}));
   const data: InvoiceRecord[] = (raw.data ?? []).map(dbToRecord);
   return {
@@ -188,7 +188,7 @@ export async function fetchInvoices(page: number, statusFilter?: string): Promis
 
 export async function fetchInvoiceById(id: string): Promise<InvoiceRecord> {
   const res = await fetchWithAuth(`${INVOICE_API}/${id}`);
-  if (!res.ok) throw new Error("Failed to fetch invoice");
+  if (!res.ok) throw new Error("Couldn't load the invoice.");
   const row = await res.json().catch(() => ({}));
   return dbToRecord(row);
 }
@@ -213,7 +213,7 @@ export async function deleteInvoice(id: string): Promise<void> {
   const res = await fetchWithAuth(`${INVOICE_API}/${id}`, { method: "DELETE" });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error ?? body.message ?? "Failed to delete booking.");
+    throw new Error(body.error ?? body.message ?? "Couldn't delete booking.");
   }
 }
 

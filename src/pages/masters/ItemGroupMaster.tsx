@@ -135,7 +135,7 @@ const ItemGroupMaster: React.FC = () => {
     if (!file) return;
 
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      toast.error("Please select a .csv file.");
+      toast.warning("Please select a .csv file.");
       return;
     }
 

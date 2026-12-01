@@ -55,7 +55,7 @@ export const getInventoryImports = async (params?: {
   if (params?.projectId) qs.set("projectId", String(params.projectId));
   if (params?.godownId)  qs.set("godownId",  String(params.godownId));
   const res = await fetchWithAuth(`${BASE}${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch inventory imports");
+  if (!res.ok) await handleError(res, "Couldn't load the inventory imports.");
   return res.json();
 };
 
@@ -67,13 +67,13 @@ export const createInventoryImport = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to create inventory import");
+  if (!res.ok) await handleError(res, "Couldn't create the inventory import.");
   return res.json();
 };
 
 export const deleteInventoryImport = async (id: number): Promise<void> => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) await handleError(res, "Failed to reverse this import");
+  if (!res.ok) await handleError(res, "Couldn't reverse this import.");
 };
 
 /** What reversing an import would remove, or why it can't be reversed (same plan as the asset register's Delete & Reverse). */

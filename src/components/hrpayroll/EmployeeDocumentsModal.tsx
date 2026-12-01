@@ -41,7 +41,7 @@ function formatSize(bytes: number): string {
 async function openDocument(attachmentId: number, fileName: string) {
   try {
     const res = await fetchWithAuth(employeeDocumentUrl(attachmentId));
-    if (!res.ok) throw new Error("Failed to load document");
+    if (!res.ok) throw new Error("Couldn't load the document.");
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const win = window.open(url, "_blank");
@@ -53,7 +53,7 @@ async function openDocument(attachmentId: number, fileName: string) {
     }
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch {
-    toast.error("Failed to open document");
+    toast.error("Couldn't open the document.");
   }
 }
 
@@ -73,7 +73,7 @@ export const EmployeeDocumentsModal: React.FC<{
     setLoading(true);
     getEmployeeDocuments(employeeId)
       .then(setDocs)
-      .catch(() => toast.error("Failed to load documents"))
+      .catch(() => toast.error("Couldn't load the documents."))
       .finally(() => setLoading(false));
   };
 

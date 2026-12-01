@@ -59,7 +59,7 @@ export default function ReturnReasonMaster() {
   const invalidate = () => qc.invalidateQueries({ queryKey: ["return-reasons"] });
 
   const handleSave = async () => {
-    if (!form.name.trim()) { toast.error("Reason Name is required"); return; }
+    if (!form.name.trim()) { toast.warning("Reason Name is required"); return; }
     setSaving(true);
     try {
       if (editing) {

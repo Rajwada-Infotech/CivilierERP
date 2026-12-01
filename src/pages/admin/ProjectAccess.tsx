@@ -68,7 +68,7 @@ export default function ProjectAccess() {
         setRoles(Array.isArray(r) ? r : []);
         setProjects(Array.isArray(p) ? p : []);
       })
-      .catch(() => toast.error("Failed to load users, roles and projects"))
+      .catch(() => toast.error("Couldn't load the users, roles and projects."))
       .finally(() => setLoading(false));
   }, []);
 
@@ -82,7 +82,7 @@ export default function ProjectAccess() {
     fetchWithAuth(`/api/user-project-access/project/${projectId}`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((d) => setProjectUsers({ users: d.users ?? [], without: Number(d.without) || 0 }))
-      .catch(() => toast.error("Failed to load who can see this project"))
+      .catch(() => toast.error("Couldn't load the who can see this project."))
       .finally(() => setLoadingTarget(false));
   }, [mode, projectId]);
 
@@ -103,7 +103,7 @@ export default function ProjectAccess() {
         );
       })
       .catch(() => {
-        toast.error("Failed to load project access");
+        toast.error("Couldn't load the project access.");
         setSelected(new Set());
         setInherited({ roleName: null, roleProjectIds: [] });
       })
@@ -176,7 +176,7 @@ export default function ProjectAccess() {
       }
       setDirty(false);
     } catch (err: any) {
-      toast.error(err.message || "Failed to save");
+      toast.error(err.message || "Couldn't save.");
     } finally {
       setSaving(false);
     }

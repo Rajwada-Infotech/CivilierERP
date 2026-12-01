@@ -577,7 +577,7 @@ const ContractorMaster: React.FC = () => {
     if (!file) return;
 
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      toast.error("Please select a .csv file.");
+      toast.warning("Please select a .csv file.");
       return;
     }
 
@@ -1491,7 +1491,7 @@ const ContractorMaster: React.FC = () => {
               getRowId={(row) => String(row.LHeadId)}
               emptyMessage={
                 isError
-                  ? "Failed to load contractors."
+                  ? "Couldn't load the contractors."
                   : contractors.length === 0
                     ? "No contractors yet."
                     : "No results match your search."

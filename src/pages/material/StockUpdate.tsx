@@ -133,13 +133,13 @@ function EditStockUpdateDialog({ id, onClose }: { id: number; onClose: () => voi
       invalidateStock(qc);
       onClose();
     },
-    onError: (e: any) => toast.error(e?.message || "Failed to save stock update"),
+    onError: (e: any) => toast.error(e?.message || "Couldn't save the stock update."),
   });
 
   const handleSave = () => {
-    if (!updateDate) return toast.error("Pick the date of the update.");
+    if (!updateDate) return toast.warning("Pick the date of the update.");
     if (lines.some((l) => !l.itemId)) return toast.error("Every row needs an item.");
-    if (lines.some((l) => !(Number(l.qty) > 0))) return toast.error("Every quantity must be greater than zero.");
+    if (lines.some((l) => !(Number(l.qty) > 0))) return toast.warning("Every quantity must be greater than zero.");
     const ids = lines.map((l) => l.itemId);
     if (new Set(ids).size !== ids.length) return toast.error("An item is listed twice. Combine it into one row.");
     save.mutate();
@@ -394,7 +394,7 @@ export default function StockUpdate({ module = "Material", pageKey = "stock-upda
       qc.invalidateQueries({ queryKey: ["su-items"] });
       invalidateStock(qc);
     },
-    onError: (e: any) => toast.error(e?.message || "Failed to save stock update"),
+    onError: (e: any) => toast.error(e?.message || "Couldn't save the stock update."),
   });
 
   const removeUpdate = useMutation({
@@ -406,16 +406,16 @@ export default function StockUpdate({ module = "Material", pageKey = "stock-upda
       qc.invalidateQueries({ queryKey: ["su-items"] });
       invalidateStock(qc);
     },
-    onError: (e: any) => toast.error(e?.message || "Failed to delete stock update"),
+    onError: (e: any) => toast.error(e?.message || "Couldn't delete the stock update."),
   });
 
   const handleSave = () => {
-    if (!updateDate) return toast.error("Pick the date of the update.");
-    if (!companyId) return toast.error("Select a company.");
-    if (!projectId) return toast.error("Select a project.");
-    if (!godownId) return toast.error("Select a godown.");
+    if (!updateDate) return toast.warning("Pick the date of the update.");
+    if (!companyId) return toast.warning("Select a company.");
+    if (!projectId) return toast.warning("Select a project.");
+    if (!godownId) return toast.warning("Select a godown.");
     if (lines.some((l) => !l.itemId)) return toast.error("Every row needs an item.");
-    if (lines.some((l) => !(Number(l.qty) > 0))) return toast.error("Every quantity must be greater than zero.");
+    if (lines.some((l) => !(Number(l.qty) > 0))) return toast.warning("Every quantity must be greater than zero.");
     const ids = lines.map((l) => l.itemId);
     if (new Set(ids).size !== ids.length) return toast.error("An item is listed twice. Combine it into one row.");
     save.mutate();

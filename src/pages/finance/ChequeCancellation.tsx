@@ -89,7 +89,7 @@ export default function ChequeCancellation() {
   const runSearch = async () => {
     const trimmed = chequeNo.trim();
     if (!trimmed) {
-      toast.error("Enter a cheque number to search.");
+      toast.warning("Enter a cheque number to search.");
       return;
     }
     setSearching(true);
@@ -137,7 +137,7 @@ export default function ChequeCancellation() {
       .map((n) => n.trim())
       .filter(Boolean);
     if (!numbers.length) {
-      toast.error("Enter one or more cheque numbers.");
+      toast.warning("Enter one or more cheque numbers.");
       return;
     }
     setBulkSearching(true);
@@ -200,7 +200,7 @@ export default function ChequeCancellation() {
       const data = await getCancelledCheques({ search, limit: 500 });
       setCancelledList(data.data);
     } catch (err: any) {
-      toast.error(err?.response?.data?.error ?? "Failed to load cancelled cheques.");
+      toast.error(err?.response?.data?.error ?? "Couldn't load the cancelled cheques.");
     } finally {
       setLoadingList(false);
     }

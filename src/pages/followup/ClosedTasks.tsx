@@ -53,7 +53,7 @@ interface ClosedTask {
 
 async function fetchClosedBoard(): Promise<ClosedTask[]> {
   const res = await fetchWithAuth(`${API}/closed-board`);
-  if (!res.ok) throw new Error("Failed to fetch closed tasks");
+  if (!res.ok) throw new Error("Couldn't load the closed tasks.");
   return res.json().catch(() => []);
 }
 
@@ -212,7 +212,7 @@ const ClosedTasks: React.FC = () => {
       body: JSON.stringify({ Status: status, CancelReasonId: cancelReasonId }),
     });
     if (!res.ok) {
-      toast.error((await res.json().catch(() => ({}))).error || "Failed to update status");
+      toast.error((await res.json().catch(() => ({}))).error || "Couldn't update the status.");
       return;
     }
     toast.success(status === "Cancel" ? "Task cancelled" : `Task marked ${status}`);

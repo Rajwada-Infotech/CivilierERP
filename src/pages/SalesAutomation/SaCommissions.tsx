@@ -16,7 +16,7 @@ const API = "/api/sa/commissions";
 
 async function fetchCommissions(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch commissions");
+  if (!res.ok) throw new Error("Couldn't load the commissions.");
   return res.json().catch(() => []);
 }
 
@@ -124,7 +124,7 @@ const SaCommissions: React.FC = () => {
       }),
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.error || "Failed to create commission");
+    if (!res.ok) throw new Error(body.error || "Couldn't create the commission.");
     toast.success("Commission created");
     await queryClient.invalidateQueries({ queryKey: ["sa-commissions"] });
   };
@@ -137,11 +137,11 @@ const SaCommissions: React.FC = () => {
         body: JSON.stringify({ Status }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Failed to update commission");
+      if (!res.ok) throw new Error(body.error || "Couldn't update the commission.");
       toast.success(`Commission marked ${Status.toLowerCase()}`);
       await queryClient.invalidateQueries({ queryKey: ["sa-commissions"] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to update commission");
+      toast.error(err.message || "Couldn't update the commission.");
     }
   };
 

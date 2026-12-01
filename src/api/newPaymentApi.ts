@@ -193,6 +193,6 @@ export interface PaymentChainResponse {
 
 export const getPaymentChain = async (expenseRef: string): Promise<PaymentChainResponse> => {
   const res = await fetchWithAuth(`${BASE_URL}/chain/${encodeURIComponent(expenseRef)}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch payment chain"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the payment chain."));
   return res.json();
 };

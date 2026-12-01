@@ -174,8 +174,8 @@ const CrmProjectAutoSetup: React.FC = () => {
   });
 
   const handleSaveBlocks = async () => {
-    if (!projectId) { toast.error("Select a project"); return; }
-    if (blockNames.some((n) => !n.trim())) { toast.error("Every block name is required"); return; }
+    if (!projectId) { toast.warning("Select a project"); return; }
+    if (blockNames.some((n) => !n.trim())) { toast.warning("Every block name is required"); return; }
     // The server's case-insensitive uniqueness rule, checked first: against this project's blocks and this batch.
     const dupeIdx = blockNames.findIndex((n, i) => isDuplicateBlockName(n, i, blockNames, existingBlockNamesLower));
     if (dupeIdx !== -1) { toast.error(`Block "${blockNames[dupeIdx].trim()}" already exists — choose a different name.`); return; }
@@ -205,7 +205,7 @@ const CrmProjectAutoSetup: React.FC = () => {
     const payload = towerBlocks
       .map((b) => ({ BlockId: b.Id, FloorCount: parseInt(floorCounts[b.Id] || "", 10) }))
       .filter((p) => Number.isFinite(p.FloorCount) && p.FloorCount >= 1);
-    if (!payload.length) { toast.error("Enter a floor count for at least one block"); return false; }
+    if (!payload.length) { toast.warning("Enter a floor count for at least one block"); return false; }
     setSavingFloors(true);
     try {
       const res = await fetchWithAuth(`${API}/floors`, {

@@ -121,7 +121,7 @@ const MenuMasterPage: React.FC = () => {
   function handleSubmit() {
     const trimmedName = name.trim();
     if (!trimmedName) {
-      toast.error("Name is required.");
+      toast.warning("Name is required.");
       return;
     }
     const payload = { Name: trimmedName, Description: description.trim() || undefined };

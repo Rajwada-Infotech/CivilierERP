@@ -541,11 +541,11 @@ const CrmParkingBooking: React.FC = () => {
 
   const resetForm = () => { setForm({ ...EMPTY_FORM }); setNewDialogOpen(false); };
   const handleCreate = async () => {
-    if (!form.ApplicationId) return void toast.error("Select the customer's application");
-    if (!form.ParkingMasterId) return void toast.error("Select a parking type");
-    if (!form.ParkingSlotId) return void toast.error("Select a slot");
+    if (!form.ApplicationId) return void toast.warning("Select the customer's application");
+    if (!form.ParkingMasterId) return void toast.warning("Select a parking type");
+    if (!form.ParkingSlotId) return void toast.warning("Select a slot");
     if (form.RateOverride !== "" && (!Number.isFinite(Number(form.RateOverride)) || Number(form.RateOverride) <= 0)) {
-      return void toast.error("Rate override must be a positive amount");
+      return void toast.warning("Rate override must be a positive amount");
     }
     setSaving(true);
     try {
@@ -592,8 +592,8 @@ const CrmParkingBooking: React.FC = () => {
   const handleRelease = async () => {
     if (!releaseTarget) return;
     const reason = releaseReason.trim();
-    if (!reason) return void toast.error("A reason is required");
-    if (releaseConfirmText.toUpperCase() !== "RELEASE") return void toast.error("Type RELEASE to confirm");
+    if (!reason) return void toast.warning("A reason is required");
+    if (releaseConfirmText.toUpperCase() !== "RELEASE") return void toast.warning("Type RELEASE to confirm");
     setReleaseSaving(true);
     try {
       const res = await fetchWithAuth(`${API}/${releaseTarget.Id}?reason=${encodeURIComponent(reason)}`, { method: "DELETE" });

@@ -77,7 +77,7 @@ export default function HomeScreen() {
   const [picker, setPicker] = useState(false);
 
   const done = (s: TodayState) => { qc.setQueryData(["today"], s); qc.invalidateQueries({ queryKey: ["month"] }); setError(null); };
-  const fail = (e: unknown) => setError(e instanceof Error ? e.message : "Something went wrong");
+  const fail = (e: unknown) => setError(e instanceof Error ? e.message : "Couldn't finish this. Please try again.");
 
   // Punch: location first (a GPS problem shows before the camera), then the in-app camera, then send.
   const [camFor, setCamFor] = useState<"in" | "out" | null>(null);

@@ -25,16 +25,16 @@ export function IssueReturnDetailModal({
     queryClient.invalidateQueries({ queryKey: ["issue-returns-mobile"], exact: false });
     queryClient.invalidateQueries({ queryKey: ["irn-detail", recordId] });
   };
-  const submitMutation = useMutation({ mutationFn: () => submitIssueReturn(recordId!), onSuccess: refresh, onError: (e: any) => Alert.alert("Could not submit", e.message ?? "Something went wrong.") });
-  const approveMutation = useMutation({ mutationFn: () => approveIssueReturn(recordId!), onSuccess: refresh, onError: (e: any) => Alert.alert("Could not approve", e.message ?? "Something went wrong.") });
-  const rejectMutation = useMutation({ mutationFn: () => rejectIssueReturn(recordId!), onSuccess: refresh, onError: (e: any) => Alert.alert("Could not reject", e.message ?? "Something went wrong.") });
+  const submitMutation = useMutation({ mutationFn: () => submitIssueReturn(recordId!), onSuccess: refresh, onError: (e: any) => Alert.alert("Could not submit", e.message ?? "Please try again in a moment.") });
+  const approveMutation = useMutation({ mutationFn: () => approveIssueReturn(recordId!), onSuccess: refresh, onError: (e: any) => Alert.alert("Could not approve", e.message ?? "Please try again in a moment.") });
+  const rejectMutation = useMutation({ mutationFn: () => rejectIssueReturn(recordId!), onSuccess: refresh, onError: (e: any) => Alert.alert("Could not reject", e.message ?? "Please try again in a moment.") });
   const deleteMutation = useMutation({
     mutationFn: () => deleteIssueReturn(recordId!),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["issue-returns-mobile"], exact: false });
       onClose();
     },
-    onError: (e: any) => Alert.alert("Could not delete", e.message ?? "Something went wrong."),
+    onError: (e: any) => Alert.alert("Could not delete", e.message ?? "Please try again in a moment."),
   });
   const confirmDelete = () =>
     Alert.alert("Delete issue return?", "This can't be undone.", [

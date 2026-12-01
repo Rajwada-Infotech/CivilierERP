@@ -123,7 +123,7 @@ export default function ContractListScreen() {
             await deleteContract(c.ContractId);
             await queryClient.invalidateQueries({ queryKey: ["contracts"] });
           } catch (e) {
-            Alert.alert("Could not delete", e instanceof Error ? e.message : "Something went wrong.");
+            Alert.alert("Could not delete", e instanceof Error ? e.message : "Couldn't finish this. Please try again.");
           }
         },
       },

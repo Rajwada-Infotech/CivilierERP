@@ -322,7 +322,7 @@ function CollectPaymentModal({
       onClose();
     },
     onError: (e: Error) =>
-      toast.error(e.message || "Failed to record payment"),
+      toast.error(e.message || "Couldn't record the payment."),
   });
 
   const canSubmit =

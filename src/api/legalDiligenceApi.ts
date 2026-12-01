@@ -3,7 +3,7 @@ import { fetchWithAuth } from "@/lib/fetchWithAuth";
 const BASE = "/api/legal/diligence";
 const handle = async <T,>(res: Response): Promise<T> => {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body?.error || "Request failed");
+  if (!res.ok) throw new Error(body?.error || "The server didn't accept this request. Please try again.");
   return body as T;
 };
 const send = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });

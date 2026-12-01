@@ -475,7 +475,7 @@ export default function EnterpriseMaster() {
     queryKey: ["fin-year"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/fin-year");
-      if (!res.ok) throw new Error("Failed to fetch financial years");
+      if (!res.ok) throw new Error("Couldn't load the financial years.");
       return res.json().catch(() => []);
     },
     staleTime: 5 * 60 * 1000,
@@ -574,7 +574,7 @@ export default function EnterpriseMaster() {
 
   const handleSave = async () => {
     if (!form.name?.trim()) {
-      toast.error("Please enter a name before saving.");
+      toast.warning("Please enter a name before saving.");
       return;
     }
     setSaving(true);
@@ -754,7 +754,6 @@ export default function EnterpriseMaster() {
                   searchable={false}
                   paginated={true}
                   defaultPageSize={10}
-                  emptyMessage="No records found."
                 />
               </div>
             )}

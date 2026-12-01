@@ -207,7 +207,7 @@ export default function LegalRegistrationSearchPage() {
 
   const handleStartSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!officeId) return toast.error("Please select a Deed Registration Office");
+    if (!officeId) return toast.warning("Please select a Deed Registration Office");
     startSearchMutation.mutate({
       PlannedSearchDate: searchDate,
       OfficeId: Number(officeId),
@@ -244,7 +244,7 @@ export default function LegalRegistrationSearchPage() {
 
   const handleAddCandidate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!candidateDeedNo) return toast.error("Please enter candidate deed number");
+    if (!candidateDeedNo) return toast.warning("Please enter candidate deed number");
     const newCand: LegalCandidateItem = {
       CandidateId: candidates.length + 1,
       CandidateRef: `CAND-${String(candidates.length + 1).padStart(3, "0")}`,
@@ -287,7 +287,7 @@ export default function LegalRegistrationSearchPage() {
 
   const handleCreateDeedFromSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!deedTypeId) return toast.error("Please choose a Deed Type");
+    if (!deedTypeId) return toast.warning("Please choose a Deed Type");
     createDeedMutation.mutate({
       DeedNo: deedNo || null,
       DeedYear: deedYear ? Number(deedYear) : null,

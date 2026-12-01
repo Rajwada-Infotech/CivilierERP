@@ -195,7 +195,7 @@ export default function CivilWorkDprDashboard() {
     queryKey: ["civilWorkDprDashboard"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/civilworkdpr-dashboard");
-      if (!res.ok) throw new Error("Failed to fetch dashboard data");
+      if (!res.ok) throw new Error("Couldn't load the dashboard data.");
       return res.json().catch(() => ({}));
     },
     // "Realtime": poll every 30s so review queue / progress counts stay

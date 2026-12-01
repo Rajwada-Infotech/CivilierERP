@@ -120,7 +120,7 @@ export function PlaceHoldDialog({ entityType, entityId, label, projectId, canPla
   const { data: customers = [], isLoading } = useMatrixCustomers(projectId);
 
   const place = async () => {
-    if (!applicationId) return void toast.error("Select a customer.");
+    if (!applicationId) return void toast.warning("Select a customer.");
     setSaving(true);
     try {
       await holdCall(HOLDS_API, "POST", { EntityType: entityType, EntityId: entityId, ApplicationId: parseInt(applicationId, 10), Reason: reason || null });
@@ -198,7 +198,7 @@ export function ModernPlaceHoldDialog({ entityType, entityId, label, subtitle, p
   const { data: customers = [], isLoading } = useMatrixCustomers(projectId);
 
   const place = async () => {
-    if (!applicationId) return void toast.error("Select a customer.");
+    if (!applicationId) return void toast.warning("Select a customer.");
     setSaving(true);
     try {
       await holdCall(HOLDS_API, "POST", { EntityType: entityType, EntityId: entityId, ApplicationId: parseInt(applicationId, 10), Reason: reason || null });

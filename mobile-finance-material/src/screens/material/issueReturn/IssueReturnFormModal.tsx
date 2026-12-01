@@ -98,7 +98,7 @@ export function IssueReturnFormModal({
         quantity: String(it.Quantity), uom: it.UOMSymbol, maxQty: it.maxQty ?? it.Quantity,
       })));
     } catch (err: any) {
-      Alert.alert("Failed to load items", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't load the items.", err.message ?? "Please try again in a moment.");
     }
   };
 
@@ -146,7 +146,7 @@ export function IssueReturnFormModal({
       queryClient.invalidateQueries({ queryKey: ["issue-returns-mobile"], exact: false });
       onClose();
     } catch (err: any) {
-      Alert.alert("Failed to save", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't save.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

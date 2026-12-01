@@ -104,7 +104,7 @@ function InspectDialog({
       qc.invalidateQueries({ queryKey: ["civilworkdpr-work-done-saved-flow"] });
       onClose();
     },
-    onError: (e: any) => toast.error(e?.message || "Failed to save the QC decision."),
+    onError: (e: any) => toast.error(e?.message || "Couldn't save the QC decision."),
   });
 
   const hasCheckpoints = checkpoints.length > 0;

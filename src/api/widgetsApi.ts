@@ -196,7 +196,7 @@ export async function getWidgetsDashboard(): Promise<WidgetsDashboardData> {
   const response = await fetchWithAuth("/api/widgets");
 
   if (!response.ok) {
-    throw new Error("Failed to load widgets dashboard");
+    throw new Error("Couldn't load the widgets dashboard.");
   }
 
   return response.json().catch(() => ({}));
@@ -206,7 +206,7 @@ export async function getWidgetCatalog(): Promise<WidgetCatalogItem[]> {
   const response = await fetchWithAuth("/api/widgets/catalog");
 
   if (!response.ok) {
-    throw new Error("Failed to load widget catalog");
+    throw new Error("Couldn't load the widget catalog.");
   }
 
   return response.json().catch(() => [] as WidgetCatalogItem[]);
@@ -263,7 +263,7 @@ export async function getWidgetMetricsCatalog(): Promise<WidgetMetricDef[]> {
   const response = await fetchWithAuth("/api/widgets/metrics/catalog");
 
   if (!response.ok) {
-    throw new Error("Failed to load widget metrics catalog");
+    throw new Error("Couldn't load the widget metrics catalog.");
   }
 
   return response.json().catch(() => [] as WidgetMetricDef[]);

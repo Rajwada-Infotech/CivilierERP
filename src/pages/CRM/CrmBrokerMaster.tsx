@@ -465,7 +465,7 @@ const CrmBrokerMaster: React.FC = () => {
             <DataTable
               data={filtered} columns={columns} loading={isLoading} searchable={false}
               getRowId={(row) => String(row.LHeadId)}
-              // A failed load gives its reason; it used to read "Failed to load brokers." whatever went wrong.
+              // A failed load gives its reason; it used to read "Couldn't load the brokers." whatever went wrong.
               emptyMessage={isError ? ((error as Error)?.message || "Could not load brokers.") : brokers.length === 0 ? "No brokers yet." : "No broker matches."}
               exportConfig={rights.canExport ? { title: "Broker Master", filename: "broker-master", columns: EXPORT_COLUMNS } : undefined}
             />

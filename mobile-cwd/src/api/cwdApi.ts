@@ -67,7 +67,7 @@ export interface CwdDashboard {
 }
 
 export const getCwdDashboard = (): Promise<CwdDashboard> =>
-  getJson("/api/civilworkdpr-dashboard", "Failed to load the dashboard");
+  getJson("/api/civilworkdpr-dashboard", "Couldn't load the dashboard.");
 
 /** Activity Priority picked on the Work Allocation form, mildest first. */
 export const ASSIGNMENT_PRIORITIES = ["Low", "High", "Urgent", "Very Urgent"] as const;
@@ -130,12 +130,12 @@ export const getActivityAssignments = ({ filter = "ALL", search = "", page = 1, 
   else if (filter === "QC_PENDING") { qs.set("status", "COMPLETED"); qs.set("qcPending", "1"); }
   else if (filter !== "ALL") qs.set("status", filter);
   if (search.trim()) qs.set("search", search.trim());
-  return getJson(`/api/dependency-activity-assignment?${qs}`, "Failed to load activities");
+  return getJson(`/api/dependency-activity-assignment?${qs}`, "Couldn't load the activities.");
 };
 
 /** Exactly one activity's row (current attempt) — for the detail screen, so it never loads the whole list. */
 export const getActivityAssignment = async (rungId: number): Promise<ActivityAssignment | null> =>
-  (await getJson<ActivityAssignment[]>(`/api/dependency-activity-assignment?rungId=${rungId}&limit=1`, "Failed to load the activity"))[0] ?? null;
+  (await getJson<ActivityAssignment[]>(`/api/dependency-activity-assignment?rungId=${rungId}&limit=1`, "Couldn't load the activity."))[0] ?? null;
 
 // ── One activity: the allocation, its checkpoints, and the actions on it ──────────────────────────
 
@@ -198,7 +198,7 @@ export const getBlueprintAnnotation = (rungId: number, roomId: number, context: 
   getJson(`/api/dependency-activity-assignment/${rungId}/blueprint-annotation?roomId=${roomId}&context=${context}`, "Could not load the blueprint markup");
 
 export const getRungDetail = (rungId: number): Promise<RungDetail> =>
-  getJson(`/api/dependency-activity-assignment/${rungId}`, "Failed to load the activity");
+  getJson(`/api/dependency-activity-assignment/${rungId}`, "Couldn't load the activity.");
 
 export interface ProgressLogEntry {
   id: number;
@@ -210,7 +210,7 @@ export interface ProgressLogEntry {
 }
 
 export const getProgressLog = (rungId: number): Promise<ProgressLogEntry[]> =>
-  getJson(`/api/dependency-activity-assignment/${rungId}/progress-log`, "Failed to load the update log");
+  getJson(`/api/dependency-activity-assignment/${rungId}/progress-log`, "Couldn't load the update log.");
 
 async function send<T>(method: string, url: string, body: unknown, fallback: string): Promise<T> {
   const res = await fetchWithAuth(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -225,14 +225,14 @@ async function send<T>(method: string, url: string, body: unknown, fallback: str
 export const updateAssignment = (
   rungId: number,
   patch: { status?: AssignmentStatus; remarks?: string; append?: boolean; progressPercent?: number },
-) => send("PATCH", `/api/dependency-activity-assignment/${rungId}/status`, patch, "Failed to save");
+) => send("PATCH", `/api/dependency-activity-assignment/${rungId}/status`, patch, "Couldn't save.");
 
 export type QcRating = "POOR" | "GOOD" | "EXCELLENT";
 
 export const submitQcDecision = (
   rungId: number,
   payload: { decision: "APPROVED" | "REWORK"; remarks?: string; checks: { checkpointId: number; rating: QcRating; note?: string }[] },
-) => send("POST", `/api/dependency-activity-assignment/qc/${rungId}/decision`, payload, "Failed to submit the Quality Check");
+) => send("POST", `/api/dependency-activity-assignment/qc/${rungId}/decision`, payload, "Couldn't submit the Quality Check.");
 
 // ── "Complete within N days" — same rule as the web app (calendar days, start date = day 1, holds stay on the clock) ──
 const MS_DAY = 86_400_000;
@@ -281,11 +281,11 @@ export const getScopeSummary = ({ status, search, projectId }: { status?: string
   if (projectId) qs.set("projectId", String(projectId));
   if (status && status !== "ALL") qs.set("status", status);
   if (search) qs.set("search", search);
-  return getJson(`/api/dependency-activity-assignment/scope-summary?${qs}`, "Failed to load work reporting");
+  return getJson(`/api/dependency-activity-assignment/scope-summary?${qs}`, "Couldn't load the work reporting.");
 };
 
 export const getScopeProjects = (): Promise<{ id: number; name: string | null }[]> =>
-  getJson("/api/dependency-activity-assignment/scope-summary/projects", "Failed to load projects");
+  getJson("/api/dependency-activity-assignment/scope-summary/projects", "Couldn't load the projects.");
 
 /** The activities inside one room (roomId null = the "No room" bucket of that project). */
 export const getRoomActivities = ({ roomId, projectId, status }: { roomId: number | null; projectId: number; status?: string }): Promise<ActivityAssignment[]> => {
@@ -314,7 +314,7 @@ export const saveCheckpoints = (rungId: number, a: NonNullable<RungDetail["assig
     remarks: a.remarks,
     materials: a.materials,
     checkpoints,
-  }, "Failed to save the checkpoint");
+  }, "Couldn't save the checkpoint.");
 
 export interface CheckpointUpdate {
   id: number;
@@ -329,7 +329,7 @@ export interface CheckpointUpdate {
 }
 
 export const getCheckpointUpdates = (checkpointId: number): Promise<CheckpointUpdate[]> =>
-  getJson(`/api/dependency-activity-assignment/checkpoint/${checkpointId}/updates`, "Failed to load the updates");
+  getJson(`/api/dependency-activity-assignment/checkpoint/${checkpointId}/updates`, "Couldn't load the updates.");
 
 async function upload<T>(url: string, form: FormData, fallback: string): Promise<T> {
   const res = await fetchWithAuth(url, { method: "POST", body: form });
@@ -349,11 +349,11 @@ export const saveCheckpointUpdate = (checkpointId: number, input: { date: string
   form.append("date", input.date);
   if (input.note) form.append("note", input.note);
   if (input.photoUri) form.append("photo", filePart(input.photoUri, `checkpoint-${input.date}.jpg`));
-  return upload<{ success: boolean; id: number; replaced: boolean }>(`/api/dependency-activity-assignment/checkpoint/${checkpointId}/updates`, form, "Failed to save the update");
+  return upload<{ success: boolean; id: number; replaced: boolean }>(`/api/dependency-activity-assignment/checkpoint/${checkpointId}/updates`, form, "Couldn't save the update.");
 };
 
 export const deleteCheckpointUpdate = (id: number) =>
-  send("DELETE", `/api/dependency-activity-assignment/checkpoint-update/${id}`, undefined, "Failed to remove the update");
+  send("DELETE", `/api/dependency-activity-assignment/checkpoint-update/${id}`, undefined, "Couldn't remove the update.");
 
 // ── Photos (Before / After) ─────────────────────────────────────────────────────────────────────
 
@@ -373,14 +373,14 @@ export interface ActivityPhotos { before: ActivityPhotoMeta[]; after: ActivityPh
 export const CARRIED_FORWARD_NOTE = "Carried forward from previous After";
 
 export const getActivityPhotos = (rungId: number, date?: string): Promise<ActivityPhotos> =>
-  getJson(`/api/dependency-activity-assignment/${rungId}/photos${date ? `?date=${date}` : ""}`, "Failed to load photos");
+  getJson(`/api/dependency-activity-assignment/${rungId}/photos${date ? `?date=${date}` : ""}`, "Couldn't load the photos.");
 
 /** Day 1's After photos become day 2's Before (server-side, idempotent). */
 export const carryForwardPhotos = (rungId: number) =>
-  send<{ carried: number }>("POST", `/api/dependency-activity-assignment/${rungId}/photos/carry-forward`, {}, "Failed to carry photos forward");
+  send<{ carried: number }>("POST", `/api/dependency-activity-assignment/${rungId}/photos/carry-forward`, {}, "Couldn't carry the photos forward.");
 
 export const getActivityPhoto = (rungId: number, photoId: number): Promise<{ fileName: string; mimeType: string; dataBase64: string }> =>
-  getJson(`/api/dependency-activity-assignment/${rungId}/photos/${photoId}`, "Failed to load the photo");
+  getJson(`/api/dependency-activity-assignment/${rungId}/photos/${photoId}`, "Couldn't load the photo.");
 
 export const uploadActivityPhoto = (rungId: number, phase: PhotoPhase, uri: string, note?: string) => {
   const form = new FormData();
@@ -391,7 +391,7 @@ export const uploadActivityPhoto = (rungId: number, phase: PhotoPhase, uri: stri
 };
 
 export const deleteActivityPhoto = (rungId: number, photoId: number) =>
-  send("DELETE", `/api/dependency-activity-assignment/${rungId}/photos/${photoId}`, undefined, "Failed to delete the photo");
+  send("DELETE", `/api/dependency-activity-assignment/${rungId}/photos/${photoId}`, undefined, "Couldn't delete the photo.");
 
 // ── Daily log, history ───────────────────────────────────────────────────────────────────────────
 
@@ -406,9 +406,9 @@ export interface DailyLogEntry {
   photoCount: number;
 }
 export const getDailyLog = (rungId: number): Promise<DailyLogEntry[]> =>
-  getJson(`/api/dependency-activity-assignment/${rungId}/daily-log`, "Failed to load the daily log");
+  getJson(`/api/dependency-activity-assignment/${rungId}/daily-log`, "Couldn't load the daily log.");
 export const deleteDailyLogEntry = (rungId: number, logId: number) =>
-  send("DELETE", `/api/dependency-activity-assignment/${rungId}/daily-log/${logId}`, undefined, "Failed to delete the entry");
+  send("DELETE", `/api/dependency-activity-assignment/${rungId}/daily-log/${logId}`, undefined, "Couldn't delete the entry.");
 
 export interface AssignmentAttempt {
   assignmentId: number;
@@ -422,7 +422,7 @@ export interface AssignmentAttempt {
   engineerNames: string | null;
 }
 export const getAssignmentAttempts = (rungId: number): Promise<AssignmentAttempt[]> =>
-  getJson(`/api/dependency-activity-assignment/${rungId}/attempts`, "Failed to load the history");
+  getJson(`/api/dependency-activity-assignment/${rungId}/attempts`, "Couldn't load the history.");
 
 // ── Attendance ───────────────────────────────────────────────────────────────────────────────────
 
@@ -439,15 +439,15 @@ export interface AttendanceRow {
 export interface WorkerResult { id: number; name: string; skillType: string; contractorName: string | null }
 
 export const getAttendance = (rungId: number, date: string): Promise<AttendanceRow[]> =>
-  getJson(`/api/worker-attendance/attendance?rungId=${rungId}&date=${date}`, "Failed to load attendance");
+  getJson(`/api/worker-attendance/attendance?rungId=${rungId}&date=${date}`, "Couldn't load the attendance.");
 export const saveAttendance = (rungId: number, date: string, entries: { workerId: number; status: AttendanceStatus }[]) =>
-  send("POST", "/api/worker-attendance/attendance", { rungId, date, entries }, "Failed to save attendance");
+  send("POST", "/api/worker-attendance/attendance", { rungId, date, entries }, "Couldn't save the attendance.");
 export const removeFromRoster = (rungId: number, workerId: number) =>
-  send("DELETE", `/api/worker-attendance/roster/${rungId}/${workerId}`, undefined, "Failed to remove the worker");
+  send("DELETE", `/api/worker-attendance/roster/${rungId}/${workerId}`, undefined, "Couldn't remove the worker.");
 export const addToRoster = (rungId: number, workerIds: number[]) =>
-  send("POST", `/api/worker-attendance/roster/${rungId}`, { workerIds }, "Failed to add workers");
+  send("POST", `/api/worker-attendance/roster/${rungId}`, { workerIds }, "Couldn't add the workers.");
 export const searchWorkers = (search: string): Promise<WorkerResult[]> =>
-  getJson(`/api/worker-attendance/workers${search ? `?search=${encodeURIComponent(search)}` : ""}`, "Failed to search workers");
+  getJson(`/api/worker-attendance/workers${search ? `?search=${encodeURIComponent(search)}` : ""}`, "Couldn't search the workers.");
 
 // Attendance page (same endpoints as the web's src/api/workerAttendanceApi.ts + enterpriseApi.ts).
 export interface AttendanceActivityOption {
@@ -480,28 +480,28 @@ export interface WorkerCalendar {
 }
 
 export const getEnterpriseCompanies = (): Promise<{ id: number; label: string }[]> =>
-  getJson("/api/enterprises/options?business_type=C", "Failed to load companies");
+  getJson("/api/enterprises/options?business_type=C", "Couldn't load the companies.");
 /** Projects, optionally only those belonging/tagged to one company (server-side, incl. ProjectCompanies tags). */
 export const getEnterpriseProjects = (companyId?: number | null): Promise<{ id: number; label: string }[]> =>
-  getJson(`/api/enterprises/options?business_type=P${companyId ? `&enterprise_id=${companyId}` : ""}`, "Failed to load projects");
+  getJson(`/api/enterprises/options?business_type=P${companyId ? `&enterprise_id=${companyId}` : ""}`, "Couldn't load the projects.");
 /** Contractor account heads — for registering a new worker. */
 export const getContractorOptions = async (): Promise<{ id: number; label: string }[]> => {
-  const body = await getJson<unknown>("/api/account-head/options?type=C", "Failed to load contractors").catch(() => []);
+  const body = await getJson<unknown>("/api/account-head/options?type=C", "Couldn't load the contractors.").catch(() => []);
   return Array.isArray(body) ? body : [];
 };
 export const createWorker = (payload: { name: string; contractorId: number; aadhaarNo: string }): Promise<{ id: number; existed: boolean }> =>
-  send("POST", "/api/worker-attendance/workers", payload, "Failed to register the worker");
+  send("POST", "/api/worker-attendance/workers", payload, "Couldn't register the worker.");
 export const getAttendanceActivities = (projectId: number): Promise<AttendanceActivityOption[]> =>
-  getJson(`/api/worker-attendance/activities?projectId=${projectId}`, "Failed to load activities");
+  getJson(`/api/worker-attendance/activities?projectId=${projectId}`, "Couldn't load the activities.");
 export const getAttendanceReport = (f: { companyId?: number; projectId?: number; dateFrom?: string } = {}): Promise<AttendanceReportRow[]> => {
   const qs = new URLSearchParams();
   if (f.companyId) qs.set("companyId", String(f.companyId));
   if (f.projectId) qs.set("projectId", String(f.projectId));
   if (f.dateFrom) qs.set("dateFrom", f.dateFrom);
-  return getJson(`/api/worker-attendance/report?${qs}`, "Failed to load the attendance log");
+  return getJson(`/api/worker-attendance/report?${qs}`, "Couldn't load the attendance log.");
 };
 export const getWorkerCalendar = (workerId: number, month: string): Promise<WorkerCalendar> =>
-  getJson(`/api/worker-attendance/workers/${workerId}/calendar?month=${month}`, "Failed to load the attendance record");
+  getJson(`/api/worker-attendance/workers/${workerId}/calendar?month=${month}`, "Couldn't load the attendance record.");
 
 // ── Amendment (activities sent back for rework) ──────────────────────────────────────────────────
 
@@ -527,7 +527,7 @@ export interface AmendmentRecord {
   currentAttemptNo: number | null;
 }
 export const getAmendments = (): Promise<AmendmentRecord[]> =>
-  getJson("/api/dependency-activity-assignment/amendments", "Failed to load amendments");
+  getJson("/api/dependency-activity-assignment/amendments", "Couldn't load the amendments.");
 
 // ── Comments ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -541,9 +541,9 @@ export interface ActivityComment {
 }
 /** The newest page, or (with afterId) everything newer than that id. Polled — the phone doesn't hold a socket. */
 export const getComments = (rungId: number, afterId?: number): Promise<{ messages: ActivityComment[]; hasMore: boolean }> =>
-  getJson(`/api/activity-comments/${rungId}${afterId ? `?afterId=${afterId}` : ""}`, "Failed to load comments");
+  getJson(`/api/activity-comments/${rungId}${afterId ? `?afterId=${afterId}` : ""}`, "Couldn't load the comments.");
 export const postComment = (rungId: number, body: string, clientId: string) =>
-  send<{ message: ActivityComment }>("POST", `/api/activity-comments/${rungId}`, { body, clientId }, "Failed to send");
+  send<{ message: ActivityComment }>("POST", `/api/activity-comments/${rungId}`, { body, clientId }, "Couldn't send.");
 
 // ── Quality Check history ────────────────────────────────────────────────────────────────────────
 
@@ -556,7 +556,7 @@ export interface QcHistoryEntry {
   checks: { fieldName: string; passed: boolean; rating: QcRating | null; note: string | null }[];
 }
 export const getQcHistory = (rungId: number): Promise<QcHistoryEntry[]> =>
-  getJson(`/api/dependency-activity-assignment/qc/${rungId}/history`, "Failed to load the Quality Check history");
+  getJson(`/api/dependency-activity-assignment/qc/${rungId}/history`, "Couldn't load the Quality Check history.");
 
 // ── Work Allocation ──────────────────────────────────────────────────────────────────────────────
 
@@ -566,9 +566,9 @@ export interface ApprovalLevel { id: string; label: string; userIds: number[]; m
 export type SourceType = "CONTRACTOR" | "DEVELOPER";
 
 export const getEngineers = (): Promise<Person[]> =>
-  getJson("/api/dependency-activity-assignment/engineers", "Failed to load people");
+  getJson("/api/dependency-activity-assignment/engineers", "Couldn't load the people.");
 export const getProjectContractors = (projectId: number): Promise<Contractor[]> =>
-  getJson(`/api/dependency-activity-assignment/contractors?projectId=${projectId}`, "Failed to load contractors");
+  getJson(`/api/dependency-activity-assignment/contractors?projectId=${projectId}`, "Couldn't load the contractors.");
 
 export interface AllocationPayload {
   engineerIds: number[];
@@ -588,7 +588,7 @@ export interface AllocationPayload {
   checkpoints: RungCheckpoint[];
 }
 export const saveAllocation = (rungId: number, payload: AllocationPayload) =>
-  send("POST", `/api/dependency-activity-assignment/${rungId}`, payload, "Failed to save the allocation");
+  send("POST", `/api/dependency-activity-assignment/${rungId}`, payload, "Couldn't save the allocation.");
 
 // ── Dependency Management: chains, project by project ───────────────────────────────────────────
 
@@ -606,7 +606,7 @@ export interface DependencyChain {
 export const getDependencyChains = ({ projectId, search, page = 1, limit = 30 }: { projectId: number; search?: string; page?: number; limit?: number }): Promise<DependencyChain[]> => {
   const qs = new URLSearchParams({ projectId: String(projectId), page: String(page), limit: String(limit), withActivities: "0" });
   if (search) qs.set("search", search);
-  return getJson(`/api/dependency-master?${qs}`, "Failed to load dependency chains");
+  return getJson(`/api/dependency-master?${qs}`, "Couldn't load the dependency chains.");
 };
 
 /** Every activity of one chain, with its current status. */
@@ -649,7 +649,7 @@ export const getTransferCandidateIds = async ({ engineerId, projectId, search }:
   const qs = new URLSearchParams({ engineerId: String(engineerId) });
   if (projectId) qs.set("projectId", String(projectId));
   if (search) qs.set("search", search);
-  return (await getJson<{ ids: number[] }>(`/api/dependency-activity-assignment/transfer/candidates/ids?${qs}`, "Failed to select all")).ids;
+  return (await getJson<{ ids: number[] }>(`/api/dependency-activity-assignment/transfer/candidates/ids?${qs}`, "Couldn't select all.")).ids;
 };
 
 export const transferWork = (payload: { fromEngineerId: number; toEngineerId: number; assignmentIds: number[]; remarks?: string }) =>
@@ -659,9 +659,9 @@ export const transferWork = (payload: { fromEngineerId: number; toEngineerId: nu
 
 export interface MyProfile { id: number; name: string; email: string; roleName: string | null; created_datetime: string | null }
 export const getMyProfile = (userId: string | number): Promise<MyProfile> =>
-  getJson(`/api/user-profile/${userId}/profile`, "Failed to load your profile");
+  getJson(`/api/user-profile/${userId}/profile`, "Couldn't load your profile.");
 export const changeMyPassword = (userId: string | number, current_password: string, new_password: string) =>
-  send("POST", `/api/user-profile/${userId}/change-password`, { current_password, new_password }, "Failed to change the password");
+  send("POST", `/api/user-profile/${userId}/change-password`, { current_password, new_password }, "Couldn't change the password.");
 
 // ── Auto Name lookup: server-side word search over every activity ─────────────────────────────────
 
@@ -673,18 +673,18 @@ export const searchActivitiesByAutoName = (search: string, limit = 25): Promise<
 // ── DPR Tag Master ───────────────────────────────────────────────────────────────────────────────
 
 export interface DprTag { id: number; tagName: string; isActive: boolean; activityCount: number; createdBy?: string | null }
-export const getDprTags = (): Promise<DprTag[]> => getJson("/api/dpr-tag-master", "Failed to load tags");
-export const createDprTag = (tagName: string) => send<{ id: number }>("POST", "/api/dpr-tag-master", { tagName }, "Failed to add the tag");
-export const updateDprTag = (id: number, data: { tagName: string; isActive: boolean }) => send("PUT", `/api/dpr-tag-master/${id}`, data, "Failed to update the tag");
+export const getDprTags = (): Promise<DprTag[]> => getJson("/api/dpr-tag-master", "Couldn't load the tags.");
+export const createDprTag = (tagName: string) => send<{ id: number }>("POST", "/api/dpr-tag-master", { tagName }, "Couldn't add the tag.");
+export const updateDprTag = (id: number, data: { tagName: string; isActive: boolean }) => send("PUT", `/api/dpr-tag-master/${id}`, data, "Couldn't update the tag.");
 /** Tag one reported activity. A new name is added to the DPR Tag Master; blank clears the activity's own tag. */
 export const setActivityTag = (rungId: number, tagName: string) =>
-  send<{ tagId: number | null }>("PUT", `/api/dependency-activity-assignment/${rungId}/tag`, { tagName }, "Failed to save the tag");
+  send<{ tagId: number | null }>("PUT", `/api/dependency-activity-assignment/${rungId}/tag`, { tagName }, "Couldn't save the tag.");
 
 export const deleteDprTag = async (id: number) => {
   const res = await fetchWithAuth(`/api/dpr-tag-master/${id}`, { method: "DELETE" });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as { error?: string }).error || "Failed to delete the tag");
+    throw new Error((err as { error?: string }).error || "Couldn't delete the tag.");
   }
 };
 
@@ -724,7 +724,7 @@ export const getDailyWorkReport = async (kind: "user" | "tag", f: DailyWorkFilte
   if (f.date) qs.set("date", f.date);
   const body = await getJson<{ data?: DailyWorkRow[]; rows?: DailyWorkRow[]; total?: number } | DailyWorkRow[]>(
     `/api/civilworkdpr-reports/${kind === "tag" ? "tag-wise" : "user-daily-work"}?${qs}`,
-    "Failed to load the report",
+    "Couldn't load the report.",
   );
   if (Array.isArray(body)) return { rows: body, total: body.length };
   const rows = body.data ?? body.rows ?? [];

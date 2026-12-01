@@ -181,7 +181,7 @@ const PhotoField: React.FC<{
           const file = e.target.files?.[0];
           if (!file) return;
           if (file.size > 2 * 1024 * 1024) {
-            toast.error("Photo must be under 2 MB");
+            toast.warning("Photo must be under 2 MB");
             return;
           }
           const dataUri = await fileToBase64(file);
@@ -219,7 +219,7 @@ const SalaryBreakupModal: React.FC<{
         </div>
         <div className="p-5">
           {isLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
-          {error && <p className="text-sm text-destructive">{(error as Error).message || "Failed to load salary breakup"}</p>}
+          {error && <p className="text-sm text-destructive">{(error as Error).message || "Couldn't load the salary breakup."}</p>}
           {result && !result.valid && (
             <div className="space-y-1">
               {result.errors.map((e, i) => (
@@ -636,7 +636,7 @@ export default function EmployeeMaster() {
         {isLoading ? (
           <HrSkeleton rows={2} />
         ) : error ? (
-          <HrError text="Failed to load employees." />
+          <HrError text="Couldn't load the employees." />
         ) : (
         <>
         <div className="mb-4">

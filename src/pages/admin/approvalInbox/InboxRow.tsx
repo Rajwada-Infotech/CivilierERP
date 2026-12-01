@@ -37,7 +37,7 @@ const EngineerConfirmButton: React.FC<{ item: InboxItem; onDone: () => void }> =
       );
       onDone();
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Failed to confirm");
+      toast.error(err instanceof Error ? err.message : "Couldn't confirm.");
     } finally {
       setLoading(false);
     }

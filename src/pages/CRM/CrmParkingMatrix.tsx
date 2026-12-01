@@ -213,10 +213,10 @@ function SellDialog({ slot, projectId, onClose }: { slot: MatrixSlot; projectId:
   const estTotal = baseTotal != null && gstAmount != null ? Math.round((baseTotal + gstAmount) * 100) / 100 : null;
 
   const sell = async () => {
-    if (!applicationId) return void toast.error("Select a customer.");
+    if (!applicationId) return void toast.warning("Select a customer.");
     if (!rate?.Id) return void toast.error(`No ${slot.ParkingType} parking rate is set for this project or block.`);
     if (rateOverride.trim() !== "" && (!Number.isFinite(Number(rateOverride)) || Number(rateOverride) <= 0)) {
-      return void toast.error("Rate override must be a positive amount.");
+      return void toast.warning("Rate override must be a positive amount.");
     }
     setSaving(true);
     try {

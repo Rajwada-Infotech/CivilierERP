@@ -59,7 +59,7 @@ const exportColumns: ExportColumn[] = [
 
 async function fetchPartners(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch channel partners");
+  if (!res.ok) throw new Error("Couldn't load the channel partners.");
   return res.json().catch(() => []);
 }
 

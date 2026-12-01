@@ -57,13 +57,13 @@ export const getStockTransfers = async (params: { fromGodown?: number; toGodown?
   if (params.page) qs.set("page", String(params.page));
   if (params.limit) qs.set("limit", String(params.limit));
   const res = await fetchWithAuth(`${BASE}?${qs}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch stock transfers"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the stock transfers."));
   return res.json().catch(() => ({ data: [], total: 0 }));
 };
 
 export const getStockTransferById = async (id: number | string): Promise<StockTransfer> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch stock transfer"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the stock transfer."));
   return res.json().catch(() => ({}));
 };
 

@@ -80,7 +80,7 @@ export default function QuotationDetailScreen({ route }: Props) {
       queryClient.invalidateQueries({ queryKey: ["supplier-quotation-detail", id] });
       queryClient.invalidateQueries({ queryKey: ["supplier-quotations"] });
     } catch (err: any) {
-      Alert.alert("Submit failed", err?.message ?? "Something went wrong.");
+      Alert.alert("Submit failed", err?.message ?? "Please try again in a moment.");
     } finally {
       setSubmitting(false);
     }

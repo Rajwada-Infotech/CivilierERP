@@ -266,13 +266,13 @@ const CrmSalesDeed: React.FC = () => {
   const send = async (url: string, method: string, body?: any) => {
     const res = await fetchWithAuth(url, body instanceof FormData ? { method, body } : { method, headers: { "Content-Type": "application/json" }, body: body !== undefined ? JSON.stringify(body) : undefined });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    if (!res.ok) throw new Error(data.error || `The server couldn't complete this (code ${res.status}). Please try again.`);
     return data;
   };
 
   const closeNew = () => { setDialog(null); setForm({ ...EMPTY_FORM }); };
   const handleCreate = async () => {
-    if (!form.BookingId) { toast.error("Booking is required"); return; }
+    if (!form.BookingId) { toast.warning("Booking is required"); return; }
     if (!canCreate) { toast.error("This booking isn't eligible yet"); return; }
     setSaving(true);
     try {
@@ -316,7 +316,7 @@ const CrmSalesDeed: React.FC = () => {
     finally { setStepSaving(false); }
   };
   const handleSaveExecution = async () => {
-    if (!execForm.ExecutedBy.trim()) { toast.error("Enter who executed the deed"); return; }
+    if (!execForm.ExecutedBy.trim()) { toast.warning("Enter who executed the deed"); return; }
     setExecSaving(true);
     try {
       const data = await saveFields(execForm);

@@ -1085,7 +1085,7 @@ const CrmLegalMilestones: React.FC = () => {
 
   const startableBookings = bookings as any[];
   const handleStart = async () => {
-    if (!bookingId) return void toast.error("Select a booking.");
+    if (!bookingId) return void toast.warning("Select a booking.");
     setSaving(true);
     try {
       const res = await fetchWithAuth(API, {

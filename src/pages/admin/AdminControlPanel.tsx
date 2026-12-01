@@ -72,7 +72,7 @@ export default function AdminControlPanel() {
     queryKey: ["system-metrics"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/system/metrics");
-      if (!res.ok) throw new Error("Failed to load system metrics");
+      if (!res.ok) throw new Error("Couldn't load the system metrics.");
       return res.json().catch(() => ({}));
     },
     enabled: activeTab === "database",
@@ -83,7 +83,7 @@ export default function AdminControlPanel() {
     queryKey: ["admin-activity", activityPage],
     queryFn: async () => {
       const res = await fetchWithAuth(`/api/user-activity?page=${activityPage}&limit=20`);
-      if (!res.ok) throw new Error("Failed to load activity");
+      if (!res.ok) throw new Error("Couldn't load the activity.");
       return res.json().catch(() => ({}));
     },
     enabled: activeTab === "activity",

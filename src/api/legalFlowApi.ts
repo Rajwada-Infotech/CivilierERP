@@ -5,7 +5,7 @@ const BASE = "/api/legal/flow";
 
 async function handle<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error || "Request failed");
+  if (!res.ok) throw new Error((body as { error?: string }).error || "The server didn't accept this request. Please try again.");
   return body as T;
 }
 
@@ -109,7 +109,7 @@ export const getApprovalContext = async (id: number) => handle<ApprovalContext>(
 export const decideReview = async (id: number, action: "Approve" | "Return", remarks?: string, exceptionReason?: string, terms: ApprovalTerms = {}) => {
   const res = await fetchWithAuth(`${BASE}/land/${id}/review/decide`, json("POST", { action, remarks, exceptionReason, ...terms }));
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) { if ((body as { needsException?: boolean }).needsException) throw new LandGateError((body as { error: string }).error); throw new Error((body as { error?: string }).error || "Request failed"); }
+  if (!res.ok) { if ((body as { needsException?: boolean }).needsException) throw new LandGateError((body as { error: string }).error); throw new Error((body as { error?: string }).error || "The server didn't accept this request. Please try again."); }
   return body as { message: string };
 };
 export const getReviewQueue = async (qs: string) => handle<{ items: ReviewQueueRow[]; total?: number; page?: number; pageSize?: number; canVerify?: boolean; canApprove?: boolean }>(await fetchWithAuth(`${BASE}/reviews?${qs}`));

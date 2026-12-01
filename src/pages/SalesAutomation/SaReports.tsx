@@ -48,7 +48,7 @@ async function fetchReport(key: string, from?: string, to?: string): Promise<any
   if (to) params.set("to", to);
   const qs = params.toString();
   const res = await fetchWithAuth(`/api/sa/reports/${key}${qs ? `?${qs}` : ""}`);
-  if (!res.ok) throw new Error("Failed to fetch report");
+  if (!res.ok) throw new Error("Couldn't load the report.");
   const data = await res.json().catch(() => []);
   return Array.isArray(data) ? data : [];
 }

@@ -40,7 +40,7 @@ export default function MaintenanceDirectory() {
         }
       >
         {isLoading && <div className="skel" style={{ height: 240 }} />}
-        {error && <HrError text="Failed to load directory." />}
+        {error && <HrError text="Couldn't load the directory." />}
 
         {!isLoading && !error && rows.length === 0 && (
           <div className="bg-card" style={{ border: HR_RULE }}>

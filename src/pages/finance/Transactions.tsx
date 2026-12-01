@@ -169,7 +169,7 @@ export default function Transactions() {
       const res = await fetchWithAuth(
         `/api/transactions?page=${pg}&limit=${PAGE_SIZE}`,
       );
-      if (!res.ok) throw new Error("Failed to load transactions");
+      if (!res.ok) throw new Error("Couldn't load the transactions.");
       const data = await res.json();
       setTransactions(data.transactions);
       setSummary(data.summary);

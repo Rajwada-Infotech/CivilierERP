@@ -28,7 +28,7 @@ const API = "/api/sa/teams";
 
 const get = async (path: string) => {
   const r = await fetchWithAuth(path);
-  if (!r.ok) throw new Error("Failed to load");
+  if (!r.ok) throw new Error("Couldn't load.");
   return r.json();
 };
 

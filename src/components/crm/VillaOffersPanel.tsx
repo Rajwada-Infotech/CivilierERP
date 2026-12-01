@@ -47,7 +47,7 @@ export function VillaOffersPanel() {
     queryKey: ["crm-villa-offers"],
     queryFn: async () => {
       const r = await fetchWithAuth("/api/crm/bookings/villa-offers");
-      if (!r.ok) throw new Error("Failed to load villa offers");
+      if (!r.ok) throw new Error("Couldn't load the villa offers.");
       return r.json();
     },
   });

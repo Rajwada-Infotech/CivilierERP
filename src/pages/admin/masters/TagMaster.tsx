@@ -18,7 +18,7 @@ const API = "/api/tag-master";
 
 async function fetchTags(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch tags");
+  if (!res.ok) throw new Error("Couldn't load the tags.");
   return res.json().catch(() => ({}));
 }
 
@@ -78,7 +78,7 @@ const TagMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to add tag");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the tag.");
       toast.success("Tag added!");
     }
     if (event.action === "update") {
@@ -87,12 +87,12 @@ const TagMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to update tag");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the tag.");
       toast.success("Tag updated!");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to delete tag");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the tag.");
       toast.success("Tag deleted!");
     }
     await queryClient.invalidateQueries({ queryKey: ["tag-master"] });

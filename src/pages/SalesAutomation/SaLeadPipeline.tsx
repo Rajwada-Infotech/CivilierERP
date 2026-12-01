@@ -18,7 +18,7 @@ const API = "/api/sa/leads";
 
 async function fetchLeads(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch leads");
+  if (!res.ok) throw new Error("Couldn't load the leads.");
   return res.json().catch(() => []);
 }
 

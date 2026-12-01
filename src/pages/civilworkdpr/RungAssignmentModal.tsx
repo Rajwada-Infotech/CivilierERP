@@ -501,7 +501,7 @@ export function RungAssignmentModal({ rung, chain, onClose }: Props) {
       queryClient.invalidateQueries({ queryKey: ["civilworkdpr-work-done-saved-flow"] });
       onClose();
     },
-    onError: (err: any) => toast.error(err?.message || "Failed to save assignment."),
+    onError: (err: any) => toast.error(err?.message || "Couldn't save the assignment."),
   });
 
   const candidateItems = detail?.candidateItems ?? [];

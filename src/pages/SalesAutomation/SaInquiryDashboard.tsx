@@ -18,12 +18,12 @@ const VISITS_API = "/api/sa/site-visits";
 
 async function fetchLeads(): Promise<any[]> {
   const res = await fetchWithAuth(LEADS_API);
-  if (!res.ok) throw new Error("Failed to fetch leads");
+  if (!res.ok) throw new Error("Couldn't load the leads.");
   return res.json().catch(() => ({}));
 }
 async function fetchLeadDetail(leadId: number): Promise<any> {
   const res = await fetchWithAuth(`${API}/lead/${leadId}`);
-  if (!res.ok) throw new Error("Failed to fetch lead detail");
+  if (!res.ok) throw new Error("Couldn't load the lead detail.");
   return res.json().catch(() => ({}));
 }
 async function fetchUserOptions(): Promise<{ value: string; label: string }[]> {
@@ -110,13 +110,13 @@ const SaInquiryDashboard: React.FC = () => {
           DurationSeconds: callForm.DurationSeconds ? parseInt(callForm.DurationSeconds) : null,
         }),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to log call");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't log the call.");
       toast.success("Call logged!");
       setCallForm({ Outcome: "", Remarks: "", Classification: "", DurationSeconds: "" });
       await queryClient.invalidateQueries({ queryKey: ["sa-inquiry-detail", selectedLeadId] });
       await queryClient.invalidateQueries({ queryKey: ["sa-leads"] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to log call");
+      toast.error(err.message || "Couldn't log the call.");
     } finally {
       setSubmitting(false);
     }
@@ -140,7 +140,7 @@ const SaInquiryDashboard: React.FC = () => {
           Status: "Scheduled",
         }),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to schedule visit");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't schedule the visit.");
       toast.success("Site visit scheduled!");
       setVisitDialogOpen(false);
       setVisitForm({ ...EMPTY_VISIT_FORM });
@@ -148,7 +148,7 @@ const SaInquiryDashboard: React.FC = () => {
       await queryClient.invalidateQueries({ queryKey: ["sa-inquiry-detail", selectedLeadId] });
       await queryClient.invalidateQueries({ queryKey: ["sa-site-visits"] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to schedule visit");
+      toast.error(err.message || "Couldn't schedule the visit.");
     } finally {
       setSchedulingVisit(false);
     }

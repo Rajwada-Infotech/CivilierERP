@@ -80,7 +80,7 @@ export default function SupplierQuotationDetail() {
       queryClient.invalidateQueries({ queryKey: ["supplier-quotations"] });
       navigate(-1);
     },
-    onError: (err: any) => toast.error(err.message || "Failed to submit prices"),
+    onError: (err: any) => toast.error(err.message || "Couldn't submit the prices."),
   });
 
   const { theme } = useTheme();

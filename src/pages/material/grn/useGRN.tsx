@@ -8,6 +8,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { getMRProjects } from "@/api/materialRequestApi";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { showProblems } from "@/components/ui/sonner";
 import { usePageRights } from "@/hooks/usePageRights";
 import { useAmendMode } from "@/components/amendment/useAmendMode";
 import { exportToCsv, parseCsv } from "@/lib/export";
@@ -51,7 +52,7 @@ export function useGRN() {
       setDebitNoteQty("");
       setDebitNoteReason("");
     },
-    onError: (err: any) => toast.error(err.message || "Failed to raise debit note"),
+    onError: (err: any) => toast.error(err.message || "Couldn't raise the debit note."),
   });
   const { finYears } = useFinYear();
   const importFileInputRef = useRef<HTMLInputElement>(null);
@@ -450,7 +451,7 @@ export function useGRN() {
       if (generated) setFormData((p) => ({ ...p, grnNo: generated }));
       toast.success(`GRN ${generated} created and sent for approval`);
     },
-    onError: (err: any) => toast.error(err.message || "Failed to create GRN"),
+    onError: (err: any) => toast.error(err.message || "Couldn't create the GRN."),
   });
 
   const updateMutation = useMutation({
@@ -467,7 +468,7 @@ export function useGRN() {
       setErrors({});
       toast.success("GRN updated successfully");
     },
-    onError: (err: any) => toast.error(err.message || "Failed to update GRN"),
+    onError: (err: any) => toast.error(err.message || "Couldn't update the GRN."),
   });
 
   bridge.deleteMutation = useMutation({
@@ -479,7 +480,7 @@ export function useGRN() {
       await bridge.queryClient.refetchQueries({ queryKey: ["grns"], type: "all" });
       toast.success("GRN deleted");
     },
-    onError: (err: any) => toast.error(err.message || "Failed to delete GRN"),
+    onError: (err: any) => toast.error(err.message || "Couldn't delete the GRN."),
   });
 
   const handleDeleteGrnLocal = async (id: string) => {
@@ -533,7 +534,7 @@ export function useGRN() {
     setLoadingPO(true);
     try {
       const res = await fetchWithAuth(`/api/grns/po/${poId}`);
-      if (!res.ok) throw new Error("Failed to fetch PO details");
+      if (!res.ok) throw new Error("Couldn't load the PO details.");
       const po = await res.json();
 
       setPoRemainingItems(computeRemainingPOItems(po));
@@ -586,7 +587,7 @@ export function useGRN() {
         setLoadingVehicleInOuts(false);
       }
     } catch (e: any) {
-      toast.error(e.message || "Failed to load PO details");
+      toast.error(e.message || "Couldn't load the PO details.");
     } finally {
       setLoadingPO(false);
     }
@@ -610,7 +611,7 @@ export function useGRN() {
       const res = await fetchWithAuth(
         `/api/vehicle-in-out/${vehicleInOutId}/items-enriched`,
       );
-      if (!res.ok) throw new Error("Failed to fetch Vehicle In/Out items");
+      if (!res.ok) throw new Error("Couldn't load the Vehicle In/Out items.");
       const items = await res.json();
 
       const lineItems: GRNItemLine[] = (items ?? []).map((it: any) => {
@@ -655,7 +656,7 @@ export function useGRN() {
         items: lineItems.length ? lineItems : [createEmptyItem()],
       }));
     } catch (e: any) {
-      toast.error(e.message || "Failed to load Vehicle In/Out items");
+      toast.error(e.message || "Couldn't load the Vehicle In/Out items.");
     } finally {
       setLoadingPO(false);
     }
@@ -706,7 +707,7 @@ export function useGRN() {
     setLoadingPO(true);
     try {
       const res = await fetchWithAuth(`/api/grns/po/${pending.poId}`);
-      if (!res.ok) throw new Error("Failed to fetch PO details");
+      if (!res.ok) throw new Error("Couldn't load the PO details.");
       const po = await res.json();
 
       // Same "what's left on this PO" logic used by the main form's
@@ -747,7 +748,7 @@ export function useGRN() {
         `Form pre-filled with ${lineItems.length} remaining item${lineItems.length !== 1 ? "s" : ""} from ${pending.poNo ?? "PO"}`,
       );
     } catch (e: any) {
-      toast.error(e.message || "Failed to load PO details");
+      toast.error(e.message || "Couldn't load the PO details.");
     } finally {
       setLoadingPO(false);
     }
@@ -756,14 +757,14 @@ export function useGRN() {
   // ── Validate ──────────────────────────────────────────────────────────────────
   const validate = () => {
     const errs: Record<string, string> = {};
-    if (!formData.poId) errs.poId = "Purchase Order is required";
+    if (!formData.poId) errs.poId = "Select a Purchase Order.";
     // Two valid ways to source this GRN's items: a specific Vehicle
     // In/Out lot, or a direct "remaining items on this PO" quick-fill.
     if (!formData.vehicleInOutId && formData.grnSourceMode !== "remaining")
       errs.vehicleInOutId =
         "Select a Vehicle In/Out document, or use \"Create GRN for Remaining Items\"";
     if (!formData.supplierId)
-      errs.supplierId = "Supplier could not be determined";
+      errs.supplierId = "This Purchase Order has no supplier. Choose another PO, or add the supplier to it first.";
     if (formData.items.every((i) => i.receivedQty <= 0))
       errs.items = "Enter received quantity for at least one item";
     if (
@@ -789,12 +790,13 @@ export function useGRN() {
         errs.items ||
         `${overOrdered.itemName || "An item"}: received quantity (${overOrdered.receivedQty}) exceeds ordered quantity (${overOrdered.orderedQty})`;
     setErrors(errs);
-    return Object.keys(errs).length === 0;
+    return errs;
   };
 
   const onSubmit = async () => {
-    if (!validate()) {
-      toast.error("Please fix the errors");
+    const problems = validate();
+    if (Object.keys(problems).length) {
+      showProblems(problems, "GRN");
       return;
     }
     const payload: GRNFormDataPayload = {
@@ -863,10 +865,10 @@ export function useGRN() {
   bridge.onView = async (grn: any) => {
     try {
       const res = await fetchWithAuth(`/api/grns/${grn.GRNID}`);
-      if (!res.ok) throw new Error("Failed to fetch GRN details");
+      if (!res.ok) throw new Error("Couldn't load the GRN details.");
       setViewingGrn(await res.json());
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Something went wrong");
+      toast.error(err instanceof Error ? err.message : "Couldn't finish this. Please try again.");
       setViewingGrn(grn);
     }
   };
@@ -888,7 +890,7 @@ export function useGRN() {
       const res = await fetchWithAuth(`/api/grns/${grn.GRNID}`);
       if (res.ok) fullGrn = await res.json();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Something went wrong");
+      toast.error(err instanceof Error ? err.message : "Couldn't finish this. Please try again.");
     }
     const parsedItems = parseJsonArray<GRNItemLine>(fullGrn.GRNItems).map(
       (item) => ({
@@ -971,7 +973,7 @@ export function useGRN() {
       }
       toast.success(`${rows.length} rows read — full import coming soon`);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to parse CSV");
+      toast.error(err?.message || "Couldn't parse the CSV.");
     } finally {
       setImporting(false);
     }

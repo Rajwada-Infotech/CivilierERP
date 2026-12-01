@@ -85,7 +85,7 @@ export async function getReceivedPayments(
   opts: { salePayment?: boolean } = {},
 ): Promise<PaginatedReceivedPayments> {
   const res = await fetchWithAuth(`${BASE}?page=${page}&limit=${limit}${opts.salePayment ? "&salePayment=1" : ""}`);
-  if (!res.ok) throw new Error("Failed to fetch received payments");
+  if (!res.ok) throw new Error("Couldn't load the received payments.");
   return res.json().catch(() => ({}));
 }
 
@@ -97,7 +97,7 @@ export async function createReceivedPayment(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error("Failed to create received payment");
+  if (!res.ok) throw new Error("Couldn't create the received payment.");
   return res.json().catch(() => ({}));
 }
 
@@ -105,7 +105,7 @@ export async function getReceivedPayment(
   id: number,
 ): Promise<ReceivedPaymentRecord> {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) throw await readError(res, "Failed to fetch received payment");
+  if (!res.ok) throw await readError(res, "Couldn't load the received payment.");
   return res.json();
 }
 
@@ -118,13 +118,13 @@ export async function updateReceivedPayment(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error("Failed to update received payment");
+  if (!res.ok) throw new Error("Couldn't update the received payment.");
   return res.json().catch(() => ({}));
 }
 
 export async function deleteReceivedPayment(id: number): Promise<void> {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw await readError(res, "Failed to delete received payment");
+  if (!res.ok) throw await readError(res, "Couldn't delete the received payment.");
 }
 
 export async function submitReceivedPaymentForApproval(
@@ -145,7 +145,7 @@ export async function setReceivedPaymentDepositBank(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ RPDepositBankId: bankId }),
   });
-  if (!res.ok) throw await readError(res, "Failed to set the deposit bank");
+  if (!res.ok) throw await readError(res, "Couldn't set the deposit bank.");
   return res.json();
 }
 
@@ -196,7 +196,7 @@ export interface ReceivedPaymentPosting {
 
 export async function getReceivedPaymentPosting(id: number): Promise<ReceivedPaymentPosting> {
   const res = await fetchWithAuth(`${BASE}/${id}/posting`);
-  if (!res.ok) throw await readError(res, "Failed to fetch posting details");
+  if (!res.ok) throw await readError(res, "Couldn't load posting details.");
   return res.json();
 }
 
@@ -205,7 +205,7 @@ export const addReceivedPayment = createReceivedPayment;
 /** Doc numbers of sale orders that already have an active (not Rejected) sale payment. */
 export async function getPaidSaleOrderDocNos(): Promise<string[]> {
   const res = await fetchWithAuth(`${BASE}/sale-order-paid`);
-  if (!res.ok) throw new Error("Failed to fetch paid sale orders");
+  if (!res.ok) throw new Error("Couldn't load the paid sale orders.");
   const j = await res.json().catch(() => ({}));
   return Array.isArray(j?.docNos) ? j.docNos : [];
 }

@@ -155,11 +155,11 @@ export const ConvertDialog: React.FC<{
   };
 
   const convert = async () => {
-    if (!unitKind) { toast.error("Select the constructed asset kind"); return; }
+    if (!unitKind) { toast.warning("Select the constructed asset kind"); return; }
     if (many && !confirmed) { toast.error("Tick the confirmation under the preview first"); return; }
     if (separate) { await convertEach(); return; }
-    if (!unitName.trim() || !unitType) { toast.error("Select the constructed unit name, type, and kind"); return; }
-    if (!(Number(builtUpArea) > 0)) { toast.error("Enter the villa's built-up area"); return; }
+    if (!unitName.trim() || !unitType) { toast.warning("Select the constructed unit name, type, and kind"); return; }
+    if (!(Number(builtUpArea) > 0)) { toast.warning("Enter the villa's built-up area"); return; }
     setConverting(true);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30_000);

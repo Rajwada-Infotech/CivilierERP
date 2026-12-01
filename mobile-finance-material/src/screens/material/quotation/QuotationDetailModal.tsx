@@ -47,7 +47,7 @@ export function QuotationDetailModal({
       refresh();
       Alert.alert("Sent", "The quotation went to the tagged suppliers.");
     },
-    onError: (e: any) => Alert.alert("Could not send", e.message ?? "Something went wrong."),
+    onError: (e: any) => Alert.alert("Could not send", e.message ?? "Please try again in a moment."),
   });
   const deleteMutation = useMutation({
     mutationFn: () => deleteQuotation(recordId!),
@@ -55,12 +55,12 @@ export function QuotationDetailModal({
       qc.invalidateQueries({ queryKey: ["qt-list"] });
       onClose();
     },
-    onError: (e: any) => Alert.alert("Could not delete", e.message ?? "Something went wrong."),
+    onError: (e: any) => Alert.alert("Could not delete", e.message ?? "Please try again in a moment."),
   });
   const termMutation = useMutation({
     mutationFn: (v: { supplierId: number; termId: number | null }) => setSupplierPaymentTerm(recordId!, v.supplierId, v.termId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["qt-detail", recordId] }),
-    onError: (e: any) => Alert.alert("Could not save the payment term", e.message ?? "Something went wrong."),
+    onError: (e: any) => Alert.alert("Could not save the payment term", e.message ?? "Please try again in a moment."),
   });
 
   const status = r?.Status || "Draft";

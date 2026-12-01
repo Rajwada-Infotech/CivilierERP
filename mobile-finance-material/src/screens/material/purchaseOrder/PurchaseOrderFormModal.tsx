@@ -311,7 +311,7 @@ export function PurchaseOrderFormModal({
       const prefill = await getMRPOPrefill(Number(mrId));
       applyMRPrefill(prefill);
     } catch (err: any) {
-      Alert.alert("Could not load Material Request", err.message ?? "Something went wrong.");
+      Alert.alert("Could not load Material Request", err.message ?? "Please try again in a moment.");
     } finally {
       setMrDropdownLoading(false);
     }
@@ -428,7 +428,7 @@ export function PurchaseOrderFormModal({
       queryClient.invalidateQueries({ queryKey: ["purchase-orders-mobile"], exact: false });
       onClose();
     } catch (err: any) {
-      Alert.alert("Failed to save", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't save.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

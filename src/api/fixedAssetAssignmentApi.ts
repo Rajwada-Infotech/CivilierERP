@@ -64,7 +64,7 @@ async function handleError(res: Response, fallback: string) {
 
 export const getAssignableAssets = async (): Promise<AssignableAsset[]> => {
   const res = await fetchWithAuth(`${BASE}/fa-item-codes`);
-  if (!res.ok) await handleError(res, "Failed to fetch FA Item Codes");
+  if (!res.ok) await handleError(res, "Couldn't load the FA Item Codes.");
   return res.json();
 };
 
@@ -80,13 +80,13 @@ export const getAssignments = async (params?: {
   if (params?.assetId)   qs.set("assetId",   String(params.assetId));
   if (params?.userId)    qs.set("userId",    String(params.userId));
   const res = await fetchWithAuth(`${BASE}${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch assignments");
+  if (!res.ok) await handleError(res, "Couldn't load the assignments.");
   return res.json();
 };
 
 export const getAssignment = async (id: number): Promise<AssignmentDetail> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) await handleError(res, "Failed to fetch assignment");
+  if (!res.ok) await handleError(res, "Couldn't load the assignment.");
   return res.json();
 };
 
@@ -96,7 +96,7 @@ export const createAssignment = async (data: AssignmentPayload): Promise<{ assig
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to create assignment");
+  if (!res.ok) await handleError(res, "Couldn't create the assignment.");
   return res.json();
 };
 
@@ -115,12 +115,12 @@ export const updateAssignment = async (id: number, data: AssignmentUpdatePayload
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to update assignment");
+  if (!res.ok) await handleError(res, "Couldn't update the assignment.");
   return res.json();
 };
 
 export const deleteAssignment = async (id: number): Promise<{ ok: true }> => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) await handleError(res, "Failed to delete assignment");
+  if (!res.ok) await handleError(res, "Couldn't delete the assignment.");
   return res.json();
 };

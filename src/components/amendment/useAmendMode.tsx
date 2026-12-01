@@ -95,7 +95,7 @@ export function useAmendMode(docType: AmendableDocType, label: string, opts: { o
   const submit = async () => {
     if (amendingId == null) return;
     if (!reason.trim()) {
-      toast.error("Give a reason for the amendment.");
+      toast.warning("Give a reason for the amendment.");
       return;
     }
     setSubmitting(true);

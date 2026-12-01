@@ -224,10 +224,10 @@ export function AssetForm({ editingId, onClose, onSaved }: { editingId: number |
   const saving = createMut.isPending || updateMut.isPending;
 
   const handleSave = () => {
-    if (!isEdit && !form.sourceTagId) return toast.error("Pick an FA Item Code.");
-    if (!form.assetName.trim()) return toast.error("Enter the asset's name.");
-    if (!form.assetCategory) return toast.error("Pick the asset category.");
-    if (!form.purchaseCost) return toast.error("Enter the purchase cost.");
+    if (!isEdit && !form.sourceTagId) return toast.warning("Pick an FA Item Code.");
+    if (!form.assetName.trim()) return toast.warning("Enter the asset's name.");
+    if (!form.assetCategory) return toast.warning("Pick the asset category.");
+    if (!form.purchaseCost) return toast.warning("Enter the purchase cost.");
     const payload = {
       docDate: form.docDate || undefined,
       companyId: form.companyId ? Number(form.companyId) : undefined,

@@ -146,7 +146,7 @@ export default function FinYearRightsScreen() {
       await toggleFinYearLock(fy.id, !fy.locked);
       await load(true);
     } catch (e: any) {
-      Alert.alert("Could not change the lock", e?.message || "Something went wrong.");
+      Alert.alert("Could not change the lock", e?.message || "Please try again in a moment.");
     } finally {
       setPendingLockId(null);
     }
@@ -163,7 +163,7 @@ export default function FinYearRightsScreen() {
             await deleteFinYear(fy.id);
             load(true);
           } catch (e: any) {
-            Alert.alert("Could not delete", e?.message || "Something went wrong.");
+            Alert.alert("Could not delete", e?.message || "Please try again in a moment.");
           }
         },
       },

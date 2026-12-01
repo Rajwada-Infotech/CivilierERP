@@ -761,7 +761,7 @@ export default function ProjectMaster() {
     queryKey: ["enterprises-list"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/enterprises");
-      if (!res.ok) throw new Error("Failed to load enterprises");
+      if (!res.ok) throw new Error("Couldn't load the enterprises.");
       const data = await res.json().catch(() => ({}));
       return Array.isArray(data) ? data.filter((e: any) => !e.discontinue) : [];
     },
@@ -775,7 +775,7 @@ export default function ProjectMaster() {
     queryKey: ["project-type-master"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/project-master/types");
-      if (!res.ok) throw new Error("Failed to load project types");
+      if (!res.ok) throw new Error("Couldn't load the project types.");
       const data = await res.json().catch(() => []);
       return Array.isArray(data) ? data : [];
     },
@@ -786,7 +786,7 @@ export default function ProjectMaster() {
     queryKey: ["companies-list"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/company-master");
-      if (!res.ok) throw new Error("Failed to load companies");
+      if (!res.ok) throw new Error("Couldn't load the companies.");
       const data = await res.json().catch(() => ({}));
       return Array.isArray(data)
         ? data.filter((c: any) => c.IsActive !== 0)
@@ -809,7 +809,7 @@ export default function ProjectMaster() {
       const res = await fetchWithAuth(
         `/api/project-type-master/impact?projectId=${editId}&typeId=${form.projectTypeId}`,
       );
-      if (!res.ok) throw new Error("Failed to check project type");
+      if (!res.ok) throw new Error("Couldn't check the project type.");
       return res.json();
     },
     staleTime: 30 * 1000,
@@ -975,7 +975,7 @@ export default function ProjectMaster() {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith("image/"))
-      return toast.error("Please select an image file (PNG, JPG, etc.).");
+      return toast.warning("Please select an image file (PNG, JPG, etc.).");
     if (file.size > 5 * 1024 * 1024)
       return toast.error("That image is too large — please use a file under 5 MB.");
     const reader = new FileReader();

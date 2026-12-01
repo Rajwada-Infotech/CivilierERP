@@ -15,7 +15,7 @@ const API = "/api/sa/lead-activities";
 
 async function fetchActivities(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch activities");
+  if (!res.ok) throw new Error("Couldn't load the activities.");
   return res.json().catch(() => []);
 }
 

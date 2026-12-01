@@ -130,7 +130,7 @@ export async function fetchWithAuth(
     if (!isConnRefused) {
       console.error("Network error:", err);
     }
-    throw new Error("Network error. Please check your connection.");
+    throw new Error("Can't reach the server. Check your internet connection and try again.");
   }
   };
 
@@ -154,11 +154,11 @@ export async function fetchWithAuth(
       // still signed in (see backend/middleware/auth.js's USER_REVOKED
       // check) — distinguish that from a plain expired token so the person
       // isn't left thinking they just need to log back in as normal.
-      let message = "Session expired. Please login again.";
+      let message = "Your session has ended. Sign in again to continue.";
       try {
         const body = await response.clone().json();
         if (body?.code === "USER_REVOKED") {
-          message = "Your access has been revoked. Please log in again.";
+          message = "Your access to Civilier has been removed. Ask your admin if you think this is a mistake.";
         }
       } catch {
         // Non-JSON or empty body — fall back to the generic message.
@@ -168,7 +168,7 @@ export async function fetchWithAuth(
       sessionStorage.removeItem("user");
       window.location.href = "/login";
     }
-    throw new ApiError("Session expired. Please login again.", response.status);
+    throw new ApiError("Your session has ended. Sign in again to continue.", response.status);
   }
 
   if (response.status === 403) {
@@ -188,7 +188,7 @@ export async function fetchWithAuth(
     throw new ApiError(
       reason && !/^(forbidden|access denied)\.?$/i.test(reason)
         ? reason
-        : "You do not have permission to perform this action.",
+        : "You don't have permission for this. Ask your admin for access if you need it.",
       response.status,
     );
   }

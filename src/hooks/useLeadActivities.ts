@@ -55,7 +55,7 @@ export function useLogLeadActivity() {
         body: JSON.stringify(payload),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Failed to log activity");
+      if (!res.ok) throw new Error(body.error || "Couldn't log the activity.");
       await refreshLeadActivity(qc, leadId);
       return true;
     } finally {

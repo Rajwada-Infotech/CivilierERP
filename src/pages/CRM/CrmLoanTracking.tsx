@@ -279,11 +279,11 @@ const CrmLoanTracking: React.FC = () => {
   const handleSave = async () => {
     if (!editingRow) return;
     if (["Sanctioned", "Disbursed"].includes(form.SanctionStatus) && !(Number(form.LoanAmount) > 0)) {
-      toast.error("Enter the sanctioned amount");
+      toast.warning("Enter the sanctioned amount");
       return;
     }
     if (["Applied", "Sanctioned", "Disbursed"].includes(form.SanctionStatus) && !form.BankName.trim()) {
-      toast.error("Enter the bank");
+      toast.warning("Enter the bank");
       return;
     }
     setSaving(true);

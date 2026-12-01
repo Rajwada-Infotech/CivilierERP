@@ -17,7 +17,7 @@ async function get(path: string) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error || "Forbidden");
   }
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Request failed");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "The server didn't accept this request. Please try again.");
   return res.json();
 }
 
@@ -77,7 +77,7 @@ export const downloadReceiptPdf = async (receiptId: number, appId?: number): Pro
   const res = await fetch(`${BASE}/receipts/${receiptId}/pdf${query}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!res.ok) throw new Error("Failed to download receipt");
+  if (!res.ok) throw new Error("Couldn't download the receipt.");
   return res.blob();
 };
 
@@ -145,7 +145,7 @@ export async function respondPossessionNotice(decision: "Acknowledge" | "Dispute
     headers: authHeaders(),
     body: JSON.stringify({ decision, reason }),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to respond");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't respond.");
   return res.json();
 }
 
@@ -155,7 +155,7 @@ export async function proposeAgreementDate(proposedDate: string, applicationId: 
     headers: authHeaders(),
     body: JSON.stringify({ proposedDate }),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to propose date");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't propose the date.");
   return res.json();
 }
 
@@ -167,7 +167,7 @@ export async function acceptAgreementDate(applicationId: number) {
     method: "POST",
     headers: authHeaders(),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to accept date");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't accept the date.");
   return res.json();
 }
 
@@ -182,7 +182,7 @@ export async function respondAgreement(
     headers: authHeaders(),
     body: JSON.stringify({ decision, remarks, proposedDate }),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to respond to agreement");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't respond to agreement.");
   return res.json();
 }
 
@@ -192,7 +192,7 @@ export async function respondSalesDeed(applicationId: number, decision: "Approve
     headers: authHeaders(),
     body: JSON.stringify({ decision, remarks }),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to respond to sales deed");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't respond to sales deed.");
   return res.json();
 }
 
@@ -220,7 +220,7 @@ export async function uploadQueryPaymentProof(applicationId: number, file: File)
     headers: authHeaders(),
     body: JSON.stringify({ fileName: file.name, mimeType: file.type, base64 }),
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to upload proof of payment");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't upload the proof of payment.");
   return res.json();
 }
 

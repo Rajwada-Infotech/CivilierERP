@@ -38,7 +38,7 @@ export default function DprTagMaster() {
   const openEdit = (t: DprTag) => { setEditing(t); setName(t.tagName); setIsActive(t.isActive); setOpen(true); };
 
   const save = async () => {
-    if (!name.trim()) { toast.error("Tag name is required"); return; }
+    if (!name.trim()) { toast.warning("Tag name is required"); return; }
     setSaving(true);
     try {
       if (editing) await updateDprTag(editing.id, { tagName: name.trim(), isActive });

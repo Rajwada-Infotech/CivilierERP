@@ -241,7 +241,7 @@ export function VehicleInOutFormModal({
       const added: FormAttachment[] = res.attachments.map((a, i) => ({ ...a, localUri: files[i]?.uri }));
       setForm((f) => ({ ...f, attachments: [...f.attachments, ...added] }));
     } catch (err: any) {
-      Alert.alert("Upload failed", err.message ?? "Something went wrong.");
+      Alert.alert("Upload failed", err.message ?? "Please try again in a moment.");
     } finally {
       setUploading(false);
     }
@@ -254,7 +254,7 @@ export function VehicleInOutFormModal({
       await deleteVehicleAttachment(attachmentId);
     } catch (err: any) {
       setForm((f) => ({ ...f, attachments: prev }));
-      Alert.alert("Failed to remove attachment", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't remove the attachment.", err.message ?? "Please try again in a moment.");
     }
   };
 
@@ -300,7 +300,7 @@ export function VehicleInOutFormModal({
       queryClient.invalidateQueries({ queryKey: ["vehicle-in-out-mobile"], exact: false });
       onClose();
     } catch (err: any) {
-      Alert.alert("Failed to save", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't save.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

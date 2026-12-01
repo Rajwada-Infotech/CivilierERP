@@ -213,7 +213,7 @@ function TicketDetailDialog({
     queryKey: ["admin-ticket-detail", ticket.id],
     queryFn: async () => {
       const res = await fetchWithAuth(`/api/tickets/${ticket.id}`);
-      if (!res.ok) throw new Error("Failed to load ticket");
+      if (!res.ok) throw new Error("Couldn't load the ticket.");
       return res.json().catch(() => ({}));
     },
     staleTime: 0,

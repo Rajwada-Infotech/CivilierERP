@@ -49,7 +49,7 @@ const ProfitCenterMaster: React.FC = () => {
 
   useEffect(() => {
     refetch()
-      .catch(() => toast.error("Failed to load profit centers"))
+      .catch(() => toast.error("Couldn't load the profit centers."))
       .finally(() => setLoading(false));
   }, []);
 

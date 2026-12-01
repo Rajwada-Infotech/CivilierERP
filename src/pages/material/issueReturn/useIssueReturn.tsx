@@ -169,9 +169,9 @@ export function useIssueReturn() {
   };
 
   const handleSave = () => {
-    if (!form.ReturnDate) return void toast.error("Return date is required");
-    if (!form.IssueId) return void toast.error("Select the issue being returned");
-    if (!form.items.length) return void toast.error("Add at least one item");
+    if (!form.ReturnDate) return void toast.warning("Return date is required");
+    if (!form.IssueId) return void toast.warning("Select the issue being returned");
+    if (!form.items.length) return void toast.warning("Add at least one item");
     const overMax = form.items.find((i) => i.maxQty != null && i.Quantity > i.maxQty);
     if (overMax) return void toast.error(`"${overMax.ItemName}": only ${overMax.maxQty} is still out on this issue`);
     if (!form.items.some((i) => i.Quantity > 0)) return void toast.error("All items have zero quantity");
@@ -232,7 +232,7 @@ export function useIssueReturn() {
       }
       setImportPlan({ fileName: file.name, plan });
     } catch (err: any) {
-      toast.error(err?.message || "Failed to read the CSV");
+      toast.error(err?.message || "Couldn't read the CSV.");
     } finally {
       setImporting(false);
     }

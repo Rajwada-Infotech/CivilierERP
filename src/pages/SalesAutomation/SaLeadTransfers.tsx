@@ -19,12 +19,12 @@ const API = "/api/sa/lead-transfers";
 
 async function fetchRequests(): Promise<any[]> {
   const r = await fetchWithAuth(API);
-  if (!r.ok) throw new Error("Failed to fetch transfer requests");
+  if (!r.ok) throw new Error("Couldn't load the transfer requests.");
   return r.json().catch(() => ({}));
 }
 async function fetchItems(requestId: number): Promise<any[]> {
   const r = await fetchWithAuth(`${API}/${requestId}/items`);
-  if (!r.ok) throw new Error("Failed to fetch leads");
+  if (!r.ok) throw new Error("Couldn't load the leads.");
   return r.json().catch(() => ({}));
 }
 
@@ -62,7 +62,7 @@ const SaLeadTransfers: React.FC = () => {
         const items = await fetchItems(id);
         setLoadedItems((prev) => ({ ...prev, [id]: items }));
       } catch {
-        toast.error("Failed to load lead list");
+        toast.error("Couldn't load the lead list.");
       } finally {
         setLoadingItems((prev) => { const s = new Set(prev); s.delete(id); return s; });
       }

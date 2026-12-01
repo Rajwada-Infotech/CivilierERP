@@ -17,7 +17,7 @@ const API = "/api/cancel-template-master";
 
 async function fetchCancelTemplates(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch cancel templates");
+  if (!res.ok) throw new Error("Couldn't load the cancel templates.");
   return res.json().catch(() => ({}));
 }
 
@@ -77,7 +77,7 @@ const CancelTemplateMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to add cancel template");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the cancel template.");
       toast.success("Cancel template added!");
     }
     if (event.action === "update") {
@@ -86,12 +86,12 @@ const CancelTemplateMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to update cancel template");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the cancel template.");
       toast.success("Cancel template updated!");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to delete cancel template");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the cancel template.");
       toast.success("Cancel template deleted!");
     }
     await queryClient.invalidateQueries({ queryKey: ["cancel-template-master"] });

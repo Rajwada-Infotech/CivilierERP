@@ -115,7 +115,7 @@ const ACCEPTED_FILE_TYPES = ".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xl
 async function openAttachment(id: number, fileName: string, forceDownload = false) {
   try {
     const res = await fetchWithAuth(`${API}/attachment/${id}${forceDownload ? "?download=1" : ""}`);
-    if (!res.ok) throw new Error("Failed to load attachment");
+    if (!res.ok) throw new Error("Couldn't load the attachment.");
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     if (forceDownload) {
@@ -135,7 +135,7 @@ async function openAttachment(id: number, fileName: string, forceDownload = fals
     }
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   } catch (err) {
-    toast.error("Failed to open attachment");
+    toast.error("Couldn't open the attachment.");
   }
 }
 
@@ -186,7 +186,7 @@ const TagPicker: React.FC<{ taskId: string }> = ({ taskId }) => {
     queryKey: ["task-tags", taskId],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${taskId}/tags`);
-      if (!res.ok) throw new Error("Failed to load tags");
+      if (!res.ok) throw new Error("Couldn't load the tags.");
       return res.json().catch(() => []);
     },
     enabled: !!taskId,
@@ -196,7 +196,7 @@ const TagPicker: React.FC<{ taskId: string }> = ({ taskId }) => {
     queryKey: ["tag-master-active"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/tag-master/active");
-      if (!res.ok) throw new Error("Failed to load tags");
+      if (!res.ok) throw new Error("Couldn't load the tags.");
       return res.json().catch(() => []);
     },
     staleTime: 60_000,
@@ -211,7 +211,7 @@ const TagPicker: React.FC<{ taskId: string }> = ({ taskId }) => {
         body: JSON.stringify({ TagNames: names }),
       });
       const data = await res.json().catch(() => []);
-      if (!res.ok) throw new Error((data as any)?.error || "Failed to update tags");
+      if (!res.ok) throw new Error((data as any)?.error || "Couldn't update the tags.");
       queryClient.setQueryData(["task-tags", taskId], data);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["tag-master-active"] }),
@@ -221,7 +221,7 @@ const TagPicker: React.FC<{ taskId: string }> = ({ taskId }) => {
         queryClient.invalidateQueries({ queryKey: ["closed-board"] }),
       ]);
     } catch (err: any) {
-      toast.error(err.message || "Failed to update tags");
+      toast.error(err.message || "Couldn't update the tags.");
     } finally {
       setSaving(false);
     }
@@ -356,7 +356,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
     queryKey: ["followup-task", taskId],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${taskId}`);
-      if (!res.ok) throw new Error("Failed to load task");
+      if (!res.ok) throw new Error("Couldn't load the task.");
       return res.json();
     },
     enabled: !!taskId,
@@ -366,7 +366,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
     queryKey: ["task-followups", taskId],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${taskId}/followups`);
-      if (!res.ok) throw new Error("Failed to load follow-ups");
+      if (!res.ok) throw new Error("Couldn't load the follow-ups.");
       return res.json().catch(() => []);
     },
     enabled: !!taskId,
@@ -376,7 +376,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
     queryKey: ["task-chat", taskId],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${taskId}/chat`);
-      if (!res.ok) throw new Error("Failed to load chat");
+      if (!res.ok) throw new Error("Couldn't load the chat.");
       return res.json().catch(() => []);
     },
     enabled: !!taskId,
@@ -386,7 +386,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
     queryKey: ["task-attachments", taskId],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${taskId}/attachments`);
-      if (!res.ok) throw new Error("Failed to load files");
+      if (!res.ok) throw new Error("Couldn't load the files.");
       return res.json().catch(() => []);
     },
     enabled: !!taskId,
@@ -473,7 +473,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      toast.error(data.error || "Failed to update progress");
+      toast.error(data.error || "Couldn't update the progress.");
       await queryClient.invalidateQueries({ queryKey: ["followup-task", taskId] });
       return;
     }
@@ -497,14 +497,14 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
         method: "POST",
         body: form,
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to save follow-up");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't save the follow-up.");
       toast.success("Follow-up added");
       setNote("");
       setNextReminder("");
       setPendingFiles([]);
       await Promise.all([invalidateFollowUps(), invalidateFiles(), invalidateBoard()]);
     } catch (err: any) {
-      toast.error(err.message || "Failed to save follow-up");
+      toast.error(err.message || "Couldn't save the follow-up.");
     } finally {
       setSubmitting(false);
     }
@@ -521,7 +521,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
         body = form;
       }
       const res = await fetchWithAuth(`${API}/${taskId}/followups/${followUpId}/done`, { method: "PATCH", body });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to mark follow-up done");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't mark the follow-up done.");
       toast.success("Follow-up marked done");
       setDoneFiles((prev) => {
         const next = { ...prev };
@@ -530,7 +530,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
       });
       await Promise.all([invalidateFollowUps(), invalidateFiles(), invalidateBoard()]);
     } catch (err: any) {
-      toast.error(err.message || "Failed to mark follow-up done");
+      toast.error(err.message || "Couldn't mark the follow-up done.");
     } finally {
       setMarkingDoneId(null);
     }
@@ -543,11 +543,11 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
     if (!window.confirm(`Delete "${fileName}"? This can't be undone.`)) return;
     try {
       const res = await fetchWithAuth(`${API}/attachment/${attachmentId}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to delete attachment");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't delete the attachment.");
       toast.success("Attachment deleted");
       await Promise.all([invalidateFollowUps(), invalidateFiles()]);
     } catch (err: any) {
-      toast.error(err.message || "Failed to delete attachment");
+      toast.error(err.message || "Couldn't delete the attachment.");
     }
   };
 
@@ -559,11 +559,11 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
       const form = new FormData();
       picked.forEach((f) => form.append("files", f));
       const res = await fetchWithAuth(`${API}/${taskId}/attachments`, { method: "POST", body: form });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to upload files");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't upload the files.");
       toast.success(`${picked.length} file(s) attached`);
       await invalidateFiles();
     } catch (err: any) {
-      toast.error(err.message || "Failed to upload files");
+      toast.error(err.message || "Couldn't upload the files.");
     } finally {
       setUploadingFiles(false);
     }
@@ -573,11 +573,11 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
     if (!window.confirm("Delete this follow-up? This can't be undone.")) return;
     try {
       const res = await fetchWithAuth(`${API}/${taskId}/followups/${followUpId}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to delete follow-up");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't delete the follow-up.");
       toast.success("Follow-up deleted");
       await Promise.all([invalidateFollowUps(), invalidateFiles(), invalidateBoard()]);
     } catch (err: any) {
-      toast.error(err.message || "Failed to delete follow-up");
+      toast.error(err.message || "Couldn't delete the follow-up.");
     }
   };
 
@@ -590,7 +590,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ Message: chatText.trim() }),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to send message");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't send the message.");
       const body = await res.json().catch(() => ({}));
       setChatText("");
       // Belt-and-suspenders: the socket broadcast normally lands first, but
@@ -602,7 +602,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({ taskId, onClose, onStatu
         );
       }
     } catch (err: any) {
-      toast.error(err.message || "Failed to send message");
+      toast.error(err.message || "Couldn't send the message.");
     } finally {
       setSendingChat(false);
     }

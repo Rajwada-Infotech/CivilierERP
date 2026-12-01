@@ -525,7 +525,7 @@ export function PaymentFormModal({
       }
       onClose();
     } catch (err: any) {
-      Alert.alert("Failed to save", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't save.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

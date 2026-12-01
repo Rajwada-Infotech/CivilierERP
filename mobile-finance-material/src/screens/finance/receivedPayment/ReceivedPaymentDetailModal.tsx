@@ -34,17 +34,17 @@ export function ReceivedPaymentDetailModal({
       qc.invalidateQueries({ queryKey: ["received-payments-mobile"], exact: false });
       onDeleted?.();
     },
-    onError: (err: any) => Alert.alert("Delete failed", err.message ?? "Something went wrong."),
+    onError: (err: any) => Alert.alert("Delete failed", err.message ?? "Please try again in a moment."),
   });
   const approveMutation = useMutation({
     mutationFn: () => approveReceivedPayment(record!.id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["received-payments-mobile"], exact: false }),
-    onError: (err: any) => Alert.alert("Approve failed", err.message ?? "Something went wrong."),
+    onError: (err: any) => Alert.alert("Approve failed", err.message ?? "Please try again in a moment."),
   });
   const rejectMutation = useMutation({
     mutationFn: () => rejectReceivedPayment(record!.id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["received-payments-mobile"], exact: false }),
-    onError: (err: any) => Alert.alert("Reject failed", err.message ?? "Something went wrong."),
+    onError: (err: any) => Alert.alert("Reject failed", err.message ?? "Please try again in a moment."),
   });
 
   const confirmDelete = () => {

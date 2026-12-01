@@ -59,12 +59,12 @@ export default function L1ChartScreen() {
   const addSupplierMutation = useMutation({
     mutationFn: (supplierLHeadId: string) => addQuotationSuppliers(quotationId!, [supplierLHeadId]),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["l1-chart", quotationId] }); setPicker(null); },
-    onError: (err: any) => Alert.alert("Failed to add supplier", err.message ?? "Something went wrong."),
+    onError: (err: any) => Alert.alert("Couldn't add the supplier.", err.message ?? "Please try again in a moment."),
   });
   const removeSupplierMutation = useMutation({
     mutationFn: (supplierId: number) => removeQuotationSupplier(quotationId!, supplierId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["l1-chart", quotationId] }),
-    onError: (err: any) => Alert.alert("Failed to remove supplier", err.message ?? "Something went wrong."),
+    onError: (err: any) => Alert.alert("Couldn't remove the supplier.", err.message ?? "Please try again in a moment."),
   });
 
   const priceMap = useMemo(() => {
@@ -119,7 +119,7 @@ export default function L1ChartScreen() {
       const prefill = await getQTPOPrefill(quotationId, winnerId);
       navigation.navigate("PurchaseOrderForm", { qtPrefill: prefill });
     } catch (err: any) {
-      Alert.alert("Could not prepare Purchase Order", err.message ?? "Something went wrong.");
+      Alert.alert("Could not prepare Purchase Order", err.message ?? "Please try again in a moment.");
     } finally {
       setPrefillLoading(false);
     }

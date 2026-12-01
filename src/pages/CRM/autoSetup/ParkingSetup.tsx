@@ -169,8 +169,8 @@ const ParkingSetup: React.FC = () => {
 
   const handleSaveTemplate = async (blockId: number) => {
     const rows = parkingTemplates[blockId] || [];
-    if (!rows.length) { toast.error("Add at least one Parking Type row"); return false; }
-    if (rows.some((r) => !r.ParkingType || !parseInt(r.Count, 10))) { toast.error("Every row needs a Parking Type and a Count of at least 1"); return false; }
+    if (!rows.length) { toast.warning("Add at least one Parking Type row"); return false; }
+    if (rows.some((r) => !r.ParkingType || !parseInt(r.Count, 10))) { toast.warning("Every row needs a Parking Type and a Count of at least 1"); return false; }
     setSavingTemplateBlockId(blockId);
     try {
       const res = await fetchWithAuth(`${API}/blocks/${blockId}/parking-template`, {
@@ -237,7 +237,7 @@ const ParkingSetup: React.FC = () => {
   const handleSaveSlot = async (slot: Slot) => {
     if (!editingSlot) return;
     const slotNo = editingSlot.SlotNo.trim();
-    if (!slotNo) { toast.error("Slot number is required"); return; }
+    if (!slotNo) { toast.warning("Slot number is required"); return; }
     setSavingSlot(true);
     try {
       const res = await fetchWithAuth(`/api/parking-slot-master/${slot.Id}`, {

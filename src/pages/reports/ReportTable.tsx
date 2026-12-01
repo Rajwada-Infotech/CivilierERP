@@ -399,7 +399,7 @@ export const ReportTable: React.FC<{
         setRows(first);
         setServerTotal(total ?? first.length);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Failed to load");
+        setError(e instanceof Error ? e.message : "Couldn't load.");
       } finally {
         setLoading(false);
       }
@@ -416,7 +416,7 @@ export const ReportTable: React.FC<{
     try {
       setRows(await fetchAllRows());
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load");
+      setError(e instanceof Error ? e.message : "Couldn't load.");
     } finally {
       setLoading(false);
     }
@@ -446,7 +446,7 @@ export const ReportTable: React.FC<{
           const { rows: r } = await fetchServerPage(page, false);
           if (!cancelled) setRows(r);
         } catch (e) {
-          if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load");
+          if (!cancelled) setError(e instanceof Error ? e.message : "Couldn't load.");
         } finally {
           if (!cancelled) setPageLoading(false);
         }
@@ -795,7 +795,7 @@ export const ReportTable: React.FC<{
       {!loading && !error && rows.length === 0 && (
         <div className="flex flex-col items-center justify-center py-10 gap-2 text-muted-foreground">
           <FileText size={16} />
-          <p className="text-sm">No records found</p>
+          <p className="text-sm">This report has no rows for the chosen filters. Widen the dates or clear a filter.</p>
         </div>
       )}
 

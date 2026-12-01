@@ -27,7 +27,7 @@ export function MakeGRNFromTransferModal({
       setRemarks("");
       onSuccess(result.grnNo);
     } catch (err: any) {
-      Alert.alert("Could not create the GRN", err?.message ?? "Something went wrong.");
+      Alert.alert("Could not create the GRN", err?.message ?? "Please try again in a moment.");
     } finally {
       setSubmitting(false);
     }

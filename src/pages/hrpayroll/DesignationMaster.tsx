@@ -118,7 +118,7 @@ const DesignationMaster: React.FC = () => {
         {isLoading ? (
           <HrSkeleton />
         ) : error ? (
-          <HrError text="Failed to load designations." />
+          <HrError text="Couldn't load the designations." />
         ) : (
         <MasterPage
           title="Designation"

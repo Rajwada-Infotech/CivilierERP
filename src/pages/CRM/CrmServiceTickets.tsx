@@ -234,7 +234,7 @@ const CrmServiceTickets: React.FC = () => {
 
   const handleCreate = async () => {
     if (!form.BookingId || !form.Subject.trim()) {
-      toast.error("Booking and Subject are required");
+      toast.warning("Booking and Subject are required");
       return;
     }
     setSaving(true);
@@ -302,7 +302,7 @@ const CrmServiceTickets: React.FC = () => {
 
   const handleResolveConfirm = async () => {
     if (!resolveFor || !resolveNotes.trim()) {
-      toast.error("Resolution notes are required");
+      toast.warning("Resolution notes are required");
       return;
     }
     setSaving(true);
@@ -318,7 +318,7 @@ const CrmServiceTickets: React.FC = () => {
 
   const handleReopenConfirm = async () => {
     if (!reopenFor || !reopenReason.trim()) {
-      toast.error("Reason for reopening is required");
+      toast.warning("Reason for reopening is required");
       return;
     }
     setSaving(true);

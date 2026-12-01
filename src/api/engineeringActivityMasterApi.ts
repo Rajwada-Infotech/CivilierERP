@@ -79,7 +79,7 @@ const fail = async (res: Response, fallback: string): Promise<never> => {
 
 export const getActivities = async (): Promise<DbActivity[]> => {
   const res = await fetchWithAuth(BASE);
-  if (!res.ok) await fail(res, "Failed to fetch activities");
+  if (!res.ok) await fail(res, "Couldn't load the activities.");
   return res.json().catch(() => []);
 };
 
@@ -91,7 +91,7 @@ export const addActivity = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await fail(res, "Failed to add activity");
+  if (!res.ok) await fail(res, "Couldn't add the activity.");
   return res.json().catch(() => ({}));
 };
 
@@ -104,7 +104,7 @@ export const updateActivity = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await fail(res, "Failed to update activity");
+  if (!res.ok) await fail(res, "Couldn't update the activity.");
   return res.json().catch(() => ({}));
 };
 
@@ -112,6 +112,6 @@ export const deleteActivity = async (
   id: string | number,
 ): Promise<ApiResponse> => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) await fail(res, "Failed to delete activity");
+  if (!res.ok) await fail(res, "Couldn't delete the activity.");
   return res.json().catch(() => ({}));
 };

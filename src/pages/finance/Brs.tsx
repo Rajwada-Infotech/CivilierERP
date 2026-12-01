@@ -523,7 +523,7 @@ export default function Brs() {
       setBounceCount(d.bounceCount ?? 0);
     } catch (err) {
       console.error("BRS fetch error", err);
-      toast.error("Failed to load BRS data");
+      toast.error("Couldn't load the BRS data.");
     } finally {
       setLoading(false);
     }
@@ -558,7 +558,7 @@ export default function Brs() {
         await fetchData();
       } catch (err) {
         console.error("BRS unclear error", err);
-        toast.error("Failed to update status");
+        toast.error("Couldn't update the status.");
       } finally {
         setTogglingId(null);
       }
@@ -577,7 +577,7 @@ export default function Brs() {
       await fetchData();
     } catch (err) {
       console.error("BRS clear error", err);
-      toast.error((err as any)?.response?.data?.error || "Failed to update status");
+      toast.error((err as any)?.response?.data?.error || "Couldn't update the status.");
     } finally {
       setClearSaving(false);
     }
@@ -594,7 +594,7 @@ export default function Brs() {
       await fetchData();
     } catch (err) {
       console.error("BRS bounce error", err);
-      toast.error((err as any)?.response?.data?.error || "Failed to record bounce");
+      toast.error((err as any)?.response?.data?.error || "Couldn't record the bounce.");
     } finally {
       setBounceSaving(false);
     }

@@ -7,7 +7,7 @@ const BASE = "/api/security";
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetchWithAuth(`${BASE}${path}`, init);
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body?.error || `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(body?.error || `The server couldn't complete this (code ${res.status}). Please try again.`);
   return body as T;
 }
 const send = <T>(method: string, path: string, data: unknown) =>

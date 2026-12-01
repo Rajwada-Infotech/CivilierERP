@@ -59,7 +59,7 @@ export default function QuotationListScreen() {
             await deleteQuotation(qt.QuotationId);
             queryClient.invalidateQueries({ queryKey: ["qt-list"] });
           } catch (err: any) {
-            Alert.alert("Could not delete", err.message ?? "Something went wrong.");
+            Alert.alert("Could not delete", err.message ?? "Please try again in a moment.");
           }
         },
       },

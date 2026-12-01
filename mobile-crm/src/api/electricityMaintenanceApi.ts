@@ -190,60 +190,60 @@ export interface MeterFilters {
 
 // ── Providers (read-only here — filter option list only) ──────────────────
 export const getElectricityProviders = (): Promise<ElectricityProvider[]> =>
-  getJson(`${BASE}/providers`, "Failed to load providers");
+  getJson(`${BASE}/providers`, "Couldn't load the providers.");
 
 // ── Meters ───────────────────────────────────────────────────────────────
 export const getMeters = (filters: MeterFilters = {}): Promise<MeterRow[]> =>
-  getJson(`${BASE}/meters${toQs(filters)}`, "Failed to load meters");
+  getJson(`${BASE}/meters${toQs(filters)}`, "Couldn't load the meters.");
 export const getMeter = (id: number): Promise<MeterRow> =>
-  getJson(`${BASE}/meters/${id}`, "Failed to load meter");
+  getJson(`${BASE}/meters/${id}`, "Couldn't load the meter.");
 /** Add / edit a meter, as the web's Meter Reading Master does (POST /meters, PUT /meters/:id). */
 export interface MeterSave {
   bookingId?: number; meterBoxNumber?: string; meterNumber?: string; providerId: number; connectionType?: string; meterType?: string;
   billingCycle: "Monthly" | "3 Monthly"; openingReading?: number; openingReadingDate?: string; status?: MeterRow["Status"]; remarks?: string;
 }
-export const createMeter = (payload: MeterSave) => mutate<{ id: number }>(`${BASE}/meters`, "POST", payload, "Failed to save meter");
-export const updateMeter = (id: number, payload: MeterSave) => mutate<{ message: string }>(`${BASE}/meters/${id}`, "PUT", payload, "Failed to save meter");
+export const createMeter = (payload: MeterSave) => mutate<{ id: number }>(`${BASE}/meters`, "POST", payload, "Couldn't save the meter.");
+export const updateMeter = (id: number, payload: MeterSave) => mutate<{ message: string }>(`${BASE}/meters/${id}`, "PUT", payload, "Couldn't save the meter.");
 
 export const getNextReadingInfo = (meterId: number): Promise<NextReadingInfo> =>
-  getJson(`${BASE}/meters/${meterId}/next-reading-info`, "Failed to load reading info");
+  getJson(`${BASE}/meters/${meterId}/next-reading-info`, "Couldn't load reading info.");
 
 // ── Readings ─────────────────────────────────────────────────────────────
 export const getMeterReadings = (meterId: number): Promise<MeterReadingRow[]> =>
-  getJson(`${BASE}/meters/${meterId}/readings`, "Failed to load reading history");
+  getJson(`${BASE}/meters/${meterId}/readings`, "Couldn't load reading history.");
 export const recordReading = (meterId: number, payload: { currentReading: number; readingDate: string; readingType?: "Regular" | "Handover" }) =>
   mutate<{ id: number; unitsConsumed: number; periodFrom: string; periodTo: string; message: string }>(
-    `${BASE}/meters/${meterId}/readings`, "POST", payload, "Failed to record reading",
+    `${BASE}/meters/${meterId}/readings`, "POST", payload, "Couldn't record reading.",
   );
 export const correctReading = (readingId: number, payload: { correctedCurrentReading: number; reason: string; approvedBy: string }) =>
-  mutate<{ id: number; message: string }>(`${BASE}/readings/${readingId}/correct`, "PUT", payload, "Failed to correct reading");
+  mutate<{ id: number; message: string }>(`${BASE}/readings/${readingId}/correct`, "PUT", payload, "Couldn't correct reading.");
 
 // ── Bills ────────────────────────────────────────────────────────────────
 export const previewBill = (meterId: number, periodFrom: string, periodTo: string): Promise<BillPreview> =>
-  getJson(`${BASE}/bills/preview${toQs({ meterId, periodFrom, periodTo })}`, "Failed to preview bill");
+  getJson(`${BASE}/bills/preview${toQs({ meterId, periodFrom, periodTo })}`, "Couldn't preview the bill.");
 export const generateBill = (payload: { meterId: number; periodFrom: string; periodTo: string }) =>
-  mutate<{ id: number; message: string; totalAmount: number }>(`${BASE}/bills`, "POST", payload, "Failed to generate bill");
+  mutate<{ id: number; message: string; totalAmount: number }>(`${BASE}/bills`, "POST", payload, "Couldn't generate the bill.");
 export interface BillFilters { meterId?: number; bookingId?: number; providerId?: number; billStatus?: string; dateFrom?: string; dateTo?: string }
 export const getElectricityBills = (filters: BillFilters = {}): Promise<ElectricityBillRow[]> =>
-  getJson(`${BASE}/bills${toQs(filters)}`, "Failed to load bills");
+  getJson(`${BASE}/bills${toQs(filters)}`, "Couldn't load the bills.");
 export const getElectricityBill = (id: number): Promise<ElectricityBillRow> =>
-  getJson(`${BASE}/bills/${id}`, "Failed to load bill");
-export const verifyBill = (id: number) => mutate<{ message: string }>(`${BASE}/bills/${id}/verify`, "POST", {}, "Failed to verify bill");
+  getJson(`${BASE}/bills/${id}`, "Couldn't load the bill.");
+export const verifyBill = (id: number) => mutate<{ message: string }>(`${BASE}/bills/${id}/verify`, "POST", {}, "Couldn't verify the bill.");
 export const addBillToCustomerBill = (id: number, maintenanceBillId: number) =>
-  mutate<{ message: string }>(`${BASE}/bills/${id}/add-to-customer-bill`, "POST", { maintenanceBillId }, "Failed to add to customer bill");
+  mutate<{ message: string }>(`${BASE}/bills/${id}/add-to-customer-bill`, "POST", { maintenanceBillId }, "Couldn't add to customer bill.");
 export const cancelBill = (id: number, reason: string) =>
-  mutate<{ message: string }>(`${BASE}/bills/${id}/cancel`, "POST", { reason }, "Failed to cancel bill");
+  mutate<{ message: string }>(`${BASE}/bills/${id}/cancel`, "POST", { reason }, "Couldn't cancel the bill.");
 
 // ── Dashboard & Reports ──────────────────────────────────────────────────
 export const getElectricityDashboard = (): Promise<DashboardSummary> =>
-  getJson(`${BASE}/dashboard`, "Failed to load dashboard");
+  getJson(`${BASE}/dashboard`, "Couldn't load the dashboard.");
 export const getMonthlyReport = (dateFrom?: string, dateTo?: string): Promise<MonthlyReport> =>
-  getJson(`${BASE}/reports/monthly${toQs({ dateFrom, dateTo })}`, "Failed to load report");
+  getJson(`${BASE}/reports/monthly${toQs({ dateFrom, dateTo })}`, "Couldn't load the report.");
 export const getProviderWiseReport = (dateFrom?: string, dateTo?: string): Promise<ProviderWiseReportRow[]> =>
-  getJson(`${BASE}/reports/provider-wise${toQs({ dateFrom, dateTo })}`, "Failed to load report");
+  getJson(`${BASE}/reports/provider-wise${toQs({ dateFrom, dateTo })}`, "Couldn't load the report.");
 export const getCustomerWiseReport = (dateFrom?: string, dateTo?: string): Promise<ElectricityBillRow[]> =>
-  getJson(`${BASE}/reports/customer-wise${toQs({ dateFrom, dateTo })}`, "Failed to load report");
+  getJson(`${BASE}/reports/customer-wise${toQs({ dateFrom, dateTo })}`, "Couldn't load the report.");
 
 // ── Audit ────────────────────────────────────────────────────────────────
 export const getElectricityAuditLog = (filters: { meterId?: number; billId?: number; readingId?: number } = {}): Promise<AuditLogRow[]> =>
-  getJson(`${BASE}/audit-log${toQs(filters)}`, "Failed to load audit log");
+  getJson(`${BASE}/audit-log${toQs(filters)}`, "Couldn't load the audit log.");

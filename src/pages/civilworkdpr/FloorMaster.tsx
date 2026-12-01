@@ -98,7 +98,7 @@ export default function FloorMaster() {
   };
 
   const save = async () => {
-    if (fNo.trim() === "" || !Number.isInteger(Number(fNo))) { toast.error("Floor number is required (0 = Ground, -1 = first basement)"); return; }
+    if (fNo.trim() === "" || !Number.isInteger(Number(fNo))) { toast.warning("Floor number is required (0 = Ground, -1 = first basement)"); return; }
     setSaving(true);
     try {
       const payload = { projectId: Number(projectId), blockId: fBlock ? Number(fBlock) : null, floorNo: Number(fNo), floorLabel: fLabel.trim() };

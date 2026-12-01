@@ -316,9 +316,9 @@ const CrmAgreement: React.FC = () => {
 
   // ── Actions ──
   const createAgreement = () => {
-    if (!agrForm.BookingId) return void toast.error("Select a booking.");
-    if (agrForm.PanNo && !PAN_RE.test(agrForm.PanNo.trim())) return void toast.error("Enter a valid PAN, e.g. ABCDE1234F");
-    if (agrForm.AadhaarNo && !AADHAAR_RE.test(agrForm.AadhaarNo.trim())) return void toast.error("Aadhaar must be exactly 12 digits");
+    if (!agrForm.BookingId) return void toast.warning("Select a booking.");
+    if (agrForm.PanNo && !PAN_RE.test(agrForm.PanNo.trim())) return void toast.warning("Enter a valid PAN, e.g. ABCDE1234F");
+    if (agrForm.AadhaarNo && !AADHAAR_RE.test(agrForm.AadhaarNo.trim())) return void toast.warning("Aadhaar must be exactly 12 digits");
     run(() => send(API, "POST", { ...agrForm, BookingId: parseInt(agrForm.BookingId) }), (d) => `Agreement ${d.AgreementNo} created`, () => setAgrForm({ ...EMPTY_AGR_FORM, BookingId: "" }))
       .then((d) => { if (d?.id != null) selectAgreement(d.id); });
   };
@@ -343,8 +343,8 @@ const CrmAgreement: React.FC = () => {
     setDialog("register");
   };
   const markRegistered = () => {
-    if (!regForm.AfsRegistrationNo.trim()) return void toast.error("Agreement registration no. is required");
-    if (!regForm.AfsRegistrationDate) return void toast.error("Registration date is required");
+    if (!regForm.AfsRegistrationNo.trim()) return void toast.warning("Agreement registration no. is required");
+    if (!regForm.AfsRegistrationDate) return void toast.warning("Registration date is required");
     run(() => send(`${API}/${selectedId}/mark-registered`, "PUT", {
       AfsRegistrationNo: regForm.AfsRegistrationNo.trim(), AfsRegistrationDate: regForm.AfsRegistrationDate,
       AfsStampDuty: regForm.AfsStampDuty !== "" ? regForm.AfsStampDuty : undefined, AfsRegistrationFee: regForm.AfsRegistrationFee !== "" ? regForm.AfsRegistrationFee : undefined,
@@ -367,8 +367,8 @@ const CrmAgreement: React.FC = () => {
     setDialog("edit");
   };
   const saveEdit = () => {
-    if (editForm.PanNo && !PAN_RE.test(editForm.PanNo.trim())) return void toast.error("Enter a valid PAN, e.g. ABCDE1234F");
-    if (editForm.AadhaarNo && !AADHAAR_RE.test(editForm.AadhaarNo.trim())) return void toast.error("Aadhaar must be exactly 12 digits");
+    if (editForm.PanNo && !PAN_RE.test(editForm.PanNo.trim())) return void toast.warning("Enter a valid PAN, e.g. ABCDE1234F");
+    if (editForm.AadhaarNo && !AADHAAR_RE.test(editForm.AadhaarNo.trim())) return void toast.warning("Aadhaar must be exactly 12 digits");
     run(() => send(`${API}/${selectedId}`, "PUT", editForm), (d) => (d.versionBumped ? "Details updated: the earlier version is kept in the history" : "Details updated"));
   };
   const uploadDocFiles = (files: File[]) => {
@@ -380,7 +380,7 @@ const CrmAgreement: React.FC = () => {
     run(() => send(`${API}/${selectedId}/documents/upload`, "POST", fd), (d) => `${d.count ?? files.length} file(s) uploaded`, () => setDocForm({ ...EMPTY_DOC_FORM }));
   };
   const addDocLink = () => {
-    if (!docForm.DocumentUrl.trim()) return void toast.error("Enter a link, or upload a file instead.");
+    if (!docForm.DocumentUrl.trim()) return void toast.warning("Enter a link, or upload a file instead.");
     run(() => send(`${API}/${selectedId}/documents`, "POST", docForm), "Document added", () => setDocForm({ ...EMPTY_DOC_FORM }));
   };
   const requestDoc = () => run(() => send(`${API}/${selectedId}/documents/request`, "POST", docRequestForm), "Requested: the customer sees it in their portal", () => setDocRequestForm({ ...EMPTY_DOC_REQUEST_FORM }));

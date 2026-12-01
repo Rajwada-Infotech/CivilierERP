@@ -73,7 +73,7 @@ export default function SalesDashboard() {
     queryKey: ["salesDashboard"],
     queryFn: async () => {
       const res = await fetchWithAuth(`/api/sales-dashboard`);
-      if (!res.ok) throw new Error("Failed to fetch dashboard data");
+      if (!res.ok) throw new Error("Couldn't load the dashboard data.");
       return res.json();
     },
     staleTime: 2 * 60_000,

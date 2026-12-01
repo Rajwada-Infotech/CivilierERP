@@ -20,7 +20,7 @@ const STATUS_TEXT: Record<RowResult["status"], string> = {
 async function post<T>(path: string, body: unknown): Promise<T> {
   const res = await fetchWithAuth(`${API}${path}`, { method: "POST", body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Request failed");
+  if (!res.ok) throw new Error(data.error || "The server didn't accept this request. Please try again.");
   return data as T;
 }
 

@@ -143,7 +143,7 @@ export default function AdminDashboard() {
     queryKey: ["adminDashboard"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/admin-dashboard");
-      if (!res.ok) throw new Error("Failed to fetch dashboard");
+      if (!res.ok) throw new Error("Couldn't load the dashboard.");
       return res.json().catch(() => ({}));
     },
     staleTime: 60_000,
@@ -156,7 +156,7 @@ export default function AdminDashboard() {
       queryKey: ["adminActivity"],
       queryFn: async () => {
         const res = await fetchWithAuth("/api/user-activity?limit=6&page=1");
-        if (!res.ok) throw new Error("Failed to fetch activity log");
+        if (!res.ok) throw new Error("Couldn't load the activity log.");
         return res.json().catch(() => ({}));
       },
       staleTime: 60_000,

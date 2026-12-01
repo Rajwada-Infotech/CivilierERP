@@ -55,7 +55,7 @@ export default function Signature() {
     queryKey: ["signatures"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/signatures");
-      if (!res.ok) throw new Error("Failed to load");
+      if (!res.ok) throw new Error("Couldn't load.");
       const json = await res.json().catch(() => []);
       return Array.isArray(json) ? json : [];
     },
@@ -121,7 +121,7 @@ export default function Signature() {
 
   const readFile = (file: File) => {
     if (!/^image\/(png|jpe?g)$/.test(file.type)) {
-      toast.error("Choose a PNG or JPG image");
+      toast.warning("Choose a PNG or JPG image");
       return;
     }
     if (file.size > MAX_BYTES) {

@@ -161,7 +161,7 @@ export default function QuotationFormScreen() {
       if (editingId != null) qc.invalidateQueries({ queryKey: ["qt-detail", editingId] });
       navigation.goBack();
     } catch (err: any) {
-      Alert.alert("Could not save", err.message ?? "Something went wrong.");
+      Alert.alert("Could not save", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

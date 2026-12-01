@@ -211,7 +211,7 @@ const CreateTicket = () => {
     queryKey: ["business-dropdown"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/business/dropdown");
-      if (!res.ok) throw new Error("Failed to load dropdowns");
+      if (!res.ok) throw new Error("Couldn't load the dropdowns.");
       return res.json().catch(() => ({})) as Promise<{
         companies: DropdownOption[];
         projects: DropdownOption[];
@@ -224,7 +224,7 @@ const CreateTicket = () => {
     queryKey: ["account-head-customers"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/account-head?type=A");
-      if (!res.ok) throw new Error("Failed to load customers");
+      if (!res.ok) throw new Error("Couldn't load the customers.");
       const data = await res.json().catch(() => ({}));
       return (Array.isArray(data) ? data : []) as CustomerOption[];
     },
@@ -291,7 +291,7 @@ const CreateTicket = () => {
       });
       const data = await res.json();
       if (!data.success || !data.ticketId) {
-        toast.error(data.error || "Failed to create ticket");
+        toast.error(data.error || "Couldn't create the ticket.");
         return;
       }
       const ticketId: number = data.ticketId;
@@ -310,7 +310,7 @@ const CreateTicket = () => {
         });
         if (!uploadRes.ok) {
           const err = await uploadRes.json().catch(() => ({}));
-          throw new Error(err.error ?? "Failed to upload attachment");
+          throw new Error(err.error ?? "Couldn't upload the attachment.");
         }
       };
 
@@ -331,7 +331,7 @@ const CreateTicket = () => {
       toast.success("Ticket created successfully");
       navigate("/ticket/pending");
     } catch (err: any) {
-      toast.error(err?.message ?? "Failed to create ticket");
+      toast.error(err?.message ?? "Couldn't create the ticket.");
     } finally {
       setSubmitting(false);
     }

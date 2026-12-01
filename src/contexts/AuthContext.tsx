@@ -146,7 +146,7 @@ export const AuthProvider = ({
         setUsers(mapped);
       })
       .catch((err) => {
-        console.warn("Failed to load users:", err);
+        console.warn("Couldn't load the users.", err);
       });
   }, [currentUser?.id, currentUser?.role]);
 
@@ -428,7 +428,7 @@ export const AuthProvider = ({
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to delete user");
+        throw new Error(err.error || "Couldn't delete the user.");
       }
     } catch (err) {
       console.error("deleteUser:", err);
@@ -455,7 +455,7 @@ export const AuthProvider = ({
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || "Failed to toggle user status");
+          throw new Error(err.error || "Couldn't toggle the user status.");
         }
       } catch (err) {
         console.error("toggleUserStatus:", err);
@@ -485,7 +485,7 @@ export const AuthProvider = ({
 
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || "Failed to update permissions");
+          throw new Error(err.error || "Couldn't update the permissions.");
         }
       } catch (err) {
         console.error("updateUserPagePermissions:", err);

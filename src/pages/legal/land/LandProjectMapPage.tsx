@@ -73,7 +73,7 @@ export default function LandProjectMapPage() {
   const createProject = async () => {
     if (!creating) return;
     const name = creating.name.trim();
-    if (!name) { toast.error("Enter the project name"); return; }
+    if (!name) { toast.warning("Enter the project name"); return; }
     setSaving(creating.land.LandId);
     try {
       // The ERP's own Project Master create (sets up the project the same way as Setup → Project Master).

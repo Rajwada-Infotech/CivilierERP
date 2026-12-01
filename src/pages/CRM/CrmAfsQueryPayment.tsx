@@ -516,7 +516,7 @@ const CrmAfsQueryPayment: React.FC<{
   }, [deepLinkBookingId, (rows as any[]).length, (bookings as any[]).length]);
 
   const handleStart = async () => {
-    if (!newForm.BookingId) { toast.error("Booking is required"); return; }
+    if (!newForm.BookingId) { toast.warning("Booking is required"); return; }
     setSaving(true);
     try {
       const res = await fetchWithAuth(API, {

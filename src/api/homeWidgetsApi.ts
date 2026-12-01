@@ -15,7 +15,7 @@ export interface ModuleRanking {
 export async function getModuleRanking(modules: string[]): Promise<ModuleRanking> {
   const qs = new URLSearchParams({ modules: modules.join(",") });
   const res = await fetchWithAuth(`/api/home/module-ranking?${qs.toString()}`);
-  if (!res.ok) throw new Error("Failed to load module ranking");
+  if (!res.ok) throw new Error("Couldn't load the module ranking.");
   return res.json();
 }
 

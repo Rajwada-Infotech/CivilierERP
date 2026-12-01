@@ -206,11 +206,11 @@ function AdjustDialog({ deposit, onClose, onDone }: { deposit: Deposit; onClose(
   async function apply() {
     if (bounced) { toast.error("This deposit was bounced and cannot be applied"); return; }
     if (notFullyPaid) { toast.error(`${fmt(shortfall)} more must be received before adjustment`); return; }
-    if (!outstanding.length) { toast.error("The next milestone must be eligible and have its Demand raised before adjustment"); return; }
-    if (selId == null) { toast.error("Select a milestone first"); return; }
+    if (!outstanding.length) { toast.warning("The next milestone must be eligible and have its Demand raised before adjustment"); return; }
+    if (selId == null) { toast.warning("Select a milestone first"); return; }
     if (!sel) { toast.error("The selected milestone is no longer eligible. Refresh and select the next outstanding milestone."); return; }
     const n = amt ? parseFloat(amt) : undefined;
-    if (n !== undefined && (isNaN(n) || n <= 0)) { toast.error("Enter a valid amount"); return; }
+    if (n !== undefined && (isNaN(n) || n <= 0)) { toast.warning("Enter a valid amount"); return; }
     if (n && n > maxAmt) { toast.error(`At most ${fmt(maxAmt)}`); return; }
     setBusy(true);
     try {

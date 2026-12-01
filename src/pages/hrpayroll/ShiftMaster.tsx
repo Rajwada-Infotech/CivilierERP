@@ -145,7 +145,7 @@ const ShiftMaster: React.FC = () => {
         {isLoading ? (
           <HrSkeleton />
         ) : error ? (
-          <HrError text="Failed to load shifts." />
+          <HrError text="Couldn't load the shifts." />
         ) : (
         <MasterPage
           title="Shift"

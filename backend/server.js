@@ -475,6 +475,8 @@ async function createApp() {
     },
   }));
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+  // A failed request answers in plain words: what couldn't be done and what to do next (middleware/validateRequest.js).
+  app.use("/api", require("./middleware/validateRequest").plainServerErrors);
   // Any successful write anywhere (staff or customer portal) drops every { dropOnAnyWrite } cache — see
   // middleware/writeInvalidator.js.
   app.use("/api", require("./middleware/writeInvalidator").writeInvalidator);

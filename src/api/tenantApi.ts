@@ -4,7 +4,7 @@ const BASE = "/api/tenants";
 
 export const getTenants = async () => {
   const res = await fetchWithAuth(BASE);
-  if (!res.ok) throw new Error("Failed to fetch tenants");
+  if (!res.ok) throw new Error("Couldn't load the tenants.");
   return res.json().catch(() => ({}));
 };
 
@@ -29,7 +29,7 @@ export const createTenant = async (data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error("Failed to create tenant");
+  if (!res.ok) throw new Error("Couldn't create the tenant.");
   return res.json().catch(() => ({}));
 };
 
@@ -49,7 +49,7 @@ export const updateTenant = async (id: string, data: Partial<{
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error("Failed to update tenant");
+  if (!res.ok) throw new Error("Couldn't update the tenant.");
   return res.json().catch(() => ({}));
 };
 
@@ -58,12 +58,12 @@ export const patchTenantStatus = async (id: string, status: "active" | "suspende
     method: "PATCH",
     body: JSON.stringify({ status }),
   });
-  if (!res.ok) throw new Error("Failed to update tenant status");
+  if (!res.ok) throw new Error("Couldn't update the tenant status.");
   return res.json().catch(() => ({}));
 };
 
 export const deleteTenant = async (id: string) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error("Failed to delete tenant");
+  if (!res.ok) throw new Error("Couldn't delete the tenant.");
   return res.json().catch(() => ({}));
 };

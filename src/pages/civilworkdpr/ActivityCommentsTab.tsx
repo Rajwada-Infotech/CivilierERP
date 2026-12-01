@@ -93,7 +93,7 @@ export default function ActivityCommentsTab({ rungId }: { rungId: number }) {
         }
         throw err;
       }
-      if (!res.ok) throw new Error("Failed to load comments");
+      if (!res.ok) throw new Error("Couldn't load the comments.");
       return (await res.json()) as { messages: Msg[]; hasMore: boolean };
     },
     [rungId],

@@ -232,7 +232,7 @@ export function ApprovalInboxDetailModal({
         fields: extraFields.map(([k, v]) => ({ label: labelizeKey(k), value: formatPreviewValue(v) })),
       });
     } catch (e: any) {
-      Alert.alert("Could not make the PDF", e?.message || "Something went wrong.");
+      Alert.alert("Could not make the PDF", e?.message || "Please try again in a moment.");
     } finally {
       setDownloading(false);
     }
@@ -256,7 +256,7 @@ export function ApprovalInboxDetailModal({
       onActionDone(item.RecordId, item.Module);
       onClose();
     } catch (e: any) {
-      Alert.alert(action === "approve" ? "Could not approve" : "Could not reject", e.message || "Something went wrong.");
+      Alert.alert(action === "approve" ? "Could not approve" : "Could not reject", e.message || "Please try again in a moment.");
     } finally {
       setActing(null);
     }
@@ -270,7 +270,7 @@ export function ApprovalInboxDetailModal({
       onActionDone(item.RecordId, item.Module);
       onClose();
     } catch (e: any) {
-      Alert.alert("Could not confirm", e.message || "Something went wrong.");
+      Alert.alert("Could not confirm", e.message || "Please try again in a moment.");
     } finally {
       setActing(null);
     }
@@ -322,7 +322,7 @@ export function ApprovalInboxDetailModal({
               onActionDone(item.RecordId, item.Module);
               onClose();
             } catch (e: any) {
-              Alert.alert("Could not complete", e.message || "Something went wrong.");
+              Alert.alert("Could not complete", e.message || "Please try again in a moment.");
             } finally {
               setActing(null);
             }

@@ -351,7 +351,7 @@ const CrmPaymentMilestones: React.FC = () => {
 
   const handleRecordPayment = async () => {
     if (editingId == null) return;
-    if (!(isMoneyAmount(enteredPaid) && enteredPaid > 0)) { toast.error("Enter a valid amount received in rupees and paise"); return; }
+    if (!(isMoneyAmount(enteredPaid) && enteredPaid > 0)) { toast.warning("Enter a valid amount received in rupees and paise"); return; }
     // No deposit bank here — CRM records the money received; Accounts assigns the bank on the Received Payment.
     setSaving(true);
     try {
@@ -392,7 +392,7 @@ const CrmPaymentMilestones: React.FC = () => {
     if (!selectedBookingId || !addForm.MilestoneName.trim()) return;
     const amountDue = Number(addForm.AmountDue);
     if (!isMoneyAmount(amountDue) || amountDue <= 0) {
-      toast.error("Enter an Amount Due greater than zero, using up to two decimal places");
+      toast.warning("Enter an Amount Due greater than zero, using up to two decimal places");
       return;
     }
     setSaving(true);
@@ -417,7 +417,7 @@ const CrmPaymentMilestones: React.FC = () => {
   };
 
   const handleDepositOnAccount = async () => {
-    if (!selectedBookingId || !isMoneyAmount(onAccountForm.Amount) || !(Number(onAccountForm.Amount) > 0)) { toast.error("Enter a valid amount received in rupees and paise"); return; }
+    if (!selectedBookingId || !isMoneyAmount(onAccountForm.Amount) || !(Number(onAccountForm.Amount) > 0)) { toast.warning("Enter a valid amount received in rupees and paise"); return; }
     setSaving(true);
     try {
       const res = await fetchWithAuth(`${API}/booking/${selectedBookingId}/on-account`, {
@@ -452,9 +452,9 @@ const CrmPaymentMilestones: React.FC = () => {
   const handleConfirmApply = async () => {
     if (!applyDialog) return;
     const milId = applyDialog.milestone?.Id ?? parseInt(applyMilestoneId);
-    if (milId == null || Number.isNaN(milId)) { toast.error("Select a milestone to apply to"); return; }
+    if (milId == null || Number.isNaN(milId)) { toast.warning("Select a milestone to apply to"); return; }
     const amount = parseFloat(applyDialog.amount);
-    if (!isMoneyAmount(amount) || amount <= 0) { toast.error("Enter a valid amount in rupees and paise"); return; }
+    if (!isMoneyAmount(amount) || amount <= 0) { toast.warning("Enter a valid amount in rupees and paise"); return; }
     const target = applyDialog.milestone ?? milestones.find((m: any) => m.Id === milId);
     const available = roundPaise(Number(applyDialog.payment.Amount) - Number(applyDialog.payment.AppliedAmount || 0));
     const balance = target ? roundPaise(Number(target.AmountDue) - Number(target.AmountPaid || 0)) : 0;

@@ -172,16 +172,16 @@ export function TransferForm({ editingId, onClose }: { editingId: number | null;
   const saving = createMut.isPending || updateMut.isPending;
 
   const handleSave = () => {
-    if (!companyId) return toast.error("Pick the company.");
-    if (!projectId) return toast.error("Pick the project.");
-    if (!finYear) return toast.error("Pick the financial year.");
-    if (!docDate || !transferDate) return toast.error("Enter both dates.");
-    if (!assetId) return toast.error("Pick the FA Item Code.");
+    if (!companyId) return toast.warning("Pick the company.");
+    if (!projectId) return toast.warning("Pick the project.");
+    if (!finYear) return toast.warning("Pick the financial year.");
+    if (!docDate || !transferDate) return toast.warning("Enter both dates.");
+    if (!assetId) return toast.warning("Pick the FA Item Code.");
     if (!isEdit && !asset) return toast.error("That asset can no longer be transferred.");
     if (!fromUserId) return toast.error("The asset has no holder to transfer from.");
-    if (!toUserId) return toast.error("Pick who receives it.");
+    if (!toUserId) return toast.warning("Pick who receives it.");
     if (fromUserId === toUserId) return toast.error("It is already with that person.");
-    if (!departmentId) return toast.error("Pick the department.");
+    if (!departmentId) return toast.warning("Pick the department.");
     if (!remarks.trim()) return toast.error("Say why it is being transferred.");
     const payload = {
       docDate, transferDate, companyId: Number(companyId), projectId: Number(projectId), finYear, assetId: Number(assetId),

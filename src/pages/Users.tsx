@@ -61,7 +61,7 @@ const authHeaders = () => ({
 
 const getUsers = async (): Promise<User[]> => {
   const res = await fetch(BASE_URL, { headers: authHeaders() });
-  if (!res.ok) throw new Error("Failed to fetch users");
+  if (!res.ok) throw new Error("Couldn't load the users.");
   return res.json().catch(() => ({}));
 };
 
@@ -87,7 +87,7 @@ const addUserApi = async (user: {
           `The email "${user.email}" is already registered to another user.`,
       );
     }
-    throw new Error(data?.error || "Failed to add user");
+    throw new Error(data?.error || "Couldn't add the user.");
   }
   return res.json().catch(() => ({}));
 };
@@ -106,7 +106,7 @@ const updateUserApi = async (id: number, data: Partial<User> & { reason?: string
           `The email "${data.email}" is already registered to another user.`,
       );
     }
-    throw new Error(body?.error || "Failed to update user");
+    throw new Error(body?.error || "Couldn't update the user.");
   }
   return res.json().catch(() => ({}));
 };
@@ -119,7 +119,7 @@ const updateTicketAcceptanceApi = async (id: number, canAccept: boolean) => {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body?.error || "Failed to update ticket acceptance");
+    throw new Error(body?.error || "Couldn't update the ticket acceptance.");
   }
   return res.json().catch(() => ({}));
 };
@@ -131,7 +131,7 @@ const deleteUserApi = async (id: number) => {
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new Error(data?.error || "Failed to delete user");
+    throw new Error(data?.error || "Couldn't delete the user.");
   }
   return res.json().catch(() => ({}));
 };
@@ -445,16 +445,16 @@ const Users = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim() || !form.email.trim()) {
-      toast.error("Name and Email are required.");
+      toast.warning("Name and Email are required.");
       return;
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(form.email.trim())) {
-      toast.error("Please enter a valid email address.");
+      toast.warning("Please enter a valid email address.");
       return;
     }
     if (editUserId === null && !form.password.trim()) {
-      toast.error("Password is required when adding a new user.");
+      toast.warning("Password is required when adding a new user.");
       return;
     }
 

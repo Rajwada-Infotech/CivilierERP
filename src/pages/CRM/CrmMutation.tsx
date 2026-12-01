@@ -323,7 +323,7 @@ const CrmMutation: React.FC = () => {
   }, [linkedBooking, openId, linkDone, (startable as any[]).length, rights.canCreate]);
 
   const handleStart = async () => {
-    if (!start.BookingId) return void toast.error("Select a booking.");
+    if (!start.BookingId) return void toast.warning("Select a booking.");
     setSaving(true);
     try {
       const d = await send(API, "POST", { ...start, BookingId: parseInt(start.BookingId) });

@@ -86,7 +86,7 @@ export const fetchInvoiceExport = (p: URLSearchParams): Promise<InvoiceRow[]> =>
 async function postJson(url: string, body?: unknown) {
   const res = await fetchWithAuth(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(data?.error || `The server couldn't complete this (code ${res.status}). Please try again.`);
   return data;
 }
 /** Generates milestone invoices through the one bulk route: each is checked on its own, and what could not be is reported. */

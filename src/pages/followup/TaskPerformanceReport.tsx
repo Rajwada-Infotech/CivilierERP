@@ -123,13 +123,13 @@ const EMPTY_FILTERS: Filters = {
 
 async function fetchDropdowns(): Promise<{ companies: Company[]; projects: Project[] }> {
   const res = await fetchWithAuth("/api/business/dropdown");
-  if (!res.ok) throw new Error("Failed to fetch company/project list");
+  if (!res.ok) throw new Error("Couldn't load the company/project list.");
   return res.json().catch(() => ({ companies: [], projects: [] }));
 }
 
 async function fetchUsers(): Promise<FilterUser[]> {
   const res = await fetchWithAuth("/api/task-master/assignable-users");
-  if (!res.ok) throw new Error("Failed to fetch users");
+  if (!res.ok) throw new Error("Couldn't load the users.");
   return res.json().catch(() => []);
 }
 
@@ -148,7 +148,7 @@ async function fetchReport(filters: Filters): Promise<ReportRow[]> {
 
   const res = await fetchWithAuth(`${REPORT_API}?${params.toString()}`);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Failed to fetch report data");
+  if (!res.ok) throw new Error(data.error || "Couldn't load the report data.");
   return Array.isArray(data) ? data : [];
 }
 

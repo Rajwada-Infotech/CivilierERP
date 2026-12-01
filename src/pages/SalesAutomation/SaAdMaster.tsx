@@ -24,7 +24,7 @@ const API = "/api/sa/ads";
 
 async function fetchAds(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch ads");
+  if (!res.ok) throw new Error("Couldn't load the ads.");
   return res.json().catch(() => ({}));
 }
 
@@ -384,7 +384,7 @@ const SaAdMaster: React.FC = () => {
         body: JSON.stringify({ Mode: "Preview" }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Failed to sync ad");
+      if (!res.ok) throw new Error(data.error || "Couldn't sync the ad.");
       toast.success(data.message || "Ad sync payload prepared");
       await queryClient.invalidateQueries({ queryKey: ["sa-ads"] });
     } catch (err: any) {
@@ -399,7 +399,7 @@ const SaAdMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to add ad");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the ad.");
       toast.success("Ad added!");
     }
     if (event.action === "update") {
@@ -408,12 +408,12 @@ const SaAdMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to update ad");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the ad.");
       toast.success("Ad updated!");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to delete ad");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the ad.");
       toast.success("Ad deleted!");
     }
     await queryClient.invalidateQueries({ queryKey: ["sa-ads"] });

@@ -24,7 +24,7 @@ export const getRolesList = async (): Promise<
 > => {
   const res = await fetchWithAuth("/api/roles/list");
   if (!res.ok) {
-    throw new Error("Failed to fetch roles list");
+    throw new Error("Couldn't load the roles list.");
   }
   return res.json().catch(() => ({}));
 };
@@ -33,7 +33,7 @@ export const getRolesList = async (): Promise<
 export const getRoles = async (): Promise<RoleRecord[]> => {
   const res = await fetchWithAuth("/api/roles");
   if (!res.ok) {
-    throw new Error("Failed to fetch roles");
+    throw new Error("Couldn't load the roles.");
   }
   return res.json().catch(() => []);
 };
@@ -49,7 +49,7 @@ export const addRole = async (data: {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to create role");
+    throw new Error(err.error || "Couldn't create the role.");
   }
   return res.json().catch(() => ({}));
 };
@@ -65,7 +65,7 @@ export const updateRole = async (
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update role");
+    throw new Error(err.error || "Couldn't update the role.");
   }
   return res.json().catch(() => ({}));
 };
@@ -73,7 +73,7 @@ export const updateRole = async (
 export const deleteRole = async (id: number): Promise<{ success: boolean }> => {
   const res = await fetchWithAuth(`/api/roles/${id}`, { method: "DELETE" });
   if (!res.ok) {
-    throw new Error("Failed to delete role");
+    throw new Error("Couldn't delete the role.");
   }
   return res.json().catch(() => ({}));
 };
@@ -86,7 +86,7 @@ export const getRolePermissions = async (
   roleId: number,
 ): Promise<PagePermission[]> => {
   const res = await fetchWithAuth(`/api/roles/${roleId}/rights`);
-  if (!res.ok) throw new Error("Failed to fetch role permissions");
+  if (!res.ok) throw new Error("Couldn't load the role permissions.");
   const data = await res.json().catch(() => []);
   return Array.isArray(data) ? data : [];
 };
@@ -102,7 +102,7 @@ export const saveRolePermissions = async (
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to save role permissions");
+    throw new Error(err.error || "Couldn't save the role permissions.");
   }
   return res.json().catch(() => ({}));
 };

@@ -17,7 +17,7 @@ const API = "/api/sa/lead-tasks";
 
 async function fetchTasks(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch lead tasks");
+  if (!res.ok) throw new Error("Couldn't load the lead tasks.");
   return res.json().catch(() => []);
 }
 
@@ -81,8 +81,8 @@ const SaLeadTasks: React.FC = () => {
 
   const createTask = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!form.LeadId) return toast.error("Select a lead");
-    if (!form.Title.trim()) return toast.error("Task title is required");
+    if (!form.LeadId) return toast.warning("Select a lead");
+    if (!form.Title.trim()) return toast.warning("Task title is required");
     try {
       const res = await fetchWithAuth(`${API}/lead/${form.LeadId}`, {
         method: "POST",
@@ -96,13 +96,13 @@ const SaLeadTasks: React.FC = () => {
         }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Failed to create task");
+      if (!res.ok) throw new Error(body.error || "Couldn't create the task.");
       toast.success("Task created");
       setForm({ LeadId: "", Title: "", Description: "", AssignedTo: "", DueDate: "", Priority: "Normal" });
       setFormOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["sa-lead-tasks"] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to create task");
+      toast.error(err.message || "Couldn't create the task.");
     }
   };
 
@@ -114,11 +114,11 @@ const SaLeadTasks: React.FC = () => {
         body: JSON.stringify({ Status }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Failed to update task");
+      if (!res.ok) throw new Error(body.error || "Couldn't update the task.");
       toast.success(Status === "Done" ? "Task completed" : "Task updated");
       await queryClient.invalidateQueries({ queryKey: ["sa-lead-tasks"] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to update task");
+      toast.error(err.message || "Couldn't update the task.");
     }
   };
 

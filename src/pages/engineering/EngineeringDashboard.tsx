@@ -59,7 +59,7 @@ export default function EngineeringDashboard() {
       const res = await fetchWithAuth("/api/engineering/dashboard");
       if (!res.ok) {
         const b = await res.json().catch(() => ({}));
-        throw new Error(b?.error ?? b?.message ?? `Request failed (${res.status})`);
+        throw new Error(b?.error ?? b?.message ?? `The server couldn't complete this (code ${res.status}). Please try again.`);
       }
       return normalise(await res.json().catch(() => ({})));
     },

@@ -113,11 +113,11 @@ export const getFixedAssets = (params?: {
   if (params?.finYear) qs.set("finYear", params.finYear);
   if (params?.fromDate) qs.set("fromDate", params.fromDate);
   if (params?.toDate) qs.set("toDate", params.toDate);
-  return getJson(`/api/fixed-assets${qs.toString() ? `?${qs}` : ""}`, "Failed to load fixed assets");
+  return getJson(`/api/fixed-assets${qs.toString() ? `?${qs}` : ""}`, "Couldn't load the fixed assets.");
 };
 
 export const getFixedAsset = (id: number): Promise<FixedAssetDetail> =>
-  getJson(`/api/fixed-assets/${id}`, "Failed to load asset");
+  getJson(`/api/fixed-assets/${id}`, "Couldn't load the asset.");
 
 // ── Reports — Total Depreciation (FA Item Code wise) ─────────────────────────
 export interface DepreciationSummaryRow {
@@ -147,7 +147,7 @@ export const getDepreciationSummary = (params?: {
   if (params?.finYear) qs.set("finYear", params.finYear);
   if (params?.fromDate) qs.set("fromDate", params.fromDate);
   if (params?.toDate) qs.set("toDate", params.toDate);
-  return getJson(`/api/fixed-assets/depreciation-summary${qs.toString() ? `?${qs}` : ""}`, "Failed to load depreciation summary");
+  return getJson(`/api/fixed-assets/depreciation-summary${qs.toString() ? `?${qs}` : ""}`, "Couldn't load the depreciation summary.");
 };
 
 // ── Reports — Monthly Depreciation History ───────────────────────────────────
@@ -169,7 +169,7 @@ export interface DepreciationHistoryRow {
 }
 
 export const getDepreciationHistory = (): Promise<DepreciationHistoryRow[]> =>
-  getJson("/api/fixed-assets/depreciation-history", "Failed to load depreciation history");
+  getJson("/api/fixed-assets/depreciation-history", "Couldn't load the depreciation history.");
 
 async function mutate<T>(url: string, method: string, body: unknown, fallback: string): Promise<T> {
   const res = await fetchWithAuth(url, {
@@ -196,13 +196,13 @@ export interface DepreciationBackfill {
 }
 
 export const createFixedAsset = (data: FixedAssetPayload): Promise<{ assetId: number; docNo: string; assetCode: string; depreciationBackfill?: DepreciationBackfill | null }> =>
-  mutate("/api/fixed-assets", "POST", data, "Failed to create fixed asset");
+  mutate("/api/fixed-assets", "POST", data, "Couldn't create the fixed asset.");
 
 export const updateFixedAsset = (id: number, data: Partial<FixedAssetPayload>): Promise<{ ok: true }> =>
-  mutate(`/api/fixed-assets/${id}`, "PUT", data, "Failed to update fixed asset");
+  mutate(`/api/fixed-assets/${id}`, "PUT", data, "Couldn't update the fixed asset.");
 
 export const deleteFixedAsset = (id: number): Promise<{ ok: true }> =>
-  mutate(`/api/fixed-assets/${id}`, "DELETE", undefined, "Failed to delete fixed asset");
+  mutate(`/api/fixed-assets/${id}`, "DELETE", undefined, "Couldn't delete the fixed asset.");
 
 // ── Delete & Reverse GRN / Import ──────────────────────────────────────────
 export interface ReversalPlan {
@@ -217,10 +217,10 @@ export interface ReversalPlan {
 }
 
 export const getFixedAssetReversalPlan = (id: number): Promise<ReversalPlan> =>
-  getJson(`/api/fixed-assets/${id}/can-reverse`, "Failed to check reversal eligibility");
+  getJson(`/api/fixed-assets/${id}/can-reverse`, "Couldn't check the reversal eligibility.");
 
 export const reverseFixedAsset = (id: number): Promise<{ ok: true; grnDeleted: boolean; unitsRemoved: number; tagsRemoved: number }> =>
-  mutate(`/api/fixed-assets/${id}/reverse`, "POST", undefined, "Failed to reverse this asset");
+  mutate(`/api/fixed-assets/${id}/reverse`, "POST", undefined, "Couldn't reverse this asset.");
 
 // Unassigned generated FA Item Codes — the Fixed Asset Record create picker.
 export interface UnassignedFAItemCode {
@@ -238,7 +238,7 @@ export interface UnassignedFAItemCode {
 }
 
 export const getUnassignedFAItemCodes = (): Promise<UnassignedFAItemCode[]> =>
-  getJson("/api/fixed-asset-tagging/unassigned-codes", "Failed to load unassigned FA Item Codes");
+  getJson("/api/fixed-asset-tagging/unassigned-codes", "Couldn't load the unassigned FA Item Codes.");
 
 // ── Depreciation ────────────────────────────────────────────────────────────
 export interface DepreciationEntry {
@@ -275,13 +275,13 @@ export interface DepreciationResponse {
 }
 
 export const getAssetDepreciation = (id: number, year: number, month: number): Promise<DepreciationResponse> =>
-  getJson(`/api/fixed-assets/${id}/depreciation?year=${year}&month=${month}`, "Failed to load depreciation");
+  getJson(`/api/fixed-assets/${id}/depreciation?year=${year}&month=${month}`, "Couldn't load the depreciation.");
 
 export const postAssetDepreciation = (id: number, year: number, month: number): Promise<{ ok: true; voucherNo: string; entryId: number }> =>
-  mutate(`/api/fixed-assets/${id}/depreciation/post`, "POST", { year, month }, "Failed to post depreciation");
+  mutate(`/api/fixed-assets/${id}/depreciation/post`, "POST", { year, month }, "Couldn't post the depreciation.");
 
 export const reverseAssetDepreciation = (id: number, entryId: number): Promise<{ ok: true }> =>
-  mutate(`/api/fixed-assets/${id}/depreciation/${entryId}/reverse`, "POST", undefined, "Failed to reverse depreciation");
+  mutate(`/api/fixed-assets/${id}/depreciation/${entryId}/reverse`, "POST", undefined, "Couldn't reverse the depreciation.");
 
 // ── Maintenance & Repair ────────────────────────────────────────────────────
 export interface MaintenanceItem {
@@ -330,24 +330,24 @@ export const getMaintenanceList = (params?: { status?: string; companyId?: numbe
   if (params?.companyId) qs.set("companyId", String(params.companyId));
   if (params?.projectId) qs.set("projectId", String(params.projectId));
   if (params?.assetId) qs.set("assetId", String(params.assetId));
-  return getJson(`/api/fixed-asset-maintenance${qs.toString() ? `?${qs}` : ""}`, "Failed to load maintenance records");
+  return getJson(`/api/fixed-asset-maintenance${qs.toString() ? `?${qs}` : ""}`, "Couldn't load the maintenance records.");
 };
 
 export const getMaintenance = (id: number): Promise<MaintenanceItem> =>
-  getJson(`/api/fixed-asset-maintenance/${id}`, "Failed to load record");
+  getJson(`/api/fixed-asset-maintenance/${id}`, "Couldn't load the record.");
 
 export const getMaintenanceAssets = (params: { companyId?: number; projectId?: number }): Promise<MaintenanceAsset[]> => {
   const qs = new URLSearchParams();
   if (params.companyId) qs.set("companyId", String(params.companyId));
   if (params.projectId) qs.set("projectId", String(params.projectId));
-  return getJson(`/api/fixed-asset-maintenance/assets${qs.toString() ? `?${qs}` : ""}`, "Failed to load assets");
+  return getJson(`/api/fixed-asset-maintenance/assets${qs.toString() ? `?${qs}` : ""}`, "Couldn't load the assets.");
 };
 
 export const getMaintenanceFaItemCodes = (params: { itemName: string; companyId?: number; projectId?: number }): Promise<MaintenanceAsset[]> => {
   const qs = new URLSearchParams({ itemName: params.itemName });
   if (params.companyId) qs.set("companyId", String(params.companyId));
   if (params.projectId) qs.set("projectId", String(params.projectId));
-  return getJson(`/api/fixed-asset-maintenance/fa-item-codes?${qs}`, "Failed to load FA Item Codes");
+  return getJson(`/api/fixed-asset-maintenance/fa-item-codes?${qs}`, "Couldn't load the FA Item Codes.");
 };
 
 export interface MaintenancePayload {
@@ -357,16 +357,16 @@ export interface MaintenancePayload {
 }
 
 export const createMaintenance = (data: MaintenancePayload): Promise<{ maintenanceId: number; docNo: string }> =>
-  mutate("/api/fixed-asset-maintenance", "POST", data, "Failed to create maintenance record");
+  mutate("/api/fixed-asset-maintenance", "POST", data, "Couldn't create the maintenance record.");
 
 export const updateMaintenance = (id: number, data: MaintenancePayload): Promise<{ ok: true; wasPosted: boolean }> =>
-  mutate(`/api/fixed-asset-maintenance/${id}`, "PUT", data, "Failed to update maintenance record");
+  mutate(`/api/fixed-asset-maintenance/${id}`, "PUT", data, "Couldn't update the maintenance record.");
 
 export const postMaintenance = (id: number): Promise<{ ok: true; voucherNo: string }> =>
-  mutate(`/api/fixed-asset-maintenance/${id}/post`, "POST", undefined, "Failed to post maintenance voucher");
+  mutate(`/api/fixed-asset-maintenance/${id}/post`, "POST", undefined, "Couldn't post the maintenance voucher.");
 
 export const deleteMaintenance = (id: number): Promise<{ ok: true }> =>
-  mutate(`/api/fixed-asset-maintenance/${id}`, "DELETE", undefined, "Failed to cancel maintenance record");
+  mutate(`/api/fixed-asset-maintenance/${id}`, "DELETE", undefined, "Couldn't cancel the maintenance record.");
 
 // ── FA Inventory (tagging) ──────────────────────────────────────────────────
 // Mirrors the web app's src/api/fixedAssetTaggingApi.ts list shape.
@@ -426,10 +426,10 @@ export interface PendingBatch {
 }
 
 export const getPendingBatches = (): Promise<PendingBatch[]> =>
-  getJson("/api/fixed-asset-tagging/pending-batches", "Failed to load received stock awaiting tagging");
+  getJson("/api/fixed-asset-tagging/pending-batches", "Couldn't load the received stock awaiting tagging.");
 
 export const deletePendingBatch = (assetId: number): Promise<{ ok: true }> =>
-  mutate(`/api/fixed-asset-tagging/pending-batches/${assetId}`, "DELETE", undefined, "Failed to remove the received stock");
+  mutate(`/api/fixed-asset-tagging/pending-batches/${assetId}`, "DELETE", undefined, "Couldn't remove the received stock.");
 
 export const getEligibleAssetItems = (params: {
   godownId: number; companyId?: number; projectId?: number; finYear?: string;
@@ -438,13 +438,13 @@ export const getEligibleAssetItems = (params: {
   if (params.companyId) qs.set("companyId", String(params.companyId));
   if (params.projectId) qs.set("projectId", String(params.projectId));
   if (params.finYear) qs.set("finYear", params.finYear);
-  return getJson(`/api/fixed-asset-tagging/eligible-items?${qs}`, "Failed to load eligible items");
+  return getJson(`/api/fixed-asset-tagging/eligible-items?${qs}`, "Couldn't load the eligible items.");
 };
 
 export const createFixedAssetTagging = (data: {
   docDate: string; companyId?: number | null; projectId: number; godownId: number; itemId: string; numberOfItems: number; remarks?: string;
 }): Promise<{ tagId: number; docNo: string; codes: string[] }> =>
-  mutate("/api/fixed-asset-tagging", "POST", data, "Failed to generate FA Item Codes");
+  mutate("/api/fixed-asset-tagging", "POST", data, "Couldn't generate the FA Item Codes.");
 
 export const getFixedAssetTaggings = (params?: {
   companyId?: number; projectId?: number; finYear?: string; godownId?: number; fromDate?: string; toDate?: string;
@@ -456,11 +456,11 @@ export const getFixedAssetTaggings = (params?: {
   if (params?.godownId) qs.set("godownId", String(params.godownId));
   if (params?.fromDate) qs.set("fromDate", params.fromDate);
   if (params?.toDate) qs.set("toDate", params.toDate);
-  return getJson(`/api/fixed-asset-tagging${qs.toString() ? `?${qs}` : ""}`, "Failed to load FA inventory");
+  return getJson(`/api/fixed-asset-tagging${qs.toString() ? `?${qs}` : ""}`, "Couldn't load the FA inventory.");
 };
 
 export const getFixedAssetTagging = (id: number): Promise<TaggingDetail> =>
-  getJson(`/api/fixed-asset-tagging/${id}`, "Failed to load tagging entry");
+  getJson(`/api/fixed-asset-tagging/${id}`, "Couldn't load tagging entry.");
 
 // Depreciation Tag Stickers — assets whose Fixed Asset Depreciation Tag
 // (Asset Register) process is complete: Status = Tagged, FAItemCode exists,
@@ -492,14 +492,14 @@ export const getTaggedFAItemCodes = (params?: {
   if (params?.toDate) qs.set("toDate", params.toDate);
   if (params?.faCode) qs.set("faCode", params.faCode);
   if (params?.itemName) qs.set("itemName", params.itemName);
-  return getJson(`/api/fixed-asset-tagging/tagged-codes${qs.toString() ? `?${qs}` : ""}`, "Failed to load FA Item Codes");
+  return getJson(`/api/fixed-asset-tagging/tagged-codes${qs.toString() ? `?${qs}` : ""}`, "Couldn't load the FA Item Codes.");
 };
 
 export const updateFixedAssetTagging = (id: number, data: { docDate?: string; remarks?: string }): Promise<{ ok: true }> =>
-  mutate(`/api/fixed-asset-tagging/${id}`, "PUT", data, "Failed to update tagging entry");
+  mutate(`/api/fixed-asset-tagging/${id}`, "PUT", data, "Couldn't update tagging entry.");
 
 export const deleteFixedAssetTagging = (id: number): Promise<{ ok: true }> =>
-  mutate(`/api/fixed-asset-tagging/${id}`, "DELETE", undefined, "Failed to cancel tagging entry");
+  mutate(`/api/fixed-asset-tagging/${id}`, "DELETE", undefined, "Couldn't cancel tagging entry.");
 
 // ── Assignment ─────────────────────────────────────────────────────────────
 export interface AssignmentListItem {
@@ -546,14 +546,14 @@ export const getAssignments = (params?: { companyId?: number; projectId?: number
   if (params?.projectId) qs.set("projectId", String(params.projectId));
   if (params?.assetId) qs.set("assetId", String(params.assetId));
   if (params?.userId) qs.set("userId", String(params.userId));
-  return getJson(`/api/fixed-asset-assignment${qs.toString() ? `?${qs}` : ""}`, "Failed to load assignments");
+  return getJson(`/api/fixed-asset-assignment${qs.toString() ? `?${qs}` : ""}`, "Couldn't load the assignments.");
 };
 
 export const getAssignment = (id: number): Promise<AssignmentDetail> =>
-  getJson(`/api/fixed-asset-assignment/${id}`, "Failed to load assignment");
+  getJson(`/api/fixed-asset-assignment/${id}`, "Couldn't load the assignment.");
 
 export const getAssignableAssets = (): Promise<AssignableAsset[]> =>
-  getJson("/api/fixed-asset-assignment/fa-item-codes", "Failed to load FA Item Codes");
+  getJson("/api/fixed-asset-assignment/fa-item-codes", "Couldn't load the FA Item Codes.");
 
 export interface AssignmentPayload {
   docDate: string; companyId: number; projectId: number; finYear: string;
@@ -561,15 +561,15 @@ export interface AssignmentPayload {
 }
 
 export const createAssignment = (data: AssignmentPayload): Promise<{ assignmentId: number; docNo: string }> =>
-  mutate("/api/fixed-asset-assignment", "POST", data, "Failed to create assignment");
+  mutate("/api/fixed-asset-assignment", "POST", data, "Couldn't create the assignment.");
 
 export const updateAssignment = (id: number, data: {
   docDate: string; finYear: string; userId: number; responsibleUserId: number; userImage?: string | null; remarks?: string;
 }): Promise<{ ok: true }> =>
-  mutate(`/api/fixed-asset-assignment/${id}`, "PUT", data, "Failed to update assignment");
+  mutate(`/api/fixed-asset-assignment/${id}`, "PUT", data, "Couldn't update the assignment.");
 
 export const deleteAssignment = (id: number): Promise<{ ok: true }> =>
-  mutate(`/api/fixed-asset-assignment/${id}`, "DELETE", undefined, "Failed to delete assignment");
+  mutate(`/api/fixed-asset-assignment/${id}`, "DELETE", undefined, "Couldn't delete the assignment.");
 
 // ── User-Wise Asset Transfer ───────────────────────────────────────────────
 export interface TransferListItem {
@@ -615,16 +615,16 @@ export const getAssetTransfers = (params?: {
 }): Promise<TransferListItem[]> => {
   const qs = new URLSearchParams();
   Object.entries(params ?? {}).forEach(([k, v]) => { if (v != null && v !== "") qs.set(k, String(v)); });
-  return getJson(`/api/asset-transfer${qs.toString() ? `?${qs}` : ""}`, "Failed to load asset transfers");
+  return getJson(`/api/asset-transfer${qs.toString() ? `?${qs}` : ""}`, "Couldn't load the asset transfers.");
 };
 
 export const getAssetTransfer = (id: number): Promise<TransferListItem & { DepartmentId: number | null; CompanyId: number | null; ProjectId: number | null }> =>
-  getJson(`/api/asset-transfer/${id}`, "Failed to load transfer");
+  getJson(`/api/asset-transfer/${id}`, "Couldn't load the transfer.");
 
 export const getTransferableAssets = (params: { projectId?: number; companyId?: number; finYear?: string }): Promise<TransferableAsset[]> => {
   const qs = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => { if (v != null && v !== "") qs.set(k, String(v)); });
-  return getJson(`/api/asset-transfer/transferable-assets${qs.toString() ? `?${qs}` : ""}`, "Failed to load transferable assets");
+  return getJson(`/api/asset-transfer/transferable-assets${qs.toString() ? `?${qs}` : ""}`, "Couldn't load the transferable assets.");
 };
 
 export interface TransferPayload {
@@ -633,16 +633,16 @@ export interface TransferPayload {
 }
 
 export const createAssetTransfer = (data: TransferPayload): Promise<{ id: number; docNo: string }> =>
-  mutate("/api/asset-transfer", "POST", data, "Failed to create asset transfer");
+  mutate("/api/asset-transfer", "POST", data, "Couldn't create the asset transfer.");
 
 export const updateAssetTransfer = (id: number, data: TransferPayload): Promise<{ ok: true }> =>
-  mutate(`/api/asset-transfer/${id}`, "PUT", data, "Failed to update asset transfer");
+  mutate(`/api/asset-transfer/${id}`, "PUT", data, "Couldn't update the asset transfer.");
 
 export const deleteAssetTransfer = (id: number): Promise<{ ok: true }> =>
-  mutate(`/api/asset-transfer/${id}`, "DELETE", undefined, "Failed to delete asset transfer");
+  mutate(`/api/asset-transfer/${id}`, "DELETE", undefined, "Couldn't delete the asset transfer.");
 
 export const setAssetPicture = (assetId: number, pictureBase64: string | null): Promise<{ ok: true }> =>
-  mutate(`/api/asset-transfer/asset-picture/${assetId}`, "PUT", { pictureBase64 }, "Failed to save item picture");
+  mutate(`/api/asset-transfer/asset-picture/${assetId}`, "PUT", { pictureBase64 }, "Couldn't save the item picture.");
 
 // ── Owner & Quality Checking ───────────────────────────────────────────────
 export type QualityStatus = "Good" | "Average" | "Defective" | "Repairing";
@@ -703,21 +703,21 @@ export const getQualityChecks = (params?: {
   if (params?.assetId) qs.set("assetId", String(params.assetId));
   if (params?.followUpStatus) qs.set("followUpStatus", params.followUpStatus);
   if (params?.overdue) qs.set("overdue", "1");
-  return getJson(`/api/fixed-asset-quality-check${qs.toString() ? `?${qs}` : ""}`, "Failed to load quality checks");
+  return getJson(`/api/fixed-asset-quality-check${qs.toString() ? `?${qs}` : ""}`, "Couldn't load the quality checks.");
 };
 
 export const getQualityCheck = (id: number): Promise<QualityCheckItem> =>
-  getJson(`/api/fixed-asset-quality-check/${id}`, "Failed to load quality check");
+  getJson(`/api/fixed-asset-quality-check/${id}`, "Couldn't load the quality check.");
 
 export const getQCAssets = (params: { companyId?: number; projectId?: number }): Promise<QCAsset[]> => {
   const qs = new URLSearchParams();
   if (params.companyId) qs.set("companyId", String(params.companyId));
   if (params.projectId) qs.set("projectId", String(params.projectId));
-  return getJson(`/api/fixed-asset-quality-check/assets${qs.toString() ? `?${qs}` : ""}`, "Failed to load assets");
+  return getJson(`/api/fixed-asset-quality-check/assets${qs.toString() ? `?${qs}` : ""}`, "Couldn't load the assets.");
 };
 
 export const getQCAssetContext = (assetId: number): Promise<QCAssetContext> =>
-  getJson(`/api/fixed-asset-quality-check/asset-context/${assetId}`, "Failed to load asset details");
+  getJson(`/api/fixed-asset-quality-check/asset-context/${assetId}`, "Couldn't load the asset details.");
 
 export interface QualityCheckPayload {
   docDate?: string; companyId?: number | null; projectId?: number | null;
@@ -727,16 +727,16 @@ export interface QualityCheckPayload {
 }
 
 export const createQualityCheck = (data: QualityCheckPayload): Promise<{ qualityCheckId: number; docNo: string }> =>
-  mutate("/api/fixed-asset-quality-check", "POST", data, "Failed to create quality check");
+  mutate("/api/fixed-asset-quality-check", "POST", data, "Couldn't create the quality check.");
 
 export const updateQualityCheck = (id: number, data: QualityCheckPayload): Promise<{ ok: true }> =>
-  mutate(`/api/fixed-asset-quality-check/${id}`, "PUT", data, "Failed to update quality check");
+  mutate(`/api/fixed-asset-quality-check/${id}`, "PUT", data, "Couldn't update the quality check.");
 
 export const setFollowUpStatus = (id: number, status: FollowUpStatus): Promise<{ ok: true }> =>
-  mutate(`/api/fixed-asset-quality-check/${id}/follow-up-status`, "PATCH", { status }, "Failed to update follow-up status");
+  mutate(`/api/fixed-asset-quality-check/${id}/follow-up-status`, "PATCH", { status }, "Couldn't update the follow-up status.");
 
 export const deleteQualityCheck = (id: number): Promise<{ ok: true }> =>
-  mutate(`/api/fixed-asset-quality-check/${id}`, "DELETE", undefined, "Failed to delete quality check");
+  mutate(`/api/fixed-asset-quality-check/${id}`, "DELETE", undefined, "Couldn't delete the quality check.");
 
 // ── Dashboard — GET /api/fixed-assets/dashboard (backend/services/fixedAssetDashboard.js), the web dashboard's figures ──
 export interface DashboardBreakdown { name: string; count: number; cost: number; bookValue: number }
@@ -759,4 +759,4 @@ export interface FixedAssetDashboardData {
 }
 
 export const getFixedAssetDashboard = (): Promise<FixedAssetDashboardData> =>
-  getJson("/api/fixed-assets/dashboard", "Failed to load the fixed asset figures");
+  getJson("/api/fixed-assets/dashboard", "Couldn't load the fixed asset figures.");

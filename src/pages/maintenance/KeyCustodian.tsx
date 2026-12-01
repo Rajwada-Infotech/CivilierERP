@@ -94,7 +94,7 @@ export default function KeyCustodian() {
         }
       >
         {isLoading && <div className="skel" style={{ height: 240 }} />}
-        {error && <HrError text={(error as Error).message || "Failed to load units."} />}
+        {error && <HrError text={(error as Error).message || "Couldn't load the units."} />}
         {!isLoading && !error && blocks.length === 0 && (
           <div className="bg-card" style={{ border: HR_RULE }}>
             <HrEmpty icon={KeyRound} title={search ? "No units match" : "No units found"} text={search ? "Try a different unit, buyer or custodian name." : "Every unit in this project has been handed over — handed-over units are in Customer Directory."} />

@@ -33,7 +33,7 @@ async function readError(res: Response, fallback: string): Promise<Error> {
 
 const getHsn = async () => {
   const res = await fetchWithAuth(BASE);
-  if (!res.ok) throw await readError(res, "Failed to load HSN codes");
+  if (!res.ok) throw await readError(res, "Couldn't load the HSN codes.");
   return res.json().catch(() => []);
 };
 const addHsn = async (data: object) => {
@@ -42,7 +42,7 @@ const addHsn = async (data: object) => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw await readError(res, "Failed to save HSN");
+  if (!res.ok) throw await readError(res, "Couldn't save the HSN.");
   return res.json().catch(() => ({}));
 };
 const updateHsn = async (id: string, data: object) => {
@@ -51,12 +51,12 @@ const updateHsn = async (id: string, data: object) => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw await readError(res, "Failed to update HSN");
+  if (!res.ok) throw await readError(res, "Couldn't update the HSN.");
   return res.json().catch(() => ({}));
 };
 const deleteHsn = async (id: string) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw await readError(res, "Failed to delete HSN");
+  if (!res.ok) throw await readError(res, "Couldn't delete the HSN.");
   return res.json().catch(() => ({}));
 };
 
@@ -179,7 +179,7 @@ const HsnMaster: React.FC = () => {
     if (!file) return;
 
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      toast.error("Please select a .csv file.");
+      toast.warning("Please select a .csv file.");
       return;
     }
 
@@ -316,7 +316,7 @@ const HsnMaster: React.FC = () => {
     const n = (v: unknown) => (v === "" || v == null ? 0 : Number(v));
     const c = n(form.cgstRate), s = n(form.sgstRate), i = n(form.igstRate);
     if ([c, s, i].some((x) => !Number.isFinite(x) || x < 0 || x > 100)) {
-      toast.error("GST rates must be between 0 and 100.");
+      toast.warning("GST rates must be between 0 and 100.");
       return null;
     }
     if (Math.abs(c - s) > 0.001) {

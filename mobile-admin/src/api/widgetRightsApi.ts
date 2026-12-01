@@ -14,7 +14,7 @@ export interface WidgetCatalogItem {
 
 export const getWidgetCatalog = async (): Promise<WidgetCatalogItem[]> => {
   const res = await fetchWithAuth("/api/widgets/catalog");
-  if (!res.ok) throw new Error("Failed to load widget catalog");
+  if (!res.ok) throw new Error("Couldn't load the widget catalog.");
   return res.json().catch(() => []);
 };
 
@@ -27,13 +27,13 @@ export interface WidgetRightsUser {
 
 export const fetchWidgetRightsUsers = async (): Promise<WidgetRightsUser[]> => {
   const res = await fetchWithAuth("/api/user-widget-rights/users");
-  if (!res.ok) throw new Error("Failed to fetch users");
+  if (!res.ok) throw new Error("Couldn't load the users.");
   return res.json().catch(() => []);
 };
 
 export const fetchUserWidgets = async (userId: number): Promise<string[]> => {
   const res = await fetchWithAuth(`/api/user-widget-rights/${userId}`);
-  if (!res.ok) throw new Error("Failed to fetch widget rights");
+  if (!res.ok) throw new Error("Couldn't load the widget rights.");
   const data = await res.json().catch(() => ({}));
   return data.allowedWidgets ?? [];
 };
@@ -44,12 +44,12 @@ export const saveUserWidgets = async (userId: number, allowedWidgets: string[]):
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ allowedWidgets }),
   });
-  if (!res.ok) throw new Error("Failed to save widget rights");
+  if (!res.ok) throw new Error("Couldn't save the widget rights.");
 };
 
 export const fetchRoleWidgets = async (roleId: number): Promise<string[]> => {
   const res = await fetchWithAuth(`/api/user-widget-rights/role/${roleId}`);
-  if (!res.ok) throw new Error("Failed to fetch role widget rights");
+  if (!res.ok) throw new Error("Couldn't load the role widget rights.");
   const data = await res.json().catch(() => ({}));
   return data.allowedWidgets ?? [];
 };
@@ -60,5 +60,5 @@ export const saveRoleWidgets = async (roleId: number, allowedWidgets: string[]):
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ allowedWidgets }),
   });
-  if (!res.ok) throw new Error("Failed to save role widget rights");
+  if (!res.ok) throw new Error("Couldn't save the role widget rights.");
 };

@@ -59,7 +59,7 @@ const CrmBrokerageRateTiers: React.FC = () => {
   };
 
   const handleSave = async () => {
-    if (minVal === "" || rate === "") { toast.error("Minimum deal value and rate are required"); return; }
+    if (minVal === "" || rate === "") { toast.warning("Minimum deal value and rate are required"); return; }
     setSaving(true);
     try {
       const isEdit = editingId != null;

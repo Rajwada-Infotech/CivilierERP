@@ -114,7 +114,7 @@ export default function L1Chart() {
       queryClient.invalidateQueries({ queryKey: ["l1-chart", quotationId] });
       setAddSupplierId("");
     },
-    onError: (err: any) => toast.error(err.message || "Failed to add supplier"),
+    onError: (err: any) => toast.error(err.message || "Couldn't add the supplier."),
   });
 
   const removeSupplierMutation = useMutation({
@@ -124,20 +124,20 @@ export default function L1Chart() {
       if (winningSupplierId === String(supplierId)) setWinningSupplierId("");
       queryClient.invalidateQueries({ queryKey: ["l1-chart", quotationId] });
     },
-    onError: (err: any) => toast.error(err.message || "Failed to remove supplier"),
+    onError: (err: any) => toast.error(err.message || "Couldn't remove the supplier."),
   });
 
   const createPO = async () => {
     const supplierId = winningSupplierId || String(cheapestSupplierId || "");
     if (!supplierId) {
-      toast.error("Select a winning supplier first");
+      toast.warning("Select a winning supplier first");
       return;
     }
     try {
       const prefill = await qtApi.getQTPOPrefill(quotationId, supplierId);
       navigate(`/material/purchase-order?sourceQT=${quotationId}&supplierId=${supplierId}`, { state: { qtPrefill: prefill } });
     } catch (err: any) {
-      toast.error(err.message || "Failed to prepare PO");
+      toast.error(err.message || "Couldn't prepare the PO.");
     }
   };
 

@@ -34,7 +34,7 @@ const API = "/api/sa/leads";
 
 async function fetchLeads(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch leads");
+  if (!res.ok) throw new Error("Couldn't load the leads.");
   return res.json().catch(() => ({}));
 }
 async function fetchTeamLeadOptions(): Promise<{ value: string; label: string }[]> {
@@ -251,8 +251,8 @@ const SaLeadManagement: React.FC = () => {
   };
 
   const handleSubmitTransfer = async () => {
-    if (!transferToTLId) return toast.error("Select a destination team lead");
-    if (transferSelectedIds.size === 0) return toast.error("Select at least one lead");
+    if (!transferToTLId) return toast.warning("Select a destination team lead");
+    if (transferSelectedIds.size === 0) return toast.warning("Select at least one lead");
     setTransferLoading(true);
     try {
       const r = await fetchWithAuth("/api/sa/lead-transfers", {
@@ -384,17 +384,17 @@ const SaLeadManagement: React.FC = () => {
   const handleDataEvent = async (event: DataChangeEvent) => {
     if (event.action === "add") {
       const res = await fetchWithAuth(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toPayload(event.record)) });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to add lead");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the lead.");
       toast.success("Lead added!");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toPayload(event.record)) });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to update lead");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the lead.");
       toast.success("Lead updated!");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to delete lead");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the lead.");
       toast.success("Lead deleted!");
     }
     await queryClient.invalidateQueries({ queryKey: ["sa-leads"] });
@@ -413,11 +413,11 @@ const SaLeadManagement: React.FC = () => {
     try {
       const res = await fetchWithAuth(`${API}/${row._id}/promote-followup`, { method: "POST" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Failed to promote lead to follow-up");
+      if (!res.ok) throw new Error(data.error || "Couldn't promote the lead to follow-up.");
       toast.success(data.message || "Lead promoted to follow-up");
       await invalidateLeadFlow();
     } catch (err: any) {
-      toast.error(err.message || "Failed to promote lead");
+      toast.error(err.message || "Couldn't promote the lead.");
     } finally {
       setHandoffLoading(null);
     }

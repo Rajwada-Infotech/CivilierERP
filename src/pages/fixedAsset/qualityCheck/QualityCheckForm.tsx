@@ -140,9 +140,9 @@ export function QualityCheckForm({ editingId, start, onClose, onView }: { editin
   const saving = createMut.isPending || updateMut.isPending;
 
   const handleSave = () => {
-    if (!assetId) return toast.error("Pick the FA Item Code.");
-    if (!qualityStatus) return toast.error("Pick the condition.");
-    if (!nextFollowUpDate) return toast.error("Enter when to check it next.");
+    if (!assetId) return toast.warning("Pick the FA Item Code.");
+    if (!qualityStatus) return toast.warning("Pick the condition.");
+    if (!nextFollowUpDate) return toast.warning("Enter when to check it next.");
     const payload = {
       docDate: docDate || undefined,
       companyId: companyId ? Number(companyId) : undefined,

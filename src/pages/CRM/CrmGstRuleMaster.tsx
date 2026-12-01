@@ -97,7 +97,7 @@ const CrmGstRuleMaster: React.FC = () => {
   const send = async (url: string, method: string, record?: Record<string, unknown>) => {
     const res = await fetchWithAuth(url, { method, headers: { "Content-Type": "application/json" }, body: record ? JSON.stringify(record) : undefined });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.error || "Request failed");
+    if (!res.ok) throw new Error(body.error || "The server didn't accept this request. Please try again.");
   };
 
   const handleChange = async (e: DataChangeEvent) => {

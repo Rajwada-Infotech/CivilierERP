@@ -319,7 +319,7 @@ const AccountGroupMaster: React.FC = () => {
       const res = await fetchWithAuth(
         `/api/account-head?type=GL&groupId=${selectedGroupId}`,
       );
-      if (!res.ok) throw new Error("Failed to load GL accounts");
+      if (!res.ok) throw new Error("Couldn't load the GL accounts.");
       return res.json().catch(() => ({}));
     },
     enabled: !!selectedGroupId,

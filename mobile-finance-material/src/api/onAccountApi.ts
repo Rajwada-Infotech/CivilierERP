@@ -51,7 +51,7 @@ export async function applyOAAdjustment(payload: {
     body: JSON.stringify(payload),
   });
   const body = await r.json();
-  if (!r.ok) throw new Error(body?.error ?? "Failed to apply On Account adjustment");
+  if (!r.ok) throw new Error(body?.error ?? "Couldn't apply On Account adjustment.");
   return body;
 }
 

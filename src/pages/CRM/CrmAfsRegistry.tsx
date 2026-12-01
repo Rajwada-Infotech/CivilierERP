@@ -248,7 +248,7 @@ const CrmAfsRegistry: React.FC<{ embeddedBookingId?: number; onChanged?: () => v
   }, [deepLinkBookingId, (rows as any[]).length]);
 
   const handleStart = async () => {
-    if (!bookingId) { toast.error("Booking is required"); return; }
+    if (!bookingId) { toast.warning("Booking is required"); return; }
     setSaving(true);
     try {
       const res = await fetchWithAuth(API, {
@@ -274,7 +274,7 @@ const CrmAfsRegistry: React.FC<{ embeddedBookingId?: number; onChanged?: () => v
   };
 
   const handleSchedule = async () => {
-    if (scheduleId == null || !scheduledDate) { toast.error("Date is required"); return; }
+    if (scheduleId == null || !scheduledDate) { toast.warning("Date is required"); return; }
     setSaving(true);
     try {
       const res = await fetchWithAuth(`${API}/${scheduleId}/schedule`, {

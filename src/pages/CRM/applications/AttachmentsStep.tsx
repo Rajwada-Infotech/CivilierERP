@@ -69,7 +69,7 @@ export const AttachmentsStep: React.FC<{
 
   const handleUploadFiles = async (files: FileList | null) => {
     if (!files?.length) return;
-    if (!docType) { toast.error("Select a document type before uploading"); return; }
+    if (!docType) { toast.warning("Select a document type before uploading"); return; }
     setUploading(true);
     try {
       const formData = new FormData();

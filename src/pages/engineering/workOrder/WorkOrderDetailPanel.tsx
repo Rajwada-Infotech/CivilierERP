@@ -85,7 +85,7 @@ export const WorkOrderDetailPanel: React.FC<{
         );
         setExpandedGroups(exp);
       } catch (err) {
-        setError("Failed to load work order details.");
+        setError("Couldn't load the work order details.");
       } finally {
         setLoading(false);
       }
@@ -106,7 +106,7 @@ export const WorkOrderDetailPanel: React.FC<{
       toast.success("Work order deleted successfully");
       onDelete(workOrderId);
     } catch {
-      toast.error("Failed to delete work order");
+      toast.error("Couldn't delete the work order.");
       setDeleting(false);
       setConfirmDelete(false);
     }

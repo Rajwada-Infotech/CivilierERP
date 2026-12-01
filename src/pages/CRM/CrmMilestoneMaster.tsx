@@ -54,7 +54,7 @@ const CrmMilestoneMaster: React.FC = () => {
   };
 
   const handleSave = async () => {
-    if (!name.trim()) { toast.error("Name is required"); return; }
+    if (!name.trim()) { toast.warning("Name is required"); return; }
     setSaving(true);
     try {
       const isEdit = editingId != null;

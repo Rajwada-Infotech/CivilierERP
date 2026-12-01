@@ -69,8 +69,8 @@ export default function RoomCategoryMaster() {
   });
 
   const handleSave = async () => {
-    if (!form.categoryName.trim()) { toast.error("Category Name is required"); return; }
-    if (!form.alias.trim()) { toast.error("Alias is required"); return; }
+    if (!form.categoryName.trim()) { toast.warning("Category Name is required"); return; }
+    if (!form.alias.trim()) { toast.warning("Alias is required"); return; }
     setSaving(true);
     try {
       const payload = {

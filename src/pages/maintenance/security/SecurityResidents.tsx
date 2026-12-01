@@ -241,9 +241,9 @@ function AddResidentDialog({ projects, defaultProject, onClose, onSaved }: { pro
   const { data: found = [], isFetching } = useQuery({ queryKey: ["security-resident-customers", debounced], queryFn: () => searchResidentCustomers(debounced), enabled: debounced.length >= 2 && !customer });
 
   const submit = async () => {
-    if (!customer) return toast.error("Choose the customer.");
-    if (!projectId) return toast.error("Choose the project.");
-    if (!flatNo.trim()) return toast.error("Enter the flat number.");
+    if (!customer) return toast.warning("Choose the customer.");
+    if (!projectId) return toast.warning("Choose the project.");
+    if (!flatNo.trim()) return toast.warning("Enter the flat number.");
     setSaving(true);
     try {
       await addResident({ customerId: customer.id, projectId: Number(projectId), block: block.trim(), flatNo: flatNo.trim(), isPrimary, note: note.trim() || undefined });

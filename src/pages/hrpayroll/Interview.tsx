@@ -109,7 +109,7 @@ const InterviewPage: React.FC = () => {
       await refresh();
       await queryClient.invalidateQueries({ queryKey: ["candidate-master"] });
     },
-    onError: (err: any) => toast.error(err?.message || "Failed to update status"),
+    onError: (err: any) => toast.error(err?.message || "Couldn't update the status."),
   });
 
   const handleEdit = (row: InterviewRow) => {
@@ -136,8 +136,8 @@ const InterviewPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.candidateId) return toast.error("Please select a candidate");
-    if (!form.interviewDate) return toast.error("Please select a date");
+    if (!form.candidateId) return toast.warning("Please select a candidate");
+    if (!form.interviewDate) return toast.warning("Please select a date");
 
     const payload = {
       CandidateId: Number(form.candidateId),
@@ -178,7 +178,7 @@ const InterviewPage: React.FC = () => {
         {isLoading ? (
           <HrSkeleton rows={2} />
         ) : error ? (
-          <HrError text="Failed to load interviews." />
+          <HrError text="Couldn't load the interviews." />
         ) : (
         <div className="space-y-6">
           {/* ── Hiring pipeline: ruled cells, open one to filter the list below ── */}

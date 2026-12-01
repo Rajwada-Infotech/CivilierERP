@@ -292,7 +292,7 @@ const CrmConstructionUpdates: React.FC = () => {
 
   const submitNote = async () => {
     const pid = parseInt(noteForm.projectId, 10);
-    if (!pid) { toast.error("Select a project first"); return; }
+    if (!pid) { toast.warning("Select a project first"); return; }
     if (!noteForm.summary.trim()) { toast.error("Write the update summary for buyers"); return; }
     setSavingNote(true);
     try {

@@ -133,7 +133,7 @@ const DeductionAdditionMaster: React.FC = () => {
         {isLoading ? (
           <HrSkeleton />
         ) : error ? (
-          <HrError text="Failed to load deductions & additions." />
+          <HrError text="Couldn't load the deductions & additions." />
         ) : (
         <MasterPage
           title="Deduction/Addition"

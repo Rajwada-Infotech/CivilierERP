@@ -109,15 +109,15 @@ export function ConfigForm({
 
   function submit() {
     if (!name.trim()) {
-      toast.error("Please give this approval rule a name");
+      toast.warning("Please give this approval rule a name");
       return;
     }
     if (!selectedModules.length) {
-      toast.error("Please select at least one area where this applies");
+      toast.warning("Please select at least one area where this applies");
       return;
     }
     if (!levels.length) {
-      toast.error("Please add at least one approval step");
+      toast.warning("Please add at least one approval step");
       return;
     }
     onSave({

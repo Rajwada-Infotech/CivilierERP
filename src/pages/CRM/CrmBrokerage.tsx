@@ -293,15 +293,15 @@ const CrmBrokerage: React.FC = () => {
 
   const handleSave = async () => {
     if (!editing && (!form.BookingId || !form.BrokerId || !form.RateValue)) {
-      toast.error("Booking, broker and rate are required");
+      toast.warning("Booking, broker and rate are required");
       return;
     }
     if (editing && (!form.RateValue || !form.ComputedAmount)) {
-      toast.error("Rate and approved amount are required");
+      toast.warning("Rate and approved amount are required");
       return;
     }
     if (!(Number(form.RateValue) > 0)) {
-      toast.error("Enter a rate above zero");
+      toast.warning("Enter a rate above zero");
       return;
     }
     setSaving(true);

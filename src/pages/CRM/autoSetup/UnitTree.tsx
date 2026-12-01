@@ -84,7 +84,7 @@ export function useUnitEditing({ unitTypesMaster, commercialKinds, defaultKind, 
     const e = editingUnit;
     if (!e) return;
     const unitName = e.UnitName.trim();
-    if (!unitName) { toast.error("Unit name is required"); return; }
+    if (!unitName) { toast.warning("Unit name is required"); return; }
     const floorNo = e.FloorNo !== "" ? parseInt(e.FloorNo, 10) : null;
     setSavingUnitId(unit.Id);
     try {

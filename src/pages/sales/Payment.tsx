@@ -465,7 +465,7 @@ export default function Payment() {
       setPayDate(new Date().toISOString().slice(0, 10));
       setRemarks("");
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to record payment"),
+    onError: (e: Error) => toast.error(e.message || "Couldn't record the payment."),
   });
 
   const canSubmit =

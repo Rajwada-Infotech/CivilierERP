@@ -63,7 +63,7 @@ export default function PostApprovalRights() {
         return res.json().catch(() => ({}));
       })
       .then((json) => setPageDefs(json.data ?? []))
-      .catch(() => toast.error("Failed to load page definitions"))
+      .catch(() => toast.error("Couldn't load the page definitions."))
       .finally(() => setLoadingDefs(false));
   }, []);
 
@@ -102,14 +102,14 @@ export default function PostApprovalRights() {
   useEffect(() => {
     getUsersForRights()
       .then(setUsers)
-      .catch(() => toast.error("Failed to load users"))
+      .catch(() => toast.error("Couldn't load the users."))
       .finally(() => setLoadingUsers(false));
   }, []);
 
   useEffect(() => {
     getRolesList()
       .then(setRoles)
-      .catch(() => toast.error("Failed to load roles"))
+      .catch(() => toast.error("Couldn't load the roles."))
       .finally(() => setLoadingRoles(false));
   }, []);
 
@@ -132,7 +132,7 @@ export default function PostApprovalRights() {
     getUserPermissions(selectedUserId)
       .then(setPermissions)
       .catch(() => {
-        toast.error("Failed to load permissions");
+        toast.error("Couldn't load the permissions.");
         setPermissions([]);
       })
       .finally(() => setLoadingPerms(false));
@@ -145,7 +145,7 @@ export default function PostApprovalRights() {
     getRolePermissions(selectedRoleId)
       .then(setPermissions)
       .catch(() => {
-        toast.error("Failed to load role permissions");
+        toast.error("Couldn't load the role permissions.");
         setPermissions([]);
       })
       .finally(() => setLoadingPerms(false));
@@ -208,7 +208,7 @@ export default function PostApprovalRights() {
         toast.success("Post-approval rights saved");
         setDirty(false);
       } catch {
-        toast.error("Failed to save");
+        toast.error("Couldn't save.");
       } finally {
         setSaving(false);
       }
@@ -221,7 +221,7 @@ export default function PostApprovalRights() {
       toast.success("Post-approval rights saved — every user with this role gets this immediately");
       setDirty(false);
     } catch {
-      toast.error("Failed to save");
+      toast.error("Couldn't save.");
     } finally {
       setSaving(false);
     }

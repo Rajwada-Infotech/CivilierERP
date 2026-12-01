@@ -243,7 +243,7 @@ export function GRNChainBadge({
       .then((data) => setGrns(Array.isArray(data) ? data : []))
       .catch((err) => {
         toast.error(
-          err instanceof Error ? err.message : "Something went wrong",
+          err instanceof Error ? err.message : "Couldn't finish this. Please try again.",
         );
       });
   }, [bookingId]);

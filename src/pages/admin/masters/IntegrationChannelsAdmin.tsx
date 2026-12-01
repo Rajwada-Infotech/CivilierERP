@@ -78,7 +78,7 @@ export default function IntegrationChannelsAdmin() {
     setLoading(true);
     try {
       const res = await fetchWithAuth("/api/communicator/channels");
-      if (!res.ok) throw new Error("Failed to load channels");
+      if (!res.ok) throw new Error("Couldn't load the channels.");
       const data = await res.json();
       setChannels(data.channels ?? []);
     } catch (err) {
@@ -134,11 +134,11 @@ export default function IntegrationChannelsAdmin() {
 
   const handleSave = async () => {
     if (!form.label.trim()) {
-      toast.error("Label is required");
+      toast.warning("Label is required");
       return;
     }
     if (!editing && !form.channelKey.trim()) {
-      toast.error("Channel key is required");
+      toast.warning("Channel key is required");
       return;
     }
 
@@ -180,7 +180,7 @@ export default function IntegrationChannelsAdmin() {
       setDialogOpen(false);
       load();
     } catch {
-      toast.error("Unexpected error — please try again");
+      toast.error(editing ? "Couldn't save the changes to this channel. Please try again." : "Couldn't create the channel. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -213,7 +213,7 @@ export default function IntegrationChannelsAdmin() {
       toast.success(newState ? `"${ch.Label}" reactivated` : `"${ch.Label}" deactivated`);
       load();
     } catch {
-      toast.error("Unexpected error");
+      toast.error(`Couldn't ${newState ? "reactivate" : "deactivate"} "${ch.Label}". Please try again.`);
     }
   };
 

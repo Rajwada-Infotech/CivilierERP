@@ -919,12 +919,12 @@ const CrmApplication: React.FC = () => {
   // detail/parking capture can't happen against a record that doesn't
   // exist yet) — every step after this edits/attaches to that same id.
   const handleCreateAndNext = async () => {
-    if (!form.CustomerId) { toast.error("Select a customer"); return; }
-    if (!form.CompanyId || !form.ProjectId) { toast.error("Select a company and project"); return; }
-    if (!form.PreferredUnitIds?.length && !form.PreferredPlotIds?.length) { toast.error("Select a unit or plot"); return; }
-    if (form.RatePerSqFt === "" || Number(form.RatePerSqFt) <= 0) { toast.error("Enter a valid Rate (₹/sqft)"); return; }
+    if (!form.CustomerId) { toast.warning("Select a customer"); return; }
+    if (!form.CompanyId || !form.ProjectId) { toast.warning("Select a company and project"); return; }
+    if (!form.PreferredUnitIds?.length && !form.PreferredPlotIds?.length) { toast.warning("Select a unit or plot"); return; }
+    if (form.RatePerSqFt === "" || Number(form.RatePerSqFt) <= 0) { toast.warning("Enter a valid Rate (₹/sqft)"); return; }
     // Plot sales have no payment plan: Booking Amount, then the balance.
-    if (!form.PreferredPlotIds?.length && !form.PaymentPlanId) { toast.error("Select a Payment Plan for this unit"); return; }
+    if (!form.PreferredPlotIds?.length && !form.PaymentPlanId) { toast.warning("Select a Payment Plan for this unit"); return; }
     setSaving(true);
     try {
       // Shared Company/Project/Unit/Payment Plan + intake fields step 1 owns.

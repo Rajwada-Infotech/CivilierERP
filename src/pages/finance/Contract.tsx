@@ -414,7 +414,7 @@ export default function Contract() {
       }
       setAttachments((prev) => [...prev, ...newAtts]);
     } catch {
-      toast.error("Failed to read file(s)");
+      toast.error("Couldn't read the file(s).");
     }
     setUploading(false);
   };

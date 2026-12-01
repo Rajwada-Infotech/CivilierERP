@@ -247,7 +247,7 @@ function AddReadingDialog({ meter, onClose }: { meter: MeterRow; onClose: () => 
   const { data: info, isLoading } = useQuery({ queryKey: ["next-reading-info", meter.Id], queryFn: () => getNextReadingInfo(meter.Id) });
 
   const handleSubmit = async () => {
-    if (!currentReading || Number.isNaN(Number(currentReading))) { toast.error("Current Reading is required"); return; }
+    if (!currentReading || Number.isNaN(Number(currentReading))) { toast.warning("Current Reading is required"); return; }
     setSaving(true);
     try {
       const res = await recordReading(meter.Id, { currentReading: Number(currentReading), readingDate, readingType });
@@ -256,7 +256,7 @@ function AddReadingDialog({ meter, onClose }: { meter: MeterRow; onClose: () => 
       queryClient.invalidateQueries({ queryKey: ["electricity-dashboard"] });
       onClose();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to record reading");
+      toast.error(err?.message || "Couldn't record reading.");
     } finally {
       setSaving(false);
     }
@@ -335,7 +335,7 @@ function GenerateBillDialog({ meter, onClose }: { meter: MeterRow; onClose: () =
       const p = await previewBill(meter.Id, periodFrom, periodTo);
       setPreview(p);
     } catch (err: any) {
-      setPreviewError(err?.message || "Failed to preview bill");
+      setPreviewError(err?.message || "Couldn't preview the bill.");
     } finally {
       setLoadingPreview(false);
     }
@@ -350,7 +350,7 @@ function GenerateBillDialog({ meter, onClose }: { meter: MeterRow; onClose: () =
       queryClient.invalidateQueries({ queryKey: ["electricity-dashboard"] });
       onClose();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to generate bill");
+      toast.error(err?.message || "Couldn't generate the bill.");
     } finally {
       setGenerating(false);
     }
@@ -503,14 +503,14 @@ function CorrectReadingDialog({ reading, onClose, onDone }: { reading: MeterRead
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async () => {
-    if (!reason.trim() || !approvedBy.trim()) { toast.error("Reason and Approved By are required"); return; }
+    if (!reason.trim() || !approvedBy.trim()) { toast.warning("Reason and Approved By are required"); return; }
     setSaving(true);
     try {
       await correctReading(reading.Id, { correctedCurrentReading: Number(correctedCurrentReading), reason: reason.trim(), approvedBy: approvedBy.trim() });
       toast.success("Reading corrected");
       onDone();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to correct reading");
+      toast.error(err?.message || "Couldn't correct reading.");
     } finally {
       setSaving(false);
     }
@@ -559,7 +559,7 @@ function BillsTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
       toast.success("Bill verified");
       invalidate();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to verify bill");
+      toast.error(err?.message || "Couldn't verify the bill.");
     }
   };
 
@@ -670,14 +670,14 @@ function AddToCustomerBillDialog({ bill, onClose, onDone }: { bill: ElectricityB
   const rows = Array.isArray(data) ? data : [];
 
   const handleSubmit = async () => {
-    if (!maintenanceBillId) { toast.error("Select the customer's maintenance bill"); return; }
+    if (!maintenanceBillId) { toast.warning("Select the customer's maintenance bill"); return; }
     setSaving(true);
     try {
       await addBillToCustomerBill(bill.Id, Number(maintenanceBillId));
       toast.success("Electricity charge added to the customer's bill");
       onDone();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to add to customer bill");
+      toast.error(err?.message || "Couldn't add to customer bill.");
     } finally {
       setSaving(false);
     }
@@ -721,14 +721,14 @@ function CancelBillDialog({ bill, onClose, onDone }: { bill: ElectricityBillRow;
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const handleSubmit = async () => {
-    if (!reason.trim()) { toast.error("A reason is required"); return; }
+    if (!reason.trim()) { toast.warning("A reason is required"); return; }
     setSaving(true);
     try {
       await cancelBill(bill.Id, reason.trim());
       toast.success("Bill cancelled");
       onDone();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to cancel bill");
+      toast.error(err?.message || "Couldn't cancel the bill.");
     } finally {
       setSaving(false);
     }

@@ -65,8 +65,8 @@ export function TemplatePanel({
   });
 
   const handleSave = () => {
-    if (!projectId) return toast.error("Project is required");
-    if (!alias.trim()) return toast.error("Project Alias is required");
+    if (!projectId) return toast.warning("Project is required");
+    if (!alias.trim()) return toast.warning("Project Alias is required");
     if (alias.includes("/")) return toast.error("Project Alias can't contain \"/\" — it separates the parts of an FA Item Code");
     save.mutate();
   };

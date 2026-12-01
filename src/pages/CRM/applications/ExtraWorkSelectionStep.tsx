@@ -39,9 +39,9 @@ export const ExtraWorkSelectionStep: React.FC<{
   const chargesTotal = (charges as any[]).reduce((s, c) => s + (Number(c.TotalAmount) || 0), 0);
 
   const handleAdd = async () => {
-    if (!description.trim()) { toast.error("Description is required"); return; }
+    if (!description.trim()) { toast.warning("Description is required"); return; }
     const amt = parseFloat(amount);
-    if (!Number.isFinite(amt) || amt <= 0) { toast.error("Enter a valid amount"); return; }
+    if (!Number.isFinite(amt) || amt <= 0) { toast.warning("Enter a valid amount"); return; }
     setAdding(true);
     try {
       const res = await fetchWithAuth(`${EXTRA_CHARGE_API}/application/${applicationId}`, {

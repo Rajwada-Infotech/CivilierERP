@@ -245,7 +245,7 @@ export function AttachmentThumb({
       }
       window.open(url, "_blank", "noopener,noreferrer");
     } catch {
-      toast.error("Failed to open attachment");
+      toast.error("Couldn't open the attachment.");
     }
   };
 

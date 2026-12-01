@@ -13,7 +13,7 @@ export interface ProjectMasterPayload {
 
 export const getProjects = async () => {
   const res = await fetchWithAuth(BASE);
-  if (!res.ok) throw new Error("Failed to load projects");
+  if (!res.ok) throw new Error("Couldn't load the projects.");
   return res.json().catch(() => ({}));
 };
 
@@ -25,7 +25,7 @@ export const createProject = async (data: Partial<ProjectMasterPayload>) => {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to create project");
+    throw new Error(err.error || "Couldn't create the project.");
   }
   return res.json().catch(() => ({}));
 };
@@ -41,7 +41,7 @@ export const updateProject = async (
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to update project");
+    throw new Error(err.error || "Couldn't update the project.");
   }
   return res.json().catch(() => ({}));
 };
@@ -50,7 +50,7 @@ export const deleteProject = async (id: number) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.reason || err.error || "Failed to delete project");
+    throw new Error(err.reason || err.error || "Couldn't delete the project.");
   }
   return res.json().catch(() => ({}));
 };
@@ -66,7 +66,7 @@ export const deleteProjectCascade = async (id: number, confirmName: string) => {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to delete project and its transactions");
+    throw new Error(err.error || "Couldn't delete the project and its transactions.");
   }
   return res.json().catch(() => ({}));
 };

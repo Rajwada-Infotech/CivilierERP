@@ -107,7 +107,7 @@ export function QueryPaymentTab({ detail, canCreate, canEdit, canConfirm, onChan
       method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    if (!res.ok) throw new Error(data.error || `The server couldn't complete this (code ${res.status}). Please try again.`);
     return data;
   };
 

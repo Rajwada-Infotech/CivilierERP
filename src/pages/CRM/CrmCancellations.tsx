@@ -298,9 +298,9 @@ function EditDialog({ c, thenSubmit, onClose, onDone }: { c: any; thenSubmit: bo
   const [saving, setSaving] = useState(false);
   const { policy, loading } = useBookingPolicy(String(c.BookingId));
   const save = async () => {
-    if (!reason.trim()) return void toast.error("Give the reason for the cancellation");
+    if (!reason.trim()) return void toast.warning("Give the reason for the cancellation");
     const n = pct !== "" ? parseFloat(pct) : undefined;
-    if (n != null && (!(n >= 0) || n > 100)) return void toast.error("The charge must be between 0 and 100%");
+    if (n != null && (!(n >= 0) || n > 100)) return void toast.warning("The charge must be between 0 and 100%");
     setSaving(true);
     try {
       await putJson(`${API}/${c.Id}`, { Reason: reason.trim(), ...(n != null ? { DeductionPercent: n } : {}) });
@@ -478,10 +478,10 @@ const CrmCancellations: React.FC = () => {
   };
   const closeDialog = () => { setDialogOpen(false); setForm({ BookingId: "", Reason: "", DeductionPercent: "" }); };
   const handleRequest = async () => {
-    if (!form.BookingId) { toast.error("Booking is required"); return; }
-    if (!form.Reason.trim()) { toast.error("Give the reason for the cancellation"); return; }
+    if (!form.BookingId) { toast.warning("Booking is required"); return; }
+    if (!form.Reason.trim()) { toast.warning("Give the reason for the cancellation"); return; }
     const pct = form.DeductionPercent !== "" ? parseFloat(form.DeductionPercent) : undefined;
-    if (pct != null && (!(pct >= 0) || pct > 100)) { toast.error("The charge must be between 0 and 100%"); return; }
+    if (pct != null && (!(pct >= 0) || pct > 100)) { toast.warning("The charge must be between 0 and 100%"); return; }
     setSaving(true);
     try {
       const res = await fetchWithAuth(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ BookingId: parseInt(form.BookingId), Reason: form.Reason.trim() || undefined, DeductionPercent: pct }) });

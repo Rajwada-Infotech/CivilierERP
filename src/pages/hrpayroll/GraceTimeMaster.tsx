@@ -106,7 +106,7 @@ const GraceTimeMaster: React.FC = () => {
         {isLoading ? (
           <HrSkeleton />
         ) : error ? (
-          <HrError text="Failed to load grace time rules." />
+          <HrError text="Couldn't load the grace time rules." />
         ) : (
         <MasterPage
           title="Grace Time"

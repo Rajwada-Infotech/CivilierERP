@@ -93,7 +93,7 @@ export const getUserActivityLogs = async (
   const url = `/api/user-activity${query ? `?${query}` : ""}`;
 
   const response = await fetchWithAuth(url);
-  if (!response.ok) throw new Error("Failed to fetch activity logs");
+  if (!response.ok) throw new Error("Couldn't load the activity logs.");
 
   return response.json().catch(() => ({}));
 };
@@ -107,7 +107,7 @@ export const getUserActivityLogsLegacy = async (
   const url = `/api/user-activity${query ? `?${query}` : ""}`;
 
   const response = await fetchWithAuth(url, { skipActivityLog: true });
-  if (!response.ok) throw new Error("Failed to fetch activity logs");
+  if (!response.ok) throw new Error("Couldn't load the activity logs.");
 
   return response.json().catch(() => []);
 };
@@ -122,7 +122,7 @@ export const getSessionActivity = async (
     { skipActivityLog: true },
   );
 
-  if (!response.ok) throw new Error("Failed to fetch session activity");
+  if (!response.ok) throw new Error("Couldn't load the session activity.");
   return response.json().catch(() => []);
 };
 
@@ -142,7 +142,7 @@ export const logUserActivity = async (
   if (!response.ok) {
     const errorText = await response
       .text()
-      .catch(() => "Failed to log activity");
+      .catch(() => "Couldn't log the activity.");
     throw new Error(errorText);
   }
 
@@ -159,7 +159,7 @@ export const deleteActivityHistory = async (): Promise<{ message: string }> => {
   if (!response.ok) {
     const errorText = await response
       .text()
-      .catch(() => "Failed to clear activity history");
+      .catch(() => "Couldn't clear the activity history.");
     throw new Error(errorText);
   }
 

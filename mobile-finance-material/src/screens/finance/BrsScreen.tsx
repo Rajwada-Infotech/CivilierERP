@@ -194,7 +194,7 @@ export default function BrsScreen() {
       else await markClear(entry.SourceType, entry.SourceID);
       invalidateAll();
     } catch (err: any) {
-      Alert.alert("Failed to update status", err?.message ?? "Something went wrong.");
+      Alert.alert("Couldn't update the status.", err?.message ?? "Please try again in a moment.");
     } finally {
       setTogglingKey(null);
     }

@@ -553,7 +553,7 @@ function AttendanceTab({ rungId }: { rungId: number }) {
       toast.success("Worker removed from this activity");
       refresh();
     } catch (err: any) {
-      toast.error(err.message || "Failed to remove worker");
+      toast.error(err.message || "Couldn't remove the worker.");
     }
   };
 
@@ -566,7 +566,7 @@ function AttendanceTab({ rungId }: { rungId: number }) {
       toast.success("Attendance saved");
       refresh();
     } catch (err: any) {
-      toast.error(err.message || "Failed to save attendance");
+      toast.error(err.message || "Couldn't save the attendance.");
     } finally {
       setSaving(false);
     }
@@ -725,7 +725,7 @@ function CheckpointsTab({ rungId }: { rungId: number }) {
       await queryClient.invalidateQueries({ queryKey: ["dependency-activity-assignment", rungId] });
     } catch (err: any) {
       setCheckpoints(checkpoints); // revert the optimistic toggle
-      toast.error(err.message || "Failed to save checkpoint");
+      toast.error(err.message || "Couldn't save the checkpoint.");
     } finally {
       setSaving(null);
     }
@@ -841,7 +841,7 @@ function OverviewTab({ row }: { row: ReportedAssignment }) {
       queryClient.invalidateQueries({ queryKey: ["dpr-tags"] });
       toast.success(tag.trim() ? "Tag saved." : "Tag cleared.");
     },
-    onError: (err: any) => toast.error(err?.message || "Failed to save the tag."),
+    onError: (err: any) => toast.error(err?.message || "Couldn't save the tag."),
   });
   // Each remark is a new entry, so a second (third…) one the same day is just another "Add".
   const [remarks, setRemarks] = useState("");
@@ -860,7 +860,7 @@ function OverviewTab({ row }: { row: ReportedAssignment }) {
       queryClient.invalidateQueries({ queryKey: ["activity-daily-log", row.rungId] });
       toast.success("Remark added.");
     },
-    onError: (err: any) => toast.error(err?.message || "Failed to save remarks."),
+    onError: (err: any) => toast.error(err?.message || "Couldn't save the remarks."),
   });
 
   return (
@@ -1039,7 +1039,7 @@ function ProgressDragBar({ row }: { row: ReportedAssignment }) {
       else toast.success("Progress saved.");
     },
     onError: (err: any) => {
-      toast.error(err?.message || "Failed to save progress.");
+      toast.error(err?.message || "Couldn't save the progress.");
       setPercent(saved);
     },
   });
@@ -1356,7 +1356,7 @@ function DailyLogTab({ rungId }: { rungId: number }) {
       toast.success("Daily log entry deleted.");
       queryClient.invalidateQueries({ queryKey: ["activity-daily-log", rungId] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to delete entry");
+      toast.error(err.message || "Couldn't delete the entry.");
     } finally {
       setDeletingId(null);
     }
@@ -1521,7 +1521,7 @@ function RestoreCancelledButton({ row, onClose }: { row: ReportedAssignment; onC
       setConfirmOpen(false);
       onClose();
     },
-    onError: (err: any) => toast.error(err?.message || "Failed to restore this activity."),
+    onError: (err: any) => toast.error(err?.message || "Couldn't restore this activity."),
   });
 
   return (

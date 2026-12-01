@@ -121,7 +121,7 @@ export async function applyOAAdjustment(payload: {
     body: JSON.stringify(payload),
   });
   const body = await r.json();
-  if (!r.ok) throw new Error(body?.error ?? "Failed to apply On Account adjustment");
+  if (!r.ok) throw new Error(body?.error ?? "Couldn't apply On Account adjustment.");
   return body;
 }
 
@@ -130,7 +130,7 @@ export async function applyOAAdjustment(payload: {
 export async function reverseOAAdjustment(oaId: number): Promise<{ message: string }> {
   const r = await fetchWithAuth(`${BASE}/adjustment/${oaId}`, { method: "DELETE" });
   const body = await r.json();
-  if (!r.ok) throw new Error(body?.error ?? "Failed to reverse adjustment");
+  if (!r.ok) throw new Error(body?.error ?? "Couldn't reverse the adjustment.");
   return body;
 }
 
@@ -147,7 +147,7 @@ export async function getOAReport(filters: {
   const params = new URLSearchParams();
   Object.entries(filters).forEach(([k, v]) => { if (v != null && v !== "") params.set(k, String(v)); });
   const r = await fetchWithAuth(`${BASE}/report?${params}`);
-  if (!r.ok) throw new Error("Failed to load On Account report");
+  if (!r.ok) throw new Error("Couldn't load On Account report.");
   return r.json();
 }
 

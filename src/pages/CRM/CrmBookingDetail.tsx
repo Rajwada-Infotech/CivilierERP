@@ -568,9 +568,9 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
   const handleSaveBank = async () => {
     if (!booking?.ApplicationId) return;
-    if (bank.PanNo && !/^[A-Z]{5}\d{4}[A-Z]$/i.test(bank.PanNo.trim())) { toast.error("PAN must be in the format ABCDE1234F"); return; }
-    if (bank.AadhaarNo && !/^\d{12}$/.test(bank.AadhaarNo.trim())) { toast.error("Aadhaar must be exactly 12 digits"); return; }
-    if (bank.IfscCode && !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(bank.IfscCode.trim())) { toast.error("IFSC must be in the format ABCD0123456"); return; }
+    if (bank.PanNo && !/^[A-Z]{5}\d{4}[A-Z]$/i.test(bank.PanNo.trim())) { toast.warning("PAN must be in the format ABCDE1234F"); return; }
+    if (bank.AadhaarNo && !/^\d{12}$/.test(bank.AadhaarNo.trim())) { toast.warning("Aadhaar must be exactly 12 digits"); return; }
+    if (bank.IfscCode && !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(bank.IfscCode.trim())) { toast.warning("IFSC must be in the format ABCD0123456"); return; }
     setBankSaving(true);
     try {
       const res = await fetchWithAuth(`${BANK_DETAIL_API}/application/${booking.ApplicationId}`, {
@@ -602,12 +602,12 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   };
 
   const handleAddParkingFromDetail = async () => {
-    if (!addParkingForm.ParkingType) { toast.error("Select a parking type"); return; }
-    if (legalWorkStarted && !addParkingForm.Reason.trim()) { toast.error("A reason is required — legal documents are already under verification"); return; }
+    if (!addParkingForm.ParkingType) { toast.warning("Select a parking type"); return; }
+    if (legalWorkStarted && !addParkingForm.Reason.trim()) { toast.warning("A reason is required — legal documents are already under verification"); return; }
     const selectedRate = (availableParking.rates as any[]).find((r: any) => r.ParkingType === addParkingForm.ParkingType);
     const isUnrated = selectedRate?.NeedsRate;
     if (isUnrated && (!addParkingForm.RateOverride || Number(addParkingForm.RateOverride) <= 0)) {
-      toast.error("Enter a price for this parking type"); return;
+      toast.warning("Enter a price for this parking type"); return;
     }
     setChargesSaving(true);
     try {
@@ -642,7 +642,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
   const handleAddParking = async () => {
     if (!editingParkingId) return;
-    if (legalWorkStarted && !parkingReason.trim()) { toast.error("A reason is required — legal documents are already under verification for this booking"); return; }
+    if (legalWorkStarted && !parkingReason.trim()) { toast.warning("A reason is required — legal documents are already under verification for this booking"); return; }
     setChargesSaving(true);
     try {
       const res = await fetchWithAuth(`/api/crm/parking/${editingParkingId}`, {
@@ -707,8 +707,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   };
 
   const handleAddExtra = async () => {
-    if (!extraForm.Description.trim() || !extraForm.Amount) { toast.error("Description and Amount are required"); return; }
-    if (legalWorkStarted && !extraReason.trim()) { toast.error("A reason is required — legal documents are already under verification for this booking"); return; }
+    if (!extraForm.Description.trim() || !extraForm.Amount) { toast.warning("Description and Amount are required"); return; }
+    if (legalWorkStarted && !extraReason.trim()) { toast.warning("A reason is required — legal documents are already under verification for this booking"); return; }
     setChargesSaving(true);
     try {
       const isEdit = editingExtraId != null;
@@ -962,7 +962,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
   const handleStageReject = async () => {
     if (!rejectRemark.trim()) {
-      toast.error("Remarks are required when sending a booking back for correction");
+      toast.warning("Remarks are required when sending a booking back for correction");
       return;
     }
     setStageActioning("reject");
@@ -1042,7 +1042,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   // this purpose, instead of duplicating that math client-side.
 
   const handleRecordPayment = async () => {
-    if (!payForm.Amount || parseFloat(payForm.Amount) <= 0) { toast.error("Enter a valid amount"); return; }
+    if (!payForm.Amount || parseFloat(payForm.Amount) <= 0) { toast.warning("Enter a valid amount"); return; }
     setPaySaving(true);
     try {
       const res = await fetchWithAuth(`/api/crm/money-receipts`, {
@@ -3273,7 +3273,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
         <form onSubmit={async (e) => {
           e.preventDefault();
           if (!reasonDialog) return;
-          if (reasonDialog.required && !reasonText.trim()) { toast.error("Reason is required"); return; }
+          if (reasonDialog.required && !reasonText.trim()) { toast.warning("Reason is required"); return; }
           await reasonDialog.onConfirm(reasonText);
           setReasonDialog(null);
           setReasonText("");

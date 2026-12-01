@@ -72,13 +72,13 @@ export function ImportForm({ onClose }: { onClose: () => void }) {
   });
 
   const handleSave = () => {
-    if (!docDate) return toast.error("Enter the date.");
-    if (!companyId) return toast.error("Pick the company.");
-    if (!projectId) return toast.error("Pick the project.");
-    if (!godownId) return toast.error("Pick the godown.");
-    if (!itemId) return toast.error("Pick the item.");
-    if (!assetCategory) return toast.error("Pick the asset category.");
-    if (!Number.isFinite(qty) || qty <= 0) return toast.error("Enter the quantity.");
+    if (!docDate) return toast.warning("Enter the date.");
+    if (!companyId) return toast.warning("Pick the company.");
+    if (!projectId) return toast.warning("Pick the project.");
+    if (!godownId) return toast.warning("Pick the godown.");
+    if (!itemId) return toast.warning("Pick the item.");
+    if (!assetCategory) return toast.warning("Pick the asset category.");
+    if (!Number.isFinite(qty) || qty <= 0) return toast.warning("Enter the quantity.");
     createMut.mutate({
       docDate, companyId: Number(companyId), projectId: Number(projectId), godownId: Number(godownId), itemId, assetCategory,
       quantity: qty, rate: rate ? unitRate : undefined, remarks: remarks || undefined,

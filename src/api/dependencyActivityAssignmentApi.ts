@@ -961,6 +961,6 @@ export interface SourceLogEntry {
 /** Every labour / material source period of an activity, newest first. */
 export const getSourceLog = async (rungId: number): Promise<SourceLogEntry[]> => {
   const res = await fetchWithAuth(`${BASE}/${rungId}/source-log`);
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to load the source history");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't load the source history.");
   return res.json();
 };

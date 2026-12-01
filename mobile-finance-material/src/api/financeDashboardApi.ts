@@ -72,7 +72,7 @@ export const EMPTY_FINANCE_DASHBOARD: FinanceDashboardData = {
 
 export async function fetchFinanceDashboard(): Promise<FinanceDashboardData> {
   const res = await fetchWithAuth("/api/finance-dashboard");
-  if (!res.ok) throw new Error("Failed to fetch finance dashboard");
+  if (!res.ok) throw new Error("Couldn't load the finance dashboard.");
   const raw = await res.json().catch(() => ({}));
   return { ...EMPTY_FINANCE_DASHBOARD, ...raw };
 }
@@ -88,7 +88,7 @@ export interface MonthlyIncomePoint {
 /** Income by month, from the trial balance — the same call the web Finance Dashboard makes. */
 export async function fetchMonthlyIncome(): Promise<MonthlyIncomePoint[]> {
   const res = await fetchWithAuth("/api/financial-statements/monthly-income");
-  if (!res.ok) throw new Error("Failed to fetch monthly income");
+  if (!res.ok) throw new Error("Couldn't load the monthly income.");
   const json = await res.json().catch(() => ({}));
   return Array.isArray(json?.months) ? json.months : [];
 }

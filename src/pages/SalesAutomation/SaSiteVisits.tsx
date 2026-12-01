@@ -16,7 +16,7 @@ const API = "/api/sa/site-visits";
 
 async function fetchVisits(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch site visits");
+  if (!res.ok) throw new Error("Couldn't load the site visits.");
   return res.json().catch(() => ({}));
 }
 async function fetchLeadOptions(): Promise<{ value: string; label: string }[]> {
@@ -117,17 +117,17 @@ const SaSiteVisits: React.FC = () => {
   const handleDataEvent = async (event: DataChangeEvent) => {
     if (event.action === "add") {
       const res = await fetchWithAuth(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toPayload(event.record)) });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to schedule visit");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't schedule the visit.");
       toast.success("Site visit scheduled!");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toPayload(event.record)) });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to update visit");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the visit.");
       toast.success("Site visit updated!");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to cancel visit");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't cancel the visit.");
       toast.success("Site visit cancelled!");
     }
     await queryClient.invalidateQueries({ queryKey: ["sa-site-visits"] });

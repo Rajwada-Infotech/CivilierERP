@@ -155,9 +155,9 @@ function TariffFormDialog({ tariffId, onClose, onSaved }: { tariffId: number | n
   const removeSlab = (i: number) => setSlabs((prev) => prev.filter((_, idx) => idx !== i));
 
   const handleSave = async () => {
-    if (!providerId) { toast.error("Provider is required"); return; }
-    if (!tariffName.trim()) { toast.error("Tariff Name is required"); return; }
-    if (!effectiveFrom) { toast.error("Effective From is required"); return; }
+    if (!providerId) { toast.warning("Provider is required"); return; }
+    if (!tariffName.trim()) { toast.warning("Tariff Name is required"); return; }
+    if (!effectiveFrom) { toast.warning("Effective From is required"); return; }
     const parsedSlabs = slabs.map((s) => ({
       slabFrom: Number(s.slabFrom), slabTo: s.slabTo === "" ? null : Number(s.slabTo), ratePerUnit: Number(s.ratePerUnit),
     }));
@@ -181,7 +181,7 @@ function TariffFormDialog({ tariffId, onClose, onSaved }: { tariffId: number | n
       }
       onSaved();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to save tariff");
+      toast.error(err?.message || "Couldn't save the tariff.");
     } finally {
       setSaving(false);
     }

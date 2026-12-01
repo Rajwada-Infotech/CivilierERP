@@ -240,7 +240,7 @@ const CrmPlotMaster: React.FC = () => {
 
   const openConversion = () => {
     if (!selectionIsCompatible) {
-      toast.error("Select plots from one project and block to create one constructed unit");
+      toast.warning("Select plots from one project and block to create one constructed unit");
       return;
     }
     setConvertOpen(true);
@@ -316,7 +316,7 @@ const CrmPlotMaster: React.FC = () => {
   const savePlot = async () => {
     if (!detailPlot && !creatingPlot) return;
     if (creatingPlot && (!plotDraft.ProjectId || !plotDraft.BlockId)) {
-      toast.error("Choose a project and block for the new plot");
+      toast.warning("Choose a project and block for the new plot");
       return;
     }
     setSavingPlot(true);

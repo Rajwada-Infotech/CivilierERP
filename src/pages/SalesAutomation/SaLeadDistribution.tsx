@@ -18,17 +18,17 @@ const RULES_API = "/api/sa/distribution-rules";
 
 async function fetchPending(level: number): Promise<any[]> {
   const res = await fetchWithAuth(`${API}/pending?level=${level}`);
-  if (!res.ok) throw new Error("Failed to fetch pending leads");
+  if (!res.ok) throw new Error("Couldn't load pending leads.");
   return res.json().catch(() => ({}));
 }
 async function fetchUsers(): Promise<any[]> {
   const res = await fetchWithAuth("/api/sa/leads/users");
-  if (!res.ok) throw new Error("Failed to fetch users");
+  if (!res.ok) throw new Error("Couldn't load the users.");
   return res.json().catch(() => ({}));
 }
 async function fetchHistory(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch distribution history");
+  if (!res.ok) throw new Error("Couldn't load the distribution history.");
   return res.json().catch(() => ({}));
 }
 

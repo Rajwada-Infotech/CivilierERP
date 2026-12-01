@@ -56,7 +56,7 @@ interface CancelledTask {
 
 async function fetchCancelledBoard(): Promise<CancelledTask[]> {
   const res = await fetchWithAuth(`${API}/cancelled-board`);
-  if (!res.ok) throw new Error("Failed to fetch cancelled tasks");
+  if (!res.ok) throw new Error("Couldn't load the cancelled tasks.");
   return res.json().catch(() => []);
 }
 
@@ -224,7 +224,7 @@ const CancelledTasks: React.FC = () => {
       body: JSON.stringify({ Status: status, CancelReasonId: cancelReasonId }),
     });
     if (!res.ok) {
-      toast.error((await res.json().catch(() => ({}))).error || "Failed to update status");
+      toast.error((await res.json().catch(() => ({}))).error || "Couldn't update the status.");
       return;
     }
     toast.success(status === "Cancel" ? "Task cancelled" : `Task marked ${status}`);

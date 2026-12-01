@@ -448,9 +448,9 @@ function HandoverSection({ r, refresh, focus, setPrimary }: { r: any; refresh: (
   const canSchedule = rights.canCreate && !live && r.HandoverStatus !== "Completed" && r.NoticeStatus === "Acknowledged" && r.Stage !== "Closed";
 
   const submitComplete = async () => {
-    if (!complete.ActualHandoverDate) return void toast.error("Enter the handover date.");
+    if (!complete.ActualHandoverDate) return void toast.warning("Enter the handover date.");
     if (complete.ActualHandoverDate > localDay()) return void toast.error("The handover date can't be in the future.");
-    if (!complete.KeyHandoverBy) return void toast.error("Select who handed over the keys.");
+    if (!complete.KeyHandoverBy) return void toast.warning("Select who handed over the keys.");
     if (!complete.FinalDuesCleared) return void toast.error("Confirm that every final due is cleared.");
     if (!complete.CustomerAcknowledged) return void toast.error("Confirm that the customer took possession.");
     const ok = await finish(() => api(url, "PUT", { Status: "Completed", ActualHandoverDate: complete.ActualHandoverDate, KeyHandoverBy: parseInt(complete.KeyHandoverBy), FinalDuesCleared: true, CustomerAcknowledged: true }), "Handover completed");

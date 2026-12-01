@@ -137,12 +137,12 @@ export const getSecurityShifts = (): Promise<SecurityShift[]> =>
   fetchWithAuth(`${BASE}/shifts`).then((r) => r.json().catch(() => []));
 
 export const createSecurityShift = (payload: { name: string; startTime: string; endTime: string; graceMinutes?: number }) =>
-  postJson<{ id: number; message: string }>("/shifts", payload, "Failed to create shift");
+  postJson<{ id: number; message: string }>("/shifts", payload, "Couldn't create the shift.");
 
 export const updateSecurityShift = (
   id: number,
   payload: { name: string; startTime: string; endTime: string; graceMinutes?: number; status?: string },
-) => putJson<{ message: string }>(`/shifts/${id}`, payload, "Failed to update shift");
+) => putJson<{ message: string }>(`/shifts/${id}`, payload, "Couldn't update the shift.");
 
 // ── Personnel ────────────────────────────────────────────────────────────
 export const getSecurityPersonnel = (search?: string): Promise<SecurityPersonnelRow[]> => {
@@ -153,7 +153,7 @@ export const getSecurityPersonnel = (search?: string): Promise<SecurityPersonnel
 export const createSecurityPersonnel = (payload: {
   securityCode: string; name: string; phone?: string; defaultShiftId?: number | null;
   vendorId?: number | null; projectId?: number | null; remarks?: string;
-}) => postJson<{ id: number; message: string }>("/personnel", payload, "Failed to add security personnel");
+}) => postJson<{ id: number; message: string }>("/personnel", payload, "Couldn't add the security personnel.");
 
 export const updateSecurityPersonnel = (
   id: number,
@@ -161,7 +161,7 @@ export const updateSecurityPersonnel = (
     name: string; phone?: string; defaultShiftId?: number | null;
     vendorId?: number | null; projectId?: number | null; status?: string; remarks?: string;
   },
-) => putJson<{ message: string }>(`/personnel/${id}`, payload, "Failed to update security personnel");
+) => putJson<{ message: string }>(`/personnel/${id}`, payload, "Couldn't update the security personnel.");
 
 // Typeahead over Supplier/Contractor/Broker/Customer heads — the Personnel
 // form's "Vendor" field (which agency supplies this guard).
@@ -226,13 +226,13 @@ export const checkOutSecurity = (attendanceId: number, remarks?: string) =>
   );
 
 export const markSecurityAbsent = (payload: { securityId: number; shiftId: number; date?: string; remarks?: string }) =>
-  postJson<{ id: number; message: string }>("/mark-absent", payload, "Failed to mark absent");
+  postJson<{ id: number; message: string }>("/mark-absent", payload, "Couldn't mark the absent.");
 
 export const verifySecurityAttendance = (attendanceId: number, remarks?: string) =>
-  postJson<{ message: string }>(`/${attendanceId}/verify`, { remarks }, "Failed to verify attendance");
+  postJson<{ message: string }>(`/${attendanceId}/verify`, { remarks }, "Couldn't verify the attendance.");
 
 export const rejectSecurityAttendance = (attendanceId: number, remarks: string) =>
-  postJson<{ message: string }>(`/${attendanceId}/reject`, { remarks }, "Failed to reject attendance");
+  postJson<{ message: string }>(`/${attendanceId}/reject`, { remarks }, "Couldn't reject the attendance.");
 
 export const cancelSecurityAttendance = (attendanceId: number, remarks: string) =>
-  postJson<{ message: string }>(`/${attendanceId}/cancel`, { remarks }, "Failed to cancel attendance");
+  postJson<{ message: string }>(`/${attendanceId}/cancel`, { remarks }, "Couldn't cancel the attendance.");

@@ -38,7 +38,7 @@ const CostCenterMaster: React.FC = () => {
 
   useEffect(() => {
     refetch()
-      .catch(() => toast.error("Failed to load cost centers"))
+      .catch(() => toast.error("Couldn't load the cost centers."))
       .finally(() => setLoading(false));
   }, []);
 

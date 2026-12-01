@@ -94,7 +94,7 @@ export function DocSelectorPanel({
       });
     } catch (err) {
       onTodSelected?.(null);
-      toast.error(err instanceof Error ? err.message : "Something went wrong");
+      toast.error(err instanceof Error ? err.message : "Couldn't finish this. Please try again.");
     } finally {
       setTodFetching(false);
     }
@@ -718,7 +718,7 @@ export function DocSelectorPanel({
                     toast.error(
                       err instanceof Error
                         ? err.message
-                        : "Something went wrong",
+                        : "Couldn't finish this. Please try again.",
                     );
                     /* ignore */
                   }
@@ -789,7 +789,7 @@ export function DocSelectorPanel({
                                   toast.error(
                                     err instanceof Error
                                       ? err.message
-                                      : "Something went wrong",
+                                      : "Couldn't finish this. Please try again.",
                                   );
                                   return null;
                                 }

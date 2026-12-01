@@ -82,7 +82,7 @@ export const createServiceTicket = async (data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw await readError(res, "Failed to create ticket");
+  if (!res.ok) throw await readError(res, "Couldn't create the ticket.");
   return res.json();
 };
 
@@ -95,7 +95,7 @@ export const updateServiceTicket = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw await readError(res, "Failed to update ticket");
+  if (!res.ok) throw await readError(res, "Couldn't update the ticket.");
   return res.json();
 };
 
@@ -104,7 +104,7 @@ export const markTicketInProgress = async (id: number) => {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
   });
-  if (!res.ok) throw await readError(res, "Failed to mark ticket in-progress");
+  if (!res.ok) throw await readError(res, "Couldn't mark the ticket in-progress.");
   return res.json();
 };
 
@@ -114,7 +114,7 @@ export const resolveServiceTicket = async (id: number, ResolutionNotes: string) 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ResolutionNotes }),
   });
-  if (!res.ok) throw await readError(res, "Failed to resolve ticket");
+  if (!res.ok) throw await readError(res, "Couldn't resolve the ticket.");
   return res.json();
 };
 
@@ -127,7 +127,7 @@ export const closeServiceTicket = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data || {}),
   });
-  if (!res.ok) throw await readError(res, "Failed to close ticket");
+  if (!res.ok) throw await readError(res, "Couldn't close the ticket.");
   return res.json();
 };
 
@@ -137,6 +137,6 @@ export const reopenServiceTicket = async (id: number, Reason: string) => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ Reason }),
   });
-  if (!res.ok) throw await readError(res, "Failed to reopen ticket");
+  if (!res.ok) throw await readError(res, "Couldn't reopen the ticket.");
   return res.json();
 };

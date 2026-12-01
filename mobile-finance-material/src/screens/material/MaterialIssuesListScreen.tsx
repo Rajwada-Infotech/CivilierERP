@@ -64,7 +64,7 @@ export default function MaterialIssuesListScreen() {
             await deleteMaterialIssue(issue.IssueId);
             queryClient.invalidateQueries({ queryKey: ["material-issues-mobile"], exact: false });
           } catch (err: any) {
-            Alert.alert("Could not delete", err.message ?? "Something went wrong.");
+            Alert.alert("Could not delete", err.message ?? "Please try again in a moment.");
           }
         },
       },

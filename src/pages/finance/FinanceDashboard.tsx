@@ -252,7 +252,7 @@ const FinanceDashboard = () => {
     queryKey: ["financeDashboard"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/finance-dashboard");
-      if (!res.ok) throw new Error("Failed to fetch dashboard data");
+      if (!res.ok) throw new Error("Couldn't load the dashboard data.");
       return res.json().catch(() => ({}));
     },
     staleTime: 60_000,
@@ -265,7 +265,7 @@ const FinanceDashboard = () => {
     queryKey: ["financeMonthlyIncome"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/financial-statements/monthly-income");
-      if (!res.ok) throw new Error("Failed to fetch monthly income");
+      if (!res.ok) throw new Error("Couldn't load the monthly income.");
       const json = await res.json().catch(() => ({}));
       return Array.isArray(json?.months) ? json.months : [];
     },

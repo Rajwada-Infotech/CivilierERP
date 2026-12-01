@@ -117,7 +117,7 @@ export const getMaintAssets = async (params: { companyId?: number; projectId?: n
   if (params.companyId) qs.set("companyId", String(params.companyId));
   if (params.projectId) qs.set("projectId", String(params.projectId));
   const res = await fetchWithAuth(`${BASE}/assets${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch assets");
+  if (!res.ok) await handleError(res, "Couldn't load the assets.");
   return res.json();
 };
 
@@ -128,20 +128,20 @@ export const getFaItemCodesByItem = async (params: {
   if (params.companyId) qs.set("companyId", String(params.companyId));
   if (params.projectId) qs.set("projectId", String(params.projectId));
   const res = await fetchWithAuth(`${BASE}/fa-item-codes?${qs}`);
-  if (!res.ok) await handleError(res, "Failed to fetch FA Item Codes");
+  if (!res.ok) await handleError(res, "Couldn't load the FA Item Codes.");
   return res.json();
 };
 
 export const getNextNumber = async (finYear?: string | null): Promise<NextNumber> => {
   const qs = finYear ? `?finYear=${encodeURIComponent(finYear)}` : "";
   const res = await fetchWithAuth(`${BASE}/next-number${qs}`);
-  if (!res.ok) await handleError(res, "Failed to fetch next document number");
+  if (!res.ok) await handleError(res, "Couldn't load the next document number.");
   return res.json();
 };
 
 export const getMaintVendors = async (): Promise<VendorOption[]> => {
   const res = await fetchWithAuth(`${BASE}/vendors`);
-  if (!res.ok) await handleError(res, "Failed to fetch vendors");
+  if (!res.ok) await handleError(res, "Couldn't load the vendors.");
   return res.json();
 };
 
@@ -154,19 +154,19 @@ export const getMaintenanceList = async (params?: {
   if (params?.assetId) qs.set("assetId", String(params.assetId));
   if (params?.status) qs.set("status", params.status);
   const res = await fetchWithAuth(`${BASE}${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch records");
+  if (!res.ok) await handleError(res, "Couldn't load the records.");
   return res.json();
 };
 
 export const getMaintenance = async (id: number): Promise<MaintenanceItem> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) await handleError(res, "Failed to fetch record");
+  if (!res.ok) await handleError(res, "Couldn't load the record.");
   return res.json();
 };
 
 export const getPostingPreview = async (id: number): Promise<PostingPlan> => {
   const res = await fetchWithAuth(`${BASE}/${id}/posting-preview`);
-  if (!res.ok) await handleError(res, "Failed to fetch posting preview");
+  if (!res.ok) await handleError(res, "Couldn't load posting preview.");
   return res.json();
 };
 
@@ -174,7 +174,7 @@ export const createMaintenance = async (data: MaintenancePayload): Promise<{ mai
   const res = await fetchWithAuth(BASE, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to create record");
+  if (!res.ok) await handleError(res, "Couldn't create the record.");
   return res.json();
 };
 
@@ -182,18 +182,18 @@ export const updateMaintenance = async (id: number, data: MaintenancePayload): P
   const res = await fetchWithAuth(`${BASE}/${id}`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to update record");
+  if (!res.ok) await handleError(res, "Couldn't update the record.");
   return res.json();
 };
 
 export const postMaintenance = async (id: number): Promise<{ ok: true; voucherNo: string }> => {
   const res = await fetchWithAuth(`${BASE}/${id}/post`, { method: "POST" });
-  if (!res.ok) await handleError(res, "Failed to post record");
+  if (!res.ok) await handleError(res, "Couldn't post the record.");
   return res.json();
 };
 
 export const deleteMaintenance = async (id: number): Promise<{ ok: true }> => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) await handleError(res, "Failed to delete record");
+  if (!res.ok) await handleError(res, "Couldn't delete the record.");
   return res.json();
 };

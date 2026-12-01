@@ -81,49 +81,49 @@ export const getIssueReturns = async (query: { companyId?: string; projectId?: s
   const qs = new URLSearchParams();
   Object.entries(query).forEach(([k, v]) => { if (v) qs.set(k, v); });
   const res = await fetchWithAuth(`${BASE}?${qs}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch Issue Returns"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the Issue Returns."));
   return normalizeArray<IssueReturn>(await res.json().catch(() => []));
 };
 
 export const getIssueReturnById = async (id: number | string): Promise<IssueReturn> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch Issue Return"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the Issue Return."));
   return res.json().catch(() => ({}));
 };
 
 export const createIssueReturn = async (payload: CreateIssueReturnPayload) => {
   const res = await fetchWithAuth(BASE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to create Issue Return"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't create the Issue Return."));
   return res.json().catch(() => ({}));
 };
 
 export const updateIssueReturn = async (id: number | string, payload: CreateIssueReturnPayload) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to update Issue Return"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't update the Issue Return."));
   return res.json().catch(() => ({}));
 };
 
 export const deleteIssueReturn = async (id: number | string) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to delete Issue Return"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't delete the Issue Return."));
   return res.json().catch(() => ({}));
 };
 
 export const submitIssueReturn = async (id: number | string) => {
   const res = await fetchWithAuth(`${BASE}/${id}/submit`, { method: "PUT" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to submit Issue Return"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't submit the Issue Return."));
   return res.json().catch(() => ({}));
 };
 
 export const approveIssueReturn = async (id: number | string) => {
   const res = await fetchWithAuth(`${BASE}/${id}/approve`, { method: "PUT" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to approve Issue Return"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't approve the Issue Return."));
   return res.json().catch(() => ({}));
 };
 
 export const rejectIssueReturn = async (id: number | string) => {
   const res = await fetchWithAuth(`${BASE}/${id}/reject`, { method: "PUT" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to reject Issue Return"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't reject the Issue Return."));
   return res.json().catch(() => ({}));
 };
 

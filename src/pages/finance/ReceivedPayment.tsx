@@ -757,7 +757,7 @@ export default function ReceivedPaymentPage() {
       if (res.summary) setSummary(res.summary);
       setPayments(res.data.map(mapReceivedPaymentRow));
     } catch {
-      toast.error("Failed to load received payments");
+      toast.error("Couldn't load the received payments.");
     } finally {
       setApiLoading(false);
     }
@@ -870,31 +870,31 @@ export default function ReceivedPaymentPage() {
 
   const handleSubmit = async () => {
     if (!form.companyId) {
-      toast.error("Company is required");
+      toast.warning("Company is required");
       return;
     }
     if (!form.projectId) {
-      toast.error("Project is required");
+      toast.warning("Project is required");
       return;
     }
     if (!form.finYear) {
-      toast.error("Financial year is required");
+      toast.warning("Financial year is required");
       return;
     }
     if (!date) {
-      toast.error("Date of receipt is required");
+      toast.warning("Date of receipt is required");
       return;
     }
     if (!form.customerName.trim()) {
-      toast.error("Customer name is required");
+      toast.warning("Customer name is required");
       return;
     }
     if (form.mode !== "Cash" && !form.depositBankId) {
-      toast.error("Deposit bank is required");
+      toast.warning("Deposit bank is required");
       return;
     }
     if (!form.amount || Number(form.amount) <= 0) {
-      toast.error("Valid amount is required");
+      toast.warning("Valid amount is required");
       return;
     }
 
@@ -981,7 +981,7 @@ export default function ReceivedPaymentPage() {
       await loadPayments(currentPage);
     } catch {
       toast.error(
-        editingId ? "Failed to update payment" : "Failed to save payment",
+        editingId ? "Couldn't update the payment." : "Couldn't save the payment.",
       );
     } finally {
       setActionLoading(false);
@@ -995,7 +995,7 @@ export default function ReceivedPaymentPage() {
       toast.success("Payment deleted");
       await loadPayments(currentPage);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to delete payment");
+      toast.error(err?.message || "Couldn't delete the payment.");
     }
   };
 

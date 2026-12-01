@@ -345,7 +345,7 @@ const CrmNoc: React.FC = () => {
 
   const closeRequest = () => { setRequestOpen(false); setForm({ ...EMPTY_FORM }); };
   const handleRequest = async () => {
-    if (!form.BookingId) return void toast.error("Select a booking.");
+    if (!form.BookingId) return void toast.warning("Select a booking.");
     setSaving(true);
     try {
       // Requested today, unless a date was given.

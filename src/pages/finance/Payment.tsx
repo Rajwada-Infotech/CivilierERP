@@ -400,7 +400,7 @@ const Payment: React.FC = () => {
         if (row) openViewRec(dbToRecord(row));
         else toast.error(`Payment #${id} not found`);
       })
-      .catch(() => toast.error("Failed to load the linked payment"));
+      .catch(() => toast.error("Couldn't load the linked payment."));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams.get("view")]);
 
@@ -1855,15 +1855,15 @@ const Payment: React.FC = () => {
 
   const validate = (): boolean => {
     if (!form.paymentName.trim()) {
-      toast.error("Payment purpose is required.");
+      toast.warning("Payment purpose is required.");
       return false;
     }
     if (!form.mode) {
-      toast.error("Please select a payment mode.");
+      toast.warning("Please select a payment mode.");
       return false;
     }
     if (!form.date) {
-      toast.error("Payment date is required.");
+      toast.warning("Payment date is required.");
       return false;
     }
 
@@ -1875,7 +1875,7 @@ const Payment: React.FC = () => {
 
     if (isChequeMode) {
       if (!form.bankId) {
-        toast.error("Please select a bank account.");
+        toast.warning("Please select a bank account.");
         return false;
       }
       if (!form.chequeLotId) {
@@ -1883,7 +1883,7 @@ const Payment: React.FC = () => {
         return false;
       }
       if (!form.chequeNo) {
-        toast.error("Please select a cheque number from the lot.");
+        toast.warning("Please select a cheque number from the lot.");
         return false;
       }
       if (form.mode === "Post-Dated Cheque" && !form.chequeDate) {
@@ -1906,14 +1906,14 @@ const Payment: React.FC = () => {
       if (form.mode === "Cheque" && form.chequeDate) {
         const todayStr = new Date().toISOString().slice(0, 10);
         if (form.chequeDate > todayStr) {
-          toast.error("Cheque date cannot be in the future — use Post-Dated Cheque for a future date.");
+          toast.warning("Cheque date cannot be in the future — use Post-Dated Cheque for a future date.");
           return false;
         }
       }
     }
 
     if (form.mode === "Cash" && !form.amount) {
-      toast.error("Amount is required for Cash payment.");
+      toast.warning("Amount is required for Cash payment.");
       return false;
     }
 
@@ -1952,33 +1952,33 @@ const Payment: React.FC = () => {
     }
 
     if (form.mode === "Bank Charges" && !form.bankId) {
-      toast.error("Select the bank account that charged it.");
+      toast.warning("Select the bank account that charged it.");
       return false;
     }
 
     if (isDigitalMode) {
       if (!form.bankId) {
-        toast.error("Please select a bank account.");
+        toast.warning("Please select a bank account.");
         return false;
       }
       if (form.mode === "NEFT" && !form.neftNumber.trim()) {
-        toast.error("NEFT UTR number is required.");
+        toast.warning("NEFT UTR number is required.");
         return false;
       }
       if (form.mode === "UPI" && !form.upiTransactionId.trim()) {
-        toast.error("UPI Transaction ID is required.");
+        toast.warning("UPI Transaction ID is required.");
         return false;
       }
       if (form.mode === "RTGS" && !form.rtgsReference.trim()) {
-        toast.error("RTGS reference is required.");
+        toast.warning("RTGS reference is required.");
         return false;
       }
       if (form.mode === "IMPS" && !form.impsReference.trim()) {
-        toast.error("IMPS reference is required.");
+        toast.warning("IMPS reference is required.");
         return false;
       }
       if (form.mode === "Card" && !form.cardReference.trim()) {
-        toast.error("Card transaction/approval ID is required.");
+        toast.warning("Card transaction/approval ID is required.");
         return false;
       }
     }

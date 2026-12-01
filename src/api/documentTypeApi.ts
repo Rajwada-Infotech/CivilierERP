@@ -73,28 +73,28 @@ export interface DocTypePayload {
 
 export const getDocumentTypes = async (): Promise<DocTypeRecord[]> => {
   const res = await fetchWithAuth(BASE_URL);
-  if (!res.ok) throw new Error("Failed to fetch document types");
+  if (!res.ok) throw new Error("Couldn't load the document types.");
   return res.json().catch(() => []);
 };
 
 /** Entry_Type master — provides EntryType label + Eprefix */
 export const getEntryTypes = async (): Promise<EntryTypeOption[]> => {
   const res = await fetchWithAuth(`${BASE_URL}/entrytypes`);
-  if (!res.ok) throw new Error("Failed to fetch entry types");
+  if (!res.ok) throw new Error("Couldn't load the entry types.");
   return res.json().catch(() => []);
 };
 
 /** Companies dropdown (enterprise where business_type = 'C') */
 export const getCompanies = async (): Promise<CompanyOption[]> => {
   const res = await fetchWithAuth(`${BASE_URL}/companies`);
-  if (!res.ok) throw new Error("Failed to fetch companies");
+  if (!res.ok) throw new Error("Couldn't load the companies.");
   return res.json().catch(() => []);
 };
 
 /** Projects dropdown (enterprise where business_type = 'P') */
 export const getProjects = async (): Promise<ProjectOption[]> => {
   const res = await fetchWithAuth(`${BASE_URL}/projects`);
-  if (!res.ok) throw new Error("Failed to fetch projects");
+  if (!res.ok) throw new Error("Couldn't load the projects.");
   return res.json().catch(() => []);
 };
 
@@ -109,7 +109,7 @@ export const createDocumentType = async (
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as any).error || "Failed to create document type");
+    throw new Error((err as any).error || "Couldn't create the document type.");
   }
   return res.json().catch(() => ({}));
 };
@@ -124,7 +124,7 @@ export const updateDocumentType = async (
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as any).error || "Failed to update document type");
+    throw new Error((err as any).error || "Couldn't update the document type.");
   }
   return res.json().catch(() => ({}));
 };
@@ -133,6 +133,6 @@ export const deleteDocumentType = async (
   id: number,
 ): Promise<{ message: string }> => {
   const res = await fetchWithAuth(`${BASE_URL}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error("Failed to deactivate document type");
+  if (!res.ok) throw new Error("Couldn't deactivate the document type.");
   return res.json().catch(() => ({}));
 };

@@ -334,7 +334,7 @@ export function useVehicleInOut() {
       toast.success(`Vehicle In/Out ${res.docNo} created`);
     },
     onError: (err: any) =>
-      toast.error(err.message || "Failed to create record"),
+      toast.error(err.message || "Couldn't create the record."),
   });
 
   const updateMut = useMutation({
@@ -354,7 +354,7 @@ export function useVehicleInOut() {
       setWeightByItem({});
       toast.success("Record updated");
     },
-    onError: (err: any) => toast.error(err.message || "Failed to update"),
+    onError: (err: any) => toast.error(err.message || "Couldn't update."),
   });
 
   const deleteMut = useMutation({
@@ -364,7 +364,7 @@ export function useVehicleInOut() {
       setPage(1);
       toast.success("Record deleted");
     },
-    onError: (err: any) => toast.error(err.message || "Failed to delete"),
+    onError: (err: any) => toast.error(err.message || "Couldn't delete."),
   });
 
   const debitNoteMut = useMutation({
@@ -382,7 +382,7 @@ export function useVehicleInOut() {
       setDebitNoteQty("");
       setDebitNoteReason("");
     },
-    onError: (err: any) => toast.error(err.message || "Failed to raise debit note"),
+    onError: (err: any) => toast.error(err.message || "Couldn't raise the debit note."),
   });
 
   // Received-qty entries as a payload array — only lines with a positive
@@ -497,7 +497,7 @@ export function useVehicleInOut() {
       try {
         full = await vehApi.getVehicleInOut(rec.VehicleInOutID);
       } catch {
-        toast.error("Failed to load record details");
+        toast.error("Couldn't load the record details.");
       }
     }
     setReceivedQtyByItem(
@@ -602,7 +602,7 @@ export function useVehicleInOut() {
       await vehApi.deleteVehicleAttachment(attachmentId);
     } catch (err: any) {
       pf({ attachments: prev });
-      toast.error(err.message || "Failed to remove attachment");
+      toast.error(err.message || "Couldn't remove the attachment.");
     }
   };
 
@@ -668,7 +668,7 @@ export function useVehicleInOut() {
       pf({ attachments: [...form.attachments, ...result.attachments] });
       toast.success("Photo captured");
     } catch (err: any) {
-      toast.error(err.message || "Failed to save captured photo");
+      toast.error(err.message || "Couldn't save the captured photo.");
     } finally {
       setUploading(false);
     }
@@ -732,7 +732,7 @@ export function useVehicleInOut() {
       if (!rows.length) { toast.error("CSV is empty"); return; }
       toast.success(`${rows.length} rows read — full import coming soon`);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to parse CSV");
+      toast.error(err?.message || "Couldn't parse the CSV.");
     } finally {
       setImporting(false);
     }

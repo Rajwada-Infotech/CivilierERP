@@ -35,7 +35,7 @@ export function Empty({ text }: { text: string }) {
 export function ErrorText({ error }: { error: unknown }) {
   return (
     <View style={{ borderWidth: 1, borderColor: S.red, backgroundColor: S.redWash, paddingHorizontal: 12, paddingVertical: 9, marginVertical: 8 }}>
-      <Text style={{ color: S.red, fontSize: 13, fontFamily: fonts.body.medium }}>{(error as Error)?.message || "Something went wrong."}</Text>
+      <Text style={{ color: S.red, fontSize: 13, fontFamily: fonts.body.medium }}>{(error as Error)?.message || "Couldn't finish this. Please try again."}</Text>
     </View>
   );
 }

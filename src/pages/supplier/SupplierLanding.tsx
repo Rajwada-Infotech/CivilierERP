@@ -527,7 +527,7 @@ function OrdersSection({ orders, loading, initialOrderId }: {
       qc.invalidateQueries({ queryKey: ["supplier-order-detail", vars.id] });
       setMarkSuppliedOrderId(null);
     },
-    onError: (err: any) => toast.error(err.message ?? "Failed to update"),
+    onError: (err: any) => toast.error(err.message ?? "Couldn't update."),
   });
 
   const chatOrder = orders.find((o) => o.PurchaseOrderID === chatOrderId) ?? null;
@@ -991,7 +991,7 @@ function PriceCatalogSection({ catalog, loading }: {
       qc.invalidateQueries({ queryKey: ["supplier-catalog"] });
       setEditingId(null);
     },
-    onError: (err: any) => toast.error(err.message ?? "Failed to save"),
+    onError: (err: any) => toast.error(err.message ?? "Couldn't save."),
   });
 
   const priced = catalog.filter((c) => c.Rate !== null).length;
@@ -1010,7 +1010,7 @@ function PriceCatalogSection({ catalog, loading }: {
   const saveRate = (item: spApi.SupplierCatalogItem) => {
     const raw = edits[item.ItemId];
     const rate = parseFloat(raw ?? "");
-    if (isNaN(rate) || rate < 0) { toast.error("Enter a valid rate"); return; }
+    if (isNaN(rate) || rate < 0) { toast.warning("Enter a valid rate"); return; }
     mutation.mutate([{ ItemId: item.ItemId, ItemName: item.ItemName, UOMCode: item.UOMCode ?? "", Rate: rate }]);
   };
 

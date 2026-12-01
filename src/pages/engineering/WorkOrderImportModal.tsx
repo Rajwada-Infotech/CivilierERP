@@ -101,7 +101,7 @@ function ImportDialog({ finYears, onClose, onImported }: { finYears: FinYears; o
       }
       return { ref: plan.ref, ok: true, docNo };
     } catch (e: any) {
-      return { ref: plan.ref, ok: false, message: e?.message ?? "Failed to create" };
+      return { ref: plan.ref, ok: false, message: e?.message ?? "Couldn't create." };
     }
   };
 

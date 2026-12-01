@@ -130,7 +130,7 @@ export default function PostApprovalRightsScreen() {
         setDirty(false);
       }
     } catch (e: any) {
-      Alert.alert("Could not save", e.message || "Something went wrong.");
+      Alert.alert("Could not save", e.message || "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

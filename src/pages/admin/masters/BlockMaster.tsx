@@ -53,7 +53,7 @@ const SpecPanel: React.FC<{ blocks: RecordWithId[]; canEdit: boolean }> = ({ blo
     queryFn: async () => {
       if (!blockId) return { unitTypes: [], specs: [] };
       const res = await fetchWithAuth(`/api/block-master/${blockId}/unit-type-specs`);
-      if (!res.ok) throw new Error("Failed to fetch specs");
+      if (!res.ok) throw new Error("Couldn't load the specs.");
       return res.json().catch(() => ({ unitTypes: [], specs: [] }));
     },
     enabled: !!blockId,
@@ -101,7 +101,7 @@ const SpecPanel: React.FC<{ blocks: RecordWithId[]; canEdit: boolean }> = ({ blo
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to save specs");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't save the specs.");
     },
     onSuccess: () => {
       toast.success("Specs saved!");
@@ -152,7 +152,7 @@ const SpecPanel: React.FC<{ blocks: RecordWithId[]; canEdit: boolean }> = ({ blo
           {isFetching && <span className="text-xs text-muted-foreground">Loading…</span>}
         </label>
 
-        {blockId && isError && <p className="text-xs text-destructive">{(error as Error)?.message || "Failed to fetch specs"}</p>}
+        {blockId && isError && <p className="text-xs text-destructive">{(error as Error)?.message || "Couldn't load the specs."}</p>}
         {blockId && !isFetching && !isError && (
           rows.length === 0 ? (
             <p className="text-sm text-muted-foreground py-4 text-center">No unit types found for this block. Configure unit types in Auto Project Setup first.</p>
@@ -210,7 +210,7 @@ const DROPDOWN_API = "/api/business/dropdown";
 
 async function fetchBlocks(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch blocks");
+  if (!res.ok) throw new Error("Couldn't load the blocks.");
   return res.json().catch(() => []);
 }
 
@@ -354,7 +354,7 @@ const BlockMaster: React.FC = () => {
     queryKey: ["block-master-payment-plans"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/crm/payment-plans");
-      if (!res.ok) throw new Error("Failed to fetch payment plans");
+      if (!res.ok) throw new Error("Couldn't load the payment plans.");
       return res.json().catch(() => ([]));
     },
     staleTime: 5 * 60 * 1000,
@@ -370,7 +370,7 @@ const BlockMaster: React.FC = () => {
     queryKey: ["business-dropdown"],
     queryFn: async () => {
       const res = await fetchWithAuth(DROPDOWN_API);
-      if (!res.ok) throw new Error("Failed to fetch company/project dropdown");
+      if (!res.ok) throw new Error("Couldn't load the company/project dropdown.");
       return res.json().catch(() => ({ companies: [], projects: [] }));
     },
     staleTime: 5 * 60 * 1000,
@@ -429,7 +429,7 @@ const BlockMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok)
-        throw new Error((await res.json().catch(() => ({}))).error || "Failed to add block");
+        throw new Error((await res.json().catch(() => ({}))).error || "Couldn't add the block.");
       toast.success("Block added!");
     }
     if (event.action === "update") {
@@ -439,7 +439,7 @@ const BlockMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok)
-        throw new Error((await res.json().catch(() => ({}))).error || "Failed to update block");
+        throw new Error((await res.json().catch(() => ({}))).error || "Couldn't update the block.");
       toast.success("Block updated!");
     }
     if (event.action === "delete") {
@@ -447,7 +447,7 @@ const BlockMaster: React.FC = () => {
         method: "DELETE",
       });
       if (!res.ok)
-        throw new Error((await res.json().catch(() => ({}))).error || "Failed to delete block");
+        throw new Error((await res.json().catch(() => ({}))).error || "Couldn't delete the block.");
       toast.success("Block deleted!");
     }
     await queryClient.invalidateQueries({ queryKey: ["block-master"] });
@@ -486,7 +486,7 @@ const BlockMaster: React.FC = () => {
           <p className="text-sm text-muted-foreground">Loading blocks…</p>
         ) : error ? (
           <div className="px-4 py-2.5 text-xs text-destructive bg-card" style={{ border: "1px solid hsl(var(--destructive))" }}>
-            {(error as Error)?.message || "Failed to load blocks."}
+            {(error as Error)?.message || "Couldn't load the blocks."}
           </div>
         ) : (
         <>

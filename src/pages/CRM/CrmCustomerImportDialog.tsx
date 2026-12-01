@@ -806,7 +806,7 @@ export function CrmCustomerImportDialog({
 
   const runPreview = async () => {
     if (!isNameMapped) {
-      toast.error("Customer Name (or First Name) is mandatory and must be mapped.");
+      toast.warning("Customer Name (or First Name) is mandatory and must be mapped.");
       return;
     }
 

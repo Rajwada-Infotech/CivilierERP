@@ -119,7 +119,7 @@ const HolidayMaster: React.FC = () => {
         {isLoading ? (
           <HrSkeleton />
         ) : error ? (
-          <HrError text="Failed to load holidays." />
+          <HrError text="Couldn't load the holidays." />
         ) : (
         <MasterPage
           title="Holiday"

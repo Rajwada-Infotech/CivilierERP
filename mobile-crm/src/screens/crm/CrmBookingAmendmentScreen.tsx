@@ -103,7 +103,7 @@ export default function CrmBookingAmendmentScreen() {
       setReviewNotes("");
       void amdQ.refetch();
     } catch (e: any) {
-      toast.error(e?.message || "Failed to process review");
+      toast.error(e?.message || "Couldn't process the review.");
     } finally {
       setBusy(false);
     }

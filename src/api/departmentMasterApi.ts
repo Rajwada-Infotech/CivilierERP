@@ -8,6 +8,6 @@ export interface DepartmentOption {
 
 export const getDepartmentOptions = async (): Promise<DepartmentOption[]> => {
   const res = await fetchWithAuth("/api/department-master");
-  if (!res.ok) throw new Error("Failed to fetch departments");
+  if (!res.ok) throw new Error("Couldn't load the departments.");
   return res.json().catch(() => ([]));
 };

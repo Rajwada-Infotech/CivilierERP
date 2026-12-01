@@ -21,7 +21,7 @@ const NUM = "font-heading tabular-nums";
 async function fetchChargeTypes(): Promise<any[]> {
   const res = await fetchWithAuth(API);
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(body?.error || "Failed to load extra charge types");
+  if (!res.ok) throw new Error(body?.error || "Couldn't load the extra charge types.");
   return Array.isArray(body) ? body : [];
 }
 
@@ -107,7 +107,7 @@ const ExtraChargeMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to add charge type");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't add the charge type.");
       toast.success("Extra charge type added!");
     }
     if (event.action === "update") {
@@ -116,12 +116,12 @@ const ExtraChargeMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to update charge type");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't update the charge type.");
       toast.success("Extra charge type updated!");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to delete charge type");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't delete the charge type.");
       toast.success("Extra charge type deleted!");
     }
     await queryClient.invalidateQueries({ queryKey: ["extra-charge-master"] });
@@ -160,7 +160,7 @@ const ExtraChargeMaster: React.FC = () => {
           <p className="text-sm text-muted-foreground">Loading extra charge types…</p>
         ) : error ? (
           <div className="px-4 py-2.5 text-xs text-destructive bg-card" style={{ border: "1px solid hsl(var(--destructive))" }}>
-            {(error as Error)?.message || "Failed to load extra charge types."}
+            {(error as Error)?.message || "Couldn't load the extra charge types."}
           </div>
         ) : (
           <MasterPage

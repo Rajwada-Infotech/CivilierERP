@@ -341,7 +341,7 @@ const ActivityMaster: React.FC = () => {
       setPickedCheckpointIds([]);
       setCheckpointSearch("");
     } catch (err: any) {
-      toast.error("Failed to tag checkpoint(s): " + err.message);
+      toast.error("Couldn't tag the checkpoint(s)." + err.message);
     }
   };
 
@@ -351,7 +351,7 @@ const ActivityMaster: React.FC = () => {
       await detachCheckpointFromActivity(viewRecord.id, linkId);
       await queryClient.invalidateQueries({ queryKey: ["activityCheckpointTemplate", viewRecord.id] });
     } catch (err: any) {
-      toast.error("Failed to remove checkpoint: " + err.message);
+      toast.error("Couldn't remove the checkpoint." + err.message);
     }
   };
 
@@ -371,7 +371,7 @@ const ActivityMaster: React.FC = () => {
       setPickedItemIds([]);
       setItemSearch("");
     } catch (err: any) {
-      toast.error("Failed to link item(s): " + err.message);
+      toast.error("Couldn't link the item(s)." + err.message);
     }
   };
 
@@ -383,7 +383,7 @@ const ActivityMaster: React.FC = () => {
         queryKey: ["activityItems", viewRecord.id],
       });
     } catch (err: any) {
-      toast.error("Failed to unlink item: " + err.message);
+      toast.error("Couldn't unlink the item." + err.message);
     }
   };
 

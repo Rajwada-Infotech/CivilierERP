@@ -43,7 +43,7 @@ export default function ApprovalSetupScreen() {
       await toggleWorkflow(wf.id);
       queryClient.invalidateQueries({ queryKey: ["approval-workflows"] });
     } catch (e: any) {
-      Alert.alert("Could not switch it", e.message || "Something went wrong.");
+      Alert.alert("Could not switch it", e.message || "Please try again in a moment.");
     }
   };
   const confirmDelete = (wf: ApprovalWorkflow) =>
@@ -57,7 +57,7 @@ export default function ApprovalSetupScreen() {
             await deleteWorkflow(wf.id);
             queryClient.invalidateQueries({ queryKey: ["approval-workflows"] });
           } catch (e: any) {
-            Alert.alert("Could not delete", e.message || "Something went wrong.");
+            Alert.alert("Could not delete", e.message || "Please try again in a moment.");
           }
         },
       },

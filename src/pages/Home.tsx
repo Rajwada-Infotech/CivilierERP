@@ -1050,7 +1050,7 @@ export default function HomePage() {
     queryKey: ["home-project-list"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/project-master");
-      if (!res.ok) throw new Error("Failed to fetch project list");
+      if (!res.ok) throw new Error("Couldn't load the project list.");
       return res.json().catch(() => []);
     },
     staleTime: 5 * 60 * 1000,
@@ -1092,7 +1092,7 @@ export default function HomePage() {
     queryKey: ["home-civilworkdpr"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/civilworkdpr-dashboard");
-      if (!res.ok) throw new Error("Failed to fetch Civil Work DPR stats");
+      if (!res.ok) throw new Error("Couldn't load the Civil Work DPR stats.");
       return res.json().catch(() => ({}));
     },
     enabled: access.civilworkdpr,

@@ -53,7 +53,7 @@ interface Task {
 // it fetches its own board feed and refetches whenever a task is plugged in.
 async function fetchFollowUpBoard(): Promise<Task[]> {
   const res = await fetchWithAuth(`${API}/followup-board`);
-  if (!res.ok) throw new Error("Failed to fetch tasks");
+  if (!res.ok) throw new Error("Couldn't load the tasks.");
   return res.json().catch(() => []);
 }
 
@@ -343,7 +343,7 @@ const FollowUp: React.FC = () => {
   const handleCreateSubtask = async () => {
     if (!subtaskParent) return;
     if (!subtaskForm.subject.trim()) {
-      toast.error("Subject is required");
+      toast.warning("Subject is required");
       return;
     }
     setSavingSubtask(true);
@@ -361,14 +361,14 @@ const FollowUp: React.FC = () => {
           ParentTaskId: subtaskParent.Id,
         }),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to create subtask");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't create the subtask.");
       toast.success("Subtask created");
       // Auto-expand the parent row so the new subtask is visible right away.
       setExpandedIds((prev) => new Set(prev).add(subtaskParent.Id));
       setSubtaskParent(null);
       await queryClient.invalidateQueries({ queryKey: ["followup-board"] });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create subtask");
+      toast.error(err instanceof Error ? err.message : "Couldn't create the subtask.");
     } finally {
       setSavingSubtask(false);
     }
@@ -486,7 +486,7 @@ const FollowUp: React.FC = () => {
       body: JSON.stringify({ Status: status, CancelReasonId: cancelReasonId }),
     });
     if (!res.ok) {
-      toast.error((await res.json().catch(() => ({}))).error || "Failed to update status");
+      toast.error((await res.json().catch(() => ({}))).error || "Couldn't update the status.");
       return;
     }
     toast.success(status === "Cancel" ? "Task cancelled" : `Task marked ${status}`);
@@ -504,7 +504,7 @@ const FollowUp: React.FC = () => {
       body: JSON.stringify({ Priority: priority }),
     });
     if (!res.ok) {
-      toast.error((await res.json().catch(() => ({}))).error || "Failed to update priority");
+      toast.error((await res.json().catch(() => ({}))).error || "Couldn't update the priority.");
       return;
     }
     toast.success(`Priority set to ${priority}`);
@@ -519,7 +519,7 @@ const FollowUp: React.FC = () => {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      toast.error(data.error || "Failed to update progress");
+      toast.error(data.error || "Couldn't update the progress.");
       // Board still holds the stale value client-side — refetch so the bar
       // snaps back to what's actually saved instead of the rejected drag.
       await queryClient.invalidateQueries({ queryKey: ["followup-board"] });

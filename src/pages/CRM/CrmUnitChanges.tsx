@@ -40,7 +40,7 @@ const received = (r: any) => Number(r.ClearedAtRequest || 0) + Number(r.Availabl
 async function putJson(url: string, body: any) {
   const res = await fetchWithAuth(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
   const d = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(d.error || "Request failed");
+  if (!res.ok) throw new Error(d.error || "The server didn't accept this request. Please try again.");
   return d;
 }
 

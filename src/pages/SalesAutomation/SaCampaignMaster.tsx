@@ -21,7 +21,7 @@ const API = "/api/sa/campaigns";
 
 async function fetchCampaigns(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch campaigns");
+  if (!res.ok) throw new Error("Couldn't load the campaigns.");
   return res.json().catch(() => ({}));
 }
 
@@ -170,7 +170,7 @@ const SaCampaignMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to add campaign");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the campaign.");
       toast.success("Campaign added!");
     }
     if (event.action === "update") {
@@ -179,12 +179,12 @@ const SaCampaignMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to update campaign");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the campaign.");
       toast.success("Campaign updated!");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to delete campaign");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the campaign.");
       toast.success("Campaign deleted!");
     }
     await queryClient.invalidateQueries({ queryKey: ["sa-campaigns"] });

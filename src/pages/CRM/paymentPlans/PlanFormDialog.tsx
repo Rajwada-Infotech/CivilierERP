@@ -87,11 +87,11 @@ export const PlanFormDialog: React.FC<{
   }, [milestoneMaster, items]);
 
   const save = async () => {
-    if (!planName.trim()) { toast.error("Plan name is required"); return; }
-    if (bookingAmount === "" || isNaN(parseFloat(bookingAmount)) || parseFloat(bookingAmount) < 0) { toast.error("Enter a valid booking amount for this plan"); return; }
-    if (items.length < 2) { toast.error("Add at least one milestone after Booking"); return; }
+    if (!planName.trim()) { toast.warning("Plan name is required"); return; }
+    if (bookingAmount === "" || isNaN(parseFloat(bookingAmount)) || parseFloat(bookingAmount) < 0) { toast.warning("Enter a valid booking amount for this plan"); return; }
+    if (items.length < 2) { toast.warning("Add at least one milestone after Booking"); return; }
     if (!balanced) { toast.error(`Milestones after Booking must total 100% (now ${totalPct}%)`); return; }
-    if (items.slice(1).some((it) => !it.MilestoneMasterId)) { toast.error("Pick a milestone for every row"); return; }
+    if (items.slice(1).some((it) => !it.MilestoneMasterId)) { toast.warning("Pick a milestone for every row"); return; }
     const seen = new Set<string>();
     for (const it of items) {
       if (!it.MilestoneMasterId) continue;

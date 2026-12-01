@@ -147,7 +147,7 @@ export function VoidInvoiceDialog({
   async function handleVoid() {
     const trimmed = reason.trim();
     if (!trimmed) {
-      toast.error("A reason is required to void an invoice");
+      toast.warning("A reason is required to void an invoice");
       return;
     }
     setBusy(true);

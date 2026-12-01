@@ -27,7 +27,7 @@ const STATUS_TONE: Record<string, "done" | "waiting" | "stopped" | "draft"> = { 
 async function fetchSlots(): Promise<any[]> {
   const res = await fetchWithAuth(API);
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(body?.error || "Failed to load parking slots");
+  if (!res.ok) throw new Error(body?.error || "Couldn't load parking slots.");
   return Array.isArray(body) ? body : [];
 }
 
@@ -163,7 +163,7 @@ const ParkingSlotMaster: React.FC = () => {
     queryKey: ["parking-slot-master-blocks"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/unit-master/blocks");
-      if (!res.ok) throw new Error("Failed to fetch blocks");
+      if (!res.ok) throw new Error("Couldn't load the blocks.");
       return res.json().catch(() => ({}));
     },
     staleTime: 5 * 60 * 1000,
@@ -179,7 +179,7 @@ const ParkingSlotMaster: React.FC = () => {
     queryKey: ["business-dropdown"],
     queryFn: async () => {
       const res = await fetchWithAuth(DROPDOWN_API);
-      if (!res.ok) throw new Error("Failed to fetch company/project dropdown");
+      if (!res.ok) throw new Error("Couldn't load the company/project dropdown.");
       return res.json().catch(() => ({ companies: [], projects: [] }));
     },
     staleTime: 5 * 60 * 1000,
@@ -240,7 +240,7 @@ const ParkingSlotMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to add parking slot");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't add parking slot.");
       toast.success("Parking slot added!");
     }
     if (event.action === "update") {
@@ -249,12 +249,12 @@ const ParkingSlotMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to update parking slot");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't update parking slot.");
       toast.success("Parking slot updated!");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to delete parking slot");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't delete parking slot.");
       toast.success("Parking slot deleted!");
     }
     await queryClient.invalidateQueries({ queryKey: ["parking-slot-master"] });
@@ -293,7 +293,7 @@ const ParkingSlotMaster: React.FC = () => {
           <p className="text-sm text-muted-foreground">Loading parking slots…</p>
         ) : error ? (
           <div className="px-4 py-2.5 text-xs text-destructive bg-card" style={{ border: "1px solid hsl(var(--destructive))" }}>
-            {(error as Error)?.message || "Failed to load parking slots."}
+            {(error as Error)?.message || "Couldn't load parking slots."}
           </div>
         ) : (
           <MasterPage

@@ -100,11 +100,11 @@ export function VillaTypesDialog({
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["villa-types"] });
 
   const save = async () => {
-    if (!projectId) { toast.error("Choose a project"); return; }
+    if (!projectId) { toast.warning("Choose a project"); return; }
     if (!String(draft.Code || "").trim() || !String(draft.Name || "").trim()) {
       toast.error("Code and name are both required"); return;
     }
-    if (!(Number(draft.BuiltUpAreaSqFt) > 0)) { toast.error("Built-up area is required"); return; }
+    if (!(Number(draft.BuiltUpAreaSqFt) > 0)) { toast.warning("Built-up area is required"); return; }
     setSaving(true);
     try {
       const editing = draft.Id != null;

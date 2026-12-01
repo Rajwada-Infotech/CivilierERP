@@ -135,7 +135,7 @@ const JoiningRow: React.FC<{
       toast.success("Joining confirmed");
       onSaved();
     },
-    onError: (err: any) => toast.error(err?.message || "Failed to confirm joining"),
+    onError: (err: any) => toast.error(err?.message || "Couldn't confirm joining."),
   });
 
   return (
@@ -197,7 +197,7 @@ const LetterBodyTab: React.FC<{ canEdit: boolean }> = ({ canEdit }) => {
       toast.success("Letter body saved");
       await queryClient.invalidateQueries({ queryKey: ["offer-letter-template"] });
     },
-    onError: (err: any) => toast.error(err?.message || "Failed to save letter body"),
+    onError: (err: any) => toast.error(err?.message || "Couldn't save the letter body."),
   });
 
   if (isLoading) return <div className="mt-4"><HrSkeleton /></div>;
@@ -354,8 +354,8 @@ const OfferLetterJoining: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.candidateId) return toast.error("Please select a candidate");
-    if (!form.documentDate) return toast.error("Please select a document date");
+    if (!form.candidateId) return toast.warning("Please select a candidate");
+    if (!form.documentDate) return toast.warning("Please select a document date");
 
     const payload = {
       CandidateId: Number(form.candidateId),
@@ -405,7 +405,7 @@ const OfferLetterJoining: React.FC = () => {
         {isLoading ? (
           <HrSkeleton rows={2} />
         ) : error ? (
-          <HrError text="Failed to load offer letters." />
+          <HrError text="Couldn't load the offer letters." />
         ) : (
         <>
         <div className="mb-5">

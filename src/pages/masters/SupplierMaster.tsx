@@ -668,7 +668,7 @@ const SupplierMaster: React.FC = () => {
     if (!file) return;
 
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      toast.error("Please select a .csv file.");
+      toast.warning("Please select a .csv file.");
       return;
     }
 
@@ -1762,7 +1762,7 @@ const SupplierMaster: React.FC = () => {
               getRowId={(row) => String(row.LHeadId)}
               emptyMessage={
                 isError
-                  ? "Failed to load vendors."
+                  ? "Couldn't load the vendors."
                   : suppliers.length === 0
                     ? "No vendors yet."
                     : "No results match your search."

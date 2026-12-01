@@ -583,7 +583,7 @@ export default function CompanyMaster() {
     queryKey: ["company-master"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/company-master");
-      if (!res.ok) throw new Error("Failed to load");
+      if (!res.ok) throw new Error("Couldn't load.");
       return res.json().catch(() => ({}));
     },
     staleTime: 5 * 60 * 1000,
@@ -594,7 +594,7 @@ export default function CompanyMaster() {
     queryKey: ["enterprises-options"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/enterprises");
-      if (!res.ok) throw new Error("Failed to load enterprises");
+      if (!res.ok) throw new Error("Couldn't load the enterprises.");
       const data = await res.json().catch(() => ({}));
       return Array.isArray(data) ? data.filter((e: any) => !e.discontinue) : [];
     },

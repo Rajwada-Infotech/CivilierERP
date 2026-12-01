@@ -100,7 +100,7 @@ const emptyForm: FormState = {
 
 async function fetchAll(): Promise<PageDef[]> {
   const res = await fetchWithAuth("/api/page-definitions/all");
-  if (!res.ok) throw new Error("Failed to fetch page definitions");
+  if (!res.ok) throw new Error("Couldn't load the page definitions.");
   const json = await res.json().catch(() => ({}));
   return json.data ?? [];
 }
@@ -321,11 +321,11 @@ export default function PageDefinitionsAdmin() {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.key.trim() || !form.label.trim() || !form.group.trim()) {
-      toast.error("Page key, label and group are required");
+      toast.warning("Page key, label and group are required");
       return;
     }
     if (form.actions.length === 0) {
-      toast.error("At least one action must be selected");
+      toast.warning("At least one action must be selected");
       return;
     }
     saveMut.mutate();

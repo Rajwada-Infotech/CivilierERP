@@ -43,7 +43,7 @@ export const getMaintenanceDirectory = (search?: string): Promise<MaintenanceDir
 
 export const getMaintenanceCustomer = async (bookingId: string | number): Promise<MaintenanceDirectoryRow> => {
   const res = await fetchWithAuth(`${BASE}/customers/${bookingId}`);
-  if (!res.ok) throw await readError(res, "Failed to load customer");
+  if (!res.ok) throw await readError(res, "Couldn't load the customer.");
   return res.json();
 };
 
@@ -59,7 +59,7 @@ export const addMaintenanceCharge = async (bookingId: string | number, chargeHea
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chargeHeadId }),
   });
-  if (!res.ok) throw await readError(res, "Failed to add charge");
+  if (!res.ok) throw await readError(res, "Couldn't add the charge.");
   return res.json().catch(() => ({}));
 };
 
@@ -67,7 +67,7 @@ export const removeMaintenanceCharge = async (bookingId: string | number, charge
   const res = await fetchWithAuth(`${BASE}/customers/${bookingId}/charges/${chargeId}`, {
     method: "DELETE",
   });
-  if (!res.ok) throw await readError(res, "Failed to remove charge");
+  if (!res.ok) throw await readError(res, "Couldn't remove the charge.");
   return res.json().catch(() => ({}));
 };
 
@@ -129,15 +129,15 @@ async function kcJson<T>(res: Response, what: string): Promise<T> {
 }
 
 export const getKeyCustodianUnits = async (): Promise<KeyCustodianUnitRow[]> =>
-  kcJson<KeyCustodianUnitRow[]>(await fetchWithAuth(`${KC}/units`), "Failed to load units");
+  kcJson<KeyCustodianUnitRow[]>(await fetchWithAuth(`${KC}/units`), "Couldn't load the units.");
 
 export const getKeyCustodianUnit = async (unitId: number): Promise<KeyCustodianUnitDetail> =>
-  kcJson<KeyCustodianUnitDetail>(await fetchWithAuth(`${KC}/units/${unitId}`), "Failed to load the unit");
+  kcJson<KeyCustodianUnitDetail>(await fetchWithAuth(`${KC}/units/${unitId}`), "Couldn't load the unit.");
 
 export const saveKeyCustodian = async (unitId: number, record: KeyCustodianRecord): Promise<void> => {
   await kcJson(await fetchWithAuth(`${KC}/units/${unitId}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(record),
-  }), "Failed to save");
+  }), "Couldn't save.");
 };

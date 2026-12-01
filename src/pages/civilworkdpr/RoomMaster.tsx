@@ -141,7 +141,7 @@ function BlueprintUploadField({
           const file = e.target.files?.[0];
           if (!file) return;
           if (!BLUEPRINT_MIME_TYPES.has(file.type)) {
-            toast.error("Blueprint must be a PDF, JPG, or PNG file");
+            toast.warning("Blueprint must be a PDF, JPG, or PNG file");
             e.target.value = "";
             return;
           }
@@ -164,7 +164,7 @@ function BlueprintUploadField({
 // ── API helpers ────────────────────────────────────────────────────────────────
 async function fetchRooms(): Promise<any[]> {
   const res = await fetchWithAuth(`${API}?activeOnly=1`);
-  if (!res.ok) throw new Error("Failed to fetch rooms");
+  if (!res.ok) throw new Error("Couldn't load the rooms.");
   return res.json().catch(() => []);
 }
 
@@ -172,7 +172,7 @@ async function fetchProjectOptions(): Promise<
   { value: string; label: string }[]
 > {
   const res = await fetchWithAuth(`${API}/projects`);
-  if (!res.ok) throw new Error("Failed to fetch projects");
+  if (!res.ok) throw new Error("Couldn't load the projects.");
   const data: { Id: number; Name: string }[] = await res.json().catch(() => []);
   return data.map((p) => ({ value: String(p.Id), label: p.Name }));
 }
@@ -243,11 +243,11 @@ function UnitRoomConfigCard({ unitId }: { unitId: string }) {
     try {
       const res = await fetchWithAuth(`${API}/generate/${unitId}`, { method: "POST" });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Failed to create rooms");
+      if (!res.ok) throw new Error(body.error || "Couldn't create the rooms.");
       toast.success(body.message || "Rooms created");
       await invalidateRoomData(qc);
     } catch (e: any) {
-      toast.error(e.message ?? "Failed to create rooms");
+      toast.error(e.message ?? "Couldn't create the rooms.");
     } finally {
       setGenerating(false);
     }
@@ -342,7 +342,7 @@ function BulkGenerateRoomsPanel({ units }: { units: UnitOption[] }) {
     queryKey: ["room-master-projects"],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/projects`);
-      if (!res.ok) throw new Error("Failed to fetch projects");
+      if (!res.ok) throw new Error("Couldn't load the projects.");
       return res.json().catch(() => []);
     },
     staleTime: 10 * 60 * 1000,
@@ -370,12 +370,12 @@ function BulkGenerateRoomsPanel({ units }: { units: UnitOption[] }) {
         body: JSON.stringify({ ProjectId: parseInt(projectId, 10), BlockId: blockId ? parseInt(blockId, 10) : null }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Failed to generate rooms");
+      if (!res.ok) throw new Error(body.error || "Couldn't generate the rooms.");
       if (body.failed?.length) toast.warning(body.message);
       else toast.success(body.message || "Rooms generated");
       await invalidateRoomData(qc);
     } catch (e: any) {
-      toast.error(e.message ?? "Failed to generate rooms");
+      toast.error(e.message ?? "Couldn't generate the rooms.");
     } finally {
       setRunning(false);
     }
@@ -691,7 +691,7 @@ const RoomMaster: React.FC = () => {
     queryKey: ["room-master-units"],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/units`);
-      if (!res.ok) throw new Error("Failed to fetch units");
+      if (!res.ok) throw new Error("Couldn't load the units.");
       return res.json().catch(() => []);
     },
     staleTime: 5 * 60 * 1000,
@@ -731,7 +731,7 @@ const RoomMaster: React.FC = () => {
     queryKey: ["room-master-projects"],
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/projects`);
-      if (!res.ok) throw new Error("Failed to fetch projects");
+      if (!res.ok) throw new Error("Couldn't load the projects.");
       return res.json().catch(() => []);
     },
     staleTime: 10 * 60 * 1000,
@@ -966,7 +966,7 @@ const RoomMaster: React.FC = () => {
       // path tried to read it again and always got {}, so body.id was always
       // undefined and the blueprint upload received "undefined" as roomId.
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error((body as any).error || "Failed to add room");
+      if (!res.ok) throw new Error((body as any).error || "Couldn't add the room.");
       const newId = (body as any).id;
       if (!newId) throw new Error("Server did not return the new room ID");
       toast.success("Room added!");
@@ -988,7 +988,7 @@ const RoomMaster: React.FC = () => {
         body: JSON.stringify(payload),
       });
       if (!res.ok)
-        throw new Error((await res.json()).error || "Failed to update room");
+        throw new Error((await res.json()).error || "Couldn't update the room.");
       toast.success("Room updated!");
       try {
         await uploadBlueprintIfStaged(event.id, event.record);
@@ -1001,7 +1001,7 @@ const RoomMaster: React.FC = () => {
         method: "DELETE",
       });
       if (!res.ok)
-        throw new Error((await res.json()).error || "Failed to delete room");
+        throw new Error((await res.json()).error || "Couldn't delete the room.");
       toast.success("Room deleted!");
     }
     await invalidateRoomData(queryClient);
@@ -1385,13 +1385,13 @@ const RoomMaster: React.FC = () => {
                     body: JSON.stringify({ level: deletingLevel.level, position: deletingLevel.position }),
                   });
                   const body = await res.json().catch(() => ({}));
-                  if (!res.ok) throw new Error(body.error || "Failed to delete rooms");
+                  if (!res.ok) throw new Error(body.error || "Couldn't delete the rooms.");
                   if (body.count === 0 && body.skipped > 0) toast.warning(body.message);
                   else toast.success(body.message || "Rooms deleted");
                   await invalidateRoomData(queryClient);
                   setDeletingLevel(null);
                 } catch (e: any) {
-                  toast.error(e.message || "Failed to delete rooms");
+                  toast.error(e.message || "Couldn't delete the rooms.");
                 } finally {
                   setDeletingLevelInFlight(false);
                 }

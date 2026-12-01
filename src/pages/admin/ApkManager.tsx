@@ -161,7 +161,7 @@ function EditDialog({ release, onClose }: { release: AppRelease; onClose: () => 
       qc.invalidateQueries({ queryKey: ["app-releases"] });
       onClose();
     },
-    onError: (e: any) => toast.error(e?.message || "Failed to update."),
+    onError: (e: any) => toast.error(e?.message || "Couldn't update."),
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

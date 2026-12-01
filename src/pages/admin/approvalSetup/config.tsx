@@ -475,7 +475,7 @@ export const APPROVAL_API = "/api/approval-workflows";
 
 export async function fetchWorkflows(): Promise<ApprovalWorkflow[]> {
   const res = await fetchWithAuth(APPROVAL_API);
-  if (!res.ok) throw new Error("Failed to fetch workflows");
+  if (!res.ok) throw new Error("Couldn't load the workflows.");
   return res.json().catch(() => ({}));
 }
 

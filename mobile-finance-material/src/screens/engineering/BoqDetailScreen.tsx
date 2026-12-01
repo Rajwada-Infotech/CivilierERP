@@ -66,7 +66,7 @@ export default function BoqDetailScreen() {
     try {
       await shareBoqPdf(b);
     } catch (e: any) {
-      Alert.alert("Could not make the PDF", e?.message || "Something went wrong.");
+      Alert.alert("Could not make the PDF", e?.message || "Please try again in a moment.");
     } finally {
       setPrinting(false);
     }

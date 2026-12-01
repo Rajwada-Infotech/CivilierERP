@@ -43,7 +43,7 @@ const SalaryCalculation: React.FC = () => {
       const res = await getEmployeeSalaryBreakup(Number(employeeId), asOfDate);
       setResult(res);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to calculate salary");
+      setErrorMsg(err instanceof Error ? err.message : "Couldn't calculate the salary.");
     } finally {
       setLoading(false);
     }

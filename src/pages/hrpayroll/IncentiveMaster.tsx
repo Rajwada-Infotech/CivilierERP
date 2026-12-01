@@ -138,7 +138,7 @@ const IncentiveMaster: React.FC = () => {
         {isLoading ? (
           <HrSkeleton />
         ) : error ? (
-          <HrError text="Failed to load incentives." />
+          <HrError text="Couldn't load the incentives." />
         ) : (
         <MasterPage
           title="Incentive"

@@ -10,6 +10,7 @@ import { useLocation, useSearchParams } from "react-router-dom";
 import { type WorkOrderMRPrefill, type BoqMRPrefill } from "@/api/workOrderApi";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { showProblems } from "@/components/ui/sonner";
 import { ItemPicker } from "../ItemPicker";
 import { Save, Eye, Trash2, Edit3, FilePenLine } from "lucide-react";
 import { useAmendMode } from "@/components/amendment/useAmendMode";
@@ -412,7 +413,7 @@ export function useMaterialRequest() {
       }, 1500);
     },
     onError: (err: any) =>
-      toast.error(err.message || "Failed to create request"),
+      toast.error(err.message || "Couldn't create the request."),
   });
 
   const updateMutation = useMutation({
@@ -431,7 +432,7 @@ export function useMaterialRequest() {
       }, 1500);
     },
     onError: (err: any) =>
-      toast.error(err.message || "Failed to update request"),
+      toast.error(err.message || "Couldn't update the request."),
   });
 
   const deleteMutation = useMutation({
@@ -441,7 +442,7 @@ export function useMaterialRequest() {
       invalidate();
     },
     onError: (err: any) =>
-      toast.error(err.message || "Failed to delete request"),
+      toast.error(err.message || "Couldn't delete the request."),
   });
 
   // Approved requests aren't edited: Amend opens the form and saving raises an amendment for approval instead.
@@ -583,7 +584,14 @@ export function useMaterialRequest() {
 
   const onSave = async () => {
     if (!canSave) {
-      if (!headerIsValid) toast.error("Fill all required header fields");
+      if (!headerIsValid)
+        showProblems([
+          !header.companyId && "Select the company.",
+          !header.projectId && "Select the project.",
+          !header.finYearId && "Select the financial year.",
+          !header.requestDate && "Pick the request date.",
+          !header.reason.trim() && "Enter the reason for this request.",
+        ].filter(Boolean) as string[], "material request");
       else toast.error("Each item needs item, UOM, and a valid quantity");
       return;
     }
@@ -872,7 +880,7 @@ export function useMaterialRequest() {
       if (!plan.length) { toast.error("No rows with data in the CSV"); return; }
       setImportPlan({ fileName: file.name, plan });
     } catch (err: any) {
-      toast.error(err?.message || "Failed to parse CSV");
+      toast.error(err?.message || "Couldn't parse the CSV.");
     } finally {
       setImporting(false);
     }

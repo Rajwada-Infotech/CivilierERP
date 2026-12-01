@@ -367,7 +367,7 @@ export default function BOQ() {
           .map((a) => ({ id: String(a.id), name: a.activity_name ?? "" })),
       );
     } catch (err) {
-      toast.error("Failed to load dropdown data");
+      toast.error("Couldn't load the dropdown data.");
     }
   }, []);
 

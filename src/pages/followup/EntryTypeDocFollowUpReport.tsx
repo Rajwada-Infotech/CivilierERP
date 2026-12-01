@@ -120,12 +120,12 @@ const EMPTY_FILTERS: Filters = {
 
 async function fetchDropdowns(): Promise<{ companies: Company[]; projects: Project[] }> {
   const res = await fetchWithAuth("/api/business/dropdown");
-  if (!res.ok) throw new Error("Failed to fetch company/project list");
+  if (!res.ok) throw new Error("Couldn't load the company/project list.");
   return res.json().catch(() => ({ companies: [], projects: [] }));
 }
 async function fetchUsers(): Promise<FilterUser[]> {
   const res = await fetchWithAuth("/api/task-master/assignable-users");
-  if (!res.ok) throw new Error("Failed to fetch users");
+  if (!res.ok) throw new Error("Couldn't load the users.");
   return res.json().catch(() => []);
 }
 async function fetchEntryTypes(): Promise<EntryType[]> {
@@ -152,7 +152,7 @@ async function fetchReport(filters: Filters): Promise<ReportRow[]> {
 
   const res = await fetchWithAuth(`${REPORT_API}?${params.toString()}`);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Failed to fetch report data");
+  if (!res.ok) throw new Error(data.error || "Couldn't load the report data.");
   return Array.isArray(data) ? data : [];
 }
 
@@ -318,7 +318,7 @@ const EntryTypeDocFollowUpReport: React.FC = () => {
       body: JSON.stringify({ Status: status, CancelReasonId: cancelReasonId }),
     });
     if (!res.ok) {
-      toast.error((await res.json().catch(() => ({}))).error || "Failed to update status");
+      toast.error((await res.json().catch(() => ({}))).error || "Couldn't update the status.");
       return;
     }
     toast.success(status === "Cancel" ? "Task cancelled" : `Task marked ${status}`);
@@ -559,7 +559,7 @@ const EntryTypeDocFollowUpReport: React.FC = () => {
                   </tr>
                 ))}
                 {!detailGroup?.rows.length && (
-                  <tr><td colSpan={8} className="py-6 text-center text-muted-foreground">No records.</td></tr>
+                  <tr><td colSpan={8} className="py-6 text-center text-muted-foreground">Nothing to follow up for the chosen filters.</td></tr>
                 )}
               </tbody>
             </table>

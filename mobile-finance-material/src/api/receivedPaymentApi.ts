@@ -109,7 +109,7 @@ export interface PaginatedReceivedPayments {
 
 export async function getReceivedPayments(page = 1, limit = 20): Promise<PaginatedReceivedPayments> {
   const res = await fetchWithAuth(`${BASE}?page=${page}&limit=${limit}`);
-  if (!res.ok) throw new Error("Failed to fetch received payments");
+  if (!res.ok) throw new Error("Couldn't load the received payments.");
   return res.json().catch(() => ({}));
 }
 
@@ -141,7 +141,7 @@ export async function addReceivedPayment(payload: ReceivedPaymentFormPayload): P
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error("Failed to create received payment");
+  if (!res.ok) throw new Error("Couldn't create the received payment.");
   return res.json().catch(() => ({}));
 }
 
@@ -151,23 +151,23 @@ export async function updateReceivedPayment(id: string, payload: ReceivedPayment
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error("Failed to update received payment");
+  if (!res.ok) throw new Error("Couldn't update the received payment.");
   return res.json().catch(() => ({}));
 }
 
 export async function deleteReceivedPayment(id: string): Promise<void> {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error("Failed to delete received payment");
+  if (!res.ok) throw new Error("Couldn't delete the received payment.");
 }
 
 export async function approveReceivedPayment(id: string): Promise<void> {
   const res = await fetchWithAuth(`${BASE}/${id}/approve`, { method: "PUT" });
-  if (!res.ok) throw new Error("Failed to approve received payment");
+  if (!res.ok) throw new Error("Couldn't approve the received payment.");
 }
 
 export async function rejectReceivedPayment(id: string): Promise<void> {
   const res = await fetchWithAuth(`${BASE}/${id}/reject`, { method: "PUT" });
-  if (!res.ok) throw new Error("Failed to reject received payment");
+  if (!res.ok) throw new Error("Couldn't reject the received payment.");
 }
 
 // ─── Option fetchers (Company/Project/Customer/Bank/FinYear/DocType) ───────

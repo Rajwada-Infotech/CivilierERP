@@ -222,8 +222,8 @@ function NewRefundDialog({ onClose, onDone, bookingId, targetBookingId }: { onCl
   };
 
   const submit = async () => {
-    if (!picked) return void toast.error("Pick a held credit or overpayment.");
-    if (amt <= 0) return void toast.error("Enter the amount.");
+    if (!picked) return void toast.warning("Pick a held credit or overpayment.");
+    if (amt <= 0) return void toast.warning("Enter the amount.");
     if (amt > remaining + 0.005) return void toast.error(`At most ${fmt(remaining)} is available from this source.`);
     setSaving(true);
     try {

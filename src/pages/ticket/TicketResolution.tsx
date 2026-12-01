@@ -341,7 +341,7 @@ export default function TicketResolution() {
         method: "PUT",
         body: JSON.stringify({ resolution_note: note }),
       });
-      if (!res.ok) throw new Error("Failed to resolve");
+      if (!res.ok) throw new Error("Couldn't resolve.");
     },
     onSuccess: () => {
       toast.success("Ticket marked as resolved");
@@ -349,7 +349,7 @@ export default function TicketResolution() {
       invalidateTicketQueries(queryClient);
       queryClient.invalidateQueries({ queryKey: ["admin-resolution-tickets"] });
     },
-    onError: () => toast.error("Failed to resolve ticket"),
+    onError: () => toast.error("Couldn't resolve the ticket."),
   });
 
   // ── Derived ───────────────────────────────────────────────────────────────

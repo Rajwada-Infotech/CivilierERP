@@ -62,7 +62,7 @@ export default function DebitNoteListScreen() {
             await deleteDebitNote(note.id);
             queryClient.invalidateQueries({ queryKey: ["debit-notes-mobile"], exact: false });
           } catch (err: any) {
-            Alert.alert("Could not delete", err.message ?? "Something went wrong.");
+            Alert.alert("Could not delete", err.message ?? "Please try again in a moment.");
           }
         },
       },

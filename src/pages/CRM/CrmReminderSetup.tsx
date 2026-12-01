@@ -53,7 +53,7 @@ const getJson = async (url: string) => {
 const send = async (url: string, method: string, body?: unknown) => {
   const r = await fetchWithAuth(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`);
+  if (!r.ok) throw new Error(d.error || `The server couldn't complete this (code ${r.status}). Please try again.`);
   return d;
 };
 const fmtDay = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");

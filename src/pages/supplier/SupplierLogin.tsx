@@ -170,7 +170,7 @@ export default function SupplierLogin() {
         setIsLoading(false);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Something went wrong");
+      toast.error(err instanceof Error ? err.message : "Couldn't finish this. Please try again.");
       setError("Unable to connect. Please check your connection.");
       setIsLoading(false);
     }

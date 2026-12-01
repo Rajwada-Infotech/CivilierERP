@@ -2,6 +2,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { Plus, Save, Building2, FolderPlus, Calculator, IndianRupee, FileText, Calendar, Hash, User, Layers, X, Check, Package, Hammer, Receipt, AlertCircle, PenSquare, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
+import { showProblems } from "@/components/ui/sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { saveFullWorkOrder, confirmWorkOrder, fetchCompanies, fetchProjects, fetchContractors, fetchSuppliers, fetchActivityGroups, fetchActivities, fetchItems, getWorkOrder } from "@/api/workOrderApi";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
@@ -249,8 +250,8 @@ export const WorkOrderEditPanel: React.FC<{
 
         setGroups(reconstructed.length > 0 ? reconstructed : [EMPTY_GROUP()]);
       } catch (err) {
-        console.error("Failed to load edit data:", err);
-        setError("Failed to load work order for editing.");
+        console.error("Couldn't load the edit data.", err);
+        setError("Couldn't load the work order for editing.");
       } finally {
         setLoading(false);
         setLoadingDropdowns(false);
@@ -304,6 +305,11 @@ export const WorkOrderEditPanel: React.FC<{
     if (!form.docDate) e.docDate = true;
     if (!form.contractorId) e.contractorId = true;
     setErrors(e);
+    const say: Record<string, string> = {
+      companyId: "Select the company.", projectId: "Select the project.",
+      docDate: "Pick the work order date.", contractorId: "Select the contractor.",
+    };
+    showProblems(Object.keys(e).map((k) => say[k]), "work order");
     return Object.keys(e).length === 0;
   };
 
@@ -321,10 +327,7 @@ export const WorkOrderEditPanel: React.FC<{
   };
 
   const handleSave = async () => {
-    if (!validate()) {
-      toast.error("Please fill in all required fields.");
-      return;
-    }
+    if (!validate()) return;
     setSaving(true);
     try {
       const activities = groups.flatMap((g) =>
@@ -397,7 +400,7 @@ export const WorkOrderEditPanel: React.FC<{
       }, 1500);
     } catch (err: unknown) {
       const msg: string = err instanceof Error ? err.message : String(err);
-      toast.error(msg || "Failed to update work order.");
+      toast.error(msg || "Couldn't update the work order.");
     } finally {
       setSaving(false);
     }

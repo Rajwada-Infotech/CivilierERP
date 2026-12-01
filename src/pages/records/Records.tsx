@@ -471,7 +471,7 @@ function FileRow({
                     toast.success("File deleted");
                     onChanged?.();
                   } catch (e: any) {
-                    toast.error(e.message || "Failed to delete file");
+                    toast.error(e.message || "Couldn't delete the file.");
                   }
                 }
               : undefined
@@ -502,7 +502,7 @@ function AddFilesButton({
       toast.success(`${files.length} file${files.length !== 1 ? "s" : ""} added`);
       onUploaded?.();
     } catch (e: any) {
-      toast.error(e.message || "Failed to upload files");
+      toast.error(e.message || "Couldn't upload the files.");
     } finally {
       setUploading(false);
     }
@@ -557,7 +557,7 @@ function VaultUnlockPanel({
 
   const handleReset = async () => {
     if (!accountPassword || !newPassword) {
-      toast.error("Fill in both fields");
+      toast.warning("Fill in both fields");
       return;
     }
     setBusy(true);
@@ -567,7 +567,7 @@ function VaultUnlockPanel({
       if (token) onUnlocked(token);
       setForgotOpen(false);
     } catch (e: any) {
-      toast.error(e.message || "Failed to reset password");
+      toast.error(e.message || "Couldn't reset the password.");
     } finally {
       setBusy(false);
     }
@@ -653,7 +653,7 @@ function VaultSetPasswordDialog({
       onSaved(token ?? null);
       onClose();
     } catch (e: any) {
-      toast.error(e.message || "Failed to update password");
+      toast.error(e.message || "Couldn't update the password.");
     } finally {
       setSaving(false);
     }
@@ -825,7 +825,7 @@ function RecordsFolderBrowser({
       setSelectedIds(new Set());
       handleChanged();
     } catch (e: any) {
-      toast.error(e.message || "Failed to delete files");
+      toast.error(e.message || "Couldn't delete the files.");
     } finally {
       setBulkDeleting(false);
     }
@@ -1012,11 +1012,11 @@ function NewFolderDialog({
   const handleCreate = async () => {
     const name = folderName.trim();
     if (!name) {
-      toast.error("Give the folder a name — e.g. \"XYZ Vault\"");
+      toast.warning("Give the folder a name — e.g. \"XYZ Vault\"");
       return;
     }
     if (files.length === 0) {
-      toast.error("Pick at least one file to create the folder with");
+      toast.warning("Pick at least one file to create the folder with");
       return;
     }
     setSaving(true);
@@ -1027,7 +1027,7 @@ function NewFolderDialog({
       resetForm();
       onClose();
     } catch (e: any) {
-      toast.error(e.message || "Failed to create folder");
+      toast.error(e.message || "Couldn't create the folder.");
     } finally {
       setSaving(false);
     }

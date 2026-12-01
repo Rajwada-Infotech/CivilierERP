@@ -51,7 +51,7 @@ const InterviewResultSelect: React.FC<{ candidateId: number; value: string }> = 
       toast.success("Interview result updated");
       await queryClient.invalidateQueries({ queryKey: ["candidate-master"] });
     },
-    onError: (err: any) => toast.error(err?.message || "Failed to update interview result"),
+    onError: (err: any) => toast.error(err?.message || "Couldn't update the interview result."),
   });
 
   const color = INTERVIEW_RESULT_META[value]?.color || TONE.graphite;
@@ -209,7 +209,7 @@ const ResumeField: React.FC<{
       window.open(url, "_blank", "noreferrer");
       if (url.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(url), 30000);
     } catch {
-      toast.error("Failed to open resume");
+      toast.error("Couldn't open the resume.");
     } finally {
       setOpening(false);
     }
@@ -253,7 +253,7 @@ const ResumeField: React.FC<{
           const file = e.target.files?.[0];
           if (!file) return;
           if (file.size > 5 * 1024 * 1024) {
-            toast.error("Resume must be under 5 MB");
+            toast.warning("Resume must be under 5 MB");
             return;
           }
           const stored = await compressFileForStorage(file);
@@ -397,7 +397,7 @@ const CandidateMaster: React.FC = () => {
         {isLoading ? (
           <HrSkeleton />
         ) : error ? (
-          <HrError text="Failed to load candidates." />
+          <HrError text="Couldn't load the candidates." />
         ) : (
         <MasterPage
           title="Candidate"

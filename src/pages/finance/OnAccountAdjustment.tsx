@@ -137,7 +137,7 @@ function AdjustDialog({
     setLoading(true);
     getInvoicesForParty(entry.PartyId)
       .then(setInvoices)
-      .catch(() => toast.error("Failed to load invoices"))
+      .catch(() => toast.error("Couldn't load the invoices."))
       .finally(() => setLoading(false));
   }, [entry.PartyId]);
 

@@ -87,7 +87,7 @@ export function isBounced(e: BrsEntry): boolean {
 
 export async function getBRSFilters(): Promise<BrsFilters> {
   const res = await fetchWithAuth(`${BASE}/filters`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to load BRS filters"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the BRS filters."));
   return res.json().catch(() => ({ companies: [], banks: [] }));
 }
 
@@ -110,18 +110,18 @@ export async function getBRS(params: {
   qs.set("limit", String(params.limit ?? 25));
 
   const res = await fetchWithAuth(`${BASE}?${qs.toString()}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to load BRS data"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the BRS data."));
   return res.json();
 }
 
 export async function markClear(sourceType: BrsSourceType, sourceId: number): Promise<void> {
   const res = await fetchWithAuth(`${BASE}/${sourceType}/${sourceId}/clear`, { method: "PUT" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to mark as clear"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't mark the as clear."));
 }
 
 export async function markUnclear(sourceType: BrsSourceType, sourceId: number): Promise<void> {
   const res = await fetchWithAuth(`${BASE}/${sourceType}/${sourceId}/unclear`, { method: "PUT" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to mark as unclear"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't mark the as unclear."));
 }
 
 export async function markBounced(
@@ -134,5 +134,5 @@ export async function markBounced(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to record bounce"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't record the bounce."));
 }

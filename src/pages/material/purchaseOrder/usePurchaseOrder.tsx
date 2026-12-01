@@ -11,6 +11,7 @@ import { printPurchaseOrder, downloadPurchaseOrderPdf } from "@/utils/purchaseOr
 import { printStatusLabel } from "@/utils/printStatus";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { showProblems } from "@/components/ui/sonner";
 import { ApprovalActions } from "@/components/ApprovalActions";
 import { ItemPicker } from "../ItemPicker";
 import { useFinYear } from "@/contexts/FinYearContext";
@@ -1750,12 +1751,16 @@ export function usePurchaseOrder() {
       e.lineItems = true;
     setErrors(e);
     if (Object.keys(e).length > 0) {
-      toast.error("Please fill in all required fields.");
+      const say: Record<string, string> = {
+        poNumber: "Enter the PO number.", poDate: "Pick the PO date.", supplierId: "Select the supplier.",
+        companyId: "Select the company.", projectId: "Select the project.", lineItems: "Add at least one item line.",
+      };
+      showProblems(Object.keys(e).map((k) => say[k]), "Purchase Order");
       return false;
     }
     if (supplierDeviations.length && !supplierChangeReason.trim()) {
       setErrors({ supplierChangeReason: true });
-      toast.error("Give a reason for choosing a supplier other than the L1.");
+      toast.warning("Give a reason for choosing a supplier other than the L1.");
       return false;
     }
 
@@ -1934,7 +1939,7 @@ export function usePurchaseOrder() {
   const submitAmendment = async () => {
     if (!editingId) return;
     if (!amendReason.trim()) {
-      toast.error("Give a reason for the amendment.");
+      toast.warning("Give a reason for the amendment.");
       return;
     }
     setAmendSubmitting(true);
@@ -2377,7 +2382,7 @@ export function usePurchaseOrder() {
       }
       toast.success(`${rows.length} rows read — full import coming soon`);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to parse CSV");
+      toast.error(err?.message || "Couldn't parse the CSV.");
     } finally {
       setImporting(false);
     }

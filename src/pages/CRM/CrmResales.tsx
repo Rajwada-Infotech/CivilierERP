@@ -320,9 +320,9 @@ const CrmResales: React.FC = () => {
   };
 
   const save = async () => {
-    if (!form.FromBookingId) return toast.error("Choose the property that is changing hands");
-    if (choosesPlots && !form.PlotIds.length) return toast.error("Choose the plots being sold");
-    if (form.Kind === "Resale" && !form.ToCustomerId) return toast.error("Choose the new buyer");
+    if (!form.FromBookingId) return toast.warning("Choose the property that is changing hands");
+    if (choosesPlots && !form.PlotIds.length) return toast.warning("Choose the plots being sold");
+    if (form.Kind === "Resale" && !form.ToCustomerId) return toast.warning("Choose the new buyer");
     if (form.Kind === "Resale" && holding && String(form.ToCustomerId) === String(holding.CustomerId)) {
       return toast.error("The seller and the buyer can't be the same customer");
     }

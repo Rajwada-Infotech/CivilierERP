@@ -206,13 +206,13 @@ export default function TicketDashboard() {
         method: "PUT",
         body: JSON.stringify({ resolution_note: "Resolved from dashboard" }),
       });
-      if (!res.ok) throw new Error("Failed to resolve ticket");
+      if (!res.ok) throw new Error("Couldn't resolve the ticket.");
     },
     onSuccess: () => {
       toast.success("Ticket resolved");
       invalidateTicketQueries(queryClient);
     },
-    onError: () => toast.error("Failed to resolve ticket"),
+    onError: () => toast.error("Couldn't resolve the ticket."),
   });
 
   // ── Derived stats ────────────────────────────────────────────────────────

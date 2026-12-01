@@ -63,7 +63,7 @@ export default function MaterialRequestListScreen() {
             await deleteMaterialRequest(mr.MRId);
             queryClient.invalidateQueries({ queryKey: ["material-requests-mobile"], exact: false });
           } catch (err: any) {
-            Alert.alert("Could not delete", err.message ?? "Something went wrong.");
+            Alert.alert("Could not delete", err.message ?? "Please try again in a moment.");
           }
         },
       },

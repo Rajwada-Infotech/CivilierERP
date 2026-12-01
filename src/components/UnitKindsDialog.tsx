@@ -31,7 +31,7 @@ export function UnitKindsDialog({ open, onOpenChange, canCreate, canEdit }: {
     queryKey: ["unit-kinds", "manage"],
     queryFn: async () => {
       const r = await fetchWithAuth(`${API}/manage`);
-      if (!r.ok) throw new Error("Failed to load unit kinds");
+      if (!r.ok) throw new Error("Couldn't load the unit kinds.");
       return r.json();
     },
     enabled: open,

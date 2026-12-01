@@ -778,7 +778,7 @@ function TicketDetailView({
       onTicketUpdated();
       invalidateTicketQueries(queryClient);
     } catch {
-      toast.error("Failed to send reply");
+      toast.error("Couldn't send the reply.");
       setCommentText(text);
     } finally {
       setIsSending(false);
@@ -801,7 +801,7 @@ function TicketDetailView({
       onTicketUpdated();
       invalidateTicketQueries(queryClient);
     },
-    onError: () => toast.error("Failed to resolve ticket"),
+    onError: () => toast.error("Couldn't resolve the ticket."),
   });
 
   const reopenMutation = useMutation({
@@ -819,7 +819,7 @@ function TicketDetailView({
       onTicketUpdated();
       invalidateTicketQueries(queryClient);
     },
-    onError: () => toast.error("Failed to reopen ticket"),
+    onError: () => toast.error("Couldn't reopen the ticket."),
   });
 
   const closeMutation = useMutation({
@@ -837,7 +837,7 @@ function TicketDetailView({
       onTicketUpdated();
       invalidateTicketQueries(queryClient);
     },
-    onError: () => toast.error("Failed to close ticket"),
+    onError: () => toast.error("Couldn't close the ticket."),
   });
 
   const submitReview = async () => {
@@ -866,7 +866,7 @@ function TicketDetailView({
       onTicketUpdated();
       invalidateTicketQueries(queryClient);
     } catch {
-      toast.error("Failed to submit review");
+      toast.error("Couldn't submit the review.");
     } finally {
       setReviewSubmitting(false);
     }

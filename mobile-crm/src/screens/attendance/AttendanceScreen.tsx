@@ -334,7 +334,7 @@ function TodayTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
       invalidate();
       fireBurst(`${absentTarget.Name} marked absent`);
     } catch (err) {
-      toast.error((err as Error).message || "Failed to mark absent.");
+      toast.error((err as Error).message || "Couldn't mark the absent.");
     } finally {
       setSubmitting(false);
     }
@@ -632,7 +632,7 @@ function PersonnelFormSheet({
       }
       onSaved();
     } catch (err) {
-      toast.error((err as Error).message || "Failed to save personnel.");
+      toast.error((err as Error).message || "Couldn't save the personnel.");
     } finally {
       setSaving(false);
     }
@@ -776,7 +776,7 @@ function HistoryTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
       toast.success("Attendance verified.");
       invalidate();
     } catch (err) {
-      toast.error((err as Error).message || "Failed to verify.");
+      toast.error((err as Error).message || "Couldn't verify.");
     }
   };
 
@@ -790,7 +790,7 @@ function HistoryTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
       setRejectTarget(null);
       invalidate();
     } catch (err) {
-      toast.error((err as Error).message || "Failed to reject.");
+      toast.error((err as Error).message || "Couldn't reject.");
     } finally {
       setSubmitting(false);
     }
@@ -806,7 +806,7 @@ function HistoryTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
       setCancelTarget(null);
       invalidate();
     } catch (err) {
-      toast.error((err as Error).message || "Failed to cancel.");
+      toast.error((err as Error).message || "Couldn't cancel.");
     } finally {
       setSubmitting(false);
     }
@@ -1042,7 +1042,7 @@ function ShiftFormSheet({ shift, onClose, onSaved }: { shift: SecurityShift | nu
       }
       onSaved();
     } catch (err) {
-      toast.error((err as Error).message || "Failed to save shift.");
+      toast.error((err as Error).message || "Couldn't save the shift.");
     } finally {
       setSaving(false);
     }

@@ -297,7 +297,7 @@ const SalaryStructure: React.FC = () => {
   const runPreview = async () => {
     const ctcNum = Number(testCtc);
     if (!Number.isFinite(ctcNum) || ctcNum <= 0) {
-      toast.error("Enter a valid Test CTC");
+      toast.warning("Enter a valid Test CTC");
       return;
     }
     setPreviewLoading(true);
@@ -368,7 +368,7 @@ const SalaryStructure: React.FC = () => {
       await refresh();
     } catch (err) {
       const e = err as Error & { errors?: ValidationError[] };
-      toast.error(e.message || "Failed to activate");
+      toast.error(e.message || "Couldn't activate.");
       if (e.errors?.length) {
         e.errors.forEach((er) => toast.error(er.message));
       }
@@ -381,7 +381,7 @@ const SalaryStructure: React.FC = () => {
       toast.success("Salary structure deactivated");
       await refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to deactivate");
+      toast.error(err instanceof Error ? err.message : "Couldn't deactivate.");
     }
   };
 
@@ -395,7 +395,7 @@ const SalaryStructure: React.FC = () => {
       setCopyName("");
       await refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to copy");
+      toast.error(err instanceof Error ? err.message : "Couldn't copy.");
     }
   };
 
@@ -407,7 +407,7 @@ const SalaryStructure: React.FC = () => {
       setVersionSource(null);
       await refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create the new version");
+      toast.error(err instanceof Error ? err.message : "Couldn't create the new version.");
     }
   };
 
@@ -461,7 +461,7 @@ const SalaryStructure: React.FC = () => {
         {isLoading ? (
           <HrSkeleton rows={2} />
         ) : error ? (
-          <HrError text="Failed to load salary structures." />
+          <HrError text="Couldn't load the salary structures." />
         ) : (
         <div className="grid grid-cols-1 xl:grid-cols-[22rem_minmax(0,1fr)] gap-5 items-start">
           {/* ═════════ Library ═════════ */}

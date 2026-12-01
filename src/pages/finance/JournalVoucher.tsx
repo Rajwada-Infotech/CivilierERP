@@ -170,7 +170,7 @@ export default function JournalVoucher() {
       const data = await getJournalVouchers();
       setVouchers(data);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to load journal vouchers");
+      toast.error(err?.message || "Couldn't load the journal vouchers.");
     } finally {
       setLoading(false);
     }
@@ -348,7 +348,7 @@ export default function JournalVoucher() {
       setDeleteId(null);
       load();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to delete Journal Voucher");
+      toast.error(err?.message || "Couldn't delete the Journal Voucher.");
     } finally {
       setDeleting(false);
     }
@@ -364,7 +364,7 @@ export default function JournalVoucher() {
   });
 
   const submit = async () => {
-    if (!companyId) { toast.error("Select the Company this voucher belongs to."); return; }
+    if (!companyId) { toast.warning("Select the Company this voucher belongs to."); return; }
     if (!totals.balanced) { toast.error("Debit and Credit totals must match before saving."); return; }
     if (lines.some((l) => !l.LHeadId)) { toast.error("Every line requires an account head."); return; }
     const modeProblem = settlementError(settlement);

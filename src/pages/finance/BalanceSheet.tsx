@@ -620,7 +620,7 @@ export default function BalanceSheet() {
     fetchWithAuth(`/api/financial-statements/balance-sheet?${qs.toString()}`)
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((d) => setData(d))
-      .catch((e) => setError(e.message || "Failed to load"))
+      .catch((e) => setError(e.message || "Couldn't load."))
       .finally(() => setLoading(false));
   }, [asOf, companyId, projectId]);
 

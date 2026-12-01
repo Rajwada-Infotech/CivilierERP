@@ -226,9 +226,9 @@ export function VillaRoomPlanEditor({
         categoryId: Number(l.categoryId),
         quantity: Number(l.quantity),
       }));
-    if (!rooms.length) { toast.error("Add at least one room"); return; }
+    if (!rooms.length) { toast.warning("Add at least one room"); return; }
     if (rooms.some((r) => !(r.quantity >= 1 && r.quantity <= 20))) {
-      toast.error("Quantity must be 1–20");
+      toast.warning("Quantity must be 1–20");
       return;
     }
     setSaving(true);
