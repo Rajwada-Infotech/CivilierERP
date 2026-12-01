@@ -1,6 +1,7 @@
 // Everything the Item Master page holds: the item list, masters (groups, UOMs, HSN, suppliers, GL heads,
 // cost centres), the form, save / delete, short-code fixes and CSV import.
-import React, { useState, useCallback, useRef } from "react";
+import React, { useState, useCallback, useMemo, useRef } from "react";
+import { LinkedTagsCell } from "@/components/ui/LinkedTagsCell";
 import { safeHtml } from "@/utils/escapeHtml";
 import { Edit2, Trash2, Check, X, Eye, Printer, Save } from "lucide-react";
 import { toast } from "sonner";
@@ -153,6 +154,21 @@ export function useItemMaster() {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [viewRow, setViewRow] = useState<Item | null>(null);
+  const [filterSupplierId, setFilterSupplierId] = useState("");
+  const [filterGroupId, setFilterGroupId] = useState("");
+
+  const dbItemById = useMemo(
+    () => new Map((Array.isArray(dbItems) ? dbItems : []).map((r) => [r.M_Id, r])),
+    [dbItems],
+  );
+  const supplierLabelById = useMemo(
+    () => new Map(supplierOptions.map((s) => [s.value, s.label])),
+    [supplierOptions],
+  );
+  const costCenterLabelById = useMemo(
+    () => new Map(costCenterOptions.map((c) => [c.value, c.label])),
+    [costCenterOptions],
+  );
 
   // Bulk selection — cleared whenever the search filter changes so a
   // selection never silently carries over onto rows that are no longer
@@ -373,6 +389,23 @@ export function useItemMaster() {
 
   const handleSearchChange = (value: string) => {
     setSearch(value);
+    setSelectedIds(new Set());
+  };
+
+  const handleFilterSupplierChange = (value: string) => {
+    setFilterSupplierId(value);
+    setSelectedIds(new Set());
+  };
+
+  const handleFilterGroupChange = (value: string) => {
+    setFilterGroupId(value);
+    setSelectedIds(new Set());
+  };
+
+  const clearFilters = () => {
+    setSearch("");
+    setFilterSupplierId("");
+    setFilterGroupId("");
     setSelectedIds(new Set());
   };
 
@@ -732,19 +765,29 @@ export function useItemMaster() {
     }
   };
 
-  const filtered = data.filter((r) => {
+  const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return true;
-    const matchPrimitive = Object.values(r).some(
-      (v) =>
-        (typeof v === "string" || typeof v === "number" || typeof v === "boolean") &&
-        String(v).toLowerCase().includes(q),
-    );
-    const matchSupplier = (r.suppliedBy ?? []).some((s) =>
-      s.LHeadName.toLowerCase().includes(q),
-    );
-    return matchPrimitive || matchSupplier;
-  });
+    return data.filter((r) => {
+      if (filterGroupId && r.belongsTo !== filterGroupId) return false;
+      if (
+        filterSupplierId &&
+        r.defaultSupplierId !== filterSupplierId &&
+        !(r.suppliedBy ?? []).some((s) => String(s.LHeadId) === filterSupplierId)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const matchPrimitive = Object.values(r).some(
+        (v) =>
+          (typeof v === "string" || typeof v === "number" || typeof v === "boolean") &&
+          String(v).toLowerCase().includes(q),
+      );
+      const matchSupplier = (r.suppliedBy ?? []).some((s) =>
+        s.LHeadName.toLowerCase().includes(q),
+      );
+      return matchPrimitive || matchSupplier;
+    });
+  }, [data, search, filterGroupId, filterSupplierId]);
 
   // ── Column Definitions ────────────────────────────────────────────────────
   // Defined inside the component so handlers and itemGroups are in scope
@@ -874,13 +917,12 @@ export function useItemMaster() {
       header: "Default Supplier",
       size: 160,
       cell: ({ row }) => {
-        const sup = supplierOptions.find(
-          (s) => s.value === row.original.defaultSupplierId,
-        );
-        const fallbackName = dbItems?.find((i) => i.M_Id === row.original._id)?.DefaultSupplierName;
+        const label =
+          supplierLabelById.get(row.original.defaultSupplierId) ||
+          dbItemById.get(row.original._id)?.DefaultSupplierName;
         return (
-          <span className="text-sm text-muted-foreground">
-            {sup?.label || fallbackName || "-"}
+          <span className="text-sm text-muted-foreground truncate block max-w-[150px]" title={label || undefined}>
+            {label || "-"}
           </span>
         );
       },
@@ -888,41 +930,33 @@ export function useItemMaster() {
     {
       id: "suppliers",
       header: "Suppliers",
-      size: 220,
+      size: 185,
+      enableSorting: false,
       cell: ({ row }) => {
         const list = row.original.suppliedBy ?? [];
-        if (list.length === 0) {
-          return <span className="text-xs text-muted-foreground/50">-</span>;
-        }
-        const visible = list.slice(0, 3);
-        const remaining = list.length - visible.length;
-        const allNames = list.map((s) => s.LHeadName).join(", ");
         return (
-          <div className="flex flex-wrap items-center gap-1 max-w-[240px]" title={allNames}>
-            {visible.map((s) => (
-              <span
-                key={s.LHeadId}
-                className="inline-flex items-center px-1.5 py-0.5 text-[0.6875rem] border border-foreground/30 bg-muted/40 text-foreground truncate max-w-[130px]"
-              >
-                {s.LHeadName}
-              </span>
-            ))}
-            {remaining > 0 && (
-              <span className="font-heading text-[0.625rem] font-semibold uppercase tracking-[0.06em] text-muted-foreground px-1">
-                +{remaining} more
-              </span>
-            )}
-          </div>
+          <LinkedTagsCell
+            noun="supplier"
+            emptyText="-"
+            items={list.map((s) => ({
+              id: s.LHeadId,
+              label: s.LHeadName,
+              badge:
+                String(s.LHeadId) === row.original.defaultSupplierId
+                  ? "Default"
+                  : null,
+            }))}
+          />
         );
       },
     },
     {
       accessorKey: "glHeadId",
       header: "GL Account",
-      size: 150,
+      size: 160,
       cell: ({ row }) => (
         <span className="text-sm text-muted-foreground">
-          {dbItems?.find((i) => i.M_Id === row.original._id)?.GLHeadName || "-"}
+          {dbItemById.get(row.original._id)?.GLHeadName || "-"}
         </span>
       ),
     },
@@ -931,11 +965,9 @@ export function useItemMaster() {
       header: "Cost Centre",
       size: 150,
       cell: ({ row }) => {
-        const cc = costCenterOptions.find(
-          (c) => c.value === row.original.costCenterId,
-        );
+        const label = costCenterLabelById.get(row.original.costCenterId);
         return (
-          <span className="text-sm text-muted-foreground">{cc?.label || "-"}</span>
+          <span className="text-sm text-muted-foreground">{label || "-"}</span>
         );
       },
     },
@@ -1074,6 +1106,11 @@ export function useItemMaster() {
     setErrors,
     search,
     setSearch,
+    filterSupplierId,
+    filterGroupId,
+    handleFilterSupplierChange,
+    handleFilterGroupChange,
+    clearFilters,
     deleteConfirmId,
     setDeleteConfirmId,
     saving,

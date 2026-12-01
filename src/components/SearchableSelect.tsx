@@ -58,6 +58,7 @@ export function SearchableSelect({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const [renderLimit, setRenderLimit] = useState(150);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -70,6 +71,7 @@ export function SearchableSelect({
   const close = useCallback(() => {
     setOpen(false);
     setQuery("");
+    setRenderLimit(150);
   }, []);
 
   useEffect(() => {
@@ -182,7 +184,10 @@ export function SearchableSelect({
             <input
               autoFocus
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setRenderLimit(150);
+              }}
               onKeyDown={onKeyDown}
               placeholder={searchPlaceholder}
               className={sheet ? "w-full pl-7 pr-2 py-1.5 border border-foreground/40 focus:border-foreground bg-card text-sm outline-none" : "w-full pl-7 pr-2 py-1.5 rounded-md border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"}
@@ -193,22 +198,33 @@ export function SearchableSelect({
           {filtered.length === 0 ? (
             <p className="px-3 py-3 text-xs text-muted-foreground text-center">No matches</p>
           ) : (
-            filtered.map((o, i) => (
-              <button
-                key={o.value}
-                type="button"
-                data-idx={i}
-                disabled={o.disabled}
-                onMouseEnter={() => setActive(i)}
-                onClick={() => pick(o)}
-                className={`w-full flex items-center gap-2 text-left px-2.5 py-1.5 ${sheet ? "" : "rounded-md"} text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                  i === active ? "ss-opt-active text-foreground" : "text-foreground"
-                } ${o.value === value ? "font-medium" : ""}`}
-              >
-                <span className="flex-1 truncate">{o.label}</span>
-                {o.value === value && <Check size={13} className={sheet ? "shrink-0" : "mod-text shrink-0"} />}
-              </button>
-            ))
+            <>
+              {filtered.slice(0, renderLimit).map((o, i) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  data-idx={i}
+                  disabled={o.disabled}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => pick(o)}
+                  className={`w-full flex items-center gap-2 text-left px-2.5 py-1.5 ${sheet ? "" : "rounded-md"} text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                    i === active ? "ss-opt-active text-foreground" : "text-foreground"
+                  } ${o.value === value ? "font-medium" : ""}`}
+                >
+                  <span className="flex-1 truncate">{o.label}</span>
+                  {o.value === value && <Check size={13} className={sheet ? "shrink-0" : "mod-text shrink-0"} />}
+                </button>
+              ))}
+              {filtered.length > renderLimit && (
+                <button
+                  type="button"
+                  onClick={() => setRenderLimit((n) => n + 150)}
+                  className="w-full px-2.5 py-1.5 text-center text-xs font-medium text-primary hover:underline"
+                >
+                  Showing {renderLimit} of {filtered.length} — Show {Math.min(150, filtered.length - renderLimit)} more
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>,
