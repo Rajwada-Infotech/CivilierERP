@@ -563,7 +563,7 @@ export const crmSetupItems: SetupItem[] = [
     label: "Broker Master",
     path: "/masters/brokers",
     color: "text-amber-500",
-    pageKey: "broker-master",
+    pageKey: "crm-broker-master",
   },
   {
     icon: ClipboardList,

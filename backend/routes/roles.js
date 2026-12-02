@@ -343,30 +343,40 @@ router.get("/:roleId/rights", authMiddleware, async (req, res) => {
         FROM dbo.RoleRights WHERE RoleId = @RoleId
       `);
 
-    const frontendRights = result.recordset.map((row) => {
+    const byPage = new Map();
+    for (const row of result.recordset) {
       const key = `${row.Module}_${row.SubModule}`.trim();
-      // Fallback must be the exact inverse of the SET ROLE RIGHTS handler's
-      // own fallback below (module = submodule = page.replace(/-/g, " ")),
-      // not a reconstruction from the combined "Module_SubModule" key — that
-      // used to turn e.g. Module=SubModule="item master" back into
-      // "item-master_item-master" instead of "item-master", so any page not
-      // in ROLE_RIGHTS_PAGE_MAP (the vast majority) never matched its own
-      // permission entry again after a reload. The saved row was real; only
-      // the read-back page key was wrong, making every such grant look like
-      // it "didn't save" the moment the page list re-rendered.
+      // SQL migrations insert Module = module display name (e.g. "Sales",
+      // "Civil Work DPR") and SubModule = page key (e.g. "sale-order",
+      // "civilworkdpr-room-master"), whereas UI-saved unmapped pages store
+      // both Module and SubModule as `page.replace(/-/g, " ")`. Preferring
+      // SubModule when present resolves both conventions back to the real
+      // page key instead of collapsing SQL-seeded rows into bare module names.
+      const rawPage = String(row.SubModule || "").trim() || String(row.Module || "");
       const page =
         ROLE_RIGHTS_REVERSE_MAP[key] ||
-        String(row.Module || "").toLowerCase().replace(/\s+/g, "-");
-      const actions = [];
-      if (Number(row.CanView) === 1) actions.push("view");
-      if (Number(row.CanAdd) === 1) actions.push("create");
-      if (Number(row.CanEdit) === 1) actions.push("edit");
-      if (Number(row.CanDelete) === 1) actions.push("delete");
-      if (Number(row.CanPrint) === 1) actions.push("print");
-      if (Number(row.CanExport) === 1) actions.push("export");
-      if (Number(row.CanPostApproval) === 1) actions.push("post-approval");
-      return { page, actions };
-    });
+        rawPage
+          .trim()
+          .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+          .replace(/[\s_]+/g, "-")
+          .toLowerCase();
+      if (!page) continue;
+
+      const actions = byPage.get(page) ?? new Set();
+      if (Number(row.CanView) === 1) actions.add("view");
+      if (Number(row.CanAdd) === 1) actions.add("create");
+      if (Number(row.CanEdit) === 1) actions.add("edit");
+      if (Number(row.CanDelete) === 1) actions.add("delete");
+      if (Number(row.CanPrint) === 1) actions.add("print");
+      if (Number(row.CanExport) === 1) actions.add("export");
+      if (Number(row.CanPostApproval) === 1) actions.add("post-approval");
+      if (actions.size > 0) byPage.set(page, actions);
+    }
+
+    const frontendRights = Array.from(byPage.entries()).map(([page, actions]) => ({
+      page,
+      actions: Array.from(actions),
+    }));
 
     return res.json(frontendRights);
   } catch (err) {
@@ -396,11 +406,13 @@ router.post(
       .query("DELETE FROM dbo.RoleRights WHERE RoleId=@RoleId");
 
     for (const permission of pagePermissions || []) {
+      const actions = Array.isArray(permission.actions) ? permission.actions : [];
+      if (actions.length === 0) continue;
+
       const mapping = ROLE_RIGHTS_PAGE_MAP[permission.page] || {
         module: String(permission.page ?? "").replace(/-/g, " "),
         submodule: String(permission.page ?? "").replace(/-/g, " "),
       };
-      const actions = permission.actions || [];
 
       // Defensive coercion — a malformed/blank Module or SubModule here
       // (e.g. from a stale/empty PageKey) is what was crashing the whole

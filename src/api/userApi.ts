@@ -86,6 +86,21 @@ export const getUserPermissions = async (
   return data.rightsJson || [];
 };
 
+export const getUserEffectivePermissions = async (
+  userId: number,
+): Promise<{
+  rightsJson: PagePermission[];
+  roleRightsJson: PagePermission[];
+}> => {
+  const res = await fetchWithAuth(`${RIGHTS_BASE_URL}/${userId}/effective`);
+  if (!res.ok) throw await failure(res, "Couldn't load the user's effective permissions.");
+  const data = await res.json().catch(() => ({}));
+  return {
+    rightsJson: Array.isArray(data.rightsJson) ? data.rightsJson : [],
+    roleRightsJson: Array.isArray(data.roleRightsJson) ? data.roleRightsJson : [],
+  };
+};
+
 export const saveUserPermissions = async (
   userId: number,
   permissions: PagePermission[],

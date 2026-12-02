@@ -5,7 +5,7 @@ import type { MenuRightsState } from "./useMenuRights";
 
 // The page × action grid.
 export function RightsTable({ m }: { m: MenuRightsState }) {
-  const { TIER_ORDER, groupedPages, isChecked, togglePermission, toggleAllForPage, toggleGroup } = m;
+  const { rights, TIER_ORDER, groupedPages, isChecked, getPageOrigin, togglePermission, toggleAllForPage, toggleGroup } = m;
   return (
     <>
       {/* Table — scrolls in its own box so the action bar stays pinned above the rows. */}
@@ -81,16 +81,18 @@ export function RightsTable({ m }: { m: MenuRightsState }) {
                             </span>
                           )}
                         </div>
-                        <button
-                          onClick={() => toggleGroup(pages)}
-                          className={`h-7 px-2.5 border font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                            allGroupChecked
-                              ? "border-foreground/40 text-muted-foreground hover:text-destructive hover:border-destructive"
-                              : "border-foreground text-foreground hover:bg-primary/10"
-                          }`}
-                        >
-                          {allGroupChecked ? "Revoke all" : "Grant all"}
-                        </button>
+                        {rights.canEdit && (
+                          <button
+                            onClick={() => toggleGroup(pages)}
+                            className={`h-7 px-2.5 border font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                              allGroupChecked
+                                ? "border-foreground/40 text-muted-foreground hover:text-destructive hover:border-destructive"
+                                : "border-foreground text-foreground hover:bg-primary/10"
+                            }`}
+                          >
+                            {allGroupChecked ? "Revoke all" : "Grant all"}
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -103,6 +105,7 @@ export function RightsTable({ m }: { m: MenuRightsState }) {
                     const allChecked =
                       checkedCount === page.actions.length;
                     const someChecked = checkedCount > 0 && !allChecked;
+                    const origin = getPageOrigin(page.key);
 
                     return (
                       <tr
@@ -110,13 +113,37 @@ export function RightsTable({ m }: { m: MenuRightsState }) {
                         className="hover:bg-primary/5 transition-colors [&>td]:border-b [&>td]:border-foreground/10"
                       >
                         <td className="px-5 py-2.5 text-sm font-body text-foreground pl-10">
-                          <span className="flex items-center gap-2">
+                          <span className="flex items-center gap-2 flex-wrap">
                             {page.label}
                             {isCrossModuleTier && (
                               <span
                                 className="inline-flex items-center font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] px-1.5 py-0.5 border whitespace-nowrap text-muted-foreground border-foreground/30 shrink-0"
                               >
                                 {page.module}
+                              </span>
+                            )}
+                            {origin === "role" && (
+                              <span
+                                className="inline-flex items-center font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] px-1.5 py-0.5 border whitespace-nowrap text-muted-foreground border-foreground/25 shrink-0"
+                                title="Inherited from role baseline"
+                              >
+                                From role
+                              </span>
+                            )}
+                            {origin === "custom" && (
+                              <span
+                                className="inline-flex items-center font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] px-1.5 py-0.5 border whitespace-nowrap text-foreground border-foreground/60 shrink-0"
+                                title="Customized for this user"
+                              >
+                                Custom
+                              </span>
+                            )}
+                            {origin === "revoked" && (
+                              <span
+                                className="inline-flex items-center font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] px-1.5 py-0.5 border border-dashed whitespace-nowrap text-destructive border-destructive/60 shrink-0"
+                                title="Role grants this page, explicitly revoked for this user"
+                              >
+                                Revoked
                               </span>
                             )}
                           </span>
@@ -136,10 +163,11 @@ export function RightsTable({ m }: { m: MenuRightsState }) {
                                   onClick={() =>
                                     togglePermission(page.key, action.key)
                                   }
+                                  disabled={!rights.canEdit}
                                   role="checkbox"
                                   aria-checked={checked}
                                   aria-label={`${action.label} — ${page.label}`}
-                                  className={`inline-flex items-center justify-center w-5 h-5 border transition-colors ${
+                                  className={`inline-flex items-center justify-center w-5 h-5 border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                                     checked ? "bg-foreground border-foreground text-card" : "border-foreground/40 bg-card hover:border-foreground"
                                   }`}
                                 >
@@ -161,10 +189,11 @@ export function RightsTable({ m }: { m: MenuRightsState }) {
                             onClick={() =>
                               toggleAllForPage(page.key, page.actions)
                             }
+                            disabled={!rights.canEdit}
                             role="checkbox"
                             aria-checked={allChecked ? true : someChecked ? "mixed" : false}
                             aria-label={`Every action — ${page.label}`}
-                            className={`inline-flex items-center justify-center w-5 h-5 border transition-colors ${
+                            className={`inline-flex items-center justify-center w-5 h-5 border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                               allChecked ? "bg-foreground border-foreground text-card" : someChecked ? "border-foreground bg-card" : "border-foreground/40 bg-card hover:border-foreground"
                             }`}
                           >

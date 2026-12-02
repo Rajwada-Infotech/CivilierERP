@@ -234,6 +234,8 @@ export const AuthProvider = ({
   // poll is kept as a fallback for the rare case the socket connection is
   // down, so rights sync eventually even then, without ever requiring a
   // forced re-login.
+  const queryClient = useQueryClient();
+
   useEffect(() => {
     if (!currentUser?.id || AuthUtils.isPrivilegedRole(currentUser.role)) return;
 
@@ -259,14 +261,18 @@ export const AuthProvider = ({
     const socket = connectSocket() ?? getSocket();
     socket?.on("permissions:updated", fetchRights);
 
+    const onProjectAccessUpdated = () => {
+      queryClient.invalidateQueries();
+    };
+    socket?.on("project-access:updated", onProjectAccessUpdated);
+
     const interval = setInterval(fetchRights, 5 * 60 * 1000);
     return () => {
       clearInterval(interval);
       socket?.off("permissions:updated", fetchRights);
+      socket?.off("project-access:updated", onProjectAccessUpdated);
     };
-  }, [currentUser?.id, currentUser?.role]);
-
-  const queryClient = useQueryClient();
+  }, [currentUser?.id, currentUser?.role, queryClient]);
 
   const login = useCallback(async (email: string, password: string, portal: "staff" | "supplier" | "employee" = "staff") => {
     try {
@@ -324,8 +330,7 @@ export const AuthProvider = ({
           const rightsData = rightsRes.ok ? await rightsRes.json() : null;
           if (
             rightsData?.rightsJson &&
-            Array.isArray(rightsData.rightsJson) &&
-            rightsData.rightsJson.length > 0
+            Array.isArray(rightsData.rightsJson)
           ) {
             const updated = {
               ...userWithInitials,

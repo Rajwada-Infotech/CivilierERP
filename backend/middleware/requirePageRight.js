@@ -145,7 +145,12 @@ function requireAnyPageAction(pageKey, actions) {
 // routes that belong to one page, so Role Rights decides who may use them (full-access roles always may).
 const ACTION_OF_METHOD = { GET: "view", HEAD: "view", POST: "create", PUT: "edit", PATCH: "edit", DELETE: "delete" };
 function pageRightByMethod(pageKey) {
-  return (req, res, next) => requirePageRight(pageKey, ACTION_OF_METHOD[req.method] || "edit")(req, res, next);
+  return (req, res, next) => {
+    const action = ACTION_OF_METHOD[req.method] || "edit";
+    return Array.isArray(pageKey)
+      ? requireAnyPageRight(pageKey, action)(req, res, next)
+      : requirePageRight(pageKey, action)(req, res, next);
+  };
 }
 
 module.exports = { requirePageRight, requireAnyPageRight, requireAnyPageAction, hasAnyPageAction, pageRightByMethod };

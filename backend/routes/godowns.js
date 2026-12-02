@@ -83,7 +83,7 @@ router.get("/:id", async (req, res) => {
 });
 
 // ─── POST create godown ───────────────────────────────────────────────────────
-router.post("/", pageRightByMethod("godowns"), async (req, res) => {
+router.post("/", pageRightByMethod(["godown-master", "godowns"]), async (req, res) => {
   try {
     const {
       GodownCode,
@@ -135,7 +135,7 @@ router.post("/", pageRightByMethod("godowns"), async (req, res) => {
 });
 
 // ─── PUT update godown ────────────────────────────────────────────────────────
-router.put("/:id", pageRightByMethod("godowns"), async (req, res) => {
+router.put("/:id", pageRightByMethod(["godown-master", "godowns"]), async (req, res) => {
   try {
     const id = requireValidId(req, res);
     if (!id) return;
@@ -202,7 +202,7 @@ router.put("/:id", pageRightByMethod("godowns"), async (req, res) => {
 });
 
 // ─── DELETE (soft) godown ─────────────────────────────────────────────────────
-router.delete("/:id", pageRightByMethod("godowns"), async (req, res) => {
+router.delete("/:id", pageRightByMethod(["godown-master", "godowns"]), async (req, res) => {
   try {
     const id = requireValidId(req, res);
     if (!id) return;

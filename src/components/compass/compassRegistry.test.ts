@@ -76,10 +76,13 @@ describe("buildCompassEntries — permissions", () => {
     expect(superAdmin.some((e) => e.moduleId === "super_admin")).toBe(true);
   });
 
-  it("treats marketing_head as admin inside Sales Automation only", () => {
-    const list = buildCompassEntries({ role: "marketing_head", canAccessPage: allowNothing });
-    expect(list.some((e) => e.moduleId === "sales-automation")).toBe(true);
-    expect(list.some((e) => e.moduleId === "finance")).toBe(false);
+  it("limits marketing_head to pages granted by canAccessPage, just like other non-admin roles", () => {
+    const empty = buildCompassEntries({ role: "marketing_head", canAccessPage: allowNothing });
+    expect(empty).toEqual([]);
+    const saKey = superAdmin.find((e) => e.moduleId === "sales-automation" && e.pageKey)!.pageKey!;
+    const granted = buildCompassEntries({ role: "marketing_head", canAccessPage: allowOnly(saKey) });
+    expect(granted.some((e) => e.pageKey === saKey)).toBe(true);
+    expect(granted.some((e) => e.moduleId === "sales")).toBe(false);
   });
 
   it("adds Pending Tickets for admin-tier only", () => {

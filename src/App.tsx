@@ -2305,7 +2305,7 @@ function AppRoutes() {
       <Route
         path="/admin/masters/role-master"
         element={
-          <AdminRoute pageKey="role-master">
+          <AdminRoute pageKey="roles">
             <RoleMaster />
           </AdminRoute>
         }
@@ -2313,7 +2313,7 @@ function AppRoutes() {
       <Route
         path="/admin/masters/menu-types"
         element={
-          <AdminRoute pageKey="menu-types">
+          <AdminRoute pageKey="menu-type">
             <MenuMasterPage />
           </AdminRoute>
         }
@@ -2436,7 +2436,7 @@ function AppRoutes() {
       <Route
         path="/admin/rights/widgets"
         element={
-          <AdminRoute pageKey="widget-rights">
+          <AdminRoute pageKey="widgets-rights">
             <WidgetRights />
           </AdminRoute>
         }
@@ -2468,7 +2468,7 @@ function AppRoutes() {
       <Route
         path="/admin/masters/contractor-categories"
         element={
-          <AdminRoute pageKey="contractor-categories">
+          <AdminRoute pageKey="contractor-category">
             <ContractorCategoryAdmin />
           </AdminRoute>
         }
@@ -2476,7 +2476,7 @@ function AppRoutes() {
       <Route
         path="/admin/masters/godowns"
         element={
-          <AdminRoute pageKey="godowns">
+          <AdminRoute pageKey="godown-master">
             <GodownAdmin />
           </AdminRoute>
         }
@@ -2532,7 +2532,7 @@ function AppRoutes() {
       <Route
         path="/admin/signature"
         element={
-          <AdminRoute pageKey="signature">
+          <AdminRoute pageKey="admin-signatures">
             <SignaturePage />
           </AdminRoute>
         }
@@ -2984,7 +2984,7 @@ function AppRoutes() {
       <Route path="/crm/brokerage-rate-tiers"  element={<ProtectedRoute pageKey="crm-brokerage-rate-tiers"><CrmBrokerageRateTiers /></ProtectedRoute>} />
       <Route path="/crm/setup/gst-rules"       element={<ProtectedRoute pageKey="crm-gst-rule-master"><CrmGstRuleMaster /></ProtectedRoute>} />
       <Route path="/crm/setup/reminders"       element={<ProtectedRoute pageKey="crm-reminder-setup"><CrmReminderSetup /></ProtectedRoute>} />
-      <Route path="/masters/brokers"           element={<ProtectedRoute pageKey="broker-master"><CrmBrokerMaster /></ProtectedRoute>} />
+      <Route path="/masters/brokers"           element={<ProtectedRoute pageKey="crm-broker-master"><CrmBrokerMaster /></ProtectedRoute>} />
       <Route path="/crm/broker-payments"       element={<ProtectedRoute pageKey="crm-brokerage"><CrmBrokerPayments /></ProtectedRoute>} />
       <Route path="/crm/parking-booking"       element={<ProtectedRoute pageKey="crm-parking-booking"><CrmParkingBookingPage /></ProtectedRoute>} />
       <Route path="*" element={<NotFound />} />

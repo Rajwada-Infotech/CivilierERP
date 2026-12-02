@@ -8,7 +8,7 @@ const authMiddleware = require("../middleware/auth");
 const allowRoles = require("../middleware/role");
 
 router.use(authMiddleware);
-const adminOnly = pageRightByMethod("signature");
+const adminOnly = pageRightByMethod(["admin-signatures", "signature"]);
 
 // GET all signatures
 router.get("/", async (req, res) => {

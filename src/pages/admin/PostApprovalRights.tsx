@@ -15,9 +15,11 @@ import { toast } from "sonner";
 import {
   getUsersForRights,
   getUserPermissions,
+  getUserEffectivePermissions,
   saveUserPermissions,
   PagePermission,
 } from "@/api/userApi";
+import { buildUserOverridePayload } from "./menuRights/useMenuRights";
 import type { PageAction } from "@/contexts/types";
 import {
   getRolesList,
@@ -89,11 +91,13 @@ export default function PostApprovalRights() {
   const [roleSearch, setRoleSearch] = useState("");
   const [loadingRoles, setLoadingRoles] = useState(true);
 
-  // Full permission set for the selected subject — every page/action, not
-  // just the post-approval-eligible ones. Saving writes this whole array
-  // back, so a user's existing view/create/edit/etc rights on unrelated
-  // pages are never touched by this screen.
+  // Full effective permission set for the selected subject — every page/action,
+  // not just the post-approval-eligible ones. In user mode we also track the
+  // role baseline and raw overrides so toggling post-approval preserves all
+  // existing role/user actions on that page and saves sparse overrides cleanly.
   const [permissions, setPermissions] = useState<PagePermission[]>([]);
+  const [roleBaseline, setRoleBaseline] = useState<PagePermission[]>([]);
+  const [rawUserOverrides, setRawUserOverrides] = useState<PagePermission[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [loadingPerms, setLoadingPerms] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -122,20 +126,39 @@ export default function PostApprovalRights() {
     setSelectedUserId(null);
     setSelectedRoleId(null);
     setPermissions([]);
+    setRoleBaseline([]);
+    setRawUserOverrides([]);
     setDirty(false);
   }, []);
 
   useEffect(() => {
     if (subject !== "user" || !selectedUserId) return;
+    let cancelled = false;
     setLoadingPerms(true);
     setDirty(false);
-    getUserPermissions(selectedUserId)
-      .then(setPermissions)
+    Promise.all([
+      getUserEffectivePermissions(selectedUserId),
+      getUserPermissions(selectedUserId),
+    ])
+      .then(([effective, overrides]) => {
+        if (cancelled) return;
+        setPermissions(effective.rightsJson);
+        setRoleBaseline(effective.roleRightsJson);
+        setRawUserOverrides(overrides);
+      })
       .catch(() => {
+        if (cancelled) return;
         toast.error("Couldn't load the permissions.");
         setPermissions([]);
+        setRoleBaseline([]);
+        setRawUserOverrides([]);
       })
-      .finally(() => setLoadingPerms(false));
+      .finally(() => {
+        if (!cancelled) setLoadingPerms(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [subject, selectedUserId]);
 
   useEffect(() => {
@@ -178,13 +201,40 @@ export default function PostApprovalRights() {
     [roles, roleSearch],
   );
 
-  const isGranted = (pageKey: string) =>
-    permissions.find((p) => p.page === pageKey)?.actions.includes(POST_APPROVAL_ACTION) ?? false;
+  const roleBaselineMap = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const p of roleBaseline) {
+      map.set(String(p.page).toLowerCase(), p.actions ?? []);
+    }
+    return map;
+  }, [roleBaseline]);
+
+  const isGranted = (pageKey: string) => {
+    const target = pageKey.toLowerCase();
+    return (
+      permissions
+        .find((p) => String(p.page).toLowerCase() === target)
+        ?.actions.includes(POST_APPROVAL_ACTION) ?? false
+    );
+  };
+
+  const getOrigin = (pageKey: string): "role" | "custom" | "revoked" | null => {
+    if (subject !== "user") return null;
+    const target = pageKey.toLowerCase();
+    const roleHas = (roleBaselineMap.get(target) ?? []).includes(POST_APPROVAL_ACTION);
+    const userHas = isGranted(pageKey);
+    if (roleHas && !userHas) return "revoked";
+    if (!roleHas && userHas) return "custom";
+    if (roleHas && userHas) return "role";
+    return null;
+  };
 
   const toggle = useCallback((pageKey: string) => {
+    if (!rights.canEdit) return;
     setDirty(true);
     setPermissions((prev) => {
-      const idx = prev.findIndex((p) => p.page === pageKey);
+      const target = pageKey.toLowerCase();
+      const idx = prev.findIndex((p) => String(p.page).toLowerCase() === target);
       const current = idx >= 0 ? [...prev[idx].actions] : [];
       const next = current.includes(POST_APPROVAL_ACTION)
         ? current.filter((a) => a !== POST_APPROVAL_ACTION)
@@ -197,14 +247,22 @@ export default function PostApprovalRights() {
       }
       return [...prev, newPerm];
     });
-  }, []);
+  }, [rights.canEdit]);
 
   const handleSave = useCallback(async () => {
+    if (!rights.canEdit) return;
     if (subject === "user") {
       if (!selectedUserId) return;
       setSaving(true);
       try {
-        await saveUserPermissions(selectedUserId, permissions);
+        const payload = buildUserOverridePayload(
+          pageDefs,
+          permissions,
+          roleBaseline,
+          rawUserOverrides,
+        );
+        await saveUserPermissions(selectedUserId, payload);
+        setRawUserOverrides(payload);
         toast.success("Post-approval rights saved");
         setDirty(false);
       } catch {
@@ -225,7 +283,7 @@ export default function PostApprovalRights() {
     } finally {
       setSaving(false);
     }
-  }, [subject, selectedUserId, selectedRoleId, permissions]);
+  }, [rights.canEdit, subject, selectedUserId, selectedRoleId, permissions, pageDefs, roleBaseline, rawUserOverrides]);
 
   const grantedCount = eligiblePages.filter((p) => isGranted(p.key)).length;
 
@@ -325,9 +383,13 @@ export default function PostApprovalRights() {
             </div>
           </div>
           <div className="px-4 py-4 space-y-3">
-            {subject === "role" && (
+            {subject === "role" ? (
               <p className="text-xs text-muted-foreground max-w-prose">
-                Sets the baseline every user with this role inherits, effective immediately — a user's own overrides (Custom user-wise) can only add on top of this.
+                Sets the baseline every user with this role inherits, effective immediately — a user's own overrides (Custom user-wise) take full precedence for any page they touch, whether granting or revoking post-approval.
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground max-w-prose">
+                Shows this person's effective post-approval rights (role baseline plus personal overrides) while preserving all other page actions. Unchecking a role-granted page explicitly revokes post-approval for this person.
               </p>
             )}
             {subject === "user"
@@ -385,14 +447,16 @@ export default function PostApprovalRights() {
                 </span>
                 {dirty && <span className={`${TAG} text-foreground border-dashed border-foreground`}>Unsaved</span>}
               </div>
-              <button
-                onClick={handleSave}
-                disabled={saving || !dirty}
-                className="h-9 px-5 inline-flex items-center gap-1.5 bg-foreground text-card border border-foreground font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] disabled:opacity-40 transition-opacity"
-              >
-                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                {saving ? "Saving…" : "Save"}
-              </button>
+              {rights.canEdit && (
+                <button
+                  onClick={handleSave}
+                  disabled={saving || !dirty}
+                  className="h-9 px-5 inline-flex items-center gap-1.5 bg-foreground text-card border border-foreground font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] disabled:opacity-40 transition-opacity"
+                >
+                  {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                  {saving ? "Saving…" : "Save"}
+                </button>
+              )}
             </div>
 
             {eligiblePages.length === 0 ? (
@@ -410,19 +474,34 @@ export default function PostApprovalRights() {
                   <tbody>
                     {eligiblePages.map((page) => {
                       const checked = isGranted(page.key);
+                      const origin = getOrigin(page.key);
                       return (
                         <tr key={page.key} className="hover:bg-primary/5 transition-colors" style={{ boxShadow: "inset 0 -1px 0 hsl(var(--foreground) / 0.1)" }}>
-                          <td className={`px-4 py-2.5 ${checked ? "text-foreground font-medium" : "text-foreground"}`}>{page.label}</td>
+                          <td className={`px-4 py-2.5 ${checked ? "text-foreground font-medium" : "text-foreground"}`}>
+                            <span className="inline-flex items-center gap-2 flex-wrap">
+                              {page.label}
+                              {origin === "role" && (
+                                <span className={`${TAG} text-muted-foreground border-foreground/25`}>From role</span>
+                              )}
+                              {origin === "custom" && (
+                                <span className={`${TAG} text-foreground border-foreground/60`}>Custom</span>
+                              )}
+                              {origin === "revoked" && (
+                                <span className={`${TAG} border-dashed text-destructive border-destructive/60`}>Revoked</span>
+                              )}
+                            </span>
+                          </td>
                           <td className="px-4 py-2.5">
                             <span className={`${TAG} text-muted-foreground border-foreground/30`}>{page.module}</span>
                           </td>
                           <td className="px-4 py-2.5 text-center">
                             <button
                               onClick={() => toggle(page.key)}
+                              disabled={!rights.canEdit}
                               role="switch"
                               aria-checked={checked}
                               aria-label={`Allow editing ${page.label} after approval`}
-                              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${checked ? "bg-foreground" : "bg-muted-foreground/30"}`}
+                              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${checked ? "bg-foreground" : "bg-muted-foreground/30"}`}
                             >
                               <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-card transition-transform ${checked ? "translate-x-4" : "translate-x-0.5"}`} />
                             </button>
