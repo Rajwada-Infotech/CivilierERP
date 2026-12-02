@@ -8,7 +8,8 @@ const jwt = require("jsonwebtoken");
 const { redisGet, redisSet, redisDel, invalidateUserSession } = require("../redis");
 const { blacklistToken } = require("../middleware/blacklist");
 const authMiddleware = require("../middleware/auth");
-const { checkPermission } = require("../middleware/permissions");
+const { clearUserAuthCache } = authMiddleware;
+const { checkPermission, sanitizeUserRights } = require("../middleware/permissions");
 const allowRoles = require("../middleware/role");
 const { recordLogin } = require("../lib/loginHistory");
 const { usersHaveCreatedBy } = require("../services/usersCreatedBy");
@@ -469,11 +470,15 @@ router.put(
       // Making a user active or inactive is locked behind a written reason (kept in the activity log). An edit that does
       // not mention the status leaves it as it is - it used to switch the account back on.
       const current = await pool.request().input("id", sql.Int, id)
-        .query("SELECT ISNULL(discontinue, 0) AS discontinue FROM dbo.users WHERE id = @id");
+        .query("SELECT RoleId, ISNULL(discontinue, 0) AS discontinue FROM dbo.users WHERE id = @id");
       if (!current.recordset.length) return res.status(404).json({ error: "User not found" });
+      const prevRoleId = current.recordset[0].RoleId != null ? Number(current.recordset[0].RoleId) : null;
       const wasInactive = !!current.recordset[0].discontinue;
       const nowInactive = discontinue === undefined ? wasInactive : !!discontinue;
       const statusChanges = nowInactive !== wasInactive;
+      if (statusChanges && nowInactive && Number(id) === Number(req.user?.userId)) {
+        return res.status(400).json({ error: "Cannot deactivate your own account." });
+      }
       const statusReason = String(reason ?? "").trim();
       if (statusChanges && statusReason.length < 5) {
         return res.status(400).json({ error: "Give a reason (at least 5 characters) for making this user active or inactive." });
@@ -553,7 +558,15 @@ router.put(
       // Discontinuing a user must stop their existing tokens immediately,
       // same as an outright delete — re-activating is safe to leave to the
       // cache's own short TTL since there's no urgency there.
-      if (discontinue) invalidateUserSession(id).catch(() => {});
+      const nextRoleId = !isToggleOnly && Number.isFinite(Number(RoleId ?? roleId))
+        ? Number(RoleId ?? roleId)
+        : prevRoleId;
+      const roleChanged = nextRoleId !== null && prevRoleId !== null && nextRoleId !== prevRoleId;
+
+      if (discontinue || roleChanged || statusChanges) {
+        if (typeof clearUserAuthCache === "function") clearUserAuthCache(id);
+        invalidateUserSession(id).catch(() => {});
+      }
 
       // If role or status changed, invalidate cached permissions & project
       // scope and notify the user's active session(s) immediately.
@@ -567,6 +580,17 @@ router.put(
       } catch {}
       try {
         const io = require("../socket").getIo();
+        if (roleChanged && typeof io.in === "function") {
+          io.in(`user:${id}`)
+            .fetchSockets?.()
+            ?.then((sockets) => {
+              for (const s of sockets) {
+                s.leave(`role:${prevRoleId}`);
+                s.join(`role:${nextRoleId}`);
+              }
+            })
+            .catch(() => {});
+        }
         io.to(`user:${id}`).emit("permissions:updated");
         io.to(`user:${id}`).emit("widgets:updated");
       } catch {}
@@ -681,6 +705,7 @@ router.delete(
 
       // Deleted — any still-valid JWT for this user must stop working on
       // their very next request, not after the auth middleware's cache TTL.
+      if (typeof clearUserAuthCache === "function") clearUserAuthCache(id);
       invalidateUserSession(id).catch(() => {});
 
       res.json({ message: "User deleted" });
@@ -742,7 +767,7 @@ router.patch(
 
     try {
       const pool = getPool();
-      const jsonStr = JSON.stringify(pagePermissions);
+      const jsonStr = JSON.stringify(sanitizeUserRights(pagePermissions));
 
       await pool
         .request()

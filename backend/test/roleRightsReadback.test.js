@@ -3,9 +3,11 @@ process.env.NODE_ENV = "test";
 let mockRoleRightsRows = [];
 let mockUserRightsJson = "[]";
 let mockUserRoleId = 5;
+let mockRoleName = null;
+let mockAuthUser = { userId: 1, id: 1, roleId: 1, role: "admin", email: "admin@example.com" };
 
 jest.mock("../middleware/auth", () => (req, _res, next) => {
-  req.user = { userId: 1, id: 1, roleId: 1, role: "admin", email: "admin@example.com" };
+  req.user = { ...mockAuthUser };
   next();
 });
 
@@ -17,6 +19,7 @@ jest.mock("../middleware/cache", () => ({
 
 jest.mock("../redis", () => ({
   bumpCacheVersion: jest.fn(async () => {}),
+  invalidateUserSession: jest.fn(async () => {}),
 }));
 
 jest.mock("../db", () => {
@@ -35,6 +38,9 @@ jest.mock("../db", () => {
         }
         if (/SELECT RoleId FROM dbo\.users/i.test(text)) {
           return { recordset: [{ RoleId: mockUserRoleId }] };
+        }
+        if (/SELECT RName FROM dbo\.Role/i.test(text)) {
+          return { recordset: mockRoleName ? [{ RName: mockRoleName }] : [] };
         }
         return { recordset: [] };
       },
@@ -96,6 +102,8 @@ beforeEach(() => {
   mockRoleRightsRows = [];
   mockUserRightsJson = "[]";
   mockUserRoleId = 5;
+  mockRoleName = null;
+  mockAuthUser = { userId: 1, id: 1, roleId: 1, role: "admin", email: "admin@example.com" };
   permissionCache.invalidateAll();
   userPermissionCache.invalidateAll();
 });
@@ -172,6 +180,7 @@ describe("Role & user rights readback", () => {
 
   test("GET /api/user-rights/my uses current dbo.users.RoleId rather than stale JWT roleId", async () => {
     mockUserRoleId = 12;
+    mockRoleName = "Project Manager";
     mockRoleRightsRows = [
       {
         Module: "CRM",
@@ -182,10 +191,68 @@ describe("Role & user rights readback", () => {
 
     const res = await invokeRouter(userRightsRouter, "GET", "/my");
     expect(res.status).toBe(200);
+    expect(res.body.roleId).toBe(12);
+    expect(res.body.role).toBe("project manager");
     expect(res.body.rightsJson).toEqual(
       expect.arrayContaining([
         { page: "crm-bookings", actions: ["view"] },
       ]),
     );
+  });
+
+  test("GET /api/roles/:roleId/rights returns canonical active page keys on reverse readback", async () => {
+    mockRoleRightsRows = [
+      { Module: "Admin", SubModule: "DocumentType", CanView: 1, CanAdd: 0, CanEdit: 0, CanDelete: 0, CanPrint: 0, CanExport: 0, CanPostApproval: 0 },
+      { Module: "Finance", SubModule: "Transactions", CanView: 1, CanAdd: 0, CanEdit: 0, CanDelete: 0, CanPrint: 0, CanExport: 0, CanPostApproval: 0 },
+      { Module: "UserActivity", SubModule: "List", CanView: 1, CanAdd: 0, CanEdit: 0, CanDelete: 0, CanPrint: 0, CanExport: 0, CanPostApproval: 0 },
+      { Module: "Engineering", SubModule: "WorkOrders", CanView: 1, CanAdd: 1, CanEdit: 0, CanDelete: 0, CanPrint: 0, CanExport: 0, CanPostApproval: 0 },
+      { Module: "Material", SubModule: "StockLedger", CanView: 1, CanAdd: 0, CanEdit: 0, CanDelete: 0, CanPrint: 1, CanExport: 0, CanPostApproval: 0 },
+      { Module: "Material", SubModule: "CustomerSaleOrders", CanView: 1, CanAdd: 0, CanEdit: 0, CanDelete: 0, CanPrint: 0, CanExport: 0, CanPostApproval: 0 },
+    ];
+
+    const res = await invokeRouter(rolesRouter, "GET", "/5/rights");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([
+      { page: "type-of-doc", actions: ["view"] },
+      { page: "trial-balance", actions: ["view"] },
+      { page: "activity-browser", actions: ["view"] },
+      { page: "engineering-work-order", actions: ["view", "create"] },
+      { page: "stock-ledger", actions: ["view", "print"] },
+      { page: "customer-sale-orders", actions: ["view"] },
+    ]);
+  });
+
+  test("GET /api/roles/:roleId/rights denies non-admin callers without menu-rights view", async () => {
+    mockAuthUser = { userId: 22, id: 22, roleId: 5, role: "engineer", email: "eng@example.com" };
+    mockRoleRightsRows = [];
+
+    const res = await invokeRouter(rolesRouter, "GET", "/5/rights");
+    expect(res.status).toBe(403);
+  });
+
+  test("POST /api/roles/:roleId/rights validates pagePermissions array and blocks self/admin escalation", async () => {
+    const badRes = await invokeRouter(rolesRouter, "POST", "/5/rights", {});
+    expect(badRes.status).toBe(400);
+
+    // Delegate user (marketing_head) with Rights/Menu CanEdit trying to edit own role -> 403
+    mockAuthUser = { userId: 25, id: 25, roleId: 6, role: "marketing_head", email: "mh@example.com" };
+    mockUserRightsJson = JSON.stringify([{ page: "menu-rights", actions: ["view", "edit"] }]);
+    const selfRes = await invokeRouter(rolesRouter, "POST", "/6/rights", {
+      pagePermissions: [{ page: "sale-order", actions: ["view"] }],
+    });
+    expect(selfRes.status).toBe(403);
+
+    // Delegate user trying to grant an admin-only page on another role -> 403
+    mockRoleName = "Sales Executive";
+    const adminPageRes = await invokeRouter(rolesRouter, "POST", "/7/rights", {
+      pagePermissions: [{ page: "users", actions: ["view"] }],
+    });
+    expect(adminPageRes.status).toBe(403);
+  });
+
+  test("DELETE /api/roles/:id refuses deleting a privileged role", async () => {
+    mockRoleName = "Super Admin";
+    const res = await invokeRouter(rolesRouter, "DELETE", "/1");
+    expect(res.status).toBe(403);
   });
 });

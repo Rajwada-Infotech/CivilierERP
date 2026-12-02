@@ -37,7 +37,7 @@ const TAB = (on: boolean) =>
 
 const WorkOrderMaster: React.FC = () => {
   const { currentUser } = useAuth();
-  const woRights = usePageRights("work-order");
+  const woRights = usePageRights("engineering-work-order");
   const { finYears } = useFinYear();
   const { data: hsnData } = useQuery({
     queryKey: ["hsn"],

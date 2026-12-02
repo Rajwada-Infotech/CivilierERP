@@ -47,9 +47,11 @@ jest.mock("../db", () => {
 
 const {
   getEffectivePagePermissions,
+  getCandidatePageKeys,
   checkPermission,
   permissionCache,
   userPermissionCache,
+  sanitizeUserRights,
 } = require("../middleware/permissions");
 const dbMock = require("../db");
 
@@ -146,5 +148,47 @@ describe("checkPermission per-user override precedence", () => {
     const editResult = await runMiddleware("Material", "PurchaseOrders", "CanEdit");
     expect(editResult.nextCalled).toBe(false);
     expect(editResult.statusCode).toBe(403);
+  });
+
+  test("getCandidatePageKeys includes canonical keys for StockLedger, CustomerSaleOrders, DPR, VehicleInOut, and WorkOrders", () => {
+    expect(getCandidatePageKeys("Material", "StockLedger")).toContain("stock-ledger");
+    expect(getCandidatePageKeys("Material", "CustomerSaleOrders")).toContain("customer-sale-orders");
+    expect(getCandidatePageKeys("Engineering", "DPR")).toContain("dpr");
+    expect(getCandidatePageKeys("Material", "VehicleInOut")).toContain("vehicle-in-out");
+    expect(getCandidatePageKeys("Engineering", "WorkOrders")[0]).toBe("engineering-work-order");
+  });
+
+  test("canonical empty-actions override beats leftover legacy alias in UserPageRightsJson", async () => {
+    dbMock.__setRoleRightsRows([
+      { Module: "Admin", SubModule: "DocumentType", CanView: 1, CanAdd: 1, CanEdit: 0, CanDelete: 0 },
+    ]);
+    dbMock.__setUserRightsJson(
+      JSON.stringify([
+        { page: "document-type", actions: ["view"] },
+        { page: "type-of-doc", actions: [] },
+      ]),
+    );
+
+    const result = await runMiddleware("Admin", "DocumentType", "CanView");
+    expect(result.nextCalled).toBe(false);
+    expect(result.statusCode).toBe(403);
+  });
+
+  test("non-array RightsJson fails safe without throwing and sanitizeUserRights normalizes duplicates", async () => {
+    dbMock.__setRoleRightsRows([
+      { Module: "Sales", SubModule: "sale-order", CanView: 1, CanAdd: 0, CanEdit: 0, CanDelete: 0 },
+    ]);
+    dbMock.__setUserRightsJson("null");
+    const effective = await getEffectivePagePermissions(7, 3);
+    expect(actionsFor(effective, "sale-order")).toEqual(["view"]);
+
+    expect(
+      sanitizeUserRights([
+        null,
+        { page: "", actions: ["view"] },
+        { page: "Sale-Order", actions: ["view", "View", "create"] },
+        { page: "sale-order", actions: [] },
+      ]),
+    ).toEqual([{ page: "sale-order", actions: [] }]);
   });
 });

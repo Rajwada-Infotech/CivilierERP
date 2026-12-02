@@ -46,15 +46,15 @@ export const PAGE_DEFINITIONS: PageDefinition[] = [
   { key: "item-group",           label: "Item Groups",       path: "/masters/item-groups",     group: "Masters", availableActions: ["view","create","edit","delete"] },
   { key: "hsn-master",           label: "HSN",               path: "/masters/hsn",             group: "Masters", availableActions: ["view","create","edit","delete","print","export"] },
   { key: "menu-rights",          label: "Menu Rights",       path: "/admin/rights/menu",       group: "Admin",   availableActions: ["view","create","edit","delete"] },
-  { key: "widget-rights",        label: "Widget Rights",     path: "/admin/rights/widgets",    group: "Admin",   availableActions: ["view","create","edit","delete"] },
+  { key: "widgets-rights",       label: "Widget Rights",     path: "/admin/rights/widgets",    group: "Admin",   availableActions: ["view","create","edit","delete"] },
   { key: "fin-year-rights",      label: "Fin Year Rights",   path: "/admin/rights/fin-year",   group: "Admin",   availableActions: ["view","create","edit","delete"] },
   { key: "approval-setup",       label: "Approval Setup",    path: "/admin/approval/setup",    group: "Admin",   availableActions: ["view","create","edit","delete"] },
   {
-    key: "admin_post_approval_rights",
+    key: "post-approval-rights",
     label: "Post Approval",
     path: "/admin/approval/post-rights",
     group: "Admin",
-    availableActions: ["view", "create", "edit", "delete", "approve", "reject"],
+    availableActions: ["view", "create", "edit", "delete", "post-approval"],
   },
 ];
 

@@ -1,9 +1,9 @@
-import { Save, Loader2 } from "lucide-react";
+import { Save, Loader2, RotateCcw } from "lucide-react";
 import type { MenuRightsState } from "./useMenuRights";
 
 // Below the table: what changed and the save key.
 export function RightsFooter({ m }: { m: MenuRightsState }) {
-  const { rights, saving, dirty, handleSave, stats } = m;
+  const { rights, subject, saving, dirty, handleSave, handleFollowRole, hasUserOverrides, stats } = m;
   return (
     <>
       {/* Footer */}
@@ -13,18 +13,32 @@ export function RightsFooter({ m }: { m: MenuRightsState }) {
           {stats.actionsGranted} total actions granted
         </p>
         {rights.canEdit && (
-          <button
-            onClick={handleSave}
-            disabled={saving || !dirty}
-            className="font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed h-9 px-5 shrink-0 bg-foreground text-card border border-foreground"
-          >
-            {saving ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Save className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2 shrink-0">
+            {subject === "user" && (
+              <button
+                type="button"
+                onClick={handleFollowRole}
+                disabled={saving || !hasUserOverrides}
+                className="font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed h-9 px-4 border border-foreground text-foreground hover:bg-primary/10"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Follow role
+              </button>
             )}
-            {saving ? "Saving…" : "Save permissions"}
-          </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saving || !dirty}
+              className="font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed h-9 px-5 bg-foreground text-card border border-foreground"
+            >
+              {saving ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Save className="w-3.5 h-3.5" />
+              )}
+              {saving ? "Saving…" : "Save permissions"}
+            </button>
+          </div>
         )}
       </div>
     </>

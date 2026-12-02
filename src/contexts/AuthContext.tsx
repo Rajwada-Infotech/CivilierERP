@@ -237,7 +237,7 @@ export const AuthProvider = ({
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (!currentUser?.id || AuthUtils.isPrivilegedRole(currentUser.role)) return;
+    if (!currentUser?.id) return;
 
     const fetchRights = () => {
       const token = sessionStorage.getItem("token");
@@ -250,7 +250,12 @@ export const AuthProvider = ({
           if (!result?.rightsJson || !Array.isArray(result.rightsJson)) return;
           setCurrentUser((prev) => {
             if (!prev) return prev;
-            const updated = { ...prev, pagePermissions: result.rightsJson };
+            const updated = {
+              ...prev,
+              pagePermissions: result.rightsJson,
+              ...(typeof result.role === "string" && result.role ? { role: result.role } : {}),
+              ...(typeof result.roleId === "number" ? { roleId: result.roleId } : {}),
+            };
             sessionStorage.setItem("user", JSON.stringify(updated));
             return updated;
           });
@@ -266,9 +271,10 @@ export const AuthProvider = ({
     };
     socket?.on("project-access:updated", onProjectAccessUpdated);
 
-    const interval = setInterval(fetchRights, 5 * 60 * 1000);
+    const isPriv = AuthUtils.isPrivilegedRole(currentUser.role);
+    const interval = isPriv ? null : setInterval(fetchRights, 5 * 60 * 1000);
     return () => {
-      clearInterval(interval);
+      if (interval) clearInterval(interval);
       socket?.off("permissions:updated", fetchRights);
       socket?.off("project-access:updated", onProjectAccessUpdated);
     };
@@ -335,6 +341,8 @@ export const AuthProvider = ({
             const updated = {
               ...userWithInitials,
               pagePermissions: rightsData.rightsJson,
+              ...(typeof rightsData.role === "string" && rightsData.role ? { role: rightsData.role } : {}),
+              ...(typeof rightsData.roleId === "number" ? { roleId: rightsData.roleId } : {}),
             };
             sessionStorage.setItem("user", JSON.stringify(updated));
             setCurrentUser(updated);
