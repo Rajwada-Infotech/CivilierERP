@@ -449,7 +449,13 @@ async function resolveAllowPostApproval(req, pageKey) {
   const role = (req.user?.role || "").toLowerCase();
   if (hasFullAccess(role)) return true;
   const userId = req.user?.userId ?? req.user?.id;
-  return userHasEffectivePageRight(userId, req.user?.roleId, pageKey, "post-approval");
+  const keys = Array.isArray(pageKey) ? pageKey : [pageKey];
+  for (const key of keys) {
+    if (await userHasEffectivePageRight(userId, req.user?.roleId, key, "post-approval")) {
+      return true;
+    }
+  }
+  return false;
 }
 
 module.exports = {

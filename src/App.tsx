@@ -658,26 +658,32 @@ function AdminRoute({ children, pageKey }: { children: React.ReactNode; pageKey?
 }
 
 // ─── Approval Inbox Route — admin-tier OR users with explicit approval-inbox right ─
-function ApprovalInboxRoute({ children }: { children: React.ReactNode }) {
+function ApprovalInboxGuard({ children }: { children: React.ReactNode }) {
   const { currentUser, canAccessPage } = useAuth();
   if (
     !currentUser ||
-    (!ADMIN_ROLES.includes(currentUser.role as any) &&
+    (!isPrivilegedRole(currentUser.role) &&
       !canAccessPage("approval-inbox"))
   ) {
     return <Navigate to="/" replace />;
   }
+  return <>{children}</>;
+}
+
+function ApprovalInboxRoute({ children }: { children: React.ReactNode }) {
   return (
     <RequireAuth>
-      <ProtectedProviders>
-        <Suspense fallback={<PageSkeleton />}>
-          <AppLayout>
-            <RouteErrorBoundary>
-              <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
-            </RouteErrorBoundary>
-          </AppLayout>
-        </Suspense>
-      </ProtectedProviders>
+      <ApprovalInboxGuard>
+        <ProtectedProviders>
+          <Suspense fallback={<PageSkeleton />}>
+            <AppLayout>
+              <RouteErrorBoundary>
+                <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+              </RouteErrorBoundary>
+            </AppLayout>
+          </Suspense>
+        </ProtectedProviders>
+      </ApprovalInboxGuard>
     </RequireAuth>
   );
 }

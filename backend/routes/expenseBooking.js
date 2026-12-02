@@ -17,6 +17,7 @@ const { transition, getRecordStatus } = require("../services/approvalService");
 const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
 const { assertProjectVisibleToCompany } = require("../services/projectVisibility");
 const { requirePageRight } = require("../middleware/requirePageRight");
+const { resolveAllowPostApproval } = require("../middleware/permissions");
 const { validateBody } = require("../middleware/validateRequest");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
 const {
@@ -3605,6 +3606,11 @@ router.put(
     try {
       const pool = getPool();
       await assertProjectVisibleToCompany(pool, EProjectName, ECompanyId);
+      if (wasApproved && !(await resolveAllowPostApproval(req, "expense-booking"))) {
+        return res.status(403).json({
+          error: "This Expense Booking is Approved and cannot be edited without Post Approval rights.",
+        });
+      }
       const hasPayTermColPut = await ebHasPaymentTermId(pool);
       const hasDirectItemsColPut = await ebHasDirectItemsData(pool);
 

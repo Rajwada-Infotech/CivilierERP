@@ -6,7 +6,7 @@ const logger = require("../logger");
 const { getPool, sql } = require("../db");
 const { projectPredicate, ebResolvedProjectSql, paymentProjectSql } = require("../services/projectScope");
 const { enrichInboxRows } = require("../services/inboxEnrichment");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requirePageRight, hasAnyPageAction } = require("../middleware/requirePageRight");
 const {
   MODULE_MAP,
   getWorkflow,
@@ -15,7 +15,7 @@ const {
   receivedPaymentStep,
   RP_TABLE,
 } = require("../services/approvalService");
-const { approvesEveryStep } = require("../middleware/role");
+const { approvesEveryStep, normalizeRole } = require("../middleware/role");
 
 
 // ── Per-record visibility filter ────────────────────────────────────────────
@@ -62,11 +62,20 @@ const { approvesEveryStep } = require("../middleware/role");
 // the real current level — this only widens what shows up in the list.
 // Same rule as approvalService.userMatchesLevel: a level names the viewer's
 // role or the viewer. A level naming nobody admits nobody.
+function canonicalWorkflowRole(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  return normalizeRole(s).replace(/[\s-]+/g, "_");
+}
+
 function isNamedOnLevel(levelDef, role, viewerUserId) {
   if (approvesEveryStep(role)) return true;
-  const roles = Array.isArray(levelDef?.roles) ? levelDef.roles.map((r) => String(r).toLowerCase()) : [];
+  const userSlug = canonicalWorkflowRole(role);
+  const roles = Array.isArray(levelDef?.roles)
+    ? levelDef.roles.map((r) => canonicalWorkflowRole(r)).filter(Boolean)
+    : [];
   const ids = Array.isArray(levelDef?.userIds) ? levelDef.userIds.map(Number) : [];
-  return (role !== "" && roles.includes(role)) || (viewerUserId != null && ids.includes(Number(viewerUserId)));
+  return (userSlug !== "" && roles.includes(userSlug)) || (viewerUserId != null && ids.includes(Number(viewerUserId)));
 }
 
 // A Civil Work DPR activity's own approval levels (ApprovalLevelsJson) and the first one not yet satisfied.
@@ -86,9 +95,10 @@ async function dprApprovalLevels(rungId) {
   );
   const approvals = approvalsRes.recordset;
   const satisfied = (level) => {
+    const userIds = Array.isArray(level?.userIds) ? level.userIds : [];
     const approvedIds = new Set(approvals.filter((x) => x.levelId === level.id).map((x) => Number(x.approverUserId)));
-    if (level.mode === "any") return level.userIds.some((id) => approvedIds.has(Number(id)));
-    return level.userIds.length > 0 && level.userIds.every((id) => approvedIds.has(Number(id)));
+    if (level?.mode === "any") return userIds.some((id) => approvedIds.has(Number(id)));
+    return userIds.length > 0 && userIds.every((id) => approvedIds.has(Number(id)));
   };
   const index = levels.findIndex((l) => !satisfied(l));
   return { levels, index, currentLevel: index >= 0 ? levels[index] : null };
@@ -149,8 +159,11 @@ async function whoMayAct(item, viewerRole, viewerUserId, workflowCache) {
       const { levels, currentLevel } = dpr;
       if (!currentLevel) return { visible: false, canAct: false }; // fully cleared — shouldn't normally still appear
 
-      const named = currentLevel.userIds.map(Number).includes(Number(viewerUserId));
-      const namedAnywhere = levels.some((l) => l.userIds.map(Number).includes(Number(viewerUserId)));
+      const currentIds = Array.isArray(currentLevel.userIds) ? currentLevel.userIds.map(Number) : [];
+      const named = currentIds.includes(Number(viewerUserId));
+      const namedAnywhere = levels.some(
+        (l) => Array.isArray(l?.userIds) && l.userIds.map(Number).includes(Number(viewerUserId))
+      );
       return { visible: named || namedAnywhere, canAct: named };
     } catch (err) {
       logger.warn({ rungId, err: err.message }, "approval-inbox: civilworkdpr-approval visibility check failed");
@@ -321,17 +334,9 @@ async function filterVisibleToViewer(items, req) {
   return out;
 }
 
-// This router previously had no page-level check at all — every other route
-// file in this codebase gates with requirePageRight, but this one relied
-// only on the blanket /api authMiddleware in server.js (so a valid login was
-// required, but ANY role could read pending PO/Payment/ReceivedPayment/GRN/
-// Contract/CRM-brokerage amounts across the whole company). Gated the same
-// way the rest of the app does, using an "approval-inbox" page key.
-// NOTE: if dbo.Pages / the menu table has no "approval-inbox" entry yet,
-// requirePageRight will deny everyone (including admins) until it's seeded —
-// add it the same way the widget-rights table was seeded, then grant it to
-// whichever roles should see the cross-module inbox.
-router.use(requirePageRight("approval-inbox", "view"));
+// Note: GET / applies requirePageRight("approval-inbox", "view") directly so that
+// GET /count can return `{ count: 0 }` gracefully via hasAnyPageAction without
+// hitting a 403 before its own handler runs.
 
 // NULL placeholders so every UNION ALL branch has the same column count.
 // Only the expense-booking branch populates GrnTotalAmount, GrnBasicAmount,
@@ -1685,7 +1690,7 @@ async function runInboxQueries(pool, queries) {
   return recordsets.flat().sort((x, y) => time(y) - time(x));
 }
 
-router.get("/", async (req, res) => {
+router.get("/", requirePageRight("approval-inbox", "view"), async (req, res) => {
   try {
     const pool = getPool();
     const queries = buildInboxQueries(req.query.module, req.projectScope);
@@ -1721,6 +1726,9 @@ router.get("/", async (req, res) => {
 // records the viewer had no part in and couldn't act on.
 router.get("/count", async (req, res) => {
   try {
+    if (!(await hasAnyPageAction(req, "approval-inbox", ["view"]))) {
+      return res.json({ count: 0 });
+    }
     const pool = getPool();
     const queries = buildInboxQueries(undefined, req.projectScope);
     if (queries.length === 0) return res.json({ count: 0 });

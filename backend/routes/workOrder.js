@@ -592,7 +592,7 @@ router.put("/:id", requirePageRight("engineering-work-order", "edit"), async (re
   let beforeSnapshot = null;
   try {
     const currentStatus = await getRecordStatus("work-orders", id);
-    const allowPostApproval = await resolveAllowPostApproval(req, "work-order");
+    const allowPostApproval = await resolveAllowPostApproval(req, ["engineering-work-order", "work-order"]);
     // Pending is editable and stays Pending; Approved (with the post-approval right) goes back for approval.
     await guardEditAnyStage("work-orders", id, { allowPostApproval });
     wasApproved = currentStatus === "Approved";
