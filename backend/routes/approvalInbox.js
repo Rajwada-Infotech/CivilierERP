@@ -80,6 +80,30 @@ function isNamedOnLevel(levelDef, role, viewerUserId) {
 
 // A Civil Work DPR activity's own approval levels (ApprovalLevelsJson) and the first one not yet satisfied.
 // null when the activity has no current assignment or no levels.
+const BATCH_IN_SIZE = 400;
+const BATCH_CONCURRENCY = 6;
+const RP_TABLE_NAME = RP_TABLE || "ReceivedPayment";
+
+async function runWithConcurrency(tasks, limit = BATCH_CONCURRENCY) {
+  const queue = [...tasks];
+  const workers = Array.from({ length: Math.min(limit, queue.length) }, async () => {
+    while (queue.length > 0) {
+      const task = queue.shift();
+      if (task) await task();
+    }
+  });
+  await Promise.all(workers);
+}
+
+function isDprLevelSatisfied(level, approvalsForAssignment) {
+  const userIds = Array.isArray(level?.userIds) ? level.userIds : [];
+  const approvedIds = new Set(
+    approvalsForAssignment.filter((x) => x.levelId === level.id).map((x) => Number(x.approverUserId)),
+  );
+  if (level?.mode === "any") return userIds.some((id) => approvedIds.has(Number(id)));
+  return userIds.length > 0 && userIds.every((id) => approvedIds.has(Number(id)));
+}
+
 async function dprApprovalLevels(rungId) {
   const pool = getPool();
   const a = await pool.request().input("rungId", sql.Int, rungId).query(
@@ -88,20 +112,183 @@ async function dprApprovalLevels(rungId) {
   if (!a.recordset.length) return null;
   let levels = [];
   try { levels = JSON.parse(a.recordset[0].ApprovalLevelsJson || "[]"); } catch { levels = []; }
-  if (!levels.length) return null;
+  if (!Array.isArray(levels) || !levels.length) return null;
 
   const approvalsRes = await pool.request().input("aid", sql.Int, a.recordset[0].Id).query(
     "SELECT LevelId AS levelId, ApproverUserId AS approverUserId FROM dbo.DependencyActivityApproval WHERE AssignmentId = @aid",
   );
-  const approvals = approvalsRes.recordset;
-  const satisfied = (level) => {
-    const userIds = Array.isArray(level?.userIds) ? level.userIds : [];
-    const approvedIds = new Set(approvals.filter((x) => x.levelId === level.id).map((x) => Number(x.approverUserId)));
-    if (level?.mode === "any") return userIds.some((id) => approvedIds.has(Number(id)));
-    return userIds.length > 0 && userIds.every((id) => approvedIds.has(Number(id)));
-  };
-  const index = levels.findIndex((l) => !satisfied(l));
+  const approvals = approvalsRes.recordset || [];
+  const index = levels.findIndex((l) => !isDprLevelSatisfied(l, approvals));
   return { levels, index, currentLevel: index >= 0 ? levels[index] : null };
+}
+
+async function batchLoadDprLevels(rungIds, includeProgress) {
+  const map = new Map();
+  const uniqueRungs = [...new Set(rungIds.filter((n) => Number.isInteger(n) && n > 0))];
+  if (!uniqueRungs.length) return map;
+
+  try {
+    const pool = getPool();
+    const assignments = [];
+    for (let i = 0; i < uniqueRungs.length; i += BATCH_IN_SIZE) {
+      const chunk = uniqueRungs.slice(i, i + BATCH_IN_SIZE);
+      const res = await pool.request().query(`
+        SELECT Id, DependencyMasterActivityId AS RungId, ApprovalLevelsJson
+        FROM dbo.DependencyActivityAssignment
+        WHERE DependencyMasterActivityId IN (${chunk.join(",")}) AND IsCurrent = 1
+      `);
+      for (const row of res.recordset || []) assignments.push(row);
+    }
+    if (!assignments.length) return map;
+
+    const assignmentIds = [...new Set(assignments.map((a) => Number(a.Id)).filter((n) => Number.isInteger(n) && n > 0))];
+    const approvalsByAid = new Map();
+    for (let i = 0; i < assignmentIds.length; i += BATCH_IN_SIZE) {
+      const chunk = assignmentIds.slice(i, i + BATCH_IN_SIZE);
+      const res = await pool.request().query(`
+        SELECT ap.AssignmentId, ap.LevelId AS levelId, ap.ApproverUserId AS approverUserId${includeProgress ? ", ap.ApprovedAt, u.name AS ByName" : ""}
+        FROM dbo.DependencyActivityApproval ap${includeProgress ? " LEFT JOIN dbo.users u ON u.id = ap.ApproverUserId" : ""}
+        WHERE ap.AssignmentId IN (${chunk.join(",")})${includeProgress ? " ORDER BY ap.ApprovedAt" : ""}
+      `);
+      for (const row of res.recordset || []) {
+        const list = approvalsByAid.get(Number(row.AssignmentId)) || [];
+        list.push(row);
+        approvalsByAid.set(Number(row.AssignmentId), list);
+      }
+    }
+
+    for (const row of assignments) {
+      let levels = [];
+      try { levels = JSON.parse(row.ApprovalLevelsJson || "[]"); } catch { levels = []; }
+      if (!Array.isArray(levels) || !levels.length) continue;
+      const approvals = approvalsByAid.get(Number(row.Id)) || [];
+      const index = levels.findIndex((l) => !isDprLevelSatisfied(l, approvals));
+      const total = levels.length;
+      const dprSteps = includeProgress
+        ? approvals.map((x) => {
+            const idx = levels.findIndex((l) => l.id === x.levelId);
+            return {
+              level: idx + 1,
+              label: idx === total - 1 ? "Final" : `Step ${idx + 1}`,
+              status: "Approved",
+              by: x.ByName || null,
+              at: x.ApprovedAt,
+            };
+          })
+        : null;
+      map.set(Number(row.RungId), {
+        levels,
+        index,
+        currentLevel: index >= 0 ? levels[index] : null,
+        dprSteps,
+      });
+    }
+  } catch (err) {
+    logger.warn({ err: err.message }, "approval-inbox: batch DPR lookup fell back cleanly");
+    return null;
+  }
+  return map;
+}
+
+async function batchLoadAuditLogs(tableIdsMap, includeProgress) {
+  const auditMap = new Map();
+  const loadedTables = new Set();
+  if (!tableIdsMap.size) return { auditMap, loadedTables };
+
+  const pool = getPool();
+  const tasks = [];
+  for (const [tableName, idSet] of tableIdsMap) {
+    const uniqueIds = [...idSet].filter((n) => Number.isInteger(n) && n > 0);
+    if (!uniqueIds.length) continue;
+    const safeTable = String(tableName).replace(/'/g, "''");
+    tasks.push(async () => {
+      try {
+        for (let i = 0; i < uniqueIds.length; i += BATCH_IN_SIZE) {
+          const chunk = uniqueIds.slice(i, i + BATCH_IN_SIZE);
+          const idList = chunk.join(",");
+          const res = await pool.request().query(`
+            ;WITH Cutoffs AS (
+              SELECT RecordId, MAX(ActionAt) AS CutoffAt
+              FROM dbo.ApprovalAuditLog
+              WHERE TableName = N'${safeTable}' AND RecordId IN (${idList})
+                AND Level = 0 AND ActionStatus = 'Pending'
+              GROUP BY RecordId
+            )
+            SELECT a.RecordId, a.Level, a.UserId, a.Role, a.ActionStatus${includeProgress ? ", a.ActionAt, COALESCE(u.name, a.ApproverEmail) AS ByName" : ""}
+            FROM dbo.ApprovalAuditLog a
+            LEFT JOIN Cutoffs c ON c.RecordId = a.RecordId${includeProgress ? "\n            LEFT JOIN dbo.users u ON u.id = a.UserId OR (a.UserId IS NULL AND u.email = a.ApproverEmail)" : ""}
+            WHERE a.TableName = N'${safeTable}'
+              AND a.RecordId IN (${idList})
+              AND a.Level >= 1
+              AND a.ActionStatus IN (${includeProgress ? "'Approved', 'Rejected'" : "'Approved'"})
+              AND a.ActionAt >= ISNULL(c.CutoffAt, '1900-01-01')
+            ${includeProgress ? "ORDER BY a.RecordId, a.ActionAt" : ""}
+          `);
+          for (const r of res.recordset || []) {
+            const key = `${tableName}:${Number(r.RecordId)}`;
+            let bucket = auditMap.get(key);
+            if (!bucket) {
+              bucket = { approvedRows: [], stepRows: [] };
+              auditMap.set(key, bucket);
+            }
+            if (r.ActionStatus === "Approved") bucket.approvedRows.push(r);
+            if (includeProgress) bucket.stepRows.push(r);
+          }
+        }
+        loadedTables.add(tableName);
+      } catch (err) {
+        logger.warn({ tableName, err: err.message }, "approval-inbox: batch audit log lookup fell back cleanly");
+      }
+    });
+  }
+  await runWithConcurrency(tasks, BATCH_CONCURRENCY);
+  return { auditMap, loadedTables };
+}
+
+async function batchLoadReceivedPayments(rpIds, workflowCache, auditMap, loadedTables) {
+  const rpMap = new Map();
+  const uniqueIds = [...new Set(rpIds.filter((n) => Number.isInteger(n) && n > 0))];
+  if (!uniqueIds.length) return rpMap;
+
+  try {
+    const pool = getPool();
+    const crmFlow = workflowCache.get("crm-customer-payment");
+    const rpDefs = workflowCache.get("received-payment")?.LevelDefs || [];
+    const tableLoaded = loadedTables.has(RP_TABLE_NAME);
+
+    for (let i = 0; i < uniqueIds.length; i += BATCH_IN_SIZE) {
+      const chunk = uniqueIds.slice(i, i + BATCH_IN_SIZE);
+      const res = await pool.request().query(`
+        SELECT RPPaymentID, RPStatus, CrmBookingId
+        FROM dbo.ReceivedPayment
+        WHERE RPPaymentID IN (${chunk.join(",")})
+      `);
+      for (const rp of res.recordset || []) {
+        const recordId = Number(rp.RPPaymentID);
+        if (rp.CrmBookingId != null && crmFlow?.LevelDefs?.length) {
+          const defs = crmFlow.LevelDefs;
+          const total = defs.length;
+          const prefetchedRows = tableLoaded ? (auditMap.get(`${RP_TABLE_NAME}:${recordId}`)?.approvedRows ?? []) : undefined;
+          let level = await resolveCurrentLevel(RP_TABLE_NAME, recordId, total, defs, null, { prefetchedRows });
+          if (level > total && rp.RPStatus === "Pending") level = 1;
+          rpMap.set(recordId, { status: rp.RPStatus, workflowKey: "crm-customer-payment", defs, total, level, levelDef: defs[level - 1] || null });
+        } else {
+          rpMap.set(recordId, {
+            status: rp.RPStatus,
+            workflowKey: "received-payment",
+            defs: rpDefs.slice(0, 1),
+            total: rpDefs.length ? 1 : 0,
+            level: 1,
+            levelDef: rpDefs[0] || null,
+          });
+        }
+      }
+    }
+  } catch (err) {
+    logger.warn({ err: err.message }, "approval-inbox: batch received-payment lookup fell back cleanly");
+    return null;
+  }
+  return rpMap;
 }
 
 // Returns { visible, canAct, currentLevel?, totalLevels? } rather than a
@@ -117,14 +304,25 @@ async function dprApprovalLevels(rungId) {
 // coming, which read as "the inbox is missing records" (2026-09-22).
 // The full-access roles (super_admin, admin, dba) have parallel approval rights for every approval across all
 // modules: they see every pending item and can act on it at whatever step it is.
-async function isVisibleToViewer(item, viewerRole, viewerUserId, workflowCache) {
-  const r = await whoMayAct(item, viewerRole, viewerUserId, workflowCache);
+async function isVisibleToViewer(item, viewerRole, viewerUserId, workflowCache, batchCtx = null) {
   const role = (viewerRole || "").toLowerCase();
+  if (approvesEveryStep(role)) {
+    if (batchCtx && !batchCtx.includeProgress) return { visible: true, canAct: true };
+    if (batchCtx) {
+      if (item.Module === "received-payment") {
+        const rpId = parseInt(item.RecordId, 10);
+        const step = batchCtx.rpMap?.get(rpId) || (await receivedPaymentStep(rpId).catch(() => null));
+        return { visible: true, canAct: true, currentLevel: step?.level, totalLevels: step?.total, rpStep: step };
+      }
+      return { visible: true, canAct: true };
+    }
+  }
+  const r = await whoMayAct(item, viewerRole, viewerUserId, workflowCache, batchCtx);
   if (approvesEveryStep(role)) return { ...r, visible: true, canAct: true };
   return r;
 }
 
-async function whoMayAct(item, viewerRole, viewerUserId, workflowCache) {
+async function whoMayAct(item, viewerRole, viewerUserId, workflowCache, batchCtx = null) {
   const role = (viewerRole || "").toLowerCase();
 
   // Work Allocation's per-engineer confirmation isn't a document approval by
@@ -154,7 +352,9 @@ async function whoMayAct(item, viewerRole, viewerUserId, workflowCache) {
     if (isSA) return { visible: true, canAct: true };
     if (viewerUserId == null) return { visible: false, canAct: false };
     try {
-      const dpr = await dprApprovalLevels(rungId);
+      const dpr = batchCtx?.dprMap
+        ? batchCtx.dprMap.get(rungId) ?? null
+        : await dprApprovalLevels(rungId);
       if (!dpr) return { visible: false, canAct: false };
       const { levels, currentLevel } = dpr;
       if (!currentLevel) return { visible: false, canAct: false }; // fully cleared — shouldn't normally still appear
@@ -174,7 +374,10 @@ async function whoMayAct(item, viewerRole, viewerUserId, workflowCache) {
   // Received Payment: the receipt's own steps (a CRM customer payment may have several — Finance, then Directors;
   // approvalService.js receivedPaymentStep). Acts on its current step; seen coming by anyone named on a later one.
   if (item.Module === "received-payment") {
-    const step = await receivedPaymentStep(parseInt(item.RecordId, 10)).catch(() => null);
+    const rpId = parseInt(item.RecordId, 10);
+    const step = batchCtx?.rpMap
+      ? batchCtx.rpMap.get(rpId) ?? null
+      : await receivedPaymentStep(rpId).catch(() => null);
     if (!step?.levelDef) return { visible: false, canAct: false };
     const canAct = isNamedOnLevel(step.levelDef, role, viewerUserId);
     const named = canAct || step.defs.some((l) => isNamedOnLevel(l, role, viewerUserId));
@@ -185,7 +388,13 @@ async function whoMayAct(item, viewerRole, viewerUserId, workflowCache) {
 
   // Other gates outside the level engine (crm-booking-amendment...) are single-step: level 1 in Approval Setup.
   if (!map) {
-    const ok = await isApproverFor(item.Module, viewerUserId, role);
+    let ok;
+    if (batchCtx?.approverForCache?.has(item.Module)) {
+      ok = batchCtx.approverForCache.get(item.Module);
+    } else {
+      ok = await isApproverFor(item.Module, viewerUserId, role);
+      batchCtx?.approverForCache?.set(item.Module, ok);
+    }
     return { visible: ok, canAct: ok };
   }
 
@@ -200,7 +409,13 @@ async function whoMayAct(item, viewerRole, viewerUserId, workflowCache) {
   const tableName = map.table.replace("dbo.", "");
   const recordId = parseInt(item.RecordId, 10);
   const totalLevels = workflow.Levels || workflow.LevelDefs.length;
-  const currentLevel = await resolveCurrentLevel(tableName, recordId, totalLevels, workflow.LevelDefs, null, { module: item.Module });
+  const prefetchedRows = batchCtx?.loadedTables?.has(tableName)
+    ? (batchCtx.auditMap.get(`${tableName}:${recordId}`)?.approvedRows ?? [])
+    : undefined;
+  const currentLevel = await resolveCurrentLevel(tableName, recordId, totalLevels, workflow.LevelDefs, null, {
+    module: item.Module,
+    prefetchedRows,
+  });
   if (currentLevel > totalLevels) {
     // Audit history reads as "fully approved" but the aggregator only ever
     // selects Pending rows — a genuine Status/computed-level mismatch (see
@@ -235,60 +450,78 @@ const levelLabel = (defs, level, total) => defs?.[level - 1]?.label || (level ==
 //   steps — the decisions taken so far in this approval cycle, one per approver: { level, label, status, by, at }.
 // Every module with an Approval Setup workflow (and a Civil Work DPR activity's own levels) gets it, one step or
 // many. Uses the level visibility already worked out when it can; admins skip that check, so it's resolved here.
-async function approvalProgress(item, visibility, workflowCache) {
+async function approvalProgress(item, visibility, workflowCache, batchCtx = null) {
   try {
     const recordId = parseInt(item.RecordId, 10);
     if (item.Module === "civilworkdpr-approval") {
-      const dpr = await dprApprovalLevels(recordId);
+      const dpr = batchCtx?.dprMap
+        ? batchCtx.dprMap.get(recordId) ?? null
+        : await dprApprovalLevels(recordId);
       if (!dpr) return null;
       const total = dpr.levels.length;
       const dprLabel = (i) => (i === total - 1 ? "Final" : `Step ${i + 1}`);
-      const done = await getPool().request().input("rungId", sql.Int, recordId).query(`
-        SELECT ap.LevelId, ap.ApprovedAt, u.name AS ByName
-        FROM dbo.DependencyActivityApproval ap
-        JOIN dbo.DependencyActivityAssignment daa ON daa.Id = ap.AssignmentId AND daa.IsCurrent = 1
-        LEFT JOIN dbo.users u ON u.id = ap.ApproverUserId
-        WHERE daa.DependencyMasterActivityId = @rungId
-        ORDER BY ap.ApprovedAt`);
-      const steps = done.recordset.map((x) => {
-        const i = dpr.levels.findIndex((l) => l.id === x.LevelId);
-        return { level: i + 1, label: dprLabel(i), status: "Approved", by: x.ByName || null, at: x.ApprovedAt };
-      });
+      let steps = dpr.dprSteps;
+      if (!steps) {
+        const done = await getPool().request().input("rungId", sql.Int, recordId).query(`
+          SELECT ap.LevelId, ap.ApprovedAt, u.name AS ByName
+          FROM dbo.DependencyActivityApproval ap
+          JOIN dbo.DependencyActivityAssignment daa ON daa.Id = ap.AssignmentId AND daa.IsCurrent = 1
+          LEFT JOIN dbo.users u ON u.id = ap.ApproverUserId
+          WHERE daa.DependencyMasterActivityId = @rungId
+          ORDER BY ap.ApprovedAt`);
+        steps = done.recordset.map((x) => {
+          const i = dpr.levels.findIndex((l) => l.id === x.LevelId);
+          return { level: i + 1, label: dprLabel(i), status: "Approved", by: x.ByName || null, at: x.ApprovedAt };
+        });
+      }
       const stage = item.Status === "Pending" && dpr.index >= 0 ? { level: dpr.index + 1, total, label: dprLabel(dpr.index) } : null;
-      return { stage, steps };
+      return stage || steps.length ? { stage, steps } : null;
     }
 
     // A received payment with more than one step (approvalService.js receivedPaymentStep) shows its steps too.
     const rpStep = item.Module === "received-payment"
-      ? visibility.rpStep || (await receivedPaymentStep(recordId).catch(() => null)) : null;
+      ? visibility.rpStep || (batchCtx?.rpMap ? batchCtx.rpMap.get(recordId) ?? null : await receivedPaymentStep(recordId).catch(() => null))
+      : null;
     if (item.Module === "received-payment" && !(rpStep?.total > 1)) return null;
-    const map = rpStep ? { table: RP_TABLE } : MODULE_MAP[item.Module];
+    const map = rpStep ? { table: RP_TABLE_NAME } : MODULE_MAP[item.Module];
     const workflow = rpStep ? { LevelDefs: rpStep.defs, Levels: rpStep.total } : workflowCache.get(item.Module);
     if (!map || !workflow?.LevelDefs?.length) return null;
     const total = workflow.Levels || workflow.LevelDefs.length;
     const tableName = map.table.replace("dbo.", "");
+    const prefetchedRows = batchCtx?.loadedTables?.has(tableName)
+      ? (batchCtx.auditMap.get(`${tableName}:${recordId}`)?.approvedRows ?? [])
+      : undefined;
 
     let stage = null;
     if (item.Status === "Pending") {
       const level = rpStep?.level ?? visibility.currentLevel
-        ?? (await resolveCurrentLevel(tableName, recordId, total, workflow.LevelDefs, null, { module: item.Module }));
+        ?? (await resolveCurrentLevel(tableName, recordId, total, workflow.LevelDefs, null, {
+          module: item.Module,
+          prefetchedRows,
+        }));
       if (level && level <= total) stage = { level, total, label: levelLabel(workflow.LevelDefs, level, total) };
     }
 
     // This cycle's decisions: everything after the last "sent for approval" marker (Level 0, Pending).
-    const log = await getPool().request()
-      .input("TableName", sql.NVarChar(100), tableName)
-      .input("RecordId", sql.Int, recordId)
-      .query(`
-        SELECT a.Level, a.ActionStatus, a.ActionAt, COALESCE(u.name, a.ApproverEmail) AS ByName
-        FROM dbo.ApprovalAuditLog a
-        LEFT JOIN dbo.users u ON u.id = a.UserId OR (a.UserId IS NULL AND u.email = a.ApproverEmail)
-        WHERE a.TableName = @TableName AND a.RecordId = @RecordId AND a.Level >= 1
-          AND a.ActionStatus IN ('Approved', 'Rejected')
-          AND a.ActionAt >= ISNULL((SELECT MAX(c.ActionAt) FROM dbo.ApprovalAuditLog c
-                                    WHERE c.TableName = @TableName AND c.RecordId = @RecordId AND c.Level = 0 AND c.ActionStatus = 'Pending'), '1900-01-01')
-        ORDER BY a.ActionAt`);
-    const steps = log.recordset.map((x) => ({
+    let stepRows;
+    if (batchCtx?.loadedTables?.has(tableName)) {
+      stepRows = batchCtx.auditMap.get(`${tableName}:${recordId}`)?.stepRows ?? [];
+    } else {
+      const log = await getPool().request()
+        .input("TableName", sql.NVarChar(100), tableName)
+        .input("RecordId", sql.Int, recordId)
+        .query(`
+          SELECT a.Level, a.ActionStatus, a.ActionAt, COALESCE(u.name, a.ApproverEmail) AS ByName
+          FROM dbo.ApprovalAuditLog a
+          LEFT JOIN dbo.users u ON u.id = a.UserId OR (a.UserId IS NULL AND u.email = a.ApproverEmail)
+          WHERE a.TableName = @TableName AND a.RecordId = @RecordId AND a.Level >= 1
+            AND a.ActionStatus IN ('Approved', 'Rejected')
+            AND a.ActionAt >= ISNULL((SELECT MAX(c.ActionAt) FROM dbo.ApprovalAuditLog c
+                                      WHERE c.TableName = @TableName AND c.RecordId = @RecordId AND c.Level = 0 AND c.ActionStatus = 'Pending'), '1900-01-01')
+          ORDER BY a.ActionAt`);
+      stepRows = log.recordset;
+    }
+    const steps = stepRows.map((x) => ({
       level: x.Level, label: levelLabel(workflow.LevelDefs, x.Level, total), status: x.ActionStatus, by: x.ByName || null, at: x.ActionAt,
     }));
     return stage || steps.length ? { stage, steps } : null;
@@ -298,37 +531,88 @@ async function approvalProgress(item, visibility, workflowCache) {
   }
 }
 
-async function filterVisibleToViewer(items, req) {
+async function filterVisibleToViewer(items, req, opts = {}) {
+  if (!items?.length) return [];
+  const includeProgress = opts?.includeProgress !== false;
   const viewerRole = req.user?.role;
   const viewerUserId = req.user?.userId ?? req.user?.id ?? null;
 
-  // Resolve each distinct module's workflow once, sequentially, before
-  // filtering — items.map + Promise.all below runs every row concurrently,
-  // so lazily populating the cache inside isVisibleToViewer would just race
-  // (every row for the same module would see an empty cache at once and all
-  // issue their own identical getWorkflow() query).
+  // Admin-tier badge counts: every row is always visible to full-access roles, so skip workflow/audit loading.
+  if (approvesEveryStep(viewerRole) && !includeProgress) {
+    return items.map((item) => ({ ...item }));
+  }
+
+  // Resolve each distinct module's workflow once, sequentially, before batching per-record DB reads.
   const workflowCache = new Map();
-  const distinctModules = [...new Set(items.map((i) => i.Module))];
+  const distinctModules = new Set(items.map((i) => i.Module));
+  if (distinctModules.has("received-payment")) {
+    distinctModules.add("crm-customer-payment");
+  }
   for (const mod of distinctModules) {
     workflowCache.set(mod, await getWorkflow(mod));
   }
 
+  // Set-based batch prefetch across all rows (~2–6 SQL round-trips instead of O(N) per-row queries).
+  const dprIds = [];
+  const rpIds = [];
+  const tableIdsMap = new Map();
+  for (const item of items) {
+    const id = parseInt(item.RecordId, 10);
+    if (!Number.isInteger(id) || id <= 0) continue;
+    if (item.Module === "civilworkdpr-approval") {
+      dprIds.push(id);
+      continue;
+    }
+    if (item.Module === "received-payment") {
+      rpIds.push(id);
+      const crmFlow = workflowCache.get("crm-customer-payment");
+      if (crmFlow?.LevelDefs?.length) {
+        let set = tableIdsMap.get(RP_TABLE_NAME);
+        if (!set) { set = new Set(); tableIdsMap.set(RP_TABLE_NAME, set); }
+        set.add(id);
+      }
+      continue;
+    }
+    const map = MODULE_MAP[item.Module];
+    if (!map) continue;
+    if (!workflowCache.get(item.Module)?.LevelDefs?.length) continue;
+    const tableName = map.table.replace("dbo.", "");
+    let set = tableIdsMap.get(tableName);
+    if (!set) { set = new Set(); tableIdsMap.set(tableName, set); }
+    set.add(id);
+  }
+
+  const [dprMap, auditBundle] = await Promise.all([
+    batchLoadDprLevels(dprIds, includeProgress),
+    batchLoadAuditLogs(tableIdsMap, includeProgress),
+  ]);
+  const rpMap = rpIds.length
+    ? await batchLoadReceivedPayments(rpIds, workflowCache, auditBundle.auditMap, auditBundle.loadedTables)
+    : null;
+
+  const batchCtx = {
+    includeProgress,
+    dprMap,
+    rpMap,
+    auditMap: auditBundle.auditMap,
+    loadedTables: auditBundle.loadedTables,
+    approverForCache: new Map(),
+  };
+
   const results = await Promise.all(
-    items.map((item) => isVisibleToViewer(item, viewerRole, viewerUserId, workflowCache)),
+    items.map((item) => isVisibleToViewer(item, viewerRole, viewerUserId, workflowCache, batchCtx)),
   );
-  const progress = await Promise.all(
-    items.map((item, i) => (results[i].visible ? approvalProgress(item, results[i], workflowCache) : null)),
-  );
+  const progress = includeProgress
+    ? await Promise.all(items.map((item, i) => (results[i].visible ? approvalProgress(item, results[i], workflowCache, batchCtx) : null)))
+    : null;
+
   const out = [];
   items.forEach((item, i) => {
     const r = results[i];
     if (!r.visible) return;
-    // _canAct is only attached when it's actually informative (false) —
-    // omitted entirely for the common case so existing consumers/tests that
-    // don't know about it are unaffected.
     const row = r.canAct === false ? { ...item, _canAct: false, _currentLevel: r.currentLevel, _totalLevels: r.totalLevels } : { ...item };
-    if (progress[i]?.stage) row._stage = progress[i].stage;
-    if (progress[i]?.steps?.length) row._steps = progress[i].steps;
+    if (progress?.[i]?.stage) row._stage = progress[i].stage;
+    if (progress?.[i]?.steps?.length) row._steps = progress[i].steps;
     out.push(row);
   });
   return out;
@@ -1734,7 +2018,7 @@ router.get("/count", async (req, res) => {
     if (queries.length === 0) return res.json({ count: 0 });
 
     const rows = await runInboxQueries(pool, queries);
-    const visible = await filterVisibleToViewer(rows, req);
+    const visible = await filterVisibleToViewer(rows, req, { includeProgress: false });
     res.json({ count: visible.length });
   } catch (err) {
     logger.error({ err, requestId: req.id }, "approval-inbox count error");
