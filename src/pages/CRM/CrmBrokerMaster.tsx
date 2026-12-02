@@ -132,8 +132,8 @@ const Switch: React.FC<{ on: boolean; disabled?: boolean; onToggle: () => void; 
 const CrmBrokerMaster: React.FC = () => {
   const qc = useQueryClient();
   const ask = useSheetAsk();
-  // Matches the route's real gating key (App.tsx: /masters/brokers -> pageKey="broker-master").
-  const rights = usePageRights("broker-master");
+  // Matches the PageDefinitions key & App.tsx route (/masters/brokers -> pageKey="crm-broker-master").
+  const rights = usePageRights("crm-broker-master");
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<BrokerForm>(EMPTY_FORM);

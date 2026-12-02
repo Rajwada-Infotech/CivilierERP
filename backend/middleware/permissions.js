@@ -300,13 +300,15 @@ async function userHasEffectivePageRight(userId, roleId, pageKey, action) {
   });
 }
 
-async function userHasPermission(userId, module, subModule, action) {
-  if (!userId) return false;
+async function resolveUserOverrideForModule(userId, module, subModule, action) {
+  if (!userId) return { hasOverride: false, allowed: false };
   const pageAction = ACTION_TO_PAGE_ACTION[normalizeAction(action)];
-  if (!pageAction) return false;
+  if (!pageAction) return { hasOverride: false, allowed: false };
 
   const rights = await userPermissionCache.get(userId);
-  if (!Array.isArray(rights) || rights.length === 0) return false;
+  if (!Array.isArray(rights) || rights.length === 0) {
+    return { hasOverride: false, allowed: false };
+  }
 
   const candidates = new Set(
     getCandidatePageKeys(module, subModule).map((page) =>
@@ -314,13 +316,30 @@ async function userHasPermission(userId, module, subModule, action) {
     ),
   );
 
-  return rights.some((right) => {
-    const page = String(right?.page || "").toLowerCase();
+  const matching = rights.filter((right) =>
+    candidates.has(String(right?.page || "").toLowerCase()),
+  );
+  if (matching.length === 0) {
+    return { hasOverride: false, allowed: false };
+  }
+
+  const allowed = matching.some((right) => {
     const actions = Array.isArray(right?.actions)
       ? right.actions.map((item) => String(item).toLowerCase())
       : [];
-    return candidates.has(page) && actions.includes(pageAction);
+    return actions.includes(pageAction);
   });
+  return { hasOverride: true, allowed };
+}
+
+async function userHasPermission(userId, module, subModule, action) {
+  const { allowed } = await resolveUserOverrideForModule(
+    userId,
+    module,
+    subModule,
+    action,
+  );
+  return allowed;
 }
 
 
@@ -358,13 +377,22 @@ const checkPermission = (module, subModule, action = "CanView") => {
       // Super users bypass permission checks
       if (hasFullAccess(role)) return next();
 
+      // Per-user overrides take precedence over RoleRights (including explicit
+      // revokes with actions: []), matching getEffectivePagePermissions.
+      const override = await resolveUserOverrideForModule(
+        userId,
+        module,
+        subModule,
+        normalizedAction,
+      );
+      if (override.hasOverride) {
+        if (override.allowed) return next();
+        return res.status(403).json({ error: "Access denied" });
+      }
+
       const permission = await permissionCache.get(roleId, module, subModule);
 
       if (permission && Number(permission[normalizedAction]) === 1) {
-        return next();
-      }
-
-      if (await userHasPermission(userId, module, subModule, normalizedAction)) {
         return next();
       }
 

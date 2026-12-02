@@ -192,8 +192,11 @@ export default function UserProfile() {
   const accessiblePages = PAGE_DEFINITIONS.filter((p) =>
     canAccessPage(p.key as any),
   );
+  const grantedPagePermissions = (currentUser?.pagePermissions ?? []).filter(
+    (p) => (p.actions ?? []).length > 0,
+  );
   const pageCount =
-    currentUser?.pagePermissions?.length ?? accessiblePages.length;
+    currentUser?.pagePermissions ? grantedPagePermissions.length : accessiblePages.length;
   const displayName = profile?.name ?? currentUser?.name ?? "User";
   const initials = displayName
     .split(" ")
@@ -523,7 +526,7 @@ export default function UserProfile() {
             ) : (
               /* pageCount > 0 but none are in PAGE_DEFINITIONS — show raw permission list */
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {(currentUser?.pagePermissions ?? []).map((perm) => (
+                {grantedPagePermissions.map((perm) => (
                   <div
                     key={perm.page}
                     className="p-4 rounded-xl border border-border bg-muted/20 hover:bg-muted/40 hover:border-primary/20 transition-all"

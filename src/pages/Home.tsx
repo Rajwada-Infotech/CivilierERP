@@ -1430,7 +1430,9 @@ export default function HomePage() {
                     <div style={{ flex: 1, minWidth: 0, overflow: "hidden" }}><Dimension from={0} to={100} text={`${woOpen.toLocaleString("en-IN")} open`} /></div>
                   </div>
                 </div>
-                <button onClick={() => navigate("/engineering")} className="label link" style={{ marginTop: 18, display: "inline-block" }}>Open Engineering</button>
+                {access.engineering && (
+                  <button onClick={() => navigate("/engineering")} className="label link" style={{ marginTop: 18, display: "inline-block" }}>Open Engineering</button>
+                )}
               </Detail>
             </div>
 

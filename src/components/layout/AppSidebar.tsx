@@ -285,18 +285,14 @@ export const AppSidebar = () => {
 
   const role = currentUser?.role ?? "";
   const isAdminTier = isPrivilegedRole(role);
-  // marketing_head acts as admin within Sales + SA modules
-  const isMarketingHead = role === "marketing_head";
-  const isAdminTierForModule = (mod: string | null) =>
-    isAdminTier || (isMarketingHead && (mod === "sales-automation" || mod === "sales"));
 
   // Filter nav items by user's page rights.
   // Privileged roles always see everything.
-  // For regular users: leaf items (path only) are hidden if no view right.
+  // For regular users (including marketing_head): leaf items (path only) are hidden if no view right.
   // Group items (children) have their children filtered — the group disappears
   // entirely if all its children are hidden.
   const filterByRights = (items: NavItem[]): NavItem[] => {
-    if (isAdminTierForModule(activeModule)) return items;
+    if (isAdminTier) return items;
     return items.reduce<NavItem[]>((acc, item) => {
       if (item.children) {
         const visibleChildren = item.children.filter(

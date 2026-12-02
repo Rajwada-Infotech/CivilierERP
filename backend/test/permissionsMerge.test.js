@@ -45,12 +45,18 @@ jest.mock("../db", () => {
   };
 });
 
-const { getEffectivePagePermissions, userPermissionCache } = require("../middleware/permissions");
+const {
+  getEffectivePagePermissions,
+  checkPermission,
+  permissionCache,
+  userPermissionCache,
+} = require("../middleware/permissions");
 const dbMock = require("../db");
 
 beforeEach(() => {
   dbMock.__setRoleRightsRows([]);
   dbMock.__setUserRightsJson("[]");
+  permissionCache.invalidateAll();
   userPermissionCache.invalidateAll();
 });
 
@@ -96,5 +102,49 @@ describe("getEffectivePagePermissions merge semantics", () => {
 
     const effective = await getEffectivePagePermissions(9, 5);
     expect(actionsFor(effective, "reports")).toEqual(["export", "view"]);
+  });
+});
+
+describe("checkPermission per-user override precedence", () => {
+  const runMiddleware = async (module, subModule, action) => {
+    const req = { user: { userId: 9, roleId: 5, role: "user" } };
+    let statusCode = null;
+    let nextCalled = false;
+    const res = {
+      status(code) {
+        statusCode = code;
+        return this;
+      },
+      json() {
+        return this;
+      },
+    };
+    await checkPermission(module, subModule, action)(req, res, () => {
+      nextCalled = true;
+    });
+    return { nextCalled, statusCode };
+  };
+
+  test("explicit empty-actions override revokes a RoleRights grant", async () => {
+    dbMock.__setRoleRightsRows([
+      { Module: "Material", SubModule: "PurchaseOrders", CanView: 1, CanAdd: 1, CanEdit: 1, CanDelete: 1 },
+    ]);
+    dbMock.__setUserRightsJson(JSON.stringify([{ page: "purchase-orders", actions: [] }]));
+
+    const result = await runMiddleware("Material", "PurchaseOrders", "CanView");
+    expect(result.nextCalled).toBe(false);
+    expect(result.statusCode).toBe(403);
+  });
+
+  test("action-restricted override blocks actions not granted to the user", async () => {
+    dbMock.__setRoleRightsRows([
+      { Module: "Material", SubModule: "PurchaseOrders", CanView: 1, CanAdd: 1, CanEdit: 1, CanDelete: 1 },
+    ]);
+    dbMock.__setUserRightsJson(JSON.stringify([{ page: "purchase-orders", actions: ["view"] }]));
+
+    expect((await runMiddleware("Material", "PurchaseOrders", "CanView")).nextCalled).toBe(true);
+    const editResult = await runMiddleware("Material", "PurchaseOrders", "CanEdit");
+    expect(editResult.nextCalled).toBe(false);
+    expect(editResult.statusCode).toBe(403);
   });
 });

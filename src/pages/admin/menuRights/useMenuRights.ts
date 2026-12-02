@@ -5,11 +5,78 @@ import { usePageRights } from "@/hooks/usePageRights";
 import { useAuth } from "@/contexts/AuthContext";
 import { PRIVILEGED_ROLES } from "@/contexts/auth.utils";
 import { toast } from "sonner";
-import { getUsersForRights, getUserPermissions, saveUserPermissions, PagePermission } from "@/api/userApi";
+import {
+  getUsersForRights,
+  getUserPermissions,
+  getUserEffectivePermissions,
+  saveUserPermissions,
+  PagePermission,
+} from "@/api/userApi";
 import { getRolesList, getRolePermissions, saveRolePermissions } from "@/api/roleApi";
 import { fetchWithAuth} from "@/lib/fetchWithAuth";
 import { PageAction, PageDef, ROLE_PRESETS } from "./config";
 import { naturalCompare } from "@/lib/utils";
+
+function sameActionSet(a: string[], b: string[]): boolean {
+  const sa = new Set(a.map((x) => x.toLowerCase()));
+  const sb = new Set(b.map((x) => x.toLowerCase()));
+  if (sa.size !== sb.size) return false;
+  for (const item of sa) {
+    if (!sb.has(item)) return false;
+  }
+  return true;
+}
+
+/**
+ * Computes the sparse per-user override payload to persist in
+ * dbo.UserPageRightsJson from the user's edited effective permissions, their
+ * role baseline, and any previously saved raw overrides.
+ */
+export function buildUserOverridePayload(
+  pageDefs: Pick<PageDef, "key">[],
+  effectivePermissions: PagePermission[],
+  roleBaseline: PagePermission[],
+  rawOverrides: PagePermission[],
+): PagePermission[] {
+  const effectiveMap = new Map<string, PageAction[]>();
+  for (const p of effectivePermissions) {
+    effectiveMap.set(String(p.page).toLowerCase(), p.actions ?? []);
+  }
+  const roleMap = new Map<string, PageAction[]>();
+  for (const p of roleBaseline) {
+    roleMap.set(String(p.page).toLowerCase(), p.actions ?? []);
+  }
+  const rawMap = new Map<string, PagePermission>();
+  for (const p of rawOverrides) {
+    rawMap.set(String(p.page).toLowerCase(), p);
+  }
+
+  const pageKeySet = new Set(pageDefs.map((p) => p.key.toLowerCase()));
+  const payload: PagePermission[] = [];
+
+  for (const def of pageDefs) {
+    const key = def.key.toLowerCase();
+    const currentActions = effectiveMap.get(key) ?? [];
+    const roleActions = roleMap.get(key) ?? [];
+    const wasOverridden = rawMap.has(key);
+
+    if (!sameActionSet(currentActions, roleActions)) {
+      // Differs from role baseline (including explicit revoke with actions: []).
+      payload.push({ page: def.key as any, actions: [...currentActions] });
+    } else if (wasOverridden && currentActions.length > 0) {
+      // Preserve an existing explicit override when untouched.
+      payload.push({ page: def.key as any, actions: [...currentActions] });
+    }
+  }
+
+  for (const entry of rawOverrides) {
+    if (!pageKeySet.has(String(entry.page).toLowerCase())) {
+      payload.push(entry);
+    }
+  }
+
+  return payload;
+}
 
 export function useMenuRights() {
   const rights = usePageRights("menu-rights");
@@ -53,6 +120,8 @@ export function useMenuRights() {
   const [pageSearch, setPageSearch] = useState("");
   const [moduleFilter, setModuleFilter] = useState<string>("All");
   const [permissions, setPermissions] = useState<PagePermission[]>([]);
+  const [roleBaseline, setRoleBaseline] = useState<PagePermission[]>([]);
+  const [rawUserOverrides, setRawUserOverrides] = useState<PagePermission[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [loadingPerms, setLoadingPerms] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -85,21 +154,44 @@ export function useMenuRights() {
     setSelectedUserId(null);
     setSelectedRoleId(null);
     setPermissions([]);
+    setRoleBaseline([]);
+    setRawUserOverrides([]);
     setDirty(false);
   }, []);
 
-  // Load permissions when a user is selected (user mode)
+  // Load permissions when a user is selected (user mode).
+  // Loads effective permissions (role baseline + personal overrides) so the grid
+  // reflects everything the user can actually access, alongside the raw role
+  // baseline & personal overrides so unchecking a role-granted page saves an
+  // explicit empty-actions revoke rather than silently falling back to the role.
   useEffect(() => {
     if (subject !== "user" || !selectedUserId) return;
+    let cancelled = false;
     setLoadingPerms(true);
     setDirty(false);
-    getUserPermissions(selectedUserId)
-      .then(setPermissions)
+    Promise.all([
+      getUserEffectivePermissions(selectedUserId),
+      getUserPermissions(selectedUserId),
+    ])
+      .then(([effective, overrides]) => {
+        if (cancelled) return;
+        setPermissions(effective.rightsJson);
+        setRoleBaseline(effective.roleRightsJson);
+        setRawUserOverrides(overrides);
+      })
       .catch(() => {
+        if (cancelled) return;
         toast.error("Couldn't load the permissions.");
         setPermissions([]);
+        setRoleBaseline([]);
+        setRawUserOverrides([]);
       })
-      .finally(() => setLoadingPerms(false));
+      .finally(() => {
+        if (!cancelled) setLoadingPerms(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [subject, selectedUserId]);
 
   // Load permissions when a role is selected (role mode)
@@ -200,16 +292,47 @@ export function useMenuRights() {
   );
 
   // ── Permission helpers ─────────────────────────────────────────────────────
-  const getPermForPage = (pageKey: string) =>
-    permissions.find((p) => p.page === pageKey);
-  const isChecked = (pageKey: string, action: PageAction) =>
-    getPermForPage(pageKey)?.actions.includes(action) ?? false;
+  const roleBaselineMap = useMemo(() => {
+    const map = new Map<string, PageAction[]>();
+    for (const p of roleBaseline) {
+      map.set(String(p.page).toLowerCase(), p.actions ?? []);
+    }
+    return map;
+  }, [roleBaseline]);
+
+  const getPermForPage = useCallback(
+    (pageKey: string) => {
+      const target = pageKey.toLowerCase();
+      return permissions.find((p) => String(p.page).toLowerCase() === target);
+    },
+    [permissions],
+  );
+  const isChecked = useCallback(
+    (pageKey: string, action: PageAction) =>
+      getPermForPage(pageKey)?.actions.includes(action) ?? false,
+    [getPermForPage],
+  );
+
+  const getPageOrigin = useCallback(
+    (pageKey: string): "role" | "custom" | "revoked" | null => {
+      if (subject !== "user") return null;
+      const current = getPermForPage(pageKey)?.actions ?? [];
+      const role = roleBaselineMap.get(pageKey.toLowerCase()) ?? [];
+      if (role.length > 0 && current.length === 0) return "revoked";
+      if (!sameActionSet(current, role)) return "custom";
+      if (role.length > 0) return "role";
+      return null;
+    },
+    [subject, getPermForPage, roleBaselineMap],
+  );
 
   const togglePermission = useCallback(
     (pageKey: string, action: PageAction) => {
+      if (!rights.canEdit) return;
       setDirty(true);
       setPermissions((prev) => {
-        const idx = prev.findIndex((p) => p.page === pageKey);
+        const target = pageKey.toLowerCase();
+        const idx = prev.findIndex((p) => String(p.page).toLowerCase() === target);
         const current = idx >= 0 ? [...prev[idx].actions] : [];
         const newActions = current.includes(action)
           ? current.filter((a) => a !== action)
@@ -226,14 +349,16 @@ export function useMenuRights() {
         return [...prev, newPerm];
       });
     },
-    [],
+    [rights.canEdit],
   );
 
   const toggleAllForPage = useCallback(
     (pageKey: string, availableActions: PageAction[]) => {
+      if (!rights.canEdit) return;
       setDirty(true);
       setPermissions((prev) => {
-        const idx = prev.findIndex((p) => p.page === pageKey);
+        const target = pageKey.toLowerCase();
+        const idx = prev.findIndex((p) => String(p.page).toLowerCase() === target);
         const current = idx >= 0 ? prev[idx].actions : [];
         const allChecked = availableActions.every((a) => current.includes(a));
         const newActions = allChecked ? [] : [...availableActions];
@@ -249,12 +374,13 @@ export function useMenuRights() {
         return [...prev, newPerm];
       });
     },
-    [],
+    [rights.canEdit],
   );
 
   // ── Apply preset ───────────────────────────────────────────────────────────
   const applyPreset = useCallback(
     (presetKey: string) => {
+      if (!rights.canEdit) return;
       const preset = ROLE_PRESETS[presetKey];
       if (!preset) return;
       setDirty(true);
@@ -274,19 +400,20 @@ export function useMenuRights() {
       setPermissions(newPerms);
       toast.success(`Applied ${preset.label} preset`);
     },
-    [pageDefs],
+    [pageDefs, rights.canEdit],
   );
 
   // ── Toggle entire group ─────────────────────────────────────────────────────
   const toggleGroup = useCallback(
     (groupPages: PageDef[]) => {
+      if (!rights.canEdit) return;
       setDirty(true);
       const allFullyChecked = groupPages.every((p) =>
         p.actions.every((a) => isChecked(p.key, a)),
       );
       setPermissions((prev) => {
-        const keys = new Set(groupPages.map((p) => p.key));
-        const filtered = prev.filter((p) => !keys.has(p.page));
+        const keys = new Set(groupPages.map((p) => p.key.toLowerCase()));
+        const filtered = prev.filter((p) => !keys.has(String(p.page).toLowerCase()));
         if (allFullyChecked) return filtered;
         const newPerms: PagePermission[] = groupPages.map((p) => ({
           page: p.key as any,
@@ -295,16 +422,24 @@ export function useMenuRights() {
         return [...filtered, ...newPerms];
       });
     },
-    [isChecked],
+    [isChecked, rights.canEdit],
   );
 
   // ── Save ───────────────────────────────────────────────────────────────────
   const handleSave = useCallback(async () => {
+    if (!rights.canEdit) return;
     if (subject === "user") {
       if (!selectedUserId) return;
       setSaving(true);
       try {
-        await saveUserPermissions(selectedUserId, permissions);
+        const payload = buildUserOverridePayload(
+          pageDefs,
+          permissions,
+          roleBaseline,
+          rawUserOverrides,
+        );
+        await saveUserPermissions(selectedUserId, payload);
+        setRawUserOverrides(payload);
         toast.success("Permissions saved");
         setDirty(false);
       } catch {
@@ -327,19 +462,32 @@ export function useMenuRights() {
     } finally {
       setSaving(false);
     }
-  }, [subject, selectedUserId, selectedRoleId, permissions]);
+  }, [rights.canEdit, subject, selectedUserId, selectedRoleId, permissions, pageDefs, roleBaseline, rawUserOverrides]);
 
   const hasSubjectSelected = subject === "user" ? !!selectedUser : !!selectedRole;
 
   // ── Stats ──────────────────────────────────────────────────────────────────
-  const stats = useMemo(
-    () => ({
-      pagesGranted: permissions.filter((p) => p.actions.length > 0).length,
+  const stats = useMemo(() => {
+    const defMap = new Map(
+      pageDefs.map((p) => [p.key.toLowerCase(), new Set(p.actions)]),
+    );
+    let pagesGranted = 0;
+    let actionsGranted = 0;
+    for (const perm of permissions) {
+      const allowedActions = defMap.get(String(perm.page).toLowerCase());
+      if (!allowedActions) continue;
+      const valid = (perm.actions ?? []).filter((a) => allowedActions.has(a));
+      if (valid.length > 0) {
+        pagesGranted += 1;
+        actionsGranted += valid.length;
+      }
+    }
+    return {
+      pagesGranted,
       total: pageDefs.length,
-      actionsGranted: permissions.reduce((acc, p) => acc + p.actions.length, 0),
-    }),
-    [permissions, pageDefs],
-  );
+      actionsGranted,
+    };
+  }, [permissions, pageDefs]);
 
   return {
     rights,
@@ -395,6 +543,7 @@ export function useMenuRights() {
     filteredRoles,
     getPermForPage,
     isChecked,
+    getPageOrigin,
     togglePermission,
     toggleAllForPage,
     applyPreset,

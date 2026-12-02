@@ -555,6 +555,22 @@ router.put(
       // cache's own short TTL since there's no urgency there.
       if (discontinue) invalidateUserSession(id).catch(() => {});
 
+      // If role or status changed, invalidate cached permissions & project
+      // scope and notify the user's active session(s) immediately.
+      try {
+        const { userPermissionCache } = require("../middleware/permissions");
+        userPermissionCache.invalidateUser(id);
+      } catch {}
+      try {
+        const { invalidateProjectScope } = require("../services/projectScope");
+        invalidateProjectScope(id);
+      } catch {}
+      try {
+        const io = require("../socket").getIo();
+        io.to(`user:${id}`).emit("permissions:updated");
+        io.to(`user:${id}`).emit("widgets:updated");
+      } catch {}
+
       res.json({ message: "User updated" });
     } catch (err) {
       if (

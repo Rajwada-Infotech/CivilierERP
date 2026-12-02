@@ -46,7 +46,7 @@ router.get("/:id", async (req, res) => {
 });
 
 // POST
-router.post("/", pageRightByMethod("menu-types"), validateBody(menuTypeCreateSchema), async (req, res) => {
+router.post("/", pageRightByMethod(["menu-type", "menu-types"]), validateBody(menuTypeCreateSchema), async (req, res) => {
   const { MenuReceipt, MenuPayment, MenuBOQ, MenuPurchaseOrder, MenuWorkOrder, CreatedBy } = req.body;
   try {
     const pool = await getPool();
@@ -74,7 +74,7 @@ router.post("/", pageRightByMethod("menu-types"), validateBody(menuTypeCreateSch
 });
 
 // PUT
-router.put("/:id", pageRightByMethod("menu-types"), validateBody(menuTypeUpdateSchema), async (req, res) => {
+router.put("/:id", pageRightByMethod(["menu-type", "menu-types"]), validateBody(menuTypeUpdateSchema), async (req, res) => {
   const { MenuReceipt, MenuPayment, MenuBOQ, MenuPurchaseOrder, MenuWorkOrder, UpdatedBy, ApprovedBy, ApprovedAt } = req.body;
   try {
     const pool = await getPool();
@@ -111,7 +111,7 @@ router.put("/:id", pageRightByMethod("menu-types"), validateBody(menuTypeUpdateS
 });
 
 // DELETE
-router.delete("/:id", pageRightByMethod("menu-types"), async (req, res) => {
+router.delete("/:id", pageRightByMethod(["menu-type", "menu-types"]), async (req, res) => {
   try {
     const pool = await getPool();
     await pool
