@@ -27,6 +27,7 @@ import {
   saveRolePermissions,
 } from "@/api/roleApi";
 import { fetchWithAuth} from "@/lib/fetchWithAuth";
+import { getSocket } from "@/lib/socket";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
 interface PageDef {
@@ -59,14 +60,30 @@ export default function PostApprovalRights() {
   const [loadingDefs, setLoadingDefs] = useState(true);
 
   useEffect(() => {
-    fetchWithAuth("/api/page-definitions")
-      .then((res) => {
-        if (!res.ok) throw new Error("fetch failed");
-        return res.json().catch(() => ({}));
-      })
-      .then((json) => setPageDefs(json.data ?? []))
-      .catch(() => toast.error("Couldn't load the page definitions."))
-      .finally(() => setLoadingDefs(false));
+    let cancelled = false;
+    const loadDefs = () => {
+      fetchWithAuth("/api/page-definitions")
+        .then((res) => {
+          if (!res.ok) throw new Error("fetch failed");
+          return res.json().catch(() => ({}));
+        })
+        .then((json) => {
+          if (!cancelled) setPageDefs(json.data ?? []);
+        })
+        .catch(() => {
+          if (!cancelled) toast.error("Couldn't load the page definitions.");
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingDefs(false);
+        });
+    };
+    loadDefs();
+    const socket = getSocket();
+    socket?.on("page-definitions:updated", loadDefs);
+    return () => {
+      cancelled = true;
+      socket?.off("page-definitions:updated", loadDefs);
+    };
   }, []);
 
   // Only pages where guardEdit() actually enforces a post-approval check
@@ -163,15 +180,25 @@ export default function PostApprovalRights() {
 
   useEffect(() => {
     if (subject !== "role" || !selectedRoleId) return;
+    let cancelled = false;
     setLoadingPerms(true);
     setDirty(false);
     getRolePermissions(selectedRoleId)
-      .then(setPermissions)
-      .catch(() => {
-        toast.error("Couldn't load the role permissions.");
-        setPermissions([]);
+      .then((data) => {
+        if (!cancelled) setPermissions(data);
       })
-      .finally(() => setLoadingPerms(false));
+      .catch(() => {
+        if (!cancelled) {
+          toast.error("Couldn't load the role permissions.");
+          setPermissions([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPerms(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [subject, selectedRoleId]);
 
   const dropdownRef = useRef<HTMLDivElement>(null);

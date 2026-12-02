@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getSocket } from "@/lib/socket";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { SheetShell } from "@/components/sheet/Sheet";
@@ -62,6 +63,30 @@ const ApprovalInbox: React.FC = () => {
     refetchInterval: 60_000,
     staleTime: 30_000,
   });
+
+  useEffect(() => {
+    const invalidate = () => {
+      queryClient.invalidateQueries({ queryKey: ["approval-inbox"] });
+    };
+    window.addEventListener("approval-action", invalidate);
+    let socket: ReturnType<typeof getSocket> | null = null;
+    try {
+      socket = getSocket();
+      socket.on("approval-action", invalidate);
+      socket.on("approval-workflows:updated", invalidate);
+      socket.on("permissions:updated", invalidate);
+    } catch {
+      /* socket unavailable */
+    }
+    return () => {
+      window.removeEventListener("approval-action", invalidate);
+      if (socket) {
+        socket.off("approval-action", invalidate);
+        socket.off("approval-workflows:updated", invalidate);
+        socket.off("permissions:updated", invalidate);
+      }
+    };
+  }, [queryClient]);
 
   const [removedKeys, setRemovedKeys] = useState<Set<string>>(new Set());
 

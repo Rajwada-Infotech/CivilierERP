@@ -99,4 +99,10 @@ describe("resolveAllowPostApproval", () => {
     const req = { user: { role: "accountant", userId: 9, roleId: 5 } };
     expect(await resolveAllowPostApproval(req, "grn-master")).toBe(true);
   });
+
+  test("array pageKey accepts Custom user-wise post-approval on engineering-work-order", async () => {
+    dbMock.__setUserRightsJson(JSON.stringify([{ page: "engineering-work-order", actions: ["view", "post-approval"] }]));
+    const req = { user: { role: "engineer", userId: 11, roleId: 4 } };
+    expect(await resolveAllowPostApproval(req, ["engineering-work-order", "work-order"])).toBe(true);
+  });
 });

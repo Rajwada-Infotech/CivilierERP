@@ -658,26 +658,32 @@ function AdminRoute({ children, pageKey }: { children: React.ReactNode; pageKey?
 }
 
 // ─── Approval Inbox Route — admin-tier OR users with explicit approval-inbox right ─
-function ApprovalInboxRoute({ children }: { children: React.ReactNode }) {
+function ApprovalInboxGuard({ children }: { children: React.ReactNode }) {
   const { currentUser, canAccessPage } = useAuth();
   if (
     !currentUser ||
-    (!ADMIN_ROLES.includes(currentUser.role as any) &&
+    (!isPrivilegedRole(currentUser.role) &&
       !canAccessPage("approval-inbox"))
   ) {
     return <Navigate to="/" replace />;
   }
+  return <>{children}</>;
+}
+
+function ApprovalInboxRoute({ children }: { children: React.ReactNode }) {
   return (
     <RequireAuth>
-      <ProtectedProviders>
-        <Suspense fallback={<PageSkeleton />}>
-          <AppLayout>
-            <RouteErrorBoundary>
-              <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
-            </RouteErrorBoundary>
-          </AppLayout>
-        </Suspense>
-      </ProtectedProviders>
+      <ApprovalInboxGuard>
+        <ProtectedProviders>
+          <Suspense fallback={<PageSkeleton />}>
+            <AppLayout>
+              <RouteErrorBoundary>
+                <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+              </RouteErrorBoundary>
+            </AppLayout>
+          </Suspense>
+        </ProtectedProviders>
+      </ApprovalInboxGuard>
     </RequireAuth>
   );
 }
@@ -2984,7 +2990,7 @@ function AppRoutes() {
       <Route path="/crm/brokerage-rate-tiers"  element={<ProtectedRoute pageKey="crm-brokerage-rate-tiers"><CrmBrokerageRateTiers /></ProtectedRoute>} />
       <Route path="/crm/setup/gst-rules"       element={<ProtectedRoute pageKey="crm-gst-rule-master"><CrmGstRuleMaster /></ProtectedRoute>} />
       <Route path="/crm/setup/reminders"       element={<ProtectedRoute pageKey="crm-reminder-setup"><CrmReminderSetup /></ProtectedRoute>} />
-      <Route path="/masters/brokers"           element={<ProtectedRoute pageKey="crm-broker-master"><CrmBrokerMaster /></ProtectedRoute>} />
+      <Route path="/masters/brokers"           element={<ProtectedRoute pageKey="broker-master"><CrmBrokerMaster /></ProtectedRoute>} />
       <Route path="/crm/broker-payments"       element={<ProtectedRoute pageKey="crm-brokerage"><CrmBrokerPayments /></ProtectedRoute>} />
       <Route path="/crm/parking-booking"       element={<ProtectedRoute pageKey="crm-parking-booking"><CrmParkingBookingPage /></ProtectedRoute>} />
       <Route path="*" element={<NotFound />} />

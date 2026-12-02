@@ -135,7 +135,7 @@ describe("AuthContext: real-time rights refresh via socket", () => {
     ]);
   });
 
-  it("does not subscribe at all for privileged roles (they always have full access)", async () => {
+  it("syncs role and pagePermissions on permissions:updated even for privileged roles (handles demotion)", async () => {
     sessionStorage.setItem(
       "user",
       JSON.stringify({
@@ -148,7 +148,17 @@ describe("AuthContext: real-time rights refresh via socket", () => {
         isActive: true,
       }),
     );
-    global.fetch = vi.fn(async () => new Response(JSON.stringify({}), { status: 200 })) as any;
+    global.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            rightsJson: [{ page: "sale-order", actions: ["view"] }],
+            role: "accountant",
+            roleId: 7,
+          }),
+          { status: 200 },
+        ),
+    ) as any;
 
     renderWithProviders(
       <AuthProvider>
@@ -156,10 +166,26 @@ describe("AuthContext: real-time rights refresh via socket", () => {
       </AuthProvider>,
     );
 
-    expect(mockSocket.on).not.toHaveBeenCalledWith(
+    expect(mockSocket.on).toHaveBeenCalledWith(
       "permissions:updated",
       expect.any(Function),
     );
+    expect(global.fetch).not.toHaveBeenCalledWith(
+      "/api/user-rights/my",
+      expect.anything(),
+    );
+
+    await act(async () => {
+      mockSocketHandlers["permissions:updated"]();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("pages").textContent).toBe("sale-order");
+    });
+
+    const stored = JSON.parse(sessionStorage.getItem("user") || "{}");
+    expect(stored.role).toBe("accountant");
+    expect(stored.roleId).toBe(7);
     await settle();
   });
 

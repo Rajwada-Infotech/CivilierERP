@@ -193,4 +193,17 @@ describe("approvalService: Approval Setup decides who approves with parallel Sup
     const res = await transition("journal-voucher", 1, "Approved", "admin@example.com", "super_admin", null, 999);
     expect(res.newStatus).toBe("Approved");
   });
+
+  test("matches Approval Setup Role.RName labels (Marketing Head, Accountant) against normalized session role slugs", async () => {
+    dbMock.__setWorkflow([
+      { id: 1, label: "Level 1", roles: ["Marketing Head", "Accountant"], userIds: [] },
+    ]);
+
+    const res1 = await transition("grn", 1, "Approved", "mh@example.com", "marketing_head", null, 31);
+    expect(res1.newStatus).toBe("Approved");
+
+    dbMock.__resetApproval();
+    const res2 = await transition("grn", 2, "Approved", "acc@example.com", "accounts_head", null, 32);
+    expect(res2.newStatus).toBe("Approved");
+  });
 });

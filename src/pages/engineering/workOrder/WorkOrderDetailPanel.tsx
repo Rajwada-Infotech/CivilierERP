@@ -65,7 +65,7 @@ export const WorkOrderDetailPanel: React.FC<{
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [creatingMR, setCreatingMR] = useState(false);
   const queryClient = useQueryClient();
-  const rights = usePageRights("work-order");
+  const rights = usePageRights("engineering-work-order");
 
   const { status: chainStatus } = useWOChainStatus(workOrderId ?? null);
 

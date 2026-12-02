@@ -1,6 +1,6 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAuth, PageKey } from "@/contexts/AuthContext";
+import { getSocket } from "@/lib/socket";
 import { toast } from "sonner";
 import { getUsers, type User } from "@/api/userApi";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -26,12 +26,22 @@ const TAG = "inline-flex items-center gap-1 font-heading text-[0.5625rem] font-s
 
 export default function ApprovalSetup() {
   const qc = useQueryClient();
-  const { canDoAction } = useAuth() as any;
   const rights = usePageRights("approval-setup");
 
   const [mode, setMode] = useState<"list" | "new" | "edit">("list");
   const [editing, setEditing] = useState<ApprovalWorkflow | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const socket = getSocket();
+    const onUpdated = () => {
+      qc.invalidateQueries({ queryKey: ["approval-workflows"] });
+    };
+    socket?.on("approval-workflows:updated", onUpdated);
+    return () => {
+      socket?.off("approval-workflows:updated", onUpdated);
+    };
+  }, [qc]);
 
   const { data: workflows = [], isLoading } = useQuery<ApprovalWorkflow[]>({
     queryKey: ["approval-workflows"],
@@ -50,6 +60,7 @@ export default function ApprovalSetup() {
 
   const handleSave = useCallback(
     async (data: Omit<ApprovalWorkflow, "id" | "createdAt">) => {
+      if (editing ? !rights.canEdit : !rights.canCreate) return;
       setSaving(true);
       try {
         await apiSave(data, editing?.id);
@@ -57,6 +68,8 @@ export default function ApprovalSetup() {
           editing ? "Approval rule updated" : "Approval rule created",
         );
         qc.invalidateQueries({ queryKey: ["approval-workflows"] });
+        qc.invalidateQueries({ queryKey: ["approval-inbox"] });
+        window.dispatchEvent(new CustomEvent("approval-action"));
         setMode("list");
         setEditing(null);
       } catch (err: any) {
@@ -65,23 +78,27 @@ export default function ApprovalSetup() {
         setSaving(false);
       }
     },
-    [editing, qc],
+    [editing, qc, rights.canCreate, rights.canEdit],
   );
 
   const handleToggle = useCallback(
     async (id: number) => {
+      if (!rights.canEdit) return;
       try {
         await apiToggle(id);
         qc.invalidateQueries({ queryKey: ["approval-workflows"] });
+        qc.invalidateQueries({ queryKey: ["approval-inbox"] });
+        window.dispatchEvent(new CustomEvent("approval-action"));
       } catch (err: any) {
         toast.error(err.message);
       }
     },
-    [qc],
+    [qc, rights.canEdit],
   );
 
   const handleDelete = useCallback(
     async (id: number) => {
+      if (!rights.canDelete) return;
       if (
         !confirm(
           "Are you sure you want to delete this approval rule? This cannot be undone.",
@@ -92,11 +109,13 @@ export default function ApprovalSetup() {
         await apiDelete(id);
         toast.success("Approval rule deleted");
         qc.invalidateQueries({ queryKey: ["approval-workflows"] });
+        qc.invalidateQueries({ queryKey: ["approval-inbox"] });
+        window.dispatchEvent(new CustomEvent("approval-action"));
       } catch (err: any) {
         toast.error(err.message);
       }
     },
-    [qc],
+    [qc, rights.canDelete],
   );
 
   if (isLoading) {
@@ -108,9 +127,9 @@ export default function ApprovalSetup() {
     );
   }
 
-  const canCreate = canDoAction("admin_approval_setup" as PageKey, "create");
-  const canEdit = canDoAction("admin_approval_setup" as PageKey, "edit");
-  const canDel = canDoAction("admin_approval_setup" as PageKey, "delete");
+  const canCreate = rights.canCreate;
+  const canEdit = rights.canEdit;
+  const canDel = rights.canDelete;
 
   return (
     <>
@@ -136,6 +155,7 @@ export default function ApprovalSetup() {
         {/* Form */}
         {(mode === "new" || mode === "edit") && (
           <ConfigForm
+            key={editing?.id ?? "new"}
             initial={mode === "edit" ? (editing ?? undefined) : undefined}
             users={users}
             onSave={handleSave}

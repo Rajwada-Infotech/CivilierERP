@@ -70,7 +70,12 @@ const userPermissionCache = (() => {
 
     let rights = [];
     try {
-      rights = JSON.parse(result.recordset[0]?.RightsJson || "[]");
+      const parsed = JSON.parse(result.recordset[0]?.RightsJson || "[]");
+      rights = Array.isArray(parsed)
+        ? parsed.filter(
+            (r) => r && typeof r.page === "string" && r.page.trim().length > 0,
+          )
+        : [];
     } catch {
       rights = [];
     }
@@ -132,8 +137,9 @@ const PERMISSION_PAGE_KEYS = {
   // "document-type"/"typeofdoc" are older aliases for the same page kept
   // for compatibility. Missing "type-of-doc" here meant a saved grant for
   // this page could never resolve back to the key the live page checks.
-  "admin:documenttype": ["document-type", "typeofdoc", "type-of-doc"],
+  "admin:documenttype": ["type-of-doc", "document-type", "typeofdoc"],
   "engineering:boq": ["boq"],
+  "engineering:dpr": ["dpr"],
   // Matches roles.js's ROLE_RIGHTS_PAGE_MAP submodule "EngineeringDashboard"
   // (not plain "Dashboard" — that would kebab down to bare "dashboard" as a
   // fallback candidate here, colliding with the Home page's own key).
@@ -144,7 +150,7 @@ const PERMISSION_PAGE_KEYS = {
   // Leaving it here would still leak Engineering Dashboard access to any
   // *existing* RoleRights row saved under the old WorkDone pairing.
   "engineering:workdone": ["work-done"],
-  "engineering:workorders": ["work-order", "engineering-work-order"],
+  "engineering:workorders": ["engineering-work-order", "work-order"],
   "finance:brs": ["brs"],
   "finance:dashboard": ["finance-dashboard"],
   "finance:expensebooking": ["expense-booking"],
@@ -153,7 +159,7 @@ const PERMISSION_PAGE_KEYS = {
   "finance:reports": ["reports"],
   // TrialBalance.tsx checks "trial-balance" specifically — was missing
   // here, so a granted permission never resolved back to it.
-  "finance:transactions": ["transactions", "trial-balance"],
+  "finance:transactions": ["trial-balance", "transactions"],
   "followup:agreements": ["followup-agreements"],
   "followup:applicants": ["followup-applicants", "followup-applications"],
   "followup:bookings": ["followup-bookings"],
@@ -162,12 +168,15 @@ const PERMISSION_PAGE_KEYS = {
   "followup:noc": ["followup-noc"],
   "followup:salesdeed": ["followup-sales-deed"],
   "followup:unitselections": ["followup-unit-selections"],
+  "material:customersaleorders": ["customer-sale-orders"],
   "material:grn": ["grn-master", "grns"],
   // Matches roles.js's ROLE_RIGHTS_PAGE_MAP submodule "MaterialDashboard"
   // (not plain "Dashboard" — same bare-"dashboard"-fallback collision with
   // the Home page's own key already fixed for Engineering Dashboard).
   "material:materialdashboard": ["material-dashboard"],
   "material:purchaseorders": ["purchase-orders"],
+  "material:stockledger": ["stock-ledger"],
+  "material:vehicleinout": ["vehicle-in-out"],
   "rights:menu": ["menu-rights", "admin_menu_rights"],
   "rights:rolemaster": ["roles"],
   // WidgetsRights.tsx checks "widgets-rights" — roles.js's ROLE_RIGHTS_PAGE_MAP
@@ -176,7 +185,7 @@ const PERMISSION_PAGE_KEYS = {
   // never "widgets-rights" itself.
   "rights:widgets": ["widgets-rights"],
   "user control:manage users": ["users"],
-  "useractivity:list": ["user-activity", "activity-browser"],
+  "useractivity:list": ["activity-browser", "user-activity"],
   "users:list": ["users"],
   "salesautomation:socialmedia": ["sa-social-media"],
   "salesautomation:campaigns": ["sa-campaigns"],
@@ -271,6 +280,26 @@ function mergePagePermissions(rolePerms, userPerms) {
   }));
 }
 
+function sanitizeUserRights(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const byPage = new Map();
+  for (const item of rawList) {
+    if (!item || typeof item !== "object") continue;
+    const page = String(item.page ?? "").trim().toLowerCase();
+    if (!page) continue;
+    const rawActions = Array.isArray(item.actions) ? item.actions : [];
+    const actions = Array.from(
+      new Set(
+        rawActions
+          .map((a) => String(a ?? "").trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    );
+    byPage.set(page, { page, actions });
+  }
+  return Array.from(byPage.values());
+}
+
 async function getEffectivePagePermissions(userId, roleId) {
   const [rolePerms, userPerms] = await Promise.all([
     getRolePagePermissions(roleId),
@@ -310,26 +339,31 @@ async function resolveUserOverrideForModule(userId, module, subModule, action) {
     return { hasOverride: false, allowed: false };
   }
 
-  const candidates = new Set(
-    getCandidatePageKeys(module, subModule).map((page) =>
-      String(page).toLowerCase(),
-    ),
+  const candidates = getCandidatePageKeys(module, subModule).map((page) =>
+    String(page).toLowerCase(),
+  );
+  const byPage = new Map(
+    rights.map((right) => [String(right?.page || "").toLowerCase(), right]),
   );
 
-  const matching = rights.filter((right) =>
-    candidates.has(String(right?.page || "").toLowerCase()),
-  );
-  if (matching.length === 0) {
+  // Prefer the canonical (first) page key when present so an explicit revoke
+  // (actions: []) on the live key cannot be bypassed by a leftover legacy
+  // alias entry in UserPageRightsJson (e.g. "document-type" vs "type-of-doc").
+  let matched = null;
+  for (const candidate of candidates) {
+    if (byPage.has(candidate)) {
+      matched = byPage.get(candidate);
+      break;
+    }
+  }
+  if (!matched) {
     return { hasOverride: false, allowed: false };
   }
 
-  const allowed = matching.some((right) => {
-    const actions = Array.isArray(right?.actions)
-      ? right.actions.map((item) => String(item).toLowerCase())
-      : [];
-    return actions.includes(pageAction);
-  });
-  return { hasOverride: true, allowed };
+  const actions = Array.isArray(matched?.actions)
+    ? matched.actions.map((item) => String(item).toLowerCase())
+    : [];
+  return { hasOverride: true, allowed: actions.includes(pageAction) };
 }
 
 async function userHasPermission(userId, module, subModule, action) {
@@ -415,7 +449,13 @@ async function resolveAllowPostApproval(req, pageKey) {
   const role = (req.user?.role || "").toLowerCase();
   if (hasFullAccess(role)) return true;
   const userId = req.user?.userId ?? req.user?.id;
-  return userHasEffectivePageRight(userId, req.user?.roleId, pageKey, "post-approval");
+  const keys = Array.isArray(pageKey) ? pageKey : [pageKey];
+  for (const key of keys) {
+    if (await userHasEffectivePageRight(userId, req.user?.roleId, key, "post-approval")) {
+      return true;
+    }
+  }
+  return false;
 }
 
 module.exports = {
@@ -429,4 +469,5 @@ module.exports = {
   userHasEffectivePageRight,
   resolveAllowPostApproval,
   hasFullAccess,
+  sanitizeUserRights,
 };

@@ -33,7 +33,7 @@ import { BodyPortal } from "@/components/ui/body-portal";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-type PageAction = "view" | "create" | "edit" | "delete" | "print" | "export";
+type PageAction = "view" | "create" | "edit" | "delete" | "print" | "export" | "import" | "post-approval";
 
 interface PageDef {
   id: number;
@@ -64,17 +64,30 @@ const ALL_ACTIONS: { key: PageAction; label: string }[] = [
   { key: "delete", label: "Delete" },
   { key: "print", label: "Print" },
   { key: "export", label: "Export" },
+  { key: "import", label: "Import" },
+  { key: "post-approval", label: "Post-Approval" },
 ];
 
 const MODULE_OPTIONS = [
   "General",
+  "Admin",
   "Finance",
   "Material",
   "Engineering",
+  "Civil Work DPR",
+  "Sales",
+  "Sales Automation",
+  "CRM",
   "Follow-Up",
+  "Legal",
+  "Security",
   "Ticket",
   "Masters",
   "Reports",
+  "Rights",
+  "UserActivity",
+  "Users",
+  "DBA",
 ];
 
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
@@ -216,8 +229,10 @@ export default function PageDefinitionsAdmin() {
   }, [rows, search, moduleFilter]);
 
   // ── Mutations ──────────────────────────────────────────────────────────────
-  const invalidate = () =>
+  const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["page-definitions-all"] });
+    qc.invalidateQueries({ queryKey: ["page-definitions"] });
+  };
 
   const saveMut = useMutation({
     mutationFn: async () => {

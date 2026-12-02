@@ -3,7 +3,8 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { usePageRights } from "@/hooks/usePageRights";
 import { useAuth } from "@/contexts/AuthContext";
-import { PRIVILEGED_ROLES } from "@/contexts/auth.utils";
+import { isPrivilegedRole } from "@/contexts/auth.utils";
+import { getSocket } from "@/lib/socket";
 import { toast } from "sonner";
 import {
   getUsersForRights,
@@ -85,14 +86,30 @@ export function useMenuRights() {
   const [loadingDefs, setLoadingDefs] = useState(true);
 
   useEffect(() => {
-    fetchWithAuth("/api/page-definitions")
-      .then((res) => {
-        if (!res.ok) throw new Error("fetch failed");
-        return res.json().catch(() => ({}));
-      })
-      .then((json) => setPageDefs(json.data ?? []))
-      .catch(() => toast.error("Couldn't load the page definitions."))
-      .finally(() => setLoadingDefs(false));
+    let cancelled = false;
+    const loadDefs = () => {
+      fetchWithAuth("/api/page-definitions")
+        .then((res) => {
+          if (!res.ok) throw new Error("fetch failed");
+          return res.json().catch(() => ({}));
+        })
+        .then((json) => {
+          if (!cancelled) setPageDefs(json.data ?? []);
+        })
+        .catch(() => {
+          if (!cancelled) toast.error("Couldn't load the page definitions.");
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingDefs(false);
+        });
+    };
+    loadDefs();
+    const socket = getSocket();
+    socket?.on("page-definitions:updated", loadDefs);
+    return () => {
+      cancelled = true;
+      socket?.off("page-definitions:updated", loadDefs);
+    };
   }, []);
 
   // ── Subject mode: edit a Role's baseline, or a specific user's overrides ────
@@ -101,7 +118,7 @@ export function useMenuRights() {
   // Master) covers only the Role-wise baseline — that one is page-scoped (backend/routes/roles.js checkPermission).
   type Subject = "user" | "role";
   const { currentUser } = useAuth();
-  const isAdminTier = currentUser ? PRIVILEGED_ROLES.includes(currentUser.role) : false;
+  const isAdminTier = isPrivilegedRole(currentUser?.role);
   const [subject, setSubject] = useState<Subject>(isAdminTier ? "user" : "role");
 
   const [users, setUsers] = useState<
@@ -197,15 +214,25 @@ export function useMenuRights() {
   // Load permissions when a role is selected (role mode)
   useEffect(() => {
     if (subject !== "role" || !selectedRoleId) return;
+    let cancelled = false;
     setLoadingPerms(true);
     setDirty(false);
     getRolePermissions(selectedRoleId)
-      .then(setPermissions)
-      .catch(() => {
-        toast.error("Couldn't load the role permissions.");
-        setPermissions([]);
+      .then((data) => {
+        if (!cancelled) setPermissions(data);
       })
-      .finally(() => setLoadingPerms(false));
+      .catch(() => {
+        if (!cancelled) {
+          toast.error("Couldn't load the role permissions.");
+          setPermissions([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPerms(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [subject, selectedRoleId]);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -464,6 +491,23 @@ export function useMenuRights() {
     }
   }, [rights.canEdit, subject, selectedUserId, selectedRoleId, permissions, pageDefs, roleBaseline, rawUserOverrides]);
 
+  const handleFollowRole = useCallback(async () => {
+    if (!rights.canEdit || subject !== "user" || !selectedUserId) return;
+    setSaving(true);
+    try {
+      await saveUserPermissions(selectedUserId, []);
+      setRawUserOverrides([]);
+      setPermissions(roleBaseline.map((p) => ({ ...p, actions: [...(p.actions ?? [])] })));
+      toast.success("Reverted user to role baseline");
+      setDirty(false);
+    } catch {
+      toast.error("Couldn't reset user permissions to role baseline.");
+    } finally {
+      setSaving(false);
+    }
+  }, [rights.canEdit, subject, selectedUserId, roleBaseline]);
+
+  const hasUserOverrides = subject === "user" && (rawUserOverrides.length > 0 || dirty);
   const hasSubjectSelected = subject === "user" ? !!selectedUser : !!selectedRole;
 
   // ── Stats ──────────────────────────────────────────────────────────────────
@@ -549,6 +593,8 @@ export function useMenuRights() {
     applyPreset,
     toggleGroup,
     handleSave,
+    handleFollowRole,
+    hasUserOverrides,
     hasSubjectSelected,
     stats,
   };

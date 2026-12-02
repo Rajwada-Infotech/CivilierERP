@@ -84,7 +84,7 @@ export const WorkOrdersList: React.FC<{
 
   // Export and Print cover every work order the search and status match, all pages (the server sends at most 100 at
   // a time), not just the page in view.
-  const rights = usePageRights("work-order");
+  const rights = usePageRights("engineering-work-order");
   const fetchAllWorkOrders = () =>
     fetchAllPages<Record<string, unknown>>((p, limit) => getWorkOrders({ page: p, limit, search: debouncedSearch, status: statusFilter, projectId: projectFilter }));
   const projectFilterName = projectFilter ? projectOptions.find((x) => x.id === projectFilter)?.name ?? "" : "";

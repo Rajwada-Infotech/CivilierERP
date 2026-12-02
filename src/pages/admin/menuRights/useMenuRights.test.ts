@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildUserOverridePayload } from "./useMenuRights";
-import { createPermissionCheckers, ADMIN_ONLY_PAGES } from "@/contexts/auth.utils";
+import { createPermissionCheckers, ADMIN_ONLY_PAGES, PAGE_DEFINITIONS } from "@/contexts/auth.utils";
 import { ADMIN_PATH_PAGE_KEYS } from "@/contexts/module.utils";
 import type { AppUser, PageKey, PagePermission } from "@/contexts/types";
 
@@ -141,6 +141,12 @@ describe("createPermissionCheckers for marketing_head", () => {
     expect(canDoAction("menu-rights", "edit")).toBe(true);
     expect(canDoAction("menu-rights", "delete")).toBe(false);
   });
+
+  it("uses canonical widgets-rights and post-approval-rights keys in PAGE_DEFINITIONS", () => {
+    const keys = PAGE_DEFINITIONS.map((p) => p.key);
+    expect(keys).toContain("widgets-rights");
+    expect(keys).toContain("post-approval-rights");
+  });
 });
 
 describe("createPermissionCheckers for marketing_head", () => {
@@ -169,5 +175,11 @@ describe("createPermissionCheckers for marketing_head", () => {
     expect(canDoAction("menu-rights", "view")).toBe(true);
     expect(canDoAction("menu-rights", "edit")).toBe(true);
     expect(canDoAction("menu-rights", "delete")).toBe(false);
+  });
+
+  it("uses canonical widgets-rights and post-approval-rights keys in PAGE_DEFINITIONS", () => {
+    const keys = PAGE_DEFINITIONS.map((p) => p.key);
+    expect(keys).toContain("widgets-rights");
+    expect(keys).toContain("post-approval-rights");
   });
 });

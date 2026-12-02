@@ -145,6 +145,10 @@ router.post("/", authMiddleware, requireSuperAdmin, async (req, res) => {
         VALUES (@PageKey, @Label, @Module, @GroupName, @Actions, @SortOrder, 1, @CreatedBy, GETDATE())
       `);
 
+    try {
+      require("../socket").getIo().emit("page-definitions:updated");
+    } catch { /* socket.io not initialized — no-op */ }
+
     res.status(201).json({ id: result.recordset[0].PageDefId, message: "Page definition created" });
   } catch (err) {
     console.error("POST /page-definitions error:", err);
@@ -208,6 +212,10 @@ router.put("/:id", authMiddleware, requireSuperAdmin, async (req, res) => {
         WHERE PageDefId = @PageDefId
       `);
 
+    try {
+      require("../socket").getIo().emit("page-definitions:updated");
+    } catch { /* socket.io not initialized — no-op */ }
+
     res.json({ message: "Page definition updated" });
   } catch (err) {
     console.error("PUT /page-definitions/:id error:", err);
@@ -233,6 +241,10 @@ router.delete("/:id", authMiddleware, requireSuperAdmin, async (req, res) => {
       `);
     if (result.rowsAffected[0] === 0)
       return res.status(404).json({ error: "Page definition not found or already inactive" });
+
+    try {
+      require("../socket").getIo().emit("page-definitions:updated");
+    } catch { /* socket.io not initialized — no-op */ }
 
     res.json({ message: "Page definition deactivated" });
   } catch (err) {
