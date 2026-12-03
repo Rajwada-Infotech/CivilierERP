@@ -37,6 +37,10 @@ export interface RawParkingSlot {
   LockApplicantName?: string | null;
   LockHoldId?: number | null;
   LockHoldUntil?: string | null;
+  AllottedCharge?: number | null;
+  AllottedGstRate?: number | null;
+  AllottedTotalAmount?: number | null;
+  AllottedParkingMasterId?: number | null;
   ApplicableRateId?: number | null;
   ApplicableCharge?: number | null;
   ApplicableGstRate?: number | null;
@@ -64,10 +68,15 @@ export interface ParkingSlotRow {
   lockApplicantName: string | null;
   lockHoldId: number | null;
   lockHoldUntil: string | null;
+  allottedCharge: number | null;
+  allottedGstRate: number | null;
+  allottedTotalAmount: number | null;
+  allottedParkingMasterId: number | null;
   applicableRateId: number | null;
   applicableCharge: number | null;
   applicableGstRate: number | null;
   applicableTotal: number | null;
+  effectiveTotal: number | null;
   isBlockRateOverride: boolean;
   createdAt: string | null;
   updatedAt: string | null;
@@ -88,6 +97,8 @@ export interface ParkingSlotInspectorResponse {
     BookingId: number | null;
     ApplicationId: number | null;
     IsActive: boolean | number;
+    RateSnapshot?: number | null;
+    GstRateSnapshot?: number | null;
     TotalAmount: number | null;
     BookingNo: string | null;
     BookingStatus: string | null;
@@ -160,6 +171,8 @@ export function normalizeParkingSlots(
     const hasRate = item.ApplicableRateId != null && item.ApplicableCharge != null;
     const charge = hasRate ? Number(item.ApplicableCharge) : null;
     const gst = hasRate ? Number(item.ApplicableGstRate ?? 18) : null;
+    const applicableTotal = charge != null && gst != null ? totalWithGst(charge, gst) : null;
+    const allottedTotalAmount = item.AllottedTotalAmount != null ? Number(item.AllottedTotalAmount) : null;
 
     return {
       id: item.Id,
@@ -182,10 +195,15 @@ export function normalizeParkingSlots(
       lockApplicantName: item.LockApplicantName ?? null,
       lockHoldId,
       lockHoldUntil: item.LockHoldUntil ?? null,
+      allottedCharge: item.AllottedCharge != null ? Number(item.AllottedCharge) : null,
+      allottedGstRate: item.AllottedGstRate != null ? Number(item.AllottedGstRate) : null,
+      allottedTotalAmount,
+      allottedParkingMasterId: item.AllottedParkingMasterId ?? null,
       applicableRateId: item.ApplicableRateId ?? null,
       applicableCharge: charge,
       applicableGstRate: gst,
-      applicableTotal: charge != null && gst != null ? totalWithGst(charge, gst) : null,
+      applicableTotal,
+      effectiveTotal: applicableTotal ?? allottedTotalAmount,
       isBlockRateOverride: Boolean(item.IsBlockRateOverride),
       createdAt: item.CreatedAt || null,
       updatedAt: item.UpdatedAt || null,
@@ -360,7 +378,7 @@ export function printParkingSlotCard(row: ParkingSlotRow) {
     <tr><th>Block</th><td>${row.blockName || "No block assigned"}</td></tr>
     <tr><th>Parking Type</th><td>${row.parkingType}</td></tr>
     <tr><th>Inventory Status</th><td>${row.status}</td></tr>
-    <tr><th>Applicable Rate</th><td>${row.applicableTotal != null ? `${fmtINR(row.applicableTotal)} (incl. ${row.applicableGstRate ?? 18}% GST)` : "No active rate configured"}</td></tr>
+    <tr><th>Applicable Rate</th><td>${row.applicableTotal != null ? `${fmtINR(row.applicableTotal)} (incl. ${row.applicableGstRate ?? 18}% GST)` : row.allottedTotalAmount != null ? `${fmtINR(row.allottedTotalAmount)} (Allotted snapshot)` : "No active rate configured"}</td></tr>
     <tr><th>Lock Details</th><td>${row.lockReason || "Unlocked"}</td></tr>
   </table>
 </body>

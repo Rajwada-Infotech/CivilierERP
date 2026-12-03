@@ -77,6 +77,8 @@ router.get("/", cache("parking-slot-master", 300), async (req, res) => {
         s.SlotNo, s.ParkingType, s.IsActive,
         s.CreatedAt, s.UpdatedAt,
         pa.Id AS LockAllotmentId, pa.BookingId AS LockBookingId,
+        pa.RateSnapshot AS AllottedCharge, pa.GstRateSnapshot AS AllottedGstRate,
+        pa.TotalAmount AS AllottedTotalAmount, pa.ParkingMasterId AS AllottedParkingMasterId,
         bk.BookingNo AS LockBookingNo, a.ApplicantName AS LockApplicantName,
         h.Id AS LockHoldId, h.HoldUntil AS LockHoldUntil,
         rate.Id AS ApplicableRateId, rate.Charge AS ApplicableCharge,
@@ -95,7 +97,7 @@ router.get("/", cache("parking-slot-master", 300), async (req, res) => {
           CASE WHEN pm.BlockId IS NOT NULL THEN 1 ELSE 0 END AS IsBlockRateOverride
         FROM dbo.ParkingMaster pm
         WHERE pm.ProjectId = s.ProjectId
-          AND pm.ParkingType = s.ParkingType
+          AND LTRIM(RTRIM(pm.ParkingType)) = LTRIM(RTRIM(s.ParkingType))
           AND pm.IsActive = 1
           AND (pm.BlockId = s.BlockId OR pm.BlockId IS NULL)
         ORDER BY CASE WHEN pm.BlockId = s.BlockId THEN 0 ELSE 1 END
@@ -123,6 +125,8 @@ router.get("/:id/inspector", async (req, res) => {
         s.SlotNo, s.ParkingType, s.IsActive,
         s.CreatedAt, s.UpdatedAt,
         pa.Id AS LockAllotmentId, pa.BookingId AS LockBookingId,
+        pa.RateSnapshot AS AllottedCharge, pa.GstRateSnapshot AS AllottedGstRate,
+        pa.TotalAmount AS AllottedTotalAmount, pa.ParkingMasterId AS AllottedParkingMasterId,
         bk.BookingNo AS LockBookingNo, a.ApplicantName AS LockApplicantName,
         h.Id AS LockHoldId, h.HoldUntil AS LockHoldUntil
       FROM dbo.ParkingSlot s
@@ -142,21 +146,22 @@ router.get("/:id/inspector", async (req, res) => {
       pool.request()
         .input("pid", sql.Int, slot.ProjectId)
         .input("bid", sql.Int, slot.BlockId || null)
-        .input("pt", sql.NVarChar(50), slot.ParkingType)
+        .input("pt", sql.NVarChar(50), String(slot.ParkingType || "").trim())
         .query(`
           SELECT TOP 1
             pm.Id, pm.BlockId, pm.Charge, pm.GstRate, pm.IsActive,
             CASE WHEN pm.BlockId IS NOT NULL THEN 1 ELSE 0 END AS IsBlockOverride
           FROM dbo.ParkingMaster pm
-          WHERE pm.ProjectId = @pid AND pm.ParkingType = @pt AND pm.IsActive = 1
+          WHERE pm.ProjectId = @pid AND LTRIM(RTRIM(pm.ParkingType)) = @pt
             AND (pm.BlockId = @bid OR pm.BlockId IS NULL)
-          ORDER BY CASE WHEN pm.BlockId = @bid THEN 0 ELSE 1 END
+          ORDER BY pm.IsActive DESC, CASE WHEN pm.BlockId = @bid THEN 0 ELSE 1 END
         `),
       pool.request()
         .input("sid", sql.Int, id)
         .query(`
           SELECT TOP 20
-            pa.Id, pa.BookingId, pa.ApplicationId, pa.IsActive, pa.TotalAmount,
+            pa.Id, pa.BookingId, pa.ApplicationId, pa.IsActive,
+            pa.RateSnapshot, pa.GstRateSnapshot, pa.TotalAmount,
             bk.BookingNo, bk.Status AS BookingStatus, a.ApplicantName
           FROM dbo.CrmParkingAllotment pa
           LEFT JOIN dbo.CrmBooking bk ON bk.Id = pa.BookingId

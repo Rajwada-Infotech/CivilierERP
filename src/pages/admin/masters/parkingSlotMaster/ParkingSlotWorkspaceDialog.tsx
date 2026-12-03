@@ -394,25 +394,45 @@ export function ParkingSlotWorkspaceDialog({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="rounded-lg border p-4 space-y-2">
                   <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Applicable Parking Master Rate
+                    Slot Pricing &amp; Master Rate
                   </div>
+                  {row?.allottedTotalAmount != null && (
+                    <div className="space-y-0.5 pb-2 border-b border-border/60">
+                      <div className="text-lg font-bold text-primary tabular-nums">
+                        {fmtINR(row.allottedTotalAmount)}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        Allotted price{row.lockBookingNo ? ` (${row.lockBookingNo})` : ""}
+                        {row.allottedCharge != null
+                          ? ` · Base ${fmtINR(row.allottedCharge)} + ${row.allottedGstRate ?? 0}% GST`
+                          : ""}
+                      </div>
+                    </div>
+                  )}
                   {inspectorQuery.data.applicableRate ? (
                     <div className="space-y-1">
-                      <div className="text-lg font-bold text-primary tabular-nums">
+                      <div className="text-sm font-semibold text-foreground tabular-nums">
                         {fmtINR(
                           totalWithGst(
                             Number(inspectorQuery.data.applicableRate.Charge || 0),
                             Number(inspectorQuery.data.applicableRate.GstRate ?? 18),
                           ),
+                        )}{" "}
+                        {!inspectorQuery.data.applicableRate.IsActive && (
+                          <span className="text-xs font-normal text-amber-700 dark:text-amber-400">(Inactive Master Rate)</span>
                         )}
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        Base {fmtINR(inspectorQuery.data.applicableRate.Charge)} +{" "}
+                        Master Base {fmtINR(inspectorQuery.data.applicableRate.Charge)} +{" "}
                         {inspectorQuery.data.applicableRate.GstRate ?? 18}% GST ·{" "}
                         {inspectorQuery.data.applicableRate.IsBlockOverride
                           ? "Block-specific override"
                           : "Project-wide fallback"}
                       </div>
+                    </div>
+                  ) : row?.allottedTotalAmount != null ? (
+                    <div className="text-xs text-muted-foreground">
+                      No separate active Parking Master rate for {row.parkingType} in this scope (priced via booking allotment).
                     </div>
                   ) : (
                     <div className="text-xs text-amber-700 dark:text-amber-400">

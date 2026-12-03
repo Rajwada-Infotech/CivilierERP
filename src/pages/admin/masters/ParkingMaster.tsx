@@ -292,13 +292,13 @@ export default function ParkingMaster() {
     const lockedSlots = slotRows.filter((s) => s.isLocked).length;
     const blockedSlots = slotRows.filter((s) => s.status === "Blocked").length;
     const noBlockSlots = slotRows.filter((s) => !s.blockId).length;
-    const unratedSlots = slotRows.filter((s) => s.applicableTotal == null).length;
+    const unratedSlots = slotRows.filter((s) => s.effectiveTotal == null).length;
     const availableValue = slotRows
       .filter((s) => s.status === "Available")
-      .reduce((sum, s) => sum + (s.applicableTotal ?? 0), 0);
+      .reduce((sum, s) => sum + (s.effectiveTotal ?? 0), 0);
     const bookedValue = slotRows
       .filter((s) => s.status === "Booked" || s.status === "Allotted")
-      .reduce((sum, s) => sum + (s.applicableTotal ?? 0), 0);
+      .reduce((sum, s) => sum + (s.effectiveTotal ?? 0), 0);
 
     return {
       totalRates,
@@ -385,7 +385,7 @@ export default function ParkingMaster() {
         if (slotStatusTab === "locked" && !r.isLocked) return false;
         if (slotStatusTab === "blocked" && r.status !== "Blocked") return false;
         if (slotStatusTab === "no_block" && r.blockId) return false;
-        if (slotStatusTab === "unrated" && r.applicableTotal != null) return false;
+        if (slotStatusTab === "unrated" && r.effectiveTotal != null) return false;
       }
 
       if (companyFilter !== ALL && r.companyId !== companyFilter) return false;
@@ -422,7 +422,7 @@ export default function ParkingMaster() {
         case "parkingType":
           return naturalCompare(a.parkingType, b.parkingType) * dir;
         case "applicableTotal":
-          return ((a.applicableTotal ?? -1) - (b.applicableTotal ?? -1)) * dir;
+          return ((a.effectiveTotal ?? -1) - (b.effectiveTotal ?? -1)) * dir;
         case "status":
           return naturalCompare(a.status, b.status) * dir;
         default:
@@ -877,7 +877,7 @@ export default function ParkingMaster() {
         label: "Applicable Rate",
         align: "right",
         sortKey: "applicableTotal",
-        csv: (r) => (r.applicableTotal != null ? r.applicableTotal : "Unrated"),
+        csv: (r) => (r.effectiveTotal != null ? r.effectiveTotal : "Unrated"),
         cell: (r) =>
           r.applicableTotal != null ? (
             <div className="text-right">
@@ -885,6 +885,11 @@ export default function ParkingMaster() {
               <div className="text-[11px] text-muted-foreground">
                 {r.isBlockRateOverride ? "Block override" : "Project rate"}
               </div>
+            </div>
+          ) : r.allottedTotalAmount != null ? (
+            <div className="text-right">
+              <div className={cn("font-medium text-foreground", NUM)}>{fmtINR(r.allottedTotalAmount)}</div>
+              <div className="text-[11px] text-muted-foreground">Allotted price</div>
             </div>
           ) : canCreateRate ? (
             <button
