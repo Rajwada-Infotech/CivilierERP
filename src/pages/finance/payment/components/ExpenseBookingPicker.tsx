@@ -187,7 +187,7 @@ export function ExpenseBookingPicker({
     if (!sameOrTaggedProject(o, mergeAnchor)) {
       return `Project differs ("${o.projectName ?? "—"}" vs "${mergeAnchor.projectName ?? "—"}")`;
     }
-    if (normSupplierId(o.supplierId) === null) return "Could not resolve this invoice's supplier";
+    if (normSupplierId(o.supplierId) === null) return "Couldn't resolve this invoice's supplier";
     if (normSupplierId(o.supplierId) !== normSupplierId(mergeAnchor.supplierId)) {
       return `Supplier differs (${o.supplierName ?? o.supplierId} vs ${mergeAnchor.supplierName ?? mergeAnchor.supplierId})`;
     }

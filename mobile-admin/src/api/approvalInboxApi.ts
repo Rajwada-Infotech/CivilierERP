@@ -49,7 +49,7 @@ export const fetchInbox = async (): Promise<InboxItem[]> => {
   const res = await fetchWithAuth("/api/approval-inbox");
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body?.error ?? "Failed to fetch approval inbox");
+    throw new Error(body?.error ?? "Couldn't load the approval inbox.");
   }
   return res.json().catch(() => []);
 };

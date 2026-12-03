@@ -1365,8 +1365,11 @@ router.post("/", requirePageRight("grn-master", "create"), validateBody(grnBodyS
     const pool = getPool();
     // A GRN's project is its PO's: a project-restricted user must raise it against a PO of their projects
     // (a GRN without a PO has no project and would be hidden from them once saved).
-    if (req.projectScope && (!req.body?.POID || !projectAllowed(req.projectScope, await poProjectOf(parseInt(req.body.POID, 10))))) {
-      return res.status(403).json({ error: req.body?.POID ? "You don't have access to this project." : "Select a Purchase Order of your project." });
+    const requestedPoId = req.body?.poId ?? req.body?.POID;
+    const requestedPoIdNum = Number(requestedPoId);
+    const hasValidPoId = Number.isInteger(requestedPoIdNum) && requestedPoIdNum > 0;
+    if (req.projectScope && (!hasValidPoId || !projectAllowed(req.projectScope, await poProjectOf(requestedPoIdNum)))) {
+      return res.status(403).json({ error: hasValidPoId ? "You don't have access to this project." : "Select a Purchase Order of your project." });
     }
     const { GRNID: grnId, DocNo: docNo } = await createGRNInternal(pool, req.body, userEmail);
     const grnNo = docNo;
@@ -1488,8 +1491,10 @@ router.put(
     const pool = getPool();
 
     // Project access: re-linking may not move the GRN to a PO outside the user's projects (or to no PO).
-    if (req.projectScope && (!poId || !projectAllowed(req.projectScope, await poProjectOf(parseInt(poId, 10))))) {
-      return res.status(403).json({ error: poId ? "You don't have access to this project." : "Select a Purchase Order of your project." });
+    const putPoIdNum = Number(poId);
+    const hasValidPutPoId = Number.isInteger(putPoIdNum) && putPoIdNum > 0;
+    if (req.projectScope && (!hasValidPutPoId || !projectAllowed(req.projectScope, await poProjectOf(putPoIdNum)))) {
+      return res.status(403).json({ error: hasValidPutPoId ? "You don't have access to this project." : "Select a Purchase Order of your project." });
     }
 
     // ── Guard: a GRN can only be linked to an Approved PO ──────────────────────
@@ -2686,7 +2691,7 @@ router.post(
         !Array.isArray(transfer.TransferItems) ||
         !transfer.TransferItems.length
       ) {
-        return res.status(400).json({ error: "Transfer has no items" });
+        return res.status(400).json({ error: "This transfer has no items to receive." });
       }
     } catch (err) {
       console.error("[grns] from-transfer fetch error:", err.message);

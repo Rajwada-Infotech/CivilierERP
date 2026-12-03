@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 export interface DocSearchResult {
   /** DocNumberSequence.TableName — also the grouping key. */
@@ -29,6 +29,6 @@ export const DOC_SEARCH_MIN_LEN = 3;
 
 export async function searchDocuments(q: string, signal?: AbortSignal): Promise<DocSearchResponse> {
   const res = await fetchWithAuth(`/api/doc-search?q=${encodeURIComponent(q)}`, { signal, skipActivityLog: true });
-  if (!res.ok) throw new Error("Document search failed");
+  if (!res.ok) throw await failure(res, "Document search failed");
   return res.json();
 }

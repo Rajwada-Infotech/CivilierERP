@@ -76,6 +76,15 @@ const COLUMNS: ColumnDef<any, unknown>[] = [
     ),
   },
   {
+    accessorKey: "FloorNo",
+    header: "Floor",
+    cell: ({ getValue }) => (
+      <span className="text-sm text-muted-foreground">
+        {String(getValue() || "—")}
+      </span>
+    ),
+  },
+  {
     accessorKey: "TotalAmount",
     header: "Total Amount",
     cell: ({ getValue }) => (
@@ -100,6 +109,7 @@ const EXPORT_COLUMNS: ExportColumn[] = [
   { header: "Company", accessor: "CompanyName" },
   { header: "Project", accessor: "ProjectName" },
   { header: "Block", accessor: (r) => (r.BlockName || "") as string },
+  { header: "Floor", accessor: (r) => (r.FloorNo || "") as string },
   { header: "Total Amount", accessor: (r) => Number(r.TotalAmount ?? 0) },
   { header: "Status", accessor: (r) => (r.Status || "Draft") as string },
 ];
@@ -367,7 +377,7 @@ export default function BOQ() {
           .map((a) => ({ id: String(a.id), name: a.activity_name ?? "" })),
       );
     } catch (err) {
-      toast.error("Failed to load dropdown data");
+      toast.error("Couldn't load the dropdown data.");
     }
   }, []);
 
@@ -447,10 +457,10 @@ export default function BOQ() {
     {
       id: "actions",
       header: "Actions",
-      size: 240, // room for print, edit and Submit without widening one group's column
+      size: 140, // icon buttons only; the Submit button on drafts/rejected wraps below them instead of widening every row
 
       cell: ({ row }: any) => (
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <Button data-row-view
             variant="ghost"
             size="sm"

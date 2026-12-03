@@ -209,9 +209,9 @@ export default function AssetFormScreen() {
 
   const submit = () => {
     if (!editingId && !form.sourceTagId && !form.assetName.trim()) return toast.error("Select an FA Item Code or enter an asset name");
-    if (!form.assetName.trim()) return toast.error("Asset name is required");
-    if (!form.assetCategory) return toast.error("Asset category is required");
-    if (!form.purchaseCost) return toast.error("Purchase cost is required");
+    if (!form.assetName.trim()) return toast.error("Enter the asset name.");
+    if (!form.assetCategory) return toast.error("Enter the asset category.");
+    if (!form.purchaseCost) return toast.error("Enter the purchase cost.");
     save.mutate();
   };
 

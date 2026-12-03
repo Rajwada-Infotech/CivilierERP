@@ -3,7 +3,7 @@ import React, { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { useInSheet } from "@/components/sheet/useInSheet";
 import { useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
 import { ExportMenu } from "@/components/ExportMenu";
 import type { ExportColumn } from "@/lib/export";
@@ -321,7 +321,7 @@ export const ReportTable: React.FC<{
     for (let page = 1; page <= 100; page++) {
       const params = new URLSearchParams({ ...baseParams, limit: String(pageSize), page: String(page) });
       const res = await fetchWithAuth(`${report.apiPath}?${params}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
       const json = await res.json();
       // Some routes return a plain array; others wrap in { data: [...] }.
       // stock-summary uses { byItem: [...] }. Honour filterConfig.dataKey.
@@ -381,7 +381,7 @@ export const ReportTable: React.FC<{
       page: String(pg), limit: String(PAGE_SIZE), withTotal: withTotal ? "1" : "0",
     });
     const res = await fetchWithAuth(`${report.apiPath}?${params}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
     const json = await res.json();
     const batch: Record<string, unknown>[] = Array.isArray(json) ? json : (json.data ?? []);
     pageCache.current.set(pg, batch);
@@ -399,7 +399,7 @@ export const ReportTable: React.FC<{
         setRows(first);
         setServerTotal(total ?? first.length);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Failed to load");
+        setError(e instanceof Error ? e.message : "Couldn't load this report.");
       } finally {
         setLoading(false);
       }
@@ -416,7 +416,7 @@ export const ReportTable: React.FC<{
     try {
       setRows(await fetchAllRows());
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load");
+      setError(e instanceof Error ? e.message : "Couldn't load this report.");
     } finally {
       setLoading(false);
     }
@@ -446,7 +446,7 @@ export const ReportTable: React.FC<{
           const { rows: r } = await fetchServerPage(page, false);
           if (!cancelled) setRows(r);
         } catch (e) {
-          if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load");
+          if (!cancelled) setError(e instanceof Error ? e.message : "Couldn't open this report row.");
         } finally {
           if (!cancelled) setPageLoading(false);
         }
@@ -795,7 +795,7 @@ export const ReportTable: React.FC<{
       {!loading && !error && rows.length === 0 && (
         <div className="flex flex-col items-center justify-center py-10 gap-2 text-muted-foreground">
           <FileText size={16} />
-          <p className="text-sm">No records found</p>
+          <p className="text-sm">This report has no rows for the chosen filters. Widen the dates or clear a filter.</p>
         </div>
       )}
 

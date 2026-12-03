@@ -63,7 +63,7 @@ export default function CrmUnitChangeScreen() {
 
   const handleWithdraw = async () => {
     if (!withdrawReason.trim()) {
-      toast.error("Please enter a reason for withdrawal");
+      toast.error("Enter a reason for withdrawal.");
       return;
     }
     setBusy(true);

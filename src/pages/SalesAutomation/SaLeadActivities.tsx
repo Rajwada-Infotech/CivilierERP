@@ -5,7 +5,7 @@ import { MessageCircle, Phone, Search, Plus, X, Users, Mail } from "lucide-react
 import { TitleCell } from "@/components/sa/saCells";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
@@ -15,7 +15,7 @@ const API = "/api/sa/lead-activities";
 
 async function fetchActivities(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch activities");
+  if (!res.ok) throw await failure(res, "Couldn't load the activities.");
   return res.json().catch(() => []);
 }
 

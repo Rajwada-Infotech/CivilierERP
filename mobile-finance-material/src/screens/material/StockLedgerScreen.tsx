@@ -83,7 +83,7 @@ export default function StockLedgerScreen() {
           {isLoading ? (
             <RegisterLoading />
           ) : isError ? (
-            <Notice>{`Could not load the stock ledger. ${(error as Error | null)?.message ?? ""}`}</Notice>
+            <Notice>{`Couldn't load the stock ledger. ${(error as Error | null)?.message ?? ""}`}</Notice>
           ) : entries.length === 0 ? (
             <Body color={S.graphite}>No movements found.</Body>
           ) : (

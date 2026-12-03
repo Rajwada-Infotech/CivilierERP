@@ -117,31 +117,31 @@ export const getGRNs = async (query: { page?: number; limit?: number; finYear?: 
   const qs = new URLSearchParams();
   Object.entries(query).forEach(([k, v]) => { if (v != null && v !== "") qs.set(k, String(v)); });
   const res = await fetchWithAuth(`${BASE}?${qs}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch GRNs"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the GRNS."));
   return normalizePaginated<GRNRecord>(await res.json().catch(() => ({})));
 };
 
 export const getGRNById = async (id: number | string): Promise<GRNRecord> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch GRN"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the GRN."));
   return res.json().catch(() => ({}));
 };
 
 export const addGRN = async (data: GRNFormDataPayload) => {
   const res = await fetchWithAuth(BASE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to create GRN"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't create the GRN."));
   return res.json().catch(() => ({}));
 };
 
 export const updateGRN = async (id: number | string, data: GRNFormDataPayload) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to update GRN"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't update the GRN."));
   return res.json().catch(() => ({}));
 };
 
 export const deleteGRN = async (id: number | string) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to delete GRN"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't delete the GRN."));
   return res.json().catch(() => ({}));
 };
 
@@ -340,7 +340,7 @@ export const createGRNFromTransfer = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to create GRN from transfer"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't create the GRN from transfer."));
   return res.json().catch(() => ({}));
 };
 
@@ -356,6 +356,6 @@ export interface TransferGRNSummary {
 
 export const getGRNsByTransfer = async (transferId: number): Promise<TransferGRNSummary[]> => {
   const res = await fetchWithAuth(`${BASE}/by-transfer/${transferId}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch GRNs for transfer"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the GRNS for transfer."));
   return normalizeArray<TransferGRNSummary>(await res.json().catch(() => []));
 };

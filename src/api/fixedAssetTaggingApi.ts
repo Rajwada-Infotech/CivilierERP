@@ -113,13 +113,13 @@ export interface PendingBatch {
 
 export const getPendingBatches = async (): Promise<PendingBatch[]> => {
   const res = await fetchWithAuth(`${BASE}/pending-batches`);
-  if (!res.ok) await handleError(res, "Failed to fetch received stock awaiting tagging");
+  if (!res.ok) await handleError(res, "Couldn't load the received stock awaiting tagging.");
   return res.json();
 };
 
 export const deletePendingBatch = async (assetId: number): Promise<void> => {
   const res = await fetchWithAuth(`${BASE}/pending-batches/${assetId}`, { method: "DELETE" });
-  if (!res.ok) await handleError(res, "Failed to delete");
+  if (!res.ok) await handleError(res, "Couldn't delete.");
 };
 
 export const getEligibleAssetItems = async (params?: {
@@ -134,13 +134,13 @@ export const getEligibleAssetItems = async (params?: {
   if (params?.projectId) qs.set("projectId", String(params.projectId));
   if (params?.finYear)   qs.set("finYear",   params.finYear);
   const res = await fetchWithAuth(`${BASE}/eligible-items${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch eligible fixed asset items");
+  if (!res.ok) await handleError(res, "Couldn't load the eligible fixed asset items.");
   return res.json();
 };
 
 export const getUnassignedFAItemCodes = async (): Promise<UnassignedFAItemCode[]> => {
   const res = await fetchWithAuth(`${BASE}/unassigned-codes`);
-  if (!res.ok) await handleError(res, "Failed to fetch unassigned FA Item Codes");
+  if (!res.ok) await handleError(res, "Couldn't load the unassigned FA Item Codes.");
   return res.json();
 };
 
@@ -162,7 +162,7 @@ export const getFixedAssetTaggings = async (params?: {
   if (params?.fromDate)  qs.set("fromDate",  params.fromDate);
   if (params?.toDate)    qs.set("toDate",    params.toDate);
   const res = await fetchWithAuth(`${BASE}${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch fixed asset tagging entries");
+  if (!res.ok) await handleError(res, "Couldn't load the fixed asset tagging entries.");
   return res.json();
 };
 
@@ -200,13 +200,13 @@ export const getTaggedFAItemCodes = async (params?: {
   if (params?.faCode)    qs.set("faCode",    params.faCode);
   if (params?.itemName)  qs.set("itemName",  params.itemName);
   const res = await fetchWithAuth(`${BASE}/tagged-codes${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch tagged FA Item Codes");
+  if (!res.ok) await handleError(res, "Couldn't load the tagged FA Item Codes.");
   return res.json();
 };
 
 export const getFixedAssetTagging = async (id: number): Promise<TaggingDetail> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) await handleError(res, "Failed to fetch fixed asset tagging entry");
+  if (!res.ok) await handleError(res, "Couldn't load the fixed asset tagging entry.");
   return res.json();
 };
 
@@ -216,7 +216,7 @@ export const createFixedAssetTagging = async (data: TaggingPayload): Promise<{ t
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to create fixed asset tagging entry");
+  if (!res.ok) await handleError(res, "Couldn't create the fixed asset tagging entry.");
   return res.json();
 };
 
@@ -226,10 +226,10 @@ export const updateFixedAssetTagging = async (id: number, data: { docDate?: stri
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to update fixed asset tagging entry");
+  if (!res.ok) await handleError(res, "Couldn't update the fixed asset tagging entry.");
 };
 
 export const deleteFixedAssetTagging = async (id: number): Promise<void> => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) await handleError(res, "Failed to delete fixed asset tagging entry");
+  if (!res.ok) await handleError(res, "Couldn't delete the fixed asset tagging entry.");
 };

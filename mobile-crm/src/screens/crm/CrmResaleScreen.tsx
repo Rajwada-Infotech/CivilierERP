@@ -90,7 +90,7 @@ export function NewResaleScreen() {
       toast.success(out.message || "Recorded");
       ["crm", "crm-resale-holdings"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       if (out.id) nav.replace("CrmResale", { resaleId: Number(out.id), title: "Resale" }); else nav.goBack();
-    } catch (e) { toast.error((e as Error).message || "Could not record it"); }
+    } catch (e) { toast.error((e as Error).message || "Couldn't record it"); }
     finally { setSaving(false); }
   };
 
@@ -207,7 +207,7 @@ export default function CrmResaleScreen() {
       if (out.ledger?.posted === false && out.ledger.reason) toast.error(out.ledger.reason);
       if (out.ledgerWarning) toast.error(out.ledgerWarning);
       apply(out);
-    } catch (e) { toast.error((e as Error).message || "Could not do that"); }
+    } catch (e) { toast.error((e as Error).message || "Couldn't do that"); }
     finally { setBusy(null); }
   };
   const upload = async (type: string) => {
@@ -227,13 +227,13 @@ export default function CrmResaleScreen() {
     } catch (e) { toast.error((e as Error).message); }
     finally { setBusy(null); }
   };
-  const viewDoc = (d: CaseDoc) => openDocument(`${API}/${id}/documents/${d.Id}/file`, d.FileName || "Document").catch(() => toast.error("Could not open the file"));
+  const viewDoc = (d: CaseDoc) => openDocument(`${API}/${id}/documents/${d.Id}/file`, d.FileName || "Document").catch(() => toast.error("Couldn't open the file"));
   const openDeed = async () => {
     setBusy("deed");
     try {
       const out = await crmSend<Row>(`/api/crm/transfer-deeds/for-case/${c!.Id}`, "POST", {});
       nav.navigate("CrmTransferDeed", { deedId: Number(out.deed.Id), title: out.deed.DeedNo || "Transfer Deed" });
-    } catch (e) { toast.error((e as Error).message || "Could not open the deed"); }
+    } catch (e) { toast.error((e as Error).message || "Couldn't open the deed"); }
     finally { setBusy(null); }
   };
 

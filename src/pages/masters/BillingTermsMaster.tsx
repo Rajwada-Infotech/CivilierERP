@@ -114,7 +114,7 @@ const BillingTermsMaster: React.FC = () => {
   useEffect(() => {
     getBillingTerms()
       .then((rows) => setBillingTerms(rows.map(mapRow)))
-      .catch(() => toast.error("Failed to load billing terms"))
+      .catch(() => toast.error("Couldn't load billing terms."))
       .finally(() => setLoading(false));
   }, []);
 
@@ -152,7 +152,7 @@ const BillingTermsMaster: React.FC = () => {
     if (!file) return;
 
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      toast.error("Please select a .csv file.");
+      toast.warning("Please select a .csv file.");
       return;
     }
 
@@ -269,7 +269,7 @@ const BillingTermsMaster: React.FC = () => {
       }
     } catch (err: any) {
       toast.error(
-        "Could not read CSV file: " + (err?.message || "Unknown error"),
+        "Couldn't read CSV file: " + (err?.message || "Unknown error"),
       );
     } finally {
       setImporting(false);

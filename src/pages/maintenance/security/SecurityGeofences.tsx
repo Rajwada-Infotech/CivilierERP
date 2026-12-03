@@ -217,10 +217,10 @@ function ZoneEditor({ zone, gates, projects, onClose, onSaved }: { zone: Geofenc
   };
 
   const save = async () => {
-    if (!projectId) return toast.error("Choose the project.");
+    if (!projectId) return toast.warning("Choose the project.");
     if (!name.trim()) return toast.error("Name the zone.");
     if (kind === "H3" && !cells.length) return toast.error("Make the hexagons around the gate first.");
-    if (kind === "POLYGON" && polygon.length < 3) return toast.error("Click at least three corners on the map.");
+    if (kind === "POLYGON" && polygon.length < 3) return toast.warning("Click at least three corners on the map.");
     const body: ZoneInput = {
       projectId: Number(projectId),
       gateId: gateId ? Number(gateId) : null,

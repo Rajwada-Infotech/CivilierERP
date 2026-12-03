@@ -177,7 +177,7 @@ export default function WorkCheckpointMaster() {
       setNewDaily(false);
       await invalidate();
     } catch (e: any) {
-      toast.error(e.message ?? "Couldn't add checkpoint");
+      toast.error(e.message ?? "Couldn't add the checkpoint.");
     } finally {
       setAdding(false);
     }

@@ -46,7 +46,7 @@ router.get("/", authMiddleware, requirePageRight("dpr-floor-master", "view"), as
     res.json({ blocks, floors: rows });
   } catch (err) {
     console.error("[dpr-floor-master] GET error:", err.message);
-    res.status(500).json({ error: "Could not load floors" });
+    res.status(500).json({ error: "Couldn't load floors" });
   }
 });
 
@@ -105,7 +105,7 @@ router.post("/", authMiddleware, requirePageRight("dpr-floor-master", "create"),
     res.status(201).json({ id: ins.recordset[0].id, message: "Floor added" });
   } catch (err) {
     console.error("[dpr-floor-master] POST error:", err.message);
-    res.status(500).json({ error: "Could not add the floor" });
+    res.status(500).json({ error: "Couldn't add the floor" });
   }
 });
 
@@ -133,7 +133,7 @@ router.put("/:id", authMiddleware, requirePageRight("dpr-floor-master", "edit"),
     res.json({ message: "Floor updated" });
   } catch (err) {
     console.error("[dpr-floor-master] PUT error:", err.message);
-    res.status(500).json({ error: "Could not update the floor" });
+    res.status(500).json({ error: "Couldn't update the floor" });
   }
 });
 
@@ -153,7 +153,7 @@ router.delete("/:id", authMiddleware, requirePageRight("dpr-floor-master", "dele
     res.json({ message: "Floor removed" });
   } catch (err) {
     console.error("[dpr-floor-master] DELETE error:", err.message);
-    res.status(500).json({ error: "Could not remove the floor" });
+    res.status(500).json({ error: "Couldn't remove the floor" });
   }
 });
 

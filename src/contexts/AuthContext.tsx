@@ -146,7 +146,7 @@ export const AuthProvider = ({
         setUsers(mapped);
       })
       .catch((err) => {
-        console.warn("Failed to load users:", err);
+        console.warn("Couldn't load the users.", err);
       });
   }, [currentUser?.id, currentUser?.role]);
 
@@ -169,32 +169,57 @@ export const AuthProvider = ({
   // ref instead of trusting the cached value, so it always re-syncs with
   // the server once per session load; updateCurrentUserAvatar() below still
   // updates it instantly and optimistically after a live upload.
+  //
+  // Two more ways the picture went missing (initials instead), both fixed:
+  //  - logging out and back in without a reload: the ref still held this user's id, so the fresh login (which
+  //    carries no avatar) skipped the fetch. The ref is cleared on logout now.
+  //  - the one fetch failing (rate limit, slow/401 response while the page loads) was never retried; it now
+  //    retries a few times with a growing delay.
   const avatarHydratedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!currentUser?.id) return;
+    if (!currentUser?.id) {
+      avatarHydratedRef.current = null; // logged out: the next login fetches again
+      return;
+    }
     if (avatarHydratedRef.current === currentUser.id) return;
     avatarHydratedRef.current = currentUser.id;
 
-    const token = sessionStorage.getItem("token");
-    if (!token) return;
-
-    fetch(`/api/user-profile/${currentUser.id}/profile`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((r) => (r.ok ? r.json().catch(() => ({})) : null))
-      .then((data) => {
-        if (!data) return;
-        const avatarUrl = data.avatar_url ?? null;
-        setCurrentUser((prev) => {
-          if (!prev) return prev;
-          const updated = { ...prev, avatarUrl };
-          sessionStorage.setItem("user", JSON.stringify(updated));
-          return updated;
-        });
+    const userId = currentUser.id;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attempt = (n: number) => {
+      const token = sessionStorage.getItem("token");
+      if (!token || cancelled) return;
+      fetch(`/api/user-profile/${userId}/profile`, {
+        headers: { Authorization: `Bearer ${token}` },
       })
-      .catch(() => {
-        /* silently ignore — avatar is cosmetic */
-      });
+        .then((r) => {
+          if (!r.ok) throw new Error(String(r.status));
+          return r.json();
+        })
+        .then((data) => {
+          if (cancelled || !data) return;
+          const avatarUrl = data.avatar_url ?? null;
+          setCurrentUser((prev) => {
+            if (!prev || prev.id !== userId) return prev;
+            const updated = { ...prev, avatarUrl };
+            sessionStorage.setItem("user", JSON.stringify(updated));
+            return updated;
+          });
+        })
+        .catch(() => {
+          // Cosmetic, so never an error on screen — just try again: 2 s, 6 s, 15 s.
+          const delays = [2000, 6000, 15000];
+          if (!cancelled && n < delays.length) timer = setTimeout(() => attempt(n + 1), delays[n]);
+        });
+    };
+    attempt(0);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      // Unmounted / user changed before it finished: let the next run fetch again.
+      if (avatarHydratedRef.current === userId) avatarHydratedRef.current = null;
+    };
   }, [currentUser?.id]);
 
   // ── KEEP RIGHTS IN SYNC (instant push + periodic fallback) ────────────────
@@ -209,8 +234,10 @@ export const AuthProvider = ({
   // poll is kept as a fallback for the rare case the socket connection is
   // down, so rights sync eventually even then, without ever requiring a
   // forced re-login.
+  const queryClient = useQueryClient();
+
   useEffect(() => {
-    if (!currentUser?.id || AuthUtils.isPrivilegedRole(currentUser.role)) return;
+    if (!currentUser?.id) return;
 
     const fetchRights = () => {
       const token = sessionStorage.getItem("token");
@@ -223,7 +250,12 @@ export const AuthProvider = ({
           if (!result?.rightsJson || !Array.isArray(result.rightsJson)) return;
           setCurrentUser((prev) => {
             if (!prev) return prev;
-            const updated = { ...prev, pagePermissions: result.rightsJson };
+            const updated = {
+              ...prev,
+              pagePermissions: result.rightsJson,
+              ...(typeof result.role === "string" && result.role ? { role: result.role } : {}),
+              ...(typeof result.roleId === "number" ? { roleId: result.roleId } : {}),
+            };
             sessionStorage.setItem("user", JSON.stringify(updated));
             return updated;
           });
@@ -234,14 +266,19 @@ export const AuthProvider = ({
     const socket = connectSocket() ?? getSocket();
     socket?.on("permissions:updated", fetchRights);
 
-    const interval = setInterval(fetchRights, 5 * 60 * 1000);
-    return () => {
-      clearInterval(interval);
-      socket?.off("permissions:updated", fetchRights);
+    const onProjectAccessUpdated = () => {
+      queryClient.invalidateQueries();
     };
-  }, [currentUser?.id, currentUser?.role]);
+    socket?.on("project-access:updated", onProjectAccessUpdated);
 
-  const queryClient = useQueryClient();
+    const isPriv = AuthUtils.isPrivilegedRole(currentUser.role);
+    const interval = isPriv ? null : setInterval(fetchRights, 5 * 60 * 1000);
+    return () => {
+      if (interval) clearInterval(interval);
+      socket?.off("permissions:updated", fetchRights);
+      socket?.off("project-access:updated", onProjectAccessUpdated);
+    };
+  }, [currentUser?.id, currentUser?.role, queryClient]);
 
   const login = useCallback(async (email: string, password: string, portal: "staff" | "supplier" | "employee" = "staff") => {
     try {
@@ -299,12 +336,13 @@ export const AuthProvider = ({
           const rightsData = rightsRes.ok ? await rightsRes.json() : null;
           if (
             rightsData?.rightsJson &&
-            Array.isArray(rightsData.rightsJson) &&
-            rightsData.rightsJson.length > 0
+            Array.isArray(rightsData.rightsJson)
           ) {
             const updated = {
               ...userWithInitials,
               pagePermissions: rightsData.rightsJson,
+              ...(typeof rightsData.role === "string" && rightsData.role ? { role: rightsData.role } : {}),
+              ...(typeof rightsData.roleId === "number" ? { roleId: rightsData.roleId } : {}),
             };
             sessionStorage.setItem("user", JSON.stringify(updated));
             setCurrentUser(updated);
@@ -403,7 +441,7 @@ export const AuthProvider = ({
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to delete user");
+        throw new Error(err.error || "Couldn't delete the user.");
       }
     } catch (err) {
       console.error("deleteUser:", err);
@@ -430,7 +468,7 @@ export const AuthProvider = ({
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || "Failed to toggle user status");
+          throw new Error(err.error || "Couldn't toggle the user status.");
         }
       } catch (err) {
         console.error("toggleUserStatus:", err);
@@ -460,7 +498,7 @@ export const AuthProvider = ({
 
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || "Failed to update permissions");
+          throw new Error(err.error || "Couldn't update the permissions.");
         }
       } catch (err) {
         console.error("updateUserPagePermissions:", err);

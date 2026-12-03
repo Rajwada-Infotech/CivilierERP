@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { usePageRights } from "@/hooks/usePageRights";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { formatINR } from "@/utils/formatCurrency";
 import { ExportMenu } from "@/components/ExportMenu";
 import type { ExportColumn } from "@/lib/export";
@@ -937,7 +937,7 @@ export default function TrialBalance() {
         if (selProject?.id) url += `&projectId=${selProject.id}`;
         if (selCostCenter?.id) url += `&costCenterId=${selCostCenter.id}`;
         const res = await fetchWithAuth(url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
         setDrillData(await res.json());
       } catch {
         setDrillData(null);
@@ -1048,7 +1048,7 @@ export default function TrialBalance() {
         if (selCompany?.id) url += `&companyId=${selCompany.id}`;
         if (selProject?.id) url += `&projectId=${selProject.id}`;
         const res = await fetchWithAuth(url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
         if (!cancelled) setCcData(await res.json());
       } catch {
         if (!cancelled) setCcData(null);

@@ -33,7 +33,7 @@ export default function LeaveScreen() {
     onSuccess: (r) => { setMsg({ ok: true, text: r.message }); setOpen(false); setReason(""); refresh(); },
     onError: (e: Error) => setMsg({ ok: false, text: e.message }),
   });
-  const withdraw = useMutation({ mutationFn: api.withdrawLeave, onSuccess: refresh, onError: (e: Error) => Alert.alert("Could not withdraw", e.message) });
+  const withdraw = useMutation({ mutationFn: api.withdrawLeave, onSuccess: refresh, onError: (e: Error) => Alert.alert("Couldn't withdraw", e.message) });
   const b = (t: LeaveType) => bal.data?.Balances.find((x) => x.LeaveType === t);
   const n = to >= from ? days(from, to) : 0;
 

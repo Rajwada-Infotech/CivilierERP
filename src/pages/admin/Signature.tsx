@@ -1,6 +1,6 @@
 import React, { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
@@ -55,7 +55,7 @@ export default function Signature() {
     queryKey: ["signatures"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/signatures");
-      if (!res.ok) throw new Error("Failed to load");
+      if (!res.ok) throw await failure(res, "Couldn't load the signatures.");
       const json = await res.json().catch(() => []);
       return Array.isArray(json) ? json : [];
     },
@@ -97,7 +97,7 @@ export default function Signature() {
         method: "PATCH",
         body: JSON.stringify({ status }),
       });
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) throw await failure(res, "Failed");
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["signatures"] }),
     onError: (e: Error) => toast.error(e.message),
@@ -108,7 +108,7 @@ export default function Signature() {
       const res = await fetchWithAuth(`/api/signatures/${id}`, {
         method: "DELETE",
       });
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) throw await failure(res, "Failed");
     },
     onSuccess: (_d, id) => {
       toast.success("Signature deleted");
@@ -121,7 +121,7 @@ export default function Signature() {
 
   const readFile = (file: File) => {
     if (!/^image\/(png|jpe?g)$/.test(file.type)) {
-      toast.error("Choose a PNG or JPG image");
+      toast.warning("Choose a PNG or JPG image");
       return;
     }
     if (file.size > MAX_BYTES) {

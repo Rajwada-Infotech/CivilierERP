@@ -279,7 +279,7 @@ function ReplayTab() {
             type="button"
             className={`${KEY_INK} h-9 px-4`}
             disabled={!guardId || !from || !to}
-            onClick={() => (new Date(to) <= new Date(from) ? toast.error("The end must be after the start.") : setAsked({ id: Number(guardId), from, to }))}
+            onClick={() => (new Date(to) <= new Date(from) ? toast.warning("The end must be after the start.") : setAsked({ id: Number(guardId), from, to }))}
           >
             {isFetching ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Show route
           </button>

@@ -1,16 +1,8 @@
 // Menu Rights' catalogue: the actions a page can grant, module colours and the role presets.
-
+import type { PageAction } from "@/contexts/types";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
-export type PageAction =
-  | "view"
-  | "create"
-  | "edit"
-  | "delete"
-  | "print"
-  | "export"
-  | "import"
-  | "post-approval";
+export type { PageAction };
 
 export interface PageDef {
   key: string;

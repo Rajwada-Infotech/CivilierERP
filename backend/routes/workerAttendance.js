@@ -271,7 +271,7 @@ router.post("/attendance", requirePageRight(PAGE_KEY, "create"), async (req, res
   if (!Array.isArray(entries) || !entries.length) return res.status(400).json({ error: "entries is required" });
   if (!(await assertRungAllowed(req, res, rungIdVal))) return;
   for (const e of entries) {
-    if (!STATUS_VALUES.has(e.status)) return res.status(400).json({ error: "Each entry's status must be P, A, or H" });
+    if (!STATUS_VALUES.has(e.status)) return res.status(400).json({ error: "Mark each day as Present (P), Absent (A) or Half day (H)." });
   }
 
   try {

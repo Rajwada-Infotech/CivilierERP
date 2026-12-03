@@ -92,7 +92,7 @@ function FinalVerifyPanel({ landId }: { landId: number }) {
       qc.invalidateQueries({ queryKey: ["legal-deed-process"] });
       navigate("/legal/land/deed-process");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not verify");
+      toast.error(e instanceof Error ? e.message : "Couldn't verify");
     } finally { setBusy(false); }
   };
 
@@ -129,7 +129,7 @@ function ReverifyPanel({ landId, st }: { landId: number; st: NonNullable<Awaited
       toast.success((await reverifyDeedChanges(landId)).message);
       qc.invalidateQueries({ queryKey: ["legal-land-final", landId] });
       qc.invalidateQueries({ queryKey: ["legal-deed-process"] });
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not verify"); } finally { setBusy(false); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't verify"); } finally { setBusy(false); }
   };
   return (
     <section className="border-2 border-amber-500 bg-amber-500/5 p-4 print:hidden">

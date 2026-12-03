@@ -229,7 +229,7 @@ export default function NewContractScreen() {
       const mime = asset.mimeType || "application/octet-stream";
       setAttachments((prev) => [...prev, { name: asset.name, url: `data:${mime};base64,${base64}`, type: mime, size: asset.size ?? undefined }]);
     } catch {
-      Alert.alert("Attach failed", "Couldn't read the selected file.");
+      Alert.alert("Couldn't attach the file", "Couldn't read the selected file.");
     } finally {
       setUploading(false);
     }
@@ -268,7 +268,7 @@ export default function NewContractScreen() {
         [{ text: "OK", onPress: () => navigation.goBack() }],
       );
     },
-    onError: (e: Error) => Alert.alert("Save failed", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't save", e.message),
   });
 
   if (isEditing && existingLoading) {

@@ -87,7 +87,7 @@ export function ResetPasswordModal({ user, onClose }: { user: ResetUser | null; 
       Alert.alert("Password reset", `${user.name} can now sign in with the new password.`);
     } catch (e: any) {
       setLoading(false);
-      Alert.alert("Could not reset", e?.message || "The password was not changed. Try again.");
+      Alert.alert("Couldn't reset", e?.message || "The password was not changed. Try again.");
     }
   };
 

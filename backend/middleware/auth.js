@@ -1,6 +1,7 @@
 const jwt = require("jsonwebtoken");
 const { redisGetStrict, redisGet, redisSet, pfaddActiveUser, USER_VALID_PREFIX } = require("../redis");
 const { getPool, sql } = require("../db");
+const { normalizeRole } = require("./role");
 const logger = require("../logger");
 
 const BLACKLIST_PREFIX = "blacklist:";
@@ -20,20 +21,28 @@ const localBlacklist = new Map();
 const USER_VALID_CACHE_TTL_MS = 15_000;
 const localUserValidCache = new Map();
 
-async function isUserStillValid(userId) {
+function clearUserAuthCache(userId) {
+  const numId = Number(userId);
+  if (Number.isFinite(numId)) localUserValidCache.delete(numId);
+  if (userId != null) localUserValidCache.delete(String(userId));
+}
+
+async function getLiveUserAuthState(userId) {
   // Test doubles for ../db mock a fixed set of query patterns and don't know
   // about this check's query — an unmatched query returns an empty
   // recordset, which would be misread as "user not found" (revoked) and
-  // break auth for every mocked test. Skip in test env; real revocation
-  // behavior is production-only and untested at this layer today.
-  if (process.env.NODE_ENV === "test") return true;
-
-  const cached = localUserValidCache.get(userId);
-  if (cached !== undefined && Date.now() - cached.at < USER_VALID_CACHE_TTL_MS) {
-    return cached.val;
+  // break auth for every mocked test. Skip in test env.
+  if (process.env.NODE_ENV === "test") {
+    return { valid: true, roleId: null, role: null };
   }
 
-  const key = `${USER_VALID_PREFIX}${userId}`;
+  const cacheKey = Number.isFinite(Number(userId)) ? Number(userId) : userId;
+  const cached = localUserValidCache.get(cacheKey);
+  if (cached !== undefined && Date.now() - cached.at < USER_VALID_CACHE_TTL_MS) {
+    return cached.state;
+  }
+
+  const key = `${USER_VALID_PREFIX}${cacheKey}`;
   let redisCached = null;
   try {
     redisCached = await redisGet(key);
@@ -43,39 +52,66 @@ async function isUserStillValid(userId) {
     redisCached = null;
   }
   if (redisCached !== null && redisCached !== undefined) {
-    const val = redisCached === "1";
-    localUserValidCache.set(userId, { val, at: Date.now() });
-    return val;
+    let state = null;
+    if (typeof redisCached === "string" && redisCached.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(redisCached);
+        if (parsed && typeof parsed.valid === "boolean") state = parsed;
+      } catch {
+        state = null;
+      }
+    }
+    if (!state && (redisCached === "1" || redisCached === "0")) {
+      state = { valid: redisCached === "1", roleId: null, role: null };
+    }
+    if (state) {
+      localUserValidCache.set(cacheKey, { state, at: Date.now() });
+      return state;
+    }
   }
 
-  let val = true;
+  let state = { valid: true, roleId: null, role: null };
   try {
     const pool = getPool();
     const result = await pool
       .request()
       .input("id", sql.Int, userId)
-      .query("SELECT discontinue FROM dbo.users WHERE id = @id");
-    val = result.recordset.length > 0 && !result.recordset[0].discontinue;
+      .query(`
+        SELECT u.discontinue, u.RoleId, r.RName AS roleName
+        FROM dbo.users u
+        LEFT JOIN dbo.Role r ON u.RoleId = r.RId
+        WHERE u.id = @id
+      `);
+    if (result.recordset.length > 0) {
+      const row = result.recordset[0];
+      state = {
+        valid: !row.discontinue,
+        roleId: row.RoleId ?? null,
+        role: row.roleName ? normalizeRole(row.roleName) : null,
+      };
+    } else {
+      state = { valid: false, roleId: null, role: null };
+    }
   } catch {
     // DB unreachable — fail open (don't lock everyone out over a transient
     // DB blip); the blacklist check above already fails closed for the
     // security-critical logout-invalidation path.
-    val = true;
+    state = { valid: true, roleId: null, role: null };
   }
 
   try {
-    await redisSet(key, val ? "1" : "0", 60);
+    await redisSet(key, JSON.stringify(state), 60);
   } catch {
     // Best-effort cache write — a failure here shouldn't fail the request.
   }
-  localUserValidCache.set(userId, { val, at: Date.now() });
+  localUserValidCache.set(cacheKey, { state, at: Date.now() });
   if (localUserValidCache.size > 5000) {
     const cutoff = Date.now() - USER_VALID_CACHE_TTL_MS;
     for (const [k, v] of localUserValidCache) {
       if (v.at < cutoff) localUserValidCache.delete(k);
     }
   }
-  return val;
+  return state;
 }
 
 async function checkBlacklist(token) {
@@ -95,7 +131,7 @@ async function checkBlacklist(token) {
   return val;
 }
 
-module.exports = async (req, res, next) => {
+const authMiddleware = async (req, res, next) => {
   try {
     let token = null;
 
@@ -142,17 +178,22 @@ module.exports = async (req, res, next) => {
     if (jwtStart) req.timing.mark("auth.jwt_verify", jwtStart);
 
     // A token can still be cryptographically valid after the account it
-    // belongs to has been deleted or discontinued — without this check the
-    // user keeps operating normally until the JWT's own expiry.
-    const stillValid = await isUserStillValid(decoded.userId);
-    if (!stillValid) {
+    // belongs to has been deleted/discontinued or had its role reassigned.
+    // Reconcile both against live DB state (short-cached per user) so
+    // revocations and role switches take effect cleanly across routes.
+    const liveState = await getLiveUserAuthState(decoded.userId);
+    if (!liveState.valid) {
       return res.status(401).json({
         error: "Your access has been revoked. Please log in again.",
         code: "USER_REVOKED",
       });
     }
 
-    req.user = decoded;
+    req.user = {
+      ...decoded,
+      ...(liveState.roleId != null ? { roleId: liveState.roleId } : {}),
+      ...(liveState.role ? { role: liveState.role } : {}),
+    };
     req.token = token;
 
     // Track active user — fire-and-forget so it never blocks the request.
@@ -189,3 +230,7 @@ module.exports = async (req, res, next) => {
     return res.status(500).json({ error: "Could not check your session. Please try again." });
   }
 };
+
+module.exports = authMiddleware;
+module.exports.clearUserAuthCache = clearUserAuthCache;
+module.exports.getLiveUserAuthState = getLiveUserAuthState;

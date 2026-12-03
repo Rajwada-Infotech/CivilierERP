@@ -450,7 +450,7 @@ export default function MaterialExpenseBooking() {
       setTotalBookedAmount(data.totalBookedAmount ?? 0);
       setPage(p);
     } catch (err: any) {
-      toast.error("Failed to load bookings: " + err.message);
+      toast.error("Couldn't load the bookings." + err.message);
     } finally {
       setLoading(false);
     }
@@ -496,7 +496,7 @@ export default function MaterialExpenseBooking() {
     if (!viewId) return;
     apiFetch(`${API}/${viewId}`)
       .then((row: any) => setPreviewRecord(dbToRecord(row)))
-      .catch((err) => toast.error(err instanceof Error ? err.message : "Failed to open this invoice."));
+      .catch((err) => toast.error(err instanceof Error ? err.message : "Couldn't open this invoice."));
     searchParams.delete("view");
     setSearchParams(searchParams, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -507,7 +507,7 @@ export default function MaterialExpenseBooking() {
       const data = await apiFetch(`${API}/source-ids`);
       setBookedSourceIds(Array.isArray(data) ? data : []);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Something went wrong");
+      toast.error(err instanceof Error ? err.message : "Couldn't check which documents are already booked.");
       // non-fatal — pickers will show everything if this fails
     }
   }, []);
@@ -537,7 +537,7 @@ export default function MaterialExpenseBooking() {
         })
         .catch((err) => {
           toast.error(
-            err instanceof Error ? err.message : "Something went wrong",
+            err instanceof Error ? err.message : "Couldn't load the source documents.",
           );
         })
         .finally(() => setLd(false));
@@ -565,7 +565,7 @@ export default function MaterialExpenseBooking() {
       .catch((err: any) => {
         console.error("Work Done fetch failed:", err?.message);
         toast.error(
-          "Could not load Work Done list: " + (err?.message ?? "Unknown error"),
+          "Couldn't load Work Done list: " + (err?.message ?? "Unknown error"),
         );
       })
       .finally(() => setLoadingWorkDone(false));
@@ -603,7 +603,7 @@ export default function MaterialExpenseBooking() {
       .catch((err: any) => {
         console.error("GRN list fetch failed:", err?.message);
         toast.error(
-          "Could not load GRN list: " + (err?.message ?? "Unknown error"),
+          "Couldn't load GRN list: " + (err?.message ?? "Unknown error"),
         );
       })
       .finally(() => setLoadingGRN(false));
@@ -628,7 +628,7 @@ export default function MaterialExpenseBooking() {
         setForm((prev) => ({ ...prev, bookingReference: docNo }));
       } catch (err) {
         toast.error(
-          err instanceof Error ? err.message : "Something went wrong",
+          err instanceof Error ? err.message : "Couldn't get the next document number.",
         );
       }
     })();
@@ -666,7 +666,7 @@ export default function MaterialExpenseBooking() {
       })
       .catch((err) => {
         toast.error(
-          err instanceof Error ? err.message : "Something went wrong",
+          err instanceof Error ? err.message : "Couldn't load the supplier and vendor ledgers.",
         );
       });
     apiFetch("/api/account-head?type=C")
@@ -680,7 +680,7 @@ export default function MaterialExpenseBooking() {
       })
       .catch((err) => {
         toast.error(
-          err instanceof Error ? err.message : "Something went wrong",
+          err instanceof Error ? err.message : "Couldn't load the customer ledgers.",
         );
       });
     apiFetch("/api/account-head?type=BR")
@@ -694,7 +694,7 @@ export default function MaterialExpenseBooking() {
       })
       .catch((err) => {
         toast.error(
-          err instanceof Error ? err.message : "Something went wrong",
+          err instanceof Error ? err.message : "Couldn't load the bank ledgers.",
         );
       });
     apiFetch("/api/account-head?type=A")
@@ -708,7 +708,7 @@ export default function MaterialExpenseBooking() {
       })
       .catch((err) => {
         toast.error(
-          err instanceof Error ? err.message : "Something went wrong",
+          err instanceof Error ? err.message : "Couldn't load the asset ledgers.",
         );
       });
     // Partners (LHeadType='P', Partner Master) — each Partner has TWO
@@ -726,7 +726,7 @@ export default function MaterialExpenseBooking() {
       })
       .catch((err) => {
         toast.error(
-          err instanceof Error ? err.message : "Something went wrong",
+          err instanceof Error ? err.message : "Couldn't load the purchase ledgers.",
         );
       });
     apiFetch("/api/account-head?type=E")
@@ -738,7 +738,7 @@ export default function MaterialExpenseBooking() {
         })));
       })
       .catch((err) => {
-        toast.error(err instanceof Error ? err.message : "Something went wrong");
+        toast.error(err instanceof Error ? err.message : "Couldn't load the expense ledgers.");
       });
   }, []);
   useLiveData("ledgers", loadPartyHeads);
@@ -750,21 +750,21 @@ export default function MaterialExpenseBooking() {
       .then((list: CompanyOption[]) => setCompanyOptions(list ?? []))
       .catch((err) => {
         toast.error(
-          err instanceof Error ? err.message : "Something went wrong",
+          err instanceof Error ? err.message : "Couldn't load the companies.",
         );
       });
     apiFetch("/api/enterprises/options?business_type=P")
       .then((list: ProjectOption[]) => setProjectOptions(list ?? []))
       .catch((err) => {
         toast.error(
-          err instanceof Error ? err.message : "Something went wrong",
+          err instanceof Error ? err.message : "Couldn't load the projects.",
         );
       });
     apiFetch("/api/enterprises/options?business_type=S")
       .then((list: { id: number; label: string }[]) => setSuppliers(list ?? []))
       .catch((err) => {
         toast.error(
-          err instanceof Error ? err.message : "Something went wrong",
+          err instanceof Error ? err.message : "Couldn't load the suppliers.",
         );
       });
     loadPartyHeads();
@@ -776,7 +776,7 @@ export default function MaterialExpenseBooking() {
       )
       .catch((err) => {
         toast.error(
-          err instanceof Error ? err.message : "Something went wrong",
+          err instanceof Error ? err.message : "Couldn't load the billing terms.",
         );
       });
     apiFetch("/api/cost-center/options")
@@ -990,7 +990,7 @@ export default function MaterialExpenseBooking() {
         })
         .catch((err: any) => {
           toast.error(
-            "Could not load GRN items: " +
+            "Couldn't load GRN items: " +
               (err?.message ?? "Unknown error") +
               ". Check that the /api/grns/:id endpoint is deployed.",
           );
@@ -1107,7 +1107,7 @@ export default function MaterialExpenseBooking() {
         // Non-fatal: keep the GRN-derived fallback rate — but this used to
         // fail silently, making a broken PO cost-centre fetch look like
         // "the PO just has no cost centre" instead of a real error.
-        console.warn("Failed to fetch PO for cost centre/GST:", err);
+        console.warn("Couldn't load the PO for cost centre/GST.", err);
       }
     }
 
@@ -1227,7 +1227,7 @@ export default function MaterialExpenseBooking() {
       setView("form");
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to load booking for editing.",
+        err instanceof Error ? err.message : "Couldn't load booking for editing.",
       );
     }
   };
@@ -1258,7 +1258,7 @@ export default function MaterialExpenseBooking() {
       setDeleteId(id);
     } catch (err: any) {
       toast.error(
-        err.message || "Could not verify whether this booking can be deleted.",
+        err.message || "Couldn't verify whether this booking can be deleted.",
       );
     }
   };
@@ -1266,13 +1266,13 @@ export default function MaterialExpenseBooking() {
   const handleDelete = async (id: string) => {
     try {
       await apiFetch(`${API}/${id}`, { method: "DELETE" });
-      toast.success("Expense booking deleted.");
+      toast.success("Expense booking deleted");
       setDeleteId(null);
       await fetchRecords(page);
       fetchBookedSources();
     } catch (err: any) {
       setDeleteId(null);
-      toast.error(err.message || "Failed to delete booking.");
+      toast.error(err.message || "Couldn't delete booking.");
     }
   };
 
@@ -1316,7 +1316,7 @@ export default function MaterialExpenseBooking() {
       await fetchRecords(page);
       fetchBookedSources();
     } catch (err: any) {
-      toast.error(err.message || "Failed to disable EMI for this booking.");
+      toast.error(err.message || "Couldn't disable the EMI for this booking.");
     }
   };
 
@@ -1348,30 +1348,30 @@ export default function MaterialExpenseBooking() {
     if (saveInFlight.current) return;
 
     if (!form.bookingReference.trim()) {
-      toast.error("Please select a document (PO, WO, or Doc Type) first.");
+      toast.warning("Choose a purchase order, work order or document type first.");
       return;
     }
     if (!form.bookingDate) {
-      toast.error("Booking date is required.");
+      toast.warning("Pick the booking date.");
       return;
     }
     if (form.dueDate && form.bookingDate && form.dueDate < form.bookingDate) {
-      toast.error("Due date cannot be before the booking date.");
+      toast.warning("The due date can't be before the booking date.");
       return;
     }
     if (!form.companyId) {
-      toast.error("Please select a company.");
+      toast.warning("Select the company.");
       return;
     }
     if (form.emi.enabled && !form.paymentType) {
-      toast.error("Payment type is required for EMI bookings.");
+      toast.warning("Choose the payment type for this EMI booking.");
       return;
     }
     if (
       effectiveSourceKind !== "GRN" &&
       (!form.basicAmount || form.basicAmount <= 0)
     ) {
-      toast.error("Basic amount is required and must be greater than 0.");
+      toast.warning("Enter a basic amount greater than zero.");
       return;
     }
     // For GRN bookings: use the shared computeGrnBd() which handles active billing
@@ -1397,7 +1397,7 @@ export default function MaterialExpenseBooking() {
     // re-runs, but catching it here avoids a round trip.
     if (isDirectPartyMode) {
       if ((form.expenseHeadAllocations?.length ?? 0) === 0) {
-        toast.error("At least one Expense Head is required for this invoice.");
+        toast.warning("Add at least one Expense Head to this invoice.");
         return;
       }
       const allocSum = Math.round(
@@ -1411,7 +1411,7 @@ export default function MaterialExpenseBooking() {
         return;
       }
       if ((form.expenseHeadAllocations ?? []).some((r) => !r.lHeadId)) {
-        toast.error("Every Expense Head row needs a ledger selected.");
+        toast.warning("Select a ledger on every Expense Head row.");
         return;
       }
     }
@@ -1480,7 +1480,7 @@ export default function MaterialExpenseBooking() {
           },
           30000,
         );
-        toast.success("Expense booking updated.");
+        toast.success("Expense booking updated");
         setSaved(true);
         await fetchRecords(page);
         fetchBookedSources();
@@ -1510,7 +1510,7 @@ export default function MaterialExpenseBooking() {
         }, 1500);
       }
     } catch (err: any) {
-      toast.error("Save failed: " + err.message);
+      toast.error("Couldn't save the expense booking. " + err.message);
     } finally {
       setSaving(false);
       saveInFlight.current = false;
@@ -1644,7 +1644,7 @@ export default function MaterialExpenseBooking() {
         toast.error(
           err instanceof Error
             ? err.message
-            : "Could not generate a booking reference for the new financial year",
+            : "Couldn't generate a booking reference for the new financial year",
         );
       }
     })();
@@ -1789,11 +1789,11 @@ export default function MaterialExpenseBooking() {
     try {
       const text = await file.text();
       const rows = parseCsv(text);
-      if (!rows.length) { toast.error("CSV is empty"); return; }
-      toast.info("CSV import is not available yet. Please add records manually for now.");
+      if (!rows.length) { toast.warning("This file has no rows. Fill in the template and import it again."); return; }
+      toast.info("Importing expense bookings from a file isn't available yet. Enter them on the form for now.");
       return;
     } catch (err: any) {
-      toast.error(err?.message || "Failed to parse CSV");
+      toast.error(err?.message || "Couldn't parse the CSV.");
     } finally {
       setImporting(false);
     }
@@ -2313,7 +2313,7 @@ export default function MaterialExpenseBooking() {
                         min={form.bookingDate || undefined}
                         onChange={(val) => {
                           if (form.bookingDate && val && val < form.bookingDate) {
-                            toast.error("Due date cannot be before the booking date.");
+                            toast.warning("The due date can't be before the booking date.");
                             return;
                           }
                           set("dueDate", val);

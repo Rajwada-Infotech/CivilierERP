@@ -1638,7 +1638,7 @@ router.post("/:id/disburse", requirePageRight("loan-sanction", "edit"), async (r
     const loan = loanRes.recordset[0];
     if (!loan) return res.status(404).json({ error: "Loan not found" });
     if (loan.LoanType === "Inter-Company") {
-      return res.status(400).json({ error: "Inter-Company loans are disbursed via POST /:id/post-to-gl, not this route." });
+      return res.status(400).json({ error: "Inter-company loans are disbursed from Loan Sanction with Post to GL, not from here." });
     }
     if (loan.DisbursedAt) {
       return res.status(409).json({ error: "This loan has already been disbursed." });
@@ -1654,7 +1654,7 @@ router.post("/:id/disburse", requirePageRight("loan-sanction", "edit"), async (r
     let paymentId, paymentType, paymentDate;
     if (loan.LoanType === "Customer Loan" && !isCustomerToCompanyLoan) {
       paymentId = Number.isFinite(parseInt(newPaymentId, 10)) ? parseInt(newPaymentId, 10) : null;
-      if (!paymentId) return res.status(400).json({ error: "newPaymentId is required to disburse a Customer Loan (money going out)." });
+      if (!paymentId) return res.status(400).json({ error: "Choose the payment that sends this loan out to the customer." });
       const npRes = await pool.request().input("Id", sql.Int, paymentId)
         .query("SELECT PPaymentID, PDate, DocNo FROM dbo.NewPayment WHERE PPaymentID = @Id");
       if (!npRes.recordset.length) return res.status(404).json({ error: "That payment was not found." });
@@ -1662,14 +1662,14 @@ router.post("/:id/disburse", requirePageRight("loan-sanction", "edit"), async (r
       paymentDate = npRes.recordset[0].PDate;
     } else if (loan.LoanType === "Bank Loan" || isCustomerToCompanyLoan) {
       paymentId = Number.isFinite(parseInt(receivedPaymentId, 10)) ? parseInt(receivedPaymentId, 10) : null;
-      if (!paymentId) return res.status(400).json({ error: "receivedPaymentId is required to disburse this loan (money coming in)." });
+      if (!paymentId) return res.status(400).json({ error: "Choose the received payment that brings this loan in." });
       const rpRes = await pool.request().input("Id", sql.Int, paymentId)
         .query("SELECT RPPaymentID, RPDocDate, RPDocNo FROM dbo.ReceivedPayment WHERE RPPaymentID = @Id");
       if (!rpRes.recordset.length) return res.status(404).json({ error: "That received payment was not found." });
       paymentType = "ReceivedPayment";
       paymentDate = rpRes.recordset[0].RPDocDate;
     } else {
-      return res.status(400).json({ error: `Unknown loan type: ${loan.LoanType}` });
+      return res.status(400).json({ error: `This loan's type (${loan.LoanType}) isn't supported here.` });
     }
 
     // Link only. The payment's own approval posts the disbursement once — loan head against bank

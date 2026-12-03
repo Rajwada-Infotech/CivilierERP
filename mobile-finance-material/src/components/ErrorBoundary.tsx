@@ -48,10 +48,10 @@ export class ErrorBoundary extends Component<Props, State> {
           <AlertTriangle size={26} color={colors.destructive} />
         </View>
         <Text style={{ color: colors.foreground, fontSize: 16, fontFamily: fonts.heading.semibold, textAlign: "center", marginBottom: 6 }}>
-          Something went wrong
+          This screen hit a problem
         </Text>
         <Text style={{ color: colors.mutedForeground, fontSize: 12.5, fontFamily: fonts.body.regular, textAlign: "center", marginBottom: 16 }}>
-          The screen hit an unexpected error. Your data on the server is safe — try again.
+          Your data on the server is safe. Tap Try again to reload this screen.
         </Text>
         <ScrollView
           style={{ maxHeight: 120, width: "100%", marginBottom: 20 }}

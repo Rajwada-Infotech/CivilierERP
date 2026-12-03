@@ -59,7 +59,7 @@ function ClearanceRow({ c, landId, canEdit, mode, onSaved }: { c: LandClearance;
     try {
       const r = await saveLandClearance(landId, c.Kind, { action, ...f, expiryDate: f.expiryDate || undefined, ...extra });
       toast.success(r.message); setOpen(null); onSaved(r.items);
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); } finally { setBusy(false); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
   };
   const attach = () => {
     const el = document.createElement("input");

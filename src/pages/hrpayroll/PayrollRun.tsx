@@ -73,7 +73,7 @@ const PayrollRun: React.FC = () => {
       setSelectedRunId(res.id);
       await refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create payroll run");
+      toast.error(err instanceof Error ? err.message : "Couldn't create the payroll run.");
     } finally {
       setBusy(false);
     }
@@ -90,7 +90,7 @@ const PayrollRun: React.FC = () => {
       await refresh();
       await refetchDetail();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to process payroll run");
+      toast.error(err instanceof Error ? err.message : "Couldn't process the payroll run.");
     } finally {
       setBusy(false);
     }
@@ -104,7 +104,7 @@ const PayrollRun: React.FC = () => {
       await refresh();
       await refetchDetail();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to lock payroll run");
+      toast.error(err instanceof Error ? err.message : "Couldn't lock the payroll run.");
     } finally {
       setBusy(false);
     }
@@ -120,7 +120,7 @@ const PayrollRun: React.FC = () => {
       await refresh();
     } catch (err) {
       setDeleteConfirmId(null);
-      toast.error(err instanceof Error ? err.message : "Failed to delete payroll run");
+      toast.error(err instanceof Error ? err.message : "Couldn't delete the payroll run.");
     } finally {
       setBusy(false);
     }
@@ -157,7 +157,7 @@ const PayrollRun: React.FC = () => {
         {isLoading ? (
           <HrSkeleton rows={2} />
         ) : error ? (
-          <HrError text="Failed to load payroll runs." />
+          <HrError text="Couldn't load the payroll runs." />
         ) : (
         <div className="space-y-5">
           {/* ── How a run works: Create → Process → Lock ── */}

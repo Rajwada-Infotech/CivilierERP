@@ -51,7 +51,7 @@ export function InventoryImport({
         faItems: items.filter((i) => (i.M_Type || "").trim().toLowerCase() === "fixed asset").map((i) => ({ code: i.M_code || "", name: i.M_Name || "", uom: i.M_UOM || "" })),
       });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not make the template.");
+      toast.error(err instanceof Error ? err.message : "Couldn't make the template.");
     }
   };
 
@@ -78,7 +78,7 @@ export function InventoryImport({
       );
       setDone(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not read the file.");
+      toast.error(err instanceof Error ? err.message : "Couldn't read the file.");
     } finally {
       setValidating(false);
     }
@@ -100,7 +100,7 @@ export function InventoryImport({
         });
         out[idx] = { ...row, status: "success", tagged: created.tagged };
       } catch (err) {
-        out[idx] = { ...row, status: "error", message: err instanceof Error ? err.message : "Could not be created." };
+        out[idx] = { ...row, status: "error", message: err instanceof Error ? err.message : "Couldn't be created." };
       }
     }
     setRows(out);

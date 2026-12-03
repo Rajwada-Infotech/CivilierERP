@@ -103,7 +103,7 @@ async function testConnection(pool, id) {
         LoginCustomerId: settings.loginCustomerId,
       });
     } catch (err) {
-      result = { ok: false, message: err.message || "Could not renew the access token" };
+      result = { ok: false, message: err.message || "Couldn't renew the access token" };
     }
   }
   await pool.request()

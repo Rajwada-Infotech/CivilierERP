@@ -343,7 +343,7 @@ function CheckInDialog({
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async () => {
-    if (!shiftId) { toast.error("Select a shift"); return; }
+    if (!shiftId) { toast.warning("Select a shift"); return; }
     setSaving(true);
     try {
       const res = await checkInSecurity({ securityId: person.Id, shiftId: Number(shiftId), remarks: remarks || undefined });
@@ -440,14 +440,14 @@ function MarkAbsentDialog({
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async () => {
-    if (!shiftId) { toast.error("Select a shift"); return; }
+    if (!shiftId) { toast.warning("Select a shift"); return; }
     setSaving(true);
     try {
       await markSecurityAbsent({ securityId: person.Id, shiftId: Number(shiftId), date, remarks: remarks || undefined });
       toast.success("Marked absent");
       onDone();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to mark absent");
+      toast.error(err?.message || "Couldn't mark the absent.");
     } finally {
       setSaving(false);
     }
@@ -611,8 +611,8 @@ function PersonnelFormDialog({
   });
 
   const handleSave = async () => {
-    if (!isEdit && !securityCode.trim()) { toast.error("Security ID is required"); return; }
-    if (!name.trim()) { toast.error("Name is required"); return; }
+    if (!isEdit && !securityCode.trim()) { toast.warning("Security ID is required"); return; }
+    if (!name.trim()) { toast.warning("Name is required"); return; }
     setSaving(true);
     try {
       const shiftId = defaultShiftId ? Number(defaultShiftId) : null;
@@ -626,7 +626,7 @@ function PersonnelFormDialog({
       }
       onSaved();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to save personnel");
+      toast.error(err?.message || "Couldn't save the personnel.");
     } finally {
       setSaving(false);
     }
@@ -764,7 +764,7 @@ function HistoryTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
       toast.success("Attendance verified");
       invalidate();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to verify");
+      toast.error(err?.message || "Couldn't verify.");
     }
   };
 
@@ -903,7 +903,7 @@ function RemarkActionDialog({
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async () => {
-    if (requireRemarks && !remarks.trim()) { toast.error("Remarks are required"); return; }
+    if (requireRemarks && !remarks.trim()) { toast.warning("Remarks are required"); return; }
     setSaving(true);
     try {
       await onSubmit(remarks.trim());
@@ -1069,7 +1069,7 @@ function ShiftFormDialog({
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
-    if (!name.trim() || !startTime || !endTime) { toast.error("Name, start and end time are required"); return; }
+    if (!name.trim() || !startTime || !endTime) { toast.warning("Name, start and end time are required"); return; }
     setSaving(true);
     try {
       const payload = { name, startTime: `${startTime}:00`, endTime: `${endTime}:00`, graceMinutes: Number(graceMinutes) || 0 };
@@ -1082,7 +1082,7 @@ function ShiftFormDialog({
       }
       onSaved();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to save shift");
+      toast.error(err?.message || "Couldn't save the shift.");
     } finally {
       setSaving(false);
     }

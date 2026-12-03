@@ -254,7 +254,7 @@ router.post("/", pageRightByMethod("salary-structure"), async (req, res) => {
   // Activating (IsActive=true) is blocked while validation errors exist;
   // saving as a Draft/Inactive template is allowed so users can iterate.
   if (IsActive === true && allErrors.length) {
-    return res.status(400).json({ error: "Cannot activate: validation failed", errors: allErrors });
+    return res.status(400).json({ error: "This salary structure has problems — check it, fix what it lists, then activate it.", errors: allErrors });
   }
   if (errs.length) {
     // Header-level errors (missing Name/Code/Lines) always block saving.
@@ -347,7 +347,7 @@ router.put("/:id", pageRightByMethod("salary-structure"), async (req, res) => {
   const allErrors = [...errs, ...buildErrors, ...engineErrors];
 
   if (IsActive === true && allErrors.length) {
-    return res.status(400).json({ error: "Cannot activate: validation failed", errors: allErrors });
+    return res.status(400).json({ error: "This salary structure has problems — check it, fix what it lists, then activate it.", errors: allErrors });
   }
   if (errs.length) {
     return res.status(400).json({ error: errs[0].message, errors: allErrors });
@@ -417,10 +417,10 @@ router.post("/:id/activate", pageRightByMethod("salary-structure"), async (req, 
   try {
     const pool = getPool();
     const linesRes = await pool.request().input("Id", sql.Int, id).query(`${LINES_SELECT} WHERE l.SalaryStructureId = @Id`);
-    if (!linesRes.recordset.length) return res.status(400).json({ error: "Cannot activate: at least one Salary Head line is required" });
+    if (!linesRes.recordset.length) return res.status(400).json({ error: "Add at least one salary head line before activating this structure." });
     const { engineLines } = await buildEngineLines(pool, linesRes.recordset);
     const { errors } = validateStructure(engineLines);
-    if (errors.length) return res.status(400).json({ error: "Cannot activate: validation failed", errors });
+    if (errors.length) return res.status(400).json({ error: "This salary structure has problems — check it, fix what it lists, then activate it.", errors });
 
     const updatedBy = req.user?.userId || null;
     await pool.request().input("Id", sql.Int, id).input("UpdatedBy", sql.Int, updatedBy)

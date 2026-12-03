@@ -200,7 +200,7 @@ export const FaceRegistrationField: React.FC<{ employeeId: number | null; name?:
   const box = "bg-card p-4";
   if (employeeId == null) return <p className={`${box} text-sm text-muted-foreground`} style={{ border: HR_RULE }}>Save the employee first, then register their face here.</p>;
   if (isLoading) return <p className={`${box} text-sm text-muted-foreground`} style={{ border: HR_RULE }}>Loading…</p>;
-  if (error || !data) return <p className={`${box} text-sm text-destructive`} style={{ border: HR_RULE }}>{(error as Error)?.message || "Could not load face registration."}</p>;
+  if (error || !data) return <p className={`${box} text-sm text-destructive`} style={{ border: HR_RULE }}>{(error as Error)?.message || "Couldn't load face registration."}</p>;
 
   const a = data.active;
   const askRevoke = () => setAsk({

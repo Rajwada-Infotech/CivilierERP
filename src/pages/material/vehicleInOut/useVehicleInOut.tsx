@@ -8,7 +8,7 @@ import Webcam from "react-webcam";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useFinYear } from "@/contexts/FinYearContext";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth} from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
 import { useApprovalTrailsBulk } from "@/hooks/useApprovalTrailsBulk";
 import { Camera, Upload } from "lucide-react";
@@ -334,7 +334,7 @@ export function useVehicleInOut() {
       toast.success(`Vehicle In/Out ${res.docNo} created`);
     },
     onError: (err: any) =>
-      toast.error(err.message || "Failed to create record"),
+      toast.error(err.message || "Couldn't create the record."),
   });
 
   const updateMut = useMutation({
@@ -352,9 +352,9 @@ export function useVehicleInOut() {
       setQualityByItem({});
       setBrandByItem({});
       setWeightByItem({});
-      toast.success("Record updated");
+      toast.success("Vehicle In/Out entry updated");
     },
-    onError: (err: any) => toast.error(err.message || "Failed to update"),
+    onError: (err: any) => toast.error(err.message || "Couldn't update the Vehicle In/Out entry."),
   });
 
   const deleteMut = useMutation({
@@ -362,9 +362,9 @@ export function useVehicleInOut() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["vehicle-in-out"] });
       setPage(1);
-      toast.success("Record deleted");
+      toast.success("Vehicle In/Out entry deleted");
     },
-    onError: (err: any) => toast.error(err.message || "Failed to delete"),
+    onError: (err: any) => toast.error(err.message || "Couldn't delete."),
   });
 
   const debitNoteMut = useMutation({
@@ -382,7 +382,7 @@ export function useVehicleInOut() {
       setDebitNoteQty("");
       setDebitNoteReason("");
     },
-    onError: (err: any) => toast.error(err.message || "Failed to raise debit note"),
+    onError: (err: any) => toast.error(err.message || "Couldn't raise the debit note."),
   });
 
   // Received-qty entries as a payload array — only lines with a positive
@@ -497,7 +497,7 @@ export function useVehicleInOut() {
       try {
         full = await vehApi.getVehicleInOut(rec.VehicleInOutID);
       } catch {
-        toast.error("Failed to load record details");
+        toast.error("Couldn't load the record details.");
       }
     }
     setReceivedQtyByItem(
@@ -602,7 +602,7 @@ export function useVehicleInOut() {
       await vehApi.deleteVehicleAttachment(attachmentId);
     } catch (err: any) {
       pf({ attachments: prev });
-      toast.error(err.message || "Failed to remove attachment");
+      toast.error(err.message || "Couldn't remove the attachment.");
     }
   };
 
@@ -635,7 +635,7 @@ export function useVehicleInOut() {
       await downloadVehicleInOutPdf(rec);
       toast.success("PDF downloaded", { id: toastId });
     } catch {
-      toast.error("Could not generate PDF", { id: toastId });
+      toast.error("Couldn't generate PDF", { id: toastId });
     }
   };
   bridge.onGeneratePdf = handleGeneratePdfVehicleRec;
@@ -648,7 +648,7 @@ export function useVehicleInOut() {
   const capturePhoto = useCallback(async () => {
     const dataUrl = webcamRef.current?.getScreenshot();
     if (!dataUrl) {
-      toast.error("Could not capture photo — try again");
+      toast.error("Couldn't capture photo — try again");
       return;
     }
     if (capturingPoItemId != null) {
@@ -668,7 +668,7 @@ export function useVehicleInOut() {
       pf({ attachments: [...form.attachments, ...result.attachments] });
       toast.success("Photo captured");
     } catch (err: any) {
-      toast.error(err.message || "Failed to save captured photo");
+      toast.error(err.message || "Couldn't save the captured photo.");
     } finally {
       setUploading(false);
     }
@@ -694,21 +694,22 @@ export function useVehicleInOut() {
   // Records with no PO link fall into a single "No PO Linked" bucket.
   // Group order follows first-appearance in the (already recency-sorted)
   // list, so the most recently active PO's group surfaces first.
+  // Two levels: Project → its POs → the lots. Both keep first-appearance order (most recent activity first).
   const groupedRecords = useMemo(() => {
-    const groups = new Map<string, { key: string; poNumber: string | null; supplierName: string | null; rows: any[] }>();
+    type PoGroup = { key: string; poNumber: string | null; supplierName: string | null; rows: any[] };
+    const projects = new Map<string, { key: string; projectName: string | null; pos: Map<string, PoGroup>; lots: number }>();
     for (const r of filteredRecords) {
-      const key = r.POID ? `po-${r.POID}` : "no-po";
-      if (!groups.has(key)) {
-        groups.set(key, {
-          key,
-          poNumber: r.PONumber || null,
-          supplierName: r.SupplierName || null,
-          rows: [],
-        });
+      const pKey = r.ProjectID ? `prj-${r.ProjectID}` : "no-project";
+      if (!projects.has(pKey)) projects.set(pKey, { key: pKey, projectName: r.ProjectName || null, pos: new Map(), lots: 0 });
+      const proj = projects.get(pKey)!;
+      const key = `${pKey}|${r.POID ? `po-${r.POID}` : "no-po"}`;
+      if (!proj.pos.has(key)) {
+        proj.pos.set(key, { key, poNumber: r.PONumber || null, supplierName: r.SupplierName || null, rows: [] });
       }
-      groups.get(key)!.rows.push(r);
+      proj.pos.get(key)!.rows.push(r);
+      proj.lots++;
     }
-    return Array.from(groups.values());
+    return Array.from(projects.values()).map((p) => ({ ...p, pos: Array.from(p.pos.values()) }));
   }, [filteredRecords]);
 
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -728,10 +729,10 @@ export function useVehicleInOut() {
     try {
       const text = await file.text();
       const rows = parseCsv(text);
-      if (!rows.length) { toast.error("CSV is empty"); return; }
-      toast.success(`${rows.length} rows read — full import coming soon`);
+      if (!rows.length) { toast.warning("This file has no rows. Fill in the template and import it again."); return; }
+      toast.info(`${rows.length} rows read, but importing Vehicle In/Out entries from a file isn't available yet. Enter them on the form for now.`);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to parse CSV");
+      toast.error(err?.message || "Couldn't parse the CSV.");
     } finally {
       setImporting(false);
     }

@@ -278,6 +278,7 @@ const BOOKING_SELECT = `
     CAST(CASE WHEN lastNoc.LastNocStatus = 'Issued' THEN 1 ELSE 0 END AS BIT) AS NocIssued,
     CAST(CASE WHEN ho.HandoverStatus = 'Completed' THEN 1 ELSE 0 END AS BIT) AS HandoverDone,
     CAST(CASE WHEN sd.DirectorApprovalStatus = '${CrmStatus.APPROVED}' THEN 1 ELSE 0 END AS BIT) AS SalesDeedDone,
+    sd.DeedStatus,
     CAST(CASE WHEN reg.RegistryStatus = 'Completed' THEN 1 ELSE 0 END AS BIT) AS RegistryDone,
     CAST(CASE WHEN mut.MutationStatus = 'Approved' THEN 1 ELSE 0 END AS BIT) AS MutationDone
   FROM dbo.CrmBooking b
@@ -420,8 +421,9 @@ router.get("/villa-offers", requirePageRight("crm-bookings", "view"), async (req
       conds.push("u.ProjectId = @pid");
     }
     const live = (alias) => `${alias}.IsActive = 1 AND ${alias}.Status NOT IN ${require("../constants/crmStatuses").DEAD_BOOKING_SQL}`;
+    const liveAppStatuses = `(N'Rejected', N'Cancelled', N'Expired', N'Converted')`;
     const rows = (await request.query(`
-      SELECT DISTINCT u.Id AS UnitId, u.UnitName, u.ProjectId, u.BlockId, e.company_id AS CompanyId, e.name AS ProjectName, vt.Code AS VillaTypeCode, vt.Name AS VillaTypeName,
+      SELECT DISTINCT u.Id AS UnitId, u.UnitName, u.ProjectId, u.BlockId, COALESCE(lb.CompanyId, e.company_id) AS CompanyId, e.name AS ProjectName, vt.Code AS VillaTypeCode, vt.Name AS VillaTypeName,
              (SELECT STRING_AGG(x.PlotName, N', ') FROM (
                 SELECT DISTINCT p2.PlotName
                 FROM dbo.PlotMaster p2
@@ -432,7 +434,7 @@ router.get("/villa-offers", requirePageRight("crm-bookings", "view"), async (req
              -- What the owner still owes on the plot booking: its unpaid milestones less the money already held on
              -- account for it (the same available on-account figure the payment pages and resale cases count).
              (SELECT CASE WHEN d.Due > oa.Held THEN d.Due - oa.Held ELSE 0 END
-                FROM (SELECT ISNULL(SUM(m.AmountDue - ISNULL(m.AmountPaid, 0)), 0) AS Due FROM dbo.CrmPaymentMilestone m
+                FROM (SELECT ISNULL(SUM(CASE WHEN m.AmountDue > ISNULL(m.AmountPaid, 0) THEN m.AmountDue - ISNULL(m.AmountPaid, 0) ELSE 0 END), 0) AS Due FROM dbo.CrmPaymentMilestone m
                        WHERE m.BookingId = lb.Id AND m.Status NOT IN (N'Paid', N'Waived')) d
                 CROSS JOIN (SELECT ISNULL(SUM(o.AvailableAmount), 0) AS Held FROM ${onAccountWithAvailableSql("o")}
                        WHERE o.BookingId = lb.Id) oa) AS LandDue
@@ -445,9 +447,33 @@ router.get("/villa-offers", requirePageRight("crm-bookings", "view"), async (req
       LEFT JOIN dbo.enterprise e ON e.id = u.ProjectId
       LEFT JOIN dbo.VillaTypeMaster vt ON vt.Id = u.VillaTypeId
       WHERE ${conds.join(" AND ")}
+        -- Not already claimed by any direct or multi-unit booking, application, or active unit hold.
         AND NOT EXISTS (SELECT 1 FROM dbo.CrmBooking vb WHERE vb.UnitId = u.Id AND ${live("vb")})
+        AND NOT EXISTS (SELECT 1 FROM dbo.CrmBookingUnit bu JOIN dbo.CrmBooking vb2 ON vb2.Id = bu.BookingId
+                         WHERE bu.UnitId = u.Id AND bu.Status = N'Active' AND ${live("vb2")})
         AND NOT EXISTS (SELECT 1 FROM dbo.CrmApplication va WHERE va.PreferredUnitId = u.Id AND va.IsActive = 1
-                          AND va.Status NOT IN (N'Rejected', N'Cancelled', N'Expired', N'Converted'))
+                          AND va.Status NOT IN ${liveAppStatuses})
+        AND NOT EXISTS (SELECT 1 FROM dbo.CrmApplicationUnit au JOIN dbo.CrmApplication va2 ON va2.Id = au.ApplicationId
+                         WHERE au.UnitId = u.Id AND au.Status = N'Active' AND va2.IsActive = 1 AND va2.Status NOT IN ${liveAppStatuses})
+        AND NOT EXISTS (SELECT 1 FROM dbo.CrmInventoryHold uh
+                         WHERE uh.EntityType = N'Unit' AND uh.EntityId = u.Id AND uh.Status = N'Active'
+                           AND uh.HoldUntil >= SYSDATETIME())
+        -- Every active source plot under this villa must be held by the same plot owner (assertVillaBuyerOwnsLand).
+        AND NOT EXISTS (
+          SELECT 1 FROM dbo.PlotMaster p_req
+          WHERE p_req.ConvertedUnitId = u.Id AND p_req.IsActive = 1
+            AND NOT EXISTS (
+              SELECT 1 FROM dbo.CrmBookingPlot bp_req
+              JOIN dbo.CrmBooking lb_req ON lb_req.Id = bp_req.BookingId AND ${live("lb_req")}
+              JOIN dbo.CrmApplication a_req ON a_req.Id = lb_req.ApplicationId
+              WHERE bp_req.PlotId = p_req.Id AND bp_req.Status = N'Active' AND a_req.CustomerId = a.CustomerId
+            )
+        )
+        -- Do not offer a villa whose plot booking is currently pending cancellation or unit change.
+        AND NOT EXISTS (SELECT 1 FROM dbo.CrmCancellation cxl WHERE cxl.BookingId = lb.Id AND cxl.Status = N'Pending')
+        AND NOT EXISTS (SELECT 1 FROM dbo.CrmPropertyChangeRequest pcr
+                         WHERE (pcr.SourceBookingId = lb.Id OR pcr.TargetBookingId = lb.Id)
+                           AND pcr.Status NOT IN ${require("../constants/crmStatuses").PROPERTY_CHANGE_CLOSED_SQL})
         AND NOT EXISTS (SELECT 1 FROM dbo.CrmUnitResale r
                           LEFT JOIN dbo.PlotMaster rp ON rp.Id = r.PlotId AND rp.IsActive = 1
                          WHERE r.IsActive = 1 AND r.Status NOT IN (N'Completed', N'Cancelled')
@@ -455,7 +481,7 @@ router.get("/villa-offers", requirePageRight("crm-bookings", "view"), async (req
                            -- (a part sale, CrmUnitResale.PlotIds) one of the plots this villa is built on
                            AND (rp.ConvertedUnitId = u.Id OR (r.FromBookingId = lb.Id AND (r.PlotIds IS NULL
                              OR EXISTS (SELECT 1 FROM dbo.PlotMaster vp WHERE vp.ConvertedUnitId = u.Id AND vp.IsActive = 1
-                                          AND N',' + r.PlotIds + N',' LIKE N'%,' + CAST(vp.Id AS NVARCHAR(20)) + N',%')))))
+                                          AND N',' + REPLACE(r.PlotIds, N' ', N'') + N',' LIKE N'%,' + CAST(vp.Id AS NVARCHAR(20)) + N',%')))))
       ORDER BY e.name, u.UnitName`)).recordset;
     res.json(sortNatural(rows, "ProjectName", "UnitName"));
   } catch (e) {
@@ -716,7 +742,7 @@ router.get("/:id/unit-change-units", requirePageRight("crm-bookings", "view"), a
     });
   } catch (e) {
     console.error("[crm-bookings] unit-change-units error:", e.message);
-    res.status(e.status || 500).json({ error: e.status ? e.message : "Could not load the units" });
+    res.status(e.status || 500).json({ error: e.status ? e.message : "Couldn't load the units" });
   }
 });
 
@@ -761,7 +787,7 @@ router.get("/:id/unit-change-options", requirePageRight("crm-bookings", "view"),
     });
   } catch (e) {
     console.error("[crm-bookings] unit-change-options error:", e.message);
-    res.status(e.status || 500).json({ error: e.status ? e.message : "Could not load the unit change details" });
+    res.status(e.status || 500).json({ error: e.status ? e.message : "Couldn't load the unit change details" });
   }
 });
 
@@ -871,7 +897,7 @@ router.post("/:id/unit-change", requirePageRight("crm-bookings", "edit"), async 
       message: `Unit change ${requestNo} started. ${targetUnitName} is held for it: finish the application and submit it for approval.` });
   } catch (e) {
     console.error("[crm-bookings] unit-change start error:", e.message);
-    res.status(e.status || 500).json({ error: e.status ? e.message : "Could not start the unit change" });
+    res.status(e.status || 500).json({ error: e.status ? e.message : "Couldn't start the unit change" });
   }
 });
 
@@ -895,8 +921,16 @@ async function submitUnitChangeApplication(pool, applicationId, req) {
     throw fail(409, `A unit change keeps the same buyer (${row.ApplicantName}): put them back on the application. A new buyer is an Ownership Change.`);
   }
   if (!row.PreferredUnitId) throw fail(409, "Pick the new unit on the application.");
+  const invCheck = (await pool.request().input("aid", sql.Int, applicationId).query(`
+    SELECT
+      (SELECT COUNT(*) FROM dbo.CrmApplicationPlot WHERE ApplicationId = @aid AND IsActive = 1) AS PlotCount,
+      (SELECT COUNT(*) FROM dbo.CrmApplicationUnit WHERE ApplicationId = @aid AND IsActive = 1) AS UnitCount`)).recordset[0];
+  if (Number(invCheck?.PlotCount) > 0 || Number(invCheck?.UnitCount) > 1) {
+    throw fail(409, `Unit change ${row.RequestNo} supports a single constructed unit only — remove extra units or plots before submitting.`);
+  }
   const ctx = await unitChangeContext(pool, row.SourceBookingId, row.PreferredUnitId, {
     typedRate: row.RatePerSqFt, paymentPlanId: row.PaymentPlanId, applicationId, requestId: row.Id });
+  if (!projectAllowed(req.projectScope, ctx.source.ProjectId)) throw fail(403, "You don't have access to the current booking's project");
   if (!projectAllowed(req.projectScope, ctx.target.ProjectId)) throw fail(403, "You don't have access to the new unit's project");
   if (ctx.blockers.length) throw fail(409, ctx.blockers[0], { blockers: ctx.blockers });
   if (!ctx.planId) throw fail(409, `Choose the payment plan for the new unit${ctx.planError ? `: ${ctx.planError}` : ""}`);
@@ -982,10 +1016,20 @@ router.get("/unit-changes", requirePageRight("crm-bookings", "view"), async (req
       AND (@search IS NULL OR r.RequestNo LIKE @search OR r.Reason LIKE @search OR sb.BookingNo LIKE @search OR tb.BookingNo LIKE @search
         OR sa.ApplicantName LIKE @search OR sa.Mobile LIKE @search OR sp.name LIKE @search OR tp.name LIKE @search
         OR su.UnitName LIKE @search OR tu.UnitName LIKE @search)`;
+    const sortDir = String(req.query.sortDir || "").toLowerCase() === "asc" ? "ASC" : "DESC";
+    const sortExpr = {
+      customer: "sa.ApplicantName",
+      from: "sb.BookingNo",
+      to: "COALESCE(tb.BookingNo, tu.UnitName)",
+      status: "r.Status",
+      received: "r.ClearedAtRequest",
+      estimate: "r.TargetEstimateAtRequest",
+      raised: "r.CreatedAt",
+    }[String(req.query.sortKey || "")] || "ISNULL(r.UpdatedAt, r.CreatedAt)";
     const bind = (r) => r.input("status", sql.NVarChar(40), status).input("search", sql.NVarChar(250), search ? `%${search}%` : null)
       .input("offset", sql.Int, (page - 1) * pageSize).input("pageSize", sql.Int, pageSize);
     const [rows, count, tally] = await Promise.all([
-      bind(pool.request()).query(`${UNIT_CHANGE_SELECT} ${where} ORDER BY ISNULL(r.UpdatedAt, r.CreatedAt) DESC, r.Id DESC OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY`),
+      bind(pool.request()).query(`${UNIT_CHANGE_SELECT} ${where} ORDER BY ${sortExpr} ${sortDir}, r.Id ${sortDir} OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY`),
       bind(pool.request()).query(`SELECT COUNT_BIG(1) AS Total FROM (${UNIT_CHANGE_SELECT} ${where}) x`),
       pool.request().query(`SELECT r.Status, COUNT(*) AS N FROM dbo.CrmPropertyChangeRequest r WHERE 1 = 1 ${unitChangeScope(req)} GROUP BY r.Status`),
     ]);
@@ -993,7 +1037,7 @@ router.get("/unit-changes", requirePageRight("crm-bookings", "view"), async (req
       counts: Object.fromEntries(tally.recordset.map((t) => [t.Status, t.N])) });
   } catch (e) {
     console.error("[crm-bookings] unit-changes list error:", e.message);
-    res.status(500).json({ error: "Could not load unit changes" });
+    res.status(500).json({ error: "Couldn't load unit changes" });
   }
 });
 
@@ -1007,7 +1051,7 @@ router.get("/:id/unit-change", requirePageRight("crm-bookings", "view"), async (
     res.json(redactUnitChange(req, row));
   } catch (e) {
     console.error("[crm-bookings] unit-change get error:", e.message);
-    res.status(500).json({ error: "Could not load the unit change" });
+    res.status(500).json({ error: "Couldn't load the unit change" });
   }
 });
 
@@ -1044,7 +1088,7 @@ router.get("/unit-changes/:rid", requirePageRight("crm-bookings", "view"), async
     res.json({ ...row, creditNotes, pendingInvoices, canApprove: await require("../services/approvalService").isApproverFor(UNIT_CHANGE_MODULE, req.user?.userId ?? req.user?.id, req.user?.role) });
   } catch (e) {
     console.error("[crm-bookings] unit-change detail error:", e.message);
-    res.status(500).json({ error: "Could not load the unit change" });
+    res.status(500).json({ error: "Couldn't load the unit change" });
   }
 });
 
@@ -2863,7 +2907,7 @@ router.post("/:id/invoices/final", requireAnyPageRight(["crm-bookings", "crm-inv
     res.status(201).json({ success: true, ...out, message: `Final invoice ${out.InvoiceNo} generated` });
   } catch (e) {
     if (e.number === 2601 || e.number === 2627) return res.status(409).json({ error: "This booking already has its final invoice" });
-    res.status(e.status || 500).json({ error: e.status ? e.message : "Could not generate the final invoice" });
+    res.status(e.status || 500).json({ error: e.status ? e.message : "Couldn't generate the final invoice" });
   }
 });
 
@@ -3177,14 +3221,17 @@ router.post("/:id/attachments", requirePageRight("crm-bookings", "edit"), upload
         .input("bid",   sql.Int,           id)
         .input("label", sql.NVarChar(200), req.body.Label || null)
         .input("fname", sql.NVarChar(300), file.originalname)
+        // StoredName is still required by the table (migration 287 kept it when files moved into FileBase64): a unique
+        // name per upload, the file itself is in FileBase64.
+        .input("sname", sql.NVarChar(300), `${require("crypto").randomUUID()}${require("path").extname(file.originalname || "").slice(0, 20)}`)
         .input("fb64",  sql.NVarChar(sql.MAX), file.buffer.toString("base64"))
         .input("fsize", sql.Int,           file.size)
         .input("mime",  sql.NVarChar(150), file.mimetype)
         .input("cb",    sql.Int,           actorId(req))
         .query(`
-          INSERT INTO dbo.CrmBookingAttachment (BookingId, Label, FileName, FileBase64, FileSize, MimeType, UploadedBy, UploadedAt)
+          INSERT INTO dbo.CrmBookingAttachment (BookingId, Label, FileName, StoredName, FileBase64, FileSize, MimeType, UploadedBy, UploadedAt)
           OUTPUT INSERTED.Id
-          VALUES (@bid, @label, @fname, @fb64, @fsize, @mime, @cb, SYSDATETIME())
+          VALUES (@bid, @label, @fname, @sname, @fb64, @fsize, @mime, @cb, SYSDATETIME())
         `);
       inserted.push(result.recordset[0].Id);
     }

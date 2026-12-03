@@ -31,11 +31,13 @@ const HATCH = "repeating-linear-gradient(135deg, hsl(var(--foreground)) 0, hsl(v
 
 /** A booking's money as one reading: what is held on account, what is still due, and each part's share of the total. */
 export function financialFigures({ grandTotal, cleared, pendingReceipts = 0, approvedOnAccount = 0 }: Pick<FinancialStatusBarProps, "grandTotal" | "cleared" | "pendingReceipts" | "approvedOnAccount">) {
-  const onAccount = round2(pendingReceipts + approvedOnAccount);
+  // Received money beyond the price is paid in excess (to refund or adjust), not money waiting to be settled.
+  const excess = grandTotal > 0 ? Math.min(pendingReceipts, Math.max(0, round2(cleared + approvedOnAccount + pendingReceipts - grandTotal))) : 0;
+  const onAccount = round2(pendingReceipts - excess + approvedOnAccount);
   const outstanding = Math.max(0, round2(grandTotal - cleared - onAccount));
   const clearedPct = grandTotal > 0 ? Math.min(100, Math.round((cleared / grandTotal) * 100)) : 0;
   const onAccPct = grandTotal > 0 ? Math.min(100 - clearedPct, Math.round((onAccount / grandTotal) * 100)) : 0;
-  return { onAccount, outstanding, clearedPct, onAccPct };
+  return { onAccount, outstanding, clearedPct, onAccPct, excess: round2(excess), pendingSettle: round2(pendingReceipts - excess) };
 }
 
 export function FinancialStatusBar({

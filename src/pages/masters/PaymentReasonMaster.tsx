@@ -59,7 +59,7 @@ export default function PaymentReasonMaster() {
   const invalidate = () => qc.invalidateQueries({ queryKey: ["payment-reasons"] });
 
   const handleSave = async () => {
-    if (!form.name.trim()) { toast.error("Reason is required"); return; }
+    if (!form.name.trim()) { toast.warning("Reason is required"); return; }
     setSaving(true);
     try {
       if (editing) {

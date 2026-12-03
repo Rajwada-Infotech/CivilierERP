@@ -175,7 +175,7 @@ router.post(
       return res.status(403).json({ error: "You don't have access to this customer's projects." });
     } catch (e) {
       console.error("[crm-portal] reset-password project scope check failed:", e.message);
-      return res.status(500).json({ error: "Could not verify customer project access." });
+      return res.status(500).json({ error: "Couldn't verify customer project access." });
     }
   },
   async (req, res) => {
@@ -306,7 +306,7 @@ router.post("/push-devices/register", async (req, res) => {
   } catch (e) {
     if (e.status) return res.status(e.status).json({ error: e.message });
     console.error("[crm-portal] push register:", e.message);
-    res.status(500).json({ error: "Could not register this device for notifications." });
+    res.status(500).json({ error: "Couldn't register this device for notifications." });
   }
 });
 router.post("/push-devices/unregister", async (req, res) => {
@@ -316,7 +316,7 @@ router.post("/push-devices/unregister", async (req, res) => {
     res.json({ success: true, removed });
   } catch (e) {
     console.error("[crm-portal] push unregister:", e.message);
-    res.status(500).json({ error: "Could not unregister this device." });
+    res.status(500).json({ error: "Couldn't unregister this device." });
   }
 });
 
@@ -327,7 +327,7 @@ router.post("/logout", async (req, res) => {
     res.json({ success: true, message: "Logged out" });
   } catch (e) {
     console.error("[crm-portal] logout revocation failed:", e.message);
-    res.status(503).json({ error: "Could not revoke this session. Please try again." });
+    res.status(503).json({ error: "Couldn't revoke this session. Please try again." });
   }
 });
 

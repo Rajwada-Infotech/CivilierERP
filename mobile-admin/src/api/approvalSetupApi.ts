@@ -13,7 +13,7 @@ export interface User {
 
 export const getUsers = async (): Promise<User[]> => {
   const res = await fetchWithAuth("/api/users");
-  if (!res.ok) throw new Error("Failed to fetch users");
+  if (!res.ok) throw new Error("Couldn't load the users.");
   return res.json().catch(() => []);
 };
 
@@ -43,7 +43,7 @@ const APPROVAL_API = "/api/approval-workflows";
 
 export async function fetchWorkflows(): Promise<ApprovalWorkflow[]> {
   const res = await fetchWithAuth(APPROVAL_API);
-  if (!res.ok) throw new Error("Failed to fetch workflows");
+  if (!res.ok) throw new Error("Couldn't load the workflows.");
   return res.json().catch(() => []);
 }
 
@@ -72,7 +72,7 @@ export async function deleteWorkflow(id: number) {
 /** Role Master's role names, for "everyone with these roles" on a step (web: getRolesList). */
 export async function getRoleNames(): Promise<string[]> {
   const res = await fetchWithAuth("/api/roles/list");
-  if (!res.ok) throw new Error("Failed to fetch roles");
+  if (!res.ok) throw new Error("Couldn't load the roles.");
   const rows = await res.json().catch(() => []);
   return (Array.isArray(rows) ? rows : [])
     .map((r: { RName?: string }) => r.RName)

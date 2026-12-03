@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { MapPin, Phone, Search } from "lucide-react";
 import { StatusBadge, getStatusLabel } from "@/components/StatusBadge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -18,12 +18,12 @@ const VISITS_API = "/api/sa/site-visits";
 
 async function fetchLeads(): Promise<any[]> {
   const res = await fetchWithAuth(LEADS_API);
-  if (!res.ok) throw new Error("Failed to fetch leads");
+  if (!res.ok) throw await failure(res, "Couldn't load the leads.");
   return res.json().catch(() => ({}));
 }
 async function fetchLeadDetail(leadId: number): Promise<any> {
   const res = await fetchWithAuth(`${API}/lead/${leadId}`);
-  if (!res.ok) throw new Error("Failed to fetch lead detail");
+  if (!res.ok) throw await failure(res, "Couldn't load the lead detail.");
   return res.json().catch(() => ({}));
 }
 async function fetchUserOptions(): Promise<{ value: string; label: string }[]> {
@@ -110,13 +110,13 @@ const SaInquiryDashboard: React.FC = () => {
           DurationSeconds: callForm.DurationSeconds ? parseInt(callForm.DurationSeconds) : null,
         }),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to log call");
-      toast.success("Call logged!");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't log the call.");
+      toast.success("Call logged");
       setCallForm({ Outcome: "", Remarks: "", Classification: "", DurationSeconds: "" });
       await queryClient.invalidateQueries({ queryKey: ["sa-inquiry-detail", selectedLeadId] });
       await queryClient.invalidateQueries({ queryKey: ["sa-leads"] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to log call");
+      toast.error(err.message || "Couldn't log the call.");
     } finally {
       setSubmitting(false);
     }
@@ -140,15 +140,15 @@ const SaInquiryDashboard: React.FC = () => {
           Status: "Scheduled",
         }),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to schedule visit");
-      toast.success("Site visit scheduled!");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't schedule the visit.");
+      toast.success("Site visit scheduled");
       setVisitDialogOpen(false);
       setVisitForm({ ...EMPTY_VISIT_FORM });
       await queryClient.invalidateQueries({ queryKey: ["sa-leads"] });
       await queryClient.invalidateQueries({ queryKey: ["sa-inquiry-detail", selectedLeadId] });
       await queryClient.invalidateQueries({ queryKey: ["sa-site-visits"] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to schedule visit");
+      toast.error(err.message || "Couldn't schedule the visit.");
     } finally {
       setSchedulingVisit(false);
     }

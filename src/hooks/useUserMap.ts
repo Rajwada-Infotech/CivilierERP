@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth} from "@/lib/fetchWithAuth";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface UserRecord {
@@ -28,7 +28,7 @@ export function useUserMap(): (email: string | null | undefined) => string {
 
     fetchWithAuth("/api/users")
       .then((res) => {
-        if (!res.ok) throw new Error("Failed to fetch users");
+        if (!res.ok) throw new Error("Couldn't load the users.");
         return res.json().catch(() => [] as UserRecord[]);
       })
       .then((users: UserRecord[]) => {

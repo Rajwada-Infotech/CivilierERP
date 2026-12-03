@@ -1,3 +1,4 @@
+import { failure } from "@/lib/fetchWithAuth";
 import { fetchWithAuth } from "../lib/fetchWithAuth.ts";
 
 const BASE_URL = "/api/fin-year";
@@ -13,14 +14,14 @@ export interface FinYearPayload {
 // Regular fetch — only unlocked + active years (for all transaction dropdowns)
 export const getFinYears = async () => {
   const res = await fetchWithAuth(BASE_URL);
-  if (!res.ok) throw new Error(`GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
   return res.json().catch(() => ({}));
 };
 
 // Admin fetch — all years including locked/inactive (for the FinYear management page)
 export const getAllFinYears = async () => {
   const res = await fetchWithAuth(`${BASE_URL}?all=true`);
-  if (!res.ok) throw new Error(`GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
   return res.json().catch(() => ({}));
 };
 

@@ -94,31 +94,31 @@ export const getMaterialIssues = async (query: { page?: number; limit?: number; 
   if (search) qs.set("search", search);
   if (status) qs.set("status", status);
   const res = await fetchWithAuth(`${BASE}?${qs}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch Material Issues"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the Material Issues."));
   return res.json().catch(() => ({ data: [], page: 1, limit, total: 0, totalPages: 1 }));
 };
 
 export const getMaterialIssueById = async (id: number | string): Promise<MaterialIssue> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch Material Issue"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the Material Issue."));
   return res.json().catch(() => ({}));
 };
 
 export const createMaterialIssue = async (payload: CreateIssuePayload) => {
   const res = await fetchWithAuth(BASE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to create Material Issue"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't create the Material Issue."));
   return res.json().catch(() => ({}));
 };
 
 export const updateMaterialIssue = async (id: number | string, payload: CreateIssuePayload) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to update Material Issue"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't update the Material Issue."));
   return res.json().catch(() => ({}));
 };
 
 export const deleteMaterialIssue = async (id: number | string) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to delete Material Issue"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't delete the Material Issue."));
   return res.json().catch(() => ({}));
 };
 

@@ -219,7 +219,7 @@ const PortalTickets: React.FC = () => {
   }, [tickets, filter]);
 
   const handleSubmit = async () => {
-    if (!form.subject.trim()) { toast.error("Subject is required"); return; }
+    if (!form.subject.trim()) { toast.warning("Subject is required"); return; }
     setSaving(true);
     try {
       const res = await fetch(`${API}/tickets?applicationId=${applicationId}`, { method: "POST", headers: authHeaders(), body: JSON.stringify(form) });

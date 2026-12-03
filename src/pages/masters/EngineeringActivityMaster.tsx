@@ -147,7 +147,7 @@ const EngineeringActivityMaster: React.FC = () => {
       setConfirmDelete(null);
       await reload();
     } catch (err: any) {
-      toast.error(err?.message || "Could not delete.");
+      toast.error(err?.message || "Couldn't delete.");
       setConfirmDelete(null);
     } finally {
       setDeleting(false);

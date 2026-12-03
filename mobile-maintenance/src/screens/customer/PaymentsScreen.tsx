@@ -45,7 +45,7 @@ export default function CustomerPaymentsScreen() {
     if (opening) return;
     setOpening(key);
     try { await openDocument(path, name); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Could not open it"); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't open it"); }
     finally { setOpening(null); }
   };
 

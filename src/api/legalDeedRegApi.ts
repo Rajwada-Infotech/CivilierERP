@@ -3,7 +3,7 @@ import { fetchWithAuth } from "@/lib/fetchWithAuth";
 const BASE = "/api/legal/deed-reg";
 const handle = async <T,>(res: Response): Promise<T> => {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body?.error || "Request failed");
+  if (!res.ok) throw new Error(body?.error || "The server didn't accept this request. Please try again.");
   return body as T;
 };
 const send = (method: string, body?: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -56,7 +56,7 @@ export const applyInstalmentTemplate = async (id: number, template: string, repl
   const res = await fetchWithAuth(`${BASE}/${id}/schedule/apply`, send("POST", { template, replace }));
   const body = await res.json().catch(() => ({}));
   if (res.status === 409 && body?.needsReplace) return { needsReplace: true as const, message: body.error as string };
-  if (!res.ok) throw new Error(body?.error || "Request failed");
+  if (!res.ok) throw new Error(body?.error || "The server didn't accept this request. Please try again.");
   return { needsReplace: false as const, message: body.message as string };
 };
 export const addInstalment = async (id: number, b: { dueDate: string; amount: string; percent: string; label: string; txnTypeId: string; remarks: string }) =>

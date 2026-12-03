@@ -35,7 +35,7 @@ const TOAST_CSS = `
 .sheet-toaster [data-sonner-toast][data-type="info"] [data-content]::before { content: "Note"; }
 .sheet-toaster [data-sonner-toast][data-type="loading"] [data-content]::before { content: "Working"; }
 .sheet-toaster [data-sonner-toast] [data-title] { font-size: 13px; font-weight: 600; line-height: 1.35; color: hsl(var(--foreground)); }
-.sheet-toaster [data-sonner-toast] [data-description] { font-size: 12px; line-height: 1.4; color: hsl(var(--foreground) / 0.72); }
+.sheet-toaster [data-sonner-toast] [data-description] { white-space: pre-line; font-size: 12px; line-height: 1.4; color: hsl(var(--foreground) / 0.72); }
 .sheet-toaster[data-sonner-toaster] [data-sonner-toast] [data-close-button] {
   left: auto; right: 0; top: 0; transform: translate(40%, -40%); width: 20px; height: 20px;
   border-radius: 0; border: 1.5px solid hsl(var(--foreground)); background: hsl(var(--card)); color: hsl(var(--foreground));
@@ -65,6 +65,34 @@ const TOAST_CSS = `
 @keyframes toast-hatch { to { background-position: 8.5px 0; } }
 @media (prefers-reduced-motion: reduce) { .sheet-toaster .toast-mark.busy { animation: none; } }
 `;
+
+// Many screens call toast.error for plain guidance ("Select a project.", "Enter a rate…"), so the person saw a red
+// "Error" when nothing had gone wrong. One check here, for every caller: guidance is shown as a warning ("Check"),
+// and real failures (server, network, "failed to…") stay errors. The wording itself is never changed.
+const FAILURE = /\b(fail|failed|failure|error|internal|server|network|timed? ?out|unavailable|went wrong|crash|exception|could not|couldn't|unable)\b/i;
+const GUIDANCE = /^(please\s+)?(select|choose|pick|enter|fill|add|give|type|upload|set|provide|attach|mention|specify)\b|\b(is|are) required\b|\bat least\b|\b(must|should) be\b|\bcannot be (empty|blank|zero|negative|more|less|greater|in the future)\b/i;
+export const isGuidanceMessage = (message: unknown): boolean =>
+  typeof message === "string" &&
+  (/^please (fix|correct|check)\b/i.test(message.trim()) || (GUIDANCE.test(message.trim()) && !FAILURE.test(message)));
+const shownAsError = toast.error;
+if (!(shownAsError as { guidanceAware?: boolean }).guidanceAware) {
+  const errorOrCheck = ((message: Parameters<typeof toast.error>[0], data?: Parameters<typeof toast.error>[1]) =>
+    isGuidanceMessage(message) ? toast.warning(message, data) : shownAsError(message, data)) as typeof toast.error;
+  (errorOrCheck as { guidanceAware?: boolean }).guidanceAware = true;
+  toast.error = errorOrCheck;
+}
+
+// A form that finds problems names them, never "Please fix the errors": one problem is the whole message; several
+// are counted in the title ("2 things to fix before saving this GRN") and listed below it.
+export const showProblems = (problems: Record<string, string | undefined> | string[], what?: string) => {
+  const list = [...new Set((Array.isArray(problems) ? problems : Object.values(problems)).filter((m): m is string => !!m))]
+    .map((m) => m.trim().replace(/([^.!?…])$/, "$1."));
+  if (!list.length) return;
+  if (list.length === 1) { toast.warning(list[0]); return; }
+  toast.warning(`${list.length} things to fix before saving${what ? ` this ${what}` : ""}`, {
+    description: list.slice(0, 5).join("\n") + (list.length > 5 ? `\n…and ${list.length - 5} more, marked on the form.` : ""),
+  });
+};
 
 const Mark = ({ tone }: { tone: "done" | "stopped" | "waiting" | "note" | "busy" }) => (
   <i className={`toast-mark ${tone}`} aria-hidden="true" />

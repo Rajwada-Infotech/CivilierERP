@@ -58,7 +58,7 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: any; onClose: 
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${booking.Id}/unit-change-units?projectId=${projectId}`);
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || "Could not load the units");
+      if (!res.ok) throw new Error(d.error || "Couldn't load the units");
       return d as { units: any[]; currentUnitValue: number | null };
     },
   });
@@ -67,7 +67,7 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: any; onClose: 
     queryFn: async () => {
       const res = await fetchWithAuth(`${API}/${booking.Id}/unit-change-options${unitId ? `?unitId=${unitId}` : ""}`);
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || "Could not load the unit change details");
+      if (!res.ok) throw new Error(d.error || "Couldn't load the unit change details");
       return d;
     },
     placeholderData: (prev) => prev,
@@ -136,7 +136,7 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: any; onClose: 
         body: JSON.stringify({ TargetUnitId: Number(unitId), Reason: reason.trim() }),
       });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || "Could not start the unit change");
+      if (!res.ok) throw new Error(d.error || "Couldn't start the unit change");
       toast.success(d.message);
       ["crm-bookings", "crm-unit-changes", "unit-master", "crm-unit-change-units", "crm-apps"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onClose();
@@ -161,7 +161,7 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: any; onClose: 
   ] : [];
   const onApproval = [
     `${cur?.bookingNo || booking.BookingNo} closes as Unit Changed; its unit goes back on sale.`,
-    `A new booking opens on ${next ? join(next.projectName, next.blockName && `Block ${next.blockName}`, next.unitNo) : "the new unit"} for the same buyer, already confirmed.`,
+    `A new booking opens on ${next ? join(next.projectName, next.blockName && `Block ${next.blockName}`, next.unitNo) : "the new unit"} for the same buyer, starting at Data Review for booking approval.`,
     `${rs(received)} received moves to it in full; there is no separate unit-change fee${next?.isCrossCompany ? ", and the cross-company Fund Transfer needs Finance approval" : ""}.`,
     Number(money?.WithFinance) > 0 ? `${rs(money.WithFinance)} with Finance follows once verified.` : null,
     invoices.length ? `${invoices.map((i) => i.invoiceNo).join(", ")} ${invoices.length > 1 ? "are" : "is"} cancelled with a credit note.` : null,
@@ -203,7 +203,7 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: any; onClose: 
       <div className="space-y-4">
         <MoneyBand eyebrow={`${cur?.bookingNo || booking.BookingNo} · booked ${dt(cur?.bookingDate)}`}
           title={<span className="capitalize">{asName(cur?.customerName || booking.ApplicantName)}</span>}
-          status={cur?.status ? <span className="inline-flex items-center h-5 px-2 rounded-full border border-white/30 text-[0.6875rem] font-semibold text-white">{cur.status}</span> : undefined}
+          status={cur?.status ? <span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{cur.status}</span> : undefined}
           sub={cur ? join(cur.projectName, cur.blockName && `Block ${cur.blockName}`, cur.unitNo, cur.unitType, sqft(cur.areaSqFt)) : "Loading…"}
           lead={fmtShort(received)} leadNote="Received · moves in full"
           bar={<StepBar steps={steps} onDark />}

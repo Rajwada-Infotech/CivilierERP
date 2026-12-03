@@ -57,6 +57,34 @@ export function activityHeaders(): Record<string, string> {
 
 // True when `token` is still this tab's session and the server rejects it on a plain authenticated
 // read as well. A network failure or any other answer leaves the user signed in.
+/**
+ * The error to throw for a reply that is not ok. The server's own reason wins ("Item 2: Received Quantity must be a
+ * number.", "This unit is still used by other records…"); only when it sent none is the caller's own words used,
+ * finished with what that status means for the person: `if (!res.ok) throw await failure(res, "Couldn't load the units.")`.
+ */
+export async function failure(res: Response, fallback: string): Promise<ApiError> {
+  let reason = "";
+  try {
+    const body = await res.clone().json();
+    const said = typeof body?.error === "string" ? body.error : typeof body?.message === "string" ? body.message : "";
+    // a bare status word is not a reason
+    if (said && !/^(error|failed|forbidden|not found|bad request|internal server error|validation failed)\.?$/i.test(said.trim())) reason = said.trim();
+  } catch {
+    // not JSON — use the caller's words
+  }
+  if (reason) return new ApiError(reason, res.status);
+  const base = fallback.trim().replace(/([^.!?])$/, "$1.");
+  const next =
+    res.status === 400 ? " Check the details and try again." :
+    res.status === 404 ? " It may have been deleted or moved — refresh the page." :
+    res.status === 409 ? " It was changed by someone else meanwhile — refresh and try again." :
+    res.status === 413 ? " The file or data is too large." :
+    res.status === 429 ? " Too many attempts — wait a minute and try again." :
+    res.status >= 500 ? " The server hit a problem — try again in a moment; if it keeps happening, tell your admin." :
+    " Please try again.";
+  return new ApiError(base + next, res.status);
+}
+
 async function sessionIsDead(token: string | null): Promise<boolean> {
   if (!token || sessionStorage.getItem("token") !== token) return false;
   try {
@@ -130,7 +158,7 @@ export async function fetchWithAuth(
     if (!isConnRefused) {
       console.error("Network error:", err);
     }
-    throw new Error("Network error. Please check your connection.");
+    throw new Error("Can't reach the server. Check your internet connection and try again.");
   }
   };
 
@@ -154,11 +182,11 @@ export async function fetchWithAuth(
       // still signed in (see backend/middleware/auth.js's USER_REVOKED
       // check) — distinguish that from a plain expired token so the person
       // isn't left thinking they just need to log back in as normal.
-      let message = "Session expired. Please login again.";
+      let message = "Your session has ended. Sign in again to continue.";
       try {
         const body = await response.clone().json();
         if (body?.code === "USER_REVOKED") {
-          message = "Your access has been revoked. Please log in again.";
+          message = "Your access to Civilier has been removed. Ask your admin if you think this is a mistake.";
         }
       } catch {
         // Non-JSON or empty body — fall back to the generic message.
@@ -168,7 +196,7 @@ export async function fetchWithAuth(
       sessionStorage.removeItem("user");
       window.location.href = "/login";
     }
-    throw new ApiError("Session expired. Please login again.", response.status);
+    throw new ApiError("Your session has ended. Sign in again to continue.", response.status);
   }
 
   if (response.status === 403) {
@@ -188,7 +216,7 @@ export async function fetchWithAuth(
     throw new ApiError(
       reason && !/^(forbidden|access denied)\.?$/i.test(reason)
         ? reason
-        : "You do not have permission to perform this action.",
+        : "You don't have permission for this. Ask your admin for access if you need it.",
       response.status,
     );
   }

@@ -136,7 +136,7 @@ export interface PayableJVLine {
 
 export const getPayableJVLines = async (): Promise<PayableJVLine[]> => {
   const res = await fetchWithAuth(`${BASE}/payable-lines`);
-  if (!res.ok) throw new Error("Could not load the journal vouchers that can be paid.");
+  if (!res.ok) throw new Error("Couldn't load the journal vouchers that can be paid.");
   const j = await res.json().catch(() => []);
   return Array.isArray(j) ? j : [];
 };

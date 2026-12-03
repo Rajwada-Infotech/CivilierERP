@@ -75,7 +75,7 @@ export function CameraCaptureDialog({
                 videoConstraints={{ width: 1280, height: 720, facingMode: { ideal: facing } }}
                 onUserMediaError={(e) => {
                   const msg = e instanceof Error ? e.message : String(e);
-                  setError(msg.toLowerCase().includes("permission") ? "Camera permission denied." : `Could not access the camera: ${msg}`);
+                  setError(msg.toLowerCase().includes("permission") ? "Camera permission denied." : `Couldn't access the camera: ${msg}`);
                 }}
               />
               <button

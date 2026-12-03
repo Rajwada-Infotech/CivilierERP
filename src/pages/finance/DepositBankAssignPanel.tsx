@@ -58,14 +58,14 @@ export function DepositBankAssignPanel({
   const changed = bankId !== "" && bankId !== String(currentBankId ?? "");
 
   const save = async () => {
-    if (!bankId) { toast.error("Select the bank this payment is deposited into"); return; }
+    if (!bankId) { toast.warning("Select the bank this payment is deposited into"); return; }
     setSaving(true);
     try {
       const r = await setReceivedPaymentDepositBank(paymentId, Number(bankId));
       toast.success(`Deposit bank set: ${r.RPDepositBankName}`);
       onUpdated({ id: r.RPDepositBankId, name: r.RPDepositBankName });
     } catch (e: any) {
-      toast.error(e.message || "Failed to set the deposit bank");
+      toast.error(e.message || "Couldn't set the deposit bank.");
     } finally {
       setSaving(false);
     }

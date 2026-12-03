@@ -123,8 +123,8 @@ export function StockTransferFormModal({ visible, onClose, asScreen }: { visible
   const sameGodown = !!form.fromGodownId && form.fromGodownId === form.toGodownId;
 
   const validate = (): string | null => {
-    if (!form.fromGodownId) return "Source godown is required.";
-    if (!form.toGodownId) return "Destination godown is required.";
+    if (!form.fromGodownId) return "Select the source godown.";
+    if (!form.toGodownId) return "Select the destination godown.";
     if (sameGodown) return "Source and destination godowns must be different.";
     if (cart.every((ci) => !ci.itemId || !(Number(ci.quantity) > 0))) return "Add at least one item with a quantity.";
     for (let i = 0; i < cart.length; i++) {
@@ -160,7 +160,7 @@ export function StockTransferFormModal({ visible, onClose, asScreen }: { visible
       queryClient.invalidateQueries({ queryKey: ["stock-ledger"], exact: false });
       onClose();
     } catch (err: any) {
-      Alert.alert("Transfer failed", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't save the stock transfer", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

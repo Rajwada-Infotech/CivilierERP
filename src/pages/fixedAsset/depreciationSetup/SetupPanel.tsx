@@ -61,10 +61,10 @@ export function SetupPanel({ editing, categories, onClose }: { editing: Deprecia
 
   const handleSave = () => {
     const data = { ...form, assetCategory: form.assetCategory.trim() };
-    if (!data.assetCategory) return toast.error("Asset category is required");
-    if (!data.depreciationRate) return toast.error("Depreciation rate is required");
-    if (data.depreciationRate < 0 || data.depreciationRate > 100) return toast.error("Depreciation rate must be between 0 and 100%");
-    if (!data.effectiveFrom) return toast.error("Effective from date is required");
+    if (!data.assetCategory) return toast.warning("Asset category is required");
+    if (!data.depreciationRate) return toast.warning("Depreciation rate is required");
+    if (data.depreciationRate < 0 || data.depreciationRate > 100) return toast.warning("Depreciation rate must be between 0 and 100%");
+    if (!data.effectiveFrom) return toast.warning("Effective from date is required");
     if (editing) updateMut.mutate({ id: editing.SetupId, data });
     else createMut.mutate(data);
   };
@@ -138,7 +138,7 @@ export function DeleteSetupDialog({ setup, onClose }: { setup: DepreciationSetup
   const del = useMutation({
     mutationFn: () => deleteDepreciationSetup(setup.SetupId),
     onSuccess: () => {
-      toast.success("Deleted");
+      toast.success("Depreciation setup deleted");
       SETUP_REFRESH.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onClose();
     },

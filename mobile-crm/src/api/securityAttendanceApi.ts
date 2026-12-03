@@ -122,23 +122,23 @@ function toQs(params: object): string {
 }
 
 export const getSecurityShifts = (): Promise<SecurityShift[]> =>
-  getJson("/api/security-attendance/shifts", "Failed to load shifts");
+  getJson("/api/security-attendance/shifts", "Couldn't load the shifts.");
 
 export const createSecurityShift = (payload: { name: string; startTime: string; endTime: string; graceMinutes?: number }) =>
-  mutate<{ id: number; message: string }>("/api/security-attendance/shifts", "POST", payload, "Failed to create shift");
+  mutate<{ id: number; message: string }>("/api/security-attendance/shifts", "POST", payload, "Couldn't create the shift.");
 
 export const updateSecurityShift = (
   id: number,
   payload: { name: string; startTime: string; endTime: string; graceMinutes?: number; status?: string },
-) => mutate<{ message: string }>(`/api/security-attendance/shifts/${id}`, "PUT", payload, "Failed to update shift");
+) => mutate<{ message: string }>(`/api/security-attendance/shifts/${id}`, "PUT", payload, "Couldn't update the shift.");
 
 export const getSecurityPersonnel = (search?: string): Promise<SecurityPersonnelRow[]> =>
-  getJson(`/api/security-attendance/personnel${search ? `?search=${encodeURIComponent(search)}` : ""}`, "Failed to load personnel");
+  getJson(`/api/security-attendance/personnel${search ? `?search=${encodeURIComponent(search)}` : ""}`, "Couldn't load the personnel.");
 
 export const createSecurityPersonnel = (payload: {
   securityCode: string; name: string; phone?: string; defaultShiftId?: number | null;
   vendorId?: number | null; projectId?: number | null; remarks?: string;
-}) => mutate<{ id: number; message: string }>("/api/security-attendance/personnel", "POST", payload, "Failed to add security personnel");
+}) => mutate<{ id: number; message: string }>("/api/security-attendance/personnel", "POST", payload, "Couldn't add the security personnel.");
 
 export const updateSecurityPersonnel = (
   id: number,
@@ -146,28 +146,28 @@ export const updateSecurityPersonnel = (
     name: string; phone?: string; defaultShiftId?: number | null;
     vendorId?: number | null; projectId?: number | null; status?: string; remarks?: string;
   },
-) => mutate<{ message: string }>(`/api/security-attendance/personnel/${id}`, "PUT", payload, "Failed to update security personnel");
+) => mutate<{ message: string }>(`/api/security-attendance/personnel/${id}`, "PUT", payload, "Couldn't update the security personnel.");
 
 // Typeahead over Supplier/Contractor/Broker/Customer heads — the Personnel
 // form's "Vendor" field (which agency supplies this guard).
 export const searchSecurityVendors = (q: string): Promise<VendorOption[]> => {
   if (q.trim().length < 2) return Promise.resolve([]);
-  return getJson(`/api/security-attendance/vendor-search?q=${encodeURIComponent(q)}`, "Failed to search vendors");
+  return getJson(`/api/security-attendance/vendor-search?q=${encodeURIComponent(q)}`, "Couldn't search the vendors.");
 };
 
 // Project options for the Personnel form — mirrors web's
 // getEnterpriseOptions(undefined, "P").
 export const getProjectOptions = (): Promise<ProjectOption[]> =>
-  getJson("/api/enterprises/options?business_type=P", "Failed to load projects");
+  getJson("/api/enterprises/options?business_type=P", "Couldn't load the projects.");
 
 export const getSecurityAttendance = (filters: AttendanceFilters = {}): Promise<SecurityAttendanceRow[]> =>
-  getJson(`/api/security-attendance${toQs(filters)}`, "Failed to load attendance");
+  getJson(`/api/security-attendance${toQs(filters)}`, "Couldn't load the attendance.");
 
 export const getSecurityAttendanceDashboard = (): Promise<SecurityAttendanceDashboard> =>
-  getJson("/api/security-attendance/dashboard", "Failed to load dashboard");
+  getJson("/api/security-attendance/dashboard", "Couldn't load the dashboard.");
 
 export const getSecurityAttendanceLogs = (attendanceId: number): Promise<SecurityAttendanceLogRow[]> =>
-  getJson(`/api/security-attendance/${attendanceId}/logs`, "Failed to load audit log");
+  getJson(`/api/security-attendance/${attendanceId}/logs`, "Couldn't load the audit log.");
 
 // ── Actions ──────────────────────────────────────────────────────────────
 export const checkInSecurity = (payload: { securityId: number; shiftId: number; remarks?: string }) =>
@@ -181,13 +181,13 @@ export const checkOutSecurity = (attendanceId: number, remarks?: string) =>
   );
 
 export const markSecurityAbsent = (payload: { securityId: number; shiftId: number; date?: string; remarks?: string }) =>
-  mutate<{ id: number; message: string }>("/api/security-attendance/mark-absent", "POST", payload, "Failed to mark absent");
+  mutate<{ id: number; message: string }>("/api/security-attendance/mark-absent", "POST", payload, "Couldn't mark the absent.");
 
 export const verifySecurityAttendance = (attendanceId: number, remarks?: string) =>
-  mutate<{ message: string }>(`/api/security-attendance/${attendanceId}/verify`, "POST", { remarks }, "Failed to verify attendance");
+  mutate<{ message: string }>(`/api/security-attendance/${attendanceId}/verify`, "POST", { remarks }, "Couldn't verify the attendance.");
 
 export const rejectSecurityAttendance = (attendanceId: number, remarks: string) =>
-  mutate<{ message: string }>(`/api/security-attendance/${attendanceId}/reject`, "POST", { remarks }, "Failed to reject attendance");
+  mutate<{ message: string }>(`/api/security-attendance/${attendanceId}/reject`, "POST", { remarks }, "Couldn't reject the attendance.");
 
 export const cancelSecurityAttendance = (attendanceId: number, remarks: string) =>
-  mutate<{ message: string }>(`/api/security-attendance/${attendanceId}/cancel`, "POST", { remarks }, "Failed to cancel attendance");
+  mutate<{ message: string }>(`/api/security-attendance/${attendanceId}/cancel`, "POST", { remarks }, "Couldn't cancel the attendance.");

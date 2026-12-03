@@ -68,7 +68,7 @@ const CrmResaleCase: React.FC = () => {
     queryKey: ["crm-resale-case", id],
     queryFn: async () => {
       const r = await fetchWithAuth(`${API}/${id}/case`);
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Could not load the case");
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Couldn't load the case");
       return r.json();
     },
     enabled: !!id,
@@ -93,7 +93,7 @@ const CrmResaleCase: React.FC = () => {
     try {
       const r = await fetchWithAuth(`${API}/${id}/${path}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
       const out = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(out.error || "Could not do that");
+      if (!r.ok) throw new Error(out.error || "Couldn't do that");
       toast.success(out.message || ok || "Done");
       if (out.ledger?.posted === false && out.ledger.reason) toast.warning(out.ledger.reason);
       if (out.ledgerWarning) toast.warning(out.ledgerWarning);
@@ -119,7 +119,7 @@ const CrmResaleCase: React.FC = () => {
   };
   const viewDoc = async (d: CaseDoc) => {
     const r = await fetchWithAuth(`${API}/${id}/documents/${d.Id}/file`);
-    if (!r.ok) { toast.error("Could not open the file"); return; }
+    if (!r.ok) { toast.error("Couldn't open the file"); return; }
     const url = URL.createObjectURL(await r.blob());
     window.open(url, "_blank", "noopener");
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -229,7 +229,7 @@ const CrmResaleCase: React.FC = () => {
                 try {
                   const r = await fetchWithAuth(`/api/crm/transfer-deeds/for-case/${c.Id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
                   const out = await r.json().catch(() => ({}));
-                  if (!r.ok) throw new Error(out.error || "Could not open the deed");
+                  if (!r.ok) throw new Error(out.error || "Couldn't open the deed");
                   nav(`/crm/transfer-deeds?id=${out.deed.Id}`);
                 } catch (e: any) { toast.error(translateError(e.message)); }
                 finally { setBusy(null); }

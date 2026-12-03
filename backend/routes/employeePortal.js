@@ -478,7 +478,7 @@ router.get("/notices", async (req, res) => {
     res.json(r.recordset);
   } catch (err) {
     console.error("[employee-portal] GET /notices:", err.message);
-    res.status(500).json({ error: "Could not load notices" });
+    res.status(500).json({ error: "Couldn't load notices" });
   }
 });
 router.post("/notices/:id/read", async (req, res) => {
@@ -492,7 +492,7 @@ router.post("/notices/:id/read", async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     console.error("[employee-portal] POST /notices/:id/read:", err.message);
-    res.status(500).json({ error: "Could not mark as read" });
+    res.status(500).json({ error: "Couldn't mark as read" });
   }
 });
 

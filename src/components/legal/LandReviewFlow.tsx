@@ -170,7 +170,7 @@ export function LandRecordView({ landId, editor, extraTabs = [] }: { landId: num
   const done = () => { setInline(null); qc.invalidateQueries({ queryKey: ["legal-review", landId] }); };
   const { data, isLoading, error } = useQuery({ queryKey: ["legal-review", landId], queryFn: () => getLandReview(landId) });
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (error || !data) return <p className="text-sm text-destructive">{(error as Error)?.message ?? "Could not load"}</p>;
+  if (error || !data) return <p className="text-sm text-destructive">{(error as Error)?.message ?? "Couldn't load"}</p>;
   const cur = active && (data.steps.some((x) => x.key === active) || extraTabs.some((x) => x.key === active)) ? active : data.steps[0]?.key;
   const extra = extraTabs.find((x) => x.key === cur);
   return (
@@ -423,7 +423,7 @@ export function LandReviewFlow({ landId }: { landId: number }) {
   };
   const crossCount = (data?.steps ?? []).reduce((n, st) => n + (st.crosses ?? 0), 0);
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading the flowchart…</p>;
-  if (error || !data) return <p className="text-sm text-destructive">{(error as Error)?.message ?? "Could not load"}</p>;
+  if (error || !data) return <p className="text-sm text-destructive">{(error as Error)?.message ?? "Couldn't load"}</p>;
   const submitted = false;
   const canTick = data.canVerify && data.status === "Verifying";
   const allTicked = data.toCheck > 0 && data.ticked === data.toCheck;

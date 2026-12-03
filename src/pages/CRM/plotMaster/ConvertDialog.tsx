@@ -8,7 +8,7 @@ import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { unitTypeOptions, type LayoutType } from "@/api/unitBhkConfigApi";
 import { fetchVillaTypes, villaTypesKey, type VillaType } from "../VillaTypesDialog";
 import {
-  INP, KEY_INK, KEY_LINE, KEY_RED, LBL, NUM, RULE, RULE_SOFT, SETUP_API, TEXT_LINK,
+  FIELD_LABEL, GRID_BTN, GRID_INPUT, GRID_KEY_BRAND, GRID_KEY_DANGER, HEAD, NUM, SETUP_API, TEXT_LINK,
   fetchConstructedAssetKinds, type ConstructedAssetKind, type Plot,
 } from "./config";
 
@@ -139,7 +139,7 @@ export const ConvertDialog: React.FC<{
       try {
         const response = await fetchWithAuth(`${SETUP_API}/plots/convert`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(job.body) });
         const body = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(body.error || body.message || "Could not convert");
+        if (!response.ok) throw new Error(body.error || body.message || "Couldn't convert");
         done++;
         dprChains += Number(body.DprChainsCreated) || 0;
         (body.DprRoomsWithoutTemplate || []).forEach((room: string) => noSteps.add(room.replace(/\s*\d+$/, "")));
@@ -155,11 +155,11 @@ export const ConvertDialog: React.FC<{
   };
 
   const convert = async () => {
-    if (!unitKind) { toast.error("Select the constructed asset kind"); return; }
-    if (many && !confirmed) { toast.error("Tick the confirmation under the preview first"); return; }
+    if (!unitKind) { toast.warning("Select the constructed asset kind"); return; }
+    if (many && !confirmed) { toast.warning("Tick the confirmation under the preview first"); return; }
     if (separate) { await convertEach(); return; }
-    if (!unitName.trim() || !unitType) { toast.error("Select the constructed unit name, type, and kind"); return; }
-    if (!(Number(builtUpArea) > 0)) { toast.error("Enter the villa's built-up area"); return; }
+    if (!unitName.trim() || !unitType) { toast.warning("Select the constructed unit name, type, and kind"); return; }
+    if (!(Number(builtUpArea) > 0)) { toast.warning("Enter the villa's built-up area"); return; }
     setConverting(true);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30_000);
@@ -174,7 +174,7 @@ export const ConvertDialog: React.FC<{
         }),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || body.message || "Could not convert plots");
+      if (!response.ok) throw new Error(body.error || body.message || "Couldn't convert plots");
       toast.success(`${plots.length} plot${plots.length === 1 ? "" : "s"} converted to ${unitName.trim()} in Unit Master — ${Number(body.DprChainsCreated) || 0} DPR room chains set up`);
       if (body.DprRoomsWithoutTemplate?.length) toast.warning(`No DPR steps exist yet for: ${body.DprRoomsWithoutTemplate.join(", ")}. Set up one chain for each in Dependency Master.`, { duration: 12000 });
       onDone([]); onOpenChange(false);
@@ -185,8 +185,8 @@ export const ConvertDialog: React.FC<{
   };
 
   const field = (label: string, hint: string | null, children: React.ReactNode, wide = false) => (
-    <label className={`block space-y-1 min-w-0 ${wide ? "sm:col-span-2" : ""}`}>
-      <span className={`block ${LBL}`}>{label}{hint && <span className="normal-case tracking-normal font-normal"> · {hint}</span>}</span>
+    <label className={`block space-y-1.5 min-w-0 ${wide ? "sm:col-span-2" : ""}`}>
+      <span className={FIELD_LABEL}>{label}{hint && <span className="normal-case tracking-normal font-normal text-muted-foreground"> · {hint}</span>}</span>
       {children}
     </label>
   );
@@ -198,13 +198,13 @@ export const ConvertDialog: React.FC<{
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[96vw] max-w-5xl gap-0 overflow-hidden p-0 rounded-none" style={{ border: RULE }}>
-        <div className="px-5 pb-4 pt-5" style={{ borderBottom: RULE }}>
-          <p className={LBL}>Plot Master · convert</p>
-          <DialogTitle className="mt-1 font-heading text-lg font-bold tracking-tight">Build villas on plots</DialogTitle>
+      <DialogContent className="w-[96vw] max-w-5xl gap-0 overflow-hidden p-0 rounded-xl border border-border bg-card shadow-xl">
+        <div className="px-5 pb-4 pt-5 border-b border-border bg-muted/20">
+          <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Plot Master · Convert</p>
+          <DialogTitle className="mt-1 text-lg font-semibold tracking-tight text-foreground">Build villas on plots</DialogTitle>
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             {plots.map((plot) => (
-              <span key={plot.Id} className={`inline-flex items-center gap-1 h-6 px-2 text-xs border border-foreground/40 ${NUM}`}>
+              <span key={plot.Id} className={`inline-flex items-center gap-1 h-6 px-2 rounded-md text-xs font-medium border border-border bg-card ${NUM}`}>
                 {plot.PlotName}{plot.PlannedVillaTypeCode && <span className="text-muted-foreground">· {plot.PlannedVillaTypeCode}</span>}
               </span>
             ))}
@@ -217,9 +217,9 @@ export const ConvertDialog: React.FC<{
         <div className="grid max-h-[70vh] overflow-y-auto thin-scroll md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
           <div className="space-y-5 px-5 py-5">
             {many && (
-              <section className="space-y-1.5">
-                <p className={LBL}>How should they be built?</p>
-                <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Conversion">
+              <section className="space-y-2">
+                <p className={FIELD_LABEL}>How should they be built?</p>
+                <div className="grid gap-2.5 sm:grid-cols-2" role="radiogroup" aria-label="Conversion">
                   {([
                     ["each", "One villa per plot", `${plots.length} villas, each on its own plot`, "Recommended"],
                     ["combine", "Combine into one villa", "One villa standing across all the plots", ""],
@@ -227,11 +227,10 @@ export const ConvertDialog: React.FC<{
                     const active = mode === value;
                     return (
                       <button key={value} type="button" role="radio" aria-checked={active} onClick={() => setMode(value)}
-                        className={`p-3 text-left border transition-colors ${active ? "border-foreground bg-primary/5" : "border-foreground/25 hover:border-foreground"}`}
-                        style={{ boxShadow: active ? "inset 0 -3px 0 hsl(var(--foreground))" : undefined }}>
-                        <span className="block font-heading text-[0.6875rem] font-bold uppercase tracking-[0.1em]">{title}</span>
+                        className={`rounded-lg p-3 text-left border transition-all ${active ? "border-primary bg-primary/[0.06] ring-1 ring-primary/30" : "border-border bg-card hover:border-foreground/30"}`}>
+                        <span className="block text-xs font-semibold text-foreground">{title}</span>
                         <span className="mt-1 block text-xs text-muted-foreground">{hint}</span>
-                        {badge && <span className={`mt-1.5 block ${LBL}`}>{badge}</span>}
+                        {badge && <span className="mt-1.5 inline-block rounded bg-primary/10 px-1.5 py-0.5 text-[0.625rem] font-semibold text-primary">{badge}</span>}
                       </button>
                     );
                   })}
@@ -240,26 +239,26 @@ export const ConvertDialog: React.FC<{
             )}
 
             <section className="space-y-3">
-              <p className="font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em]">Villa specification</p>
+              <p className={HEAD}>Villa specification</p>
               {!separate ? (
                 <div className="space-y-1">
-                  {field("Villa name", null, <input autoFocus value={unitName} onChange={(e) => setUnitName(e.target.value)} placeholder="e.g. V-21 or Rose Villa" className={INP} />)}
+                  {field("Villa name", null, <input autoFocus value={unitName} onChange={(e) => setUnitName(e.target.value)} placeholder="e.g. V-21 or Rose Villa" className={GRID_INPUT} />)}
                   <p className="text-xs text-muted-foreground">The project and block prefix (like SLV/A/) is added for you. Rename it any time later from the plot.</p>
                 </div>
               ) : (
                 <div className="space-y-1">
-                  {field("Villa names", null, <input value={namePattern} onChange={(e) => setNamePattern(e.target.value)} placeholder="{plot}" className={`${INP} ${NUM}`} />)}
+                  {field("Villa names", null, <input value={namePattern} onChange={(e) => setNamePattern(e.target.value)} placeholder="{plot}" className={`${GRID_INPUT} ${NUM}`} />)}
                   <p className="text-xs text-muted-foreground">
                     <span className={NUM}>{"{plot}"}</span> is each plot&apos;s name — e.g. <span className={NUM}>V-{"{plot}"}</span> or <span className={NUM}>Villa {"{plot}"}</span>. First one: <span className="font-medium text-foreground">{villaNameFor(plots[0]?.PlotName || "P-1")}</span>
                   </p>
                 </div>
               )}
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <div className="flex items-end justify-between gap-2">
-                  <span className={LBL}>{separate ? "Villa type for plots with none planned" : "Villa type"}</span>
+                  <span className={FIELD_LABEL}>{separate ? "Villa type for plots with none planned" : "Villa type"}</span>
                   {canManageTypes && <button type="button" onClick={onManageTypes} className={TEXT_LINK}>Manage types</button>}
                 </div>
-                <select value={villaTypeId} onChange={(e) => { if (e.target.value) applyVillaType(e.target.value); else setVillaTypeId(""); }} className={`${INP} disabled:opacity-60`} disabled={areasFromPlots}>
+                <select value={villaTypeId} onChange={(e) => { if (e.target.value) applyVillaType(e.target.value); else setVillaTypeId(""); }} className={`${GRID_INPUT} disabled:opacity-60`} disabled={areasFromPlots}>
                   <option value="">{areasFromPlots ? "Every plot has its own planned type" : "None — enter the areas by hand"}</option>
                   {villaTypes.map((t) => <option key={t.Id} value={t.Id}>{t.Code} · {t.Name} · {Number(t.BuiltUpAreaSqFt).toLocaleString("en-IN")} sq ft</option>)}
                 </select>
@@ -267,16 +266,16 @@ export const ConvertDialog: React.FC<{
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 {fromType
-                  ? field("Rooms", null, <div className="h-9 px-2.5 flex items-center text-sm text-muted-foreground border border-foreground/20 bg-muted/30">
+                  ? field("Rooms", null, <div className="h-9 px-2.5 flex items-center rounded-md text-xs text-muted-foreground border border-border bg-muted/40">
                       {ownLayout ? `From the villa type — ${ownLayout.roomCount} rooms, by floor` : "From each plot's villa type, by floor"}</div>)
                   : field("Unit type (room layout)", null, (
-                    <select value={unitType} onChange={(e) => setUnitType(e.target.value)} className={INP}>
+                    <select value={unitType} onChange={(e) => setUnitType(e.target.value)} className={GRID_INPUT}>
                       <option value="" disabled>Select a layout</option>
                       {unitTypeChoices.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                     </select>
                   ))}
                 {field("Asset kind", null, (
-                  <select value={unitKind} onChange={(e) => setUnitKind(e.target.value)} className={INP}>
+                  <select value={unitKind} onChange={(e) => setUnitKind(e.target.value)} className={GRID_INPUT}>
                     <option value="" disabled>Select a kind</option>
                     {usableKinds.map((k) => <option key={k.Id} value={k.Code}>{k.Name}</option>)}
                   </select>
@@ -284,7 +283,7 @@ export const ConvertDialog: React.FC<{
                 {field("Construction rate", "optional", (
                   <div className="relative">
                     <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">₹</span>
-                    <input type="number" min="0" value={villaRate} onChange={(e) => setVillaRate(e.target.value)} placeholder="0" className={`${INP} !pl-6 !pr-16 ${NUM} text-right`} />
+                    <input type="number" min="0" value={villaRate} onChange={(e) => setVillaRate(e.target.value)} placeholder="0" className={`${GRID_INPUT} !pl-6 !pr-16 ${NUM} text-right`} />
                     <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">per sq ft</span>
                   </div>
                 ), true)}
@@ -293,7 +292,7 @@ export const ConvertDialog: React.FC<{
                     {field(text, hint, (
                       <div className="relative">
                         <input type="number" min="0" value={value} onChange={(e) => set(e.target.value)} disabled={areasFromPlots}
-                          placeholder={areasFromPlots ? "From each plot's type" : "0"} className={`${INP} !pr-12 ${NUM} text-right disabled:opacity-60`} />
+                          placeholder={areasFromPlots ? "From each plot's type" : "0"} className={`${GRID_INPUT} !pr-12 ${NUM} text-right disabled:opacity-60`} />
                         <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">sq ft</span>
                       </div>
                     ))}
@@ -305,28 +304,28 @@ export const ConvertDialog: React.FC<{
           </div>
 
           {/* The result, before it is made. */}
-          <aside className="flex flex-col gap-3 px-5 py-5 bg-primary/[0.03] border-t md:border-t-0 md:border-l border-foreground">
+          <aside className="flex flex-col gap-3 px-5 py-5 bg-muted/25 border-t md:border-t-0 md:border-l border-border">
             <div className="flex items-baseline justify-between gap-2">
-              <p className="font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em]">{separate ? `${rows.length} villas will be created` : many ? `${plots.length} plots → 1 villa` : "1 villa will be created"}</p>
+              <p className={HEAD}>{separate ? `${rows.length} villas will be created` : many ? `${plots.length} plots → 1 villa` : "1 villa will be created"}</p>
               {missing > 0 && <span className="text-xs font-medium text-destructive">{missing} missing built-up area</span>}
             </div>
             {!separate && many && (
-              <div className="px-3 py-2 text-xs text-destructive bg-card" style={{ border: "1px solid hsl(var(--destructive))" }}>
+              <div className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
                 Merging is permanent: these plots can never be sold or built on separately again. Use it only when one villa really stands across them.
               </div>
             )}
-            <ul className="max-h-72 overflow-y-auto thin-scroll bg-card" style={{ border: RULE }}>
+            <ul className="max-h-72 overflow-y-auto thin-scroll rounded-lg border border-border bg-card divide-y divide-border/60">
               {rows.map((row) => (
-                <li key={row.key} className="flex items-center gap-3 px-3 py-2.5" style={{ borderBottom: RULE_SOFT }}>
+                <li key={row.key} className="flex items-center gap-3 px-3 py-2.5">
                   <span className="min-w-0 flex-1">
                     <span className={`block truncate text-sm font-semibold ${NUM}`}>{row.name}</span>
                     <span className="block truncate text-xs text-muted-foreground">on {row.on.join(" + ")}</span>
                   </span>
                   <span className="text-right">
                     {row.type
-                      ? <span className={`inline-block border border-foreground/40 px-1.5 text-[0.6875rem] font-semibold ${NUM}`}>{row.type}{row.planned ? "" : " *"}</span>
+                      ? <span className={`inline-block rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[0.6875rem] font-semibold ${NUM}`}>{row.type}{row.planned ? "" : " *"}</span>
                       : <span className="text-[0.6875rem] text-muted-foreground">No type</span>}
-                    <span className={`block text-xs ${NUM} ${row.bua ? "text-foreground" : "font-medium text-destructive"}`}>{row.bua ? `${row.bua.toLocaleString("en-IN")} sq ft` : "Built-up missing"}</span>
+                    <span className={`block mt-0.5 text-xs ${NUM} ${row.bua ? "text-foreground" : "font-medium text-destructive"}`}>{row.bua ? `${row.bua.toLocaleString("en-IN")} sq ft` : "Built-up missing"}</span>
                   </span>
                 </li>
               ))}
@@ -334,17 +333,17 @@ export const ConvertDialog: React.FC<{
             {separate && rows.some((row) => row.type && !row.planned) && <p className="text-[0.6875rem] text-muted-foreground">* type chosen here, not planned on the plot</p>}
             <p className="text-xs text-muted-foreground">The plots stay in Plot Master as converted history and can no longer be booked or edited as plots.</p>
             {many && (
-              <label className={`mt-auto flex cursor-pointer items-start gap-2.5 p-3 text-xs border ${confirmed ? "border-foreground bg-primary/5" : "border-foreground/30 bg-card"}`}>
-                <input type="checkbox" className="mt-0.5 h-3.5 w-3.5 accent-foreground" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+              <label className={`mt-auto flex cursor-pointer items-start gap-2.5 rounded-lg p-3 text-xs border transition-colors ${confirmed ? "border-primary bg-primary/[0.06]" : "border-border bg-card"}`}>
+                <input type="checkbox" className="mt-0.5 h-3.5 w-3.5 rounded accent-primary" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
                 <span><span className="font-medium">{separate ? `Create ${rows.length} separate villas as listed.` : `Merge ${plots.length} plots into one villa.`}</span> I understand this cannot be undone.</span>
               </label>
             )}
           </aside>
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-3.5" style={{ borderTop: RULE }}>
-          <button onClick={() => onOpenChange(false)} className={`${KEY_LINE} h-9 px-4`}>Cancel</button>
-          <button onClick={convert} disabled={!canSubmit} className={`${!separate && many ? KEY_RED : KEY_INK} h-9 px-4`}>
+        <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-border bg-muted/15">
+          <button onClick={() => onOpenChange(false)} className={`${GRID_BTN} h-9 px-4`}>Cancel</button>
+          <button onClick={convert} disabled={!canSubmit} className={`${!separate && many ? GRID_KEY_DANGER : GRID_KEY_BRAND} h-9 px-4`}>
             {converting ? "Converting…" : separate ? `Create ${plots.length} villas` : many ? `Merge ${plots.length} plots into 1 villa` : "Create villa"}
           </button>
         </div>

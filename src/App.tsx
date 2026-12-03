@@ -658,26 +658,32 @@ function AdminRoute({ children, pageKey }: { children: React.ReactNode; pageKey?
 }
 
 // ─── Approval Inbox Route — admin-tier OR users with explicit approval-inbox right ─
-function ApprovalInboxRoute({ children }: { children: React.ReactNode }) {
+function ApprovalInboxGuard({ children }: { children: React.ReactNode }) {
   const { currentUser, canAccessPage } = useAuth();
   if (
     !currentUser ||
-    (!ADMIN_ROLES.includes(currentUser.role as any) &&
+    (!isPrivilegedRole(currentUser.role) &&
       !canAccessPage("approval-inbox"))
   ) {
     return <Navigate to="/" replace />;
   }
+  return <>{children}</>;
+}
+
+function ApprovalInboxRoute({ children }: { children: React.ReactNode }) {
   return (
     <RequireAuth>
-      <ProtectedProviders>
-        <Suspense fallback={<PageSkeleton />}>
-          <AppLayout>
-            <RouteErrorBoundary>
-              <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
-            </RouteErrorBoundary>
-          </AppLayout>
-        </Suspense>
-      </ProtectedProviders>
+      <ApprovalInboxGuard>
+        <ProtectedProviders>
+          <Suspense fallback={<PageSkeleton />}>
+            <AppLayout>
+              <RouteErrorBoundary>
+                <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+              </RouteErrorBoundary>
+            </AppLayout>
+          </Suspense>
+        </ProtectedProviders>
+      </ApprovalInboxGuard>
     </RequireAuth>
   );
 }
@@ -2306,7 +2312,7 @@ function AppRoutes() {
       <Route
         path="/admin/masters/role-master"
         element={
-          <AdminRoute pageKey="role-master">
+          <AdminRoute pageKey="roles">
             <RoleMaster />
           </AdminRoute>
         }
@@ -2314,7 +2320,7 @@ function AppRoutes() {
       <Route
         path="/admin/masters/menu-types"
         element={
-          <AdminRoute pageKey="menu-types">
+          <AdminRoute pageKey="menu-type">
             <MenuMasterPage />
           </AdminRoute>
         }
@@ -2437,7 +2443,7 @@ function AppRoutes() {
       <Route
         path="/admin/rights/widgets"
         element={
-          <AdminRoute pageKey="widget-rights">
+          <AdminRoute pageKey="widgets-rights">
             <WidgetRights />
           </AdminRoute>
         }
@@ -2469,7 +2475,7 @@ function AppRoutes() {
       <Route
         path="/admin/masters/contractor-categories"
         element={
-          <AdminRoute pageKey="contractor-categories">
+          <AdminRoute pageKey="contractor-category">
             <ContractorCategoryAdmin />
           </AdminRoute>
         }
@@ -2477,7 +2483,7 @@ function AppRoutes() {
       <Route
         path="/admin/masters/godowns"
         element={
-          <AdminRoute pageKey="godowns">
+          <AdminRoute pageKey="godown-master">
             <GodownAdmin />
           </AdminRoute>
         }
@@ -2533,7 +2539,7 @@ function AppRoutes() {
       <Route
         path="/admin/signature"
         element={
-          <AdminRoute pageKey="signature">
+          <AdminRoute pageKey="admin-signatures">
             <SignaturePage />
           </AdminRoute>
         }

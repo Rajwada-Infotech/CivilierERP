@@ -4,7 +4,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import type { useQueryClient } from "@tanstack/react-query";
 import { CrmStatus } from "@/constants/crmStatuses";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { GridToneMark } from "@/components/crm/CrmDataTable";
 import { cn } from "@/lib/utils";
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
@@ -78,15 +78,15 @@ async function getJson(url: string, failure: string) {
   if (!res.ok) throw new Error(data?.error || failure);
   return data;
 }
-export const fetchLedger = (p: URLSearchParams): Promise<{ rows: LedgerRow[]; total: number }> => getJson(`${API}/ledger?${p}`, "Could not load the bookings");
-export const fetchLedgerExport = (p: URLSearchParams): Promise<LedgerRow[]> => getJson(`${API}/ledger?${p}`, "Could not export the bookings");
-export const fetchLedgerSummary = (p: URLSearchParams): Promise<LedgerSummary> => getJson(`${API}/ledger/summary?${p}`, "Could not load the figures");
-export const fetchInvoiceRows = (p: URLSearchParams): Promise<{ rows: InvoiceRow[]; total: number }> => getJson(`${API}?${p}`, "Could not load invoices");
-export const fetchInvoiceExport = (p: URLSearchParams): Promise<InvoiceRow[]> => getJson(`${API}?${p}`, "Could not export invoices");
+export const fetchLedger = (p: URLSearchParams): Promise<{ rows: LedgerRow[]; total: number }> => getJson(`${API}/ledger?${p}`, "Couldn't load the bookings");
+export const fetchLedgerExport = (p: URLSearchParams): Promise<LedgerRow[]> => getJson(`${API}/ledger?${p}`, "Couldn't export the bookings");
+export const fetchLedgerSummary = (p: URLSearchParams): Promise<LedgerSummary> => getJson(`${API}/ledger/summary?${p}`, "Couldn't load the figures");
+export const fetchInvoiceRows = (p: URLSearchParams): Promise<{ rows: InvoiceRow[]; total: number }> => getJson(`${API}?${p}`, "Couldn't load invoices");
+export const fetchInvoiceExport = (p: URLSearchParams): Promise<InvoiceRow[]> => getJson(`${API}?${p}`, "Couldn't export invoices");
 async function postJson(url: string, body?: unknown) {
   const res = await fetchWithAuth(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(data?.error || `The server couldn't complete this (code ${res.status}). Please try again.`);
   return data;
 }
 /** Generates milestone invoices through the one bulk route: each is checked on its own, and what could not be is reported. */
@@ -95,7 +95,7 @@ export const generateFinalInvoice = (bookingId: number) => postJson(`${BKG_API}/
 export const raiseDemand = (milestoneId: number) => postJson(`${PAY_API}/${milestoneId}/demand`, {});
 export async function downloadFinalStatement(r: { BookingId: number; BookingNo: string }) {
   const res = await fetchWithAuth(`${API}/booking/${r.BookingId}/statement`);
-  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Could not download the final statement.");
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Couldn't download the final statement.");
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
   a.href = url; a.download = `Final-Statement-${r.BookingNo}.pdf`;
@@ -104,14 +104,14 @@ export async function downloadFinalStatement(r: { BookingId: number; BookingNo: 
 }
 export async function downloadInvoicePdf(inv: Pick<InvoiceRow, "BookingId" | "Id" | "InvoiceNo">) {
   const res = await fetchWithAuth(`${BKG_API}/${inv.BookingId}/invoices/${inv.Id}/pdf`);
-  if (!res.ok) throw new Error("Could not download the invoice PDF.");
+  if (!res.ok) throw await failure(res, "Couldn't download the invoice PDF.");
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
   a.href = url; a.download = `${inv.InvoiceNo}.pdf`;
   a.click();
   URL.revokeObjectURL(url);
 }
-export const fetchBookingBilling = (id: string): Promise<BookingBilling> => getJson(`${API}/booking/${encodeURIComponent(id)}`, "Could not load the booking");
+export const fetchBookingBilling = (id: string): Promise<BookingBilling> => getJson(`${API}/booking/${encodeURIComponent(id)}`, "Couldn't load the booking");
 
 export async function fetchInvoice(id: string): Promise<InvoiceRow> {
   const res = await fetchWithAuth(`${API}/${encodeURIComponent(id)}`);
@@ -131,7 +131,7 @@ export async function fetchBookingsForPicker(f: { search: string; companyId: str
 export async function fetchBookingDetail(id: number): Promise<any> {
   const res = await fetchWithAuth(`${BKG_API}/${id}`);
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error || "Could not load the booking.");
+  if (!res.ok) throw new Error(data?.error || "Couldn't load the booking.");
   return data;
 }
 export async function fetchOnAccount(id: number): Promise<any | null> {
@@ -155,23 +155,23 @@ export type MilestoneTone = "ready" | "invoiced" | "demand";
 export function getMilestoneInsight(m: any, existingInvoices: any[]): { tone: MilestoneTone; message: string } {
   // A Void invoice frees its milestone slot (migration 325) — a corrected invoice can be raised for it.
   const existingInv = existingInvoices.find((inv: any) => inv.MilestoneId === m.Id && inv.Status !== "Void");
-  if (existingInv) return { tone: "invoiced", message: `Already invoiced — ${existingInv.InvoiceNo}` };
+  if (existingInv) return { tone: "invoiced", message: `Invoiced (${existingInv.InvoiceNo})` };
   // Invoice is generated from the demand (billing doc for AmountDue), before On Account Adjustment settles
   // the milestone. Only gate: the demand must exist — the Booking Amount (Milestone #1) included.
-  if (m.DemandStatus === CrmStatus.PENDING) return { tone: "demand", message: "Raise the demand first" };
+  if (m.DemandStatus === CrmStatus.PENDING) return { tone: "demand", message: "Demand required first" };
   return { tone: "ready", message: "Due for invoicing" };
 }
 
 /** A milestone's billing state: the one rule above, with what only the whole booking knows (a Final invoice, a waiver). */
 export const BILLING_MARK = {
   invoiced: { label: "Invoiced", tone: "done" },
-  final: { label: "On final invoice", tone: "done" },
+  final: { label: "Included in final invoice", tone: "done" },
   ready: { label: "Due for invoicing", tone: "waiting" },
   demand: { label: "Awaiting demand", tone: "draft" },
-  later: { label: "Final invoice on full payment", tone: "draft" },
-  finalDue: { label: "Final invoice due", tone: "waiting" },
+  later: { label: "Final invoice at completion", tone: "draft" },
+  finalDue: { label: "Final invoice ready", tone: "waiting" },
   waived: { label: "Waived", tone: "draft" },
-  waiverPending: { label: "Waiver awaiting approval", tone: "waiting" },
+  waiverPending: { label: "Waiver pending approval", tone: "waiting" },
 } as const;
 export function billingStateOf(m: any, invoices: InvoiceRow[], nonInvoice = false, finalDue = false): keyof typeof BILLING_MARK {
   if (m.Status === "Waived") return "waived";
@@ -184,12 +184,27 @@ export function billingStateOf(m: any, invoices: InvoiceRow[], nonInvoice = fals
 }
 
 /** What is invoiced against all that is billable, then what is ready to invoice; the rest of the line awaits a demand. */
-export function InvoiceBar({ due, invoiced, ready, onDark, title }: { due: number; invoiced: number; ready: number; onDark?: boolean; title?: string }) {
+export function InvoiceBar({
+  due,
+  invoiced,
+  ready,
+  onDark,
+  size = "sm",
+  title,
+}: {
+  due: number;
+  invoiced: number;
+  ready: number;
+  onDark?: boolean;
+  size?: "sm" | "md";
+  title?: string;
+}) {
   const w = (n: number) => `${due > 0 ? Math.min(100, (n / due) * 100) : 0}%`;
+  const hCls = onDark || size === "md" ? "h-2.5" : "h-1.5";
   return (
-    <span className={cn("flex w-full gap-px rounded-full overflow-hidden", onDark ? "h-2.5 bg-white/15" : "h-1.5 bg-slate-200 dark:bg-slate-700")} title={title}>
-      {invoiced > 0 && <span className={onDark ? "bg-emerald-400" : "bg-emerald-500"} style={{ width: w(invoiced), minWidth: 3 }} />}
-      {ready > 0 && <span className={onDark ? "bg-amber-300" : "bg-amber-400"} style={{ width: w(ready), minWidth: 3 }} />}
+    <span className={cn("flex w-full gap-px rounded-full overflow-hidden bg-muted [[data-theme]_&]:bg-slate-200/80", hCls)} title={title}>
+      {invoiced > 0 && <span className="bg-emerald-400 [[data-theme]_&]:bg-emerald-500 transition-[width] duration-300" style={{ width: w(invoiced), minWidth: 3 }} />}
+      {ready > 0 && <span className="bg-amber-400 [[data-theme]_&]:bg-amber-500 transition-[width] duration-300" style={{ width: w(ready), minWidth: 3 }} />}
     </span>
   );
 }

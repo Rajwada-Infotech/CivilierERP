@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import type { ItemUOMAlternate } from "@/lib/itemUomAlternates";
 
 const BASE_URL = "/api/item-uom-alternates";
@@ -24,7 +24,7 @@ function toAlternate(row: RawAlternateRow): ItemUOMAlternate {
 /** All alternate UOMs across every item — grouped client-side by itemId. */
 export async function getAllItemUomAlternates(): Promise<ItemUOMAlternate[]> {
   const res = await fetchWithAuth(BASE_URL);
-  if (!res.ok) throw new Error(`GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
   const rows: RawAlternateRow[] = await res.json().catch(() => []);
   return (Array.isArray(rows) ? rows : []).map(toAlternate);
 }
@@ -33,7 +33,7 @@ export async function getItemUomAlternates(
   itemId: string,
 ): Promise<ItemUOMAlternate[]> {
   const res = await fetchWithAuth(`${BASE_URL}/${itemId}`);
-  if (!res.ok) throw new Error(`GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
   const rows: RawAlternateRow[] = await res.json().catch(() => []);
   return (Array.isArray(rows) ? rows : []).map(toAlternate);
 }

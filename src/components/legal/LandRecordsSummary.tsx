@@ -73,7 +73,7 @@ ${body}
 export function LandRecordsSummaryView({ enquiryId }: { enquiryId: number }) {
   const { data: s, error, isLoading } = useQuery({ queryKey: ["legal-enq-summary", enquiryId], queryFn: () => getSearchSummary(enquiryId) });
   if (isLoading) return <p className="p-4 text-sm text-muted-foreground">Building the summary…</p>;
-  if (error || !s) return <p className="p-4 text-sm text-destructive">{(error as Error)?.message ?? "Could not load"}</p>;
+  if (error || !s) return <p className="p-4 text-sm text-destructive">{(error as Error)?.message ?? "Couldn't load"}</p>;
   const f = s.figures;
   const tiles: [string, number, string?][] = [
     ["Sources", f.totalSources], ["Completed", f.completed, "text-emerald-700"], ["Pending", f.pending], ["Overdue", f.overdue, f.overdue ? "text-destructive" : ""],

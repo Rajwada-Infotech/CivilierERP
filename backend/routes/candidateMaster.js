@@ -87,7 +87,7 @@ router.post("/", pageRightByMethod("candidate-master"), async (req, res) => {
         // collision on CandidateCode — loop and try the next serial
       }
     }
-    if (newCode === null) return res.status(500).json({ error: "Could not allocate a Candidate ID, please retry" });
+    if (newCode === null) return res.status(500).json({ error: "Couldn't allocate a Candidate ID, please retry" });
     await bumpCacheVersion("candidate-master");
     res.json({ message: "Candidate added successfully", CandidateCode: newCode });
   } catch (err) {

@@ -168,7 +168,7 @@ export function useQuotation() {
       );
       toast.success(`Pulled ${prefill.items.length} item(s) from ${prefill.DocNo}`);
     } catch (err: any) {
-      toast.error(err.message || "Failed to load items from that Material Request");
+      toast.error(err.message || "Couldn't load the items from that Material Request.");
     }
   };
 
@@ -177,7 +177,7 @@ export function useQuotation() {
   const addSupplier = () => {
     if (!addSupplierId) return;
     if (supplierIds.includes(addSupplierId)) {
-      toast.error("Supplier already tagged");
+      toast.warning("This supplier is already on the quotation.");
       return;
     }
     setSupplierIds((p) => [...p, addSupplierId]);
@@ -212,7 +212,7 @@ export function useQuotation() {
       invalidate();
       goToList();
     },
-    onError: (err: any) => toast.error(err.message || "Failed to create quotation"),
+    onError: (err: any) => toast.error(err.message || "Couldn't create the quotation."),
   });
 
   const updateMutation = useMutation({
@@ -222,7 +222,7 @@ export function useQuotation() {
       invalidate();
       goToList();
     },
-    onError: (err: any) => toast.error(err.message || "Failed to update quotation"),
+    onError: (err: any) => toast.error(err.message || "Couldn't update the quotation."),
   });
 
   const deleteMutation = useMutation({
@@ -231,7 +231,7 @@ export function useQuotation() {
       toast.success("Quotation deleted");
       invalidate();
     },
-    onError: (err: any) => toast.error(err.message || "Failed to delete quotation"),
+    onError: (err: any) => toast.error(err.message || "Couldn't delete the quotation."),
   });
 
   // Payment Terms master (Finance Setup) — one is picked per tagged supplier; the PO raised for them starts with it.
@@ -240,7 +240,7 @@ export function useQuotation() {
     queryFn: async () => {
       const r = await fetchWithAuth("/api/payment-terms/options");
       const body = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(body?.error || "Could not load payment terms");
+      if (!r.ok) throw new Error(body?.error || "Couldn't load payment terms");
       return Array.isArray(body) ? body : [];
     },
   });
@@ -252,7 +252,7 @@ export function useQuotation() {
       toast.success("Payment term saved");
       if (viewingRecord) setViewingRecord(await qtApi.getQuotationById(viewingRecord.QuotationId));
     },
-    onError: (err: any) => toast.error(err.message || "Failed to save the payment term"),
+    onError: (err: any) => toast.error(err.message || "Couldn't save the payment term."),
   });
 
   const sendMutation = useMutation({
@@ -265,7 +265,7 @@ export function useQuotation() {
         setViewingRecord(full);
       }
     },
-    onError: (err: any) => toast.error(err.message || "Failed to send quotation"),
+    onError: (err: any) => toast.error(err.message || "Couldn't send the quotation."),
   });
 
   const isSaving = createMutation.isPending || updateMutation.isPending;
@@ -342,7 +342,7 @@ export function useQuotation() {
 
   const onSave = () => {
     if (!headerIsValid) {
-      toast.error("Select company, project, date and tag a Material Request with items");
+      toast.warning("Select the company, project and date, and tag a Material Request that has items.");
       return;
     }
     const payload = buildPayload();
@@ -511,7 +511,7 @@ ${printSuppliers.map(s => `<tr><td>${esc(s.SupplierName)}</td><td>${esc(s.Status
 </tbody></table>
 </body></html>`;
     const win = window.open("", "_blank");
-    if (!win) { toast.error("Pop-up blocked — allow pop-ups and try again"); return; }
+    if (!win) { toast.warning("Your browser blocked the new window. Allow pop-ups for this site and try again."); return; }
     win.document.write(html);
     win.document.close();
     win.focus();

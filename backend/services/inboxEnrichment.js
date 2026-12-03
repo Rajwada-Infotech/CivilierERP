@@ -112,33 +112,68 @@ function enrichmentSql(module, ids) {
           FROM ${spec.from} WHERE ${spec.key} IN (${list.join(",")})`;
 }
 
+const ENRICH_BATCH_SIZE = 400;
+const ENRICH_CONCURRENCY = 6;
+
+function needsEnrichment(row, spec) {
+  return (
+    (spec.company !== "NULL" && blank(row.CompanyName)) ||
+    (spec.project !== "NULL" && blank(row.ProjectName)) ||
+    (spec.party !== "NULL" && blank(row.SupplierName))
+  );
+}
+
+async function runWithConcurrency(tasks, limit) {
+  const queue = [...tasks];
+  const workers = Array.from({ length: Math.min(limit, queue.length) }, async () => {
+    while (queue.length > 0) {
+      const task = queue.shift();
+      if (task) await task();
+    }
+  });
+  await Promise.all(workers);
+}
+
 /** Fills CompanyName, ProjectName and SupplierName on the rows that lack them. Mutates and returns rows; never throws. */
 async function enrichInboxRows(pool, rows) {
   if (!rows?.length) return rows;
   const byModule = new Map();
   for (const r of rows) {
-    if (!SPECS[r.Module]) continue;
+    const spec = SPECS[r.Module];
+    if (!spec || !needsEnrichment(r, spec)) continue;
     const list = byModule.get(r.Module) ?? [];
     list.push(r);
     byModule.set(r.Module, list);
   }
+  const tasks = [];
   for (const [module, list] of byModule) {
-    try {
-      const sql = enrichmentSql(module, [...new Set(list.map((r) => parseInt(r.RecordId, 10)))]);
-      if (!sql) continue;
-      const found = new Map((await pool.request().query(sql)).recordset.map((x) => [String(x.RecordId), x]));
-      for (const r of list) {
-        const hit = found.get(String(r.RecordId));
-        if (!hit) continue;
-        if (blank(r.CompanyName) && !blank(hit.CompanyName)) r.CompanyName = hit.CompanyName;
-        if (blank(r.ProjectName) && !blank(hit.ProjectName)) r.ProjectName = hit.ProjectName;
-        if (blank(r.SupplierName) && !blank(hit.PartyName)) r.SupplierName = hit.PartyName;
+    tasks.push(async () => {
+      try {
+        const uniqueIds = [...new Set(list.map((r) => parseInt(r.RecordId, 10)).filter(isCount))];
+        if (!uniqueIds.length) return;
+        const found = new Map();
+        for (let i = 0; i < uniqueIds.length; i += ENRICH_BATCH_SIZE) {
+          const chunkSql = enrichmentSql(module, uniqueIds.slice(i, i + ENRICH_BATCH_SIZE));
+          if (!chunkSql) continue;
+          const res = await pool.request().query(chunkSql);
+          for (const x of res.recordset || []) {
+            found.set(String(x.RecordId), x);
+          }
+        }
+        for (const r of list) {
+          const hit = found.get(String(r.RecordId));
+          if (!hit) continue;
+          if (blank(r.CompanyName) && !blank(hit.CompanyName)) r.CompanyName = hit.CompanyName;
+          if (blank(r.ProjectName) && !blank(hit.ProjectName)) r.ProjectName = hit.ProjectName;
+          if (blank(r.SupplierName) && !blank(hit.PartyName)) r.SupplierName = hit.PartyName;
+        }
+      } catch (err) {
+        // One document type's lookup failing must not take the inbox down: its rows just keep what they had.
+        logger.warn({ err: err.message, module }, "approval-inbox enrichment skipped for module");
       }
-    } catch (err) {
-      // One document type's lookup failing must not take the inbox down: its rows just keep what they had.
-      logger.warn({ err: err.message, module }, "approval-inbox enrichment skipped for module");
-    }
+    });
   }
+  await runWithConcurrency(tasks, ENRICH_CONCURRENCY);
   return rows;
 }
 

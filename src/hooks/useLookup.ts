@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 export type LookupType =
   | "CO_TYPE"
@@ -18,7 +18,7 @@ export type LookupType =
 
 async function fetchLookup(type: string): Promise<string[]> {
   const res = await fetchWithAuth(`/api/lookups?type=${encodeURIComponent(type)}`);
-  if (!res.ok) throw new Error(`Failed to fetch lookup: ${type}`);
+  if (!res.ok) throw await failure(res, `Failed to fetch lookup: ${type}`);
   const json = await res.json().catch(() => ({}));
   return Array.isArray(json) ? json : (json.data ?? []);
 }

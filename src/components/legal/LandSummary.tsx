@@ -28,7 +28,7 @@ export function LandSummary({ landId }: { landId: number }) {
   const navigate = useNavigate();
   const { data, isLoading, error } = useQuery({ queryKey: ["legal-flow", landId, null], queryFn: () => getFlowLand(landId) });
   if (isLoading) return <p className="text-xs text-muted-foreground">Loading summary…</p>;
-  if (error || !data?.land) return <p className="text-xs text-destructive">{(error as Error)?.message ?? "Could not load the land"}</p>;
+  if (error || !data?.land) return <p className="text-xs text-destructive">{(error as Error)?.message ?? "Couldn't load the land"}</p>;
   const l = data.land;
   const latest = data.versions?.[data.versions.length - 1];
   const items = latest?.checklist?.items ?? [];

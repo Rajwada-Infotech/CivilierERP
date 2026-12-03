@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 export interface MaintenanceState {
   active: boolean;
@@ -31,7 +31,7 @@ export async function getMaintenanceStatus(): Promise<MaintenanceState> {
     cache: "no-store",
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });
-  if (!res.ok) throw new Error("Could not check the system status");
+  if (!res.ok) throw await failure(res, "Couldn't check the system status");
   return res.json();
 }
 
@@ -50,6 +50,6 @@ export async function setMaintenanceMode(input: {
     body: JSON.stringify(input),
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error || "Could not change maintenance mode");
+  if (!res.ok) throw new Error((body as { error?: string }).error || "Couldn't change maintenance mode");
   return body as MaintenanceState;
 }

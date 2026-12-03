@@ -27,7 +27,7 @@ const json = (body: unknown): RequestInit => ({ headers: { "Content-Type": "appl
 
 async function read<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error((body as { error?: string }).error || "Request failed"), { status: res.status, body });
+  if (!res.ok) throw Object.assign(new Error((body as { error?: string }).error || "The server didn't accept this request. Please try again."), { status: res.status, body });
   return body as T;
 }
 const call = <T>(path: string, init?: RequestInit) => fetchWithAuth(`${BASE}${path}`, { skipActivityLog: true, ...init }).then((r) => read<T>(r));

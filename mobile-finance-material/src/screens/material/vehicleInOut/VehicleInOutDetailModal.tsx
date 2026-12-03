@@ -36,7 +36,7 @@ export function VehicleInOutDetailModal({ recordId, onClose, onEdit }: { recordI
         subtitle={rec ? [fmtDate(rec.DocDate), rec.VehicleNo, rec.SupplierName].filter(Boolean).join(" · ") : undefined}
         actions={rec && onEdit ? <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(rec.VehicleInOutID)} /> : null}
         loading={isLoading || !rec}
-        error={isError ? (error as Error)?.message || "Could not load this entry." : null}
+        error={isError ? (error as Error)?.message || "Couldn't load this entry." : null}
         onRetry={() => refetch()}
       >
         {rec && (

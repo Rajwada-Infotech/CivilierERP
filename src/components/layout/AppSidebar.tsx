@@ -55,6 +55,7 @@ import { legalNavItems } from "./sidebars/LegalSidebar";
 import { SidebarNav, NavItem, SubItem } from "./sidebars/SidebarPrimitives";
 
 import { isPrivilegedRole, isSuperAdminRole } from "@/contexts/auth.utils";
+import { getSocket } from "@/lib/socket";
 // ── User sidebar ──────────────────────────────────────────────────────────────
 const userNavItems: NavItem[] = [
   { label: "My Profile", icon: User, path: "/user/profile" },
@@ -252,10 +253,28 @@ function usePolledData(url: string | null, refreshEvent: string) {
     };
     poll();
     window.addEventListener(refreshEvent, onRefresh);
+    let socket: ReturnType<typeof getSocket> | null = null;
+    try {
+      socket = getSocket();
+      socket.on(refreshEvent, onRefresh);
+      socket.on("permissions:updated", onRefresh);
+      if (refreshEvent === "approval-action") {
+        socket.on("approval-workflows:updated", onRefresh);
+      }
+    } catch {
+      /* socket unavailable */
+    }
     return () => {
       mountedRef.current = false;
       if (timerRef.current) clearTimeout(timerRef.current);
       window.removeEventListener(refreshEvent, onRefresh);
+      if (socket) {
+        socket.off(refreshEvent, onRefresh);
+        socket.off("permissions:updated", onRefresh);
+        if (refreshEvent === "approval-action") {
+          socket.off("approval-workflows:updated", onRefresh);
+        }
+      }
     };
   }, [url, refreshEvent]);
 
@@ -272,31 +291,27 @@ export const AppSidebar = () => {
   const { activeModule } = useModule();
   const { setCollapsed } = useSidebarState();
   const { badgeCount: overdueCount } = useReminders();
-  const { currentUser } = useAuth();
+  const { currentUser, canAccessPage } = useAuth();
+  const role = currentUser?.role ?? "";
+  const isAdminTier = isPrivilegedRole(role);
   useAppVersion();
-  // Module-wide Approval Inbox.
-  const pendingApprovalCount = usePolledCount("/api/approval-inbox/count", "approval-action");
+  // Module-wide Approval Inbox (only polled for users who can see the Inbox).
+  const pendingApprovalCount = usePolledCount(
+    isAdminTier || canAccessPage("approval-inbox") ? "/api/approval-inbox/count" : null,
+    "approval-action",
+  );
   // CRM entries sent back / resubmitted, per menu path (badges below).
   const crmSentBack = usePolledData(activeModule === "crm" ? "/api/crm/dashboard/sent-back" : null, "approval-action");
   // Civil Work DPR's own per-assignment approvals (dependencyActivityAssignmentApi.ts).
   const civilWorkDprApprovalCount = usePolledCount("/api/dependency-activity-assignment/approvals/pending-count", "civilworkdpr-approval-action");
 
-  const { canAccessPage } = useAuth();
-
-  const role = currentUser?.role ?? "";
-  const isAdminTier = isPrivilegedRole(role);
-  // marketing_head acts as admin within Sales + SA modules
-  const isMarketingHead = role === "marketing_head";
-  const isAdminTierForModule = (mod: string | null) =>
-    isAdminTier || (isMarketingHead && (mod === "sales-automation" || mod === "sales"));
-
   // Filter nav items by user's page rights.
   // Privileged roles always see everything.
-  // For regular users: leaf items (path only) are hidden if no view right.
+  // For regular users (including marketing_head): leaf items (path only) are hidden if no view right.
   // Group items (children) have their children filtered — the group disappears
   // entirely if all its children are hidden.
   const filterByRights = (items: NavItem[]): NavItem[] => {
-    if (isAdminTierForModule(activeModule)) return items;
+    if (isAdminTier) return items;
     return items.reduce<NavItem[]>((acc, item) => {
       if (item.children) {
         const visibleChildren = item.children.filter(

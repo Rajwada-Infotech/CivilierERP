@@ -29,7 +29,7 @@ router.get("/lands", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json({ lands: await projectGuard.filterRows(req, r.recordset) });
   } catch (err) {
     console.error("[legal-flow] lands:", err.message);
-    res.status(500).json({ error: "Could not load the lands" });
+    res.status(500).json({ error: "Couldn't load the lands" });
   }
 });
 
@@ -468,7 +468,7 @@ router.get("/land/:id", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json(out);
   } catch (err) {
     console.error("[legal-flow] land:", err.message);
-    res.status(500).json({ error: "Could not load the land" });
+    res.status(500).json({ error: "Couldn't load the land" });
   }
 });
 
@@ -491,7 +491,7 @@ router.get("/land/:id/version/:no/:kind", requirePageRight(PAGE, "view"), async 
     res.send(buf);
   } catch (err) {
     console.error("[legal-flow] version download:", err.message);
-    res.status(500).json({ error: "Could not prepare the download" });
+    res.status(500).json({ error: "Couldn't prepare the download" });
   }
 });
 
@@ -510,7 +510,7 @@ router.get("/enquiry/:id", requirePageRight(PAGE, "view"), async (req, res) => {
         snapshot: null, approxSnapshot: false, events: history, flow: [{ label: "Enquiry", state: "done", date: enquiry.EnquiryDate }, { label: "Land register", state: "pending", date: null }, { label: "Verification", state: "pending", date: null }, { label: "Approved", state: "pending", date: null }] }] });
   } catch (err) {
     console.error("[legal-flow] enquiry:", err.message);
-    res.status(500).json({ error: "Could not load the enquiry" });
+    res.status(500).json({ error: "Couldn't load the enquiry" });
   }
 });
 
@@ -799,7 +799,7 @@ router.get("/land/:id/review", requirePageRight(PAGE, "view"), async (req, res) 
     res.json({ ...out, canVerify: await canAct(req, "Verifier", PAGE), canApprove: await canAct(req, "Approver", PAGE), userId: userOf(req) });
   } catch (err) {
     console.error("[legal-flow] review:", err.message);
-    res.status(500).json({ error: "Could not load the review" });
+    res.status(500).json({ error: "Couldn't load the review" });
   }
 });
 
@@ -837,7 +837,7 @@ router.post("/land/:id/review/request", requirePageRight(PAGE, "edit"), async (r
     res.json({ message: `${st.land.LandCode}: sent for verification (version ${st.versionNo})` });
   } catch (err) {
     console.error("[legal-flow] review request:", err.message);
-    res.status(500).json({ error: "Could not send for verification" });
+    res.status(500).json({ error: "Couldn't send for verification" });
   }
 });
 
@@ -861,7 +861,7 @@ router.post("/land/:id/review/return", requirePageRight(PAGE, "view"), async (re
     res.json({ message: `${st.land.LandCode}: sent back to data entry` });
   } catch (err) {
     console.error("[legal-flow] review return:", err.message);
-    res.status(500).json({ error: "Could not send back" });
+    res.status(500).json({ error: "Couldn't send back" });
   }
 });
 
@@ -936,7 +936,7 @@ router.put("/land/:id/review/check", requirePageRight(PAGE, "view"), async (req,
     res.json({ message });
   } catch (err) {
     console.error("[legal-flow] review check:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -990,7 +990,7 @@ router.post("/land/:id/review/submit", requirePageRight(PAGE, "view"), async (re
     res.json({ message: `${st.land.LandCode}: verified — version ${no} saved${pre ? "; waiting for the Approver to send it to Deed Process" : amend ? ` (amendment ${amend.AmendmentNo} done, land locked again)` : ""}` });
   } catch (err) {
     console.error("[legal-flow] review submit:", err.message);
-    res.status(500).json({ error: "Could not verify" });
+    res.status(500).json({ error: "Couldn't verify" });
   }
 });
 
@@ -1034,7 +1034,7 @@ router.get("/land/:id/approval-context", requirePageRight(PAGE, "view"), async (
     res.json({ land, risks, finalReview: gate.blocked ? { ok: false, message: gate.message } : { ok: true }, history });
   } catch (err) {
     console.error("[legal-flow] approval context:", err.message);
-    res.status(500).json({ error: "Could not load the approval details" });
+    res.status(500).json({ error: "Couldn't load the approval details" });
   }
 });
 
@@ -1108,14 +1108,14 @@ router.post("/land/:id/review/decide", requirePageRight(PAGE, "view"), async (re
     res.json({ message: `${st.land.LandCode}: sent back to data entry` });
   } catch (err) {
     console.error("[legal-flow] review decide:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
 // GET /section-rights — which land sections this user may add to / edit / delete in (Role Rights → Legal - Land sections).
 router.get("/section-rights", requirePageRight(PAGE, "view"), async (req, res) => {
   try { res.json(await require("./sectionRights").sectionRights(req)); }
-  catch (err) { console.error("[legal-flow] section rights:", err.message); res.status(500).json({ error: "Could not load the rights" }); }
+  catch (err) { console.error("[legal-flow] section rights:", err.message); res.status(500).json({ error: "Couldn't load the rights" }); }
 });
 
 // GET /reviews?kind=verify|approve — "verify" = sent for verification by data entry; "approve" = verified, waiting for the Approver.
@@ -1140,7 +1140,7 @@ router.get("/reviews", requirePageRight(PAGE, "view"), require("./paging").pagea
     res.json({ items: r.recordset, canVerify: await canAct(req, "Verifier", PAGE), canApprove: await canAct(req, "Approver", PAGE) });
   } catch (err) {
     console.error("[legal-flow] reviews:", err.message);
-    res.status(500).json({ error: "Could not load the reviews" });
+    res.status(500).json({ error: "Couldn't load the reviews" });
   }
 });
 

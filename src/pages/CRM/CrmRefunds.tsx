@@ -72,14 +72,14 @@ async function getJson<T>(url: string, fallback: string): Promise<T> {
   return d as T;
 }
 async function fetchList(params: URLSearchParams): Promise<{ rows: any[]; total: number; statusCounts: StatusCounts }> {
-  const d = await getJson<any>(`${API}?${params}`, "Could not load the refunds.");
+  const d = await getJson<any>(`${API}?${params}`, "Couldn't load the refunds.");
   return { rows: d.rows || [], total: d.total || 0, statusCounts: d.statusCounts || {} };
 }
-const fetchExport = async (params: URLSearchParams) => { const d = await getJson<any>(`${API}?${params}`, "Could not export the refunds."); return Array.isArray(d) ? d : []; };
-const fetchRefund = (id: string) => getJson<any>(`${API}/${encodeURIComponent(id)}`, "Could not load this refund.");
+const fetchExport = async (params: URLSearchParams) => { const d = await getJson<any>(`${API}?${params}`, "Couldn't export the refunds."); return Array.isArray(d) ? d : []; };
+const fetchRefund = (id: string) => getJson<any>(`${API}/${encodeURIComponent(id)}`, "Couldn't load this refund.");
 const fetchRefundNotes = async (id: string) => { try { const d = await getJson<any>(`${API}/${encodeURIComponent(id)}/gst-notes`, ""); return Array.isArray(d) ? d : []; } catch { return []; } };
-const fetchEligibleSources = async () => { const d = await getJson<any>(`${API}/eligible-sources`, "Could not load the held credits and overpayments."); return Array.isArray(d) ? d : []; };
-const fetchPayModes = () => getJson<{ modes: string[]; transfer: string[] }>(`${API}/payment-modes`, "Could not load the payment modes.");
+const fetchEligibleSources = async () => { const d = await getJson<any>(`${API}/eligible-sources`, "Couldn't load the held credits and overpayments."); return Array.isArray(d) ? d : []; };
+const fetchPayModes = () => getJson<{ modes: string[]; transfer: string[] }>(`${API}/payment-modes`, "Couldn't load the payment modes.");
 // excludeCash=1: a refund is always paid by bank transfer or cheque, never from Cash in Hand.
 const fetchProjectBanks = async (projectId?: number | null) => {
   if (projectId == null) return [];
@@ -222,8 +222,8 @@ function NewRefundDialog({ onClose, onDone, bookingId, targetBookingId }: { onCl
   };
 
   const submit = async () => {
-    if (!picked) return void toast.error("Pick a held credit or overpayment.");
-    if (amt <= 0) return void toast.error("Enter the amount.");
+    if (!picked) return void toast.warning("Pick a held credit or overpayment.");
+    if (amt <= 0) return void toast.warning("Enter the amount.");
     if (amt > remaining + 0.005) return void toast.error(`At most ${fmt(remaining)} is available from this source.`);
     setSaving(true);
     try {
@@ -438,14 +438,14 @@ function RefundRecord({ id, canEdit, onBack, onEdit, onFinance, onSendBack, onSu
   return (
     <div className="space-y-4">
       <MoneyBand eyebrow={`Refund · ${r.RefundNo}`} title={<span className="capitalize">{asName(r.CustomerName)}</span>}
-        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-white/30 text-[0.6875rem] font-semibold text-white">{statusText(r.Status)}</span>}
+        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{statusText(r.Status)}</span>}
         sub={[r.BookingNo, r.UnitNo, r.ProjectName, r.Mobile].filter(Boolean).join(" · ")}
         actions={<>
           <button type="button" onClick={onBack} className={BAND_KEY}><ArrowLeft size={13} /> All refunds</button>
           {r.BookingId != null && <Link to={`/crm/bookings?view=${r.BookingId}`} className={BAND_KEY}><ExternalLink size={13} /> Open Booking</Link>}
           {editable && <button type="button" onClick={() => onEdit(r)} className={BAND_KEY}><PenLine size={13} /> Edit Details</button>}
-          {editable && r.FinanceNewPaymentId == null && <button type="button" onClick={() => onWithdraw(r)} className={cn(BAND_KEY, "!text-rose-300")}><XCircle size={13} /> Withdraw</button>}
-          {canEdit && r.Status === "Paid" && <button type="button" onClick={() => onPayoutReturned(r)} className={cn(BAND_KEY, "!text-rose-300")}><Undo2 size={13} /> Payout Returned</button>}
+          {editable && r.FinanceNewPaymentId == null && <button type="button" onClick={() => onWithdraw(r)} className={cn(BAND_KEY, "!text-destructive")}><XCircle size={13} /> Withdraw</button>}
+          {canEdit && r.Status === "Paid" && <button type="button" onClick={() => onPayoutReturned(r)} className={cn(BAND_KEY, "!text-destructive")}><Undo2 size={13} /> Payout Returned</button>}
           <button type="button" onClick={() => refetch()} disabled={isFetching} className={cn(BAND_KEY, "w-9 !px-0")} title="Refresh" aria-label="Refresh"><RefreshCw size={13} className={isFetching ? "animate-spin" : ""} /></button>
         </>}
         lead={fmtShort(r.NetAmount)} leadNote={Number(r.DeductionAmount) > 0 ? `net payout · ${fmtShort(r.GrossAmount)} less ${r.DeductionPercent}%` : "net payout"}
@@ -557,9 +557,9 @@ function EditDialog({ r, thenSubmit, onClose, onDone }: { r: any; thenSubmit: bo
       if (thenSubmit) {
         const s = await fetchWithAuth(`${API}/${r.Id}/submit`, { method: "PUT" });
         const x = await s.json().catch(() => ({}));
-        if (!s.ok) { toast.warning(`Saved, but not sent: ${translateError(x.error)}`); onDone(); onClose(); return; }
+        if (!s.ok) { toast.warning(`Refund saved, but not sent for approval: ${translateError(x.error)}`); onDone(); onClose(); return; }
         toast.success("Corrected and sent for approval");
-      } else toast.success("Details saved");
+      } else toast.success("Refund details saved — not yet sent for approval");
       onDone(); onClose();
     } catch (e: any) { toast.error(translateError(e.message)); }
     finally { setSaving(false); }
@@ -605,7 +605,7 @@ function rebookState(t: any): { text: string; tone: "done" | "waiting" | "stoppe
 function RebookingCredits({ search, cpb, canEdit }: { search: string; cpb: URLSearchParams; canEdit: boolean }) {
   const navigate = useNavigate();
   const qs = useMemo(() => { const p = new URLSearchParams(cpb); if (search) p.set("search", search); return p.toString(); }, [search, cpb]);
-  const { data: rows = [], refetch, isFetching } = useQuery({ queryKey: ["crm-refunds", "rebooking", qs], queryFn: () => getJson<any[]>(`${API}/rebooking-transfers?${qs}`, "Could not load the re-booking credits."), staleTime: 30_000 });
+  const { data: rows = [], refetch, isFetching } = useQuery({ queryKey: ["crm-refunds", "rebooking", qs], queryFn: () => getJson<any[]>(`${API}/rebooking-transfers?${qs}`, "Couldn't load the re-booking credits."), staleTime: 30_000 });
   const [busy, setBusy] = useState<number | null>(null);
   const act = async (t: any, path: string, done: string) => {
     setBusy(t.Id);

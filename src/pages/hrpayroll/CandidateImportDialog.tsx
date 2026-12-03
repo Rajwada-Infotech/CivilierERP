@@ -88,7 +88,7 @@ export const CandidateImportDialog: React.FC<Props> = ({ open, onClose }) => {
       setRows(table);
       setCheck(await importCandidates(table, true));
     } catch (e: any) {
-      toast.error(e.message || "Could not read the file");
+      toast.error(e.message || "Couldn't read the file");
       reset();
     } finally {
       setBusy("");

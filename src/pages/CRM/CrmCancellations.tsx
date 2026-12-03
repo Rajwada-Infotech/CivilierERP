@@ -61,7 +61,7 @@ interface CancellationList { rows: any[]; total: number; statusCounts: Record<st
 async function fetchCancellationsList(q: CrmListQuery, x: ExtraFilters): Promise<CancellationList> {
   const r = await fetchWithAuth(`${API}?${queryString(q, x)}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || `Could not load the cancellations (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load the cancellations (${r.status}).`);
   return { rows: data.rows || [], total: data.total || 0, statusCounts: data.statusCounts || {}, summary: data.summary || { paidTillDate: 0, refundsOverdue: 0 } };
 }
 async function fetchAllCancellations(q: CrmListQuery, x: ExtraFilters): Promise<any[]> {
@@ -69,13 +69,13 @@ async function fetchAllCancellations(q: CrmListQuery, x: ExtraFilters): Promise<
   p.delete("page"); p.delete("pageSize");
   const r = await fetchWithAuth(`${API}?${p}`);
   const data = await r.json().catch(() => []);
-  if (!r.ok) throw new Error((data as any)?.error || `Could not export the cancellations (${r.status}).`);
+  if (!r.ok) throw new Error((data as any)?.error || `Couldn't export the cancellations (${r.status}).`);
   return data;
 }
 async function fetchCancellation(id: number): Promise<any> {
   const r = await fetchWithAuth(`${API}/${id}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || `Could not load this cancellation (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load this cancellation (${r.status}).`);
   return data;
 }
 async function fetchBookings(): Promise<any[]> {
@@ -187,7 +187,7 @@ const CancellationRecord: React.FC<{ id: number; canEdit: boolean; onBack: () =>
   const navigate = useNavigate();
   const { data: c, isLoading, isError, error, isFetching, refetch } = useQuery({ queryKey: ["crm-cancellation", id], queryFn: () => fetchCancellation(id), staleTime: 15_000, retry: false });
   if (isLoading) return <div className={cn(GRID_CARD, "py-16 text-center text-sm text-muted-foreground")}>Loading…</div>;
-  if (isError || !c) return <div className={cn(GRID_CARD, "py-16 text-center text-sm text-destructive")}>{(error as Error)?.message || "Could not load this cancellation."}</div>;
+  if (isError || !c) return <div className={cn(GRID_CARD, "py-16 text-center text-sm text-destructive")}>{(error as Error)?.message || "Couldn't load this cancellation."}</div>;
 
   const heldBalance = c.HeldOnAccountId != null ? Math.max(0, round2(Number(c.HeldAmount || 0) - Number(c.HeldApplied || 0))) : null;
   const editable = canEdit && CORRECTABLE.includes(c.Status);
@@ -207,13 +207,13 @@ const CancellationRecord: React.FC<{ id: number; canEdit: boolean; onBack: () =>
   return (
     <div className="space-y-4">
       <MoneyBand eyebrow={`Cancellation · ${c.CancellationNo}`} title={<span className="capitalize">{asName(c.ApplicantName)}</span>}
-        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-white/30 text-[0.6875rem] font-semibold text-white">{statusText(c.Status)}</span>}
+        status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{statusText(c.Status)}</span>}
         sub={[c.BookingNo, c.ProjectName, c.UnitNo].filter(Boolean).join(" · ")}
         actions={<>
           <button type="button" onClick={onBack} className={BAND_KEY}><ArrowLeft size={13} /> All Cancellations</button>
           <button type="button" onClick={() => navigate(`/crm/bookings?view=${c.BookingId}`)} className={BAND_KEY}><Home size={13} /> Open Booking</button>
           {editable && <button type="button" onClick={() => onEdit(c)} className={BAND_KEY}><PenLine size={13} /> Edit Details</button>}
-          {editable && <button type="button" onClick={() => onWithdraw(c)} className={cn(BAND_KEY, "!text-rose-300")}><XCircle size={13} /> Withdraw</button>}
+          {editable && <button type="button" onClick={() => onWithdraw(c)} className={cn(BAND_KEY, "!text-destructive")}><XCircle size={13} /> Withdraw</button>}
           <button type="button" onClick={() => refetch()} disabled={isFetching} className={cn(BAND_KEY, "w-9 !px-0")} title="Refresh" aria-label="Refresh"><RefreshCw size={13} className={isFetching ? "animate-spin" : ""} /></button>
         </>}
         lead={fmtShort(Number(c.AmountPaidTillDate || 0))} leadNote="Paid till date"
@@ -298,9 +298,9 @@ function EditDialog({ c, thenSubmit, onClose, onDone }: { c: any; thenSubmit: bo
   const [saving, setSaving] = useState(false);
   const { policy, loading } = useBookingPolicy(String(c.BookingId));
   const save = async () => {
-    if (!reason.trim()) return void toast.error("Give the reason for the cancellation");
+    if (!reason.trim()) return void toast.warning("Give the reason for the cancellation");
     const n = pct !== "" ? parseFloat(pct) : undefined;
-    if (n != null && (!(n >= 0) || n > 100)) return void toast.error("The charge must be between 0 and 100%");
+    if (n != null && (!(n >= 0) || n > 100)) return void toast.warning("The charge must be between 0 and 100%");
     setSaving(true);
     try {
       await putJson(`${API}/${c.Id}`, { Reason: reason.trim(), ...(n != null ? { DeductionPercent: n } : {}) });
@@ -478,10 +478,10 @@ const CrmCancellations: React.FC = () => {
   };
   const closeDialog = () => { setDialogOpen(false); setForm({ BookingId: "", Reason: "", DeductionPercent: "" }); };
   const handleRequest = async () => {
-    if (!form.BookingId) { toast.error("Booking is required"); return; }
-    if (!form.Reason.trim()) { toast.error("Give the reason for the cancellation"); return; }
+    if (!form.BookingId) { toast.warning("Booking is required"); return; }
+    if (!form.Reason.trim()) { toast.warning("Give the reason for the cancellation"); return; }
     const pct = form.DeductionPercent !== "" ? parseFloat(form.DeductionPercent) : undefined;
-    if (pct != null && (!(pct >= 0) || pct > 100)) { toast.error("The charge must be between 0 and 100%"); return; }
+    if (pct != null && (!(pct >= 0) || pct > 100)) { toast.warning("The charge must be between 0 and 100%"); return; }
     setSaving(true);
     try {
       const res = await fetchWithAuth(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ BookingId: parseInt(form.BookingId), Reason: form.Reason.trim() || undefined, DeductionPercent: pct }) });

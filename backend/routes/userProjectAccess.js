@@ -51,6 +51,14 @@ async function replaceList({ table, keyCol, keyVal, ids, actor }) {
 const cleanIds = (v) => [...new Set((Array.isArray(v) ? v : []).map((x) => parseInt(x, 10)).filter(Number.isFinite))];
 const actorOf = (req) => req.user?.email || req.user?.name || "system";
 
+function emitProjectAccessUpdated(room) {
+  try {
+    require("../socket").getIo().to(room).emit("project-access:updated");
+  } catch {
+    /* socket.io not initialized (e.g. tests) — no-op */
+  }
+}
+
 // GET /role/:roleId — projects assigned to a role (empty = unrestricted).
 router.get("/role/:roleId", authMiddleware, adminOnly, async (req, res) => {
   const roleId = parseInt(req.params.roleId, 10);
@@ -77,6 +85,7 @@ router.put("/role/:roleId", authMiddleware, adminOnly, async (req, res) => {
   try {
     await replaceList({ table: "RoleProjectAccess", keyCol: "RoleId", keyVal: roleId, ids, actor: actorOf(req) });
     invalidateProjectScope(); // any member of the role may be affected
+    emitProjectAccessUpdated(`role:${roleId}`);
     res.json({ success: true, projectIds: ids });
   } catch (err) {
     console.error("[user-project-access] role PUT error:", err.message);
@@ -159,6 +168,7 @@ router.put("/:userId", authMiddleware, adminOnly, async (req, res) => {
   try {
     await replaceList({ table: "UserProjectAccess", keyCol: "UserId", keyVal: userId, ids, actor: actorOf(req) });
     invalidateProjectScope(userId);
+    emitProjectAccessUpdated(`user:${userId}`);
     res.json({ success: true, projectIds: ids });
   } catch (err) {
     console.error("[user-project-access] PUT error:", err.message);

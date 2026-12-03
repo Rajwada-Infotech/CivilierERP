@@ -285,8 +285,8 @@ const SalaryStructure: React.FC = () => {
     try {
       const res = await validateSalaryStructure(buildPayload());
       setValidationErrors(res.errors || []);
-      if (!res.errors?.length) toast.success("No validation errors found");
-      else toast.error(`${res.errors.length} validation issue(s) found`);
+      if (!res.errors?.length) toast.success("This salary structure checks out — no problems found");
+      else toast.warning(`${res.errors.length} problem${res.errors.length === 1 ? "" : "s"} in this salary structure — see the list below.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Validation failed");
     } finally {
@@ -297,7 +297,7 @@ const SalaryStructure: React.FC = () => {
   const runPreview = async () => {
     const ctcNum = Number(testCtc);
     if (!Number.isFinite(ctcNum) || ctcNum <= 0) {
-      toast.error("Enter a valid Test CTC");
+      toast.warning("Enter a test CTC amount above zero.");
       return;
     }
     setPreviewLoading(true);
@@ -308,7 +308,7 @@ const SalaryStructure: React.FC = () => {
           : { ...buildPayload(), TestCTC: ctcNum, TestCTCFrequency: testCtcFrequency };
       const res = await previewCalculate(payload);
       setPreviewResult(res);
-      if (!res.valid) toast.error("Preview failed validation -- see errors below");
+      if (!res.valid) toast.warning("The preview found problems in this salary structure — see the list below.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Preview failed");
     } finally {
@@ -322,11 +322,11 @@ const SalaryStructure: React.FC = () => {
     try {
       if (editingId !== null) {
         const res = await updateSalaryStructure(editingId, buildPayload());
-        toast.success("Salary structure updated successfully");
+        toast.success("Salary structure updated");
         if (res.warnings?.length) setValidationErrors(res.warnings);
       } else {
         const res = await addSalaryStructure(buildPayload());
-        toast.success("Salary structure saved successfully");
+        toast.success("Salary structure saved");
         if (res.warnings?.length) setValidationErrors(res.warnings);
         else setValidationErrors([]);
         if (andCalculate) {
@@ -368,7 +368,7 @@ const SalaryStructure: React.FC = () => {
       await refresh();
     } catch (err) {
       const e = err as Error & { errors?: ValidationError[] };
-      toast.error(e.message || "Failed to activate");
+      toast.error(e.message || "Couldn't activate.");
       if (e.errors?.length) {
         e.errors.forEach((er) => toast.error(er.message));
       }
@@ -381,7 +381,7 @@ const SalaryStructure: React.FC = () => {
       toast.success("Salary structure deactivated");
       await refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to deactivate");
+      toast.error(err instanceof Error ? err.message : "Couldn't deactivate.");
     }
   };
 
@@ -389,13 +389,13 @@ const SalaryStructure: React.FC = () => {
     if (copyTargetId === null || !copyCode.trim()) return;
     try {
       await copySalaryStructure(copyTargetId, copyCode.trim().toUpperCase(), copyName.trim() || undefined);
-      toast.success("Salary structure copied successfully");
+      toast.success("Salary structure copied");
       setCopyTargetId(null);
       setCopyCode("");
       setCopyName("");
       await refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to copy");
+      toast.error(err instanceof Error ? err.message : "Couldn't copy.");
     }
   };
 
@@ -407,7 +407,7 @@ const SalaryStructure: React.FC = () => {
       setVersionSource(null);
       await refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create the new version");
+      toast.error(err instanceof Error ? err.message : "Couldn't create the new version.");
     }
   };
 
@@ -461,7 +461,7 @@ const SalaryStructure: React.FC = () => {
         {isLoading ? (
           <HrSkeleton rows={2} />
         ) : error ? (
-          <HrError text="Failed to load salary structures." />
+          <HrError text="Couldn't load the salary structures." />
         ) : (
         <div className="grid grid-cols-1 xl:grid-cols-[22rem_minmax(0,1fr)] gap-5 items-start">
           {/* ═════════ Library ═════════ */}

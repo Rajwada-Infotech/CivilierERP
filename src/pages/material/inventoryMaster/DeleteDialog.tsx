@@ -20,7 +20,7 @@ export function DeleteDialog({
       qc.invalidateQueries({ queryKey: ["godowns"] });
       onClose();
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to delete godown"),
+    onError: (e: Error) => toast.error(e.message || "Couldn't delete the godown."),
   });
 
   // Reset stale error state when the dialog opens for a new godown

@@ -10,6 +10,7 @@ import { useLocation, useSearchParams } from "react-router-dom";
 import { type WorkOrderMRPrefill, type BoqMRPrefill } from "@/api/workOrderApi";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { showProblems } from "@/components/ui/sonner";
 import { ItemPicker } from "../ItemPicker";
 import { Save, Eye, Trash2, Edit3, FilePenLine } from "lucide-react";
 import { useAmendMode } from "@/components/amendment/useAmendMode";
@@ -23,6 +24,7 @@ import { ApprovalStatusChain } from "@/components/ApprovalStatusChain";
 import { useApprovalTrailsBulk } from "@/hooks/useApprovalTrailsBulk";
 import { usePageRights } from "@/hooks/usePageRights";
 import { exportToCsv, parseCsv } from "@/lib/export";
+import { fetchAllPages } from "@/lib/fetchAllPages";
 import { planImport, type PlannedRequest } from "./mrImport";
 import { getAllItemUomAlternates } from "@/api/itemUomAlternatesApi";
 import { MR_TEMPLATE_COLUMNS, CartItem, FormHeader, defaultHeader, blankCartItem, PRIORITY_COLOR, fmtDate, TAG, ACT } from "./config";
@@ -411,7 +413,7 @@ export function useMaterialRequest() {
       }, 1500);
     },
     onError: (err: any) =>
-      toast.error(err.message || "Failed to create request"),
+      toast.error(err.message || "Couldn't create the request."),
   });
 
   const updateMutation = useMutation({
@@ -430,7 +432,7 @@ export function useMaterialRequest() {
       }, 1500);
     },
     onError: (err: any) =>
-      toast.error(err.message || "Failed to update request"),
+      toast.error(err.message || "Couldn't update the request."),
   });
 
   const deleteMutation = useMutation({
@@ -440,7 +442,7 @@ export function useMaterialRequest() {
       invalidate();
     },
     onError: (err: any) =>
-      toast.error(err.message || "Failed to delete request"),
+      toast.error(err.message || "Couldn't delete the request."),
   });
 
   // Approved requests aren't edited: Amend opens the form and saving raises an amendment for approval instead.
@@ -582,8 +584,15 @@ export function useMaterialRequest() {
 
   const onSave = async () => {
     if (!canSave) {
-      if (!headerIsValid) toast.error("Fill all required header fields");
-      else toast.error("Each item needs item, UOM, and a valid quantity");
+      if (!headerIsValid)
+        showProblems([
+          !header.companyId && "Select the company.",
+          !header.projectId && "Select the project.",
+          !header.finYearId && "Select the financial year.",
+          !header.requestDate && "Pick the request date.",
+          !header.reason.trim() && "Enter the reason for this request.",
+        ].filter(Boolean) as string[], "material request");
+      else toast.warning("Every line needs an item, a unit and a quantity above zero.");
       return;
     }
     const payload = {
@@ -816,6 +825,37 @@ export function useMaterialRequest() {
   ];
 
   // ── Import/Export handlers ────────────────────────────────────────────────────
+  // Export: every request matching the current search / status / project (all pages), one row per item line.
+  // The request's own details are written on its first line only, so each request reads as one block.
+  const fetchExportRows = async (): Promise<Record<string, unknown>[]> => {
+    const mrs = await fetchAllPages(
+      (p, l) =>
+        mrApi.getMaterialRequests({
+          page: p,
+          limit: l,
+          search,
+          status: statusFilter,
+          projectId: projectFilter ? Number(projectFilter) : undefined,
+          withItems: true,
+        }),
+      { limit: 500 },
+    );
+    const rows: Record<string, unknown>[] = [];
+    for (const mr of mrs as any[]) {
+      const items: any[] = mr.Items?.length ? mr.Items : [null];
+      items.forEach((it, i) =>
+        rows.push({
+          ...(i === 0 ? mr : {}),
+          LineNo: it ? i + 1 : "",
+          ItemName: it?.ItemName ?? "(no items)",
+          Quantity: it ? Number(it.Quantity) || 0 : "",
+          UOMName: it?.UOMName ?? "",
+          ItemRemarks: it?.Remarks ?? "",
+        }),
+      );
+    }
+    return rows;
+  };
   const handleDownloadTemplate = () => {
     exportToCsv([], MR_TEMPLATE_COLUMNS, "material-request-template");
   };
@@ -828,7 +868,7 @@ export function useMaterialRequest() {
     try {
       const text = await file.text();
       const rows = parseCsv(text);
-      if (!rows.length) { toast.error("CSV is empty"); return; }
+      if (!rows.length) { toast.warning("This file has no rows. Fill in the template and import it again."); return; }
       const plan = await planImport(rows, {
         companies: companies as any[],
         projects: projects as any[],
@@ -837,10 +877,10 @@ export function useMaterialRequest() {
         uoms: uoms as any[],
         itemsFor: (projectId) => mrApi.getMRItemOptions(projectId),
       });
-      if (!plan.length) { toast.error("No rows with data in the CSV"); return; }
+      if (!plan.length) { toast.warning("This file has no rows with data. Fill in the template and import it again."); return; }
       setImportPlan({ fileName: file.name, plan });
     } catch (err: any) {
-      toast.error(err?.message || "Failed to parse CSV");
+      toast.error(err?.message || "Couldn't parse the CSV.");
     } finally {
       setImporting(false);
     }
@@ -851,6 +891,7 @@ export function useMaterialRequest() {
 
   return {
     rights,
+    fetchExportRows,
     currentUser,
     isAdmin,
     queryClient,

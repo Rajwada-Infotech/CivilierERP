@@ -44,21 +44,21 @@ export default function PostApprovalRightsScreen() {
   useEffect(() => {
     fetchPageDefinitions()
       .then(setPageDefs)
-      .catch(() => Alert.alert("Could not load", "The page list could not be loaded."))
+      .catch(() => Alert.alert("Couldn't load", "The page list could not be loaded."))
       .finally(() => setLoadingDefs(false));
   }, []);
 
   useEffect(() => {
     getUsersForRights()
       .then(setUsers)
-      .catch(() => Alert.alert("Could not load", "The users could not be loaded."))
+      .catch(() => Alert.alert("Couldn't load", "The users could not be loaded."))
       .finally(() => setLoadingUsers(false));
   }, []);
 
   useEffect(() => {
     getRolesList()
       .then(setRoles)
-      .catch(() => Alert.alert("Could not load", "The roles could not be loaded."))
+      .catch(() => Alert.alert("Couldn't load", "The roles could not be loaded."))
       .finally(() => setLoadingRoles(false));
   }, []);
 
@@ -82,7 +82,7 @@ export default function PostApprovalRightsScreen() {
     setDirty(false);
     getUserPermissions(selectedUserId)
       .then(setPermissions)
-      .catch(() => { Alert.alert("Could not load", "This person's rights could not be loaded."); setPermissions([]); })
+      .catch(() => { Alert.alert("Couldn't load", "This person's rights could not be loaded."); setPermissions([]); })
       .finally(() => setLoadingPerms(false));
   }, [subject, selectedUserId]);
 
@@ -92,7 +92,7 @@ export default function PostApprovalRightsScreen() {
     setDirty(false);
     getRolePermissions(selectedRoleId)
       .then(setPermissions)
-      .catch(() => { Alert.alert("Could not load", "This role's rights could not be loaded."); setPermissions([]); })
+      .catch(() => { Alert.alert("Couldn't load", "This role's rights could not be loaded."); setPermissions([]); })
       .finally(() => setLoadingPerms(false));
   }, [subject, selectedRoleId]);
 
@@ -130,7 +130,7 @@ export default function PostApprovalRightsScreen() {
         setDirty(false);
       }
     } catch (e: any) {
-      Alert.alert("Could not save", e.message || "Something went wrong.");
+      Alert.alert("Couldn't save", e.message || "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

@@ -523,7 +523,7 @@ export default function Brs() {
       setBounceCount(d.bounceCount ?? 0);
     } catch (err) {
       console.error("BRS fetch error", err);
-      toast.error("Failed to load BRS data");
+      toast.error("Couldn't load the BRS data.");
     } finally {
       setLoading(false);
     }
@@ -554,11 +554,11 @@ export default function Brs() {
       setTogglingId(key);
       try {
         await markUnclear(entry.SourceType, entry.SourceID);
-        toast.success("Reverted to Unclear");
+        toast.success("Marked as not yet cleared");
         await fetchData();
       } catch (err) {
         console.error("BRS unclear error", err);
-        toast.error("Failed to update status");
+        toast.error("Couldn't change the reconciliation status.");
       } finally {
         setTogglingId(null);
       }
@@ -572,12 +572,12 @@ export default function Brs() {
     setClearSaving(true);
     try {
       await markClear(clearEntry.SourceType, clearEntry.SourceID, bankClearingDate);
-      toast.success("Marked as Clear ✓");
+      toast.success("Marked as cleared in the bank");
       setClearEntry(null);
       await fetchData();
     } catch (err) {
       console.error("BRS clear error", err);
-      toast.error((err as any)?.response?.data?.error || "Failed to update status");
+      toast.error((err as any)?.response?.data?.error || "Couldn't change the reconciliation status.");
     } finally {
       setClearSaving(false);
     }
@@ -594,7 +594,7 @@ export default function Brs() {
       await fetchData();
     } catch (err) {
       console.error("BRS bounce error", err);
-      toast.error((err as any)?.response?.data?.error || "Failed to record bounce");
+      toast.error((err as any)?.response?.data?.error || "Couldn't record the bounce.");
     } finally {
       setBounceSaving(false);
     }

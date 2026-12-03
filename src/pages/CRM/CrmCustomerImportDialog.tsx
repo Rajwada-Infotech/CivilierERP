@@ -7,7 +7,7 @@ import {
   ArrowRight, ArrowLeft, ChevronDown, Sparkles, Pencil, FileText,
   Globe, UserCheck, Layers, Eye, GitCompare, ExternalLink
 } from "lucide-react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { buildWorkbook, downloadBlob, readWorkbook, type XlsxCell, type XlsxSheet } from "@/lib/xlsxBook";
 import { parseDelimitedAuto } from "@/lib/sheetFile";
 import { isValidPhone, PHONE_HINT } from "@/lib/phone";
@@ -621,7 +621,7 @@ export function CrmCustomerImportDialog({
         throw new Error("Supported formats: .xlsx, .csv, .tsv, .txt");
       }
     } catch (e: any) {
-      toast.error(e.message || "Could not parse file.");
+      toast.error(e.message || "Couldn't parse file.");
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
@@ -629,7 +629,7 @@ export function CrmCustomerImportDialog({
 
   const setupSheetData = (rows: string[][]) => {
     if (!rows || !rows.length) {
-      toast.error("Selected sheet contains no rows.");
+      toast.warning("Selected sheet contains no rows.");
       return;
     }
     setRawRows(rows);
@@ -674,7 +674,7 @@ export function CrmCustomerImportDialog({
       }
 
       const res = await fetch(fetchUrl);
-      if (!res.ok) throw new Error(`HTTP Error ${res.status}: Could not fetch remote file`);
+      if (!res.ok) throw await failure(res, `HTTP Error ${res.status}: Could not fetch remote file`);
       const text = await res.text();
       const parsed = parseDelimitedAuto(text);
       if (!parsed.rows.length) throw new Error("Remote URL returned empty data.");
@@ -684,7 +684,7 @@ export function CrmCustomerImportDialog({
       setSourceTag(`Remote URL: ${new URL(fetchUrl).hostname}`);
       toast.success(`Fetched ${parsed.rows.length} rows from remote link.`);
     } catch (e: any) {
-      toast.error(e.message || "Could not fetch remote spreadsheet.");
+      toast.error(e.message || "Couldn't fetch remote spreadsheet.");
     } finally {
       setFetchingRemote(false);
     }
@@ -696,7 +696,7 @@ export function CrmCustomerImportDialog({
     setFetchingLeads(true);
     try {
       const res = await fetchWithAuth(`${SA_LEADS_API}?status=Converted`);
-      if (!res.ok) throw new Error("Could not fetch converted leads.");
+      if (!res.ok) throw await failure(res, "Couldn't fetch converted leads.");
       const leads: any[] = await res.json();
       if (!leads.length) {
         toast.info("No converted leads found in Sales Automation pool.");
@@ -727,7 +727,7 @@ export function CrmCustomerImportDialog({
       setSourceTag("Converted Leads Pool Migration");
       toast.success(`Loaded ${leads.length} converted leads into the import staging grid.`);
     } catch (e: any) {
-      toast.error(e.message || "Could not load leads pool.");
+      toast.error(e.message || "Couldn't load leads pool.");
     } finally {
       setFetchingLeads(false);
     }
@@ -806,13 +806,13 @@ export function CrmCustomerImportDialog({
 
   const runPreview = async () => {
     if (!isNameMapped) {
-      toast.error("Customer Name (or First Name) is mandatory and must be mapped.");
+      toast.warning("Customer Name (or First Name) is mandatory and must be mapped.");
       return;
     }
 
     const payloadRows = convertMappedToImportRows();
     if (!payloadRows.length) {
-      toast.error("No valid customer data rows found.");
+      toast.warning("No valid customer data rows found.");
       return;
     }
 
@@ -830,7 +830,7 @@ export function CrmCustomerImportDialog({
       setExcludedRowNos(new Set());
       setStep(3);
     } catch (e: any) {
-      toast.error(e.message || "Could not inspect records.");
+      toast.error(e.message || "Couldn't inspect records.");
     } finally {
       setChecking(false);
     }
@@ -869,7 +869,7 @@ export function CrmCustomerImportDialog({
       );
       onImported();
     } catch (e: any) {
-      toast.error(e.message || "Could not execute customer import.");
+      toast.error(e.message || "Couldn't execute customer import.");
     } finally {
       setApplying(false);
     }

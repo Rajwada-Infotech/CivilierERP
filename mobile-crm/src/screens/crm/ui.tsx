@@ -222,7 +222,7 @@ export function ErrorText({ error }: { error: unknown }) {
   const b = useBrand();
   return (
     <View style={{ borderRadius: 16, backgroundColor: b.dangerSoft, padding: 14 }}>
-      <Text style={{ color: b.danger, fontFamily: fonts.body.medium, fontSize: 13.5 }}>{error instanceof Error ? error.message : String(error || "Could not load")}</Text>
+      <Text style={{ color: b.danger, fontFamily: fonts.body.medium, fontSize: 13.5 }}>{error instanceof Error ? error.message : String(error || "Couldn't load")}</Text>
     </View>
   );
 }

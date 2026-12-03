@@ -1012,7 +1012,7 @@ export default function BookingDetailScreen() {
                 try {
                   await crmSend(`/api/crm/payments/waivers/${reversing.Id}/reverse`, "PUT", { Reason: reverseText.trim() });
                   toast.success("Reversal sent for approval"); setReversing(null); void payQ.refetch();
-                } catch (e) { toast.error((e as Error).message || "Could not send the reversal"); }
+                } catch (e) { toast.error((e as Error).message || "Couldn't send the reversal"); }
                 finally { setReverseBusy(false); }
               }} />
             </View>

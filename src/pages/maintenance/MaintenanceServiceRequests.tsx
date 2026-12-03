@@ -113,7 +113,7 @@ export default function MaintenanceServiceRequests() {
         {isLoading ? (
           <div className="skel" style={{ height: 240 }} />
         ) : error ? (
-          <HrError text="Failed to load tickets." />
+          <HrError text="Couldn't load the tickets." />
         ) : rows.length === 0 ? (
           <div className="bg-card" style={{ border: HR_RULE }}>
             <HrEmpty icon={Ticket} title="No service requests" text="No service requests found for handed-over residents." />

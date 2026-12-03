@@ -61,7 +61,7 @@ export default function LegalDashboard() {
       setLandToDelete(null);
     },
     onError: (err: Error) => {
-      toast.error(err.message || "Could not delete land");
+      toast.error(err.message || "Couldn't delete land");
     },
   });
 

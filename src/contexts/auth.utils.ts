@@ -46,15 +46,15 @@ export const PAGE_DEFINITIONS: PageDefinition[] = [
   { key: "item-group",           label: "Item Groups",       path: "/masters/item-groups",     group: "Masters", availableActions: ["view","create","edit","delete"] },
   { key: "hsn-master",           label: "HSN",               path: "/masters/hsn",             group: "Masters", availableActions: ["view","create","edit","delete","print","export"] },
   { key: "menu-rights",          label: "Menu Rights",       path: "/admin/rights/menu",       group: "Admin",   availableActions: ["view","create","edit","delete"] },
-  { key: "widget-rights",        label: "Widget Rights",     path: "/admin/rights/widgets",    group: "Admin",   availableActions: ["view","create","edit","delete"] },
+  { key: "widgets-rights",       label: "Widget Rights",     path: "/admin/rights/widgets",    group: "Admin",   availableActions: ["view","create","edit","delete"] },
   { key: "fin-year-rights",      label: "Fin Year Rights",   path: "/admin/rights/fin-year",   group: "Admin",   availableActions: ["view","create","edit","delete"] },
   { key: "approval-setup",       label: "Approval Setup",    path: "/admin/approval/setup",    group: "Admin",   availableActions: ["view","create","edit","delete"] },
   {
-    key: "admin_post_approval_rights",
+    key: "post-approval-rights",
     label: "Post Approval",
     path: "/admin/approval/post-rights",
     group: "Admin",
-    availableActions: ["view", "create", "edit", "delete", "approve", "reject"],
+    availableActions: ["view", "create", "edit", "delete", "post-approval"],
   },
 ];
 
@@ -76,9 +76,9 @@ export const getInitials = (name: string) =>
     .slice(0, 2);
 
 export const ADMIN_ONLY_PAGES: PageKey[] = [
-  "menu-rights", "widget-rights", "fin-year-rights",
+  "menu-rights", "widget-rights", "widgets-rights", "fin-year-rights",
   "approval-setup", "post-approval-rights", "project-access", "page-definitions",
-  "users", "role-master",
+  "users", "role-master", "roles",
   "dba-control-panel", "dba-ads", "dba-reminders",
   "dba-payment-logs", "dba-dashboard", "dba-profile",
   "dba-gl-posting-failures",
@@ -93,21 +93,35 @@ export const createPermissionCheckers = (currentUser: AppUser | null) => {
     if (!currentUser) return false;
     if (PAGE_GROUPS[page]) return PAGE_GROUPS[page].some(canAccessPage);
     if (isPrivilegedRole(currentUser.role)) return true;
-    // Still in code (open decision): Marketing Head reaches the Role-wise tab of Menu Rights (MenuRights.tsx limits it).
-    if (page === "menu-rights" && currentUser.role === "marketing_head") return true;
-    if (ADMIN_ONLY_PAGES.includes(page)) return false;
+    const target = String(page).toLowerCase();
+    // Marketing Head reaches Menu Rights (Role-wise tab) only when granted in
+    // Menu Rights (RoleRights / UserPageRightsJson) instead of unconditionally.
+    if (target === "menu-rights" && currentUser.role === "marketing_head") {
+      return currentUser.pagePermissions.some(
+        (p) => String(p.page).toLowerCase() === "menu-rights" && p.actions.includes("view"),
+      );
+    }
+    if (ADMIN_ONLY_PAGES.some((k) => String(k).toLowerCase() === target)) return false;
     return currentUser.pagePermissions.some(
-      (p) => p.page === page && p.actions.includes("view"),
+      (p) => String(p.page).toLowerCase() === target && p.actions.includes("view"),
     );
   };
 
   const canDoAction = (page: PageKey, action: PageAction): boolean => {
     if (!currentUser) return false;
     if (isPrivilegedRole(currentUser.role)) return true;
-    if (page === "menu-rights" && currentUser.role === "marketing_head") return action === "view" || action === "edit";
-    if (ADMIN_ONLY_PAGES.includes(page)) return false;
+    const target = String(page).toLowerCase();
+    if (target === "menu-rights" && currentUser.role === "marketing_head") {
+      return (
+        (action === "view" || action === "edit") &&
+        currentUser.pagePermissions.some(
+          (p) => String(p.page).toLowerCase() === "menu-rights" && p.actions.includes(action),
+        )
+      );
+    }
+    if (ADMIN_ONLY_PAGES.some((k) => String(k).toLowerCase() === target)) return false;
     return currentUser.pagePermissions.some(
-      (p) => p.page === page && p.actions.includes(action),
+      (p) => String(p.page).toLowerCase() === target && p.actions.includes(action),
     );
   };
 

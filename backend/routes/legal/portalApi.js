@@ -92,10 +92,10 @@ function pinnedRequest(u, { method, headers, body }, addr) {
         if (size > MAX_BYTES) { truncated = true; res.destroy(); done({ status: res.statusCode, buf: Buffer.concat(chunks), truncated }); }
       });
       res.on("end", () => done({ status: res.statusCode, buf: Buffer.concat(chunks), truncated }));
-      res.on("error", (e) => done({ error: `Could not read the site's answer (${e.message})` }));
+      res.on("error", (e) => done({ error: `Couldn't read the site's answer (${e.message})` }));
     });
     const timer = setTimeout(() => { req.destroy(); done({ error: "The site did not answer within 15 seconds" }); }, 15000);
-    req.on("error", (e) => done({ error: `Could not reach the site (${e.message})` }));
+    req.on("error", (e) => done({ error: `Couldn't reach the site (${e.message})` }));
     if (body) req.write(body);
     req.end();
   });
@@ -149,7 +149,7 @@ router.get("/", requirePageRight(ADMIN_PAGE, "view"), async (req, res) => {
     res.json({ ready, placeholders: PLACEHOLDERS, links: r.recordset });
   } catch (err) {
     console.error("[portal-api] list:", err.message);
-    res.status(500).json({ error: "Could not load the site links" });
+    res.status(500).json({ error: "Couldn't load the site links" });
   }
 });
 
@@ -193,7 +193,7 @@ router.put("/:linkId", requirePageRight(ADMIN_PAGE, "edit"), async (req, res) =>
     res.json({ message: "API settings saved" });
   } catch (err) {
     console.error("[portal-api] save:", err.message);
-    res.status(500).json({ error: "Could not save the API settings" });
+    res.status(500).json({ error: "Couldn't save the API settings" });
   }
 });
 
@@ -226,7 +226,7 @@ router.get("/enabled", requireAnyPageRight(LEGAL_PAGES, "view"), async (req, res
     res.json(r.recordset);
   } catch (err) {
     console.error("[portal-api] enabled:", err.message);
-    res.status(500).json({ error: "Could not load the connected sites" });
+    res.status(500).json({ error: "Couldn't load the connected sites" });
   }
 });
 
@@ -243,7 +243,7 @@ router.post("/:linkId/fetch", requireAnyPageRight(LEGAL_PAGES, "view"), async (r
     res.json({ site: cfg.LinkLabel, ...out });
   } catch (err) {
     console.error("[portal-api] fetch:", err.message);
-    res.status(500).json({ error: "Could not fetch from the site" });
+    res.status(500).json({ error: "Couldn't fetch from the site" });
   }
 });
 

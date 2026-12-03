@@ -147,7 +147,7 @@ router.post("/bulk-search", requirePageRight("cheque-cancellation", "view"), asy
   const numbers = Array.isArray(req.body.chequeNumbers)
     ? [...new Set(req.body.chequeNumbers.map((n) => String(n).trim()).filter(Boolean))]
     : [];
-  if (!numbers.length) return res.status(400).json({ error: "chequeNumbers[] is required" });
+  if (!numbers.length) return res.status(400).json({ error: "Enter at least one cheque number." });
 
   try {
     const pool = getPool();
@@ -472,7 +472,7 @@ router.post("/", requirePageRight("cheque-cancellation", "create"), async (req, 
 
   const { paymentId, chequeLotId, chequeNo, reason } = req.body;
   if (!paymentId && !(chequeLotId && chequeNo)) {
-    return res.status(400).json({ error: "paymentId, or chequeLotId and chequeNo, is required" });
+    return res.status(400).json({ error: "Choose the payment, or the cheque book and cheque number." });
   }
 
   try {
@@ -504,7 +504,7 @@ router.post("/bulk", requirePageRight("cheque-cancellation", "create"), async (r
 
   const items = Array.isArray(req.body.items) ? req.body.items : [];
   const reason = req.body.reason || null;
-  if (!items.length) return res.status(400).json({ error: "items[] is required" });
+  if (!items.length) return res.status(400).json({ error: "Add at least one line." });
 
   try {
     const pool = getPool();

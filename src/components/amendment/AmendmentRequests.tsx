@@ -58,7 +58,7 @@ export function AmendmentRequests({ module }: { module: string }) {
       await qc.invalidateQueries({ queryKey: ["doc-amendments"] });
       await qc.invalidateQueries({ queryKey: ["doc-amendment", id] });
     } catch (e: any) {
-      toast.error(e?.message || "Could not apply it.");
+      toast.error(e?.message || "Couldn't apply it.");
     } finally {
       setRetrying(null);
     }

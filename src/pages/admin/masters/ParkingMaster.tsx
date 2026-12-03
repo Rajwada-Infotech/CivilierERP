@@ -12,7 +12,7 @@ import {
   type FieldDef,
 } from "@/components/MasterPage";
 import type { ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const API = "/api/parking-master";
 const RULE = "1px solid hsl(var(--foreground))";
@@ -25,7 +25,7 @@ const DROPDOWN_API = "/api/business/dropdown";
 async function fetchParkingRates(): Promise<any[]> {
   const res = await fetchWithAuth(API);
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(body?.error || "Failed to load parking rates");
+  if (!res.ok) throw new Error(body?.error || "Couldn't load parking rates.");
   return Array.isArray(body) ? body : [];
 }
 
@@ -150,7 +150,7 @@ const ParkingMaster: React.FC = () => {
     queryKey: ["parking-master-blocks"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/unit-master/blocks");
-      if (!res.ok) throw new Error("Failed to fetch blocks");
+      if (!res.ok) throw await failure(res, "Couldn't load the blocks.");
       return res.json().catch(() => ({}));
     },
     staleTime: 5 * 60 * 1000,
@@ -166,7 +166,7 @@ const ParkingMaster: React.FC = () => {
     queryKey: ["business-dropdown"],
     queryFn: async () => {
       const res = await fetchWithAuth(DROPDOWN_API);
-      if (!res.ok) throw new Error("Failed to fetch company/project dropdown");
+      if (!res.ok) throw await failure(res, "Couldn't load the company/project dropdown.");
       return res.json().catch(() => ({ companies: [], projects: [] }));
     },
     staleTime: 5 * 60 * 1000,
@@ -227,8 +227,8 @@ const ParkingMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to add parking rate");
-      toast.success("Parking rate added!");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't add parking rate.");
+      toast.success("Parking rate added");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, {
@@ -236,13 +236,13 @@ const ParkingMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to update parking rate");
-      toast.success("Parking rate updated!");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't update parking rate.");
+      toast.success("Parking rate updated");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Failed to delete parking rate");
-      toast.success("Parking rate deleted!");
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't delete parking rate.");
+      toast.success("Parking rate deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["parking-master"] });
   };
@@ -280,7 +280,7 @@ const ParkingMaster: React.FC = () => {
           <p className="text-sm text-muted-foreground">Loading parking rates…</p>
         ) : error ? (
           <div className="px-4 py-2.5 text-xs text-destructive bg-card" style={{ border: "1px solid hsl(var(--destructive))" }}>
-            {(error as Error)?.message || "Failed to load parking rates."}
+            {(error as Error)?.message || "Couldn't load parking rates."}
           </div>
         ) : (
           <MasterPage

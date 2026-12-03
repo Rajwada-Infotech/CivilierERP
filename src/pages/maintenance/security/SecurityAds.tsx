@@ -149,8 +149,8 @@ function UploadDialog({ initialKind, onClose, onSaved }: { initialKind: AdKind; 
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
-    if (!file) return toast.error("Choose a video file.");
-    if (!["video/mp4", "video/quicktime"].includes(file.type)) return toast.error("Upload an MP4 or MOV video.");
+    if (!file) return toast.warning("Choose a video file.");
+    if (!["video/mp4", "video/quicktime"].includes(file.type)) return toast.warning("Upload an MP4 or MOV video.");
     if (file.size > 200 * 1024 * 1024) return toast.error("The video is larger than 200 MB.");
     setSaving(true);
     try {

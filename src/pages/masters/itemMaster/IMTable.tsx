@@ -1,26 +1,93 @@
-import { Search, Trash2, Check, Loader2 } from "lucide-react";
+import { Search, Trash2, Check, Loader2, X } from "lucide-react";
 import { DataTable } from "@/components/ui/DataTable";
+import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import type { ItemMasterState } from "./useItemMaster";
 
 // The item list.
 export function IMTable({ m }: { m: ItemMasterState }) {
-  const { rights, data, search, deleteConfirmId, selectedIds, setSelectedIds, confirmingBulkDelete, setConfirmingBulkDelete, bulkDeleting, handleSearchChange, handleBulkDelete, filtered, ITEM_COLUMNS } = m;
+  const {
+    rights,
+    data,
+    search,
+    filterSupplierId,
+    filterGroupId,
+    itemGroups,
+    supplierOptions,
+    deleteConfirmId,
+    selectedIds,
+    setSelectedIds,
+    confirmingBulkDelete,
+    setConfirmingBulkDelete,
+    bulkDeleting,
+    handleSearchChange,
+    handleFilterSupplierChange,
+    handleFilterGroupChange,
+    clearFilters,
+    handleBulkDelete,
+    filtered,
+    ITEM_COLUMNS,
+  } = m;
+  const hasActiveFilters = Boolean(search || filterSupplierId || filterGroupId);
   return (
     <>
       {/* ── Table ── */}
       <div className="border border-foreground bg-card p-4">
-        <div className="relative mb-4">
-          <Search
-            size={14}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-          />
-          <input
-            type="text"
-            placeholder="Search items..."
-            value={search}
-            onChange={(e) => handleSearchChange(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 text-sm font-body bg-card border border-foreground/30 text-foreground focus:outline-none"
-          />
+        <div className="flex flex-wrap items-center gap-2.5 mb-4">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search
+              size={14}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            />
+            <input
+              type="text"
+              placeholder="Search items, codes, or suppliers..."
+              value={search}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              className="w-full h-9 pl-9 pr-3 text-sm font-body bg-card border border-foreground/30 text-foreground focus:outline-none focus:border-foreground"
+            />
+          </div>
+          <div className="w-full sm:w-52">
+            <SearchableNativeSelect
+              value={filterGroupId}
+              onChange={(e) => handleFilterGroupChange(e.target.value)}
+              className="w-full h-9 px-2.5 text-xs font-body bg-card border border-foreground/30 text-foreground focus:outline-none focus:border-foreground"
+            >
+              <option value="">All Item Groups</option>
+              {itemGroups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.description}
+                </option>
+              ))}
+            </SearchableNativeSelect>
+          </div>
+          <div className="w-full sm:w-56">
+            <SearchableNativeSelect
+              value={filterSupplierId}
+              onChange={(e) => handleFilterSupplierChange(e.target.value)}
+              className="w-full h-9 px-2.5 text-xs font-body bg-card border border-foreground/30 text-foreground focus:outline-none focus:border-foreground"
+            >
+              <option value="">All Suppliers</option>
+              {supplierOptions.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </SearchableNativeSelect>
+          </div>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="h-9 px-3 text-xs font-heading uppercase tracking-wider border border-foreground/30 text-muted-foreground hover:text-foreground hover:border-foreground flex items-center gap-1 transition-colors"
+            >
+              <X size={12} /> Clear
+            </button>
+          )}
+          <span className="text-[0.6875rem] font-heading tabular-nums text-muted-foreground ml-auto">
+            {hasActiveFilters
+              ? `${filtered.length} of ${data.length} items`
+              : `${data.length} items`}
+          </span>
         </div>
 
         {/* Bulk actions — only appears once something's checked */}

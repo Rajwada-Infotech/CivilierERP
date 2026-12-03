@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { SHEET_CSS, Detail, Dimension, Skel, SheetMark } from "@/components/sheet/Sheet";
@@ -143,7 +143,7 @@ export default function AdminDashboard() {
     queryKey: ["adminDashboard"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/admin-dashboard");
-      if (!res.ok) throw new Error("Failed to fetch dashboard");
+      if (!res.ok) throw await failure(res, "Couldn't load the dashboard.");
       return res.json().catch(() => ({}));
     },
     staleTime: 60_000,
@@ -156,7 +156,7 @@ export default function AdminDashboard() {
       queryKey: ["adminActivity"],
       queryFn: async () => {
         const res = await fetchWithAuth("/api/user-activity?limit=6&page=1");
-        if (!res.ok) throw new Error("Failed to fetch activity log");
+        if (!res.ok) throw await failure(res, "Couldn't load the activity log.");
         return res.json().catch(() => ({}));
       },
       staleTime: 60_000,

@@ -10,7 +10,7 @@ import { usePageRights } from "@/hooks/usePageRights";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { DateInput } from "@/components/ui/date-input";
-import { GridDialog, GridFormField, GridFormSection, GRID_BTN, GRID_BTN_BRAND, GRID_INPUT } from "@/components/crm/CrmDataTable";
+import { GridDialog, GridFormField, GridFormSection, GRID_BTN, GRID_BTN_BRAND, GRID_CARD, GRID_INPUT } from "@/components/crm/CrmDataTable";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { translateError } from "@/lib/translateError";
 import { cn } from "@/lib/utils";
@@ -47,13 +47,13 @@ const STATUS_LABEL: Record<string, string> = { Sent: "Sent", NotSent: "Not sent"
 const getJson = async (url: string) => {
   const r = await fetchWithAuth(url);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || `Could not load (${r.status}).`);
+  if (!r.ok) throw new Error(d?.error || `Couldn't load (${r.status}).`);
   return d;
 };
 const send = async (url: string, method: string, body?: unknown) => {
   const r = await fetchWithAuth(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `Request failed (${r.status})`);
+  if (!r.ok) throw new Error(d.error || `The server couldn't complete this (code ${r.status}). Please try again.`);
   return d;
 };
 const fmtDay = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
@@ -495,7 +495,7 @@ const CrmReminderSetup: React.FC = () => {
   const resend = async (id: number) => {
     try {
       const d = await send(`${API}/log/${id}/resend`, "POST");
-      if (d.status === "Sent") toast.success("Sent"); else toast.error(d.detail || "Still not sent");
+      if (d.status === "Sent") toast.success("Reminder sent again"); else toast.error(d.detail || "The reminder still couldn't be sent.");
       refreshAll();
     } catch (e: any) { toast.error(translateError(e.message)); }
   };
@@ -762,20 +762,20 @@ export const BookingReminders: React.FC<{ bookingId: number; canEdit: boolean }>
     finally { setBusy(false); }
   };
   return (
-    <section className="bg-card px-4 py-3 text-xs" style={{ border: RULE }}>
+    <section className={cn(GRID_CARD, "rounded-xl px-5 py-3.5 text-xs")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-sm font-semibold"><BellRing size={14} /> Reminders</p>
+        <p className="flex items-center gap-2 text-sm font-semibold text-foreground"><BellRing size={14} className="text-primary" /> Payment reminders</p>
         {canEdit && <div className="flex gap-1.5">
-          <button type="button" onClick={() => setSending(true)} className={`${KEY_LINE} h-7 px-2 text-xs`}><BellRing size={11} className="mr-1" />Send reminder</button>
+          <button type="button" onClick={() => setSending(true)} className={cn(GRID_BTN, "!h-8 !px-2.5 text-xs")}><BellRing size={12} /> Send reminder</button>
           {pause
-            ? <button type="button" onClick={doResume} disabled={busy} className={`${KEY_LINE} h-7 px-2 text-xs`}><Play size={11} className="mr-1" />Resume</button>
-            : live.length > 0 && !pausing && <button type="button" onClick={() => setPausing(true)} className={`${KEY_LINE} h-7 px-2 text-xs`}><Pause size={11} className="mr-1" />Pause</button>}
+            ? <button type="button" onClick={doResume} disabled={busy} className={cn(GRID_BTN, "!h-8 !px-2.5 text-xs")}><Play size={12} /> Resume</button>
+            : live.length > 0 && !pausing && <button type="button" onClick={() => setPausing(true)} className={cn(GRID_BTN, "!h-8 !px-2.5 text-xs")}><Pause size={12} /> Pause</button>}
         </div>}
       </div>
       {sending && <SendReminderDialog bookingId={bookingId} onClose={() => setSending(false)} />}
-      {!live.length && !pause && <p className="mt-2 text-muted-foreground">No automatic reminder is running for this booking.</p>}
-      {lastSend && <p className="mt-2 text-muted-foreground">Last reminded: <span className={cn(lastSend.Today && "font-medium text-foreground")}>{recentLine(lastSend)}{lastSend.Today ? " (today)" : ""}</span></p>}
-      {pause && <p className="mt-2 text-amber-700 dark:text-amber-400">Paused{pause.PausedUntil ? ` until ${fmtDay(pause.PausedUntil)}` : ""}: {pause.Reason}{pause.PausedByName ? ` · ${pause.PausedByName}` : ""}</p>}
+      {!live.length && !pause && <p className="mt-1.5 text-muted-foreground">No automatic reminder is currently active for this booking.</p>}
+      {lastSend && <p className="mt-1.5 text-muted-foreground">Last reminded: <span className={cn(lastSend.Today && "font-medium text-foreground")}>{recentLine(lastSend)}{lastSend.Today ? " (today)" : ""}</span></p>}
+      {pause && <p className="mt-1.5 text-amber-300 [[data-theme]_&]:text-amber-700 font-medium">Paused{pause.PausedUntil ? ` until ${fmtDay(pause.PausedUntil)}` : ""}: {pause.Reason}{pause.PausedByName ? ` · ${pause.PausedByName}` : ""}</p>}
       {live.map((x) => (
         <p key={`${x.RuleId}-${x.EntityKey}`} className="mt-2">
           <span className="font-medium">{x.RuleName}</span> · <span className={cn(NUM, "font-semibold")}>Reminder {x.ReminderNo ?? "—"}</span>
@@ -852,7 +852,7 @@ export const SendReminderDialog: React.FC<{ bookingId: number; onClose: () => vo
       const sent = out.results.filter((r: any) => r.status === "Sent").map((r: any) => CHANNEL_LABEL[r.channel] || r.channel);
       const missed = out.results.filter((r: any) => r.status !== "Sent").map((r: any) => `${CHANNEL_LABEL[r.channel] || r.channel}: ${r.detail || r.status}`);
       if (sent.length) toast.success(`Reminder sent on ${sent.join(", ")}`, missed.length ? { description: missed.join(" · ") } : undefined);
-      else toast.error("Not sent", { description: missed.join(" · ") });
+      else toast.error("The reminder wasn't sent on any channel", { description: missed.join(" · ") });
       qc.invalidateQueries({ queryKey: [PAGE_KEY] });
       if (sent.length) onClose();
     } catch (e: any) { toast.error(translateError(e.message)); }

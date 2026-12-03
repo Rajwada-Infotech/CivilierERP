@@ -104,7 +104,7 @@ router.post("/mapping", requirePageRight("sa-leads", "create"), async (req, res)
     res.json({ mapping: autoMapping(headings), source: null, remembered: false });
   } catch (e) {
     console.error("[sa-lead-import] mapping error:", e.message);
-    res.status(500).json({ error: "Could not read the saved column matches" });
+    res.status(500).json({ error: "Couldn't read the saved column matches" });
   }
 });
 

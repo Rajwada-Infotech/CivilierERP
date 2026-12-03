@@ -82,8 +82,11 @@ describe("isNamedOnLevel", () => {
     expect(isNamedOnLevel({ userIds: [5, 6] }, "director", 9)).toBe(false);
   });
 
-  it("matches by role, case-insensitively", () => {
+  it("matches by role, case-insensitively and across normalized role aliases/slugs", () => {
     expect(isNamedOnLevel({ roles: ["Director"] }, "director", null)).toBe(true);
+    expect(isNamedOnLevel({ roles: ["Marketing Head"] }, "marketing_head", null)).toBe(true);
+    expect(isNamedOnLevel({ roles: ["Accountant"] }, "accounts_head", null)).toBe(true);
+    expect(isNamedOnLevel({ roles: ["Project Manager"] }, "project manager", null)).toBe(true);
     expect(isNamedOnLevel({ roles: ["marketing_head"] }, "director", null)).toBe(false);
   });
 

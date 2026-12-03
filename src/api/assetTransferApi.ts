@@ -88,7 +88,7 @@ async function handleError(res: Response, fallback: string) {
 
 export const getTransferUsers = async (): Promise<TransferUser[]> => {
   const res = await fetchWithAuth(`${BASE}/users`);
-  if (!res.ok) await handleError(res, "Failed to fetch users");
+  if (!res.ok) await handleError(res, "Couldn't load the users.");
   return res.json();
 };
 
@@ -104,7 +104,7 @@ export const getEligibleTransferAssets = async (params: {
   if (params.companyId)  qs.set("companyId",  String(params.companyId));
   if (params.finYear)    qs.set("finYear",    params.finYear);
   const res = await fetchWithAuth(`${BASE}/eligible-assets${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch eligible assets");
+  if (!res.ok) await handleError(res, "Couldn't load the eligible assets.");
   return res.json();
 };
 
@@ -118,7 +118,7 @@ export const getTransferableAssets = async (params: {
   if (params.companyId)  qs.set("companyId",  String(params.companyId));
   if (params.finYear)    qs.set("finYear",    params.finYear);
   const res = await fetchWithAuth(`${BASE}/transferable-assets${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch transferable assets");
+  if (!res.ok) await handleError(res, "Couldn't load the transferable assets.");
   return res.json();
 };
 
@@ -142,13 +142,13 @@ export const getAssetTransfers = async (params?: {
   if (params?.fromDate)   qs.set("fromDate",   params.fromDate);
   if (params?.toDate)     qs.set("toDate",     params.toDate);
   const res = await fetchWithAuth(`${BASE}${qs.toString() ? `?${qs}` : ""}`);
-  if (!res.ok) await handleError(res, "Failed to fetch asset transfers");
+  if (!res.ok) await handleError(res, "Couldn't load the asset transfers.");
   return res.json();
 };
 
 export const getAssetTransfer = async (id: number): Promise<TransferDetail> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) await handleError(res, "Failed to fetch asset transfer");
+  if (!res.ok) await handleError(res, "Couldn't load the asset transfer.");
   return res.json();
 };
 
@@ -158,7 +158,7 @@ export const createAssetTransfer = async (data: TransferPayload): Promise<{ id: 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to create asset transfer");
+  if (!res.ok) await handleError(res, "Couldn't create the asset transfer.");
   return res.json();
 };
 
@@ -168,7 +168,7 @@ export const updateAssetTransfer = async (id: number, data: UpdateTransferPayloa
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to update asset transfer");
+  if (!res.ok) await handleError(res, "Couldn't update the asset transfer.");
   return res.json();
 };
 
@@ -181,11 +181,11 @@ export const setAssetPicture = async (assetId: number, pictureBase64: string | n
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pictureBase64 }),
   });
-  if (!res.ok) await handleError(res, "Failed to save item picture");
+  if (!res.ok) await handleError(res, "Couldn't save the item picture.");
   return res.json();
 };
 
 export const deleteAssetTransfer = async (id: number): Promise<void> => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) await handleError(res, "Failed to delete asset transfer");
+  if (!res.ok) await handleError(res, "Couldn't delete the asset transfer.");
 };

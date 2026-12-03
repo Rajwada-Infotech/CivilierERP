@@ -10,7 +10,7 @@ import {
   type RecordWithId,
   type FieldDef,
 } from "@/components/MasterPage";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const API = "/api/project-type-master";
 
@@ -83,7 +83,7 @@ const behaviour = (r: any) =>
 
 async function fetchProjectTypes(): Promise<RecordWithId[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to load project types");
+  if (!res.ok) throw await failure(res, "Couldn't load the project types.");
   const data = await res.json().catch(() => []);
   return (Array.isArray(data) ? data : []).map((r: any) => ({
     ...r,
@@ -127,7 +127,7 @@ const ProjectTypeMaster: React.FC = () => {
           body: JSON.stringify(e.record),
         });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error || "Failed to create project type");
+        if (!res.ok) throw new Error(body.error || "Couldn't create the project type.");
         toast.success("Project type created");
       } else if (e.action === "update") {
         const res = await fetchWithAuth(`${API}/${e.id}`, {
@@ -136,19 +136,19 @@ const ProjectTypeMaster: React.FC = () => {
           body: JSON.stringify(e.record),
         });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error || "Failed to update project type");
+        if (!res.ok) throw new Error(body.error || "Couldn't update the project type.");
         toast.success("Project type updated");
       } else if (e.action === "delete") {
         const res = await fetchWithAuth(`${API}/${e.id}`, { method: "DELETE" });
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error || "Failed to remove project type");
+        if (!res.ok) throw new Error(body.error || "Couldn't remove the project type.");
         toast.success("Project type removed");
       }
       // Both caches matter: this list, and the dropdown Project Master reads.
       queryClient.invalidateQueries({ queryKey: ["project-type-master"] });
       queryClient.invalidateQueries({ queryKey: ["project-master"] });
     } catch (err: any) {
-      toast.error(err.message || "Something went wrong");
+      toast.error(err.message || "Couldn't save the project type.");
     }
   };
 
@@ -179,7 +179,7 @@ const ProjectTypeMaster: React.FC = () => {
         {/* A failed load used to show an empty list, as if no types existed. */}
         {isError && (
           <div className="px-4 py-2.5 text-xs text-destructive bg-card" style={{ border: "1px solid hsl(var(--destructive))" }}>
-            {(error as Error)?.message || "Failed to load project types"}
+            {(error as Error)?.message || "Couldn't load the project types."}
           </div>
         )}
         <MasterPage

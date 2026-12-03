@@ -119,7 +119,7 @@ export default function LandReportsPage() {
               </div>
             </div>
             {error ? <p className="text-sm text-destructive">{(error as Error).message}</p> : isLoading || !data ? <p className="text-sm text-muted-foreground">Loading…</p> : !rows.length ? (
-              <p className="text-sm text-muted-foreground">Nothing to show.</p>
+              <p className="text-sm text-muted-foreground">This report has no rows for the chosen filters.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">

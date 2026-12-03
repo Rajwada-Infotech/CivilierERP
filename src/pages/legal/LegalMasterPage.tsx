@@ -609,7 +609,7 @@ export function WhatsAppName({ name, phone, userId, canSet, onSaved }: { name: u
       toast.success((await setUserWhatsApp(userId, no)).message);
       await onSaved();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save");
+      toast.error(err instanceof Error ? err.message : "Couldn't save");
     }
   };
 

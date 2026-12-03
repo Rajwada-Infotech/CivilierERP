@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { useTask, type Task } from "@/contexts/TaskContext";
 import { useAuth } from "@/contexts/AuthContext";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth} from "@/lib/fetchWithAuth";
 import {
   ArrowLeft,
   CheckCircle2,

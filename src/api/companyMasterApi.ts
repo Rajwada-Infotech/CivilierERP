@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/company-master";
 
@@ -29,7 +29,7 @@ export function formatCompanyLocation(
 
 export const getCompanyLocations = async (): Promise<CompanyLocation[]> => {
   const res = await fetchWithAuth(BASE);
-  if (!res.ok) throw new Error(`Failed to fetch companies: ${res.status}`);
+  if (!res.ok) throw await failure(res, `Failed to fetch companies: ${res.status}`);
   const data = await res.json().catch(() => ({}));
   return Array.isArray(data) ? data : [];
 };

@@ -103,7 +103,7 @@ export default function WorkTransfer() {
         setFromId(String(engineerId));
       })
       .catch((e) => {
-        if (!cancelled) toast.error(e instanceof Error ? e.message : "Could not open that activity.");
+        if (!cancelled) toast.error(e instanceof Error ? e.message : "Couldn't open that activity.");
       })
       .finally(() => {
         if (cancelled) return;

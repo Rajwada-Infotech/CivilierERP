@@ -3,7 +3,7 @@ import * as vehApi from "@/api/vehicleInOutApi";
 import React, { useState } from "react";
 import { toast } from "sonner";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { printStatusLabel } from "@/utils/printStatus";
 import { type ExportColumn } from "@/lib/export";
 import { ApprovalStatusChain, type TrailData } from "@/components/ApprovalStatusChain";
@@ -237,7 +237,7 @@ export function AttachmentThumb({
       let url = vehAttachmentBlobCache.get(attachment.url);
       if (!url) {
         const res = await fetchWithAuth(attachment.url);
-        if (!res.ok) throw new Error("fetch failed");
+        if (!res.ok) throw await failure(res, "fetch failed");
         const blob = await res.blob();
         url = URL.createObjectURL(blob);
         vehAttachmentBlobCache.set(attachment.url, url);
@@ -245,7 +245,7 @@ export function AttachmentThumb({
       }
       window.open(url, "_blank", "noopener,noreferrer");
     } catch {
-      toast.error("Failed to open attachment");
+      toast.error("Couldn't open the attachment.");
     }
   };
 

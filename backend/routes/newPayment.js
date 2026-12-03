@@ -811,7 +811,7 @@ router.post("/deduct-cheque", requirePageRight("new-payment", "edit"), async (re
     };
     const num = parseInt(chequeNo);
     if (num < lot.ChequeStartNumber || num > lot.ChequeEndNumber) {
-      return res.status(400).json({ error: "Cheque number out of lot range" });
+      return res.status(400).json({ error: "This cheque number isn't in the selected cheque book's range." });
     }
 
     // Check if already used
@@ -2574,7 +2574,7 @@ router.get("/detail/:id", async (req, res) => {
 // ── GET /chain/:expenseRef — all payment attempts for one invoice ─────────────
 router.get(/^\/chain\/(.+)$/, async (req, res) => {
   const expenseRef = decodeURIComponent(req.params[0]);
-  if (!expenseRef) return res.status(400).json({ error: "expenseRef is required" });
+  if (!expenseRef) return res.status(400).json({ error: "Choose the expense booking this is for." });
   try {
     const pool = getPool();
     const result = await pool
@@ -2687,7 +2687,7 @@ router.get(/^\/chain\/(.+)$/, async (req, res) => {
 router.get("/tds-preview", async (req, res) => {
   const expenseRef = req.query.expenseRef ? String(req.query.expenseRef).trim() : "";
   const companyId = parseInt(req.query.companyId, 10) || null;
-  if (!expenseRef) return res.status(400).json({ error: "expenseRef is required" });
+  if (!expenseRef) return res.status(400).json({ error: "Choose the expense booking this is for." });
   try {
     const pool = getPool();
     const { resolveInvoiceLinkedTds } = require("../services/tds");
@@ -2709,7 +2709,7 @@ router.get("/tds-preview", async (req, res) => {
 // ── Chain-wide Posting: all payments for an invoice ────────────────────────
 router.get(/^\/chain-posting\/(.+)$/, async (req, res) => {
   const expenseRef = decodeURIComponent(req.params[0]);
-  if (!expenseRef) return res.status(400).json({ error: "No expenseRef" });
+  if (!expenseRef) return res.status(400).json({ error: "Choose the expense booking this is for." });
   try {
     const pool = getPool();
 
@@ -2946,7 +2946,7 @@ router.post("/:id/post-bounce-charge-to-gl", async (req, res) => {
       WHERE LHeadStatus=1 AND (LHeadName LIKE '%Bank Charge%' OR LHeadName LIKE '%bank charge%')
     `);
     const bankChargesId = ledRes.recordset[0]?.LHeadId;
-    if (!bankChargesId) return res.status(422).json({ error: "Bank Charges ledger not configured." });
+    if (!bankChargesId) return res.status(422).json({ error: "The Bank Charges ledger isn't set up yet. Ask your accounts admin to set it in System Ledgers, then try again." });
 
     const bankId = pmt.PBankID ? parseInt(pmt.PBankID, 10) : null;
     if (!bankId) return res.status(422).json({ error: "No bank account on this payment." });
@@ -3254,7 +3254,7 @@ router.post("/:id/post-to-gl", async (req, res) => {
       bankId = await getCashInHandBankId(pool, parseInt(ownDims.PCompany, 10) || pmt.CompanyId || null, userEmail).catch(() => null);
     }
 
-    if (!supplierId && allocations.length === 0) return res.status(422).json({ error: "Could not resolve this payment's supplier/party account." });
+    if (!supplierId && allocations.length === 0) return res.status(422).json({ error: "This payment's supplier or party has no ledger account. Set it up in the party's master, then try again." });
     if (!bankId) {
       return res.status(422).json({
         error: isCash ? "Cash-in-Hand system ledger not configured." : "No bank account linked to this payment.",
@@ -3265,7 +3265,7 @@ router.post("/:id/post-to-gl", async (req, res) => {
       // TDS withheld on the payment is credited to TDS Payable A/c.
       const { getPaymentTdsHeadId } = require("../services/tds");
       tdsPayableId = await getPaymentTdsHeadId(pool, sql, pmt.TDSId);
-      if (!tdsPayableId) return res.status(422).json({ error: "TDS Payable system ledger not configured." });
+      if (!tdsPayableId) return res.status(422).json({ error: "The TDS Payable ledger isn't set up yet. Ask your accounts admin to set it in System Ledgers, then try again." });
     }
 
     // TDS (migration 304) — Dr Supplier/Creditor stays at the full amount;

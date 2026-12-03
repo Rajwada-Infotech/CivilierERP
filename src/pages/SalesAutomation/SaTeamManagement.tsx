@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { translateError } from "@/lib/translateError";
 import { MasterPage, type DataChangeEvent, type FieldDef, type RecordWithId } from "@/components/MasterPage";
 import type { ExportColumn } from "@/lib/export";
@@ -28,7 +28,7 @@ const API = "/api/sa/teams";
 
 const get = async (path: string) => {
   const r = await fetchWithAuth(path);
-  if (!r.ok) throw new Error("Failed to load");
+  if (!r.ok) throw await failure(r, "Couldn't load the team details.");
   return r.json();
 };
 

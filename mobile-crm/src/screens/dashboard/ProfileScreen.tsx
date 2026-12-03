@@ -51,7 +51,7 @@ function ChangePassword({ userId }: { userId: string }) {
         method: "POST", body: JSON.stringify({ current_password: cur, new_password: next }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Could not change the password.");
+      if (!res.ok) throw new Error(body.error || "Couldn't change the password.");
       toast.success("Password changed");
       setCur(""); setNext(""); setAgain(""); setOpen(false);
     } catch (e) {

@@ -23,7 +23,7 @@ export default function EmployeeView() {
     window.addEventListener("message", onMessage);
     // Tell the opener we are ready (repeated, so it works whichever side finishes loading first).
     const ping = setInterval(() => window.opener?.postMessage({ type: "ep-view-ready" }, window.location.origin), 300);
-    const giveUp = setTimeout(() => { clearInterval(ping); setMsg("Could not open the employee portal. Close this tab and try again."); }, 20_000);
+    const giveUp = setTimeout(() => { clearInterval(ping); setMsg("Couldn't open the employee portal. Close this tab and try again."); }, 20_000);
     return () => { window.removeEventListener("message", onMessage); clearInterval(ping); clearTimeout(giveUp); };
   }, []);
 

@@ -274,7 +274,7 @@ function TransferDetailDialog({
       toast.success(res.message);
       onUpdated?.();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to update remarks");
+      toast.error(err?.message || "Couldn't update the remarks.");
     } finally {
       setSavingRemarks(false);
     }
@@ -285,7 +285,7 @@ function TransferDetailDialog({
     setLoading(true);
     getFundTransfer(ftId)
       .then((d) => { if (!cancelled) setDetail(d); })
-      .catch((err: any) => { if (!cancelled) toast.error(err?.message || "Failed to load transfer"); })
+      .catch((err: any) => { if (!cancelled) toast.error(err?.message || "Couldn't load the transfer."); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [ftId]);
@@ -295,7 +295,7 @@ function TransferDetailDialog({
     setPostingLoading(true);
     getFundTransferPosting(ftId)
       .then(setPosting)
-      .catch((err: any) => toast.error(err?.message || "Failed to load posting details"))
+      .catch((err: any) => toast.error(err?.message || "Couldn't load posting details."))
       .finally(() => setPostingLoading(false));
   }, [detailTab, ftId, posting]);
 
@@ -603,7 +603,7 @@ export default function FundTransfer() {
     try {
       startEdit(await getFundTransfer(id));
     } catch (err: any) {
-      toast.error(err?.message || "Failed to load the transfer");
+      toast.error(err?.message || "Couldn't load the transfer.");
     }
   };
 
@@ -698,7 +698,7 @@ export default function FundTransfer() {
       const data = await getFundTransfers();
       setTransfers(data);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to load fund transfers");
+      toast.error(err?.message || "Couldn't load the fund transfers.");
     } finally {
       setLoading(false);
     }
@@ -865,26 +865,26 @@ export default function FundTransfer() {
   });
 
   const submit = async () => {
-    if (!sourceCompanyId) { toast.error("Select the source company."); return; }
-    if (!destCompanyId) { toast.error("Select the destination company."); return; }
-    if (!sourceBankId || !destBankId) { toast.error("Select both the source and destination bank accounts."); return; }
-    if (sourceBankId === destBankId) { toast.error("Source and destination bank accounts must differ."); return; }
+    if (!sourceCompanyId) { toast.warning("Select the source company."); return; }
+    if (!destCompanyId) { toast.warning("Select the destination company."); return; }
+    if (!sourceBankId || !destBankId) { toast.warning("Select both the source and destination bank accounts."); return; }
+    if (sourceBankId === destBankId) { toast.warning("Pick a different bank account to transfer to — money can't move into the same account."); return; }
     if (transferType === "Intra" && sourceCompanyId !== destCompanyId) {
-      toast.error("Intra-company transfer requires the same company on both sides.");
+      toast.warning("An intra-company transfer stays within one company — pick the same company on both sides.");
       return;
     }
     if (transferType === "Inter" && sourceCompanyId === destCompanyId) {
-      toast.error("Inter-company transfer requires two different companies — pick a destination company.");
+      toast.warning("An inter-company transfer needs two different companies — pick the destination company.");
       return;
     }
-    if (!mode) { toast.error("Select a payment mode."); return; }
+    if (!mode) { toast.warning("Select how the money is being transferred."); return; }
     if (isChequeMode && (!chequeLotId || !chequeNo)) {
-      toast.error("Select a cheque lot and cheque number.");
+      toast.warning("Select a cheque book and a cheque number.");
       return;
     }
-    if (isChequeMode && !chequeDate) { toast.error("Enter the cheque date."); return; }
+    if (isChequeMode && !chequeDate) { toast.warning("Enter the cheque date."); return; }
     const amt = Number(amount);
-    if (!(amt > 0)) { toast.error("Enter an amount greater than 0."); return; }
+    if (!(amt > 0)) { toast.warning("Enter an amount greater than 0."); return; }
 
     setSaving(true);
     try {

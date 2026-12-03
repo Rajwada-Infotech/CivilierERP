@@ -61,7 +61,7 @@ export function AccountGroupAuditTrailModal({ open, onClose }: Props) {
         if (!cancelled) setRows(data);
       })
       .catch((err) => {
-        if (!cancelled) toast.error(err.message || "Failed to load audit trail.");
+        if (!cancelled) toast.error(err.message || "Couldn't load the audit trail.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

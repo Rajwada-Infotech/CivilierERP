@@ -100,8 +100,8 @@ export default function TaggingFormScreen() {
 
   const submit = () => {
     if (editingId) return save.mutate();
-    if (!projectId) return toast.error("Project is required");
-    if (!godownId) return toast.error("Godown is required");
+    if (!projectId) return toast.error("Select the project.");
+    if (!godownId) return toast.error("Select the godown.");
     if (!itemId) return toast.error("Select an item");
     const n = parseInt(count, 10);
     if (!Number.isFinite(n) || n <= 0) return toast.error("Number of units must be a positive whole number");

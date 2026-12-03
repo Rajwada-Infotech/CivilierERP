@@ -1,18 +1,20 @@
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
+import { toast } from "sonner";
 /**
  * WidgetsRights.tsx
  *
- * Admin page to control which dashboard widgets each user can see.
- * Reads/writes from /api/user-widget-rights (dbo.UserWidgetRights).
+ * Admin page to control which dashboard widgets each role or user can see.
+ * Reads/writes from /api/user-widget-rights (dbo.UserWidgetRights & dbo.RoleWidgetRights).
  * Completely separate from MenuRights (page/action permissions).
  */
 
 import type React from "react";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   BarChart2, TrendingUp, PieChart, Hash, Table2,
   Calendar, Bell, MessageSquare, Map, Paperclip,
   RefreshCw, Calculator, Search, Check,
-  Puzzle, ChevronDown, Save, Users, ToggleLeft, ToggleRight,
+  Puzzle, ChevronDown, Save, RotateCcw, ToggleLeft, ToggleRight,
   AlertCircle,
 } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -47,49 +49,57 @@ interface UserEntry {
 type SaveStatus = "idle" | "saving" | "saved" | "error";
 
 // ── API helpers ───────────────────────────────────────────────────────────────
-function getAuthHeaders(): Record<string, string> {
-  const token = sessionStorage.getItem("token");
-  return token
-    ? { "Content-Type": "application/json", Authorization: `Bearer ${token}` }
-    : { "Content-Type": "application/json" };
-}
-
 async function fetchUsers(): Promise<UserEntry[]> {
-  const res = await fetch("/api/user-widget-rights/users", { headers: getAuthHeaders() });
-  if (!res.ok) throw new Error("Failed to fetch users");
-  return res.json().catch(() => ({}));
+  const res = await fetchWithAuth("/api/user-widget-rights/users");
+  if (!res.ok) throw await failure(res, "Couldn't load the users.");
+  return res.json().catch(() => []);
 }
 
-async function fetchUserWidgets(userId: number): Promise<string[]> {
-  const res = await fetch(`/api/user-widget-rights/${userId}`, { headers: getAuthHeaders() });
-  if (!res.ok) throw new Error("Failed to fetch widget rights");
+async function fetchUserWidgets(userId: number): Promise<{
+  allowedWidgets: string[];
+  hasPersonalOverride: boolean;
+  roleAllowedWidgets: string[];
+}> {
+  const res = await fetchWithAuth(`/api/user-widget-rights/${userId}`);
+  if (!res.ok) throw await failure(res, "Couldn't load the widget rights.");
   const data = await res.json().catch(() => ({}));
-  return data.allowedWidgets ?? [];
+  return {
+    allowedWidgets: Array.isArray(data.allowedWidgets) ? data.allowedWidgets : [],
+    hasPersonalOverride: !!data.hasPersonalOverride,
+    roleAllowedWidgets: Array.isArray(data.roleAllowedWidgets) ? data.roleAllowedWidgets : [],
+  };
 }
 
 async function saveUserWidgets(userId: number, allowedWidgets: string[]): Promise<void> {
-  const res = await fetch(`/api/user-widget-rights/${userId}`, {
+  const res = await fetchWithAuth(`/api/user-widget-rights/${userId}`, {
     method: "PUT",
-    headers: getAuthHeaders(),
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ allowedWidgets }),
   });
-  if (!res.ok) throw new Error("Failed to save widget rights");
+  if (!res.ok) throw await failure(res, "Couldn't save the widget rights.");
+}
+
+async function resetUserWidgets(userId: number): Promise<void> {
+  const res = await fetchWithAuth(`/api/user-widget-rights/${userId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw await failure(res, "Couldn't reset the widget rights.");
 }
 
 async function fetchRoleWidgets(roleId: number): Promise<string[]> {
-  const res = await fetch(`/api/user-widget-rights/role/${roleId}`, { headers: getAuthHeaders() });
-  if (!res.ok) throw new Error("Failed to fetch role widget rights");
+  const res = await fetchWithAuth(`/api/user-widget-rights/role/${roleId}`);
+  if (!res.ok) throw await failure(res, "Couldn't load the role widget rights.");
   const data = await res.json().catch(() => ({}));
   return data.allowedWidgets ?? [];
 }
 
 async function saveRoleWidgets(roleId: number, allowedWidgets: string[]): Promise<void> {
-  const res = await fetch(`/api/user-widget-rights/role/${roleId}`, {
+  const res = await fetchWithAuth(`/api/user-widget-rights/role/${roleId}`, {
     method: "PUT",
-    headers: getAuthHeaders(),
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ allowedWidgets }),
   });
-  if (!res.ok) throw new Error("Failed to save role widget rights");
+  if (!res.ok) throw await failure(res, "Couldn't save the role widget rights.");
 }
 
 // ── Main component ─────────────────────────────────────────────────────────────
@@ -125,12 +135,17 @@ export default function WidgetsRights() {
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [allowedWidgets, setAllowedWidgets] = useState<Set<string>>(new Set());
+  const [hasPersonalOverride, setHasPersonalOverride] = useState(false);
+  const [roleAllowedWidgets, setRoleAllowedWidgets] = useState<string[]>([]);
   const [widgetsLoading, setWidgetsLoading] = useState(false);
+  const [dirty, setDirty] = useState(false);
 
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [widgetSearch, setWidgetSearch] = useState("");
 
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
+  const userDropdownRef = useRef<HTMLDivElement>(null);
+  const roleDropdownRef = useRef<HTMLDivElement>(null);
 
   const selectedRole = roles.find((r) => r.RId === selectedRoleId);
   const hasSubjectSelected = subject === "user" ? !!selectedUser : !!selectedRole;
@@ -140,8 +155,24 @@ export default function WidgetsRights() {
     setSelectedUser(null);
     setSelectedRoleId(null);
     setAllowedWidgets(new Set());
+    setHasPersonalOverride(false);
+    setRoleAllowedWidgets([]);
+    setDirty(false);
     setSaveStatus("idle");
   }, []);
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (userDropdownRef.current && !userDropdownRef.current.contains(e.target as Node)) {
+        setUserDropdownOpen(false);
+      }
+      if (roleDropdownRef.current && !roleDropdownRef.current.contains(e.target as Node)) {
+        setRoleDropdownOpen(false);
+      }
+    };
+    if (userDropdownOpen || roleDropdownOpen) document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [userDropdownOpen, roleDropdownOpen]);
 
   // Load users on mount
   useEffect(() => {
@@ -169,57 +200,115 @@ export default function WidgetsRights() {
   // Load widgets when a user is selected (user mode)
   useEffect(() => {
     if (subject !== "user" || !selectedUser) return;
+    let cancelled = false;
     setWidgetsLoading(true);
     setSaveStatus("idle");
+    setDirty(false);
     fetchUserWidgets(selectedUser.id)
-      .then(widgets => setAllowedWidgets(new Set(widgets)))
-      .catch(() => setAllowedWidgets(new Set()))
-      .finally(() => setWidgetsLoading(false));
+      .then((res) => {
+        if (cancelled) return;
+        setAllowedWidgets(new Set(res.allowedWidgets));
+        setHasPersonalOverride(res.hasPersonalOverride);
+        setRoleAllowedWidgets(res.roleAllowedWidgets);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAllowedWidgets(new Set());
+        setHasPersonalOverride(false);
+        setRoleAllowedWidgets([]);
+      })
+      .finally(() => {
+        if (!cancelled) setWidgetsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [subject, selectedUser]);
 
   // Load widgets when a role is selected (role mode)
   useEffect(() => {
     if (subject !== "role" || !selectedRoleId) return;
+    let cancelled = false;
     setWidgetsLoading(true);
     setSaveStatus("idle");
+    setDirty(false);
     fetchRoleWidgets(selectedRoleId)
-      .then(widgets => setAllowedWidgets(new Set(widgets)))
-      .catch(() => setAllowedWidgets(new Set()))
-      .finally(() => setWidgetsLoading(false));
+      .then((widgets) => {
+        if (!cancelled) setAllowedWidgets(new Set(widgets));
+      })
+      .catch(() => {
+        if (!cancelled) setAllowedWidgets(new Set());
+      })
+      .finally(() => {
+        if (!cancelled) setWidgetsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [subject, selectedRoleId]);
 
   const toggleWidget = useCallback((key: string) => {
+    if (!rights.canEdit) return;
     setAllowedWidgets(prev => {
       const next = new Set(prev);
-      next.has(key) ? next.delete(key) : next.add(key);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
+    setDirty(true);
     setSaveStatus("idle");
-  }, []);
+  }, [rights.canEdit]);
 
   const selectAll = () => {
+    if (!rights.canEdit) return;
     setAllowedWidgets(new Set(widgetCatalog.map(w => w.key)));
+    setDirty(true);
     setSaveStatus("idle");
   };
   const clearAll = () => {
+    if (!rights.canEdit) return;
     setAllowedWidgets(new Set());
+    setDirty(true);
     setSaveStatus("idle");
   };
 
   const handleSave = async () => {
+    if (!rights.canEdit) return;
     setSaveStatus("saving");
     try {
       if (subject === "user") {
         if (!selectedUser) return;
         await saveUserWidgets(selectedUser.id, Array.from(allowedWidgets));
+        setHasPersonalOverride(true);
       } else {
         if (!selectedRoleId) return;
         await saveRoleWidgets(selectedRoleId, Array.from(allowedWidgets));
       }
+      setDirty(false);
       setSaveStatus("saved");
+      toast.success("Widget rights saved");
       setTimeout(() => setSaveStatus("idle"), 2500);
     } catch {
       setSaveStatus("error");
+      toast.error("Couldn't save the widget rights.");
+      setTimeout(() => setSaveStatus("idle"), 3000);
+    }
+  };
+
+  const handleResetToRole = async () => {
+    if (!rights.canEdit || subject !== "user" || !selectedUser) return;
+    setSaveStatus("saving");
+    try {
+      await resetUserWidgets(selectedUser.id);
+      setAllowedWidgets(new Set(roleAllowedWidgets));
+      setHasPersonalOverride(false);
+      setDirty(false);
+      setSaveStatus("saved");
+      toast.success(`${selectedUser.name} now follows their role baseline`);
+      setTimeout(() => setSaveStatus("idle"), 2500);
+    } catch {
+      setSaveStatus("error");
+      toast.error("Couldn't reset widget rights.");
       setTimeout(() => setSaveStatus("idle"), 3000);
     }
   };
@@ -238,9 +327,11 @@ export default function WidgetsRights() {
   const categories = ["All", ...Array.from(new Set(widgetCatalog.map(w => w.category)))];
   const visibleWidgets = widgetCatalog.filter(w => {
     const matchCat = categoryFilter === "All" || w.category === categoryFilter;
-    const matchSearch = widgetSearch === "" ||
-      w.key.toLowerCase().includes(widgetSearch.toLowerCase()) ||
-      w.description.toLowerCase().includes(widgetSearch.toLowerCase());
+    const q = widgetSearch.toLowerCase();
+    const matchSearch = q === "" ||
+      w.label.toLowerCase().includes(q) ||
+      w.key.toLowerCase().includes(q) ||
+      w.description.toLowerCase().includes(q);
     return matchCat && matchSearch;
   });
 
@@ -253,26 +344,38 @@ export default function WidgetsRights() {
       <SheetShell
         eyebrow="CivilierERP · Admin · Rights"
         title="Widget rights"
-        subtitle="Which dashboard widgets a role or a person can use. Changes take effect on next login."
+        subtitle="Which dashboard widgets a role or a person can use. Changes take effect immediately."
         action={
-          hasSubjectSelected && (
-            <button
-              onClick={handleSave}
-              disabled={saveStatus === "saving"}
-              className={`${KEY} h-9 px-5 shrink-0 border ${
-                saveStatus === "error" ? "bg-destructive text-destructive-foreground border-destructive" : "bg-foreground text-card border-foreground"
-              }`}
-            >
-              {saveStatus === "saving" ? (
-                <><RefreshCw size={14} className="animate-spin" /> Saving…</>
-              ) : saveStatus === "saved" ? (
-                <><Check size={14} /> Saved</>
-              ) : saveStatus === "error" ? (
-                <><AlertCircle size={14} /> Failed</>
-              ) : (
-                <><Save size={13} /> Save changes</>
+          hasSubjectSelected && rights.canEdit && (
+            <div className="flex items-center gap-2 flex-wrap">
+              {subject === "user" && hasPersonalOverride && (
+                <button
+                  onClick={handleResetToRole}
+                  disabled={saveStatus === "saving"}
+                  className={`${KEY} h-9 px-3 border border-foreground/50 text-foreground hover:border-foreground`}
+                  title="Remove personal override and inherit from role"
+                >
+                  <RotateCcw size={13} /> Follow role
+                </button>
               )}
-            </button>
+              <button
+                onClick={handleSave}
+                disabled={saveStatus === "saving" || !dirty}
+                className={`${KEY} h-9 px-5 shrink-0 border ${
+                  saveStatus === "error" ? "bg-destructive text-destructive-foreground border-destructive" : "bg-foreground text-card border-foreground"
+                }`}
+              >
+                {saveStatus === "saving" ? (
+                  <><RefreshCw size={14} className="animate-spin" /> Saving…</>
+                ) : saveStatus === "saved" ? (
+                  <><Check size={14} /> Saved</>
+                ) : saveStatus === "error" ? (
+                  <><AlertCircle size={14} /> Failed</>
+                ) : (
+                  <><Save size={13} /> Save changes</>
+                )}
+              </button>
+            </div>
           )
         }
       >
@@ -312,7 +415,7 @@ export default function WidgetsRights() {
             ) : usersLoading ? (
               <div className="h-10 bg-muted/30 animate-pulse" />
             ) : (
-              <div className="relative">
+              <div className="relative" ref={userDropdownRef}>
                 <button
                   onClick={() => setUserDropdownOpen(o => !o)}
                   className="w-full max-w-md h-10 flex items-center justify-between gap-2 px-3 border border-foreground/40 hover:border-foreground bg-card transition-colors text-sm"
@@ -326,7 +429,7 @@ export default function WidgetsRights() {
                 {userDropdownOpen && (
                   <div className="absolute top-full left-0 w-full max-w-md mt-1 bg-card border border-foreground z-50 overflow-hidden" style={{ boxShadow: "5px 5px 0 hsl(var(--foreground) / 0.12)" }}>
                     <div className="p-2 border-b border-foreground">
-                      <div className="relative">
+                      <div className="relative" ref={userDropdownRef}>
                         <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                         <input
                           autoFocus
@@ -366,7 +469,7 @@ export default function WidgetsRights() {
           ) : rolesLoading ? (
             <div className="h-10 bg-muted/30 animate-pulse" />
           ) : (
-            <div className="relative">
+            <div className="relative" ref={roleDropdownRef}>
               <button
                 onClick={() => setRoleDropdownOpen(o => !o)}
                 className="w-full max-w-md h-10 flex items-center justify-between gap-2 px-3 border border-foreground/40 hover:border-foreground bg-card transition-colors text-sm"
@@ -380,7 +483,7 @@ export default function WidgetsRights() {
               {roleDropdownOpen && (
                 <div className="absolute top-full left-0 w-full max-w-md mt-1 bg-card border border-foreground z-50 overflow-hidden" style={{ boxShadow: "5px 5px 0 hsl(var(--foreground) / 0.12)" }}>
                   <div className="p-2 border-b border-foreground">
-                    <div className="relative">
+                    <div className="relative" ref={userDropdownRef}>
                       <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                       <input
                         autoFocus
@@ -413,9 +516,21 @@ export default function WidgetsRights() {
           )}
 
           {hasSubjectSelected && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
-              Configuring <strong className="text-foreground">{subject === "user" ? selectedUser?.name : selectedRole?.RName}</strong> —
-              <strong className="text-foreground">{enabledCount}</strong> of {widgetCatalog.length} widgets enabled
+            <div className="flex items-center gap-2 flex-wrap text-xs text-muted-foreground pt-1">
+              <span>
+                Configuring <strong className="text-foreground">{subject === "user" ? selectedUser?.name : selectedRole?.RName}</strong> —
+                <strong className="text-foreground"> {enabledCount}</strong> of {widgetCatalog.length} widgets enabled
+              </span>
+              {subject === "user" && (
+                <span className="inline-flex items-center font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] px-1.5 py-0.5 border border-foreground/40 text-foreground">
+                  {hasPersonalOverride ? "Custom override" : "Following role"}
+                </span>
+              )}
+              {dirty && (
+                <span className="inline-flex items-center font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] px-1.5 py-0.5 border border-dashed border-foreground text-foreground">
+                  Unsaved
+                </span>
+              )}
             </div>
           )}
           </div>
@@ -452,20 +567,22 @@ export default function WidgetsRights() {
               </div>
 
               {/* Bulk actions */}
-              <div className="flex items-center gap-2 ml-auto">
-                <button
-                  onClick={selectAll}
-                  className={`${KEY} h-7 px-2.5 border border-foreground text-foreground hover:bg-primary/10`}
-                >
-                  <ToggleRight size={13} /> Enable all
-                </button>
-                <button
-                  onClick={clearAll}
-                  className={`${KEY} h-7 px-2.5 border border-foreground/40 text-muted-foreground hover:text-foreground hover:border-foreground`}
-                >
-                  <ToggleLeft size={13} /> Disable all
-                </button>
-              </div>
+              {rights.canEdit && (
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    onClick={selectAll}
+                    className={`${KEY} h-7 px-2.5 border border-foreground text-foreground hover:bg-primary/10`}
+                  >
+                    <ToggleRight size={13} /> Enable all
+                  </button>
+                  <button
+                    onClick={clearAll}
+                    className={`${KEY} h-7 px-2.5 border border-foreground/40 text-muted-foreground hover:text-foreground hover:border-foreground`}
+                  >
+                    <ToggleLeft size={13} /> Disable all
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Widget grid */}
@@ -488,8 +605,9 @@ export default function WidgetsRights() {
                     <button
                       key={widget.key}
                       onClick={() => toggleWidget(widget.key)}
+                      disabled={!rights.canEdit}
                       aria-pressed={enabled}
-                      className={`relative group flex flex-col items-center gap-2 p-4 border text-left transition-colors
+                      className={`relative group flex flex-col items-center gap-2 p-4 border text-left transition-colors disabled:opacity-70 disabled:cursor-not-allowed
                         ${enabled
                           ? "border-foreground bg-card hover:bg-primary/5"
                           : "border-dashed border-foreground/40 bg-card hover:border-foreground"

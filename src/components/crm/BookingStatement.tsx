@@ -12,14 +12,14 @@ import { fmtInr } from "@/lib/crmGst";
 type Kind = "demand" | "payment" | "applied" | "deposit" | "awaiting" | "refund" | "void";
 interface Entry { kind: Kind; date: string | null; ref: string | null; text: string; amount: number; status: string | null; detail: string | null }
 interface Statement {
-  totals: { price: number; paid: number; onAccount: number; balance: number; demandedOpen: number; awaitingApproval: number };
+  totals: { price: number; paid: number; onAccount: number; balance: number; demandedOpen: number; awaitingApproval: number; refunded?: number; refundInProgress?: number };
   entries: Entry[];
   upcoming: { text: string; dueDate: string | null; amount: number; paid: number }[];
 }
 
-async function fetchStatement(bookingId: number): Promise<Statement> {
+export async function fetchStatement(bookingId: number): Promise<Statement> {
   const r = await fetchWithAuth(`/api/crm/booking-statement/${bookingId}`);
-  if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error || "Could not load the statement");
+  if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error || "Couldn't load the statement");
   return r.json();
 }
 
@@ -49,31 +49,30 @@ export const BookingStatement: React.FC<{ bookingId: number; refreshKey?: string
       {isLoading ? (
         <p className="text-xs text-muted-foreground">Loading…</p>
       ) : isError || !data ? (
-        <p className="text-xs text-destructive">{(error as Error)?.message || "Could not load the statement"}</p>
+        <p className="text-xs text-destructive">{(error as Error)?.message || "Couldn't load the statement"}</p>
       ) : (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+          {/* Price and Paid are the booking band's Grand total and Cleared, shown above. */}
+          <dl className="grid grid-cols-2 lg:grid-cols-4 gap-y-3 text-xs">
             {[
-              { label: "Price", value: data.totals.price },
-              { label: "Paid", value: data.totals.paid },
               { label: "On account (unused)", value: data.totals.onAccount },
               { label: "Balance to pay", value: data.totals.balance, strong: true },
               { label: "Demanded, unpaid", value: data.totals.demandedOpen, warn: data.totals.demandedOpen > 0 },
               { label: "Awaiting approval", value: data.totals.awaitingApproval },
             ].map((t) => (
-              <div key={t.label} className="border border-border px-3 py-2 rounded-md">
-                <span className={`${CAP} block`}>{t.label}</span>
-                <span className={`tabular-nums ${t.strong ? "font-bold" : "font-semibold"} ${t.warn ? "text-destructive" : "text-foreground"}`}>{fmtInr(t.value)}</span>
+              <div key={t.label} className="min-w-0 px-3 first:pl-0 [&:nth-child(3)]:pl-0 lg:[&:nth-child(3)]:pl-3 border-l first:border-l-0 [&:nth-child(3)]:border-l-0 lg:[&:nth-child(3)]:border-l border-border">
+                <dt className={`${CAP} block`}>{t.label}</dt>
+                <dd className={`mt-0.5 text-base tabular-nums ${t.strong ? "font-bold" : "font-semibold"} ${t.warn ? "text-destructive" : "text-foreground"}`}>{fmtInr(t.value)}</dd>
               </div>
             ))}
-          </div>
+          </dl>
 
           {data.entries.length === 0 ? (
             <p className="text-xs text-muted-foreground">No demand or payment recorded yet.</p>
           ) : (
-            <div className="overflow-x-auto max-h-80 overflow-y-auto border border-border rounded-lg">
+            <div className="overflow-x-auto border border-border rounded-lg">
               <table className="w-full text-xs">
-                <thead className="sticky top-0 bg-card">
+                <thead className="bg-muted">
                   <tr className="border-b border-border text-left">
                     <th className={`${CAP} px-2.5 py-2 font-semibold`}>Date</th>
                     <th className={`${CAP} px-2.5 py-2 font-semibold`}>Entry</th>

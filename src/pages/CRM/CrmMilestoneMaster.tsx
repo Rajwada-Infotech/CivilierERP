@@ -18,7 +18,7 @@ const NUM = "font-heading tabular-nums";
 async function fetchAll(): Promise<any[]> {
   const r = await fetchWithAuth(API);
   const data = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(data?.error || `Could not load the milestones (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load the milestones (${r.status}).`);
   return Array.isArray(data) ? data : [];
 }
 
@@ -54,7 +54,7 @@ const CrmMilestoneMaster: React.FC = () => {
   };
 
   const handleSave = async () => {
-    if (!name.trim()) { toast.error("Name is required"); return; }
+    if (!name.trim()) { toast.warning("Name is required"); return; }
     setSaving(true);
     try {
       const isEdit = editingId != null;
@@ -64,7 +64,7 @@ const CrmMilestoneMaster: React.FC = () => {
         body: JSON.stringify({ Name: name.trim(), SortOrder: sortOrder || 0, IsActive: isActive }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not save the milestone");
+      if (!res.ok) throw new Error(data.error || "Couldn't save the milestone");
       toast.success(isEdit ? "Milestone updated" : "Milestone created");
       close();
       qc.invalidateQueries({ queryKey: ["crm-milestone-master"] });
@@ -81,7 +81,7 @@ const CrmMilestoneMaster: React.FC = () => {
     try {
       const res = await fetchWithAuth(`${API}/${m.Id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not delete the milestone");
+      if (!res.ok) throw new Error(data.error || "Couldn't delete the milestone");
       toast.success("Milestone deleted");
       qc.invalidateQueries({ queryKey: ["crm-milestone-master"] });
     } catch (e: any) {

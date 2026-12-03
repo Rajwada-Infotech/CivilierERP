@@ -175,8 +175,8 @@ export function NewBookingDialog({ applicationId, onClose }: { applicationId: st
   const isPlotBooking = form.PlotIds.length > 0 || appPreferredPlotIds.length > 0;
 
   const handleSave = async () => {
-    if (!form.ApplicationId) return void toast.error("Select an application.");
-    if (form.UnitIds.length === 0 && form.PlotIds.length === 0) return void toast.error("Select at least one unit or plot.");
+    if (!form.ApplicationId) return void toast.warning("Select an application.");
+    if (form.UnitIds.length === 0 && form.PlotIds.length === 0) return void toast.warning("Select at least one unit or plot.");
     setSaving(true);
     try {
       const res = await fetchWithAuth(API, {
@@ -203,7 +203,7 @@ export function NewBookingDialog({ applicationId, onClose }: { applicationId: st
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not create the booking.");
+      if (!res.ok) throw new Error(data.error || "Couldn't create the booking.");
       toast.success(`Booking ${data.BookingNo} created; payment milestones generated`);
       if (data.tokenWarning) toast.warning(data.tokenWarning, { duration: 8000 });
       // The Application just became Converted: the application list must drop it at once.

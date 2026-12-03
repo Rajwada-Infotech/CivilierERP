@@ -136,7 +136,7 @@ export function DataTable<TData extends RowData>({
   paginated = true,
   pageSizeOptions = [10, 25, 50, 100],
   defaultPageSize = 10,
-  emptyMessage = "No records found.",
+  emptyMessage,
   className,
   fixedLayout = false,
   rowClassName,
@@ -150,6 +150,7 @@ export function DataTable<TData extends RowData>({
 }: DataTableProps<TData>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [globalFilter, setGlobalFilter] = useState("");
+  const [emptyFilterHint] = [null];
   const viewportWidth = useViewportWidth();
   // Horizontal-scroll edge fades: shown only while there's more table to
   // scroll to on that side.
@@ -248,6 +249,12 @@ export function DataTable<TData extends RowData>({
     setPagination((p) => (p.pageIndex === 0 ? p : { ...p, pageIndex: 0 }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [globalFilter, columnFilters]);
+  // An empty table says why: the search or a column filter matches nothing, or there is nothing here yet.
+  const emptyText = globalFilter.trim()
+    ? `Nothing matches "${globalFilter.trim()}". Check the spelling or clear the search.`
+    : columnFilters.length
+      ? "Nothing matches the filters. Clear a filter to see more."
+      : emptyMessage ?? "Nothing here yet.";
 
   const { rows } = table.getRowModel();
   const totalFiltered = sp ? sp.total : table.getFilteredRowModel().rows.length;
@@ -404,7 +411,7 @@ export function DataTable<TData extends RowData>({
                   colSpan={columns.length}
                   className="px-4 py-10 text-center text-muted-foreground text-sm font-body"
                 >
-                  {emptyMessage}
+                  {emptyText}
                 </td>
               </tr>
             ) : (
@@ -452,7 +459,7 @@ export function DataTable<TData extends RowData>({
           </div>
         ) : rows.length === 0 ? (
           <div className="px-4 py-10 text-center text-muted-foreground text-sm">
-            {emptyMessage}
+            {emptyText}
           </div>
         ) : (
           <div className="p-3 space-y-2.5">

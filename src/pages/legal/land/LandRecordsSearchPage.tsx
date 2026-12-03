@@ -474,7 +474,7 @@ function OfficePanel({ o, years, opts, enquiry, canEdit, onChanged }: {
       }
       await setOfficeOf(o.OfficeSearchId, id);
       onChanged();
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not set the office"); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't set the office"); }
   };
   const inRange = years.filter((y) => y.CalendarYear >= first && y.CalendarYear <= last);
   const finalN = inRange.filter((y) => ["Found", "Not Found", "Not Applicable"].includes(y.Status)).length;
@@ -502,26 +502,26 @@ function OfficePanel({ o, years, opts, enquiry, canEdit, onChanged }: {
       exception = x;
     }
     try { toast.success((await completeOffice(o.OfficeSearchId, remarks, exception)).message); onChanged(); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Could not complete"); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't complete"); }
   };
   const reopen = async () => {
     const reason = await askLegal({ title: `Reopen the ${o.OfficeType} search?`, message: "Use this when it was marked complete by mistake or a year must be corrected.", input: { label: "Reason", required: true }, confirmText: "Reopen" });
     if (!reason) return;
-    try { toast.success((await reopenOffice(o.OfficeSearchId, reason)).message); onChanged(); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not reopen"); }
+    try { toast.success((await reopenOffice(o.OfficeSearchId, reason)).message); onChanged(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't reopen"); }
   };
   const earlier = async () => {
     const y = await askLegal({ title: `Search ${o.OfficeType} before ${first}?`, message: "Records before the usual start year are needed. Those years then have to be searched too before the office can be completed.", input: { label: "Start from year (e.g. 1930)", required: true }, confirmText: "Next" });
     if (!y) return;
     const reason = await askLegal({ title: `Why are records from ${y} needed?`, input: { label: "Reason", required: true }, confirmText: "Save" });
     if (!reason) return;
-    try { toast.success((await setOfficeFromYear(o.OfficeSearchId, Number(y), reason)).message); onChanged(); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); }
+    try { toast.success((await setOfficeFromYear(o.OfficeSearchId, Number(y), reason)).message); onChanged(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); }
   };
   const saveRange = async () => {
     if (!range) return;
     try {
       toast.success((await addYearRange(o.OfficeSearchId, { from: Number(range.from), to: Number(range.to), siteName: range.site, status: range.status as "Not Found", details: range.reason })).message);
       setRange(null); onChanged();
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); }
   };
   const picked = year != null ? byYear.get(year) ?? null : null;
 
@@ -620,11 +620,11 @@ function OfficePanel({ o, years, opts, enquiry, canEdit, onChanged }: {
             try {
               toast.success((picked ? await editYearResult(picked.SearchId, b) : await addYearResult(o.OfficeSearchId, { ...b, calendarYear: year })).message);
               setYear(null); onChanged();
-            } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); }
+            } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); }
           }}
           onDelete={picked ? async () => {
             if (!(await askLegal({ title: `Remove ${o.OfficeType} ${year}?`, message: "The recorded result is deleted.", confirmText: "Remove", tone: "danger" }))) return;
-            try { toast.success((await deleteYearResult(picked.SearchId)).message); setYear(null); onChanged(); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not remove"); }
+            try { toast.success((await deleteYearResult(picked.SearchId)).message); setYear(null); onChanged(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't remove"); }
           } : undefined} />
       )}
 

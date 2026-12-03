@@ -67,7 +67,7 @@ export function useIssueReturn() {
     onSuccess: (res: any) => {
       qc.invalidateQueries({ queryKey: ["issue-returns"] });
       qc.invalidateQueries({ queryKey: ["issue-return-items"] });
-      toast.success(res?.resubmitted ? "Updated and re-submitted for approval" : editId ? "Updated" : "Created and submitted for approval");
+      toast.success(res?.resubmitted ? "Updated and re-submitted for approval" : editId ? "Issue return updated" : "Created and submitted for approval");
       setView("list");
       setEditId(null);
       setForm(emptyForm());
@@ -79,7 +79,7 @@ export function useIssueReturn() {
     mutationFn: (id: number) => apiFetch(`${API}/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["issue-returns"] });
-      toast.success("Deleted");
+      toast.success("Issue return deleted");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -157,24 +157,24 @@ export function useIssueReturn() {
       });
       setView("form");
     } catch (e: any) {
-      toast.error(e?.message || "Could not open this return");
+      toast.error(e?.message || "Couldn't open this return");
     }
   };
   const openDetail = async (row: ReturnRow) => {
     try {
       setDetailRecord(await apiFetch<any>(`${API}/${row.ReturnId}`));
     } catch (e: any) {
-      toast.error(e?.message || "Could not open this return");
+      toast.error(e?.message || "Couldn't open this return");
     }
   };
 
   const handleSave = () => {
-    if (!form.ReturnDate) return void toast.error("Return date is required");
-    if (!form.IssueId) return void toast.error("Select the issue being returned");
-    if (!form.items.length) return void toast.error("Add at least one item");
+    if (!form.ReturnDate) return void toast.warning("Pick the return date.");
+    if (!form.IssueId) return void toast.warning("Select the issue these items are coming back from.");
+    if (!form.items.length) return void toast.warning("Add at least one item to return.");
     const overMax = form.items.find((i) => i.maxQty != null && i.Quantity > i.maxQty);
     if (overMax) return void toast.error(`"${overMax.ItemName}": only ${overMax.maxQty} is still out on this issue`);
-    if (!form.items.some((i) => i.Quantity > 0)) return void toast.error("All items have zero quantity");
+    if (!form.items.some((i) => i.Quantity > 0)) return void toast.warning("Enter a return quantity for at least one item.");
     saveMut.mutate({ ...form });
   };
 
@@ -216,7 +216,7 @@ export function useIssueReturn() {
     try {
       const parsedRows = parseCsv(await file.text());
       if (!parsedRows.length) {
-        toast.error("CSV is empty");
+        toast.warning("This file has no rows. Fill in the template and import it again.");
         return;
       }
       const plan = await planImport(parsedRows, {
@@ -227,12 +227,12 @@ export function useIssueReturn() {
         linesFor: (issueId) => apiFetch<IssueItem[]>(`${API}/issues/${issueId}/items`),
       });
       if (!plan.length) {
-        toast.error("No rows to import");
+        toast.warning("This file has no rows to import. Fill in the template and import it again.");
         return;
       }
       setImportPlan({ fileName: file.name, plan });
     } catch (err: any) {
-      toast.error(err?.message || "Failed to read the CSV");
+      toast.error(err?.message || "Couldn't read the CSV.");
     } finally {
       setImporting(false);
     }

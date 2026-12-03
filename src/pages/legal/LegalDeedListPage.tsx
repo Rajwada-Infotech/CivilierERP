@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { DocumentUpload } from "iconsax-react";
 import { Plus, X, ExternalLink, ChevronRight, AlertCircle, FileText } from "lucide-react";
 import { toast } from "sonner";
+import { showProblems } from "@/components/ui/sonner";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { LegalShell } from "@/components/legal/LegalShell";
 import { usePageRights } from "@/hooks/usePageRights";
@@ -82,7 +83,8 @@ export default function LegalDeedListPage() {
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!deedTypeId || !officeId) return toast.error("Please fill required fields");
+    if (!deedTypeId || !officeId)
+      return showProblems([!deedTypeId && "Select the deed type.", !officeId && "Select the registration office."].filter(Boolean) as string[], "deed");
     createMutation.mutate({
       DeedNo: deedNo || null,
       DeedYear: deedYear ? Number(deedYear) : null,

@@ -88,7 +88,7 @@ export default function OrderDetailScreen({ route }: Props) {
       queryClient.invalidateQueries({ queryKey: ["supplier-order-detail", id] });
       queryClient.invalidateQueries({ queryKey: ["supplier-orders"] });
     } catch (err: any) {
-      Alert.alert("Failed", err?.message ?? "Something went wrong.");
+      Alert.alert("Couldn't update the order acknowledgement", err?.message ?? "Please try again in a moment.");
     } finally {
       setAcking(false);
     }

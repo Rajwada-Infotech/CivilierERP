@@ -60,7 +60,7 @@ const stateOf = (m: DemandRow): { label: string; tone: "done" | "waiting" | "sto
 async function fetchDemands(params: URLSearchParams): Promise<{ demands: DemandRow[]; total: number; summary: { tabs: Tabs } }> {
   const res = await fetchWithAuth(`${API}/demands?${params}`);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || "Could not load demands");
+  if (!res.ok) throw new Error(data?.error || "Couldn't load demands");
   return data;
 }
 
@@ -160,7 +160,7 @@ const CrmDemands: React.FC = () => {
     try {
       const res = await fetchWithAuth(`${API}/${raiseRow.Id}/demand`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ Notes: raiseNotes || undefined }) });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Could not raise demand");
+      if (!res.ok) throw new Error(body.error || "Couldn't raise demand");
       toast.success(`Demand raised: ${body.DemandNo}`);
       setRaiseRow(null); setRaiseNotes("");
       changed();
@@ -173,8 +173,8 @@ const CrmDemands: React.FC = () => {
     try {
       const res = await fetchWithAuth(`${API}/${undoRow.Id}/demand/undo`, { method: "PATCH" });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Could not undo demand");
-      toast.success("Demand reverted");
+      if (!res.ok) throw new Error(body.error || "Couldn't withdraw the demand.");
+      toast.success("Demand withdrawn — the milestone is back to not raised");
       setUndoRow(null);
       changed();
     } catch (e: any) { toast.error(translateError(e.message)); }
@@ -215,7 +215,7 @@ const CrmDemands: React.FC = () => {
           <button type="button" onClick={() => refetch()} disabled={isFetching} className={cn(BAND_KEY, "w-9 !px-0")} title="Refresh" aria-label="Refresh"><RefreshCw size={13} className={isFetching ? "animate-spin" : ""} /></button>
         </>}
         lead={fmtShort(outstanding)} leadNote={result ? `balance to collect · ${counts.all - paid.count} open milestones` : ""}
-        bar={<span className="flex w-full h-2.5 rounded-full overflow-hidden bg-white/15" title={`Overdue ${fmt(overdue.amount)} · Raised ${fmt(raised.amount)} · Not raised ${fmt(ready.amount)}`}>
+        bar={<span className="flex w-full h-2.5 rounded-full overflow-hidden bg-muted" title={`Overdue ${fmt(overdue.amount)} · Raised ${fmt(raised.amount)} · Not raised ${fmt(ready.amount)}`}>
           {overdue.amount > 0 && <span className={BAND_DOT.overdue} style={{ width: w(overdue.amount), minWidth: 3 }} />}
           {raised.amount > 0 && <span className={BAND_DOT.finance} style={{ width: w(raised.amount), minWidth: 3 }} />}
           {ready.amount > 0 && <span className={BAND_DOT.notDue} style={{ width: w(ready.amount), minWidth: 3 }} />}

@@ -181,7 +181,7 @@ export function GRNFormModal({
       }));
       setItems([createEmptyGRNItem()]);
     } catch (err: any) {
-      Alert.alert("Failed to load PO", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't load the PO.", err.message ?? "Please try again in a moment.");
     } finally {
       setLoadingPO(false);
     }
@@ -208,7 +208,7 @@ export function GRNFormModal({
       setForm((f) => ({ ...f, vehicleInOutId: vioId, vehicleInOutDocNo: vio?.DocNo ?? "", grnSourceMode: "vehicleInOut", grnDate: vio?.DocDate?.slice(0, 10) || f.grnDate }));
       setItems(lineItems.length ? lineItems : [createEmptyGRNItem()]);
     } catch (err: any) {
-      Alert.alert("Failed to load Vehicle In/Out items", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't load the Vehicle In/Out items.", err.message ?? "Please try again in a moment.");
     } finally {
       setLoadingPO(false);
     }
@@ -235,7 +235,7 @@ export function GRNFormModal({
   };
 
   const validate = (): string | null => {
-    if (!form.poId) return "Purchase Order is required.";
+    if (!form.poId) return "Select the purchase order.";
     if (!form.vehicleInOutId && form.grnSourceMode !== "remaining") return "Select a Vehicle In/Out document, or use \"Create GRN for Remaining Items\".";
     if (!form.supplierId) return "Supplier could not be determined.";
     if (items.every((i) => i.receivedQty <= 0)) return "Enter received quantity for at least one item.";
@@ -273,7 +273,7 @@ export function GRNFormModal({
       queryClient.invalidateQueries({ queryKey: ["grns-mobile"], exact: false });
       onClose();
     } catch (err: any) {
-      Alert.alert("Failed to save", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't save the GRN.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

@@ -37,6 +37,7 @@ import {
 } from "@/components/layout/setupMenus";
 
 import { isPrivilegedRole, isSuperAdminRole } from "@/contexts/auth.utils";
+import { ADMIN_PATH_PAGE_KEYS } from "@/contexts/module.utils";
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface CompassEntry {
@@ -140,10 +141,6 @@ const SOURCES: ModuleSource[] = [
   { id: "super_admin", label: "Super Admin", nav: () => superAdminNavItems },
 ];
 
-// Mirrors AppSidebar: marketing_head acts as admin inside these two modules.
-const MARKETING_HEAD_MODULES = new Set(["sales", "sales-automation"]);
-const ADMIN_INBOX_ROUTE = "/admin/approval/inbox";
-
 // ─── Flatten ──────────────────────────────────────────────────────────────────
 
 /** Parameterized routes can't be navigated to without a record — v1 skips them. */
@@ -190,8 +187,8 @@ function collect(src: ModuleSource, isAdminTier: boolean, isSuperAdmin: boolean)
  * it's unit-testable. The rules deliberately mirror AppSidebar/ModuleStrip so
  * Compass never lists a page the sidebar wouldn't show:
  *  - admin-tier sees everything (super_admin-only and DBA sections excepted)
- *  - marketing_head is admin-tier inside Sales and Sales Automation
- *  - everyone else: keyed entries need canAccessPage(pageKey); un-keyed
+ *  - everyone else (including marketing_head): keyed entries need
+ *    canAccessPage(pageKey); Admin pages use ADMIN_PATH_PAGE_KEYS; un-keyed
  *    entries (a few dashboards) show only if the user can open at least one
  *    keyed page in that same module.
  */
@@ -209,11 +206,11 @@ export function buildCompassEntries(access: CompassAccess): CompassEntry[] {
     let allowed: CompassEntry[];
 
     if (src.id === "admin" && !isAdminTier) {
-      // Non-admin roles with approval-inbox rights only ever see the Inbox.
-      allowed = access.canAccessPage("approval-inbox")
-        ? raw.filter((e) => e.route === ADMIN_INBOX_ROUTE)
-        : [];
-    } else if (isAdminTier || (role === "marketing_head" && MARKETING_HEAD_MODULES.has(src.id))) {
+      allowed = raw.filter((e) => {
+        const key = ADMIN_PATH_PAGE_KEYS[e.route];
+        return !!key && access.canAccessPage(key);
+      });
+    } else if (isAdminTier) {
       allowed = raw;
     } else {
       const moduleReachable = raw.some((e) => e.pageKey && access.canAccessPage(e.pageKey));

@@ -89,7 +89,7 @@ async function attachProjectScope(req, res, next) {
     next();
   } catch (err) {
     console.error("[projectScope] failed to resolve scope:", err.message);
-    res.status(500).json({ error: "Could not resolve project access" });
+    res.status(500).json({ error: "Couldn't resolve project access" });
   }
 }
 

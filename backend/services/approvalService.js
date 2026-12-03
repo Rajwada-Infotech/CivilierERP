@@ -32,7 +32,7 @@ const GL_POSTERS = {
  * Who acts at every step of every approval, in parallel with the people Approval Setup names: the full-access
  * roles (super_admin, admin, dba — the one list in middleware/role.js). The one rule every approval check uses.
  */
-const { approvesEveryStep } = require("../middleware/role");
+const { approvesEveryStep, normalizeRole } = require("../middleware/role");
 
 // Map module slug → { table, pkCol, statusCol }
 const MODULE_MAP = {
@@ -282,13 +282,21 @@ async function readWorkflow(module) {
   const result = await pool
     .request()
     .input("WorkflowId", sql.NVarChar(100), workflowId).query(`
-      SELECT TOP 1 Id, LevelsData AS LevelsJson
+      SELECT Id, modules, LevelsData AS LevelsJson
       FROM dbo.ApprovalWorkflows
       WHERE active = 1
-        AND modules LIKE '%"' + @WorkflowId + '"%'
       ORDER BY CreatedAt DESC
     `);
-  const row = result.recordset[0];
+  const rows = result.recordset || [];
+  const row = rows.find((r) => {
+    if (!Object.prototype.hasOwnProperty.call(r, "modules")) return true;
+    try {
+      const mods = typeof r.modules === "string" ? JSON.parse(r.modules) : r.modules;
+      return Array.isArray(mods) && mods.includes(workflowId);
+    } catch {
+      return false;
+    }
+  });
   if (!row) return null;
 
   let levels = [];
@@ -502,8 +510,14 @@ async function isLevelSatisfied(tableName, recordId, level, levelDef, executor =
  * alone would.
  */
 async function resolveCurrentLevel(tableName, recordId, totalLevels, levelDefs, executor = null, opts = {}) {
-  // One read for every level (it used to be one query per level, ~1.7 million of them).
-  const rows = totalLevels > 0 ? await cycleApprovals(tableName, recordId, executor) : [];
+  // Use pre-fetched batch audit rows when supplied (e.g. Approval Inbox batch pass)
+  // to avoid N+1 per-row SQL round-trips; otherwise query this record's cycle.
+  const rows =
+    totalLevels > 0
+      ? Array.isArray(opts?.prefetchedRows)
+        ? opts.prefetchedRows
+        : await cycleApprovals(tableName, recordId, executor)
+      : [];
   for (let level = 1; level <= totalLevels; level++) {
     if (!levelSatisfiedBy(rows, level, levelDefs[level - 1])) return level;
   }
@@ -939,10 +953,18 @@ async function transition(
  * - The full-access roles (approvesEveryStep) can approve ANY level/approval across all modules in parallel.
  * - Otherwise, a workflow level admits a user when it names their role or names them.
  */
+function canonicalWorkflowRole(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  return normalizeRole(s).replace(/[\s-]+/g, "_");
+}
+
 function userMatchesLevel(levelDef, userRole, userId) {
   if (approvesEveryStep(userRole)) return true;
-  const role = String(userRole || "").trim().toLowerCase();
-  const roles = Array.isArray(levelDef?.roles) ? levelDef.roles.map((r) => String(r).toLowerCase()) : [];
+  const role = canonicalWorkflowRole(userRole);
+  const roles = Array.isArray(levelDef?.roles)
+    ? levelDef.roles.map((r) => canonicalWorkflowRole(r)).filter(Boolean)
+    : [];
   const ids = Array.isArray(levelDef?.userIds) ? levelDef.userIds.map(Number) : [];
   return (role !== "" && roles.includes(role)) || (userId != null && ids.includes(Number(userId)));
 }

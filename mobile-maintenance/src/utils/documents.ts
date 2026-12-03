@@ -73,7 +73,7 @@ export async function pickFromGallery(): Promise<PickedFile | null> {
   const a = r.assets[0];
   const name = a.fileName || `photo-${stamp()}.jpg`;
   const mimeType = typeOf(a.mimeType, name) || "image/jpeg";
-  if (!mimeType.startsWith("image/")) throw new Error("Please choose a photo (JPG / PNG)");
+  if (!mimeType.startsWith("image/")) throw new Error("Choose a photo (JPG / PNG).");
   if (a.fileSize != null && a.fileSize > MAX_UPLOAD) throw new Error("The photo is larger than 25 MB");
   return { uri: a.uri, name, mimeType, size: a.fileSize ?? null };
 }

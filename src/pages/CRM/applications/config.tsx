@@ -116,7 +116,7 @@ export async function fetchApplicationsList(filters: ApplicationListFilters, pag
   // Throws, so a failed load shows as one instead of an empty list.
   const res = await fetchWithAuth(`${API}?${q}`);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || `Could not load the applications (${res.status}).`);
+  if (!res.ok) throw new Error(data?.error || `Couldn't load the applications (${res.status}).`);
   return { rows: data.rows || [], total: data.total || 0 };
 }
 
@@ -257,7 +257,7 @@ export function CorrectionBanner({ applicationId, step, stepLabels, onJump }: {
       // The booking's own resubmit action — the same one its Data Review checklist uses.
       const r = await fetchWithAuth(`/api/crm/bookings/${f.BookingId}/checklist/${f.ItemKey}/resubmit`, { method: "PUT" });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || "Could not send it for recheck");
+      if (!r.ok) throw new Error(d.error || "Couldn't send it for recheck");
       toast.success(`${f.Item} sent back to the verifier for a recheck`);
       qc.invalidateQueries({ queryKey: ["crm-sent-back"] });
       window.dispatchEvent(new Event("approval-action"));

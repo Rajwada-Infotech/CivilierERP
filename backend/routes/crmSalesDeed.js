@@ -1798,7 +1798,7 @@ router.post("/query-payment/:id/confirm", requireAnyPageRight(["crm-query-paymen
     const row = cur.recordset[0];
     if (row.Status === "Confirmed") return res.status(400).json({ error: "Already confirmed" });
     if (row.Status !== "InfoSent") {
-      return res.status(400).json({ error: "Payment details must be sent to the customer (InfoSent) before confirming — the customer must know what they paid and why" });
+      return res.status(400).json({ error: "Payment details must be sent to the customer before confirming — the customer must know what they paid and why" });
     }
     const activeErr = await requireApprovedBooking(pool, row.BookingId);
     if (activeErr) return res.status(400).json({ error: activeErr });

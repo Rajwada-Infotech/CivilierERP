@@ -27,13 +27,13 @@ import {
   AlertTriangle,
   RefreshCw,
 } from "lucide-react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { usePageRights } from "@/hooks/usePageRights";
 import { BodyPortal } from "@/components/ui/body-portal";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-type PageAction = "view" | "create" | "edit" | "delete" | "print" | "export";
+type PageAction = "view" | "create" | "edit" | "delete" | "print" | "export" | "import" | "post-approval";
 
 interface PageDef {
   id: number;
@@ -64,17 +64,30 @@ const ALL_ACTIONS: { key: PageAction; label: string }[] = [
   { key: "delete", label: "Delete" },
   { key: "print", label: "Print" },
   { key: "export", label: "Export" },
+  { key: "import", label: "Import" },
+  { key: "post-approval", label: "Post-Approval" },
 ];
 
 const MODULE_OPTIONS = [
   "General",
+  "Admin",
   "Finance",
   "Material",
   "Engineering",
+  "Civil Work DPR",
+  "Sales",
+  "Sales Automation",
+  "CRM",
   "Follow-Up",
+  "Legal",
+  "Security",
   "Ticket",
   "Masters",
   "Reports",
+  "Rights",
+  "UserActivity",
+  "Users",
+  "DBA",
 ];
 
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
@@ -100,7 +113,7 @@ const emptyForm: FormState = {
 
 async function fetchAll(): Promise<PageDef[]> {
   const res = await fetchWithAuth("/api/page-definitions/all");
-  if (!res.ok) throw new Error("Failed to fetch page definitions");
+  if (!res.ok) throw await failure(res, "Couldn't load the page definitions.");
   const json = await res.json().catch(() => ({}));
   return json.data ?? [];
 }
@@ -216,8 +229,10 @@ export default function PageDefinitionsAdmin() {
   }, [rows, search, moduleFilter]);
 
   // ── Mutations ──────────────────────────────────────────────────────────────
-  const invalidate = () =>
+  const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["page-definitions-all"] });
+    qc.invalidateQueries({ queryKey: ["page-definitions"] });
+  };
 
   const saveMut = useMutation({
     mutationFn: async () => {
@@ -321,11 +336,11 @@ export default function PageDefinitionsAdmin() {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.key.trim() || !form.label.trim() || !form.group.trim()) {
-      toast.error("Page key, label and group are required");
+      toast.warning("Page key, label and group are required");
       return;
     }
     if (form.actions.length === 0) {
-      toast.error("At least one action must be selected");
+      toast.warning("At least one action must be selected");
       return;
     }
     saveMut.mutate();

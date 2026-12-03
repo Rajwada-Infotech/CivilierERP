@@ -113,7 +113,7 @@ export function OrderChat({ poId, apiBase, currentUser, className, onClose }: Or
           [...rows].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()),
         );
       })
-      .catch(() => { if (!cancelled) toast.error("Could not load conversation"); })
+      .catch(() => { if (!cancelled) toast.error("Couldn't load conversation"); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [apiBase, poId]);
@@ -222,7 +222,7 @@ export function OrderChat({ poId, apiBase, currentUser, className, onClose }: Or
       });
     } catch (err) {
       setMessages((current) => current.filter((m) => m.tempId !== tempId));
-      toast.error(err instanceof Error ? err.message : "Failed to send message");
+      toast.error(err instanceof Error ? err.message : "Couldn't send the message.");
     } finally {
       setIsSending(false);
     }

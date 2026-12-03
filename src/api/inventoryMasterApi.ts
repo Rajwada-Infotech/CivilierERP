@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/inventory-master";
 
@@ -35,7 +35,7 @@ export const getInventoryMaster = async (
   if (dateFrom) qs.set("dateFrom", dateFrom);
   if (dateTo) qs.set("dateTo", dateTo);
   const res = await fetchWithAuth(`${BASE}?${qs}`);
-  if (!res.ok) throw new Error(`Failed to fetch inventory: ${res.status}`);
+  if (!res.ok) throw await failure(res, `Failed to fetch inventory: ${res.status}`);
   return res.json().catch(() => ({}));
 };
 
@@ -74,6 +74,6 @@ export const getItemStockLedger = async (
   if (dateFrom) qs.set("dateFrom", dateFrom);
   if (dateTo) qs.set("dateTo", dateTo);
   const res = await fetchWithAuth(`${BASE}/item-ledger?${qs}`);
-  if (!res.ok) throw new Error(`Failed to fetch item ledger: ${res.status}`);
+  if (!res.ok) throw await failure(res, `Failed to fetch item ledger: ${res.status}`);
   return res.json().catch(() => ({}));
 };

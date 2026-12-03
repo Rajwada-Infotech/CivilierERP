@@ -615,7 +615,7 @@ export function BankDetailsScreen() {
       ["crm-bank-detail", "crm-welcome-checklist"].forEach((k) => qc.invalidateQueries({ queryKey: [k, bookingId] }));
       qc.invalidateQueries({ queryKey: ["crm", "customer-bank-details"] });
       setUiLocked(true);
-    } catch (e) { toast.error((e as Error).message || "Could not save the bank details."); }
+    } catch (e) { toast.error((e as Error).message || "Couldn't save the bank details."); }
     finally { setSaving(false); }
   };
 
@@ -753,7 +753,7 @@ export function CustomerImportScreen() {
       if (!leads.length) { toast.error("No converted leads found in Sales Automation pool."); return; }
       setRows(leads.map((l, i) => ({ rowNo: i + 2, cells: { CustomerName: l.CustomerName || "", Mobile: l.Mobile || "", AltMobile: l.AltMobile || "", Email: l.Email || "", Notes: l.CustomerRemarks || "", InvoiceMode: invoiceMode } })));
       toast.success(`Loaded ${leads.length} converted leads into the import staging grid.`);
-    } catch (e) { toast.error((e as Error).message || "Could not load leads pool."); }
+    } catch (e) { toast.error((e as Error).message || "Couldn't load leads pool."); }
     finally { setBusy(false); }
   };
   const check = async () => {
@@ -763,7 +763,7 @@ export function CustomerImportScreen() {
     try {
       const d = await crmSend<{ rows: ImportPreviewRow[]; summary: Row }>("/api/crm/customers/import/preview", "POST", { rows: payload });
       setPreview(d); setExcluded(new Set()); setStep(3);
-    } catch (e) { toast.error((e as Error).message || "Could not inspect records."); }
+    } catch (e) { toast.error((e as Error).message || "Couldn't inspect records."); }
     finally { setBusy(false); }
   };
   const apply = async () => {
@@ -777,7 +777,7 @@ export function CustomerImportScreen() {
       setApplied(d); setStep(4);
       toast.success(`Import complete: ${d.summary.created || 0} created, ${d.summary.updated || 0} updated, ${d.summary.skipped || 0} skipped.`);
       qc.invalidateQueries({ queryKey: ["crm"] });
-    } catch (e) { toast.error((e as Error).message || "Could not execute customer import."); }
+    } catch (e) { toast.error((e as Error).message || "Couldn't execute customer import."); }
     finally { setBusy(false); }
   };
 
@@ -1041,7 +1041,7 @@ export function AfsStartScreen() {
   const [saving, setSaving] = useState(false);
   const bk = list.find((x) => String(x.Id) === bookingId);
   const start = async () => {
-    if (!bookingId) { toast.error("Booking is required"); return; }
+    if (!bookingId) { toast.error("Select the booking."); return; }
     setSaving(true);
     try {
       const d = await crmSend<Row>(base, "POST", qp ? { BookingId: parseInt(bookingId), StampDuty: fees.StampDuty || undefined, RegistrationFee: fees.RegistrationFee || undefined } : { BookingId: parseInt(bookingId) });
@@ -1148,7 +1148,7 @@ export function OcCcCertificateScreen() {
         toast.success(mode === "issue" ? `Marked as issued. Bookings in this ${form.BlockId ? "block" : "project"} are cleared for the Pre-Possession check.` : "Certificate saved");
       }
       refresh(); nav.goBack();
-    } catch (e) { toast.error((e as Error).message || "Could not save the certificate."); }
+    } catch (e) { toast.error((e as Error).message || "Couldn't save the certificate."); }
     finally { setBusy(false); }
   };
 
@@ -1277,11 +1277,11 @@ export function ParkingAllotmentScreen() {
     try {
       const d = await crmSend<Row>(`/api/crm/parking/${a.Id}/mark-paid`, "PUT", { PaymentMode: mode || null, ReceivedDate: date || null });
       toast.success(`Payment recorded — receipt ${d.ReceiptNo}`); done();
-    } catch (e) { toast.error((e as Error).message || "Could not record the payment"); }
+    } catch (e) { toast.error((e as Error).message || "Couldn't record the payment"); }
     finally { setPaying(false); }
   };
   const release = async () => {
-    if (!reason.trim()) { toast.error("A reason is required"); return; }
+    if (!reason.trim()) { toast.error("Enter the reason."); return; }
     if (confirm.toUpperCase() !== "RELEASE") { toast.error("Type RELEASE to confirm"); return; }
     setBusy(true);
     try {
@@ -1619,7 +1619,7 @@ export function BookingChargesScreen() {
           {adding ? (
             <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, marginBottom: 10 }}>
               <Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: colors.foreground, marginBottom: 8 }}>Add Parking Allotment</Text>
-              {availQ.isError ? <Text style={{ color: colors.destructive, fontSize: 12.5 }}>{(availQ.error as Error).message || "Could not load available parking."}</Text>
+              {availQ.isError ? <Text style={{ color: colors.destructive, fontSize: 12.5 }}>{(availQ.error as Error).message || "Couldn't load available parking."}</Text>
                 : availQ.isLoading ? <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>Loading available parking…</Text>
                 : rates.length === 0 ? <Text style={{ fontSize: 12.5, color: colors.mutedForeground, marginBottom: 8 }}>No parking configured for this project.</Text>
                 : (
@@ -1650,7 +1650,7 @@ export function BookingChargesScreen() {
             </View>
           ) : null}
           {parkingQ.isLoading && !parking.length ? <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>Loading parking allotments…</Text>
-            : parkingQ.isError ? <Text style={{ fontSize: 12.5, color: colors.destructive }}>{(parkingQ.error as Error).message || "Could not load parking allotments."}</Text>
+            : parkingQ.isError ? <Text style={{ fontSize: 12.5, color: colors.destructive }}>{(parkingQ.error as Error).message || "Couldn't load parking allotments."}</Text>
             : !parking.length ? <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>No parking allotments linked to this booking.</Text>
             : parking.map((p) => (
               <View key={p.Id} style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, marginBottom: 8, gap: 8 }}>
@@ -1701,7 +1701,7 @@ export function BookingChargesScreen() {
 
       <Section title="Extra Charges">
         {extrasQ.isLoading && !extras.length ? <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>Loading extra charges…</Text>
-          : extrasQ.isError ? <Text style={{ fontSize: 12.5, color: colors.destructive }}>{(extrasQ.error as Error).message || "Could not load extra charges."}</Text>
+          : extrasQ.isError ? <Text style={{ fontSize: 12.5, color: colors.destructive }}>{(extrasQ.error as Error).message || "Couldn't load extra charges."}</Text>
           : !extras.length ? <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>No extra charges added yet.</Text>
           : extras.map((c) => (
             <View key={c.Id} style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, marginBottom: 8, gap: 6 }}>
@@ -1774,7 +1774,7 @@ export function BookingChargesScreen() {
             <View style={{ flexDirection: "row", gap: 8 }}>
               <ActionKey outline label="Cancel" onPress={() => setReasonFor(null)} />
               <ActionKey label="Confirm" onPress={() => {
-                if (!reasonText.trim()) { toast.error("A reason is required"); return; }
+                if (!reasonText.trim()) { toast.error("Enter the reason."); return; }
                 const r = reasonFor; setReasonFor(null); void r?.go(reasonText);
               }} />
             </View>
@@ -1870,7 +1870,7 @@ export function OnAccountAdjustScreen() {
       {!notFullyPaid && !bounced && nextMilestone?.DemandStatus === "Pending" ? note(`Raise the Demand for ${nextMilestone.MilestoneName} before applying on-account money.`) : null}
 
       <FormSection title="Milestone to apply against (manual fallback)">
-        {bkQ.isError ? <Text style={{ color: colors.destructive, fontFamily: fonts.body.medium, fontSize: 13 }}>{(bkQ.error as Error).message || "Could not load the booking's milestones."}</Text>
+        {bkQ.isError ? <Text style={{ color: colors.destructive, fontFamily: fonts.body.medium, fontSize: 13 }}>{(bkQ.error as Error).message || "Couldn't load the booking's milestones."}</Text>
           : bkQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} style={{ paddingVertical: 16 }} />
           : outstanding.length === 0 ? (
             <Text style={{ textAlign: "center", paddingVertical: 16, fontSize: 13, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>
@@ -2065,7 +2065,7 @@ export function ApplicationFormScreen() {
   const [co, setCo] = useState<Row | null>(null); // the co-applicant being added (Id "new") or edited
   const saveCo = () => {
     if (!co) return;
-    if (!String(co.Name ?? "").trim()) return toast.error("Name is required");
+    if (!String(co.Name ?? "").trim()) return toast.error("Enter the name.");
     const isNew = co.Id === "new";
     const { Id, ...body } = co;
     stepRun(() => crmSend(isNew ? `/api/crm/co-applicants/application/${editId}` : `/api/crm/co-applicants/${Id}`, isNew ? "POST" : "PUT", body),
@@ -2136,7 +2136,7 @@ export function ApplicationFormScreen() {
     }), (d) => `Booking ${d?.BookingNo ?? ""} created — payment milestones auto-generated`).then(() => { afterApp(); nav.goBack(); });
   };
   const addExtra = () => {
-    if (!extraDesc.trim()) return toast.error("Description is required");
+    if (!extraDesc.trim()) return toast.error("Enter the description.");
     const amt = parseFloat(extraAmt);
     if (!Number.isFinite(amt) || amt <= 0) return toast.error("Enter a valid amount");
     stepRun(() => crmSend<Row>(`/api/crm/extra-charges/application/${editId}`, "POST", { Description: extraDesc.trim(), Amount: amt }), (r) => `${extraDesc.trim()} added — ${money(r?.TotalAmount)}`)
@@ -2769,7 +2769,7 @@ export function PossessionScreen() {
     try {
       const res = await fetchWithAuth(`/api/crm/booking-documents/booking/${params.bookingId}/possession-upload`, { method: "POST", body: fd });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d?.error || "Could not upload the file.");
+      if (!res.ok) throw new Error(d?.error || "Couldn't upload the file.");
       toast.success("Document uploaded");
       qc.invalidateQueries({ queryKey: docsKey });
     } catch (e) { toast.error((e as Error).message); }
@@ -3471,7 +3471,7 @@ export function CrmAutoProjectSetupScreen() {
           {statusQ.isLoading ? (
             <ActivityIndicator color={colors.mutedForeground} style={{ paddingVertical: 16 }} />
           ) : statusQ.isError ? (
-            <Text style={{ fontSize: 12.5, color: colors.destructive }}>{(statusQ.error as Error).message || "Could not load status"}</Text>
+            <Text style={{ fontSize: 12.5, color: colors.destructive }}>{(statusQ.error as Error).message || "Couldn't load status"}</Text>
           ) : st ? (
             <View style={{ borderRadius: 12, borderWidth: 1, borderColor: colors.border, overflow: "hidden" }}>
               {statRow("Blocks", st.blocksSetUp, st.blocks, "setup-blocks")}

@@ -88,7 +88,7 @@ export default function MaintenanceBills() {
       setCancellingBill(null);
       setCancelReason("");
     } catch (err: any) {
-      toast.error(err?.message || "Failed to cancel bill");
+      toast.error(err?.message || "Couldn't cancel the bill.");
     } finally {
       setCancelling(false);
     }
@@ -169,7 +169,7 @@ export default function MaintenanceBills() {
 
         {/* ── List ────────────────────────────────────────────────────────── */}
         {isLoading && <div className="skel" style={{ height: 240 }} />}
-        {error && <HrError text="Failed to load bills." />}
+        {error && <HrError text="Couldn't load the bills." />}
 
         {!isLoading && !error && rows.length === 0 && (
           <div className="bg-card" style={{ border: HR_RULE }}>
@@ -561,11 +561,11 @@ function BillFormDialog({
 
   const handleSave = async () => {
     if (!isEdit && !bookingId) {
-      toast.error("Select a customer");
+      toast.warning("Select a customer");
       return;
     }
     if (selectedChargeHeadIds.length === 0) {
-      toast.error("Add at least one Charge Head");
+      toast.warning("Add at least one Charge Head");
       return;
     }
     setSaving(true);
@@ -580,7 +580,7 @@ function BillFormDialog({
       }
       onSaved();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to save bill");
+      toast.error(err?.message || "Couldn't save the bill.");
     } finally {
       setSaving(false);
     }

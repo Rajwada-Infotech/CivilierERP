@@ -153,9 +153,9 @@ function MeterFormDialog({ meter, onClose, onSaved }: { meter: MeterRow | null; 
   const selectedBooking = directoryRows.find((c) => String(c.Id) === bookingId);
 
   const handleSave = async () => {
-    if (!isEdit && !bookingId) { toast.error("Select a customer/booking"); return; }
-    if (!meterNumber.trim()) { toast.error("Meter Number is required"); return; }
-    if (!providerId) { toast.error("Electricity Provider is required"); return; }
+    if (!isEdit && !bookingId) { toast.warning("Select a customer/booking"); return; }
+    if (!meterNumber.trim()) { toast.warning("Meter Number is required"); return; }
+    if (!providerId) { toast.warning("Electricity Provider is required"); return; }
     setSaving(true);
     try {
       if (isEdit) {
@@ -174,7 +174,7 @@ function MeterFormDialog({ meter, onClose, onSaved }: { meter: MeterRow | null; 
       }
       onSaved();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to save meter");
+      toast.error(err?.message || "Couldn't save the meter.");
     } finally {
       setSaving(false);
     }

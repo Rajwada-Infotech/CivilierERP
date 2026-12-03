@@ -4,7 +4,7 @@
 import { escapeHtml } from "@/utils/escapeHtml";
 import { printStatusLabel } from "@/utils/printStatus";
 import { openPrintWindow } from "@/lib/printList";
-import { fmt, fmtDate, type BoqRecord } from "./config";
+import { fmt, fmtDate, fmtQty, type BoqRecord } from "./config";
 
 const e = (v: unknown) => escapeHtml(v == null || v === "" ? "—" : String(v));
 const num = (v: unknown) => Number(v) || 0;
@@ -18,7 +18,11 @@ function tableRows(rows: Line[], kind: "item" | "activity") {
     const name = kind === "item" ? row.itemName ?? row.ItemName : row.activityName ?? row.ActivityName;
     const code = kind === "item" ? row.itemCode ?? row.ItemCode : row.activityCode ?? row.ActivityCode;
     const desc = row.description ?? row.Description ?? "";
-    const qty = row.quantity ?? row.Quantity ?? "";
+    // An item's quantity is its Qty. An activity's Qty is always 1 (its price is the whole activity); its real size -- the
+    // total quantity -- is the Total Area, so that is what the QTY column shows (older rows with no area keep their Qty).
+    const rawQty = row.quantity ?? row.Quantity ?? "";
+    const area = row.Area ?? row.area;
+    const qty = kind === "activity" && area != null && area !== "" ? fmtQty(num(area)) : rawQty;
     const uom = row.uomName ?? row.UomName ?? "";
     const rate = num(row.rate ?? row.Rate);
     const amount = num(row.amount ?? row.LineAmount ?? row.Amount);
@@ -80,7 +84,8 @@ export function printBoq(record: BoqRecord) {
   .topbar { position: absolute; top: 0; left: 64mm; right: 0; height: 40mm; background: #fff7ea; overflow: hidden; }
   .topbar::before { content: ""; position: absolute; top: 0; left: 6mm; width: 22mm; height: 100%; background: #34373a; transform: skewX(-32deg); transform-origin: top left; }
   .topbar::after { content: ""; position: absolute; top: 0; left: 34mm; right: 0; height: 15mm; background: #f26a21; }
-  .topbar h1 { position: absolute; z-index: 3; top: 4.5mm; right: 10mm; color: #fff; font-size: 25px; font-weight: 900; letter-spacing: 5px; text-transform: uppercase; }
+  .topbar h1 { position: absolute; z-index: 3; top: 2.2mm; right: 10mm; margin: 0; color: #fff; font-size: 23px; line-height: 1.1; font-weight: 900; letter-spacing: 5px; text-transform: uppercase; text-align: right; }
+  .topbar h1 small { display: block; margin-top: 1mm; font-size: 10px; font-weight: 700; letter-spacing: 3px; }
   .topbar .status { position: absolute; z-index: 3; top: 20mm; right: 10mm; font-size: 9px; letter-spacing: 1px; text-transform: uppercase; color: #9a4a12; font-weight: 800; }
   /* Content column */
   .main { margin-left: 64mm; padding: 0 10mm 0 9mm; }
@@ -120,6 +125,8 @@ export function printBoq(record: BoqRecord) {
     <p><span>BOQ No</span>${e(docNo)}</p>
     ${record.DocNo && record.DocNo !== record.BoqNo ? `<p><span>Doc No</span>${e(record.DocNo)}</p>` : ""}
     <p><span>Date</span>${e(fmtDate(record.BoqDate))}</p>
+    ${record.BlockName ? `<p><span>Block</span>${e(record.BlockName)}</p>` : ""}
+    ${record.FloorNo ? `<p><span>Floor</span>${e(record.FloorNo)}</p>` : ""}
     <p><span>Created by</span>${e(record.CreatedBy)}</p>
     <h5>Summary</h5>
     <p><span>Items</span>${fmt(itemTotal)}</p>
@@ -127,7 +134,7 @@ export function printBoq(record: BoqRecord) {
     <p class="big"><span>Total</span>${fmt(grand)}</p>
   </aside>
   <div class="brand">${logoSrc ? `<img class="logo" src="${escapeHtml(logoSrc)}" alt="" />` : `<div class="mark"></div>`}<div class="name">${e(project)}</div><div class="tag">${escapeHtml(company)}</div></div>
-  <div class="topbar"><h1>Bills of Quantities</h1><div class="status">${e(printStatusLabel(record.Status) || "Draft")}</div></div>
+  <div class="topbar"><h1>Bills of Quantities<small>(Estimation)</small></h1><div class="status">${e(printStatusLabel(record.Status) || "Draft")}</div></div>
 
   <div class="main">
     <div class="first-gap"></div>

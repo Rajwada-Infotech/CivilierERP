@@ -32,7 +32,7 @@ export function MaterialRequestDetailModal({ recordId, onClose, onEdit }: { reco
       subtitle={mr ? [fmtDate(mr.RequestDate), mr.CompanyName, mr.ProjectName].filter(Boolean).join(" · ") : undefined}
       actions={mr && onEdit && mr.Status !== "Short Closed" ? <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(mr.MRId)} /> : null}
       loading={isLoading || !mr}
-      error={isError ? (error as Error)?.message || "Could not load this material request." : null}
+      error={isError ? (error as Error)?.message || "Couldn't load this material request." : null}
       onRetry={() => refetch()}
     >
       {mr && (

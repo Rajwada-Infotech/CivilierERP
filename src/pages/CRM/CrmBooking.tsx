@@ -171,7 +171,7 @@ const CrmBooking: React.FC = () => {
     try {
       const res = await fetchWithAuth(`${API}/${b.Id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not delete the booking.");
+      if (!res.ok) throw new Error(data.error || "Couldn't delete the booking.");
       toast.success(data.message || "Booking deleted");
       ["crm-bookings", "crm-apps", "unit-master", "unit-matrix"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       if (viewingBookingId === b.Id) {

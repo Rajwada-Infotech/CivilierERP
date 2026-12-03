@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Home, Landmark } from "lucide-react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const fmt = (n: number | null | undefined) => (n != null ? `₹${Number(n).toLocaleString("en-IN")}` : "—");
 
@@ -25,7 +25,7 @@ export function PropertyCard({ bookingId }: { bookingId: number }) {
     queryKey: ["crm-booking-property", bookingId],
     queryFn: async () => {
       const r = await fetchWithAuth(`/api/crm/bookings/${bookingId}/property`);
-      if (!r.ok) throw new Error("Could not load the property");
+      if (!r.ok) throw await failure(r, "Couldn't load the property");
       return r.json();
     },
     enabled: Number.isInteger(bookingId) && bookingId > 0,

@@ -85,7 +85,7 @@ const Payslip: React.FC = () => {
         {isLoading ? (
           <HrSkeleton />
         ) : error || !data ? (
-          <HrError text="Failed to load payslip." />
+          <HrError text="Couldn't load the payslip." />
         ) : (
         <div className="max-w-3xl mx-auto bg-card overflow-hidden print:border-0" style={{ border: HR_RULE }}>
           {/* Document header */}

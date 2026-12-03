@@ -51,7 +51,7 @@ router.post("/", requirePageRight("payment-terms", "create"), async (req, res) =
     return res.status(400).json({ error: "Description is required" });
   const days = parseInt(Days, 10);
   if (!Number.isFinite(days) || days < 0)
-    return res.status(400).json({ error: "Days must be a non-negative number" });
+    return res.status(400).json({ error: "Days can't be negative." });
   try {
     const pool = getPool();
     const result = await pool
@@ -80,7 +80,7 @@ router.put("/:id", requirePageRight("payment-terms", "edit"), async (req, res) =
     return res.status(400).json({ error: "Description is required" });
   const days = parseInt(Days, 10);
   if (!Number.isFinite(days) || days < 0)
-    return res.status(400).json({ error: "Days must be a non-negative number" });
+    return res.status(400).json({ error: "Days can't be negative." });
   try {
     const pool = getPool();
     await pool

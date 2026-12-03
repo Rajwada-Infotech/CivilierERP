@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { translateError } from "@/lib/translateError";
 import { GRID_KEY_BRAND as KEY_INK } from "@/components/crm/CrmDataTable";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth} from "@/lib/fetchWithAuth";
 import { FileText, Download, Check, ClipboardCheck, ShieldCheck, AlertTriangle, RefreshCw, X } from "lucide-react";
 import { useExtraWorkRate, computeExtraWorkGst, fmtInr } from "@/lib/crmGst";
 
@@ -49,10 +49,21 @@ export function PdfPreviewDialog({ pdfUrl, title, subtitle, filename, onClose }:
         setBlobUrl(objectUrl);
       })
       .catch((e) => {
-        if (!cancelled) setLoadError(e?.message || "Could not load PDF");
+        if (!cancelled) setLoadError(e?.message || "Couldn't load PDF");
       });
     return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [pdfUrl]);
+  // Escape closes this preview only: caught on the window before the dialog under it hears it (it listens on the document).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
+  }, [onClose]);
 
   return createPortal(
     <div data-overlay-portal className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4"

@@ -285,7 +285,7 @@ export default function UnitMatrixScreen() {
       ) : unitsQ.isLoading ? (
         <ActivityIndicator color={b.accent} style={{ marginTop: 60 }} />
       ) : unitsQ.isError ? (
-        <EmptyState text="Could not load units." danger b={b} />
+        <EmptyState text="Couldn't load units." danger b={b} />
       ) : !unitsQ.data?.length ? (
         <EmptyState text="No units in this selection." b={b} />
       ) : (

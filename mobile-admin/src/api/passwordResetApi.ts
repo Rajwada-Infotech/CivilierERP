@@ -13,7 +13,7 @@ export interface ResetUser {
 
 export const getUsers = async (): Promise<ResetUser[]> => {
   const res = await fetchWithAuth("/api/users");
-  if (!res.ok) throw new Error("Failed to fetch users");
+  if (!res.ok) throw new Error("Couldn't load the users.");
   const raw = await res.json().catch(() => []);
   return (Array.isArray(raw) ? raw : []).map((u: any) => ({
     id: String(u.id),
@@ -31,6 +31,6 @@ export const resetUserPassword = async (id: number, newPassword: string): Promis
     body: JSON.stringify({ new_password: newPassword }),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Failed to reset password");
+  if (!res.ok) throw new Error(data.error || "Couldn't reset the password.");
   return data;
 };

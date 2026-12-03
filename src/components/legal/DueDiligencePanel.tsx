@@ -29,7 +29,7 @@ const pickFile = (onDone: (f: { id: number; fileName: string }) => void) => {
   el.onchange = async () => {
     const f = el.files?.[0];
     if (!f) return;
-    if (f.size > 15 * 1024 * 1024) { toast.error("File is larger than 15 MB"); return; }
+    if (f.size > 15 * 1024 * 1024) { toast.warning("This file is larger than 15 MB. Choose a smaller file, or compress it first."); return; }
     try { onDone(await uploadLegalFile(f)); } catch (e) { toast.error(e instanceof Error ? e.message : "Upload failed"); }
   };
   el.click();
@@ -45,7 +45,7 @@ const AreaCheck: React.FC<{ landId: number; d: Diligence; area: Diligence["areas
   const save = async () => {
     setBusy(true);
     try { toast.success((await setDiligenceArea(landId, area.key, status, remarks)).message); onSaved(); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); } finally { setBusy(false); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
   };
   return (
     <section className={card}>
@@ -82,7 +82,7 @@ const ShareSuggestions: React.FC<{ landId: number; onSaved: () => void }> = ({ l
       input: { label: "Legal basis / remarks", required: true, multiline: true }, confirmText: decision });
     if (!r) return;
     try { toast.success((await decideHeirShares(id, decision, r)).message); qc.invalidateQueries({ queryKey: ["legal-heir-shares", landId] }); onSaved(); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); }
   };
   return (
     <div className="mt-3 space-y-3">
@@ -149,11 +149,11 @@ export const DueDiligencePanel: React.FC<{ landId: number; onGoTab: (tab: string
   const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<{ message: string }>, after?: () => void) => {
     setBusy(true);
-    try { toast.success((await fn()).message); after?.(); refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); } finally { setBusy(false); }
+    try { toast.success((await fn()).message); after?.(); refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
   };
 
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (error || !d) return <p className="text-sm text-destructive">{(error as Error)?.message ?? "Could not load"}</p>;
+  if (error || !d) return <p className="text-sm text-destructive">{(error as Error)?.message ?? "Couldn't load"}</p>;
   const area = (k: string) => d.areas.find((a) => a.key === k)!;
   const latestRisk = d.risks[0];
   const latestReview = d.reviews[0];
