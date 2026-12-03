@@ -2,6 +2,7 @@
   "expo": {
     "name": "Employee Portal App",
     "slug": "mobile-employee",
+    "owner": "rajwada-infotech",
     "scheme": "civilieremployee",
     "version": "1.1.0",
     "orientation": "portrait",
