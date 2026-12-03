@@ -2,6 +2,10 @@ import React, { useMemo, useState } from "react";
 import {
   Building2,
   Calculator,
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Copy,
   CreditCard,
   ExternalLink,
@@ -50,6 +54,11 @@ export const PlanHierarchyMap: React.FC<PlanHierarchyMapProps> = ({
 }) => {
   const [simulateOn, setSimulateOn] = useState(false);
   const [samplePrice, setSamplePrice] = useState("7500000");
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+  const toggleSection = (key: string) => {
+    setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const numericPrice = useMemo(() => {
     const n = parseFloat(samplePrice);
@@ -114,6 +123,30 @@ export const PlanHierarchyMap: React.FC<PlanHierarchyMapProps> = ({
 
     return { globalPlans: globals, projectHierarchy: sortedProjects };
   }, [plans, projects]);
+
+  const allSectionKeys = useMemo(() => {
+    const keys: string[] = [];
+    if (globalPlans.length > 0) keys.push("global");
+    for (const pg of projectHierarchy) {
+      keys.push(`proj-${pg.projectId}`);
+      for (const blk of pg.sortedBlocks) {
+        keys.push(`blk-${pg.projectId}-${blk.blockId}`);
+      }
+    }
+    return keys;
+  }, [globalPlans.length, projectHierarchy]);
+
+  const anyExpanded = allSectionKeys.some((k) => Boolean(expanded[k]));
+
+  const toggleAll = () => {
+    if (anyExpanded) {
+      setExpanded({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const k of allSectionKeys) next[k] = true;
+      setExpanded(next);
+    }
+  };
 
   const renderPlanCard = (p: PlanRow, keyPrefix: string) => {
     const sim = simulateOn ? simulateSchedule(numericPrice, p.bookingAmount, p.milestones) : [];
@@ -261,6 +294,14 @@ export const PlanHierarchyMap: React.FC<PlanHierarchyMapProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={toggleAll}
+            className={cn(GRID_KEY, "h-7 px-2.5 text-xs")}
+          >
+            {anyExpanded ? <ChevronsDownUp size={12} /> : <ChevronsUpDown size={12} />}
+            {anyExpanded ? "Collapse All" : "Expand All"}
+          </button>
+          <button
+            type="button"
             onClick={() => setSimulateOn((v) => !v)}
             className={cn(
               GRID_KEY,
@@ -303,8 +344,15 @@ export const PlanHierarchyMap: React.FC<PlanHierarchyMapProps> = ({
       {/* Tier 1: Global Fallback Plans */}
       {globalPlans.length > 0 && (
         <section className="rounded-xl border border-border bg-card/50 overflow-hidden shadow-sm">
-          <header className="px-4 py-3 bg-muted/30 border-b border-border flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => toggleSection("global")}
+            className="w-full px-4 py-3 bg-muted/30 border-b border-border flex flex-wrap items-center justify-between gap-2 text-left hover:bg-muted/50 transition-colors"
+          >
             <div className="flex items-center gap-2.5">
+              <span className="text-muted-foreground">
+                {expanded.global ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+              </span>
               <span className="h-7 w-7 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
                 <Globe2 size={14} />
               </span>
@@ -318,59 +366,90 @@ export const PlanHierarchyMap: React.FC<PlanHierarchyMapProps> = ({
             <span className="text-xs font-medium text-muted-foreground tabular-nums">
               {globalPlans.length} plan{globalPlans.length === 1 ? "" : "s"}
             </span>
-          </header>
-          <div className="p-4 grid grid-cols-1 xl:grid-cols-2 gap-3.5">
-            {globalPlans.map((p) => renderPlanCard(p, "global"))}
-          </div>
+          </button>
+          {expanded.global && (
+            <div className="p-4 grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+              {globalPlans.map((p) => renderPlanCard(p, "global"))}
+            </div>
+          )}
         </section>
       )}
 
       {/* Tier 2 & 3: Project -> Block Cascade Tree */}
-      {projectHierarchy.map((pg) => (
-        <section key={pg.projectId} className="rounded-xl border border-border bg-card/50 overflow-hidden shadow-sm">
-          <header className="px-4 py-3 bg-muted/30 border-b border-border flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="h-7 w-7 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                <Building2 size={14} />
-              </span>
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">{pg.projectName}</h3>
-                <p className="text-xs text-muted-foreground">
-                  {pg.projectPlans.length} project-tagged plan(s) · {pg.sortedBlocks.length} block override group(s)
-                </p>
+      {projectHierarchy.map((pg) => {
+        const projKey = `proj-${pg.projectId}`;
+        const isProjOpen = Boolean(expanded[projKey]);
+        return (
+          <section key={pg.projectId} className="rounded-xl border border-border bg-card/50 overflow-hidden shadow-sm">
+            <button
+              type="button"
+              onClick={() => toggleSection(projKey)}
+              className="w-full px-4 py-3 bg-muted/30 border-b border-border flex flex-wrap items-center justify-between gap-2 text-left hover:bg-muted/50 transition-colors"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="text-muted-foreground">
+                  {isProjOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                </span>
+                <span className="h-7 w-7 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                  <Building2 size={14} />
+                </span>
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">{pg.projectName}</h3>
+                  <p className="text-xs text-muted-foreground">
+                    {pg.projectPlans.length} project-tagged plan(s) · {pg.sortedBlocks.length} block override group(s)
+                  </p>
+                </div>
               </div>
-            </div>
-          </header>
+            </button>
 
-          <div className="p-4 space-y-4">
-            {pg.projectPlans.length > 0 && (
-              <div className="space-y-2">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Project-Level Plans ({pg.projectPlans.length})
-                </div>
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
-                  {pg.projectPlans.map((p) => renderPlanCard(p, `proj-${pg.projectId}`))}
-                </div>
+            {isProjOpen && (
+              <div className="p-4 space-y-4">
+                {pg.projectPlans.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Project-Level Plans ({pg.projectPlans.length})
+                    </div>
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+                      {pg.projectPlans.map((p) => renderPlanCard(p, projKey))}
+                    </div>
+                  </div>
+                )}
+
+                {pg.sortedBlocks.map((blk) => {
+                  const blkKey = `blk-${pg.projectId}-${blk.blockId}`;
+                  const isBlkOpen = Boolean(expanded[blkKey]);
+                  return (
+                    <div
+                      key={blkKey}
+                      className="rounded-lg border border-border/80 bg-background/60 overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleSection(blkKey)}
+                        className="w-full px-3 py-2.5 flex items-center justify-between text-xs text-left hover:bg-muted/40 transition-colors"
+                      >
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                          <span className="text-muted-foreground">
+                            {isBlkOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                          </span>
+                          <Layers size={13} className="text-primary" />
+                          Block: {blk.blockName}
+                        </span>
+                        <span className="text-muted-foreground tabular-nums">{blk.plans.length} tagged plan(s)</span>
+                      </button>
+                      {isBlkOpen && (
+                        <div className="p-3 pt-1 grid grid-cols-1 xl:grid-cols-2 gap-3 border-t border-border/60">
+                          {blk.plans.map((p) => renderPlanCard(p, `blk-${blk.blockId}`))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
-
-            {pg.sortedBlocks.map((blk) => (
-              <div key={`${pg.projectId}-blk-${blk.blockId}`} className="rounded-lg border border-border/80 bg-background/60 p-3 space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                    <Layers size={13} className="text-primary" />
-                    Block: {blk.blockName}
-                  </span>
-                  <span className="text-muted-foreground tabular-nums">{blk.plans.length} tagged plan(s)</span>
-                </div>
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-                  {blk.plans.map((p) => renderPlanCard(p, `blk-${blk.blockId}`))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      ))}
+          </section>
+        );
+      })}
     </div>
   );
 };
