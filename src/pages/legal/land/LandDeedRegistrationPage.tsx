@@ -227,7 +227,7 @@ function Consideration({ l, revisions, valuation, editable, onSaved }: { l: Deed
     try {
       toast.success((await saveConsideration(l.LandId, { ...f, valuationId: changed && newerValuation ? valuation!.ValuationId : null })).message);
       setF({ ...f, reason: "" }); onSaved();
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); } finally { setBusy(false); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
   };
   return (
     <div className="space-y-3">
@@ -313,7 +313,7 @@ function Payments({ l, payments, schedule, editable, onSaved }: { l: DeedRegLand
 
   const run = async (fn: () => Promise<{ message: string }>, after?: () => void) => {
     setBusy(true);
-    try { toast.success((await fn()).message); after?.(); onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); } finally { setBusy(false); }
+    try { toast.success((await fn()).message); after?.(); onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
   };
   const remove = async (title: string, fn: () => Promise<{ message: string }>) => {
     if (await askLegal({ title, message: "This cannot be undone here.", confirmText: "Remove", tone: "danger" })) run(fn);
@@ -329,7 +329,7 @@ function Payments({ l, payments, schedule, editable, onSaved }: { l: DeedRegLand
     el.onchange = async () => {
       const file = el.files?.[0];
       if (!file) return;
-      if (file.size > 15 * 1024 * 1024) { toast.error("File is larger than 15 MB"); return; }
+      if (file.size > 15 * 1024 * 1024) { toast.warning("This file is larger than 15 MB. Choose a smaller file, or compress it first."); return; }
       try { const up = await uploadLegalFile(file); setP((x) => ({ ...x, receiptFileId: up.id, receiptName: file.name })); } catch (e) { toast.error(e instanceof Error ? e.message : "Upload failed"); }
     };
     el.click();
@@ -343,7 +343,7 @@ function Payments({ l, payments, schedule, editable, onSaved }: { l: DeedRegLand
         r = await applyInstalmentTemplate(l.LandId, tpl, true);
       }
       toast.success(r.message); setTpl(""); setForm(null); onSaved();
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not apply"); } finally { setBusy(false); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't apply"); } finally { setBusy(false); }
   };
   const typedAmt = i.by === "pct" ? (Number(i.percent) || 0) * total / 100 : Number(i.amount) || 0;
   const typedPct = i.by === "pct" ? Number(i.percent) || 0 : pctOf(Number(i.amount) || 0);
@@ -580,11 +580,11 @@ function StampDuty({ id, rows, editable, onSaved }: { id: number; rows: StampQue
   const add = async () => {
     setBusy(true);
     try { toast.success((await addStampQuery(id, f)).message); setF({ queryDate: today(), feeTypeId: "", amount: "", remarks: "" }); onSaved(); }
-    catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); } finally { setBusy(false); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
   };
   const remove = async (r: StampQuery) => {
     if (!(await askLegal({ title: "Remove this query?", message: `${r.QueryDate} · ${inr(r.Amount)}`, confirmText: "Remove", tone: "danger" }))) return;
-    try { toast.success((await deleteStampQuery(r.QueryId)).message); onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not remove"); }
+    try { toast.success((await deleteStampQuery(r.QueryId)).message); onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't remove"); }
   };
   return (
     <div className="space-y-3">
@@ -621,7 +621,7 @@ function Apply({ l, canApply, onSaved }: { l: DeedRegLand; canApply: boolean; on
   const apply = async () => {
     if (!(await askLegal({ title: `Apply ${l.LandCode} for deed registration?`, message: "Your name and today's date are recorded; the days open are counted from now.", confirmText: "Apply" }))) return;
     setBusy(true);
-    try { toast.success((await deedRegistrationAction(l.LandId, "apply")).message); onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not apply"); } finally { setBusy(false); }
+    try { toast.success((await deedRegistrationAction(l.LandId, "apply")).message); onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't apply"); } finally { setBusy(false); }
   };
   return (
     <div className="space-y-3">
@@ -648,7 +648,7 @@ function FinalRegistration({ l, editable, canSubmit, onSaved }: { l: DeedRegLand
   const registered = l.WorkflowStatus === "Registered";
   const save = async () => {
     setBusy(true);
-    try { toast.success((await saveFinalRegistration(l.LandId, f)).message); onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); } finally { setBusy(false); }
+    try { toast.success((await saveFinalRegistration(l.LandId, f)).message); onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
   };
   const submit = () => {
     const el = document.createElement("input");
@@ -656,11 +656,11 @@ function FinalRegistration({ l, editable, canSubmit, onSaved }: { l: DeedRegLand
     el.onchange = async () => {
       const file = el.files?.[0];
       if (!file) return;
-      if (file.size > 15 * 1024 * 1024) { toast.error("File is larger than 15 MB"); return; }
+      if (file.size > 15 * 1024 * 1024) { toast.warning("This file is larger than 15 MB. Choose a smaller file, or compress it first."); return; }
       if (!(await askLegal({ title: `Submit ${l.LandCode} as registered?`, message: `Registered deed copy: ${file.name}. The land then moves to Post-Registration and Land & Projects.`, confirmText: "Submit" }))) return;
       setBusy(true);
       try { const up = await uploadLegalFile(file); toast.success((await deedRegistrationAction(l.LandId, "submit", up.id)).message); onSaved(); }
-      catch (e) { toast.error(e instanceof Error ? e.message : "Could not submit"); } finally { setBusy(false); }
+      catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't submit"); } finally { setBusy(false); }
     };
     el.click();
   };
@@ -700,7 +700,7 @@ function Tracking({ l, rows, editable, onSaved }: { l: DeedRegLand; rows: TrackR
   const [busy, setBusy] = useState(false);
   const add = async () => {
     setBusy(true);
-    try { toast.success((await addDeedTracking(l.LandId, f)).message); setF({ ...f, remarks: "" }); onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); } finally { setBusy(false); }
+    try { toast.success((await addDeedTracking(l.LandId, f)).message); setF({ ...f, remarks: "" }); onSaved(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); } finally { setBusy(false); }
   };
   return (
     <div className="space-y-3">

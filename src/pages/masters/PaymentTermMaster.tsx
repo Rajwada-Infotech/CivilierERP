@@ -39,7 +39,7 @@ const PaymentTermMaster: React.FC = () => {
 
   useEffect(() => {
     refetch()
-      .catch(() => toast.error("Failed to load payment terms"))
+      .catch(() => toast.error("Couldn't load the payment terms."))
       .finally(() => setLoading(false));
   }, []);
 
@@ -80,7 +80,7 @@ const PaymentTermMaster: React.FC = () => {
     const raw = String(form.Days ?? "").trim();
     const days = Number(raw);
     if (raw === "" || !Number.isInteger(days) || days < 0 || days > 3650) {
-      toast.error("Days must be a whole number from 0 to 3650.");
+      toast.warning("Days must be a whole number from 0 to 3650.");
       return null;
     }
     return form;

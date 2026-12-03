@@ -37,7 +37,7 @@ router.get("/", requirePageRight(PAGE, "view"), async (req, res) => {
     });
   } catch (err) {
     console.error("[partner-api-keys] GET error:", err.message);
-    res.status(500).json({ error: "Could not read the partner keys" });
+    res.status(500).json({ error: "Couldn't read the partner keys" });
   }
 });
 
@@ -66,7 +66,7 @@ router.post("/", requirePageRight(PAGE, "edit"), async (req, res) => {
     res.status(201).json({ key: k.key, prefix: k.prefix, partnerName: partner.recordset[0].Name });
   } catch (err) {
     console.error("[partner-api-keys] POST error:", err.message);
-    res.status(500).json({ error: "Could not make the key" });
+    res.status(500).json({ error: "Couldn't make the key" });
   }
 });
 
@@ -86,7 +86,7 @@ router.post("/:id/revoke", requirePageRight(PAGE, "edit"), async (req, res) => {
     res.json({ success: true });
   } catch (err) {
     console.error("[partner-api-keys] revoke error:", err.message);
-    res.status(500).json({ error: "Could not revoke the key" });
+    res.status(500).json({ error: "Couldn't revoke the key" });
   }
 });
 

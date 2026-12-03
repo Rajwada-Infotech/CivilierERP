@@ -11,7 +11,7 @@ import { formatINR } from "@/utils/formatCurrency";
 import { usePageRights } from "@/hooks/usePageRights";
 import { MasterPage, type DataChangeEvent, type RecordWithId, type FieldDef } from "@/components/MasterPage";
 import type { ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { CheckCircle2, XCircle, Clock, Wallet, AlertTriangle, Receipt } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -19,7 +19,7 @@ const API = "/api/sa/marketing-invoices";
 
 async function fetchInvoices(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch invoices");
+  if (!res.ok) throw await failure(res, "Couldn't load the invoices.");
   return res.json().catch(() => ({}));
 }
 async function fetchCampaignOptions(): Promise<{ value: string; label: string }[]> {
@@ -167,18 +167,18 @@ const SaMarketingInvoices: React.FC = () => {
   const handleDataEvent = async (event: DataChangeEvent) => {
     if (event.action === "add") {
       const res = await fetchWithAuth(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toPayload(event.record)) });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to add invoice");
-      toast.success("Invoice added!");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the invoice.");
+      toast.success("Invoice added");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toPayload(event.record)) });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to update invoice");
-      toast.success("Invoice updated!");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the invoice.");
+      toast.success("Invoice updated");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to delete invoice");
-      toast.success("Invoice deleted!");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the invoice.");
+      toast.success("Invoice deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["sa-marketing-invoices"] });
   };

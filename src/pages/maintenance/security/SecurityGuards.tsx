@@ -191,10 +191,10 @@ function AssignmentDialog({ row, options, onClose, onSaved }: { row: GuardAssign
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
-    if (!guardUserId) return toast.error("Choose the guard.");
-    if (!gateId) return toast.error("Choose the gate.");
-    if (!shiftId) return toast.error("Choose the shift.");
-    if (!from) return toast.error("Enter the start date.");
+    if (!guardUserId) return toast.warning("Choose the guard.");
+    if (!gateId) return toast.warning("Choose the gate.");
+    if (!shiftId) return toast.warning("Choose the shift.");
+    if (!from) return toast.warning("Enter the start date.");
     if (to && to < from) return toast.error("The end date can't be before the start date.");
     const body: AssignmentInput = { guardUserId: Number(guardUserId), gateId: Number(gateId), shiftId: Number(shiftId), effectiveFrom: from, effectiveTo: to || null, isActive: active };
     setSaving(true);

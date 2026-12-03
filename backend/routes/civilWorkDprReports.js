@@ -125,7 +125,7 @@ async function sendPage(res, pool, p, { core, countSql, orderBy, bind }) {
 
 const fail = (res, label, err) => {
   console.error(`[civilworkdpr-reports] ${label} error:`, err.message);
-  res.status(500).json({ error: "Could not load the report." });
+  res.status(500).json({ error: "Couldn't load the report." });
 };
 
 const bindFilters = (p, extra) => (request) => {

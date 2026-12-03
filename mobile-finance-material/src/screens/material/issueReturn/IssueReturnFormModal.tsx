@@ -98,7 +98,7 @@ export function IssueReturnFormModal({
         quantity: String(it.Quantity), uom: it.UOMSymbol, maxQty: it.maxQty ?? it.Quantity,
       })));
     } catch (err: any) {
-      Alert.alert("Failed to load items", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't load the items.", err.message ?? "Please try again in a moment.");
     }
   };
 
@@ -113,7 +113,7 @@ export function IssueReturnFormModal({
   const removeCartRow = (idx: number) => setCart((prev) => prev.filter((_, i) => i !== idx));
 
   const validate = (): string | null => {
-    if (!form.returnDate) return "Return date is required.";
+    if (!form.returnDate) return "Pick the return date.";
     if (cart.length === 0) return "Add at least one item.";
     const overMax = cart.find((ci) => Number(ci.quantity) > ci.maxQty);
     if (overMax) return `Return qty for "${overMax.itemName}" exceeds issued quantity.`;
@@ -146,7 +146,7 @@ export function IssueReturnFormModal({
       queryClient.invalidateQueries({ queryKey: ["issue-returns-mobile"], exact: false });
       onClose();
     } catch (err: any) {
-      Alert.alert("Failed to save", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't save the issue return.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

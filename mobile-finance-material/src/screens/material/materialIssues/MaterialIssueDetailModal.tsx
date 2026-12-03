@@ -26,7 +26,7 @@ export function MaterialIssueDetailModal({ recordId, onClose }: { recordId: numb
       title={issue ? issue.DocNo || issue.IssueNo || `ISS-${issue.IssueId}` : "Material issue"}
       subtitle={issue ? [fmtDate(issue.Date), issue.CompanyName, issue.ProjectName].filter(Boolean).join(" · ") : undefined}
       loading={isLoading || !issue}
-      error={isError ? (error as Error)?.message || "Could not load this issue." : null}
+      error={isError ? (error as Error)?.message || "Couldn't load this issue." : null}
       onRetry={() => refetch()}
     >
       {issue && (

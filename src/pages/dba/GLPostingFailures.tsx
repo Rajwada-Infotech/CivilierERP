@@ -46,7 +46,7 @@ export default function GLPostingFailures() {
     onMutate: (logId) => setRetryingId(logId),
     onSuccess: (res) => {
       if (res.outcome?.posted) {
-        toast.success("Posted to GL successfully.");
+        toast.success("Posted to GL.");
       } else {
         toast.error(res.outcome?.reason || "Still not posted — see reason.");
       }

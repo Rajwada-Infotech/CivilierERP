@@ -79,7 +79,7 @@ router.get("/list", requirePageRight(PAGE, "view"), pageable("lands"), async (re
     res.json({ lands: rows, canApply });
   } catch (err) {
     console.error("[legal-deed-reg] list:", err.message);
-    res.status(500).json({ error: "Could not load Deed Registration" });
+    res.status(500).json({ error: "Couldn't load Deed Registration" });
   }
 });
 
@@ -95,7 +95,7 @@ router.get("/instalment-templates", requirePageRight(PAGE, "view"), async (_req,
     res.json([...map].map(([name, lines]) => ({ name, lines, totalPct: lines.reduce((a, l) => a + Number(l.SharePct), 0) })));
   } catch (err) {
     console.error("[legal-deed-reg] templates:", err.message);
-    res.status(500).json({ error: "Could not load the templates" });
+    res.status(500).json({ error: "Couldn't load the templates" });
   }
 });
 
@@ -157,7 +157,7 @@ router.get("/:id", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json({ land, queries, tracking, payments, schedule, revisions, valuation, canApply });
   } catch (err) {
     console.error("[legal-deed-reg] detail:", err.message);
-    res.status(500).json({ error: "Could not load the land" });
+    res.status(500).json({ error: "Couldn't load the land" });
   }
 });
 
@@ -213,7 +213,7 @@ router.put("/:id/consideration", requirePageRight(PAGE, "edit"), async (req, res
     res.json({ message: changed ? `Consideration revised to ${money2(total)}` : "Consideration saved" });
   } catch (err) {
     console.error("[legal-deed-reg] consideration:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -256,7 +256,7 @@ router.post("/:id/payment", requirePageRight(PAGE, "edit"), async (req, res) => 
     res.status(201).json({ message: left <= 0.001 ? "Payment saved — consideration fully paid" : `Payment saved — ${money2(left)} left to pay` });
   } catch (err) {
     console.error("[legal-deed-reg] payment:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 // POST /payment/:pid/status { status, reason } — a payment is never edited or deleted: Pending → Cleared / Failed;
@@ -280,7 +280,7 @@ router.post("/payment/:pid/status", requirePageRight(PAGE, "edit"), async (req, 
     res.json({ message: `Payment marked ${to.toLowerCase()}` });
   } catch (err) {
     console.error("[legal-deed-reg] payment status:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 router.delete("/payment/:pid", requirePageRight(PAGE, "edit"), async (req, res) => {
@@ -298,7 +298,7 @@ router.delete("/payment/:pid", requirePageRight(PAGE, "edit"), async (req, res) 
     res.json({ message: "Payment removed" });
   } catch (err) {
     console.error("[legal-deed-reg] payment delete:", err.message);
-    res.status(500).json({ error: "Could not remove" });
+    res.status(500).json({ error: "Couldn't remove" });
   }
 });
 
@@ -331,7 +331,7 @@ router.post("/:id/schedule", requirePageRight(PAGE, "edit"), async (req, res) =>
     res.status(201).json({ message: "Instalment added" });
   } catch (err) {
     console.error("[legal-deed-reg] schedule:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 // POST /:id/schedule/apply { template, replace } — the land's schedule from a template: each line = its % of the
@@ -374,7 +374,7 @@ router.post("/:id/schedule/apply", requirePageRight(PAGE, "edit"), async (req, r
     res.status(201).json({ message: `${lines.length} instalments made from "${name}"${Math.abs(sumPct - 100) > 0.0001 ? ` (${sumPct}% of the consideration)` : ""}` });
   } catch (err) {
     console.error("[legal-deed-reg] apply template:", err.message);
-    res.status(500).json({ error: "Could not apply the template" });
+    res.status(500).json({ error: "Couldn't apply the template" });
   }
 });
 
@@ -389,7 +389,7 @@ router.delete("/schedule/:sid", requirePageRight(PAGE, "edit"), async (req, res)
     res.json({ message: "Instalment removed" });
   } catch (err) {
     console.error("[legal-deed-reg] schedule delete:", err.message);
-    res.status(500).json({ error: "Could not remove" });
+    res.status(500).json({ error: "Couldn't remove" });
   }
 });
 
@@ -413,7 +413,7 @@ router.post("/:id/query", requirePageRight(PAGE, "edit"), async (req, res) => {
     res.status(201).json({ message: "Query saved" });
   } catch (err) {
     console.error("[legal-deed-reg] query:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 router.delete("/query/:qid", requirePageRight(PAGE, "edit"), async (req, res) => {
@@ -427,7 +427,7 @@ router.delete("/query/:qid", requirePageRight(PAGE, "edit"), async (req, res) =>
     res.json({ message: "Query removed" });
   } catch (err) {
     console.error("[legal-deed-reg] query delete:", err.message);
-    res.status(500).json({ error: "Could not remove" });
+    res.status(500).json({ error: "Couldn't remove" });
   }
 });
 
@@ -457,7 +457,7 @@ router.put("/:id/final", requirePageRight(PAGE, "edit"), async (req, res) => {
     res.json({ message: "Final registration saved" });
   } catch (err) {
     console.error("[legal-deed-reg] final:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -488,7 +488,7 @@ router.post("/:id/tracking", requirePageRight(PAGE, "edit"), async (req, res) =>
     res.status(201).json({ message: "Deed tracking updated" });
   } catch (err) {
     console.error("[legal-deed-reg] tracking:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 

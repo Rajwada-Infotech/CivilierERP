@@ -46,9 +46,9 @@ function DeedCard({ v, onChange }: { v: DeedView; onChange: (next: DeedView) => 
     try {
       const f = await papers.pick(`deed:${d.Id}:|${d.Id}|${key}|${path}|${JSON.stringify(fields)}`);
       if (f) await run(key, () => portal.deedUpload(d.Id, path, f, fields), "Sent to our team");
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not upload it"); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't upload it"); }
   };
-  const view = (docId: number, name: string) => openDocument(pdfPath.deedDoc(d.Id, docId), name).catch(() => toast.error("Could not open it"));
+  const view = (docId: number, name: string) => openDocument(pdfPath.deedDoc(d.Id, docId), name).catch(() => toast.error("Couldn't open it"));
   const draft = v.documents.find((x) => x.DocumentType === "DeedDraft");
   const myDocs = v.documents.filter((x) => x.Party === v.role);
   const regCopy = v.documents.find((x) => x.DocumentType === "RegisteredDeed" && x.Status === "Verified");

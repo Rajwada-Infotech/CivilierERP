@@ -7,7 +7,7 @@ const BASE = "/api/employee-portal";
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetchWithAuth(`${BASE}${path}`, init);
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error || "Request failed");
+  if (!res.ok) throw new Error((body as { error?: string }).error || "The server didn't accept this request. Please try again.");
   return body as T;
 }
 const post = (body?: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body ?? {}) });

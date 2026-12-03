@@ -712,7 +712,7 @@ router.get("/", cache("brs", 60), async (req, res) => {
 router.put("/:sourceType/:sourceId/clear", async (req, res) => {
   const { sourceType, sourceId } = req.params;
   if (!RECONCILABLE_SOURCE_TYPES.includes(sourceType))
-    return res.status(400).json({ error: "Invalid sourceType" });
+    return res.status(400).json({ error: "This entry's source isn't recognised. Refresh the page and try again." });
 
   const { bankClearingDate } = req.body;
   if (!bankClearingDate)
@@ -794,7 +794,7 @@ router.put("/:sourceType/:sourceId/clear", async (req, res) => {
 router.put("/:sourceType/:sourceId/unclear", async (req, res) => {
   const { sourceType, sourceId } = req.params;
   if (!RECONCILABLE_SOURCE_TYPES.includes(sourceType))
-    return res.status(400).json({ error: "Invalid sourceType" });
+    return res.status(400).json({ error: "This entry's source isn't recognised. Refresh the page and try again." });
 
   try {
     const pool = getPool();
@@ -830,11 +830,11 @@ router.put("/:sourceType/:sourceId/unclear", async (req, res) => {
 router.put("/:sourceType/:sourceId/bounce", async (req, res) => {
   const { sourceType, sourceId } = req.params;
   if (!RECONCILABLE_SOURCE_TYPES.includes(sourceType))
-    return res.status(400).json({ error: "Invalid sourceType" });
+    return res.status(400).json({ error: "This entry's source isn't recognised. Refresh the page and try again." });
 
   const { bounceDate, bounceReason, bounceRemarks } = req.body;
   if (!bounceDate || !bounceReason)
-    return res.status(400).json({ error: "bounceDate and bounceReason are required" });
+    return res.status(400).json({ error: "Pick the bounce date and enter the reason it bounced." });
 
   try {
     const pool = getPool();

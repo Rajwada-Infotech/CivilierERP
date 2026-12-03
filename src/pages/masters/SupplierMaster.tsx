@@ -10,6 +10,16 @@ import {
   deleteRecord,
 } from "@/api/accountHeadApi";
 import { getAccountGroups } from "@/api/accountApi";
+import { getItems, type DbItem } from "@/api/itemMasterApi";
+import {
+  MultiSelectDropdown,
+  type MultiSelectOption,
+} from "@/components/ui/MultiSelectDropdown";
+import {
+  LinkedTagsCell,
+  LinkedTagsPanel,
+} from "@/components/ui/LinkedTagsCell";
+import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { usePageRights } from "@/hooks/usePageRights";
 import { useDraftForm, preventEnterSubmit } from "@/hooks/useDraftForm";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -134,6 +144,13 @@ const GST_STATES = [
 ] as const;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+interface SuppliedItem {
+  ItemId: string;
+  ItemName: string;
+  ItemCode?: string | null;
+  UOM?: string | null;
+}
+
 interface Supplier {
   LHeadId: number;
   LHeadName: string;
@@ -163,6 +180,8 @@ interface Supplier {
   bankIfscCode: string | null;
   bankName: string | null;
   bankBranchCode: string | null;
+  SuppliedItems?: SuppliedItem[];
+  SuppliedItemIds?: string[];
 }
 
 interface AccountGroup {
@@ -199,6 +218,8 @@ interface SupplierForm {
   bankIfscCode: string;
   bankName: string;
   bankBranchCode: string;
+  // Tagged items supplied by this vendor/supplier
+  suppliedItemIds: string[];
 }
 
 const EMPTY_FORM: SupplierForm = {
@@ -223,6 +244,7 @@ const EMPTY_FORM: SupplierForm = {
   bankIfscCode: "",
   bankName: "",
   bankBranchCode: "",
+  suppliedItemIds: [],
 };
 
 // ─── Export Columns ────────────────────────────────────────────────────────────
@@ -263,6 +285,13 @@ const EXPORT_COLUMNS: ExportColumn[] = [
   { header: "Bank Name", accessor: "bankName" },
   { header: "Bank Branch Location", accessor: "bankBranchCode" },
   { header: "IFSC Code", accessor: "bankIfscCode" },
+  {
+    header: "Supplied Items",
+    accessor: (r) =>
+      Array.isArray(r.SuppliedItems) && r.SuppliedItems.length > 0
+        ? (r.SuppliedItems as SuppliedItem[]).map((i) => i.ItemName).join(", ")
+        : "—",
+  },
 ];
 
 // ─── CSV template / import column mapping ─────────────────────────────────────
@@ -386,6 +415,25 @@ function buildSupplierColumns(
         (getValue() as boolean) ? <SheetMark text="TDS" tone="waiting" /> : <span className="text-xs text-muted-foreground/50">—</span>,
     },
     {
+      id: "suppliedItems",
+      header: "Supplied Items",
+      size: 195,
+      enableSorting: false,
+      cell: ({ row }) => {
+        const items = row.original.SuppliedItems ?? [];
+        return (
+          <LinkedTagsCell
+            noun="item"
+            items={items.map((item) => ({
+              id: item.ItemId,
+              label: item.ItemName,
+              hint: [item.ItemCode, item.UOM].filter(Boolean).join(" · ") || null,
+            }))}
+          />
+        );
+      },
+    },
+    {
       id: "actions",
       header: "Actions",
       enableSorting: false,
@@ -493,6 +541,7 @@ const SupplierMaster: React.FC = () => {
   const [search, setSearch] = useState("");
   const [filterCategory, setFilterCategory] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
+  const [filterItemId, setFilterItemId] = useState("");
   const [sortField] = useState<
     "LHeadName" | "LHeadContactPerson" | "LHeadPhone"
   >("LHeadName");
@@ -514,6 +563,28 @@ const SupplierMaster: React.FC = () => {
     queryFn: getAccountGroups,
     staleTime: 10 * 60 * 1000,
   });
+
+  const { data: itemsData } = useQuery({
+    queryKey: ["item-master"],
+    queryFn: getItems,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const itemOptions: MultiSelectOption[] = useMemo(() => {
+    if (!Array.isArray(itemsData)) return [];
+    const selectedSet = new Set(
+      (form.suppliedItemIds ?? []).map((id) => String(id).toLowerCase()),
+    );
+    return (itemsData as DbItem[])
+      .filter((item) => item.M_IsActive !== false || selectedSet.has(item.M_Id.toLowerCase()))
+      .map((item) => ({
+        id: item.M_Id,
+        label: item.M_Name,
+        hint: [item.M_code, item.M_UOM].filter(Boolean).join(" · ") || null,
+        group: item.ParentGroupName || null,
+      }))
+      .sort((a, b) => naturalCompare(a.label, b.label));
+  }, [itemsData, form.suppliedItemIds]);
 
   const accountGroups: AccountGroup[] = useMemo(() => {
     if (!Array.isArray(groupsData)) return [];
@@ -553,12 +624,17 @@ const SupplierMaster: React.FC = () => {
       bankIfscCode: item.LIFSCCode || null,
       bankName: item.LBankName || null,
       bankBranchCode: item.LBranchCode || null,
+      SuppliedItems: Array.isArray(item.SuppliedItems) ? item.SuppliedItems : [],
+      SuppliedItemIds: Array.isArray(item.SuppliedItemIds) ? item.SuppliedItemIds : [],
     }));
   }, [rawData]);
 
   // ── Mutations ──────────────────────────────────────────────────────────────
-  const invalidate = () =>
+  const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["account-head", LIST_TYPES] });
+    qc.invalidateQueries({ queryKey: ["item-master"] });
+    qc.invalidateQueries({ queryKey: ["suppliers-for-item-master"] });
+  };
 
   const buildPayload = (f: SupplierForm) => ({
     LHeadName: f.LHeadName,
@@ -589,6 +665,10 @@ const SupplierMaster: React.FC = () => {
     LIFSCCode: f.bankIfscCode || null,
     LBankName: f.bankName || null,
     LBranchCode: f.bankBranchCode || null,
+    SuppliedItemIds:
+      vendorTypeFromCategory(f.supplierCategory) === "Landlord"
+        ? []
+        : (f.suppliedItemIds ?? []),
   });
 
   const createMut = useMutation({
@@ -668,7 +748,7 @@ const SupplierMaster: React.FC = () => {
     if (!file) return;
 
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      toast.error("Please select a .csv file.");
+      toast.warning("Please select a .csv file.");
       return;
     }
 
@@ -797,6 +877,7 @@ const SupplierMaster: React.FC = () => {
             bankIfscCode: "",
             bankName: "",
             bankBranchCode: "",
+            suppliedItemIds: [],
           };
 
           await addRecord(
@@ -836,7 +917,7 @@ const SupplierMaster: React.FC = () => {
       }
     } catch (err: any) {
       toast.error(
-        "Could not read CSV file: " + (err?.message || "Unknown error"),
+        "Couldn't read CSV file: " + (err?.message || "Unknown error"),
       );
     } finally {
       setImporting(false);
@@ -899,6 +980,7 @@ const SupplierMaster: React.FC = () => {
       bankIfscCode: s.bankIfscCode ?? "",
       bankName: s.bankName ?? "",
       bankBranchCode: s.bankBranchCode ?? "",
+      suppliedItemIds: s.SuppliedItemIds ?? [],
     });
     setErrors({});
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -962,6 +1044,7 @@ const SupplierMaster: React.FC = () => {
         <tr><td>Bank Name</td><td>${s.bankName || "—"}</td></tr>
         <tr><td>Bank Branch Location</td><td>${s.bankBranchCode || "—"}</td></tr>
         <tr><td>IFSC Code</td><td>${s.bankIfscCode || "—"}</td></tr>
+        <tr><td>Supplied Items</td><td>${s.SuppliedItems?.length ? s.SuppliedItems.map((i) => i.ItemName).join(", ") : "—"}</td></tr>
       </table>
       </body></html>
     `);
@@ -1009,12 +1092,22 @@ const SupplierMaster: React.FC = () => {
         s.LHeadName?.toLowerCase().includes(q) ||
         (s.LHeadPhone ?? "").toLowerCase().includes(q) ||
         (s.LGST ?? "").toLowerCase().includes(q) ||
-        (s.LHeadContactPerson ?? "").toLowerCase().includes(q);
+        (s.LHeadContactPerson ?? "").toLowerCase().includes(q) ||
+        (s.SuppliedItems ?? []).some(
+          (i) =>
+            i.ItemName.toLowerCase().includes(q) ||
+            (i.ItemCode ?? "").toLowerCase().includes(q),
+        );
       const matchCat = !filterCategory || s.supplierCategory === filterCategory;
       const matchStatus =
         !filterStatus ||
         (filterStatus === "active" ? s.LHeadStatus : !s.LHeadStatus);
-      return matchSearch && matchCat && matchStatus;
+      const matchItem =
+        !filterItemId ||
+        (s.SuppliedItems ?? []).some(
+          (i) => i.ItemId.toLowerCase() === filterItemId.toLowerCase(),
+        );
+      return matchSearch && matchCat && matchStatus && matchItem;
     });
 
     return [...list].sort((a, b) => {
@@ -1032,7 +1125,7 @@ const SupplierMaster: React.FC = () => {
             : b.LHeadPhone) ?? "";
       return sortAsc ? naturalCompare(av, bv) : naturalCompare(bv, av);
     });
-  }, [suppliers, search, filterCategory, filterStatus, sortField, sortAsc]);
+  }, [suppliers, search, filterCategory, filterStatus, filterItemId, sortField, sortAsc]);
 
   // ── Shared field class ─────────────────────────────────────────────────────
   const inputCls =
@@ -1491,6 +1584,32 @@ const SupplierMaster: React.FC = () => {
               </div>
             </div>
 
+            {/* ── Section: Items Supplied (item tagging for suppliers/vendors) ── */}
+            {vendorType !== "Landlord" && (
+              <div className="space-y-3">
+                <p className="font-heading text-[0.625rem] font-bold uppercase tracking-[0.14em] text-foreground pb-2" style={{ borderBottom: RULE }}>
+                  Items Supplied
+                </p>
+                <div className="space-y-1.5">
+                  <label className={`${LBL} block`}>
+                    Tag Items Supplied by This Vendor
+                  </label>
+                  <MultiSelectDropdown
+                    options={itemOptions}
+                    value={form.suppliedItemIds ?? []}
+                    onChange={(next) =>
+                      setForm((p) => ({ ...p, suppliedItemIds: next }))
+                    }
+                    placeholder="Select items supplied…"
+                    searchPlaceholder="Search items by name or code…"
+                    itemNoun="item"
+                    emptyMessage="No active items found in Item Master."
+                    maxChipsInTrigger={4}
+                  />
+                </div>
+              </div>
+            )}
+
             {/* ── Section: Supplier Portal Login — Supplier only. A Vendor or
                 Landlord never gets portal credentials, so the whole section
                 (and everything it would submit) simply doesn't exist for
@@ -1713,7 +1832,7 @@ const SupplierMaster: React.FC = () => {
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name, phone, GST…"
+                placeholder="Search name, phone, GST, items…"
                 className="w-full sm:w-56 h-9 text-sm border border-foreground/40 focus:border-foreground pl-9 pr-3 bg-card text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
               />
             </div>
@@ -1737,24 +1856,45 @@ const SupplierMaster: React.FC = () => {
               placeholder="All Status"
             />
 
-            {(search || filterCategory || filterStatus) && (
+            <div className="w-full sm:w-52">
+              <SearchableNativeSelect
+                value={filterItemId}
+                onChange={(e) => setFilterItemId(e.target.value)}
+                className="w-full h-9 px-2.5 text-xs bg-card border border-foreground/40 text-foreground focus:border-foreground focus:outline-none"
+              >
+                <option value="">All Supplied Items</option>
+                {itemOptions.map((item) => (
+                  <option key={item.id} value={String(item.id)}>
+                    {item.label}
+                  </option>
+                ))}
+              </SearchableNativeSelect>
+            </div>
+
+            {(search || filterCategory || filterStatus || filterItemId) && (
               <button
                 onClick={() => {
                   setSearch("");
                   setFilterCategory("");
                   setFilterStatus("");
+                  setFilterItemId("");
                 }}
                 className={`${KEY} h-9 px-3 border border-foreground/40 text-muted-foreground hover:text-foreground hover:border-foreground`}
               >
                 <X size={11} /> Clear
               </button>
             )}
+            <span className={`${LBL} tabular-nums ml-auto`}>
+              {search || filterCategory || filterStatus || filterItemId
+                ? `${filtered.length} of ${suppliers.length} vendors`
+                : `${suppliers.length} vendors`}
+            </span>
           </div>
 
           {/* Table */}
           <div className="[&_th:last-child]:text-left [&_td:last-child]:text-left">
             <DataTable
-              key={`${search}|${filterCategory}|${filterStatus}`}
+              key={`${search}|${filterCategory}|${filterStatus}|${filterItemId}`}
               data={filtered}
               columns={columns}
               loading={isLoading}
@@ -1762,7 +1902,7 @@ const SupplierMaster: React.FC = () => {
               getRowId={(row) => String(row.LHeadId)}
               emptyMessage={
                 isError
-                  ? "Failed to load vendors."
+                  ? "Couldn't load the vendors."
                   : suppliers.length === 0
                     ? "No vendors yet."
                     : "No results match your search."
@@ -1892,6 +2032,23 @@ const SupplierMaster: React.FC = () => {
                   </p>
                 </div>
               ))}
+              <div>
+                <p className={`${LBL} mb-1.5`}>
+                  Supplied Items
+                  {viewRecord.SuppliedItems && viewRecord.SuppliedItems.length > 0
+                    ? ` (${viewRecord.SuppliedItems.length})`
+                    : ""}
+                </p>
+                <LinkedTagsPanel
+                  key={viewRecord.LHeadId}
+                  noun="item"
+                  items={(viewRecord.SuppliedItems ?? []).map((item) => ({
+                    id: item.ItemId,
+                    label: item.ItemName,
+                    hint: [item.ItemCode, item.UOM].filter(Boolean).join(" · ") || null,
+                  }))}
+                />
+              </div>
               <div>
                 <p className={`${LBL} mb-1.5`}>Status</p>
                 <SheetMark text={viewRecord.LHeadStatus ? "Active" : "Inactive"} tone={viewRecord.LHeadStatus ? "done" : "none"} />

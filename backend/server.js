@@ -475,6 +475,8 @@ async function createApp() {
     },
   }));
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+  // A failed request answers in plain words: what couldn't be done and what to do next (middleware/validateRequest.js).
+  app.use("/api", require("./middleware/validateRequest").plainServerErrors);
   // Any successful write anywhere (staff or customer portal) drops every { dropOnAnyWrite } cache — see
   // middleware/writeInvalidator.js.
   app.use("/api", require("./middleware/writeInvalidator").writeInvalidator);
@@ -729,6 +731,11 @@ async function createApp() {
     printRoutesSummary(routeResults, logger);
     logger.info(`[OK] Routes loaded: ${routeResults.loaded.length}`);
   }
+
+  // An address no route answers: a sentence the screens can show, not Express's "Cannot GET …" HTML page.
+  app.use("/api", (req, res) => {
+    res.status(404).json({ error: "This page or record isn't available — it may have been moved or removed. Refresh the page and try again." });
+  });
 
   // ── Global error handler ──────────────────────────────────────────────────
   // eslint-disable-next-line no-unused-vars

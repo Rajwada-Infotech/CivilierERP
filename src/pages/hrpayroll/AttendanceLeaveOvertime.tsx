@@ -236,11 +236,11 @@ const AttendanceLeaveOvertime: React.FC = () => {
     try {
       if (event.action === "add") {
         await addAttendanceRecord(attendanceToPayload(event.record));
-        toast.success("Attendance recorded!");
+        toast.success("Attendance recorded");
       }
       if (event.action === "update") {
         await updateAttendanceRecord(Number(event.id), attendanceToPayload(event.record));
-        toast.success("Attendance updated!");
+        toast.success("Attendance updated");
       }
       if (event.action === "delete") {
         const res = await deleteAttendanceRecord(Number(event.id));
@@ -256,11 +256,11 @@ const AttendanceLeaveOvertime: React.FC = () => {
     try {
       if (event.action === "add") {
         await addLeaveRecord(leaveToPayload(event.record));
-        toast.success("Leave recorded!");
+        toast.success("Leave recorded");
       }
       if (event.action === "update") {
         await updateLeaveRecord(Number(event.id), leaveToPayload(event.record));
-        toast.success("Leave updated!");
+        toast.success("Leave updated");
       }
       if (event.action === "delete") {
         const res = await deleteLeaveRecord(Number(event.id));
@@ -276,11 +276,11 @@ const AttendanceLeaveOvertime: React.FC = () => {
     try {
       if (event.action === "add") {
         await addOvertimeRecord(overtimeToPayload(event.record));
-        toast.success("Overtime recorded!");
+        toast.success("Overtime recorded");
       }
       if (event.action === "update") {
         await updateOvertimeRecord(Number(event.id), overtimeToPayload(event.record));
-        toast.success("Overtime updated!");
+        toast.success("Overtime updated");
       }
       if (event.action === "delete") {
         const res = await deleteOvertimeRecord(Number(event.id));

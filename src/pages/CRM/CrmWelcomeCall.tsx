@@ -1346,7 +1346,7 @@ const CrmWelcomeCall: React.FC = () => {
               sort={sort}
               loading={activeLoading}
               fetching={activeFetching}
-              error={isError ? translateError((activeError as Error)?.message || "Could not load records.") : null}
+              error={isError ? translateError((activeError as Error)?.message || "Couldn't load records.") : null}
               activeBookingId={activeBooking?.BookingId ?? null}
               empty={emptyMessage}
               todayStr={todayStr}
@@ -1370,7 +1370,7 @@ const CrmWelcomeCall: React.FC = () => {
               noRowNumbers
               loading={historyQ.isLoading}
               fetching={historyQ.isFetching}
-              error={historyQ.isError ? translateError((historyQ.error as Error)?.message || "Could not load call history.") : null}
+              error={historyQ.isError ? translateError((historyQ.error as Error)?.message || "Couldn't load call history.") : null}
               onRetry={() => historyQ.refetch()}
               sort={sort}
               onSort={toggleSort}

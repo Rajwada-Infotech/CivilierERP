@@ -28,8 +28,8 @@ export const LeadInteractionForm: React.FC<LeadInteractionFormProps> = ({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!leadId) return toast.error("Select a lead");
-    if (!form.Summary?.trim()) return toast.error("Add a summary");
+    if (!leadId) return toast.warning("Select a lead");
+    if (!form.Summary?.trim()) return toast.warning("Add a summary");
     try {
       await logActivity(leadId, form);
       toast.success(form.NextFollowupDate ? "Logged — next reminder set" : "Logged");

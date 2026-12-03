@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import type { PagePermission } from "@/contexts/types";
 
 export type { PagePermission };
@@ -28,7 +28,7 @@ export interface User {
 export const getUsers = async (): Promise<User[]> => {
   const res = await fetchWithAuth(BASE_URL, {
   });
-  if (!res.ok) throw new Error("Failed to fetch users");
+  if (!res.ok) throw await failure(res, "Couldn't load the users.");
   return res.json().catch(() => []);
 };
 
@@ -42,7 +42,7 @@ export const addUser = async (user: {
     method: "POST",
     body: JSON.stringify(user),
   });
-  if (!res.ok) throw new Error("Failed to add user");
+  if (!res.ok) throw await failure(res, "Couldn't add the user.");
   return res.json().catch(() => ({}));
 };
 
@@ -54,7 +54,7 @@ export const updateUser = async (id: number, user: Partial<User> & { reason?: st
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body?.error || "Failed to update user");
+    throw new Error(body?.error || "Couldn't update the user.");
   }
   return res.json().catch(() => ({}));
 };
@@ -63,7 +63,7 @@ export const deleteUser = async (id: number) => {
   const res = await fetchWithAuth(`${BASE_URL}/${id}`, {
     method: "DELETE",
   });
-  if (!res.ok) throw new Error("Failed to delete user");
+  if (!res.ok) throw await failure(res, "Couldn't delete the user.");
   return res.json().catch(() => ({}));
 };
 
@@ -72,7 +72,7 @@ export const getUsersForRights = async (): Promise<
 > => {
   const res = await fetchWithAuth(`${RIGHTS_BASE_URL}/users`, {
   });
-  if (!res.ok) throw new Error("Failed to fetch users for rights");
+  if (!res.ok) throw await failure(res, "Couldn't load the users for the rights screen.");
   return res.json().catch(() => ({}));
 };
 
@@ -81,9 +81,24 @@ export const getUserPermissions = async (
 ): Promise<PagePermission[]> => {
   const res = await fetchWithAuth(`${RIGHTS_BASE_URL}/${userId}`, {
   });
-  if (!res.ok) throw new Error("Failed to fetch user permissions");
+  if (!res.ok) throw await failure(res, "Couldn't load the user permissions.");
   const data = await res.json().catch(() => ({}));
   return data.rightsJson || [];
+};
+
+export const getUserEffectivePermissions = async (
+  userId: number,
+): Promise<{
+  rightsJson: PagePermission[];
+  roleRightsJson: PagePermission[];
+}> => {
+  const res = await fetchWithAuth(`${RIGHTS_BASE_URL}/${userId}/effective`);
+  if (!res.ok) throw await failure(res, "Couldn't load the user's effective permissions.");
+  const data = await res.json().catch(() => ({}));
+  return {
+    rightsJson: Array.isArray(data.rightsJson) ? data.rightsJson : [],
+    roleRightsJson: Array.isArray(data.roleRightsJson) ? data.roleRightsJson : [],
+  };
 };
 
 export const saveUserPermissions = async (
@@ -97,7 +112,7 @@ export const saveUserPermissions = async (
 
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || "Failed to save permissions");
+    throw new Error(errorData.error || "Couldn't save the permissions.");
   }
 
   return res.json().catch(() => ({}));
@@ -113,7 +128,7 @@ export const resetUserPassword = async (
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new Error(data.error || "Failed to reset password");
+    throw new Error(data.error || "Couldn't reset the password.");
   }
   return res.json().catch(() => ({}));
 };

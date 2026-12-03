@@ -2,7 +2,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Search, X, ChevronDown } from "lucide-react";
 import { rankHsn } from "@/lib/hsnSearch";
-import { type DbItem } from "@/api/itemMasterApi";
+import { type DbItem, type ItemSuppliedBy } from "@/api/itemMasterApi";
 import { type ExportColumn } from "@/lib/export";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -26,6 +26,8 @@ export interface Item {
   belongsTo: string;
   uomCode: string;
   defaultSupplierId: string;
+  supplierIds: string[];
+  suppliedBy?: ItemSuppliedBy[];
   glHeadId: string;
   costCenterId: string;
   daysOfSupply: string;
@@ -33,6 +35,13 @@ export interface Item {
 }
 
 export function dbToItem(row: DbItem): Item {
+  const defaultSupplierId = row.default_supplier_id
+    ? String(row.default_supplier_id)
+    : "";
+  const supplierIdSet = new Set(
+    (Array.isArray(row.SuppliedByIds) ? row.SuppliedByIds : []).map(String),
+  );
+  if (defaultSupplierId) supplierIdSet.add(defaultSupplierId);
   return {
     _id: row.M_Id,
     itemName: row.M_Name || "",
@@ -45,9 +54,9 @@ export function dbToItem(row: DbItem): Item {
     igst: row.M_IGST ?? 0,
     belongsTo: row.Parent_Id || "",
     uomCode: row.M_UOM || "",
-    defaultSupplierId: row.default_supplier_id
-      ? String(row.default_supplier_id)
-      : "",
+    defaultSupplierId,
+    supplierIds: Array.from(supplierIdSet),
+    suppliedBy: Array.isArray(row.SuppliedBy) ? row.SuppliedBy : [],
     glHeadId: row.M_GLHeadId ? String(row.M_GLHeadId) : "",
     costCenterId: row.M_CostCenterId ? String(row.M_CostCenterId) : "",
     daysOfSupply:
@@ -57,6 +66,19 @@ export function dbToItem(row: DbItem): Item {
 }
 
 export function itemToPayload(form: Omit<Item, "_id">, groupName: string) {
+  const defaultSupId = form.defaultSupplierId
+    ? parseInt(form.defaultSupplierId, 10)
+    : null;
+  const supplierIds = Array.from(
+    new Set(
+      (form.supplierIds ?? [])
+        .map((id) => parseInt(id, 10))
+        .filter((n) => Number.isInteger(n) && n > 0),
+    ),
+  );
+  if (defaultSupId && Number.isInteger(defaultSupId) && !supplierIds.includes(defaultSupId)) {
+    supplierIds.push(defaultSupId);
+  }
   return {
     M_Name: form.itemName,
     M_Description: form.description || form.itemName,
@@ -71,9 +93,8 @@ export function itemToPayload(form: Omit<Item, "_id">, groupName: string) {
     M_SGST: form.sgst || null,
     M_IGST: form.igst || null,
     M_UOM: form.uomCode || null,
-    default_supplier_id: form.defaultSupplierId
-      ? parseInt(form.defaultSupplierId)
-      : null,
+    default_supplier_id: defaultSupId,
+    supplier_ids: supplierIds,
     M_GLHeadId: form.glHeadId ? parseInt(form.glHeadId) : null,
     M_CostCenterId: form.costCenterId ? parseInt(form.costCenterId) : null,
     M_DaysOfSupply: form.daysOfSupply ? parseInt(form.daysOfSupply) : null,
@@ -93,6 +114,7 @@ export const EMPTY_FORM: Omit<Item, "_id"> = {
   belongsTo: "",
   uomCode: "",
   defaultSupplierId: "",
+  supplierIds: [],
   glHeadId: "",
   costCenterId: "",
   daysOfSupply: "",

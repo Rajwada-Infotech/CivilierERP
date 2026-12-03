@@ -75,7 +75,7 @@ test("totals come from the booking's funding, demands from their own due minus p
   expect(res.status).toBe(200);
   expect(res.body.totals).toEqual({
     price: 1000000, paid: 300000, onAccount: 50000, balance: 650000,
-    demandedOpen: 200000, // Plinth 300000 - 100000; On booking fully paid; waived ignored
+    demandedOpen: 200000, refunded: 0, refundInProgress: 0, // no refunds on this booking. Plinth 300000 - 100000; On booking fully paid; waived ignored
     awaitingApproval: 25000,
   });
 });

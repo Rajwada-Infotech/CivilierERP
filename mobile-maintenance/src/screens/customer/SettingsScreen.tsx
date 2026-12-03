@@ -52,7 +52,7 @@ function ChangePasswordForm({ onDone }: { onDone: () => void }) {
       toast.success("Password updated — please sign in again");
       await passwordChanged();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not update the password");
+      toast.error(e instanceof Error ? e.message : "Couldn't update the password");
       setBusy(false);
     }
   };

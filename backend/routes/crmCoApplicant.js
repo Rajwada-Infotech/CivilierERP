@@ -9,7 +9,8 @@ const authMiddleware = require("../middleware/auth");
 const apiRateLimit = require("../middleware/apiRateLimit");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { actorId } = require("../services/saAccess");
-const { isLegalWorkStarted, requireApprovedBooking, assertWelcomeChecklistUnlocked } = require("../services/crmWorkflowGuards");
+const { isLegalWorkStarted, isSaleDeedRegistered, requireApprovedBooking, assertWelcomeChecklistUnlocked } = require("../services/crmWorkflowGuards");
+const SALE_DEED_LOCK_ERR = "This booking's Sale Deed is already registered — co-applicants can no longer be changed in the ERP. A Deed of Rectification is required for any correction.";
 const { createAmendmentRequest } = require("../services/crmAmendments");
 
 router.use(apiRateLimit);
@@ -83,6 +84,9 @@ async function applyAddCoApplicant(pool, bookingId, b, actorUserId) {
     if (activeErr) throw Object.assign(new Error(activeErr), { status: 400 });
     const lockErr = await assertWelcomeChecklistUnlocked(pool, bookingId);
     if (lockErr) throw Object.assign(new Error(lockErr), { status: 400 });
+    if (await isSaleDeedRegistered(pool, bookingId)) {
+      throw Object.assign(new Error(SALE_DEED_LOCK_ERR), { status: 409 });
+    }
   }
   // Same person never twice; the main applicant is never also a co-applicant.
   const pickedCustomerId = await resolveCoApplicantCustomer(pool, { bookingId }, b);
@@ -127,6 +131,7 @@ router.post("/booking/:bookingId", requirePageRight("crm-welcome-calls", "edit")
 
     const lockErr = await assertWelcomeChecklistUnlocked(pool, bookingId);
     if (lockErr) return res.status(400).json({ error: lockErr });
+    if (await isSaleDeedRegistered(pool, bookingId)) return res.status(409).json({ error: SALE_DEED_LOCK_ERR });
 
     if (await isLegalWorkStarted(pool, bookingId)) {
       if (!b.Reason?.trim()) return res.status(400).json({ error: "A reason is required to request this change — legal documents are already under verification for this booking" });
@@ -154,6 +159,9 @@ async function applyEditCoApplicant(pool, id, b, actorUserId) {
     if (activeErr) throw Object.assign(new Error(activeErr), { status: 400 });
     const lockErr = await assertWelcomeChecklistUnlocked(pool, where.BookingId);
     if (lockErr) throw Object.assign(new Error(lockErr), { status: 400 });
+    if (await isSaleDeedRegistered(pool, where.BookingId)) {
+      throw Object.assign(new Error(SALE_DEED_LOCK_ERR), { status: 409 });
+    }
   }
   const pickedCustomerId = await resolveCoApplicantCustomer(pool, { applicationId: where.ApplicationId, bookingId: where.BookingId, exceptId: id }, b);
   await pool.request().input("id", sql.Int, id).input("c", sql.Int, pickedCustomerId)
@@ -213,7 +221,7 @@ router.put("/:id", requireAnyPageRight(["crm-welcome-calls", "crm-applications"]
     if (!b.Name?.trim()) return res.status(400).json({ error: "Name is required" });
 
     const row = await pool.request().input("id", sql.Int, id)
-      .query("SELECT BookingId, ApplicationId FROM dbo.CrmCoApplicant WHERE Id = @id");
+      .query("SELECT BookingId, ApplicationId, Name, Relation, Mobile FROM dbo.CrmCoApplicant WHERE Id = @id");
     if (!row.recordset.length) return res.status(404).json({ error: "Co-applicant not found" });
     const bookingId = row.recordset[0].BookingId;
     if (!bookingId && row.recordset[0].ApplicationId) {
@@ -227,13 +235,15 @@ router.put("/:id", requireAnyPageRight(["crm-welcome-calls", "crm-applications"]
 
       const lockErr = await assertWelcomeChecklistUnlocked(pool, bookingId);
       if (lockErr) return res.status(400).json({ error: lockErr });
+      if (await isSaleDeedRegistered(pool, bookingId)) return res.status(409).json({ error: SALE_DEED_LOCK_ERR });
 
       if (await isLegalWorkStarted(pool, bookingId)) {
         const reason = b.Reason?.trim();
         if (!reason) return res.status(400).json({ error: "A reason is required to request this change — legal documents are already under verification for this booking" });
+        const cur = row.recordset[0];
         const requestId = await createAmendmentRequest(pool, {
           bookingId, changeType: "CoApplicant", action: "Edit", targetId: id,
-          proposedChange: b, reason, requestedBy: actorId(req),
+          proposedChange: { ...b, TargetName: cur.Name, TargetRelation: cur.Relation }, reason, requestedBy: actorId(req),
         });
         return res.status(202).json({ pending: true, requestId, message: "Legal documents are already under verification — this change needs approval before it applies." });
       }
@@ -258,6 +268,9 @@ async function applyRemoveCoApplicant(pool, id) {
     if (activeErr) throw Object.assign(new Error(activeErr), { status: 400 });
     const lockErr = await assertWelcomeChecklistUnlocked(pool, bookingId);
     if (lockErr) throw Object.assign(new Error(lockErr), { status: 400 });
+    if (await isSaleDeedRegistered(pool, bookingId)) {
+      throw Object.assign(new Error(SALE_DEED_LOCK_ERR), { status: 409 });
+    }
   }
   await pool.request().input("id", sql.Int, id)
     .query("UPDATE dbo.CrmCoApplicant SET IsActive = 0 WHERE Id = @id");
@@ -273,7 +286,7 @@ router.delete("/:id", requireAnyPageRight(["crm-welcome-calls", "crm-application
     const id = parseId(req.params.id);
     if (id === null) return res.status(400).json({ error: "Invalid id" });
     const row = await pool.request().input("id", sql.Int, id)
-      .query("SELECT BookingId, ApplicationId FROM dbo.CrmCoApplicant WHERE Id = @id");
+      .query("SELECT BookingId, ApplicationId, Name, Relation, Mobile FROM dbo.CrmCoApplicant WHERE Id = @id");
     const bookingId = row.recordset[0]?.BookingId;
     if (!bookingId && row.recordset[0]?.ApplicationId) {
       const unitChangeBlock = await require("../services/crmUnitChangeGuards").unitChangeApplicationEditBlock(pool, row.recordset[0].ApplicationId);
@@ -285,13 +298,15 @@ router.delete("/:id", requireAnyPageRight(["crm-welcome-calls", "crm-application
 
       const lockErr = await assertWelcomeChecklistUnlocked(pool, bookingId);
       if (lockErr) return res.status(400).json({ error: lockErr });
+      if (await isSaleDeedRegistered(pool, bookingId)) return res.status(409).json({ error: SALE_DEED_LOCK_ERR });
 
       if (await isLegalWorkStarted(pool, bookingId)) {
-        const reason = req.body?.Reason?.trim();
+        const reason = (req.query.reason || req.body?.Reason || "").trim();
         if (!reason) return res.status(400).json({ error: "A reason is required to request this change — legal documents are already under verification for this booking" });
+        const cur = row.recordset[0];
         const requestId = await createAmendmentRequest(pool, {
           bookingId, changeType: "CoApplicant", action: "Remove", targetId: id,
-          proposedChange: {}, reason, requestedBy: actorId(req),
+          proposedChange: { TargetName: cur.Name, TargetRelation: cur.Relation, TargetMobile: cur.Mobile }, reason, requestedBy: actorId(req),
         });
         return res.status(202).json({ pending: true, requestId, message: "Legal documents are already under verification — this change needs approval before it applies." });
       }

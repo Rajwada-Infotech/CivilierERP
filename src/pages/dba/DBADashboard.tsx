@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { SheetShell, SheetMark, MarkSquare } from "@/components/sheet/Sheet";
@@ -190,7 +190,7 @@ export default function DBADashboard() {
     queryKey: ["dba-health"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/dba/health");
-      if (!res.ok) throw new Error("Failed to fetch DB health");
+      if (!res.ok) throw await failure(res, "Couldn't load the DB health.");
       return res.json().catch(() => ({}));
     },
     staleTime: 30_000,
@@ -205,7 +205,7 @@ export default function DBADashboard() {
     queryKey: ["dba-tables"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/dba/tables");
-      if (!res.ok) throw new Error("Failed to fetch tables");
+      if (!res.ok) throw await failure(res, "Couldn't load the tables.");
       return res.json().catch(() => ({}));
     },
     enabled: activeTab === "tables",
@@ -221,7 +221,7 @@ export default function DBADashboard() {
     queryKey: ["dba-query-history"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/dba/query-history");
-      if (!res.ok) throw new Error("Failed to fetch history");
+      if (!res.ok) throw await failure(res, "Couldn't load the history.");
       return res.json().catch(() => ({}));
     },
     enabled: activeTab === "history",
@@ -235,7 +235,7 @@ export default function DBADashboard() {
     queryKey: ["dba-databases"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/dba/databases");
-      if (!res.ok) throw new Error("Failed to fetch databases");
+      if (!res.ok) throw await failure(res, "Couldn't load the databases.");
       return res.json().catch(() => ({}));
     },
     staleTime: 60_000,

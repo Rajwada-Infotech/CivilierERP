@@ -4,6 +4,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { X, Plus, Trash2 } from "lucide-react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
+import { showProblems } from "@/components/ui/sonner";
 import { DateInput } from "@/components/ui/date-input";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
@@ -40,7 +41,11 @@ export default function TaskFormModal({ onClose, editTask }: { onClose: () => vo
     e.preventDefault();
     if (!form.title.trim() || !form.assignedTo || !form.dueDate) {
       setSubmitAttempted(true);
-      toast.error("Please fill all required fields");
+      showProblems([
+        !form.title.trim() && "Enter the task title.",
+        !form.assignedTo && "Choose who the task is assigned to.",
+        !form.dueDate && "Pick the due date.",
+      ].filter(Boolean) as string[], "task");
       return;
     }
     if (editTask) {

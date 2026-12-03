@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertCircle, Loader2, Lock, RotateCcw, Send } from "lucide-react";
-import { ApiError, fetchWithAuth } from "@/lib/fetchWithAuth";
+import { ApiError, fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { connectSocket } from "@/lib/socket";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
@@ -93,7 +93,7 @@ export default function ActivityCommentsTab({ rungId }: { rungId: number }) {
         }
         throw err;
       }
-      if (!res.ok) throw new Error("Failed to load comments");
+      if (!res.ok) throw await failure(res, "Couldn't load the comments.");
       return (await res.json()) as { messages: Msg[]; hasMore: boolean };
     },
     [rungId],

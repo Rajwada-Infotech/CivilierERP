@@ -1,6 +1,6 @@
 import { useAuth } from "@/contexts/AuthContext";
 
-import { isPrivilegedRole } from "@/contexts/auth.utils";
+import { isPrivilegedRole, ADMIN_ONLY_PAGES } from "@/contexts/auth.utils";
 /**
  * Returns per-action rights for a specific page key.
  *
@@ -46,8 +46,11 @@ export function usePageRights(pageKey: string) {
      *  Actions list. */
     canReverse: check("reverse"),
     /** true if the user has at least one action on this page */
-    hasAnyAccess: privileged || (currentUser?.pagePermissions ?? []).some(
-      (p) => p.page === pageKey && p.actions.length > 0,
-    ),
+    hasAnyAccess:
+      privileged ||
+      (!ADMIN_ONLY_PAGES.some((k) => String(k).toLowerCase() === pageKey.toLowerCase()) &&
+        (currentUser?.pagePermissions ?? []).some(
+          (p) => String(p.page).toLowerCase() === pageKey.toLowerCase() && p.actions.length > 0,
+        )),
   };
 }

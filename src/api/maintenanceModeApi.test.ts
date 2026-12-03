@@ -29,6 +29,6 @@ describe("getMaintenanceStatus", () => {
   it("still answers with the state, and throws a plain message when the server cannot be reached", async () => {
     expect((await getMaintenanceStatus()).active).toBe(false);
     fetchMock.mockResolvedValueOnce(new Response("nope", { status: 503 }));
-    await expect(getMaintenanceStatus()).rejects.toThrow("Could not check the system status");
+    await expect(getMaintenanceStatus()).rejects.toThrow("Couldn't check the system status");
   });
 });

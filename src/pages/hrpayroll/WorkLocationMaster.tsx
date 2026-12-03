@@ -104,7 +104,7 @@ const WorkLocationMaster: React.FC = () => {
         {isLoading ? (
           <HrSkeleton />
         ) : error ? (
-          <HrError text="Failed to load work locations." />
+          <HrError text="Couldn't load the work locations." />
         ) : (
           <MasterPage
             title="Work Location"

@@ -36,9 +36,13 @@ export function SubjectPicker({ m }: { m: MenuRightsState }) {
             )}
           </div>
         </div>
-        {subject === "role" && (
+        {subject === "role" ? (
           <p className="text-xs text-muted-foreground px-4 pt-3 max-w-prose">
             Sets the baseline every user with this role inherits, effective immediately — a user's own overrides (Custom User-wise) take full precedence over this for any page they touch, whether that's granting more or restricting less.
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground px-4 pt-3 max-w-prose">
+            Shows this person's effective rights (their role baseline plus any personal overrides). Unchecking a role-granted page explicitly revokes it for this person.
           </p>
         )}
 

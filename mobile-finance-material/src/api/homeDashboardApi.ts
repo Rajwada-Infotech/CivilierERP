@@ -440,6 +440,6 @@ export async function fetchActivityWeek(modules: string[]): Promise<Array<{ date
 /** The user's own module ranking (how often they open each), best first. */
 export async function fetchModuleRanking(modules: string[]): Promise<{ modules: Array<{ module: string; visits: number }> }> {
   const res = await fetchWithAuth(`/api/home/module-ranking?modules=${encodeURIComponent(modules.join(","))}`);
-  if (!res.ok) throw new Error("Failed to load module ranking");
+  if (!res.ok) throw new Error("Couldn't load the module ranking.");
   return res.json();
 }

@@ -24,7 +24,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useTicketSync } from "@/hooks/useTicketSync";
 import { invalidateTicketQueries } from "@/lib/ticketQuerySync";
 import {
@@ -213,7 +213,7 @@ function TicketDetailDialog({
     queryKey: ["admin-ticket-detail", ticket.id],
     queryFn: async () => {
       const res = await fetchWithAuth(`/api/tickets/${ticket.id}`);
-      if (!res.ok) throw new Error("Failed to load ticket");
+      if (!res.ok) throw await failure(res, "Couldn't load the ticket.");
       return res.json().catch(() => ({}));
     },
     staleTime: 0,
@@ -237,13 +237,13 @@ function TicketDetailDialog({
           assigned_to: user.name,
         }),
       });
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) throw await failure(res, "Failed");
     },
     onSuccess: () => {
       toast.success("Ticket assigned");
       inv();
     },
-    onError: () => toast.error("Could not assign ticket"),
+    onError: () => toast.error("Couldn't assign ticket"),
   });
 
   const resolveMutation = useMutation({
@@ -252,7 +252,7 @@ function TicketDetailDialog({
         method: "PUT",
         body: JSON.stringify({ resolution_note: resolutionNote }),
       });
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) throw await failure(res, "Failed");
     },
     onSuccess: () => {
       toast.success("Ticket resolved");
@@ -260,7 +260,7 @@ function TicketDetailDialog({
       setResolutionNote("");
       inv();
     },
-    onError: () => toast.error("Could not resolve ticket"),
+    onError: () => toast.error("Couldn't resolve ticket"),
   });
 
   const closeMutation = useMutation({
@@ -269,13 +269,13 @@ function TicketDetailDialog({
         method: "PUT",
         body: JSON.stringify({}),
       });
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) throw await failure(res, "Failed");
     },
     onSuccess: () => {
       toast.success("Ticket closed");
       inv();
     },
-    onError: () => toast.error("Could not close ticket"),
+    onError: () => toast.error("Couldn't close ticket"),
   });
 
   const t = data?.ticket ?? ticket;
@@ -536,7 +536,7 @@ export default function AdminTicketPanel() {
     queryKey: ["admin-ticket-stats"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/tickets/stats");
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) throw await failure(res, "Failed");
       return res.json().catch(() => ({}));
     },
     refetchInterval: () =>
@@ -555,7 +555,7 @@ export default function AdminTicketPanel() {
     queryKey: ["admin-tickets", page, limit],
     queryFn: async () => {
       const res = await fetchWithAuth(`/api/tickets?page=${page}&limit=${limit}`);
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) throw await failure(res, "Failed");
       return unwrapTicketList<Ticket>(await res.json().catch(() => ({})));
     },
     staleTime: 0,
@@ -572,7 +572,7 @@ export default function AdminTicketPanel() {
     queryKey: ["admin-ticket-users"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/tickets/admin-users");
-      if (!res.ok) throw new Error("Failed");
+      if (!res.ok) throw await failure(res, "Failed");
       const raw = await res.json().catch(() => ({}));
       return Array.isArray(raw)
         ? raw.map((u) => ({

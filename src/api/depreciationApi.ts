@@ -31,13 +31,13 @@ async function handleError(res: Response, fallback: string) {
 export const getDepreciationSetups = async (status?: string): Promise<DepreciationSetup[]> => {
   const qs = status ? `?status=${encodeURIComponent(status)}` : "";
   const res = await fetchWithAuth(`${BASE}${qs}`);
-  if (!res.ok) await handleError(res, "Failed to fetch depreciation setups");
+  if (!res.ok) await handleError(res, "Couldn't load the depreciation setups.");
   return res.json();
 };
 
 export const getActiveDepreciationSetups = async (): Promise<DepreciationSetup[]> => {
   const res = await fetchWithAuth(`${BASE}/active`);
-  if (!res.ok) await handleError(res, "Failed to fetch active depreciation setups");
+  if (!res.ok) await handleError(res, "Couldn't load the active depreciation setups.");
   return res.json();
 };
 
@@ -47,7 +47,7 @@ export const createDepreciationSetup = async (data: DepreciationPayload): Promis
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to create depreciation setup");
+  if (!res.ok) await handleError(res, "Couldn't create the depreciation setup.");
 };
 
 export const updateDepreciationSetup = async (id: number, data: Partial<DepreciationPayload>): Promise<void> => {
@@ -56,10 +56,10 @@ export const updateDepreciationSetup = async (id: number, data: Partial<Deprecia
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) await handleError(res, "Failed to update depreciation setup");
+  if (!res.ok) await handleError(res, "Couldn't update the depreciation setup.");
 };
 
 export const deleteDepreciationSetup = async (id: number): Promise<void> => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) await handleError(res, "Failed to delete depreciation setup");
+  if (!res.ok) await handleError(res, "Couldn't delete the depreciation setup.");
 };

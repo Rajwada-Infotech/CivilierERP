@@ -264,14 +264,14 @@ export const getPayments = async (
 // ExpenseBookingPreviewModal-adjacent flow shows via GET /api/new-payment/:id).
 export const getPaymentById = async (id: number): Promise<PaymentRecord> => {
   const res = await fetchWithAuth(`${BASE_URL}/${id}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch payment"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the payment."));
   const row: DbPayment = await res.json();
   return dbToRecord(row);
 };
 
 export const getPaymentChain = async (expenseRef: string): Promise<PaymentChainResponse> => {
   const res = await fetchWithAuth(`${BASE_URL}/chain/${encodeURIComponent(expenseRef)}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch payment chain"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the payment chain."));
   return res.json();
 };
 
@@ -348,7 +348,7 @@ export const addPayment = async (data: PaymentFormPayload) => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to save payment"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't save the payment."));
   return res.json().catch(() => ({}));
 };
 
@@ -358,23 +358,23 @@ export const updatePayment = async (id: string, data: PaymentFormPayload) => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to update payment"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't update the payment."));
   return res.json().catch(() => ({}));
 };
 
 export const deletePayment = async (id: string) => {
   const res = await fetchWithAuth(`${BASE_URL}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to delete payment"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't delete the payment."));
 };
 
 export const approvePayment = async (id: string) => {
   const res = await fetchWithAuth(`${BASE_URL}/${id}/approve`, { method: "PUT" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to approve payment"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't approve the payment."));
 };
 
 export const rejectPayment = async (id: string) => {
   const res = await fetchWithAuth(`${BASE_URL}/${id}/reject`, { method: "PUT" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to reject payment"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't reject the payment."));
 };
 
 // GL-posting — a genuine side-effecting money write (creates a journal
@@ -384,13 +384,13 @@ export const rejectPayment = async (id: string) => {
 // something the user hasn't actually reviewed yet.
 export const postPaymentToGL = async (id: string) => {
   const res = await fetchWithAuth(`${BASE_URL}/${id}/post-to-gl`, { method: "POST" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to post to GL"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't post to GL."));
   return res.json().catch(() => ({}));
 };
 
 export const postBounceChargeToGL = async (id: string) => {
   const res = await fetchWithAuth(`${BASE_URL}/${id}/post-bounce-charge-to-gl`, { method: "POST" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to post bounce charge to GL"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't post the bounce charge to GL."));
   return res.json().catch(() => ({}));
 };
 
@@ -450,7 +450,7 @@ export const deductChequeFromLot = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ lotId, chequeNo }),
   });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to deduct cheque from lot"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't take this cheque out of its cheque book."));
   return res.json().catch(() => ({}));
 };
 

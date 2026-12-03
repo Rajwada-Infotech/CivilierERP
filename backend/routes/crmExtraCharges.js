@@ -429,9 +429,10 @@ router.post("/:bookingId", requirePageRight("crm-bookings", "edit"), async (req,
 
     if (await shouldQueueExtraChargeAmendment(pool, bookingId)) {
       if (!b.Reason?.trim()) return res.status(400).json({ error: "A reason is required to request this change — legal documents are already under verification for this booking" });
+      const masterRow = b.ExtraChargeMasterId ? (await pool.request().input("mid", sql.Int, parseInt(b.ExtraChargeMasterId, 10)).query("SELECT ChargeName FROM dbo.ExtraChargeMaster WHERE Id = @mid")).recordset[0] : null;
       const requestId = await createAmendmentRequest(pool, {
         bookingId, changeType: "ExtraCharge", action: "Add", targetId: null,
-        proposedChange: b, reason: b.Reason.trim(), requestedBy: actorId(req),
+        proposedChange: { ...b, ...(masterRow?.ChargeName ? { MasterChargeName: masterRow.ChargeName } : {}) }, reason: b.Reason.trim(), requestedBy: actorId(req),
       });
       return res.status(202).json({ pending: true, requestId, message: "Legal documents are already under verification — this change needs approval before it applies." });
     }
@@ -469,7 +470,7 @@ router.put("/:id", requireAnyPageRight(["crm-bookings", "crm-applications"], "ed
     const b = req.body;
 
     const row = await pool.request().input("id", sql.Int, id)
-      .query("SELECT BookingId FROM dbo.CrmExtraCharge WHERE Id = @id AND IsActive = 1");
+      .query("SELECT BookingId, Description, TotalAmount FROM dbo.CrmExtraCharge WHERE Id = @id AND IsActive = 1");
     if (!row.recordset.length) return res.status(404).json({ error: "Extra charge not found" });
     const bookingId = row.recordset[0].BookingId;
 
@@ -498,7 +499,7 @@ router.put("/:id", requireAnyPageRight(["crm-bookings", "crm-applications"], "ed
       if (!b.Reason?.trim()) return res.status(400).json({ error: "A reason is required to request this change — legal documents are already under verification for this booking" });
       const requestId = await createAmendmentRequest(pool, {
         bookingId, changeType: "ExtraCharge", action: "Edit", targetId: id,
-        proposedChange: b, reason: b.Reason.trim(), requestedBy: actorId(req),
+        proposedChange: { ...b, TargetDescription: row.recordset[0].Description, TargetTotalAmount: row.recordset[0].TotalAmount }, reason: b.Reason.trim(), requestedBy: actorId(req),
       });
       return res.status(202).json({ pending: true, requestId, message: "Legal documents are already under verification — this change needs approval before it applies." });
     }
@@ -535,7 +536,7 @@ router.delete("/:id", requireAnyPageRight(["crm-bookings", "crm-applications"], 
     const reason = req.query.reason || req.body?.Reason;
 
     const row = await pool.request().input("id", sql.Int, id)
-      .query("SELECT BookingId FROM dbo.CrmExtraCharge WHERE Id = @id AND IsActive = 1");
+      .query("SELECT BookingId, Description, TotalAmount FROM dbo.CrmExtraCharge WHERE Id = @id AND IsActive = 1");
     if (!row.recordset.length) return res.status(404).json({ error: "Extra charge not found" });
     const bookingId = row.recordset[0].BookingId;
 
@@ -559,7 +560,7 @@ router.delete("/:id", requireAnyPageRight(["crm-bookings", "crm-applications"], 
       if (!reason?.trim()) return res.status(400).json({ error: "A reason is required to request this change — legal documents are already under verification for this booking" });
       const requestId = await createAmendmentRequest(pool, {
         bookingId, changeType: "ExtraCharge", action: "Release", targetId: id,
-        proposedChange: {}, reason: reason.trim(), requestedBy: actorId(req),
+        proposedChange: { TargetDescription: row.recordset[0].Description, TargetTotalAmount: row.recordset[0].TotalAmount }, reason: reason.trim(), requestedBy: actorId(req),
       });
       return res.status(202).json({ pending: true, requestId, message: "Legal documents are already under verification — this change needs approval before it applies." });
     }

@@ -189,7 +189,7 @@ export function CrmDataTable<T>({
                   {onRetry && <button onClick={onRetry} className="underline font-medium ml-1">Retry</button>}
                 </td></tr>
               ) : rows.length === 0 ? (
-                <tr><td colSpan={columns.length} className="py-12 text-center text-sm text-muted-foreground">{empty ?? "Nothing to show."}</td></tr>
+                <tr><td colSpan={columns.length} className="py-12 text-center text-sm text-muted-foreground">{empty ?? "Nothing here yet."}</td></tr>
               ) : rows.map((row) => {
                 const key = rowKey(row);
                 return (

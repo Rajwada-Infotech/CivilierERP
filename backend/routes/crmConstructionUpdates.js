@@ -241,7 +241,7 @@ router.get("/progress", requirePageRight("crm-construction-updates", "view"), as
     }) });
   } catch (e) {
     console.error("[crm-construction-updates] GET /progress error:", e.message);
-    res.status(500).json({ error: "Could not read the construction progress" });
+    res.status(500).json({ error: "Couldn't read the construction progress" });
   }
 });
 
@@ -274,7 +274,7 @@ router.get("/progress/:projectId", requirePageRight("crm-construction-updates", 
       units, feed: g.hasDpr ? await siteFeed(pool, { projectId: pid, blockId, unitId, days: 14, top: 40 }) : [] });
   } catch (e) {
     console.error("[crm-construction-updates] GET /progress/:projectId error:", e.message);
-    res.status(500).json({ error: "Could not read the project's progress" });
+    res.status(500).json({ error: "Couldn't read the project's progress" });
   }
 });
 
@@ -291,7 +291,7 @@ router.get("/", requirePageRight("crm-construction-updates", "view"), async (req
     res.json(result.recordset);
   } catch (e) {
     console.error("[crm-construction-updates] GET error:", e.message);
-    res.status(500).json({ error: "Could not load the construction notes" });
+    res.status(500).json({ error: "Couldn't load the construction notes" });
   }
 });
 
@@ -320,7 +320,7 @@ router.post("/", requirePageRight("crm-construction-updates", "create"), async (
     res.status(201).json({ success: true });
   } catch (e) {
     console.error("[crm-construction-updates] POST error:", e.message);
-    res.status(500).json({ error: "Could not save the note" });
+    res.status(500).json({ error: "Couldn't save the note" });
   }
 });
 

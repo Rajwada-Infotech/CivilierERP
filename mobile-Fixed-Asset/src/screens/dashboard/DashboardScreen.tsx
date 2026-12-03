@@ -187,7 +187,7 @@ export default function DashboardScreen() {
         <View style={{ paddingVertical: 60, alignItems: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>
       ) : q.error || !d ? (
         <Text style={{ color: colors.destructive, fontSize: 12, fontFamily: fonts.body.regular }}>
-          {(q.error as Error)?.message || "Could not load the fixed asset figures."} Pull down to try again.
+          {(q.error as Error)?.message || "Couldn't load the fixed asset figures."} Pull down to try again.
         </Text>
       ) : (
         <>

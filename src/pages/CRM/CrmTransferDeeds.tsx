@@ -36,7 +36,7 @@ const CrmTransferDeeds: React.FC = () => {
     queryKey: ["crm-transfer-deeds"],
     queryFn: async () => {
       const r = await fetchWithAuth("/api/crm/transfer-deeds");
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Could not load");
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Couldn't load");
       return r.json();
     },
   });

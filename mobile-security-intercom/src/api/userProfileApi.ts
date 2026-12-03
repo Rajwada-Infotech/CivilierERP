@@ -30,19 +30,19 @@ async function fail(res: Response, fallback: string): Promise<never> {
 
 export async function getUserProfile(id: number): Promise<UserProfile> {
   const res = await fetchWithAuth(`${BASE}/${id}/profile`);
-  if (!res.ok) return fail(res, "Could not load your profile");
+  if (!res.ok) return fail(res, "Couldn't load your profile");
   return res.json();
 }
 
 export async function updateUserProfile(id: number, data: { name: string }) {
   const res = await fetchWithAuth(`${BASE}/${id}/profile`, { method: "PATCH", body: JSON.stringify(data) });
-  if (!res.ok) return fail(res, "Could not update your profile");
+  if (!res.ok) return fail(res, "Couldn't update your profile");
   return res.json().catch(() => ({}));
 }
 
 export async function updateUserPreferences(id: number, data: { showLoginReminders: boolean }) {
   const res = await fetchWithAuth(`${BASE}/${id}/preferences`, { method: "PATCH", body: JSON.stringify(data) });
-  if (!res.ok) return fail(res, "Could not save the preference");
+  if (!res.ok) return fail(res, "Couldn't save the preference");
   return res.json().catch(() => ({}));
 }
 
@@ -54,7 +54,7 @@ export async function changePassword(id: number, current_password: string, new_p
 
 export async function getUserActivity(id: number, limit = 30): Promise<ActivityRow[]> {
   const res = await fetchWithAuth(`${BASE}/${id}/activity?limit=${limit}`);
-  if (!res.ok) return fail(res, "Could not load your activity");
+  if (!res.ok) return fail(res, "Couldn't load your activity");
   const raw = await res.json().catch(() => []);
   return Array.isArray(raw) ? raw : raw?.data ?? [];
 }
@@ -63,12 +63,12 @@ export async function getUserActivity(id: number, limit = 30): Promise<ActivityR
  * the server treats that as optional, so the phone sends the picture alone. */
 export async function uploadAvatar(id: number, dataUri: string) {
   const res = await fetchWithAuth(`${BASE}/${id}/upload-avatar`, { method: "POST", body: JSON.stringify({ avatar: dataUri }) });
-  if (!res.ok) return fail(res, "Could not upload the photo");
+  if (!res.ok) return fail(res, "Couldn't upload the photo");
   return res.json().catch(() => ({}));
 }
 
 export async function removeAvatar(id: number) {
   const res = await fetchWithAuth(`${BASE}/${id}/avatar`, { method: "DELETE" });
-  if (!res.ok) return fail(res, "Could not remove the photo");
+  if (!res.ok) return fail(res, "Couldn't remove the photo");
   return res.json().catch(() => ({}));
 }

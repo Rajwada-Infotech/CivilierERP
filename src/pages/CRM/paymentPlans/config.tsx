@@ -1,6 +1,6 @@
 // Payment Plan Master and its parts: the APIs and loaders, a plan's milestones and tagged projects, and the split bar.
 import React from "react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 export { RULE, RULE_SOFT, LBL, KEY_INK, KEY_LINE, KEY_RED, INP } from "../customers/config";
 
@@ -40,23 +40,23 @@ export async function fetchPlansList(filters: PlanListFilters, page: number): Pr
   if (filters.projectId) params.set("projectId", filters.projectId);
   const r = await fetchWithAuth(`${API}?${params}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || `Could not load the payment plans (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load the payment plans (${r.status}).`);
   return { rows: data.rows || [], total: data.total || 0 };
 }
 export async function fetchMilestoneMaster(): Promise<any[]> {
   const r = await fetchWithAuth(MILESTONE_MASTER_API);
-  if (!r.ok) throw new Error("Could not load the milestones");
+  if (!r.ok) throw await failure(r, "Couldn't load the milestones");
   return r.json();
 }
 export async function fetchCompanyProjectDropdown(): Promise<{ companies: Company[]; projects: Project[] }> {
   const r = await fetchWithAuth("/api/business/dropdown");
-  if (!r.ok) throw new Error("Could not load the companies and projects");
+  if (!r.ok) throw await failure(r, "Couldn't load the companies and projects");
   return r.json();
 }
 export async function fetchPlanDetail(id: number): Promise<any> {
   const r = await fetchWithAuth(`${API}/${id}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load the plan");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load the plan");
   return data;
 }
 

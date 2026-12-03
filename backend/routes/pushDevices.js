@@ -29,7 +29,7 @@ router.post("/register", async (req, res) => {
   } catch (err) {
     if (err.status) return res.status(err.status).json({ error: err.message });
     console.error("[push-devices] register error:", err.message);
-    res.status(500).json({ error: "Could not register this device for notifications." });
+    res.status(500).json({ error: "Couldn't register this device for notifications." });
   }
 });
 
@@ -39,7 +39,7 @@ router.post("/unregister", async (req, res) => {
     res.json({ success: true, removed });
   } catch (err) {
     console.error("[push-devices] unregister error:", err.message);
-    res.status(500).json({ error: "Could not unregister this device." });
+    res.status(500).json({ error: "Couldn't unregister this device." });
   }
 });
 

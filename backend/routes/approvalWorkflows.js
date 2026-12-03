@@ -73,18 +73,65 @@ router.get("/", authMiddleware, cache(CACHE_NS, 60), async (req, res) => {
   }
 });
 
+// Helper: flush in-process workflow cache and notify connected clients.
+function syncWorkflowChange() {
+  try {
+    require("../services/approvalService").invalidateWorkflowCache();
+  } catch { /* ignore */ }
+  try {
+    const io = require("../socket").getIo();
+    io.emit("approval-workflows:updated");
+    io.emit("approval-action");
+  } catch { /* socket.io not initialized (e.g. tests) — no-op */ }
+}
+
+function sanitizeWorkflowInput({ name, type = "sequential", modules = [], levels = [] } = {}) {
+  const cleanName = String(name ?? "").trim();
+  const cleanType = typeof type === "string" && type.trim() ? type.trim() : "sequential";
+  const cleanModules = Array.from(
+    new Set(
+      (Array.isArray(modules) ? modules : [])
+        .map((m) => String(m ?? "").trim())
+        .filter(Boolean)
+    )
+  );
+  const cleanLevels = (Array.isArray(levels) ? levels : []).map((lv, idx) => {
+    const roles = Array.from(
+      new Set(
+        (Array.isArray(lv?.roles) ? lv.roles : [])
+          .map((r) => String(r ?? "").trim())
+          .filter(Boolean)
+      )
+    );
+    const userIds = Array.from(
+      new Set(
+        (Array.isArray(lv?.userIds) ? lv.userIds : [])
+          .map((id) => Number(id))
+          .filter((id) => Number.isInteger(id) && id > 0)
+      )
+    );
+    const mode = lv?.mode === "all" ? "all" : "any";
+    const label = String(lv?.label ?? "").trim() || `Level ${idx + 1}`;
+    const rawId = Number(lv?.id);
+    const id = Number.isInteger(rawId) && rawId > 0 ? rawId : idx + 1;
+    return {
+      ...(lv && typeof lv === "object" ? lv : {}),
+      id,
+      level: idx + 1,
+      label,
+      mode,
+      roles,
+      userIds,
+    };
+  });
+  return { name: cleanName, type: cleanType, modules: cleanModules, levels: cleanLevels };
+}
+
 // POST /api/approval-workflows
 router.post("/", authMiddleware, fullAccessOnly, async (req, res) => {
-  // Whatever this does to a workflow, approval checks read it fresh from now on.
-  res.on("finish", () => require("../services/approvalService").invalidateWorkflowCache());
-  const {
-    name,
-    type = "sequential",
-    modules = [],
-    levels = [],
-    active = true,
-  } = req.body;
-  if (!name?.trim()) return res.status(400).json({ error: "Name is required" });
+  const { active = true } = req.body;
+  const { name, type, modules, levels } = sanitizeWorkflowInput(req.body);
+  if (!name) return res.status(400).json({ error: "Name is required" });
   if (!modules.length)
     return res.status(400).json({ error: "At least one module is required" });
   if (!levels.length)
@@ -94,7 +141,7 @@ router.post("/", authMiddleware, fullAccessOnly, async (req, res) => {
     const pool = getPool();
     const result = await pool
       .request()
-      .input("Name", sql.NVarChar(255), name.trim())
+      .input("Name", sql.NVarChar(255), name)
       .input("type", sql.NVarChar(50), type)
       .input("modules", sql.NVarChar(sql.MAX), JSON.stringify(modules))
       .input("LevelsData", sql.NVarChar(sql.MAX), JSON.stringify(levels))
@@ -117,6 +164,7 @@ router.post("/", authMiddleware, fullAccessOnly, async (req, res) => {
       `);
 
     await bumpCacheVersion(CACHE_NS);
+    syncWorkflowChange();
     const row = result.recordset[0];
     res.status(201).json({
       id: row.Id,
@@ -134,21 +182,23 @@ router.post("/", authMiddleware, fullAccessOnly, async (req, res) => {
 
 // PUT /api/approval-workflows/:id
 router.put("/:id", authMiddleware, fullAccessOnly, async (req, res) => {
-  // Whatever this does to a workflow, approval checks read it fresh from now on.
-  res.on("finish", () => require("../services/approvalService").invalidateWorkflowCache());
-  const {
-    name,
-    type = "sequential",
-    modules = [],
-    levels = [],
-    active,
-  } = req.body;
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: "Invalid workflow id" });
+  }
+  const { active } = req.body;
+  const { name, type, modules, levels } = sanitizeWorkflowInput(req.body);
+  if (!name) return res.status(400).json({ error: "Name is required" });
+  if (!modules.length)
+    return res.status(400).json({ error: "At least one module is required" });
+  if (!levels.length)
+    return res.status(400).json({ error: "At least one level is required" });
   try {
     const pool = getPool();
-    await pool
+    const upd = await pool
       .request()
-      .input("Id", sql.Int, parseInt(req.params.id, 10))
-      .input("Name", sql.NVarChar(255), name?.trim() || null)
+      .input("Id", sql.Int, id)
+      .input("Name", sql.NVarChar(255), name)
       .input("type", sql.NVarChar(50), type)
       .input("modules", sql.NVarChar(sql.MAX), JSON.stringify(modules))
       .input("LevelsData", sql.NVarChar(sql.MAX), JSON.stringify(levels))
@@ -170,7 +220,12 @@ router.put("/:id", authMiddleware, fullAccessOnly, async (req, res) => {
         WHERE Id = @Id
       `);
 
+    if (!upd.rowsAffected[0]) {
+      return res.status(404).json({ error: "Workflow not found" });
+    }
+
     await bumpCacheVersion(CACHE_NS);
+    syncWorkflowChange();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -179,13 +234,15 @@ router.put("/:id", authMiddleware, fullAccessOnly, async (req, res) => {
 
 // PATCH /api/approval-workflows/:id/toggle
 router.patch("/:id/toggle", authMiddleware, fullAccessOnly, async (req, res) => {
-  // Whatever this does to a workflow, approval checks read it fresh from now on.
-  res.on("finish", () => require("../services/approvalService").invalidateWorkflowCache());
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: "Invalid workflow id" });
+  }
   try {
     const pool = getPool();
-    await pool
+    const upd = await pool
       .request()
-      .input("Id", sql.Int, parseInt(req.params.id, 10))
+      .input("Id", sql.Int, id)
       .input("UpdatedBy", sql.NVarChar(100), req.user?.name || null).query(`
         UPDATE dbo.ApprovalWorkflows SET
           active    = CASE WHEN active = 1 THEN 0 ELSE 1 END,
@@ -194,7 +251,12 @@ router.patch("/:id/toggle", authMiddleware, fullAccessOnly, async (req, res) => 
         WHERE Id = @Id
       `);
 
+    if (!upd.rowsAffected[0]) {
+      return res.status(404).json({ error: "Workflow not found" });
+    }
+
     await bumpCacheVersion(CACHE_NS);
+    syncWorkflowChange();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -203,22 +265,30 @@ router.patch("/:id/toggle", authMiddleware, fullAccessOnly, async (req, res) => 
 
 // DELETE /api/approval-workflows/:id
 router.delete("/:id", authMiddleware, fullAccessOnly, async (req, res) => {
-  // Whatever this does to a workflow, approval checks read it fresh from now on.
-  res.on("finish", () => require("../services/approvalService").invalidateWorkflowCache());
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: "Invalid workflow id" });
+  }
   try {
     const pool = getPool();
-    await pool
+    const del = await pool
       .request()
-      .input("Id", sql.Int, parseInt(req.params.id, 10))
+      .input("Id", sql.Int, id)
       .query("DELETE FROM dbo.ApprovalWorkflows WHERE Id = @Id");
 
+    if (!del.rowsAffected[0]) {
+      return res.status(404).json({ error: "Workflow not found" });
+    }
+
     await bumpCacheVersion(CACHE_NS);
+    syncWorkflowChange();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
+router.sanitizeWorkflowInput = sanitizeWorkflowInput;
 module.exports = router;
 
 // Map frontend module slug → { tableName, workflowModuleId }
@@ -231,6 +301,7 @@ const MODULE_TABLE_MAP = {
   WorkOrderHeader: { workflowId: "WorkOrderHeader", tableName: "WorkOrderHeader" },
   ExpenseBooking: { workflowId: "Expenses", tableName: "ExpenseBooking" },
   NewPayment: { workflowId: "NewPayment", tableName: "NewPayment" },
+  CrmRefundPayment: { workflowId: "CrmRefundPayment", tableName: "NewPayment" },
   MaterialIssues: { workflowId: "MaterialIssues", tableName: "MaterialIssues" },
   MaterialIssueReturn: { workflowId: "MaterialIssueReturn", tableName: "MaterialIssueReturn" },
   MaterialRequests: { workflowId: "MaterialRequests", tableName: "MaterialRequests" },

@@ -155,7 +155,7 @@ export const deductChequeFromLot = async (
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to deduct cheque from lot");
+    throw new Error(err.error || "Couldn't take this cheque out of its cheque book.");
   }
   return res.json().catch(() => ({}));
 };

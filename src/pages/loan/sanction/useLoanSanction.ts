@@ -321,7 +321,7 @@ export function useLoanSanction() {
       const updated = fresh.find((l) => l.LoanId === viewingLoan.LoanId);
       if (updated) setViewingLoan(updated);
     } catch (e: any) {
-      toast.error(friendlyErrorMessage(e, "Could not update loan details"));
+      toast.error(friendlyErrorMessage(e, "Couldn't update loan details"));
     } finally {
       setSavingDetails(false);
     }
@@ -346,7 +346,7 @@ export function useLoanSanction() {
       const updated = fresh.find((l) => l.LoanId === viewingLoan.LoanId);
       if (updated) setViewingLoan(updated);
     } catch (e: any) {
-      toast.error(friendlyErrorMessage(e, "Could not close loan"));
+      toast.error(friendlyErrorMessage(e, "Couldn't close loan"));
     } finally {
       setClosingLoan(false);
     }
@@ -357,13 +357,13 @@ export function useLoanSanction() {
     const isBankLoan = form.loanType === "Bank Loan";
     const isCustomerToCompany = isCustomerLoan && form.customerLoanDirection === "toCompany";
     const isExternalLenderLoan = isBankLoan || isCustomerToCompany;
-    if (isBankLoan && !form.lenderBankName.trim()) return toast.error("Select or enter the lender bank");
-    if (isCustomerToCompany && !form.lenderCustomerId) return toast.error("Select the lender customer");
-    if (!isBankLoan && !isCustomerToCompany && !form.lenderCompanyId) return toast.error("Select the lender company");
-    if (isCustomerLoan && !isCustomerToCompany && !form.borrowerCustomerId) return toast.error("Select the borrower customer");
-    if ((!isCustomerLoan || isCustomerToCompany) && !form.borrowerCompanyId) return toast.error("Select the borrower company");
-    if (!form.loanDate) return toast.error("Loan date is required");
-    if (!form.amount || Number(form.amount) <= 0) return toast.error("Enter a valid amount");
+    if (isBankLoan && !form.lenderBankName.trim()) return toast.warning("Select or enter the lender bank");
+    if (isCustomerToCompany && !form.lenderCustomerId) return toast.warning("Select the lender customer");
+    if (!isBankLoan && !isCustomerToCompany && !form.lenderCompanyId) return toast.warning("Select the lender company");
+    if (isCustomerLoan && !isCustomerToCompany && !form.borrowerCustomerId) return toast.warning("Select the borrower customer");
+    if ((!isCustomerLoan || isCustomerToCompany) && !form.borrowerCompanyId) return toast.warning("Select the borrower company");
+    if (!form.loanDate) return toast.warning("Loan date is required");
+    if (!form.amount || Number(form.amount) <= 0) return toast.warning("Enter a valid amount");
 
     setSaving(true);
     try {
@@ -414,7 +414,7 @@ export function useLoanSanction() {
       await qc.invalidateQueries({ queryKey: ["loan-sanctions"] });
       closeForm();
     } catch (e: any) {
-      toast.error(e.message ?? "Could not sanction this loan");
+      toast.error(e.message ?? "Couldn't sanction this loan");
     } finally {
       setSaving(false);
     }
@@ -431,7 +431,7 @@ export function useLoanSanction() {
       const updated = fresh.find((l) => l.LoanId === viewingLoan.LoanId);
       if (updated) setViewingLoan(updated);
     } catch (e: any) {
-      toast.error(friendlyErrorMessage(e, "Could not upload NOC"));
+      toast.error(friendlyErrorMessage(e, "Couldn't upload NOC"));
     } finally {
       setUploadingNoc(false);
       if (nocInputRef.current) nocInputRef.current.value = "";
@@ -446,7 +446,7 @@ export function useLoanSanction() {
       toast.success("Document uploaded — available in Records module");
       await qc.invalidateQueries({ queryKey: ["loan-documents", viewingLoan.LoanId] });
     } catch (e: any) {
-      toast.error(friendlyErrorMessage(e, "Could not upload document"));
+      toast.error(friendlyErrorMessage(e, "Couldn't upload document"));
     } finally {
       setUploadingDocument(false);
       if (documentInputRef.current) documentInputRef.current.value = "";

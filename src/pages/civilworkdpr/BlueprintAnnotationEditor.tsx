@@ -339,7 +339,7 @@ export default function BlueprintAnnotationEditor({
       queryClient.invalidateQueries({ queryKey: ["blueprint-annotation", rungId, roomId, editableContext] });
       onClose();
     },
-    onError: (err: any) => toast.error(err.message || "Could not save markup"),
+    onError: (err: any) => toast.error(err.message || "Couldn't save markup"),
   });
 
   const loading = blueprintLoading || annotationLoading;

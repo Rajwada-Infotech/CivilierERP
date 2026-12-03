@@ -272,7 +272,7 @@ export default function Contract() {
   // ── mutations ─────────────────────────────────────────────────────────────────
   const saveMutation = useMutation({
     mutationFn: async () => {
-      if (!form.docTypeId) throw new Error("Please select a document type.");
+      if (!form.docTypeId) throw new Error("Select the document type.");
       const tc = selectedTCs.length > 0
         ? selectedTCs.map((t) => `${t.name}: ${t.terms}`).join("\n\n")
         : undefined;
@@ -414,7 +414,7 @@ export default function Contract() {
       }
       setAttachments((prev) => [...prev, ...newAtts]);
     } catch {
-      toast.error("Failed to read file(s)");
+      toast.error("Couldn't read the file(s).");
     }
     setUploading(false);
   };

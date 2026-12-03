@@ -261,7 +261,7 @@ export function useStockTransfer() {
       if (prefill.CompanyId) setToCompanyId(String(prefill.CompanyId));
       if (prefill.ProjectId) setToProjectId(String(prefill.ProjectId));
     } catch (err: any) {
-      setMrDropdownError(err.message ?? "Could not load Material Request.");
+      setMrDropdownError(err.message ?? "Couldn't load Material Request.");
     } finally {
       setMrDropdownLoading(false);
     }

@@ -214,66 +214,66 @@ function qs(params: object): string {
 }
 
 // ── Providers ────────────────────────────────────────────────────────────
-export const getElectricityProviders = () => getJson<ElectricityProvider[]>("/providers", "Failed to load providers");
+export const getElectricityProviders = () => getJson<ElectricityProvider[]>("/providers", "Couldn't load the providers.");
 export const createElectricityProvider = (payload: { name: string; code?: string; state?: string; billingMethod?: string; remarks?: string }) =>
-  postJson<{ id: number; message: string }>("/providers", payload, "Failed to create provider");
+  postJson<{ id: number; message: string }>("/providers", payload, "Couldn't create the provider.");
 export const updateElectricityProvider = (id: number, payload: { name: string; code?: string; state?: string; billingMethod?: string; status?: string; remarks?: string }) =>
-  putJson<{ message: string }>(`/providers/${id}`, payload, "Failed to update provider");
+  putJson<{ message: string }>(`/providers/${id}`, payload, "Couldn't update the provider.");
 
 // ── Tariffs ──────────────────────────────────────────────────────────────
-export const getElectricityTariffs = () => getJson<ElectricityTariff[]>("/tariffs", "Failed to load tariffs");
-export const getElectricityTariff = (id: number) => getJson<ElectricityTariff>(`/tariffs/${id}`, "Failed to load tariff");
+export const getElectricityTariffs = () => getJson<ElectricityTariff[]>("/tariffs", "Couldn't load the tariffs.");
+export const getElectricityTariff = (id: number) => getJson<ElectricityTariff>(`/tariffs/${id}`, "Couldn't load the tariff.");
 export interface TariffPayload {
   providerId: number; tariffName: string; effectiveFrom: string; effectiveTo?: string | null;
   billingCycle: string; fixedCharge?: number; minimumCharge?: number; additionalCharge?: number; status?: string;
   slabs: { slabFrom: number; slabTo: number | null; ratePerUnit: number }[];
 }
-export const createElectricityTariff = (payload: TariffPayload) => postJson<{ id: number; message: string }>("/tariffs", payload, "Failed to create tariff");
-export const updateElectricityTariff = (id: number, payload: TariffPayload) => putJson<{ message: string }>(`/tariffs/${id}`, payload, "Failed to update tariff");
+export const createElectricityTariff = (payload: TariffPayload) => postJson<{ id: number; message: string }>("/tariffs", payload, "Couldn't create the tariff.");
+export const updateElectricityTariff = (id: number, payload: TariffPayload) => putJson<{ message: string }>(`/tariffs/${id}`, payload, "Couldn't update the tariff.");
 
 // ── Meters ───────────────────────────────────────────────────────────────
 export interface MeterFilters {
   search?: string; providerId?: number | string; billingCycle?: string; status?: string;
   project?: string; tower?: string; handoverStatus?: string; billStatus?: string;
 }
-export const getMeters = (filters: MeterFilters = {}) => getJson<MeterRow[]>(`/meters${qs(filters)}`, "Failed to load meters");
-export const getMeter = (id: number) => getJson<MeterRow>(`/meters/${id}`, "Failed to load meter");
+export const getMeters = (filters: MeterFilters = {}) => getJson<MeterRow[]>(`/meters${qs(filters)}`, "Couldn't load the meters.");
+export const getMeter = (id: number) => getJson<MeterRow>(`/meters/${id}`, "Couldn't load the meter.");
 export interface MeterPayload {
   bookingId: number; meterBoxNumber?: string; meterNumber: string; providerId: number;
   connectionType?: string; meterType?: string; billingCycle?: string;
   openingReading?: number; openingReadingDate?: string; meterInstallationDate?: string; remarks?: string;
 }
-export const createMeter = (payload: MeterPayload) => postJson<{ id: number; message: string }>("/meters", payload, "Failed to create meter");
+export const createMeter = (payload: MeterPayload) => postJson<{ id: number; message: string }>("/meters", payload, "Couldn't create the meter.");
 export const updateMeter = (id: number, payload: { meterBoxNumber?: string; providerId: number; connectionType?: string; meterType?: string; billingCycle?: string; status?: string; remarks?: string }) =>
-  putJson<{ message: string }>(`/meters/${id}`, payload, "Failed to update meter");
-export const getNextReadingInfo = (meterId: number) => getJson<NextReadingInfo>(`/meters/${meterId}/next-reading-info`, "Failed to load reading info");
+  putJson<{ message: string }>(`/meters/${id}`, payload, "Couldn't update the meter.");
+export const getNextReadingInfo = (meterId: number) => getJson<NextReadingInfo>(`/meters/${meterId}/next-reading-info`, "Couldn't load reading info.");
 
 // ── Readings ─────────────────────────────────────────────────────────────
-export const getMeterReadings = (meterId: number) => getJson<MeterReadingRow[]>(`/meters/${meterId}/readings`, "Failed to load reading history");
+export const getMeterReadings = (meterId: number) => getJson<MeterReadingRow[]>(`/meters/${meterId}/readings`, "Couldn't load reading history.");
 export const recordReading = (meterId: number, payload: { currentReading: number; readingDate: string; readingType?: "Regular" | "Handover" }) =>
-  postJson<{ id: number; unitsConsumed: number; periodFrom: string; periodTo: string; message: string }>(`/meters/${meterId}/readings`, payload, "Failed to record reading");
+  postJson<{ id: number; unitsConsumed: number; periodFrom: string; periodTo: string; message: string }>(`/meters/${meterId}/readings`, payload, "Couldn't record reading.");
 export const correctReading = (readingId: number, payload: { correctedCurrentReading: number; reason: string; approvedBy: string }) =>
-  putJson<{ id: number; message: string }>(`/readings/${readingId}/correct`, payload, "Failed to correct reading");
+  putJson<{ id: number; message: string }>(`/readings/${readingId}/correct`, payload, "Couldn't correct reading.");
 
 // ── Bills ────────────────────────────────────────────────────────────────
 export const previewBill = (meterId: number, periodFrom: string, periodTo: string) =>
-  getJson<BillPreview>(`/bills/preview${qs({ meterId, periodFrom, periodTo })}`, "Failed to preview bill");
+  getJson<BillPreview>(`/bills/preview${qs({ meterId, periodFrom, periodTo })}`, "Couldn't preview the bill.");
 export const generateBill = (payload: { meterId: number; periodFrom: string; periodTo: string }) =>
-  postJson<{ id: number; message: string; totalAmount: number }>("/bills", payload, "Failed to generate bill");
+  postJson<{ id: number; message: string; totalAmount: number }>("/bills", payload, "Couldn't generate the bill.");
 export interface BillFilters { meterId?: number; bookingId?: number; providerId?: number; billStatus?: string; dateFrom?: string; dateTo?: string }
-export const getElectricityBills = (filters: BillFilters = {}) => getJson<ElectricityBillRow[]>(`/bills${qs(filters)}`, "Failed to load bills");
-export const getElectricityBill = (id: number) => getJson<ElectricityBillRow>(`/bills/${id}`, "Failed to load bill");
-export const verifyBill = (id: number) => postJson<{ message: string }>(`/bills/${id}/verify`, {}, "Failed to verify bill");
+export const getElectricityBills = (filters: BillFilters = {}) => getJson<ElectricityBillRow[]>(`/bills${qs(filters)}`, "Couldn't load the bills.");
+export const getElectricityBill = (id: number) => getJson<ElectricityBillRow>(`/bills/${id}`, "Couldn't load the bill.");
+export const verifyBill = (id: number) => postJson<{ message: string }>(`/bills/${id}/verify`, {}, "Couldn't verify the bill.");
 export const addBillToCustomerBill = (id: number, maintenanceBillId: number) =>
-  postJson<{ message: string }>(`/bills/${id}/add-to-customer-bill`, { maintenanceBillId }, "Failed to add to customer bill");
-export const cancelBill = (id: number, reason: string) => postJson<{ message: string }>(`/bills/${id}/cancel`, { reason }, "Failed to cancel bill");
+  postJson<{ message: string }>(`/bills/${id}/add-to-customer-bill`, { maintenanceBillId }, "Couldn't add to customer bill.");
+export const cancelBill = (id: number, reason: string) => postJson<{ message: string }>(`/bills/${id}/cancel`, { reason }, "Couldn't cancel the bill.");
 
 // ── Dashboard & Reports ──────────────────────────────────────────────────
-export const getElectricityDashboard = () => getJson<DashboardSummary>("/dashboard", "Failed to load dashboard");
-export const getMonthlyReport = (dateFrom?: string, dateTo?: string) => getJson<MonthlyReport>(`/reports/monthly${qs({ dateFrom, dateTo })}`, "Failed to load report");
-export const getProviderWiseReport = (dateFrom?: string, dateTo?: string) => getJson<ProviderWiseReportRow[]>(`/reports/provider-wise${qs({ dateFrom, dateTo })}`, "Failed to load report");
-export const getCustomerWiseReport = (dateFrom?: string, dateTo?: string) => getJson<ElectricityBillRow[]>(`/reports/customer-wise${qs({ dateFrom, dateTo })}`, "Failed to load report");
+export const getElectricityDashboard = () => getJson<DashboardSummary>("/dashboard", "Couldn't load the dashboard.");
+export const getMonthlyReport = (dateFrom?: string, dateTo?: string) => getJson<MonthlyReport>(`/reports/monthly${qs({ dateFrom, dateTo })}`, "Couldn't load the report.");
+export const getProviderWiseReport = (dateFrom?: string, dateTo?: string) => getJson<ProviderWiseReportRow[]>(`/reports/provider-wise${qs({ dateFrom, dateTo })}`, "Couldn't load the report.");
+export const getCustomerWiseReport = (dateFrom?: string, dateTo?: string) => getJson<ElectricityBillRow[]>(`/reports/customer-wise${qs({ dateFrom, dateTo })}`, "Couldn't load the report.");
 
 // ── Audit ────────────────────────────────────────────────────────────────
 export const getElectricityAuditLog = (filters: { meterId?: number; billId?: number; readingId?: number }) =>
-  getJson<AuditLogRow[]>(`/audit-log${qs(filters)}`, "Failed to load audit log");
+  getJson<AuditLogRow[]>(`/audit-log${qs(filters)}`, "Couldn't load the audit log.");

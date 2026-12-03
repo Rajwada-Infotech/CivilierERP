@@ -13,13 +13,13 @@ import {
   type FieldDef,
 } from "@/components/MasterPage";
 import { exportToCsv, parseCsv, type ExportColumn } from "@/lib/export";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const API = "/api/department-master";
 
 async function fetchDepartments(): Promise<any[]> {
   const res = await fetchWithAuth(API);
-  if (!res.ok) throw new Error("Failed to fetch departments");
+  if (!res.ok) throw await failure(res, "Couldn't load the departments.");
   return res.json().catch(() => ({}));
 }
 
@@ -85,8 +85,8 @@ const DepartmentMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to add department");
-      toast.success("Department added!");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the department.");
+      toast.success("Department added");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, {
@@ -94,13 +94,13 @@ const DepartmentMaster: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(toPayload(event.record)),
       });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to update department");
-      toast.success("Department updated!");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the department.");
+      toast.success("Department updated");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed to delete department");
-      toast.success("Department deleted!");
+      if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the department.");
+      toast.success("Department deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["department-master"] });
     // Task Master's Department dropdown reads from this same list.
@@ -122,7 +122,7 @@ const DepartmentMaster: React.FC = () => {
     e.target.value = ""; // allow re-picking the same filename
     if (!file) return;
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      toast.error("Please select a .csv file.");
+      toast.warning("Please select a .csv file.");
       return;
     }
 
@@ -168,7 +168,7 @@ const DepartmentMaster: React.FC = () => {
       await queryClient.invalidateQueries({ queryKey: ["department-master"] });
       await queryClient.invalidateQueries({ queryKey: ["task-master-departments"] });
     } catch (err: any) {
-      toast.error(err.message || "Failed to import CSV");
+      toast.error(err.message || "Couldn't import the CSV.");
     } finally {
       setImporting(false);
     }

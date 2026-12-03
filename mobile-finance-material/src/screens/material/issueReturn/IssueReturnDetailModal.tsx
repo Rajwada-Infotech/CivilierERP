@@ -25,16 +25,16 @@ export function IssueReturnDetailModal({
     queryClient.invalidateQueries({ queryKey: ["issue-returns-mobile"], exact: false });
     queryClient.invalidateQueries({ queryKey: ["irn-detail", recordId] });
   };
-  const submitMutation = useMutation({ mutationFn: () => submitIssueReturn(recordId!), onSuccess: refresh, onError: (e: any) => Alert.alert("Could not submit", e.message ?? "Something went wrong.") });
-  const approveMutation = useMutation({ mutationFn: () => approveIssueReturn(recordId!), onSuccess: refresh, onError: (e: any) => Alert.alert("Could not approve", e.message ?? "Something went wrong.") });
-  const rejectMutation = useMutation({ mutationFn: () => rejectIssueReturn(recordId!), onSuccess: refresh, onError: (e: any) => Alert.alert("Could not reject", e.message ?? "Something went wrong.") });
+  const submitMutation = useMutation({ mutationFn: () => submitIssueReturn(recordId!), onSuccess: refresh, onError: (e: any) => Alert.alert("Couldn't submit", e.message ?? "Please try again in a moment.") });
+  const approveMutation = useMutation({ mutationFn: () => approveIssueReturn(recordId!), onSuccess: refresh, onError: (e: any) => Alert.alert("Couldn't approve", e.message ?? "Please try again in a moment.") });
+  const rejectMutation = useMutation({ mutationFn: () => rejectIssueReturn(recordId!), onSuccess: refresh, onError: (e: any) => Alert.alert("Couldn't reject", e.message ?? "Please try again in a moment.") });
   const deleteMutation = useMutation({
     mutationFn: () => deleteIssueReturn(recordId!),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["issue-returns-mobile"], exact: false });
       onClose();
     },
-    onError: (e: any) => Alert.alert("Could not delete", e.message ?? "Something went wrong."),
+    onError: (e: any) => Alert.alert("Couldn't delete", e.message ?? "Please try again in a moment."),
   });
   const confirmDelete = () =>
     Alert.alert("Delete issue return?", "This can't be undone.", [
@@ -70,7 +70,7 @@ export function IssueReturnDetailModal({
         ) : null
       }
       loading={isLoading || !rec}
-      error={isError ? (error as Error)?.message || "Could not load this return." : null}
+      error={isError ? (error as Error)?.message || "Couldn't load this return." : null}
       onRetry={() => refetch()}
     >
       {rec && (

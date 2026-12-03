@@ -27,11 +27,11 @@ export function AssignmentStatusSelect({
   const mutation = useMutation({
     mutationFn: (next: AssignmentStatus) => updateAssignmentStatus(rungId, next),
     onSuccess: () => {
-      toast.success("Status updated.");
+      toast.success("Assignment status updated");
       queryClient.invalidateQueries({ queryKey: ["civilworkdpr-activity-reporting"] });
       queryClient.invalidateQueries({ queryKey: ["civilworkdpr-work-done-saved-flow"] });
     },
-    onError: (err: any) => toast.error(err?.message || "Failed to update status."),
+    onError: (err: any) => toast.error(err?.message || "Couldn't change this assignment's status."),
   });
   const showResumed = resumed && status === "IN_PROGRESS";
   const meta = showResumed ? RESUMED_META : ASSIGNMENT_STATUS_META[status];

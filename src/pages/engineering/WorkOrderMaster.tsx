@@ -7,6 +7,7 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell } from "@/components/sheet/Sheet";
 import { Plus, Save, RotateCcw, Building2, FolderPlus, Calculator, IndianRupee, FileText, Calendar, Hash, User, Layers, X, Check, Package, Hammer, Receipt, AlertCircle, ClipboardList, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
+import { showProblems } from "@/components/ui/sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePageRights } from "@/hooks/usePageRights";
 import { useFinYear } from "@/contexts/FinYearContext";
@@ -36,7 +37,7 @@ const TAB = (on: boolean) =>
 
 const WorkOrderMaster: React.FC = () => {
   const { currentUser } = useAuth();
-  const woRights = usePageRights("work-order");
+  const woRights = usePageRights("engineering-work-order");
   const { finYears } = useFinYear();
   const { data: hsnData } = useQuery({
     queryKey: ["hsn"],
@@ -205,11 +206,11 @@ const WorkOrderMaster: React.FC = () => {
           })),
         );
       } catch (err) {
-        console.error("Failed to fetch dropdown data:", err);
+        console.error("Couldn't load the dropdown data.", err);
         setDropdownError(
           "Some dropdown data could not be loaded. You can still fill in the form.",
         );
-        toast.error("Failed to load some dropdown data");
+        toast.error("Couldn't load some dropdown data.");
         setCompanies([]);
         setProjects([]);
         setContractors([]);
@@ -298,14 +299,16 @@ const WorkOrderMaster: React.FC = () => {
     if (!form.docDate) e.docDate = true;
     if (!form.contractorId) e.contractorId = true;
     setErrors(e);
+    const say: Record<string, string> = {
+      companyId: "Select the company.", projectId: "Select the project.",
+      docDate: "Pick the work order date.", contractorId: "Select the contractor.",
+    };
+    showProblems(Object.keys(e).map((k) => say[k]), "work order");
     return Object.keys(e).length === 0;
   };
 
   const handleSave = async () => {
-    if (!validate()) {
-      toast.error("Please fill in all required fields.");
-      return;
-    }
+    if (!validate()) return;
     setSaving(true);
     try {
       const userId = parseInt(currentUser?.id ?? "1");
@@ -386,7 +389,7 @@ const WorkOrderMaster: React.FC = () => {
         },
         activities,
       });
-      toast.success("Work order saved successfully!");
+      toast.success("Work order saved");
       await resetAll(!!woDocTypeId);
       // Open the saved work order, where it can be sent for approval, and refresh the list behind it.
       setListKey((k) => k + 1);
@@ -394,7 +397,7 @@ const WorkOrderMaster: React.FC = () => {
       setViewMode("detail");
     } catch (err: unknown) {
       const msg: string = err instanceof Error ? err.message : String(err);
-      let friendly = "Something went wrong. Please try again.";
+      let friendly = msg || "Couldn't create the work order. Please try again.";
       if (msg.includes("UNIQUE KEY") || msg.includes("duplicate key"))
         friendly = "A work order with this document number already exists.";
       else if (msg.includes("FK_WorkOrder_Com") || msg.includes("enterprise"))
@@ -425,7 +428,7 @@ const WorkOrderMaster: React.FC = () => {
       else if (msg.includes("FOREIGN KEY"))
         friendly = "A selected value references data that doesn't exist.";
       else if (msg.includes("Cannot insert") || msg.includes("INSERT"))
-        friendly = "Could not save the work order. Please check all fields.";
+        friendly = "Couldn't save the work order. Please check all fields.";
       toast.error(friendly);
     } finally {
       setSaving(false);

@@ -2,7 +2,7 @@ import { deactivateHeldUntil, fmtHeldUntil } from "@/lib/userStatusHold";
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getUsers, addUser, updateUser, deleteUser } from "@/api/userApi";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { UserStatusDialog } from "@/components/UserStatusDialog";
 import { usePageRights } from "@/hooks/usePageRights";
@@ -72,7 +72,7 @@ export default function AdminControlPanel() {
     queryKey: ["system-metrics"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/system/metrics");
-      if (!res.ok) throw new Error("Failed to load system metrics");
+      if (!res.ok) throw await failure(res, "Couldn't load the system metrics.");
       return res.json().catch(() => ({}));
     },
     enabled: activeTab === "database",
@@ -83,7 +83,7 @@ export default function AdminControlPanel() {
     queryKey: ["admin-activity", activityPage],
     queryFn: async () => {
       const res = await fetchWithAuth(`/api/user-activity?page=${activityPage}&limit=20`);
-      if (!res.ok) throw new Error("Failed to load activity");
+      if (!res.ok) throw await failure(res, "Couldn't load the activity.");
       return res.json().catch(() => ({}));
     },
     enabled: activeTab === "activity",

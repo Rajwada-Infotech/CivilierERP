@@ -670,7 +670,7 @@ router.get("/:id/po", async (req, res) => {
       .input("ID", sql.Int, id)
       .query("SELECT POID FROM dbo.VehicleInOut WHERE VehicleInOutID = @ID");
     const poid = vehResult.recordset[0]?.POID;
-    if (!poid) return res.status(404).json({ error: "No PO linked to this record" });
+    if (!poid) return res.status(404).json({ error: "This record isn't linked to a purchase order." });
 
     // Fetch PO header
     const poResult = await pool.request()

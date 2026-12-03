@@ -73,7 +73,7 @@ export default function ActivityDetailScreen() {
     qc.invalidateQueries({ queryKey: ["cwd-log", rungId] });
     qc.invalidateQueries({ queryKey: ["cwd-dashboard"] });
   };
-  const onError = (e: unknown) => Alert.alert("Couldn't save", (e as Error).message);
+  const onError = (e: unknown) => Alert.alert("Couldn't save the activity", (e as Error).message);
 
   const addRemark = useMutation({
     mutationFn: () => updateAssignment(rungId, { remarks: remark.trim(), append: true }),

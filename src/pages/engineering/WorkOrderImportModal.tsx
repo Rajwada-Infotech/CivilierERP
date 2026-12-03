@@ -77,7 +77,7 @@ function ImportDialog({ finYears, onClose, onImported }: { finYears: FinYears; o
       // Masters are re-read at the moment of checking so the file is judged against current data.
       setResult(await parseWoWorkbook(f, await loadMasters(finYears)));
     } catch (e: any) {
-      setResult({ issues: [{ sheet: "File", row: 0, message: e?.message ?? "Could not read the file." }], plans: [] });
+      setResult({ issues: [{ sheet: "File", row: 0, message: e?.message ?? "Couldn't read the file." }], plans: [] });
     } finally {
       setChecking(false);
     }
@@ -101,7 +101,7 @@ function ImportDialog({ finYears, onClose, onImported }: { finYears: FinYears; o
       }
       return { ref: plan.ref, ok: true, docNo };
     } catch (e: any) {
-      return { ref: plan.ref, ok: false, message: e?.message ?? "Failed to create" };
+      return { ref: plan.ref, ok: false, message: e?.message ?? "Couldn't create." };
     }
   };
 
@@ -116,7 +116,7 @@ function ImportDialog({ finYears, onClose, onImported }: { finYears: FinYears; o
     setImporting(false);
     const ok = done.filter((d) => d.ok).length;
     if (ok === done.length) toast.success(`${ok} Work Order${ok === 1 ? "" : "s"} imported`);
-    else if (ok === 0) toast.error("Import failed — no Work Order was created");
+    else if (ok === 0) toast.error("No work orders were imported. Check the rows marked in the list, fix them and import again.");
     else toast.warning(`${ok} of ${done.length} Work Orders imported — see the list`);
     if (ok > 0) onImported();
   };
@@ -231,7 +231,7 @@ export function WorkOrderImportButtons({ onImported }: { onImported: () => void 
     try {
       await downloadWoTemplate(await loadMasters(fy));
     } catch (e: any) {
-      toast.error(e?.message ?? "Could not create the template");
+      toast.error(e?.message ?? "Couldn't create the template");
     } finally {
       setBusy(false);
     }

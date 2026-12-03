@@ -34,7 +34,7 @@ export function IRImportDialog({
         const rec: any = await apiFetch(API, { method: "POST", body: JSON.stringify(p.payload) });
         setResults((prev) => ({ ...prev, [p.key]: { ok: true, docNo: rec?.docNo || rec?.DocNo || "created" } }));
       } catch (err: any) {
-        setResults((prev) => ({ ...prev, [p.key]: { ok: false, error: err?.message || "Could not create" } }));
+        setResults((prev) => ({ ...prev, [p.key]: { ok: false, error: err?.message || "Couldn't create" } }));
       }
     }
     setRunning(false);

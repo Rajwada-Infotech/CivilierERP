@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 export interface AuditTrailEntry {
   Id: number;
@@ -14,6 +14,6 @@ export interface AuditTrailEntry {
 
 export const getAuditTrail = async (entityType: string): Promise<AuditTrailEntry[]> => {
   const res = await fetchWithAuth(`/api/audit-trail?entityType=${encodeURIComponent(entityType)}`);
-  if (!res.ok) throw new Error("Couldn't load the audit trail. Please try again.");
+  if (!res.ok) throw await failure(res, "Couldn't load the audit trail. Please try again.");
   return res.json().catch(() => []);
 };

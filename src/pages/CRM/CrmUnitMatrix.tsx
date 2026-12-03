@@ -154,7 +154,7 @@ function TileInfoDialog({ unit, onClose }: { unit: MatrixUnit; onClose: () => vo
         body: JSON.stringify({ Remarks: "Cancelled from Unit Matrix: booking amount was never paid" }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not cancel the booking.");
+      if (!res.ok) throw new Error(data.error || "Couldn't cancel the booking.");
       toast.success(`Booking cancelled; ${unit.UnitName} is free again`);
       ["unit-matrix", "crm-bookings"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onClose();
@@ -840,7 +840,7 @@ export function UnitMatrixPage() {
             </div>
           ) : isError ? (
             <div role="alert" className="py-14 px-4 text-center space-y-2">
-              <p className="text-sm text-destructive">{translateError((error as Error)?.message || "Could not load unit matrix.")}</p>
+              <p className="text-sm text-destructive">{translateError((error as Error)?.message || "Couldn't load unit matrix.")}</p>
               <button type="button" onClick={() => refetch()} className={GRID_BTN}>Try again</button>
             </div>
           ) : viewMode === "table" ? (

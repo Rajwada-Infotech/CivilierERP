@@ -201,7 +201,7 @@ export async function createVehicleInOut(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || "Failed to create Vehicle In/Out");
+    throw new Error(err.error || "Couldn't create the Vehicle In/Out.");
   }
   return res.json().catch(() => ({}));
 }
@@ -216,7 +216,7 @@ export async function updateVehicleInOut(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || "Failed to update Vehicle In/Out");
+    throw new Error(err.error || "Couldn't update the Vehicle In/Out.");
   }
 }
 
@@ -226,7 +226,7 @@ export async function deleteVehicleInOut(id: number): Promise<void> {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || "Failed to delete Vehicle In/Out");
+    throw new Error(err.error || "Couldn't delete the Vehicle In/Out.");
   }
 }
 
@@ -266,6 +266,6 @@ export async function deleteVehicleAttachment(
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || "Failed to remove attachment");
+    throw new Error(err.error || "Couldn't remove the attachment.");
   }
 }

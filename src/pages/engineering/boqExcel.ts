@@ -250,7 +250,7 @@ export async function parseBoqWorkbook(file: File, m: BoqImportMasters): Promise
   try {
     book = await readWorkbook(await file.arrayBuffer());
   } catch (e: any) {
-    add("File", 0, e?.message ?? "Could not read the file.");
+    add("File", 0, e?.message ?? "Couldn't read the file.");
     return fail();
   }
   const sheetOf = (name: string) => {

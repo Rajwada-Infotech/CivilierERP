@@ -68,12 +68,12 @@ const ChargeHeadMaster: React.FC = () => {
   const handleDataEvent = async (event: DataChangeEvent) => {
     if (event.action === "add") {
       await addChargeHead(toPayload(event.record));
-      toast.success("Charge Head saved!");
+      toast.success("Charge Head saved");
       await queryClient.invalidateQueries({ queryKey: ["charge-heads"] });
     }
     if (event.action === "update") {
       await updateChargeHead(event.id, toPayload(event.record));
-      toast.success("Charge Head updated!");
+      toast.success("Charge Head updated");
       await queryClient.invalidateQueries({ queryKey: ["charge-heads"] });
     }
     if (event.action === "delete") {

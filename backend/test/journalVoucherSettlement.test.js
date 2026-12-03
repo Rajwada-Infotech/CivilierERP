@@ -134,7 +134,7 @@ describe("Journal Voucher: payment mode validation (POST /)", () => {
   test("unknown mode -> 400", async () => {
     const res = await post({ Mode: "Barter" });
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/Invalid payment Mode/i);
+    expect(res.body.error).toMatch(/Choose a valid payment mode./i);
   });
   test("Cheque without a bank -> 400", async () => {
     const res = await post({ Mode: "Cheque", ChequeLotId: 1, ChequeNo: "100001", ChequeDate: "2026-07-03" });

@@ -285,7 +285,7 @@ export default function ParkingMatrixScreen() {
       ) : slotsQ.isLoading ? (
         <ActivityIndicator color={b.accent} style={{ marginTop: 60 }} />
       ) : slotsQ.isError ? (
-        <EmptyState text="Could not load parking slots." danger b={b} />
+        <EmptyState text="Couldn't load parking slots." danger b={b} />
       ) : !slotsQ.data?.length ? (
         <EmptyState text="No parking slots in this selection." b={b} />
       ) : (

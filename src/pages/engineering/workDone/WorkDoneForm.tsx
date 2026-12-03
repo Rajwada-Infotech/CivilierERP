@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { showProblems } from "@/components/ui/sonner";
 import { RotateCcw, Save } from "lucide-react";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { projectBelongsToCompany } from "@/lib/projectBelongsTo";
@@ -99,7 +100,7 @@ export function WorkDoneForm({
         }));
       }
     } catch {
-      toast.error("Could not load the work order's figures.");
+      toast.error("Couldn't load the work order's figures.");
     } finally {
       setWoLoading(false);
     }
@@ -122,14 +123,17 @@ export function WorkDoneForm({
     if (!form.DescriptionOfWork.trim()) e.DescriptionOfWork = true;
     if (!(gross > 0)) e.amount = true;
     setErrors(e);
-    if (e.amount && Object.keys(e).length === 1) toast.error("Enter the quantity done and its rate.");
-    else if (Object.keys(e).length) toast.error("Please fill in all required fields.");
+    const say: Record<string, string> = {
+      companyId: "Select the company.", projectId: "Select the project.", docDate: "Pick the date of this entry.",
+      DescriptionOfWork: "Describe the work done.", amount: "Enter the quantity done and its rate.",
+    };
+    showProblems(Object.keys(e).map((k) => say[k]), "work done entry");
     if (!Object.keys(e).length && form.PeriodFrom && form.PeriodTo && form.PeriodTo < form.PeriodFrom) {
-      toast.error("The period ends before it starts.");
+      toast.warning("The period's end date is before its start date — fix one of the dates.");
       return false;
     }
     if (!Object.keys(e).length && certified < 0) {
-      toast.error("Deductions are more than the gross amount.");
+      toast.warning("Deductions can't be more than the gross amount — lower the deductions.");
       return false;
     }
     return Object.keys(e).length === 0;

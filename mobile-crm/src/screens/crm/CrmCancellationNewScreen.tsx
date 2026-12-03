@@ -72,11 +72,11 @@ export default function CrmCancellationNewScreen() {
 
   const handleSubmit = async () => {
     if (!bookingId) {
-      toast.error("Please select a booking to cancel");
+      toast.error("Select a booking to cancel.");
       return;
     }
     if (!reason.trim()) {
-      toast.error("Please enter the reason for cancellation");
+      toast.error("Enter the reason for cancellation.");
       return;
     }
     const pct = deductionPct.trim() ? parseFloat(deductionPct) : undefined;

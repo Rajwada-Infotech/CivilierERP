@@ -1,6 +1,7 @@
 // Everything the Item Master page holds: the item list, masters (groups, UOMs, HSN, suppliers, GL heads,
 // cost centres), the form, save / delete, short-code fixes and CSV import.
-import React, { useState, useCallback, useRef } from "react";
+import React, { useState, useCallback, useMemo, useRef } from "react";
+import { LinkedTagsCell } from "@/components/ui/LinkedTagsCell";
 import { safeHtml } from "@/utils/escapeHtml";
 import { Edit2, Trash2, Check, X, Eye, Printer, Save } from "lucide-react";
 import { toast } from "sonner";
@@ -153,6 +154,21 @@ export function useItemMaster() {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [viewRow, setViewRow] = useState<Item | null>(null);
+  const [filterSupplierId, setFilterSupplierId] = useState("");
+  const [filterGroupId, setFilterGroupId] = useState("");
+
+  const dbItemById = useMemo(
+    () => new Map((Array.isArray(dbItems) ? dbItems : []).map((r) => [r.M_Id, r])),
+    [dbItems],
+  );
+  const supplierLabelById = useMemo(
+    () => new Map(supplierOptions.map((s) => [s.value, s.label])),
+    [supplierOptions],
+  );
+  const costCenterLabelById = useMemo(
+    () => new Map(costCenterOptions.map((c) => [c.value, c.label])),
+    [costCenterOptions],
+  );
 
   // Bulk selection — cleared whenever the search filter changes so a
   // selection never silently carries over onto rows that are no longer
@@ -199,6 +215,21 @@ export function useItemMaster() {
           next.cgst = 0;
           next.sgst = 0;
           next.igst = 0;
+        }
+        // Keep Default Supplier and Tagged Suppliers in sync on the form:
+        // picking a Default Supplier auto-tags it; untagging the Default
+        // Supplier from Tagged Suppliers clears Default Supplier.
+        if (key === "defaultSupplierId") {
+          const supId = String(val || "");
+          if (supId && !(next.supplierIds ?? []).includes(supId)) {
+            next.supplierIds = [...(next.supplierIds ?? []), supId];
+          }
+        }
+        if (key === "supplierIds") {
+          const list = Array.isArray(val) ? val.map(String) : [];
+          if (next.defaultSupplierId && !list.includes(next.defaultSupplierId)) {
+            next.defaultSupplierId = "";
+          }
         }
         return next;
       });
@@ -277,12 +308,13 @@ export function useItemMaster() {
       setEditingId(null);
       await queryClient.invalidateQueries({ queryKey: ["item-master"] });
       await queryClient.invalidateQueries({ queryKey: ["item-uom-alternates"] });
+      await queryClient.invalidateQueries({ queryKey: ["account-head"] });
       setFormState(EMPTY_FORM);
       setAlternateUoms([]);
       setShowAlternateUoms(false);
       setErrors({});
     } catch (err: any) {
-      toast.error("Save failed: " + err.message);
+      toast.error("Couldn't save the item. " + err.message);
     } finally {
       setSaving(false);
     }
@@ -339,8 +371,9 @@ export function useItemMaster() {
       await deleteItem(id);
       toast.success("Item deleted");
       await queryClient.invalidateQueries({ queryKey: ["item-master"] });
+      await queryClient.invalidateQueries({ queryKey: ["account-head"] });
     } catch (err: any) {
-      toast.error("Delete failed: " + err.message);
+      toast.error("Couldn't delete the item. " + err.message);
     }
     setDeleteConfirmId(null);
   };
@@ -356,6 +389,23 @@ export function useItemMaster() {
 
   const handleSearchChange = (value: string) => {
     setSearch(value);
+    setSelectedIds(new Set());
+  };
+
+  const handleFilterSupplierChange = (value: string) => {
+    setFilterSupplierId(value);
+    setSelectedIds(new Set());
+  };
+
+  const handleFilterGroupChange = (value: string) => {
+    setFilterGroupId(value);
+    setSelectedIds(new Set());
+  };
+
+  const clearFilters = () => {
+    setSearch("");
+    setFilterSupplierId("");
+    setFilterGroupId("");
     setSelectedIds(new Set());
   };
 
@@ -386,6 +436,7 @@ export function useItemMaster() {
     }
     if (successCount > 0) {
       await queryClient.invalidateQueries({ queryKey: ["item-master"] });
+      await queryClient.invalidateQueries({ queryKey: ["account-head"] });
     }
     if (failures.length === 0) {
       toast.success(`Deleted ${successCount} item${successCount === 1 ? "" : "s"} ✓`);
@@ -435,6 +486,8 @@ export function useItemMaster() {
         <tr><td>HSN Code</td><td>${item.hsnCode || "—"}</td></tr>
         <tr><td>CGST / SGST / IGST</td><td>${item.cgst}% / ${item.sgst}% / ${item.igst}%</td></tr>
         <tr><td>UOM</td><td>${uomLabel || "—"}</td></tr>
+        <tr><td>Default Supplier</td><td>${supplierOptions.find((s) => s.value === item.defaultSupplierId)?.label || "—"}</td></tr>
+        <tr><td>Suppliers</td><td>${item.suppliedBy?.length ? item.suppliedBy.map((s) => s.LHeadName).join(", ") : "—"}</td></tr>
       </table>
       </body></html>
     `);
@@ -468,16 +521,17 @@ export function useItemMaster() {
         [{ v: `Item Master — ${data.length} items in ${names.length} groups`, s: "title" }],
         [],
         ["Item Group", "Item Name", "Short Code", "Type", "UOM", "HSN / SAC", "CGST %", "SGST %", "IGST %",
-          "Default Supplier", "GL Account", "Cost Centre", "Days of Supply", "Description"].map(H),
+          "Default Supplier", "Suppliers", "GL Account", "Cost Centre", "Days of Supply", "Description"].map(H),
       ];
       for (const g of names) {
         const items = (groups.get(g) ?? []).sort((a, b) => naturalCompare(a.itemName, b.itemName));
         rows.push([{ v: `${g}  (${items.length})`, s: "label" }]);
         for (const it of items) {
+          const allSuppliers = (it.suppliedBy ?? []).map((s) => s.LHeadName).filter(Boolean).join(", ");
           rows.push([
             g, it.itemName, it.shortCode, it.itemType, uomName(it.uomCode), { v: it.hsnCode, s: "text" },
             Number(it.cgst) || 0, Number(it.sgst) || 0, Number(it.igst) || 0,
-            supplierName(it.defaultSupplierId), byId.get(it._id)?.GLHeadName || "", costCentreName(it.costCenterId),
+            supplierName(it.defaultSupplierId), allSuppliers, byId.get(it._id)?.GLHeadName || "", costCentreName(it.costCenterId),
             it.daysOfSupply === "" ? "" : Number(it.daysOfSupply), it.description,
           ]);
         }
@@ -485,7 +539,7 @@ export function useItemMaster() {
       const blob = await buildWorkbook([{
         name: "Items by group",
         rows,
-        widths: [24, 36, 12, 12, 16, 12, 8, 8, 8, 28, 28, 20, 10, 40],
+        widths: [24, 36, 12, 12, 16, 12, 8, 8, 8, 28, 36, 28, 20, 10, 40],
         freezeBelowRow: 4,
       }]);
       downloadBlob(blob, `item-master-by-group-${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -516,7 +570,7 @@ export function useItemMaster() {
     if (!file) return;
 
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      toast.error("Please select a .csv file.");
+      toast.warning("Please select a .csv file.");
       return;
     }
 
@@ -657,6 +711,7 @@ export function useItemMaster() {
               belongsTo: group.id,
               uomCode,
               defaultSupplierId,
+              supplierIds: defaultSupplierId ? [defaultSupplierId] : [],
               glHeadId,
               costCenterId,
               // No Days of Supply column in the CSV format — same
@@ -686,6 +741,7 @@ export function useItemMaster() {
 
       if (successCount > 0) {
         await queryClient.invalidateQueries({ queryKey: ["item-master"] });
+        await queryClient.invalidateQueries({ queryKey: ["account-head"] });
       }
       if (errorCount === 0) {
         toast.success(
@@ -702,20 +758,36 @@ export function useItemMaster() {
       }
     } catch (err: any) {
       toast.error(
-        "Could not read CSV file: " + (err?.message || "Unknown error"),
+        "Couldn't read CSV file: " + (err?.message || "Unknown error"),
       );
     } finally {
       setImporting(false);
     }
   };
 
-  const filtered = data.filter(
-    (r) =>
-      !search ||
-      Object.values(r).some((v) =>
-        String(v).toLowerCase().includes(search.toLowerCase()),
-      ),
-  );
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return data.filter((r) => {
+      if (filterGroupId && r.belongsTo !== filterGroupId) return false;
+      if (
+        filterSupplierId &&
+        r.defaultSupplierId !== filterSupplierId &&
+        !(r.suppliedBy ?? []).some((s) => String(s.LHeadId) === filterSupplierId)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const matchPrimitive = Object.values(r).some(
+        (v) =>
+          (typeof v === "string" || typeof v === "number" || typeof v === "boolean") &&
+          String(v).toLowerCase().includes(q),
+      );
+      const matchSupplier = (r.suppliedBy ?? []).some((s) =>
+        s.LHeadName.toLowerCase().includes(q),
+      );
+      return matchPrimitive || matchSupplier;
+    });
+  }, [data, search, filterGroupId, filterSupplierId]);
 
   // ── Column Definitions ────────────────────────────────────────────────────
   // Defined inside the component so handlers and itemGroups are in scope
@@ -845,23 +917,46 @@ export function useItemMaster() {
       header: "Default Supplier",
       size: 160,
       cell: ({ row }) => {
-        const sup = supplierOptions.find(
-          (s) => s.value === row.original.defaultSupplierId,
-        );
+        const label =
+          supplierLabelById.get(row.original.defaultSupplierId) ||
+          dbItemById.get(row.original._id)?.DefaultSupplierName;
         return (
-          <span className="text-sm text-muted-foreground">
-            {sup?.label || "-"}
+          <span className="text-sm text-muted-foreground truncate block max-w-[150px]" title={label || undefined}>
+            {label || "-"}
           </span>
+        );
+      },
+    },
+    {
+      id: "suppliers",
+      header: "Suppliers",
+      size: 185,
+      enableSorting: false,
+      cell: ({ row }) => {
+        const list = row.original.suppliedBy ?? [];
+        return (
+          <LinkedTagsCell
+            noun="supplier"
+            emptyText="-"
+            items={list.map((s) => ({
+              id: s.LHeadId,
+              label: s.LHeadName,
+              badge:
+                String(s.LHeadId) === row.original.defaultSupplierId
+                  ? "Default"
+                  : null,
+            }))}
+          />
         );
       },
     },
     {
       accessorKey: "glHeadId",
       header: "GL Account",
-      size: 150,
+      size: 160,
       cell: ({ row }) => (
         <span className="text-sm text-muted-foreground">
-          {dbItems?.find((i) => i.M_Id === row.original._id)?.GLHeadName || "-"}
+          {dbItemById.get(row.original._id)?.GLHeadName || "-"}
         </span>
       ),
     },
@@ -870,11 +965,9 @@ export function useItemMaster() {
       header: "Cost Centre",
       size: 150,
       cell: ({ row }) => {
-        const cc = costCenterOptions.find(
-          (c) => c.value === row.original.costCenterId,
-        );
+        const label = costCenterLabelById.get(row.original.costCenterId);
         return (
-          <span className="text-sm text-muted-foreground">{cc?.label || "-"}</span>
+          <span className="text-sm text-muted-foreground">{label || "-"}</span>
         );
       },
     },
@@ -1013,6 +1106,11 @@ export function useItemMaster() {
     setErrors,
     search,
     setSearch,
+    filterSupplierId,
+    filterGroupId,
+    handleFilterSupplierChange,
+    handleFilterGroupChange,
+    clearFilters,
     deleteConfirmId,
     setDeleteConfirmId,
     saving,

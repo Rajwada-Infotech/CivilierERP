@@ -68,6 +68,10 @@ function makeFakePool() {
         if (/MERGE dbo\.RoleWidgetRights/i.test(text)) {
           return { recordset: [], rowsAffected: [1] };
         }
+        if (/UPDATE dbo\.UserWidgetRights SET IsActive = 0/i.test(text)) {
+          userWidgetsJson = null;
+          return { recordset: [], rowsAffected: [1] };
+        }
         if (/MERGE dbo\.UserWidgetRights/i.test(text)) {
           return { recordset: [], rowsAffected: [1] };
         }
@@ -125,7 +129,7 @@ describe("Role Widget Rights: resolution order", () => {
     expect(res.body.allowedWidgets.sort()).toEqual(["Bar Chart", "Stat Card"].sort());
   });
 
-  test("a per-user row fully overrides the role's widgets", async () => {
+  test("a per-user row fully overrides the role's widgets and reports hasPersonalOverride", async () => {
     roleWidgetsJson = JSON.stringify(["Bar Chart", "Stat Card"]);
     userWidgetsJson = JSON.stringify(["Line Chart"]);
     const { createApp } = require("../server");
@@ -135,6 +139,25 @@ describe("Role Widget Rights: resolution order", () => {
       .set("Authorization", `Bearer ${adminToken()}`);
     expect(res.status).toBe(200);
     expect(res.body.allowedWidgets).toEqual(["Line Chart"]);
+    expect(res.body.hasPersonalOverride).toBe(true);
+    expect(res.body.roleAllowedWidgets.sort()).toEqual(["Bar Chart", "Stat Card"].sort());
+  });
+
+  test("DELETE /:userId clears the personal override so the user follows their role again", async () => {
+    roleWidgetsJson = JSON.stringify(["Bar Chart", "Stat Card"]);
+    userWidgetsJson = JSON.stringify(["Line Chart"]);
+    const { createApp } = require("../server");
+    const app = await createApp();
+    const delRes = await request(app)
+      .delete("/api/user-widget-rights/9")
+      .set("Authorization", `Bearer ${adminToken()}`);
+    expect(delRes.status).toBe(200);
+    const getRes = await request(app)
+      .get("/api/user-widget-rights/9")
+      .set("Authorization", `Bearer ${adminToken()}`);
+    expect(getRes.status).toBe(200);
+    expect(getRes.body.hasPersonalOverride).toBe(false);
+    expect(getRes.body.allowedWidgets.sort()).toEqual(["Bar Chart", "Stat Card"].sort());
   });
 
   test("GET /role/:roleId is not shadowed by the /:userId wildcard route", async () => {

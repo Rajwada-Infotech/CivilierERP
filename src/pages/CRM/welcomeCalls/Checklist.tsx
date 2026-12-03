@@ -93,7 +93,7 @@ export const ChecklistItemRow: React.FC<{
   };
 
   const handleSendRecheck = async () => {
-    if (!recheckReason.trim()) { toast.error("Describe the mismatch or conflict before sending for recheck"); return; }
+    if (!recheckReason.trim()) { toast.warning("Describe the mismatch or conflict before sending for recheck"); return; }
     setFlagging(true);
     try {
       const res = await fetchWithAuth(`${VC_API}/${bookingId}/items/${item.ItemKey}/recheck`, {
@@ -102,7 +102,7 @@ export const ChecklistItemRow: React.FC<{
         body: JSON.stringify({ Reason: recheckReason.trim() }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not flag for recheck");
+      if (!res.ok) throw new Error(data.error || "Couldn't flag for recheck");
       toast.success("Sent for recheck — assigned salesperson notified");
       setRecheckReason("");
       setShowRecheckBox(false);
@@ -118,7 +118,7 @@ export const ChecklistItemRow: React.FC<{
     try {
       const res = await fetchWithAuth(`${VC_API}/${bookingId}/items/${item.ItemKey}/resolve`, { method: "POST" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not resolve");
+      if (!res.ok) throw new Error(data.error || "Couldn't resolve");
       toast.success("Recheck resolved — please re-verify and tick the item");
       onChanged();
     } catch (e: any) {
@@ -282,7 +282,7 @@ export const InlineVerify: React.FC<{
   };
 
   const handleSendRecheck = async () => {
-    if (!recheckReason.trim()) { toast.error("Describe the mismatch or conflict before sending for recheck"); return; }
+    if (!recheckReason.trim()) { toast.warning("Describe the mismatch or conflict before sending for recheck"); return; }
     setFlagging(true);
     try {
       const res = await fetchWithAuth(`${VC_API}/${bookingId}/items/${item.ItemKey}/recheck`, {
@@ -291,7 +291,7 @@ export const InlineVerify: React.FC<{
         body: JSON.stringify({ Reason: recheckReason.trim() }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not flag for recheck");
+      if (!res.ok) throw new Error(data.error || "Couldn't flag for recheck");
       toast.success("Sent for recheck — assigned salesperson notified");
       setRecheckReason("");
       setShowRecheckBox(false);
@@ -308,7 +308,7 @@ export const InlineVerify: React.FC<{
     try {
       const res = await fetchWithAuth(`${VC_API}/${bookingId}/items/${item.ItemKey}/resolve`, { method: "POST" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not resolve");
+      if (!res.ok) throw new Error(data.error || "Couldn't resolve");
       toast.success("Recheck resolved — please re-verify and tick the item");
       onChanged();
     } catch (e: any) {
@@ -400,7 +400,7 @@ export function useVerificationChecklist(bookingId: number, onAfterSubmit?: () =
     try {
       const res = await fetchWithAuth(`${VC_API}/${bookingId}/submit`, { method: "POST" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not submit");
+      if (!res.ok) throw new Error(data.error || "Couldn't submit");
       toast.success("Welcome call verification submitted and locked");
       await refetch();
       onAfterSubmit?.();
@@ -416,7 +416,7 @@ export function useVerificationChecklist(bookingId: number, onAfterSubmit?: () =
     try {
       const res = await fetchWithAuth(`${VC_API}/${bookingId}/reopen`, { method: "POST" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not reopen");
+      if (!res.ok) throw new Error(data.error || "Couldn't reopen");
       toast.success("Checklist reopened for edits");
       refetch();
     } catch (e: any) {

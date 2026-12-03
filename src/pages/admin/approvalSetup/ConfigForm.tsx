@@ -109,15 +109,15 @@ export function ConfigForm({
 
   function submit() {
     if (!name.trim()) {
-      toast.error("Please give this approval rule a name");
+      toast.warning("Please give this approval rule a name");
       return;
     }
     if (!selectedModules.length) {
-      toast.error("Please select at least one area where this applies");
+      toast.warning("Please select at least one area where this applies");
       return;
     }
     if (!levels.length) {
-      toast.error("Please add at least one approval step");
+      toast.warning("Please add at least one approval step");
       return;
     }
     onSave({
@@ -230,7 +230,7 @@ export function ConfigForm({
                 editingLevelId === lv.id ? (
                   <AddLevelRow
                     key={lv.id}
-                    users={users}
+                    users={users.filter((u) => !u.discontinue || lv.userIds.includes(u.id))}
                     levelNumber={idx + 1}
                     roleNames={roleNames}
                     initial={{ label: lv.label, userIds: lv.userIds, roles: lv.roles ?? [], mode: lv.mode }}
@@ -263,7 +263,7 @@ export function ConfigForm({
 
               {addingLevel ? (
                 <AddLevelRow
-                  users={users}
+                  users={users.filter((u) => !u.discontinue)}
                   roleNames={roleNames}
                   levelNumber={levels.length + 1}
                   onConfirm={addLevel}

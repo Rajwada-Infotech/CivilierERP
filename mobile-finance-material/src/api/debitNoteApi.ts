@@ -91,31 +91,31 @@ export interface CreateDebitNotePayload {
 
 export const getDebitNotes = async (): Promise<DebitNote[]> => {
   const res = await fetchWithAuth(BASE);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch debit notes"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the debit notes."));
   return normalizeArray<DebitNote>(await res.json().catch(() => []));
 };
 
 export const getDebitNoteById = async (id: number | string): Promise<DebitNote> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch debit note"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the debit note."));
   return res.json().catch(() => ({}));
 };
 
 export const createDebitNote = async (payload: CreateDebitNotePayload) => {
   const res = await fetchWithAuth(BASE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to create debit note"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't create the debit note."));
   return res.json().catch(() => ({}));
 };
 
 export const updateDebitNote = async (id: number | string, payload: CreateDebitNotePayload) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to update debit note"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't update the debit note."));
   return res.json().catch(() => ({}));
 };
 
 export const deleteDebitNote = async (id: number | string) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(await parseError(res, "Failed to delete debit note"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't delete the debit note."));
   return res.json().catch(() => ({}));
 };
 

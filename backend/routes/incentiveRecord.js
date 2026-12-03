@@ -73,7 +73,7 @@ router.post("/", pageRightByMethod("incentive"), async (req, res) => {
         if (insertErr.number !== 2601 && insertErr.number !== 2627) throw insertErr;
       }
     }
-    if (!documentNo) return res.status(409).json({ error: "Could not allocate a document number, please try again." });
+    if (!documentNo) return res.status(409).json({ error: "Couldn't allocate a document number, please try again." });
     await bumpCacheVersion("incentive-record");
     res.json({ message: `Incentive ${documentNo} recorded successfully`, documentNo });
   } catch (err) {

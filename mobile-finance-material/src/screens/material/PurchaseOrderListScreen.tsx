@@ -83,13 +83,13 @@ export default function PurchaseOrderListScreen() {
               await deletePurchaseOrder(po.PurchaseOrderID);
               queryClient.invalidateQueries({ queryKey: ["purchase-orders-mobile"], exact: false });
             } catch (err: any) {
-              Alert.alert("Could not delete", err.message ?? "Something went wrong.");
+              Alert.alert("Couldn't delete", err.message ?? "Please try again in a moment.");
             }
           },
         },
       ]);
     } catch (err: any) {
-      Alert.alert("Could not check", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't check", err.message ?? "Please try again in a moment.");
     }
   };
 

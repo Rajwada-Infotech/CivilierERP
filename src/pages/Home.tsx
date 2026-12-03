@@ -24,7 +24,7 @@ import {
   type HomeDashboardData,
   type ApprovalInboxItem,
 } from "@/api/homeDashboardApi";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { LazyWhenVisible } from "@/components/LazyWhenVisible";
 import { SHEET_CSS, Detail, Dimension, Skel } from "@/components/sheet/Sheet";
 import { getModuleRanking } from "@/api/homeWidgetsApi";
@@ -1050,7 +1050,7 @@ export default function HomePage() {
     queryKey: ["home-project-list"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/project-master");
-      if (!res.ok) throw new Error("Failed to fetch project list");
+      if (!res.ok) throw await failure(res, "Couldn't load the project list.");
       return res.json().catch(() => []);
     },
     staleTime: 5 * 60 * 1000,
@@ -1092,7 +1092,7 @@ export default function HomePage() {
     queryKey: ["home-civilworkdpr"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/civilworkdpr-dashboard");
-      if (!res.ok) throw new Error("Failed to fetch Civil Work DPR stats");
+      if (!res.ok) throw await failure(res, "Couldn't load the Civil Work DPR stats.");
       return res.json().catch(() => ({}));
     },
     enabled: access.civilworkdpr,
@@ -1106,7 +1106,7 @@ export default function HomePage() {
     queryKey: ["home-crm"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/crm/dashboard");
-      if (!res.ok) throw new Error("CRM stats unavailable");
+      if (!res.ok) throw await failure(res, "CRM stats unavailable");
       return res.json().catch(() => ({}));
     },
     enabled: access.crm,
@@ -1122,7 +1122,7 @@ export default function HomePage() {
     queryKey: ["home-sa-marketing"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/sa/dashboard/marketing");
-      if (!res.ok) throw new Error("Sales Automation stats unavailable");
+      if (!res.ok) throw await failure(res, "Sales Automation stats unavailable");
       return res.json().catch(() => ({}));
     },
     enabled: access.salesAutomation,
@@ -1189,7 +1189,7 @@ export default function HomePage() {
     queryFn: async () => {
       const qs = feedModules ? `?modules=${encodeURIComponent(feedModules)}&limit=50` : "?limit=50";
       const res = await fetchWithAuth(`/api/home/activity-feed${qs}`);
-      if (!res.ok) throw new Error("activity feed unavailable");
+      if (!res.ok) throw await failure(res, "activity feed unavailable");
       return res.json();
     },
     staleTime: 60 * 1000,
@@ -1206,7 +1206,7 @@ export default function HomePage() {
     queryFn: async () => {
       const qs = feedModules ? `?modules=${encodeURIComponent(feedModules)}` : "";
       const res = await fetchWithAuth(`/api/home/activity-week${qs}`);
-      if (!res.ok) throw new Error("activity totals unavailable");
+      if (!res.ok) throw await failure(res, "activity totals unavailable");
       return res.json();
     },
     staleTime: 60 * 1000,
@@ -1430,7 +1430,9 @@ export default function HomePage() {
                     <div style={{ flex: 1, minWidth: 0, overflow: "hidden" }}><Dimension from={0} to={100} text={`${woOpen.toLocaleString("en-IN")} open`} /></div>
                   </div>
                 </div>
-                <button onClick={() => navigate("/engineering")} className="label link" style={{ marginTop: 18, display: "inline-block" }}>Open Engineering</button>
+                {access.engineering && (
+                  <button onClick={() => navigate("/engineering")} className="label link" style={{ marginTop: 18, display: "inline-block" }}>Open Engineering</button>
+                )}
               </Detail>
             </div>
 

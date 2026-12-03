@@ -58,7 +58,7 @@ function DeedCard({ v, onChange }: { v: any; onChange: (next: any) => void }) {
   };
   const view = async (docId: number) => {
     const r = await fetch(`${API}/transfer-deeds/${d.Id}/documents/${docId}/file`, { headers: authHeaders() });
-    if (!r.ok) { toast.error("Could not open it"); return; }
+    if (!r.ok) { toast.error("Couldn't open it"); return; }
     const u = URL.createObjectURL(await r.blob()); window.open(u, "_blank", "noopener"); setTimeout(() => URL.revokeObjectURL(u), 60_000);
   };
   const draft = v.documents.find((x: any) => x.DocumentType === "DeedDraft");

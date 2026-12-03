@@ -63,7 +63,7 @@ export async function fetchWithAuth(
   } catch (err: unknown) {
     if (err instanceof Error && err.name === "AbortError") throw err;
     console.error("Network error:", err);
-    throw new Error("Network error. Please check your connection.");
+    throw new Error("Can't reach the server. Check your internet connection and try again.");
   }
 
   // The login call's own 401 ("Invalid credentials") / 403 ("User inactive") are
@@ -83,12 +83,12 @@ export async function fetchWithAuth(
       })();
     }
     await sessionExpiredFlow;
-    throw new ApiError("Session expired. Please login again.", response.status);
+    throw new ApiError("Your session has ended. Sign in again to continue.", response.status);
   }
 
   if (response.status === 403) {
     throw new ApiError(
-      "You do not have permission to perform this action.",
+      "You don't have permission for this. Ask your admin for access if you need it.",
       response.status,
     );
   }

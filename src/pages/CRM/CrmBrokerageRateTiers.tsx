@@ -20,7 +20,7 @@ const FALLBACK_RATE = 2;
 async function fetchAll(): Promise<any[]> {
   const r = await fetchWithAuth(API);
   const data = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(data?.error || `Could not load the rate tiers (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load the rate tiers (${r.status}).`);
   return Array.isArray(data) ? data : [];
 }
 const rs = (n: number | null | undefined) => (n == null ? "—" : `₹${Number(n).toLocaleString("en-IN")}`);
@@ -59,7 +59,7 @@ const CrmBrokerageRateTiers: React.FC = () => {
   };
 
   const handleSave = async () => {
-    if (minVal === "" || rate === "") { toast.error("Minimum deal value and rate are required"); return; }
+    if (minVal === "" || rate === "") { toast.warning("Minimum deal value and rate are required"); return; }
     setSaving(true);
     try {
       const isEdit = editingId != null;
@@ -69,7 +69,7 @@ const CrmBrokerageRateTiers: React.FC = () => {
         body: JSON.stringify({ MinDealValue: minVal, MaxDealValue: maxVal === "" ? null : maxVal, RatePercent: rate, IsActive: isActive }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not save the tier");
+      if (!res.ok) throw new Error(data.error || "Couldn't save the tier");
       toast.success(isEdit ? "Tier updated" : "Tier created");
       close();
       qc.invalidateQueries({ queryKey: ["crm-brokerage-rate-tiers-master"] });
@@ -87,7 +87,7 @@ const CrmBrokerageRateTiers: React.FC = () => {
     try {
       const res = await fetchWithAuth(`${API}/${t.Id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not delete the tier");
+      if (!res.ok) throw new Error(data.error || "Couldn't delete the tier");
       toast.success("Tier deleted");
       qc.invalidateQueries({ queryKey: ["crm-brokerage-rate-tiers-master"] });
       qc.invalidateQueries({ queryKey: ["crm-brokerage-rate-tiers"] });

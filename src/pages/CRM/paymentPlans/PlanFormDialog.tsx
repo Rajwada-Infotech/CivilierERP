@@ -87,11 +87,11 @@ export const PlanFormDialog: React.FC<{
   }, [milestoneMaster, items]);
 
   const save = async () => {
-    if (!planName.trim()) { toast.error("Plan name is required"); return; }
-    if (bookingAmount === "" || isNaN(parseFloat(bookingAmount)) || parseFloat(bookingAmount) < 0) { toast.error("Enter a valid booking amount for this plan"); return; }
-    if (items.length < 2) { toast.error("Add at least one milestone after Booking"); return; }
+    if (!planName.trim()) { toast.warning("Plan name is required"); return; }
+    if (bookingAmount === "" || isNaN(parseFloat(bookingAmount)) || parseFloat(bookingAmount) < 0) { toast.warning("Enter a valid booking amount for this plan"); return; }
+    if (items.length < 2) { toast.warning("Add at least one milestone after Booking"); return; }
     if (!balanced) { toast.error(`Milestones after Booking must total 100% (now ${totalPct}%)`); return; }
-    if (items.slice(1).some((it) => !it.MilestoneMasterId)) { toast.error("Pick a milestone for every row"); return; }
+    if (items.slice(1).some((it) => !it.MilestoneMasterId)) { toast.warning("Pick a milestone for every row"); return; }
     const seen = new Set<string>();
     for (const it of items) {
       if (!it.MilestoneMasterId) continue;
@@ -108,7 +108,7 @@ export const PlanFormDialog: React.FC<{
         method: editingId != null ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not save the plan");
+      if (!res.ok) throw new Error(data.error || "Couldn't save the plan");
       if (editingId != null && data.bookingsUsingPlan > 0) {
         toast.success(`Payment plan updated. ${data.bookingsUsingPlan} existing booking(s) already made their schedule from the old split and keep it — only new bookings use the new one.`, { duration: 7000 });
       } else {

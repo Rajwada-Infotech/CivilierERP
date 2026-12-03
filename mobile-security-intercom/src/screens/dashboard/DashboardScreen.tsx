@@ -194,7 +194,7 @@ export default function DashboardScreen() {
       const res = await fetchWithAuth(`/api/security/alerts/${al.id}/acknowledge`, { method: "POST" });
       if (!res.ok) {
         const b = await res.json().catch(() => ({}));
-        throw new Error(b.error || "Could not acknowledge.");
+        throw new Error(b.error || "Couldn't acknowledge.");
       }
       void refetch();
     } catch (e) {
@@ -291,7 +291,7 @@ export default function DashboardScreen() {
 
         {isError && (
           <View style={{ borderTopWidth: 1, borderTopColor: S.rule, padding: 16 }}>
-            <Notice>{(error as Error)?.message || "Could not reach the server."}</Notice>
+            <Notice>{(error as Error)?.message || "Couldn't reach the server."}</Notice>
           </View>
         )}
         {notSetUp && (

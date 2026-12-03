@@ -21,20 +21,20 @@ export const POST_APPROVAL_ACTION = "post-approval";
 
 export const fetchPageDefinitions = async (): Promise<PageDef[]> => {
   const res = await fetchWithAuth("/api/page-definitions");
-  if (!res.ok) throw new Error("Failed to load page definitions");
+  if (!res.ok) throw new Error("Couldn't load the page definitions.");
   const json = await res.json().catch(() => ({}));
   return json.data ?? [];
 };
 
 export const getUsersForRights = async (): Promise<{ id: number; name: string; role: string }[]> => {
   const res = await fetchWithAuth("/api/user-rights/users");
-  if (!res.ok) throw new Error("Failed to fetch users for rights");
+  if (!res.ok) throw new Error("Couldn't load the users for the rights screen.");
   return res.json().catch(() => []);
 };
 
 export const getUserPermissions = async (userId: number): Promise<PagePermission[]> => {
   const res = await fetchWithAuth(`/api/user-rights/${userId}`);
-  if (!res.ok) throw new Error("Failed to fetch user permissions");
+  if (!res.ok) throw new Error("Couldn't load the user permissions.");
   const data = await res.json().catch(() => ({}));
   return data.rightsJson || [];
 };
@@ -47,20 +47,20 @@ export const saveUserPermissions = async (userId: number, permissions: PagePermi
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to save permissions");
+    throw new Error(err.error || "Couldn't save the permissions.");
   }
   return res.json().catch(() => ({}));
 };
 
 export const getRolesList = async (): Promise<{ RId: number; RName: string }[]> => {
   const res = await fetchWithAuth("/api/roles/list");
-  if (!res.ok) throw new Error("Failed to fetch roles list");
+  if (!res.ok) throw new Error("Couldn't load the roles list.");
   return res.json().catch(() => []);
 };
 
 export const getRolePermissions = async (roleId: number): Promise<PagePermission[]> => {
   const res = await fetchWithAuth(`/api/roles/${roleId}/rights`);
-  if (!res.ok) throw new Error("Failed to fetch role permissions");
+  if (!res.ok) throw new Error("Couldn't load the role permissions.");
   const data = await res.json().catch(() => ({}));
   return Array.isArray(data) ? data : [];
 };
@@ -73,7 +73,7 @@ export const saveRolePermissions = async (roleId: number, permissions: PagePermi
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to save role permissions");
+    throw new Error(err.error || "Couldn't save the role permissions.");
   }
   return res.json().catch(() => ({}));
 };

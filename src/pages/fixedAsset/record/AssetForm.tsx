@@ -75,7 +75,7 @@ function PicturePicker({ value, onChange }: { value: string; onChange: (dataUrl:
     if (file.size > PICTURE_MAX_BYTES) return void toast.error("The picture is over 4 MB.");
     const reader = new FileReader();
     reader.onload = () => onChange(String(reader.result || ""));
-    reader.onerror = () => toast.error("Could not read the picture.");
+    reader.onerror = () => toast.error("Couldn't read the picture.");
     reader.readAsDataURL(file);
   };
   return (
@@ -224,10 +224,10 @@ export function AssetForm({ editingId, onClose, onSaved }: { editingId: number |
   const saving = createMut.isPending || updateMut.isPending;
 
   const handleSave = () => {
-    if (!isEdit && !form.sourceTagId) return toast.error("Pick an FA Item Code.");
-    if (!form.assetName.trim()) return toast.error("Enter the asset's name.");
-    if (!form.assetCategory) return toast.error("Pick the asset category.");
-    if (!form.purchaseCost) return toast.error("Enter the purchase cost.");
+    if (!isEdit && !form.sourceTagId) return toast.warning("Pick an FA Item Code.");
+    if (!form.assetName.trim()) return toast.warning("Enter the asset's name.");
+    if (!form.assetCategory) return toast.warning("Pick the asset category.");
+    if (!form.purchaseCost) return toast.warning("Enter the purchase cost.");
     const payload = {
       docDate: form.docDate || undefined,
       companyId: form.companyId ? Number(form.companyId) : undefined,

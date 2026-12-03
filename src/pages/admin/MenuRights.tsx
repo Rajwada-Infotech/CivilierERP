@@ -12,7 +12,7 @@ import { RightsFooter } from "./menuRights/RightsFooter";
 
 export default function MenuRights() {
   const m = useMenuRights();
-  const { loadingDefs, subject, permissions, loadingPerms, applyPreset, hasSubjectSelected } = m;
+  const { rights, loadingDefs, subject, loadingPerms, applyPreset, hasSubjectSelected } = m;
 
   return (
     <>
@@ -23,7 +23,7 @@ export default function MenuRights() {
         title="Menu rights"
         subtitle="Which pages a role or a person can open, and what they may do on each of them."
         action={
-          hasSubjectSelected && (
+          hasSubjectSelected && rights.canEdit && (
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground mr-1">
                 Presets

@@ -19,7 +19,7 @@ export const getRoomsForUnit = async (unitId: number): Promise<RoomMasterRow[]> 
   const res = await fetchWithAuth(`${BASE}?unitId=${unitId}&activeOnly=1`);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || "Could not load rooms");
+    throw new Error(body.error || "Couldn't load rooms");
   }
   return res.json();
 };
@@ -37,7 +37,7 @@ export const getRoomBlueprint = async (roomId: number): Promise<RoomBlueprint | 
   if (res.status === 404) return null;
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || "Could not load blueprint");
+    throw new Error(body.error || "Couldn't load blueprint");
   }
   return res.json();
 };

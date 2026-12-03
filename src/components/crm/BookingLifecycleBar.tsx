@@ -28,6 +28,8 @@ interface BookingLifecycleBarProps {
   bookingId: number;
   /** The booking's approval stage — a change refetches the bar. */
   stage?: string | null;
+  /** A section of the record card above it, not a card of its own. */
+  embedded?: boolean;
 }
 
 // Compact chip stepper — replaces the old fixed-90px-column horizontal
@@ -35,7 +37,8 @@ interface BookingLifecycleBarProps {
 // (flex-wrap) so nothing ever needs to scroll, and each chip is a single
 // inline row (icon + label) instead of a tall icon-over-label-over-date
 // stack, so the whole thing takes a fraction of the vertical space.
-export const BookingLifecycleBar: React.FC<BookingLifecycleBarProps> = ({ bookingId, stage }) => {
+export const BookingLifecycleBar: React.FC<BookingLifecycleBarProps> = ({ bookingId, stage, embedded }) => {
+  const shell = embedded ? "px-4 sm:px-5 py-3" : "rounded-lg border border-border bg-card px-4 py-3";
   const navigate = useNavigate();
 
   const { data, isLoading } = useQuery({
@@ -47,7 +50,7 @@ export const BookingLifecycleBar: React.FC<BookingLifecycleBarProps> = ({ bookin
 
   if (isLoading) {
     return (
-      <div className="rounded-lg border border-border bg-card px-4 py-2.5 flex items-center gap-2 text-muted-foreground/60">
+      <div className={`${shell} flex items-center gap-2 text-muted-foreground/60`}>
         <div className="h-3 w-3 rounded-full border-2 border-current border-t-transparent animate-spin" />
         <span className="text-[0.6875rem]">Loading lifecycle…</span>
       </div>
@@ -63,7 +66,7 @@ export const BookingLifecycleBar: React.FC<BookingLifecycleBarProps> = ({ bookin
   const nowIsHere = nowStep?.key === "booking";
 
   return (
-    <div className="rounded-lg border border-border bg-card px-4 py-3">
+    <div className={shell}>
       {/* header + inline progress bar share one row */}
       <div className="flex items-center gap-3 mb-2">
         <span className="text-xs font-semibold text-foreground shrink-0">
@@ -81,7 +84,7 @@ export const BookingLifecycleBar: React.FC<BookingLifecycleBarProps> = ({ bookin
       </div>
 
       {/* steps — single row that wraps only if truly needed (9 chips fit comfortably) */}
-      <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5">
+      <div className="flex flex-nowrap sm:flex-wrap overflow-x-auto sm:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden items-center gap-x-1 gap-y-1.5">
         {data.steps.map((step, i) => {
           const clickable = !!step.link && step.status !== "locked";
           const isLast = i === data.steps.length - 1;
@@ -94,7 +97,7 @@ export const BookingLifecycleBar: React.FC<BookingLifecycleBarProps> = ({ bookin
                 onClick={clickable ? () => navigate(step.link!) : undefined}
                 disabled={!clickable}
                 title={step.blockedBy ?? (step.date ? `${step.label} — ${step.date}` : step.label)}
-                className={`inline-flex items-center gap-1 h-6 rounded-full border px-2.5 text-[0.6875rem] leading-none transition-colors
+                className={`shrink-0 inline-flex items-center gap-1 h-6 rounded-full border px-2.5 text-[0.6875rem] leading-none transition-colors
                   ${step.status === "done" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : ""}
                   ${step.status === "active" && isNow ? "border-primary bg-primary text-primary-foreground font-semibold" : ""}
                   ${step.status === "active" && !isNow ? "border-border bg-card text-foreground" : ""}

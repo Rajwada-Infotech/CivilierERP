@@ -10,6 +10,7 @@ import React, { useMemo, useState, useCallback, useEffect, useRef } from "react"
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { showProblems } from "@/components/ui/sonner";
 import { Eye, Trash2, ShoppingCart, Warehouse } from "lucide-react";
 import { exportToCsv, parseCsv } from "@/lib/export";
 import { type ColumnDef } from "@/components/ui/DataTable";
@@ -430,7 +431,7 @@ export function useIssues() {
         goToList();
       }, 1500);
     },
-    onError: (err: any) => toast.error(err.message || "Failed to create issue"),
+    onError: (err: any) => toast.error(err.message || "Couldn't create the issue."),
   });
 
   const updateMutation = useMutation({
@@ -445,7 +446,7 @@ export function useIssues() {
         goToList();
       }, 1500);
     },
-    onError: (err: any) => toast.error(err.message || "Failed to update issue"),
+    onError: (err: any) => toast.error(err.message || "Couldn't update the issue."),
   });
 
   const deleteMutation = useMutation({
@@ -455,7 +456,7 @@ export function useIssues() {
       queryClient.invalidateQueries({ queryKey: ["issues-list"] });
       queryClient.invalidateQueries({ queryKey: ["issues-items"] });
     },
-    onError: (err: any) => toast.error(err.message || "Failed to delete issue"),
+    onError: (err: any) => toast.error(err.message || "Couldn't delete the issue."),
   });
 
   const isSaving = createMutation.isPending || updateMutation.isPending;
@@ -546,10 +547,18 @@ export function useIssues() {
 
   const onSave = () => {
     if (!canSave) {
-      if (!headerIsValid) toast.error("Fill all required header fields");
+      if (!headerIsValid)
+        showProblems([
+          !header.companyId && "Select the company.",
+          !header.projectId && "Select the project.",
+          !header.finYearId && "Select the financial year.",
+          !header.date && "Pick the issue date.",
+          !header.reason.trim() && "Enter the reason for this issue.",
+          !header.godownId && "Select the godown the material leaves from.",
+        ].filter(Boolean) as string[], "issue");
       else
         toast.error(
-          "Each item needs item, UOM, and valid quantity ≤ available stock",
+          "Every line needs an item, a unit and a quantity above zero, no more than the stock available.",
         );
       return;
     }
@@ -765,7 +774,7 @@ export function useIssues() {
     try {
       const text = await file.text();
       const rows = parseCsv(text);
-      if (!rows.length) { toast.error("CSV is empty"); return; }
+      if (!rows.length) { toast.warning("This file has no rows. Fill in the template and import it again."); return; }
       const plan = await planImport(rows, {
         companies: companies as any[],
         projects: projects as any[],
@@ -774,10 +783,10 @@ export function useIssues() {
         uoms: uoms as any[],
         itemsFor: (gid) => issuesApi.getItemOptions(gid).then((d: any) => (Array.isArray(d) ? d : [])),
       });
-      if (!plan.length) { toast.error("No rows to import"); return; }
+      if (!plan.length) { toast.warning("This file has no rows to import. Fill in the template and import it again."); return; }
       setImportPlan({ fileName: file.name, plan });
     } catch (err: any) {
-      toast.error(err?.message || "Failed to parse CSV");
+      toast.error(err?.message || "Couldn't parse the CSV.");
     } finally {
       setImporting(false);
     }

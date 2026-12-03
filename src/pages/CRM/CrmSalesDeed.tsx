@@ -161,7 +161,7 @@ const CrmSalesDeed: React.FC = () => {
   const getJson = async (url: string) => {
     const r = await fetchWithAuth(url);
     const d = await r.json().catch(() => null);
-    if (!r.ok) throw new Error(d?.error || `Could not load (${r.status}).`);
+    if (!r.ok) throw new Error(d?.error || `Couldn't load (${r.status}).`);
     return d;
   };
   const { data: insights } = useQuery({ queryKey: [KEY, "insights", scopeQs.toString()], queryFn: () => getJson(`${API}/insights?${scopeQs}`), staleTime: 60_000, enabled: detailId == null });
@@ -266,13 +266,13 @@ const CrmSalesDeed: React.FC = () => {
   const send = async (url: string, method: string, body?: any) => {
     const res = await fetchWithAuth(url, body instanceof FormData ? { method, body } : { method, headers: { "Content-Type": "application/json" }, body: body !== undefined ? JSON.stringify(body) : undefined });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    if (!res.ok) throw new Error(data.error || `The server couldn't complete this (code ${res.status}). Please try again.`);
     return data;
   };
 
   const closeNew = () => { setDialog(null); setForm({ ...EMPTY_FORM }); };
   const handleCreate = async () => {
-    if (!form.BookingId) { toast.error("Booking is required"); return; }
+    if (!form.BookingId) { toast.warning("Booking is required"); return; }
     if (!canCreate) { toast.error("This booking isn't eligible yet"); return; }
     setSaving(true);
     try {
@@ -316,7 +316,7 @@ const CrmSalesDeed: React.FC = () => {
     finally { setStepSaving(false); }
   };
   const handleSaveExecution = async () => {
-    if (!execForm.ExecutedBy.trim()) { toast.error("Enter who executed the deed"); return; }
+    if (!execForm.ExecutedBy.trim()) { toast.warning("Enter who executed the deed"); return; }
     setExecSaving(true);
     try {
       const data = await saveFields(execForm);
@@ -464,12 +464,12 @@ const CrmSalesDeed: React.FC = () => {
     return (
       <div className="space-y-4">
         <MoneyBand eyebrow={`Sale Deed · ${d.DeedNo ?? ""}${d.VersionNo > 1 ? ` · version ${d.VersionNo}` : ""}`} title={<span className="capitalize">{personName(d.ApplicantName)}</span>}
-          status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-white/30 text-[0.6875rem] font-semibold text-white">{bookingCancelled ? "Booking cancelled" : d.Status}</span>}
+          status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{bookingCancelled ? "Booking cancelled" : d.Status}</span>}
           sub={[d.ProjectName, d.UnitNo && `Unit ${d.UnitNo}`, d.BookingNo].filter(Boolean).join(" · ")}
           actions={<>
             <button type="button" onClick={backToList} className={BAND_KEY}><ArrowLeft size={13} /> All sale deeds</button>
             <button type="button" onClick={() => navigate(`/crm/bookings?view=${d.BookingId}`)} className={BAND_KEY}><ExternalLink size={13} /> Open Booking</button>
-            {rights.canEdit && d.Status !== CrmStatus.REGISTERED && d.Status !== CrmStatus.CANCELLED && <button type="button" onClick={() => setDialog("cancel")} className={cn(BAND_KEY, "!text-rose-300")}><XCircle size={13} /> Cancel Deed</button>}
+            {rights.canEdit && d.Status !== CrmStatus.REGISTERED && d.Status !== CrmStatus.CANCELLED && <button type="button" onClick={() => setDialog("cancel")} className={cn(BAND_KEY, "!text-destructive")}><XCircle size={13} /> Cancel Deed</button>}
             <button type="button" onClick={() => refetchDetail()} disabled={detailFetching} className={cn(BAND_KEY, "w-9 !px-0")} title="Refresh" aria-label="Refresh"><RefreshCw size={13} className={detailFetching ? "animate-spin" : ""} /></button>
           </>}
           lead={d.DeedValue ? fmtShort(d.DeedValue) : "—"} leadNote="deed value"

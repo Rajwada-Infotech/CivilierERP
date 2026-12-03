@@ -408,7 +408,7 @@ router.get("/location-options", async (req, res) => {
     res.json({ blocks, floors });
   } catch (err) {
     console.error("BOQ location options error:", err.message);
-    res.status(500).json({ error: "Could not load blocks / floors" });
+    res.status(500).json({ error: "Couldn't load blocks / floors" });
   }
 });
 
@@ -425,7 +425,7 @@ router.get("/used-activities", async (req, res) => {
     res.json(rows.map((r) => ({ activityId: String(r.ActivityId), activityName: r.ActivityName, boqNo: r.BoqNo })));
   } catch (err) {
     console.error("BOQ used activities error:", err.message);
-    res.status(500).json({ error: "Could not check activities already estimated" });
+    res.status(500).json({ error: "Couldn't check activities already estimated" });
   }
 });
 

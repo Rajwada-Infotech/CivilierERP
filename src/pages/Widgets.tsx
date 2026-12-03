@@ -1,11 +1,12 @@
 import type React from "react";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import "leaflet/dist/leaflet.css";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell } from "@/components/sheet/Sheet";
 import { usePageRights } from "@/hooks/usePageRights";
+import { connectSocket, getSocket } from "@/lib/socket";
 import {
   getWidgetCatalog,
   getWidgetsDashboard,
@@ -16,7 +17,7 @@ import {
   type WidgetMetricDef,
   type WidgetMetricData,
 } from "@/api/widgetsApi";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import {
   getPendingVehicleSummary,
   type PendingVehicleInOutSummary,
@@ -254,11 +255,26 @@ function useWidgetCatalog() {
 
 // ─── ALLOWED WIDGETS HOOK — fetches from DB via /api/user-widget-rights/my ───
 function useAllowedWidgets() {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    const socket = connectSocket() ?? getSocket();
+    if (!socket) return;
+    const onUpdated = () => {
+      queryClient.invalidateQueries({ queryKey: ["user-widget-rights-my"] });
+    };
+    socket.on("widgets:updated", onUpdated);
+    socket.on("permissions:updated", onUpdated);
+    return () => {
+      socket.off("widgets:updated", onUpdated);
+      socket.off("permissions:updated", onUpdated);
+    };
+  }, [queryClient]);
+
   const { data, isLoading, isError } = useQuery<{ allowedWidgets: string[] }>({
     queryKey: ["user-widget-rights-my"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/user-widget-rights/my");
-      if (!res.ok) throw new Error("Failed to load widget rights");
+      if (!res.ok) throw await failure(res, "Couldn't load the widget rights.");
       return res.json().catch(() => ({}));
     },
     staleTime: 5 * 60 * 1000, // re-fetch every 5 min

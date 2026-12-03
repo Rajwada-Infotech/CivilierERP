@@ -25,7 +25,7 @@ export const PlotSummaryPanel: React.FC<{ s: PlotSummary; buildsVillas: boolean;
     try {
       const r = await fetchWithAuth(`${API}/projects/${projectId}/villas/fill-dpr`, { method: "POST" });
       const body = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(body.error || "Could not add the DPR steps");
+      if (!r.ok) throw new Error(body.error || "Couldn't add the DPR steps");
       if (body.chainsCreated) toast.success(`${body.chainsCreated} villa room(s) given DPR steps`);
       if (body.stillWithoutSteps?.length) toast.warning(`Still no step list for: ${body.stillWithoutSteps.join(", ")} — set one chain for each in Dependency Master, then run this again.`);
       if (!body.chainsCreated && !body.stillWithoutSteps?.length) toast.info("Every villa room already has DPR steps");
@@ -117,14 +117,14 @@ export const PlotLayoutStep: React.FC<{ blocks: any[]; projectTypeName?: string;
 
     const save = async (b: any) => {
       const d = draftFor(b);
-      if (!d.PlotCount) { toast.error("How many plots?"); return; }
+      if (!d.PlotCount) { toast.warning("Enter how many plots this row should create."); return; }
       setBusy(b.Id);
       try {
         const r = await fetchWithAuth(`${API}/blocks/${b.Id}/plot-template`, {
           method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d),
         });
         const body = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(body.error || "Could not save the plot layout");
+        if (!r.ok) throw new Error(body.error || "Couldn't save the plot layout");
         toast.success(`Plot layout saved for ${b.BlockName}`);
         onChanged();
       } catch (e: any) { toast.error(e.message); } finally { setBusy(null); }
@@ -137,7 +137,7 @@ export const PlotLayoutStep: React.FC<{ blocks: any[]; projectTypeName?: string;
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ BlockId: b.Id }),
         });
         const body = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(body.error || "Could not generate plots");
+        if (!r.ok) throw new Error(body.error || "Couldn't generate plots");
         // Skipped names are reported, so a partially generated block isn't left wondering why the count is short.
         toast.success(`${body.created} plot(s) created in ${b.BlockName}` + (body.skipped?.length ? ` — ${body.skipped.length} already existed` : ""));
         onChanged();
@@ -286,7 +286,7 @@ export const PlotBlockBrowser: React.FC<{ blockId: number; canDelete: boolean; c
     try {
       const res = await fetchWithAuth(`${API}/plots/${u.Id}`, { method: "DELETE" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not delete plot");
+      if (!res.ok) throw new Error(data.error || "Couldn't delete plot");
       toast.success(data.message || "Plot deleted");
       setPlots((ps) => (ps || []).filter((p) => p.Id !== u.Id));
       onChanged();

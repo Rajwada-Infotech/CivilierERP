@@ -14,12 +14,12 @@ export function AssignmentPrioritySelect({ rungId, priority }: { rungId: number;
   const mutation = useMutation({
     mutationFn: (next: AssignmentPriority | "") => updateAssignmentPriority(rungId, next || null),
     onSuccess: () => {
-      toast.success("Priority updated.");
+      toast.success("Assignment priority updated");
       queryClient.invalidateQueries({ queryKey: ["civilworkdpr-activity-reporting"] });
       queryClient.invalidateQueries({ queryKey: ["civilworkdpr-work-done-saved-flow"] });
       queryClient.invalidateQueries({ queryKey: ["dependency-activity-assignment", rungId] });
     },
-    onError: (err: any) => toast.error(err?.message || "Failed to update priority."),
+    onError: (err: any) => toast.error(err?.message || "Couldn't update the priority."),
   });
   const cls = priority && PRIORITY_META[priority] ? PRIORITY_META[priority].className : NONE_CLASS;
   const base = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] px-1.5 py-0.5 bg-transparent";

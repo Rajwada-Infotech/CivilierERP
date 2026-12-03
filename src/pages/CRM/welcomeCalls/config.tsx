@@ -154,7 +154,7 @@ export function cpbParams(f: WelcomeCpbFilters): URLSearchParams {
 async function getList(url: string, what: string): Promise<any> {
   const r = await fetchWithAuth(url);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || `Could not load ${what} (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load ${what} (${r.status}).`);
   return data;
 }
 export async function fetchQueue(cpb: WelcomeCpbFilters): Promise<any[]> {

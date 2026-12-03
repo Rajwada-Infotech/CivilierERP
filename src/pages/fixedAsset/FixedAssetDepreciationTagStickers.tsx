@@ -112,7 +112,7 @@ export default function FixedAssetDepreciationTagStickers() {
     { id: "DocDate", accessorKey: "DocDate", size: 110, header: "Tagged", cell: ({ row: { original: r } }) => <span className="text-xs tabular-nums whitespace-nowrap">{fmtDate(r.DocDate)}</span> },
   ];
 
-  const openPrint = () => (selectedRows.length ? setPrintOpen(true) : toast.error("Pick at least one FA Item Code."));
+  const openPrint = () => (selectedRows.length ? setPrintOpen(true) : toast.warning("Pick at least one FA Item Code."));
   const field = `${INP} !h-9 text-xs`;
 
   return (

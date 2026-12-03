@@ -36,8 +36,8 @@ export type BookingForm = typeof EMPTY_FORM;
 async function fetchList(url: string, label: string): Promise<any[]> {
   const res = await fetchWithAuth(url);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || `Could not load ${label}.`);
-  if (!Array.isArray(data)) throw new Error(`Could not load ${label}. The server returned an unexpected response.`);
+  if (!res.ok) throw new Error(data?.error || `Couldn't load ${label}.`);
+  if (!Array.isArray(data)) throw new Error(`Couldn't load ${label}. The server returned an unexpected response.`);
   return data;
 }
 
@@ -67,7 +67,7 @@ export async function fetchBookings(applicationId: string): Promise<any[]> {
   const params = new URLSearchParams({ includeCancelled: "1", applicationId });
   const res = await fetchWithAuth(`${API}?${params}`);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || `Could not load the booking (${res.status}).`);
+  if (!res.ok) throw new Error(data?.error || `Couldn't load the booking (${res.status}).`);
   return Array.isArray(data) ? data : [];
 }
 
@@ -87,7 +87,7 @@ export async function fetchBookingsList(filters: BookingListFilters, page: numbe
   if (filters.sortKey) { params.set("sortKey", filters.sortKey); params.set("sortDir", filters.sortDir || "desc"); }
   const res = await fetchWithAuth(`${API}?${params}`);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error || `Could not load the bookings (${res.status}).`);
+  if (!res.ok) throw new Error(data?.error || `Couldn't load the bookings (${res.status}).`);
   return { rows: data.rows || [], total: data.total || 0, statusCounts: data.statusCounts || {}, frozen: data.frozen || 0 };
 }
 

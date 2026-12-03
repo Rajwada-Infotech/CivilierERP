@@ -340,7 +340,7 @@ router.get("/customers", requireAnyPageRight(["crm-unit-matrix", "crm-parking-ma
     res.json(result.recordset);
   } catch (err) {
     console.error("[unit-matrix] GET /customers error:", err.message);
-    res.status(500).json({ error: "Could not load the customers." });
+    res.status(500).json({ error: "Couldn't load the customers." });
   }
 });
 

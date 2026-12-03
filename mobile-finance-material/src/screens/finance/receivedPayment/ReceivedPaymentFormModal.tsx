@@ -54,13 +54,13 @@ function blankForm(): FormState {
 }
 
 function validateForm(f: FormState): string | null {
-  if (!f.companyId) return "Company is required.";
-  if (!f.projectId) return "Project is required.";
-  if (!f.finYear) return "Financial year is required.";
-  if (!f.date) return "Date of receipt is required.";
-  if (!f.customerName.trim()) return "Customer name is required.";
-  if (!f.depositBankId) return "Deposit bank is required.";
-  if (!f.amount || Number(f.amount) <= 0) return "Valid amount is required.";
+  if (!f.companyId) return "Select the company.";
+  if (!f.projectId) return "Select the project.";
+  if (!f.finYear) return "Select the financial year.";
+  if (!f.date) return "Pick the date the money was received.";
+  if (!f.customerName.trim()) return "Enter the customer's name.";
+  if (!f.depositBankId) return "Select the bank it was deposited into.";
+  if (!f.amount || Number(f.amount) <= 0) return "Enter an amount greater than zero.";
   return null;
 }
 
@@ -189,7 +189,7 @@ export function ReceivedPaymentFormModal({
       }
       onClose();
     } catch (err: any) {
-      Alert.alert("Failed to save", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't save the received payment.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

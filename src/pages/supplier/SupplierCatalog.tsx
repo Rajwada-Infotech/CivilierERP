@@ -97,7 +97,7 @@ export default function SupplierCatalog() {
       queryClient.invalidateQueries({ queryKey: ["supplier-catalog"] });
       setDirty(new Set());
     },
-    onError: (err: any) => toast.error(err.message || "Failed to save catalog"),
+    onError: (err: any) => toast.error(err.message || "Couldn't save the catalog."),
   });
 
   return (

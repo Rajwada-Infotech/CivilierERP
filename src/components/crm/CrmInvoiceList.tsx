@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { FileText, Eye, Download, X, AlertTriangle, RefreshCw, ChevronUp, ChevronDown } from "lucide-react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth} from "@/lib/fetchWithAuth";
 
 const fmt = (n: number | null | undefined) =>
   n == null || isNaN(Number(n)) ? "—" : `₹${Number(n).toLocaleString("en-IN")}`;
@@ -33,7 +33,7 @@ function InvoicePdfDialog({ pdfUrl, title, subtitle, filename, onClose }: {
     fetchWithAuth(pdfUrl)
       .then((r) => { if (!r.ok) throw new Error(`Failed to load PDF (${r.status})`); return r.blob(); })
       .then((blob) => { if (cancelled) return; objectUrl = URL.createObjectURL(blob); setBlobUrl(objectUrl); })
-      .catch((e) => { if (!cancelled) setLoadError(e?.message || "Could not load PDF"); });
+      .catch((e) => { if (!cancelled) setLoadError(e?.message || "Couldn't load PDF"); });
     return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [pdfUrl]);
 

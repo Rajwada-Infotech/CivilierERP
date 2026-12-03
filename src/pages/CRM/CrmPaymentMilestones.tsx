@@ -6,7 +6,7 @@ import { translateError } from "@/lib/translateError";
 import { usePageRights } from "@/hooks/usePageRights";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { ApplicantNames } from "@/components/crm/ApplicantNames";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { cn } from "@/lib/utils";
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Download, ExternalLink, Hourglass, Landmark, ListChecks, MessageSquare, Plus, Receipt, RefreshCw, Send, Undo2, Wallet } from "lucide-react";
 import { useSearchParams, Link } from "react-router-dom";
@@ -184,7 +184,7 @@ const CrmPaymentMilestones: React.FC = () => {
     queryKey: ["crm-booking-unit-change", selectedBookingId],
     queryFn: async () => {
       const res = await fetchWithAuth(`${BKG_API}/${selectedBookingId}/unit-change`);
-      if (!res.ok) throw new Error("Could not load the unit change");
+      if (!res.ok) throw await failure(res, "Couldn't load the unit change");
       const data = await res.json().catch(() => undefined);
       const requestId = data?.Id;
       const validRequestId = (typeof requestId === "number" && Number.isFinite(requestId))
@@ -277,7 +277,7 @@ const CrmPaymentMilestones: React.FC = () => {
         body: JSON.stringify({ Notes: demandDialog.notes.trim() || undefined }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not raise demand");
+      if (!res.ok) throw new Error(data.error || "Couldn't raise demand");
       toast.success(
         data.settled > 0
           ? `Demand ${data.DemandNo || "raised"} — ${data.settled} milestone${data.settled === 1 ? "" : "s"} auto-adjusted from On-Account`
@@ -297,7 +297,7 @@ const CrmPaymentMilestones: React.FC = () => {
     try {
       const res = await fetchWithAuth(`${API}/${undoDemandDialog.Id}/demand/undo`, { method: "PATCH" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not undo demand");
+      if (!res.ok) throw new Error(data.error || "Couldn't undo demand");
       toast.success("Demand reverted back to Pending");
       setUndoDemandDialog(null);
       reloadMilestones();
@@ -351,7 +351,7 @@ const CrmPaymentMilestones: React.FC = () => {
 
   const handleRecordPayment = async () => {
     if (editingId == null) return;
-    if (!(isMoneyAmount(enteredPaid) && enteredPaid > 0)) { toast.error("Enter a valid amount received in rupees and paise"); return; }
+    if (!(isMoneyAmount(enteredPaid) && enteredPaid > 0)) { toast.warning("Enter a valid amount received in rupees and paise"); return; }
     // No deposit bank here — CRM records the money received; Accounts assigns the bank on the Received Payment.
     setSaving(true);
     try {
@@ -392,7 +392,7 @@ const CrmPaymentMilestones: React.FC = () => {
     if (!selectedBookingId || !addForm.MilestoneName.trim()) return;
     const amountDue = Number(addForm.AmountDue);
     if (!isMoneyAmount(amountDue) || amountDue <= 0) {
-      toast.error("Enter an Amount Due greater than zero, using up to two decimal places");
+      toast.warning("Enter an Amount Due greater than zero, using up to two decimal places");
       return;
     }
     setSaving(true);
@@ -417,7 +417,7 @@ const CrmPaymentMilestones: React.FC = () => {
   };
 
   const handleDepositOnAccount = async () => {
-    if (!selectedBookingId || !isMoneyAmount(onAccountForm.Amount) || !(Number(onAccountForm.Amount) > 0)) { toast.error("Enter a valid amount received in rupees and paise"); return; }
+    if (!selectedBookingId || !isMoneyAmount(onAccountForm.Amount) || !(Number(onAccountForm.Amount) > 0)) { toast.warning("Enter a valid amount received in rupees and paise"); return; }
     setSaving(true);
     try {
       const res = await fetchWithAuth(`${API}/booking/${selectedBookingId}/on-account`, {
@@ -452,14 +452,14 @@ const CrmPaymentMilestones: React.FC = () => {
   const handleConfirmApply = async () => {
     if (!applyDialog) return;
     const milId = applyDialog.milestone?.Id ?? parseInt(applyMilestoneId);
-    if (milId == null || Number.isNaN(milId)) { toast.error("Select a milestone to apply to"); return; }
+    if (milId == null || Number.isNaN(milId)) { toast.warning("Select a milestone to apply to"); return; }
     const amount = parseFloat(applyDialog.amount);
-    if (!isMoneyAmount(amount) || amount <= 0) { toast.error("Enter a valid amount in rupees and paise"); return; }
+    if (!isMoneyAmount(amount) || amount <= 0) { toast.warning("Enter a valid amount in rupees and paise"); return; }
     const target = applyDialog.milestone ?? milestones.find((m: any) => m.Id === milId);
     const available = roundPaise(Number(applyDialog.payment.Amount) - Number(applyDialog.payment.AppliedAmount || 0));
     const balance = target ? roundPaise(Number(target.AmountDue) - Number(target.AmountPaid || 0)) : 0;
     if (!target || amount > available || amount > balance) {
-      toast.error("The amount must fit both the available deposit and milestone balance");
+      toast.warning("The amount must fit both the available deposit and milestone balance");
       return;
     }
     setSaving(true);
@@ -701,7 +701,7 @@ const CrmPaymentMilestones: React.FC = () => {
       {summaryError && (
         <GridGuidance
           tone="waiting"
-          title={figures ? "Could not refresh payment totals — showing last loaded figures." : "Payment totals are unavailable."}
+          title={figures ? "Couldn't refresh payment totals — showing last loaded figures." : "Payment totals are unavailable."}
           text="Use Refresh to retry loading live summary figures."
         />
       )}
@@ -1044,7 +1044,7 @@ const CrmPaymentMilestones: React.FC = () => {
             The customer paid once. The records below show that same money leaving this booking, being held for the unit change, and arriving on the new booking. Hold and transfer rows are internal steps, not extra payments.
           </div>
           {unitChangeError && <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-border/70 px-4 py-2 text-xs text-destructive">
-            <span>{unitChangeFetching ? "Refreshing unit-change details…" : "Could not load the unit-change request details."}</span>
+            <span>{unitChangeFetching ? "Refreshing unit-change details…" : "Couldn't load the unit-change request details."}</span>
             <button type="button" onClick={() => refetchUnitChange()} className="font-semibold underline underline-offset-2">Retry</button>
           </div>}
           <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-border">
@@ -1077,7 +1077,7 @@ const CrmPaymentMilestones: React.FC = () => {
       )}
       {receiptsError ? (
         <div role="alert" className={cn("flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs", TONE_AMBER_TEXT)}>
-          <span>{receiptsLoading ? "Loading token receipt details…" : "Could not verify token receipt details."}</span>
+          <span>{receiptsLoading ? "Loading token receipt details…" : "Couldn't verify token receipt details."}</span>
           <button type="button" onClick={() => refetchMoneyReceipts()} className="text-primary font-semibold underline underline-offset-2">Retry</button>
         </div>
       ) : receiptsLoading ? (

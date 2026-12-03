@@ -32,7 +32,7 @@ export const addChargeHead = async (data: object) => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw await readError(res, "Failed to save Charge Head");
+  if (!res.ok) throw await readError(res, "Couldn't save the Charge Head.");
   return res.json().catch(() => ({}));
 };
 
@@ -42,13 +42,13 @@ export const updateChargeHead = async (id: string, data: object) => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw await readError(res, "Failed to update Charge Head");
+  if (!res.ok) throw await readError(res, "Couldn't update the Charge Head.");
   return res.json().catch(() => ({}));
 };
 
 export const deleteChargeHead = async (id: string) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw await readError(res, "Failed to delete Charge Head");
+  if (!res.ok) throw await readError(res, "Couldn't delete the Charge Head.");
   return res.json().catch(() => ({}));
 };
 

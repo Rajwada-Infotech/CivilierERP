@@ -1,7 +1,7 @@
 // Shared by Sale Deeds and its parts: the API, the tabs, status tones, document helpers, the step each deed has
 // reached, and the list / booking fetches.
 import React from "react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { File as FileIcon, FileImage, FileSpreadsheet, FileText } from "lucide-react";
 import { statusTone } from "@/components/sheet/Sheet";
 
@@ -138,7 +138,7 @@ export const deedAlerts = (d: any) => DEED_ALERTS.filter((a) => d?.[`A_${a.key}`
 export async function fetchDeedsList(params: URLSearchParams): Promise<{ rows: any[]; total: number; statusCounts: Record<string, number> }> {
   const r = await fetchWithAuth(`${API}?${params}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || `Could not load the sale deeds (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load the sale deeds (${r.status}).`);
   return { rows: data.rows || [], total: data.total || 0, statusCounts: data.statusCounts || {} };
 }
 /** Every deed matching the query, sorted (the Excel export). */
@@ -147,7 +147,7 @@ export async function fetchAllDeeds(params: URLSearchParams): Promise<any[]> {
   p.delete("page"); p.delete("pageSize");
   const r = await fetchWithAuth(`${API}?${p}`);
   const data = await r.json().catch(() => []);
-  if (!r.ok) throw new Error((data as any)?.error || `Could not export the sale deeds (${r.status}).`);
+  if (!r.ok) throw new Error((data as any)?.error || `Couldn't export the sale deeds (${r.status}).`);
   return data;
 }
 
@@ -170,7 +170,7 @@ export async function fetchLegalExecutives(): Promise<{ value: string; label: st
 /** Fetches a stored file with the page's auth and either previews it (image / PDF) or saves it. */
 export async function fetchFileBlob(url: string): Promise<Blob> {
   const res = await fetchWithAuth(url);
-  if (!res.ok) throw new Error("Could not load file");
+  if (!res.ok) throw await failure(res, "Couldn't load file");
   return res.blob();
 }
 export async function downloadFile(url: string, name: string) {

@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { TicketShell } from "@/components/ticket/TicketShell";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { invalidateTicketQueries } from "@/lib/ticketQuerySync";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -211,7 +211,7 @@ const CreateTicket = () => {
     queryKey: ["business-dropdown"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/business/dropdown");
-      if (!res.ok) throw new Error("Failed to load dropdowns");
+      if (!res.ok) throw await failure(res, "Couldn't load the dropdowns.");
       return res.json().catch(() => ({})) as Promise<{
         companies: DropdownOption[];
         projects: DropdownOption[];
@@ -224,7 +224,7 @@ const CreateTicket = () => {
     queryKey: ["account-head-customers"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/account-head?type=A");
-      if (!res.ok) throw new Error("Failed to load customers");
+      if (!res.ok) throw await failure(res, "Couldn't load the customers.");
       const data = await res.json().catch(() => ({}));
       return (Array.isArray(data) ? data : []) as CustomerOption[];
     },
@@ -291,7 +291,7 @@ const CreateTicket = () => {
       });
       const data = await res.json();
       if (!data.success || !data.ticketId) {
-        toast.error(data.error || "Failed to create ticket");
+        toast.error(data.error || "Couldn't create the ticket.");
         return;
       }
       const ticketId: number = data.ticketId;
@@ -310,7 +310,7 @@ const CreateTicket = () => {
         });
         if (!uploadRes.ok) {
           const err = await uploadRes.json().catch(() => ({}));
-          throw new Error(err.error ?? "Failed to upload attachment");
+          throw new Error(err.error ?? "Couldn't upload the attachment.");
         }
       };
 
@@ -328,10 +328,10 @@ const CreateTicket = () => {
       }
 
       invalidateTicketQueries(queryClient);
-      toast.success("Ticket created successfully");
+      toast.success("Ticket created");
       navigate("/ticket/pending");
     } catch (err: any) {
-      toast.error(err?.message ?? "Failed to create ticket");
+      toast.error(err?.message ?? "Couldn't create the ticket.");
     } finally {
       setSubmitting(false);
     }
@@ -638,7 +638,7 @@ const CreateTicket = () => {
                     setCameraError(
                       msg.toLowerCase().includes("permission")
                         ? "Camera permission denied."
-                        : "Could not access camera: " + msg,
+                        : "Couldn't access camera: " + msg,
                     );
                   }}
                 />

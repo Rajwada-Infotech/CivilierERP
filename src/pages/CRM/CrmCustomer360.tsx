@@ -50,7 +50,7 @@ async function fetchCustomerList(q: CrmListQuery): Promise<ListResult> {
   // A failed load used to read as "No customers found".
   const r = await fetchWithAuth(`${API}?${listParams(q, "all")}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || `Could not load the customers (${r.status}).`);
+  if (!r.ok) throw new Error(data?.error || `Couldn't load the customers (${r.status}).`);
   return {
     rows: data.rows || [], total: data.total || 0,
     views: data.views || { all: 0, due: 0, clear: 0, nobooking: 0 },
@@ -62,13 +62,13 @@ async function fetchAllCustomers(q: CrmListQuery): Promise<CustomerRow[]> {
   p.delete("page"); p.delete("pageSize");
   const r = await fetchWithAuth(`${API}?${p}`);
   const data = await r.json().catch(() => ([]));
-  if (!r.ok) throw new Error((data as any)?.error || `Could not export the customers (${r.status}).`);
+  if (!r.ok) throw new Error((data as any)?.error || `Couldn't export the customers (${r.status}).`);
   return data;
 }
 async function fetchCustomer360(customerId: number): Promise<any> {
   const r = await fetchWithAuth(`${API}/${customerId}`);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data?.error || "Could not load this customer's ledger");
+  if (!r.ok) throw new Error(data?.error || "Couldn't load this customer's ledger");
   return data;
 }
 
@@ -435,7 +435,7 @@ const CustomerDetail: React.FC<{ customerId: number }> = ({ customerId }) => {
   });
 
   if (isLoading) return <div className={cn(GRID_CARD, "py-16 text-center text-muted-foreground text-sm")}>Loading…</div>;
-  if (isError || !data) return <div className={cn(GRID_CARD, "py-16 text-center text-destructive text-sm")}>{(error as Error)?.message || "Could not load this customer's ledger"}</div>;
+  if (isError || !data) return <div className={cn(GRID_CARD, "py-16 text-center text-destructive text-sm")}>{(error as Error)?.message || "Couldn't load this customer's ledger"}</div>;
 
   const c = data.customer || {};
   const place = [c.City, c.State, c.Pincode].filter(Boolean).join(", ");

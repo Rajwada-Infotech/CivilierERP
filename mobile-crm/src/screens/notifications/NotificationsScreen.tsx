@@ -26,7 +26,7 @@ const NOTIFICATIONS_KEY = ["sa-notifications"];
 export const isCrmNotification = (type: string) => /^(crm_|sla_|service_ticket_|payment_|handover_)/.test(type);
 async function fetchNotifications(): Promise<BellItem[]> {
   const res = await fetchWithAuth("/api/sa/notifications");
-  if (!res.ok) throw new Error("Could not load notifications.");
+  if (!res.ok) throw new Error("Couldn't load notifications.");
   return res.json();
 }
 

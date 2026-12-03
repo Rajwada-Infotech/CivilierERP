@@ -1,4 +1,4 @@
-﻿import { fetchWithAuth } from "@/lib/fetchWithAuth";
+﻿import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/activity-master";
 
@@ -78,7 +78,7 @@ export const toPayload = (
 
 export const getActivities = async (): Promise<DbActivity[]> => {
   const res = await fetchWithAuth(BASE);
-  if (!res.ok) throw new Error(`Failed to fetch activities: ${res.statusText}`);
+  if (!res.ok) throw await failure(res, `Failed to fetch activities: ${res.statusText}`);
   return res.json().catch(() => []);
 };
 
@@ -90,7 +90,7 @@ export const addActivity = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error(`Failed to add activity: ${res.statusText}`);
+  if (!res.ok) throw await failure(res, `Failed to add activity: ${res.statusText}`);
   return res.json().catch(() => ({}));
 };
 
@@ -103,7 +103,7 @@ export const updateActivity = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  if (!res.ok) throw new Error(`Failed to update activity: ${res.statusText}`);
+  if (!res.ok) throw await failure(res, `Failed to update activity: ${res.statusText}`);
   return res.json().catch(() => ({}));
 };
 
@@ -111,6 +111,6 @@ export const deleteActivity = async (
   id: string | number,
 ): Promise<ApiResponse> => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(`Failed to delete activity: ${res.statusText}`);
+  if (!res.ok) throw await failure(res, `Failed to delete activity: ${res.statusText}`);
   return res.json().catch(() => ({}));
 };

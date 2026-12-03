@@ -124,10 +124,10 @@ export function ExpenseBookingPreviewModal({
     setReversingOAId(oaId);
     try {
       await reverseOAAdjustment(oaId);
-      toast.success("Adjustment reversed");
+      toast.success("On-account adjustment reversed");
       reloadOAAdjustments();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to reverse adjustment");
+      toast.error(err?.message || "Couldn't reverse the adjustment.");
     } finally {
       setReversingOAId(null);
     }
@@ -519,7 +519,7 @@ export function ExpenseBookingPreviewModal({
       await downloadInvoicePdf(previewRecord, buildInvoiceFigures());
       toast.success("PDF downloaded", { id: toastId });
     } catch {
-      toast.error("Could not generate PDF", { id: toastId });
+      toast.error("Couldn't generate PDF", { id: toastId });
     }
   };
 

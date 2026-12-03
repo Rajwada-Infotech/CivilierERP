@@ -44,7 +44,7 @@ export function BounceModal({
       await markBounced(entry.SourceType, entry.SourceID, { bounceDate, bounceReason, bounceRemarks: bounceRemarks || undefined });
       onSaved();
     } catch (err: any) {
-      Alert.alert("Failed to record bounce", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't record the bounce.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

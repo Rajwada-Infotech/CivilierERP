@@ -56,8 +56,8 @@ function NewDialog({ open, onClose, onCreated }: { open: boolean; onClose: () =>
   const chosen = bookings.find((b) => String(b.BookingId) === bookingId);
   useEffect(() => { if (!open) { setBookingId(""); setToId(""); } }, [open]);
   const create = async () => {
-    if (!bookingId) return toast.error("Choose the property");
-    if (!toId) return toast.error("Choose the new owner");
+    if (!bookingId) return toast.warning("Choose the property");
+    if (!toId) return toast.warning("Choose the new owner");
     setBusy(true);
     try { const r = await send("POST", API, { BookingId: Number(bookingId), ToCustomerId: Number(toId) }); onCreated(r.Id); }
     catch (e: any) { toast.error(translateError(e.message)); }

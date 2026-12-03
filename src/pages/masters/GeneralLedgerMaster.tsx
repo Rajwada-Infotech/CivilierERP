@@ -435,7 +435,7 @@ const GeneralLedgerMaster: React.FC = () => {
     if (Object.keys(e).length) {
       setErrors(e);
       if (e.LBelongsTo) {
-        toast.error("Please select an Account Group before creating a Ledger Account.");
+        toast.warning("Please select an Account Group before creating a Ledger Account.");
       }
       return;
     }

@@ -28,14 +28,14 @@ export interface MaintenanceDirectoryRow {
 
 export const getMaintenanceDirectory = (search?: string): Promise<MaintenanceDirectoryRow[]> => {
   const qs = search ? `?search=${encodeURIComponent(search)}` : "";
-  return getJson(`/api/maintenance/directory${qs}`, "Failed to load customer directory");
+  return getJson(`/api/maintenance/directory${qs}`, "Couldn't load the customer directory.");
 };
 
 export const getMaintenanceCustomer = (bookingId: number | string): Promise<MaintenanceDirectoryRow> =>
-  getJson(`/api/maintenance/customers/${bookingId}`, "Failed to load customer");
+  getJson(`/api/maintenance/customers/${bookingId}`, "Couldn't load the customer.");
 
 export const getMaintenancePayments = (bookingId: number | string): Promise<unknown[]> =>
-  getJson(`/api/maintenance/customers/${bookingId}/payments`, "Failed to load payment history");
+  getJson(`/api/maintenance/customers/${bookingId}/payments`, "Couldn't load the payment history.");
 
 export interface MaintenanceCustomerCharge {
   Id: number;
@@ -51,7 +51,7 @@ export interface MaintenanceCustomerCharge {
 }
 
 export const getMaintenanceCharges = (bookingId: number | string): Promise<MaintenanceCustomerCharge[]> =>
-  getJson(`/api/maintenance/customers/${bookingId}/charges`, "Failed to load charges");
+  getJson(`/api/maintenance/customers/${bookingId}/charges`, "Couldn't load the charges.");
 
 export const addMaintenanceCharge = async (bookingId: number | string, chargeHeadId: number): Promise<void> => {
   const res = await fetchWithAuth(`/api/maintenance/customers/${bookingId}/charges`, {
@@ -61,7 +61,7 @@ export const addMaintenanceCharge = async (bookingId: number | string, chargeHea
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as { error?: string }).error || "Failed to add charge");
+    throw new Error((err as { error?: string }).error || "Couldn't add the charge.");
   }
 };
 
@@ -71,6 +71,6 @@ export const removeMaintenanceCharge = async (bookingId: number | string, charge
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as { error?: string }).error || "Failed to remove charge");
+    throw new Error((err as { error?: string }).error || "Couldn't remove the charge.");
   }
 };

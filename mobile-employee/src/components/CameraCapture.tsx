@@ -28,10 +28,10 @@ export function CameraCapture({ open, title, hint, onClose, onPhoto }: {
       const shot = await cam.current.takePictureAsync({ quality: 0.8, skipProcessing: false });
       if (!shot?.uri) throw new Error("No photo");
       const small = await manipulateAsync(shot.uri, [{ resize: { width: 640 } }], { compress: 0.7, format: SaveFormat.JPEG, base64: true });
-      if (!small.base64) throw new Error("Could not read the photo");
+      if (!small.base64) throw new Error("Couldn't read the photo");
       onPhoto(`data:image/jpeg;base64,${small.base64}`);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not take the photo. Try again.");
+      setErr(e instanceof Error ? e.message : "Couldn't take the photo. Try again.");
     } finally { setBusy(false); }
   };
 

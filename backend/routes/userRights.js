@@ -9,6 +9,8 @@ const allowRoles = require("../middleware/role");
 const {
   userPermissionCache,
   getEffectivePagePermissions,
+  getRolePagePermissions,
+  sanitizeUserRights,
 } = require("../middleware/permissions");
 
 const adminOnly = fullAccessOnly;
@@ -19,10 +21,11 @@ router.get("/users", authMiddleware, adminOnly, async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`
-      SELECT u.id, u.name, r.RName AS role
+      SELECT u.id, u.name, u.RoleId AS roleId, ISNULL(r.RName, 'user') AS role
       FROM dbo.users u
       LEFT JOIN dbo.Role r ON u.RoleId = r.RId
-      WHERE LOWER(r.RName) NOT IN ('super_admin', 'admin', 'dba')
+      WHERE ISNULL(u.discontinue, 0) = 0
+        AND LOWER(REPLACE(REPLACE(ISNULL(r.RName, ''), ' ', '_'), '-', '_')) NOT IN ('super_admin', 'admin', 'dba', 'sa', 'superadmin')
       ORDER BY u.name
     `);
     res.json(result.recordset);
@@ -40,11 +43,33 @@ router.get("/my", authMiddleware, async (req, res) => {
   try {
     const userId = req.user?.userId ?? req.user?.id;
     if (!userId) return res.status(401).json({ error: "Not authenticated" });
+    let roleId = req.user?.roleId;
+    let role = req.user?.role ? allowRoles.normalizeRole(req.user.role) : undefined;
+    try {
+      const roleRow = await getPool()
+        .request()
+        .input("UserId", sql.Int, parseInt(userId))
+        .query(`SELECT RoleId FROM dbo.users WHERE id = @UserId`);
+      if (roleRow.recordset[0]?.RoleId != null) {
+        roleId = roleRow.recordset[0].RoleId;
+      }
+      if (roleId != null) {
+        const nameRow = await getPool()
+          .request()
+          .input("RoleId", sql.Int, parseInt(roleId))
+          .query(`SELECT RName FROM dbo.Role WHERE RId = @RoleId`);
+        if (nameRow.recordset[0]?.RName) {
+          role = allowRoles.normalizeRole(nameRow.recordset[0].RName);
+        }
+      }
+    } catch {
+      /* fallback to JWT roleId / role if DB lookup unavailable */
+    }
     const rightsJson = await getEffectivePagePermissions(
       parseInt(userId),
-      req.user?.roleId,
+      roleId,
     );
-    res.json({ rightsJson });
+    res.json({ rightsJson, roleId, role });
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch own permissions" });
   }
@@ -92,12 +117,12 @@ router.get(
         .query(`SELECT RoleId FROM dbo.users WHERE id = @UserId`);
       const roleId = roleRow.recordset[0]?.RoleId;
 
-      const rightsJson = await getEffectivePagePermissions(
-        parseInt(req.params.userId),
-        roleId,
-      );
+      const [rightsJson, roleRightsJson] = await Promise.all([
+        getEffectivePagePermissions(parseInt(req.params.userId), roleId),
+        getRolePagePermissions(roleId),
+      ]);
 
-      res.json({ rightsJson });
+      res.json({ rightsJson, roleRightsJson });
     } catch (err) {
       res.status(500).json({ error: "Failed to fetch effective permissions" });
     }
@@ -113,7 +138,8 @@ router.put("/:userId", authMiddleware, adminOnly, async (req, res) => {
 
   try {
     const pool = getPool();
-    const jsonString = JSON.stringify(rightsJson);
+    const sanitized = sanitizeUserRights(rightsJson);
+    const jsonString = JSON.stringify(sanitized);
 
     await pool
       .request()

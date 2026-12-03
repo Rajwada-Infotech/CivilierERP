@@ -104,7 +104,7 @@ const ChangeForm: React.FC<StepProps & { current: LegalRow[]; onDone: () => void
       onDone();
       onSaved();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not save");
+      toast.error(e instanceof Error ? e.message : "Couldn't save");
     } finally {
       setBusy(false);
     }
@@ -250,7 +250,7 @@ const EditChange: React.FC<{ landId: number; date: string; evs: LegalRow[]; reco
       onClose();
       onSaved();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not save");
+      toast.error(e instanceof Error ? e.message : "Couldn't save");
     } finally {
       setBusy(false);
     }
@@ -372,7 +372,7 @@ const Chain: React.FC<StepProps> = ({ landId, onSaved }) => {
                         <button className={`${btn} text-rose-600`} disabled={busy} onClick={async () => {
                           if (!(await askLegal({ title: `Delete the change of ${fmt(d)}?`, message: "Its new owners are removed and the previous owners become current again.", confirmText: "Delete change", tone: "danger" }))) return;
                           setBusy(true);
-                          try { toast.success((await undoOwnershipChange(landId)).message); await refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : "Could not delete"); } finally { setBusy(false); }
+                          try { toast.success((await undoOwnershipChange(landId)).message); await refresh(); } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't delete"); } finally { setBusy(false); }
                         }}><Trash2 size={12} /> Delete</button>
                       )}
                     </span>

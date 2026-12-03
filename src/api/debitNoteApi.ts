@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE_URL = "/api/debit-note";
 
@@ -27,19 +27,19 @@ export interface DebitNoteInvoiceOption {
 
 export const getDebitNotePartyOptions = async (partyType: string): Promise<DebitNotePartyOption[]> => {
   const res = await fetchWithAuth(`${BASE_URL}/party-options?type=${encodeURIComponent(partyType)}`);
-  if (!res.ok) throw new Error(`GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
   return res.json().catch(() => []);
 };
 
 export const getInvoicesForParty = async (partyId: number): Promise<DebitNoteInvoiceOption[]> => {
   const res = await fetchWithAuth(`${BASE_URL}/invoices-for-party/${partyId}`);
-  if (!res.ok) throw new Error(`GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
   return res.json().catch(() => []);
 };
 
 export const getDebitNotes = async () => {
   const res = await fetchWithAuth(BASE_URL);
-  if (!res.ok) throw new Error(`GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
   return res.json().catch(() => ({}));
 };
 

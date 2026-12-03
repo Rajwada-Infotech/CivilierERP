@@ -592,7 +592,7 @@ export default function ActivityReporting() {
       .catch((e) => {
         if (cancelled) return;
         stripLink();
-        toast.error(e instanceof Error ? e.message : "Could not open that activity.");
+        toast.error(e instanceof Error ? e.message : "Couldn't open that activity.");
       });
     return () => {
       cancelled = true;

@@ -77,7 +77,7 @@ export const getMaintenanceBills = (filters: BillFilters = {}): Promise<Maintena
 
 export const getMaintenanceBill = async (id: number | string): Promise<MaintenanceBillDetail> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
-  if (!res.ok) throw await readError(res, "Failed to load bill");
+  if (!res.ok) throw await readError(res, "Couldn't load the bill.");
   return res.json();
 };
 
@@ -87,7 +87,7 @@ export const createMaintenanceBill = async (bookingId: number, chargeHeadIds: nu
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ bookingId, chargeHeadIds, ...extras }),
   });
-  if (!res.ok) throw await readError(res, "Failed to create bill");
+  if (!res.ok) throw await readError(res, "Couldn't create the bill.");
   return res.json();
 };
 
@@ -97,7 +97,7 @@ export const updateMaintenanceBill = async (id: number | string, chargeHeadIds: 
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chargeHeadIds, ...extras }),
   });
-  if (!res.ok) throw await readError(res, "Failed to update bill");
+  if (!res.ok) throw await readError(res, "Couldn't update the bill.");
   return res.json();
 };
 
@@ -107,6 +107,6 @@ export const cancelMaintenanceBill = async (id: number | string, reason?: string
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ reason }),
   });
-  if (!res.ok) throw await readError(res, "Failed to cancel bill");
+  if (!res.ok) throw await readError(res, "Couldn't cancel the bill.");
   return res.json();
 };

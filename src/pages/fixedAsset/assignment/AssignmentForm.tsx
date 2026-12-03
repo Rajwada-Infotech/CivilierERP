@@ -106,17 +106,17 @@ export function AssignmentForm({ editingId, onClose }: { editingId: number | nul
   const saving = createMut.isPending || updateMut.isPending;
 
   const handleSave = () => {
-    if (!docDate) return toast.error("Enter the date.");
-    if (!finYear) return toast.error("Pick the financial year.");
-    if (!userId) return toast.error("Pick who gets the asset.");
-    if (!responsibleUserId) return toast.error("Pick the responsible person.");
+    if (!docDate) return toast.warning("Enter the date.");
+    if (!finYear) return toast.warning("Pick the financial year.");
+    if (!userId) return toast.warning("Pick who gets the asset.");
+    if (!responsibleUserId) return toast.warning("Pick the responsible person.");
     if (isEdit) {
       updateMut.mutate({ docDate, finYear, userId: Number(userId), responsibleUserId: Number(responsibleUserId), userImage, remarks: remarks || undefined });
       return;
     }
-    if (!companyId) return toast.error("Pick the company.");
-    if (!projectId) return toast.error("Pick the project.");
-    if (!asset) return toast.error("Pick the FA Item Code.");
+    if (!companyId) return toast.warning("Pick the company.");
+    if (!projectId) return toast.warning("Pick the project.");
+    if (!asset) return toast.warning("Pick the FA Item Code.");
     createMut.mutate({
       docDate, finYear, companyId: Number(companyId), projectId: Number(projectId), assetId: asset.AssetId,
       userId: Number(userId), responsibleUserId: Number(responsibleUserId), userImage: userImage || undefined, remarks: remarks || undefined,

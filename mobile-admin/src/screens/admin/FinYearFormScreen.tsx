@@ -42,7 +42,7 @@ export default function FinYearFormScreen() {
       navigation.goBack();
     } catch (e: any) {
       setSaving(false);
-      Alert.alert("Could not save", e?.message || "Something went wrong.");
+      Alert.alert("Couldn't save", e?.message || "Please try again in a moment.");
     }
   };
 

@@ -145,7 +145,7 @@ export const FormModal: React.FC<FormModalProps> = ({
       );
       set("BoqNo", nextDocNo);
     } catch {
-      toast.error("Failed to generate BOQ number preview");
+      toast.error("Couldn't generate the BOQ number preview.");
     }
   };
 

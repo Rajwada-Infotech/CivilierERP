@@ -27,7 +27,7 @@ const TICKET_SELECT = `
     t.Id, t.TicketNo, t.BookingId, t.Category, t.Priority, t.Subject, t.Description,
     t.Status, t.AssignedTo, t.SlaDueDate, t.ResolvedAt, t.ResolutionNotes,
     t.CustomerRating, t.CustomerFeedback, t.RaisedByCustomer, t.CreatedAt, t.UpdatedAt,
-    b.BookingNo,
+    b.BookingNo, b.ApplicationId,
     COALESCE(bn.UnitNo,      b.UnitNo)      AS UnitNo,
     COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName,
     a.ApplicantName, a.Mobile,
@@ -73,7 +73,7 @@ function buildTicketWhere(request, query, includeStatus, isAdmin, req) {
   const blockId = intOf(query.blockId);
   if (companyId) { request.input("companyId", sql.Int, companyId); conds.push("b.CompanyId = @companyId"); }
   if (projectId) { request.input("projectId", sql.Int, projectId); conds.push("b.ProjectId = @projectId"); }
-  if (blockId)   { request.input("blockId", sql.Int, blockId);     conds.push("b.BlockId = @blockId"); }
+  if (blockId)   { request.input("blockId", sql.Int, blockId);     conds.push("COALESCE(um.BlockId, b.BlockId) = @blockId"); }
   if (PRIORITIES.includes(query.priority)) { request.input("priority", sql.NVarChar(20), query.priority); conds.push("t.Priority = @priority"); }
   if (CATEGORIES.includes(query.category)) { request.input("category", sql.NVarChar(50), query.category); conds.push("t.Category = @category"); }
   const search = String(query.search || "").trim().slice(0, 100);
@@ -118,7 +118,8 @@ router.get("/", requirePageRight("crm-service-tickets", "view"), async (req, res
     const orderClause = sortCol ? `ORDER BY ${sortCol} ${dir}, t.Id DESC` : ORDER;
     const FROM = `FROM dbo.CrmServiceTicket t
         JOIN dbo.CrmBooking b ON b.Id = t.BookingId
-        JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId`;
+        JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
+        LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId`;
 
     // One set of conditions for the rows, the total and the counts by status (the list and its total ignored the
     // user's projects).

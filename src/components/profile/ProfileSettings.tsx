@@ -42,7 +42,7 @@ export function ProfileSettings() {
       updateCurrentUserShowLoginReminders(showLoginReminders);
       toast.success(showLoginReminders ? "Login reminders popup enabled" : "Login reminders popup disabled");
     },
-    onError: () => toast.error("Failed to update preference"),
+    onError: () => toast.error("Couldn't update the preference."),
   });
 
   return (

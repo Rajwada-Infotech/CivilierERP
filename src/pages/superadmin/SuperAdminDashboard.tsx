@@ -447,7 +447,7 @@ export default function SuperAdminDashboard() {
 
   const handleCreateTenant = () => {
     if (!addForm.tenantId.trim() || !addForm.name.trim()) {
-      toast.error("Tenant ID and company name are required");
+      toast.warning("Tenant ID and company name are required");
       return;
     }
 
@@ -457,7 +457,7 @@ export default function SuperAdminDashboard() {
   const handleSaveEdit = () => {
     if (!editForm) return;
     if (!editForm.tenantId.trim() || !editForm.name.trim()) {
-      toast.error("Tenant ID and company name are required");
+      toast.warning("Tenant ID and company name are required");
       return;
     }
 
@@ -803,7 +803,7 @@ export default function SuperAdminDashboard() {
           {metricsError ? (
             <Card>
               <CardContent className="py-8 text-sm text-destructive">
-                {(metricsError as Error).message || "Failed to load metrics."}
+                {(metricsError as Error).message || "Couldn't load the metrics."}
               </CardContent>
             </Card>
           ) : metricsLoading && !metrics ? (

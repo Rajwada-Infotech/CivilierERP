@@ -27,7 +27,7 @@ export function VerificationReviewPanel({ w, onSaved }: { w: Workspace; onSaved:
   const rejected = w.Rejected ?? 0;
   const reviewable = data?.canReview && !["Verified", "Closed", "Rejected"].includes(w.Status);
   const submit = async () => {
-    if (!decision) { toast.error("Choose a decision"); return; }
+    if (!decision) { toast.warning("Choose a decision"); return; }
     setBusy(true);
     try {
       const r = await submitReview(w.VerificationId, { decision, remarks, risks, checklist: checks });

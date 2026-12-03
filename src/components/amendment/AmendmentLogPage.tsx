@@ -185,7 +185,7 @@ export function AmendmentLogPage({ module, title, Shell, before }: Props) {
         if (!cancelled) setRows(data);
       })
       .catch((err) => {
-        if (!cancelled) toast.error(err.message || "Failed to load amendments.");
+        if (!cancelled) toast.error(err.message || "Couldn't load the amendments.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -201,7 +201,7 @@ export function AmendmentLogPage({ module, title, Shell, before }: Props) {
       const d = await getAmendmentDetail(id);
       setDetail(d);
     } catch (err: any) {
-      toast.error(err.message || "Failed to load amendment detail.");
+      toast.error(err.message || "Couldn't load the amendment detail.");
     } finally {
       setDetailLoading(false);
     }

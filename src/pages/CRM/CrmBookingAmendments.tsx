@@ -1,305 +1,662 @@
-// CRM Booking Amendments: parking and extra-charge changes requested on a booking after its Agreement was executed.
-// Each needs an approver — whoever Approval Setup names for booking amendments, or a super admin — before it is applied.
-import React, { useMemo, useState } from "react";
+// CRM Booking Amendments: parking, extra-charge, and co-applicant changes asked for after
+// the Agreement was executed. Each waits for a crm-booking-amendment approver before applying.
+import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { AlertCircle, CheckCircle2, XCircle } from "lucide-react";
+import { AlertCircle, CheckCircle2, Download, ExternalLink, RefreshCw, RotateCcw, XCircle } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
-import { SheetShell, SheetMark, statusTone } from "@/components/sheet/Sheet";
-import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  CrmGrid, CrmRowMenu, GridColumnChooser, GridDialog, GridSearch, GridStatusPill, GridTabs, exportGrid, useGridPrefs,
+  GRID_BTN, GRID_BTN_BRAND, GRID_CARD, GRID_INPUT, type GridCol, type RowMenuItem,
+} from "@/components/crm/CrmDataTable";
 import { CrmCompanyProjectBlockFilter, type CrmCompanyProjectBlockValue } from "@/components/crm/CrmCompanyProjectBlockFilter";
 import { ApplicantNames } from "@/components/crm/ApplicantNames";
+import { BAND_DOT, BAND_KEY, MoneyBand, StepBar } from "./payments/parts";
 import { useAuth } from "@/contexts/AuthContext";
+import { useCanApprove } from "@/hooks/useCanApprove";
+import type { CrmSort } from "@/hooks/useCrmListState";
 import { usePageRights } from "@/hooks/usePageRights";
 import { useSearchAsYouType } from "@/hooks/useSearchAsYouType";
+import { useUrlParam } from "@/hooks/useUrlParam";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { fmtIstDateTime } from "@/lib/istTime";
 import { translateError } from "@/lib/translateError";
-import { KEY_INK, KEY_LINE, KEY_RED, LBL, RULE, RULE_SOFT } from "./customers/config";
-import { useCanApprove } from "@/hooks/useCanApprove";
+import { cn } from "@/lib/utils";
 
-import { useUrlParam } from "@/hooks/useUrlParam";
 const BASE = "/api/crm/booking-amendments";
-const PAGE_SIZE = 20;
 
 type AmendmentStatus = "Pending" | "Approved" | "Rejected";
 type StatusFilter = AmendmentStatus | "All";
 const STATUS_FILTERS: StatusFilter[] = ["Pending", "Approved", "Rejected", "All"];
 
 interface AmendmentRow {
-  Id: number; BookingId: number; BookingNo: string; ProjectName: string; UnitNo: string; ApplicantName: string;
-  ChangeType: string; Action: string; Reason: string; ProposedChange: string; Status: AmendmentStatus;
-  RequestedByName: string; RequestedAt: string; ReviewedByName: string | null; ReviewedAt: string | null; ReviewNotes: string | null;
+  Id: number;
+  BookingId: number;
+  BookingNo: string;
+  ProjectName: string;
+  UnitNo: string;
+  ApplicantName: string;
+  ChangeType: string;
+  Action: string;
+  Reason: string;
+  ProposedChange: string;
+  Status: AmendmentStatus;
+  RequestedBy: number | null;
+  RequestedByName: string | null;
+  RequestedAt: string;
+  ReviewedByName: string | null;
+  ReviewedAt: string | null;
+  ReviewNotes: string | null;
+  TargetExtraDescription?: string | null;
+  TargetExtraTotalAmount?: number | null;
+  TargetParkingSlotNo?: string | null;
+  TargetParkingType?: string | null;
+  TargetParkingTotalAmount?: number | null;
+  TargetCoApplicantName?: string | null;
+  TargetCoApplicantRelation?: string | null;
 }
-interface AmendmentListFilters { status?: string; search: string; companyId: string; projectId: string; blockId: string }
 
-const changeLabel = (type: string, action: string) =>
-  `${type === "ParkingAllotment" ? "Parking" : type === "ExtraCharge" ? "Extra charge" : type} · ${action}`;
+interface AmendmentListFilters {
+  status?: string;
+  search: string;
+  companyId: string;
+  projectId: string;
+  blockId: string;
+}
 
-const proposedEntries = (json: string) => {
-  try { return Object.entries(JSON.parse(json || "{}") as Record<string, unknown>).filter(([k]) => k !== "Reason"); }
-  catch { return []; }
+const CHANGE_TYPE_LABELS: Record<string, string> = {
+  ParkingAllotment: "Parking",
+  ExtraCharge: "Extra charge",
+  CoApplicant: "Co-applicant",
 };
 
-// The server's { error } is read out instead of showing the raw response body.
+const changeLabel = (type: string, action: string) =>
+  `${CHANGE_TYPE_LABELS[type] || type} · ${action}`;
+
+const fmtAmt = (v: unknown) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : String(v ?? "—");
+};
+
+const HIDDEN_PROPOSED_KEYS = new Set(["Reason", "ParkingMasterId", "ParkingSlotId", "ExtraChargeMasterId", "Notes"]);
+
+const KEY_LABELS: Record<string, string> = {
+  Description: "Description",
+  MasterChargeName: "Charge type",
+  TargetDescription: "Charge item",
+  Amount: "Base amount",
+  TargetTotalAmount: "Current total",
+  SlotNo: "Slot",
+  TargetSlotNo: "Slot",
+  ParkingType: "Parking type",
+  TargetParkingType: "Parking type",
+  Quantity: "Quantity",
+  RateOverride: "Agreed rate",
+  Rate: "Master rate",
+  Charge: "Rate",
+  Name: "Name",
+  TargetName: "Co-applicant",
+  Relation: "Relation",
+  TargetRelation: "Relation",
+  Mobile: "Mobile",
+  TargetMobile: "Mobile",
+  Email: "Email",
+  PanNo: "PAN",
+  AadhaarNo: "Aadhaar",
+};
+
+function formatProposedEntries(row: AmendmentRow): { label: string; value: string }[] {
+  let raw: Record<string, unknown> = {};
+  try { raw = JSON.parse(row.ProposedChange || "{}") as Record<string, unknown>; } catch { raw = {}; }
+  const out: { label: string; value: string }[] = [];
+  const seen = new Set<string>();
+  const add = (label: string, value: string | null | undefined) => {
+    if (!value || seen.has(label)) return;
+    seen.add(label);
+    out.push({ label, value });
+  };
+
+  if (row.ChangeType === "ExtraCharge") {
+    add("Charge type", raw.MasterChargeName ? String(raw.MasterChargeName) : null);
+    add("Item", String(raw.Description || raw.TargetDescription || row.TargetExtraDescription || "") || null);
+    if (raw.Amount != null && raw.Amount !== "") add("Amount (excl. GST)", fmtAmt(raw.Amount));
+    const curTot = raw.TargetTotalAmount ?? row.TargetExtraTotalAmount;
+    if (curTot != null && row.Action !== "Add") add("Current total", fmtAmt(curTot));
+  } else if (row.ChangeType === "ParkingAllotment") {
+    add("Type", String(raw.ParkingType || raw.TargetParkingType || row.TargetParkingType || "") || null);
+    add("Slot", String(raw.SlotNo || raw.TargetSlotNo || row.TargetParkingSlotNo || "") || null);
+    if (raw.Quantity != null && raw.Quantity !== "") add("Quantity", String(raw.Quantity));
+    const rate = raw.RateOverride ?? raw.Charge ?? raw.Rate;
+    if (rate != null && rate !== "") add(raw.RateOverride != null ? "Agreed rate" : "Rate", fmtAmt(rate));
+    const curTot = raw.TargetTotalAmount ?? row.TargetParkingTotalAmount;
+    if (curTot != null && row.Action !== "Add") add("Current total", fmtAmt(curTot));
+  } else if (row.ChangeType === "CoApplicant") {
+    add("Co-applicant", String(raw.Name || raw.TargetName || row.TargetCoApplicantName || "") || null);
+    add("Relation", String(raw.Relation || raw.TargetRelation || row.TargetCoApplicantRelation || "") || null);
+    add("Mobile", String(raw.Mobile || raw.TargetMobile || "") || null);
+  }
+
+  for (const [k, v] of Object.entries(raw)) {
+    if (HIDDEN_PROPOSED_KEYS.has(k) || v === null || v === undefined || v === "") continue;
+    const label = KEY_LABELS[k] || k;
+    if (seen.has(label)) continue;
+    if (k === "Amount" || k === "TargetTotalAmount" || k === "RateOverride" || k === "Rate" || k === "Charge") {
+      add(label, fmtAmt(v));
+    } else {
+      add(label, String(v));
+    }
+  }
+  return out;
+}
+
+function summarizeChange(row: AmendmentRow): string {
+  const entries = formatProposedEntries(row);
+  return entries.slice(0, 3).map((e) => `${e.label}: ${e.value}`).join(" · ");
+}
+
 async function readError(r: Response, fallback: string) {
   const data = await r.json().catch(() => ({}));
   return new Error(data?.error || `${fallback} (${r.status}).`);
 }
 
-async function fetchAmendmentsList(filters: AmendmentListFilters, page: number, pageSize: number) {
-  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+async function fetchAmendmentsList(filters: AmendmentListFilters, sort: CrmSort, page: number, pageSize: number) {
+  const params = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+    sortKey: sort.key,
+    sortDir: sort.dir,
+  });
   if (filters.status) params.set("status", filters.status);
   if (filters.search) params.set("search", filters.search);
   if (filters.companyId) params.set("companyId", filters.companyId);
   if (filters.projectId) params.set("projectId", filters.projectId);
   if (filters.blockId) params.set("blockId", filters.blockId);
   const r = await fetchWithAuth(`${BASE}?${params}`);
-  if (!r.ok) throw await readError(r, "Could not load the amendments");
+  if (!r.ok) throw await readError(r, "Couldn't load booking amendments");
   const data = await r.json();
-  return { rows: (data.rows || []) as AmendmentRow[], total: Number(data.total || 0), statusCounts: (data.statusCounts || {}) as Record<string, number> };
+  return {
+    rows: (data.rows || []) as AmendmentRow[],
+    total: Number(data.total || 0),
+    statusCounts: (data.statusCounts || {}) as Record<string, number>,
+  };
 }
 
-async function reviewAmendment(id: number, action: "approve" | "reject", notes: string) {
+async function fetchOneAmendment(id: number): Promise<AmendmentRow | null> {
+  const r = await fetchWithAuth(`${BASE}/${id}`);
+  if (r.status === 404) return null;
+  if (!r.ok) throw await readError(r, "Couldn't load amendment");
+  return r.json();
+}
+
+async function decideAmendment(id: number, action: "approve" | "reject" | "withdraw", notes: string) {
   const r = await fetchWithAuth(`${BASE}/${id}/${action}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ Notes: notes || null }),
+    body: JSON.stringify({ Notes: notes.trim() || null }),
   });
-  if (!r.ok) throw await readError(r, `Could not ${action} the amendment`);
+  if (!r.ok) throw await readError(r, `Couldn't ${action} the amendment`);
   return r.json();
 }
 
 export default function CrmBookingAmendments() {
-  const { canEdit } = usePageRights("crm-bookings");
-  const { currentUser, canDoAction } = useAuth();
+  const navigate = useNavigate();
+  const rights = usePageRights("crm-bookings");
+  const { currentUser } = useAuth();
   const qc = useQueryClient();
-  // In the address, so a refresh or a shared link keeps it.
   const [statusFilter, setStatusFilter] = useUrlParam<StatusFilter>("status", "Pending");
-  const [review, setReview] = useState<{ row: AmendmentRow; action: "approve" | "reject" } | null>(null);
+  const [idParam, setIdParam] = useUrlParam("id");
+  const deepLinkId = idParam ? Number(idParam) : null;
+
+  const [review, setReview] = useState<{ row: AmendmentRow; action: "approve" | "reject" | "withdraw" | "view" } | null>(null);
   const [notes, setNotes] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [cpb, setCpb] = useState<CrmCompanyProjectBlockValue>({ companyId: "", projectId: "", blockId: "" });
+  const [sort, setSort] = useState<CrmSort>({ key: "RequestedAt", dir: "desc" });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(PAGE_SIZE);
-  function updateFilter<T>(setter: (v: T) => void) {
-    return (v: T) => { setter(v); setPage(1); };
-  }
-  // Searches as you type (after a short pause); Enter still searches at once.
-  useSearchAsYouType(searchInput, (v) => updateFilter(setSearch)(v));
+  const [pageSize, setPageSize] = useState(25);
 
   const isApprover = useCanApprove("crm-booking-amendment");
 
+  function updateFilter<T>(setter: (v: T) => void) {
+    return (v: T) => {
+      setter(v);
+      setPage(1);
+    };
+  }
+  useSearchAsYouType(searchInput, (v) => updateFilter(setSearch)(v));
+
+  const toggleSort = (k: string) => {
+    setPage(1);
+    setSort((s) => (s.key === k ? { key: k, dir: s.dir === "asc" ? "desc" : "asc" } : { key: k, dir: "asc" }));
+  };
+
   const listFilters: AmendmentListFilters = useMemo(() => ({
     status: statusFilter === "All" ? undefined : statusFilter,
-    search, companyId: cpb.companyId, projectId: cpb.projectId, blockId: cpb.blockId,
+    search,
+    companyId: cpb.companyId,
+    projectId: cpb.projectId,
+    blockId: cpb.blockId,
   }), [statusFilter, search, cpb]);
-  const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["crm-booking-amendments", listFilters, page, pageSize],
-    queryFn: () => fetchAmendmentsList(listFilters, page, pageSize),
+
+  const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
+    queryKey: ["crm-booking-amendments", listFilters, sort, page, pageSize],
+    queryFn: () => fetchAmendmentsList(listFilters, sort, page, pageSize),
     placeholderData: (prev) => prev,
-    staleTime: 30_000,
+    staleTime: 25_000,
   });
+
+  const deepLinkQuery = useQuery({
+    queryKey: ["crm-booking-amendment", deepLinkId],
+    queryFn: () => fetchOneAmendment(deepLinkId!),
+    enabled: deepLinkId != null && Number.isInteger(deepLinkId) && deepLinkId > 0,
+    staleTime: 15_000,
+  });
+
+  useEffect(() => {
+    if (deepLinkId && deepLinkQuery.data) {
+      const r = deepLinkQuery.data;
+      setReview({ row: r, action: r.Status === "Pending" && isApprover ? "approve" : "view" });
+      setNotes("");
+    }
+  }, [deepLinkId, deepLinkQuery.data, isApprover]);
+
   const rows = data?.rows ?? [];
   const total = data?.total ?? 0;
   const counts = data?.statusCounts ?? {};
-  const countOf = (s: StatusFilter) => (s === "All" ? Object.values(counts).reduce((a, b) => a + b, 0) : counts[s] || 0);
+  const countOf = (s: StatusFilter) => (s === "All" ? Object.values(counts).reduce((a, b) => a + Number(b), 0) : Number(counts[s] || 0));
 
   const mutation = useMutation({
-    mutationFn: ({ id, action, notes: n }: { id: number; action: "approve" | "reject"; notes: string }) => reviewAmendment(id, action, n),
+    mutationFn: ({ id, action, notes: n }: { id: number; action: "approve" | "reject" | "withdraw"; notes: string }) =>
+      decideAmendment(id, action, n),
     onSuccess: (_, { action }) => {
-      toast.success(action === "approve" ? "Amendment approved and applied" : "Amendment rejected");
-      // An approved change re-prices the booking: its card and list must not show the old figures.
-      ["crm-booking-amendments", "crm-bookings", "crm-booking-detail"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      toast.success(
+        action === "approve"
+          ? "Amendment approved and applied"
+          : action === "withdraw"
+            ? "Amendment request withdrawn"
+            : "Amendment rejected",
+      );
+      ["crm-booking-amendments", "crm-booking-amendment", "crm-bookings", "crm-booking-detail", "approval-inbox"].forEach((k) =>
+        qc.invalidateQueries({ queryKey: [k] }),
+      );
       setReview(null);
       setNotes("");
+      if (idParam) setIdParam("");
     },
     onError: (e: Error) => toast.error(translateError(e.message)),
   });
 
-  const columns: ColumnDef<AmendmentRow>[] = [
-    // Customer sits with the booking and the reason with the change, so the
-    // Approve / Reject buttons stay on screen without scrolling sideways.
-    { header: "Booking", accessorKey: "BookingNo", size: 180,
-      cell: ({ row }) => (
-        <div className="min-w-0">
-          <div className="font-heading text-xs font-semibold tabular-nums">{row.original.BookingNo}</div>
-          <div className="text-xs font-medium break-words"><ApplicantNames name={row.original.ApplicantName} bookingId={row.original.BookingId} /></div>
-          <div className="text-[0.6875rem] text-muted-foreground truncate">{[row.original.ProjectName, row.original.UnitNo].filter(Boolean).join(" · ")}</div>
+  const canWithdraw = (r: AmendmentRow) =>
+    r.Status === "Pending" && (rights.canEdit || (r.RequestedBy != null && Number(r.RequestedBy) === Number(currentUser?.id)));
+
+  const openReview = (row: AmendmentRow, action: "approve" | "reject" | "withdraw" | "view") => {
+    setReview({ row, action });
+    setNotes("");
+  };
+
+  const closeReview = () => {
+    setReview(null);
+    setNotes("");
+    if (idParam) setIdParam("");
+  };
+
+  const COLS: GridCol<AmendmentRow>[] = [
+    {
+      id: "booking",
+      label: "Booking",
+      sortKey: "BookingNo",
+      locked: true,
+      csv: (r) => `${r.BookingNo} — ${r.ApplicantName}${r.UnitNo ? ` (${r.UnitNo})` : ""}`,
+      cell: (r) => (
+        <div className="py-1 min-w-0">
+          <div className="font-semibold text-xs tabular-nums text-foreground">{r.BookingNo}</div>
+          <div className="text-xs font-medium text-foreground break-words">
+            <ApplicantNames name={r.ApplicantName} bookingId={r.BookingId} />
+          </div>
+          <div className="text-[0.6875rem] text-muted-foreground truncate max-w-[16rem]">
+            {[r.ProjectName, r.UnitNo].filter(Boolean).join(" · ") || "—"}
+          </div>
         </div>
-      ) },
-    { header: "Change", accessorKey: "ChangeType", size: 240,
-      cell: ({ row }) => {
-        const entries = proposedEntries(row.original.ProposedChange);
+      ),
+    },
+    {
+      id: "change",
+      label: "Change",
+      sortKey: "ChangeType",
+      csv: (r) => {
+        const s = summarizeChange(r);
+        return `${changeLabel(r.ChangeType, r.Action)}${s ? ` — ${s}` : ""}${r.Reason ? ` (Reason: ${r.Reason})` : ""}`;
+      },
+      cell: (r) => {
+        const summary = summarizeChange(r);
         return (
-          <div className="min-w-0">
-            <div className="text-xs font-medium">{changeLabel(row.original.ChangeType, row.original.Action)}</div>
-            {entries.length > 0 && <div className="mt-0.5 text-[0.6875rem] text-muted-foreground truncate">{entries.map(([k, v]) => `${k}: ${v}`).join(" · ")}</div>}
-            {row.original.Reason && <div className="mt-0.5 text-[0.6875rem] text-muted-foreground line-clamp-2" title={row.original.Reason}>Reason: {row.original.Reason}</div>}
+          <div className="py-1 min-w-0 max-w-[22rem]">
+            <div className="text-xs font-medium text-foreground">{changeLabel(r.ChangeType, r.Action)}</div>
+            {summary && <div className="mt-0.5 text-[0.6875rem] text-muted-foreground truncate" title={summary}>{summary}</div>}
+            {r.Reason && <div className="mt-0.5 text-[0.6875rem] text-muted-foreground line-clamp-2" title={r.Reason}>Reason: {r.Reason}</div>}
           </div>
         );
-      } },
-    { header: "Requested", accessorKey: "RequestedByName", size: 140,
-      cell: ({ row }) => (
-        <div>
-          <div className="text-xs font-medium">{row.original.RequestedByName || "—"}</div>
-          <div className="text-[0.6875rem] text-muted-foreground tabular-nums">{fmtIstDateTime(row.original.RequestedAt)}</div>
+      },
+    },
+    {
+      id: "requested",
+      label: "Requested",
+      sortKey: "RequestedAt",
+      csv: (r) => `${r.RequestedByName || ""} ${fmtIstDateTime(r.RequestedAt)}`.trim(),
+      cell: (r) => (
+        <div className="py-1">
+          <div className="text-xs font-medium text-foreground">{r.RequestedByName || "—"}</div>
+          <div className="text-[0.6875rem] text-muted-foreground tabular-nums">{fmtIstDateTime(r.RequestedAt)}</div>
         </div>
-      ) },
-    { header: "Status", accessorKey: "Status", size: 160,
-      cell: ({ row }) => (
-        <div className="min-w-0 whitespace-normal">
-          <SheetMark text={row.original.Status} tone={statusTone(row.original.Status)} />
-          {row.original.ReviewedByName && (
-            <div className="text-[0.6875rem] text-muted-foreground mt-0.5">by {row.original.ReviewedByName} · {fmtIstDateTime(row.original.ReviewedAt)}</div>
-          )}
-          {row.original.ReviewNotes && <div className="text-[0.6875rem] text-muted-foreground italic mt-0.5 truncate" title={row.original.ReviewNotes}>{row.original.ReviewNotes}</div>}
-        </div>
-      ) },
-    ...(canEdit && isApprover
-      ? [{
-          id: "actions", header: "", enableSorting: false, size: 170,
-          cell: ({ row }: { row: { original: AmendmentRow } }) => row.original.Status !== "Pending" ? null : (
-            <div className="flex items-center gap-1.5 justify-end">
-              <button type="button" onClick={() => { setReview({ row: row.original, action: "approve" }); setNotes(""); }} className={`${KEY_INK} h-7 px-2`}>
-                <CheckCircle2 size={11} /> Approve
-              </button>
-              <button type="button" onClick={() => { setReview({ row: row.original, action: "reject" }); setNotes(""); }} className={`${KEY_LINE} h-7 px-2 !text-destructive !border-destructive`}>
-                <XCircle size={11} /> Reject
-              </button>
+      ),
+    },
+    {
+      id: "status",
+      label: "Status",
+      sortKey: "Status",
+      csv: (r) => r.Status,
+      cell: (r) => (
+        <div className="py-1 min-w-0">
+          <GridStatusPill status={r.Status} />
+          {r.ReviewedByName && (
+            <div className="text-[0.6875rem] text-muted-foreground mt-0.5">
+              by {r.ReviewedByName} · {fmtIstDateTime(r.ReviewedAt)}
             </div>
-          ),
-        } as ColumnDef<AmendmentRow>]
-      : []),
+          )}
+          {r.ReviewNotes && (
+            <div className="text-[0.6875rem] text-muted-foreground italic mt-0.5 truncate max-w-[14rem]" title={r.ReviewNotes}>
+              {r.ReviewNotes}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: "actions",
+      label: "",
+      locked: true,
+      cell: (r) => {
+        const items: RowMenuItem[] = [
+          ...(r.Status === "Pending" && isApprover
+            ? [
+                { label: "Approve & apply", icon: CheckCircle2, onClick: () => openReview(r, "approve") },
+                { label: "Reject", icon: XCircle, danger: true, onClick: () => openReview(r, "reject") },
+              ]
+            : []),
+          ...(canWithdraw(r) ? [{ label: "Withdraw request", icon: RotateCcw, danger: true, onClick: () => openReview(r, "withdraw") }] : []),
+          { label: "Open booking", icon: ExternalLink, onClick: () => navigate(`/crm/bookings?view=${r.BookingId}`) },
+        ];
+        return <CrmRowMenu items={items} />;
+      },
+    },
   ];
 
+  const [prefs, setPrefs] = useGridPrefs("crm-booking-amendments-cols", COLS);
+
+  const tabs = STATUS_FILTERS.map((s) => ({
+    key: s,
+    label: s === "All" ? "All requests" : s,
+    count: data ? countOf(s) : null,
+  }));
+
+  const hasFilters = Boolean(search || cpb.companyId || cpb.projectId || cpb.blockId);
+  const resetFilters = () => {
+    setSearchInput("");
+    setSearch("");
+    setCpb({ companyId: "", projectId: "", blockId: "" });
+    setPage(1);
+  };
+
+  const renderMobileCard = (r: AmendmentRow) => {
+    const summary = summarizeChange(r);
+    return (
+      <article className="rounded-lg border border-border bg-card p-3.5 text-sm shadow-xs">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-foreground tabular-nums">{r.BookingNo}</p>
+            <p className="font-semibold text-foreground truncate"><ApplicantNames name={r.ApplicantName} bookingId={r.BookingId} /></p>
+            <p className="text-xs text-muted-foreground truncate">{[r.ProjectName, r.UnitNo].filter(Boolean).join(" · ") || "—"}</p>
+          </div>
+          <GridStatusPill status={r.Status} />
+        </div>
+        <div className="mt-2.5 text-xs">
+          <p className="font-medium text-foreground">{changeLabel(r.ChangeType, r.Action)}</p>
+          {summary && <p className="mt-0.5 text-muted-foreground">{summary}</p>}
+          {r.Reason && <p className="mt-0.5 text-muted-foreground italic">Reason: {r.Reason}</p>}
+        </div>
+        <div className="mt-2.5 pt-2 border-t border-border/70 flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+          <span>{r.RequestedByName || "—"}</span>
+          <span>{fmtIstDateTime(r.RequestedAt)}</span>
+        </div>
+      </article>
+    );
+  };
+
+  const pendingCount = countOf("Pending");
   const isApprove = review?.action === "approve";
+  const isReject = review?.action === "reject";
+  const isWithdraw = review?.action === "withdraw";
+  const isViewOnly = review?.action === "view";
 
   return (
-    <>
+    <div className="space-y-4">
       <Breadcrumbs items={["Dashboard", "CRM", "Booking Amendments"]} />
-      <SheetShell
-        eyebrow="CivilierERP · CRM"
+      <MoneyBand
+        eyebrow="CRM · Buyers & Bookings"
         title="Booking Amendments"
-        subtitle="Parking and extra-charge changes asked for after the Agreement was executed. Each is applied only once an approver signs it off."
-      >
-        <div className="space-y-5">
-          <div className="bg-card" style={{ border: RULE }}>
-            <div className="statrow four" style={{ padding: "16px 16px 18px" }}>
-              {([
-                { s: "Pending", note: isApprover ? "Waiting for your decision" : "Waiting for an approver" },
-                { s: "Approved", note: "Applied to the booking" },
-                { s: "Rejected", note: "Not applied" },
-                { s: "All", note: "Under these filters" },
-              ] as { s: StatusFilter; note: string }[]).map((x) => (
-                <div key={x.s}>
-                  <button onClick={() => updateFilter(setStatusFilter)(x.s)} className="label link">{x.s === "All" ? "All requests" : x.s}</button>
-                  <p className="figure" style={{ fontSize: "clamp(18px, 2vw, 26px)", marginTop: 9 }}>{isLoading ? "…" : countOf(x.s)}</p>
-                  <p style={{ fontSize: 11.5, color: "var(--graphite)", marginTop: 6 }}>{x.note}</p>
-                </div>
-              ))}
-            </div>
-          </div>
+        sub="Parking, extra-charge, and co-applicant changes requested after the Agreement is executed. Each takes effect only once an approver signs it off."
+        actions={
+          <button type="button" onClick={() => refetch()} disabled={isFetching} className={cn(BAND_KEY, "w-9 !px-0")} title="Refresh" aria-label="Refresh">
+            <RefreshCw size={13} className={isFetching ? "animate-spin" : ""} />
+          </button>
+        }
+        lead={isLoading ? "…" : String(pendingCount)}
+        leadNote={isApprover ? "Waiting for your decision" : "Waiting for an approver"}
+        bar={
+          <StepBar
+            onDark
+            steps={[
+              { label: "Pending", state: pendingCount > 0 ? "active" : "off" },
+              { label: "Approved", state: countOf("Approved") > 0 ? "done" : "off" },
+              { label: "Rejected", state: countOf("Rejected") > 0 ? "stopped" : "off" },
+            ]}
+          />
+        }
+        figures={[
+          { label: "Approved", dot: BAND_DOT.collected, value: isLoading ? "…" : String(countOf("Approved")), note: "Applied to booking" },
+          { label: "Rejected", dot: BAND_DOT.overdue, value: isLoading ? "…" : String(countOf("Rejected")), note: "Not applied" },
+          { label: "All requests", value: isLoading ? "…" : String(countOf("All")), note: "Under current filters" },
+        ]}
+      />
 
-          <div className="bg-card" style={{ border: RULE }}>
-            <div className="flex items-stretch overflow-x-auto overflow-y-hidden" style={{ borderBottom: RULE }}>
-              {STATUS_FILTERS.map((s) => (
-                <button key={s} type="button" onClick={() => updateFilter(setStatusFilter)(s)}
-                  className={`inline-flex items-center gap-2 px-4 h-11 font-heading text-[0.6875rem] font-semibold uppercase tracking-[0.1em] shrink-0 transition-colors ${statusFilter === s ? "bg-foreground text-card" : "text-muted-foreground hover:text-foreground hover:bg-primary/5"}`}
-                  style={{ borderRight: RULE_SOFT }}>
-                  {s} <span className="tabular-nums">{countOf(s)}</span>
-                </button>
-              ))}
-            </div>
-            <div className="px-5 py-4 flex flex-wrap items-center gap-3" style={{ borderBottom: RULE }}>
-              <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") updateFilter(setSearch)(searchInput); }}
-                placeholder="Search booking or customer…"
-                className="h-9 w-full sm:w-72 border border-foreground/40 focus:border-foreground bg-card px-3 text-xs text-foreground outline-none" />
-              <CrmCompanyProjectBlockFilter value={cpb} onChange={updateFilter(setCpb)} />
-            </div>
-            {isError ? (
-              <p className="px-5 py-10 text-center text-sm text-destructive">{(error as Error)?.message}</p>
-            ) : (
-              <DataTable serverPagination={{ page, pageSize, total, onPageChange: setPage, onPageSizeChange: (n) => { setPageSize(n); setPage(1); } }}
-                columns={columns} data={rows} loading={isLoading} searchable={false} className="border-0"
-                emptyMessage={statusFilter === "Pending" ? "Nothing waiting for a decision." : "No amendment requests match these filters."} />
+      <div className={cn(GRID_CARD, "rounded-xl overflow-hidden")}>
+        <GridTabs label="Status" tabs={tabs} active={statusFilter} onChange={(k) => updateFilter(setStatusFilter)(k as StatusFilter)} />
+        <div className="px-3 py-2 flex flex-wrap items-center gap-2 border-b border-border">
+          <GridSearch value={searchInput} onChange={(v) => { setSearchInput(v); setPage(1); }} placeholder="Search booking, customer, unit, reason…" />
+          <CrmCompanyProjectBlockFilter value={cpb} onChange={updateFilter(setCpb)} />
+          {hasFilters && <button type="button" onClick={resetFilters} className={GRID_BTN}>Clear filters</button>}
+          <div className="ml-auto flex items-center gap-2">
+            <GridColumnChooser cols={COLS} prefs={prefs} onChange={setPrefs} />
+            {rights.canExport && (
+              <button
+                type="button"
+                onClick={() => exportGrid(rows, COLS.filter((c) => c.locked || !prefs.hidden.includes(c.id)), "booking-amendments")}
+                disabled={!rows.length}
+                className={GRID_BTN}
+                title="Export to Excel"
+              >
+                <Download size={13} /> <span className="hidden md:inline">Export</span>
+              </button>
             )}
           </div>
         </div>
-      </SheetShell>
+
+        <CrmGrid
+          cols={COLS}
+          prefs={prefs}
+          onPrefs={setPrefs}
+          rows={rows}
+          rowKey={(r) => r.Id}
+          noRowNumbers
+          mobileCardRenderer={renderMobileCard}
+          loading={isLoading}
+          fetching={isFetching}
+          error={isError ? translateError((error as Error)?.message || "Couldn't load amendments.") : null}
+          onRetry={() => refetch()}
+          sort={sort}
+          onSort={toggleSort}
+          onRowClick={(r) => openReview(r, r.Status === "Pending" && isApprover ? "approve" : "view")}
+          empty={statusFilter === "Pending" && !hasFilters ? "Nothing waiting for a decision." : "No amendment requests match these filters."}
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          onPage={setPage}
+          onPageSize={(s) => { setPageSize(s); setPage(1); }}
+        />
+      </div>
 
       {review && (
-        <Dialog open onOpenChange={(o) => !o && setReview(null)}>
-          <DialogContent className="max-w-lg p-5 gap-4 rounded-none" style={{ border: RULE }}>
-            <DialogHeader>
-              <DialogTitle className="font-heading text-[0.75rem] font-bold uppercase tracking-[0.14em] flex items-center gap-2">
-                {isApprove ? <CheckCircle2 size={14} /> : <XCircle size={14} className="text-destructive" />}
-                {isApprove ? "Approve amendment" : "Reject amendment"}
-                <span className="tabular-nums normal-case tracking-normal text-sm text-muted-foreground">· {review.row.BookingNo}</span>
-              </DialogTitle>
-            </DialogHeader>
-
-            <div className="grid grid-cols-3 gap-px" style={{ background: "hsl(var(--foreground) / 0.15)", border: RULE_SOFT }}>
-              {[
-                ["Change", changeLabel(review.row.ChangeType, review.row.Action)],
-                ["Customer", <ApplicantNames key="c" name={review.row.ApplicantName} bookingId={review.row.BookingId} />],
-                ["Unit", review.row.UnitNo || "—"],
-              ].map(([k, v]) => (
-                <div key={k as string} className="bg-card px-3 py-2 min-w-0">
-                  <p className={LBL}>{k as string}</p>
-                  <p className="text-xs font-semibold mt-0.5 truncate">{v}</p>
-                </div>
-              ))}
+        <GridDialog
+          onClose={closeReview}
+          icon={isApprove ? CheckCircle2 : isReject || isWithdraw ? XCircle : AlertCircle}
+          width="max-w-lg"
+          title={
+            isApprove
+              ? "Approve Amendment"
+              : isReject
+                ? "Reject Amendment"
+                : isWithdraw
+                  ? "Withdraw Amendment"
+                  : "Amendment Request"
+          }
+          description={`${review.row.BookingNo} · ${changeLabel(review.row.ChangeType, review.row.Action)}`}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => { const bid = review.row.BookingId; closeReview(); navigate(`/crm/bookings?view=${bid}`); }}
+                className={cn(GRID_BTN, "mr-auto")}
+              >
+                <ExternalLink size={12} /> Open Booking
+              </button>
+              <button type="button" onClick={closeReview} className={GRID_BTN}>Close</button>
+              {isViewOnly && review.row.Status === "Pending" && canWithdraw(review.row) && (
+                <button type="button" onClick={() => setReview({ row: review.row, action: "withdraw" })} className={cn(GRID_BTN, "text-destructive border-destructive/40")}>
+                  Withdraw
+                </button>
+              )}
+              {isViewOnly && review.row.Status === "Pending" && isApprover && (
+                <>
+                  <button type="button" onClick={() => setReview({ row: review.row, action: "reject" })} className={cn(GRID_BTN, "text-destructive border-destructive/40")}>
+                    Reject
+                  </button>
+                  <button type="button" onClick={() => setReview({ row: review.row, action: "approve" })} className={GRID_BTN_BRAND}>
+                    Approve & apply
+                  </button>
+                </>
+              )}
+              {!isViewOnly && (
+                <button
+                  type="button"
+                  disabled={mutation.isPending || (isReject && !notes.trim())}
+                  onClick={() => mutation.mutate({ id: review.row.Id, action: review.action as "approve" | "reject" | "withdraw", notes })}
+                  className={cn(GRID_BTN_BRAND, (isReject || isWithdraw) && "!bg-destructive !border-destructive")}
+                >
+                  {mutation.isPending
+                    ? "Working…"
+                    : isApprove
+                      ? "Approve and apply"
+                      : isWithdraw
+                        ? "Withdraw request"
+                        : "Reject"}
+                </button>
+              )}
+            </>
+          }
+        >
+          <div className="space-y-3 text-sm">
+            <div className="grid grid-cols-3 gap-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
+              <div className="min-w-0">
+                <span className="block text-[0.625rem] uppercase tracking-wider text-muted-foreground">Customer</span>
+                <span className="font-semibold text-foreground block truncate">
+                  <ApplicantNames name={review.row.ApplicantName} bookingId={review.row.BookingId} />
+                </span>
+              </div>
+              <div className="min-w-0">
+                <span className="block text-[0.625rem] uppercase tracking-wider text-muted-foreground">Project / Unit</span>
+                <span className="font-semibold text-foreground block truncate">{[review.row.ProjectName, review.row.UnitNo].filter(Boolean).join(" · ") || "—"}</span>
+              </div>
+              <div className="min-w-0">
+                <span className="block text-[0.625rem] uppercase tracking-wider text-muted-foreground">Status</span>
+                <div className="mt-0.5"><GridStatusPill status={review.row.Status} /></div>
+              </div>
             </div>
 
-            <div className="bg-card" style={{ border: RULE }}>
-              <p className="px-3 py-2 font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em]" style={{ borderBottom: RULE }}>Proposed change</p>
-              <div className="px-3 py-2.5">
-                {proposedEntries(review.row.ProposedChange).length ? (
-                  <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
-                    {proposedEntries(review.row.ProposedChange).map(([k, v]) => (
-                      <React.Fragment key={k}>
-                        <dt className="text-muted-foreground whitespace-nowrap">{k}</dt>
-                        <dd className="text-foreground font-medium break-all tabular-nums">{String(v ?? "—")}</dd>
-                      </React.Fragment>
-                    ))}
-                  </dl>
-                ) : <p className="text-xs text-muted-foreground italic">No field details recorded.</p>}
+            <div className="rounded-lg border border-border overflow-hidden">
+              <div className="bg-muted/40 px-3 py-2 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-foreground border-b border-border">
+                Proposed Change
+              </div>
+              <div className="p-3">
+                {(() => {
+                  const entries = formatProposedEntries(review.row);
+                  return entries.length > 0 ? (
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
+                      {entries.map((e) => (
+                        <React.Fragment key={e.label}>
+                          <dt className="text-muted-foreground whitespace-nowrap">{e.label}</dt>
+                          <dd className="text-foreground font-medium break-words tabular-nums">{e.value}</dd>
+                        </React.Fragment>
+                      ))}
+                    </dl>
+                  ) : <p className="text-xs text-muted-foreground italic">No extra field details recorded.</p>;
+                })()}
               </div>
             </div>
 
             {review.row.Reason && (
-              <p className="px-3 py-2 text-xs" style={{ border: RULE_SOFT }}><span className="text-muted-foreground">Reason: </span>{review.row.Reason}</p>
+              <div className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs">
+                <span className="text-muted-foreground">Reason: </span>
+                <span className="text-foreground">{review.row.Reason}</span>
+              </div>
+            )}
+
+            {review.row.Status !== "Pending" && (review.row.ReviewedByName || review.row.ReviewNotes) && (
+              <div className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs space-y-0.5">
+                {review.row.ReviewedByName && (
+                  <p className="text-muted-foreground">
+                    Reviewed by <span className="font-medium text-foreground">{review.row.ReviewedByName}</span> · {fmtIstDateTime(review.row.ReviewedAt)}
+                  </p>
+                )}
+                {review.row.ReviewNotes && <p className="text-foreground italic">"{review.row.ReviewNotes}"</p>}
+              </div>
             )}
 
             {isApprove && (
-              <p className="flex items-start gap-2 text-xs px-3 py-2" style={{ border: RULE_SOFT }}>
-                <AlertCircle size={13} className="mt-0.5 shrink-0" />
-                Approving applies the change to the booking at once; its payment milestones are recalculated.
+              <p className="flex items-start gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+                <AlertCircle size={13} className="mt-0.5 shrink-0 text-foreground" />
+                <span>Approving applies the change immediately and recalculates open booking payment milestones.</span>
               </p>
             )}
 
-            <div>
-              <label className={`block mb-1.5 ${LBL}`}>Review notes {isApprove ? "(optional)" : "(required)"}</label>
-              <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes for this decision"
-                className="w-full border border-foreground/40 focus:border-foreground bg-card px-2.5 py-2 text-sm text-foreground outline-none resize-none" />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-3" style={{ borderTop: RULE }}>
-              <button onClick={() => setReview(null)} className={`${KEY_LINE} h-9 px-4`}>Cancel</button>
-              <button
-                disabled={mutation.isPending || (!isApprove && !notes.trim())}
-                onClick={() => mutation.mutate({ id: review.row.Id, action: review.action, notes })}
-                className={`${isApprove ? KEY_INK : KEY_RED} h-9 px-4`}>
-                {mutation.isPending ? "Working…" : isApprove ? "Approve and apply" : "Reject"}
-              </button>
-            </div>
-          </DialogContent>
-        </Dialog>
+            {!isViewOnly && (
+              <div>
+                <label className="block mb-1 text-xs font-medium text-foreground">
+                  {isWithdraw ? "Withdrawal reason (optional)" : `Review notes ${isReject ? "(required)" : "(optional)"}`}
+                </label>
+                <textarea
+                  rows={3}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder={isWithdraw ? "Why is this request being withdrawn?" : "Notes for this decision"}
+                  className={cn(GRID_INPUT, "h-auto py-2 resize-none")}
+                />
+              </div>
+            )}
+          </div>
+        </GridDialog>
       )}
-    </>
+    </div>
   );
 }

@@ -54,7 +54,7 @@ export const getQualityDebitNotes = async (params: {
   if (params.supplierId) qs.set("supplierId", String(params.supplierId));
   if (params.status) qs.set("status", params.status);
   const res = await fetchWithAuth(`${BASE}?${qs}`);
-  if (!res.ok) throw new Error(await parseError(res, "Failed to fetch quality rejection debit notes"));
+  if (!res.ok) throw new Error(await parseError(res, "Couldn't load the quality rejection debit notes."));
   const body = await res.json().catch(() => ({ data: [] }));
   return Array.isArray(body) ? body : (body?.data ?? []);
 };

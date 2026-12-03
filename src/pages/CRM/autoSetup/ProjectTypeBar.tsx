@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Building2, Map as MapIcon, Store, Home, Pencil } from "lucide-react";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { GRID_CARD } from "@/components/crm/CrmDataTable";
 import { INP, KEY_INK, KEY_LINE, LBL, Notice, TONE_SKY_PILL } from "./config";
 
@@ -40,7 +40,7 @@ export function ProjectTypeBar({ projectId, status, canEdit, onChanged }: Props)
     queryKey: ["project-type-master"],
     queryFn: async () => {
       const r = await fetchWithAuth("/api/project-master/types");
-      if (!r.ok) throw new Error("Could not load the project types");
+      if (!r.ok) throw await failure(r, "Couldn't load the project types");
       return r.json();
     },
     staleTime: 5 * 60 * 1000,
@@ -58,7 +58,7 @@ export function ProjectTypeBar({ projectId, status, canEdit, onChanged }: Props)
     const r = await fetchWithAuth(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) return toast.error(data.error || "Couldn't change the type");
-    toast.success("Type updated");
+    toast.success("Project type changed");
     // Every screen that shows a project's / block's type picks it up straight away.
     ["project-master", "project-type-master", "block-master", "enterprises-list"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
     onChanged();

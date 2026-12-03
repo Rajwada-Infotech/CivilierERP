@@ -81,7 +81,7 @@ function DeleteRecordDialog({ rec, onClose }: { rec: AttendanceRecord; onClose: 
           </div>
           <div className="flex justify-end gap-2">
             <button onClick={onClose} className={`${KEY_LINE} h-9 px-4`}>Cancel</button>
-            <button onClick={() => reason.trim().length >= 3 ? del.mutate() : toast.error("Enter the reason for the deletion first")} disabled={del.isPending} className={`${KEY_RED} h-9 px-4`}>
+            <button onClick={() => reason.trim().length >= 3 ? del.mutate() : toast.warning("Enter the reason for the deletion first")} disabled={del.isPending} className={`${KEY_RED} h-9 px-4`}>
               {del.isPending ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Delete record
             </button>
           </div>
@@ -225,7 +225,7 @@ function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: boolean; 
   };
   const fail = (e: Error) => toast.error(e.message);
   const needReason = () => {
-    if (reason.trim().length < 3) { toast.error("Enter the reason for this correction first"); return false; }
+    if (reason.trim().length < 3) { toast.warning("Enter the reason for this correction first"); return false; }
     return true;
   };
 

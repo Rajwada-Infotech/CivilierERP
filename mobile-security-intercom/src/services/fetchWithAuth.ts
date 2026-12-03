@@ -75,7 +75,7 @@ export async function fetchWithAuth(
     throw new Error(
       __DEV__
         ? `Can't reach the backend at ${API_BASE_URL}. Make sure it's running and, on a phone, that EXPO_PUBLIC_API_URL points to your computer's LAN IP.`
-        : "Network error. Please check your connection.",
+        : "Can't reach the server. Check your internet connection and try again.",
     );
   }
 
@@ -96,7 +96,7 @@ export async function fetchWithAuth(
       })();
     }
     await sessionExpiredFlow;
-    throw new ApiError("Session expired. Please login again.", response.status);
+    throw new ApiError("Your session has ended. Sign in again to continue.", response.status);
   }
 
   if (response.status === 403) {
@@ -106,7 +106,7 @@ export async function fetchWithAuth(
       .clone()
       .json()
       .catch(() => ({}) as { error?: string });
-    throw new ApiError(body?.error || "You do not have permission to perform this action.", response.status);
+    throw new ApiError(body?.error || "You don't have permission for this. Ask your admin for access if you need it.", response.status);
   }
 
   return response;

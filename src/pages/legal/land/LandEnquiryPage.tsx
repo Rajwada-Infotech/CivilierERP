@@ -72,7 +72,7 @@ export default function LandEnquiryPage() {
       await queryClient.invalidateQueries({ queryKey: ["legal-master"] });
       navigate(`/legal/land/properties/${r.landId}`);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not convert");
+      toast.error(e instanceof Error ? e.message : "Couldn't convert");
     }
   };
 
@@ -92,7 +92,7 @@ export default function LandEnquiryPage() {
       toast.success((await setEnquiryStatus(id, status, reason)).message);
       await queryClient.invalidateQueries({ queryKey: ["legal-master"] });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not change the status");
+      toast.error(e instanceof Error ? e.message : "Couldn't change the status");
     }
   };
   const small = "rounded-md border border-border px-2 py-1 text-xs hover:bg-muted";
@@ -282,7 +282,7 @@ function MyWhatsAppPrompt() {
       await queryClient.invalidateQueries({ queryKey: ["my-whatsapp"] });
       queryClient.invalidateQueries({ queryKey: ["legal-master"] });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not save");
+      toast.error(e instanceof Error ? e.message : "Couldn't save");
     } finally {
       setSaving(false);
     }

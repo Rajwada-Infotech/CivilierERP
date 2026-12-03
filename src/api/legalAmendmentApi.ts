@@ -5,7 +5,7 @@ const BASE = "/api/legal/amendments";
 
 async function handle<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error || "Request failed");
+  if (!res.ok) throw new Error((body as { error?: string }).error || "The server didn't accept this request. Please try again.");
   return body as T;
 }
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });

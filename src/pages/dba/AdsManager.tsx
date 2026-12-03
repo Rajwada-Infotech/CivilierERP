@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { DbaShell } from "@/components/dba/DbaShell";
@@ -54,6 +54,7 @@ import {
   Video,
 } from "lucide-react";
 import { toast } from "sonner";
+import { showProblems } from "@/components/ui/sonner";
 import { DateInput } from "@/components/ui/date-input";
 
 type AdStatus = "active" | "paused" | "pending" | "completed";
@@ -126,7 +127,7 @@ export default function AdsManager() {
     queryKey: ["dba-ads"],
     queryFn: async () => {
       const res = await fetchWithAuth("/api/dba/ads");
-      if (!res.ok) throw new Error("Failed to load ads");
+      if (!res.ok) throw await failure(res, "Couldn't load the ads.");
       const rows = await res.json().catch(() => ({}));
       // Normalize DB snake_case to component shape
       return rows.map((r: any) => ({
@@ -177,7 +178,7 @@ export default function AdsManager() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
       });
-      if (!res.ok) throw new Error("Failed to update status");
+      if (!res.ok) throw await failure(res, "Couldn't change the ad's status.");
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["dba-ads"] }),
   });
@@ -189,10 +190,10 @@ export default function AdsManager() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error("Failed to create ad");
+      if (!res.ok) throw await failure(res, "Couldn't create the ad.");
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["dba-ads"] }),
-    onError: (e: Error) => toast.error(e.message || "Failed to create ad"),
+    onError: (e: Error) => toast.error(e.message || "Couldn't create the ad."),
   });
 
   const [selectedAd, setSelectedAd] = useState<Ad | null>(null);
@@ -250,7 +251,7 @@ export default function AdsManager() {
               ? `"${ad.title}" paused`
               : `"${ad.title}" resumed`,
           ),
-        onError: () => toast.error("Failed to update status"),
+        onError: () => toast.error("Couldn't change the ad's status."),
       },
     );
   };
@@ -263,7 +264,13 @@ export default function AdsManager() {
       !form.endDate ||
       !form.contactEmail
     ) {
-      toast.error("Please fill all required fields");
+      showProblems([
+        !form.title && "Enter the ad title.",
+        !form.budget && "Enter the budget.",
+        !form.startDate && "Pick the start date.",
+        !form.endDate && "Pick the end date.",
+        !form.contactEmail && "Enter the contact email.",
+      ].filter(Boolean) as string[], "ad");
       return;
     }
 
@@ -281,8 +288,8 @@ export default function AdsManager() {
       },
       {
         onSuccess: () =>
-          toast.success("Campaign created! Tenant will be contacted."),
-        onError: () => toast.error("Failed to create campaign"),
+          toast.success("Campaign created. Tenant will be contacted."),
+        onError: () => toast.error("Couldn't create the campaign."),
       },
     );
     setCreateOpen(false);
@@ -331,7 +338,7 @@ export default function AdsManager() {
 
   const handleUploadFromDialog = () => {
     if (!creativesTarget || uploadingFiles.length === 0) {
-      toast.error("Please select files");
+      toast.warning("Please select files");
       return;
     }
     doUpload(uploadingFiles, creativesTarget.id);
@@ -339,7 +346,7 @@ export default function AdsManager() {
 
   const handleGlobalUpload = (files: File[]) => {
     if (!globalCreativesTarget) {
-      toast.error("Select a campaign first");
+      toast.warning("Select a campaign first");
       return;
     }
     doUpload(files, globalCreativesTarget);
@@ -670,7 +677,7 @@ export default function AdsManager() {
                     className="text-xs gap-1.5 h-8 border-violet-400 text-violet-600"
                     onClick={() => {
                       if (!globalCreativesTarget) {
-                        toast.error("Select a campaign first");
+                        toast.warning("Select a campaign first");
                         return;
                       }
                       globalFileInputRef.current?.click();

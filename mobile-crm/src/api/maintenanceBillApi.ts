@@ -70,11 +70,11 @@ export const getMaintenanceBills = (filters: BillFilters = {}): Promise<Maintena
   const qs = new URLSearchParams();
   Object.entries(filters).forEach(([k, v]) => { if (v !== undefined && v !== "") qs.set(k, String(v)); });
   const s = qs.toString();
-  return getJson(`/api/maintenance-bills${s ? `?${s}` : ""}`, "Failed to load maintenance bills");
+  return getJson(`/api/maintenance-bills${s ? `?${s}` : ""}`, "Couldn't load the maintenance bills.");
 };
 
 export const getMaintenanceBill = (id: number | string): Promise<MaintenanceBillDetail> =>
-  getJson(`/api/maintenance-bills/${id}`, "Failed to load bill");
+  getJson(`/api/maintenance-bills/${id}`, "Couldn't load the bill.");
 
 export interface BillExtras {
   dueDate?: string | null;
@@ -93,7 +93,7 @@ export const createMaintenanceBill = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ bookingId, chargeHeadIds, ...extras }),
   });
-  if (!res.ok) throw await readError(res, "Failed to create bill");
+  if (!res.ok) throw await readError(res, "Couldn't create the bill.");
   return res.json();
 };
 
@@ -107,7 +107,7 @@ export const updateMaintenanceBill = async (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chargeHeadIds, ...extras }),
   });
-  if (!res.ok) throw await readError(res, "Failed to update bill");
+  if (!res.ok) throw await readError(res, "Couldn't update the bill.");
   return res.json();
 };
 
@@ -117,6 +117,6 @@ export const cancelMaintenanceBill = async (id: number | string, reason?: string
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ reason }),
   });
-  if (!res.ok) throw await readError(res, "Failed to cancel bill");
+  if (!res.ok) throw await readError(res, "Couldn't cancel the bill.");
   return res.json();
 };

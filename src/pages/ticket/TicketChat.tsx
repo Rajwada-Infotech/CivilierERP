@@ -12,7 +12,7 @@ import {
   ZoomIn,
 } from "lucide-react";
 import { toast } from "sonner";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth} from "@/lib/fetchWithAuth";
 import { connectSocket } from "@/lib/socket";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -285,7 +285,7 @@ function AttachmentPDF({ url, filename, isMine }: { url: string; filename: strin
           "mt-0.5 text-[0.625rem]",
           isMine ? "text-primary-foreground/50" : "text-muted-foreground/60",
         )}>
-          {loading ? "Loading…" : error ? "Failed to load" : "Click to open PDF"}
+          {loading ? "Loading…" : error ? "Couldn't load the PDF" : "Click to open PDF"}
         </p>
       </div>
     </button>
@@ -656,7 +656,7 @@ export function TicketChat({
       onSent?.();
     } catch (err) {
       setMessages((current) => current.filter((m) => m.tempId !== tempId));
-      toast.error(err instanceof Error ? err.message : "Failed to send message");
+      toast.error(err instanceof Error ? err.message : "Couldn't send the message.");
     } finally {
       setIsSending(false);
     }

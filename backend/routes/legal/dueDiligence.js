@@ -232,7 +232,7 @@ router.get("/:landId", requirePageRight(LAND_PAGE, "view"), async (req, res) => 
     });
   } catch (err) {
     console.error("[legal-diligence] get:", err.message);
-    res.status(500).json({ error: "Could not load the due diligence" });
+    res.status(500).json({ error: "Couldn't load the due diligence" });
   }
 });
 
@@ -259,7 +259,7 @@ router.put("/:landId/ownership", requirePageRight(LAND_PAGE, "edit"), async (req
     res.json({ message: "Ownership & seller details saved" });
   } catch (err) {
     console.error("[legal-diligence] ownership:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -288,7 +288,7 @@ router.put("/:landId/area/:area", requirePageRight(LAND_PAGE, "view"), async (re
     res.json({ message: `${AREAS[area]}: ${status}` });
   } catch (err) {
     console.error("[legal-diligence] area:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -312,7 +312,7 @@ router.post("/:landId/risk", requirePageRight(LAND_PAGE, "view"), async (req, re
     res.status(201).json({ message: `Risk assessed: ${level}` });
   } catch (err) {
     console.error("[legal-diligence] risk:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -343,7 +343,7 @@ router.post("/:landId/review", requirePageRight(LAND_PAGE, "view"), async (req, 
     res.status(201).json({ message: `Legal review: ${b.status}` });
   } catch (err) {
     console.error("[legal-diligence] review:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -363,7 +363,7 @@ router.post("/:landId/case/:caseId/clear", requirePageRight(LAND_PAGE, "view"), 
     res.json({ message: `Case ${r.recordset[0].CaseNumber} cleared` });
   } catch (err) {
     console.error("[legal-diligence] clear case:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -379,7 +379,7 @@ router.get("/:landId/inheritances", requirePageRight(LAND_PAGE, "view"), async (
     res.json({ items: out, canDecide: (await canAct(req, "Verifier", LAND_PAGE)) || (await canAct(req, "Legal Reviewer", LAND_PAGE)) });
   } catch (err) {
     console.error("[legal-diligence] inheritances:", err.message);
-    res.status(500).json({ error: "Could not load" });
+    res.status(500).json({ error: "Couldn't load" });
   }
 });
 
@@ -410,7 +410,7 @@ router.post("/inheritance/:id/decision", requirePageRight(LAND_PAGE, "view"), as
     res.json({ message: `${s.inheritance.DeceasedName}: ${decision.toLowerCase()}` });
   } catch (err) {
     console.error("[legal-diligence] share decision:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 
@@ -427,7 +427,7 @@ router.get("/:landId/fetches", requirePageRight(LAND_PAGE, "view"), async (req, 
       FROM dbo.LegalPortalFetchLog f WHERE LandId = @Id ORDER BY FetchedAt DESC`)).recordset);
   } catch (err) {
     console.error("[legal-diligence] fetches:", err.message);
-    res.status(500).json({ error: "Could not load" });
+    res.status(500).json({ error: "Couldn't load" });
   }
 });
 router.post("/:landId/fetches", requirePageRight(LAND_PAGE, "edit"), async (req, res) => {
@@ -448,7 +448,7 @@ router.post("/:landId/fetches", requirePageRight(LAND_PAGE, "edit"), async (req,
     res.status(201).json({ message: "Saved as evidence on the land" });
   } catch (err) {
     console.error("[legal-diligence] save fetch:", err.message);
-    res.status(500).json({ error: "Could not save" });
+    res.status(500).json({ error: "Couldn't save" });
   }
 });
 

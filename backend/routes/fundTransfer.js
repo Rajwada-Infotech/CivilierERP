@@ -60,7 +60,7 @@ function validateTransfer(b) {
 
   const mode = b.Mode || null;
   const VALID_MODES = ["Cash", "Cheque", "Post-Dated Cheque", "NEFT", "UPI", "RTGS", "IMPS", "Card"];
-  if (mode && !VALID_MODES.includes(mode)) return "Invalid payment Mode.";
+  if (mode && !VALID_MODES.includes(mode)) return "Choose a valid payment mode.";
   if (mode === "Cheque" || mode === "Post-Dated Cheque") {
     if (!b.ChequeLotId || !b.ChequeNo) return "Select a cheque lot and cheque number for this mode.";
     if (!b.ChequeDate) return "Cheque date is required for this mode.";
@@ -515,7 +515,7 @@ router.put("/:id", authenticateToken, requirePageRight("fund-transfer", "edit"),
         `);
       if (updateResult.rowsAffected[0] === 0) {
         await tx.rollback();
-        return res.status(409).json({ error: "Update failed: the transfer status changed before the update could be applied. Reload and try again." });
+        return res.status(409).json({ error: "The transfer's status changed before your changes were saved. Reload it and try again." });
       }
       // The old numbers no longer describe the transfer — drop what it posted; it re-posts
       // (idempotently) once it's approved again.
@@ -830,11 +830,16 @@ router.put("/:id/reject", authenticateToken, async (req, res) => {
     // A CRM re-booking transfer waiting on this fund transfer is off too —
     // release it, so the held credit it reserved can be refunded or moved again.
     if (result?.newStatus === "Rejected") {
+      const rejectMsg = `Fund transfer rejected${req.body?.note ? `: ${String(req.body.note).slice(0, 300)}` : ""} — the held credit is free again`;
       await getPool().request().input("ft", sql.Int, id)
-        .input("n", sql.NVarChar(500), `Fund transfer rejected${req.body?.note ? `: ${String(req.body.note).slice(0, 300)}` : ""} — the held credit is free again`)
+        .input("n", sql.NVarChar(500), rejectMsg)
         .query(`UPDATE dbo.CrmRebookingTransfer SET Status = 'Rejected', Notes = CONCAT(ISNULL(Notes + CHAR(10), ''), @n), UpdatedAt = SYSDATETIME()
-                WHERE FundTransferId = @ft AND Status = 'PendingTransfer'`);
-      await bumpCacheVersion("crm-refunds");
+                WHERE FundTransferId = @ft AND Status = 'PendingTransfer';
+                UPDATE pcr SET Note = LEFT(@n, 500), UpdatedAt = SYSDATETIME()
+                FROM dbo.CrmPropertyChangeRequest pcr
+                JOIN dbo.CrmRebookingTransfer rt ON rt.TargetApplicationId = pcr.TargetApplicationId AND rt.FromBookingId = pcr.SourceBookingId
+                WHERE rt.FundTransferId = @ft AND pcr.Status = 'MovingMoney';`);
+      await bumpCacheVersion("crm-refunds", "crm-bookings");
     }
     await bumpCacheVersion("fund-transfer");
     res.json({ message: "Fund Transfer rejected", ...result });

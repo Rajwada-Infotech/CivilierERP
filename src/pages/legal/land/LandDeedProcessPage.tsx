@@ -33,7 +33,7 @@ export default function LandDeedProcessPage() {
       setEditing(null);
       qc.invalidateQueries({ queryKey: ["legal-deed-process"] });
       qc.invalidateQueries({ queryKey: ["legal-land-final", l.LandId] });
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); }
   };
   const lands = data?.lands ?? []; // one page, already limited to the picked project on the server
   const act = async (l: DeedProcessLand, action: "Approve" | "Reject" | "Hold") => {
@@ -50,7 +50,7 @@ export default function LandDeedProcessPage() {
       toast.success((await approveDeedProcess(l.LandId, action, remarks)).message);
       qc.invalidateQueries({ queryKey: ["legal-deed-process"] });
       qc.invalidateQueries({ queryKey: ["legal-deed-registration"] });
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save"); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save"); }
   };
   const askFinal = async (l: DeedProcessLand) => {
     const ok = await askLegal({ title: `Send ${l.LandCode} for final approval?`, message: "All deed details are complete. It goes to Approvals → Deed approval.", confirmText: "Send" });
@@ -58,7 +58,7 @@ export default function LandDeedProcessPage() {
     try {
       toast.success((await requestDeedApproval(l.LandId)).message);
       qc.invalidateQueries({ queryKey: ["legal-deed-process"] });
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not send"); }
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't send"); }
   };
   const [uploading, setUploading] = useState<number | null>(null);
   const upload = (l: DeedProcessLand) => {
@@ -68,7 +68,7 @@ export default function LandDeedProcessPage() {
     input.onchange = async () => {
       const f = input.files?.[0];
       if (!f) return;
-      if (f.size > 15 * 1024 * 1024) { toast.error("File is larger than 15 MB"); return; }
+      if (f.size > 15 * 1024 * 1024) { toast.warning("This file is larger than 15 MB. Choose a smaller file, or compress it first."); return; }
       setUploading(l.LandId);
       try { await save(l, { deedFileId: (await uploadLegalFile(f)).id }); } catch (e) { toast.error(e instanceof Error ? e.message : "Upload failed"); } finally { setUploading(null); }
     };

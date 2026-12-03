@@ -72,7 +72,7 @@ export default function BillViewScreen({ route }: Props) {
       setCancelOpen(false);
       setCancelReason("");
     } catch (err) {
-      toast.error((err as Error).message || "Failed to cancel bill.");
+      toast.error((err as Error).message || "Couldn't cancel the bill.");
     } finally {
       setCancelling(false);
     }

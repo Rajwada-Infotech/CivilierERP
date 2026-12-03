@@ -486,7 +486,7 @@ const CrmInvoices: React.FC = () => {
       {summaryError && (
         <GridGuidance
           tone="waiting"
-          title={figures ? "Could not refresh invoice totals — showing last loaded figures." : "Invoice totals are unavailable."}
+          title={figures ? "Couldn't refresh invoice totals — showing last loaded figures." : "Invoice totals are unavailable."}
           text="Use Refresh to retry loading live summary figures."
         />
       )}

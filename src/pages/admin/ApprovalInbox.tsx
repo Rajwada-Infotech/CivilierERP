@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getSocket } from "@/lib/socket";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { SheetShell } from "@/components/sheet/Sheet";
@@ -19,6 +20,80 @@ const ACT = "w-7 h-7 flex items-center justify-center border border-transparent 
 const TAG = "inline-flex items-center gap-1 font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] px-1.5 py-0.5 border whitespace-nowrap";
 const HEAD = "font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em] text-foreground";
 
+const CHUNK_SIZE = 50;
+
+const ChunkedModuleRows: React.FC<{
+  items: InboxItem[];
+  groupKey: string;
+  onActionDone: () => void;
+  onOptimisticUpdate: (recordId: string, module: string) => void;
+}> = ({ items, groupKey, onActionDone, onOptimisticUpdate }) => {
+  const [limit, setLimit] = useState(CHUNK_SIZE);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setLimit(CHUNK_SIZE);
+  }, [groupKey]);
+
+  const hasMore = limit < items.length;
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!hasMore || !el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setLimit((prev) => Math.min(items.length, prev + CHUNK_SIZE));
+        }
+      },
+      { rootMargin: "300px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, items.length]);
+
+  const visible = hasMore ? items.slice(0, limit) : items;
+
+  return (
+    <>
+      {visible.map((item) => (
+        <InboxRow
+          key={`${item.Module}-${item.RecordId}`}
+          item={item}
+          onActionDone={onActionDone}
+          onOptimisticUpdate={onOptimisticUpdate}
+        />
+      ))}
+      {hasMore && (
+        <div
+          ref={sentinelRef}
+          className="flex items-center justify-between gap-3 px-4 py-2.5 bg-muted/20 border-b border-foreground/15"
+        >
+          <span className={LBL}>
+            Showing {visible.length.toLocaleString("en-IN")} of {items.length.toLocaleString("en-IN")}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setLimit((prev) => Math.min(items.length, prev + CHUNK_SIZE))}
+              className={`${KEY} h-7 px-2.5 border border-foreground/40 text-foreground hover:border-foreground`}
+            >
+              Load {Math.min(CHUNK_SIZE, items.length - visible.length)} more
+            </button>
+            <button
+              type="button"
+              onClick={() => setLimit(items.length)}
+              className={`${KEY} h-7 px-2.5 border border-foreground text-foreground hover:bg-primary/10`}
+            >
+              Show all ({items.length.toLocaleString("en-IN")})
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 const ApprovalInbox: React.FC = () => {
@@ -35,6 +110,7 @@ const ApprovalInbox: React.FC = () => {
   // "JV-2026-00067". Typing a doc number into that filter's search box
   // matched nothing, which is what "document search isn't working" meant.
   const [docSearch, setDocSearch] = useState("");
+  const deferredDocSearch = useDeferredValue(docSearch);
   // Which module groups (Material Request, Purchase Order, GRN, ...) are
   // expanded — collapsed by default, same reasoning as Work Allocation's
   // dependency chains: 64 flat rows across a dozen module types was the
@@ -42,13 +118,14 @@ const ApprovalInbox: React.FC = () => {
   // module so two different categories' same-named module (there are none
   // today, but nothing should assume it) can never collide.
   const [expandedModuleGroups, setExpandedModuleGroups] = useState<Set<string>>(new Set());
-  const toggleModuleGroup = (key: string) =>
+  const toggleModuleGroup = useCallback((key: string) => {
     setExpandedModuleGroups((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
     });
+  }, []);
 
   const {
     data: allItems = [],
@@ -62,6 +139,30 @@ const ApprovalInbox: React.FC = () => {
     refetchInterval: 60_000,
     staleTime: 30_000,
   });
+
+  useEffect(() => {
+    const invalidate = () => {
+      queryClient.invalidateQueries({ queryKey: ["approval-inbox"] });
+    };
+    window.addEventListener("approval-action", invalidate);
+    let socket: ReturnType<typeof getSocket> | null = null;
+    try {
+      socket = getSocket();
+      socket.on("approval-action", invalidate);
+      socket.on("approval-workflows:updated", invalidate);
+      socket.on("permissions:updated", invalidate);
+    } catch {
+      /* socket unavailable */
+    }
+    return () => {
+      window.removeEventListener("approval-action", invalidate);
+      if (socket) {
+        socket.off("approval-action", invalidate);
+        socket.off("approval-workflows:updated", invalidate);
+        socket.off("permissions:updated", invalidate);
+      }
+    };
+  }, [queryClient]);
 
   const [removedKeys, setRemovedKeys] = useState<Set<string>>(new Set());
 
@@ -85,55 +186,96 @@ const ApprovalInbox: React.FC = () => {
     }
   }, [dataUpdatedAt]);
 
-  const items = (
-    activeModules.length > 0
-      ? allItems.filter((i) => activeModules.includes(i.Module))
-      : allItems
-  )
-    .filter((i) => !removedKeys.has(`${i.Module}-${i.RecordId}`))
-    .filter((i) => {
-      const q = docSearch.trim().toLowerCase();
-      if (!q) return true;
-      return (i.Reference ?? "").toLowerCase().includes(q) || String(i.RecordId).includes(q);
-    })
-    // Grouped by module first (all Material Requests together, then all
-    // Purchase Orders, then all GRNs, etc. — MODULE_ORDER below) so like
-    // documents sit together instead of interleaving by date across
-    // modules within the same category. Sorted by the record's own date
-    // within each module, not the backend's LastModified order — a
-    // document dated last month that was only just resubmitted shouldn't
-    // outrank one genuinely raised yesterday.
-    .sort((a, b) => {
+  // Single O(N) pre-index pass per fetched payload: counts per module, pre-parsed
+  // numeric timestamps, and pre-lowercased search strings. Eliminates O(M*N) filter
+  // scans and thousands of Date allocations during filtering/sorting/toggling.
+  const indexed = useMemo(() => {
+    const countsByModule = new Map<string, number>();
+    const metaByItem = new WeakMap<InboxItem, { ts: number; searchStr: string; key: string }>();
+    for (const item of allItems) {
+      countsByModule.set(item.Module, (countsByModule.get(item.Module) ?? 0) + 1);
+      metaByItem.set(item, {
+        ts: item.RecordDate ? new Date(item.RecordDate).getTime() || 0 : 0,
+        searchStr: `${(item.Reference ?? "").toLowerCase()}\0${String(item.RecordId)}`,
+        key: `${item.Module}-${item.RecordId}`,
+      });
+    }
+    return { countsByModule, typesCount: countsByModule.size, metaByItem };
+  }, [allItems]);
+
+  const activeModuleSet = useMemo(() => new Set(activeModules), [activeModules]);
+
+  const items = useMemo(() => {
+    const q = deferredDocSearch.trim().toLowerCase();
+    const hasFilter = activeModuleSet.size > 0;
+    const filtered: InboxItem[] = [];
+    for (const item of allItems) {
+      if (hasFilter && !activeModuleSet.has(item.Module)) continue;
+      const meta = indexed.metaByItem.get(item);
+      if (meta && removedKeys.has(meta.key)) continue;
+      if (q && !(meta?.searchStr.includes(q))) continue;
+      filtered.push(item);
+    }
+    filtered.sort((a, b) => {
       const moduleDelta = moduleOrderOf(a.Module) - moduleOrderOf(b.Module);
       if (moduleDelta !== 0) return moduleDelta;
-      const da = a.RecordDate ? new Date(a.RecordDate).getTime() : 0;
-      const db = b.RecordDate ? new Date(b.RecordDate).getTime() : 0;
+      const da = indexed.metaByItem.get(a)?.ts ?? 0;
+      const db = indexed.metaByItem.get(b)?.ts ?? 0;
       return dateSort === "desc" ? db - da : da - db;
     });
+    return filtered;
+  }, [allItems, activeModuleSet, removedKeys, deferredDocSearch, dateSort, indexed]);
 
-  // Group by category (Material, Finance, Engineering, Sales/CRM, Admin) so
-  // like modules — MR/PO/GRN under Material, Payment/JV under Finance, etc. —
-  // sit together in the list, in a fixed category order. Within a category,
-  // the date sort above is preserved.
-  const groupedItems = CATEGORY_ORDER.map((cat) => ({
-    cat,
-    items: items.filter((i) => categoryOf(i.Module) === cat),
-  })).filter((g) => g.items.length > 0);
+  // Group into Category -> Module buckets in a single O(N) pass, preserving the
+  // fixed CATEGORY_ORDER and within-category sorted order.
+  const groupedItems = useMemo(() => {
+    const byCat = new Map<string, { items: InboxItem[]; byModule: Map<string, InboxItem[]> }>();
+    for (const item of items) {
+      const cat = categoryOf(item.Module);
+      let bucket = byCat.get(cat);
+      if (!bucket) {
+        bucket = { items: [], byModule: new Map() };
+        byCat.set(cat, bucket);
+      }
+      bucket.items.push(item);
+      const displayMod = DISPLAY_GROUP[item.Module] ?? item.Module;
+      let modList = bucket.byModule.get(displayMod);
+      if (!modList) {
+        modList = [];
+        bucket.byModule.set(displayMod, modList);
+      }
+      modList.push(item);
+    }
+    return CATEGORY_ORDER
+      .filter((cat) => byCat.has(cat))
+      .map((cat) => {
+        const b = byCat.get(cat)!;
+        return {
+          cat,
+          items: b.items,
+          modules: Array.from(b.byModule.entries()),
+        };
+      });
+  }, [items]);
 
   // Feeds the nested filter dropdown — every module, grouped by its business
-  // category, with a live pending-count hint per option.
-  const moduleFilterOptions: MultiSelectOption[] = ALL_MODULES.map((mod) => ({
-    id: mod,
-    label: MODULE_CONFIG[mod].label,
-    group: CATEGORY_META[categoryOf(mod)].label,
-    hint: String(allItems.filter((i) => i.Module === mod).length || ""),
-  }));
+  // category, with an O(1) live pending-count hint per option.
+  const moduleFilterOptions: MultiSelectOption[] = useMemo(
+    () =>
+      ALL_MODULES.map((mod) => ({
+        id: mod,
+        label: MODULE_CONFIG[mod].label,
+        group: CATEGORY_META[categoryOf(mod)].label,
+        hint: String(indexed.countsByModule.get(mod) || ""),
+      })),
+    [indexed],
+  );
 
-  const handleOptimisticUpdate = (recordId: string, module: string) => {
+  const handleOptimisticUpdate = useCallback((recordId: string, module: string) => {
     setRemovedKeys((prev) => new Set(prev).add(`${module}-${recordId}`));
-  };
+  }, []);
 
-  const handleActionDone = () => {
+  const handleActionDone = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ["approval-inbox"] });
     queryClient.invalidateQueries({ queryKey: ["payments"], exact: false });
     queryClient.invalidateQueries({ queryKey: ["boqs"], exact: false });
@@ -148,7 +290,7 @@ const ApprovalInbox: React.FC = () => {
     queryClient.invalidateQueries({ queryKey: ["crm-on-account"], exact: false });
     // Signal sidebar to immediately re-poll the pending-count badge.
     window.dispatchEvent(new CustomEvent("approval-action"));
-  };
+  }, [queryClient]);
 
   const totalCount = allItems.length;
 
@@ -176,7 +318,7 @@ const ApprovalInbox: React.FC = () => {
           <div className="statrow" style={{ padding: "16px 16px 18px" }}>
             {[
               { label: "Waiting", value: totalCount, note: totalCount ? "records for you to act on" : "nothing waiting", red: false },
-              { label: "Types", value: new Set(allItems.map((i) => i.Module)).size, note: "kinds of document waiting" },
+              { label: "Types", value: indexed.typesCount, note: "kinds of document waiting" },
               { label: "Showing", value: items.length, note: activeModules.length || docSearch.trim() ? "after search and filter" : "everything" },
             ].map((x) => (
               <div key={x.label}>
@@ -303,7 +445,7 @@ const ApprovalInbox: React.FC = () => {
               </div>
 
               <div>
-                {groupedItems.map(({ cat, items: catItems }) => (
+                {groupedItems.map(({ cat, items: catItems, modules }) => (
                   <div key={cat}>
                     {/* Category section header — only worth showing when the
                         current result set spans more than one category; a
@@ -315,61 +457,45 @@ const ApprovalInbox: React.FC = () => {
                         <span className="font-heading text-[0.6875rem] tabular-nums text-muted-foreground">{catItems.length}</span>
                       </div>
                     )}
-                    {(() => {
-                      // Group this category's items by Module, preserving
-                      // the order they already arrive in (moduleOrderOf,
-                      // then date within a module) — a Map iterates in
-                      // insertion order, so the first item of each module
-                      // fixes that module's position in the list.
-                      const byModule = new Map<string, InboxItem[]>();
-                      for (const item of catItems) {
-                        // A refund payout IS a payment: it is listed under
-                        // Payments (it still approves through its own rule).
-                        const key = DISPLAY_GROUP[item.Module] ?? item.Module;
-                        if (!byModule.has(key)) byModule.set(key, []);
-                        byModule.get(key)!.push(item);
-                      }
-                      return Array.from(byModule.entries()).map(([mod, modItems]) => {
-                        const groupKey = `${cat}:${mod}`;
-                        const expanded = expandedModuleGroups.has(groupKey);
-                        const cfg = MODULE_CONFIG[mod];
-                        const Icon = cfg?.icon ?? ClipboardCheck;
-                        return (
-                          <div key={groupKey}>
-                            <button
-                              type="button"
-                              onClick={() => toggleModuleGroup(groupKey)}
-                              className="w-full flex items-center gap-2.5 px-4 py-2.5 text-left hover:bg-primary/5 transition-colors border-b border-foreground/15"
-                              aria-expanded={expanded}
-                            >
-                              {expanded ? (
-                                <ChevronDown size={13} className="text-muted-foreground shrink-0" />
-                              ) : (
-                                <ChevronRight size={13} className="text-muted-foreground shrink-0" />
-                              )}
-                              <div className="w-7 h-7 flex items-center justify-center border border-foreground/40 text-foreground shrink-0">
-                                <Icon size={13} />
-                              </div>
-                              <span className="text-sm font-semibold text-foreground">
-                                {cfg?.label ?? mod}
-                              </span>
-                              <span className="font-heading text-[0.6875rem] font-semibold tabular-nums text-muted-foreground">
-                                {modItems.length}
-                              </span>
-                            </button>
-                            {expanded &&
-                              modItems.map((item) => (
-                                <InboxRow
-                                  key={`${item.Module}-${item.RecordId}`}
-                                  item={item}
-                                  onActionDone={handleActionDone}
-                                  onOptimisticUpdate={handleOptimisticUpdate}
-                                />
-                              ))}
-                          </div>
-                        );
-                      });
-                    })()}
+                    {modules.map(([mod, modItems]) => {
+                      const groupKey = `${cat}:${mod}`;
+                      const expanded = expandedModuleGroups.has(groupKey);
+                      const cfg = MODULE_CONFIG[mod];
+                      const Icon = cfg?.icon ?? ClipboardCheck;
+                      return (
+                        <div key={groupKey}>
+                          <button
+                            type="button"
+                            onClick={() => toggleModuleGroup(groupKey)}
+                            className="w-full flex items-center gap-2.5 px-4 py-2.5 text-left hover:bg-primary/5 transition-colors border-b border-foreground/15"
+                            aria-expanded={expanded}
+                          >
+                            {expanded ? (
+                              <ChevronDown size={13} className="text-muted-foreground shrink-0" />
+                            ) : (
+                              <ChevronRight size={13} className="text-muted-foreground shrink-0" />
+                            )}
+                            <div className="w-7 h-7 flex items-center justify-center border border-foreground/40 text-foreground shrink-0">
+                              <Icon size={13} />
+                            </div>
+                            <span className="text-sm font-semibold text-foreground">
+                              {cfg?.label ?? mod}
+                            </span>
+                            <span className="font-heading text-[0.6875rem] font-semibold tabular-nums text-muted-foreground">
+                              {modItems.length}
+                            </span>
+                          </button>
+                          {expanded && (
+                            <ChunkedModuleRows
+                              items={modItems}
+                              groupKey={groupKey}
+                              onActionDone={handleActionDone}
+                              onOptimisticUpdate={handleOptimisticUpdate}
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 ))}
               </div>

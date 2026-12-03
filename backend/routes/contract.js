@@ -212,7 +212,7 @@ router.get("/:id/attachment/:index", authenticateToken, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const index = parseInt(req.params.index, 10);
   if (!Number.isFinite(id) || !Number.isFinite(index) || index < 0)
-    return res.status(400).json({ error: "Invalid id or index" });
+    return res.status(400).json({ error: "This line no longer exists. Refresh the page and try again." });
   try {
     const pool = getPool();
     const result = await pool

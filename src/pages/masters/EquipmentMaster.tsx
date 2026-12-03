@@ -51,7 +51,7 @@ const EquipmentMaster: React.FC = () => {
   const refetch = async () => setRows((await getEquipment()).map(mapRow));
   useEffect(() => {
     refetch()
-      .catch(() => toast.error("Failed to load equipment"))
+      .catch(() => toast.error("Couldn't load the equipment."))
       .finally(() => setLoading(false));
   }, []);
 
@@ -100,12 +100,12 @@ const EquipmentMaster: React.FC = () => {
 
   const check = (form: Record<string, unknown>) => {
     if (!String(form.Name ?? "").trim()) {
-      toast.error("Enter the equipment's name.");
+      toast.warning("Enter the equipment's name.");
       return null;
     }
     const rate = String(form.Rate ?? "").trim();
     if (rate !== "" && !(Number(rate) >= 0)) {
-      toast.error("Rate must be a number of 0 or more.");
+      toast.warning("Rate must be a number of 0 or more.");
       return null;
     }
     return form;

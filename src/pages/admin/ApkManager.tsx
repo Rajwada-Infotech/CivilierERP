@@ -161,7 +161,7 @@ function EditDialog({ release, onClose }: { release: AppRelease; onClose: () => 
       qc.invalidateQueries({ queryKey: ["app-releases"] });
       onClose();
     },
-    onError: (e: any) => toast.error(e?.message || "Failed to update."),
+    onError: (e: any) => toast.error(e?.message || "Couldn't update the release notes."),
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -198,7 +198,7 @@ export default function ApkManager() {
   const notifyAgain = useMutation({
     mutationFn: (rel: AppRelease) => notifyOutdatedPhones(rel.id),
     onSuccess: (r) => toast.success(notifiedLine(r.notified)),
-    onError: (e: any) => toast.error(e?.message || "Could not send the notification."),
+    onError: (e: any) => toast.error(e?.message || "Couldn't send the notification."),
   });
   const [editing, setEditing] = useState<AppRelease | null>(null);
   const [filter, setFilter] = useState("");

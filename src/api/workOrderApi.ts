@@ -1,4 +1,4 @@
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 const BASE_URL = "/api/work-orders";
 
@@ -24,13 +24,13 @@ export const getWorkOrders = async (params?: { page?: number; limit?: number; se
   if (params?.projectId) qs.set("projectId", String(params.projectId));
   const s = qs.toString();
   const res = await fetchWithAuth(s ? `${BASE_URL}?${s}` : BASE_URL);
-  if (!res.ok) throw new Error(`GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
   return res.json().catch(() => []);
 };
 
 export const getWorkOrder = async (id: number) => {
   const res = await fetchWithAuth(`${BASE_URL}/${id}`);
-  if (!res.ok) throw new Error(`GET failed: ${res.status}`);
+  if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
   return res.json().catch(() => ({}));
 };
 
@@ -94,7 +94,7 @@ export const fetchCompanies = async (): Promise<
 > => {
   try {
     const res = await fetchWithAuth("/api/enterprises/options?business_type=C");
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
     const data = safeArray<{ id: number; label: string }>(await res.json());
     return data.map((r) => ({ id: r.id, name: r.label ?? "" }));
   } catch (err) {
@@ -117,7 +117,7 @@ export const fetchProjects = async (): Promise<
 > => {
   try {
     const res = await fetchWithAuth("/api/enterprises/options?business_type=P");
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
     const data = safeArray<{
       id: number;
       label: string;
@@ -146,7 +146,7 @@ export const fetchContractors = async (): Promise<
 > => {
   try {
     const res = await fetchWithAuth("/api/account-head/options?type=C");
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
     const data = safeArray<{ id: number; label: string }>(await res.json());
     return data.map((r) => ({ id: r.id, name: r.label ?? "" }));
   } catch (err) {
@@ -161,7 +161,7 @@ export const fetchSuppliers = async (): Promise<
 > => {
   try {
     const res = await fetchWithAuth("/api/account-head/options?type=S,V&excludeCategory=Landlord");
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
     const data = safeArray<{ id: number; label: string }>(await res.json());
     return data.map((r) => ({ id: r.id, name: r.label ?? "" }));
   } catch (err) {
@@ -176,7 +176,7 @@ export const fetchSuppliers = async (): Promise<
 // Filters client-side to avoid stale/duplicate meta routes.
 const _fetchAllActivities = async () => {
   const res = await fetchWithAuth("/api/engineering-activity-master");
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
   return safeArray<{
     id: number;
     activity_name: string;
@@ -245,7 +245,7 @@ export const fetchItems = async (): Promise<WOItemOption[]> => {
   try {
     // Use /api/item-master directly (same source as ItemMaster page)
     const res = await fetchWithAuth("/api/item-master");
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
     const rows = safeArray<{
       M_Id: string;
       M_Name: string;
@@ -367,7 +367,7 @@ export const saveFullWorkOrder = async (
     } catch {
       /* ignore */
     }
-    throw new Error(err.error || `Save failed: ${res.status}`);
+    throw new Error(err.error || "Couldn't save the work order. Please try again.");
   }
   return res.json().catch(() => ({}));
 };

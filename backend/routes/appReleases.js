@@ -293,7 +293,7 @@ router.post("/:id/notify", authenticateToken, requirePageRight("apk-manager", "e
     res.json({ notified });
   } catch (err) {
     console.error("[app-releases] notify error:", err.message);
-    res.status(500).json({ error: "Could not send the update notification." });
+    res.status(500).json({ error: "Couldn't send the update notification." });
   }
 });
 

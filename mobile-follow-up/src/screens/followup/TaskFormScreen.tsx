@@ -32,11 +32,11 @@ export default function TaskFormScreen() {
       qc.invalidateQueries();
       nav.goBack();
     },
-    onError: (e: Error) => Alert.alert("Could not create task", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't create task", e.message),
   });
 
   const submit = () => {
-    if (!subject.trim()) return Alert.alert("Subject is required");
+    if (!subject.trim()) return Alert.alert("Enter the subject.");
     if (due.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(due.trim())) return Alert.alert("Due date must be YYYY-MM-DD");
     save.mutate();
   };

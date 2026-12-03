@@ -147,7 +147,7 @@ router.get("/:key", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json({ title: rep.title, columns: r.recordset.columns ? Object.keys(r.recordset.columns) : Object.keys(r.recordset[0] || {}), rows });
   } catch (err) {
     console.error("[legal-reports]", rep.key, err.message);
-    res.status(500).json({ error: "Could not run the report" });
+    res.status(500).json({ error: "Couldn't run the report" });
   }
 });
 module.exports = router;

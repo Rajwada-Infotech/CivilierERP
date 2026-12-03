@@ -59,22 +59,41 @@ async function resolveEffectiveWidgets(pool, userId, roleId, allWidgets) {
     .query(`SELECT WidgetsJson FROM dbo.UserWidgetRights WHERE UserId = @UserId AND IsActive = 1`);
 
   const userJson = userResult.recordset[0]?.WidgetsJson;
-  if (userJson) {
-    try {
-      const parsed = JSON.parse(userJson);
-      if (Array.isArray(parsed)) return parsed.filter((w) => allWidgets.includes(w));
-    } catch {}
-  }
-
+  let roleAllowedWidgets = allWidgets;
   const roleJson = await getRoleWidgetsJson(pool, roleId);
   if (roleJson) {
     try {
       const parsed = JSON.parse(roleJson);
-      if (Array.isArray(parsed)) return parsed.filter((w) => allWidgets.includes(w));
+      if (Array.isArray(parsed)) roleAllowedWidgets = parsed.filter((w) => allWidgets.includes(w));
     } catch {}
   }
 
-  return allWidgets;
+  if (userJson) {
+    try {
+      const parsed = JSON.parse(userJson);
+      if (Array.isArray(parsed)) {
+        return {
+          allowedWidgets: parsed.filter((w) => allWidgets.includes(w)),
+          hasPersonalOverride: true,
+          roleAllowedWidgets,
+        };
+      }
+    } catch {}
+  }
+
+  return {
+    allowedWidgets: roleAllowedWidgets,
+    hasPersonalOverride: false,
+    roleAllowedWidgets,
+  };
+}
+
+function emitWidgetsUpdated(room) {
+  try {
+    require("../socket").getIo().to(room).emit("widgets:updated");
+  } catch {
+    /* socket.io not initialized (e.g. tests) — no-op */
+  }
 }
 
 // ── GET /my — any authenticated user fetches their own allowed widgets ────────
@@ -84,8 +103,20 @@ router.get("/my", authMiddleware, async (req, res) => {
     if (!userId) return res.status(401).json({ error: "Not authenticated" });
 
     const pool = getPool();
+    let roleId = req.user?.roleId;
+    try {
+      const roleRow = await pool
+        .request()
+        .input("UserId", sql.Int, parseInt(userId))
+        .query(`SELECT RoleId FROM dbo.users WHERE id = @UserId`);
+      if (roleRow.recordset[0]?.RoleId != null) {
+        roleId = roleRow.recordset[0].RoleId;
+      }
+    } catch {
+      /* fallback to JWT roleId */
+    }
     const allWidgets = await getActiveWidgetKeys(pool);
-    const allowedWidgets = await resolveEffectiveWidgets(pool, parseInt(userId), req.user?.roleId, allWidgets);
+    const { allowedWidgets } = await resolveEffectiveWidgets(pool, parseInt(userId), roleId, allWidgets);
 
     return res.json({ allowedWidgets, allWidgets });
   } catch (err) {
@@ -102,8 +133,8 @@ router.get("/users", authMiddleware, adminOnly, async (req, res) => {
       SELECT u.id, u.name, u.email, r.RName AS role
       FROM dbo.users u
       LEFT JOIN dbo.Role r ON u.RoleId = r.RId
-      WHERE u.discontinue = 0
-        AND LOWER(ISNULL(r.RName, '')) NOT IN ('super_admin', 'admin', 'dba')
+      WHERE ISNULL(u.discontinue, 0) = 0
+        AND LOWER(REPLACE(REPLACE(ISNULL(r.RName, ''), ' ', '_'), '-', '_')) NOT IN ('super_admin', 'admin', 'dba', 'sa', 'superadmin')
       ORDER BY u.name
     `);
 
@@ -174,6 +205,8 @@ router.put("/role/:roleId", authMiddleware, adminOnly, async (req, res) => {
           VALUES (@RoleId, @WidgetsJson, 1, GETDATE(), GETDATE());
       `);
 
+    emitWidgetsUpdated(`role:${roleId}`);
+
     return res.json({ success: true, allowedWidgets: valid });
   } catch (err) {
     console.error("[UserWidgetRights] PUT /role/:roleId error:", err.message);
@@ -197,9 +230,15 @@ router.get("/:userId", authMiddleware, adminOnly, async (req, res) => {
       .query(`SELECT RoleId FROM dbo.users WHERE id = @UserId`);
     const roleId = roleRow.recordset[0]?.RoleId ?? null;
 
-    const allowedWidgets = await resolveEffectiveWidgets(pool, userId, roleId, allWidgets);
+    const { allowedWidgets, hasPersonalOverride, roleAllowedWidgets } =
+      await resolveEffectiveWidgets(pool, userId, roleId, allWidgets);
 
-    return res.json({ allowedWidgets, allWidgets });
+    return res.json({
+      allowedWidgets,
+      allWidgets,
+      hasPersonalOverride,
+      roleAllowedWidgets,
+    });
   } catch (err) {
     console.error("[UserWidgetRights] GET /:userId error:", err.message);
     return res.status(500).json({ error: "Failed to fetch widget rights" });
@@ -237,10 +276,37 @@ router.put("/:userId", authMiddleware, adminOnly, async (req, res) => {
           VALUES (@UserId, @WidgetsJson, 1, GETDATE(), GETDATE());
       `);
 
+    emitWidgetsUpdated(`role:${roleId}`);
+
+    emitWidgetsUpdated(`user:${userId}`);
+
     return res.json({ success: true, allowedWidgets: valid });
   } catch (err) {
     console.error("[UserWidgetRights] PUT /:userId error:", err.message);
     return res.status(500).json({ error: "Failed to save widget rights" });
+  }
+});
+
+// ── DELETE /:userId — remove a user's personal widget override so they inherit their role's baseline ──
+router.delete("/:userId", authMiddleware, adminOnly, async (req, res) => {
+  try {
+    const userId = parseInt(req.params.userId);
+    if (!userId || isNaN(userId)) {
+      return res.status(400).json({ error: "Invalid userId" });
+    }
+
+    const pool = getPool();
+    await pool
+      .request()
+      .input("UserId", sql.Int, userId)
+      .query(`UPDATE dbo.UserWidgetRights SET IsActive = 0, UpdatedAt = GETDATE() WHERE UserId = @UserId AND IsActive = 1`);
+
+    emitWidgetsUpdated(`user:${userId}`);
+
+    return res.json({ success: true });
+  } catch (err) {
+    console.error("[UserWidgetRights] DELETE /:userId error:", err.message);
+    return res.status(500).json({ error: "Failed to reset user widget rights" });
   }
 });
 

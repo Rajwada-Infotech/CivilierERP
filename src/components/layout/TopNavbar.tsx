@@ -302,7 +302,7 @@ const UserMenuContent: React.FC<{
           <span className="np-role" style={{ color: accent.color }}>{accent.label}</span>
         ) : (
           <span className="np-role" style={{ color: "hsl(var(--muted-foreground))" }}>
-            User · {currentUser?.pagePermissions?.length || 0} pages
+            User · {(currentUser?.pagePermissions ?? []).filter((p) => (p.actions ?? []).length > 0).length} pages
           </span>
         )}
       </div>
@@ -404,9 +404,8 @@ export const TopNavbar = () => {
   const isPrivilegedUser = isPrivilegedRole(currentUser?.role);
 
   // Filter setup items by page rights for non-privileged users.
-  // marketing_head is privileged within their module scope.
   const filterSetupItems = (items: SetupItem[]): SetupItem[] => {
-    if (isPrivilegedUser || isMarketingHead) return items;
+    if (isPrivilegedUser) return items;
     return items.filter((item) => !item.pageKey || canAccessPage(item.pageKey as any));
   };
 

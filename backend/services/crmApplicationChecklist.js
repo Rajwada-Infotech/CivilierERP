@@ -37,18 +37,95 @@
 // key's old rows simply stop being surfaced (harmless orphan row, never
 // deleted).
 const CHECKLIST_ITEMS = [
-  { key: "ApplicantKyc", label: "Applicant & co-applicant details match KYC (name, mobile, email, PAN, address)" },
-  { key: "ProjectUnitRate", label: "Project, Unit and Rate/SqFt are correct and the unit is genuinely available" },
-  { key: "PaymentPlanAmounts", label: "Payment Plan and Token/Booking Amount match what was quoted to the customer" },
   // onlyWhen: an item with nothing to verify is not on the checklist at all —
-  // shown (and required) only while this SQL finds data for the application.
+  // shown (and required) only while this SQL finds entered data for the application/booking.
+  { key: "ApplicantKyc", label: "Applicant & co-applicant details match KYC (name, mobile, email, PAN, address)",
+    onlyWhen: `EXISTS (
+      SELECT 1 FROM dbo.CrmApplication a
+      LEFT JOIN dbo.CrmCustomer c ON c.Id = a.CustomerId
+      WHERE a.Id = @aid
+        AND (NULLIF(LTRIM(RTRIM(ISNULL(a.ApplicantName, ''))), '') IS NOT NULL
+          OR NULLIF(LTRIM(RTRIM(ISNULL(c.CustomerName, ''))), '') IS NOT NULL
+          OR NULLIF(LTRIM(RTRIM(ISNULL(a.Mobile, ''))), '') IS NOT NULL
+          OR NULLIF(LTRIM(RTRIM(ISNULL(c.PanNo, ''))), '') IS NOT NULL)
+    )
+    OR EXISTS (SELECT 1 FROM dbo.CrmCoApplicant ca LEFT JOIN dbo.CrmBooking b ON b.Id = ca.BookingId WHERE ca.IsActive = 1 AND (ca.ApplicationId = @aid OR (b.ApplicationId = @aid AND b.IsActive = 1)))
+    OR EXISTS (SELECT 1 FROM dbo.CrmCustomerBankDetail bd LEFT JOIN dbo.CrmBooking b ON b.Id = bd.BookingId WHERE bd.ApplicationId = @aid OR (b.ApplicationId = @aid AND b.IsActive = 1))` },
+  { key: "ProjectUnitRate", label: "Project, Unit and Rate/SqFt are correct and the unit is genuinely available",
+    onlyWhen: `EXISTS (
+      SELECT 1 FROM dbo.CrmApplication a
+      WHERE a.Id = @aid
+        AND (a.ProjectId IS NOT NULL OR a.PreferredUnitId IS NOT NULL
+          OR EXISTS (SELECT 1 FROM dbo.CrmApplicationPlot ap WHERE ap.ApplicationId = @aid AND ap.Status = N'Active'))
+    )` },
+  { key: "PaymentPlanAmounts", label: "Payment Plan and Token/Booking Amount match what was quoted to the customer",
+    onlyWhen: `EXISTS (
+      SELECT 1 FROM dbo.CrmApplication a
+      WHERE a.Id = @aid AND (a.PaymentPlanId IS NOT NULL OR ISNULL(a.BookingAmount, 0) > 0 OR ISNULL(a.TokenValue, 0) > 0)
+    )
+    OR EXISTS (
+      SELECT 1 FROM dbo.CrmBooking b
+      WHERE b.ApplicationId = @aid AND b.IsActive = 1
+        AND (b.PaymentPlanId IS NOT NULL OR ISNULL(b.BookingAmount, 0) > 0
+          OR EXISTS (SELECT 1 FROM dbo.CrmPaymentMilestone m WHERE m.BookingId = b.Id))
+    )` },
   { key: "ParkingExtraCharges", label: "Parking (type, quantity, rate) and extra charges are correct",
-    onlyWhen: `EXISTS (SELECT 1 FROM dbo.CrmParkingAllotment WHERE ApplicationId = @aid AND IsActive = 1)
-            OR EXISTS (SELECT 1 FROM dbo.CrmExtraCharge WHERE ApplicationId = @aid AND IsActive = 1)` },
-  { key: "BankDepositMode", label: "Deposit bank, payment mode and instrument reference (cheque/txn) are correct" },
-  { key: "BrokerDetails", label: "Broker / Channel Partner and brokerage rate/split are correctly recorded (if applicable)" },
-  { key: "SourceAssignment", label: "Source and Assigned To are correctly set" },
-  { key: "Documents", label: "Required KYC / ID / Address / Income-proof documents are uploaded and legible" },
+    onlyWhen: `EXISTS (
+      SELECT 1 FROM dbo.CrmParkingAllotment pa
+      LEFT JOIN dbo.CrmBooking b ON b.Id = pa.BookingId
+      WHERE pa.IsActive = 1 AND (pa.ApplicationId = @aid OR (b.ApplicationId = @aid AND b.IsActive = 1))
+    )
+    OR EXISTS (
+      SELECT 1 FROM dbo.CrmExtraCharge ec
+      LEFT JOIN dbo.CrmBooking b ON b.Id = ec.BookingId
+      WHERE ec.IsActive = 1 AND (ec.ApplicationId = @aid OR (b.ApplicationId = @aid AND b.IsActive = 1))
+    )` },
+  { key: "BankDepositMode", label: "Deposit bank, payment mode and instrument reference (cheque/txn) are correct",
+    onlyWhen: `EXISTS (
+      SELECT 1 FROM dbo.CrmApplication a
+      WHERE a.Id = @aid
+        AND (NULLIF(LTRIM(RTRIM(ISNULL(a.PaymentMode, ''))), '') IS NOT NULL
+          OR a.DepositBankId IS NOT NULL
+          OR ISNULL(a.TokenValue, 0) > 0)
+    )
+    OR EXISTS (
+      SELECT 1 FROM dbo.CrmBooking b
+      WHERE b.ApplicationId = @aid AND b.IsActive = 1
+        AND (NULLIF(LTRIM(RTRIM(ISNULL(b.PaymentMode, ''))), '') IS NOT NULL
+          OR ISNULL(b.TokenValue, 0) > 0
+          OR EXISTS (SELECT 1 FROM dbo.CrmMoneyReceipt mr WHERE mr.BookingId = b.Id AND mr.Status <> N'Rejected')
+          OR EXISTS (SELECT 1 FROM dbo.CrmOnAccountPayment oa WHERE oa.BookingId = b.Id)
+          OR EXISTS (SELECT 1 FROM dbo.ReceivedPayment rp WHERE rp.CrmBookingId = b.Id))
+    )` },
+  { key: "BrokerDetails", label: "Broker / Channel Partner and brokerage rate/split are correctly recorded",
+    onlyWhen: `EXISTS (
+      SELECT 1 FROM dbo.CrmApplication a
+      WHERE a.Id = @aid
+        AND (a.BrokerId IS NOT NULL OR a.ChannelPartnerId IS NOT NULL OR ISNULL(a.BrokerageRatePercent, 0) > 0)
+    )` },
+  { key: "SourceAssignment", label: "Source and Assigned To are correctly set",
+    onlyWhen: `EXISTS (
+      SELECT 1 FROM dbo.CrmApplication a
+      WHERE a.Id = @aid
+        AND (NULLIF(LTRIM(RTRIM(ISNULL(a.Source, ''))), '') IS NOT NULL
+          OR a.PlatformId IS NOT NULL OR a.CampaignId IS NOT NULL OR a.AdId IS NOT NULL
+          OR a.AssignedTo IS NOT NULL)
+    )
+    OR EXISTS (
+      SELECT 1 FROM dbo.CrmBooking b
+      WHERE b.ApplicationId = @aid AND b.IsActive = 1 AND b.AssignedTo IS NOT NULL
+    )` },
+  { key: "Documents", label: "Required KYC / ID / Address / Income-proof documents are uploaded and legible",
+    onlyWhen: `EXISTS (
+      SELECT 1 FROM dbo.CrmBookingDocument d
+      LEFT JOIN dbo.CrmBooking b ON b.Id = d.BookingId
+      WHERE d.ApplicationId = @aid OR (b.ApplicationId = @aid AND b.IsActive = 1)
+    )
+    OR EXISTS (
+      SELECT 1 FROM dbo.CrmBookingAttachment att
+      JOIN dbo.CrmBooking b ON b.Id = att.BookingId
+      WHERE b.ApplicationId = @aid AND b.IsActive = 1
+    )` },
 ];
 
 // A plot (land) sale verifies the same facts in land terms: plots instead of

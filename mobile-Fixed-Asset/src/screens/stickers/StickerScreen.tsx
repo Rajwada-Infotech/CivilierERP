@@ -115,7 +115,7 @@ export default function StickerScreen() {
       await Print.printAsync({ html: stickerSheetHtml(selectedRows) });
     } catch (e) {
       const msg = (e as Error).message || "";
-      if (!/did not complete|cancel/i.test(msg)) toast.error(msg || "Could not open the print dialog");
+      if (!/did not complete|cancel/i.test(msg)) toast.error(msg || "Couldn't open the print dialog");
     } finally {
       setPrinting(false);
     }

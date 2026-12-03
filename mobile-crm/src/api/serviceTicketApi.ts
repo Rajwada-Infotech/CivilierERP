@@ -58,11 +58,11 @@ export const getHandedOverTickets = (params: { status?: string; search?: string 
   const qs = new URLSearchParams({ handedOverOnly: "true" });
   if (params.status) qs.set("status", params.status);
   if (params.search) qs.set("search", params.search);
-  return getJson<ServiceTicketRow[]>(`${BASE}?${qs.toString()}`, "Failed to load service requests");
+  return getJson<ServiceTicketRow[]>(`${BASE}?${qs.toString()}`, "Couldn't load the service requests.");
 };
 
 export const getTicketsForBooking = (bookingId: number | string): Promise<ServiceTicketRow[]> =>
-  getJson<ServiceTicketRow[]>(`${BASE}/booking/${bookingId}`, "Failed to load tickets");
+  getJson<ServiceTicketRow[]>(`${BASE}/booking/${bookingId}`, "Couldn't load the tickets.");
 
 export const createServiceTicket = async (data: {
   BookingId: number;
@@ -79,32 +79,32 @@ export const createServiceTicket = async (data: {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as { error?: string }).error || "Failed to create ticket");
+    throw new Error((err as { error?: string }).error || "Couldn't create the ticket.");
   }
 };
 
 export const markTicketInProgress = (id: number) =>
-  act(`${BASE}/${id}/mark-in-progress`, {}, "Failed to mark in progress");
+  act(`${BASE}/${id}/mark-in-progress`, {}, "Couldn't mark in progress.");
 
 export const resolveServiceTicket = (id: number, ResolutionNotes: string) =>
-  act(`${BASE}/${id}/resolve`, { ResolutionNotes }, "Failed to resolve ticket");
+  act(`${BASE}/${id}/resolve`, { ResolutionNotes }, "Couldn't resolve the ticket.");
 
 export const closeServiceTicket = (id: number) =>
-  act(`${BASE}/${id}/close`, {}, "Failed to close ticket");
+  act(`${BASE}/${id}/close`, {}, "Couldn't close the ticket.");
 /** Assign or reassign (crmServiceTickets.js PUT /:id — an Open ticket becomes Assigned). */
 export const assignServiceTicket = (id: number, AssignedTo: number) =>
-  act(`${BASE}/${id}`, { AssignedTo }, "Failed to assign ticket");
+  act(`${BASE}/${id}`, { AssignedTo }, "Couldn't assign the ticket.");
 
 export const reopenServiceTicket = (id: number, Reason: string) =>
-  act(`${BASE}/${id}/reopen`, { Reason }, "Failed to reopen ticket");
+  act(`${BASE}/${id}/reopen`, { Reason }, "Couldn't reopen the ticket.");
 
 /** One ticket, from the tickets list the web page reads (there is no single-ticket route). */
 export const getServiceTicket = async (id: number): Promise<ServiceTicketRow | null> =>
-  (await getJson<ServiceTicketRow[]>(BASE, "Failed to load the ticket")).find((t) => t.Id === id) ?? null;
+  (await getJson<ServiceTicketRow[]>(BASE, "Couldn't load the ticket.")).find((t) => t.Id === id) ?? null;
 
 /** Staff a ticket can be assigned to — the web's list (saLeads.js GET /users). */
 export const getAssignableStaff = (): Promise<{ Id: number; Name: string }[]> =>
-  getJson(`/api/sa/leads/users`, "Failed to load staff");
+  getJson(`/api/sa/leads/users`, "Couldn't load the staff.");
 
 /** The words a category reads as ("ServiceRequest" → "Service Request"), as the web shows it. */
 export const TICKET_CATEGORIES: TicketCategory[] = ["Warranty", "Complaint", "ServiceRequest", "SocietyIssue", "Legal", "Modification", "Other"];

@@ -13,7 +13,7 @@ import { SentBackNote, useSentBack, useSentBackStates, SENT_BACK_STATE } from "@
 import { CorrectionBanner, checklistStep, useCorrections } from "./applications/config";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
-import { Plus, ChevronRight, CheckCircle2, Clock, XCircle, Building2, IdCard, ExternalLink, ChevronLeft, Trash2, FileText, User, Phone, FileBadge, MapPin, IndianRupee, Users2, Briefcase, PlayCircle, Ban, Lock, Wallet, AlertTriangle, MoreHorizontal, RefreshCw, Download } from "lucide-react";
+import { Plus, ChevronRight, CheckCircle2, Clock, XCircle, Building2, IdCard, ExternalLink, ChevronLeft, Trash2, FileText, User, Phone, FileBadge, MapPin, IndianRupee, Users2, Briefcase, PlayCircle, Ban, Lock, Wallet, AlertTriangle, MoreHorizontal, RefreshCw, Download, Check } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -491,12 +491,13 @@ const CrmApplication: React.FC = () => {
   const projectHasPlots = plotsForProject.length > 0 || form.PreferredPlotIds.length > 0;
   const projectHasUnits = unitsForProject.length > 0 || form.PreferredUnitIds.length > 0;
   const saleKind: "plot" | "unit" =
-    form.PreferredPlotIds.length ? "plot"
+    unitChange ? "unit"
+    : form.PreferredPlotIds.length ? "plot"
     : form.PreferredUnitIds.length ? "unit"
     : saleKindChoice === "unit" && projectHasUnits ? "unit"
     : saleKindChoice === "plot" && projectHasPlots ? "plot"
     : projectHasPlots ? "plot" : "unit";
-  const canChooseSaleKind = projectHasPlots && projectHasUnits;
+  const canChooseSaleKind = !unitChange && projectHasPlots && projectHasUnits;
   const isPlottedProject = saleKind === "plot";
 
   const canEditUnitSelection = !bookingLockReason && (wizardAppStatus === null || wizardAppStatus === CrmStatus.DRAFT || wizardAppStatus === CrmStatus.PENDING || wizardAppStatus === CrmStatus.REJECTED);
@@ -782,7 +783,7 @@ const CrmApplication: React.FC = () => {
   // application for the plot's owner, the villa already chosen.
   const [villaOfferOpened, setVillaOfferOpened] = useState(false);
   useEffect(() => {
-    if (villaOfferOpened) return;
+    if (villaOfferOpened || !canCreateApplications) return;
     const unit = searchParams.get("newVilla");
     if (!unit) return;
     setVillaOfferOpened(true);
@@ -797,8 +798,12 @@ const CrmApplication: React.FC = () => {
       PreferredUnitIds: [unit],
     }));
     setDialogOpen(true);
+    setSearchParams((sp) => {
+      ["newVilla", "customer", "company", "project", "block"].forEach((k) => sp.delete(k));
+      return sp;
+    }, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, villaOfferOpened]);
+  }, [searchParams, villaOfferOpened, canCreateApplications]);
 
   const loadApplicationIntoWizard = async (id: number, wantStep?: number) => {
     setLoadingApplication(true);
@@ -806,7 +811,7 @@ const CrmApplication: React.FC = () => {
       const res = await fetchWithAuth(`${API}/${id}`);
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Could not load application");
+        throw new Error(data.error || "Couldn't load application");
       }
       const body = await res.json();
       const app = body.application;
@@ -914,12 +919,12 @@ const CrmApplication: React.FC = () => {
   // detail/parking capture can't happen against a record that doesn't
   // exist yet) — every step after this edits/attaches to that same id.
   const handleCreateAndNext = async () => {
-    if (!form.CustomerId) { toast.error("Select a customer"); return; }
-    if (!form.CompanyId || !form.ProjectId) { toast.error("Select a company and project"); return; }
-    if (!form.PreferredUnitIds?.length && !form.PreferredPlotIds?.length) { toast.error("Select a unit or plot"); return; }
-    if (form.RatePerSqFt === "" || Number(form.RatePerSqFt) <= 0) { toast.error("Enter a valid Rate (₹/sqft)"); return; }
+    if (!form.CustomerId) { toast.warning("Select a customer"); return; }
+    if (!form.CompanyId || !form.ProjectId) { toast.warning("Select a company and project"); return; }
+    if (!form.PreferredUnitIds?.length && !form.PreferredPlotIds?.length) { toast.warning("Select a unit or plot"); return; }
+    if (form.RatePerSqFt === "" || Number(form.RatePerSqFt) <= 0) { toast.warning("Enter a valid Rate (₹/sqft)"); return; }
     // Plot sales have no payment plan: Booking Amount, then the balance.
-    if (!form.PreferredPlotIds?.length && !form.PaymentPlanId) { toast.error("Select a Payment Plan for this unit"); return; }
+    if (!form.PreferredPlotIds?.length && !form.PaymentPlanId) { toast.warning("Select a Payment Plan for this unit"); return; }
     setSaving(true);
     try {
       // Shared Company/Project/Unit/Payment Plan + intake fields step 1 owns.
@@ -958,7 +963,7 @@ const CrmApplication: React.FC = () => {
           body: JSON.stringify(step1Fields),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Could not save changes");
+        if (!res.ok) throw new Error(data.error || "Couldn't save changes");
         setUnitLocked(true);
         toast.success("Property selection updated");
         window.dispatchEvent(new CustomEvent("approval-action"));
@@ -977,7 +982,7 @@ const CrmApplication: React.FC = () => {
         body: JSON.stringify({ CustomerId: parseInt(form.CustomerId), ...step1Fields }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not create application");
+      if (!res.ok) throw new Error(data.error || "Couldn't create application");
       setApplicationId(data.id);
       setApplicationNo(data.ApplicationNo);
       setHasBooking(false);
@@ -1151,7 +1156,7 @@ const CrmApplication: React.FC = () => {
         body: JSON.stringify({ Remarks: cancelRemarks.trim() || null }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not cancel application");
+      if (!res.ok) throw new Error(data.error || "Couldn't cancel application");
       toast.success("Application cancelled — any unit/parking hold has been released");
       const cancelledId = cancellingApp.Id;
       setCancellingApp(null);
@@ -1175,7 +1180,7 @@ const CrmApplication: React.FC = () => {
       try {
         const res = await fetchWithAuth(`${API}/${a.Id}`, { method: "DELETE" });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "Could not delete application");
+        if (!res.ok) throw new Error(data.error || "Couldn't delete application");
         toast.success(data.message || "Application deleted");
         qc.invalidateQueries({ queryKey: ["crm-apps"] });
         qc.invalidateQueries({ queryKey: ["unit-master"] });
@@ -1194,7 +1199,7 @@ const CrmApplication: React.FC = () => {
         method: "POST",
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not create booking");
+      if (!res.ok) throw new Error(data.error || "Couldn't create booking");
       toast.success(`Booking ${data.booking?.BookingNo || "created"} — payment milestones auto-generated`);
       qc.invalidateQueries({ queryKey: ["crm-apps"] });
       qc.invalidateQueries({ queryKey: ["unit-master"] });
@@ -1698,7 +1703,7 @@ const CrmApplication: React.FC = () => {
             </div>
           </div>
           <CrmGrid cols={COLS} prefs={prefs} onPrefs={setPrefs} rows={apps} rowKey={(a: any) => a.Id} noRowNumbers mobileCardRenderer={renderMobileApplicationCard}
-            loading={isLoading} fetching={isFetching} error={isError ? translateError((error as Error)?.message || "Could not load applications.") : null} onRetry={() => refetchApplications()}
+            loading={isLoading} fetching={isFetching} error={isError ? translateError((error as Error)?.message || "Couldn't load applications.") : null} onRetry={() => refetchApplications()}
             sort={sort} onSort={(k) => { setSort((s) => (s.key === k ? { key: k, dir: s.dir === "asc" ? "desc" : "asc" } : { key: k, dir: "asc" })); setPage(1); }}
             onRowClick={(a: any) => openApplication(a.Id)} activeKey={viewingAppId}
             empty={emptyQueueMessage}
@@ -2466,21 +2471,12 @@ const CrmApplication: React.FC = () => {
           actions that actually change something (Resume, Approve/Reject,
           View Booking) stay on the row itself, not here. ── */}
       <Dialog open={viewingAppId != null} onOpenChange={(o) => { if (!o) closeApplication(); }}>
-        <DialogContent className="w-[96vw] max-w-6xl max-h-[92vh] overflow-y-auto rounded-xl p-0 gap-0">
-          <DialogHeader className="sticky top-0 z-10 bg-background px-6 pt-5 pb-4 border-b border-border">
-            <DialogTitle className="font-heading flex flex-wrap items-center gap-2 text-lg pr-8">
-              {viewingAppDetail ? (
-                <>
-                  <span className="font-heading tabular-nums text-primary">{viewingAppDetail.application.ApplicationNo}</span>
-                  <span>— <ApplicantNames name={viewingAppDetail.application.ApplicantName} bookingId={viewingAppDetail.application.BookingId} applicationId={viewingAppDetail.application.ApplicationId} /></span>
-                  {(() => { const s = viewingAppDetail.bookings?.length > 0 ? "Submitted" : viewingAppDetail.application.Status; return <SheetMark text={s} tone={appTone(s)} />; })()}
-                </>
-              ) : "Application Details"}
-            </DialogTitle>
+        <DialogContent className="w-[96vw] max-w-[1440px] h-[92vh] overflow-y-auto thin-scroll rounded-xl p-4 sm:p-6 gap-4 flex flex-col">
+          <DialogHeader className="sr-only">
+            <DialogTitle>{viewingAppDetail ? `Application ${viewingAppDetail.application.ApplicationNo}` : "Application Details"}</DialogTitle>
           </DialogHeader>
-          <div className="px-6 py-5">
           {!viewingAppDetail ? (
-            <div className="py-8 text-center text-sm text-muted-foreground">Loading…</div>
+            <div className="py-16 text-center text-sm text-muted-foreground">Loading…</div>
           ) : (() => {
             const a = viewingAppDetail.application;
             const booking = (viewingAppDetail.bookings || [])[0];
@@ -2496,301 +2492,227 @@ const CrmApplication: React.FC = () => {
             const extraChargeRows = viewingAppExtraCharges as any[];
             const extraChargesTotal = vq?.extraChargesTotal ?? 0;
             const grandTotal = vq?.grandTotal ?? 0;
+            const money = (n: number) => `₹${Number(n).toLocaleString("en-IN")}`;
+            const status = viewingAppDetail.bookings?.length > 0 ? "Submitted" : a.Status;
+            const project = a.ProjectMasterName || a.InterestedProject;
+            const unit = isPlotSale ? a.PlotNames : (a.PreferredUnitName || a.InterestedUnit);
+            const token = a.TokenValue != null
+              ? a.TokenType === "Percentage" ? `${a.TokenValue}% = ${money(Number(a.BookingAmount || 0))}` : `${money(Number(a.TokenValue))} (Fixed)`
+              : null;
 
-            // reusable mini row helper
-            const Row = ({ label, value, full }: { label: string; value: React.ReactNode; full?: boolean }) => (
-              <div className={full ? "col-span-2" : ""}>
-                <p className="text-[0.625rem] text-muted-foreground uppercase tracking-wide mb-0.5">{label}</p>
-                <p className="text-xs font-medium text-foreground leading-snug">{value || <span className="text-muted-foreground/60 font-normal">—</span>}</p>
-              </div>
+            // A property sheet: label left, value right, one hairline per row.
+            const Sheet = ({ rows }: { rows: [string, React.ReactNode][] }) => (
+              <dl className="divide-y divide-border/70">
+                {rows.map(([label, value]) => (
+                  <div key={label} className="flex items-baseline justify-between gap-4 px-4 sm:px-5 py-2.5">
+                    <dt className="text-xs text-muted-foreground shrink-0">{label}</dt>
+                    <dd className={cn("text-sm text-right min-w-0 break-words", value ? "font-medium text-foreground" : "text-muted-foreground")}>{value || "—"}</dd>
+                  </div>
+                ))}
+              </dl>
             );
+            const Card = ({ icon: Icon, title, right, children }: { icon: React.ElementType; title: string; right?: React.ReactNode; children: React.ReactNode }) => (
+              <section className="rounded-xl border border-border bg-card shadow-[0_1px_2px_hsl(var(--foreground)/0.06)] overflow-hidden">
+                <div className="flex items-center gap-2 px-4 sm:px-5 py-3 border-b border-border">
+                  <Icon size={15} className="text-foreground shrink-0" />
+                  <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+                  {right && <div className="ml-auto flex items-center gap-2 min-w-0">{right}</div>}
+                </div>
+                {children}
+              </section>
+            );
+            const figures: { label: string; value: React.ReactNode; note?: string }[] = [
+              { label: "Total Value", value: grandTotal > 0 ? money(grandTotal) : "—", note: vq ? (vq.totalGstAmount > 0 ? `incl. ${inr(vq.totalGstAmount)} GST` : "No GST") : undefined },
+              { label: "Rate", value: unitRate ? <>{money(unitRate)}<span className="text-sm font-normal text-muted-foreground">/sqft</span></> : "—" },
+              { label: isPlotSale ? "Land Area" : "Area", value: unitArea ? <>{unitArea.toLocaleString("en-IN")} <span className="text-sm font-normal text-muted-foreground">sqft</span></> : "—" },
+              { label: "Token", value: token || "—", note: a.PaymentMode || undefined },
+              ...(booking ? [{ label: "Booking", value: booking.BookingNo, note: booking.Status }] : []),
+            ];
 
             return (
-              <div className="space-y-4 text-sm">
-
-                {/* ── At a glance ── */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 border border-border divide-x divide-border bg-muted/20">
-                  {[
-                    { label: isPlotSale ? "Plots" : "Unit", value: isPlotSale ? a.PlotNames : (a.PreferredUnitName || a.InterestedUnit) },
-                    { label: "Project", value: a.ProjectMasterName || a.InterestedProject },
-                    { label: "Payment Plan", value: isPlotSale ? "Booking, then balance" : a.PaymentPlanName },
-                    { label: "Total Value", value: grandTotal > 0 ? `₹${grandTotal.toLocaleString("en-IN")}` : null },
-                  ].map((k) => (
-                    <div key={k.label} className="px-4 py-3 min-w-0">
-                      <p className="text-[0.625rem] text-muted-foreground uppercase tracking-wide mb-1">{k.label}</p>
-                      <p className="text-sm font-semibold truncate tabular-nums">{k.value || <span className="text-muted-foreground/60 font-normal">—</span>}</p>
+              <div className="min-w-0 flex-1 flex flex-col gap-4">
+                {/* ── The record: who, what, and the figures that matter ── */}
+                <section className="rounded-xl border border-border bg-card shadow-[0_1px_2px_hsl(var(--foreground)/0.06)] overflow-hidden" aria-label={`Application ${a.ApplicationNo}`}>
+                  <div className="flex flex-wrap items-start justify-between gap-3 px-4 sm:px-5 pt-4 pb-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[0.6875rem] font-medium uppercase tracking-[0.08em] text-muted-foreground">Application · <span className="tabular-nums">{a.ApplicationNo}</span></div>
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground capitalize"><ApplicantNames name={asName(a.ApplicantName)} bookingId={a.BookingId} applicationId={a.ApplicationId} /></h2>
+                        <GridStatusPill status={status} />
+                        {!!a.UnitUnavailableForBooking && (
+                          <span className="inline-flex items-center gap-1 h-5 px-2 rounded-full border border-destructive/30 bg-destructive/10 text-[0.6875rem] font-semibold text-destructive"><XCircle size={11} /> Unit unavailable</span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-[0.8125rem] text-muted-foreground">{[project, unit].filter(Boolean).join(" · ") || "Property not selected"}</div>
                     </div>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 items-start">
-                <div className="lg:col-span-3 space-y-4 min-w-0">
-
-                {/* ── 1. Applicant ── */}
-                <section className=" border border-border overflow-hidden">
-                  <div className="flex items-center gap-2 px-4 py-2.5 bg-muted/40 border-b border-border">
-                    <User size={13} className="text-foreground shrink-0" />
-                    <span className="text-xs font-semibold uppercase tracking-wide">Applicant</span>
-                    <span className="ml-auto font-heading tabular-nums text-[0.6875rem] text-muted-foreground">{a.CustomerNo || ""}</span>
-                  </div>
-                  <div className="px-4 py-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
-                    <Row label="Name" value={a.ApplicantName} />
-                    <Row label="PAN (Permanent Account Number)" value={a.PanNo} />
-                    <Row label="Mobile" value={<>{a.Mobile}{a.AltMobile ? <span className="text-muted-foreground"> / {a.AltMobile}</span> : null}</>} />
-                    <Row label="Email" value={a.Email} />
-                    <Row label="Address" full value={[a.CustomerAddress, a.CustomerCity, a.CustomerState, a.CustomerPincode].filter(Boolean).join(", ") || null} />
-                  </div>
-                  {(viewingAppCoApplicants as any[]).length > 0 && (
-                    <div className="px-4 pb-3 pt-0 flex flex-wrap gap-2">
-                      {(viewingAppCoApplicants as any[]).map((co: any) => (
-                        <div key={co.Id} className="flex items-center gap-1.5 text-[0.6875rem] bg-muted/60 px-2.5 py-1">
-                          <Users2 size={11} className="text-muted-foreground shrink-0" />
-                          <span className="font-medium">{co.Name}</span>
-                          {co.Relation && <span className="text-muted-foreground">· {co.Relation}</span>}
-                          {co.Mobile && <span className="text-muted-foreground">· {co.Mobile}</span>}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-                {/* ── 2. Property ── */}
-                <section className=" border border-border overflow-hidden">
-                  <div className="flex items-center gap-2 px-4 py-2.5 bg-muted/40 border-b border-border">
-                    <Building2 size={13} className="text-foreground shrink-0" />
-                    <span className="text-xs font-semibold uppercase tracking-wide">Property</span>
-                    {!!a.UnitUnavailableForBooking && (
-                      <span className="ml-auto flex items-center gap-1 text-[0.6875rem] text-destructive"><XCircle size={11} /> Unit unavailable</span>
-                    )}
-                  </div>
-                  <div className="px-4 py-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
-                    <Row label="Company" value={a.CompanyName} />
-                    <Row label="Project" value={a.ProjectMasterName || a.InterestedProject} />
-                    {isPlotSale ? (
-                      <>
-                        <Row label="Plots" value={a.PlotNames} />
-                        <Row label="Area" value={unitArea ? `${unitArea.toLocaleString("en-IN")} sqft (land)` : null} />
-                        <Row label="Rate" value={unitRate ? `₹${unitRate.toLocaleString("en-IN")}/sqft` : null} />
-                        <Row label="Payment" value="Booking Amount, then the balance" />
-                      </>
-                    ) : (
-                      <>
-                        <Row label="Unit" value={a.PreferredUnitName || a.InterestedUnit} />
-                        <Row label="Type / Area" value={
-                          [a.PropertyType || a.BhkPreference || a.UnitTypeFromMaster, a.UnitAreaSqFt ? `${a.UnitAreaSqFt} sqft` : null].filter(Boolean).join(" · ") || null
-                        } />
-                        <Row label="Rate" value={unitRate ? `₹${unitRate.toLocaleString("en-IN")}/sqft` : null} />
-                        <Row label="Payment Plan" value={a.PaymentPlanName} />
-                      </>
-                    )}
-                  </div>
-                  {/* Parking */}
-                  {parkingRows.length > 0 && (
-                    <div className="px-4 pb-3 flex flex-wrap gap-2">
-                      {parkingRows.map((p: any) => (
-                        <span key={p.Id} className="text-[0.6875rem] bg-muted/60 px-2.5 py-1 font-medium">
-                          {p.CurrentParkingType}{p.SlotNo ? ` — Slot ${p.SlotNo}` : p.Quantity > 1 ? ` ×${p.Quantity}` : ""}
-                          {" · "}₹{((Number(p.RateSnapshot) || 0) * (Number(p.Quantity) || 1)).toLocaleString("en-IN")}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-                {/* ── 4. Payment + Source in a 2-col row ── */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <section className=" border border-border overflow-hidden">
-                    <div className="flex items-center gap-2 px-3 py-2 bg-muted/40 border-b border-border">
-                      <Wallet size={12} className="text-foreground shrink-0" />
-                      <span className="text-[0.6875rem] font-semibold uppercase tracking-wide">Token Payment</span>
-                    </div>
-                    <div className="px-3 py-2.5 space-y-2">
-                      <Row label="Token" value={
-                        a.TokenValue != null
-                          ? a.TokenType === "Percentage"
-                            ? `${a.TokenValue}% = ₹${Number(a.BookingAmount || 0).toLocaleString("en-IN")}`
-                            : `₹${Number(a.TokenValue).toLocaleString("en-IN")} (Fixed)`
-                          : null
-                      } />
-                      <Row label="Mode" value={a.PaymentMode} />
-                      <Row label="Date" value={a.DateOfApply ? String(a.DateOfApply).slice(0, 10) : null} />
-                    </div>
-                  </section>
-
-                  <section className=" border border-border overflow-hidden">
-                    <div className="flex items-center gap-2 px-3 py-2 bg-muted/40 border-b border-border">
-                      <Briefcase size={12} className="text-foreground shrink-0" />
-                      <span className="text-[0.6875rem] font-semibold uppercase tracking-wide">Source</span>
-                    </div>
-                    <div className="px-3 py-2.5 space-y-2">
-                      <Row label="Source" value={a.Source} />
-                      <Row label="Assigned To" value={a.AssigneeName} />
-                      {(a.PlatformName || a.CampaignName || a.ChannelPartnerName) && (
-                        <Row label="Channel" value={[a.PlatformName, a.CampaignName, a.AdName].filter(Boolean).join(" › ") || a.ChannelPartnerName} />
-                      )}
-                    </div>
-                  </section>
-                </div>
-
-                {/* ── 5. Broker (only if present) ── */}
-                {a.BrokerName && (
-                  <section className=" border border-border overflow-hidden">
-                    <div className="flex items-center gap-2 px-4 py-2.5 bg-muted/40 border-b border-border">
-                      <Users2 size={13} className="text-foreground shrink-0" />
-                      <span className="text-xs font-semibold uppercase tracking-wide">Broker</span>
-                    </div>
-                    <div className="px-4 py-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
-                      <Row label="Broker" value={a.BrokerName} />
-                      <Row label="Rate" value={a.BrokerageRatePercent != null ? `${a.BrokerageRatePercent}%` : null} />
-                      {a.BrokeragePaymentPlan && a.BrokeragePaymentPlan !== "OneTime" && (
-                        <Row label="Payout" value={a.BrokeragePaymentPlan === "TwoPart" ? "Two-part" : "Agreement-only"} />
-                      )}
-                    </div>
-                  </section>
-                )}
-
-                {/* ── 6. Linked Booking ── */}
-                {booking && (
-                  <section className=" border border-border overflow-hidden">
-                    <div className="flex items-center gap-2 px-4 py-2.5 bg-muted/40 border-b border-border">
-                      <FileText size={13} className="text-foreground shrink-0" />
-                      <span className="text-xs font-semibold uppercase tracking-wide">Linked Booking</span>
-                      <button onClick={() => { closeApplication(); navigate(`/crm/bookings?applicationId=${a.Id}`); }}
-                        className="ml-auto text-[0.6875rem] text-primary hover:underline flex items-center gap-0.5">
-                        Open <ChevronRight size={11} />
+                    {booking && (
+                      <button onClick={() => { closeApplication(); navigate(`/crm/bookings?applicationId=${a.Id}`); }} className={cn(GRID_KEY_BRAND, "h-9 px-3")}>
+                        <ExternalLink size={13} /> Open booking
                       </button>
-                    </div>
-                    <div className="px-4 py-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
-                      <Row label="Booking No" value={<span className="font-heading tabular-nums">{booking.BookingNo}</span>} />
-                      <Row label="Status" value={booking.Status} />
-                      <Row label="Unit" value={[booking.ProjectName, booking.UnitNo].filter(Boolean).join(" · ")} />
-                      <Row label="Value" value={booking.TotalValue ? `₹${Number(booking.TotalValue).toLocaleString("en-IN")}` : null} />
-                    </div>
-                  </section>
-                )}
-
-                {/* ── 6b. Invoices (linked booking) ── */}
-                {booking && (
-                  <section className=" border border-border overflow-hidden">
-                    <div className="flex items-center gap-2 px-4 py-2.5 bg-muted/40 border-b border-border">
-                      <FileText size={13} className="text-foreground shrink-0" />
-                      <span className="text-xs font-semibold uppercase tracking-wide">Invoices</span>
-                      <a href={`/crm/invoices?bookingId=${booking.Id}`}
-                        className="ml-auto text-[0.6875rem] text-primary hover:underline flex items-center gap-0.5">
-                        Invoices page <ChevronRight size={11} />
-                      </a>
-                    </div>
-                    <div className="px-4 py-3">
-                      <CrmInvoiceList invoices={viewingAppInvoices as any[]} emptyText="No invoices yet for this booking." />
-                    </div>
-                  </section>
-                )}
-
-                {/* ── 7. Notes ── */}
-                {a.Notes && (
-                  <section className=" border border-border overflow-hidden">
-                    <div className="px-4 py-2.5 bg-muted/40 border-b border-border">
-                      <span className="text-[0.6875rem] font-semibold uppercase tracking-wide">Notes</span>
-                    </div>
-                    <p className="px-4 py-3 text-xs text-muted-foreground whitespace-pre-wrap">{a.Notes}</p>
-                  </section>
-                )}
-
-                </div>
-
-                {/* Right column: money and history */}
-                <div className="lg:col-span-2 space-y-4 min-w-0 lg:sticky lg:top-0">
-                {/* ── 3. Financials (compact) ── */}
-                <section className=" border border-border overflow-hidden">
-                  <div className="flex items-center gap-2 px-4 py-2.5 bg-muted/40 border-b border-border">
-                    <IndianRupee size={13} className="text-foreground shrink-0" />
-                    <span className="text-xs font-semibold uppercase tracking-wide">Financials</span>
-                    {grandTotal > 0 && (
-                      <span className="ml-auto text-sm font-bold text-foreground tabular-nums">₹{grandTotal.toLocaleString("en-IN")}</span>
                     )}
                   </div>
-                  <div className="px-4 py-3 space-y-1.5 tabular-nums">
-                    {unitTotal > 0 && (
-                      <div className="flex justify-between text-xs">
-                        <span className="text-muted-foreground">{isPlotSale ? `Land (${unitArea.toLocaleString("en-IN")} sqft, no GST)` : `Unit (${unitArea} sqft)`}</span>
-                        <span className="font-medium">₹{unitTotal.toLocaleString("en-IN")}</span>
+                  <dl className="grid grid-cols-2 sm:grid-cols-none sm:grid-flow-col sm:auto-cols-fr border-t border-border">
+                    {figures.map((c, i) => (
+                      <div key={c.label} className={cn("min-w-0 px-4 sm:px-5 py-3", i > 0 && "sm:border-l border-border", i > 1 && "border-t sm:border-t-0", i % 2 === 1 && "border-l", figures.length % 2 === 1 && i === figures.length - 1 && "col-span-2 sm:col-span-1")}>
+                        <dt className="text-xs text-muted-foreground whitespace-nowrap">{c.label}</dt>
+                        <dd className="mt-1 text-base sm:text-lg font-semibold tabular-nums tracking-tight text-foreground truncate">{c.value}</dd>
+                        {c.note && <dd className="mt-0.5 text-[0.6875rem] text-muted-foreground truncate">{c.note}</dd>}
                       </div>
+                    ))}
+                  </dl>
+                </section>
+
+                <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-4 items-start">
+                  {/* Left: the people and the property */}
+                  <div className="space-y-4 min-w-0">
+                    <Card icon={User} title="Applicant" right={a.CustomerNo && <span className="text-xs tabular-nums text-muted-foreground">{a.CustomerNo}</span>}>
+                      <Sheet rows={[
+                        ["Name", a.ApplicantName],
+                        ["Mobile", a.Mobile ? <>{a.Mobile}{a.AltMobile ? <span className="text-muted-foreground"> / {a.AltMobile}</span> : null}</> : null],
+                        ["Email", a.Email],
+                        ["PAN (Permanent Account Number)", a.PanNo],
+                        ["Address", [a.CustomerAddress, a.CustomerCity, a.CustomerState, a.CustomerPincode].filter(Boolean).join(", ") || null],
+                      ]} />
+                      {(viewingAppCoApplicants as any[]).length > 0 && (
+                        <div className="px-4 sm:px-5 py-3 border-t border-border flex flex-wrap gap-2">
+                          {(viewingAppCoApplicants as any[]).map((co: any) => (
+                            <span key={co.Id} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs">
+                              <Users2 size={11} className="text-muted-foreground shrink-0" />
+                              <span className="font-medium">{co.Name}</span>
+                              {co.Relation && <span className="text-muted-foreground">· {co.Relation}</span>}
+                              {co.Mobile && <span className="text-muted-foreground tabular-nums">· {co.Mobile}</span>}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </Card>
+
+                    <Card icon={Building2} title="Property">
+                      <Sheet rows={isPlotSale ? [
+                        ["Company", a.CompanyName], ["Project", project], ["Plots", a.PlotNames], ["Payment", "Booking Amount, then the balance"],
+                      ] : [
+                        ["Company", a.CompanyName], ["Project", project], ["Unit", unit],
+                        ["Type", a.PropertyType || a.BhkPreference || a.UnitTypeFromMaster], ["Payment Plan", a.PaymentPlanName],
+                      ]} />
+                      {parkingRows.length > 0 && (
+                        <div className="px-4 sm:px-5 py-3 border-t border-border flex flex-wrap gap-2">
+                          {parkingRows.map((p: any) => (
+                            <span key={p.Id} className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs font-medium tabular-nums">
+                              {p.CurrentParkingType}{p.SlotNo ? ` — Slot ${p.SlotNo}` : p.Quantity > 1 ? ` ×${p.Quantity}` : ""}
+                              <span className="ml-1.5 text-muted-foreground font-normal">{money((Number(p.RateSnapshot) || 0) * (Number(p.Quantity) || 1))}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </Card>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <Card icon={Wallet} title="Token Payment">
+                        <Sheet rows={[["Token", token], ["Mode", a.PaymentMode], ["Date", a.DateOfApply ? String(a.DateOfApply).slice(0, 10) : null]]} />
+                      </Card>
+                      <Card icon={Briefcase} title="Source">
+                        <Sheet rows={[
+                          ["Source", a.Source], ["Assigned To", a.AssigneeName],
+                          ...((a.PlatformName || a.CampaignName || a.ChannelPartnerName) ? [["Channel", [a.PlatformName, a.CampaignName, a.AdName].filter(Boolean).join(" › ") || a.ChannelPartnerName] as [string, React.ReactNode]] : []),
+                        ]} />
+                      </Card>
+                    </div>
+
+                    {a.BrokerName && (
+                      <Card icon={Users2} title="Broker">
+                        <Sheet rows={[
+                          ["Broker", a.BrokerName], ["Rate", a.BrokerageRatePercent != null ? `${a.BrokerageRatePercent}%` : null],
+                          ...(a.BrokeragePaymentPlan && a.BrokeragePaymentPlan !== "OneTime" ? [["Payout", a.BrokeragePaymentPlan === "TwoPart" ? "Two-part" : "Agreement-only"] as [string, React.ReactNode]] : []),
+                        ]} />
+                      </Card>
                     )}
-                    {parkingBase > 0 && (
-                      <div className="flex justify-between text-xs">
-                        <span className="text-muted-foreground">Parking</span>
-                        <span className="font-medium">₹{parkingBase.toLocaleString("en-IN")}</span>
+
+                    {booking && (
+                      <Card icon={FileText} title="Invoices" right={<a href={`/crm/invoices?bookingId=${booking.Id}`} className="text-xs font-medium text-primary hover:underline flex items-center gap-0.5">Invoices page <ChevronRight size={11} /></a>}>
+                        <div className="px-4 sm:px-5 py-3">
+                          <CrmInvoiceList invoices={viewingAppInvoices as any[]} emptyText="No invoices yet for this booking." />
+                        </div>
+                      </Card>
+                    )}
+
+                    {a.Notes && (
+                      <Card icon={FileText} title="Notes">
+                        <p className="px-4 sm:px-5 py-3 text-sm text-muted-foreground whitespace-pre-wrap">{a.Notes}</p>
+                      </Card>
+                    )}
+                  </div>
+
+                  {/* Right: the money and the history */}
+                  <div className="space-y-4 min-w-0">
+                    <section className="rounded-xl border border-border bg-card shadow-[0_1px_2px_hsl(var(--foreground)/0.06)] overflow-hidden flex flex-col">
+                      <div className="flex items-center gap-2 px-4 sm:px-5 py-3 border-b border-border">
+                        <IndianRupee size={15} className="text-foreground shrink-0" />
+                        <h3 className="text-sm font-semibold text-foreground">Price Breakdown</h3>
                       </div>
-                    )}
-                    {extraChargesTotal > 0 && (
-                      <div className="flex justify-between text-xs">
-                        <span className="text-muted-foreground">Extra Charges</span>
-                        <span className="font-medium">₹{extraChargesTotal.toLocaleString("en-IN")}</span>
-                      </div>
-                    )}
-                    {vq && vq.totalGstAmount > 0 && (
-                      <div className="flex justify-between text-xs text-muted-foreground">
-                        <span>GST</span>
-                        <span>{inr(vq.totalGstAmount)}</span>
-                      </div>
-                    )}
-                    {grandTotal > 0 && (
-                      <div className="flex justify-between text-sm font-semibold border-t border-border pt-2 mt-1">
-                        <span>Total</span>
-                        <span>₹{grandTotal.toLocaleString("en-IN")}</span>
-                      </div>
-                    )}
-                    {vq && <p className="text-[0.625rem] text-muted-foreground">{gstReason(vq)}</p>}
-                    {/* Payment schedule at this price — the server's split. */}
-                    <QuoteSchedule quote={vq} title={`Payment Schedule${plan?.PlanName || a.PaymentPlanName ? ` · ${plan?.PlanName || a.PaymentPlanName}` : ""}`}
-                      className="pt-3 mt-1 border-t border-border space-y-1 text-xs [&>p:first-child]:text-[0.625rem] [&>p:first-child]:uppercase [&>p:first-child]:tracking-wide [&>p:first-child]:text-muted-foreground [&>p:first-child]:font-normal" />
-                    {/* Extra work detail */}
-                    {extraChargeRows.length > 0 && (
-                      <div className="pt-2 border-t border-border space-y-1">
-                        <p className="text-[0.625rem] text-muted-foreground uppercase tracking-wide">Extra Charges</p>
-                        {extraChargeRows.map((c: any) => (
-                          <div key={c.Id} className="flex justify-between text-[0.6875rem]">
-                            <span className="text-muted-foreground truncate pr-2">{c.Description}</span>
-                            <span className="font-medium shrink-0">₹{Number(c.TotalAmount).toLocaleString("en-IN")}</span>
+                      {vq && (
+                        <p className="px-4 sm:px-5 py-2 text-xs text-muted-foreground bg-muted/40 border-b border-border flex items-start gap-1.5">
+                          <Check size={12} className="shrink-0 mt-0.5 text-emerald-600" /> {gstReason(vq)}
+                        </p>
+                      )}
+                      <dl className="divide-y divide-border/70 text-[0.8125rem] tabular-nums">
+                        {([
+                          [isPlotSale ? `Land · ${unitArea.toLocaleString("en-IN")} sqft` : `Unit · ${unitArea.toLocaleString("en-IN")} sqft`, unitTotal],
+                          ["Parking", parkingBase], ["Extra Charges", extraChargesTotal],
+                          ["GST", vq?.totalGstAmount ?? 0],
+                        ] as [string, number][]).filter(([, v], i) => i === 0 || v > 0).map(([label, v]) => (
+                          <div key={label} className="flex justify-between gap-4 px-4 sm:px-5 py-2">
+                            <dt className="text-muted-foreground">{label}</dt>
+                            <dd className="font-medium text-foreground">{money(v)}</dd>
                           </div>
                         ))}
+                      </dl>
+                      {extraChargeRows.length > 0 && (
+                        <div className="px-4 sm:px-5 py-2 border-t border-border space-y-1">
+                          {extraChargeRows.map((c: any) => (
+                            <div key={c.Id} className="flex justify-between gap-3 text-xs tabular-nums">
+                              <span className="text-muted-foreground truncate">{c.Description}</span>
+                              <span className="shrink-0">{money(Number(c.TotalAmount))}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="px-4 sm:px-5 py-3 bg-muted/60 border-t border-border flex items-baseline justify-between">
+                        <span className="text-sm font-semibold text-foreground">Total</span>
+                        <span className="text-lg font-semibold tabular-nums tracking-tight text-foreground">{grandTotal > 0 ? money(grandTotal) : "—"}</span>
                       </div>
+                    </section>
+
+                    {vq && (
+                      <section className="rounded-xl border border-border bg-card shadow-[0_1px_2px_hsl(var(--foreground)/0.06)] overflow-hidden">
+                        {/* Payment schedule at this price — the server's split. */}
+                        <QuoteSchedule quote={vq} title={`Payment Schedule${plan?.PlanName || a.PaymentPlanName ? ` · ${plan?.PlanName || a.PaymentPlanName}` : ""}`}
+                          className="text-[0.8125rem] tabular-nums divide-y divide-border/70 [&>*]:px-4 sm:[&>*]:px-5 [&>*]:py-2 [&>p:first-child]:py-3 [&>p:first-child]:text-sm [&>p:first-child]:font-semibold [&>p:first-child]:text-foreground [&>p:first-child]:bg-transparent [&>p:first-child]:border-b [&>p:first-child]:border-border" />
+                      </section>
+                    )}
+
+                    {(viewingAppDetail.statusLog || []).length > 0 && (
+                      <Card icon={Clock} title="Timeline">
+                        <ol className="px-4 sm:px-5 py-3 space-y-3">
+                          {viewingAppDetail.statusLog.map((s: any) => (
+                            <li key={s.Id} className="flex items-start gap-3">
+                              <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
+                              <div className="flex-1 min-w-0 text-sm">
+                                <span className="font-medium text-foreground">{s.FromStatus ? `${s.FromStatus} → ${s.ToStatus}` : s.ToStatus}</span>
+                                {s.ActorName && <span className="text-muted-foreground"> · {s.ActorName}</span>}
+                              </div>
+                              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{s.CreatedAt ? fmtIstIso(s.CreatedAt) : ""}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </Card>
                     )}
                   </div>
-                </section>
-
-                {/* ── 8. Status timeline ── */}
-                {(viewingAppDetail.statusLog || []).length > 0 && (
-                  <section className=" border border-border overflow-hidden">
-                    <div className="flex items-center gap-2 px-4 py-2.5 bg-muted/40 border-b border-border">
-                      <Clock size={13} className="text-foreground shrink-0" />
-                      <span className="text-xs font-semibold uppercase tracking-wide">Timeline</span>
-                    </div>
-                    <div className="px-4 py-3 space-y-2">
-                      {viewingAppDetail.statusLog.map((s: any, idx: number) => (
-                        <div key={s.Id} className="flex items-start gap-2.5">
-                          <div className="mt-1 shrink-0 w-1.5 h-1.5 bg-primary/60" />
-                          <div className="flex-1 min-w-0">
-                            <span className="text-xs font-medium">{s.FromStatus ? `${s.FromStatus} → ${s.ToStatus}` : s.ToStatus}</span>
-                            {s.ActorName && <span className="text-[0.6875rem] text-muted-foreground"> · {s.ActorName}</span>}
-                          </div>
-                          <span className="shrink-0 text-[0.6875rem] text-muted-foreground tabular-nums">
-                            {s.CreatedAt ? fmtIstIso(s.CreatedAt) : ""}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
                 </div>
-                </div>
-
               </div>
             );
           })()}
-          </div>
-          <div className="sticky bottom-0 z-10 bg-background flex flex-wrap items-center justify-end gap-2 px-6 py-3 border-t border-border">
+          {/* Pinned to the dialog's foot: Close on the left, the actions on the right. */}
+          <div className="sticky -bottom-4 sm:-bottom-6 z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 mt-auto bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 border-t border-border flex flex-wrap items-center justify-end gap-2">
             <button onClick={() => closeApplication()} className={`${KEY_LINE} h-9 px-3 mr-auto`}>
               Close
             </button>

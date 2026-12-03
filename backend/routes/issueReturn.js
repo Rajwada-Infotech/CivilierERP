@@ -178,7 +178,7 @@ router.post("/", requirePageRight("material-issue-return", "create"), async (req
   const { IssueId, ReturnDate, CompanyId, ProjectId, GodownId, Reason, Remarks, items } = req.body;
   if (!assertProjectAllowed(req, res, ProjectId)) return;
   if (!Array.isArray(items) || items.length === 0)
-    return res.status(400).json({ error: "At least one item is required" });
+    return res.status(400).json({ error: "Add at least one item." });
 
   try {
     const pool = getPool();
@@ -275,7 +275,7 @@ router.put("/:id", requirePageRight("material-issue-return", "edit"), async (req
   const { ReturnDate, IssueId, CompanyId, ProjectId, GodownId, Reason, Remarks, items } = req.body;
   if (!assertProjectAllowed(req, res, ProjectId)) return;
   if (!Array.isArray(items) || items.length === 0)
-    return res.status(400).json({ error: "At least one item is required" });
+    return res.status(400).json({ error: "Add at least one item." });
 
   try {
     const pool = getPool();

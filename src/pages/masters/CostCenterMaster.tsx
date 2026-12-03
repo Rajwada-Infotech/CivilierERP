@@ -38,7 +38,7 @@ const CostCenterMaster: React.FC = () => {
 
   useEffect(() => {
     refetch()
-      .catch(() => toast.error("Failed to load cost centers"))
+      .catch(() => toast.error("Couldn't load the cost centers."))
       .finally(() => setLoading(false));
   }, []);
 
@@ -85,7 +85,7 @@ const CostCenterMaster: React.FC = () => {
         IsActive: record.IsActive !== undefined ? Boolean(record.IsActive) : true,
         ProjectId: null,
       });
-      toast.success("Cost center added!");
+      toast.success("Cost center added");
       await refetch();
     } else if (event.action === "update") {
       const record = event.record as Record<string, unknown>;
@@ -96,11 +96,11 @@ const CostCenterMaster: React.FC = () => {
         IsActive: record.IsActive !== undefined ? Boolean(record.IsActive) : true,
         ProjectId: null,
       });
-      toast.success("Cost center updated!");
+      toast.success("Cost center updated");
       await refetch();
     } else if (event.action === "delete") {
       await deleteCostCenter(Number(event.id));
-      toast.success("Cost center deleted!");
+      toast.success("Cost center deleted");
       await refetch();
     }
   };

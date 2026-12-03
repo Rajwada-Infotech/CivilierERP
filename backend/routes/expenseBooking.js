@@ -17,6 +17,7 @@ const { transition, getRecordStatus } = require("../services/approvalService");
 const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
 const { assertProjectVisibleToCompany } = require("../services/projectVisibility");
 const { requirePageRight } = require("../middleware/requirePageRight");
+const { resolveAllowPostApproval } = require("../middleware/permissions");
 const { validateBody } = require("../middleware/validateRequest");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
 const {
@@ -1931,7 +1932,7 @@ async function createExpenseBookingInternal(pool, payload, userEmail, userId) {
     {
       const grnId = parseInt(ESourceId, 10);
       if (!Number.isFinite(grnId) || grnId <= 0) {
-        const err = new Error("GRN source is required.");
+        const err = new Error("Choose the GRN source: a Vehicle In/Out entry, or the items remaining on the purchase order.");
         err.status = 400;
         throw err;
       }
@@ -2133,7 +2134,7 @@ async function createExpenseBookingInternal(pool, payload, userEmail, userId) {
 
       if (!reserved) {
         const err = new Error(
-          "Could not reserve a document number after multiple attempts.",
+          "Couldn't reserve a document number after multiple attempts.",
         );
         err.status = 500;
         throw err;
@@ -2425,7 +2426,7 @@ router.post("/", requirePageRight("expense-booking", "create"), validateBody(exp
       const grnId = parseInt(ESourceId, 10);
       if (!Number.isFinite(grnId) || grnId <= 0) {
         await transaction.rollback();
-        return res.status(400).json({ error: "GRN source is required." });
+        return res.status(400).json({ error: "Choose the GRN source: a Vehicle In/Out entry, or the items remaining on the purchase order." });
       }
 
       const grnGst = await buildGrnGstData(pool, grnId);
@@ -2546,7 +2547,7 @@ router.post("/", requirePageRight("expense-booking", "create"), validateBody(exp
       const workDoneId = parseInt(ESourceId, 10);
       if (!Number.isFinite(workDoneId) || workDoneId <= 0) {
         await transaction.rollback();
-        return res.status(400).json({ error: "Work Done source is required." });
+        return res.status(400).json({ error: "Choose the work done entry this is for." });
       }
 
       // Enforce: an expense can only be booked against an Approved
@@ -2775,7 +2776,7 @@ router.post("/", requirePageRight("expense-booking", "create"), validateBody(exp
       if (!reserved) {
         await transaction.rollback();
         return res.status(500).json({
-          error: "Could not reserve a document number after multiple attempts.",
+          error: "Couldn't reserve a document number after multiple attempts.",
         });
       }
     }
@@ -3452,7 +3453,7 @@ router.put(
               }
             } catch (docErr) {
               console.warn(
-                "Could not auto-assign doc number to lump-sum booking:",
+                "Couldn't auto-assign doc number to lump-sum booking:",
                 docErr.message,
               );
             }
@@ -3605,6 +3606,11 @@ router.put(
     try {
       const pool = getPool();
       await assertProjectVisibleToCompany(pool, EProjectName, ECompanyId);
+      if (wasApproved && !(await resolveAllowPostApproval(req, "expense-booking"))) {
+        return res.status(403).json({
+          error: "This Expense Booking is Approved and cannot be edited without Post Approval rights.",
+        });
+      }
       const hasPayTermColPut = await ebHasPaymentTermId(pool);
       const hasDirectItemsColPut = await ebHasDirectItemsData(pool);
 
@@ -3662,7 +3668,7 @@ router.put(
       if (ESourceType === "GRN") {
         const grnId = parseInt(ESourceId, 10);
         if (!Number.isFinite(grnId) || grnId <= 0) {
-          return res.status(400).json({ error: "GRN source is required." });
+          return res.status(400).json({ error: "Choose the GRN source: a Vehicle In/Out entry, or the items remaining on the purchase order." });
         }
 
         const grnGst = await buildGrnGstData(pool, grnId);
@@ -4654,7 +4660,7 @@ router.post("/:id/post-to-gl", async (req, res) => {
         }
       }
     }
-    if (!supplierId) return res.status(422).json({ error: "Could not resolve this invoice's supplier account." });
+    if (!supplierId) return res.status(422).json({ error: "Couldn't resolve this invoice's supplier account." });
     if (isGrnLinked && !pgrnId) return res.status(422).json({ error: "Provision for Pending GRN system ledger not configured." });
     if (isGrnLinked && taxAmount > 0 && !gstCreditId) return res.status(422).json({ error: "GST Credit Available system ledger not configured." });
     if (!isGrnLinked && taxAmount > 0.5 && !gstCreditId) return res.status(422).json({ error: "GST Credit Available system ledger not configured." });

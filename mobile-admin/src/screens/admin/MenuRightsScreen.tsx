@@ -92,13 +92,13 @@ export default function MenuRightsScreen() {
   const toggleOpen = (g: string) => setOpenGroups((prev) => { const n = new Set(prev); n.has(g) ? n.delete(g) : n.add(g); return n; });
 
   useEffect(() => {
-    fetchPageDefinitions().then(setPageDefs).catch(() => Alert.alert("Could not load", "The page list could not be loaded.")).finally(() => setLoadingDefs(false));
+    fetchPageDefinitions().then(setPageDefs).catch(() => Alert.alert("Couldn't load", "The page list could not be loaded.")).finally(() => setLoadingDefs(false));
   }, []);
   useEffect(() => {
-    getUsersForRights().then(setUsers).catch(() => Alert.alert("Could not load", "The users could not be loaded.")).finally(() => setLoadingUsers(false));
+    getUsersForRights().then(setUsers).catch(() => Alert.alert("Couldn't load", "The users could not be loaded.")).finally(() => setLoadingUsers(false));
   }, []);
   useEffect(() => {
-    getRolesList().then(setRoles).catch(() => Alert.alert("Could not load", "The roles could not be loaded.")).finally(() => setLoadingRoles(false));
+    getRolesList().then(setRoles).catch(() => Alert.alert("Couldn't load", "The roles could not be loaded.")).finally(() => setLoadingRoles(false));
   }, []);
 
   const selectedUser = users.find((u) => u.id === selectedUserId);
@@ -117,14 +117,14 @@ export default function MenuRightsScreen() {
     if (subject !== "user" || !selectedUserId) return;
     setLoadingPerms(true);
     setDirty(false);
-    getUserPermissions(selectedUserId).then(setPermissions).catch(() => { Alert.alert("Could not load", "This person's rights could not be loaded."); setPermissions([]); }).finally(() => setLoadingPerms(false));
+    getUserPermissions(selectedUserId).then(setPermissions).catch(() => { Alert.alert("Couldn't load", "This person's rights could not be loaded."); setPermissions([]); }).finally(() => setLoadingPerms(false));
   }, [subject, selectedUserId]);
 
   useEffect(() => {
     if (subject !== "role" || !selectedRoleId) return;
     setLoadingPerms(true);
     setDirty(false);
-    getRolePermissions(selectedRoleId).then(setPermissions).catch(() => { Alert.alert("Could not load", "This role's rights could not be loaded."); setPermissions([]); }).finally(() => setLoadingPerms(false));
+    getRolePermissions(selectedRoleId).then(setPermissions).catch(() => { Alert.alert("Couldn't load", "This role's rights could not be loaded."); setPermissions([]); }).finally(() => setLoadingPerms(false));
   }, [subject, selectedRoleId]);
 
   const modules = useMemo(() => ["All", ...Array.from(new Set(pageDefs.map((p) => p.module)))], [pageDefs]);
@@ -211,7 +211,7 @@ export default function MenuRightsScreen() {
       }
       setDirty(false);
     } catch (e: any) {
-      Alert.alert("Could not save", e.message || "Something went wrong.");
+      Alert.alert("Couldn't save", e.message || "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

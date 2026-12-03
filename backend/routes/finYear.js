@@ -6,7 +6,7 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const { validateBody } = require("../middleware/validateRequest");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requireAnyPageRight } = require("../middleware/requirePageRight");
 const {
   finYearCreateSchema,
   finYearUpdateSchema,
@@ -28,7 +28,7 @@ router.get("/", cache("fin-year", 300), async (req, res) => {
   }
 });
 
-router.post("/", requirePageRight("financial-year-master", "create"), validateBody(finYearCreateSchema), async (req, res) => {
+router.post("/", requireAnyPageRight(["financial-year-master", "fin-year-rights"], "create"), validateBody(finYearCreateSchema), async (req, res) => {
   const { fy_label, start_date, end_date, is_active, is_locked } = req.body;
   try {
     const pool = getPool();
@@ -52,7 +52,7 @@ router.post("/", requirePageRight("financial-year-master", "create"), validateBo
 });
 
 // Partial UPDATE — only columns present in req.body are modified.
-router.put("/:id", requirePageRight("financial-year-master", "edit"), validateBody(finYearUpdateSchema), async (req, res) => {
+router.put("/:id", requireAnyPageRight(["financial-year-master", "fin-year-rights"], "edit"), validateBody(finYearUpdateSchema), async (req, res) => {
   const { fy_label, start_date, end_date, is_active, is_locked } = req.body;
   try {
     const pool = getPool();
@@ -102,7 +102,7 @@ router.put("/:id", requirePageRight("financial-year-master", "edit"), validateBo
   }
 });
 
-router.delete("/:id", requirePageRight("financial-year-master", "delete"), async (req, res) => {
+router.delete("/:id", requireAnyPageRight(["financial-year-master", "fin-year-rights"], "delete"), async (req, res) => {
   try {
     const pool = getPool();
     await pool

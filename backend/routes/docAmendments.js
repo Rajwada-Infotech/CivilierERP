@@ -136,7 +136,7 @@ router.get("/", async (req, res) => {
     res.json(rows.map(summary));
   } catch (err) {
     console.error("[doc-amendments] list error:", err.message);
-    res.status(500).json({ error: "Could not load amendments." });
+    res.status(500).json({ error: "Couldn't load amendments." });
   }
 });
 

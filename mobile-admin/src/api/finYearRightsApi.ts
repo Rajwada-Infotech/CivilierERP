@@ -73,7 +73,7 @@ export const toggleFinYearLock = async (id: string, locked: boolean) => {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.error || "Failed to change lock");
+    throw new Error(err.error || "Couldn't change the lock.");
   }
   return res.json().catch(() => ({}));
 };

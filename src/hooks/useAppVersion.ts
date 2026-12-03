@@ -3,7 +3,7 @@
 // Cached for 10 minutes — version rarely changes during a session.
 
 import { useQuery } from "@tanstack/react-query";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
 interface AppVersionData {
   dbVersion: string;
@@ -13,7 +13,7 @@ interface AppVersionData {
 
 async function fetchAppVersion(): Promise<AppVersionData> {
   const res = await fetchWithAuth("/api/app-version");
-  if (!res.ok) throw new Error("Failed to fetch app version");
+  if (!res.ok) throw await failure(res, "Couldn't load the app version.");
   return res.json().catch(() => ({}));
 }
 

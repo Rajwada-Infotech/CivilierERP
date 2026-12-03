@@ -70,7 +70,7 @@ function DocForm({ title, initial, docTypes, copyTypes, activities, fileName, on
       </div>
       <div className="mt-3 flex justify-end gap-2">
         <button onClick={onCancel} className="h-8 border border-foreground/40 px-3 text-xs font-semibold uppercase">Cancel</button>
-        <button disabled={busy} onClick={async () => { if (!f.docType) { toast.error("Choose the document type"); return; } setBusy(true); try { await onSave(f); } finally { setBusy(false); } }}
+        <button disabled={busy} onClick={async () => { if (!f.docType) { toast.warning("Choose the document type"); return; } setBusy(true); try { await onSave(f); } finally { setBusy(false); } }}
           className="h-8 bg-foreground px-4 text-xs font-semibold uppercase text-background disabled:opacity-40">{busy ? "Saving…" : "Save"}</button>
       </div>
     </div>

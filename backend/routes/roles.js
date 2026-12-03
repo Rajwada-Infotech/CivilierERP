@@ -5,9 +5,15 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
-const { checkPermission } = require("../middleware/permissions");
+const {
+  checkPermission,
+  permissionCache,
+  userPermissionCache,
+} = require("../middleware/permissions");
+const { fullAccessOnly, hasFullAccess } = require("../middleware/role");
+const { clearUserAuthCache } = require("../middleware/auth");
 const { cache } = require("../middleware/cache");
-const { bumpCacheVersion } = require("../redis");
+const { bumpCacheVersion, invalidateUserSession } = require("../redis");
 const { validateBody } = require("../middleware/validateRequest");
 const {
   roleMasterCreateSchema,
@@ -33,9 +39,9 @@ const cleanStr = (v, len = 255) => {
 // checkPermissionForMethod call in routes/, so it reflects what's actually
 // enforced.
 const ROLE_RIGHTS_PAGE_MAP = {
+  "type-of-doc": { module: "Admin", submodule: "DocumentType" },
   "document-type": { module: "Admin", submodule: "DocumentType" },
   typeofdoc: { module: "Admin", submodule: "DocumentType" },
-  "type-of-doc": { module: "Admin", submodule: "DocumentType" },
   boq: { module: "Engineering", submodule: "BOQ" },
   "engineering-boq": { module: "Engineering", submodule: "BOQ" },
   "work-done": { module: "Engineering", submodule: "WorkDone" },
@@ -51,16 +57,16 @@ const ROLE_RIGHTS_PAGE_MAP = {
   // key — "EngineeringDashboard" avoids that entirely.
   "engineering-dashboard": { module: "Engineering", submodule: "EngineeringDashboard" },
   dpr: { module: "Engineering", submodule: "DPR" },
-  "work-order": { module: "Engineering", submodule: "WorkOrders" },
   "engineering-work-order": { module: "Engineering", submodule: "WorkOrders" },
+  "work-order": { module: "Engineering", submodule: "WorkOrders" },
   brs: { module: "Finance", submodule: "BRS" },
   "expense-booking": { module: "Finance", submodule: "ExpenseBooking" },
   "new-payment": { module: "Finance", submodule: "Payments" },
   payments: { module: "Finance", submodule: "Payments" },
   "received-payment": { module: "Finance", submodule: "ReceivedPayments" },
   reports: { module: "Finance", submodule: "Reports" },
-  transactions: { module: "Finance", submodule: "Transactions" },
   "trial-balance": { module: "Finance", submodule: "Transactions" },
+  transactions: { module: "Finance", submodule: "Transactions" },
   "followup-agreement-workflow": {
     module: "Followup",
     submodule: "AgreementWorkflow",
@@ -95,6 +101,8 @@ const ROLE_RIGHTS_PAGE_MAP = {
   grns: { module: "Material", submodule: "GRN" },
   "purchase-orders": { module: "Material", submodule: "PurchaseOrders" },
   "vehicle-in-out": { module: "Material", submodule: "VehicleInOut" },
+  "stock-ledger": { module: "Material", submodule: "StockLedger" },
+  "customer-sale-orders": { module: "Material", submodule: "CustomerSaleOrders" },
   // Must match routes/materialDashboard.js's own
   // checkPermissionForMethod("Material", "MaterialDashboard") exactly - that
   // middleware does a raw RoleRights.Module/SubModule lookup with no
@@ -114,8 +122,8 @@ const ROLE_RIGHTS_PAGE_MAP = {
   // entry, which was already sitting there unused for exactly this pairing.
   roles: { module: "Rights", submodule: "RoleMaster" },
   "widgets-rights": { module: "Rights", submodule: "Widgets" },
-  "user-activity": { module: "UserActivity", submodule: "List" },
   "activity-browser": { module: "UserActivity", submodule: "List" },
+  "user-activity": { module: "UserActivity", submodule: "List" },
   users: { module: "Users", submodule: "List" },
 };
 
@@ -193,7 +201,7 @@ router.get(
 router.post(
   "/",
   authMiddleware,
-  checkPermission("Rights", "Menu", "CanAdd"),
+  fullAccessOnly,
   validateBody(roleMasterCreateSchema),
   async (req, res) => {
     const { RName, RDesc } = req.body;
@@ -242,7 +250,7 @@ router.post(
 router.put(
   "/:id",
   authMiddleware,
-  checkPermission("Rights", "Menu", "CanEdit"),
+  fullAccessOnly,
   validateBody(roleMasterUpdateSchema),
   async (req, res) => {
     const { id } = req.params;
@@ -250,13 +258,27 @@ router.put(
     const userEmail = req.user?.name || String(req.user?.id || "system"); // ✅ email
 
     try {
+      const roleId = parseId(id);
+      if (!roleId) return res.status(400).json({ error: "Invalid roleId" });
       const pool = getPool();
+      let nameChanged = false;
       if (RName?.trim()) {
         const cleanName = RName.trim();
+        const prevRow = await pool
+          .request()
+          .input("id", sql.Int, roleId)
+          .query("SELECT RName FROM dbo.Role WHERE RId = @id");
+        if (!prevRow.recordset.length) {
+          return res.status(404).json({ error: "Role not found" });
+        }
+        nameChanged =
+          String(prevRow.recordset[0].RName || "").trim().toLowerCase() !==
+          cleanName.toLowerCase();
+
         const existing = await pool
           .request()
           .input("RName", sql.NVarChar(100), cleanName)
-          .input("id", sql.Int, parseInt(id))
+          .input("id", sql.Int, roleId)
           .query(
             "SELECT COUNT(*) as cnt FROM dbo.Role WHERE RName = @RName AND RId != @id",
           );
@@ -266,7 +288,7 @@ router.put(
         const rCode = generateRoleCode(cleanName);
         await pool
           .request()
-          .input("RId", sql.Int, parseInt(id))
+          .input("RId", sql.Int, roleId)
           .input("RName", sql.NVarChar(100), cleanName)
           .input("RCode", sql.NVarChar(20), rCode)
           .input("RDesc", sql.NVarChar(255), cleanStr(RDesc))
@@ -278,15 +300,43 @@ router.put(
           WHERE RId=@RId
         `);
       } else if (RDesc !== undefined) {
-        await pool
+        const upd = await pool
           .request()
-          .input("RId", sql.Int, parseInt(id))
+          .input("RId", sql.Int, roleId)
           .input("RDesc", sql.NVarChar(255), cleanStr(RDesc))
           .input("RUpdatedBy", sql.NVarChar(100), userEmail) // ✅ email
           .query(`
           UPDATE dbo.Role SET RDesc=@RDesc, RUpdatedBy=@RUpdatedBy, RUpdatedAt=SYSDATETIME()
           WHERE RId=@RId
         `);
+        if (upd.rowsAffected[0] === 0) {
+          return res.status(404).json({ error: "Role not found" });
+        }
+      }
+
+      // If the role name changed (which may grant/revoke privileged status or
+      // update live session role labels), flush permission & auth caches for
+      // users holding this role and notify their active sessions immediately.
+      if (nameChanged) {
+        permissionCache.invalidateRole(roleId);
+        try {
+          const affected = await pool
+            .request()
+            .input("RoleId", sql.Int, roleId)
+            .query("SELECT id FROM dbo.users WHERE RoleId = @RoleId");
+          for (const row of affected.recordset) {
+            userPermissionCache.invalidateUser(row.id);
+            if (typeof clearUserAuthCache === "function") clearUserAuthCache(row.id);
+            invalidateUserSession?.(row.id)?.catch?.(() => {});
+          }
+        } catch {
+          /* non-fatal — cache TTLs cover fallback */
+        }
+        try {
+          require("../socket").getIo().to(`role:${roleId}`).emit("permissions:updated");
+        } catch {
+          /* socket.io not initialized — no-op */
+        }
       }
 
       // Invalidate cached GET /api/roles and /api/roles/list so the update
@@ -308,14 +358,59 @@ router.put(
 router.delete(
   "/:id",
   authMiddleware,
-  checkPermission("Rights", "Menu", "CanDelete"),
+  fullAccessOnly,
   async (req, res) => {
+    let transaction;
     try {
+      const roleId = parseId(req.params.id);
+      if (!roleId) return res.status(400).json({ error: "Invalid roleId" });
+
       const pool = getPool();
-      await pool
+      const targetRow = await pool
         .request()
-        .input("RId", sql.Int, parseInt(req.params.id))
-        .query("DELETE FROM dbo.Role WHERE RId=@RId");
+        .input("RId", sql.Int, roleId)
+        .query("SELECT RName FROM dbo.Role WHERE RId = @RId");
+      if (!targetRow.recordset.length) {
+        return res.status(404).json({ error: "Role not found" });
+      }
+      if (hasFullAccess(targetRow.recordset[0].RName)) {
+        return res
+          .status(403)
+          .json({ error: "Cannot delete a system privileged role" });
+      }
+
+      const usersRes = await pool
+        .request()
+        .input("RId", sql.Int, roleId)
+        .query("SELECT COUNT(*) AS cnt FROM dbo.users WHERE RoleId = @RId");
+      const assignedCount = usersRes.recordset[0]?.cnt ?? 0;
+      if (assignedCount > 0) {
+        return res.status(409).json({
+          error: `Role is assigned to ${assignedCount} user${assignedCount === 1 ? "" : "s"} and cannot be deleted`,
+        });
+      }
+
+      transaction = new sql.Transaction(pool);
+      await transaction.begin();
+
+      await new sql.Request(transaction)
+        .input("RId", sql.Int, roleId)
+        .query("DELETE FROM dbo.RoleRights WHERE RoleId = @RId");
+      await new sql.Request(transaction)
+        .input("RId", sql.Int, roleId)
+        .query("DELETE FROM dbo.RoleWidgetRights WHERE RoleId = @RId");
+      const del = await new sql.Request(transaction)
+        .input("RId", sql.Int, roleId)
+        .query("DELETE FROM dbo.Role WHERE RId = @RId");
+
+      if (del.rowsAffected[0] === 0) {
+        await transaction.rollback();
+        return res.status(404).json({ error: "Role not found" });
+      }
+
+      await transaction.commit();
+
+      permissionCache.invalidateRole(roleId);
 
       // Invalidate cached GET /api/roles and /api/roles/list so the
       // deletion is reflected immediately instead of waiting out the TTL.
@@ -324,6 +419,13 @@ router.delete(
 
       res.json({ success: true, message: "Role deleted successfully" });
     } catch (err) {
+      if (transaction) {
+        try {
+          await transaction.rollback();
+        } catch {
+          /* ignore rollback errors */
+        }
+      }
       console.error("DELETE ROLE ERROR:", err);
       res
         .status(500)
@@ -333,7 +435,11 @@ router.delete(
 );
 
 // GET ROLE RIGHTS
-router.get("/:roleId/rights", authMiddleware, async (req, res) => {
+router.get(
+  "/:roleId/rights",
+  authMiddleware,
+  checkPermission("Rights", "Menu", "CanView"),
+  async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool
@@ -343,30 +449,40 @@ router.get("/:roleId/rights", authMiddleware, async (req, res) => {
         FROM dbo.RoleRights WHERE RoleId = @RoleId
       `);
 
-    const frontendRights = result.recordset.map((row) => {
+    const byPage = new Map();
+    for (const row of result.recordset) {
       const key = `${row.Module}_${row.SubModule}`.trim();
-      // Fallback must be the exact inverse of the SET ROLE RIGHTS handler's
-      // own fallback below (module = submodule = page.replace(/-/g, " ")),
-      // not a reconstruction from the combined "Module_SubModule" key — that
-      // used to turn e.g. Module=SubModule="item master" back into
-      // "item-master_item-master" instead of "item-master", so any page not
-      // in ROLE_RIGHTS_PAGE_MAP (the vast majority) never matched its own
-      // permission entry again after a reload. The saved row was real; only
-      // the read-back page key was wrong, making every such grant look like
-      // it "didn't save" the moment the page list re-rendered.
+      // SQL migrations insert Module = module display name (e.g. "Sales",
+      // "Civil Work DPR") and SubModule = page key (e.g. "sale-order",
+      // "civilworkdpr-room-master"), whereas UI-saved unmapped pages store
+      // both Module and SubModule as `page.replace(/-/g, " ")`. Preferring
+      // SubModule when present resolves both conventions back to the real
+      // page key instead of collapsing SQL-seeded rows into bare module names.
+      const rawPage = String(row.SubModule || "").trim() || String(row.Module || "");
       const page =
         ROLE_RIGHTS_REVERSE_MAP[key] ||
-        String(row.Module || "").toLowerCase().replace(/\s+/g, "-");
-      const actions = [];
-      if (Number(row.CanView) === 1) actions.push("view");
-      if (Number(row.CanAdd) === 1) actions.push("create");
-      if (Number(row.CanEdit) === 1) actions.push("edit");
-      if (Number(row.CanDelete) === 1) actions.push("delete");
-      if (Number(row.CanPrint) === 1) actions.push("print");
-      if (Number(row.CanExport) === 1) actions.push("export");
-      if (Number(row.CanPostApproval) === 1) actions.push("post-approval");
-      return { page, actions };
-    });
+        rawPage
+          .trim()
+          .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+          .replace(/[\s_]+/g, "-")
+          .toLowerCase();
+      if (!page) continue;
+
+      const actions = byPage.get(page) ?? new Set();
+      if (Number(row.CanView) === 1) actions.add("view");
+      if (Number(row.CanAdd) === 1) actions.add("create");
+      if (Number(row.CanEdit) === 1) actions.add("edit");
+      if (Number(row.CanDelete) === 1) actions.add("delete");
+      if (Number(row.CanPrint) === 1) actions.add("print");
+      if (Number(row.CanExport) === 1) actions.add("export");
+      if (Number(row.CanPostApproval) === 1) actions.add("post-approval");
+      if (actions.size > 0) byPage.set(page, actions);
+    }
+
+    const frontendRights = Array.from(byPage.entries()).map(([page, actions]) => ({
+      page,
+      actions: Array.from(actions),
+    }));
 
     return res.json(frontendRights);
   } catch (err) {
@@ -374,6 +490,27 @@ router.get("/:roleId/rights", authMiddleware, async (req, res) => {
     return res.status(500).json({ error: "Failed to fetch rights" });
   }
 });
+
+const ADMIN_PROTECTED_PAGES = new Set([
+  "menu-rights",
+  "widget-rights",
+  "widgets-rights",
+  "fin-year-rights",
+  "approval-setup",
+  "post-approval-rights",
+  "project-access",
+  "page-definitions",
+  "users",
+  "role-master",
+  "roles",
+  "dba-control-panel",
+  "dba-ads",
+  "dba-reminders",
+  "dba-payment-logs",
+  "dba-dashboard",
+  "dba-profile",
+  "dba-gl-posting-failures",
+]);
 
 // SET ROLE RIGHTS
 router.post(
@@ -386,8 +523,56 @@ router.post(
     const roleId = parseId(req.params.roleId);
     if (!roleId) return res.status(400).json({ error: "Invalid roleId" });
     const { pagePermissions } = req.body;
+    if (!Array.isArray(pagePermissions)) {
+      return res.status(400).json({ error: "pagePermissions must be an array" });
+    }
 
     const pool = getPool();
+    if (!hasFullAccess(req.user?.role)) {
+      if (Number(req.user?.roleId) === roleId) {
+        return res
+          .status(403)
+          .json({ error: "Cannot modify your own role's rights" });
+      }
+      const targetRole = await pool
+        .request()
+        .input("RoleId", sql.Int, roleId)
+        .query("SELECT RName FROM dbo.Role WHERE RId = @RoleId");
+      if (targetRole.recordset[0] && hasFullAccess(targetRole.recordset[0].RName)) {
+        return res
+          .status(403)
+          .json({ error: "Cannot modify a privileged role's rights" });
+      }
+      const touchesProtected = pagePermissions.some(
+        (p) =>
+          p &&
+          Array.isArray(p.actions) &&
+          p.actions.length > 0 &&
+          ADMIN_PROTECTED_PAGES.has(String(p.page ?? "").trim().toLowerCase()),
+      );
+      if (touchesProtected) {
+        return res
+          .status(403)
+          .json({ error: "Cannot grant admin-only pages without full access" });
+      }
+    }
+
+    // Deduplicate pagePermissions by page key (last entry wins)
+    const deduped = new Map();
+    for (const permission of pagePermissions) {
+      if (!permission || typeof permission !== "object") continue;
+      const page = String(permission.page ?? "").trim().toLowerCase();
+      if (!page) continue;
+      const actions = Array.isArray(permission.actions)
+        ? Array.from(new Set(permission.actions.map((a) => String(a ?? "").trim().toLowerCase()).filter(Boolean)))
+        : [];
+      if (actions.length === 0) {
+        deduped.delete(page);
+        continue;
+      }
+      deduped.set(page, { page, actions });
+    }
+
     transaction = new sql.Transaction(pool);
     await transaction.begin();
 
@@ -395,12 +580,13 @@ router.post(
       .input("RoleId", sql.Int, roleId)
       .query("DELETE FROM dbo.RoleRights WHERE RoleId=@RoleId");
 
-    for (const permission of pagePermissions || []) {
+    for (const permission of deduped.values()) {
+      const actions = permission.actions;
+
       const mapping = ROLE_RIGHTS_PAGE_MAP[permission.page] || {
         module: String(permission.page ?? "").replace(/-/g, " "),
         submodule: String(permission.page ?? "").replace(/-/g, " "),
       };
-      const actions = permission.actions || [];
 
       // Defensive coercion — a malformed/blank Module or SubModule here
       // (e.g. from a stale/empty PageKey) is what was crashing the whole

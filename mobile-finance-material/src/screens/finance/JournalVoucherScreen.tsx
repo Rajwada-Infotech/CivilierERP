@@ -103,20 +103,20 @@ export default function JournalVoucherScreen() {
   const deleteMutation = useMutation({
     mutationFn: (id: number) => deleteJournalVoucher(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["journal-vouchers"] }),
-    onError: (e: Error) => Alert.alert("Delete failed", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't delete", e.message),
   });
   const approveMutation = useMutation({
     mutationFn: (id: number) => approveJournalVoucher(id),
     onMutate: (id) => setActing({ id, action: "approve" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["journal-vouchers"] }),
-    onError: (e: Error) => Alert.alert("Approval failed", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't approve", e.message),
     onSettled: () => setActing(null),
   });
   const rejectMutation = useMutation({
     mutationFn: (id: number) => rejectJournalVoucher(id),
     onMutate: (id) => setActing({ id, action: "reject" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["journal-vouchers"] }),
-    onError: (e: Error) => Alert.alert("Rejection failed", e.message),
+    onError: (e: Error) => Alert.alert("Couldn't reject", e.message),
     onSettled: () => setActing(null),
   });
 

@@ -60,11 +60,11 @@ function blankForm(): FormState {
 }
 
 function validateForm(f: FormState): string | null {
-  if (!f.companyId) return "Company is required.";
-  if (!f.projectId) return "Project is required.";
+  if (!f.companyId) return "Select the company.";
+  if (!f.projectId) return "Select the project.";
   if (!f.poId) return "A Purchase Order must be selected.";
-  if (!f.vehicleNo.trim()) return "Vehicle number is required.";
-  if (!f.entryTime) return "Entry time is required.";
+  if (!f.vehicleNo.trim()) return "Enter the vehicle number.";
+  if (!f.entryTime) return "Pick the entry time.";
   return null;
 }
 
@@ -241,7 +241,7 @@ export function VehicleInOutFormModal({
       const added: FormAttachment[] = res.attachments.map((a, i) => ({ ...a, localUri: files[i]?.uri }));
       setForm((f) => ({ ...f, attachments: [...f.attachments, ...added] }));
     } catch (err: any) {
-      Alert.alert("Upload failed", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't upload the file", err.message ?? "Please try again in a moment.");
     } finally {
       setUploading(false);
     }
@@ -254,7 +254,7 @@ export function VehicleInOutFormModal({
       await deleteVehicleAttachment(attachmentId);
     } catch (err: any) {
       setForm((f) => ({ ...f, attachments: prev }));
-      Alert.alert("Failed to remove attachment", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't remove the attachment.", err.message ?? "Please try again in a moment.");
     }
   };
 
@@ -292,7 +292,7 @@ export function VehicleInOutFormModal({
     try {
       if (editingId) {
         await updateVehicleInOut(editingId, payload);
-        Alert.alert("Saved", "Record updated.");
+        Alert.alert("Saved", "Vehicle In/Out entry updated.");
       } else {
         const res = await createVehicleInOut(payload);
         Alert.alert("Saved", `Vehicle In/Out ${res.docNo} created.`);
@@ -300,7 +300,7 @@ export function VehicleInOutFormModal({
       queryClient.invalidateQueries({ queryKey: ["vehicle-in-out-mobile"], exact: false });
       onClose();
     } catch (err: any) {
-      Alert.alert("Failed to save", err.message ?? "Something went wrong.");
+      Alert.alert("Couldn't save the Vehicle In/Out entry.", err.message ?? "Please try again in a moment.");
     } finally {
       setSaving(false);
     }

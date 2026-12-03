@@ -112,7 +112,7 @@ export default function BillFormScreen({ route, navigation }: Props) {
       if (isEdit) qc.invalidateQueries({ queryKey: ["maint-bill", billId] });
       navigation.goBack();
     } catch (err) {
-      toast.error((err as Error).message || "Failed to save bill.");
+      toast.error((err as Error).message || "Couldn't save the bill.");
     } finally {
       setSaving(false);
     }

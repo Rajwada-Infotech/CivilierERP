@@ -62,6 +62,8 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [viewMode, setViewMode] = useState<"all" | "selected">("all");
+  const [renderLimit, setRenderLimit] = useState(150);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const selected: string[] = useMemo(
@@ -78,15 +80,48 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
     return selected.filter((id) => ids.has(id));
   }, [options, selected]);
 
+  const effectiveMode = liveSelected.length === 0 ? "all" : viewMode;
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter(
+    const base =
+      effectiveMode === "selected"
+        ? options.filter((o) => liveSelected.includes(String(o.id)))
+        : options;
+    if (!q) return base;
+    return base.filter(
       (o) =>
         o.label.toLowerCase().includes(q) ||
-        (o.hint ? o.hint.toLowerCase().includes(q) : false),
+        (o.hint ? o.hint.toLowerCase().includes(q) : false) ||
+        (o.group ? o.group.toLowerCase().includes(q) : false),
     );
-  }, [options, search]);
+  }, [options, search, effectiveMode, liveSelected]);
+
+  const hasGroups = useMemo(() => options.some((o) => o.group), [options]);
+
+  // Sort grouped options by (group, label) BEFORE slicing renderLimit so
+  // group headers stay contiguous and "Show more" never duplicates groups.
+  const orderedFiltered = useMemo(() => {
+    if (!hasGroups) return filtered;
+    return [...filtered].sort((a, b) => {
+      const ga = a.group || "Other";
+      const gb = b.group || "Other";
+      if (ga !== gb) {
+        if (ga === "Other") return 1;
+        if (gb === "Other") return -1;
+        const gCmp = naturalCompare(ga, gb);
+        if (gCmp !== 0) return gCmp;
+      }
+      return naturalCompare(a.label, b.label);
+    });
+  }, [hasGroups, filtered]);
+
+  // Cap rendered DOM rows so 1,000+ option lists stay instant on open & typing.
+  const visibleFiltered = useMemo(
+    () => orderedFiltered.slice(0, renderLimit),
+    [orderedFiltered, renderLimit],
+  );
+  const hiddenCount = Math.max(0, orderedFiltered.length - visibleFiltered.length);
 
   const toggle = (id: string) =>
     onChange(
@@ -95,21 +130,16 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
         : [...liveSelected, id],
     );
 
-  const hasGroups = useMemo(() => options.some((o) => o.group), [options]);
   const groupedFiltered = useMemo(() => {
     if (!hasGroups) return null;
     const byGroup = new Map<string, MultiSelectOption[]>();
-    for (const o of filtered) {
+    for (const o of visibleFiltered) {
       const key = o.group || "Other";
       if (!byGroup.has(key)) byGroup.set(key, []);
       byGroup.get(key)!.push(o);
     }
-    return Array.from(byGroup.entries()).sort(([a], [b]) => {
-      if (a === "Other") return 1;
-      if (b === "Other") return -1;
-      return naturalCompare(a, b);
-    });
-  }, [hasGroups, filtered]);
+    return Array.from(byGroup.entries());
+  }, [hasGroups, visibleFiltered]);
 
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((o) => liveSelected.includes(String(o.id)));
@@ -139,7 +169,18 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
     // modal: inside a Dialog the list is portaled outside it, and the dialog's
     // scroll lock swallows wheel/touch scrolling there. A modal popover takes
     // over the scroll lock, so its own list scrolls.
-    <Popover open={open} onOpenChange={setOpen} modal>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (!nextOpen) {
+          setSearch("");
+          setRenderLimit(150);
+          setViewMode("all");
+        }
+      }}
+      modal
+    >
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -214,19 +255,58 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
           <p className="px-3 pt-2.5 pb-1 text-[0.6875rem] text-muted-foreground">{note}</p>
         )}
 
-        <div className="relative p-2 border-b border-border">
-          <Search
-            size={13}
-            className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
-          />
-          <input
-            ref={searchRef}
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={searchPlaceholder}
-            className="w-full pl-7 pr-2 py-1.5 text-xs rounded-md bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary/30"
-          />
+        <div className="p-2 border-b border-border space-y-1.5">
+          <div className="relative">
+            <Search
+              size={13}
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
+            />
+            <input
+              ref={searchRef}
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setRenderLimit(150);
+              }}
+              placeholder={searchPlaceholder}
+              className="w-full pl-7 pr-2 py-1.5 text-xs rounded-md bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary/30"
+            />
+          </div>
+          {liveSelected.length > 0 && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode("all");
+                  setRenderLimit(150);
+                }}
+                className={cn(
+                  "px-2 py-0.5 rounded text-[0.625rem] font-heading uppercase tracking-wide transition-colors",
+                  effectiveMode === "all"
+                    ? "bg-foreground text-card font-semibold"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted",
+                )}
+              >
+                All ({options.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode("selected");
+                  setRenderLimit(150);
+                }}
+                className={cn(
+                  "px-2 py-0.5 rounded text-[0.625rem] font-heading uppercase tracking-wide transition-colors",
+                  effectiveMode === "selected"
+                    ? "bg-foreground text-card font-semibold"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted",
+                )}
+              >
+                Selected ({liveSelected.length})
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="max-h-64 overflow-y-auto thin-scroll py-1">
@@ -246,9 +326,20 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
               </div>
             ))
           ) : (
-            filtered.map((o) => (
+            visibleFiltered.map((o) => (
               <OptionRow key={o.id} option={o} selected={liveSelected.includes(String(o.id))} onToggle={toggle} />
             ))
+          )}
+          {hiddenCount > 0 && (
+            <div className="px-3 py-2 border-t border-border/60 text-center">
+              <button
+                type="button"
+                onClick={() => setRenderLimit((n) => n + 150)}
+                className="text-[0.6875rem] font-heading font-semibold text-primary hover:underline"
+              >
+                Showing {visibleFiltered.length} of {filtered.length} — Show {Math.min(150, hiddenCount)} more
+              </button>
+            </div>
           )}
         </div>
 
