@@ -5,6 +5,8 @@ import {
   Car,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Layers,
   Pencil,
   Plus,
@@ -78,7 +80,7 @@ export function ParkingMatrixBoard({
   onGenerateSlots,
   onOpenSlotsTab,
 }: ParkingMatrixBoardProps) {
-  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
+  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
 
   const projectGroups = useMemo<ProjectGroup[]>(() => {
@@ -212,6 +214,17 @@ export function ParkingMatrixBoard({
     return result.sort((a, b) => naturalCompare(a.projectName, b.projectName));
   }, [rates, slots, hasSearch]);
 
+  const anyExpanded = projectGroups.some((p) => Boolean(expandedProjects[p.projectId]));
+  const toggleAllProjects = () => {
+    if (anyExpanded) {
+      setExpandedProjects({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const p of projectGroups) next[p.projectId] = true;
+      setExpandedProjects(next);
+    }
+  };
+
   if (!projectGroups.length) {
     return (
       <div className="rounded-xl border border-dashed p-10 text-center space-y-2">
@@ -246,22 +259,28 @@ export function ParkingMatrixBoard({
             Blocked / Inactive
           </span>
         </div>
-        <span>Click any slot tile for 360° details &amp; lock status</span>
+        <div className="flex items-center gap-2">
+          <span>Click any slot tile for 360° details &amp; lock status</span>
+          <button type="button" onClick={toggleAllProjects} className={cn(GRID_KEY, "h-7 px-2.5 text-xs")}>
+            {anyExpanded ? <ChevronsDownUp className="h-3.5 w-3.5" /> : <ChevronsUpDown className="h-3.5 w-3.5" />}
+            {anyExpanded ? "Collapse All" : "Expand All"}
+          </button>
+        </div>
       </div>
 
       {projectGroups.map((proj) => {
-        const isCollapsed = Boolean(collapsedProjects[proj.projectId]);
+        const isExpanded = Boolean(expandedProjects[proj.projectId]);
         return (
           <div key={proj.projectId} className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
             {/* Project Header */}
             <div className="px-4 py-3 bg-muted/30 border-b border-border flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => setCollapsedProjects((prev) => ({ ...prev, [proj.projectId]: !isCollapsed }))}
+                onClick={() => setExpandedProjects((prev) => ({ ...prev, [proj.projectId]: !isExpanded }))}
                 className="flex items-center gap-2.5 min-w-0 text-left group"
               >
                 <span className="text-muted-foreground group-hover:text-foreground">
-                  {isCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                 </span>
                 <span className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary shrink-0">
                   <Building2 className="h-4 w-4" />
@@ -301,7 +320,7 @@ export function ParkingMatrixBoard({
               </div>
             </div>
 
-            {!isCollapsed && (
+            {isExpanded && (
               <div className="divide-y divide-border">
                 {proj.blockGroups.map((blk) => (
                   <div key={`${proj.projectId}-${blk.blockId || "proj"}`} className="p-4 space-y-3">
