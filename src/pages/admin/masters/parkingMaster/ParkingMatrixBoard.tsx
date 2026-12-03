@@ -195,7 +195,7 @@ export function ParkingMatrixBoard({
         return naturalCompare(a.blockName, b.blockName);
       });
 
-      const inventoryValue = proj.slots.reduce((sum, s) => sum + (s.applicableTotal ?? 0), 0);
+      const inventoryValue = proj.slots.reduce((sum, s) => sum + (s.effectiveTotal ?? 0), 0);
 
       result.push({
         projectId: proj.projectId,
