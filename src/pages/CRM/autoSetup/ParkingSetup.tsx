@@ -290,7 +290,7 @@ const ParkingSetup: React.FC = () => {
       {projectId && status && (status.orphanParkingSlotCount ?? 0) > 0 && (
         <Notice tone="fix">
           <span className={NUM}>{plural(status.orphanParkingSlotCount, "parking slot")}</span> on this project {status.orphanParkingSlotCount === 1 ? "has" : "have"} no block and won&apos;t appear in the per-block totals below — assign {status.orphanParkingSlotCount === 1 ? "it" : "them"} a block in{" "}
-          <Link to="/crm/setup/parking-slot-master" className={TEXT_LINK}>Parking Slot Master</Link> before relying on these totals.
+          <Link to="/crm/setup/parking-master?tab=slots" className={TEXT_LINK}>Parking Master</Link> before relying on these totals.
         </Notice>
       )}
 
@@ -568,7 +568,7 @@ const ParkingSetup: React.FC = () => {
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <Link to="/crm/setup/parking-slot-master" className={TEXT_LINK}>All slot details in Parking Slot Master →</Link>
+              <Link to="/crm/setup/parking-master?tab=slots" className={TEXT_LINK}>All slot details in Parking Master →</Link>
               <Link to="/crm/parking-matrix" className={TEXT_LINK}>Open Live Parking Matrix →</Link>
             </div>
           </Section>

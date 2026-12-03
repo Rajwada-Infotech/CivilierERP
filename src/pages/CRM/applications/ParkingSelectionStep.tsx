@@ -259,7 +259,7 @@ export const ParkingSelectionStep: React.FC<{
               no-inventory type shouldn't normally reach here. */}
           {currentType && !currentType.HasSlots && (
             <p className="text-xs text-muted-foreground">
-              No slots have been set up for {currentType.ParkingType} parking yet — ask an admin to add them in Parking Slot Master.
+              No slots have been set up for {currentType.ParkingType} parking yet — ask an admin to add them in Parking Master.
             </p>
           )}
 
