@@ -1,902 +1,685 @@
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  CheckCircle2,
+  Clock,
+  Download,
+  IndianRupee,
+  Landmark,
+  Loader2,
+  Pencil,
+  Percent,
+  Plus,
+  Power,
+  Printer,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
-import { usePageRights } from "@/hooks/usePageRights";
-import { FollowupShell } from "@/components/followup/FollowupShell";
-import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
-import { Button } from "@/components/ui/button";
+import { useSheetAsk } from "@/components/sheet/SheetAsk";
 import {
-  Landmark,
-  Plus,
-  Trash2,
-  Pencil,
-  Check,
-  X,
-  Loader2,
-  ToggleLeft,
-  ToggleRight,
-  Search,
-  IndianRupee,
-  Percent,
-} from "lucide-react";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  CrmAppPage,
+  CrmGrid,
+  CrmRowMenu,
+  exportGrid,
+  GRID_BTN,
+  GRID_BTN_BRAND,
+  GRID_CARD,
+  GRID_INPUT,
+  GRID_KEY,
+  GRID_PAGE_SIZES,
+  GridBulkBar,
+  GridColumnChooser,
+  GridFormField,
+  GridSavedViews,
+  GridSearch,
+  GridTabs,
+  GridToneMark,
+  gridListMeta,
+  useGridPrefs,
+  type GridCol,
+  type GridSavedView,
+} from "@/components/crm/CrmDataTable";
+import type { CrmSort } from "@/hooks/useCrmListState";
+import { useLiveData } from "@/hooks/useLiveData";
+import { usePageRights } from "@/hooks/usePageRights";
+import { cn, naturalCompare } from "@/lib/utils";
+import {
+  bulkTogglePaymentTermStatus,
+  createPaymentTerm,
+  deletePaymentTerm,
+  fetchPaymentTerms,
+  formatTermValue,
+  normalizeTerms,
+  printPaymentTermCard,
+  togglePaymentTermStatus,
+  updatePaymentTerm,
+  type PaymentTermRow,
+  type TermStatusTab,
+  type ValueType,
+} from "./paymentPlanMaster/config";
 
-// Same mount path — no server.js change needed
-const API = "/api/payment-plan-master";
+const COLS_KEY = "crm-payment-term-master-cols-v2";
+const VIEWS_KEY = "crm-payment-term-master-views-v2";
+const NUM = "tabular-nums";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-type ValueType = "percent" | "fixed";
-
-interface PaymentTerm {
-  TermID: number;
-  TermName: string;
-  ValueType: ValueType;
-  TermValue: number;
-  CreditDays: number | null;
-  IsActive: boolean;
-  CreatedAt: string;
-  UpdatedAt: string | null;
-}
-
-interface DraftRow {
-  TermName: string;
-  ValueType: ValueType;
-  TermValue: string;
-  CreditDays: string;
-}
-
-const EMPTY_DRAFT: DraftRow = {
-  TermName: "",
-  ValueType: "percent",
-  TermValue: "",
-  CreditDays: "",
-};
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-async function fetchTerms(): Promise<PaymentTerm[]> {
-  const res = await fetchWithAuth(API);
-  if (!res.ok) throw await failure(res, "Couldn't load the payment terms.");
-  return res.json().catch(() => ({}));
-}
-
-const TYPE_META: Record<
-  ValueType,
-  { label: string; icon: React.ReactNode; badge: string }
-> = {
-  percent: {
-    label: "%",
-    icon: <Percent size={10} />,
-    badge: "bg-violet-500/10 text-violet-400 border-violet-500/20",
-  },
-  fixed: {
-    label: "Fixed",
-    icon: <IndianRupee size={10} />,
-    badge: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
-  },
-};
-
-const formatValue = (t: PaymentTerm) => {
-  if (t.ValueType === "percent") return `${t.TermValue}%`;
-  return `₹${Number(t.TermValue).toLocaleString("en-IN")}`;
-};
-
-const TypeToggle: React.FC<{
-  value: ValueType;
-  onChange: (v: ValueType) => void;
-}> = ({ value, onChange }) => (
-  <div className="flex items-center gap-1 justify-center flex-wrap">
-    {(Object.keys(TYPE_META) as ValueType[]).map((vt) => (
-      <button
-        key={vt}
-        onClick={() => onChange(vt)}
-        className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[0.6875rem] transition-colors ${
-          value === vt
-            ? "btn-module text-white border-primary"
-            : "border-border bg-muted text-muted-foreground hover:bg-muted/80"
-        }`}
-      >
-        {TYPE_META[vt].icon}
-        {TYPE_META[vt].label}
-      </button>
-    ))}
-  </div>
-);
-
-// ─── Component ────────────────────────────────────────────────────────────────
 const PaymentPlanMaster: React.FC = () => {
   const rights = usePageRights("payment-plan-master");
-  const queryClient = useQueryClient();
+  const ask = useSheetAsk();
+  const qc = useQueryClient();
 
-  const [showAddRow, setShowAddRow] = useState(false);
-  const [draft, setDraft] = useState<DraftRow>(EMPTY_DRAFT);
-  const [editId, setEditId] = useState<number | null>(null);
-  const [editDraft, setEditDraft] = useState<DraftRow>(EMPTY_DRAFT);
-  const [saving, setSaving] = useState(false);
+  const [statusTab, setStatusTab] = useState<TermStatusTab>("all");
   const [search, setSearch] = useState("");
-  const [filterType, setFilterType] = useState<"all" | ValueType>("all");
+  const [sort, setSort] = useState<CrmSort>({ key: "TermName", dir: "asc" });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(GRID_PAGE_SIZES[0]);
+  const [selected, setSelected] = useState<Map<string | number, PaymentTermRow>>(new Map());
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  // Modal state
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingRow, setEditingRow] = useState<PaymentTermRow | null>(null);
+  const [termName, setTermName] = useState("");
+  const [valueType, setValueType] = useState<ValueType>("percent");
+  const [termValue, setTermValue] = useState("");
+  const [creditDays, setCreditDays] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const {
-    data: terms = [],
+    data: rawTerms = [],
     isLoading,
+    isFetching,
     error,
-  } = useQuery<PaymentTerm[]>({
-    queryKey: ["payment-term-master"],
-    queryFn: fetchTerms,
-    staleTime: 5 * 60 * 1000,
+    refetch,
+  } = useQuery({
+    queryKey: ["payment-plan-master"],
+    queryFn: fetchPaymentTerms,
+    staleTime: 30_000,
   });
 
-  const invalidate = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: ["payment-term-master"] }),
-    [queryClient],
-  );
+  useLiveData("any", () => {
+    void qc.invalidateQueries({ queryKey: ["payment-plan-master"] });
+  });
 
-  const filtered = useMemo(
-    () =>
-      terms.filter((t) => {
-        const matchSearch =
-          !search || t.TermName.toLowerCase().includes(search.toLowerCase());
-        const matchType = filterType === "all" || t.ValueType === filterType;
-        return matchSearch && matchType;
-      }),
-    [terms, search, filterType],
-  );
+  const terms = useMemo(() => normalizeTerms(rawTerms), [rawTerms]);
 
-  const totalPercent = useMemo(
-    () =>
-      terms
-        .filter((t) => t.ValueType === "percent" && t.IsActive)
-        .reduce((acc, t) => acc + t.TermValue, 0),
-    [terms],
-  );
-
-  const activeCount = useMemo(
-    () => terms.filter((t) => t.IsActive).length,
-    [terms],
-  );
-
-  const validate = (d: DraftRow): string | null => {
-    if (!d.TermName.trim()) return "Term name is required";
-    const v = parseFloat(d.TermValue);
-    if (isNaN(v) || v < 0) return "Value must be a positive number";
-    if (d.ValueType === "percent" && v > 100)
-      return "Percent cannot exceed 100";
-    if (d.CreditDays !== "") {
-      const days = parseInt(d.CreditDays, 10);
-      if (!Number.isFinite(days) || days < 0)
-        return "Credit days must be zero or more";
+  const stats = useMemo(() => {
+    let active = 0;
+    let inactive = 0;
+    let percentCount = 0;
+    let fixedCount = 0;
+    let withCreditDays = 0;
+    for (const t of terms) {
+      if (t.isActive) active++;
+      else inactive++;
+      if (t.valueType === "percent") percentCount++;
+      else fixedCount++;
+      if (t.creditDays != null && t.creditDays > 0) withCreditDays++;
     }
-    return null;
+    return { total: terms.length, active, inactive, percentCount, fixedCount, withCreditDays };
+  }, [terms]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return terms.filter((t) => {
+      if (statusTab === "active" && !t.isActive) return false;
+      if (statusTab === "inactive" && t.isActive) return false;
+      if (statusTab === "percent" && t.valueType !== "percent") return false;
+      if (statusTab === "fixed" && t.valueType !== "fixed") return false;
+      if (q) {
+        const hay = [t.termName, formatTermValue(t), t.creditDays != null ? String(t.creditDays) : ""];
+        if (!hay.some((v) => v.toLowerCase().includes(q))) return false;
+      }
+      return true;
+    });
+  }, [terms, statusTab, search]);
+
+  const sorted = useMemo(() => {
+    const list = [...filtered];
+    const dir = sort.dir === "asc" ? 1 : -1;
+    list.sort((a, b) => {
+      switch (sort.key) {
+        case "TermName":
+          return dir * naturalCompare(a.termName, b.termName);
+        case "ValueType":
+          return dir * naturalCompare(a.valueType, b.valueType);
+        case "TermValue":
+          return dir * (a.termValue - b.termValue);
+        case "CreditDays":
+          return dir * ((a.creditDays ?? -1) - (b.creditDays ?? -1));
+        case "IsActive":
+          return dir * (Number(a.isActive) - Number(b.isActive));
+        default:
+          return 0;
+      }
+    });
+    return list;
+  }, [filtered, sort]);
+
+  const pagedRows = useMemo(() => {
+    const start = (page - 1) * pageSize;
+    return sorted.slice(start, start + pageSize);
+  }, [sorted, page, pageSize]);
+
+  const invalidate = useCallback(async () => {
+    await qc.invalidateQueries({ queryKey: ["payment-plan-master"] });
+  }, [qc]);
+
+  const openCreate = () => {
+    setEditingRow(null);
+    setTermName("");
+    setValueType("percent");
+    setTermValue("");
+    setCreditDays("");
+    setModalOpen(true);
   };
 
-  // ── Add ────────────────────────────────────────────────────────────────────
-  const handleAdd = useCallback(async () => {
-    const err = validate(draft);
-    if (err) {
-      toast.error(err);
-      return;
-    }
-    setSaving(true);
-    try {
-      const res = await fetchWithAuth(API, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          TermName: draft.TermName.trim(),
-          ValueType: draft.ValueType,
-          TermValue: parseFloat(draft.TermValue),
-          CreditDays:
-            draft.CreditDays === "" ? null : parseInt(draft.CreditDays, 10),
-        }),
-      });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed");
-      toast.success("Payment term added");
-      await invalidate();
-      setDraft(EMPTY_DRAFT);
-      setShowAddRow(false);
-    } catch (e: any) {
-      toast.error(e.message || "Couldn't add the term.");
-    } finally {
-      setSaving(false);
-    }
-  }, [draft, invalidate]);
-
-  // ── Edit ───────────────────────────────────────────────────────────────────
-  const startEdit = useCallback((t: PaymentTerm) => {
-    setEditId(t.TermID);
-    setEditDraft({
-      TermName: t.TermName,
-      ValueType: t.ValueType,
-      TermValue: String(t.TermValue),
-      CreditDays: t.CreditDays == null ? "" : String(t.CreditDays),
-    });
-    setShowAddRow(false);
+  const openEdit = useCallback((row: PaymentTermRow) => {
+    setEditingRow(row);
+    setTermName(row.termName);
+    setValueType(row.valueType);
+    setTermValue(String(row.termValue));
+    setCreditDays(row.creditDays != null ? String(row.creditDays) : "");
+    setModalOpen(true);
   }, []);
 
-  const handleEdit = useCallback(async () => {
-    const err = validate(editDraft);
-    if (err) {
-      toast.error(err);
+  const handleSave = async () => {
+    const clean = termName.trim();
+    if (!clean) {
+      toast.warning("Term name is required");
       return;
     }
+    const val = parseFloat(termValue);
+    if (!Number.isFinite(val) || val < 0) {
+      toast.warning("Value must be zero or more");
+      return;
+    }
+    if (valueType === "percent" && val > 100) {
+      toast.warning("Percentage cannot exceed 100%");
+      return;
+    }
+    let parsedDays: number | null = null;
+    if (creditDays.trim() !== "") {
+      parsedDays = parseInt(creditDays, 10);
+      if (!Number.isFinite(parsedDays) || parsedDays < 0) {
+        toast.warning("Credit days must be zero or more");
+        return;
+      }
+    }
+
     setSaving(true);
     try {
-      const res = await fetchWithAuth(`${API}/${editId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          TermName: editDraft.TermName.trim(),
-          ValueType: editDraft.ValueType,
-          TermValue: parseFloat(editDraft.TermValue),
-          CreditDays:
-            editDraft.CreditDays === ""
-              ? null
-              : parseInt(editDraft.CreditDays, 10),
-        }),
-      });
-      if (!res.ok) throw new Error((await res.json()).error || "Failed");
-      toast.success("Term updated");
+      const payload = { TermName: clean, ValueType: valueType, TermValue: val, CreditDays: parsedDays };
+      if (editingRow) {
+        await updatePaymentTerm(editingRow.id, payload);
+        toast.success("Payment term updated");
+      } else {
+        await createPaymentTerm(payload);
+        toast.success("Payment term added");
+      }
+      setModalOpen(false);
       await invalidate();
-      setEditId(null);
-    } catch (e: any) {
-      toast.error(e.message || "Couldn't update the term.");
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Failed to save payment term");
     } finally {
       setSaving(false);
     }
-  }, [editId, editDraft, invalidate]);
+  };
 
-  // ── Toggle active ──────────────────────────────────────────────────────────
   const handleToggle = useCallback(
-    async (term: PaymentTerm) => {
+    async (row: PaymentTermRow) => {
+      const next = !row.isActive;
       try {
-        const res = await fetchWithAuth(`${API}/${term.TermID}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ IsActive: !term.IsActive }),
-        });
-        if (!res.ok) throw new Error((await res.json()).error || "Failed");
+        await togglePaymentTermStatus(row.id, next);
+        toast.success(`${row.termName} ${next ? "activated" : "deactivated"}`);
         await invalidate();
-        toast.success(term.IsActive ? "Term deactivated" : "Term activated");
-      } catch (e: any) {
-        toast.error(e.message || "Failed");
+      } catch (e: unknown) {
+        toast.error(e instanceof Error ? e.message : "Status update failed");
       }
     },
     [invalidate],
   );
 
-  // ── Delete ─────────────────────────────────────────────────────────────────
   const handleDelete = useCallback(
-    async (term: PaymentTerm) => {
-      if (!confirm(`Delete "${term.TermName}"?`)) return;
+    async (row: PaymentTermRow) => {
+      const ok = await ask.confirm(`Permanently delete payment term "${row.termName}"?`, {
+        okLabel: "Delete term",
+        danger: true,
+      });
+      if (!ok) return;
       try {
-        const res = await fetchWithAuth(`${API}/${term.TermID}`, {
-          method: "DELETE",
+        const res = await deletePaymentTerm(row.id);
+        toast.success(res.softDeleted ? "Term is in use — deactivated instead" : `Term "${row.termName}" deleted`);
+        setSelected((prev) => {
+          if (!prev.has(row.id)) return prev;
+          const next = new Map(prev);
+          next.delete(row.id);
+          return next;
         });
-        if (!res.ok) throw new Error((await res.json()).error || "Failed");
-        const data = await res.json();
         await invalidate();
-        if (data.softDeleted)
-          toast.info("Term is in use — deactivated instead of deleted");
-        else toast.success("Term deleted");
-      } catch (e: any) {
-        toast.error(e.message || "Delete failed");
+      } catch (e: unknown) {
+        toast.error(e instanceof Error ? e.message : "Delete failed");
       }
     },
-    [invalidate],
+    [ask, invalidate],
   );
 
-  if (error)
-    return (
-      <div className="p-6 text-red-500 text-sm">
-        Failed to load payment terms.
-      </div>
+  const handleBulkStatus = async (targetActive: boolean) => {
+    const candidates = Array.from(selected.values()).filter((r) => r.isActive !== targetActive);
+    if (!candidates.length) {
+      toast.info(`Selected terms are already ${targetActive ? "active" : "inactive"}.`);
+      return;
+    }
+    const ok = await ask.confirm(
+      `${targetActive ? "Activate" : "Deactivate"} ${candidates.length} selected term${candidates.length === 1 ? "" : "s"}?`,
+      { okLabel: targetActive ? "Activate" : "Deactivate" },
     );
+    if (!ok) return;
+    setBulkBusy(true);
+    try {
+      const res = await bulkTogglePaymentTermStatus(
+        candidates.map((r) => r.id),
+        targetActive,
+      );
+      toast.success(res.message || "Terms updated");
+      setSelected(new Map());
+      await invalidate();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Bulk update failed");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const cols: GridCol<PaymentTermRow>[] = useMemo(
+    () => [
+      {
+        id: "termName",
+        label: "Term Name",
+        sortKey: "TermName",
+        locked: true,
+        csv: (r) => r.termName,
+        cell: (r) => <span className="font-semibold text-foreground">{r.termName}</span>,
+      },
+      {
+        id: "valueType",
+        label: "Type",
+        sortKey: "ValueType",
+        csv: (r) => (r.valueType === "percent" ? "Percentage" : "Fixed ₹"),
+        cell: (r) => (
+          <GridToneMark
+            text={r.valueType === "percent" ? "Percent (%)" : "Fixed (₹)"}
+            tone={r.valueType === "percent" ? "moving" : "done"}
+          />
+        ),
+      },
+      {
+        id: "termValue",
+        label: "Value",
+        sortKey: "TermValue",
+        align: "right",
+        csv: (r) => formatTermValue(r),
+        cell: (r) => <span className={cn(NUM, "font-semibold text-foreground")}>{formatTermValue(r)}</span>,
+      },
+      {
+        id: "creditDays",
+        label: "Credit Days",
+        sortKey: "CreditDays",
+        align: "right",
+        csv: (r) => (r.creditDays != null ? r.creditDays : ""),
+        cell: (r) => (
+          <span className={cn(NUM, "text-muted-foreground")}>
+            {r.creditDays != null ? `${r.creditDays} d` : "—"}
+          </span>
+        ),
+      },
+      {
+        id: "status",
+        label: "Status",
+        sortKey: "IsActive",
+        csv: (r) => (r.isActive ? "Active" : "Inactive"),
+        cell: (r) => <GridToneMark text={r.isActive ? "Active" : "Inactive"} tone={r.isActive ? "done" : "draft"} />,
+      },
+      {
+        id: "actions",
+        label: "Actions",
+        locked: true,
+        cell: (r) => (
+          <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+            {rights.canEdit && (
+              <button
+                type="button"
+                onClick={() => openEdit(r)}
+                className={cn(GRID_KEY, "h-7 w-7 p-0")}
+                title={`Edit ${r.termName}`}
+                aria-label={`Edit ${r.termName}`}
+              >
+                <Pencil size={12} />
+              </button>
+            )}
+            <CrmRowMenu
+              items={[
+                { label: "Edit Term", icon: Pencil, hidden: !rights.canEdit, onClick: () => openEdit(r) },
+                { label: "Print Term Card", icon: Printer, onClick: () => printPaymentTermCard(r) },
+                {
+                  label: r.isActive ? "Deactivate" : "Activate",
+                  icon: Power,
+                  hidden: !rights.canEdit,
+                  onClick: () => { void handleToggle(r); },
+                },
+                {
+                  label: "Delete Term",
+                  icon: Trash2,
+                  danger: true,
+                  hidden: !rights.canDelete,
+                  onClick: () => { void handleDelete(r); },
+                },
+              ]}
+            />
+          </div>
+        ),
+      },
+    ],
+    [rights.canEdit, rights.canDelete, openEdit, handleToggle, handleDelete],
+  );
+
+  const [prefs, setPrefs] = useGridPrefs(COLS_KEY, cols);
+  const hasFilters = statusTab !== "all" || search.trim().length > 0;
+  const clearFilters = () => {
+    setStatusTab("all");
+    setSearch("");
+    setPage(1);
+  };
+  const handleSort = (key: string) => {
+    setSort((prev) => (prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
+  };
+  const applySavedView = (v: GridSavedView) => {
+    setStatusTab((v.status as TermStatusTab) || "all");
+    setSearch(v.search || "");
+    setSort(v.sort || { key: "TermName", dir: "asc" });
+    setPageSize(v.pageSize || GRID_PAGE_SIZES[0]);
+    setPage(1);
+  };
 
   return (
-    <>
-      <Breadcrumbs
-        items={[
-          { label: "Dashboard" },
-          { label: "Follow-Up" },
-          { label: "Setup" },
-          { label: "Payment Plan Master" },
-        ]}
-      />
+    <div className="space-y-4">
+      <Breadcrumbs items={["Dashboard", "Follow-Up", "Setup", "Payment Term Master"]} />
 
-      <FollowupShell
-        title="Payment Plan Master"
+      <CrmAppPage
         icon={Landmark}
-        action={
-          <Button
-            size="sm"
-            onClick={() => {
-              setShowAddRow(true);
-              setEditId(null);
-            }}
-            className="gradient-accent gap-1.5 shrink-0 font-semibold text-white text-sm px-5 py-2 h-auto"
-          >
-            <Plus size={14} />
-            Add Milestone
-          </Button>
+        section="CRM · Setup"
+        title="Payment Term Master"
+        subtitle="Manage reusable percentage and fixed-rupee payment terms with credit day rules."
+        actions={
+          <>
+            <button type="button" onClick={() => refetch()} disabled={isFetching} className={GRID_BTN} title="Refresh terms">
+              <RefreshCw size={13} className={isFetching ? "animate-spin" : ""} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+            {rights.canExport && sorted.length > 0 && (
+              <button type="button" onClick={() => exportGrid(sorted, cols, "payment-term-master")} className={GRID_BTN}>
+                <Download size={13} /> Export CSV
+              </button>
+            )}
+            {rights.canCreate && (
+              <button type="button" onClick={openCreate} className={GRID_BTN_BRAND}>
+                <Plus size={14} /> New Term
+              </button>
+            )}
+          </>
         }
       >
-
-      {/* ── Summary chips ──────────────────────────────────────────────────── */}
-      <div className="flex items-center gap-2 flex-wrap">
-        <span className="px-3 py-1 rounded-full text-xs font-heading bg-primary/10 text-primary border border-primary/20">
-          {activeCount} active
-        </span>
-        {totalPercent > 0 && (
-          <span
-            className={`px-3 py-1 rounded-full text-xs font-heading border ${
-              totalPercent === 100
-                ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                : totalPercent > 100
-                  ? "bg-red-500/10 text-red-400 border-red-500/20"
-                  : "bg-yellow-500/10 text-yellow-400 border-yellow-500/20"
-            }`}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <button
+            type="button"
+            onClick={() => { setStatusTab("all"); setPage(1); }}
+            className={cn(
+              "text-left rounded-xl border bg-card p-4 shadow-sm flex flex-col justify-between gap-2 transition-all hover:border-primary/50",
+              statusTab === "all" ? "border-primary ring-1 ring-primary/25" : "border-border",
+            )}
           >
-            % total: {totalPercent.toFixed(2)}%
-            {totalPercent === 100 ? " ✓" : totalPercent > 100 ? " !" : ""}
-          </span>
-        )}
-      </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">Total Terms</span>
+              <span className="h-7 w-7 rounded-lg bg-muted flex items-center justify-center text-foreground/80">
+                <Landmark size={14} />
+              </span>
+            </div>
+            <div className={cn("text-2xl font-bold tracking-tight text-foreground", NUM)}>
+              {isLoading ? "…" : stats.total}
+            </div>
+          </button>
 
-      {/* ── Table card ─────────────────────────────────────────────────────── */}
-      <div className="rounded-xl bg-card/80 border border-border shadow-sm overflow-hidden">
-        {/* Toolbar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 border-b border-border bg-card/60">
-          <div className="relative w-full sm:w-52">
-            <Search
-              size={12}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
-            <input
-              placeholder="Search term…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-muted border border-border text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-          </div>
-          <div className="flex items-center gap-1 flex-wrap">
-            {(["all", "percent", "fixed"] as const).map((f) => (
-              <button
-                key={f}
-                onClick={() => setFilterType(f)}
-                className={`px-2.5 py-1 text-[0.6875rem] rounded-lg border whitespace-nowrap transition-colors ${
-                  filterType === f
-                    ? "btn-module text-white border-primary"
-                    : "border-border bg-muted text-muted-foreground hover:bg-muted/80"
-                }`}
-              >
-                {f === "all"
-                  ? "All"
-                  : f === "percent"
-                    ? "% Percent"
-                    : "₹ Fixed"}
-              </button>
-            ))}
+          <button
+            type="button"
+            onClick={() => { setStatusTab(statusTab === "active" ? "all" : "active"); setPage(1); }}
+            className={cn(
+              "text-left rounded-xl border bg-card p-4 shadow-sm flex flex-col justify-between gap-2 transition-all hover:border-emerald-500/50",
+              statusTab === "active" ? "border-emerald-500 ring-1 ring-emerald-500/30" : "border-border",
+            )}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">Active</span>
+              <span className="h-7 w-7 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 size={14} />
+              </span>
+            </div>
+            <div className={cn("text-2xl font-bold tracking-tight text-foreground", NUM)}>
+              {isLoading ? "…" : stats.active}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => { setStatusTab(statusTab === "percent" ? "all" : "percent"); setPage(1); }}
+            className={cn(
+              "text-left rounded-xl border bg-card p-4 shadow-sm flex flex-col justify-between gap-2 transition-all hover:border-sky-500/50",
+              statusTab === "percent" ? "border-sky-500 ring-1 ring-sky-500/30" : "border-border",
+            )}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">Percent vs Fixed</span>
+              <span className="h-7 w-7 rounded-lg bg-sky-500/10 flex items-center justify-center text-sky-600 dark:text-sky-400">
+                <Percent size={14} />
+              </span>
+            </div>
+            <div className={cn("text-sm font-bold text-foreground", NUM)}>
+              {stats.percentCount}% · {stats.fixedCount} fixed
+            </div>
+          </button>
+
+          <div className="rounded-xl border border-border bg-card p-4 shadow-sm flex flex-col justify-between gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">With Credit Window</span>
+              <span className="h-7 w-7 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+                <Clock size={14} />
+              </span>
+            </div>
+            <div className={cn("text-2xl font-bold tracking-tight text-foreground", NUM)}>
+              {isLoading ? "…" : stats.withCreditDays}
+            </div>
           </div>
         </div>
 
-        {/* ── Mobile cards (< sm) ────────────────────────────────────────────── */}
-        <div className="sm:hidden divide-y divide-border/40">
-          {/* Add row — mobile */}
-          {showAddRow && (
-            <div className="p-4 bg-primary/5 border-b border-primary/30 space-y-3">
-              <input
-                autoFocus
-                placeholder="Payment term name"
-                value={draft.TermName}
-                onChange={(e) =>
-                  setDraft((d) => ({ ...d, TermName: e.target.value }))
-                }
-                className="w-full px-3 py-2 rounded-lg text-sm bg-muted border border-border text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+        <section className={cn(GRID_CARD, "overflow-hidden")}>
+          <GridTabs
+            label="Filter payment terms"
+            active={statusTab}
+            onChange={(next) => { setStatusTab(next); setPage(1); }}
+            tabs={[
+              { key: "all", label: "All Terms", count: stats.total },
+              { key: "active", label: "Active", count: stats.active },
+              { key: "inactive", label: "Inactive", count: stats.inactive },
+              { key: "percent", label: "Percent (%)", count: stats.percentCount },
+              { key: "fixed", label: "Fixed (₹)", count: stats.fixedCount },
+            ]}
+          />
+
+          <div className="p-3 border-b border-border flex flex-wrap items-center gap-2">
+            <GridSearch value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Search term name, value, credit days…" />
+            {hasFilters && (
+              <button type="button" onClick={clearFilters} className={GRID_BTN}>Reset filters</button>
+            )}
+            <div className="ml-auto flex items-center gap-2">
+              <span className="hidden lg:inline text-xs text-muted-foreground">
+                {gridListMeta(sorted.length, cols, sort, hasFilters)}
+              </span>
+              <GridSavedViews
+                storageKey={VIEWS_KEY}
+                current={{ status: statusTab, search, cpb: { companyId: "", projectId: "", blockId: "" }, sort, pageSize }}
+                onApply={applySavedView}
               />
-              <TypeToggle
-                value={draft.ValueType}
-                onChange={(vt) => setDraft((d) => ({ ...d, ValueType: vt }))}
-              />
-              <input
-                type="number"
-                min={0}
-                placeholder="0"
-                value={draft.TermValue}
-                onChange={(e) =>
-                  setDraft((d) => ({ ...d, TermValue: e.target.value }))
-                }
-                className="w-full px-3 py-2 rounded-lg text-sm bg-muted border border-border text-foreground text-right focus:outline-none focus:ring-1 focus:ring-primary"
-              />
-              <input
-                type="number"
-                min={0}
-                placeholder="Credit days"
-                value={draft.CreditDays}
-                onChange={(e) =>
-                  setDraft((d) => ({ ...d, CreditDays: e.target.value }))
-                }
-                className="w-full px-3 py-2 rounded-lg text-sm bg-muted border border-border text-foreground text-right focus:outline-none focus:ring-1 focus:ring-primary"
-              />
-              <div className="flex gap-2">
-                <button
-                  onClick={handleAdd}
-                  disabled={saving || !rights.canCreate}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg btn-module text-white text-sm font-semibold disabled:opacity-50"
-                >
-                  {saving ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <Check size={14} />
-                  )}{" "}
-                  Save
+              <GridColumnChooser cols={cols} prefs={prefs} onChange={setPrefs} />
+            </div>
+          </div>
+
+          {selected.size > 0 && (
+            <GridBulkBar count={selected.size} onClear={() => setSelected(new Map())}>
+              {rights.canEdit && (
+                <>
+                  <button type="button" disabled={bulkBusy} onClick={() => { void handleBulkStatus(true); }} className={cn(GRID_KEY, "h-7 px-2.5")}>
+                    <Power size={12} /> Activate
+                  </button>
+                  <button type="button" disabled={bulkBusy} onClick={() => { void handleBulkStatus(false); }} className={cn(GRID_KEY, "h-7 px-2.5")}>
+                    <Power size={12} /> Deactivate
+                  </button>
+                </>
+              )}
+              {rights.canExport && (
+                <button type="button" onClick={() => exportGrid(Array.from(selected.values()), cols, "payment-term-master-selected")} className={cn(GRID_KEY, "h-7 px-2.5")}>
+                  <Download size={12} /> Export selected
                 </button>
-                <button
-                  onClick={() => {
-                    setShowAddRow(false);
-                    setDraft(EMPTY_DRAFT);
-                  }}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg border border-border bg-muted text-muted-foreground text-sm"
-                >
-                  <X size={14} /> Cancel
-                </button>
+              )}
+            </GridBulkBar>
+          )}
+
+          <CrmGrid
+            cols={cols}
+            prefs={prefs}
+            onPrefs={setPrefs}
+            rows={pagedRows}
+            rowKey={(r) => r.id}
+            loading={isLoading}
+            fetching={isFetching}
+            error={error ? (error as Error).message : null}
+            onRetry={() => refetch()}
+            sort={sort}
+            onSort={handleSort}
+            onRowClick={rights.canEdit ? openEdit : undefined}
+            selected={rights.canEdit || rights.canExport ? selected : undefined}
+            onSelect={rights.canEdit || rights.canExport ? setSelected : undefined}
+            page={page}
+            pageSize={pageSize}
+            total={sorted.length}
+            onPage={setPage}
+            onPageSize={(n) => { setPageSize(n); setPage(1); }}
+            empty={
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-foreground">
+                  {hasFilters ? "No terms match your filters" : "No payment terms created yet"}
+                </p>
+                {rights.canCreate && !hasFilters && (
+                  <button type="button" onClick={openCreate} className={GRID_BTN_BRAND}>
+                    <Plus size={13} /> New Term
+                  </button>
+                )}
               </div>
-            </div>
-          )}
+            }
+          />
+        </section>
+      </CrmAppPage>
 
-          {isLoading ? (
-            <div className="py-16 flex justify-center">
-              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : filtered.length === 0 ? (
-            <div className="py-16 text-center text-muted-foreground">
-              <Landmark className="w-10 h-10 opacity-20 mx-auto mb-2" />
-              <p className="text-sm font-heading">
-                {terms.length === 0 ? "No payment terms yet" : "No payment terms match your search."}
-              </p>
-            </div>
-          ) : (
-            filtered.map((term) => {
-              const isEditing = editId === term.TermID;
-              const meta = TYPE_META[term.ValueType];
-              return (
-                <div
-                  key={term.TermID}
-                  className={`p-4 space-y-3 ${!term.IsActive ? "opacity-50" : ""} ${isEditing ? "bg-primary/5" : ""}`}
-                >
-                  {isEditing ? (
-                    <>
-                      <input
-                        autoFocus
-                        value={editDraft.TermName}
-                        onChange={(e) =>
-                          setEditDraft((d) => ({
-                            ...d,
-                            TermName: e.target.value,
-                          }))
-                        }
-                        className="w-full px-3 py-2 rounded-lg text-sm bg-muted border border-border text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                      />
-                      <TypeToggle
-                        value={editDraft.ValueType}
-                        onChange={(vt) =>
-                          setEditDraft((d) => ({ ...d, ValueType: vt }))
-                        }
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        value={editDraft.TermValue}
-                        onChange={(e) =>
-                          setEditDraft((d) => ({
-                            ...d,
-                            TermValue: e.target.value,
-                          }))
-                        }
-                        className="w-full px-3 py-2 rounded-lg text-sm bg-muted border border-border text-foreground text-right focus:outline-none focus:ring-1 focus:ring-primary"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        placeholder="Credit days"
-                        value={editDraft.CreditDays}
-                        onChange={(e) =>
-                          setEditDraft((d) => ({
-                            ...d,
-                            CreditDays: e.target.value,
-                          }))
-                        }
-                        className="w-full px-3 py-2 rounded-lg text-sm bg-muted border border-border text-foreground text-right focus:outline-none focus:ring-1 focus:ring-primary"
-                      />
-                      <div className="flex gap-2">
-                        <button
-                          onClick={handleEdit}
-                          disabled={saving || !rights.canEdit}
-                          className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg btn-module text-white text-sm font-semibold disabled:opacity-50"
-                        >
-                          {saving ? (
-                            <Loader2 size={14} className="animate-spin" />
-                          ) : (
-                            <Check size={14} />
-                          )}{" "}
-                          Save
-                        </button>
-                        <button
-                          onClick={() => setEditId(null)}
-                          className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg border border-border bg-muted text-muted-foreground text-sm"
-                        >
-                          <X size={14} /> Cancel
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-body text-foreground truncate">
-                          {term.TermName}
-                        </p>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[0.6875rem] font-heading ${meta.badge}`}
-                          >
-                            {meta.icon} {meta.label}
-                          </span>
-                          <span className="font-mono font-semibold text-sm text-foreground">
-                            {formatValue(term)}
-                          </span>
-                          {term.CreditDays != null && (
-                            <span className="text-[0.6875rem] text-muted-foreground">
-                              {term.CreditDays} credit days
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {rights.canEdit && (
-                          <button
-                            onClick={() => handleToggle(term)}
-                            className="text-muted-foreground hover:text-primary transition-colors"
-                          >
-                            {term.IsActive ? (
-                              <ToggleRight size={22} className="text-primary" />
-                            ) : (
-                              <ToggleLeft size={22} />
-                            )}
-                          </button>
-                        )}
-                        {rights.canEdit && (
-                          <button
-                            onClick={() => startEdit(term)}
-                            className="w-8 h-8 flex items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground hover:text-primary hover:border-primary/40 transition-all"
-                          >
-                            <Pencil size={13} />
-                          </button>
-                        )}
-                        {rights.canDelete && (
-                          <button
-                            onClick={() => handleDelete(term)}
-                            className="w-8 h-8 flex items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground hover:text-red-400 hover:border-red-400/40 transition-all"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
+      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
+        <DialogContent className="max-w-lg p-0 gap-0 overflow-hidden">
+          <DialogHeader className="px-5 pt-4 pb-3 border-b border-border bg-card">
+            <DialogTitle className="text-base font-bold">
+              {editingRow ? `Edit ${editingRow.termName}` : "New Payment Term"}
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              Configure payment term name, calculation type, value, and credit days.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="p-5 space-y-4">
+            <GridFormField label="Term Name" required>
+              <input
+                value={termName}
+                onChange={(e) => setTermName(e.target.value)}
+                placeholder="e.g. Booking 10%, Net 30 Days"
+                className={GRID_INPUT}
+              />
+            </GridFormField>
 
-        {/* ── Desktop table (>= sm) ─────────────────────────────────────────── */}
-        <div className="hidden sm:block overflow-x-auto thin-scroll">
-          <table className="w-full text-sm border-collapse">
-            <thead>
-              <tr className="bg-muted/30 border-b border-border text-xs uppercase tracking-wide">
-                <th className="text-left px-5 py-3 font-heading font-semibold text-muted-foreground">
-                  Payment Term Name
-                </th>
-                <th className="px-4 py-3 font-heading font-semibold text-muted-foreground text-center w-44">
-                  Type
-                </th>
-                <th className="px-4 py-3 font-heading font-semibold text-muted-foreground text-right w-36">
-                  Value
-                </th>
-                <th className="px-4 py-3 font-heading font-semibold text-muted-foreground text-right w-32">
-                  Credit Days
-                </th>
-                <th className="px-4 py-3 font-heading font-semibold text-muted-foreground text-center w-20">
-                  Active
-                </th>
-                <th className="px-4 py-3 font-heading font-semibold text-muted-foreground text-center w-24">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {/* Add row */}
-              {showAddRow && (
-                <tr className="border-b border-primary/30 bg-primary/5">
-                  <td className="px-5 py-2.5">
-                    <input
-                      autoFocus
-                      placeholder="e.g. On Foundation"
-                      value={draft.TermName}
-                      onChange={(e) =>
-                        setDraft((d) => ({ ...d, TermName: e.target.value }))
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") handleAdd();
-                        if (e.key === "Escape") {
-                          setShowAddRow(false);
-                          setDraft(EMPTY_DRAFT);
-                        }
-                      }}
-                      className="w-full px-3 py-1.5 rounded-lg text-sm bg-muted border border-border text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <TypeToggle
-                      value={draft.ValueType}
-                      onChange={(vt) =>
-                        setDraft((d) => ({ ...d, ValueType: vt }))
-                      }
-                    />
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <input
-                      type="number"
-                      min={0}
-                      placeholder="0"
-                      value={draft.TermValue}
-                      onChange={(e) =>
-                        setDraft((d) => ({ ...d, TermValue: e.target.value }))
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") handleAdd();
-                      }}
-                      className="w-full px-3 py-1.5 rounded-lg text-sm text-right bg-muted border border-border text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <input
-                      type="number"
-                      min={0}
-                      placeholder="0"
-                      value={draft.CreditDays}
-                      onChange={(e) =>
-                        setDraft((d) => ({
-                          ...d,
-                          CreditDays: e.target.value,
-                        }))
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") handleAdd();
-                      }}
-                      className="w-full px-3 py-1.5 rounded-lg text-sm text-right bg-muted border border-border text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                  </td>
-                  <td />
-                  <td className="px-4 py-2.5">
-                    <div className="flex items-center justify-center gap-1.5">
-                      <button
-                        onClick={handleAdd}
-                        disabled={saving || !rights.canCreate}
-                        className="w-7 h-7 flex items-center justify-center rounded-lg btn-module text-white disabled:opacity-50 transition-all"
-                      >
-                        {saving ? (
-                          <Loader2 size={13} className="animate-spin" />
-                        ) : (
-                          <Check size={13} />
-                        )}
-                      </button>
-                      <button
-                        onClick={() => {
-                          setShowAddRow(false);
-                          setDraft(EMPTY_DRAFT);
-                        }}
-                        className="w-7 h-7 flex items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground hover:bg-muted/80 transition-all"
-                      >
-                        <X size={13} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              )}
-
-              {/* Data rows */}
-              {isLoading ? (
-                <tr>
-                  <td colSpan={6} className="py-16 text-center">
-                    <Loader2 className="w-6 h-6 animate-spin text-muted-foreground mx-auto" />
-                  </td>
-                </tr>
-              ) : filtered.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="py-16 text-center text-muted-foreground"
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <GridFormField label="Calculation Type" required>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setValueType("percent")}
+                    className={cn(
+                      "h-9 px-3 rounded-md border text-xs font-medium inline-flex items-center justify-center gap-1.5",
+                      valueType === "percent" ? "bg-primary text-primary-foreground border-primary" : "bg-card border-border",
+                    )}
                   >
-                    <Landmark className="w-10 h-10 opacity-20 mx-auto mb-2" />
-                    <p className="text-sm font-heading">
-                      {terms.length === 0
-                        ? "No payment terms yet — add your first milestone"
-                        : "No results match your filter"}
-                    </p>
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((term) => {
-                  const isEditing = editId === term.TermID;
-                  const meta = TYPE_META[term.ValueType];
-                  return (
-                    <tr
-                      key={term.TermID}
-                      className={`border-b border-border/40 transition-colors ${isEditing ? "bg-primary/5 border-primary/20" : "hover:bg-muted/20"} ${!term.IsActive ? "opacity-50" : ""}`}
-                    >
-                      {/* Name */}
-                      <td className="px-5 py-2.5">
-                        {isEditing ? (
-                          <input
-                            autoFocus
-                            value={editDraft.TermName}
-                            onChange={(e) =>
-                              setEditDraft((d) => ({
-                                ...d,
-                                TermName: e.target.value,
-                              }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") handleEdit();
-                              if (e.key === "Escape") setEditId(null);
-                            }}
-                            className="w-full px-3 py-1.5 rounded-lg text-sm bg-muted border border-border text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                          />
-                        ) : (
-                          <span className="font-body text-foreground">
-                            {term.TermName}
-                          </span>
-                        )}
-                      </td>
-                      {/* Type */}
-                      <td className="px-4 py-2.5 text-center">
-                        {isEditing ? (
-                          <TypeToggle
-                            value={editDraft.ValueType}
-                            onChange={(vt) =>
-                              setEditDraft((d) => ({ ...d, ValueType: vt }))
-                            }
-                          />
-                        ) : (
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[0.6875rem] font-heading ${meta.badge}`}
-                          >
-                            {meta.icon} {meta.label}
-                          </span>
-                        )}
-                      </td>
-                      {/* Value */}
-                      <td className="px-4 py-2.5 text-right">
-                        {isEditing ? (
-                          <input
-                            type="number"
-                            min={0}
-                            value={editDraft.TermValue}
-                            onChange={(e) =>
-                              setEditDraft((d) => ({
-                                ...d,
-                                TermValue: e.target.value,
-                              }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") handleEdit();
-                            }}
-                            className="w-full px-3 py-1.5 rounded-lg text-sm text-right bg-muted border border-border text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                          />
-                        ) : (
-                          <span className="font-mono font-semibold text-foreground">
-                            {formatValue(term)}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        {isEditing ? (
-                          <input
-                            type="number"
-                            min={0}
-                            value={editDraft.CreditDays}
-                            onChange={(e) =>
-                              setEditDraft((d) => ({
-                                ...d,
-                                CreditDays: e.target.value,
-                              }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") handleEdit();
-                            }}
-                            className="w-full px-3 py-1.5 rounded-lg text-sm text-right bg-muted border border-border text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                          />
-                        ) : (
-                          <span className="font-mono text-foreground">
-                            {term.CreditDays ?? "-"}
-                          </span>
-                        )}
-                      </td>
-                      {/* Active */}
-                      <td className="px-4 py-2.5 text-center">
-                        {!isEditing && (
-                          <button
-                            onClick={() => handleToggle(term)}
-                            className="text-muted-foreground hover:text-primary transition-colors"
-                          >
-                            {term.IsActive ? (
-                              <ToggleRight size={22} className="text-primary" />
-                            ) : (
-                              <ToggleLeft size={22} />
-                            )}
-                          </button>
-                        )}
-                      </td>
-                      {/* Actions */}
-                      <td className="px-4 py-2.5">
-                        <div className="flex items-center justify-center gap-1.5">
-                          {isEditing ? (
-                            <>
-                              <button
-                                onClick={handleEdit}
-                                disabled={saving}
-                                className="w-7 h-7 flex items-center justify-center rounded-lg btn-module text-white disabled:opacity-50 transition-all"
-                              >
-                                {saving ? (
-                                  <Loader2 size={13} className="animate-spin" />
-                                ) : (
-                                  <Check size={13} />
-                                )}
-                              </button>
-                              <button
-                                onClick={() => setEditId(null)}
-                                className="w-7 h-7 flex items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground hover:bg-muted/80 transition-all"
-                              >
-                                <X size={13} />
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <button
-                                onClick={() => startEdit(term)}
-                                className="w-7 h-7 flex items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground hover:text-primary hover:border-primary/40 transition-all"
-                              >
-                                <Pencil size={13} />
-                              </button>
-                              <button
-                                onClick={() => handleDelete(term)}
-                                className="w-7 h-7 flex items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground hover:text-red-400 hover:border-red-400/40 transition-all"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                    <Percent size={12} /> Percent
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setValueType("fixed")}
+                    className={cn(
+                      "h-9 px-3 rounded-md border text-xs font-medium inline-flex items-center justify-center gap-1.5",
+                      valueType === "fixed" ? "bg-primary text-primary-foreground border-primary" : "bg-card border-border",
+                    )}
+                  >
+                    <IndianRupee size={12} /> Fixed ₹
+                  </button>
+                </div>
+              </GridFormField>
 
-        {/* Footer */}
-        {!isLoading && terms.length > 0 && (
-          <div className="px-5 py-3 border-t border-border bg-muted/20">
-            <p className="text-xs text-muted-foreground font-body">
-              {filtered.length} of {terms.length} terms shown
-              {filterType !== "all" || search ? " (filtered)" : ""}
-            </p>
+              <GridFormField label={valueType === "percent" ? "Percentage (%)" : "Fixed Amount (₹)"} required>
+                <input
+                  type="number"
+                  min={0}
+                  max={valueType === "percent" ? 100 : undefined}
+                  step="0.01"
+                  value={termValue}
+                  onChange={(e) => setTermValue(e.target.value)}
+                  placeholder={valueType === "percent" ? "e.g. 10" : "e.g. 50000"}
+                  className={cn(GRID_INPUT, "text-right tabular-nums")}
+                />
+              </GridFormField>
+            </div>
+
+            <GridFormField label="Credit Days" hint="Optional grace/due window in days">
+              <input
+                type="number"
+                min={0}
+                step={1}
+                value={creditDays}
+                onChange={(e) => setCreditDays(e.target.value)}
+                placeholder="e.g. 15"
+                className={cn(GRID_INPUT, "text-right tabular-nums")}
+              />
+            </GridFormField>
           </div>
-        )}
-      </div>
-      </FollowupShell>
-    </>
+          <DialogFooter className="px-5 py-3 border-t border-border bg-card flex justify-end gap-2">
+            <button type="button" onClick={() => setModalOpen(false)} className={GRID_BTN}>Cancel</button>
+            <button type="button" onClick={() => { void handleSave(); }} disabled={saving} className={GRID_BTN_BRAND}>
+              {saving ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+              {editingRow ? "Save changes" : "Create term"}
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 };
 

@@ -1,5 +1,5 @@
 // One record in the Approval Inbox: what it is, who and how much, where it stands, and the approve / review buttons.
-import React, { useState } from "react";
+import React, { memo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { SheetMark, statusTone } from "@/components/sheet/Sheet";
@@ -61,7 +61,7 @@ export const InboxRow: React.FC<{
   item: InboxItem;
   onActionDone: () => void;
   onOptimisticUpdate: (recordId: string, module: string) => void;
-}> = ({ item, onActionDone, onOptimisticUpdate }) => {
+}> = memo(({ item, onActionDone, onOptimisticUpdate }) => {
   const navigate = useNavigate();
   const cfg = MODULE_CONFIG[item.Module];
   const Icon = cfg?.icon ?? ClipboardCheck;
@@ -497,4 +497,5 @@ export const InboxRow: React.FC<{
       </div>
     </div>
   );
-};
+});
+InboxRow.displayName = "InboxRow";

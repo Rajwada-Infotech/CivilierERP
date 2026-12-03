@@ -510,8 +510,14 @@ async function isLevelSatisfied(tableName, recordId, level, levelDef, executor =
  * alone would.
  */
 async function resolveCurrentLevel(tableName, recordId, totalLevels, levelDefs, executor = null, opts = {}) {
-  // One read for every level (it used to be one query per level, ~1.7 million of them).
-  const rows = totalLevels > 0 ? await cycleApprovals(tableName, recordId, executor) : [];
+  // Use pre-fetched batch audit rows when supplied (e.g. Approval Inbox batch pass)
+  // to avoid N+1 per-row SQL round-trips; otherwise query this record's cycle.
+  const rows =
+    totalLevels > 0
+      ? Array.isArray(opts?.prefetchedRows)
+        ? opts.prefetchedRows
+        : await cycleApprovals(tableName, recordId, executor)
+      : [];
   for (let level = 1; level <= totalLevels; level++) {
     if (!levelSatisfiedBy(rows, level, levelDefs[level - 1])) return level;
   }
