@@ -572,7 +572,7 @@ router.get("/:id/overview", requirePageRight(LAND_PAGE, "view"), async (req, res
              sd.SubDivisionName, b.BlockName, lt.LandTypeName,
              d.DistrictName, m.MouzaName, m.JLNo, l.CreatedAt, ISNULL(l.UpdatedAt, l.CreatedAt) AS LastUpdated,
              (SELECT name FROM dbo.users WHERE id = l.CreatedBy) AS CreatedByName,
-             enq.EnquiryNo, enq.CreatedBy AS EnquiryById, eu.name AS EnquiryByName${withWa ? ", eu.WhatsAppNo AS EnquiryByWhatsApp" : ""}
+             enq.EnquiryNo, enq.EnquiryId, enq.CreatedBy AS EnquiryById, eu.name AS EnquiryByName${withWa ? ", eu.WhatsAppNo AS EnquiryByWhatsApp" : ""}
       FROM dbo.LegalLand l
       LEFT JOIN dbo.LegalLandEnquiry enq ON enq.EnquiryId = l.EnquiryId
       LEFT JOIN dbo.users eu ON eu.id = enq.CreatedBy
@@ -1514,7 +1514,7 @@ router.get("/:id/dossier", requirePageRight(LAND_PAGE, "view"), async (req, res)
     const r = await getPool().request().input("Id", sql.Int, id).query(`
       SELECT l.LandCode, l.LandName, l.LocationAddress, l.Area, u.UnitName, lt.LandTypeName, l.LandStatus, l.WorkflowStatus, l.IsOnHold, l.IsCancelled,
              d.DistrictName, sd.SubDivisionName, b.BlockName, v.VillageName, ps.StationName, mu.BodyName AS Municipality, m.MouzaName, m.JLNo,
-             l.NorthBoundary, l.SouthBoundary, l.EastBoundary, l.WestBoundary, l.GpsLatitude, l.GpsLongitude, e.EnquiryNo, l.CreatedAt,
+             l.NorthBoundary, l.SouthBoundary, l.EastBoundary, l.WestBoundary, l.GpsLatitude, l.GpsLongitude, e.EnquiryNo, e.EnquiryId, l.CreatedAt,
              l.EntryType, l.PossessionStatus, l.AcquisitionDate, l.AcquisitionDateApprox, l.RsDagNo, l.LrDagNo, l.RsKhatianNo, l.LrKhatianNo
         FROM dbo.LegalLand l
         LEFT JOIN dbo.LegalAreaUnit u ON u.AreaUnitId = l.AreaUnitId LEFT JOIN dbo.LegalLandType lt ON lt.LandTypeId = l.LandTypeId

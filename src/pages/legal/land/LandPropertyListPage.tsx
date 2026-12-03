@@ -185,6 +185,14 @@ export default function LandPropertyListPage() {
               >
                 Open
               </button>
+              {/* Everything on this land on one page (search, parcels, ownership, inheritance, conversion, approval…) — printable as PDF. */}
+              <button
+                onClick={() => navigate(`/legal/land/properties/${raw.LandId}/details`)}
+                className="rounded-md border border-foreground/50 px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                title="Full report of this land — every section, with Download PDF"
+              >
+                Full report
+              </button>
               {raw.WorkflowStatus === "Registered" ? (
                 <button
                   onClick={() => navigate("/legal/land/projects")}

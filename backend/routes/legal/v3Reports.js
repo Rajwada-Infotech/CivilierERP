@@ -111,8 +111,11 @@ module.exports = {
   "legal-risk-register": { title: "Legal Risk Register", run: async (req, pool, { scoped }) => {
     const lands = scoped(req, await q(pool, `SELECT l.LandId, l.LandCode, l.ProjectId, m.MouzaName, l.WorkflowStatus FROM dbo.LegalLand l LEFT JOIN dbo.LegalMouza m ON m.MouzaId = l.MouzaId WHERE l.IsActive = 1`));
     const { autoFlags } = require("./dueDiligence");
+    // Lands are checked 8 at a time (each check runs several queries); rows keep the land order.
+    const flagsOf = [];
+    for (let i = 0; i < lands.length; i += 8) flagsOf.push(...(await Promise.all(lands.slice(i, i + 8).map((l) => autoFlags(pool, l.LandId).catch(() => [])))));
     const rows = [];
-    for (const l of lands) for (const f of await autoFlags(pool, l.LandId).catch(() => [])) rows.push({ LandCode: l.LandCode, ProjectId: l.ProjectId, MouzaName: l.MouzaName, Stage: l.WorkflowStatus, RiskLevel: f.level, Status: f.level, Risk: f.text, Rule: f.key });
+    lands.forEach((l, i) => { for (const f of flagsOf[i]) rows.push({ LandCode: l.LandCode, ProjectId: l.ProjectId, MouzaName: l.MouzaName, Stage: l.WorkflowStatus, RiskLevel: f.level, Status: f.level, Risk: f.text, Rule: f.key }); });
     const rank = { Critical: 0, High: 1, Medium: 2, Low: 3 };
     return { columns: [...L3, C("Stage", "Stage"), C("RiskLevel", "Level"), C("Risk", "Risk"), C("Rule", "Rule")], rows: rows.sort((a, b) => rank[a.RiskLevel] - rank[b.RiskLevel]) };
   } },

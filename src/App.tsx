@@ -139,7 +139,7 @@ const LegalActiveLandPage = lazy(() => import("./pages/legal/LegalActiveLandPage
 const LegalPendingQueuePage = lazy(() => import("./pages/legal/LegalPendingQueuePage"));
 const LandEnquiryPage = lazy(() => import("./pages/legal/land/LandEnquiryPage"));
 const LandDeedRegistrationPage = lazy(() => import("./pages/legal/land/LandDeedRegistrationPage"));
-const LandDeedSearchPage = lazy(() => import("./pages/legal/land/LandDeedSearchPage"));
+const LandRecordsSearchPage = lazy(() => import("./pages/legal/land/LandRecordsSearchPage"));
 const LandPropertyListPage = lazy(() => import("./pages/legal/land/LandPropertyListPage"));
 const LandReportsPage = lazy(() => import("./pages/legal/land/LandReportsPage"));
 const LandDetailsPage = lazy(() => import("./pages/legal/land/LandDetailsPage"));
@@ -1137,7 +1137,8 @@ function AppRoutes() {
       />
       {/* Company Land Record Management System: Central Land Register and complete Land Details profile */}
       <Route path="/legal/land/enquiries" element={<ProtectedRoute pageKey="legal-land-enquiry"><LandEnquiryPage /></ProtectedRoute>} />
-      <Route path="/legal/land/deed-search" element={<ProtectedRoute pageKey="legal-land-enquiry"><LandDeedSearchPage /></ProtectedRoute>} />
+      <Route path="/legal/land/deed-search" element={<ProtectedRoute pageKey="legal-land-enquiry"><LandRecordsSearchPage /></ProtectedRoute>} />
+      <Route path="/legal/land/records-search" element={<ProtectedRoute pageKey="legal-land-enquiry"><LandRecordsSearchPage /></ProtectedRoute>} />
       <Route path="/legal/land/verification" element={<ProtectedRoute pageKey="legal-land-enquiry"><LegalVerificationListPage /></ProtectedRoute>} />
       <Route path="/legal/land/verification/:id" element={<ProtectedRoute pageKey="legal-land-enquiry"><LegalVerificationWorkspacePage /></ProtectedRoute>} />
       <Route path="/legal/my-tasks" element={<ProtectedRoute pageKey="legal-land-enquiry"><LegalMyTasksPage /></ProtectedRoute>} />

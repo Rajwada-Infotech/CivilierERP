@@ -134,17 +134,21 @@ function stages(land, enquiry, x) {
   const clearAny = x.clearances.some((c) => c.Status && c.Status !== "Not Applied");
   return [
     st("enquiry", "Land Enquiry", enquiry ? "done" : land ? "skipped" : "pending", enquiry?.EnquiryDate, enquiry ? `${enquiry.EnquiryNo} · ${enquiry.EnquiryStatus || ""}` : land ? "Registered directly (no enquiry)" : null),
-    st("deed-search", "Deed Registry Search", !searches ? (land ? "skipped" : "pending") : searchesDone === searches ? "done" : "current", null, searches ? `${searchesDone} / ${searches} searches done` : null),
-    st("register", "Land Register", land ? "done" : enquiry ? "current" : "pending", land?.CreatedAt, land ? `${land.LandCode} · ${land.EntryType || ""}` : null),
+    st("deed-search", "Land Records Search", !searches ? (land ? "skipped" : "pending") : searchesDone === searches ? "done" : "current", null, searches ? `${searchesDone} / ${searches} searches done` : null),
+    // The enquiry became a land record (Pipeline → Land conversion); a land entered directly has no conversion.
+    st("register", enquiry ? "Land Conversion" : "Land Record", land ? "done" : enquiry ? "current" : "pending", land?.CreatedAt, land ? `${land.LandCode} · ${land.EntryType || ""}` : null),
     st("verification", "Verification & approval", !land ? "pending" : land.FinalVerifiedAt || at >= 1 ? "done" : "current", land?.FinalVerifiedAt || land?.L2ApprovedAt || land?.L1ReviewedAt,
       land ? `Approval ${land.L2Status === "Approved" ? "Approved" : land.L1Status || "—"}${land.FinalVerifiedAt ? " · Final verified" : ""}` : null),
     st("deed", "Deed Process", !land || at < 1 ? "pending" : land.DeedCompletedAt || at >= 2 ? "done" : "current", land?.DeedCompletedAt || land?.DeedTargetDate,
       land?.DeedTargetDate ? `Target ${new Date(land.DeedTargetDate).toISOString().slice(0, 10)}${land.DeedApprovalStatus ? ` · ${land.DeedApprovalStatus}` : ""}` : null),
     st("clearance", "LA & ULC Clearance", !land || at < 1 ? "pending" : clearDone === x.clearances.length && x.clearances.length ? "done" : clearAny ? "current" : "pending", null,
       x.clearances.length ? x.clearances.map((c) => `${c.Kind} ${c.Status || "Not Applied"}`).join(" · ") : null),
+    // Pre-registration compliance: land classification & conversion, parcel by parcel (x.preReg from preRegGate).
+    st("prereg", "Pre-registration Compliance", !land || at < 1 ? "pending" : wf === "Registered" || (x.preReg && x.preReg.ok) ? "done" : "current", null,
+      x.preReg ? (x.preReg.ok ? "Classification & conversion clear" : x.preReg.blockers[0]) : null),
     st("registration", "Deed Registration", !land || at < 2 ? "pending" : wf === "Registered" || land.RegCompletedAt ? "done" : "current", land?.RegCompletedAt || land?.RegAppliedAt,
       land?.RegDeedNo ? `Deed no. ${land.RegDeedNo}` : land?.RegAppliedAt ? "Applied" : null),
-    st("post", "Post-Registration (Mutation)", wf !== "Registered" ? "pending" : x.mutations.some((m) => /approved|complete/i.test(m.ApplicationStatus || "")) ? "done" : "current", null,
+    st("post", "Post-registration (Mutation & Conversion)", wf !== "Registered" ? "pending" : x.mutations.some((m) => /approved|complete/i.test(m.ApplicationStatus || "")) ? "done" : "current", null,
       x.mutations.length ? x.mutations.map((m) => m.ApplicationStatus).join(" · ") : null),
   ];
 }
@@ -451,7 +455,8 @@ async function loadLand(pool, landId) {
   if (!st) return null;
   const { enquiryId, ...x } = st;
   const history = withBaseline(await auditTrail(pool, landId, enquiryId || null), st.land, st.enquiry);
-  return { ...x, stages: stages(st.land, st.enquiry, st), history, versions: await buildVersions(pool, st, history) };
+  const preReg = await require("./landIntel").preRegGate(pool, landId).catch(() => null);
+  return { ...x, stages: stages(st.land, st.enquiry, { ...st, preReg }), history, versions: await buildVersions(pool, st, history) };
 }
 
 router.get("/land/:id", requirePageRight(PAGE, "view"), async (req, res) => {
