@@ -532,10 +532,10 @@ export const crmSetupItems: SetupItem[] = [
   },
   {
     icon: LayoutGrid,
-    label: "Project Type",
-    path: "/masters/project-type-master",
+    label: "Project Master",
+    path: "/admin/masters/project",
     color: "text-violet-500",
-    pageKey: "project-type-master",
+    pageKey: "project-master",
   },
   {
     icon: Ruler,

@@ -27,12 +27,17 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requireAnyPageRight } = require("../middleware/requirePageRight");
 const { parseId } = require("../middleware/validateRequest");
+const { bumpCacheVersion } = require("../redis");
 
-// The page's own rights (admins always pass). Writes used to be admin-only while the page offered New / Edit /
-// Delete to anyone holding them, so everyone else got "Forbidden".
-const PAGE = "project-type-master";
+const PAGE_KEYS = ["project-type-master", "project-master"];
+
+function invalidateProjectHierarchyCaches() {
+  bumpCacheVersion("project-master").catch(() => {});
+  bumpCacheVersion("block-master").catch(() => {});
+  bumpCacheVersion("unit-master").catch(() => {});
+}
 
 router.use(authMiddleware);
 
@@ -146,7 +151,7 @@ async function switchConflicts(pool, typeId, next) {
   return r.recordset.map((x) => `${x.N} ${x.Reason}`).join(", ");
 }
 
-router.post("/", requirePageRight(PAGE, "create"), async (req, res) => {
+router.post("/", requireAnyPageRight(PAGE_KEYS, "create"), async (req, res) => {
   const b = req.body || {};
   const name = String(b.name || b.Name || "").trim();
   const code = String(b.code || b.Code || "").trim().toUpperCase();
@@ -180,6 +185,7 @@ router.post("/", requirePageRight(PAGE, "create"), async (req, res) => {
         OUTPUT INSERTED.Id
         VALUES (@code, @name, @desc, @floors, @land, @constr, @multi, @resi, @comm, @sort, @active, @by)
       `);
+    invalidateProjectHierarchyCaches();
     res.status(201).json({ success: true, id: r.recordset[0].Id });
   } catch (e) {
     console.error("[project-type-master] POST:", e.message);
@@ -187,7 +193,7 @@ router.post("/", requirePageRight(PAGE, "create"), async (req, res) => {
   }
 });
 
-router.put("/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
+router.put("/:id", requireAnyPageRight(PAGE_KEYS, "edit"), async (req, res) => {
   const id = parseId(req.params.id);
   if (id === null) return res.status(400).json({ error: "Invalid id" });
   const b = req.body || {};
@@ -247,6 +253,7 @@ router.put("/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
         WHERE Id = @id
       `);
     if (!r.rowsAffected[0]) return res.status(404).json({ error: "Project type not found" });
+    invalidateProjectHierarchyCaches();
     res.json({ success: true });
   } catch (e) {
     console.error("[project-type-master] PUT:", e.message);
@@ -257,7 +264,7 @@ router.put("/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
 // Soft delete, and only when nothing references it. A type still in use decides
 // how those projects price and tax their units; removing it under them would
 // silently move them back to the legacy high-rise behaviour.
-router.delete("/:id", requirePageRight(PAGE, "delete"), async (req, res) => {
+router.delete("/:id", requireAnyPageRight(PAGE_KEYS, "delete"), async (req, res) => {
   const id = parseId(req.params.id);
   if (id === null) return res.status(400).json({ error: "Invalid id" });
   try {
@@ -276,6 +283,7 @@ router.delete("/:id", requirePageRight(PAGE, "delete"), async (req, res) => {
     const r = await pool.request().input("id", sql.Int, id)
       .query("UPDATE dbo.ProjectTypeMaster SET IsActive = 0, UpdatedAt = SYSDATETIME() WHERE Id = @id");
     if (!r.rowsAffected[0]) return res.status(404).json({ error: "Project type not found" });
+    invalidateProjectHierarchyCaches();
     res.json({ success: true });
   } catch (e) {
     console.error("[project-type-master] DELETE:", e.message);
