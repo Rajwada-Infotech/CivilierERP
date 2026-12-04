@@ -11,6 +11,7 @@ const { requirePageRight } = require("../middleware/requirePageRight");
 const faceSvc = require("../services/face/faceService");
 const { pickStructureVersion, calculateStructure } = require("../lib/formulaEngine");
 const salaryStructureRoutes = require("./salaryStructure");
+const { nextEmployeeCode } = require("../services/employeeCode");
 const { createEmployeeAccountHead, syncEmployeeAccountHead, deleteAccountHeadById } = require("../services/employeeAccountHead");
 
 const headFields = (body) => ({
@@ -114,20 +115,31 @@ function bindEmployeeFields(request, body) {
     .input("IsActive", sql.Bit, body.IsActive !== false ? 1 : 0);
 }
 
+// GET /next-code?companyId= — the Employee ID the next new employee of this company will get (preview only;
+// the code is assigned again on save so two people adding at once never get the same one).
+router.get("/next-code", requirePageRight("employee-master", "create"), async (req, res) => {
+  try {
+    res.json({ code: await nextEmployeeCode(getPool(), sql, Number(req.query.companyId) || null) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.post("/", requirePageRight("employee-master", "create"), async (req, res) => {
-  const EmployeeCode = req.body.EmployeeCode;
   const EmployeeName = req.body.EmployeeName;
-  if (!EmployeeCode || !EmployeeName)
-    return res.status(400).json({ error: "Employee Code and Employee Name are required" });
+  if (!EmployeeName) return res.status(400).json({ error: "Employee Name is required" });
+  if (!req.body.CompanyId) return res.status(400).json({ error: "Choose the company — the Employee ID is made from it" });
   try {
     const pool = getPool();
     const actor = (req.user && (req.user.name || req.user.email)) || null;
     const tx = pool.transaction();
     await tx.begin();
-    let newId;
+    let newId, EmployeeCode;
     try {
+    // Employee ID is always generated here (company prefix + next number), never typed.
+    EmployeeCode = await nextEmployeeCode(tx, sql, req.body.CompanyId);
     let request = tx.request();
-    request = bindEmployeeFields(request, req.body);
+    request = bindEmployeeFields(request, { ...req.body, EmployeeCode });
     const result = await request
       .input("CreatedBy", sql.NVarChar(150), actor)
       .query(
@@ -151,7 +163,7 @@ router.post("/", requirePageRight("employee-master", "create"), async (req, res)
     } catch (e) { await safeRollback(tx); throw e; }
     await bumpCacheVersion("employee-master");
     await bumpCacheVersion("account-head-master");
-    res.json({ message: "Employee added", id: newId });
+    res.json({ message: `Employee added — ${EmployeeCode}`, id: newId, code: EmployeeCode });
   } catch (err) {
     if (err.number === 2627 || err.number === 2601) {
       if (/UQ_EmployeeMaster_CandidateId/i.test(err.message || "")) {
