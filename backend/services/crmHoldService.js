@@ -147,6 +147,9 @@ async function placeHold(pool, { entityType, entityId, applicationId, reason, us
   // never fail the hold itself.
   if (entityType === "Unit") {
     bumpCacheVersion("unit-master").catch(() => {});
+  } else if (entityType === "Parking") {
+    bumpCacheVersion("parking-slot-master").catch(() => {});
+    bumpCacheVersion("parking-master").catch(() => {});
   }
   try { getIo().emit("matrix:update", {}); } catch(e) {}
   return { id: result.recordset[0].Id, holdUntil: result.recordset[0].HoldUntil, applicantName: app.recordset[0].ApplicantName };
@@ -186,6 +189,9 @@ async function releaseHold(pool, holdId, userId) {
   // not just whenever someone next edits Unit Master itself.
   if (row.recordset[0].EntityType === "Unit") {
     bumpCacheVersion("unit-master").catch(() => {});
+  } else if (row.recordset[0].EntityType === "Parking") {
+    bumpCacheVersion("parking-slot-master").catch(() => {});
+    bumpCacheVersion("parking-master").catch(() => {});
   }
   try { getIo().emit("matrix:update", {}); } catch(e) {}
 }
@@ -207,6 +213,9 @@ async function guardAndConvertHold(pool, entityType, entityId, applicationId) {
     .query("UPDATE dbo.CrmInventoryHold SET Status = 'Converted', ReleasedAt = SYSDATETIME() WHERE Id = @id");
   if (entityType === "Unit") {
     bumpCacheVersion("unit-master").catch(() => {});
+  } else if (entityType === "Parking") {
+    bumpCacheVersion("parking-slot-master").catch(() => {});
+    bumpCacheVersion("parking-master").catch(() => {});
   }
   try { getIo().emit("matrix:update", {}); } catch(e) {}
 }

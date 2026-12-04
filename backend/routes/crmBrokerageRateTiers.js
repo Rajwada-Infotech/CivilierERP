@@ -12,7 +12,7 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requireAnyPageRight } = require("../middleware/requirePageRight");
 const { actorId } = require("../services/saAccess");
 
 router.use(authMiddleware);
@@ -32,7 +32,7 @@ async function overlapping(pool, min, max, excludeId) {
   return `${rs(t.MinDealValue)} – ${t.MaxDealValue != null ? rs(t.MaxDealValue) : "and above"}`;
 }
 
-router.get("/", requirePageRight("crm-brokerage-rate-tiers", "view"), async (req, res) => {
+router.get("/", requireAnyPageRight(["crm-brokerage-rate-tiers", "broker-master", "crm-broker-master"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`
@@ -47,7 +47,7 @@ router.get("/", requirePageRight("crm-brokerage-rate-tiers", "view"), async (req
   }
 });
 
-router.post("/", requirePageRight("crm-brokerage-rate-tiers", "create"), async (req, res) => {
+router.post("/", requireAnyPageRight(["crm-brokerage-rate-tiers", "broker-master", "crm-broker-master"], "create"), async (req, res) => {
   try {
     const pool = getPool();
     const b = req.body;
@@ -82,7 +82,7 @@ router.post("/", requirePageRight("crm-brokerage-rate-tiers", "create"), async (
   }
 });
 
-router.put("/:id", requirePageRight("crm-brokerage-rate-tiers", "edit"), async (req, res) => {
+router.put("/:id", requireAnyPageRight(["crm-brokerage-rate-tiers", "broker-master", "crm-broker-master"], "edit"), async (req, res) => {
   try {
     const pool = getPool();
     const id = parseId(req.params.id);
@@ -120,7 +120,7 @@ router.put("/:id", requirePageRight("crm-brokerage-rate-tiers", "edit"), async (
   }
 });
 
-router.delete("/:id", requirePageRight("crm-brokerage-rate-tiers", "delete"), async (req, res) => {
+router.delete("/:id", requireAnyPageRight(["crm-brokerage-rate-tiers", "broker-master", "crm-broker-master"], "delete"), async (req, res) => {
   try {
     const pool = getPool();
     const id = parseId(req.params.id);

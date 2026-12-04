@@ -378,8 +378,8 @@ export function printParkingSlotCard(row: ParkingSlotRow) {
     <tr><th>Block</th><td>${row.blockName || "No block assigned"}</td></tr>
     <tr><th>Parking Type</th><td>${row.parkingType}</td></tr>
     <tr><th>Inventory Status</th><td>${row.status}</td></tr>
-    <tr><th>Applicable Rate</th><td>${row.applicableTotal != null ? `${fmtINR(row.applicableTotal)} (incl. ${row.applicableGstRate ?? 18}% GST)` : row.allottedTotalAmount != null ? `${fmtINR(row.allottedTotalAmount)} (Allotted snapshot)` : "No active rate configured"}</td></tr>
-    <tr><th>Lock Details</th><td>${row.lockReason || "Unlocked"}</td></tr>
+    <tr><th>Price</th><td>${row.allottedTotalAmount != null ? `${fmtINR(row.allottedTotalAmount)} (Booked price)` : row.applicableTotal != null ? `${fmtINR(row.applicableTotal)} (incl. ${row.applicableGstRate ?? 18}% GST)` : "Price not set"}</td></tr>
+    <tr><th>Availability</th><td>${row.lockReason || (row.isActive ? "Available for booking" : "Inactive")}</td></tr>
   </table>
 </body>
 </html>`;

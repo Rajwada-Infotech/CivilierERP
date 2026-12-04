@@ -228,7 +228,7 @@ export function ParkingSlotWorkspaceDialog({
                 onChange={(v) => setTab(v as "details" | "inspector")}
                 tabs={[
                   { key: "details", label: "Slot Details" },
-                  { key: "inspector", label: "360° Slot & Allotments" },
+                  { key: "inspector", label: "Booking & Price" },
                 ]}
               />
             </div>
@@ -383,83 +383,96 @@ export function ParkingSlotWorkspaceDialog({
           ) : inspectorQuery.isLoading ? (
             <div className="flex items-center justify-center py-12 text-sm text-muted-foreground gap-2">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Loading 360° slot details…
+              Loading slot details…
             </div>
           ) : inspectorQuery.isError ? (
             <div className="rounded-md border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-              {(inspectorQuery.error as Error)?.message || "Failed to load slot inspector."}
+              {(inspectorQuery.error as Error)?.message || "Failed to load slot details."}
             </div>
-          ) : inspectorQuery.data ? (
+          ) : inspectorQuery.data ? (() => {
+            const liveSlot = inspectorQuery.data.slot;
+            const liveAllottedTotal = liveSlot.AllottedTotalAmount ?? row?.allottedTotalAmount ?? null;
+            const liveAllottedCharge = liveSlot.AllottedCharge ?? row?.allottedCharge ?? null;
+            const liveAllottedGstRate = liveSlot.AllottedGstRate ?? row?.allottedGstRate ?? null;
+            const liveBookingNo = liveSlot.LockBookingNo ?? row?.lockBookingNo ?? null;
+            const liveApplicantName = liveSlot.LockApplicantName ?? row?.lockApplicantName ?? null;
+            const liveHoldUntil = liveSlot.LockHoldUntil ?? row?.lockHoldUntil ?? null;
+            return (
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="rounded-lg border p-4 space-y-2">
                   <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Slot Pricing &amp; Master Rate
+                    Parking Price
                   </div>
-                  {row?.allottedTotalAmount != null && (
-                    <div className="space-y-0.5 pb-2 border-b border-border/60">
-                      <div className="text-lg font-bold text-primary tabular-nums">
-                        {fmtINR(row.allottedTotalAmount)}
+                  {liveAllottedTotal != null ? (
+                    <div className="space-y-1">
+                      <div className="text-xl font-bold text-primary tabular-nums">
+                        {fmtINR(liveAllottedTotal)}
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        Allotted price{row.lockBookingNo ? ` (${row.lockBookingNo})` : ""}
-                        {row.allottedCharge != null
-                          ? ` · Base ${fmtINR(row.allottedCharge)} + ${row.allottedGstRate ?? 0}% GST`
+                        Booked price{liveBookingNo ? ` (${liveBookingNo})` : ""}
+                        {liveAllottedCharge != null
+                          ? ` · Base ${fmtINR(liveAllottedCharge)} + ${liveAllottedGstRate ?? 0}% GST`
                           : ""}
                       </div>
+                      {inspectorQuery.data.applicableRate && (
+                        <div className="text-xs text-muted-foreground pt-1 border-t border-border/60">
+                          Standard {inspectorQuery.data.applicableRate.IsBlockOverride ? "block" : "project"} rate:{" "}
+                          <span className="font-medium text-foreground tabular-nums">
+                            {fmtINR(
+                              totalWithGst(
+                                Number(inspectorQuery.data.applicableRate.Charge || 0),
+                                Number(inspectorQuery.data.applicableRate.GstRate ?? 18),
+                              ),
+                            )}
+                          </span>
+                          {!inspectorQuery.data.applicableRate.IsActive ? " (Inactive)" : ""}
+                        </div>
+                      )}
                     </div>
-                  )}
-                  {inspectorQuery.data.applicableRate ? (
+                  ) : inspectorQuery.data.applicableRate ? (
                     <div className="space-y-1">
-                      <div className="text-sm font-semibold text-foreground tabular-nums">
+                      <div className="text-xl font-bold text-primary tabular-nums">
                         {fmtINR(
                           totalWithGst(
                             Number(inspectorQuery.data.applicableRate.Charge || 0),
                             Number(inspectorQuery.data.applicableRate.GstRate ?? 18),
                           ),
-                        )}{" "}
-                        {!inspectorQuery.data.applicableRate.IsActive && (
-                          <span className="text-xs font-normal text-amber-700 dark:text-amber-400">(Inactive Master Rate)</span>
                         )}
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        Master Base {fmtINR(inspectorQuery.data.applicableRate.Charge)} +{" "}
+                        Base {fmtINR(inspectorQuery.data.applicableRate.Charge)} +{" "}
                         {inspectorQuery.data.applicableRate.GstRate ?? 18}% GST ·{" "}
-                        {inspectorQuery.data.applicableRate.IsBlockOverride
-                          ? "Block-specific override"
-                          : "Project-wide fallback"}
+                        {inspectorQuery.data.applicableRate.IsBlockOverride ? "Block rate" : "Project rate"}
+                        {!inspectorQuery.data.applicableRate.IsActive ? " (Inactive)" : ""}
                       </div>
-                    </div>
-                  ) : row?.allottedTotalAmount != null ? (
-                    <div className="text-xs text-muted-foreground">
-                      No separate active Parking Master rate for {row.parkingType} in this scope (priced via booking allotment).
                     </div>
                   ) : (
                     <div className="text-xs text-amber-700 dark:text-amber-400">
-                      No active rate configured in Parking Master for {row?.parkingType} parking in this scope.
+                      Price not set yet for {row?.parkingType} parking.
                     </div>
                   )}
                 </div>
 
                 <div className="rounded-lg border p-4 space-y-2">
                   <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Live Lock & Hold Status
+                    Availability
                   </div>
                   {row?.isLocked ? (
                     <div className="text-sm space-y-1">
                       <div className="font-medium text-amber-700 dark:text-amber-400">{row.lockReason}</div>
-                      {row.lockApplicantName && (
-                        <div className="text-xs text-muted-foreground">Applicant: {row.lockApplicantName}</div>
+                      {liveApplicantName && (
+                        <div className="text-xs text-muted-foreground">Customer: {liveApplicantName}</div>
                       )}
-                      {row.lockHoldUntil && (
+                      {liveHoldUntil && (
                         <div className="text-xs text-muted-foreground">
-                          Hold expires: {new Date(row.lockHoldUntil).toLocaleString("en-IN")}
+                          Hold expires: {new Date(liveHoldUntil).toLocaleString("en-IN")}
                         </div>
                       )}
                     </div>
                   ) : (
                     <div className="text-xs text-muted-foreground">
-                      Slot is unlocked ({row?.isActive ? "available for booking or editing" : "currently blocked/inactive"}).
+                      {row?.isActive ? "Available for booking" : "Marked inactive (blocked)"}
                     </div>
                   )}
                 </div>
@@ -467,7 +480,7 @@ export function ParkingSlotWorkspaceDialog({
 
               <div className="rounded-lg border p-4 space-y-2">
                 <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Allotment History ({inspectorQuery.data.allotments.length})
+                  Booking History ({inspectorQuery.data.allotments.length})
                 </div>
                 {inspectorQuery.data.allotments.length === 0 ? (
                   <div className="text-xs text-muted-foreground py-3">
@@ -496,7 +509,8 @@ export function ParkingSlotWorkspaceDialog({
                 )}
               </div>
             </div>
-          ) : null}
+            );
+          })() : null}
         </div>
 
         <DialogFooter className="px-6 py-4 border-t bg-muted/20 flex items-center justify-between gap-2 sm:justify-between">
