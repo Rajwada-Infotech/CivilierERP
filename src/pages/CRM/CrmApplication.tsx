@@ -756,7 +756,12 @@ const CrmApplication: React.FC = () => {
     const edit = Number(searchParams.get("edit"));
     const wantStep = Number(searchParams.get("step")) || undefined;
     if (edit) { setWizardLinkOpened(true); loadApplicationIntoWizard(edit, wantStep); }
-    else if (searchParams.get("new")) { setWizardLinkOpened(true); openNewWizard(); }
+    else if (searchParams.get("new")) {
+      setWizardLinkOpened(true);
+      openNewWizard();
+      const cid = searchParams.get("customerId") || searchParams.get("customer");
+      if (cid) setForm((p) => ({ ...p, CustomerId: cid }));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, wizardLinkOpened]);
 
