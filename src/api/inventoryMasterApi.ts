@@ -14,6 +14,10 @@ export interface InventoryMasterRow {
   StockOut: number;
   ClosingStock: number;
   CustomerRate?: number | null;
+  /** Stock kept in other units, converted into this row's (the item's base) unit and added in. */
+  ConvertedFrom?: { UOMCode: string; Closing: number; Factor: number }[];
+  /** A unit the masters don't relate to the item's base unit: shown apart, never added in. */
+  Unconverted?: boolean;
 }
 
 export interface InventoryMasterResponse {
@@ -48,6 +52,11 @@ export interface ItemLedgerRow {
   Qty: number;
   UOM: string | null;
   MovementDate: string | null;
+  /** Entered in another unit: Qty / UOM are converted to the item's base unit, these are what was entered. */
+  EnteredQty?: number;
+  EnteredUOM?: string;
+  /** Its unit can't be converted to the base unit: left out of the running balance. */
+  Unconverted?: boolean;
 }
 
 export interface ItemLedgerResponse {

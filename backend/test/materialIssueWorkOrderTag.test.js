@@ -63,7 +63,7 @@ const answer = (text) => {
   if (/SELECT TOP 1 mr\.MRId/i.test(text)) return rs(mockLiveMr ? [{ MRId: 5 }] : []);
   if (/FROM dbo\.WorkOrderActivityMaterials/i.test(text)) return rs(mockCompareListed);
   if (/FROM dbo\.MaterialIssues mi\s+JOIN dbo\.MaterialIssueItems/i.test(text)) return rs(mockCompareIssued);
-  if (/SELECT ISNULL\(SUM\(CASE WHEN Type='IN'/i.test(text)) return rs([{ Available: 1000 }]);
+  if (/SELECT ISNULL\(SUM\(CASE WHEN (sl\.)?Type='IN'/i.test(text)) return rs([{ Available: 1000 }]);
   if (/INSERT INTO dbo\.MaterialIssues\b/i.test(text)) return rs([{ IssueId: 77, DocNo: "ISS-2026-00001" }]);
   if (/SELECT DocNo, Status FROM dbo\.MaterialIssues/i.test(text)) return rs([{ DocNo: "ISS-2026-00001", Status: "Draft" }]);
   return rs([]);
