@@ -46,7 +46,7 @@ function Counter({ due, done }: { due: string | null; done: boolean }) {
  * timeline, the office from the master, and a year grid (first year → this year): click a year to record it, or mark a
  * whole range as not found; then complete that office.
  */
-export default function LandDeedSearchPage() {
+export default function LandRecordsSearchPage() {
   const rights = usePageRights("legal-land-enquiry");
   const navigate = useNavigate();
   // The project comes from the Legal header picker (top right); a search here can switch it.

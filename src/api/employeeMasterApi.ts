@@ -125,13 +125,19 @@ export const getEmployeeOptions = async (): Promise<
   return handle(res);
 };
 
+/** The Employee ID the next employee of this company will get (company prefix + number, e.g. DELREA001). Preview only. */
+export const getNextEmployeeCode = async (companyId: string | number): Promise<{ code: string }> => {
+  const res = await fetchWithAuth(`${BASE}/next-code?companyId=${encodeURIComponent(String(companyId))}`);
+  return handle(res);
+};
+
 export const addEmployee = async (payload: EmployeePayload) => {
   const res = await fetchWithAuth(BASE, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  return handle<{ message: string; id: number }>(res);
+  return handle<{ message: string; id: number; code?: string }>(res);
 };
 
 export const updateEmployee = async (id: number, payload: EmployeePayload) => {

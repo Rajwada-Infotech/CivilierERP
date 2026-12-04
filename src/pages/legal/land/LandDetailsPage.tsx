@@ -10,6 +10,7 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { LegalShell, LEGAL_ACCENT } from "@/components/legal/LegalShell";
 import { getLandDossier, getFinalStatus, finalVerifyLand, reverifyDeedChanges } from "@/api/legalLandApi";
 import { LegalFileLink, openLegalMap } from "@/components/legal/LegalDocumentPreview";
+import { LandFullIntel } from "@/components/legal/LandFullIntel";
 
 // Everything recorded on one land property, section by section, on one page. "Download PDF" prints just this
 // sheet (the browser's Save as PDF), so the PDF always matches what is on screen.
@@ -220,6 +221,8 @@ export default function LandDetailsPage({ verify = false, from }: { verify?: boo
               </dl>
             </Section>
 
+            {/* The enquiry and its Land Records Search come first: where the land came from and what the records say. */}
+            <LandFullIntel landId={id} enquiryId={L.EnquiryId as number | null | undefined} part="search" />
             <Section title="Current owners" {...at("ownership")}>
               <Table rows={current} cols={[["OwnerName", "Owner"], ["OwnerGuardian", "Father / husband"], ["SharePct", "Share %"], ["ValidFrom", "Since"]]} />
             </Section>
@@ -259,6 +262,8 @@ export default function LandDetailsPage({ verify = false, from }: { verify?: boo
             <Section title="Mutation" {...at("mutation")}>
               <Table rows={data.mutations} cols={[["ApplicationNo", "Mutation application no."], ["OfficeName", "BL&LRO office"], ["ApplicationStatus", "Application status"], ["OrderNo", "Mutation order no."], ["OrderDate", "Order date"]]} />
             </Section>
+            {/* Legal V3: search, parcels, ownership events, family & inheritance, disputes, possession, conversion gate, approvals. */}
+            <LandFullIntel landId={id} enquiryId={L.EnquiryId as number | null | undefined} part="rest" />
             <FinalVerifyPanel landId={id} />
           </div>
         )}
