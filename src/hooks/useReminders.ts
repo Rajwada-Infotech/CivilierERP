@@ -12,6 +12,7 @@ export type ReminderType =
   | "material_request"
   | "pdc"
   | "followup"
+  | "followup_update"
   | "loan_emi"
   | "legal_verify"
   | "legal_approval"
@@ -32,6 +33,7 @@ export const REMINDER_TYPE_MODULE: Record<ReminderType, string> = {
   tds: "finance",
   pdc: "finance",
   followup: "followup",
+  followup_update: "followup",
   loan_emi: "loan",
   legal_verify: "legal",
   legal_approval: "legal",
@@ -237,6 +239,27 @@ async function fetchFollowUpReminders(): Promise<ReminderItem[]> {
   }
 }
 
+// Recurring-task updates due from this person (Follow-up · My Updates): one per open period, gone from the bell
+// once posted. The server lists only the signed-in person's own, so no page right is needed.
+async function fetchRecurringUpdateReminders(): Promise<ReminderItem[]> {
+  try {
+    const res = await fetchWithAuth("/api/followup-recurring/my");
+    if (!res.ok) return [];
+    const { pending = [] }: { pending?: any[] } = await res.json().catch(() => ({}));
+    return pending.map((e) => ({
+      id: `followup-update-${e.id}`,
+      type: "followup_update" as ReminderType,
+      title: `${e.title} · ${e.frequency} update`,
+      subtitle: `${e.periodLabel} · post it with a live photo`,
+      dueDate: e.periodEnd,
+      urgency: classifyUrgency(e.periodEnd),
+      path: `/followup/my-updates?entry=${e.id}`,
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchCustomerReminders(): Promise<ReminderItem[]> {
   // /api/expense-booking is restricted to internal roles.
   // Return empty until a customer-scoped endpoint exists.
@@ -399,7 +422,7 @@ export async function fetchAllReminders(
   ]);
   const ifAllowed = (type: keyof typeof REMINDER_PAGE_KEYS, fetcher: () => Promise<ReminderItem[]>) =>
     hasReminderAccess(role, pagePermissions, type) ? fetcher().catch(() => [] as ReminderItem[]) : Promise.resolve([] as ReminderItem[]);
-  const [, emiItems, mrItems, pdcItems, followupItems, loanEmiItems, legalItems] = await Promise.all([
+  const [, emiItems, mrItems, pdcItems, followupItems, loanEmiItems, legalItems, recurringItems] = await Promise.all([
     Promise.resolve().then(() => {
       process(poList, "purchase_order", "PurchaseOrderID", "PO", "/material/purchase-order");
       process(grnList, "grn", "GRNID", "GRN", "/material/grn");
@@ -412,8 +435,11 @@ export async function fetchAllReminders(
     ifAllowed("followup", fetchFollowUpReminders),
     ifAllowed("loan_emi", fetchLoanEmiReminders),
     ifAllowed("legal", fetchLegalReminders),
+    // A person's own recurring-task updates: everyone's, no page right needed.
+    fetchRecurringUpdateReminders(),
   ]);
   items.push(...legalItems);
+  items.push(...recurringItems);
 
   items.push(...emiItems);
   items.push(...mrItems);

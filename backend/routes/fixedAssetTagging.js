@@ -1,4 +1,5 @@
 const express = require("express");
+const { ledgerQtyInBaseSql } = require("../services/uomConversion");
 const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
@@ -57,8 +58,9 @@ router.get("/eligible-items", requirePageRight("fixed-asset-tagging", "view"), a
       FROM dbo.Item_Master_Group im
       JOIN dbo.FixedAssetRecord fa ON fa.SourceItemId = CONVERT(NVARCHAR(100), im.M_Id) AND ${faWhere.join(" AND ")}
       OUTER APPLY (
-        SELECT SUM(CASE WHEN sl.Type = 'IN' THEN sl.Qty ELSE -sl.Qty END) AS Balance
+        SELECT SUM(CASE WHEN sl.Type = 'IN' THEN sl.Qty * cv.Factor ELSE -sl.Qty * cv.Factor END) AS Balance
         FROM dbo.StockLedger sl
+        ${ledgerQtyInBaseSql("sl", "cv")}
         WHERE sl.ItemID = CONVERT(NVARCHAR(100), im.M_Id) AND sl.GodownID = @GodownId
       ) stock
       OUTER APPLY (
@@ -376,8 +378,9 @@ router.post("/", requirePageRight("fixed-asset-tagging", "create"), async (req, 
         .input("GodownId", sql.Int, godownIdVal)
         .query(`
           SELECT
-            ISNULL((SELECT SUM(CASE WHEN Type = 'IN' THEN Qty ELSE -Qty END) FROM dbo.StockLedger
-                    WHERE ItemID = @ItemId AND GodownID = @GodownId), 0) AS Balance,
+            ISNULL((SELECT SUM(CASE WHEN sl.Type = 'IN' THEN sl.Qty * cv.Factor ELSE -sl.Qty * cv.Factor END)
+                    FROM dbo.StockLedger sl ${ledgerQtyInBaseSql("sl", "cv")}
+                    WHERE sl.ItemID = @ItemId AND sl.GodownID = @GodownId), 0) AS Balance,
             ISNULL((SELECT SUM(TaggedQty) FROM dbo.FixedAssetTagging
                     WHERE ItemId = @ItemId AND GodownId = @GodownId AND Status = 'Tagged'), 0) AS TaggedSoFar
         `);

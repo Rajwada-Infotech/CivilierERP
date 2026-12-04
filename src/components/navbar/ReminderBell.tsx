@@ -15,6 +15,7 @@ import {
   Landmark,
   CalendarClock,
   Banknote,
+  Camera,
 } from "lucide-react";
 import { useReminders, formatRelative, formatDate, REMINDER_TYPE_MODULE } from "@/hooks/useReminders";
 import { useModule } from "@/contexts/ModuleContext";
@@ -37,6 +38,7 @@ const TYPE_META: Record<string, ReminderMeta> = {
   material_request: { icon: ClipboardList, label: "MR" },
   pdc: { icon: Landmark, label: "PDC" },
   followup: { icon: CalendarClock, label: "Follow-Up" },
+  followup_update: { icon: Camera, label: "My Updates" },
   loan_emi: { icon: Banknote, label: "Loan EMI" },
   legal_verify: { icon: ClipboardList, label: "Verify" },
   legal_approval: { icon: FileWarning, label: "Approve" },
@@ -56,6 +58,7 @@ const ALL_TABS = [
   "emi_installment",
   "tds",
   "followup",
+  "followup_update",
   "loan_emi",
   "legal_verify",
   "legal_approval",

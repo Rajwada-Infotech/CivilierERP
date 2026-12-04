@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Grip, X, User, LogOut, LayoutDashboard, ListChecks, ClipboardList,
   CheckCircle2, XCircle, ArrowLeftRight, BarChart3, Tag, FileText,
-  Users, MessageSquareX, Repeat,
+  Users, MessageSquareX, Repeat, Camera,
 } from "lucide-react-native";
 import { useAuth } from "@/auth/AuthContext";
 import { colors } from "@/theme/colors";
@@ -41,6 +41,7 @@ const GROUPS: NavGroup[] = [
       { label: "Close Task", icon: CheckCircle2, nav: "CloseTask" },
       { label: "Cancelled Tasks", icon: XCircle, nav: "CancelledTasks" },
       { label: "Task Transfer", icon: ArrowLeftRight, nav: "TaskTransfer" },
+      { label: "My Updates", icon: Camera, nav: "MyUpdates" },
     ],
   },
   {

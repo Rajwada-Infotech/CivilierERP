@@ -1654,7 +1654,10 @@ router.put("/blocks/:id/type", requirePageRight("crm-auto-project-setup", "edit"
     }
     await pool.request().input("b", sql.Int, blockId).input("t", sql.Int, typeId)
       .query("UPDATE dbo.BlockMaster SET ProjectTypeId = @t WHERE Id = @b");
-    await Promise.all(["block-master", "project-master"].map((k) => bumpCacheVersion(k))).catch(() => {});
+    await Promise.all([
+      ...["block-master", "project-master", "unit-master", "parking-master", "parking-slot-master", "plot-master"].map((k) => bumpCacheVersion(k)),
+      require("../services/unitLayout").bumpFlatMasterCaches(),
+    ]).catch(() => {});
     res.json({ success: true });
   } catch (err) {
     console.error("[auto-setup] PUT block type:", err.message);

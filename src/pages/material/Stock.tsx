@@ -159,6 +159,7 @@ const LEDGER_EXPORT_COLUMNS: ExportColumn[] = [
   { header: "Cumulative Out", accessor: "CumOut" },
   { header: "Balance", accessor: "Balance" },
   { header: "UOM", accessor: "UOM" },
+  { header: "Entered as", accessor: "Entered" },
 ];
 
 function ItemLedgerModal({
@@ -198,7 +199,7 @@ function ItemLedgerModal({
   // starts the sheet as "Brought forward" so the running balance still ends on the closing stock.
   const exportRows = useMemo(() => {
     const chrono = [...earlier].reverse().concat([...rows].reverse());
-    const shownEarlierNet = earlier.reduce((s, r) => s + (r.Type === "IN" ? r.Qty : -r.Qty), 0);
+    const shownEarlierNet = earlier.reduce((s, r) => s + (r.Unconverted ? 0 : r.Type === "IN" ? r.Qty : -r.Qty), 0);
     const broughtForward = opening - shownEarlierNet;
     const out: Record<string, unknown>[] = [];
     let cumIn = 0;
@@ -211,9 +212,11 @@ function ItemLedgerModal({
     const round = (n: number) => Math.round(n * 1000) / 1000;
     for (const r of chrono) {
       const isIn = r.Type === "IN";
-      if (isIn) cumIn += r.Qty;
-      else cumOut += r.Qty;
-      balance += isIn ? r.Qty : -r.Qty;
+      if (!r.Unconverted) {
+        if (isIn) cumIn += r.Qty;
+        else cumOut += r.Qty;
+        balance += isIn ? r.Qty : -r.Qty;
+      }
       out.push({
         Date: fmtDay(r.MovementDate),
         DocNo: r.DocNo || `#${r.RefID}`,
@@ -224,6 +227,7 @@ function ItemLedgerModal({
         CumOut: round(cumOut),
         Balance: round(balance),
         UOM: r.UOM || "",
+        Entered: r.EnteredUOM ? `${r.EnteredQty} ${r.EnteredUOM}` : r.Unconverted ? "not convertible" : "",
       });
     }
     return out;
@@ -305,6 +309,14 @@ function ItemLedgerModal({
                       {fmtNum(row.Qty)}
                     </span>
                     {row.UOM && <p className="text-[0.625rem] text-muted-foreground">{row.UOM}</p>}
+                    {row.EnteredUOM && (
+                      <p className="text-[0.625rem] text-muted-foreground tabular-nums" title="Entered in another unit, converted to the item's base unit">
+                        entered {fmtNum(row.EnteredQty ?? 0)} {row.EnteredUOM}
+                      </p>
+                    )}
+                    {row.Unconverted && (
+                      <p className="text-[0.625rem] text-destructive" title="No conversion to the item's base unit in the UOM master or the item's units">not convertible</p>
+                    )}
                   </div>
                   {clickable && <ExternalLink size={12} className="text-muted-foreground shrink-0" />}
                 </button>
@@ -465,6 +477,16 @@ function StockDetailsTable({ godownId, godownName, dateFrom, dateTo, projectName
                         </span>
                       ) : (
                         <span className="text-muted-foreground">—</span>
+                      )}
+                      {!!row.ConvertedFrom?.length && (
+                        <div className="mt-1 text-[0.625rem] text-muted-foreground tabular-nums" title="Stock kept in other units, converted into this unit and added in">
+                          incl. {row.ConvertedFrom.map((c) => `${fmtNum(c.Closing)} ${c.UOMCode}`).join(", ")}
+                        </div>
+                      )}
+                      {row.Unconverted && (
+                        <div className="mt-1 text-[0.625rem] text-destructive max-w-[16rem]" title={row.UnconvertedReason || "Set its conversion in the UOM master (same family) or the item's own units"}>
+                          not convertible{row.UnconvertedReason ? `: ${row.UnconvertedReason}` : ""}
+                        </div>
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-right text-muted-foreground tabular-nums hidden md:table-cell">{fmtNum(row.OpeningStock)}</td>

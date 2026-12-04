@@ -257,9 +257,6 @@ const PaymentPlanMaster = lazy(
   () => import("./pages/admin/masters/PaymentPlanMaster"),
 );
 const ParkingMaster = lazy(() => import("./pages/admin/masters/ParkingMaster"));
-const ParkingSlotMaster = lazy(
-  () => import("./pages/admin/masters/ParkingSlotMaster"),
-);
 const ExtraChargeMaster = lazy(
   () => import("./pages/admin/masters/ExtraChargeMaster"),
 );
@@ -474,6 +471,8 @@ const FollowUp = lazy(() => import("./pages/followup/FollowUp"));
 const ClosedTasks = lazy(() => import("./pages/followup/ClosedTasks"));
 const CancelledTasks = lazy(() => import("./pages/followup/CancelledTasks"));
 const TaskTransfer = lazy(() => import("./pages/followup/TaskTransfer"));
+const RecurringTasks = lazy(() => import("./pages/followup/RecurringTasks"));
+const MyUpdates = lazy(() => import("./pages/followup/MyUpdates"));
 const TaskPerformanceReport = lazy(() => import("./pages/followup/TaskPerformanceReport"));
 const TaskDashboard = withCountUp(lazy(() => import("./pages/followup/TaskDashboard")));
 const TagPerformanceReport = lazy(() => import("./pages/followup/TagPerformanceReport"));
@@ -536,7 +535,6 @@ const CrmBrokerage         = lazy(() => import("./pages/CRM/CrmBrokerage"));
 const CrmPaymentPlans      = lazy(() => import("./pages/CRM/CrmPaymentPlans"));
 const CrmProjectAutoSetup  = lazy(() => import("./pages/CRM/CrmProjectAutoSetup"));
 const CrmPlotMaster        = lazy(() => import("./pages/CRM/CrmPlotMaster"));
-const CrmMilestoneMaster   = lazy(() => import("./pages/CRM/CrmMilestoneMaster"));
 const CrmBrokerageRateTiers = lazy(() => import("./pages/CRM/CrmBrokerageRateTiers"));
 const CrmGstRuleMaster = lazy(() => import("./pages/CRM/CrmGstRuleMaster"));
 const CrmReminderSetup = lazy(() => import("./pages/CRM/CrmReminderSetup"));
@@ -713,16 +711,19 @@ function SuperAdminRoute({ children }: { children: React.ReactNode }) {
 // Regular users are redirected to home with an "Access Denied" flash if denied.
 function PageGuard({
   pageKey,
+  pageKeys,
   children,
 }: {
-  pageKey: string;
+  pageKey?: string;
+  pageKeys?: string[];
   children: React.ReactNode;
 }) {
   const { currentUser, canAccessPage } = useAuth();
   const role = currentUser?.role ?? "";
   const privileged = isPrivilegedRole(role);
-  if (!privileged && !canAccessPage(pageKey as any)) {
-    return <Navigate to="/home" replace state={{ denied: pageKey }} />;
+  const allowedKeys = pageKeys?.length ? pageKeys : pageKey ? [pageKey] : [];
+  if (!privileged && allowedKeys.length > 0 && !allowedKeys.some((k) => canAccessPage(k as any))) {
+    return <Navigate to="/home" replace state={{ denied: allowedKeys[0] }} />;
   }
   return <>{children}</>;
 }
@@ -744,9 +745,11 @@ function LegalMasterRoute() {
 function ProtectedRoute({
   children,
   pageKey,
+  pageKeys,
 }: {
   children: React.ReactNode;
   pageKey?: string;
+  pageKeys?: string[];
 }) {
   return (
     <RequireAuth>
@@ -755,8 +758,8 @@ function ProtectedRoute({
           <AppLayout>
             <RouteErrorBoundary>
               <Suspense fallback={<PageSkeleton />}>
-                {pageKey ? (
-                  <PageGuard pageKey={pageKey}>{children}</PageGuard>
+                {pageKey || pageKeys?.length ? (
+                  <PageGuard pageKey={pageKey} pageKeys={pageKeys}>{children}</PageGuard>
                 ) : (
                   children
                 )}
@@ -1610,6 +1613,23 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="followup-dashboard">
             <FollowUp />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/followup/recurring-tasks"
+        element={
+          <ProtectedRoute pageKey="followup-recurring-tasks">
+            <RecurringTasks />
+          </ProtectedRoute>
+        }
+      />
+      {/* Everyone signed in: a person's own recurring-task updates (the bell links here). */}
+      <Route
+        path="/followup/my-updates"
+        element={
+          <ProtectedRoute>
+            <MyUpdates />
           </ProtectedRoute>
         }
       />
@@ -2962,7 +2982,7 @@ function AppRoutes() {
       <Route path="/crm/unit-matrix"    element={<ProtectedRoute pageKey="crm-unit-matrix"><UnitMatrixPage /></ProtectedRoute>} />
       <Route path="/crm/parking-matrix" element={<ProtectedRoute pageKey="crm-parking-matrix"><ParkingMatrixPage /></ProtectedRoute>} />
       <Route path="/crm/brokerage"             element={<ProtectedRoute pageKey="crm-brokerage"><CrmBrokerage /></ProtectedRoute>} />
-      <Route path="/crm/payment-plans"         element={<ProtectedRoute pageKey="crm-payment-plans"><CrmPaymentPlans /></ProtectedRoute>} />
+      <Route path="/crm/payment-plans"         element={<ProtectedRoute pageKeys={["crm-payment-plans", "crm-milestone-master"]}><CrmPaymentPlans /></ProtectedRoute>} />
       <Route path="/crm/setup/auto-project-setup" element={<ProtectedRoute pageKey="crm-auto-project-setup"><CrmProjectAutoSetup /></ProtectedRoute>} />
       <Route path="/crm/setup/plot-master" element={<ProtectedRoute pageKey="crm-auto-project-setup"><CrmPlotMaster /></ProtectedRoute>} />
       {/* These masters are shared with the Follow-Up module (same
@@ -2975,8 +2995,8 @@ function AppRoutes() {
       <Route path="/crm/setup/unit-master"         element={<ProtectedRoute pageKey="followup-unit-master"><UnitMaster /></ProtectedRoute>} />
       <Route path="/crm/setup/block-master"        element={<ProtectedRoute pageKey="followup-block-master"><BlockMaster /></ProtectedRoute>} />
       <Route path="/crm/setup/payment-plan-master" element={<ProtectedRoute pageKey="payment-plan-master"><PaymentPlanMaster /></ProtectedRoute>} />
-      <Route path="/crm/setup/parking-master"      element={<ProtectedRoute pageKey="followup-parking-master"><ParkingMaster /></ProtectedRoute>} />
-      <Route path="/crm/setup/parking-slot-master" element={<ProtectedRoute pageKey="followup-parking-slot-master"><ParkingSlotMaster /></ProtectedRoute>} />
+      <Route path="/crm/setup/parking-master"      element={<ProtectedRoute pageKeys={["followup-parking-master", "followup-parking-slot-master"]}><ParkingMaster /></ProtectedRoute>} />
+      <Route path="/crm/setup/parking-slot-master" element={<ProtectedRoute pageKey="followup-parking-slot-master"><Navigate to="/crm/setup/parking-master?tab=slots" replace /></ProtectedRoute>} />
       <Route path="/crm/setup/extra-charge-master" element={<ProtectedRoute pageKey="followup-extra-charge-master"><ExtraChargeMaster /></ProtectedRoute>} />
       <Route path="/crm/resales" element={<ProtectedRoute pageKey="crm-resales"><CrmResales /></ProtectedRoute>} />
       <Route path="/crm/resales/:id" element={<ProtectedRoute pageKey="crm-resales"><CrmResaleCase /></ProtectedRoute>} />
@@ -2987,7 +3007,7 @@ function AppRoutes() {
       <Route path="/followup/setup/tag-master" element={<ProtectedRoute pageKey="followup-tag-master"><TagMaster /></ProtectedRoute>} />
       <Route path="/followup/setup/cancel-template" element={<ProtectedRoute pageKey="followup-cancel-template-master"><CancelTemplateMaster /></ProtectedRoute>} />
       <Route path="/followup/setup/task-master" element={<ProtectedRoute pageKey="task-master"><TaskMaster /></ProtectedRoute>} />
-      <Route path="/crm/milestone-master"      element={<ProtectedRoute pageKey="crm-milestone-master"><CrmMilestoneMaster /></ProtectedRoute>} />
+      <Route path="/crm/milestone-master"      element={<ProtectedRoute pageKey="crm-milestone-master"><Navigate to="/crm/payment-plans?tab=milestones" replace /></ProtectedRoute>} />
       <Route path="/crm/brokerage-rate-tiers"  element={<ProtectedRoute pageKey="crm-brokerage-rate-tiers"><CrmBrokerageRateTiers /></ProtectedRoute>} />
       <Route path="/crm/setup/gst-rules"       element={<ProtectedRoute pageKey="crm-gst-rule-master"><CrmGstRuleMaster /></ProtectedRoute>} />
       <Route path="/crm/setup/reminders"       element={<ProtectedRoute pageKey="crm-reminder-setup"><CrmReminderSetup /></ProtectedRoute>} />
