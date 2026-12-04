@@ -28,7 +28,14 @@ interface DbUOM {
   Remarks: string | null;
   IsActive: boolean;
   CreatedAt: string | null;
+  UOMCategory?: string | null;
+  BaseFactor?: number | null;
 }
+
+// Units of one family convert by their base factors (Weight: KG = 1, MT = 1000), on every stock, request and issue
+// figure (backend/services/uomConversion.js). Units with no fixed size (Bag, Box, Bundle...) have no family: an item
+// converts them through its own units in Item Master.
+const FAMILIES = ["Weight", "Volume", "Area", "Length", "Time", "Count"];
 
 const FIELDS: FieldDef[] = [
   {
@@ -51,6 +58,19 @@ const FIELDS: FieldDef[] = [
     required: true,
   },
   {
+    name: "category",
+    label: "Unit family",
+    type: "select",
+    options: FAMILIES,
+    placeholder: "None (no fixed size)",
+  },
+  {
+    name: "baseFactor",
+    label: "Base factor (size in the family's base unit)",
+    type: "number",
+    placeholder: "e.g. KG 1, MT 1000",
+  },
+  {
     name: "remarks",
     label: "Remarks",
     type: "textarea",
@@ -68,6 +88,8 @@ const COLUMNS: ColumnDef[] = [
   { key: "code", label: "Code" },
   { key: "name", label: "Name" },
   { key: "symbol", label: "Symbol" },
+  { key: "category", label: "Family" },
+  { key: "baseFactor", label: "Base factor" },
   { key: "status", label: "Status" },
 ];
 
@@ -77,6 +99,9 @@ const toPayload = (record: Record<string, unknown>) => ({
   Symbol: record.symbol as string,
   Remarks: (record.remarks as string) || null,
   IsActive: record.status !== false,
+  UOMCategory: (record.category as string) || null,
+  // Only a family's units carry a factor; without a family it stays 1.
+  BaseFactor: record.category && record.baseFactor !== "" && record.baseFactor != null ? Number(record.baseFactor) : 1,
 });
 
 // ── CSV template / import column mapping ─────────────────────────────────────
@@ -144,6 +169,8 @@ export default function UnitOfMeasurementMaster() {
     symbol: item.Symbol || "",
     remarks: item.Remarks || "",
     status: Boolean(item.IsActive),
+    category: item.UOMCategory || "",
+    baseFactor: item.UOMCategory && item.BaseFactor != null ? String(Number(item.BaseFactor)) : "",
   }));
 
   // CSV import

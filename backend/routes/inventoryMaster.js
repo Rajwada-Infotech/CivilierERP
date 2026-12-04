@@ -69,7 +69,7 @@ function mergeIntoBaseUom(sqlRows, conv) {
       const f = !r.UOMCode || !baseCode ? 1 : conv.factor(itemId, r.UOMCode, baseCode, baseCode);
       const q = { OpeningStock: Number(r.OpeningStock || 0), StockIn: Number(r.StockIn || 0), StockOut: Number(r.StockOut || 0) };
       if (f == null) {
-        apart.push({ ...r, ...q, Unconverted: true });
+        apart.push({ ...r, ...q, Unconverted: true, UnconvertedReason: conv.whyNot(r.UOMCode, baseCode) });
         continue;
       }
       if (!merged) {

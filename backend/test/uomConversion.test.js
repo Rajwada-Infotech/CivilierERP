@@ -77,3 +77,12 @@ test("a unit written as its name or symbol is the same unit", async () => {
   expect(conv.codeOf("metric ton")).toBe("MT");
   expect(conv.factor("TMT", "Kilogram", "mt", "MT")).toBeCloseTo(0.001, 9);
 });
+
+test("an unconvertible row says what the masters are missing", async () => {
+  const conv = await loadUomConverter(pool);
+  expect(conv.whyNot("KG", "PCS")).toBe("KG is Weight and PCS is Count: set the conversion on the item's own units");
+  expect(conv.whyNot("BAG", "KG")).toBe("BAG has no unit family or base factor in the UOM Master");
+  expect(conv.whyNot("BUNDLE", "KG")).toBe('"BUNDLE" is not in the UOM Master');
+  const out = mergeIntoBaseUom([row("BOLT", "KG", "PCS", 5), row("BOLT", "PCS", "PCS", 200)], conv);
+  expect(out.find((r) => r.UOMCode === "KG").UnconvertedReason).toContain("KG is Weight and PCS is Count");
+});

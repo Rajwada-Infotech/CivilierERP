@@ -484,8 +484,8 @@ function StockDetailsTable({ godownId, godownName, dateFrom, dateTo, projectName
                         </div>
                       )}
                       {row.Unconverted && (
-                        <div className="mt-1 text-[0.625rem] text-destructive" title="Set its conversion in the UOM master (same family) or the item's own units">
-                          not convertible
+                        <div className="mt-1 text-[0.625rem] text-destructive max-w-[16rem]" title={row.UnconvertedReason || "Set its conversion in the UOM master (same family) or the item's own units"}>
+                          not convertible{row.UnconvertedReason ? `: ${row.UnconvertedReason}` : ""}
                         </div>
                       )}
                     </td>
