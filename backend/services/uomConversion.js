@@ -123,7 +123,21 @@ async function loadUomConverter(pool) {
     return sa != null && sb != null && sb !== 0 ? sa / sb : null;
   };
 
-  return { resolve, codeOf, factor };
+  /** Why `from` can't be put in `to`, in words for the page (what to set in the masters). */
+  const whyNot = (from, to) => {
+    const a = codeOf(from);
+    const b = codeOf(to);
+    if (!a) return `"${from}" is not in the UOM Master`;
+    if (!b) return `"${to}" is not in the UOM Master`;
+    const fa = family(a);
+    const fb = family(b);
+    if (!fa) return `${a} has no unit family or base factor in the UOM Master`;
+    if (!fb) return `${b} has no unit family or base factor in the UOM Master`;
+    if (fa.cat !== fb.cat) return `${a} is ${fa.cat} and ${b} is ${fb.cat}: set the conversion on the item's own units`;
+    return `No conversion from ${a} to ${b}`;
+  };
+
+  return { resolve, codeOf, factor, whyNot };
 }
 
 /**

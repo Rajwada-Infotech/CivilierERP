@@ -18,6 +18,8 @@ export interface InventoryMasterRow {
   ConvertedFrom?: { UOMCode: string; Closing: number; Factor: number }[];
   /** A unit the masters don't relate to the item's base unit: shown apart, never added in. */
   Unconverted?: boolean;
+  /** What the masters are missing for it to convert (e.g. "KG has no unit family or base factor in the UOM Master"). */
+  UnconvertedReason?: string;
 }
 
 export interface InventoryMasterResponse {
