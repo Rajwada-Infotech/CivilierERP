@@ -341,6 +341,7 @@ const ALL_ROUTES = [
   { path: "/api/task-master", file: "./routes/taskMaster" },
   { path: "/api/task-transfer", file: "./routes/taskTransfer" },
   { path: "/api/task-performance-report", file: "./routes/taskPerformanceReport" },
+  { path: "/api/followup-recurring", file: "./routes/followupRecurring" },
   { path: "/api/entry-type-doc-followup-report", file: "./routes/entryTypeDocFollowUpReport" },
   { path: "/api/unit-matrix", file: "./routes/unitMatrix" },
   { path: "/api/parking-matrix", file: "./routes/parkingMatrix" },

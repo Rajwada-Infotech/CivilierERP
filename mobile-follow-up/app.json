@@ -37,6 +37,13 @@
       "expo-font",
       "expo-notifications",
       [
+        "expo-image-picker",
+        {
+          "cameraPermission": "CivilierERP Follow-Up uses the camera to take the live photo for your recurring-task updates and to attach photos to follow-up notes.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {

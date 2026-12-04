@@ -7,12 +7,15 @@ const { runRecordsRetentionJob } = require("./services/recordsRetentionService")
 const { runWorkerRetentionJob } = require("./services/workerRetentionService");
 const { runDeedOverdueJob, runDeedSearchOverdueJob, runPostRegOverdueJob, runDeedSearchDueSoonJob, runActivityDueJob } = require("./services/legalDeedOverdue");
 const { getPool } = require("./db");
+const { runFollowupRecurringJob } = require("./services/followupRecurring");
 
 let workerInterval = null;
 let ticketEscalationInterval = null;
 let recordsRetentionInterval = null;
 let workerRetentionInterval = null;
 let crmRefundSettlementInterval = null;
+let followupRecurringInterval = null;
+let followupRecurringRunning = false;
 let workerRunning = false;
 let crmRefundSettlementRunning = false;
 // Logged once per process lifetime (not every 5-minute tick) - see
@@ -22,6 +25,25 @@ let loggedOrphanedReceivedPayments = false;
 const RECORDS_RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000; // once a day is plenty for a 7-day grace window
 const WORKER_RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000; // once a day is plenty for a 4-month window
 const CRM_REFUND_SETTLEMENT_INTERVAL_MS = 5 * 60 * 1000;
+// Follow-up recurring tasks: opens the periods' updates, closes ended ones as Missing, sends the reminders. Every few
+// minutes, so a day's period closes and the next opens soon after midnight (India time) and reminders go on time.
+const FOLLOWUP_RECURRING_INTERVAL_MS = 5 * 60 * 1000;
+
+async function runFollowupRecurring() {
+  if (followupRecurringRunning) return; // a slow pass is not overlapped
+  followupRecurringRunning = true;
+  try {
+    const r = await runFollowupRecurringJob(getPool());
+    if (r.opened || r.missed || r.reminded) logger.info({ event: "WORKER_FOLLOWUP_RECURRING", ...r }, "Follow-up recurring tasks");
+  } catch (err) {
+    // Before migration 743 the tables don't exist yet: nothing to do.
+    if (!/Invalid object name 'dbo\.FollowUpRecurring/i.test(err?.message || "")) {
+      logger.error({ event: "WORKER_FOLLOWUP_RECURRING_ERROR", err }, "Follow-up recurring tasks job failed");
+    }
+  } finally {
+    followupRecurringRunning = false;
+  }
+}
 
 async function settlePaidCrmRefunds() {
   if (crmRefundSettlementRunning) return;
@@ -153,6 +175,7 @@ async function startWorker() {
     await runPostRegOverdueJob().catch((e) => logger.error({ event: "WORKER_POSTREG_OVERDUE_ERROR", err: e }, "Post-registration overdue alerts failed"));
     await runDeedSearchDueSoonJob().catch((e) => logger.error({ event: "WORKER_DEED_SEARCH_DUE_ERROR", err: e }, "Deed search due-soon alerts failed"));
     await runActivityDueJob().catch((e) => logger.error({ event: "WORKER_LEGAL_ACTIVITY_DUE_ERROR", err: e }, "Legal activity reminders failed"));
+    await runFollowupRecurring();
     logger.info({ event: "WORKER_INIT_DONE" }, "Initial decay & cleanup complete");
   } catch (err) {
     logger.error({ event: "WORKER_INIT_ERROR", err }, "Worker init failed");
@@ -227,6 +250,7 @@ async function startWorker() {
   }, WORKER_RETENTION_INTERVAL_MS);
 
   crmRefundSettlementInterval = setInterval(settlePaidCrmRefunds, CRM_REFUND_SETTLEMENT_INTERVAL_MS);
+  followupRecurringInterval = setInterval(runFollowupRecurring, FOLLOWUP_RECURRING_INTERVAL_MS);
 }
 
 function stopWorker() {
@@ -236,6 +260,8 @@ function stopWorker() {
   clearInterval(recordsRetentionInterval);
   clearInterval(workerRetentionInterval);
   clearInterval(crmRefundSettlementInterval);
+  clearInterval(followupRecurringInterval);
+  followupRecurringInterval = null;
   workerInterval = null;
   ticketEscalationInterval = null;
   recordsRetentionInterval = null;
