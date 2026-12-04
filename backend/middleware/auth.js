@@ -189,10 +189,14 @@ const authMiddleware = async (req, res, next) => {
       });
     }
 
+    // A view-only Employee Portal session (HR opening an employee's portal, viewAs claim) belongs to the HR user but
+    // deliberately carries the Employee Portal role: keep the token's role there, or the HR user's own role would
+    // replace it and the portal would refuse every request. Revocation of the HR user still applies (above).
+    const keepTokenRole = decoded.viewAs != null;
     req.user = {
       ...decoded,
-      ...(liveState.roleId != null ? { roleId: liveState.roleId } : {}),
-      ...(liveState.role ? { role: liveState.role } : {}),
+      ...(!keepTokenRole && liveState.roleId != null ? { roleId: liveState.roleId } : {}),
+      ...(!keepTokenRole && liveState.role ? { role: liveState.role } : {}),
     };
     req.token = token;
 
