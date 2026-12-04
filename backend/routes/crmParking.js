@@ -18,7 +18,13 @@ const { recordGLPosting } = require("../services/approvalService");
 const { recalculateRemainingMilestones, isLegalWorkStarted, isSaleDeedRegistered, isBookingPastFirstApproval, requireActiveBooking, isBookingFullySettled, syncParkingPaymentStatus, requireNotMidApproval, assertWelcomeChecklistUnlocked } = require("../services/crmWorkflowGuards");
 const { createAmendmentRequest } = require("../services/crmAmendments");
 const { recalculateBookingGst, getHsnRate, resolveUnitParkingHsn, gstOn } = require("../services/crmGst");
+const { bumpCacheVersion } = require("../redis");
 const { sortNatural } = require("../utils/routeHelpers");
+
+function invalidateParkingMasterCaches() {
+  bumpCacheVersion("parking-slot-master").catch(() => {});
+  bumpCacheVersion("parking-master").catch(() => {});
+}
 
 router.use(apiRateLimit);
 router.use(authMiddleware);
@@ -901,6 +907,7 @@ router.post("/standalone", requireAnyPageRight(["crm-bookings", "crm-parking-boo
       { field: "StandaloneParkingAllotment", oldVal: null, newVal: `${ParkingType} x${qty} = ₹${totalAmount}` },
     ]);
 
+    invalidateParkingMasterCaches();
     res.status(201).json({ success: true, id: newId, TotalAmount: totalAmount });
   } catch (e) {
     console.error("[crm-parking] POST /standalone error:", e.message);
@@ -932,6 +939,7 @@ router.delete("/hold/:holdId", requireAnyPageRight(["crm-bookings", "crm-parking
     }
     await releaseHold(pool, holdId, actorId(req));
     await require("../services/crmApplicationChecklist").resetVerifiedItems(pool, { applicationId: row.recordset[0].ApplicationId }, ["ParkingExtraCharges"], "parking removed");
+    invalidateParkingMasterCaches();
     res.json({ success: true });
   } catch (e) {
     console.error("[crm-parking] DELETE /hold error:", e.message);
@@ -975,6 +983,7 @@ router.post("/:bookingId", requirePageRight("crm-bookings", "edit"), async (req,
     // applyAddParking owns its own transaction internally (see the function
     // for why — slot-lock atomicity), so a plain pool is correct here.
     const result = await applyAddParking(pool, bookingId, b, actorId(req));
+    invalidateParkingMasterCaches();
     res.status(201).json({ success: true, ...result });
   } catch (e) {
     console.error("[crm-parking] POST error:", e.message);
@@ -1030,6 +1039,7 @@ router.put("/:id", requireAnyPageRight(["crm-bookings", "crm-parking-booking", "
       await tx.begin();
       const result = await applyEditParking(tx, id, b);
       await tx.commit();
+      invalidateParkingMasterCaches();
       res.json({ success: true, ...result });
     } catch (txErr) {
       try { await tx.rollback(); } catch (_) { /* already rolled back or connection lost */ }
@@ -1086,6 +1096,7 @@ router.put("/:id/mark-paid", requireAnyPageRight(["crm-bookings", "crm-parking-b
       await recordGLPosting("crm-parking-payment", id, { failed: true, reason: glErr.message }, actorEmail);
     }
 
+    invalidateParkingMasterCaches();
     res.json({ success: true, status: CrmStatus.PAID, ReceiptNo: receiptNo });
   } catch (e) {
     console.error("[crm-parking] mark-paid error:", e.message);
@@ -1154,6 +1165,7 @@ router.delete("/:id", async (req, res) => {
       await tx.begin();
       const result = await applyReleaseParking(tx, id, actorId(req), reason);
       await tx.commit();
+      invalidateParkingMasterCaches();
       res.json({ success: true, ...result });
     } catch (txErr) {
       try { await tx.rollback(); } catch (_) { /* already rolled back or connection lost */ }

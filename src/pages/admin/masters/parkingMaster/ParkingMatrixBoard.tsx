@@ -367,14 +367,14 @@ export function ParkingMatrixBoard({
                                       tone={tg.effectiveRate.isActive ? (tg.blockRate ? "moving" : "done") : "stopped"}
                                       text={
                                         !tg.effectiveRate.isActive
-                                          ? "Rate Inactive"
+                                          ? "Inactive"
                                           : tg.blockRate
-                                            ? "Block Override"
+                                            ? "Block Rate"
                                             : "Project Rate"
                                       }
                                     />
                                   ) : (
-                                    <GridToneMark tone="waiting" text="Unrated" />
+                                    <GridToneMark tone="waiting" text="Price Not Set" />
                                   )}
                                 </div>
 
@@ -383,17 +383,17 @@ export function ParkingMatrixBoard({
                                     <span className="text-sm font-bold text-foreground">
                                       {fmtINR(tg.effectiveRate.totalWithGst)}
                                     </span>{" "}
-                                    (Base {fmtINR(tg.effectiveRate.charge)} + {tg.effectiveRate.gstRate}% GST)
+                                    (incl. {tg.effectiveRate.gstRate}% GST)
                                   </div>
                                 ) : (
                                   <div className="text-xs text-amber-700 dark:text-amber-400">
-                                    No active rate configured for {tg.parkingType}.
+                                    Set a price for {tg.parkingType} parking.
                                   </div>
                                 )}
                               </div>
 
                               <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
-                                {tg.effectiveRate && (
+                                {tg.effectiveRate ? (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -402,33 +402,14 @@ export function ParkingMatrixBoard({
                                     className={cn(GRID_KEY, "h-7 px-2")}
                                     title={
                                       inheritsProjectRate
-                                        ? "Edit shared Project-Wide rate"
-                                        : "Edit or inspect rate"
+                                        ? "Edit project-wide rate"
+                                        : "Edit rate"
                                     }
                                   >
                                     <Pencil className="h-3 w-3" />
-                                    {inheritsProjectRate ? "Project Rate" : "Edit Rate"}
+                                    Edit Price
                                   </button>
-                                )}
-                                {inheritsProjectRate && canCreateRate && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      onConfigureRate({
-                                        companyId: proj.companyId,
-                                        projectId: proj.projectId,
-                                        blockId: blk.blockId,
-                                        parkingType: tg.parkingType,
-                                      })
-                                    }
-                                    className={cn(GRID_KEY, "h-7 px-2 text-primary border-primary/40")}
-                                    title="Create a block-specific price override"
-                                  >
-                                    <Plus className="h-3 w-3" />
-                                    Block Override
-                                  </button>
-                                )}
-                                {!tg.effectiveRate && canCreateRate && (
+                                ) : canCreateRate ? (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -442,9 +423,9 @@ export function ParkingMatrixBoard({
                                     className={cn(GRID_KEY, "h-7 px-2 text-primary border-primary/40")}
                                   >
                                     <Plus className="h-3 w-3" />
-                                    Configure Rate
+                                    Set Price
                                   </button>
-                                )}
+                                ) : null}
                                 {canCreateSlot && (
                                   <button
                                     type="button"
@@ -457,10 +438,9 @@ export function ParkingMatrixBoard({
                                       })
                                     }
                                     className={cn(GRID_KEY, "h-7 px-2")}
-                                    title="Generate numbered slots for this group"
                                   >
-                                    <Sparkles className="h-3 w-3" />
-                                    + Slots
+                                    <Plus className="h-3 w-3" />
+                                    Add Slots
                                   </button>
                                 )}
                               </div>

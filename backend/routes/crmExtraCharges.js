@@ -14,6 +14,7 @@ const { recalculateRemainingMilestones, isLegalWorkStarted, isSaleDeedRegistered
 const { createAmendmentRequest } = require("../services/crmAmendments");
 const { recalculateBookingGst, resolveExtraWorkHsn, getHsnRate, isLandSale, gstOn } = require("../services/crmGst");
 const { round2 } = require("../services/bookingUnits");
+const { bumpCacheVersion } = require("../redis");
 
 router.use(apiRateLimit);
 router.use(authMiddleware);
@@ -366,6 +367,7 @@ router.post("/application/:applicationId", requirePageRight("crm-applications", 
     const result = await applyAddExtraChargeToApplication(tx, applicationId, req.body, actorId(req));
     await tx.commit();
     await require("../services/crmApplicationChecklist").resetVerifiedItems(pool, { applicationId }, ["ParkingExtraCharges"], "extra charge added");
+    bumpCacheVersion("extra-charge-master").catch(() => {});
     res.status(201).json({ success: true, ...result });
   } catch (e) {
     try { await tx.rollback(); } catch (_) { /* already rolled back or connection lost */ }
@@ -445,6 +447,7 @@ router.post("/:bookingId", requirePageRight("crm-bookings", "edit"), async (req,
       await tx.begin();
       const result = await applyAddExtraCharge(tx, bookingId, b, actorId(req));
       await tx.commit();
+      bumpCacheVersion("extra-charge-master").catch(() => {});
       res.status(201).json({ success: true, ...result });
     } catch (txErr) {
       try { await tx.rollback(); } catch (_) { /* already rolled back or connection lost */ }
@@ -512,6 +515,7 @@ router.put("/:id", requireAnyPageRight(["crm-bookings", "crm-applications"], "ed
       const result = await applyEditExtraCharge(tx, id, b, actorId(req));
       await tx.commit();
       await require("../services/crmApplicationChecklist").resetVerifiedItems(pool, { table: "CrmExtraCharge", id }, ["ParkingExtraCharges"], "extra charge edited");
+      bumpCacheVersion("extra-charge-master").catch(() => {});
       res.json({ success: true, ...result });
     } catch (txErr) {
       try { await tx.rollback(); } catch (_) { /* already rolled back or connection lost */ }
@@ -574,6 +578,7 @@ router.delete("/:id", requireAnyPageRight(["crm-bookings", "crm-applications"], 
       const result = await applyReleaseExtraCharge(tx, id);
       await tx.commit();
       await require("../services/crmApplicationChecklist").resetVerifiedItems(pool, { table: "CrmExtraCharge", id }, ["ParkingExtraCharges"], "extra charge removed");
+      bumpCacheVersion("extra-charge-master").catch(() => {});
       res.json({ success: true, ...result });
     } catch (txErr) {
       try { await tx.rollback(); } catch (_) { /* already rolled back or connection lost */ }

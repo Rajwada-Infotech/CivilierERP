@@ -223,14 +223,14 @@ export function BulkSlotGeneratorDialog({
             </GridFormField>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
             <GridFormField label="Prefix">
               <input className={GRID_INPUT} value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="P-" />
             </GridFormField>
             <GridFormField label="Start #" required>
               <input type="number" min="0" className={GRID_INPUT} value={startNum} onChange={(e) => setStartNum(e.target.value)} />
             </GridFormField>
-            <GridFormField label="Count (max 500)" required>
+            <GridFormField label="Count" required>
               <input type="number" min="1" max="500" className={GRID_INPUT} value={count} onChange={(e) => setCount(e.target.value)} />
             </GridFormField>
             <GridFormField label="Zero Pad">

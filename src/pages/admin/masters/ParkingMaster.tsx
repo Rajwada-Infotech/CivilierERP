@@ -874,22 +874,24 @@ export default function ParkingMaster() {
       },
       {
         id: "applicableTotal",
-        label: "Applicable Rate",
+        label: "Price",
         align: "right",
         sortKey: "applicableTotal",
-        csv: (r) => (r.effectiveTotal != null ? r.effectiveTotal : "Unrated"),
+        csv: (r) => (r.effectiveTotal != null ? r.effectiveTotal : "Not set"),
         cell: (r) =>
-          r.applicableTotal != null ? (
+          r.allottedTotalAmount != null ? (
+            <div className="text-right">
+              <div className={cn("font-medium text-foreground", NUM)}>{fmtINR(r.allottedTotalAmount)}</div>
+              <div className="text-[11px] text-muted-foreground">
+                Booked price{r.applicableTotal != null ? ` · Std ${fmtINR(r.applicableTotal)}` : ""}
+              </div>
+            </div>
+          ) : r.applicableTotal != null ? (
             <div className="text-right">
               <div className={cn("font-medium text-foreground", NUM)}>{fmtINR(r.applicableTotal)}</div>
               <div className="text-[11px] text-muted-foreground">
-                {r.isBlockRateOverride ? "Block override" : "Project rate"}
+                {r.isBlockRateOverride ? "Block rate" : "Project rate"}
               </div>
-            </div>
-          ) : r.allottedTotalAmount != null ? (
-            <div className="text-right">
-              <div className={cn("font-medium text-foreground", NUM)}>{fmtINR(r.allottedTotalAmount)}</div>
-              <div className="text-[11px] text-muted-foreground">Allotted price</div>
             </div>
           ) : canCreateRate ? (
             <button
@@ -905,10 +907,10 @@ export default function ParkingMaster() {
               className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400 hover:bg-amber-500/20"
             >
               <Plus className="h-3 w-3" />
-              Configure Rate
+              Set Price
             </button>
           ) : (
-            <span className="text-xs text-amber-700 dark:text-amber-400 font-medium">No rate</span>
+            <span className="text-xs text-amber-700 dark:text-amber-400 font-medium">Not set</span>
           ),
       },
       {
@@ -937,7 +939,7 @@ export default function ParkingMaster() {
           <CrmRowMenu
             items={[
               {
-                label: "360° Slot & Allotments",
+                label: "Booking & Price",
                 icon: ExternalLink,
                 onClick: () => openSlotWorkspace(r, "inspector"),
               },
@@ -1060,7 +1062,7 @@ export default function ParkingMaster() {
         icon={Car}
         section="CRM · Setup"
         title="Parking Master"
-        subtitle="Unified parking pricing (project-wide & block overrides), numbered slot inventory, and live booking/hold tracking."
+        subtitle="Manage parking prices and numbered parking slots across your projects and blocks."
         actions={
           <>
             <button
@@ -1071,16 +1073,6 @@ export default function ParkingMaster() {
             >
               <RefreshCw className={cn("h-3.5 w-3.5", isFetchingAny && "animate-spin")} />
               Refresh
-            </button>
-            <button
-              type="button"
-              onClick={() => printParkingMasterSchedule(sortedRates, sortedSlots)}
-              disabled={sortedRates.length === 0 && sortedSlots.length === 0}
-              className={GRID_BTN}
-              title="Print unified Parking Rates & Slots schedule"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              Print Schedule
             </button>
             {canExportAny && (
               <button
@@ -1093,22 +1085,22 @@ export default function ParkingMaster() {
                 Export CSV
               </button>
             )}
-            {canCreateRate && (
+            {workspace !== "slots" && canCreateRate && (
               <button
                 type="button"
                 onClick={() => openCreateRate()}
-                className={workspace === "rates" ? GRID_BTN_BRAND : GRID_BTN}
+                className={GRID_BTN_BRAND}
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add Rate
               </button>
             )}
-            {canCreateSlot && (
+            {workspace === "slots" && canCreateSlot && (
               <>
                 <button
                   type="button"
                   onClick={() => openBulkGenerator()}
-                  className={workspace === "board" ? GRID_BTN_BRAND : GRID_BTN}
+                  className={GRID_BTN}
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   Generate Slots
@@ -1116,7 +1108,7 @@ export default function ParkingMaster() {
                 <button
                   type="button"
                   onClick={openCreateSlot}
-                  className={workspace === "slots" ? GRID_BTN_BRAND : GRID_BTN}
+                  className={GRID_BTN_BRAND}
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Add Slot

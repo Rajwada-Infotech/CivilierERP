@@ -1,7 +1,9 @@
 // src/pages/admin/masters/ProjectMaster.tsx
 import React, { useMemo, useState, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { ProjectTypesTab } from "./projectMaster/ProjectTypesTab";
 import { invalidateProjectCompanyQueries } from "@/lib/invalidateProjectQueries";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
@@ -707,7 +709,16 @@ function buildProjectColumns(
 // ── Main Component ─────────────────────────────────────────────────────────────
 export default function ProjectMaster() {
   const qc = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const workspaceTab = searchParams.get("tab") === "types" ? "types" : "projects";
+  const setWorkspaceTab = (tab: "projects" | "types") => {
+    const next = new URLSearchParams(searchParams);
+    if (tab === "projects") next.delete("tab");
+    else next.set("tab", "types");
+    setSearchParams(next, { replace: true });
+  };
   const rights = usePageRights("project-master");
+  const typeRights = usePageRights("project-type-master");
   const [form, setForm] = useState<Project>(emptyProject);
   const [editId, setEditId] = useState<number | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -1126,6 +1137,7 @@ export default function ProjectMaster() {
         subtitle="Every project, the company and enterprise it belongs to, where it is, and its timeline."
         action={
           !showForm &&
+          workspaceTab === "projects" &&
           rights.canCreate && (
             <button onClick={openNew} className={`${KEY_INK} h-9 px-4 shrink-0`}>
               <Plus size={13} /> New project
@@ -1133,8 +1145,44 @@ export default function ProjectMaster() {
           )
         }
       >
-        {/* Table */}
         {!showForm && (
+          <div className="inline-flex items-stretch bg-card" style={{ border: RULE }}>
+            <button
+              type="button"
+              onClick={() => setWorkspaceTab("projects")}
+              className={`inline-flex items-center gap-2 px-4 h-9 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] transition-colors ${
+                workspaceTab === "projects"
+                  ? "bg-foreground text-card"
+                  : "text-muted-foreground hover:text-foreground hover:bg-primary/5"
+              }`}
+              style={{ borderRight: RULE }}
+            >
+              Projects <span className="tabular-nums">({projects.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceTab("types")}
+              className={`inline-flex items-center gap-2 px-4 h-9 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] transition-colors ${
+                workspaceTab === "types"
+                  ? "bg-foreground text-card"
+                  : "text-muted-foreground hover:text-foreground hover:bg-primary/5"
+              }`}
+            >
+              Project Types <span className="tabular-nums">({projectTypeOptions.length})</span>
+            </button>
+          </div>
+        )}
+
+        {!showForm && workspaceTab === "types" && (
+          <ProjectTypesTab
+            canCreate={rights.canCreate || typeRights.canCreate}
+            canEdit={rights.canEdit || typeRights.canEdit}
+            canDelete={rights.canDelete || typeRights.canDelete}
+          />
+        )}
+
+        {/* Table */}
+        {!showForm && workspaceTab === "projects" && (
           <div className="bg-card" style={{ border: RULE }}>
             <div className="statrow four" style={{ padding: "16px 16px 18px" }}>
               {[
@@ -1152,7 +1200,7 @@ export default function ProjectMaster() {
             </div>
           </div>
         )}
-        {!showForm && (
+        {!showForm && workspaceTab === "projects" && (
           <div className="bg-card overflow-hidden" style={{ border: RULE }}>
             <div className="px-4 py-3 flex flex-wrap items-center gap-3" style={{ borderBottom: RULE }}>
               <p className="flex items-baseline gap-2.5 mr-auto">
@@ -1321,9 +1369,21 @@ export default function ProjectMaster() {
                       (taxable), and whether several units can go on one booking.
                       Leaving it unset keeps the existing high-rise behaviour. */}
                   <div>
-                    <label className={`${LBL} block mb-1.5`}>
-                      Project Type
-                    </label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className={LBL}>
+                        Project Type
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowForm(false);
+                          setWorkspaceTab("types");
+                        }}
+                        className="text-[11px] font-medium text-muted-foreground hover:text-foreground underline underline-offset-2"
+                      >
+                        Manage Types →
+                      </button>
+                    </div>
                     <div className="relative">
                       <select
                         value={form.projectTypeId}

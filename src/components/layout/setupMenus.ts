@@ -531,13 +531,6 @@ export const crmSetupItems: SetupItem[] = [
     pageKey: "crm-auto-project-setup",
   },
   {
-    icon: LayoutGrid,
-    label: "Project Type",
-    path: "/masters/project-type-master",
-    color: "text-violet-500",
-    pageKey: "project-type-master",
-  },
-  {
     icon: Ruler,
     label: "Unit Master",
     path: "/crm/setup/unit-master",
@@ -571,13 +564,6 @@ export const crmSetupItems: SetupItem[] = [
     path: "/crm/payment-plans",
     color: "text-emerald-500",
     pageKey: "crm-payment-plans",
-  },
-  {
-    icon: Percent,
-    label: "Brokerage Rate Tiers",
-    path: "/crm/brokerage-rate-tiers",
-    color: "text-rose-500",
-    pageKey: "crm-brokerage-rate-tiers",
   },
   {
     icon: Percent,

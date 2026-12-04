@@ -892,6 +892,8 @@ router.post("/:id/unit-change", requirePageRight("crm-bookings", "edit"), async 
     } catch (e) { try { await tx.rollback(); } catch { /* already rolled back */ } throw e; }
     await bumpCacheVersion("crm-bookings").catch(() => {});
     await bumpCacheVersion("unit-master").catch(() => {});
+    await bumpCacheVersion("parking-slot-master").catch(() => {});
+    await bumpCacheVersion("parking-master").catch(() => {});
     try { getIo().emit("matrix:update", {}); } catch { /* realtime refresh is best-effort */ }
     res.status(201).json({ success: true, id: requestId, requestNo, applicationId: createdApp.id,
       message: `Unit change ${requestNo} started. ${targetUnitName} is held for it: finish the application and submit it for approval.` });
@@ -2257,6 +2259,10 @@ async function softDeleteBooking(pool, id, actor) {
       // still holds instead of re-holding the unit for nobody. Only a live
       // application gets the unit held while it's corrected and re-booked.
       if (releasedHoldTypes.includes("Unit")) bumpCacheVersion("unit-master").catch(() => {});
+      if (releasedHoldTypes.includes("Parking")) {
+        bumpCacheVersion("parking-slot-master").catch(() => {});
+        bumpCacheVersion("parking-master").catch(() => {});
+      }
       if (releasedHoldTypes.length) { try { getIo().emit("matrix:update", {}); } catch {} }
     }
 
