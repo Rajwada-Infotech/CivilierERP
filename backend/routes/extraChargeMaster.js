@@ -1,4 +1,6 @@
 const { requirePageRight } = require("../middleware/requirePageRight");
+const { parseId } = require("../middleware/validateRequest");
+const { projectPredicate } = require("../services/projectScope");
 const express = require("express");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
@@ -20,13 +22,45 @@ router.get("/", cache("extra-charge-master", 300), async (req, res) => {
     const result = await pool.request().query(`
       SELECT m.Id, m.ChargeName, m.DefaultAmount, m.GstRate, m.IsActive, m.CreatedAt, m.UpdatedAt,
         -- How many booking charges use it: those can't delete it (deactivate instead), so the page says so up front.
-        (SELECT COUNT(*) FROM dbo.CrmExtraCharge c WHERE c.ExtraChargeMasterId = m.Id) AS UseCount
+        (SELECT COUNT(*) FROM dbo.CrmExtraCharge c WHERE c.ExtraChargeMasterId = m.Id) AS UseCount,
+        (SELECT COUNT(*) FROM dbo.CrmExtraCharge c WHERE c.ExtraChargeMasterId = m.Id AND c.IsActive = 1) AS ActiveUseCount,
+        ISNULL((SELECT SUM(c.TotalAmount) FROM dbo.CrmExtraCharge c WHERE c.ExtraChargeMasterId = m.Id AND c.IsActive = 1), 0) AS TotalBilledAmount
       FROM dbo.ExtraChargeMaster m
       ORDER BY m.ChargeName
     `);
     res.json(result.recordset);
   } catch (err) {
     console.error("[extra-charge-master] GET error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /:id/usage — live booking & application charges using this extra charge type
+router.get("/:id/usage", requirePageRight(PAGE, "view"), async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) return res.status(400).json({ error: "Invalid id" });
+  try {
+    const pool = getPool();
+    const scopeSql = req.projectScope
+      ? `AND ${projectPredicate(req.projectScope, "COALESCE(b.ProjectId, a.ProjectId)", "").trim()}`
+      : "";
+    const result = await pool.request().input("mid", sql.Int, id).query(`
+      SELECT TOP 25
+        c.Id, c.BookingId, c.ApplicationId, c.Description, c.Amount, c.GstRate, c.GstAmount, c.TotalAmount, c.CreatedAt,
+        b.BookingNo, a.ApplicationNo, a.ApplicantName,
+        COALESCE(bn.ProjectName, b.ProjectName, proj.name) AS ProjectName,
+        COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo
+      FROM dbo.CrmExtraCharge c
+      LEFT JOIN dbo.CrmBooking b ON b.Id = c.BookingId
+      LEFT JOIN dbo.CrmApplication a ON a.Id = COALESCE(c.ApplicationId, b.ApplicationId)
+      LEFT JOIN dbo.vw_CrmBookingDisplay bn ON bn.BookingId = b.Id
+      LEFT JOIN dbo.enterprise proj ON proj.id = a.ProjectId AND proj.business_type = 'P'
+      WHERE c.ExtraChargeMasterId = @mid AND c.IsActive = 1 ${scopeSql}
+      ORDER BY c.CreatedAt DESC
+    `);
+    res.json(result.recordset);
+  } catch (err) {
+    console.error("[extra-charge-master] GET /:id/usage error:", err.message);
     res.status(500).json({ error: err.message });
   }
 });

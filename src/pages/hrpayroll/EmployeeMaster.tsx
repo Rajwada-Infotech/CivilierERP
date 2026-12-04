@@ -17,6 +17,7 @@ import {
   updateEmployee,
   deleteEmployee,
   getEmployeeCompanyOptions,
+  getNextEmployeeCode,
   getEmployeeSalaryBreakup,
   type EmployeeRow,
   type EmployeePayload,
@@ -282,6 +283,25 @@ const SalaryBreakupModal: React.FC<{
   );
 };
 
+/** Employee ID: read-only. New employee → preview of the next ID for the chosen company; existing → its ID. */
+const EmployeeCodeField: React.FC<{ existing: string | null; companyId: string }> = ({ existing, companyId }) => {
+  const { data, isFetching } = useQuery({
+    queryKey: ["employee-next-code", companyId],
+    queryFn: () => getNextEmployeeCode(companyId),
+    enabled: existing === null && !!companyId,
+    staleTime: 0,
+  });
+  const box = "w-full h-9 px-2.5 flex items-center border border-foreground/20 bg-foreground/5 text-sm";
+  if (existing !== null) return <div className={`${box} ${HR_NUM}`}>{existing || "—"}</div>;
+  if (!companyId) return <div className={`${box} text-muted-foreground`}>Auto — choose the company first</div>;
+  return (
+    <div className={box}>
+      <span className={HR_NUM}>{isFetching ? "…" : data?.code ?? "—"}</span>
+      <span className="ml-2 text-[0.6875rem] text-muted-foreground">auto · confirmed on save</span>
+    </div>
+  );
+};
+
 export default function EmployeeMaster() {
   const rights = usePageRights("employee-master");
   const portalRights = usePageRights("employee-portal-access");
@@ -350,11 +370,11 @@ export default function EmployeeMaster() {
       // A failed save must REACH the page (rethrow): MasterPage only adds the row to its list and says "saved" when
       // this handler doesn't throw — swallowing the error here showed an employee that was never stored.
       try {
-        await addEmployee(toPayload(event.record));
+        const saved = await addEmployee(toPayload(event.record));
+        toast.success(saved?.code ? `Employee added — ID ${saved.code}` : "Employee added");
       } catch (err: any) {
         throw new Error(err?.message || "Couldn't save the employee. Please try again.");
       }
-      toast.success("Employee added");
       await refresh();
     }
     if (event.action === "update") {
@@ -424,12 +444,16 @@ export default function EmployeeMaster() {
       },
     },
     // Rows of three on desktop: identity → contact → personal → photo/address.
-    { name: "employeeCode", label: "Employee ID / Employee Code", type: "text", required: true, uppercase: true, placeholder: "e.g. EMP-0001" },
+    // Auto: company prefix + next number (Delta Realtech → DELREA001). Assigned by the server on save; never typed.
+    {
+      name: "employeeCode", label: "Employee ID / Employee Code", type: "custom",
+      render: (p) => <EmployeeCodeField existing={p.formData._id ? String(p.formData.employeeCode ?? "") : null} companyId={String(p.formData.companyId ?? "")} />,
+    },
     { name: "employeeName", label: "Employee Name", type: "text", required: true },
     // MasterPage calls asyncOptions once, when the form first mounts — so it fetches (via the shared query cache)
     // instead of returning companyOptions, which is still empty if the query hadn't finished yet.
     {
-      name: "companyId", label: "Company", type: "select",
+      name: "companyId", label: "Company", type: "select", required: true,
       asyncOptions: async () =>
         (await queryClient.fetchQuery({ queryKey: ["employee-company-options"], queryFn: getEmployeeCompanyOptions, staleTime: 5 * 60 * 1000 }))
           .map((c) => ({ value: String(c.id), label: c.label })),

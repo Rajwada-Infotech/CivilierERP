@@ -139,7 +139,7 @@ const LegalActiveLandPage = lazy(() => import("./pages/legal/LegalActiveLandPage
 const LegalPendingQueuePage = lazy(() => import("./pages/legal/LegalPendingQueuePage"));
 const LandEnquiryPage = lazy(() => import("./pages/legal/land/LandEnquiryPage"));
 const LandDeedRegistrationPage = lazy(() => import("./pages/legal/land/LandDeedRegistrationPage"));
-const LandDeedSearchPage = lazy(() => import("./pages/legal/land/LandDeedSearchPage"));
+const LandRecordsSearchPage = lazy(() => import("./pages/legal/land/LandRecordsSearchPage"));
 const LandPropertyListPage = lazy(() => import("./pages/legal/land/LandPropertyListPage"));
 const LandReportsPage = lazy(() => import("./pages/legal/land/LandReportsPage"));
 const LandDetailsPage = lazy(() => import("./pages/legal/land/LandDetailsPage"));
@@ -270,9 +270,6 @@ const CrmResales = lazy(() => import("./pages/CRM/CrmResales"));
 const CrmResaleCase = lazy(() => import("./pages/CRM/CrmResaleCase"));
 const CrmTransferDeeds = lazy(() => import("./pages/CRM/CrmTransferDeeds"));
 const CrmOwnershipChanges = lazy(() => import("./pages/CRM/CrmOwnershipChanges"));
-const ProjectTypeMaster = lazy(
-  () => import("./pages/admin/masters/ProjectTypeMaster"),
-);
 const DepartmentMaster = lazy(
   () => import("./pages/admin/masters/DepartmentMaster"),
 );
@@ -535,7 +532,6 @@ const CrmBrokerage         = lazy(() => import("./pages/CRM/CrmBrokerage"));
 const CrmPaymentPlans      = lazy(() => import("./pages/CRM/CrmPaymentPlans"));
 const CrmProjectAutoSetup  = lazy(() => import("./pages/CRM/CrmProjectAutoSetup"));
 const CrmPlotMaster        = lazy(() => import("./pages/CRM/CrmPlotMaster"));
-const CrmBrokerageRateTiers = lazy(() => import("./pages/CRM/CrmBrokerageRateTiers"));
 const CrmGstRuleMaster = lazy(() => import("./pages/CRM/CrmGstRuleMaster"));
 const CrmReminderSetup = lazy(() => import("./pages/CRM/CrmReminderSetup"));
 const CrmBrokerMaster      = lazy(() => import("./pages/CRM/CrmBrokerMaster"));
@@ -636,11 +632,12 @@ const ADMIN_ROLES = PRIVILEGED_ROLES;
 
 // Admin pages are for admin-tier roles. Any other role can open an Admin page too when that page is ticked for it in
 // Menu Rights - give the route its `pageKey` for that. A route with no pageKey stays admin-tier only.
-function AdminRoute({ children, pageKey }: { children: React.ReactNode; pageKey?: string }) {
+function AdminRoute({ children, pageKey, pageKeys }: { children: React.ReactNode; pageKey?: string; pageKeys?: string[] }) {
   const { canAccessPage } = useAuth();
+  const keys = pageKeys?.length ? pageKeys : pageKey ? [pageKey] : [];
   return (
     <RequireAuth>
-      <RequireRole allowed={[...ADMIN_ROLES]} alsoIf={!!pageKey && canAccessPage(pageKey as any)}>
+      <RequireRole allowed={[...ADMIN_ROLES]} alsoIf={keys.some((k) => canAccessPage(k as any))}>
         <ProtectedProviders>
           <Suspense fallback={<PageSkeleton />}>
             <AppLayout>
@@ -1146,7 +1143,8 @@ function AppRoutes() {
       />
       {/* Company Land Record Management System: Central Land Register and complete Land Details profile */}
       <Route path="/legal/land/enquiries" element={<ProtectedRoute pageKey="legal-land-enquiry"><LandEnquiryPage /></ProtectedRoute>} />
-      <Route path="/legal/land/deed-search" element={<ProtectedRoute pageKey="legal-land-enquiry"><LandDeedSearchPage /></ProtectedRoute>} />
+      <Route path="/legal/land/deed-search" element={<ProtectedRoute pageKey="legal-land-enquiry"><LandRecordsSearchPage /></ProtectedRoute>} />
+      <Route path="/legal/land/records-search" element={<ProtectedRoute pageKey="legal-land-enquiry"><LandRecordsSearchPage /></ProtectedRoute>} />
       <Route path="/legal/land/verification" element={<ProtectedRoute pageKey="legal-land-enquiry"><LegalVerificationListPage /></ProtectedRoute>} />
       <Route path="/legal/land/verification/:id" element={<ProtectedRoute pageKey="legal-land-enquiry"><LegalVerificationWorkspacePage /></ProtectedRoute>} />
       <Route path="/legal/my-tasks" element={<ProtectedRoute pageKey="legal-land-enquiry"><LegalMyTasksPage /></ProtectedRoute>} />
@@ -2622,7 +2620,7 @@ function AppRoutes() {
       <Route
         path="/admin/masters/project"
         element={
-          <AdminRoute pageKey="project-master">
+          <AdminRoute pageKeys={["project-master", "project-type-master"]}>
             <ProjectMaster />
           </AdminRoute>
         }
@@ -3001,16 +2999,16 @@ function AppRoutes() {
       <Route path="/crm/resales/:id" element={<ProtectedRoute pageKey="crm-resales"><CrmResaleCase /></ProtectedRoute>} />
       <Route path="/crm/transfer-deeds" element={<ProtectedRoute pageKey="crm-transfer-deeds"><CrmTransferDeeds /></ProtectedRoute>} />
       <Route path="/crm/ownership-changes" element={<ProtectedRoute pageKey="crm-ownership-changes"><CrmOwnershipChanges /></ProtectedRoute>} />
-      <Route path="/masters/project-type-master" element={<ProtectedRoute pageKey="project-type-master"><ProjectTypeMaster /></ProtectedRoute>} />
+      <Route path="/masters/project-type-master" element={<ProtectedRoute pageKeys={["project-type-master", "project-master"]}><Navigate to="/admin/masters/project?tab=types" replace /></ProtectedRoute>} />
       <Route path="/followup/setup/department-master" element={<ProtectedRoute pageKey="followup-department-master"><DepartmentMaster /></ProtectedRoute>} />
       <Route path="/followup/setup/tag-master" element={<ProtectedRoute pageKey="followup-tag-master"><TagMaster /></ProtectedRoute>} />
       <Route path="/followup/setup/cancel-template" element={<ProtectedRoute pageKey="followup-cancel-template-master"><CancelTemplateMaster /></ProtectedRoute>} />
       <Route path="/followup/setup/task-master" element={<ProtectedRoute pageKey="task-master"><TaskMaster /></ProtectedRoute>} />
       <Route path="/crm/milestone-master"      element={<ProtectedRoute pageKey="crm-milestone-master"><Navigate to="/crm/payment-plans?tab=milestones" replace /></ProtectedRoute>} />
-      <Route path="/crm/brokerage-rate-tiers"  element={<ProtectedRoute pageKey="crm-brokerage-rate-tiers"><CrmBrokerageRateTiers /></ProtectedRoute>} />
+      <Route path="/crm/brokerage-rate-tiers"  element={<ProtectedRoute pageKeys={["crm-brokerage-rate-tiers", "broker-master"]}><Navigate to="/masters/brokers?tab=tiers" replace /></ProtectedRoute>} />
       <Route path="/crm/setup/gst-rules"       element={<ProtectedRoute pageKey="crm-gst-rule-master"><CrmGstRuleMaster /></ProtectedRoute>} />
       <Route path="/crm/setup/reminders"       element={<ProtectedRoute pageKey="crm-reminder-setup"><CrmReminderSetup /></ProtectedRoute>} />
-      <Route path="/masters/brokers"           element={<ProtectedRoute pageKey="broker-master"><CrmBrokerMaster /></ProtectedRoute>} />
+      <Route path="/masters/brokers"           element={<ProtectedRoute pageKeys={["broker-master", "crm-brokerage-rate-tiers"]}><CrmBrokerMaster /></ProtectedRoute>} />
       <Route path="/crm/broker-payments"       element={<ProtectedRoute pageKey="crm-brokerage"><CrmBrokerPayments /></ProtectedRoute>} />
       <Route path="/crm/parking-booking"       element={<ProtectedRoute pageKey="crm-parking-booking"><CrmParkingBookingPage /></ProtectedRoute>} />
       <Route path="*" element={<NotFound />} />

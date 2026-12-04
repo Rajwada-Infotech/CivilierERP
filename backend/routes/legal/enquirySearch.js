@@ -10,6 +10,7 @@ const express = require("express");
 const { getPool, sql } = require("../../db");
 const { requirePageRight } = require("../../middleware/requirePageRight");
 const { writeAudit } = require("./legalAudit");
+const rules = require("../../services/legal/legalRules");
 const apiRateLimit = require("../../middleware/apiRateLimit");
 
 const { pageable } = require("./paging");
@@ -114,15 +115,8 @@ router.get("/:enquiryId/records", requirePageRight(PAGE, "view"), async (req, re
       FROM dbo.LegalLandRecordMap m LEFT JOIN dbo.LegalMasterFile f ON f.FileId = m.EvidenceFileId LEFT JOIN dbo.users uu ON uu.id = ISNULL(m.UpdatedBy, m.CreatedBy)
       WHERE m.EnquiryId = @e AND m.IsActive = 1 ORDER BY m.FromType, m.FromId`)).recordset;
     const find = (t, i) => out[t].find((x) => x.Id === i);
-    const norm = (v) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
     for (const m of maps) {
-      const a = find(m.FromType, m.FromId), b = find(m.ToType, m.ToId), d = [];
-      if (a && b) {
-        if (a.RecordedHolder && b.RecordedHolder && norm(a.RecordedHolder) !== norm(b.RecordedHolder)) d.push({ kind: "Holder", from: a.RecordedHolder, to: b.RecordedHolder });
-        if (a.Area != null && b.Area != null && (Number(a.Area) !== Number(b.Area) || norm(a.Unit) !== norm(b.Unit))) d.push({ kind: "Area", from: `${a.Area} ${a.Unit ?? ""}`.trim(), to: `${b.Area} ${b.Unit ?? ""}`.trim() });
-        if (a.LandClass && b.LandClass && norm(a.LandClass) !== norm(b.LandClass)) d.push({ kind: "Classification", from: a.LandClass, to: b.LandClass });
-      }
-      m.differences = d;
+      m.differences = rules.recordDifferences(find(m.FromType, m.FromId), find(m.ToType, m.ToId));
       // How many links each side has (one-to-many / many-to-one).
       m.fromLinks = maps.filter((x) => x.FromType === m.FromType && x.FromId === m.FromId && x.ToType === m.ToType).length;
       m.toLinks = maps.filter((x) => x.ToType === m.ToType && x.ToId === m.ToId && x.FromType === m.FromType).length;

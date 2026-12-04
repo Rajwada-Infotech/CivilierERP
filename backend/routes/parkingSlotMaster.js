@@ -298,7 +298,7 @@ router.post("/bulk", requireAnyPageRight(["followup-parking-slot-master", "follo
 // POST — add a parking slot
 // Parking Slot Master's own rights (admins always pass); edits and deletes also come from Auto Project Setup's parking
 // lists. Create was admin-only, and edit / delete took only Auto Setup's rights, so this page's own users were refused.
-router.post("/", requireAnyPageRight(["followup-parking-slot-master"], "create"), async (req, res) => {
+router.post("/", requireAnyPageRight(["followup-parking-slot-master", "followup-parking-master"], "create"), async (req, res) => {
   const { IsActive } = req.body;
   const createdBy = req.user?.userId || null;
   try {
@@ -370,7 +370,7 @@ router.post("/", requireAnyPageRight(["followup-parking-slot-master"], "create")
 });
 
 // PATCH /bulk-status — bulk activate/deactivate unlocked parking slots
-router.patch("/bulk-status", requireAnyPageRight(["followup-parking-slot-master", "crm-auto-project-setup"], "edit"), async (req, res) => {
+router.patch("/bulk-status", requireAnyPageRight(["followup-parking-slot-master", "followup-parking-master", "crm-auto-project-setup"], "edit"), async (req, res) => {
   const { ids, isActive } = req.body || {};
   const cleanIds = [...new Set((Array.isArray(ids) ? ids : []).map((x) => parseInt(x, 10)).filter((n) => Number.isFinite(n) && n > 0))];
   if (!cleanIds.length) return res.status(400).json({ error: "Select at least one parking slot." });
@@ -488,7 +488,7 @@ router.patch("/bulk-assign", requireAnyPageRight(["followup-parking-slot-master"
 });
 
 // PATCH /:id/status — toggle single unlocked parking slot status
-router.patch("/:id/status", requireAnyPageRight(["followup-parking-slot-master", "crm-auto-project-setup"], "edit"), async (req, res) => {
+router.patch("/:id/status", requireAnyPageRight(["followup-parking-slot-master", "followup-parking-master", "crm-auto-project-setup"], "edit"), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   const activeBit = req.body?.isActive === true || req.body?.isActive === 1 ? 1 : 0;
@@ -530,7 +530,7 @@ router.patch("/:id/status", requireAnyPageRight(["followup-parking-slot-master",
 
 // PUT — update a parking slot
 // This page's users, or anyone who may edit in Auto Project Setup (its parking lists edit slots here).
-router.put("/:id", requireAnyPageRight(["followup-parking-slot-master", "crm-auto-project-setup"], "edit"), async (req, res) => {
+router.put("/:id", requireAnyPageRight(["followup-parking-slot-master", "followup-parking-master", "crm-auto-project-setup"], "edit"), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   const { IsActive } = req.body;
@@ -629,7 +629,7 @@ async function lockSlot(tx, id) {
 // confirmed via sys.foreign_keys), so even a historical/inactive allotment
 // still physically blocks a hard DELETE. Only once both are clear does the
 // row actually get removed.
-router.delete("/:id", requireAnyPageRight(["followup-parking-slot-master", "crm-auto-project-setup"], "delete"), async (req, res) => {
+router.delete("/:id", requireAnyPageRight(["followup-parking-slot-master", "followup-parking-master", "crm-auto-project-setup"], "delete"), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   try {

@@ -10,7 +10,7 @@ const { assertBookingProjectScope } = require("../services/assertBookingProjectS
 const apiRateLimit = require("../middleware/apiRateLimit");
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { actorId, requireUserEmail } = require("../services/saAccess");
 // Approve/reject is gated to admin/super_admin/dba via this shared engine —
 // same mechanism BOQ/Purchase Orders/etc. use — instead of any editor being
@@ -85,6 +85,60 @@ function buildBrkWhere(request, query, includeStatus, projectScope = null) {
   }
   return conds.length ? "WHERE " + conds.join(" AND ") : "";
 }
+
+// GET /broker-summary — live brokerage counts, earned & paid totals per broker for Broker Master transparency
+router.get("/broker-summary", requireAnyPageRight(["crm-brokerage", "broker-master", "crm-broker-master", "crm-brokerage-rate-tiers"], "view"), async (req, res) => {
+  try {
+    const pool = getPool();
+    const scopeSql = req.projectScope ? `WHERE ${projectPredicate(req.projectScope, "b.ProjectId", "").trim()}` : "";
+    const result = await pool.request().query(`
+      SELECT
+        br.BrokerId,
+        COUNT(*) AS DealCount,
+        ISNULL(SUM(CASE WHEN br.Status <> '${CrmStatus.REJECTED}' THEN br.ComputedAmount ELSE 0 END), 0) AS TotalCommission,
+        ISNULL(SUM(ISNULL(paid.PaidAmt, 0)), 0) AS TotalPaid
+      FROM dbo.CrmBrokerageMaster br
+      JOIN dbo.CrmBooking b ON b.Id = br.BookingId
+      OUTER APPLY (
+        SELECT SUM(Amount) AS PaidAmt FROM dbo.CrmBrokerPayment WHERE BrokerageId = br.Id
+      ) paid
+      ${scopeSql}
+      GROUP BY br.BrokerId
+    `);
+    res.json(result.recordset);
+  } catch (e) {
+    console.error("[crm-brokerage] GET /broker-summary error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /broker-deals/:brokerId — recent deals & commission status for a single broker
+router.get("/broker-deals/:brokerId", requireAnyPageRight(["crm-brokerage", "broker-master", "crm-broker-master", "crm-brokerage-rate-tiers"], "view"), async (req, res) => {
+  const brokerId = parseId(req.params.brokerId);
+  if (brokerId === null) return res.status(400).json({ error: "Invalid brokerId" });
+  try {
+    const pool = getPool();
+    const scopeSql = req.projectScope ? `AND ${projectPredicate(req.projectScope, "b.ProjectId", "").trim()}` : "";
+    const result = await pool.request().input("bid", sql.Int, brokerId).query(`
+      SELECT TOP 25
+        br.Id, br.BookingId, br.RatePercent, br.ComputedAmount, br.Status, br.CreatedAt,
+        b.BookingNo, COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName,
+        COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo, b.TotalValue AS DealValue,
+        a.ApplicantName,
+        ISNULL((SELECT SUM(Amount) FROM dbo.CrmBrokerPayment WHERE BrokerageId = br.Id), 0) AS TotalPaid
+      FROM dbo.CrmBrokerageMaster br
+      JOIN dbo.CrmBooking b ON b.Id = br.BookingId
+      JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
+      LEFT JOIN dbo.vw_CrmBookingDisplay bn ON bn.BookingId = b.Id
+      WHERE br.BrokerId = @bid ${scopeSql}
+      ORDER BY br.CreatedAt DESC
+    `);
+    res.json(result.recordset);
+  } catch (e) {
+    console.error("[crm-brokerage] GET /broker-deals error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
 
 // GET / — all brokerage records. Staff/internal only — never exposed to crm-portal.
 router.get("/", requirePageRight("crm-brokerage", "view"), async (req, res) => {

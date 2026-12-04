@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { BookOpen, X } from "lucide-react";
 import { getLegalRows } from "@/api/legalMastersApi";
 import { getReportList } from "@/api/legalVerificationApi";
@@ -142,15 +143,57 @@ function LiveSetup() {
   );
 }
 
-/** Small corner button that opens the working flow of the Legal module in a side panel. */
+/** Who does each step, and the screen to open (the guide's "Open" button). Keyed by step title. */
+const STEP_META: Record<string, { who: string; path?: string; short: string }> = {
+  "Setup (admin / Legal Admin)": { who: "Admin · Legal Admin", path: "/legal/setup/approval-authority", short: "Setup" },
+  "Land Enquiry": { who: "Entry user", path: "/legal/land/enquiries", short: "Enquiry" },
+  "Land records search": { who: "Search executive · Legal Officer (review)", path: "/legal/land/deed-search", short: "Records search" },
+  "Legal verification": { who: "Employees · Verifiers", path: "/legal/land/verification", short: "Verification" },
+  "Final Legal Review": { who: "Legal Reviewer", path: "/legal/land/verification", short: "Final review" },
+  "Land record and field verification": { who: "Entry user · Verifier · Legal Officer", path: "/legal/land/properties", short: "Land record" },
+  "Land Approval": { who: "Approver / Land Approver", path: "/legal/approvals", short: "Approval" },
+  "Deed Process": { who: "Drafter · L1 / L2 Approvers", path: "/legal/land/deed-process", short: "Deed" },
+  "LA & ULC": { who: "Assigned employee", path: "/legal/land/la-ulc", short: "LA & ULC" },
+  "Pre-registration compliance": { who: "Employee · Legal Officer · Verifier", path: "/legal/land/pre-registration", short: "Conversion gate" },
+  "Deed Registration": { who: "Registration team · Approvers", path: "/legal/deed-registration", short: "Registration" },
+  "Post-registration": { who: "Assigned employees", path: "/legal/land/post-registration", short: "Post-reg" },
+  "Amendments": { who: "Requester · Amendment Approver", path: "/legal/land/properties", short: "Amendments" },
+  "Every day": { who: "Everyone", path: "/legal/my-tasks", short: "Every day" },
+};
+const ROLES: [string, string][] = [
+  ["Entry user", "Raises enquiries, enters land data, sends work for verification."],
+  ["Search Executive", "Searches the government records and records the results (search activities only)."],
+  ["Verifier", "Checks submitted work: verify, return or reject; verifies ownership events, documents and conversion orders. Never their own work."],
+  ["Legal Officer", "Confirms succession frameworks, approves inheritance calculations and cases, approves conversion assessments, records legal reviews."],
+  ["Legal Reviewer", "Final Legal Review with the checklist and risks; clears court cases."],
+  ["Approver / Land Approver", "Company decision to acquire: price, conditions, risk acceptance."],
+  ["L1 / L2 Approver", "Approve the deed before registration."],
+  ["Amendment Approver", "Approves changes to verified / registered land."],
+  ["Legal Admin", "Manages verification setup, may override dependencies with a reason."],
+  ["Auditor", "Read-only access (page rights)."],
+];
+type GuideTab = "flow" | "roles" | "setup" | "new";
+
+/** Corner button: the Legal module's working flow — clickable flow, step list with detail, roles, live setup, what's new. */
 export function LegalGuideButton() {
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<GuideTab>("flow");
+  const [step, setStep] = useState(1);
+  const [q, setQ] = useState("");
   useEffect(() => {
     if (!open) return;
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [open]);
+  const navigate = useNavigate();
+  const go = (path?: string) => { if (!path) return; setOpen(false); navigate(path); };
+  const term = q.trim().toLowerCase();
+  const hits = term ? STEPS.map((st, i) => ({ st, i, pts: st.points.filter((p) => p.toLowerCase().includes(term)) })).filter((x) => x.pts.length || x.st.title.toLowerCase().includes(term)) : [];
+  const cur = STEPS[step];
+  const meta = STEP_META[cur?.title] ?? { who: "", short: cur?.title };
+  const flow = STEPS.map((st, i) => ({ st, i })).filter(({ st }) => !["Setup (admin / Legal Admin)", "Every day"].includes(st.title));
+  const news = GUIDE_UPDATED.split(/;\s*/).filter(Boolean);
   return (
     <>
       <button onClick={() => setOpen(true)} title="How the Legal module works" aria-label="How the Legal module works"
@@ -162,26 +205,98 @@ export function LegalGuideButton() {
         {/* Drawn on <body>: inside the page card a fixed panel is clipped to the card. */}
         <div className="fixed inset-0 z-[1000] flex justify-end bg-black/30 text-foreground" onClick={() => setOpen(false)}>
           <aside role="dialog" aria-label="How the Legal module works" onClick={(e) => e.stopPropagation()}
-            className="h-full w-full max-w-2xl overflow-y-auto border-l-2 border-foreground bg-card p-5 shadow-xl">
-            <div className="mb-3 flex items-start justify-between gap-3">
+            className="flex h-full w-full max-w-5xl flex-col border-l-2 border-foreground bg-card shadow-xl">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
               <div>
                 <h2 className="text-xl font-bold">How the Legal module works</h2>
-                <p className="text-xs text-muted-foreground">Step by step, enquiry to post-registration · updated {GUIDE_UPDATED}</p>
+                <p className="text-xs text-muted-foreground">From enquiry to post-registration — click a step to see who does what and open its screen · updated {news[0]}</p>
               </div>
               <button onClick={() => setOpen(false)} aria-label="Close" className="border border-foreground/40 p-1.5 hover:border-foreground"><X size={16} /></button>
             </div>
-            <p className="mb-3 border border-border bg-muted/30 px-3 py-2 text-xs">
-              Flow: Enquiry → Land records search → Legal verification → Final Legal Review → Land record → Land Approval → Deed Process → LA &amp; ULC → Pre-registration compliance → Deed Registration → Post-registration.
-            </p>
-            <ol className="space-y-3">
-              {STEPS.map((s, i) => (
-                <li key={s.title} className="border-l-2 border-foreground/30 pl-3">
-                  <p className="text-sm font-semibold">{i}. {s.title}{s.where && <span className="ml-2 text-xs font-normal text-muted-foreground">{s.where}</span>}</p>
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs">{s.points.map((p) => <li key={p}>{p}</li>)}</ul>
-                </li>
+            {/* Tabs + search */}
+            <div className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-2">
+              {([["flow", "Workflow"], ["roles", "Who does what"], ["setup", "Activities & reports (live)"], ["new", "What's new"]] as [GuideTab, string][]).map(([k, l]) => (
+                <button key={k} onClick={() => { setTab(k); setQ(""); }} className={`h-8 px-3 text-xs font-semibold uppercase tracking-[0.06em] ${tab === k ? "bg-foreground text-background" : "border border-border hover:border-foreground/50"}`}>{l}</button>
               ))}
-            </ol>
-            <LiveSetup />
+              <input value={q} onChange={(e) => { setQ(e.target.value); setTab("flow"); }} placeholder="Search the guide (e.g. conversion, N/A, dispute)…"
+                className="ml-auto h-8 w-full border border-border bg-background px-2 text-sm sm:w-72" />
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              {tab === "flow" && (term ? (
+                <div className="space-y-3">
+                  <p className="text-xs text-muted-foreground">{hits.length ? `${hits.reduce((a, h) => a + h.pts.length, 0)} match(es) for “${q.trim()}”` : `Nothing found for “${q.trim()}”`}</p>
+                  {hits.map(({ st, i, pts }) => (
+                    <button key={st.title} onClick={() => { setStep(i); setQ(""); }} className="block w-full border border-border p-3 text-left hover:border-foreground/50">
+                      <b className="text-sm">{i}. {st.title}</b>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs">{(pts.length ? pts : st.points.slice(0, 2)).map((p) => <li key={p}>{p}</li>)}</ul>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <>
+                  {/* Clickable flow */}
+                  <div className="mb-4 flex flex-wrap items-center gap-1 text-xs">
+                    {flow.map(({ st, i }, n) => (
+                      <React.Fragment key={st.title}>
+                        <button onClick={() => setStep(i)} className={`border px-2 py-1 ${step === i ? "border-foreground bg-foreground text-background" : "border-border hover:border-foreground/50"}`}>
+                          <b className="mr-1 tabular-nums">{n + 1}</b>{STEP_META[st.title]?.short ?? st.title}
+                        </button>
+                        {n < flow.length - 1 && <span className="text-muted-foreground">→</span>}
+                      </React.Fragment>
+                    ))}
+                  </div>
+                  <div className="grid gap-4 md:grid-cols-[14rem_1fr]">
+                    {/* Step list */}
+                    <ol className="space-y-0.5 border-r-0 border-border md:border-r md:pr-3">
+                      {STEPS.map((st, i) => (
+                        <li key={st.title}>
+                          <button onClick={() => setStep(i)} className={`flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm ${step === i ? "bg-muted font-semibold" : "hover:bg-muted/50"}`}>
+                            <span className={`flex h-5 w-5 shrink-0 items-center justify-center text-[0.625rem] font-bold ${step === i ? "bg-foreground text-background" : "bg-muted"}`}>{i}</span>{st.title}
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                    {/* Step detail */}
+                    {cur && (
+                      <div>
+                        <p className="text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Step {step} of {STEPS.length - 1}</p>
+                        <h3 className="text-lg font-bold">{cur.title}</h3>
+                        <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+                          <p className="border border-border bg-muted/30 px-2 py-1.5"><span className="block text-[0.625rem] uppercase tracking-wider text-muted-foreground">Who</span>{meta.who || "—"}</p>
+                          <p className="border border-border bg-muted/30 px-2 py-1.5"><span className="block text-[0.625rem] uppercase tracking-wider text-muted-foreground">Where</span>{cur.where ?? "—"}</p>
+                        </div>
+                        <ol className="mt-3 space-y-2">
+                          {cur.points.map((p, n) => (
+                            <li key={p} className="flex gap-2 text-sm"><span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center border border-foreground/40 text-[0.625rem] font-semibold">{n + 1}</span><span>{p}</span></li>
+                          ))}
+                        </ol>
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          {meta.path && <button onClick={() => go(meta.path)} className="h-9 bg-foreground px-4 text-xs font-semibold uppercase tracking-[0.06em] text-background">Open {meta.short} screen →</button>}
+                          {step > 0 && <button onClick={() => setStep(step - 1)} className="h-9 border border-border px-3 text-xs">← Previous step</button>}
+                          {step < STEPS.length - 1 && <button onClick={() => setStep(step + 1)} className="h-9 border border-border px-3 text-xs">Next step →</button>}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ))}
+              {tab === "roles" && (
+                <div className="space-y-3">
+                  <p className="text-xs text-muted-foreground">Roles are given in Setup → Approval Control. The person who did the work is never the one who verifies or approves it.</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {ROLES.map(([r, d]) => <div key={r} className="border border-border p-3"><b className="text-sm">{r}</b><p className="mt-0.5 text-xs text-muted-foreground">{d}</p></div>)}
+                  </div>
+                </div>
+              )}
+              {tab === "setup" && <LiveSetup />}
+              {tab === "new" && (
+                <ol className="space-y-2">
+                  {news.map((n, i) => <li key={i} className="border-l-2 border-foreground/30 pl-3 text-sm">{n}</li>)}
+                </ol>
+              )}
+            </div>
           </aside>
         </div>
         </BodyPortal>

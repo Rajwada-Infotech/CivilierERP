@@ -11,6 +11,7 @@ const { requirePageRight } = require("../../middleware/requirePageRight");
 const { writeAudit } = require("./legalAudit");
 const { canAct, isAdmin, userOf } = require("./approvalAuthority");
 const engine = require("../../services/inheritanceEngine");
+const rules = require("../../services/legal/legalRules");
 const router = express.Router();
 const LAND = "legal-land-master", ENQ = "legal-land-enquiry";
 const idOf = (v) => (/^\d+$/.test(String(v ?? "")) ? Number(v) : null);
@@ -39,20 +40,8 @@ router.get("/reconciliation", async (req, res, next) => {
       ? { RS: await rec("LegalLandRsRecord"), LR: await rec("LegalLandLrRecord"), CS: await rec("LegalEnquiryCsRecord") }
       : { CS: await rec("LegalEnquiryCsRecord"), RS: await rec("LegalEnquiryRsRecord"), LR: await rec("LegalEnquiryLrRecord") };
     const out = parcels.map((p) => {
-      const toUnit = (sqft) => (sqft == null ? null : Math.round((sqft / Number(p.F)) * 10000) / 10000);
       const sum = (rows) => { const r = rows.filter((x) => x.ParcelId === p.ParcelId); return r.length ? r.reduce((a, x) => a + Number(x.Area) * Number(x.F), 0) : null; };
-      const areas = {
-        "Record (parcel)": p.Area, "CS record": toUnit(sum(sources.CS)), "RS record": toUnit(sum(sources.RS)), "LR record": toUnit(sum(sources.LR)),
-        Offered: p.OfferedArea, Deed: p.DeedArea, Surveyed: p.SurveyedArea, "Current ownership": p.OwnershipArea,
-      };
-      const vals = Object.values(areas).filter((v) => v != null).map(Number);
-      const min = vals.length ? Math.min(...vals) : null, max = vals.length ? Math.max(...vals) : null;
-      const diffPct = min ? Math.round(((max - min) / min) * 10000) / 100 : 0;
-      const flags = [];
-      if (diffPct > 1) flags.push(`Areas differ by up to ${diffPct}% (${min} → ${max} ${p.UnitName ?? ""}) — investigate`);
-      if (p.SurveyedArea != null && p.OfferedArea != null && Number(p.SurveyedArea) < Number(p.OfferedArea)) flags.push("Surveyed area is less than the offered area");
-      if (p.OwnershipArea != null && p.OfferedArea != null && Number(p.OwnershipArea) < Number(p.OfferedArea)) flags.push("Offered area is more than the current ownership area");
-      return { ...p, areas, diffPct, flags };
+      return { ...p, ...rules.reconcileParcelAreas(p, { CS: sum(sources.CS), RS: sum(sources.RS), LR: sum(sources.LR) }) };
     });
     res.json({ parcels: out });
   } catch (err) { fail(res, "reconciliation", err); }
@@ -289,31 +278,29 @@ router.post("/inheritance/:id/workflow", requirePageRight(LAND, "view"), async (
  * Bastu → assessment recorded & approved; non-Bastu → Legal Officer decision; "Yes / Pre-registration" → a verified
  * conversion order; "Yes / Post-registration" or "No" → approved with its reason; unclear → blocked.
  */
-async function preRegGate(pool, landId) {
-  const parcels = (await pool.request().input("L", sql.Int, landId).query(`
-    SELECT p.ParcelId, p.ParcelCode, ISNULL(p.RsDagNo, p.LrDagNo) AS Dag, p.RsDagNo, p.LrDagNo, t.LandTypeName AS CurrentClass, pt.LandTypeName AS ProposedClass, p.ProposedLandUse,
+/** The gate for many lands in one query: Map landId → { ok, parcels, blockers }. */
+async function preRegGateMany(pool, landIds) {
+  const ids = [...new Set(landIds.map(Number).filter((x) => Number.isInteger(x) && x > 0))];
+  const out = new Map(ids.map((id) => [id, []]));
+  if (!ids.length) return new Map();
+  const rows = (await pool.request().input("Ids", sql.NVarChar(sql.MAX), ids.join(",")).query(`
+    SELECT p.LandId, p.ParcelId, p.ParcelCode, ISNULL(p.RsDagNo, p.LrDagNo) AS Dag, p.RsDagNo, p.LrDagNo, t.LandTypeName AS CurrentClass, pt.LandTypeName AS ProposedClass, p.ProposedLandUse,
            p.ConversionRequired, p.ConversionStage, p.AssessmentStatus, p.AssessmentRemarks, au.name AS AssessedByName, p.AssessedAt, p.LandTypeId,
            c.ConversionId, c.ConversionStatus, c.VerificationStatus, c.ApplicationNo, CONVERT(char(10), c.TargetDate, 23) AS TargetDate, cu.name AS AssignedName
     FROM dbo.LegalLandParcel p LEFT JOIN dbo.LegalLandType t ON t.LandTypeId = p.LandTypeId LEFT JOIN dbo.LegalLandType pt ON pt.LandTypeId = p.ProposedLandTypeId
     LEFT JOIN dbo.users au ON au.id = p.AssessedBy
     OUTER APPLY (SELECT TOP 1 * FROM dbo.LegalPreRegConversion x WHERE x.ParcelId = p.ParcelId AND x.IsActive = 1 ORDER BY x.ConversionId DESC) c
     LEFT JOIN dbo.users cu ON cu.id = c.AssignedUserId
-    WHERE p.LandId = @L AND p.IsActive = 1 AND p.ParcelStatus <> N'Excluded' ORDER BY p.ParcelCode`)).recordset;
-  const all = [];
-  for (const p of parcels) {
-    const dag = `Dag ${p.Dag ?? p.ParcelCode}`;
-    const b = [];
-    if (!p.LandTypeId) b.push(`${dag}: land classification not recorded`);
-    else if (!p.ConversionRequired || ["Under Assessment", "Legal Review Required"].includes(p.ConversionRequired)) b.push(`${dag}: conversion applicability ${p.ConversionRequired === "Legal Review Required" ? "needs legal review" : "not assessed"}`);
-    else if (p.AssessmentStatus !== "Approved") b.push(`${dag}: Legal Officer approval of the conversion assessment is ${p.AssessmentStatus.toLowerCase()}`);
-    else if (p.ConversionRequired === "Yes" && p.ConversionStage === "Pre-registration" && !(p.ConversionStatus === "Verified" && p.VerificationStatus === "Verified"))
-      b.push(`${dag}: pre-registration land conversion is pending${p.ConversionStatus ? ` (${p.ConversionStatus})` : ""} — complete conversion and obtain legal verification`);
-    p.blockers = b;
-    p.gate = b.length ? "Blocked" : "Clear";
-    all.push(...b);
-  }
-  if (!parcels.length) all.push("No land parcel recorded — add the parcels with their classification");
-  return { ok: !all.length, parcels, blockers: all };
+    WHERE p.LandId IN (SELECT CAST(value AS INT) FROM STRING_SPLIT(@Ids, ',')) AND p.IsActive = 1 AND p.ParcelStatus <> N'Excluded' ORDER BY p.ParcelCode`)).recordset;
+  for (const r of rows) { const { LandId, ...p } = r; out.get(LandId).push(p); }
+  return new Map([...out].map(([id, parcels]) => [id, rules.preRegVerdict(parcels)]));
+}
+/**
+ * The pre-registration compliance gate, parcel by parcel (spec 6–7). Returns { ok, parcels: [{ ..., blockers }], blockers }.
+ * The decision itself is rules.preRegParcelBlockers (services/legal/legalRules.js).
+ */
+async function preRegGate(pool, landId) {
+  return (await preRegGateMany(pool, [landId])).get(Number(landId)) ?? rules.preRegVerdict([]);
 }
 
 router.get("/land/:landId/prereg", requirePageRight(LAND, "view"), async (req, res) => {
@@ -330,7 +317,9 @@ router.get("/prereg", requirePageRight(LAND, "view"), async (req, res) => {
       WHERE l.IsActive = 1 AND ISNULL(l.IsCancelled, 0) = 0 AND l.WorkflowStatus <> N'Registered' ORDER BY l.LandCode`)).recordset;
     const project = String(req.query.project ?? "all");
     const out = [];
-    for (const l of lands.filter((x) => project === "all" || Number(x.ProjectId) === Number(project))) out.push({ ...l, ...(await preRegGate(pool, l.LandId)) });
+    const picked = lands.filter((x) => project === "all" || Number(x.ProjectId) === Number(project));
+    const gates = await preRegGateMany(pool, picked.map((l) => l.LandId));
+    for (const l of picked) out.push({ ...l, ...(gates.get(l.LandId) ?? rules.preRegVerdict([])) });
     const ps = out.flatMap((l) => l.parcels);
     const today = new Date().toISOString().slice(0, 10);
     const counts = {
@@ -432,3 +421,4 @@ router.post("/prereg-conversion/:id/verify", requirePageRight(LAND, "view"), asy
 
 module.exports = router;
 module.exports.preRegGate = preRegGate;
+module.exports.preRegGateMany = preRegGateMany;

@@ -23,6 +23,7 @@ import { GovtSiteLinks } from "@/components/legal/GovtSiteLinks";
 import { NextVersionCard } from "@/components/legal/LandVersions";
 import { LandRecordView } from "@/components/legal/LandReviewFlow";
 import { LandIntelligence } from "@/components/legal/LandIntelligence";
+import { LandRecordsSummaryView } from "@/components/legal/LandRecordsSummary";
 import { getLandAmendments } from "@/api/legalAmendmentApi";
 import { DueDiligencePanel } from "@/components/legal/DueDiligencePanel";
 import { PortalFetchButtons } from "@/components/legal/PortalFetch";
@@ -641,6 +642,16 @@ export default function LandProfilePage() {
             {mode === "view" ? <LandRecordView landId={landId} editor={!registered || amendOpen ? (k) => renderTab((SECTION_TAB[k] ?? k) as TabKey) : undefined}
               extraTabs={[
                 { key: "intel", label: "Land intelligence", render: () => <LandIntelligence landId={landId} editable={!registered || amendOpen} /> },
+                // The enquiry's Land Records Search (sources, records found, mapping, discrepancies, review) — read-only here.
+                { key: "search", label: "Land records search", render: () => land?.EnquiryId ? (
+                  <div className="border border-border bg-card">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 text-xs">
+                      <span>From enquiry <b>{land.EnquiryNo}</b>{registered || land.WorkflowStatus !== "Draft (Verification Pending)" ? " · frozen at conversion" : ""}</span>
+                      <button className="underline" onClick={() => navigate(`/legal/land/deed-search?q=${encodeURIComponent(String(land.EnquiryNo))}`)}>Open in Land Records Search</button>
+                    </div>
+                    <LandRecordsSummaryView enquiryId={Number(land.EnquiryId)} />
+                  </div>
+                ) : <p className="border border-dashed border-border p-4 text-sm text-muted-foreground">This land was entered directly (no enquiry), so it has no Land Records Search.</p> },
                 { key: "versions", label: "Versions", render: () => <div className="border border-border bg-card p-4">{renderTab("versions")}</div> },
                 { key: "activity", label: "Activity history", render: () => <div className="border border-border bg-card p-4">{renderTab("activity")}</div> },
               ]} /> : (
