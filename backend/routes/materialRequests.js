@@ -34,6 +34,7 @@ const { transition, writeAuditLog } = require("../services/approvalService");
 const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { makeColumnProbe } = require("../services/columnProbe");
+const { ledgerQtyInBaseSql } = require("../services/uomConversion");
 const { poExistsForMR } = require("../utils/materialChainGuard");
 const { multiMrReady, mrQtySource, poTaggedToMr } = require("../services/poMrLinks");
 const {
@@ -305,8 +306,9 @@ router.get("/item-options", authenticateToken, async (req, res) => {
               ${hasCC ? "img.M_CostCenterId" : "NULL"} AS M_CostCenterId,
               ${hasCC ? "cc.Name" : "NULL"} AS CostCenterName,
               ${hasActive ? "img.M_IsActive" : "CAST(1 AS BIT)"} AS M_IsActive,
-              ISNULL(SUM(CASE WHEN sl.Type = 'IN'  THEN sl.Qty ELSE 0 END), 0)
-            - ISNULL(SUM(CASE WHEN sl.Type = 'OUT' THEN sl.Qty ELSE 0 END), 0)
+              -- In the item's own unit: a receipt kept in another unit (KG of an item counted in MT) is converted.
+              ISNULL(SUM(CASE WHEN sl.Type = 'IN'  THEN sl.Qty * cv.Factor ELSE 0 END), 0)
+            - ISNULL(SUM(CASE WHEN sl.Type = 'OUT' THEN sl.Qty * cv.Factor ELSE 0 END), 0)
               AS AvailableStock
       FROM    dbo.Item_Master_Group img
       LEFT JOIN dbo.Item_Master_Group grp ON grp.M_Id = img.Parent_Id
@@ -314,6 +316,7 @@ router.get("/item-options", authenticateToken, async (req, res) => {
         ON  CONVERT(NVARCHAR(50), sl.ItemID) = CONVERT(NVARCHAR(50), img.M_Id)
         ${dateFilter}
         ${godownFilter}
+      ${ledgerQtyInBaseSql("sl", "cv")}
       ${hasUOM ? "LEFT JOIN dbo.UOMMaster uom ON uom.UOMCode = img.M_UOM" : "LEFT JOIN dbo.UOMMaster uom ON 1=0"}
       ${hasCC ? "LEFT JOIN dbo.CostCenter cc ON cc.CostCenterId = img.M_CostCenterId" : ""}
       WHERE (img.Parent_Id IS NOT NULL OR img.M_IdentityCode = 1)
