@@ -531,13 +531,6 @@ export const crmSetupItems: SetupItem[] = [
     pageKey: "crm-auto-project-setup",
   },
   {
-    icon: LayoutGrid,
-    label: "Project Master",
-    path: "/admin/masters/project",
-    color: "text-violet-500",
-    pageKey: "project-master",
-  },
-  {
     icon: Ruler,
     label: "Unit Master",
     path: "/crm/setup/unit-master",
