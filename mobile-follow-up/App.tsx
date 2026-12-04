@@ -16,10 +16,16 @@ import { useAppFonts } from "@/theme/fonts";
 function openFromNotification(data?: Record<string, unknown>) {
   // "Update available": opening the app is enough — UpdateGate checks for the new build as the app comes forward.
   if (data?.type === "app-update") return;
+  // A recurring-task update reminder opens that update to post it.
+  const entryId = data?.refType === "followup_entry" ? Number(data.refId) : NaN;
   let tries = 0;
   const go = () => {
-    if (navigationRef.isReady()) navigationRef.navigate("Notifications" as never);
-    else if (tries++ < 20) setTimeout(go, 250);
+    if (!navigationRef.isReady()) {
+      if (tries++ < 20) setTimeout(go, 250);
+      return;
+    }
+    if (Number.isInteger(entryId) && entryId > 0) navigationRef.navigate("PostUpdate", { entryId });
+    else navigationRef.navigate("Notifications" as never);
   };
   go();
 }

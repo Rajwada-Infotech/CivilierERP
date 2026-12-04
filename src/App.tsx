@@ -471,6 +471,8 @@ const FollowUp = lazy(() => import("./pages/followup/FollowUp"));
 const ClosedTasks = lazy(() => import("./pages/followup/ClosedTasks"));
 const CancelledTasks = lazy(() => import("./pages/followup/CancelledTasks"));
 const TaskTransfer = lazy(() => import("./pages/followup/TaskTransfer"));
+const RecurringTasks = lazy(() => import("./pages/followup/RecurringTasks"));
+const MyUpdates = lazy(() => import("./pages/followup/MyUpdates"));
 const TaskPerformanceReport = lazy(() => import("./pages/followup/TaskPerformanceReport"));
 const TaskDashboard = withCountUp(lazy(() => import("./pages/followup/TaskDashboard")));
 const TagPerformanceReport = lazy(() => import("./pages/followup/TagPerformanceReport"));
@@ -1610,6 +1612,23 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="followup-dashboard">
             <FollowUp />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/followup/recurring-tasks"
+        element={
+          <ProtectedRoute pageKey="followup-recurring-tasks">
+            <RecurringTasks />
+          </ProtectedRoute>
+        }
+      />
+      {/* Everyone signed in: a person's own recurring-task updates (the bell links here). */}
+      <Route
+        path="/followup/my-updates"
+        element={
+          <ProtectedRoute>
+            <MyUpdates />
           </ProtectedRoute>
         }
       />
