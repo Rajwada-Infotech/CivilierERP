@@ -13,8 +13,56 @@ const PAGE = "followup-parking-master";
 const { getPool, sql } = require("../db");
 const { PARKING_TYPES } = require("../constants/parkingTypes");
 const { sortNatural } = require("../utils/routeHelpers");
+const { bumpFlatMasterCaches } = require("../services/unitLayout");
+const { projectPredicate } = require("../services/projectScope");
 
 bumpCacheVersion("parking-master").catch(() => {});
+
+async function bumpParkingHierarchyCaches() {
+  await Promise.all([
+    bumpCacheVersion("parking-master"),
+    bumpCacheVersion("parking-slot-master"),
+    bumpCacheVersion("block-master"),
+    bumpCacheVersion("unit-master"),
+    bumpFlatMasterCaches(),
+  ]);
+}
+
+async function validateRatePayload(pool, body) {
+  const { ProjectId, BlockId, ParkingType, Charge, GstRate } = body || {};
+  const projectId = parseInt(ProjectId, 10);
+  if (!Number.isFinite(projectId) || projectId <= 0) {
+    return { error: "Valid ProjectId is required" };
+  }
+  if (!PARKING_TYPES.includes(ParkingType)) {
+    return { error: `Invalid ParkingType. Must be: ${PARKING_TYPES.join(", ")}` };
+  }
+  const chargeNum = Charge !== undefined && Charge !== null && Charge !== "" ? Number(Charge) : NaN;
+  if (!Number.isFinite(chargeNum) || chargeNum < 0) {
+    return { error: "Charge must be a non-negative number" };
+  }
+  const gstNum = GstRate !== undefined && GstRate !== null && GstRate !== "" ? Number(GstRate) : 18;
+  if (!Number.isFinite(gstNum) || gstNum < 0 || gstNum > 100) {
+    return { error: "GstRate must be between 0 and 100" };
+  }
+  const blockId = BlockId !== undefined && BlockId !== null && BlockId !== "" ? parseInt(BlockId, 10) : null;
+  if (BlockId !== undefined && BlockId !== null && BlockId !== "" && (!Number.isFinite(blockId) || blockId <= 0)) {
+    return { error: "Invalid BlockId" };
+  }
+  if (blockId !== null) {
+    const blk = await pool
+      .request()
+      .input("bid", sql.Int, blockId)
+      .query("SELECT Id, ProjectId FROM dbo.BlockMaster WHERE Id = @bid");
+    if (!blk.recordset.length) {
+      return { error: "Selected Block not found" };
+    }
+    if (Number(blk.recordset[0].ProjectId) !== projectId) {
+      return { error: "Selected Block does not belong to the chosen Project" };
+    }
+  }
+  return { projectId, blockId, parkingType: ParkingType, charge: chargeNum, gstRate: gstNum };
+}
 
 // GET /types — the canonical list of parking types, sourced from the shared
 // constant so every frontend that needs a parking type dropdown reads the
@@ -34,17 +82,33 @@ router.get("/", cache("parking-master", 300), async (req, res) => {
     const pool = getPool();
     const result = await pool.request().query(`
       SELECT
-        p.Id, p.ProjectId, e.name AS ProjectName,
+        p.Id, p.ProjectId, e.name AS ProjectName, e.company_id AS CompanyId,
         p.BlockId, b.BlockName,
         p.ParkingType, p.Charge, p.GstRate, p.IsActive,
         p.CreatedAt, p.UpdatedAt,
+        CASE WHEN p.BlockId IS NOT NULL THEN 1 ELSE 0 END AS IsBlockOverride,
+        ISNULL((
+          SELECT COUNT(*) FROM dbo.ParkingSlot s
+          WHERE s.ProjectId = p.ProjectId
+            AND s.ParkingType = p.ParkingType
+            AND s.IsActive = 1
+            AND (p.BlockId IS NULL OR s.BlockId = p.BlockId)
+        ), 0) AS ActiveSlotCount,
+        ISNULL((
+          SELECT COUNT(*) FROM dbo.CrmParkingAllotment pa
+          WHERE pa.ParkingMasterId = p.Id AND pa.IsActive = 1
+        ), 0) AS ActiveAllotmentCount,
+        ISNULL((
+          SELECT COUNT(*) FROM dbo.CrmParkingAllotment pa
+          WHERE pa.ParkingMasterId = p.Id
+        ), 0) AS TotalAllotmentCount,
         CASE WHEN EXISTS (
           SELECT 1 FROM dbo.CrmParkingAllotment pa WHERE pa.ParkingMasterId = p.Id
         ) THEN 1 ELSE 0 END AS InUse
       FROM dbo.ParkingMaster p
       LEFT JOIN dbo.enterprise  e ON e.id = p.ProjectId AND e.business_type = 'P'
       LEFT JOIN dbo.BlockMaster b ON b.Id = p.BlockId
-      ${req.projectScope ? `WHERE ${require("../services/projectScope").projectPredicate(req.projectScope, "p.ProjectId", "").trim()}` : ""}
+      ${req.projectScope ? `WHERE ${projectPredicate(req.projectScope, "p.ProjectId", "").trim()}` : ""}
       ORDER BY e.name, b.BlockName, p.ParkingType
     `);
     res.json(sortNatural(result.recordset, "ProjectName", "BlockName")); // stable: parking type order kept
@@ -82,15 +146,103 @@ router.get("/rate", async (req, res) => {
   }
 });
 
+// GET /:id/inspector — 360° rate inspection: scope resolution (block override vs project-wide fallback),
+// matching active slots, and recent booking allotments.
+router.get("/:id/inspector", async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
+  try {
+    const pool = getPool();
+    const rateRes = await pool.request().input("Id", sql.Int, id).query(`
+      SELECT
+        p.Id, p.ProjectId, e.name AS ProjectName, e.company_id AS CompanyId,
+        p.BlockId, b.BlockName,
+        p.ParkingType, p.Charge, p.GstRate, p.IsActive,
+        p.CreatedAt, p.UpdatedAt,
+        CASE WHEN p.BlockId IS NOT NULL THEN 1 ELSE 0 END AS IsBlockOverride
+      FROM dbo.ParkingMaster p
+      LEFT JOIN dbo.enterprise e ON e.id = p.ProjectId AND e.business_type = 'P'
+      LEFT JOIN dbo.BlockMaster b ON b.Id = p.BlockId
+      WHERE p.Id = @Id
+    `);
+    if (!rateRes.recordset.length) return res.status(404).json({ error: "Parking rate not found" });
+    const rate = rateRes.recordset[0];
+
+    const [fallbackRes, overridesRes, slotsRes, allotmentsRes] = await Promise.all([
+      rate.BlockId
+        ? pool.request()
+            .input("pid", sql.Int, rate.ProjectId)
+            .input("pt", sql.NVarChar(50), rate.ParkingType)
+            .query(`
+              SELECT TOP 1 Id, Charge, GstRate, IsActive
+              FROM dbo.ParkingMaster
+              WHERE ProjectId = @pid AND BlockId IS NULL AND ParkingType = @pt
+            `)
+        : Promise.resolve({ recordset: [] }),
+      !rate.BlockId
+        ? pool.request()
+            .input("pid", sql.Int, rate.ProjectId)
+            .input("pt", sql.NVarChar(50), rate.ParkingType)
+            .query(`
+              SELECT p.Id, p.BlockId, b.BlockName, p.Charge, p.GstRate, p.IsActive
+              FROM dbo.ParkingMaster p
+              LEFT JOIN dbo.BlockMaster b ON b.Id = p.BlockId
+              WHERE p.ProjectId = @pid AND p.BlockId IS NOT NULL AND p.ParkingType = @pt
+              ORDER BY b.BlockName
+            `)
+        : Promise.resolve({ recordset: [] }),
+      pool.request()
+        .input("pid", sql.Int, rate.ProjectId)
+        .input("bid", sql.Int, rate.BlockId || null)
+        .input("pt", sql.NVarChar(50), rate.ParkingType)
+        .query(`
+          SELECT TOP 20
+            s.Id, s.SlotNo, s.BlockId, b.BlockName, s.IsActive,
+            CASE WHEN EXISTS (
+              SELECT 1 FROM dbo.CrmParkingAllotment pa WHERE pa.ParkingSlotId = s.Id AND pa.IsActive = 1
+            ) THEN 1 ELSE 0 END AS IsAllotted
+          FROM dbo.ParkingSlot s
+          LEFT JOIN dbo.BlockMaster b ON b.Id = s.BlockId
+          WHERE s.ProjectId = @pid AND s.ParkingType = @pt
+            AND (@bid IS NULL OR s.BlockId = @bid)
+          ORDER BY b.BlockName, s.SlotNo
+        `),
+      pool.request()
+        .input("pmid", sql.Int, id)
+        .query(`
+          SELECT TOP 20
+            pa.Id, pa.BookingId, pa.ApplicationId, pa.IsActive, pa.TotalAmount,
+            s.SlotNo, b.BookingNo, b.Status AS BookingStatus, a.ApplicantName
+          FROM dbo.CrmParkingAllotment pa
+          LEFT JOIN dbo.ParkingSlot s ON s.Id = pa.ParkingSlotId
+          LEFT JOIN dbo.CrmBooking b ON b.Id = pa.BookingId
+          LEFT JOIN dbo.CrmApplication a ON a.Id = pa.ApplicationId
+          WHERE pa.ParkingMasterId = @pmid
+          ORDER BY pa.Id DESC
+        `),
+    ]);
+
+    res.json({
+      rate,
+      projectFallback: fallbackRes.recordset[0] || null,
+      blockOverrides: overridesRes.recordset,
+      slots: sortNatural(slotsRes.recordset, "BlockName", "SlotNo"),
+      allotments: allotmentsRes.recordset,
+    });
+  } catch (err) {
+    console.error("[parking-master] GET /:id/inspector error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // POST — add parking rate
 router.post("/", requirePageRight(PAGE, "create"), async (req, res) => {
-  const { ProjectId, BlockId, ParkingType, Charge, GstRate, IsActive } = req.body;
-  if (!PARKING_TYPES.includes(ParkingType)) {
-    return res.status(400).json({ error: `Invalid ParkingType. Must be: ${PARKING_TYPES.join(", ")}` });
-  }
+  const { IsActive } = req.body;
   const createdBy = req.user?.userId || null;
   try {
     const pool = getPool();
+    const v = await validateRatePayload(pool, req.body);
+    if (v.error) return res.status(400).json({ error: v.error });
 
     // Guard against duplicate rates — same reasoning as blockMaster.js:
     // without this, deactivating a rate and re-adding one with the same
@@ -99,9 +251,9 @@ router.post("/", requirePageRight(PAGE, "create"), async (req, res) => {
     // project) so it's compared with ISNULL to treat two NULLs as equal.
     const dupe = await pool
       .request()
-      .input("ProjectId", sql.Int, parseInt(ProjectId))
-      .input("BlockId", sql.Int, BlockId ? parseInt(BlockId) : null)
-      .input("Type", sql.NVarChar(50), ParkingType)
+      .input("ProjectId", sql.Int, v.projectId)
+      .input("BlockId", sql.Int, v.blockId)
+      .input("Type", sql.NVarChar(50), v.parkingType)
       .query(`
         SELECT Id, IsActive FROM dbo.ParkingMaster
         WHERE ProjectId = @ProjectId
@@ -112,13 +264,13 @@ router.post("/", requirePageRight(PAGE, "create"), async (req, res) => {
     if (dupe.recordset.length) {
       const existing = dupe.recordset[0];
       if (existing.IsActive) {
-        return res.status(409).json({ error: `A "${ParkingType}" parking rate already exists for this Project/Block.` });
+        return res.status(409).json({ error: `A "${v.parkingType}" parking rate already exists for this Project/Block.` });
       }
       await pool
         .request()
         .input("Id", sql.Int, existing.Id)
-        .input("Charge", sql.Decimal(18, 2), parseFloat(Charge))
-        .input("Gst", sql.Decimal(5, 2), GstRate != null && GstRate !== "" ? parseFloat(GstRate) : 18)
+        .input("Charge", sql.Decimal(18, 2), v.charge)
+        .input("Gst", sql.Decimal(5, 2), v.gstRate)
         .input("UpdatedBy", sql.Int, createdBy)
         .query(`
           UPDATE dbo.ParkingMaster SET
@@ -126,53 +278,111 @@ router.post("/", requirePageRight(PAGE, "create"), async (req, res) => {
             UpdatedBy = @UpdatedBy, UpdatedAt = SYSDATETIME()
           WHERE Id = @Id
         `);
-      await bumpCacheVersion("parking-master");
-      return res.json({ message: "Parking rate reactivated successfully" });
+      await bumpParkingHierarchyCaches();
+      return res.json({ id: existing.Id, reactivated: true, message: "Parking rate reactivated successfully" });
     }
 
-    await pool
+    const inserted = await pool
       .request()
-      .input("ProjectId", sql.Int, parseInt(ProjectId))
-      .input("BlockId",   sql.Int, BlockId ? parseInt(BlockId) : null)
-      .input("Type",      sql.NVarChar(50), ParkingType)
-      .input("Charge",    sql.Decimal(18, 2), parseFloat(Charge))
-      .input("Gst",       sql.Decimal(5, 2), GstRate != null && GstRate !== "" ? parseFloat(GstRate) : 18)
+      .input("ProjectId", sql.Int, v.projectId)
+      .input("BlockId",   sql.Int, v.blockId)
+      .input("Type",      sql.NVarChar(50), v.parkingType)
+      .input("Charge",    sql.Decimal(18, 2), v.charge)
+      .input("Gst",       sql.Decimal(5, 2), v.gstRate)
       .input("IsActive",  sql.Bit, IsActive !== false ? 1 : 0)
       .input("CreatedBy", sql.Int, createdBy)
       .query(`
         INSERT INTO dbo.ParkingMaster (ProjectId, BlockId, ParkingType, Charge, GstRate, IsActive, CreatedBy, CreatedAt)
+        OUTPUT INSERTED.Id
         VALUES (@ProjectId, @BlockId, @Type, @Charge, @Gst, @IsActive, @CreatedBy, SYSDATETIME())
       `);
-    await bumpCacheVersion("parking-master");
-    res.json({ message: "Parking rate added successfully" });
+    await bumpParkingHierarchyCaches();
+    res.json({ id: inserted.recordset[0]?.Id ?? null, message: "Parking rate added successfully" });
   } catch (err) {
     if (err.message?.includes("UNIQUE") || err.message?.includes("duplicate key")) {
-      return res.status(409).json({ error: `A "${ParkingType}" parking rate already exists for this Project/Block.` });
+      return res.status(409).json({ error: `A "${req.body?.ParkingType}" parking rate already exists for this Project/Block.` });
     }
     console.error("[parking-master] POST error:", err.message);
     res.status(500).json({ error: err.message });
   }
 });
 
-// PUT — update parking rate
-router.put("/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
-  const { id } = req.params;
-  const { ProjectId, BlockId, ParkingType, Charge, GstRate, IsActive } = req.body;
-  if (ParkingType && !PARKING_TYPES.includes(ParkingType)) {
-    return res.status(400).json({ error: `Invalid ParkingType. Must be: ${PARKING_TYPES.join(", ")}` });
-  }
+// PATCH /bulk-status — bulk activate / deactivate rates
+router.patch("/bulk-status", requirePageRight(PAGE, "edit"), async (req, res) => {
+  const { ids, isActive } = req.body || {};
+  const cleanIds = [...new Set((Array.isArray(ids) ? ids : []).map((x) => parseInt(x, 10)).filter((n) => Number.isFinite(n) && n > 0))];
+  if (!cleanIds.length) return res.status(400).json({ error: "Select at least one parking rate." });
+  const activeBit = isActive === true || isActive === 1 ? 1 : 0;
   const updatedBy = req.user?.userId || null;
   try {
     const pool = getPool();
+    const request = pool.request().input("Active", sql.Bit, activeBit).input("UpdatedBy", sql.Int, updatedBy);
+    const placeholders = cleanIds.map((id, idx) => {
+      request.input(`id${idx}`, sql.Int, id);
+      return `@id${idx}`;
+    });
+    const scopeClause = req.projectScope ? `AND ${projectPredicate(req.projectScope, "ProjectId", "").trim()}` : "";
+    const result = await request.query(`
+      UPDATE dbo.ParkingMaster
+      SET IsActive = @Active, UpdatedBy = @UpdatedBy, UpdatedAt = SYSDATETIME()
+      WHERE Id IN (${placeholders.join(", ")}) ${scopeClause}
+    `);
+    await bumpParkingHierarchyCaches();
+    res.json({
+      updated: result.rowsAffected?.[0] || 0,
+      message: `${result.rowsAffected?.[0] || 0} parking rate(s) ${activeBit ? "activated" : "deactivated"} successfully`,
+    });
+  } catch (err) {
+    console.error("[parking-master] PATCH /bulk-status error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /:id/status — toggle single parking rate status
+router.patch("/:id/status", requirePageRight(PAGE, "edit"), async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
+  const activeBit = req.body?.isActive === true || req.body?.isActive === 1 ? 1 : 0;
+  const updatedBy = req.user?.userId || null;
+  try {
+    const pool = getPool();
+    const result = await pool.request()
+      .input("Id", sql.Int, id)
+      .input("Active", sql.Bit, activeBit)
+      .input("UpdatedBy", sql.Int, updatedBy)
+      .query(`
+        UPDATE dbo.ParkingMaster
+        SET IsActive = @Active, UpdatedBy = @UpdatedBy, UpdatedAt = SYSDATETIME()
+        WHERE Id = @Id
+      `);
+    if (!result.rowsAffected?.[0]) return res.status(404).json({ error: "Parking rate not found" });
+    await bumpParkingHierarchyCaches();
+    res.json({ message: `Parking rate ${activeBit ? "activated" : "deactivated"} successfully` });
+  } catch (err) {
+    console.error("[parking-master] PATCH /:id/status error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PUT — update parking rate
+router.put("/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
+  const { IsActive } = req.body;
+  const updatedBy = req.user?.userId || null;
+  try {
+    const pool = getPool();
+    const v = await validateRatePayload(pool, req.body);
+    if (v.error) return res.status(400).json({ error: v.error });
 
     // Same duplicate guard as POST — prevent editing a rate's
     // Project/Block/Type into a collision with another existing row.
     const dupe = await pool
       .request()
-      .input("Id", sql.Int, parseInt(id))
-      .input("ProjectId", sql.Int, parseInt(ProjectId))
-      .input("BlockId", sql.Int, BlockId ? parseInt(BlockId) : null)
-      .input("Type", sql.NVarChar(50), ParkingType)
+      .input("Id", sql.Int, id)
+      .input("ProjectId", sql.Int, v.projectId)
+      .input("BlockId", sql.Int, v.blockId)
+      .input("Type", sql.NVarChar(50), v.parkingType)
       .query(`
         SELECT Id FROM dbo.ParkingMaster
         WHERE ProjectId = @ProjectId
@@ -181,17 +391,17 @@ router.put("/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
           AND Id <> @Id
       `);
     if (dupe.recordset.length) {
-      return res.status(409).json({ error: `A "${ParkingType}" parking rate already exists for this Project/Block.` });
+      return res.status(409).json({ error: `A "${v.parkingType}" parking rate already exists for this Project/Block.` });
     }
 
-    await pool
+    const updated = await pool
       .request()
-      .input("Id",        sql.Int, parseInt(id))
-      .input("ProjectId",  sql.Int, parseInt(ProjectId))
-      .input("BlockId",    sql.Int, BlockId ? parseInt(BlockId) : null)
-      .input("Type",       sql.NVarChar(50), ParkingType)
-      .input("Charge",     sql.Decimal(18, 2), parseFloat(Charge))
-      .input("Gst",        sql.Decimal(5, 2), GstRate != null && GstRate !== "" ? parseFloat(GstRate) : 18)
+      .input("Id",        sql.Int, id)
+      .input("ProjectId",  sql.Int, v.projectId)
+      .input("BlockId",    sql.Int, v.blockId)
+      .input("Type",       sql.NVarChar(50), v.parkingType)
+      .input("Charge",     sql.Decimal(18, 2), v.charge)
+      .input("Gst",        sql.Decimal(5, 2), v.gstRate)
       .input("IsActive",   sql.Bit, IsActive !== false ? 1 : 0)
       .input("UpdatedBy",  sql.Int, updatedBy)
       .query(`
@@ -201,11 +411,12 @@ router.put("/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
           UpdatedBy = @UpdatedBy, UpdatedAt = SYSDATETIME()
         WHERE Id = @Id
       `);
-    await bumpCacheVersion("parking-master");
+    if (!updated.rowsAffected?.[0]) return res.status(404).json({ error: "Parking rate not found" });
+    await bumpParkingHierarchyCaches();
     res.json({ message: "Parking rate updated successfully" });
   } catch (err) {
     if (err.message?.includes("UNIQUE") || err.message?.includes("duplicate key")) {
-      return res.status(409).json({ error: `A "${ParkingType}" parking rate already exists for this Project/Block.` });
+      return res.status(409).json({ error: `A "${req.body?.ParkingType}" parking rate already exists for this Project/Block.` });
     }
     console.error("[parking-master] PUT error:", err.message);
     res.status(500).json({ error: err.message });
@@ -237,7 +448,7 @@ router.delete("/:id", requirePageRight(PAGE, "delete"), async (req, res) => {
       .input("Id", sql.Int, id)
       .input("UpdatedBy", sql.Int, updatedBy)
       .query("UPDATE dbo.ParkingMaster SET IsActive = 0, UpdatedBy = @UpdatedBy, UpdatedAt = SYSDATETIME() WHERE Id = @Id");
-    await bumpCacheVersion("parking-master");
+    await bumpParkingHierarchyCaches();
     res.json({ message: `Parking rate "${existing.recordset[0].ParkingType}" deactivated successfully` });
   } catch (err) {
     console.error("[parking-master] DELETE error:", err.message);

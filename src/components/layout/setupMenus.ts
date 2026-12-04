@@ -573,13 +573,6 @@ export const crmSetupItems: SetupItem[] = [
     pageKey: "crm-payment-plans",
   },
   {
-    icon: ClipboardList,
-    label: "Milestone Master",
-    path: "/crm/milestone-master",
-    color: "text-teal-500",
-    pageKey: "crm-milestone-master",
-  },
-  {
     icon: Percent,
     label: "Brokerage Rate Tiers",
     path: "/crm/brokerage-rate-tiers",
@@ -602,17 +595,10 @@ export const crmSetupItems: SetupItem[] = [
   },
   {
     icon: Car,
-    label: "Parking Rate Master",
+    label: "Parking Master",
     path: "/crm/setup/parking-master",
     color: "text-blue-500",
     pageKey: "followup-parking-master",
-  },
-  {
-    icon: Hash,
-    label: "Parking Slot Master",
-    path: "/crm/setup/parking-slot-master",
-    color: "text-sky-500",
-    pageKey: "followup-parking-slot-master",
   },
   {
     icon: PlusCircle,
