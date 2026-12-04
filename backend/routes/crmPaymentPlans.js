@@ -7,6 +7,27 @@ const authMiddleware = require("../middleware/auth");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { projectPredicate, projectAllowed } = require("../services/projectScope");
 const { actorId } = require("../services/saAccess");
+const { bumpCacheVersion } = require("../redis");
+const { bumpFlatMasterCaches } = require("../services/unitLayout");
+
+async function bumpPaymentPlanHierarchyCaches() {
+  await Promise.all([
+    ...["crm-payment-plans", "unit-master", "block-master", "project-master", "plot-master"].map((k) =>
+      bumpCacheVersion(k),
+    ),
+    bumpFlatMasterCaches(),
+  ]).catch(() => {});
+}
+
+// A project-scoped user may modify a plan only if it's a global fallback (0 tagged projects)
+// or at least one of its tagged projects falls within req.projectScope.
+async function planInScope(pool, planId, scope) {
+  if (!scope) return true;
+  const r = await pool.request().input("pid", sql.Int, planId)
+    .query("SELECT ProjectId FROM dbo.CrmPaymentPlanProject WHERE PlanId = @pid AND IsActive = 1");
+  if (!r.recordset.length) return true;
+  return r.recordset.some((row) => projectAllowed(scope, row.ProjectId));
+}
 
 router.use(apiRateLimit);
 router.use(authMiddleware);
@@ -80,7 +101,21 @@ const PLAN_SELECT = `
           WHERE i.PlanTemplateId = p.Id
           ORDER BY i.MilestoneNo
           FOR JSON PATH) AS MilestonesJson,
-         proj.ProjectsJson, proj.ProjectIds
+         (SELECT COUNT(*) FROM dbo.CrmBlockPaymentPlan bpp WHERE bpp.PlanId = p.Id AND bpp.IsActive = 1) AS BlockCount,
+         (SELECT COUNT(*) FROM dbo.CrmUnitPaymentPlan upp WHERE upp.PlanId = p.Id AND upp.IsActive = 1) AS UnitCount,
+         (SELECT COUNT(*) FROM dbo.CrmBooking bk WHERE bk.PaymentPlanId = p.Id AND bk.IsActive = 1) AS ActiveBookingCount,
+         (SELECT COUNT(*) FROM dbo.CrmBooking bk WHERE bk.PaymentPlanId = p.Id) AS TotalBookingCount,
+         (SELECT COUNT(*) FROM dbo.CrmApplication a WHERE a.PaymentPlanId = p.Id AND a.Status NOT IN ('Cancelled', 'Converted', 'Expired', 'Rejected')) AS OpenApplicationCount,
+         proj.ProjectsJson, proj.ProjectIds,
+         (
+           SELECT bpp.BlockId, b.BlockName, b.ProjectId, e2.name AS ProjectName
+           FROM dbo.CrmBlockPaymentPlan bpp
+           JOIN dbo.BlockMaster b ON b.Id = bpp.BlockId
+           LEFT JOIN dbo.enterprise e2 ON e2.id = b.ProjectId AND e2.business_type = 'P'
+           WHERE bpp.PlanId = p.Id AND bpp.IsActive = 1
+           ORDER BY e2.name, b.BlockName
+           FOR JSON PATH
+         ) AS BlocksJson
   FROM dbo.CrmPaymentPlanTemplate p
   OUTER APPLY (
     SELECT
@@ -157,7 +192,9 @@ router.get("/", requireAnyPageRight(["crm-payment-plans", "followup-unit-master"
     }
     if (companyId) {
       req0.input("companyId", sql.Int, companyId);
-      conds.push("EXISTS (SELECT 1 FROM dbo.CrmPaymentPlanProject cpp JOIN dbo.enterprise e ON e.id = cpp.ProjectId AND e.business_type = 'P' WHERE cpp.PlanId = p.Id AND cpp.IsActive = 1 AND e.company_id = @companyId)");
+      conds.push(
+        "EXISTS (SELECT 1 FROM dbo.CrmPaymentPlanProject cpp JOIN dbo.enterprise e ON e.id = cpp.ProjectId AND e.business_type = 'P' WHERE cpp.PlanId = p.Id AND cpp.IsActive = 1 AND (e.company_id = @companyId OR EXISTS (SELECT 1 FROM dbo.ProjectCompanies pc WHERE pc.ProjectId = e.id AND pc.CompanyId = @companyId)))",
+      );
     }
     const where = conds.length ? "WHERE " + conds.join(" AND ") : "";
 
@@ -181,7 +218,7 @@ router.get("/", requireAnyPageRight(["crm-payment-plans", "followup-unit-master"
           FROM dbo.CrmPaymentPlanTemplate p
           WHERE ${showAll ? "1=1" : "p.IsActive = 1"}
             AND (@projectId2 IS NULL OR EXISTS (SELECT 1 FROM dbo.CrmPaymentPlanProject cpp WHERE cpp.PlanId = p.Id AND cpp.IsActive = 1 AND cpp.ProjectId = @projectId2))
-            AND (@companyId2 IS NULL OR EXISTS (SELECT 1 FROM dbo.CrmPaymentPlanProject cpp JOIN dbo.enterprise e ON e.id = cpp.ProjectId AND e.business_type = 'P' WHERE cpp.PlanId = p.Id AND cpp.IsActive = 1 AND e.company_id = @companyId2))
+            AND (@companyId2 IS NULL OR EXISTS (SELECT 1 FROM dbo.CrmPaymentPlanProject cpp JOIN dbo.enterprise e ON e.id = cpp.ProjectId AND e.business_type = 'P' WHERE cpp.PlanId = p.Id AND cpp.IsActive = 1 AND (e.company_id = @companyId2 OR EXISTS (SELECT 1 FROM dbo.ProjectCompanies pc WHERE pc.ProjectId = e.id AND pc.CompanyId = @companyId2))))
         `),
     ]);
     res.json({ rows: result.recordset, total: countResult.recordset[0].total, page, pageSize });
@@ -275,6 +312,7 @@ router.post("/", requirePageRight("crm-payment-plans", "create"), async (req, re
     }
 
     await tx.commit();
+    await bumpPaymentPlanHierarchyCaches();
 
     res.status(201).json({ success: true, id: planId });
   } catch (e) {
@@ -297,7 +335,13 @@ router.put("/:id", requirePageRight("crm-payment-plans", "edit"), async (req, re
   const pool = getPool();
   const id = parseId(req.params.id);
   if (id === null) return res.status(400).json({ error: "Invalid id" });
+  if (!(await planInScope(pool, id, req.projectScope))) {
+    return res.status(403).json({ error: "You don't have access to this payment plan's tagged projects." });
+  }
   const b = req.body;
+  if (Object.prototype.hasOwnProperty.call(b ?? {}, "PlanName") && !String(b.PlanName || "").trim()) {
+    return res.status(400).json({ error: "PlanName cannot be blank" });
+  }
   const items = Array.isArray(b.Items) ? b.Items : null;
   let namesById = null;
   if (items) {
@@ -360,6 +404,7 @@ router.put("/:id", requirePageRight("crm-payment-plans", "edit"), async (req, re
     }
 
     await tx.commit();
+    await bumpPaymentPlanHierarchyCaches();
 
     const usage = await pool.request().input("id", sql.Int, id)
       .query("SELECT COUNT(*) AS Cnt FROM dbo.CrmBooking WHERE PaymentPlanId = @id AND IsActive = 1");
@@ -371,6 +416,155 @@ router.put("/:id", requirePageRight("crm-payment-plans", "edit"), async (req, re
     }
     console.error("[crm-payment-plans] PUT error:", e.message);
     res.status(500).json({ error: e.message });
+  }
+});
+
+// PATCH /bulk-status — atomic multi-plan active/inactive toggle with hierarchy cache bump
+router.patch("/bulk-status", requirePageRight("crm-payment-plans", "edit"), async (req, res) => {
+  const { Ids, IsActive } = req.body ?? {};
+  if (typeof IsActive !== "boolean") return res.status(400).json({ error: "IsActive (boolean) is required" });
+  const ids = Array.isArray(Ids)
+    ? [...new Set(Ids.map((x) => parseInt(x, 10)).filter((n) => Number.isFinite(n) && n > 0))]
+    : [];
+  if (ids.length === 0) return res.status(400).json({ error: "Ids (non-empty number array) is required" });
+  if (ids.length > 500) return res.status(400).json({ error: "Maximum 500 plans per batch" });
+
+  try {
+    const pool = getPool();
+    const request = pool.request().input("IsActive", sql.Bit, IsActive ? 1 : 0);
+    const placeholders = ids.map((v, i) => {
+      const k = `id${i}`;
+      request.input(k, sql.Int, v);
+      return `@${k}`;
+    });
+    const upd = await request.query(`
+      UPDATE dbo.CrmPaymentPlanTemplate
+      SET IsActive = @IsActive
+      WHERE Id IN (${placeholders.join(",")})
+    `);
+    const updatedCount = upd.rowsAffected?.[0] ?? 0;
+    if (!updatedCount) return res.status(404).json({ error: "Payment plan(s) not found" });
+    await bumpPaymentPlanHierarchyCaches();
+    res.json({
+      message: `${updatedCount} plan${updatedCount === 1 ? "" : "s"} ${IsActive ? "activated" : "deactivated"}`,
+      updatedCount,
+      IsActive,
+    });
+  } catch (err) {
+    console.error("[crm-payment-plans] PATCH bulk-status error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /:id/status — lightweight active/inactive toggle without touching milestone items or tags
+router.patch("/:id/status", requirePageRight("crm-payment-plans", "edit"), async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) return res.status(400).json({ error: "Invalid id" });
+  const { IsActive } = req.body ?? {};
+  if (typeof IsActive !== "boolean") return res.status(400).json({ error: "IsActive (boolean) is required" });
+  try {
+    const pool = getPool();
+    if (!(await planInScope(pool, id, req.projectScope))) {
+      return res.status(403).json({ error: "You don't have access to this payment plan's tagged projects." });
+    }
+    const upd = await pool
+      .request()
+      .input("id", sql.Int, id)
+      .input("IsActive", sql.Bit, IsActive ? 1 : 0)
+      .query("UPDATE dbo.CrmPaymentPlanTemplate SET IsActive = @IsActive WHERE Id = @id");
+    if (!upd.rowsAffected[0]) return res.status(404).json({ error: "Payment plan not found" });
+    await bumpPaymentPlanHierarchyCaches();
+    res.json({ message: IsActive ? "Plan activated" : "Plan deactivated", IsActive });
+  } catch (err) {
+    console.error("[crm-payment-plans] PATCH status error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /:id/inspector — live 360° cascade usage across Projects -> Blocks -> Units -> Applications -> Bookings
+router.get("/:id/inspector", requirePageRight("crm-payment-plans", "view"), async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) return res.status(400).json({ error: "Invalid id" });
+  try {
+    const pool = getPool();
+    const [planRes, itemsRes, blocksRes, unitsRes, bookingsRes, appCountRes] = await Promise.all([
+      pool.request().input("id", sql.Int, id).query(`${PLAN_SELECT} WHERE p.Id = @id`),
+      pool.request().input("id", sql.Int, id).query(`
+        SELECT i.*, mm.Name AS LiveMilestoneName
+        FROM dbo.CrmPaymentPlanTemplateItem i
+        LEFT JOIN dbo.CrmMilestoneMaster mm ON mm.Id = i.MilestoneMasterId
+        WHERE i.PlanTemplateId = @id
+        ORDER BY i.MilestoneNo
+      `),
+      pool.request().input("id", sql.Int, id).query(`
+        SELECT b.Id AS BlockId, b.BlockName, b.ProjectId, e.name AS ProjectName
+        FROM dbo.CrmBlockPaymentPlan bpp
+        JOIN dbo.BlockMaster b ON b.Id = bpp.BlockId
+        LEFT JOIN dbo.enterprise e ON e.id = b.ProjectId AND e.business_type = 'P'
+        WHERE bpp.PlanId = @id AND bpp.IsActive = 1
+        ORDER BY e.name, b.BlockName
+      `),
+      pool.request().input("id", sql.Int, id).query(`
+        SELECT TOP 100 u.Id AS UnitId, u.UnitName, u.FloorNo, b.BlockName, e.name AS ProjectName
+        FROM dbo.CrmUnitPaymentPlan upp
+        JOIN dbo.UnitMaster u ON u.Id = upp.UnitId
+        LEFT JOIN dbo.BlockMaster b ON b.Id = u.BlockId
+        LEFT JOIN dbo.enterprise e ON e.id = u.ProjectId AND e.business_type = 'P'
+        WHERE upp.PlanId = @id AND upp.IsActive = 1
+        ORDER BY e.name, b.BlockName, u.UnitName
+      `),
+      pool.request().input("id", sql.Int, id).query(`
+        SELECT TOP 25 bk.Id, bk.BookingNo, bk.Status, COALESCE(u.UnitName, bk.UnitNo) AS UnitNo, e.name AS ProjectName
+        FROM dbo.CrmBooking bk
+        LEFT JOIN dbo.UnitMaster u ON u.Id = bk.UnitId
+        LEFT JOIN dbo.enterprise e ON e.id = bk.ProjectId AND e.business_type = 'P'
+        WHERE bk.PaymentPlanId = @id AND bk.IsActive = 1
+        ORDER BY bk.Id DESC
+      `),
+      pool.request().input("id", sql.Int, id).query(
+        "SELECT COUNT(*) AS Cnt FROM dbo.CrmApplication WHERE PaymentPlanId = @id AND Status NOT IN ('Cancelled', 'Converted', 'Expired', 'Rejected')",
+      ),
+    ]);
+
+    const plan = planRes.recordset[0];
+    if (!plan) return res.status(404).json({ error: "Payment plan not found" });
+
+    const items = (itemsRes.recordset || []).map((it) => {
+      const { LiveMilestoneName, ...rest } = it;
+      return { ...rest, MilestoneName: LiveMilestoneName || it.MilestoneName };
+    });
+
+    const activeBookings = Number(plan.ActiveBookingCount || 0);
+    const totalBookings = Number(plan.TotalBookingCount || 0);
+    const openApplications = Number(appCountRes.recordset[0]?.Cnt || 0);
+    let taggedProjects = [];
+    try { taggedProjects = plan.ProjectsJson ? JSON.parse(plan.ProjectsJson) : []; } catch { taggedProjects = []; }
+
+    let deleteBlocker = null;
+    if (activeBookings > 0) deleteBlocker = `${activeBookings} active booking(s) use this plan`;
+    else if (totalBookings > 0) deleteBlocker = `${totalBookings} historical booking(s) reference this plan`;
+    else if (openApplications > 0) deleteBlocker = `${openApplications} open application(s) use this plan`;
+    else if (taggedProjects.length > 0) deleteBlocker = `Tagged to ${taggedProjects.length} active project(s) — untag first`;
+
+    res.json({
+      plan,
+      items,
+      cascade: {
+        projects: taggedProjects,
+        blocks: blocksRes.recordset || [],
+        units: unitsRes.recordset || [],
+      },
+      usage: {
+        activeBookings,
+        totalBookings,
+        openApplications,
+        recentBookings: bookingsRes.recordset || [],
+      },
+      deleteBlocker,
+    });
+  } catch (err) {
+    console.error("[crm-payment-plans] GET inspector error:", err.message);
+    res.status(500).json({ error: err.message });
   }
 });
 
@@ -387,6 +581,9 @@ router.delete("/:id", requirePageRight("crm-payment-plans", "delete"), async (re
   const id = parseId(req.params.id);
   if (id === null) return res.status(400).json({ error: "Invalid id" });
   try {
+    if (!(await planInScope(pool, id, req.projectScope))) {
+      return res.status(403).json({ error: "You don't have access to this payment plan's tagged projects." });
+    }
     const [bookingUsage, projectUsage] = await Promise.all([
       pool.request().input("id", sql.Int, id)
         .query("SELECT COUNT(*) AS Cnt FROM dbo.CrmBooking WHERE PaymentPlanId = @id AND IsActive = 1"),
@@ -427,6 +624,7 @@ router.delete("/:id", requirePageRight("crm-payment-plans", "delete"), async (re
       await tx.rollback();
       throw txErr;
     }
+    await bumpPaymentPlanHierarchyCaches();
     res.json({ success: true });
   } catch (e) {
     console.error("[crm-payment-plans] DELETE error:", e.message);

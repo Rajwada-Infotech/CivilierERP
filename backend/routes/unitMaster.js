@@ -12,7 +12,17 @@ const { getPool, sql } = require("../db");
 const { getUnitLockReason, getUnitHardDeleteBlockers } = require("../services/crmHierarchyLocks");
 const { getApplicablePaymentPlans } = require("../services/crmEntityCreation");
 const { resolveUnitTypeInput, LayoutValidationError, syncUnitRooms, removeUnitRoomsForDelete, removeOverridesFor, moveUnitOverrides, bumpFlatMasterCaches } = require("../services/unitLayout");
+const { projectPredicate } = require("../services/projectScope");
 const { sortNatural } = require("../utils/routeHelpers");
+
+async function bumpUnitHierarchyCaches() {
+  await Promise.all([
+    ...["unit-master", "block-master", "parking-master", "parking-slot-master", "project-master", "plot-master"].map(
+      (k) => bumpCacheVersion(k),
+    ),
+    bumpFlatMasterCaches(),
+  ]).catch(() => {});
+}
 
 // Compact, client-facing view of a syncUnitRooms() result.
 function summarizeRoomSync(r) {
@@ -79,10 +89,13 @@ router.get("/", cache("unit-master", 300), async (req, res) => {
         ep.name   AS ProjectName,
         u.BlockId,
         b.BlockName,
+        COALESCE(bt.Name, pt.Name) AS BlockTypeName,
         u.UnitName,
         u.FloorNo,
         u.UnitType,
         u.UnitKind,
+        k.Name AS UnitKindName,
+        ISNULL(k.IsCommercial, 0) AS IsCommercial,
         u.LayoutTypeId,
         u.AreaSqFt,
         u.CarpetAreaSqFt,
@@ -102,16 +115,26 @@ router.get("/", cache("unit-master", 300), async (req, res) => {
         u.UpdatedAt,
         tags.PlanIds AS PaymentPlanIds,
         tags.PlanNames AS PaymentPlanNames,
+        COALESCE(blkPlans.PlanNames, projPlans.PlanNames) AS InheritedPlanNames,
+        CASE WHEN blkPlans.PlanNames IS NOT NULL THEN 'block'
+             WHEN projPlans.PlanNames IS NOT NULL THEN 'project'
+             ELSE 'global' END AS InheritedPlanSource,
         bk.BookingNo AS LockBookingNo,
+        bk.Status AS BookingStatus,
         h.Id AS LockHoldId,
+        app.ApplicationNo AS LockApplicationNo,
+        ISNULL(rmStats.RoomCount, 0) AS RoomCount,
         -- Land (a plot kept as a unit row) and a villa built on a plot — the
         -- DPR pickers hide land and list villas under their own "Villas" floor.
-        CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmConstructedAssetKind k WHERE k.Code = u.UnitKind AND k.IsLand = 1) THEN 1 ELSE 0 END AS BIT) AS IsLand,
+        CAST(CASE WHEN ISNULL(k.IsLand, 0) = 1 THEN 1 ELSE 0 END AS BIT) AS IsLand,
         CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.PlotMaster pl WHERE pl.ConvertedUnitId = u.Id AND pl.IsActive = 1) THEN 1 ELSE 0 END AS BIT) AS IsVilla,
         (SELECT TOP 1 vt.Code FROM dbo.VillaTypeMaster vt WHERE vt.Id = u.VillaTypeId) AS VillaTypeCode
       FROM dbo.UnitMaster u
       LEFT JOIN dbo.enterprise  ep ON ep.id = u.ProjectId AND ep.business_type = 'P'
       LEFT JOIN dbo.BlockMaster  b ON b.Id  = u.BlockId
+      LEFT JOIN dbo.ProjectTypeMaster bt ON bt.Id = b.ProjectTypeId
+      LEFT JOIN dbo.ProjectTypeMaster pt ON pt.Id = ep.project_type_id
+      LEFT JOIN dbo.CrmConstructedAssetKind k ON k.Code = u.UnitKind
       OUTER APPLY (
         SELECT STRING_AGG(CAST(upp.PlanId AS VARCHAR(20)), ',') AS PlanIds,
                STRING_AGG(pp.PlanName, ', ') AS PlanNames
@@ -119,10 +142,42 @@ router.get("/", cache("unit-master", 300), async (req, res) => {
         JOIN dbo.CrmPaymentPlanTemplate pp ON pp.Id = upp.PlanId
         WHERE upp.UnitId = u.Id AND upp.IsActive = 1
       ) tags
-      LEFT JOIN dbo.CrmBooking bk
-        ON bk.UnitId = u.Id AND bk.IsActive = 1 AND bk.Status NOT IN ${require("../constants/crmStatuses").DEAD_BOOKING_SQL} AND (bk.Status = 'Approved' OR bk.ConfirmDeadline IS NULL OR bk.ConfirmDeadline >= SYSDATETIME())
-      LEFT JOIN dbo.CrmInventoryHold h
-        ON h.EntityType = 'Unit' AND h.EntityId = u.Id AND h.Status = 'Active' AND h.HoldUntil >= SYSDATETIME()
+      OUTER APPLY (
+        SELECT STRING_AGG(pp.PlanName, ', ') AS PlanNames
+        FROM dbo.CrmBlockPaymentPlan bpp
+        JOIN dbo.CrmPaymentPlanTemplate pp ON pp.Id = bpp.PlanId AND pp.IsActive = 1
+        WHERE bpp.BlockId = u.BlockId AND bpp.IsActive = 1
+      ) blkPlans
+      OUTER APPLY (
+        SELECT STRING_AGG(pp.PlanName, ', ') AS PlanNames
+        FROM dbo.CrmPaymentPlanProject ppp
+        JOIN dbo.CrmPaymentPlanTemplate pp ON pp.Id = ppp.PlanId AND pp.IsActive = 1
+        WHERE ppp.ProjectId = u.ProjectId AND ppp.IsActive = 1
+      ) projPlans
+      OUTER APPLY (
+        SELECT TOP 1 bk.BookingNo, bk.Status
+        FROM dbo.CrmBooking bk
+        WHERE bk.UnitId = u.Id AND bk.IsActive = 1 AND bk.Status NOT IN ${require("../constants/crmStatuses").DEAD_BOOKING_SQL}
+          AND (bk.Status = 'Approved' OR bk.ConfirmDeadline IS NULL OR bk.ConfirmDeadline >= SYSDATETIME())
+        ORDER BY bk.Id DESC
+      ) bk
+      OUTER APPLY (
+        SELECT TOP 1 h.Id
+        FROM dbo.CrmInventoryHold h
+        WHERE h.EntityType = 'Unit' AND h.EntityId = u.Id AND h.Status = 'Active' AND h.HoldUntil >= SYSDATETIME()
+        ORDER BY h.Id DESC
+      ) h
+      OUTER APPLY (
+        SELECT TOP 1 a.ApplicationNo
+        FROM dbo.CrmApplication a
+        WHERE a.PreferredUnitId = u.Id AND a.IsActive = 1 AND a.Status NOT IN ('Cancelled', 'Rejected', 'Expired', 'Converted')
+        ORDER BY a.Id DESC
+      ) app
+      OUTER APPLY (
+        SELECT COUNT(*) AS RoomCount
+        FROM dbo.RoomMaster rm
+        WHERE rm.UnitId = u.Id AND rm.IsActive = 1
+      ) rmStats
       LEFT JOIN dbo.BlockUnitTypeSpec spec
         ON spec.BlockId = u.BlockId AND spec.UnitType = u.UnitType
       ${where}
@@ -261,19 +316,34 @@ router.get("/kinds", requirePageRight("followup-unit-master", "view"), async (re
 });
 
 router.post("/", requirePageRight("followup-unit-master", "create"), async (req, res) => {
-  const { ProjectId, BlockId, UnitName, FloorNo, LayoutTypeId, AreaSqFt, CarpetAreaSqFt, BuiltUpAreaSqFt, SuperBuiltUpAreaSqFt, OpenTerraceAreaSqFt, RatePerSqFt, IsActive, PaymentPlanIds } = req.body;
+  const { ProjectId, BlockId, FloorNo, LayoutTypeId, AreaSqFt, CarpetAreaSqFt, BuiltUpAreaSqFt, SuperBuiltUpAreaSqFt, OpenTerraceAreaSqFt, RatePerSqFt, IsActive, PaymentPlanIds } = req.body;
+  const UnitName = String(req.body?.UnitName || "").trim();
+  const parsedProjectId = parseInt(ProjectId, 10);
+  const parsedBlockId = parseInt(BlockId, 10);
   const requestedPlanIds = Array.isArray(PaymentPlanIds) ? PaymentPlanIds.map((x) => parseInt(x)).filter(Number.isFinite) : [];
   const createdBy = req.user?.userId || null;
-  const userName = req.user?.name || req.user?.email || null;
-  // SuperBuiltUpAreaSqFt is the saleable area used for pricing (Rate × SBU = Total).
-  // AreaSqFt is the legacy field kept in sync for backward compat — SBU wins, falls back to raw AreaSqFt.
-  // If neither is provided, fall back to the BlockUnitTypeSpec for this Block+UnitType.
+  if (!Number.isFinite(parsedProjectId) || parsedProjectId <= 0) {
+    return res.status(400).json({ error: "Project is required." });
+  }
+  if (!Number.isFinite(parsedBlockId) || parsedBlockId <= 0) {
+    return res.status(400).json({ error: "Block is required." });
+  }
+  if (!UnitName) {
+    return res.status(400).json({ error: "Unit Name is required." });
+  }
   if (FloorNo == null || FloorNo === "") {
     return res.status(400).json({ error: "Floor No. is required — every unit must be assigned to a floor." });
   }
 
   try {
     const pool = getPool();
+    const blkCheck = await pool.request()
+      .input("bid", sql.Int, parsedBlockId)
+      .input("pid", sql.Int, parsedProjectId)
+      .query("SELECT Id FROM dbo.BlockMaster WHERE Id = @bid AND ProjectId = @pid");
+    if (!blkCheck.recordset.length) {
+      return res.status(400).json({ error: "Selected Block does not belong to the chosen Project." });
+    }
 
     // Unit Type must be a Unit Composition layout type with its rooms
     // defined — that's what the unit's Room Master rows are built from.
@@ -387,8 +457,7 @@ router.post("/", requirePageRight("followup-unit-master", "create"), async (req,
         throw e;
       }
       await syncUnitPaymentPlanTags(pool, existing.Id, planIds);
-      await bumpCacheVersion("unit-master");
-      await bumpFlatMasterCaches();
+      await bumpUnitHierarchyCaches();
       await logAudit({ module: "UnitMaster", recordId: existing.Id, recordNo: UnitName, action: "Reactivated", changedBy: req.user?.userId ?? null });
       return res.json({ message: "Unit reactivated successfully", roomSync: summarizeRoomSync(roomSync) });
     }
@@ -428,8 +497,7 @@ router.post("/", requirePageRight("followup-unit-master", "create"), async (req,
       throw e;
     }
     await syncUnitPaymentPlanTags(pool, result.recordset[0].Id, planIds);
-    await bumpCacheVersion("unit-master");
-    await bumpFlatMasterCaches();
+    await bumpUnitHierarchyCaches();
     await logAudit({ module: "UnitMaster", recordId: result.recordset[0].Id, recordNo: UnitName, action: "Created", changedBy: req.user?.userId ?? null });
     res.json({ message: "Unit added successfully", roomSync: summarizeRoomSync(roomSync) });
   } catch (err) {
@@ -443,15 +511,35 @@ router.post("/", requirePageRight("followup-unit-master", "create"), async (req,
 // Also edited from Auto Project Setup's unit lists.
 router.put("/:id", requireAnyPageRight(["followup-unit-master", "crm-auto-project-setup"], "edit"), async (req, res) => {
   const { id } = req.params;
-  const { ProjectId, BlockId, UnitName, FloorNo, LayoutTypeId, AreaSqFt, CarpetAreaSqFt, BuiltUpAreaSqFt, SuperBuiltUpAreaSqFt, OpenTerraceAreaSqFt, RatePerSqFt, IsActive, PaymentPlanIds } = req.body;
+  const parsedId = parseInt(id, 10);
+  if (!Number.isFinite(parsedId) || parsedId <= 0) return res.status(400).json({ error: "Invalid unit id" });
+  const { ProjectId, BlockId, FloorNo, LayoutTypeId, AreaSqFt, CarpetAreaSqFt, BuiltUpAreaSqFt, SuperBuiltUpAreaSqFt, OpenTerraceAreaSqFt, RatePerSqFt, IsActive, PaymentPlanIds } = req.body;
+  const UnitName = String(req.body?.UnitName || "").trim();
+  const parsedProjectId = parseInt(ProjectId, 10);
+  const parsedBlockId = parseInt(BlockId, 10);
   const requestedPlanIds = Array.isArray(PaymentPlanIds) ? PaymentPlanIds.map((x) => parseInt(x)).filter(Number.isFinite) : [];
   const updatedBy = req.user?.userId || null;
-  const userName = req.user?.name || req.user?.email || null;
+  if (!Number.isFinite(parsedProjectId) || parsedProjectId <= 0) {
+    return res.status(400).json({ error: "Project is required." });
+  }
+  if (!Number.isFinite(parsedBlockId) || parsedBlockId <= 0) {
+    return res.status(400).json({ error: "Block is required." });
+  }
+  if (!UnitName) {
+    return res.status(400).json({ error: "Unit Name is required." });
+  }
   if (FloorNo == null || FloorNo === "") {
     return res.status(400).json({ error: "Floor No. is required — every unit must be assigned to a floor." });
   }
   try {
     const pool = getPool();
+    const blkCheck = await pool.request()
+      .input("bid", sql.Int, parsedBlockId)
+      .input("pid", sql.Int, parsedProjectId)
+      .query("SELECT Id FROM dbo.BlockMaster WHERE Id = @bid AND ProjectId = @pid");
+    if (!blkCheck.recordset.length) {
+      return res.status(400).json({ error: "Selected Block does not belong to the chosen Project." });
+    }
 
     const currentRes = await pool.request().input("Id", sql.Int, parseInt(id))
       .query("SELECT UnitType, LayoutTypeId FROM dbo.UnitMaster WHERE Id = @Id");
@@ -623,13 +711,269 @@ router.put("/:id", requireAnyPageRight(["followup-unit-master", "crm-auto-projec
     if (Array.isArray(PaymentPlanIds)) {
       await syncUnitPaymentPlanTags(pool, parseInt(id), planIds);
     }
-    await bumpCacheVersion("unit-master");
-    await bumpFlatMasterCaches();
+    await bumpUnitHierarchyCaches();
     await logAudit({ module: "UnitMaster", recordId: parseInt(id), recordNo: UnitName, action: "Updated", changedBy: req.user?.userId ?? null });
     res.json({ message: "Unit updated successfully", roomSync: summarizeRoomSync(roomSync) });
   } catch (err) {
     if (err instanceof LayoutValidationError) return res.status(400).json({ error: err.message });
     console.error("[unit-master] PUT error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /bulk-status — atomic activate / deactivate respecting live bookings, holds & applications
+router.patch("/bulk-status", requirePageRight("followup-unit-master", "edit"), async (req, res) => {
+  const { Ids, IsActive } = req.body ?? {};
+  if (typeof IsActive !== "boolean") return res.status(400).json({ error: "IsActive (boolean) is required" });
+  const ids = Array.isArray(Ids)
+    ? [...new Set(Ids.map((x) => parseInt(x, 10)).filter((n) => Number.isFinite(n) && n > 0))]
+    : [];
+  if (ids.length === 0) return res.status(400).json({ error: "Ids (non-empty number array) is required" });
+  if (ids.length > 500) return res.status(400).json({ error: "Maximum 500 units per batch" });
+
+  const updatedBy = req.user?.userId || null;
+  try {
+    const pool = getPool();
+    const scopeClause = req.projectScope ? projectPredicate(req.projectScope, "ProjectId") : "";
+    const authReq = pool.request();
+    const authPlaceholders = ids.map((v, i) => {
+      const k = `aid${i}`;
+      authReq.input(k, sql.Int, v);
+      return `@${k}`;
+    });
+    const authRes = await authReq.query(`
+      SELECT Id FROM dbo.UnitMaster
+      WHERE Id IN (${authPlaceholders.join(",")})${scopeClause}
+    `);
+    const authorizedIds = (authRes.recordset || []).map((r) => Number(r.Id)).filter(Number.isFinite);
+    if (!authorizedIds.length) return res.status(404).json({ error: "No authorized units matched" });
+
+    if (!IsActive) {
+      for (const uid of authorizedIds) {
+        const lockReason = await getUnitLockReason(pool, uid);
+        if (lockReason) {
+          return res.status(409).json({
+            error: `Cannot deactivate locked unit (#${uid}) because it ${lockReason}. Release the booking, hold, or application first.`,
+          });
+        }
+      }
+    }
+    const request = pool.request()
+      .input("IsActive", sql.Bit, IsActive ? 1 : 0)
+      .input("UpdatedBy", sql.Int, updatedBy)
+      .input("UpdatedAt", sql.DateTime2(3), new Date());
+    const placeholders = authorizedIds.map((v, i) => {
+      const k = `id${i}`;
+      request.input(k, sql.Int, v);
+      return `@${k}`;
+    });
+    const upd = await request.query(`
+      UPDATE dbo.UnitMaster
+      SET IsActive = @IsActive, UpdatedBy = @UpdatedBy, UpdatedAt = @UpdatedAt
+      WHERE Id IN (${placeholders.join(",")})${scopeClause}
+    `);
+    const updatedCount = upd.rowsAffected?.[0] ?? 0;
+    if (!updatedCount) return res.status(404).json({ error: "No authorized units matched" });
+    await bumpUnitHierarchyCaches();
+    res.json({
+      message: `${updatedCount} unit${updatedCount === 1 ? "" : "s"} ${IsActive ? "activated" : "deactivated"}`,
+      updatedCount,
+      IsActive,
+    });
+  } catch (err) {
+    console.error("[unit-master] PATCH bulk-status error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH /:id/status — atomic status toggle with lock check when deactivating
+router.patch("/:id/status", requirePageRight("followup-unit-master", "edit"), async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
+  const { IsActive } = req.body ?? {};
+  if (typeof IsActive !== "boolean") return res.status(400).json({ error: "IsActive (boolean) is required" });
+  const updatedBy = req.user?.userId || null;
+  try {
+    const pool = getPool();
+    if (!IsActive) {
+      const lockReason = await getUnitLockReason(pool, id);
+      if (lockReason) {
+        return res.status(409).json({
+          error: `Unit ${lockReason} and cannot be deactivated. Release the booking, hold, or application first.`,
+        });
+      }
+    }
+    const upd = await pool
+      .request()
+      .input("Id", sql.Int, id)
+      .input("IsActive", sql.Bit, IsActive ? 1 : 0)
+      .input("UpdatedBy", sql.Int, updatedBy)
+      .input("UpdatedAt", sql.DateTime2(3), new Date())
+      .query(`
+        UPDATE dbo.UnitMaster
+        SET IsActive = @IsActive, UpdatedBy = @UpdatedBy, UpdatedAt = @UpdatedAt
+        WHERE Id = @Id
+      `);
+    if (!upd.rowsAffected[0]) return res.status(404).json({ error: "Unit not found" });
+    await bumpUnitHierarchyCaches();
+    res.json({ message: IsActive ? "Unit activated" : "Unit deactivated", IsActive });
+  } catch (err) {
+    console.error("[unit-master] PATCH status error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/unit-master/:id/inspector — live 360° unit telemetry, rooms, DPR work & cascade diagnostics
+router.get("/:id/inspector", requirePageRight("followup-unit-master", "view"), async (req, res) => {
+  const unitId = parseInt(req.params.id, 10);
+  if (!Number.isFinite(unitId) || unitId <= 0) return res.status(400).json({ error: "Invalid unit id" });
+  try {
+    const pool = getPool();
+    const uRes = await pool.request().input("uid", sql.Int, unitId).query(`
+      SELECT
+        u.Id, u.ProjectId, u.BlockId, u.UnitName, u.FloorNo, u.UnitType, u.UnitKind,
+        u.LayoutTypeId, u.IsActive,
+        u.CarpetAreaSqFt, u.BuiltUpAreaSqFt, u.SuperBuiltUpAreaSqFt, u.OpenTerraceAreaSqFt, u.RatePerSqFt, u.AreaSqFt,
+        e.name AS ProjectName, b.BlockName,
+        k.Name AS UnitKindName, ISNULL(k.IsCommercial, 0) AS IsCommercial,
+        spec.CarpetAreaSqFt AS SpecCarpetAreaSqFt,
+        spec.BuiltUpAreaSqFt AS SpecBuiltUpAreaSqFt,
+        spec.SuperBuiltUpAreaSqFt AS SpecSuperBuiltUpAreaSqFt,
+        spec.OpenTerraceAreaSqFt AS SpecOpenTerraceAreaSqFt,
+        spec.BaseRatePerSqFt AS SpecBaseRatePerSqFt
+      FROM dbo.UnitMaster u
+      LEFT JOIN dbo.enterprise e ON e.id = u.ProjectId AND e.business_type = 'P'
+      LEFT JOIN dbo.BlockMaster b ON b.Id = u.BlockId
+      LEFT JOIN dbo.CrmConstructedAssetKind k ON k.Code = u.UnitKind
+      LEFT JOIN dbo.BlockUnitTypeSpec spec ON spec.BlockId = u.BlockId AND spec.UnitType = u.UnitType
+      WHERE u.Id = @uid
+    `);
+    const u = uRes.recordset[0];
+    if (!u) return res.status(404).json({ error: "Unit not found" });
+
+    const [
+      unitTagsRes,
+      blockTagsRes,
+      projTagsRes,
+      effectivePlans,
+      roomsRes,
+      dprRes,
+      bookingRes,
+      holdRes,
+      appRes,
+      lockReason,
+      hardBlockers,
+    ] = await Promise.all([
+      pool.request().input("uid", sql.Int, unitId).query(
+        "SELECT pp.Id, pp.PlanName FROM dbo.CrmUnitPaymentPlan t JOIN dbo.CrmPaymentPlanTemplate pp ON pp.Id = t.PlanId AND pp.IsActive = 1 WHERE t.UnitId = @uid AND t.IsActive = 1",
+      ),
+      pool.request().input("bid", sql.Int, u.BlockId).query(
+        "SELECT pp.Id FROM dbo.CrmBlockPaymentPlan t JOIN dbo.CrmPaymentPlanTemplate pp ON pp.Id = t.PlanId AND pp.IsActive = 1 WHERE t.BlockId = @bid AND t.IsActive = 1",
+      ),
+      pool.request().input("pid", sql.Int, u.ProjectId).query(
+        "SELECT pp.Id FROM dbo.CrmPaymentPlanProject t JOIN dbo.CrmPaymentPlanTemplate pp ON pp.Id = t.PlanId AND pp.IsActive = 1 WHERE t.ProjectId = @pid AND t.IsActive = 1",
+      ),
+      getApplicablePaymentPlans(pool, { unitId, blockId: u.BlockId, projectId: u.ProjectId }),
+      pool.request().input("uid", sql.Int, unitId).query(`
+        SELECT
+          r.Id, r.RoomName, r.Floor, r.IsActive,
+          CASE WHEN r.BlueprintFileData IS NOT NULL
+            OR EXISTS (SELECT 1 FROM dbo.DailyLabourEntry d WHERE d.RoomId = r.Id)
+            OR EXISTS (SELECT 1 FROM dbo.DependencyMaster dm WHERE dm.RoomId = r.Id)
+          THEN 1 ELSE 0 END AS HasWork
+        FROM dbo.RoomMaster r
+        WHERE r.UnitId = @uid
+        ORDER BY r.IsActive DESC, r.RoomName
+      `),
+      pool.request().input("uid", sql.Int, unitId).query(
+        "SELECT COUNT(*) AS TotalChains FROM dbo.DependencyMaster WHERE FlatId = @uid",
+      ),
+      pool.request().input("uid", sql.Int, unitId).query(`
+        SELECT TOP 1 Id, BookingNo, Status
+        FROM dbo.CrmBooking
+        WHERE UnitId = @uid AND IsActive = 1 AND Status NOT IN ${require("../constants/crmStatuses").DEAD_BOOKING_SQL}
+          AND (Status = 'Approved' OR ConfirmDeadline IS NULL OR ConfirmDeadline >= SYSDATETIME())
+        ORDER BY Id DESC
+      `),
+      pool.request().input("uid", sql.Int, unitId).query(`
+        SELECT TOP 1 Id, HoldUntil
+        FROM dbo.CrmInventoryHold
+        WHERE EntityType = 'Unit' AND EntityId = @uid AND Status = 'Active' AND HoldUntil >= SYSDATETIME()
+        ORDER BY Id DESC
+      `),
+      pool.request().input("uid", sql.Int, unitId).query(`
+        SELECT TOP 1 Id, ApplicationNo, Status
+        FROM dbo.CrmApplication
+        WHERE PreferredUnitId = @uid AND IsActive = 1 AND Status NOT IN ('Cancelled', 'Rejected', 'Expired', 'Converted')
+        ORDER BY Id DESC
+      `),
+      getUnitLockReason(pool, unitId),
+      getUnitHardDeleteBlockers(pool, unitId, { skipTables: ["RoomMaster"] }),
+    ]);
+
+    const planSource = unitTagsRes.recordset.length > 0
+      ? "unit"
+      : blockTagsRes.recordset.length > 0
+        ? "block"
+        : projTagsRes.recordset.length > 0
+          ? "project"
+          : "global";
+
+    const sbu = u.SuperBuiltUpAreaSqFt ?? u.SpecSuperBuiltUpAreaSqFt ?? u.AreaSqFt ?? null;
+    const rate = u.RatePerSqFt ?? u.SpecBaseRatePerSqFt ?? null;
+    const rooms = (roomsRes.recordset || []).map((r) => ({
+      id: r.Id,
+      roomName: r.RoomName,
+      floor: r.Floor ?? null,
+      isActive: !!r.IsActive,
+      hasWork: !!r.HasWork,
+    }));
+
+    res.json({
+      unit: {
+        id: u.Id,
+        projectId: u.ProjectId,
+        projectName: u.ProjectName,
+        blockId: u.BlockId,
+        blockName: u.BlockName,
+        unitName: u.UnitName,
+        floorNo: u.FloorNo,
+        unitType: u.UnitType,
+        unitKind: u.UnitKind,
+        unitKindName: u.UnitKindName ?? u.UnitKind,
+        isCommercial: !!u.IsCommercial,
+        isActive: !!u.IsActive,
+      },
+      areasAndPricing: {
+        carpet: { own: u.CarpetAreaSqFt, spec: u.SpecCarpetAreaSqFt },
+        builtUp: { own: u.BuiltUpAreaSqFt, spec: u.SpecBuiltUpAreaSqFt },
+        sbu: { own: u.SuperBuiltUpAreaSqFt, spec: u.SpecSuperBuiltUpAreaSqFt },
+        openTerrace: { own: u.OpenTerraceAreaSqFt, spec: u.SpecOpenTerraceAreaSqFt },
+        ratePerSqFt: { own: u.RatePerSqFt, spec: u.SpecBaseRatePerSqFt },
+        indicativeBaseValue: sbu != null && rate != null && Number(sbu) > 0 && Number(rate) > 0
+          ? Math.round(Number(sbu) * Number(rate))
+          : null,
+      },
+      effectivePlans: {
+        source: planSource,
+        plans: effectivePlans,
+      },
+      rooms: {
+        totalActive: rooms.filter((r) => r.isActive).length,
+        withWork: rooms.filter((r) => r.hasWork).length,
+        items: rooms,
+      },
+      dprChainCount: Number(dprRes.recordset[0]?.TotalChains || 0),
+      locks: {
+        lockReason,
+        hardBlockers,
+        booking: bookingRes.recordset[0] ?? null,
+        hold: holdRes.recordset[0] ?? null,
+        application: appRes.recordset[0] ?? null,
+      },
+    });
+  } catch (err) {
+    console.error("[unit-master] GET inspector error:", err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -707,8 +1051,7 @@ router.delete("/:id", requireAnyPageRight(["followup-unit-master", "crm-auto-pro
       try { await tx.rollback(); } catch (_) { /* already rolled back */ }
       throw e;
     }
-    await bumpCacheVersion("unit-master");
-    await bumpFlatMasterCaches();
+    await bumpUnitHierarchyCaches();
     await logAudit({ module: "UnitMaster", recordId: id, recordNo: UnitName, action: "Deleted", changedBy: req.user?.userId ?? null });
     res.json({ message: `Unit "${UnitName}" deleted` });
   } catch (err) {
