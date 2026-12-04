@@ -6,6 +6,7 @@ const { getPool, sql } = require("../db");
 const { assertGodownAllowed } = require("../services/projectScope");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
+const { loadUomConverter, roundQty } = require("../services/uomConversion");
 
 // Bust cache on restart so UOM join fixes take effect immediately
 bumpCacheVersion("inventory-master").catch(() => {});
@@ -46,6 +47,59 @@ async function getSchema(pool) {
     hasGodownCol,
   };
   return _schemaCache;
+}
+
+// The query gives one row per unit an item's stock was kept in (8 mm TMT in KG and in MT). One item is one row, in
+// its base unit (Item Master's M_UOM; without one, the unit of its first row): every other unit is converted through
+// the masters (services/uomConversion.js) and added in, so the figures and the totals are in one unit. A unit nothing
+// relates to the base stays a row of its own, marked Unconverted, rather than being added in as if it were the same.
+function mergeIntoBaseUom(sqlRows, conv) {
+  const out = [];
+  const byItem = new Map();
+  for (const r of sqlRows) {
+    if (!byItem.has(r.ItemID)) byItem.set(r.ItemID, []);
+    byItem.get(r.ItemID).push(r);
+  }
+  for (const [itemId, list] of byItem) {
+    const baseCode = conv.codeOf(list[0].BaseUOMCode) || list.find((r) => r.UOMCode)?.UOMCode || null;
+    const baseUom = baseCode ? conv.resolve(baseCode) : null;
+    let merged = null;
+    const apart = [];
+    for (const r of list) {
+      const f = !r.UOMCode || !baseCode ? 1 : conv.factor(itemId, r.UOMCode, baseCode, baseCode);
+      const q = { OpeningStock: Number(r.OpeningStock || 0), StockIn: Number(r.StockIn || 0), StockOut: Number(r.StockOut || 0) };
+      if (f == null) {
+        apart.push({ ...r, ...q, Unconverted: true, UnconvertedReason: conv.whyNot(r.UOMCode, baseCode) });
+        continue;
+      }
+      if (!merged) {
+        merged = {
+          ...r,
+          UOMID: baseUom?.Id ?? r.UOMID, UOMName: baseUom?.UOMName ?? r.UOMName,
+          UOMCode: baseUom?.UOMCode ?? r.UOMCode, UOMSymbol: baseUom?.Symbol ?? r.UOMSymbol,
+          OpeningStock: 0, StockIn: 0, StockOut: 0, ConvertedFrom: [],
+        };
+      }
+      merged.OpeningStock += q.OpeningStock * f;
+      merged.StockIn += q.StockIn * f;
+      merged.StockOut += q.StockOut * f;
+      if (f !== 1 && (q.OpeningStock || q.StockIn || q.StockOut)) {
+        merged.ConvertedFrom.push({ UOMCode: r.UOMCode, Closing: roundQty(q.OpeningStock + q.StockIn - q.StockOut), Factor: f });
+      }
+    }
+    if (merged) {
+      delete merged.BaseUOMCode;
+      merged.OpeningStock = roundQty(merged.OpeningStock);
+      merged.StockIn = roundQty(merged.StockIn);
+      merged.StockOut = roundQty(merged.StockOut);
+      out.push(merged);
+    }
+    for (const r of apart) {
+      delete r.BaseUOMCode;
+      out.push(r);
+    }
+  }
+  return out;
 }
 
 /**
@@ -234,6 +288,7 @@ router.get("/", cache("inventory-master", 60), async (req, res) => {
         img.M_Name                               AS ItemName,
         ISNULL(grp.M_Name, img.M_Group)          AS ItemGroupName,
         ${uomSelect},
+        ${hasUomOnItem ? "MAX(img.M_UOM)" : "NULL"} AS BaseUOMCode,
         ${openingExpr}                           AS OpeningStock,
         ${stockInExpr}                           AS StockIn,
         ${stockOutExpr}                          AS StockOut,
@@ -253,16 +308,10 @@ router.get("/", cache("inventory-master", 60), async (req, res) => {
       ORDER BY ItemGroupName, ItemName
     `);
 
-    const rows = result.recordset.map((r) => ({
+    const rows = mergeIntoBaseUom(result.recordset, await loadUomConverter(pool)).map((r) => ({
       ...r,
-      OpeningStock: Number(r.OpeningStock || 0),
-      StockIn: Number(r.StockIn || 0),
-      StockOut: Number(r.StockOut || 0),
       CustomerRate: r.CustomerRate != null ? Number(r.CustomerRate) : null,
-      ClosingStock:
-        Number(r.OpeningStock || 0) +
-        Number(r.StockIn || 0) -
-        Number(r.StockOut || 0),
+      ClosingStock: roundQty(r.OpeningStock + r.StockIn - r.StockOut),
       GodownName: godownName,
     }));
 
@@ -295,7 +344,7 @@ router.get("/", cache("inventory-master", 60), async (req, res) => {
 router.get("/item-ledger", async (req, res) => {
   try {
     const pool = getPool();
-    const { hasCreatedDate, hasEntryDate, hasGodownCol } = await getSchema(pool);
+    const { hasCreatedDate, hasEntryDate, hasGodownCol, hasUomOnItem } = await getSchema(pool);
 
     const ledgerDateExpr =
       hasCreatedDate && hasEntryDate
@@ -358,11 +407,15 @@ router.get("/item-ledger", async (req, res) => {
         AND ${periodFilter}
       ORDER BY MovementDate DESC, sl.StockID DESC;
 
-      SELECT ISNULL(SUM(CASE WHEN sl.Type = 'IN' THEN sl.Qty ELSE -sl.Qty END), 0) AS Opening, COUNT(*) AS N
+      SELECT sl.UOM, ISNULL(SUM(CASE WHEN sl.Type = 'IN' THEN sl.Qty ELSE -sl.Qty END), 0) AS Opening, COUNT(*) AS N
       FROM dbo.StockLedger sl
       WHERE CONVERT(NVARCHAR(50), sl.ItemID) = @itemId
         ${godownFilter}
-        AND ${beforeFilter};
+        AND ${beforeFilter}
+      GROUP BY sl.UOM;
+
+      SELECT TOP 1 ${hasUomOnItem ? "M_UOM" : "NULL"} AS BaseUOM
+      FROM dbo.Item_Master_Group WHERE CONVERT(NVARCHAR(50), M_Id) = @itemId;
 
       SELECT TOP 300 ${cols}
       FROM dbo.StockLedger sl
@@ -372,9 +425,32 @@ router.get("/item-ledger", async (req, res) => {
       ORDER BY MovementDate DESC, sl.StockID DESC;
     `);
 
-    const toRow = (r) => ({ ...r, Qty: Number(r.Qty || 0) });
+    // In the item's base unit, as on the Stock list: a movement entered in another unit is converted and keeps what
+    // was entered (EnteredQty / EnteredUOM); one nothing relates to the base keeps its own unit, marked Unconverted.
+    const conv = await loadUomConverter(pool);
+    const firstUnit = [...result.recordsets[0], ...result.recordsets[2]].map((r) => conv.codeOf(r.UOM)).find(Boolean) || null;
+    const baseCode = conv.codeOf(result.recordsets[3]?.[0]?.BaseUOM) || firstUnit;
+    const toBase = (qty, uom) => {
+      const code = conv.codeOf(uom);
+      if (!code || !baseCode || code === baseCode) return { qty, f: 1 };
+      const f = conv.factor(itemId, code, baseCode, baseCode);
+      return f == null ? { qty, f: null } : { qty: roundQty(qty * f), f };
+    };
+    const toRow = (r) => {
+      const qty = Number(r.Qty || 0);
+      const { qty: baseQty, f } = toBase(qty, r.UOM);
+      if (f === 1) return { ...r, Qty: qty, UOM: baseCode && conv.codeOf(r.UOM) ? baseCode : r.UOM };
+      if (f == null) return { ...r, Qty: qty, Unconverted: true };
+      return { ...r, Qty: baseQty, UOM: baseCode, EnteredQty: qty, EnteredUOM: conv.codeOf(r.UOM) };
+    };
     const rows = result.recordsets[0].map(toRow);
-    const before = result.recordsets[1][0] || { Opening: 0, N: 0 };
+    const before = { Opening: 0, N: 0 };
+    for (const g of result.recordsets[1]) {
+      before.N += Number(g.N || 0);
+      const { qty, f } = toBase(Number(g.Opening || 0), g.UOM);
+      if (f != null) before.Opening += qty;
+    }
+    before.Opening = roundQty(before.Opening);
     const earlier = result.recordsets[2].map(toRow);
 
     res.json({
@@ -384,6 +460,7 @@ router.get("/item-ledger", async (req, res) => {
       data: rows,
       total: rows.length,
       opening: Number(before.Opening || 0),
+      baseUom: baseCode,
       earlierCount: Number(before.N || 0),
       earlier,
     });
@@ -409,3 +486,4 @@ router.post("/cache-bust", async (req, res) => {
 });
 
 module.exports = router;
+module.exports.mergeIntoBaseUom = mergeIntoBaseUom; // for tests

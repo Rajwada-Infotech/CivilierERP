@@ -84,7 +84,12 @@ router.put("/:id", requirePageRight("unit-of-measurement", "edit"), async (req, 
       .input("Symbol", sql.NVarChar(20), Symbol || null)
       .input("Remarks", sql.NVarChar(250), Remarks || null)
       .input("IsActive", sql.Bit, IsActive !== false ? 1 : 0)
+      // Family and base factor change only when the request carries them: an edit that leaves them out (the UOM
+      // Master page sent neither) used to blank the family and reset the factor to 1, after which KG and MT no longer
+      // converted anywhere.
+      .input("SetCategory", sql.Bit, UOMCategory !== undefined ? 1 : 0)
       .input("UOMCategory", sql.NVarChar(30), UOMCategory || null)
+      .input("SetFactor", sql.Bit, BaseFactor !== undefined && BaseFactor !== null && BaseFactor !== "" ? 1 : 0)
       .input("BaseFactor", sql.Decimal(18, 6), BaseFactor != null && BaseFactor !== "" ? Number(BaseFactor) : 1)
       .input("UpdatedBy", sql.Int, updatedBy)
       .input("UpdatedAt", sql.DateTime2(3), new Date()).query(`
@@ -94,8 +99,8 @@ router.put("/:id", requirePageRight("unit-of-measurement", "edit"), async (req, 
           Symbol      = @Symbol,
           Remarks     = @Remarks,
           IsActive    = @IsActive,
-          UOMCategory = @UOMCategory,
-          BaseFactor  = @BaseFactor,
+          UOMCategory = CASE WHEN @SetCategory = 1 THEN @UOMCategory ELSE UOMCategory END,
+          BaseFactor  = CASE WHEN @SetFactor = 1 THEN @BaseFactor ELSE BaseFactor END,
           UpdatedBy   = @UpdatedBy,
           UpdatedAt   = @UpdatedAt
         WHERE Id = @Id

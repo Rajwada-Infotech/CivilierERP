@@ -23,6 +23,7 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const authenticateToken = require("../middleware/auth");
+const { ledgerQtyInBaseSql, loadUomConverter, itemBaseUoms, roundQty } = require("../services/uomConversion");
 const { projectPredicate, projectAllowed, assertProjectAllowed } = require("../services/projectScope");
 const rateLimit = require("../middleware/rateLimiter");
 const routeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 1000, message: { error: "Too many requests, please try again later." } });
@@ -182,28 +183,30 @@ router.get("/item-options", authenticateToken, async (req, res) => {
              ${hasActive ? "ISNULL(img.M_IsActive, 1) AS M_IsActive," : "CAST(1 AS BIT) AS M_IsActive,"}
              ${hasCC ? "img.M_CostCenterId," : "NULL AS M_CostCenterId,"}
              ${hasCC ? "cc.Name AS CostCenterName," : "NULL AS CostCenterName,"}
-             ISNULL(SUM(CASE WHEN sl.Type='IN'  THEN sl.Qty ELSE 0 END), 0)
-           - ISNULL(SUM(CASE WHEN sl.Type='OUT' THEN sl.Qty ELSE 0 END), 0)
+             -- In the item's own unit (M_UOM): stock kept in another unit is converted, not added as it stands.
+             ISNULL(SUM(CASE WHEN sl.Type='IN'  THEN sl.Qty * cv.Factor ELSE 0 END), 0)
+           - ISNULL(SUM(CASE WHEN sl.Type='OUT' THEN sl.Qty * cv.Factor ELSE 0 END), 0)
              AS AvailableStock,
              -- Resolve DefaultUOM to a valid UOMCode.
              -- StockLedger.UOM can be a display name (e.g. "Bag") not a code.
-             -- Try: 1) exact UOMCode match, 2) UOMName match, 3) item master M_UOM
+             -- The item master's M_UOM first, since the balance is in it; else the ledger's unit by code, then name.
              COALESCE(
-               (SELECT TOP 1 u.UOMCode FROM dbo.UOMMaster u
-                WHERE u.UOMCode = MAX(sl.UOM) AND MAX(sl.UOM) IS NOT NULL AND MAX(sl.UOM) <> ''),
-               (SELECT TOP 1 u.UOMCode FROM dbo.UOMMaster u
-                WHERE u.UOMName = MAX(sl.UOM) AND MAX(sl.UOM) IS NOT NULL AND MAX(sl.UOM) <> ''),
                ${
                  hasUOM
                    ? `(SELECT TOP 1 u.UOMCode FROM dbo.UOMMaster u
-                WHERE u.UOMCode = img.M_UOM OR u.UOMName = img.M_UOM)`
-                   : "NULL"
+                WHERE u.UOMCode = img.M_UOM OR u.UOMName = img.M_UOM),`
+                   : ""
                }
+               (SELECT TOP 1 u.UOMCode FROM dbo.UOMMaster u
+                WHERE u.UOMCode = MAX(sl.UOM) AND MAX(sl.UOM) IS NOT NULL AND MAX(sl.UOM) <> ''),
+               (SELECT TOP 1 u.UOMCode FROM dbo.UOMMaster u
+                WHERE u.UOMName = MAX(sl.UOM) AND MAX(sl.UOM) IS NOT NULL AND MAX(sl.UOM) <> '')
              ) AS DefaultUOM
       FROM   dbo.Item_Master_Group img
       LEFT JOIN dbo.StockLedger sl
         ON  CONVERT(NVARCHAR(50), sl.ItemID) = CONVERT(NVARCHAR(50), img.M_Id)
         ${godownFilter}
+      ${ledgerQtyInBaseSql("sl", "cv")}
       ${hasCC ? "LEFT JOIN dbo.CostCenter cc ON cc.CostCenterId = img.M_CostCenterId" : ""}
       WHERE  (img.Parent_Id IS NOT NULL OR img.M_IdentityCode = 1)
       GROUP  BY img.M_Id, img.M_Name, img.M_Group${hasActive ? ", img.M_IsActive" : ""}${hasUOM ? ", img.M_UOM" : ""}${hasCC ? ", img.M_CostCenterId, cc.Name" : ""}
@@ -228,14 +231,16 @@ router.get("/stock/:itemId", authenticateToken, async (req, res) => {
       .request()
       .input("ItemID", sql.NVarChar(100), req.params.itemId);
     if (godownId) stockReq.input("GodownID", sql.Int, godownId);
-    const godownFilter = godownId ? "AND GodownID = @GodownID" : "";
+    const godownFilter = godownId ? "AND sl.GodownID = @GodownID" : "";
+    // In the item's own unit: stock kept in another unit is converted.
     const result = await stockReq.query(`
         SELECT
-          ISNULL(SUM(CASE WHEN Type='IN'  THEN Qty ELSE 0 END), 0) AS stockIn,
-          ISNULL(SUM(CASE WHEN Type='OUT' THEN Qty ELSE 0 END), 0) AS stockOut,
-          ISNULL(SUM(CASE WHEN Type='IN'  THEN Qty ELSE -Qty END), 0) AS balance
-        FROM dbo.StockLedger
-        WHERE CONVERT(NVARCHAR(100), ItemID) = @ItemID
+          ISNULL(SUM(CASE WHEN sl.Type='IN'  THEN sl.Qty * cv.Factor ELSE 0 END), 0) AS stockIn,
+          ISNULL(SUM(CASE WHEN sl.Type='OUT' THEN sl.Qty * cv.Factor ELSE 0 END), 0) AS stockOut,
+          ISNULL(SUM(CASE WHEN sl.Type='IN'  THEN sl.Qty * cv.Factor ELSE -sl.Qty * cv.Factor END), 0) AS balance
+        FROM dbo.StockLedger sl
+        ${ledgerQtyInBaseSql("sl", "cv")}
+        WHERE CONVERT(NVARCHAR(100), sl.ItemID) = @ItemID
         ${godownFilter}
       `);
     res.json(result.recordset[0] || { stockIn: 0, stockOut: 0, balance: 0 });
@@ -548,8 +553,8 @@ router.get("/:id", authenticateToken, async (req, res) => {
         mii.CostCenterId, cc.Name AS CostCenterName,
         img.M_Name AS ItemName, img.M_Group AS ItemGroup,
         uom.UOMName, uom.Symbol AS UOMSymbol,
-        ISNULL(SUM(CASE WHEN sl.Type='IN'  THEN sl.Qty ELSE 0 END),0)
-      - ISNULL(SUM(CASE WHEN sl.Type='OUT' THEN sl.Qty ELSE 0 END),0)
+        ISNULL(SUM(CASE WHEN sl.Type='IN'  THEN sl.Qty * cv.Factor ELSE 0 END),0)
+      - ISNULL(SUM(CASE WHEN sl.Type='OUT' THEN sl.Qty * cv.Factor ELSE 0 END),0)
         AS CurrentBalance
       FROM dbo.MaterialIssueItems mii
       LEFT JOIN dbo.Item_Master_Group img
@@ -559,12 +564,21 @@ router.get("/:id", authenticateToken, async (req, res) => {
       LEFT JOIN dbo.StockLedger sl
         ON CONVERT(NVARCHAR(100), sl.ItemID) = mii.ItemId
         ${godownJoin}
+      ${ledgerQtyInBaseSql("sl", "cv")}
       WHERE mii.IssueId = @id
       GROUP BY mii.IssueItemId, mii.ItemId, mii.UOMCode, mii.Quantity, mii.Remarks,
                mii.CostCenterId, cc.Name, img.M_Name, img.M_Group, uom.UOMName, uom.Symbol
     `);
 
-    res.json({ ...headerResult.recordset[0], items: itemsResult.recordset });
+    // CurrentBalance came out in each item's base unit; show it in the line's own unit.
+    const conv = await loadUomConverter(pool);
+    const bases = await itemBaseUoms(pool, itemsResult.recordset.map((r) => r.ItemId));
+    const items = itemsResult.recordset.map((r) => {
+      const base = bases.get(String(r.ItemId).toUpperCase());
+      const f = base && r.UOMCode ? conv.factor(r.ItemId, base, r.UOMCode, base) : 1;
+      return f == null || f === 1 ? r : { ...r, CurrentBalance: roundQty(Number(r.CurrentBalance || 0) * f) };
+    });
+    res.json({ ...headerResult.recordset[0], items });
   } catch (error) {
     res.status(500).json({ error: "Failed to fetch issue" });
   }
@@ -678,12 +692,18 @@ router.post("/", authenticateToken, requirePageRight("material-issues", "create"
       // below. (Note: this closes the gross case — issuing more than exists —
       // but two truly-simultaneous issues could still race; a per-item lock
       // would be needed to close that, matching the sale-order limitation.)
+      // Lines in different units of one item (a bag here, CFT there) are put in the item's base unit before they are
+      // added up and compared with the stock, which is in that unit too.
+      const conv = await loadUomConverter(pool);
+      const bases = await itemBaseUoms(pool, items.map((it) => it.ItemId));
       const requestedByItem = new Map();
       for (const it of items) {
         const key = String(it.ItemId);
+        const base = bases.get(key.toUpperCase());
+        const f = base && it.UOMCode ? conv.factor(key, it.UOMCode, base, base) : 1;
         requestedByItem.set(
           key,
-          (requestedByItem.get(key) || 0) + Number(it.Quantity),
+          roundQty((requestedByItem.get(key) || 0) + Number(it.Quantity) * (f ?? 1)),
         );
       }
       for (const [checkItemId, requestedQty] of requestedByItem) {
@@ -691,11 +711,12 @@ router.post("/", authenticateToken, requirePageRight("material-issues", "create"
           .request()
           .input("itemId", sql.NVarChar(100), checkItemId)
           .input("godownId", sql.Int, resolvedGodownId).query(`
-            SELECT ISNULL(SUM(CASE WHEN Type='IN' THEN Qty ELSE -Qty END), 0) AS Available
-            FROM dbo.StockLedger
-            WHERE CONVERT(NVARCHAR(100), ItemID) = @itemId AND GodownID = @godownId
+            SELECT ISNULL(SUM(CASE WHEN sl.Type='IN' THEN sl.Qty * cv.Factor ELSE -sl.Qty * cv.Factor END), 0) AS Available
+            FROM dbo.StockLedger sl
+            ${ledgerQtyInBaseSql("sl", "cv")}
+            WHERE CONVERT(NVARCHAR(100), sl.ItemID) = @itemId AND sl.GodownID = @godownId
           `);
-        const available = Number(availRes.recordset[0].Available || 0);
+        const available = roundQty(Number(availRes.recordset[0].Available || 0));
         if (available < requestedQty) {
           const err = new Error(
             `Insufficient stock for item ${checkItemId} in this godown: available ${available}, requested ${requestedQty}.`,

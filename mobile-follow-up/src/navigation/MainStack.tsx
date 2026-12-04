@@ -16,6 +16,8 @@ import TagMasterScreen from "@/screens/setup/TagMasterScreen";
 import CancelTemplateScreen from "@/screens/setup/CancelTemplateScreen";
 import TaskDetailScreen from "@/screens/followup/TaskDetailScreen";
 import TaskFormScreen from "@/screens/followup/TaskFormScreen";
+import MyUpdatesScreen from "@/screens/followup/MyUpdatesScreen";
+import PostUpdateScreen from "@/screens/followup/PostUpdateScreen";
 import { TopHeader } from "./TopHeader";
 
 export type MainStackParamList = {
@@ -31,6 +33,9 @@ export type MainStackParamList = {
   TaskTransfer: undefined;
   TaskDetail: { id: number };
   TaskForm: undefined;
+  // Recurring-task updates (everyone's own)
+  MyUpdates: undefined;
+  PostUpdate: { entryId: number };
   // Reports
   TaskPerformance: undefined;
   TagPerformance: undefined;
@@ -63,6 +68,8 @@ export default function MainStack() {
 
       <Stack.Screen name="TaskDetail" component={TaskDetailScreen} options={{ title: "Task" }} />
       <Stack.Screen name="TaskForm" component={TaskFormScreen} options={{ title: "New Task" }} />
+      <Stack.Screen name="MyUpdates" component={MyUpdatesScreen} options={{ title: "My Updates" }} />
+      <Stack.Screen name="PostUpdate" component={PostUpdateScreen} options={{ title: "Post Update" }} />
 
       <Stack.Screen name="TaskPerformance" component={TaskPerformanceScreen} options={{ title: "Task Performance" }} />
       <Stack.Screen name="TagPerformance" component={TagPerformanceScreen} options={{ title: "Tag Performance" }} />
