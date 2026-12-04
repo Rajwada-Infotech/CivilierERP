@@ -533,7 +533,6 @@ const CrmBrokerage         = lazy(() => import("./pages/CRM/CrmBrokerage"));
 const CrmPaymentPlans      = lazy(() => import("./pages/CRM/CrmPaymentPlans"));
 const CrmProjectAutoSetup  = lazy(() => import("./pages/CRM/CrmProjectAutoSetup"));
 const CrmPlotMaster        = lazy(() => import("./pages/CRM/CrmPlotMaster"));
-const CrmBrokerageRateTiers = lazy(() => import("./pages/CRM/CrmBrokerageRateTiers"));
 const CrmGstRuleMaster = lazy(() => import("./pages/CRM/CrmGstRuleMaster"));
 const CrmReminderSetup = lazy(() => import("./pages/CRM/CrmReminderSetup"));
 const CrmBrokerMaster      = lazy(() => import("./pages/CRM/CrmBrokerMaster"));
@@ -2988,10 +2987,10 @@ function AppRoutes() {
       <Route path="/followup/setup/cancel-template" element={<ProtectedRoute pageKey="followup-cancel-template-master"><CancelTemplateMaster /></ProtectedRoute>} />
       <Route path="/followup/setup/task-master" element={<ProtectedRoute pageKey="task-master"><TaskMaster /></ProtectedRoute>} />
       <Route path="/crm/milestone-master"      element={<ProtectedRoute pageKey="crm-milestone-master"><Navigate to="/crm/payment-plans?tab=milestones" replace /></ProtectedRoute>} />
-      <Route path="/crm/brokerage-rate-tiers"  element={<ProtectedRoute pageKey="crm-brokerage-rate-tiers"><CrmBrokerageRateTiers /></ProtectedRoute>} />
+      <Route path="/crm/brokerage-rate-tiers"  element={<ProtectedRoute pageKeys={["crm-brokerage-rate-tiers", "broker-master"]}><Navigate to="/masters/brokers?tab=tiers" replace /></ProtectedRoute>} />
       <Route path="/crm/setup/gst-rules"       element={<ProtectedRoute pageKey="crm-gst-rule-master"><CrmGstRuleMaster /></ProtectedRoute>} />
       <Route path="/crm/setup/reminders"       element={<ProtectedRoute pageKey="crm-reminder-setup"><CrmReminderSetup /></ProtectedRoute>} />
-      <Route path="/masters/brokers"           element={<ProtectedRoute pageKey="broker-master"><CrmBrokerMaster /></ProtectedRoute>} />
+      <Route path="/masters/brokers"           element={<ProtectedRoute pageKeys={["broker-master", "crm-brokerage-rate-tiers"]}><CrmBrokerMaster /></ProtectedRoute>} />
       <Route path="/crm/broker-payments"       element={<ProtectedRoute pageKey="crm-brokerage"><CrmBrokerPayments /></ProtectedRoute>} />
       <Route path="/crm/parking-booking"       element={<ProtectedRoute pageKey="crm-parking-booking"><CrmParkingBookingPage /></ProtectedRoute>} />
       <Route path="*" element={<NotFound />} />

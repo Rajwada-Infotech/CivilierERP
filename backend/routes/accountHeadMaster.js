@@ -31,7 +31,14 @@ const headRight = (action) => async (req, res, next) => {
       const stored = r.recordset[0]?.LHeadType;
       isBroker = String(stored || "").toUpperCase() === "BR" && isBroker !== false;
     }
-    return requireAnyPageRight(isBroker ? ["account-head", "crm-broker-master", "broker-master"] : ["account-head"], action)(req, res, next);
+    return requireAnyPageRight(
+      isBroker
+        ? action === "view"
+          ? ["account-head", "crm-broker-master", "broker-master", "crm-brokerage-rate-tiers"]
+          : ["account-head", "crm-broker-master", "broker-master"]
+        : ["account-head"],
+      action
+    )(req, res, next);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -574,13 +574,6 @@ export const crmSetupItems: SetupItem[] = [
   },
   {
     icon: Percent,
-    label: "Brokerage Rate Tiers",
-    path: "/crm/brokerage-rate-tiers",
-    color: "text-rose-500",
-    pageKey: "crm-brokerage-rate-tiers",
-  },
-  {
-    icon: Percent,
     label: "GST Rules",
     path: "/crm/setup/gst-rules",
     color: "text-amber-500",
