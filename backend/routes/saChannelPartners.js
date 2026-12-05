@@ -140,14 +140,39 @@ router.put("/:id", requirePageRight("sa-channel-partners", "edit"), async (req, 
   }
 });
 
-// DELETE /:id — soft delete
+// DELETE /:id — soft delete (and deactivate bridged AccountHeadMaster broker if present)
 router.delete("/:id", requirePageRight("sa-channel-partners", "delete"), async (req, res) => {
   try {
     const pool = getPool();
-    await pool.request()
-      .input("id", sql.Int, parseInt(req.params.id))
-      .input("ub", sql.Int, actorId(req))
-      .query("UPDATE dbo.SaChannelPartner SET IsActive = 0, UpdatedBy = @ub, UpdatedAt = SYSDATETIME() WHERE Id = @id");
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "Invalid id" });
+    const actor = actorId(req);
+
+    const tx = pool.transaction();
+    await tx.begin();
+    try {
+      const existing = await tx.request().input("id", sql.Int, id)
+        .query("SELECT CrmBrokerLHeadId FROM dbo.SaChannelPartner WHERE Id = @id");
+      if (!existing.recordset.length) {
+        await tx.rollback();
+        return res.status(404).json({ error: "Channel partner not found" });
+      }
+      await tx.request()
+        .input("id", sql.Int, id)
+        .input("ub", sql.Int, actor)
+        .query("UPDATE dbo.SaChannelPartner SET IsActive = 0, UpdatedBy = @ub, UpdatedAt = SYSDATETIME() WHERE Id = @id");
+
+      const lheadId = existing.recordset[0].CrmBrokerLHeadId;
+      if (lheadId) {
+        await tx.request()
+          .input("lhid", sql.Int, lheadId)
+          .query("UPDATE dbo.AccountHeadMaster SET IsActive = 0 WHERE LHeadId = @lhid AND LHeadType = 'BR'");
+      }
+      await tx.commit();
+    } catch (txErr) {
+      await tx.rollback();
+      throw txErr;
+    }
     res.json({ success: true });
   } catch (e) {
     console.error("[sa-channel-partners] DELETE error:", e.message);

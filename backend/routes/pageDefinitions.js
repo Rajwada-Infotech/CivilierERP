@@ -65,6 +65,12 @@ router.get("/", authMiddleware, async (req, res) => {
         IsActive    AS isActive
       FROM dbo.PageDefinitions
       WHERE IsActive = 1
+        AND PageKey NOT IN (
+          'crm-brokerage-rate-tiers',
+          'project-type-master',
+          'crm-milestone-master',
+          'followup-parking-slot-master'
+        )
       ORDER BY SortOrder, GroupName, Label
     `);
     // Convert comma-separated actions string → array for the frontend

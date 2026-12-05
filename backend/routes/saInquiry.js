@@ -96,49 +96,79 @@ router.post("/:leadId/call", requirePageRight("sa-inquiry", "create"), async (re
     if (!check.recordset.length) return res.status(403).json({ error: "Access denied or lead not found" });
 
     const b = req.body;
+    const actor = actorId(req);
+    const dur = b.DurationSeconds ? parseInt(b.DurationSeconds, 10) : null;
+    const durationVal = Number.isFinite(dur) ? dur : null;
+    const summaryText = [b.Outcome, b.Remarks].filter((v) => v && String(v).trim()).join(" — ") || "Inquiry call logged";
 
-    await pool.request()
-      .input("lid", sql.Int, lid)
-      .input("spid", sql.Int, b.SalespersonId || actorId(req) || null)
-      .input("ct", sql.DateTime2(3), b.CallTime || null)
-      .input("dur", sql.Int, b.DurationSeconds || null)
-      .input("rec", sql.NVarChar(500), b.RecordingUrl || null)
-      .input("out", sql.NVarChar(50), b.Outcome || null)
-      .input("rem", sql.NVarChar(sql.MAX), b.Remarks || null)
-      .input("cl", sql.NVarChar(30), b.Classification || null)
-      .input("cb", sql.Int, actorId(req))
-      .query(`
-        INSERT INTO dbo.SaInquiryCall
-          (LeadId, SalespersonId, CallTime, DurationSeconds, RecordingUrl,
-           Outcome, Remarks, Classification, CreatedBy, CreatedAt)
-        VALUES
-          (@lid, @spid, ISNULL(@ct, SYSDATETIME()), @dur, @rec,
-           @out, @rem, @cl, @cb, SYSDATETIME())
-      `);
+    const tx = pool.transaction();
+    await tx.begin();
+    try {
+      await tx.request()
+        .input("lid", sql.Int, lid)
+        .input("spid", sql.Int, b.SalespersonId || actor || null)
+        .input("ct", sql.DateTime2(3), b.CallTime || null)
+        .input("dur", sql.Int, durationVal)
+        .input("rec", sql.NVarChar(500), b.RecordingUrl || null)
+        .input("out", sql.NVarChar(50), b.Outcome || null)
+        .input("rem", sql.NVarChar(sql.MAX), b.Remarks || null)
+        .input("cl", sql.NVarChar(30), b.Classification || null)
+        .input("cb", sql.Int, actor)
+        .query(`
+          INSERT INTO dbo.SaInquiryCall
+            (LeadId, SalespersonId, CallTime, DurationSeconds, RecordingUrl,
+             Outcome, Remarks, Classification, CreatedBy, CreatedAt)
+          VALUES
+            (@lid, @spid, ISNULL(@ct, SYSDATETIME()), @dur, @rec,
+             @out, @rem, @cl, @cb, SYSDATETIME())
+        `);
 
-    if (b.Classification) {
-      await pool.request()
+      // Mirror the call into SaLeadActivity so Follow-Ups, Activities, Pipeline,
+      // Dashboard "Leads never called", Lead Score, and CRM handoff notes stay in sync.
+      await tx.request()
         .input("lid", sql.Int, lid)
-        .input("cl", sql.NVarChar(30), b.Classification)
+        .input("dur", sql.Int, durationVal)
+        .input("out", sql.NVarChar(50), b.Outcome || null)
+        .input("sum", sql.NVarChar(sql.MAX), summaryText)
+        .input("cb", sql.Int, actor)
         .query(`
-          UPDATE dbo.SaLead SET
-            Classification = @cl,
-            Status = CASE
-              WHEN @cl = 'Hot' AND Status = 'Contacted' THEN 'FollowUp'
-              ELSE Status
-            END,
-            UpdatedAt = SYSDATETIME()
-          WHERE Id = @lid
+          INSERT INTO dbo.SaLeadActivity
+            (LeadId, ActivityType, Direction, DurationSeconds, Outcome, Summary, CreatedBy)
+          VALUES
+            (@lid, 'Call', 'Outbound', @dur, @out, @sum, @cb)
         `);
-    } else {
-      await pool.request()
-        .input("lid", sql.Int, lid)
-        .query(`
-          UPDATE dbo.SaLead SET
-            Status = CASE WHEN Status = 'Assigned' THEN 'Contacted' ELSE Status END,
-            UpdatedAt = SYSDATETIME()
-          WHERE Id = @lid
-        `);
+
+      if (b.Classification) {
+        await tx.request()
+          .input("lid", sql.Int, lid)
+          .input("cl", sql.NVarChar(30), b.Classification)
+          .query(`
+            UPDATE dbo.SaLead SET
+              Classification = @cl,
+              Status = CASE
+                WHEN @cl = 'Hot' AND Status IN ('New', 'Assigned', 'Contacted') THEN 'FollowUp'
+                WHEN Status IN ('New', 'Assigned') THEN 'Contacted'
+                ELSE Status
+              END,
+              LastActivityAt = SYSDATETIME(),
+              UpdatedAt = SYSDATETIME()
+            WHERE Id = @lid
+          `);
+      } else {
+        await tx.request()
+          .input("lid", sql.Int, lid)
+          .query(`
+            UPDATE dbo.SaLead SET
+              Status = CASE WHEN Status IN ('New', 'Assigned') THEN 'Contacted' ELSE Status END,
+              LastActivityAt = SYSDATETIME(),
+              UpdatedAt = SYSDATETIME()
+            WHERE Id = @lid
+          `);
+      }
+      await tx.commit();
+    } catch (txErr) {
+      await tx.rollback();
+      throw txErr;
     }
 
     res.status(201).json({ success: true });

@@ -1,4 +1,5 @@
 const express = require("express");
+const { parseId } = require("../middleware/validateRequest");
 const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 const { getPool, sql } = require("../db");
@@ -124,7 +125,8 @@ router.put("/:id", requirePageRight("sa-commissions", "edit"), async (req, res) 
     const pool  = getPool();
     const b     = req.body;
     const actor = actorId(req);
-    const id    = parseInt(req.params.id);
+    const id    = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "Invalid id" });
 
     const spRate   = toNullableNumber(b.SpRate);
     const tlRate   = toNullableNumber(b.TlRate);
@@ -136,9 +138,23 @@ router.put("/:id", requirePageRight("sa-commissions", "edit"), async (req, res) 
 
     const current = await pool.request()
       .input("id", sql.Int, id)
-      .query("SELECT BookingId, ChannelPartnerId, CpAmount FROM dbo.SaCommission WHERE Id = @id");
+      .query("SELECT BookingId, ChannelPartnerId, CpAmount, Status FROM dbo.SaCommission WHERE Id = @id");
     if (!current.recordset.length) return res.status(404).json({ error: "Commission not found" });
     const cur = current.recordset[0];
+    const previousStatus = cur.Status || "Pending";
+
+    if (b.Status && b.Status !== previousStatus) {
+      if (!isSaAdmin(req)) {
+        return res.status(403).json({ error: "Only SA admins or Marketing Head can approve or pay commissions." });
+      }
+      const allowedTransitions = { Pending: ["Approved"], Approved: ["Paid"], Paid: [] };
+      if (!(allowedTransitions[previousStatus] || []).includes(b.Status)) {
+        return res.status(400).json({ error: `Cannot change commission status from '${previousStatus}' to '${b.Status}'.` });
+      }
+    }
+    if (!isSaAdmin(req) && previousStatus !== "Pending") {
+      return res.status(403).json({ error: "Approved or paid commissions can only be modified by an admin." });
+    }
     if (hasChannelPartnerPayout(cur.ChannelPartnerId, cpRate, cpAmount != null ? cpAmount : cur.CpAmount)) {
       return res.status(400).json({ error: "Channel partner payouts must be handled through CRM Brokerage, not SA Commissions." });
     }
@@ -187,7 +203,7 @@ router.put("/:id", requirePageRight("sa-commissions", "edit"), async (req, res) 
     // cash leaving the company; post it to GL instead of leaving it as a
     // dead-end status flag. Never blocks the status update if GL posting
     // fails — same try/catch + recordGLPosting pattern used across CRM.
-    if (b.Status === "Paid") {
+    if (b.Status === "Paid" && previousStatus !== "Paid") {
       const actorEmail = req.user?.name || req.user?.email || "system";
       try {
         const outcome = await postSaCommissionToGL(pool, id, actorEmail);

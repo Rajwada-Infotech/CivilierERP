@@ -2993,7 +2993,7 @@ function AppRoutes() {
       <Route path="/crm/setup/block-master"        element={<ProtectedRoute pageKey="followup-block-master"><BlockMaster /></ProtectedRoute>} />
       <Route path="/crm/setup/payment-plan-master" element={<ProtectedRoute pageKey="payment-plan-master"><PaymentPlanMaster /></ProtectedRoute>} />
       <Route path="/crm/setup/parking-master"      element={<ProtectedRoute pageKeys={["followup-parking-master", "followup-parking-slot-master"]}><ParkingMaster /></ProtectedRoute>} />
-      <Route path="/crm/setup/parking-slot-master" element={<ProtectedRoute pageKey="followup-parking-slot-master"><Navigate to="/crm/setup/parking-master?tab=slots" replace /></ProtectedRoute>} />
+      <Route path="/crm/setup/parking-slot-master" element={<ProtectedRoute pageKeys={["followup-parking-slot-master", "followup-parking-master"]}><Navigate to="/crm/setup/parking-master?tab=slots" replace /></ProtectedRoute>} />
       <Route path="/crm/setup/extra-charge-master" element={<ProtectedRoute pageKey="followup-extra-charge-master"><ExtraChargeMaster /></ProtectedRoute>} />
       <Route path="/crm/resales" element={<ProtectedRoute pageKey="crm-resales"><CrmResales /></ProtectedRoute>} />
       <Route path="/crm/resales/:id" element={<ProtectedRoute pageKey="crm-resales"><CrmResaleCase /></ProtectedRoute>} />
@@ -3004,7 +3004,7 @@ function AppRoutes() {
       <Route path="/followup/setup/tag-master" element={<ProtectedRoute pageKey="followup-tag-master"><TagMaster /></ProtectedRoute>} />
       <Route path="/followup/setup/cancel-template" element={<ProtectedRoute pageKey="followup-cancel-template-master"><CancelTemplateMaster /></ProtectedRoute>} />
       <Route path="/followup/setup/task-master" element={<ProtectedRoute pageKey="task-master"><TaskMaster /></ProtectedRoute>} />
-      <Route path="/crm/milestone-master"      element={<ProtectedRoute pageKey="crm-milestone-master"><Navigate to="/crm/payment-plans?tab=milestones" replace /></ProtectedRoute>} />
+      <Route path="/crm/milestone-master"      element={<ProtectedRoute pageKeys={["crm-milestone-master", "crm-payment-plans"]}><Navigate to="/crm/payment-plans?tab=milestones" replace /></ProtectedRoute>} />
       <Route path="/crm/brokerage-rate-tiers"  element={<ProtectedRoute pageKeys={["crm-brokerage-rate-tiers", "broker-master"]}><Navigate to="/masters/brokers?tab=tiers" replace /></ProtectedRoute>} />
       <Route path="/crm/setup/gst-rules"       element={<ProtectedRoute pageKey="crm-gst-rule-master"><CrmGstRuleMaster /></ProtectedRoute>} />
       <Route path="/crm/setup/reminders"       element={<ProtectedRoute pageKey="crm-reminder-setup"><CrmReminderSetup /></ProtectedRoute>} />

@@ -60,7 +60,6 @@ const columns = [
   { key: "BookingValue", label: "Booking Value" },
   { key: "spAmount", label: "Salesperson" },
   { key: "tlAmount", label: "Team Lead", hideOnMobile: true },
-  { key: "externalPayout", label: "Channel Partner", sortable: false, hideOnMobile: true },
   { key: "status", label: "Status" },
 ];
 

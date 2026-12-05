@@ -49,9 +49,15 @@ async function convertLead(pool, leadId, userId) {
   // Require the same qualification bar a human would expect before handing
   // a lead to CRM.
   if (!QUALIFIED_FOR_CONVERSION.includes(lead.Status)) {
-    const e = new Error(`This lead hasn't reached Visited yet (currently ${lead.Status}) — it can't be converted to CRM until a site visit is completed.`);
-    e.status = 409;
-    throw e;
+    const completedVisit = lead.Status === "FollowUp"
+      ? await pool.request().input("lid", sql.Int, leadId)
+          .query("SELECT TOP 1 Id FROM dbo.SaSiteVisit WHERE LeadId = @lid AND IsActive = 1 AND Status = 'Completed'")
+      : null;
+    if (!completedVisit?.recordset?.length) {
+      const e = new Error(`This lead hasn't reached Visited yet (currently ${lead.Status}) — it can't be converted to CRM until a site visit is completed.`);
+      e.status = 409;
+      throw e;
+    }
   }
   if (lead.CrmApplicationId) {
     // Shouldn't be reachable under the current flow (CrmApplicationId is

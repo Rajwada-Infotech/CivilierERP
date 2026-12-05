@@ -22,7 +22,7 @@ async function invalidateMarketingInvoiceDependents() {
 }
 
 // GET all invoices
-router.get("/", cache("sa-marketing-invoices", 300), async (req, res) => {
+router.get("/", requirePageRight("sa-marketing-invoices", "view"), cache("sa-marketing-invoices", 300), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`

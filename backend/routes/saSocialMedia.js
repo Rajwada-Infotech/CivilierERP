@@ -163,7 +163,10 @@ router.post(
           VALUES
             (@Name, @PlatformType, @AccountDetails, @Notes, @IsActive, @CreatedBy, @CreatedAt)
         `);
-      await bumpCacheVersion("sa-social-media");
+      await Promise.all([
+        bumpCacheVersion("sa-social-media"),
+        bumpCacheVersion("sa-campaigns-platforms"),
+      ]);
       res.json({ message: "Social media platform added successfully", id: inserted.recordset[0]?.Id });
     } catch (err) {
       console.error("[sa-social-media] POST error:", err.message);
@@ -210,7 +213,10 @@ router.put(
             UpdatedAt      = SYSDATETIME()
           WHERE Id = @Id
         `);
-      await bumpCacheVersion("sa-social-media");
+      await Promise.all([
+        bumpCacheVersion("sa-social-media"),
+        bumpCacheVersion("sa-campaigns-platforms"),
+      ]);
       res.json({ message: "API configuration updated" });
     } catch (err) {
       console.error("[sa-social-media] PUT /api-config error:", err.message);
@@ -258,7 +264,10 @@ router.put(
             UpdatedAt      = @UpdatedAt
           WHERE Id = @Id
         `);
-      await bumpCacheVersion("sa-social-media");
+      await Promise.all([
+        bumpCacheVersion("sa-social-media"),
+        bumpCacheVersion("sa-campaigns-platforms"),
+      ]);
       res.json({ message: "Social media platform updated successfully" });
     } catch (err) {
       console.error("[sa-social-media] PUT error:", err.message);
@@ -299,7 +308,10 @@ router.delete(
         return res.status(400).json({ error: "Cannot delete - one or more campaigns reference this platform" });
       }
 
-      await bumpCacheVersion("sa-social-media");
+      await Promise.all([
+        bumpCacheVersion("sa-social-media"),
+        bumpCacheVersion("sa-campaigns-platforms"),
+      ]);
       res.json({ message: `Platform "${Name}" deleted successfully` });
     } catch (err) {
       console.error("[sa-social-media] DELETE error:", err.message);

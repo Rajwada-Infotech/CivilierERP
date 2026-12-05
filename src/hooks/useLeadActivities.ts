@@ -40,6 +40,10 @@ const refreshLeadActivity = (qc: QueryClient, leadId: number) =>
     qc.invalidateQueries({ queryKey: ["sa-pending-followups"] }),
     qc.invalidateQueries({ queryKey: ["sa-untouched-followup-leads"] }),
     qc.invalidateQueries({ queryKey: ["sa-leads"] }),
+    qc.invalidateQueries({ queryKey: ["sa-leads-options"] }),
+    qc.invalidateQueries({ queryKey: ["sa-inquiry-detail", leadId] }),
+    qc.invalidateQueries({ queryKey: ["sa-dashboard"] }),
+    qc.invalidateQueries({ queryKey: ["sa-report"] }),
   ]);
 
 export function useLogLeadActivity() {

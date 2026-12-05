@@ -22,10 +22,15 @@ router.get("/", requireAnyPageRight(["crm-leads", "crm-customers", "crm-applicat
         l.PlatformId, l.CampaignId, l.AdId, l.ChannelPartnerId,
         l.PropertyType, l.BhkPreference, l.PreferredLocation, l.BudgetMin, l.BudgetMax,
         sp.name AS SalespersonName,
+        cp.LHeadName AS ChannelPartnerName,
         -- "Used" means an active customer carries the lead: the same rule Create Customer refuses on.
-        c.Id AS CustomerId, c.CustomerNo, c.CreatedAt AS CustomerCreatedAt
+        c.Id AS CustomerId, c.CustomerNo, c.CreatedAt AS CustomerCreatedAt,
+        (SELECT COUNT(*) FROM dbo.CrmApplication a WHERE a.CustomerId = c.Id AND a.IsActive = 1) AS ApplicationCount,
+        (SELECT TOP 1 a.Id FROM dbo.CrmApplication a WHERE a.CustomerId = c.Id AND a.IsActive = 1 ORDER BY a.Id DESC) AS LatestApplicationId,
+        (SELECT TOP 1 a.ApplicationNo FROM dbo.CrmApplication a WHERE a.CustomerId = c.Id AND a.IsActive = 1 ORDER BY a.Id DESC) AS LatestApplicationNo
       FROM dbo.SaLead l
       LEFT JOIN dbo.Users sp ON sp.id = l.AssignedSalespersonId
+      LEFT JOIN dbo.AccountHeadMaster cp ON cp.LHeadId = l.ChannelPartnerId
       OUTER APPLY (
         SELECT TOP 1 cc.Id, cc.CustomerNo, cc.CreatedAt FROM dbo.CrmCustomer cc
         WHERE cc.LeadId = l.Id AND cc.IsActive = 1 ORDER BY cc.Id
