@@ -217,9 +217,22 @@ async function appendLeadHandoffNotes(pool, leadId, lead, existingNotes) {
     `[Visit] ${v.ProjectName || ""} | ${v.PreferredDate ? String(v.PreferredDate).slice(0, 10) : ""} | ${v.Status}\n${v.CustomerNotes || ""}`
   ).join("\n");
 
+  const activityResult = await pool.request()
+    .input("lid", sql.Int, leadId)
+    .query(`
+      SELECT TOP 30 ActivityType, Direction, Outcome, Summary, CreatedAt
+      FROM dbo.SaLeadActivity
+      WHERE LeadId = @lid
+      ORDER BY CreatedAt ASC
+    `);
+  const activityNotes = activityResult.recordset.map((a) =>
+    `[${a.ActivityType}${a.Direction ? `/${a.Direction}` : ""}] ${a.CreatedAt ? String(a.CreatedAt).slice(0, 16) : ""}${a.Outcome ? ` | ${a.Outcome}` : ""}\n${a.Summary || ""}`
+  ).join("\n---\n");
+
   const leadHistory = [
     lead.CustomerRemarks ? `Customer Remarks: ${lead.CustomerRemarks}` : "",
     callNotes ? `\n--- Call History ---\n${callNotes}` : "",
+    activityNotes ? `\n--- Engagement & Follow-up History ---\n${activityNotes}` : "",
     visitNotes ? `\n--- Site Visits ---\n${visitNotes}` : "",
   ].filter(Boolean).join("\n");
 

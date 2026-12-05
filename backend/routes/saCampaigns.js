@@ -45,7 +45,7 @@ router.get(
           SELECT
             l.CampaignId,
             COUNT(*) AS TotalLeads,
-            SUM(CASE WHEN l.BookingId IS NOT NULL THEN 1 ELSE 0 END) AS BookingCount
+            SUM(CASE WHEN l.CrmBookingId IS NOT NULL THEN 1 ELSE 0 END) AS BookingCount
           FROM dbo.SaLead l
           WHERE l.IsActive = 1
           GROUP BY l.CampaignId
@@ -196,7 +196,11 @@ router.post(
             (@CampaignCode, @Name, @Objective, @PlatformId, @StartDate, @EndDate,
              @Budget, @Status, @MarketingManagerId, @IsActive, @CreatedBy, @CreatedAt)
         `);
-      await bumpCacheVersion("sa-campaigns");
+      await Promise.all([
+        bumpCacheVersion("sa-campaigns"),
+        bumpCacheVersion("sa-ads-campaigns"),
+        bumpCacheVersion("sa-ads"),
+      ]);
       res.json({ message: "Campaign added successfully", CampaignCode: campaignCode });
     } catch (err) {
       if (err.number === 2627 || err.number === 2601) {
@@ -278,7 +282,11 @@ router.put(
             UpdatedAt          = @UpdatedAt
           WHERE Id = @Id
         `);
-      await bumpCacheVersion("sa-campaigns");
+      await Promise.all([
+        bumpCacheVersion("sa-campaigns"),
+        bumpCacheVersion("sa-ads-campaigns"),
+        bumpCacheVersion("sa-ads"),
+      ]);
       res.json({ message: "Campaign updated successfully" });
     } catch (err) {
       if (err.number === 2627 || err.number === 2601) {
@@ -328,7 +336,11 @@ router.delete(
         return res.status(400).json({ error: "Cannot delete - one or more ads reference this campaign" });
       }
 
-      await bumpCacheVersion("sa-campaigns");
+      await Promise.all([
+        bumpCacheVersion("sa-campaigns"),
+        bumpCacheVersion("sa-ads-campaigns"),
+        bumpCacheVersion("sa-ads"),
+      ]);
       res.json({ message: `Campaign "${Name}" deleted successfully` });
     } catch (err) {
       console.error("[sa-campaigns] DELETE error:", err.message);

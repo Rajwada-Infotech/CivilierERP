@@ -5,7 +5,7 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const { countedInvoiceSql } = require("../constants/saStatuses");
 const authMiddleware = require("../middleware/auth");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { isSaAdmin, isSaTeamLead, actorId, applyLeadScope } = require("../services/saAccess");
 
 router.use(authMiddleware);
@@ -20,7 +20,7 @@ function dateRangeFilter(req, column) {
 }
 
 // 1. Lead Source Report
-router.get("/lead-source", requirePageRight("sa-leads", "view"), async (req, res) => {
+router.get("/lead-source", requireAnyPageRight(["sa-reports", "sa-leads"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const r = await pool.request().query(`
@@ -28,7 +28,7 @@ router.get("/lead-source", requirePageRight("sa-leads", "view"), async (req, res
         SUM(CASE WHEN l.CrmBookingId IS NOT NULL THEN 1 ELSE 0 END) AS Bookings,
         SUM(CASE WHEN l.Status = 'Lost' THEN 1 ELSE 0 END) AS Lost
       FROM dbo.SaSocialMediaPlatform p
-      LEFT JOIN dbo.SaLead l ON l.PlatformId = p.Id
+      LEFT JOIN dbo.SaLead l ON l.PlatformId = p.Id AND l.IsActive = 1
       GROUP BY p.Name
       ORDER BY TotalLeads DESC
     `);
@@ -37,7 +37,7 @@ router.get("/lead-source", requirePageRight("sa-leads", "view"), async (req, res
 });
 
 // 2. Campaign Performance Report
-router.get("/campaign-performance", requirePageRight("sa-campaigns", "view"), async (req, res) => {
+router.get("/campaign-performance", requireAnyPageRight(["sa-reports", "sa-campaigns"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const r = await pool.request().query(`
@@ -83,7 +83,7 @@ router.get("/campaign-performance", requirePageRight("sa-campaigns", "view"), as
 });
 
 // 3. Advertisement Performance Report
-router.get("/ad-performance", requirePageRight("sa-ads", "view"), async (req, res) => {
+router.get("/ad-performance", requireAnyPageRight(["sa-reports", "sa-ads"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const r = await pool.request().query(`
@@ -144,7 +144,7 @@ router.get("/ad-performance", requirePageRight("sa-ads", "view"), async (req, re
 // lead — a real day with zero leads for an ad has no meaningful CPL and is
 // omitted, matching every other report in this file (grouped rows, not a
 // zero-filled calendar).
-router.get("/daily-ad-performance", requirePageRight("sa-ads", "view"), async (req, res) => {
+router.get("/daily-ad-performance", requireAnyPageRight(["sa-reports", "sa-ads"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const where = dateRangeFilter(req, "CAST(l.DateGenerated AS DATE)") || `WHERE l.DateGenerated >= DATEADD(DAY, -30, SYSDATETIME())`;
@@ -167,7 +167,7 @@ router.get("/daily-ad-performance", requirePageRight("sa-ads", "view"), async (r
 });
 
 // 4. Cost Per Lead Report
-router.get("/cost-per-lead", requirePageRight("sa-campaigns", "view"), async (req, res) => {
+router.get("/cost-per-lead", requireAnyPageRight(["sa-reports", "sa-campaigns"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const r = await pool.request().query(`
@@ -205,7 +205,7 @@ router.get("/cost-per-lead", requirePageRight("sa-campaigns", "view"), async (re
 });
 
 // 5. Sales Performance Report
-router.get("/sales-performance", requirePageRight("sa-leads", "view"), async (req, res) => {
+router.get("/sales-performance", requireAnyPageRight(["sa-reports", "sa-leads"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const filter = dateRangeFilter(req, "l.CreatedAt");
@@ -243,11 +243,11 @@ router.get("/sales-performance", requirePageRight("sa-leads", "view"), async (re
         COUNT(DISTINCT l.Id) AS LeadsHandled,
         COUNT(DISTINCT c.Id) AS CallsMade,
         COUNT(DISTINCT v.Id) AS SiteVisits,
-        SUM(CASE WHEN l.CrmBookingId IS NOT NULL THEN 1 ELSE 0 END) AS Bookings
+        COUNT(DISTINCT CASE WHEN l.CrmBookingId IS NOT NULL THEN l.Id END) AS Bookings
       FROM dbo.Users u
       INNER JOIN dbo.SaLead l ON l.AssignedSalespersonId = u.id AND l.IsActive = 1 ${whereClause}
       LEFT JOIN dbo.SaInquiryCall c ON c.SalespersonId = u.id ${callClause}
-      LEFT JOIN dbo.SaSiteVisit v ON v.ExecutiveId = u.id ${visitClause}
+      LEFT JOIN dbo.SaSiteVisit v ON v.ExecutiveId = u.id AND v.IsActive = 1 ${visitClause}
       WHERE 1=1 ${userScope}
       GROUP BY u.id, u.name
       ORDER BY Bookings DESC
@@ -257,7 +257,7 @@ router.get("/sales-performance", requirePageRight("sa-leads", "view"), async (re
 });
 
 // 6. Team Leader Performance Report (admin + marketing_head only)
-router.get("/team-leader-performance", requirePageRight("sa-lead-distribution", "view"), async (req, res) => {
+router.get("/team-leader-performance", requireAnyPageRight(["sa-reports", "sa-lead-distribution"], "view"), async (req, res) => {
   // Only admins and marketing_head see all TLs; TL sees only themselves; SP sees nothing here.
   if (!isSaAdmin(req) && !isSaTeamLead(req)) return res.json([]);
   try {
@@ -291,7 +291,7 @@ router.get("/team-leader-performance", requirePageRight("sa-lead-distribution", 
 });
 
 // 7. Executive Performance Report (site-visit executives)
-router.get("/executive-performance", requirePageRight("sa-site-visits", "view"), async (req, res) => {
+router.get("/executive-performance", requireAnyPageRight(["sa-reports", "sa-site-visits"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const r = await pool.request().query(`
@@ -310,7 +310,7 @@ router.get("/executive-performance", requirePageRight("sa-site-visits", "view"),
 });
 
 // 8. Inquiry Status Report
-router.get("/inquiry-status", requirePageRight("sa-inquiry", "view"), async (req, res) => {
+router.get("/inquiry-status", requireAnyPageRight(["sa-reports", "sa-inquiry"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const filter = dateRangeFilter(req, "l.CreatedAt");
@@ -328,7 +328,7 @@ router.get("/inquiry-status", requirePageRight("sa-inquiry", "view"), async (req
 });
 
 // 9. Site Visit Report
-router.get("/site-visit", requirePageRight("sa-site-visits", "view"), async (req, res) => {
+router.get("/site-visit", requireAnyPageRight(["sa-reports", "sa-site-visits"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const filter = dateRangeFilter(req, "v.PreferredDate");
@@ -349,7 +349,7 @@ router.get("/site-visit", requirePageRight("sa-site-visits", "view"), async (req
 });
 
 // 10. Booking Conversion Report
-router.get("/booking-conversion", requirePageRight("sa-leads", "view"), async (req, res) => {
+router.get("/booking-conversion", requireAnyPageRight(["sa-reports", "sa-leads"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const r = await pool.request().query(`
@@ -361,7 +361,7 @@ router.get("/booking-conversion", requirePageRight("sa-leads", "view"), async (r
           THEN CAST(SUM(CASE WHEN l.CrmBookingId IS NOT NULL THEN 1 ELSE 0 END) AS FLOAT) / COUNT(l.Id) * 100
           ELSE 0 END AS ConversionPct
       FROM dbo.SaCampaign c
-      LEFT JOIN dbo.SaLead l ON l.CampaignId = c.Id
+      LEFT JOIN dbo.SaLead l ON l.CampaignId = c.Id AND l.IsActive = 1
       GROUP BY c.Name, c.CampaignCode
       ORDER BY ConversionPct DESC
     `);
@@ -370,7 +370,7 @@ router.get("/booking-conversion", requirePageRight("sa-leads", "view"), async (r
 });
 
 // 11. Marketing ROI Report
-router.get("/marketing-roi", requirePageRight("sa-campaigns", "view"), async (req, res) => {
+router.get("/marketing-roi", requireAnyPageRight(["sa-reports", "sa-campaigns"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const r = await pool.request().query(`
