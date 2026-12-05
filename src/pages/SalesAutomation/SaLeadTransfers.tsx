@@ -20,12 +20,12 @@ const API = "/api/sa/lead-transfers";
 async function fetchRequests(): Promise<any[]> {
   const r = await fetchWithAuth(API);
   if (!r.ok) throw await failure(r, "Couldn't load the transfer requests.");
-  return r.json().catch(() => ({}));
+  return r.json().catch(() => []);
 }
 async function fetchItems(requestId: number): Promise<any[]> {
   const r = await fetchWithAuth(`${API}/${requestId}/items`);
   if (!r.ok) throw await failure(r, "Couldn't load the leads.");
-  return r.json().catch(() => ({}));
+  return r.json().catch(() => []);
 }
 
 const FILTERS = ["Pending", "Approved", "Rejected", "All"];
@@ -85,11 +85,18 @@ const SaLeadTransfers: React.FC = () => {
       const resolvedId = actionDialog.id;
       setActionDialog(null);
       setAdminNotes("");
-      await qc.invalidateQueries({ queryKey: ["sa-lead-transfers"] });
-      await qc.invalidateQueries({ queryKey: ["sa-leads"] });
-      // Refresh items cache for this request
-      const items = await fetchItems(resolvedId);
-      setLoadedItems((prev) => ({ ...prev, [resolvedId]: items }));
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["sa-lead-transfers"] }),
+        qc.invalidateQueries({ queryKey: ["sa-my-transfer-requests"] }),
+        qc.invalidateQueries({ queryKey: ["sa-leads"] }),
+        qc.invalidateQueries({ queryKey: ["sa-pending-leads"] }),
+        qc.invalidateQueries({ queryKey: ["sa-dashboard"] }),
+      ]);
+      // Refresh items cache for this request without failing the resolved toast
+      try {
+        const items = await fetchItems(resolvedId);
+        setLoadedItems((prev) => ({ ...prev, [resolvedId]: items }));
+      } catch { /* non-fatal */ }
     } catch (e: any) {
       toast.error(translateError(e.message));
     } finally {

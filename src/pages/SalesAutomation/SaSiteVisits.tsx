@@ -17,7 +17,7 @@ const API = "/api/sa/site-visits";
 async function fetchVisits(): Promise<any[]> {
   const res = await fetchWithAuth(API);
   if (!res.ok) throw await failure(res, "Couldn't load the site visits.");
-  return res.json().catch(() => ({}));
+  return res.json().catch(() => []);
 }
 async function fetchLeadOptions(): Promise<{ value: string; label: string }[]> {
   try {

@@ -16,8 +16,11 @@ async function runSiteVisitReminderCheck() {
   const due = await pool.request().query(`
     SELECT v.Id, v.LeadId, v.ProjectName, v.PreferredDate, v.PreferredTime, v.PickupRequired
     FROM dbo.SaSiteVisit v
+    JOIN dbo.SaLead l ON l.Id = v.LeadId
     WHERE v.IsActive = 1
-      AND v.Status = 'Scheduled'
+      AND l.IsActive = 1
+      AND l.Status NOT IN ('Booking', 'Converted', 'Lost')
+      AND v.Status IN ('Scheduled', 'Confirmed', 'Rescheduled')
       AND v.PreferredDate = DATEADD(DAY, 1, CAST(SYSDATETIME() AS DATE))
       AND (v.ReminderSentFor IS NULL OR v.ReminderSentFor <> v.PreferredDate)
   `);

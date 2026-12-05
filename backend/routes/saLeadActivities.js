@@ -6,6 +6,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { applyLeadScope, actorId } = require("../services/saAccess");
+const { CLOSED_LEAD_SQL } = require("../constants/saStatuses");
 const { messagingStatus, PROVIDER_CHANNEL } = require("../services/messageProviders");
 const { LEAD_CHANNELS, messageLead } = require("../services/saMessaging");
 
@@ -29,7 +30,7 @@ router.get("/", requirePageRight("sa-lead-activities", "view"), async (req, res)
       FROM dbo.SaLeadActivity a
       JOIN  dbo.SaLead l ON l.Id = a.LeadId
       LEFT JOIN dbo.Users u ON u.id = a.CreatedBy
-      WHERE ${scope}
+      WHERE l.IsActive = 1 AND ${scope}
       ORDER BY a.CreatedAt DESC
     `);
     res.json(result.recordset);
@@ -49,7 +50,7 @@ router.get("/lead/:leadId", requirePageRight("sa-lead-activities", "view"), asyn
     const req0 = pool.request().input("lid", sql.Int, lid);
     const scope = applyLeadScope(req0, req, "l");
     const check = await req0.query(
-      `SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND ${scope}`
+      `SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`
     );
     if (!check.recordset.length)
       return res.status(403).json({ error: "Access denied" });
@@ -70,7 +71,7 @@ router.get("/lead/:leadId", requirePageRight("sa-lead-activities", "view"), asyn
   }
 });
 
-// GET /pending-followups — activities with NextFollowupDate <= today for current user
+// GET /pending-followups — open leads whose latest activity has NextFollowupDate <= today
 router.get("/pending-followups", requirePageRight("sa-lead-activities", "view"), async (req, res) => {
   try {
     const pool = getPool();
@@ -78,19 +79,25 @@ router.get("/pending-followups", requirePageRight("sa-lead-activities", "view"),
     const scope = applyLeadScope(req0, req, "l");
     const result = await req0.query(`
       SELECT
-        a.Id, a.LeadId, a.ActivityType, a.Summary, a.NextFollowupDate, a.CreatedAt,
+        last.Id, l.Id AS LeadId, last.ActivityType, last.Summary, last.NextFollowupDate, last.CreatedAt,
         l.LeadUid, l.CustomerName, l.Mobile, l.Email, l.Status, l.Classification
-      FROM dbo.SaLeadActivity a
-      JOIN dbo.SaLead l ON l.Id = a.LeadId
-      WHERE a.NextFollowupDate <= CAST(SYSDATETIME() AS DATE)
+      FROM dbo.SaLead l
+      CROSS APPLY (
+        SELECT TOP 1 a.Id, a.ActivityType, a.Summary, a.NextFollowupDate, a.CreatedAt
+        FROM dbo.SaLeadActivity a
+        WHERE a.LeadId = l.Id
+        ORDER BY a.CreatedAt DESC
+      ) last
+      WHERE l.IsActive = 1
+        AND l.Status NOT IN ${CLOSED_LEAD_SQL}
+        AND last.NextFollowupDate <= CAST(SYSDATETIME() AS DATE)
         AND ${scope}
-        AND l.IsActive = 1
-      ORDER BY a.NextFollowupDate ASC
+      ORDER BY last.NextFollowupDate ASC
     `);
     res.json(result.recordset);
   } catch (e) {
     console.error("[sa-lead-activities] GET /pending-followups error:", e.message);
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: "Internal server error" });
   }
 });
 
@@ -117,25 +124,41 @@ router.post("/lead/:leadId", requirePageRight("sa-lead-activities", "create"), a
     if (!b.Summary?.trim())
       return res.status(400).json({ error: "Summary is required" });
 
-    await pool.request()
-      .input("lid",      sql.Int,           lid)
-      .input("type",     sql.NVarChar(30),  b.ActivityType)
-      .input("dir",      sql.NVarChar(10),  b.Direction || null)
-      .input("dur",      sql.Int,           b.DurationSeconds ? parseInt(b.DurationSeconds) : null)
-      .input("outcome",  sql.NVarChar(50),  b.Outcome || null)
-      .input("summary",  sql.NVarChar(sql.MAX), b.Summary.trim())
-      .input("followup", sql.Date,          b.NextFollowupDate || null)
-      .input("cb",       sql.Int,           actor)
-      .query(`
-        INSERT INTO dbo.SaLeadActivity
-          (LeadId, ActivityType, Direction, DurationSeconds, Outcome, Summary, NextFollowupDate, CreatedBy)
-        VALUES (@lid, @type, @dir, @dur, @outcome, @summary, @followup, @cb)
-      `);
+    const parsedDur = b.DurationSeconds ? parseInt(b.DurationSeconds, 10) : null;
+    const tx = pool.transaction();
+    await tx.begin();
+    try {
+      await tx.request()
+        .input("lid",      sql.Int,           lid)
+        .input("type",     sql.NVarChar(30),  b.ActivityType)
+        .input("dir",      sql.NVarChar(10),  b.Direction || null)
+        .input("dur",      sql.Int,           Number.isFinite(parsedDur) ? parsedDur : null)
+        .input("outcome",  sql.NVarChar(50),  b.Outcome || null)
+        .input("summary",  sql.NVarChar(sql.MAX), b.Summary.trim())
+        .input("followup", sql.Date,          b.NextFollowupDate || null)
+        .input("cb",       sql.Int,           actor)
+        .query(`
+          INSERT INTO dbo.SaLeadActivity
+            (LeadId, ActivityType, Direction, DurationSeconds, Outcome, Summary, NextFollowupDate, CreatedBy)
+          VALUES (@lid, @type, @dir, @dur, @outcome, @summary, @followup, @cb)
+        `);
 
-    // Stamp LastActivityAt on the lead
-    await pool.request()
-      .input("lid", sql.Int, lid)
-      .query("UPDATE dbo.SaLead SET LastActivityAt = SYSDATETIME() WHERE Id = @lid");
+      // Stamp LastActivityAt and advance New/Assigned -> Contacted on non-Note outreach
+      await tx.request()
+        .input("lid", sql.Int, lid)
+        .input("type", sql.NVarChar(30), b.ActivityType)
+        .query(`
+          UPDATE dbo.SaLead
+          SET LastActivityAt = SYSDATETIME(),
+              Status = CASE WHEN @type <> 'Note' AND Status IN ('New', 'Assigned') THEN 'Contacted' ELSE Status END,
+              UpdatedAt = SYSDATETIME()
+          WHERE Id = @lid
+        `);
+      await tx.commit();
+    } catch (txErr) {
+      await tx.rollback();
+      throw txErr;
+    }
 
     res.status(201).json({ success: true });
   } catch (e) {
@@ -194,32 +217,31 @@ router.put("/:id", requirePageRight("sa-lead-activities", "edit"), async (req, r
   try {
     const pool = getPool();
     const b = req.body;
-    const id = parseInt(req.params.id);
-    // GET / scopes by applyLeadScope so a sales_person/team_lead only ever
-    // sees their own leads' activities — PUT/DELETE never checked that,
-    // letting anyone with the edit/delete page right act on any other
-    // salesperson's activity log by id alone.
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "Invalid id" });
     const scopeReq = pool.request();
     const scope = applyLeadScope(scopeReq, req, "l");
     const owned = await scopeReq.input("id", sql.Int, id)
-      .query(`SELECT 1 AS ok FROM dbo.SaLeadActivity a JOIN dbo.SaLead l ON l.Id = a.LeadId WHERE a.Id = @id AND ${scope}`);
+      .query(`SELECT 1 AS ok FROM dbo.SaLeadActivity a JOIN dbo.SaLead l ON l.Id = a.LeadId WHERE a.Id = @id AND l.IsActive = 1 AND ${scope}`);
     if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
+    const hasFollowup = b.NextFollowupDate !== undefined;
     await pool.request()
-      .input("id",      sql.Int,           id)
-      .input("summary", sql.NVarChar(sql.MAX), b.Summary?.trim() || null)
-      .input("followup",sql.Date,          b.NextFollowupDate || null)
-      .input("outcome", sql.NVarChar(50),  b.Outcome || null)
+      .input("id",         sql.Int,           id)
+      .input("summary",    sql.NVarChar(sql.MAX), b.Summary?.trim() || null)
+      .input("hasFollowup",sql.Bit,           hasFollowup ? 1 : 0)
+      .input("followup",   sql.Date,          b.NextFollowupDate || null)
+      .input("outcome",    sql.NVarChar(50),  b.Outcome || null)
       .query(`
         UPDATE dbo.SaLeadActivity
         SET Summary = ISNULL(@summary, Summary),
-            NextFollowupDate = @followup,
+            NextFollowupDate = CASE WHEN @hasFollowup = 1 THEN @followup ELSE NextFollowupDate END,
             Outcome = ISNULL(@outcome, Outcome)
         WHERE Id = @id
       `);
     res.json({ success: true });
   } catch (e) {
     console.error("[sa-lead-activities] PUT error:", e.message);
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: "Internal server error" });
   }
 });
 
@@ -227,11 +249,12 @@ router.put("/:id", requirePageRight("sa-lead-activities", "edit"), async (req, r
 router.delete("/:id", requirePageRight("sa-lead-activities", "delete"), async (req, res) => {
   try {
     const pool = getPool();
-    const id = parseInt(req.params.id);
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "Invalid id" });
     const scopeReq = pool.request();
     const scope = applyLeadScope(scopeReq, req, "l");
     const owned = await scopeReq.input("id", sql.Int, id)
-      .query(`SELECT 1 AS ok FROM dbo.SaLeadActivity a JOIN dbo.SaLead l ON l.Id = a.LeadId WHERE a.Id = @id AND ${scope}`);
+      .query(`SELECT 1 AS ok FROM dbo.SaLeadActivity a JOIN dbo.SaLead l ON l.Id = a.LeadId WHERE a.Id = @id AND l.IsActive = 1 AND ${scope}`);
     if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
     await pool.request()
       .input("id", sql.Int, id)
@@ -239,7 +262,7 @@ router.delete("/:id", requirePageRight("sa-lead-activities", "delete"), async (r
     res.json({ success: true });
   } catch (e) {
     console.error("[sa-lead-activities] DELETE error:", e.message);
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: "Internal server error" });
   }
 });
 

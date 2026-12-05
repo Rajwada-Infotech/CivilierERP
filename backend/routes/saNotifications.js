@@ -1,4 +1,5 @@
 const express = require("express");
+const { parseId } = require("../middleware/validateRequest");
 const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
@@ -84,9 +85,11 @@ router.put("/:id/read", async (req, res) => {
   try {
     const userId = req.user?.userId || req.user?.id;
     if (!userId) return res.status(401).json({ error: "Unauthorized" });
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "Invalid id" });
     const pool = getPool();
     await pool.request()
-      .input("Id",     sql.Int, parseInt(req.params.id))
+      .input("Id",     sql.Int, id)
       .input("UserId", sql.Int, parseInt(userId))
       .query("UPDATE dbo.SaNotification SET IsRead = 1 WHERE Id = @Id AND UserId = @UserId");
     res.json({ success: true });
