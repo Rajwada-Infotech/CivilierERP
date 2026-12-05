@@ -41,7 +41,6 @@ IF OBJECT_ID('dbo.PageDefinitions', 'U') IS NOT NULL
 BEGIN
   UPDATE dbo.PageDefinitions
   SET IsActive = 0,
-      UpdatedBy = 'migration-744',
       UpdatedAt = SYSDATETIME()
   WHERE PageKey IN (
     'crm-brokerage-rate-tiers',
