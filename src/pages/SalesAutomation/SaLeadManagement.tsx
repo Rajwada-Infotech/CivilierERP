@@ -221,7 +221,7 @@ const SaLeadManagement: React.FC = () => {
     queryFn: async () => {
       const r = await fetchWithAuth("/api/sa/leads/users");
       if (!r.ok) return [];
-      const data: any[] = await r.json().catch(() => ({}));
+      const data: any[] = await r.json().catch(() => []);
       return data.filter((u) => u.role === "sales_team_lead" && u.id !== currentUser?.id);
     },
     staleTime: 5 * 60_000,

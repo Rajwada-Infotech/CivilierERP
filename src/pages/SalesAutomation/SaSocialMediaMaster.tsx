@@ -21,7 +21,7 @@ const API = "/api/sa/social-media";
 async function fetchPlatforms(): Promise<any[]> {
   const res = await fetchWithAuth(API);
   if (!res.ok) throw await failure(res, "Couldn't load the social media platforms.");
-  return res.json().catch(() => ({}));
+  return res.json().catch(() => []);
 }
 
 async function fetchApiConfigOptions(): Promise<{ value: string; label: string }[]> {
