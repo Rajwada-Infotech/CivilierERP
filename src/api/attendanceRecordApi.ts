@@ -9,6 +9,7 @@ export interface AttendanceRow {
   EmployeeId: number;
   EmployeeCode: string;
   EmployeeName: string;
+  CompanyName?: string | null;
   AttendanceDate: string;
   Status: AttendanceStatus;
   CheckIn: string | null;

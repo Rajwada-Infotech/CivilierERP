@@ -12,7 +12,7 @@ export const hrPayrollNavItems: NavItem[] = [
     icon: MoneyRecive,
     children: [
       // Employees and Salary Structures are setup records — they live in the Setup dropdown (hrPayrollSetupItems).
-      { label: "My Attendance", path: "/hr-payroll/attendance", pageKey: "employee-attendance" },
+      { label: "Attendance Calendar", path: "/hr-payroll/attendance", pageKey: "employee-attendance" },
       { label: "Attendance Records", path: "/hr-payroll/attendance-leave-overtime", pageKey: "attendance-leave-overtime" },
       { label: "Salary Calculation", path: "/hr-payroll/salary-calculation", pageKey: "salary-calculation" },
       { label: "Incentives", path: "/hr-payroll/incentive", pageKey: "incentive" },

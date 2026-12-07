@@ -35,10 +35,36 @@ import { BodyPortal } from "@/components/ui/body-portal";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { PortalLoginField } from "./PortalLoginField";
 import { FaceRegistrationField } from "./FaceRegistrationField";
+import { CompanyFilter, useCompanyRows } from "@/components/hrpayroll/CompanyFilter";
 
 // Employment types offered on the form (stored as plain text, up to 30 characters).
 const EMPLOYMENT_TYPES = ["Permanent", "Probation", "Part-time", "Contract", "Fixed-term", "Temporary", "Daily Wage", "Consultant", "Retainer", "Trainee", "Apprentice", "Intern"];
 const GENDERS = ["Male", "Female", "Other"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** Week-off days: toggle one or more weekdays (stored as 0 = Sunday … 6 = Saturday). */
+function WeekOffPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const on = new Set(value);
+  const toggle = (i: string) => {
+    const next = new Set(on);
+    if (next.has(i)) next.delete(i); else next.add(i);
+    onChange([...next].sort());
+  };
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Week off days">
+      {WEEKDAYS.map((d, i) => {
+        const k = String(i), active = on.has(k);
+        return (
+          <button key={d} type="button" onClick={() => toggle(k)} aria-pressed={active}
+            className={`px-2.5 py-1.5 text-xs font-semibold border transition-colors ${active ? "bg-foreground text-background border-foreground" : "border-foreground/30 hover:bg-muted hover:text-foreground"}`}>
+            {d}
+          </button>
+        );
+      })}
+      {!value.length && <span className="text-xs text-muted-foreground self-center">No week off</span>}
+    </div>
+  );
+}
 
 const mapRow = (r: EmployeeRow): RecordWithId => ({
   _id: String(r.EmployeeId),
@@ -66,6 +92,8 @@ const mapRow = (r: EmployeeRow): RecordWithId => ({
   reportingManagerId: r.ReportingManagerId ? String(r.ReportingManagerId) : "",
   reportingManagerName: r.ReportingManagerName || "-",
   employmentType: r.EmploymentType || "",
+  weekOffDays: r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"],
+  weekOffText: (r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"]).map((n) => WEEKDAYS[Number(n)]).filter(Boolean).join(", ") || "None",
   gradeLevel: r.GradeLevel || "",
   costCenterId: r.CostCenterId ? String(r.CostCenterId) : "",
   costCenterName: r.CostCenterName || "-",
@@ -112,6 +140,7 @@ const toPayload = (form: Record<string, unknown>): EmployeePayload => ({
   VisitLocationIds: Array.isArray(form.visitLocationIds) ? (form.visitLocationIds as string[]).map(Number) : [],
   ReportingManagerId: form.reportingManagerId ? Number(form.reportingManagerId) : null,
   EmploymentType: (form.employmentType as string) || null,
+  WeekOffDays: Array.isArray(form.weekOffDays) ? (form.weekOffDays as string[]).map(Number) : [0],
   GradeLevel: (form.gradeLevel as string) || null,
   CostCenterId: form.costCenterId ? Number(form.costCenterId) : null,
   CandidateId: form.candidateId ? Number(form.candidateId) : null,
@@ -331,7 +360,9 @@ export default function EmployeeMaster() {
   });
 
   const rows: EmployeeRow[] = Array.isArray(data) ? data : [];
-  const mappedData: RecordWithId[] = rows.map(mapRow);
+  const allMapped: RecordWithId[] = React.useMemo(() => rows.map(mapRow), [rows]);
+  const [company, setCompany] = useState("");
+  const mappedData = useCompanyRows(allMapped, (r) => r.companyName, company);
   const unlinkedCandidates: UnlinkedEmployeeCandidate[] = Array.isArray(unlinkedData) ? unlinkedData : [];
 
   const refresh = () => {
@@ -522,6 +553,10 @@ export default function EmployeeMaster() {
           })),
     },
     { name: "employmentType", label: "Employment Type", type: "select", options: EMPLOYMENT_TYPES },
+    {
+      name: "weekOffDays", label: "Week Off (one or more days)", type: "custom", defaultValue: ["0"] as string[],
+      render: ({ value, onChange }) => <WeekOffPicker value={Array.isArray(value) ? (value as string[]) : ["0"]} onChange={onChange} />,
+    },
     { name: "gradeLevel", label: "Grade / Level", type: "text" },
     {
       name: "costCenterId", label: "Cost Centre", type: "select",
@@ -579,6 +614,7 @@ export default function EmployeeMaster() {
     { key: "workLocationNames", label: "Punch Office", hideOnMobile: true, sortable: false },
     { key: "visitLocationNames", label: "Visit Offices", hideOnMobile: true, sortable: false },
     { key: "employmentType", label: "Type", hideOnMobile: true },
+    { key: "weekOffText", label: "Week Off", hideOnMobile: true, sortable: false },
     { key: "reportingManagerName", label: "Reporting To", hideOnMobile: true, sortable: false },
     { key: "faceStatus", label: "Face", hideOnMobile: true },
     { key: "documents", label: "Documents", sortable: false },
@@ -674,6 +710,7 @@ export default function EmployeeMaster() {
         <div className="mb-4">
           <HrStatStrip items={summary.map(([label, n], i) => ({ label, value: n, tone: i === 1 ? TONE.blue : i === 2 && n ? TONE.red : undefined }))} />
         </div>
+        <CompanyFilter rows={allMapped} get={(r) => r.companyName} value={company} onChange={setCompany} />
         <MasterPage
           canCreate={rights.canCreate}
           canEdit={rights.canEdit}

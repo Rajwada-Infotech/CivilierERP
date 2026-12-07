@@ -31,6 +31,9 @@ export interface PayrollRunEmployeeRow {
   TotalEmployerContribution: number;
   TotalCTC: number;
   ComputedAt: string;
+  AttendanceDeduction?: number;
+  DeductionReasons?: number;
+  DeductionsSelected?: number;
 }
 
 export interface PayrollRunDetail extends PayrollRunRow {
@@ -109,3 +112,34 @@ export const deletePayrollRun = async (id: number) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
   return handle<{ message: string }>(res);
 };
+
+// ─── Attendance & leave deductions (employee-wise, chosen by HR) ─────────────
+export type DeductionCategory = "UnpaidLeave" | "Absent" | "HalfDay" | "Sandwich" | "ExcessBreak" | "Other";
+export interface DeductionItem {
+  id: number; category: DeductionCategory; title: string; days: number; minutes: number; amount: number;
+  overrideAmount: number | null; overrideReason: string | null; selected: boolean; effective: number;
+  detail: Record<string, any> | null; remarks: string | null;
+}
+export interface EmployeeDeductions {
+  run: { id: number; month: number; year: number; status: PayrollRunStatus; perDayBasis: "MonthDays" | "30" | "26"; workHoursPerDay: number };
+  employee: { id: number; name: string; code: string };
+  rates: { basisDays: number; daysInMonth: number; perDay: number; perMinute: number };
+  items: DeductionItem[];
+  summary: { gross: number; structureDeduction: number; unpaidLeave: number; absent: number; halfDay: number; sandwich: number; excessBreak: number; other: number; attendanceDeduction: number; totalDeduction: number; net: number };
+}
+export interface DeductionAudit { AuditId: number; Category: string | null; Action: string; OldValue: string | null; NewValue: string | null; Reason: string | null; ChangedByName: string | null; ChangedAt: string }
+const json = (method: string, body?: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+export const getEmployeeDeductions = async (runId: number, employeeId: number) =>
+  handle<EmployeeDeductions>(await fetchWithAuth(`${BASE}/${runId}/employee/${employeeId}/deductions`));
+export const refreshEmployeeDeductions = async (runId: number, employeeId: number) =>
+  handle<EmployeeDeductions>(await fetchWithAuth(`${BASE}/${runId}/employee/${employeeId}/deductions/refresh`, json("POST")));
+export const updateDeduction = async (runId: number, deductionId: number, body: { selected?: boolean; overrideAmount?: number | null; overrideReason?: string }) =>
+  handle<EmployeeDeductions>(await fetchWithAuth(`${BASE}/${runId}/deductions/${deductionId}`, json("PATCH", body)));
+export const addOtherDeduction = async (runId: number, employeeId: number, body: { reason: string; remarks: string; amount: number; details?: string }) =>
+  handle<EmployeeDeductions>(await fetchWithAuth(`${BASE}/${runId}/employee/${employeeId}/deductions/other`, json("POST", body)));
+export const removeOtherDeduction = async (runId: number, deductionId: number, reason: string) =>
+  handle<EmployeeDeductions>(await fetchWithAuth(`${BASE}/${runId}/deductions/${deductionId}`, json("DELETE", { reason })));
+export const setDeductionBasis = async (runId: number, body: { perDayBasis: string; workHoursPerDay: number }) =>
+  handle<{ perDayBasis: string; workHoursPerDay: number }>(await fetchWithAuth(`${BASE}/${runId}/deduction-settings`, json("PUT", body)));
+export const getDeductionAudit = async (runId: number, employeeId: number) =>
+  handle<DeductionAudit[]>(await fetchWithAuth(`${BASE}/${runId}/employee/${employeeId}/deductions/audit`));

@@ -3,6 +3,7 @@
 // hours -- with the totals the salary calculation needs. Click a day to open its breaks.
 import React, { Fragment, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { CompanyFilter, companyOf, useCompanyRows } from "@/components/hrpayroll/CompanyFilter";
 import { CalendarCheck, ChevronDown, ChevronRight } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
@@ -33,11 +34,13 @@ export default function DailyAttendanceCheck() {
     enabled: !!from && !!to && from <= to,
   });
 
-  // Day by day: oldest first, grouped by employee when several are shown.
-  const rows = useMemo(
+  // Day by day: oldest first, grouped by employee when several are shown, and by company (filterable).
+  const [company, setCompany] = useState("");
+  const sorted = useMemo(
     () => [...records].sort((a, b) => String(a.employeeName).localeCompare(String(b.employeeName)) || a.attendanceDate.localeCompare(b.attendanceDate)),
     [records],
   );
+  const rows = useCompanyRows(sorted, (r) => r.companyName, company);
   const complete = rows.filter((r) => r.status === "Present");
   const totals = {
     days: rows.length,
@@ -52,6 +55,7 @@ export default function DailyAttendanceCheck() {
 
   const exportColumns = [
     { header: "Employee", accessor: (r: Record<string, unknown>) => String(r.employeeName ?? "") },
+    { header: "Company", accessor: (r: Record<string, unknown>) => companyOf(r.companyName) },
     { header: "Code", accessor: (r: Record<string, unknown>) => String(r.employeeCode ?? "") },
     { header: "Date", accessor: (r: Record<string, unknown>) => String(r.attendanceDate ?? "") },
     { header: "In", accessor: (r: Record<string, unknown>) => fmtTimeIst(r.inTime as string) },
@@ -95,6 +99,8 @@ export default function DailyAttendanceCheck() {
           <div><label className={labelCls} htmlFor="dac-to">To</label><input id="dac-to" type="date" className={HR_FIELD} value={to} min={from} onChange={(e) => setTo(e.target.value)} /></div>
         </div>
 
+        <CompanyFilter rows={sorted} get={(r) => r.companyName} value={company} onChange={(c) => { setCompany(c); setOpen(null); }} />
+
         <HrStatStrip items={[
           { label: "Days", value: totals.days },
           { label: "Working", value: fmtDuration(totals.working) },
@@ -121,10 +127,15 @@ export default function DailyAttendanceCheck() {
                 </thead>
                 <tbody className="divide-y divide-foreground/15">
                   {rows.length === 0 && <tr><td colSpan={colSpan} className="p-8 text-center text-muted-foreground">No attendance for this employee and period.</td></tr>}
-                  {rows.map((r) => {
+                  {rows.map((r, i) => {
                     const expanded = open === r.attendanceId;
+                    const co = companyOf(r.companyName);
+                    const newGroup = !company && (i === 0 || companyOf(rows[i - 1].companyName) !== co);
                     return (
                       <Fragment key={r.attendanceId}>
+                        {newGroup && (
+                          <tr className="bg-muted/40"><td colSpan={colSpan} className="px-4 py-2 text-xs font-semibold tracking-widest uppercase">{co} · {rows.filter((x) => companyOf(x.companyName) === co).length}</td></tr>
+                        )}
                         <tr onClick={() => setOpen(expanded ? null : r.attendanceId)} className={`cursor-pointer hover:bg-primary/5 ${r.flags.length ? "bg-destructive/5" : ""}`} aria-expanded={expanded}>
                           <td className="px-3 py-3 text-muted-foreground">{r.breakCount > 0 ? (expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : null}</td>
                           {all && <td className="px-4 py-3"><p className="font-medium">{r.employeeName}</p><p className={`text-xs text-muted-foreground ${NUM}`}>{r.employeeCode}</p></td>}

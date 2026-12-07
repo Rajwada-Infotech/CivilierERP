@@ -32,8 +32,8 @@ export interface LoginHistoryRow { LoginHistoryId: string; LoginAt: string; Succ
 export interface Holiday { HolidayId: number; HolidayName: string; HolidayDate: string }
 export interface AttendanceDay { BreakMinutes?: number; OfficialMinutes?: number; ExtraMinutes?: number; Date: string; Status: string | null; CheckIn: string | null; CheckOut: string | null; CheckInText?: string | null; CheckOutText?: string | null; Hours: number | null; Note: string | null }
 export interface AttendanceMonth { Month: string; Summary: { Present: number; Absent: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number }; Days: AttendanceDay[] }
-export interface LeaveBalance { LeaveType: string; Entitled: number | null; Used: number; Pending: number; Balance: number | null }
-export interface LeaveApplication { LeaveId: number; LeaveType: string; FromDate: string; ToDate: string; TotalDays: number; Reason: string | null; Status: string; HrRemarks: string | null; CreatedAt: string }
+export interface LeaveBalance { LeaveType: string; Entitled: number | null; Used: number; Pending: number; Balance: number | null; UnpaidOverBalance?: number }
+export interface LeaveApplication { LeaveId: number; LeaveType: string; FromDate: string; ToDate: string; TotalDays: number; Reason: string | null; Status: string; HrRemarks: string | null; CreatedAt: string; IsHalfDay?: boolean }
 
 export const getPortalProfile = () => get<PortalProfile>(`${PORTAL}/me`);
 export const getPortalSalary = () => get<SalaryDetails>(`${PORTAL}/salary`);
@@ -71,7 +71,7 @@ export const portalPunch = async (kind: "in" | "out", evidence: PunchEvidence) =
 };
 export const getPortalLeaveBalances = (year: number) => get<{ Year: number; Balances: LeaveBalance[] }>(`${PORTAL}/leave/balances?year=${year}`);
 export const getPortalLeaves = () => get<LeaveApplication[]>(`${PORTAL}/leave`);
-export const applyPortalLeave = (body: { LeaveType: string; FromDate: string; ToDate: string; Reason: string }) =>
+export const applyPortalLeave = (body: { LeaveType: string; FromDate: string; ToDate: string; Reason: string; IsHalfDay?: boolean }) =>
   send<{ message: string; LeaveId: number; TotalDays: number }>(`${PORTAL}/leave`, "POST", body);
 export const withdrawPortalLeave = (id: number) => send<{ message: string }>(`${PORTAL}/leave/${id}`, "DELETE");
 

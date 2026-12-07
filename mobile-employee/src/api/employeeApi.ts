@@ -54,9 +54,9 @@ export interface MonthAttendance {
 export interface OfficeVisit { date: string; office: string; start: string; end: string | null; minutes: number | null }
 
 export type LeaveType = "Casual" | "Sick" | "Earned" | "Unpaid";
-export interface LeaveBalance { LeaveType: LeaveType; Entitled: number | null; Used: number; Pending: number; Balance: number | null }
+export interface LeaveBalance { LeaveType: LeaveType; Entitled: number | null; Used: number; Pending: number; Balance: number | null; UnpaidOverBalance?: number }
 export interface LeaveRow {
-  LeaveId: number; LeaveType: LeaveType; FromDate: string; ToDate: string; TotalDays: number; Reason: string | null;
+  LeaveId: number; LeaveType: LeaveType; FromDate: string; ToDate: string; TotalDays: number; IsHalfDay?: boolean; Reason: string | null;
   Status: "Pending" | "Approved" | "Rejected" | string; HrRemarks: string | null; CreatedAt: string;
 }
 
@@ -107,7 +107,7 @@ export const api = {
   visits: (month: string) => call<{ visits: OfficeVisit[] }>(`/attendance/visits?month=${month}`),
   balances: (year: number) => call<{ Year: number; Balances: LeaveBalance[] }>(`/leave/balances?year=${year}`),
   leaves: () => call<LeaveRow[]>("/leave"),
-  applyLeave: (b: { LeaveType: LeaveType; FromDate: string; ToDate: string; Reason: string }) => call<{ message: string }>("/leave", post(b)),
+  applyLeave: (b: { LeaveType: LeaveType; FromDate: string; ToDate: string; Reason: string; IsHalfDay?: boolean }) => call<{ message: string }>("/leave", post(b)),
   withdrawLeave: (id: number) => call<{ message: string }>(`/leave/${id}`, { method: "DELETE" }),
   salary: () => call<Salary>("/salary"),
   payslips: () => call<PayRow[]>("/payslips"),

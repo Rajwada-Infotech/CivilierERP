@@ -28,6 +28,14 @@ const faceCols = async (pool) => {
   if (!faceTable) faceTable = !!(await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeFaceTemplate', 'U') AS t")).recordset[0].t;
   return faceTable ? FACE_STATUS_SQL : "";
 };
+const weekOff = require("../services/weekOff");
+const weekOffCols = async (pool) => ((await weekOff.hasWeekOff(pool)) ? ", e.WeekOffDays" : "");
+// Week-off days are saved on their own so the form keeps working before migration 746 runs. Left alone when absent.
+async function saveWeekOff(tx, employeeId, value) {
+  if (value === undefined || !(await weekOff.hasWeekOff(tx))) return;
+  await tx.request().input("Id", sql.Int, employeeId).input("W", sql.NVarChar(20), weekOff.clean(value))
+    .query("UPDATE dbo.EmployeeMaster SET WeekOffDays = @W WHERE EmployeeId = @Id");
+}
 
 
 // Rolls a transaction back without letting a failed rollback replace the ORIGINAL error: when SQL Server has already
@@ -41,7 +49,7 @@ router.get("/", cache("employee-master", 300), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(
-      "SELECT " + (await selectColumns(pool)) + (await faceCols(pool)) + " FROM dbo.EmployeeMaster e " +
+      "SELECT " + (await selectColumns(pool)) + (await faceCols(pool)) + (await weekOffCols(pool)) + " FROM dbo.EmployeeMaster e " +
       "LEFT JOIN dbo.EmployeeMaster mgr ON mgr.EmployeeId = e.ReportingManagerId " +
       "LEFT JOIN dbo.CostCenter cc ON cc.CostCenterId = e.CostCenterId " +
       "LEFT JOIN dbo.enterprise comp ON comp.id = e.CompanyId " +
@@ -179,6 +187,7 @@ router.post("/", requirePageRight("employee-master", "create"), async (req, res)
       );
     newId = result.recordset[0].EmployeeId;
     await saveWorkLocations(tx, newId, req.body.WorkLocationIds, req.body.VisitLocationIds);
+    await saveWeekOff(tx, newId, req.body.WeekOffDays);
     await createEmployeeAccountHead(tx, newId, headFields(req.body), actor);
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }
@@ -233,6 +242,7 @@ router.put("/:id", requirePageRight("employee-master", "edit"), async (req, res)
     if (upd.rowsAffected[0] > 0) {
       await syncEmployeeAccountHead(tx, id, headFields(req.body), actor);
       await saveWorkLocations(tx, id, req.body.WorkLocationIds, req.body.VisitLocationIds);
+      await saveWeekOff(tx, id, req.body.WeekOffDays);
     }
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }

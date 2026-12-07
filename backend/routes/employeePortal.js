@@ -30,6 +30,7 @@ const { bumpCacheVersion } = require("../redis");
 const attendanceSvc = require("../services/employeeAttendance");
 const movementSvc = require("../services/attendanceMovement");
 const faceSvc = require("../services/face/faceService");
+const leaveLedger = require("../services/leaveLedger");
 
 const LEAVE_TYPES = ["Casual", "Sick", "Earned", "Unpaid"];
 const LIMITED_TYPES = ["Casual", "Sick", "Earned"];
@@ -353,23 +354,11 @@ router.post("/attendance/movement/:id/reason", async (req, res) => {
 });
 
 // ── Leave ────────────────────────────────────────────────────────────────────
+// Balances follow the leave rules (services/leaveLedger.js): pro-rated entitlement, approved-only deduction, half days,
+// sandwich days, and days beyond the balance counted as unpaid.
 async function balancesFor(pool, employeeId, year) {
-  const r = await pool.request().input("E", sql.Int, employeeId).input("Y", sql.Int, year).query(`
-    SELECT p.LeaveType,
-           ISNULL(o.Days, p.DaysPerYear) AS Entitled,
-           ISNULL((SELECT SUM(TotalDays) FROM dbo.LeaveRecord l WHERE l.EmployeeId = @E AND l.IsActive = 1 AND l.LeaveType = p.LeaveType AND l.Status = N'Approved' AND YEAR(l.FromDate) = @Y), 0) AS Used,
-           ISNULL((SELECT SUM(TotalDays) FROM dbo.LeaveRecord l WHERE l.EmployeeId = @E AND l.IsActive = 1 AND l.LeaveType = p.LeaveType AND l.Status = N'Pending' AND YEAR(l.FromDate) = @Y), 0) AS Pending
-    FROM dbo.LeavePolicy p
-    LEFT JOIN dbo.EmployeeLeaveEntitlement o ON o.EmployeeId = @E AND o.LeaveYear = @Y AND o.LeaveType = p.LeaveType
-    ORDER BY CASE p.LeaveType WHEN N'Casual' THEN 1 WHEN N'Sick' THEN 2 ELSE 3 END
-  `);
-  const rows = r.recordset.map((x) => ({ ...x, Entitled: Number(x.Entitled), Balance: Number(x.Entitled) - Number(x.Used) - Number(x.Pending) }));
-  const unpaid = (await pool.request().input("E", sql.Int, employeeId).input("Y", sql.Int, year).query(`
-    SELECT ISNULL(SUM(CASE WHEN Status = N'Approved' THEN TotalDays END), 0) AS Used, ISNULL(SUM(CASE WHEN Status = N'Pending' THEN TotalDays END), 0) AS Pending
-    FROM dbo.LeaveRecord WHERE EmployeeId = @E AND IsActive = 1 AND LeaveType = N'Unpaid' AND YEAR(FromDate) = @Y
-  `)).recordset[0];
-  rows.push({ LeaveType: "Unpaid", Entitled: null, Used: unpaid.Used, Pending: unpaid.Pending, Balance: null });
-  return rows;
+  const l = await leaveLedger.ledger(pool, employeeId, year);
+  return l ? l.balances : [];
 }
 
 router.get("/leave/balances", async (req, res) => {
@@ -385,7 +374,7 @@ router.get("/leave/balances", async (req, res) => {
 router.get("/leave", async (req, res) => {
   try {
     const r = await getPool().request().input("E", sql.Int, req.employee.EmployeeId).query(`
-      SELECT LeaveId, LeaveType, FromDate, ToDate, TotalDays, Reason, Status, HrRemarks, CreatedAt
+      SELECT LeaveId, LeaveType, FromDate, ToDate, TotalDays, Reason, Status, HrRemarks, CreatedAt${(await leaveLedger.hasRules(getPool())) ? ", IsHalfDay" : ""}
       FROM dbo.LeaveRecord WHERE EmployeeId = @E AND IsActive = 1 ORDER BY FromDate DESC, LeaveId DESC
     `);
     res.json(r.recordset);
@@ -397,8 +386,9 @@ router.get("/leave", async (req, res) => {
 
 router.post("/leave", async (req, res) => {
   const { LeaveType, Reason } = req.body || {};
+  const halfDay = req.body?.IsHalfDay === true;
   const FromDate = toDate(req.body?.FromDate);
-  const ToDate = toDate(req.body?.ToDate);
+  const ToDate = halfDay ? FromDate : toDate(req.body?.ToDate);
   if (!LEAVE_TYPES.includes(LeaveType)) return bad(res, `Leave type must be one of: ${LEAVE_TYPES.join(", ")}`);
   if (!FromDate || !ToDate) return bad(res, "From date and to date are required");
   if (ToDate < FromDate) return bad(res, "To date cannot be before from date");
@@ -410,10 +400,12 @@ router.post("/leave", async (req, res) => {
   if (FromDate < ymd(new Date(Date.now() - 30 * 86400000))) return bad(res, "Leave cannot be applied for dates more than 30 days in the past. Please contact HR.");
   if (ToDate > ymd(new Date(Date.now() + 366 * 86400000))) return bad(res, "Leave cannot be applied more than a year ahead");
 
-  const days = Math.round((new Date(ToDate) - new Date(FromDate)) / 86400000) + 1;
   try {
     const pool = getPool();
     const e = req.employee;
+    if (halfDay && !(await leaveLedger.hasRules(pool))) return bad(res, "Half-day leave is not set up on this server yet.");
+    const days = await leaveLedger.workingDays(pool, e.EmployeeId, FromDate, ToDate, halfDay);
+    if (!days) return bad(res, "These dates are all holidays or week offs — no leave is needed.");
 
     const overlap = await pool.request().input("E", sql.Int, e.EmployeeId).input("From", sql.Date, FromDate).input("To", sql.Date, ToDate).query(`
       SELECT TOP 1 LeaveId FROM dbo.LeaveRecord
@@ -421,23 +413,25 @@ router.post("/leave", async (req, res) => {
     `);
     if (overlap.recordset.length) return bad(res, "You already have a pending or approved leave that overlaps these dates.", 409);
 
+    // Applying beyond the balance is allowed: once approved, the extra days are unpaid (salary cut). Tell the employee.
+    let note = null;
     if (LIMITED_TYPES.includes(LeaveType)) {
       const b = (await balancesFor(pool, e.EmployeeId, Number(FromDate.slice(0, 4)))).find((x) => x.LeaveType === LeaveType);
-      if (b && days > b.Balance) return bad(res, `Not enough ${LeaveType} leave: you asked for ${days} day(s) but have ${Math.max(b.Balance, 0)} left this year.`);
+      if (b && days > b.Balance) note = `You have ${Math.max(b.Balance, 0)} ${LeaveType} day(s) left; if approved, ${days - Math.max(b.Balance, 0)} day(s) will be unpaid.`;
     }
 
     const userId = req.user?.userId ?? req.user?.id ?? null;
     const ins = await pool.request()
       .input("E", sql.Int, e.EmployeeId).input("Type", sql.NVarChar(20), LeaveType)
-      .input("From", sql.Date, FromDate).input("To", sql.Date, ToDate).input("Days", sql.Int, days)
-      .input("Reason", sql.NVarChar(500), reason).input("By", sql.Int, userId)
+      .input("From", sql.Date, FromDate).input("To", sql.Date, ToDate).input("Days", sql.Decimal(6, 1), days)
+      .input("Reason", sql.NVarChar(500), reason).input("By", sql.Int, userId).input("Half", sql.Bit, halfDay ? 1 : 0)
       .query(`
-        INSERT INTO dbo.LeaveRecord (EmployeeId, LeaveType, FromDate, ToDate, TotalDays, Reason, Status, IsActive, CreatedBy, CreatedAt)
+        INSERT INTO dbo.LeaveRecord (EmployeeId, LeaveType, FromDate, ToDate, TotalDays, Reason, Status, IsActive, CreatedBy, CreatedAt${(await leaveLedger.hasRules(pool)) ? ", IsHalfDay" : ""})
         OUTPUT INSERTED.LeaveId
-        VALUES (@E, @Type, @From, @To, @Days, @Reason, N'Pending', 1, @By, SYSUTCDATETIME())
+        VALUES (@E, @Type, @From, @To, @Days, @Reason, N'Pending', 1, @By, SYSUTCDATETIME()${(await leaveLedger.hasRules(pool)) ? ", @Half" : ""})
       `);
     await bumpCacheVersion("leave-record");
-    res.status(201).json({ message: "Leave application submitted", LeaveId: ins.recordset[0].LeaveId, TotalDays: days, AppliedOn: today });
+    res.status(201).json({ message: note ? `Leave application submitted. ${note}` : "Leave application submitted", LeaveId: ins.recordset[0].LeaveId, TotalDays: days, AppliedOn: today, Note: note });
   } catch (err) {
     console.error("[employee-portal] POST /leave:", err.message);
     res.status(500).json({ error: err.message });

@@ -25,17 +25,18 @@ export default function LeaveScreen() {
   const [from, setFrom] = useState(todayIst());
   const [to, setTo] = useState(todayIst());
   const [reason, setReason] = useState("");
+  const [halfDay, setHalfDay] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const refresh = () => { qc.invalidateQueries({ queryKey: ["leave-bal"] }); qc.invalidateQueries({ queryKey: ["leaves"] }); qc.invalidateQueries({ queryKey: ["month"] }); };
   const apply = useMutation({
-    mutationFn: () => api.applyLeave({ LeaveType: type, FromDate: from, ToDate: to, Reason: reason.trim() }),
-    onSuccess: (r) => { setMsg({ ok: true, text: r.message }); setOpen(false); setReason(""); refresh(); },
+    mutationFn: () => api.applyLeave({ LeaveType: type, FromDate: from, ToDate: halfDay ? from : to, Reason: reason.trim(), IsHalfDay: halfDay }),
+    onSuccess: (r) => { setMsg({ ok: true, text: r.message }); setOpen(false); setReason(""); setHalfDay(false); refresh(); },
     onError: (e: Error) => setMsg({ ok: false, text: e.message }),
   });
   const withdraw = useMutation({ mutationFn: api.withdrawLeave, onSuccess: refresh, onError: (e: Error) => Alert.alert("Couldn't withdraw", e.message) });
   const b = (t: LeaveType) => bal.data?.Balances.find((x) => x.LeaveType === t);
-  const n = to >= from ? days(from, to) : 0;
+  const n = halfDay ? 0.5 : to >= from ? days(from, to) : 0;
 
   return (
     <Screen refreshing={bal.isRefetching || list.isRefetching} onRefresh={() => { bal.refetch(); list.refetch(); }}>
@@ -44,7 +45,10 @@ export default function LeaveScreen() {
         <StatGrid cols={2} size={18} loading={bal.isLoading} items={(["Casual", "Sick", "Earned"] as LeaveType[]).map((t) => ({
           label: `${t} left`, value: b(t)?.Balance ?? 0, red: (b(t)?.Balance ?? 0) <= 0,
         })).concat([{ label: "Unpaid taken", value: b("Unpaid")?.Used ?? 0, red: false }])} />
-        <Body size={11} color={S.graphite}>Balance = entitled − approved − pending, for this calendar year.</Body>
+        <Body size={11} color={S.graphite}>Balance = entitled − approved − pending, for this calendar year. Approved leave beyond the balance is unpaid.</Body>
+        {(["Casual", "Sick", "Earned"] as LeaveType[]).filter((t) => (b(t)?.UnpaidOverBalance ?? 0) > 0).map((t) => (
+          <Body key={t} size={11.5} color={S.red}>{b(t)?.UnpaidOverBalance} {t} day(s) beyond balance — unpaid</Body>
+        ))}
       </Panel>
 
       {msg && <Notice tone={msg.ok ? "ink" : "red"}>{msg.text}</Notice>}
@@ -59,9 +63,12 @@ export default function LeaveScreen() {
           {type !== "Unpaid" && <Body size={11.5} color={S.graphite}>{b(type)?.Balance ?? 0} day(s) of {type} leave left</Body>}
           <View style={{ flexDirection: "row", gap: 10 }}>
             <DateField label="From" value={from} onChange={(v) => { setFrom(v); if (to < v) setTo(v); }} style={{ flex: 1 }} />
-            <DateField label="To" value={to} onChange={setTo} min={from} style={{ flex: 1 }} />
+            {!halfDay && <DateField label="To" value={to} onChange={setTo} min={from} style={{ flex: 1 }} />}
           </View>
-          <Body size={12}>{n > 0 ? `${n} day(s)` : "To date is before From date"}</Body>
+          <Field label="Duration">
+            <Seg value={halfDay ? "half" : "full"} onChange={(v) => setHalfDay(v === "half")} options={[{ value: "full", label: "Full day(s)" }, { value: "half", label: "Half day" }]} />
+          </Field>
+          <Body size={12}>{halfDay ? "Half a day — two approved half days count as one full day" : n > 0 ? `${n} calendar day(s) — holidays / week offs inside are not charged unless sandwiched` : "To date is before From date"}</Body>
           <Field label="Reason" required>
             <Input value={reason} onChangeText={setReason} placeholder="Reason for the leave" maxLength={500} multiline style={{ minHeight: 70, textAlignVertical: "top" }} />
           </Field>
@@ -79,7 +86,7 @@ export default function LeaveScreen() {
           list.data.map((l) => (
             <View key={l.LeaveId} style={{ borderBottomWidth: 1, borderBottomColor: S.ruleSoft, paddingBottom: 10, gap: 4 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <Body weight="semibold">{l.LeaveType} · {l.TotalDays} day(s)</Body>
+                <Body weight="semibold">{l.LeaveType} · {l.IsHalfDay ? "half day" : `${Number(l.TotalDays)} day(s)`}</Body>
                 <Chip text={l.Status} />
               </View>
               <Body size={12} color={S.ink2}>{fmtDate(l.FromDate)}{l.ToDate !== l.FromDate ? ` – ${fmtDate(l.ToDate)}` : ""}</Body>
