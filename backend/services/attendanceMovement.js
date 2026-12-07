@@ -19,6 +19,7 @@
  * Every point is kept in EmployeeLocationPoint with its accuracy, distance, radius and result (audit).
  */
 const { sql } = require("../db");
+const { hasAccessType, kindSql } = require("./workLocationAccess");
 const { haversine } = require("./face/geofence");
 
 const num = (k, d) => { const v = Number(process.env[k]); return Number.isFinite(v) && v >= 0 ? v : d; };
@@ -28,7 +29,9 @@ const cfg = () => ({
   confirm: Math.max(1, Math.round(num("ATTENDANCE_OUTSIDE_CONFIRM_POINTS", 3))), visitConfirm: Math.max(1, Math.round(num("ATTENDANCE_VISIT_CONFIRM_POINTS", 2))),
   maxSpeed: num("ATTENDANCE_MAX_SPEED_KMH", 150) || 150, minTrip: num("ATTENDANCE_MIN_TRIP_SECONDS", 180),
 });
-const hasAudit = async (pool) => !!(await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeLocationPoint', 'U') AS t")).recordset[0].t;
+// Table present once migration has run: cached once found, so a busy day doesn't repeat the check per reading.
+let auditKnown = false;
+const hasAudit = async (pool) => auditKnown || (auditKnown = !!(await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeLocationPoint', 'U') AS t")).recordset[0].t);
 
 class MovementError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -44,12 +47,23 @@ async function openAttendance(pool, employeeId) {
   return r.recordset[0] || null;
 }
 
+// Offices per employee, cached briefly (ATTENDANCE_LOCATION_CACHE_S, default 60 s): readings arrive often, offices rarely change.
+const locCache = new Map();
 async function workLocations(pool, employeeId) {
+  const ttl = num("ATTENDANCE_LOCATION_CACHE_S", 60) * 1000;
+  const hit = locCache.get(employeeId);
+  if (hit && Date.now() - hit.at < ttl) return hit.rows;
+  const rows = await loadWorkLocations(pool, employeeId);
+  if (locCache.size > 5000) locCache.clear();
+  locCache.set(employeeId, { at: Date.now(), rows });
+  return rows;
+}
+async function loadWorkLocations(pool, employeeId) {
   return (await pool.request().input("E", sql.Int, employeeId).query(`
     SELECT w.LocationId, w.LocationName, CAST(w.Latitude AS FLOAT) AS Lat, CAST(w.Longitude AS FLOAT) AS Lng, w.RadiusMeters,
-           CASE WHEN x.EmployeeId IS NULL THEN 0 ELSE 1 END AS Own
+           CASE WHEN ${kindSql(await hasAccessType(pool), "Punch")} THEN 1 ELSE 0 END AS Own
     FROM dbo.WorkLocationMaster w
-    LEFT JOIN dbo.EmployeeWorkLocation x ON x.LocationId = w.LocationId AND x.EmployeeId = @E
+    JOIN dbo.EmployeeWorkLocation x ON x.LocationId = w.LocationId AND x.EmployeeId = @E
     WHERE w.IsActive = 1`)).recordset;
 }
 
@@ -57,8 +71,9 @@ async function workLocations(pool, employeeId) {
  * Accuracy-aware geofence with hysteresis. A point is
  *   Inside    within radius − inside buffer of one of the employee's own locations (the reliable "home" reading);
  *   Uncertain not clearly inside, and the accuracy circle still reaches radius + outside buffer — never counted as out;
- *   Office    clearly outside every own location and within radius − inside buffer of another office;
- *   Outside   clearly outside every own location (distance − accuracy > radius + outside buffer) and no office.
+ *   Office    clearly outside every own location and within radius − inside buffer of a Visit office tagged to the employee;
+ *   Outside   clearly outside every own location (distance − accuracy > radius + outside buffer) and at no tagged Visit office
+ *             (an office not tagged to the employee counts as Outside).
  */
 function classify(locs, lat, lng, acc, c) {
   const a = acc == null ? maxAccuracy() / 2 : acc; // unknown accuracy: assume half the limit
@@ -151,6 +166,7 @@ async function recordPoints(pool, employeeId, points) {
   const locs = await workLocations(pool, employeeId);
   const now = Date.now();
   let needFix = false;
+  let last; // last reliable reading: read once, then kept up to date in memory as this batch is processed
   for (const p of list) {
     needFix = false; // only the newest point decides whether another reading is wanted
     if (p.at < new Date(a.InTime) || +p.at > now + 60_000) { await audit(pool, a, employeeId, p, null, "Ignored", "Outside the duty period"); continue; }
@@ -159,7 +175,7 @@ async function recordPoints(pool, employeeId, points) {
     }
     const k = classify(locs, p.lat, p.lng, p.acc, c);
     if (auditOn) {
-      const last = await lastReliable(pool, a.AttendanceId);
+      if (last === undefined) last = await lastReliable(pool, a.AttendanceId);
       if (last) {
         const secs = (p.at - new Date(last.PointAt)) / 1000;
         const metres = haversine(p.lat, p.lng, last.Lat, last.Lng);
@@ -170,6 +186,7 @@ async function recordPoints(pool, employeeId, points) {
         }
       }
     }
+    last = { Lat: p.lat, Lng: p.lng, PointAt: p.at };
     const { trip, visit } = await openRows(pool, a.AttendanceId);
     if (k.result === "Uncertain") { await audit(pool, a, employeeId, p, k, "Uncertain", k.note); needFix = needFix || !trip; continue; }
     if (k.result === "Inside") {
@@ -293,4 +310,23 @@ async function points(pool, attendanceId) {
     locationName: x.LocationName || null, distanceM: x.DistanceM == null ? null : Number(x.DistanceM), radiusM: x.RadiusM, result: x.Result, note: x.Note || null, movementId: x.MovementId }));
 }
 
-module.exports = { recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };
+/** The employee's own office visits in one month (YYYY-MM), for the app's attendance screen. */
+async function myVisits(pool, employeeId, month) {
+  if (!/^\d{4}-\d{2}$/.test(String(month || ""))) throw new MovementError("Month must be YYYY-MM.");
+  const r = await pool.request().input("E", sql.Int, employeeId).input("F", sql.Date, `${month}-01`).query(`
+    SELECT CONVERT(char(10), a.AttendanceDate, 23) AS AttendanceDate, w.LocationName, m.StartAt, m.EndAt
+    FROM dbo.EmployeeAttendanceMovement m
+    JOIN dbo.EmployeeAttendance a ON a.AttendanceId = m.AttendanceId
+    LEFT JOIN dbo.WorkLocationMaster w ON w.LocationId = m.LocationId
+    WHERE m.EmployeeId = @E AND m.Kind = N'Visit' AND a.AttendanceDate >= @F AND a.AttendanceDate < DATEADD(MONTH, 1, @F)
+    ORDER BY m.StartAt`);
+  return r.recordset.map((x) => ({
+    date: x.AttendanceDate, office: x.LocationName || "Office", start: new Date(x.StartAt).toISOString(), end: x.EndAt ? new Date(x.EndAt).toISOString() : null,
+    minutes: x.EndAt ? Math.max(0, Math.round((new Date(x.EndAt) - new Date(x.StartAt)) / 60000)) : null,
+  }));
+}
+
+/** Drop cached offices after HR changes an employee's tags or the Work Location Master. */
+const forgetLocations = (employeeId) => (employeeId == null ? locCache.clear() : locCache.delete(Number(employeeId)));
+
+module.exports = { forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };

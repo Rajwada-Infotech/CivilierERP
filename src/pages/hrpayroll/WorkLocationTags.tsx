@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { MapPin } from "lucide-react";
 import { getWorkLocations } from "@/api/workLocationMasterApi";
 
-export function WorkLocationTags({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+export function WorkLocationTags({ value, onChange, title = "Punch Working Location" }: { value: string[]; onChange: (v: string[]) => void; title?: string }) {
   const { data, isLoading, isError } = useQuery({ queryKey: ["work-location-master"], queryFn: getWorkLocations, staleTime: 60 * 1000 });
   const all = Array.isArray(data) ? data : [];
   // Inactive locations are offered only if the employee is already tagged to one.
@@ -12,7 +12,7 @@ export function WorkLocationTags({ value, onChange }: { value: string[]; onChang
 
   return (
     <div>
-      <p className="text-xs font-semibold text-muted-foreground mb-1.5 flex items-center gap-1"><MapPin size={12} /> Work Locations <span className="font-normal">(select one or more)</span></p>
+      <p className="text-xs font-semibold text-muted-foreground mb-1.5 flex items-center gap-1"><MapPin size={12} /> {title} <span className="font-normal">(select one or more)</span></p>
       {isLoading ? <p className="text-xs text-muted-foreground">Loading…</p>
         : isError ? <p className="text-xs text-destructive">Could not load work locations.</p>
         : !list.length ? <p className="text-xs text-muted-foreground">No work locations yet. Add them under Setup → Work Location.</p>

@@ -51,6 +51,8 @@ export interface MonthAttendance {
   Days: MonthDay[];
 }
 
+export interface OfficeVisit { date: string; office: string; start: string; end: string | null; minutes: number | null }
+
 export type LeaveType = "Casual" | "Sick" | "Earned" | "Unpaid";
 export interface LeaveBalance { LeaveType: LeaveType; Entitled: number | null; Used: number; Pending: number; Balance: number | null }
 export interface LeaveRow {
@@ -102,6 +104,7 @@ export const api = {
   breakStart: (type: string, note?: string) => call<TodayState>("/attendance/break-start", post({ type, note })),
   breakStop: () => call<TodayState>("/attendance/break-stop", post()),
   month: (month: string) => call<MonthAttendance>(`/attendance?month=${month}`),
+  visits: (month: string) => call<{ visits: OfficeVisit[] }>(`/attendance/visits?month=${month}`),
   balances: (year: number) => call<{ Year: number; Balances: LeaveBalance[] }>(`/leave/balances?year=${year}`),
   leaves: () => call<LeaveRow[]>("/leave"),
   applyLeave: (b: { LeaveType: LeaveType; FromDate: string; ToDate: string; Reason: string }) => call<{ message: string }>("/leave", post(b)),

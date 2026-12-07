@@ -340,6 +340,9 @@ router.post("/attendance/movement/:id/skip", async (req, res) => {
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   try { res.json({ pending: await movementSvc.skip(getPool(), req.employee.EmployeeId, id) }); } catch (e) { moveFail(res, e, "POST /attendance/movement/:id/skip"); }
 });
+router.get("/attendance/visits", async (req, res) => {
+  try { res.json({ visits: await movementSvc.myVisits(getPool(), req.employee.EmployeeId, req.query.month) }); } catch (e) { moveFail(res, e, "GET /attendance/visits"); }
+});
 router.get("/attendance/movement/pending", async (req, res) => {
   try { res.json({ pending: await movementSvc.pending(getPool(), req.employee.EmployeeId) }); } catch (e) { moveFail(res, e, "GET /attendance/movement/pending"); }
 });

@@ -186,8 +186,8 @@ async function embed(img, face) {
   return v;
 }
 
-/** Photo (JPEG data URL) → { embedding, quality } or throws FaceQualityError with a message for the employee. */
-async function analyse(dataUrl) {
+/** Photo (JPEG data URL) → { embedding, quality } or throws FaceQualityError with a message for the employee. Runs in this thread. */
+async function analyseLocal(dataUrl) {
   const img = decodeDataUrl(dataUrl);
   const faces = await detect(img);
   const q = quality(img, faces);
@@ -199,4 +199,13 @@ async function analyse(dataUrl) {
 const cosine = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
 const matchThreshold = () => Number(process.env.FACE_MATCH_THRESHOLD) || 0.4;
 
-module.exports = { analyse, cosine, matchThreshold, FaceQualityError, MODEL_VERSION, load };
+/**
+ * Same as analyseLocal, but on a background worker thread (faceWorkerPool) so a rush of punches never blocks the rest
+ * of the ERP. FACE_WORKERS=0 turns the pool off (runs here, as before).
+ */
+async function analyse(dataUrl) {
+  const pool = require("./faceWorkerPool");
+  return pool.enabled() ? pool.run(dataUrl) : analyseLocal(dataUrl);
+}
+
+module.exports = { analyse, analyseLocal, cosine, matchThreshold, FaceQualityError, MODEL_VERSION, load };

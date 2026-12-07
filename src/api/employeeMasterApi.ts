@@ -23,6 +23,8 @@ export interface EmployeeRow {
   BranchLocation: string | null;
   /** Comma-separated ids and the matching names of every Work Location the employee is tagged to. */
   WorkLocationIds: string | null;
+  VisitLocationIds: string | null;
+  VisitLocationNames: string | null;
   WorkLocationNames: string | null;
   ReportingManagerId: number | null;
   ReportingManagerName: string | null;
@@ -74,6 +76,7 @@ export interface EmployeePayload {
   Designation?: string | null;
   BranchLocation?: string | null;
   WorkLocationIds?: number[];
+  VisitLocationIds?: number[];
   ReportingManagerId?: number | null;
   EmploymentType?: string | null;
   GradeLevel?: string | null;

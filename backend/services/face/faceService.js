@@ -14,6 +14,7 @@
  */
 const crypto = require("crypto");
 const { sql } = require("../../db");
+const { hasAccessType, kindSql } = require("../workLocationAccess");
 const engine = require("./faceEngine");
 const { encryptTemplate, decryptTemplate, encryptBytes, decryptBytes, isConfigured } = require("./faceCrypto");
 const { checkGeofence } = require("./geofence");
@@ -63,7 +64,7 @@ async function status(pool, employeeId) {
     WHERE v.EmployeeId = @E ORDER BY v.CreatedAt DESC`)).recordset;
   const locations = (await pool.request().input("E", sql.Int, employeeId).query(`
     SELECT w.LocationName, w.RadiusMeters FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId AND w.IsActive = 1
-    WHERE x.EmployeeId = @E`)).recordset;
+    WHERE x.EmployeeId = @E AND ${kindSql(await hasAccessType(pool), "Punch")}`)).recordset;
   return {
     configured: isConfigured(), faceRequired: faceRequired(), geofenceRequired: geofenceRequired(),
     active: history.find((h) => h.Status === "Active") || null, pending: history.find((h) => h.Status === "Pending") || null, history, recent, locations,

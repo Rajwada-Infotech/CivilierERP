@@ -18,7 +18,9 @@ const headFields = (body) => ({
   name: body.EmployeeName, phone: body.Mobile, email: body.Email, address: body.Address, isActive: body.IsActive !== false,
 });
 
-const SELECT_COLUMNS = "e.EmployeeId, e.EmployeeCode, e.EmployeeName, e.PhotoBase64, e.DateOfBirth, e.Gender, e.Mobile, e.Email, e.Address, e.EmergencyContactName, e.EmergencyContactPhone, e.JoiningDate, e.ConfirmationDate, e.CompanyId, comp.name AS CompanyName, e.Department, e.Designation, e.BranchLocation, (SELECT STRING_AGG(CAST(x.LocationId AS varchar(10)), ',') FROM dbo.EmployeeWorkLocation x WHERE x.EmployeeId = e.EmployeeId) AS WorkLocationIds, (SELECT STRING_AGG(w.LocationName, ', ') WITHIN GROUP (ORDER BY w.LocationName) FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId WHERE x.EmployeeId = e.EmployeeId) AS WorkLocationNames, e.ReportingManagerId, mgr.EmployeeName AS ReportingManagerName, e.EmploymentType, e.GradeLevel, e.CostCenterId, cc.Name AS CostCenterName, e.CandidateId, cand.CandidateCode AS CandidateCode, cand.CandidateName AS CandidateName, e.BankName, e.BankAccountNumber, e.BankIFSC, e.PAN, e.Aadhaar, e.UAN, e.ESICNumber, e.PFNumber, e.NomineeName, e.NomineeRelationship, e.NomineeContact, e.CTCAmount, e.CTCFrequency, e.SalaryStructureCode, e.IsActive, e.CreatedBy, e.CreatedAt, e.UpdatedBy, e.UpdatedAt, (SELECT COUNT(*) FROM dbo.EmployeeDocuments d WHERE d.EmployeeId = e.EmployeeId) AS DocumentCount";
+const SELECT_COLUMNS_TPL = "e.EmployeeId, e.EmployeeCode, e.EmployeeName, e.PhotoBase64, e.DateOfBirth, e.Gender, e.Mobile, e.Email, e.Address, e.EmergencyContactName, e.EmergencyContactPhone, e.JoiningDate, e.ConfirmationDate, e.CompanyId, comp.name AS CompanyName, e.Department, e.Designation, e.BranchLocation, (SELECT STRING_AGG(CAST(x.LocationId AS varchar(10)), ',') FROM dbo.EmployeeWorkLocation x WHERE x.EmployeeId = e.EmployeeId AND {PUNCH}) AS WorkLocationIds, (SELECT STRING_AGG(w.LocationName, ', ') WITHIN GROUP (ORDER BY w.LocationName) FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId WHERE x.EmployeeId = e.EmployeeId AND {PUNCH}) AS WorkLocationNames, (SELECT STRING_AGG(CAST(x.LocationId AS varchar(10)), ',') FROM dbo.EmployeeWorkLocation x WHERE x.EmployeeId = e.EmployeeId AND {VISIT}) AS VisitLocationIds, (SELECT STRING_AGG(w.LocationName, ', ') WITHIN GROUP (ORDER BY w.LocationName) FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId WHERE x.EmployeeId = e.EmployeeId AND {VISIT}) AS VisitLocationNames, e.ReportingManagerId, mgr.EmployeeName AS ReportingManagerName, e.EmploymentType, e.GradeLevel, e.CostCenterId, cc.Name AS CostCenterName, e.CandidateId, cand.CandidateCode AS CandidateCode, cand.CandidateName AS CandidateName, e.BankName, e.BankAccountNumber, e.BankIFSC, e.PAN, e.Aadhaar, e.UAN, e.ESICNumber, e.PFNumber, e.NomineeName, e.NomineeRelationship, e.NomineeContact, e.CTCAmount, e.CTCFrequency, e.SalaryStructureCode, e.IsActive, e.CreatedBy, e.CreatedAt, e.UpdatedBy, e.UpdatedAt, (SELECT COUNT(*) FROM dbo.EmployeeDocuments d WHERE d.EmployeeId = e.EmployeeId) AS DocumentCount";
+const { hasAccessType, kindSql } = require("../services/workLocationAccess");
+const selectColumns = async (pool) => { const h = await hasAccessType(pool); return SELECT_COLUMNS_TPL.replaceAll("{PUNCH}", kindSql(h, "Punch")).replaceAll("{VISIT}", kindSql(h, "Visit")); };
 // Face registration state per employee (Pending first), once migration 692 has created the table.
 const FACE_STATUS_SQL = ", (SELECT TOP 1 f.Status FROM dbo.EmployeeFaceTemplate f WHERE f.EmployeeId = e.EmployeeId AND f.Status IN (N'Pending', N'Active') ORDER BY CASE f.Status WHEN N'Pending' THEN 0 ELSE 1 END) AS FaceStatus";
 let faceTable = false;
@@ -39,7 +41,7 @@ router.get("/", cache("employee-master", 300), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(
-      "SELECT " + SELECT_COLUMNS + (await faceCols(pool)) + " FROM dbo.EmployeeMaster e " +
+      "SELECT " + (await selectColumns(pool)) + (await faceCols(pool)) + " FROM dbo.EmployeeMaster e " +
       "LEFT JOIN dbo.EmployeeMaster mgr ON mgr.EmployeeId = e.ReportingManagerId " +
       "LEFT JOIN dbo.CostCenter cc ON cc.CostCenterId = e.CostCenterId " +
       "LEFT JOIN dbo.enterprise comp ON comp.id = e.CompanyId " +
@@ -64,14 +66,33 @@ router.get("/options", async (req, res) => {
   }
 });
 
-// The employee's Work Locations (any number): replace the saved set with the ids sent. Left alone when the field is absent.
-async function saveWorkLocations(tx, employeeId, ids) {
-  if (!Array.isArray(ids)) return;
-  const clean = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
-  await tx.request().input("EmployeeId", sql.Int, employeeId).query("DELETE FROM dbo.EmployeeWorkLocation WHERE EmployeeId = @EmployeeId");
-  for (const locId of clean) {
-    await tx.request().input("EmployeeId", sql.Int, employeeId).input("LocationId", sql.Int, locId)
+// The employee's offices: Punch (own office — In / Out allowed) and Visit (other offices they may visit for work).
+// Each list replaces its saved set; a list left out of the body is left alone. An office in both lists stays Punch.
+const cleanIds = (ids) => [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+async function saveWorkLocations(tx, employeeId, punchIds, visitIds) {
+  require("../services/attendanceMovement").forgetLocations(employeeId);
+  const punch = Array.isArray(punchIds) ? cleanIds(punchIds) : null;
+  if (punch) await saveKind(tx, employeeId, "Punch", punch);
+  if (Array.isArray(visitIds)) {
+    const own = punch ?? (await tx.request().input("E", sql.Int, employeeId)
+      .query(`SELECT LocationId FROM dbo.EmployeeWorkLocation x WHERE EmployeeId = @E AND ${kindSql(await hasAccessType(tx), "Punch")}`)).recordset.map((r) => r.LocationId);
+    await saveKind(tx, employeeId, "Visit", cleanIds(visitIds).filter((id) => !own.includes(id)));
+  }
+}
+async function saveKind(tx, employeeId, kind, ids) {
+  if (!(await hasAccessType(tx))) {
+    if (kind === "Visit") return; // migration 745 not run yet: Visit offices can't be stored
+    await tx.request().input("EmployeeId", sql.Int, employeeId).query("DELETE FROM dbo.EmployeeWorkLocation WHERE EmployeeId = @EmployeeId");
+    for (const locId of ids) await tx.request().input("EmployeeId", sql.Int, employeeId).input("LocationId", sql.Int, locId)
       .query("INSERT INTO dbo.EmployeeWorkLocation (EmployeeId, LocationId) VALUES (@EmployeeId, @LocationId)");
+    return;
+  }
+  await tx.request().input("EmployeeId", sql.Int, employeeId).input("K", sql.NVarChar(10), kind)
+    .query("DELETE FROM dbo.EmployeeWorkLocation WHERE EmployeeId = @EmployeeId AND AccessType = @K");
+  for (const locId of ids) {
+    await tx.request().input("EmployeeId", sql.Int, employeeId).input("LocationId", sql.Int, locId).input("K", sql.NVarChar(10), kind)
+      .query(`DELETE FROM dbo.EmployeeWorkLocation WHERE EmployeeId = @EmployeeId AND LocationId = @LocationId;
+              INSERT INTO dbo.EmployeeWorkLocation (EmployeeId, LocationId, AccessType) VALUES (@EmployeeId, @LocationId, @K)`);
   }
 }
 
@@ -157,7 +178,7 @@ router.post("/", requirePageRight("employee-master", "create"), async (req, res)
         "@NomineeName, @NomineeRelationship, @NomineeContact, @CTCAmount, @CTCFrequency, @SalaryStructureCode, @IsActive, @CreatedBy, SYSDATETIME())"
       );
     newId = result.recordset[0].EmployeeId;
-    await saveWorkLocations(tx, newId, req.body.WorkLocationIds);
+    await saveWorkLocations(tx, newId, req.body.WorkLocationIds, req.body.VisitLocationIds);
     await createEmployeeAccountHead(tx, newId, headFields(req.body), actor);
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }
@@ -211,7 +232,7 @@ router.put("/:id", requirePageRight("employee-master", "edit"), async (req, res)
       );
     if (upd.rowsAffected[0] > 0) {
       await syncEmployeeAccountHead(tx, id, headFields(req.body), actor);
-      await saveWorkLocations(tx, id, req.body.WorkLocationIds);
+      await saveWorkLocations(tx, id, req.body.WorkLocationIds, req.body.VisitLocationIds);
     }
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }
