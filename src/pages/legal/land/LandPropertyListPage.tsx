@@ -72,7 +72,7 @@ function FindLand() {
           {hits.map((h) => (
             <li key={`${h.LandId}-${h.EnquiryId}`}>
               <button type="button" onClick={() => go(h)}
-                className="flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2.5 text-left text-sm hover:bg-primary/5">
+                className="flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2.5 text-left text-sm hover:bg-primary/5 hover:text-foreground">
                 <b className="font-mono">{h.LandCode ?? h.EnquiryNo}</b>
                 <span>{h.LandName ?? h.EnquiryLocation}</span>
                 <span className="text-xs text-muted-foreground">{h.LandId ? h.WorkflowStatus : `Enquiry · ${h.EnquiryStatus ?? ""}`}</span>
@@ -180,7 +180,7 @@ export default function LandPropertyListPage() {
               <span className={`whitespace-nowrap border px-1.5 py-0.5 text-[0.625rem] font-semibold uppercase tracking-[0.06em] ${STAGE_TONE[stageLabel(raw)] ?? "border-border"}`}>{stageLabel(raw)}</span>
               <button
                 onClick={() => navigate(`/legal/land/properties/${raw.LandId}`)}
-                className="rounded-md border border-foreground px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                className="rounded-md border border-foreground px-2.5 py-1 text-xs font-semibold hover:bg-muted hover:text-foreground"
                 title="Open the land's workspace: stage, details, records, documents, versions"
               >
                 Open
@@ -188,7 +188,7 @@ export default function LandPropertyListPage() {
               {/* Everything on this land on one page (search, parcels, ownership, inheritance, conversion, approval…) — printable as PDF. */}
               <button
                 onClick={() => navigate(`/legal/land/properties/${raw.LandId}/details`)}
-                className="rounded-md border border-foreground/50 px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                className="rounded-md border border-foreground/50 px-2.5 py-1 text-xs font-semibold hover:bg-muted hover:text-foreground"
                 title="Full report of this land — every section, with Download PDF"
               >
                 Full report

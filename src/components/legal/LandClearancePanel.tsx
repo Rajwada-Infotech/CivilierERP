@@ -17,7 +17,7 @@ const TONE: Record<string, string> = {
   "Query Replied": "text-sky-600", "Application Submitted": "text-sky-600", "Under Review": "text-sky-600", "Not Applied": "text-muted-foreground",
 };
 const input = "w-full border border-border bg-background px-1.5 py-1 text-xs";
-const btn = "border border-foreground px-2.5 py-1 text-xs font-semibold hover:bg-primary/10 disabled:opacity-40";
+const btn = "border border-foreground px-2.5 py-1 text-xs font-semibold hover:bg-primary/10 hover:text-foreground disabled:opacity-40";
 const OPEN = ["Application Submitted", "Under Review", "Query Raised", "Query Replied"];
 
 function Tracker({ c }: { c: LandClearance }) {

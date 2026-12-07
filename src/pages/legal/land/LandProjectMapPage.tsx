@@ -182,7 +182,7 @@ export default function LandProjectMapPage() {
                           ) : (
                             <button disabled={saving === l.LandId} onClick={() => setCreating({ land: l, name: "", companyId: "", pick: "" })}
                               title="Existing land (no enquiry): set its project here"
-                              className="rounded-md border border-foreground px-3 py-1.5 text-xs font-semibold hover:bg-muted disabled:opacity-40">Set project</button>
+                              className="rounded-md border border-foreground px-3 py-1.5 text-xs font-semibold hover:bg-muted hover:text-foreground disabled:opacity-40">Set project</button>
                           )}
                         </td>
                         <td className="px-3 py-2"><AmendmentCell landId={l.LandId} registered={l.WorkflowStatus === "Registered"} /></td>
@@ -216,7 +216,7 @@ export default function LandProjectMapPage() {
                       className="rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold text-card disabled:opacity-40">Map</button>
                     {creating.land.ProjectId && (
                       <button disabled={saving === creating.land.LandId} onClick={() => move(creating.land, null)}
-                        className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted">Remove from {creating.land.ProjectName}</button>
+                        className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-muted hover:text-foreground">Remove from {creating.land.ProjectName}</button>
                     )}
                   </div>
                 </div>

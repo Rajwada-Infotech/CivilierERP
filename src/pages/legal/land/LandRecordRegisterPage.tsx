@@ -26,7 +26,7 @@ export default function LandRecordRegisterPage({ kind }: { kind: keyof typeof KI
           // Follows the project picked at the top (records of that project's lands).
           projectScoped
           rowActions={(raw) => (
-            <button onClick={(e) => { e.stopPropagation(); navigate(`/legal/land/properties/${raw.LandId}?tab=records`); }} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted">
+            <button onClick={(e) => { e.stopPropagation(); navigate(`/legal/land/properties/${raw.LandId}?tab=records`); }} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground">
               Open land
             </button>
           )}

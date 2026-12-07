@@ -13,7 +13,7 @@ import { addRecordMap, raiseDiscrepancies, deleteRecordMap, editRecordMap, getEn
  * to look into; they are never a conclusion, and a matching Dag number alone never proves the same land.
  */
 const field = "h-9 w-full border border-border bg-background px-2 text-sm";
-const small = "border border-border px-2 py-1 text-xs hover:bg-muted";
+const small = "border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground";
 const TONE: Record<string, string> = {
   Matched: "bg-emerald-600/15 text-emerald-800", "Partially Matched": "bg-amber-500/15 text-amber-800", "Not Matched": "bg-muted text-muted-foreground",
   Disputed: "bg-destructive/15 text-destructive", "Requires Legal Review": "bg-sky-500/15 text-sky-800",

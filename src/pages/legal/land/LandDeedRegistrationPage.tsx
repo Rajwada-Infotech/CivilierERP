@@ -22,7 +22,7 @@ import {
 } from "@/api/legalDeedRegApi";
 
 const field = "h-9 w-full border border-border bg-background px-2 text-sm";
-const small = "border border-border px-2 py-1 text-xs hover:bg-muted";
+const small = "border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground";
 const primary = "bg-foreground px-4 py-1.5 text-sm font-semibold text-card disabled:opacity-40";
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -78,7 +78,7 @@ export default function LandDeedRegistrationPage() {
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Land ID, name, mouza, Dag, deed no…" className="h-9 w-full border border-border bg-background px-3 text-sm" />
               <div className="grid grid-cols-2 border border-border text-[0.6875rem] font-semibold uppercase tracking-wider">
                 {([["active", `In registration ${counts.active}`], ["registered", `Registered ${counts.registered}`]] as const).map(([k, l]) => (
-                  <button key={k} onClick={() => { setTab(k); setPickedId(null); }} className={`px-2 py-1.5 ${tab === k ? "bg-foreground text-card" : "hover:bg-muted"}`}>{l}</button>
+                  <button key={k} onClick={() => { setTab(k); setPickedId(null); }} className={`px-2 py-1.5 ${tab === k ? "bg-foreground text-card" : "hover:bg-muted hover:text-foreground"}`}>{l}</button>
                 ))}
               </div>
             </div>
@@ -89,7 +89,7 @@ export default function LandDeedRegistrationPage() {
                 const n = steps.filter((s) => s.done).length;
                 return (
                   <li key={l.LandId}>
-                    <button onClick={() => setPickedId(l.LandId)} className={`block w-full border-l-4 px-3 py-2.5 text-left hover:bg-muted/40 ${pickedId === l.LandId ? "bg-primary/10" : ""} ${n === steps.length ? "border-l-emerald-600" : l.RegAppliedAt ? "border-l-sky-600" : "border-l-amber-500"}`}>
+                    <button onClick={() => setPickedId(l.LandId)} className={`block w-full border-l-4 px-3 py-2.5 text-left hover:bg-muted/40 hover:text-foreground ${pickedId === l.LandId ? "bg-primary/10" : ""} ${n === steps.length ? "border-l-emerald-600" : l.RegAppliedAt ? "border-l-sky-600" : "border-l-amber-500"}`}>
                       <span className="flex items-center justify-between gap-2">
                         <span className="font-mono text-sm font-semibold">{l.LandCode}</span>
                         {l.RegAppliedAt && !l.RegCompletedAt && <span className="border border-sky-600/40 bg-sky-600/10 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-sky-700">{l.RegDaysOpen} day{l.RegDaysOpen === 1 ? "" : "s"} open</span>}
@@ -440,7 +440,7 @@ function Payments({ l, payments, schedule, editable, onSaved }: { l: DeedRegLand
                     <span className="inline-flex border border-border">
                       {(["amt", "pct"] as const).map((k) => (
                         <button key={k} type="button" onClick={() => setI({ ...i, by: k })}
-                          className={`px-2.5 py-0.5 text-[0.6875rem] font-semibold ${i.by === k ? "bg-foreground text-card" : "hover:bg-muted"}`}>{k === "pct" ? "% of total" : "₹ amount"}</button>
+                          className={`px-2.5 py-0.5 text-[0.6875rem] font-semibold ${i.by === k ? "bg-foreground text-card" : "hover:bg-muted hover:text-foreground"}`}>{k === "pct" ? "% of total" : "₹ amount"}</button>
                       ))}
                     </span>
                   </span>

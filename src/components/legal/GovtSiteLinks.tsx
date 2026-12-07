@@ -47,7 +47,7 @@ export const GovtSiteLinks: React.FC<{ title?: string; hint?: string }> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 title={`${l.ServiceType}${l.OfficeName ? ` · ${l.OfficeName}` : ""} — opens in a new tab${l.FallbackInstructions ? `\nIf the site is down: ${l.FallbackInstructions}` : ""}`}
-                className="inline-flex items-center gap-1.5 border border-foreground px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-primary/10"
+                className="inline-flex items-center gap-1.5 border border-foreground px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-primary/10 hover:text-foreground"
               >
                 {l.LinkLabel}
                 <span className="font-normal text-muted-foreground">· {l.ServiceType}</span>

@@ -17,7 +17,7 @@ import { getLegalRows } from "@/api/legalMastersApi";
  */
 const LAND_PAGE = "legal-land-master";
 const t = (key: string, label: string) => ({ pageKey: LAND_PAGE, key, label });
-const small = "border border-border px-2 py-1 text-xs hover:bg-muted";
+const small = "border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground";
 const note = "border-l-2 border-sky-600 bg-sky-500/5 px-3 py-2 text-xs";
 const STATUS_TONE: Record<string, string> = {
   Verified: "bg-emerald-600/15 text-emerald-800", Approved: "bg-emerald-600/15 text-emerald-800", "Pending Verification": "bg-amber-500/15 text-amber-800",

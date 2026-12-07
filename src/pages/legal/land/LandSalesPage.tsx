@@ -9,7 +9,7 @@ import { LegalMasterTable } from "../LegalMasterPage";
 
 const SALE = { pageKey: "legal-land-master", key: "land-sale", label: "Sales" };
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
-const small = "rounded-md border border-border px-2 py-1 text-xs hover:bg-muted";
+const small = "rounded-md border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground";
 
 // Selling land the company owns, mapped to its Land ID. /legal/land/sales lists every sale; /legal/land/properties/:id/sales is one land's.
 // A sale's money comes in as payments on its land; a land sold in full (registered / completed) is marked Disposed / Transferred.
@@ -34,7 +34,7 @@ export default function LandSalesPage() {
         title={landId ? "Sales of this land" : "Land Sales"}
         subtitle="Selling land the company owns, in full or in part. Record the sale here, then its payments on the land's Payment History; a land sold in full is marked Disposed / Transferred."
         icon={MoneySend}
-        action={landId ? <button className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted" onClick={() => navigate(`/legal/land/properties/${landId}`)}><ArrowLeft size={13} /> Land Profile</button> : undefined}
+        action={landId ? <button className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted hover:text-foreground" onClick={() => navigate(`/legal/land/properties/${landId}`)}><ArrowLeft size={13} /> Land Profile</button> : undefined}
       >
         <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {tiles.map(([l, v]) => (

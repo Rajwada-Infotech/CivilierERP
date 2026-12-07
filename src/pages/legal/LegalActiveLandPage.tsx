@@ -152,7 +152,7 @@ export default function LegalActiveLandPage() {
                 </thead>
                 <tbody className="divide-y divide-border">
                   {deeds.map((d) => (
-                    <tr key={d.DeedRecordId} className="hover:bg-muted/30 transition-colors">
+                    <tr key={d.DeedRecordId} className="hover:bg-muted/30 hover:text-foreground transition-colors">
                       <td className="px-4 py-3 font-mono font-semibold text-foreground whitespace-nowrap">{d.DeedFileNo}</td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className="font-medium text-foreground">{d.DeedNo || "—"}</span>
@@ -186,7 +186,7 @@ export default function LegalActiveLandPage() {
                       <td className="px-4 py-3 text-right">
                         <button
                           onClick={() => navigate(`/legal/deeds/${d.DeedRecordId}`)}
-                          className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted whitespace-nowrap"
+                          className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground whitespace-nowrap"
                         >
                           View <ChevronRight size={12} />
                         </button>

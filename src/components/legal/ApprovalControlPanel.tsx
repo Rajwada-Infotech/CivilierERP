@@ -69,7 +69,7 @@ function UserPicker({ options, value, onChange }: { options: { value: number; la
           </div>
           <div className="max-h-60 overflow-y-auto py-1">
             {shown.map((o) => (
-              <label key={o.value} className="flex cursor-pointer items-center gap-2 px-2 py-1 text-sm hover:bg-muted/50">
+              <label key={o.value} className="flex cursor-pointer items-center gap-2 px-2 py-1 text-sm hover:bg-muted/50 hover:text-foreground">
                 <input type="checkbox" checked={value.includes(o.value)} onChange={() => toggle(o.value)} /> {o.label}
               </label>
             ))}
@@ -149,7 +149,7 @@ export function ApprovalControlPanel() {
                 <td className="px-4 py-3 text-muted-foreground">{r.remarks ?? "—"}</td>
                 {isAdmin && (
                   <td className="px-4 py-3 text-right">
-                    <button className="inline-flex items-center gap-1 border border-foreground px-2.5 py-1 text-xs font-semibold hover:bg-primary/10 disabled:opacity-40" disabled={!!editing} onClick={() => start(r)}>
+                    <button className="inline-flex items-center gap-1 border border-foreground px-2.5 py-1 text-xs font-semibold hover:bg-primary/10 hover:text-foreground disabled:opacity-40" disabled={!!editing} onClick={() => start(r)}>
                       <Pencil size={12} /> Edit
                     </button>
                   </td>

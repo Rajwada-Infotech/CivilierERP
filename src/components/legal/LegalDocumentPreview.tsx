@@ -24,7 +24,8 @@ export interface LegalDetailItem {
 }
 
 type Details = { kind: "details"; title: string; items: LegalDetailItem[] };
-type Site = { kind: "site"; url: string; name: string; back?: Details };
+/** `openUrl`: the address for "Open in new tab" when it differs from the one shown inside the panel (a map embed only works in a frame). */
+type Site = { kind: "site"; url: string; openUrl?: string; name: string; back?: Details };
 type Doc = { kind: "doc"; id: string; name: string; back?: Details };
 type Panel = Details | Doc | Site;
 
@@ -38,7 +39,8 @@ export const openLegalLink = (url: string, _name?: string) => { window.open(url,
 
 /** A plot on Google Maps: on the same page, in the side panel (the embed form of the map is allowed inside a page). */
 export const openLegalMap = (lat: unknown, lng: unknown, name?: string) =>
-  show({ kind: "site", url: `https://maps.google.com/maps?q=${Number(lat)},${Number(lng)}&z=17&output=embed`, name: name || `Map · ${lat}, ${lng}` });
+  show({ kind: "site", url: `https://maps.google.com/maps?q=${Number(lat)},${Number(lng)}&z=17&output=embed`,
+    openUrl: `https://www.google.com/maps/search/?api=1&query=${Number(lat)},${Number(lng)}`, name: name || `Map · ${lat}, ${lng}` });
 
 /** A link cell: opens the site in the side panel. */
 export const LegalLinkChip: React.FC<{ url: unknown; name?: string; onOpen?: () => void }> = ({ url, name, onOpen }) =>
@@ -46,7 +48,7 @@ export const LegalLinkChip: React.FC<{ url: unknown; name?: string; onOpen?: () 
     <button
       type="button"
       onClick={(e) => { e.stopPropagation(); if (onOpen) onOpen(); else openLegalLink(String(url), name); }}
-      className="inline-flex max-w-[min(220px,100%)] items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 text-left text-xs hover:bg-muted"
+      className="inline-flex max-w-[min(220px,100%)] items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 text-left text-xs hover:bg-muted hover:text-foreground"
       title={String(url)}
     >
       <Globe size={13} className="shrink-0 text-sky-600" /> <span className="truncate">{String(url).replace(/^https?:\/\//, "")}</span>
@@ -62,14 +64,14 @@ export const LegalFileLink: React.FC<{ id: unknown; name?: string; className?: s
     <button
       type="button"
       onClick={(e) => { e.stopPropagation(); if (onOpen) onOpen(); else previewLegalFile(id, name); }}
-      className={`inline-flex max-w-[min(220px,100%)] items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 text-left text-xs hover:bg-muted ${className}`}
+      className={`inline-flex max-w-[min(220px,100%)] items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1 text-left text-xs hover:bg-muted hover:text-foreground ${className}`}
       title={`Preview ${name || "document"}`}
     >
       <FileText size={13} className="shrink-0 text-[#7c4a2e] dark:text-[#c48e5c]" /> <span className="truncate">{name || "Document"}</span>
     </button>
   ) : <span className="text-muted-foreground">—</span>;
 
-const btn = "inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-muted";
+const btn = "inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-muted hover:text-foreground";
 
 const DocView: React.FC<{ doc: Doc }> = ({ doc }) => {
   const [file, setFile] = useState<{ url: string; type: string } | null>(null);
@@ -112,7 +114,7 @@ const DocView: React.FC<{ doc: Doc }> = ({ doc }) => {
 const SiteView: React.FC<{ site: Site }> = ({ site }) => (
   <>
     <div className="flex flex-wrap gap-2">
-      <a className={btn} href={site.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> Open in new tab</a>
+      <a className={btn} href={site.openUrl ?? site.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={13} /> Open in new tab</a>
     </div>
     <p className="text-[0.6875rem] text-muted-foreground">If the page stays blank, the site does not allow being shown inside another page — use Open in new tab.</p>
     <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-white">

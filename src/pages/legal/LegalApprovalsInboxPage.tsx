@@ -133,7 +133,7 @@ export default function LegalApprovalsInboxPage() {
           <div className="grid grid-cols-2 border border-border bg-card sm:grid-cols-4" role="tablist">
             {TABS.map((t, i) => (
               <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setParams({ tab: t.key })}
-                className={`relative px-3 py-3 text-left ${tab === t.key ? "bg-primary/5" : "hover:bg-primary/5"} ${i ? "border-l border-border" : ""}`}>
+                className={`relative px-3 py-3 text-left ${tab === t.key ? "bg-primary/5" : "hover:bg-primary/5 hover:text-foreground"} ${i ? "border-l border-border" : ""}`}>
                 <span className="block text-2xl font-heading font-bold tabular-nums">{loading ? "…" : counts[t.key]}</span>
                 <span className="block text-[0.6875rem] font-semibold uppercase tracking-[0.08em]">{t.label}</span>
                 <span className="absolute inset-x-0 bottom-0 h-0.5" style={{ background: tab === t.key ? "hsl(var(--foreground))" : "transparent" }} />

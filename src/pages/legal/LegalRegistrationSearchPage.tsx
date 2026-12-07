@@ -1092,7 +1092,7 @@ export default function LegalRegistrationSearchPage() {
                   </thead>
                   <tbody className="divide-y divide-border/60 text-xs">
                     {searches.map((s) => (
-                      <tr key={s.SearchId} className="hover:bg-muted/30">
+                      <tr key={s.SearchId} className="hover:bg-muted/30 hover:text-foreground">
                         <td className="px-3.5 py-2.5 font-semibold text-foreground">{s.SearchNumber}</td>
                         <td className="px-3.5 py-2.5">
                           {new Date(s.PlannedSearchDate).toLocaleDateString("en-IN", {

@@ -65,7 +65,7 @@ export const PortalFetchButtons: React.FC<{ values: PortalValues; className?: st
         {data.map((p) => (
           <button key={p.LinkId} type="button" disabled={busy !== null} onClick={(e) => { e.stopPropagation(); run(p.LinkId, p.LinkLabel); }}
             title={`Fetch ${p.ServiceType} details from ${p.LinkLabel}`}
-            className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50">
+            className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground disabled:opacity-50">
             <DownloadCloud size={12} /> {busy === p.LinkId ? "Fetching…" : p.LinkLabel}
           </button>
         ))}

@@ -79,7 +79,7 @@ function FinalVerifyPanel({ landId }: { landId: number }) {
           Verified{st.verifiedBy ? ` by ${st.verifiedBy}` : ""}{st.verifiedAt ? ` on ${fmtDate(st.verifiedAt)}` : ""}{st.targetDate ? ` · deed timeline ${fmtDate(st.targetDate)}` : ""}. No changes since verification.
         </p>
       </div>
-      <button onClick={() => navigate("/legal/land/deed-process")} className="border border-foreground px-3 py-1.5 text-xs font-heading font-semibold uppercase tracking-[0.08em] hover:bg-primary/10">Open Deed Process</button>
+      <button onClick={() => navigate("/legal/land/deed-process")} className="border border-foreground px-3 py-1.5 text-xs font-heading font-semibold uppercase tracking-[0.08em] hover:bg-primary/10 hover:text-foreground">Open Deed Process</button>
     </section>
   );
 
@@ -183,7 +183,7 @@ export default function LandDetailsPage({ verify = false, from }: { verify?: boo
         icon={DocumentText}
         action={
           <div className="flex gap-2 print:hidden">
-            <button className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted" onClick={() => navigate(from ? FROM[from].path : home)}><ArrowLeft size={13} /><span className="hidden sm:inline">{from ? FROM[from].label : "Land Profile"}</span></button>
+            <button className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted hover:text-foreground" onClick={() => navigate(from ? FROM[from].path : home)}><ArrowLeft size={13} /><span className="hidden sm:inline">{from ? FROM[from].label : "Land Profile"}</span></button>
             <button className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-card" style={{ background: LEGAL_ACCENT }} disabled={!data} onClick={print}><Download size={13} /> Download PDF</button>
           </div>
         }

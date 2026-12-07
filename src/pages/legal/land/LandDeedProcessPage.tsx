@@ -75,7 +75,7 @@ export default function LandDeedProcessPage() {
     input.click();
   };
   const overdueCount = lands.filter((l) => l.WorkflowStatus === "Deed Process" && l.DeedTargetDate && l.DeedTargetDate < today).length;
-  const small = "border border-foreground px-2.5 py-1 text-xs font-semibold hover:bg-primary/10";
+  const small = "border border-foreground px-2.5 py-1 text-xs font-semibold hover:bg-primary/10 hover:text-foreground";
 
   return (
     <>
@@ -100,7 +100,7 @@ export default function LandDeedProcessPage() {
                   const done = l.WorkflowStatus === "Deed Completed";
                   return (
                     <tr key={l.LandId} title="Open all details" onClick={(e) => { if (!(e.target as HTMLElement).closest("button, input, select, textarea, label, a, [role=dialog]")) navigate(`/legal/land/deed-process/${l.LandId}`); }}
-                      className={`cursor-pointer border-t border-border align-top hover:bg-muted/40 ${dueRow(l.DeedTargetDate, done)}`}>
+                      className={`cursor-pointer border-t border-border align-top hover:bg-muted/40 hover:text-foreground ${dueRow(l.DeedTargetDate, done)}`}>
                       <td className="px-3 py-2 font-mono font-semibold">{l.LandCode}</td>
                       <td className="px-3 py-2">{l.LandName}</td>
                       <td className="px-3 py-2 text-xs text-muted-foreground">{[l.MouzaName, l.DistrictName].filter(Boolean).join(" · ") || "—"}</td>

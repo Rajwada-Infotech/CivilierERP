@@ -27,7 +27,7 @@ import {
 const field = "h-9 w-full border border-border bg-background px-2 text-sm";
 const WAITING: string[] = ["Under Review", "Requested", "Certified Copy Requested", "Awaiting Office Response"];
 const NO_ACCESS: string[] = ["Unable to Access", "Record Not Digitised"];
-const small = "border border-border px-2 py-1 text-xs hover:bg-muted";
+const small = "border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground";
 const TONE = { ok: "bg-emerald-600/10 text-emerald-700 border-emerald-600/40", warn: "bg-amber-500/15 text-amber-700 border-amber-500/50", over: "bg-destructive/10 text-destructive border-destructive/50" };
 const thisYear = new Date().getFullYear();
 
@@ -175,7 +175,7 @@ export default function LandRecordsSearchPage() {
                   return (
                     <li key={h.EnquiryId}>
                       <button onClick={() => pick(h.EnquiryId)}
-                        className={`block w-full border-l-4 px-3 py-2.5 text-left hover:bg-muted/40 ${pickedId === h.EnquiryId ? "bg-primary/10" : ""} ${done ? "border-l-emerald-600" : h.DaysOver > 0 ? "border-l-destructive" : "border-l-amber-500"}`}>
+                        className={`block w-full border-l-4 px-3 py-2.5 text-left hover:bg-muted/40 hover:text-foreground ${pickedId === h.EnquiryId ? "bg-primary/10" : ""} ${done ? "border-l-emerald-600" : h.DaysOver > 0 ? "border-l-destructive" : "border-l-amber-500"}`}>
                         <span className="flex items-center justify-between gap-2">
                           <span className="font-mono text-sm font-semibold">{h.EnquiryNo}</span>
                           <Counter due={h.NextDue} done={done} />
@@ -635,7 +635,7 @@ function OfficePanel({ o, years, opts, enquiry, canEdit, onChanged }: {
           <table className="w-full text-left text-xs">
             <tbody>
               {found.map((y) => (
-                <tr key={y.SearchId} className="cursor-pointer border-t border-border first:border-t-0 hover:bg-muted/40" onClick={() => setYear(y.CalendarYear)}>
+                <tr key={y.SearchId} className="cursor-pointer border-t border-border first:border-t-0 hover:bg-muted/40 hover:text-foreground" onClick={() => setYear(y.CalendarYear)}>
                   <td className="px-3 py-1.5 font-semibold tabular-nums">{y.CalendarYear}</td>
                   <td className="px-3 py-1.5"><b>{y.DeedNo}</b>{y.DeedDate ? ` · ${y.DeedDate}` : ""}</td>
                   <td className="px-3 py-1.5">{y.Parties ?? ""}</td>

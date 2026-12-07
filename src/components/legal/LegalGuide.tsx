@@ -252,7 +252,7 @@ export function LegalGuideButton() {
                     <ol className="space-y-0.5 border-r-0 border-border md:border-r md:pr-3">
                       {STEPS.map((st, i) => (
                         <li key={st.title}>
-                          <button onClick={() => setStep(i)} className={`flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm ${step === i ? "bg-muted font-semibold" : "hover:bg-muted/50"}`}>
+                          <button onClick={() => setStep(i)} className={`flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm ${step === i ? "bg-muted font-semibold" : "hover:bg-muted/50 hover:text-foreground"}`}>
                             <span className={`flex h-5 w-5 shrink-0 items-center justify-center text-[0.625rem] font-bold ${step === i ? "bg-foreground text-background" : "bg-muted"}`}>{i}</span>{st.title}
                           </button>
                         </li>

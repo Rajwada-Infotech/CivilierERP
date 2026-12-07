@@ -61,7 +61,7 @@ export default function LegalPendingQueuePage() {
                         <tr
                           key={d.DeedRecordId}
                           onClick={() => navigate(`/legal/deeds/${d.DeedRecordId}`)}
-                          className="hover:bg-muted/30 cursor-pointer"
+                          className="hover:bg-muted/30 hover:text-foreground cursor-pointer"
                         >
                           <td className="px-4 py-3 font-semibold text-primary hover:underline">{d.DeedFileNo}</td>
                           <td className="px-4 py-3 text-foreground">{d.OfficeName}</td>
@@ -114,7 +114,7 @@ export default function LegalPendingQueuePage() {
                         <tr
                           key={doc.DocumentId}
                           onClick={() => navigate(`/legal/deeds/${doc.DeedRecordId}`)}
-                          className="hover:bg-muted/30 cursor-pointer"
+                          className="hover:bg-muted/30 hover:text-foreground cursor-pointer"
                         >
                           <td className="px-4 py-3 font-semibold text-primary hover:underline">{doc.DeedFileNo}</td>
                           <td className="px-4 py-3 font-medium text-foreground">

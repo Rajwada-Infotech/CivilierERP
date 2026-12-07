@@ -24,7 +24,7 @@ export const StepTabs: React.FC<{ landId: number; tabs: StepTab[]; onSaved: () =
       <div className="-mx-1 flex gap-1 overflow-x-auto pb-1" role="tablist">
         {tabs.map((t) => (
           <button key={t.key} role="tab" aria-selected={t.key === tab.key} onClick={() => setActive(t.key)}
-            className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${t.key === tab.key ? "bg-foreground text-background" : "border border-border hover:bg-muted"}`}>
+            className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${t.key === tab.key ? "bg-foreground text-background" : "border border-border hover:bg-muted hover:text-foreground"}`}>
             {t.label}
           </button>
         ))}

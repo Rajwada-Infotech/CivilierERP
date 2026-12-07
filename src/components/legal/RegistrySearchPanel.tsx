@@ -215,7 +215,7 @@ export const RegistrySearchPanel: React.FC<{ landCode?: string }> = ({ landCode 
                         {districtOffices.map((o) => {
                           const on = f.officeId === String(o.value);
                           return (
-                            <tr key={o.value} onClick={() => set({ officeId: String(o.value) })} className={`cursor-pointer border-t border-border ${on ? "bg-primary/10" : "hover:bg-muted/40"}`}>
+                            <tr key={o.value} onClick={() => set({ officeId: String(o.value) })} className={`cursor-pointer border-t border-border ${on ? "bg-primary/10" : "hover:bg-muted/40 hover:text-foreground"}`}>
                               <td className="px-2 py-1.5"><input type="radio" name="reg-office" checked={on} onChange={() => set({ officeId: String(o.value) })} aria-label={o.label} /></td>
                               <td className="px-2 py-1.5 font-semibold">{o.label}</td>
                               <td className="px-2 py-1.5">{String(o.OfficeType ?? "—")}</td>
@@ -275,7 +275,7 @@ export const RegistrySearchPanel: React.FC<{ landCode?: string }> = ({ landCode 
                 </label>
                 <div className="flex flex-wrap items-center gap-3">
                   {f.fileId ? <LegalFileLink id={f.fileId} name={f.fileName} /> : null}
-                  <button type="button" onClick={attach} className="inline-flex items-center gap-1 border border-foreground px-2.5 py-1 text-xs font-semibold hover:bg-primary/10"><Upload size={12} /> {f.fileId ? "Replace screenshot / copy" : "Attach screenshot / copy"}</button>
+                  <button type="button" onClick={attach} className="inline-flex items-center gap-1 border border-foreground px-2.5 py-1 text-xs font-semibold hover:bg-primary/10 hover:text-foreground"><Upload size={12} /> {f.fileId ? "Replace screenshot / copy" : "Attach screenshot / copy"}</button>
                   <button type="button" disabled={busy || !f.result || !f.officeId} onClick={save} className="ml-auto bg-foreground px-4 py-2 text-xs font-heading font-semibold uppercase tracking-[0.08em] text-card disabled:cursor-not-allowed disabled:opacity-40">Save to {L.LandCode}</button>
                 </div>
               </div>
