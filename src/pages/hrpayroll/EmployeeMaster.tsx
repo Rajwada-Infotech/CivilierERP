@@ -678,7 +678,7 @@ export default function EmployeeMaster() {
           canCreate={rights.canCreate}
           canEdit={rights.canEdit}
           canDelete={rights.canDelete}
-          rowActions={(row) => portalRights.canEdit ? (
+          rowActions={(row) => portalRights.canView ? (
             <button
               type="button"
               onClick={() => openEmployeePortalView(Number(row._id)).catch((e: Error) => toast.error(e.message))}

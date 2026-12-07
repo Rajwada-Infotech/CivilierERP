@@ -27,10 +27,10 @@ const { getPool, sql } = require("../db");
 router.use(authenticateToken);
 
 // ── View an employee's portal (no password) ──────────────────────────────────
-// HR / Super Admin with edit right on this page get a short-lived, VIEW-ONLY session for one employee: it shows exactly
+// HR / Super Admin with view right on this page get a short-lived, VIEW-ONLY session for one employee: it shows exactly
 // what the employee sees, and every write on the portal API is refused while it is used (see employeePortal.js).
 // Registered before the router-wide page-right check below so it carries its own explicit right.
-router.post("/employees/:id/view-session", requirePageRight("employee-portal-access", "edit"), async (req, res) => {
+router.post("/employees/:id/view-session", requirePageRight("employee-portal-access", "view"), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isInteger(id)) return bad(res, "Invalid employee");
   try {
