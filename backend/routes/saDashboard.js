@@ -25,8 +25,6 @@ function cacheSet(key, data) {
 
 // GET /api/sa/dashboard/marketing
 router.get("/marketing", requirePageRight("sa-campaigns", "view"), async (req, res) => {
-  const cached = cacheGet("dashboard:marketing");
-  if (cached) return res.json(cached);
   try {
     const pool = getPool();
 
@@ -97,7 +95,6 @@ router.get("/marketing", requirePageRight("sa-campaigns", "view"), async (req, r
       bestCampaign: bestCampaign.recordset[0] || null,
       bestAd: bestAd.recordset[0] || null,
     };
-    cacheSet("dashboard:marketing", payload);
     res.json(payload);
   } catch (err) {
     console.error("[sa-dashboard/marketing] error:", err.message);
@@ -107,35 +104,44 @@ router.get("/marketing", requirePageRight("sa-campaigns", "view"), async (req, r
 
 // GET /api/sa/dashboard/sales
 router.get("/sales", requirePageRight("sa-leads", "view"), async (req, res) => {
-  const cached = cacheGet("dashboard:sales");
-  if (cached) return res.json(cached);
   try {
     const pool = getPool();
+    const makeScopedReq = () => {
+      const r = pool.request();
+      const scope = applyLeadScope(r, req, "l");
+      return { r, scope };
+    };
 
-    const statusCounts = await pool.request().query(`
-      SELECT Status, COUNT(*) AS Cnt
-      FROM dbo.SaLead
-      WHERE IsActive = 1
-      GROUP BY Status
+    const s1 = makeScopedReq();
+    const statusCounts = await s1.r.query(`
+      SELECT l.Status, COUNT(*) AS Cnt
+      FROM dbo.SaLead l
+      WHERE l.IsActive = 1 AND ${s1.scope}
+      GROUP BY l.Status
     `);
 
-    const classCounts = await pool.request().query(`
-      SELECT Classification, COUNT(*) AS Cnt
-      FROM dbo.SaLead
-      WHERE IsActive = 1 AND Classification IS NOT NULL
-      GROUP BY Classification
+    const s2 = makeScopedReq();
+    const classCounts = await s2.r.query(`
+      SELECT l.Classification, COUNT(*) AS Cnt
+      FROM dbo.SaLead l
+      WHERE l.IsActive = 1 AND l.Classification IS NOT NULL AND ${s2.scope}
+      GROUP BY l.Classification
     `);
 
-    const visits = await pool.request().query(`
+    const s3 = makeScopedReq();
+    const visits = await s3.r.query(`
       SELECT
-        SUM(CASE WHEN Status IN ('Scheduled','Confirmed','Rescheduled') THEN 1 ELSE 0 END) AS Scheduled,
-        SUM(CASE WHEN Status = 'Completed' THEN 1 ELSE 0 END) AS Completed
-      FROM dbo.SaSiteVisit
-      WHERE IsActive = 1
+        SUM(CASE WHEN v.Status IN ('Scheduled','Confirmed','Rescheduled') THEN 1 ELSE 0 END) AS Scheduled,
+        SUM(CASE WHEN v.Status = 'Completed' THEN 1 ELSE 0 END) AS Completed
+      FROM dbo.SaSiteVisit v
+      JOIN dbo.SaLead l ON l.Id = v.LeadId
+      WHERE v.IsActive = 1 AND l.IsActive = 1 AND ${s3.scope}
     `);
 
-    const totalLeads = await pool.request().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead WHERE IsActive = 1`);
-    const bookings = await pool.request().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead WHERE CrmBookingId IS NOT NULL`);
+    const s4 = makeScopedReq();
+    const totalLeads = await s4.r.query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead l WHERE l.IsActive = 1 AND ${s4.scope}`);
+    const s5 = makeScopedReq();
+    const bookings = await s5.r.query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead l WHERE l.IsActive = 1 AND l.CrmBookingId IS NOT NULL AND ${s5.scope}`);
 
     const statusMap = {};
     statusCounts.recordset.forEach((r) => { statusMap[r.Status] = r.Cnt; });
@@ -163,7 +169,6 @@ router.get("/sales", requirePageRight("sa-leads", "view"), async (req, res) => {
       bookingsGenerated: bookingCount,
       conversionPercentage: Math.round(conversionPct * 100) / 100,
     };
-    cacheSet("dashboard:sales", salesPayload);
     res.json(salesPayload);
   } catch (err) {
     console.error("[sa-dashboard/sales] error:", err.message);
@@ -177,8 +182,6 @@ router.get("/team-lead", requirePageRight("sa-lead-distribution", "view"), async
   const actorRole   = req.user?.role;
   const isSP = actorRole === "sales_person";
   const isTL = actorRole === "sales_team_lead";
-  const cached = cacheGet(`dashboard:team-lead:${actorUserId}`);
-  if (cached) return res.json(cached);
   try {
     const pool   = getPool();
     const userId = actorUserId ? parseInt(actorUserId) : null;
@@ -197,9 +200,9 @@ router.get("/team-lead", requirePageRight("sa-lead-distribution", "view"), async
         ? "AND AssignedTeamLeadId = @ActorUserId"
         : "";
 
-    const received           = await makeReq().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead WHERE AssignedTeamLeadId IS NOT NULL ${scopeClause}`);
-    const assignedToSp       = await makeReq().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead WHERE AssignedSalespersonId IS NOT NULL ${scopeClause}`);
-    const pendingDistribution = await makeReq().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead WHERE AssignedTeamLeadId IS NOT NULL AND AssignedSalespersonId IS NULL ${scopeClause}`);
+    const received           = await makeReq().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead WHERE IsActive = 1 AND AssignedTeamLeadId IS NOT NULL ${scopeClause}`);
+    const assignedToSp       = await makeReq().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead WHERE IsActive = 1 AND AssignedSalespersonId IS NOT NULL ${scopeClause}`);
+    const pendingDistribution = await makeReq().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead WHERE IsActive = 1 AND AssignedTeamLeadId IS NOT NULL AND AssignedSalespersonId IS NULL ${scopeClause}`);
 
     // Per-salesperson performance: TL sees only their own team members.
     const spFilter = isSP
@@ -216,9 +219,9 @@ router.get("/team-lead", requirePageRight("sa-lead-distribution", "view"), async
         COUNT(DISTINCT v.Id) AS SiteVisits,
         COUNT(DISTINCT CASE WHEN l.CrmBookingId IS NOT NULL THEN l.Id END) AS Bookings
       FROM dbo.Users u
-      LEFT JOIN dbo.SaLead l ON l.AssignedSalespersonId = u.id
+      LEFT JOIN dbo.SaLead l ON l.AssignedSalespersonId = u.id AND l.IsActive = 1
       LEFT JOIN dbo.SaInquiryCall c ON c.SalespersonId = u.id
-      LEFT JOIN dbo.SaSiteVisit v ON v.ExecutiveId = u.id
+      LEFT JOIN dbo.SaSiteVisit v ON v.ExecutiveId = u.id AND v.IsActive = 1
       WHERE u.id IN (SELECT DISTINCT AssignedSalespersonId FROM dbo.SaLead WHERE AssignedSalespersonId IS NOT NULL)
         ${spFilter}
       GROUP BY u.id, u.name
@@ -239,7 +242,6 @@ router.get("/team-lead", requirePageRight("sa-lead-distribution", "view"), async
         conversionRate: r.LeadsAssigned > 0 ? Math.round((r.Bookings / r.LeadsAssigned) * 10000) / 100 : 0,
       })),
     };
-    cacheSet(`dashboard:team-lead:${actorUserId}`, tlPayload);
     res.json(tlPayload);
   } catch (err) {
     console.error("[sa-dashboard/team-lead] error:", err.message);
@@ -294,24 +296,23 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
 });
 
 // GET /trends — monthly lead counts for the last 6 completed months + current
-router.get("/trends", async (req, res) => {
-  const cached = cacheGet("dashboard:trends");
-  if (cached) return res.json(cached);
+router.get("/trends", requirePageRight("sa-leads", "view"), async (req, res) => {
   try {
     const pool = getPool();
-    const result = await pool.request().query(`
+    const r = pool.request();
+    const scope = applyLeadScope(r, req, "l");
+    const result = await r.query(`
       SELECT
-        FORMAT(CAST(ISNULL(DateGenerated, CreatedAt) AS DATE), 'yyyy-MM') AS Month,
+        FORMAT(CAST(ISNULL(l.DateGenerated, l.CreatedAt) AS DATE), 'yyyy-MM') AS Month,
         COUNT(*) AS LeadCount
-      FROM dbo.SaLead
-      WHERE IsActive = 1
-        AND CAST(ISNULL(DateGenerated, CreatedAt) AS DATE)
+      FROM dbo.SaLead l
+      WHERE l.IsActive = 1 AND ${scope}
+        AND CAST(ISNULL(l.DateGenerated, l.CreatedAt) AS DATE)
             >= DATEFROMPARTS(YEAR(DATEADD(MONTH, -5, SYSDATETIME())), MONTH(DATEADD(MONTH, -5, SYSDATETIME())), 1)
-      GROUP BY FORMAT(CAST(ISNULL(DateGenerated, CreatedAt) AS DATE), 'yyyy-MM')
+      GROUP BY FORMAT(CAST(ISNULL(l.DateGenerated, l.CreatedAt) AS DATE), 'yyyy-MM')
       ORDER BY Month
     `);
     const data = result.recordset.map((r) => ({ month: r.Month, count: r.LeadCount }));
-    cacheSet("dashboard:trends", data);
     res.json(data);
   } catch (err) {
     console.error("[sa-dashboard/trends] error:", err.message);

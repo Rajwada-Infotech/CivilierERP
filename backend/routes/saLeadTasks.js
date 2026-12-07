@@ -33,10 +33,9 @@ router.get("/", requirePageRight("sa-lead-tasks", "view"), async (req, res) => {
     const { status, priority, overdue } = req.query;
 
     const req0 = pool.request();
-    const conditions = [];
-
-    // Non-admins see only their own tasks
-    if (!isAdmin && actor) {
+    const scope = applyLeadScope(req0, req, "l");
+    const conditions = ["l.IsActive = 1", scope];
+    if (!isAdmin && actor && req.query.mine === "1") {
       req0.input("actorId", sql.Int, actor);
       conditions.push("t.AssignedTo = @actorId");
     }
@@ -95,8 +94,11 @@ router.post("/lead/:leadId", requirePageRight("sa-lead-tasks", "create"), async 
 
     const b     = req.body;
     const actor = actorId(req);
+    const VALID_PRIORITIES = ["Low", "Normal", "High", "Urgent"];
 
     if (!b.Title?.trim()) return res.status(400).json({ error: "Title is required" });
+    if (b.Priority && !VALID_PRIORITIES.includes(b.Priority))
+      return res.status(400).json({ error: `Invalid Priority. Must be one of: ${VALID_PRIORITIES.join(", ")}` });
 
     await pool.request()
       .input("lid",   sql.Int,            lid)
@@ -123,17 +125,22 @@ router.put("/:id", requirePageRight("sa-lead-tasks", "edit"), async (req, res) =
     const pool  = getPool();
     const b     = req.body;
     const actor = actorId(req);
-    const isAdmin = isSaAdmin(req);
-    const tid   = parseInt(req.params.id);
+    const tid   = parseId(req.params.id);
+    if (tid === null) return res.status(400).json({ error: "Invalid id" });
 
-    // GET / scopes non-admins to their own tasks (t.AssignedTo = actor) —
-    // this never checked that, letting anyone with the edit page right
-    // act on any other user's task by id alone.
-    if (!isAdmin) {
-      const owned = await pool.request().input("id", sql.Int, tid).input("actorId", sql.Int, actor)
-        .query("SELECT 1 AS ok FROM dbo.SaLeadTask WHERE Id = @id AND AssignedTo = @actorId");
-      if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
-    }
+    const VALID_PRIORITIES = ["Low", "Normal", "High", "Urgent"];
+    const VALID_STATUSES = ["Pending", "InProgress", "Done", "Cancelled"];
+    if (b.Priority && !VALID_PRIORITIES.includes(b.Priority))
+      return res.status(400).json({ error: `Invalid Priority. Must be one of: ${VALID_PRIORITIES.join(", ")}` });
+    if (b.Status && !VALID_STATUSES.includes(b.Status))
+      return res.status(400).json({ error: `Invalid Status. Must be one of: ${VALID_STATUSES.join(", ")}` });
+
+    const scopeReq = pool.request().input("id", sql.Int, tid);
+    const scope = applyLeadScope(scopeReq, req, "l");
+    const owned = await scopeReq.query(
+      `SELECT 1 AS ok FROM dbo.SaLeadTask t JOIN dbo.SaLead l ON l.Id = t.LeadId WHERE t.Id = @id AND l.IsActive = 1 AND ${scope}`
+    );
+    if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
 
     await pool.request()
       .input("id",    sql.Int,           tid)
@@ -170,15 +177,15 @@ router.put("/:id", requirePageRight("sa-lead-tasks", "edit"), async (req, res) =
 router.delete("/:id", requirePageRight("sa-lead-tasks", "delete"), async (req, res) => {
   try {
     const pool = getPool();
-    const tid = parseInt(req.params.id);
-    const actor = actorId(req);
-    const isAdmin = isSaAdmin(req);
+    const tid = parseId(req.params.id);
+    if (tid === null) return res.status(400).json({ error: "Invalid id" });
 
-    if (!isAdmin) {
-      const owned = await pool.request().input("id", sql.Int, tid).input("actorId", sql.Int, actor)
-        .query("SELECT 1 AS ok FROM dbo.SaLeadTask WHERE Id = @id AND AssignedTo = @actorId");
-      if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
-    }
+    const scopeReq = pool.request().input("id", sql.Int, tid);
+    const scope = applyLeadScope(scopeReq, req, "l");
+    const owned = await scopeReq.query(
+      `SELECT 1 AS ok FROM dbo.SaLeadTask t JOIN dbo.SaLead l ON l.Id = t.LeadId WHERE t.Id = @id AND l.IsActive = 1 AND ${scope}`
+    );
+    if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
 
     await pool.request()
       .input("id", sql.Int, tid)

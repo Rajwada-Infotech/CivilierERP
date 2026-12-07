@@ -22,7 +22,7 @@ const API = "/api/sa/campaigns";
 async function fetchCampaigns(): Promise<any[]> {
   const res = await fetchWithAuth(API);
   if (!res.ok) throw await failure(res, "Couldn't load the campaigns.");
-  return res.json().catch(() => ({}));
+  return res.json().catch(() => []);
 }
 
 async function fetchPlatformOptions(): Promise<{ value: string; label: string }[]> {

@@ -37,10 +37,12 @@ async function messageLead(pool, leadId, channel, { subject, text }, actor = nul
     .input("type", sql.NVarChar(30), channel)
     .input("summary", sql.NVarChar(sql.MAX), channel === "Email" && subject ? `${subject}\n\n${text}` : text)
     .input("cb", sql.Int, actor)
+    .input("stampActivity", sql.Bit, actor ? 1 : 0)
     .query(`
       INSERT INTO dbo.SaLeadActivity (LeadId, ActivityType, Direction, Outcome, Summary, CreatedBy)
       VALUES (@lid, @type, 'Outbound', 'Sent', @summary, @cb);
-      UPDATE dbo.SaLead SET LastActivityAt = SYSDATETIME() WHERE Id = @lid;
+      IF @stampActivity = 1
+        UPDATE dbo.SaLead SET LastActivityAt = SYSDATETIME() WHERE Id = @lid;
     `);
   return { ok: true };
 }

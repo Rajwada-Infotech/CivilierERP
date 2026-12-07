@@ -129,8 +129,28 @@ router.put("/:id", requirePageRight("sa-site-visits", "edit"), async (req, res) 
     const scopeReq = pool.request();
     const scope = applyLeadScope(scopeReq, req, "l");
     const owned = await scopeReq.input("id", sql.Int, id)
-      .query(`SELECT 1 AS ok FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE v.Id = @id AND ${scope}`);
+      .query(`SELECT 1 AS ok FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE v.Id = @id AND v.IsActive = 1 AND l.IsActive = 1 AND ${scope}`);
     if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
+
+    const VALID_VISIT_STATUSES = ["Scheduled", "Confirmed", "Rescheduled", "Completed", "Cancelled"];
+    if (b.Status && !VALID_VISIT_STATUSES.includes(b.Status))
+      return res.status(400).json({ error: `Invalid Status. Must be one of: ${VALID_VISIT_STATUSES.join(", ")}` });
+
+    if (b.ExecutiveId && b.PreferredDate && b.PreferredTime && !["Cancelled", "Completed"].includes(b.Status || "Scheduled")) {
+      const clash = await pool.request()
+        .input("id", sql.Int, id)
+        .input("eid", sql.Int, parseInt(b.ExecutiveId, 10))
+        .input("pd", sql.Date, b.PreferredDate)
+        .input("pt", sql.NVarChar(20), b.PreferredTime)
+        .query(`
+          SELECT TOP 1 Id FROM dbo.SaSiteVisit
+          WHERE Id <> @id AND ExecutiveId = @eid AND PreferredDate = @pd AND PreferredTime = @pt
+            AND IsActive = 1 AND Status NOT IN ('Cancelled', 'Completed')
+        `);
+      if (clash.recordset.length) {
+        return res.status(409).json({ error: "This executive already has a site visit booked for that date and time." });
+      }
+    }
 
     // Read the visit before saving so a re-save of an already-Completed
     // visit (e.g. fixing a note) doesn't re-run the lead move / promotion.
@@ -172,11 +192,12 @@ router.put("/:id", requirePageRight("sa-site-visits", "edit"), async (req, res) 
 router.delete("/:id", requirePageRight("sa-site-visits", "delete"), async (req, res) => {
   try {
     const pool = getPool();
-    const id = parseInt(req.params.id);
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "Invalid id" });
     const scopeReq = pool.request();
     const scope = applyLeadScope(scopeReq, req, "l");
     const owned = await scopeReq.input("id", sql.Int, id)
-      .query(`SELECT 1 AS ok FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE v.Id = @id AND ${scope}`);
+      .query(`SELECT 1 AS ok FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE v.Id = @id AND v.IsActive = 1 AND l.IsActive = 1 AND ${scope}`);
     if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
     await pool.request()
       .input("id", sql.Int, id)

@@ -96,11 +96,13 @@ router.post("/", requirePageRight("sa-lead-distribution", "create"), async (req,
 
 // PUT update a rule's active state or method
 router.put("/:id", requirePageRight("sa-lead-distribution", "edit"), async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) return res.status(400).json({ error: "Invalid id" });
   const { Method, IsActive } = req.body;
   try {
     const pool = getPool();
     await pool.request()
-      .input("id", sql.Int, parseInt(req.params.id))
+      .input("id", sql.Int, id)
       .input("method", sql.NVarChar(20), Method || null)
       .input("isActive", sql.Bit, IsActive !== false ? 1 : 0)
       .query(`
@@ -155,10 +157,12 @@ router.put("/:id/members", requirePageRight("sa-lead-distribution", "edit"), asy
 
 // DELETE deactivate a rule
 router.delete("/:id", requirePageRight("sa-lead-distribution", "delete"), async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) return res.status(400).json({ error: "Invalid id" });
   try {
     const pool = getPool();
     await pool.request()
-      .input("id", sql.Int, parseInt(req.params.id))
+      .input("id", sql.Int, id)
       .query("UPDATE dbo.SaDistributionRule SET IsActive = 0, UpdatedAt = SYSDATETIME() WHERE Id = @id");
     res.json({ message: "Rule deactivated" });
   } catch (err) {

@@ -65,10 +65,16 @@ router.get("/:id/items", requirePageRight("sa-lead-transfers", "view"), async (r
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   try {
     const pool = getPool();
-    // Verify the caller owns this transfer request (non-admins can only see their own)
-    const ownerReq = pool.request().input("RequestId", sql.Int, id);
-    const ownerScope = applyLeadScope(ownerReq, req, "l");
-    const result = await ownerReq.query(`
+    const actor = actorId(req);
+    const reqCheck = await pool.request().input("Id", sql.Int, id)
+      .query("SELECT RequestedByUserId, FromTeamLeadId, ToTeamLeadId FROM dbo.SaLeadTransferRequest WHERE Id = @Id");
+    if (!reqCheck.recordset.length) return res.status(404).json({ error: "Transfer request not found" });
+    const tr = reqCheck.recordset[0];
+    const canSeeAll = isSaAdmin(req) || (await isApproverFor("sa-lead-transfers", actor, req.user?.role));
+    if (!canSeeAll && tr.RequestedByUserId !== actor && tr.FromTeamLeadId !== actor && tr.ToTeamLeadId !== actor) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+    const result = await pool.request().input("RequestId", sql.Int, id).query(`
         SELECT
           i.Id,
           i.LeadId,
@@ -78,13 +84,12 @@ router.get("/:id/items", requirePageRight("sa-lead-transfers", "view"), async (r
           l.Mobile,
           l.Status      AS LeadStatus,
           l.Classification,
-          l.AssignedToUserId,
+          l.AssignedSalespersonId,
           sp.name       AS CurrentSalesperson
         FROM dbo.SaLeadTransferRequestItem i
         JOIN dbo.SaLead l ON l.Id = i.LeadId
-        LEFT JOIN dbo.Users sp ON sp.id = l.AssignedToUserId
+        LEFT JOIN dbo.Users sp ON sp.id = l.AssignedSalespersonId
         WHERE i.TransferRequestId = @RequestId
-          AND ${ownerScope}
         ORDER BY l.CustomerName
       `);
     res.json(result.recordset);
@@ -105,6 +110,14 @@ router.post("/", requirePageRight("sa-lead-transfers", "create"), async (req, re
     return res.status(400).json({ error: "At least one lead must be selected" });
 
   const actor = actorId(req);
+  const toTlId = parseInt(ToTeamLeadId, 10);
+  if (toTlId === actor) {
+    return res.status(400).json({ error: "Cannot transfer leads to yourself" });
+  }
+  const uniqueLeadIds = [...new Set(LeadIds.map((x) => parseInt(x, 10)).filter((x) => Number.isFinite(x) && x > 0))];
+  if (!uniqueLeadIds.length) {
+    return res.status(400).json({ error: "No valid lead IDs provided" });
+  }
 
   try {
     const pool = getPool();
@@ -117,7 +130,7 @@ router.post("/", requirePageRight("sa-lead-transfers", "create"), async (req, re
         .query(`
           SELECT u.id FROM dbo.Users u
           JOIN dbo.Role r ON r.RId = u.RoleId
-          WHERE u.id = @ToTLId AND r.RName IN ('sales_team_lead','admin','superadmin')
+          WHERE u.id = @ToTLId AND r.RName IN ('sales_team_lead','admin','super_admin')
         `);
       if (!tlCheck.recordset.length)
         throw new Error("Destination user is not a team lead");
@@ -136,10 +149,16 @@ router.post("/", requirePageRight("sa-lead-transfers", "create"), async (req, re
         `);
       const newId = headerResult.recordset[0].Id;
 
-      // Insert items
-      for (const leadId of LeadIds) {
-        const lid = parseInt(leadId);
-        if (!Number.isFinite(lid)) continue;
+      // Insert items (only active, non-closed leads in caller's scope)
+      let insertedCount = 0;
+      for (const lid of uniqueLeadIds) {
+        const ownReq = tx.request().input("lid", sql.Int, lid);
+        const ownScope = applyLeadScope(ownReq, req, "l");
+        const validLead = await ownReq.query(`
+          SELECT 1 AS ok FROM dbo.SaLead l
+          WHERE l.Id = @lid AND l.IsActive = 1 AND l.Status NOT IN ('Converted','Booking','Lost') AND ${ownScope}
+        `);
+        if (!validLead.recordset.length) continue;
         await tx.request()
           .input("TransferRequestId", sql.Int, newId)
           .input("LeadId", sql.Int, lid)
@@ -147,6 +166,10 @@ router.post("/", requirePageRight("sa-lead-transfers", "create"), async (req, re
             INSERT INTO dbo.SaLeadTransferRequestItem (TransferRequestId, LeadId)
             VALUES (@TransferRequestId, @LeadId)
           `);
+        insertedCount++;
+      }
+      if (!insertedCount) {
+        throw new Error("None of the selected leads are eligible for transfer");
       }
 
       await tx.commit();
@@ -168,16 +191,24 @@ router.post("/:id/approve", requirePageRight("sa-lead-transfers", "edit"), APPRO
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   const { AdminNotes } = req.body;
   const actor = actorId(req);
+  const toTlId = parseInt(ToTeamLeadId, 10);
+  if (toTlId === actor) {
+    return res.status(400).json({ error: "Cannot transfer leads to yourself" });
+  }
+  const uniqueLeadIds = [...new Set(LeadIds.map((x) => parseInt(x, 10)).filter((x) => Number.isFinite(x) && x > 0))];
+  if (!uniqueLeadIds.length) {
+    return res.status(400).json({ error: "No valid lead IDs provided" });
+  }
 
   try {
     const pool = getPool();
     const tx = pool.transaction();
     await tx.begin();
     try {
-      // Fetch request
+      // Fetch request with lock to prevent concurrent double-approval
       const reqResult = await tx.request()
         .input("Id", sql.Int, id)
-        .query("SELECT * FROM dbo.SaLeadTransferRequest WHERE Id = @Id");
+        .query("SELECT * FROM dbo.SaLeadTransferRequest WITH (UPDLOCK, HOLDLOCK) WHERE Id = @Id");
       if (!reqResult.recordset.length) throw new Error("Request not found");
       const tfReq = reqResult.recordset[0];
       if (tfReq.Status !== "Pending") throw new Error(`Request is already ${tfReq.Status}`);
@@ -254,6 +285,14 @@ router.post("/:id/reject", requirePageRight("sa-lead-transfers", "edit"), APPROV
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   const { AdminNotes } = req.body;
   const actor = actorId(req);
+  const toTlId = parseInt(ToTeamLeadId, 10);
+  if (toTlId === actor) {
+    return res.status(400).json({ error: "Cannot transfer leads to yourself" });
+  }
+  const uniqueLeadIds = [...new Set(LeadIds.map((x) => parseInt(x, 10)).filter((x) => Number.isFinite(x) && x > 0))];
+  if (!uniqueLeadIds.length) {
+    return res.status(400).json({ error: "No valid lead IDs provided" });
+  }
 
   try {
     const pool = getPool();
@@ -263,7 +302,7 @@ router.post("/:id/reject", requirePageRight("sa-lead-transfers", "edit"), APPROV
     if (check.recordset[0].Status !== "Pending")
       return res.status(400).json({ error: `Request is already ${check.recordset[0].Status}` });
 
-    await pool.request()
+    const upd = await pool.request()
       .input("Id", sql.Int, id)
       .input("AdminNotes", sql.NVarChar(1000), AdminNotes || null)
       .input("ResolvedBy", sql.Int, actor)
@@ -275,8 +314,9 @@ router.post("/:id/reject", requirePageRight("sa-lead-transfers", "edit"), APPROV
           ResolvedBy = @ResolvedBy,
           ResolvedAt = @ResolvedAt,
           UpdatedAt  = GETDATE()
-        WHERE Id = @Id
+        WHERE Id = @Id AND Status = 'Pending'
       `);
+    if (!upd.rowsAffected[0]) return res.status(409).json({ error: "Request was already resolved" });
     res.json({ message: "Transfer request rejected" });
   } catch (err) {
     console.error("[sa-lead-transfers] POST /reject error:", err.message);
