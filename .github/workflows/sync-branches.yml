@@ -11,6 +11,11 @@
 #   - main only ever fast-forwards to dev, so it never gets a commit dev doesn't have.
 #   - It doesn't deploy. Run "Deploy" as usual when you want the new main live. New migrations are listed on the run page.
 #
+# Pushing to main: main's ruleset only takes changes through a pull request, and the workflow's own token can't
+# bypass it. Give the run a deploy key that can: create an SSH key pair, add the public key under Settings → Deploy
+# keys with "Allow write access", save the private key as the Actions secret SYNC_DEPLOY_KEY, and add "Deploy keys"
+# to the bypass list of main's ruleset (Settings → Rules → Rulesets). Without it, dev is still synced but main isn't.
+#
 # Which branches: the repository variable SYNC_BRANCHES (Settings → Secrets and variables → Actions → Variables),
 # space-separated, e.g. "on-account achar backend". Without it, the default below is used. A manual run can pass its
 # own list.
@@ -52,6 +57,8 @@ jobs:
         with:
           ref: dev
           fetch-depth: 0
+          # Pushes go over SSH with this key when it is set (see the top of this file); otherwise the run's token.
+          ssh-key: ${{ secrets.SYNC_DEPLOY_KEY }}
 
       - name: Merge main and the branches into dev
         id: merge
@@ -151,7 +158,12 @@ jobs:
             echo "::error title=main moved::main got new commits during this run — the next run picks them up"
             exit 1
           fi
-          git push origin HEAD:main
+          if ! git push origin HEAD:main; then
+            echo "::error title=main not updated::main only takes changes through a pull request, and this run isn't allowed past that rule. dev is synced; set up SYNC_DEPLOY_KEY (see the top of sync-branches.yml) or merge dev into main by hand."
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "**main not updated:** its ruleset needs a pull request and this run can't bypass it. Set up \`SYNC_DEPLOY_KEY\` (top of \`sync-branches.yml\`) or merge dev into main by hand." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "**main** fast-forwarded by $AHEAD commit(s) to \`$(git rev-parse --short HEAD)\`. Run **Deploy** to put it live." >> "$GITHUB_STEP_SUMMARY"
 
