@@ -247,9 +247,9 @@ function formatCell(value: any, kind: Kind): string {
 function statusTone(raw: string): MarkTone {
   const s = String(raw || "").toLowerCase();
   if (/(active|completed|booked|converted|approved|paid)/.test(s)) return "done";
-  if (/(lost|cancelled|rejected|paused|inactive)/.test(s)) return "bad";
-  if (/(pending|scheduled|rescheduled|followup|draft)/.test(s)) return "warn";
-  return "ink";
+  if (/(lost|cancelled|rejected|paused|inactive)/.test(s)) return "stopped";
+  if (/(pending|scheduled|rescheduled|followup|draft)/.test(s)) return "waiting";
+  return "draft";
 }
 
 // ── Date presets ─────────────────────────────────────────────────────────────
