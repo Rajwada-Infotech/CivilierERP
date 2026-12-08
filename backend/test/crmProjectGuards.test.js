@@ -12,7 +12,11 @@ const dir = path.join(__dirname, "..", "routes");
 // guarded by its parent id, a workflow step name, a portal-only route).
 // invoiceId / attId / itemKey / auditId (a reminder plan's history entry) only appear nested under a guarded /:id and are
 // matched against that parent (e.g. WHERE Id = @iid AND BookingId = @bid).
-const NOT_A_RECORD = new Set(["step", "docId", "snagId", "attachId", "holdId", "invoiceId", "attId", "itemKey", "auditId"]);
+// brokerId (crmBrokerage /broker-deals) is a broker master, shared across projects: the deals it lists are filtered
+// to the user's projects in the query itself. key (crmReminders /situations/:key) names a reminder situation in the
+// setup, not a record.
+const NOT_A_RECORD = new Set(["step", "docId", "snagId", "attachId", "holdId", "invoiceId", "attId", "itemKey", "auditId",
+  "brokerId", "key"]);
 // Routers that are not project data, or are guarded differently.
 const EXEMPT = new Set(["crmPortal.js", "crmGstRule.js", "crmMilestoneMaster.js", "crmNamingPattern.js",
   "crmPaymentPlans.js", "crmProjectBanks.js", "crmProjectAutoSetup.js", "crmBrokerageRateTiers.js", "crmSlaEngine.js"]);
