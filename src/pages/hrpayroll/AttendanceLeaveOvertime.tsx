@@ -1,6 +1,8 @@
 import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CompanyFilter, useCompanyRows } from "@/components/hrpayroll/CompanyFilter";
+import { AttendanceByEmployee } from "@/components/hrpayroll/AttendanceByEmployee";
+import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { CalendarTick } from "iconsax-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -302,6 +304,14 @@ const AttendanceLeaveOvertime: React.FC = () => {
   const attendanceAll = React.useMemo(() => (Array.isArray(attendanceData) ? attendanceData.map(mapAttendance) : []), [attendanceData]);
   const [attCompany, setAttCompany] = React.useState("");
   const attendanceRows = useCompanyRows(attendanceAll, (r) => r.companyName, attCompany);
+  // "employees": date → unique employees; clicking one opens that employee's date-wise records.
+  const [attView, setAttView] = React.useState<"employees" | "all">("employees");
+  const [attEmp, setAttEmp] = React.useState<{ id: string; name: string } | null>(null);
+  const attEmpRows = React.useMemo(
+    () => (attEmp ? attendanceAll.filter((r) => String(r.employeeId) === attEmp.id)
+      .sort((a, b) => String(b.attendanceDate).localeCompare(String(a.attendanceDate))) : []),
+    [attendanceAll, attEmp],
+  );
   const leaveRows = Array.isArray(leaveData) ? leaveData.map(mapLeave) : [];
   const overtimeRows = Array.isArray(overtimeData) ? overtimeData.map(mapOvertime) : [];
 
@@ -397,7 +407,42 @@ const AttendanceLeaveOvertime: React.FC = () => {
               <HrSkeleton />
             ) : (
               <>
-              <CompanyFilter rows={attendanceAll} get={(r) => r.companyName} value={attCompany} onChange={setAttCompany} />
+              {!attEmp && (
+                <div className="flex flex-wrap items-start gap-3 mb-3">
+                  <div className="flex-1 min-w-0"><CompanyFilter rows={attendanceAll} get={(r) => r.companyName} value={attCompany} onChange={setAttCompany} /></div>
+                  <div className="flex" style={{ border: HR_RULE }}>
+                    {([["employees", "By employee"], ["all", "All records"]] as const).map(([v, l]) => (
+                      <button key={v} type="button" onClick={() => setAttView(v)}
+                        className={`h-9 px-3 text-xs font-semibold ${attView === v ? "bg-foreground text-background" : "bg-card"}`}>{l}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {attEmp ? (
+                <>
+                  <div className="flex items-center gap-3 mb-3">
+                    <button type="button" onClick={() => setAttEmp(null)} className="h-9 px-3 text-xs font-semibold inline-flex items-center gap-1.5 bg-card" style={{ border: HR_RULE }}>
+                      <ArrowLeft size={14} /> Back to employees
+                    </button>
+                    <span className="text-sm"><b>{attEmp.name}</b> · {attEmpRows.length} day{attEmpRows.length === 1 ? "" : "s"} of attendance</span>
+                  </div>
+                  <MasterPage
+                    key={`emp-${attEmp.id}`}
+                    title={`Attendance · ${attEmp.name}`}
+                    canCreate={rights.canCreate}
+                    canEdit={rights.canEdit}
+                    canDelete={rights.canDelete}
+                    fields={attendanceFields}
+                    columns={attendanceColumns}
+                    initialData={attEmpRows}
+                    viewConfig={attendanceView}
+                    onDataEvent={handleAttendanceEvent}
+                    collapsibleAddForm
+                  />
+                </>
+              ) : attView === "employees" ? (
+                <AttendanceByEmployee rows={attendanceRows} onOpen={(id, name) => setAttEmp({ id, name })} />
+              ) : (
               <MasterPage
                 title="Attendance"
                 canCreate={rights.canCreate}
@@ -410,6 +455,7 @@ const AttendanceLeaveOvertime: React.FC = () => {
                 onDataEvent={handleAttendanceEvent}
                 collapsibleAddForm
               />
+              )}
               </>
             )}
           </TabsContent>

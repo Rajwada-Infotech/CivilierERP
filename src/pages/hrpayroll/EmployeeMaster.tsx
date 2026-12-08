@@ -533,11 +533,11 @@ export default function EmployeeMaster() {
     },
     {
       name: "workLocationIds", label: "Punch Office (In / Out)", type: "custom", fullWidth: true, defaultValue: [] as string[],
-      render: ({ value, onChange }) => <WorkLocationTags value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} />,
+      render: ({ value, onChange, formData }) => <WorkLocationTags value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} exclude={Array.isArray(formData?.visitLocationIds) ? (formData.visitLocationIds as string[]) : []} excludeNote="visit" />,
     },
     {
       name: "visitLocationIds", label: "Visit Offices (tracked on attendance)", type: "custom", fullWidth: true, defaultValue: [] as string[],
-      render: ({ value, onChange }) => <WorkLocationTags value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} title="Select Visit Working Location" />,
+      render: ({ value, onChange, formData }) => <WorkLocationTags value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} title="Select Visit Working Location" exclude={Array.isArray(formData?.workLocationIds) ? (formData.workLocationIds as string[]) : []} excludeNote="punch" />,
     },
     { name: "branchLocation", label: "Branch / Location", type: "text" },
     {
