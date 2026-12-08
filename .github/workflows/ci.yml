@@ -52,6 +52,10 @@ jobs:
       - name: Typecheck frontend
         run: npm run typecheck
 
+      - name: Lint frontend
+        # src only for now: errors fail the run, warnings are reported but don't.
+        run: npx eslint src
+
       - name: Build frontend
         run: npm run build
 
@@ -62,15 +66,15 @@ jobs:
         run: |
           find backend -path "backend/node_modules" -prune -o -name "*.js" -print0 | xargs -0 -r -n1 node --check
 
-      # ── Tests: reported, not blocking ──────────────────────────────────────
+      # ── Tests: blocking. A failing test fails the run; both suites still run and are reported. ──
       - name: Test frontend
         id: test_frontend
-        continue-on-error: true
         run: npm test 2>&1 | tee frontend-test.log; exit ${PIPESTATUS[0]}
 
       - name: Test backend
         id: test_backend
-        continue-on-error: true
+        # Runs after a frontend test failure too, so one run reports both suites.
+        if: success() || steps.test_frontend.outcome == 'failure'
         run: npm --prefix backend test 2>&1 | tee backend-test.log; exit ${PIPESTATUS[0]}
 
       - name: Test report
@@ -82,8 +86,8 @@ jobs:
             elif [ "$2" = "skipped" ] || [ ! -f "$3" ]; then
               echo "| $1 | — not run | |" >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "| $1 | ⚠️ failing | $(grep -E '^ *Tests:' "$3" | tail -1 | sed 's/^ *Tests: *//') |" >> "$GITHUB_STEP_SUMMARY"
-              echo "::warning title=$1 tests failing::$(grep -E '^ *(FAIL|×|✕) ' "$3" | head -5 | paste -sd ' ')"
+              echo "| $1 | ❌ failing | $(grep -E '^ *Tests:' "$3" | tail -1 | sed 's/^ *Tests: *//') |" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error title=$1 tests failing::$(grep -E '^ *(FAIL|×|✕) ' "$3" | head -5 | paste -sd ' ')"
               FAILED=1
             fi
           }

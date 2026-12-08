@@ -296,6 +296,7 @@ export const fill = (text: string, facts: Record<string, unknown>) =>
   text.replace(/\{(\w+)\}/g, (all, k) => (facts[k] != null && facts[k] !== "" ? String(facts[k]) : all));
 
 export const smsParts = (t: string) => {
+  // eslint-disable-next-line no-control-regex -- any non-ASCII character, on purpose
   const uni = /[^\x00-\x7F]/.test(t);
   const one = uni ? 70 : 160;
   const many = uni ? 67 : 153;

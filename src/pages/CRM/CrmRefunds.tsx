@@ -215,7 +215,7 @@ function NewRefundDialog({ onClose, onDone, bookingId, targetBookingId }: { onCl
       } } });
     } else if (d.partialFailure) {
       toast.warning(d.message || "Credit applied, but the accounting follow-up is incomplete", { action: { label: "Retry Ledger", onClick: async () => {
-        try { const r = await fetchWithAuth(`${API}/rebooking-transfer/${d.id}/retry-ledger`, { method: "PUT" }); const x = await r.json(); if (!r.ok) throw new Error(x.error); x.partialFailure ? toast.warning(x.message) : toast.success(x.message || "Ledger entries updated"); }
+        try { const r = await fetchWithAuth(`${API}/rebooking-transfer/${d.id}/retry-ledger`, { method: "PUT" }); const x = await r.json(); if (!r.ok) throw new Error(x.error); if (x.partialFailure) toast.warning(x.message); else toast.success(x.message || "Ledger entries updated"); }
         catch (e: any) { toast.error(translateError(e?.message)); }
       } } });
     } else toast.success(d.crossCompany ? `Inter-company transfer ${d.fundTransferDocNo || ""} raised: the credit lands once Finance approves it` : "Held credit applied to the booking");
@@ -613,7 +613,7 @@ function RebookingCredits({ search, cpb, canEdit }: { search: string; cpb: URLSe
       const r = await fetchWithAuth(`${API}/rebooking-transfer/${t.Id}/${path}`, { method: "PUT" });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error);
-      d.partialFailure ? toast.warning(d.message) : toast.success(d.message || done);
+      if (d.partialFailure) toast.warning(d.message); else toast.success(d.message || done);
       refetch();
     } catch (e: any) { toast.error(translateError(e.message)); }
     finally { setBusy(null); }

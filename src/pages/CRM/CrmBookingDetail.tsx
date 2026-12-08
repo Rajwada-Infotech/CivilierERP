@@ -288,7 +288,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   const [addParkingForm, setAddParkingForm] = useState({ ParkingType: "", ParkingMasterId: "", ParkingSlotId: "", Quantity: "1", Reason: "", RateOverride: "" });
   const [extraReason, setExtraReason] = useState("");
   const [parkingReason, setParkingReason] = useState("");
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars — kept only if discount feature ships later
+  // Kept only if the discount feature ships later:
   // const [discountForm, setDiscountForm] = useState({ Amount: "", Note: "" });
   const [invoiceSort, setInvoiceSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
   const [payForm, setPayForm] = useState({ Amount: "", PaymentMode: "Cash", ReceivedDate: "", TransactionRef: "", ChequeDate: "" });
