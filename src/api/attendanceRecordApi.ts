@@ -26,6 +26,7 @@ export interface PunchEvidence {
   inLocation: PunchLocation | null; outLocation: PunchLocation | null;
   inPhoto: string | null; outPhoto: string | null;
   inFaceScore?: number | null; outFaceScore?: number | null; needsReview?: boolean; reviewReason?: string | null; photoKeepDays?: number;
+  checks?: { Purpose: string; Result: string; Stage: string | null; Score: number | null; Reason: string | null; DistanceM: number | null; LocationName: string | null; CreatedAt: string }[];
   breaks: { type: string; note: string | null; start: string; end: string | null; seconds: number | null; deduct: boolean; allowedSeconds: number | null; overSeconds: number }[];
   breakSeconds: number; officialSeconds: number; extraSeconds: number; totalSeconds: number | null; netSeconds: number | null;
 }

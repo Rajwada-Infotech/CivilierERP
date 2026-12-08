@@ -62,6 +62,24 @@ export const AttendancePunchEvidence: React.FC<{ attendanceId: number }> = ({ at
         </div>
       ))}
     </div>
+    {(data.checks?.length ?? 0) > 0 && (
+      <div className="text-sm space-y-2">
+        <p className="text-xs uppercase tracking-widest text-muted-foreground">Face &amp; location checks this day</p>
+        <div className="overflow-x-auto border border-foreground/20"><table className="w-full text-xs">
+          <tbody className="divide-y divide-foreground/15">
+            {data.checks!.map((c, i) => (
+              <tr key={i}>
+                <td className="px-3 py-1.5 whitespace-nowrap tabular-nums">{ist(c.CreatedAt)}</td>
+                <td className="px-2 py-1.5 uppercase">{c.Purpose}</td>
+                <td className={`px-2 py-1.5 font-semibold ${c.Result === "Pass" ? "text-emerald-600" : c.Result === "Exempt" ? "text-amber-600" : "text-destructive"}`}>{c.Result}</td>
+                <td className="px-2 py-1.5">{c.Score != null ? `score ${Number(c.Score).toFixed(2)}` : ""}{c.LocationName ? ` · ${c.LocationName} ${c.DistanceM ?? ""} m` : ""}</td>
+                <td className="px-2 py-1.5 text-muted-foreground">{c.Reason ?? ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+      </div>
+    )}
     </div>
   );
 };

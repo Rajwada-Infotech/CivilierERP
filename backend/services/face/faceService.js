@@ -25,6 +25,19 @@ const LOCK_MIN = Number(process.env.FACE_LOCK_MINUTES) || 15;
 const MIN_SAMPLES = 3;
 const MAX_SAMPLES = 5;
 
+/** Face / location checks of one employee on one IST date ("YYYY-MM-DD"; null = today). Stored times are UTC. */
+async function checksForDay(pool, employeeId, date) {
+  const r = await pool.request().input("E", sql.Int, employeeId).input("D", sql.Date, date || null).query(`
+    DECLARE @day DATE = ISNULL(@D, CAST(DATEADD(MINUTE, 330, SYSUTCDATETIME()) AS DATE));
+    SELECT v.Purpose, v.Result, v.Stage, v.Score, v.Reason, v.DistanceM, v.AccuracyM, w.LocationName, v.CreatedAt
+    FROM dbo.EmployeeFaceVerification v LEFT JOIN dbo.WorkLocationMaster w ON w.LocationId = v.LocationId
+    WHERE v.EmployeeId = @E
+      AND v.CreatedAt >= DATEADD(MINUTE, -330, CAST(@day AS DATETIME2(0)))
+      AND v.CreatedAt <  DATEADD(MINUTE, -330, CAST(DATEADD(DAY, 1, @day) AS DATETIME2(0)))
+    ORDER BY v.CreatedAt DESC`);
+  return r.recordset;
+}
+
 class VerifyError extends Error {
   constructor(message, status = 400, stage = null) { super(message); this.status = status; this.stage = stage; }
 }
@@ -58,10 +71,8 @@ async function status(pool, employeeId) {
            ${await has693(pool) ? "t.Source, t.ProfileScore, t.DecidedAt, (SELECT name FROM dbo.users WHERE id = t.DecidedBy) AS DecidedByName, CAST(CASE WHEN t.ReviewPhoto IS NULL THEN 0 ELSE 1 END AS bit) AS HasReviewPhoto," : ""}
            (SELECT name FROM dbo.users WHERE id = t.EnrolledBy) AS EnrolledByName, (SELECT name FROM dbo.users WHERE id = t.RevokedBy) AS RevokedByName
     FROM dbo.EmployeeFaceTemplate t WHERE t.EmployeeId = @E ORDER BY t.EnrolledAt DESC`)).recordset;
-  const recent = (await pool.request().input("E", sql.Int, employeeId).query(`
-    SELECT TOP 20 v.Purpose, v.Result, v.Stage, v.Score, v.Reason, v.DistanceM, v.AccuracyM, w.LocationName, v.CreatedAt
-    FROM dbo.EmployeeFaceVerification v LEFT JOIN dbo.WorkLocationMaster w ON w.LocationId = v.LocationId
-    WHERE v.EmployeeId = @E ORDER BY v.CreatedAt DESC`)).recordset;
+  // Only today's checks here (IST); earlier days are shown on each day's attendance record.
+  const recent = await checksForDay(pool, employeeId, null);
   const locations = (await pool.request().input("E", sql.Int, employeeId).query(`
     SELECT w.LocationName, w.RadiusMeters FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId AND w.IsActive = 1
     WHERE x.EmployeeId = @E AND ${kindSql(await hasAccessType(pool), "Punch")}`)).recordset;
@@ -293,4 +304,4 @@ async function verifyPunch(pool, employee, kind, nonce, ev, ip) {
   return { ...where, faceScore: Math.round(score * 10000) / 10000, review: null };
 }
 
-module.exports = { status, enroll, approve, reject, reviewPhoto, selfStatus, revoke, setExempt, createChallenge, verifyPunch, VerifyError };
+module.exports = { checksForDay, status, enroll, approve, reject, reviewPhoto, selfStatus, revoke, setExempt, createChallenge, verifyPunch, VerifyError };

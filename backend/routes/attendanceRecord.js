@@ -9,6 +9,7 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const attendanceSvc = require("../services/employeeAttendance");
 const punchPhotos = require("../services/punchPhotos");
+const faceSvc = require("../services/face/faceService");
 
 const STATUSES = ["Present", "Absent", "Half Day", "On Leave", "Holiday", "Week Off"];
 const isUniqueViolation = (err) => /UQ_AttendanceRecord_EmployeeDate/i.test(err.message || "");
@@ -70,7 +71,7 @@ router.get("/:id/punch", pageRightByMethod("attendance-leave-overtime"), async (
     const r = await getPool().request().input("Id", sql.Int, id).query(`
       SELECT p.AttendanceId AS PunchId, p.InTime, p.OutTime,
              p.InLatitude, p.InLongitude, p.InAccuracyM, p.OutLatitude, p.OutLongitude, p.OutAccuracyM,
-             p.InPhoto, p.OutPhoto, p.EmployeeId,
+             p.InPhoto, p.OutPhoto, p.EmployeeId, CONVERT(char(10), p.AttendanceDate, 23) AS D,
              ${await faceCols()}
       FROM dbo.AttendanceRecord a
       JOIN dbo.EmployeeAttendance p ON p.EmployeeId = a.EmployeeId AND p.AttendanceDate = a.AttendanceDate
@@ -92,6 +93,7 @@ router.get("/:id/punch", pageRightByMethod("attendance-leave-overtime"), async (
         outFaceScore: p.OutFaceScore != null ? Number(p.OutFaceScore) : null,
         needsReview: !!p.NeedsReview, reviewReason: p.ReviewReason || null,
         photoKeepDays: punchPhotos.KEEP_DAYS,
+        checks: await faceSvc.checksForDay(getPool(), p.EmployeeId, p.D).catch(() => []),
         breaks: (rec?.breaks ?? []).map((b) => ({ type: b.type, note: b.note, start: b.start, end: b.end, seconds: b.seconds, deduct: b.deduct, allowedSeconds: b.allowedSeconds, overSeconds: b.overSeconds })),
         breakSeconds: rec?.breakSeconds ?? 0, officialSeconds: rec?.officialSeconds ?? 0, extraSeconds: rec?.extraSeconds ?? 0,
         totalSeconds: rec?.totalSeconds ?? null, netSeconds: rec?.netSeconds ?? null,
