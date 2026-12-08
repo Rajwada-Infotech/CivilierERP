@@ -21,32 +21,442 @@
  */
 const { getPool, sql } = require("../db");
 const logger = require("../logger");
-const { CrmStatus, DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
+const { CrmStatus, DEAD_BOOKING_SQL, DEAD_BOOKING_STATUSES } = require("../constants/crmStatuses");
 const { getMilestoneMoneyStages, milestoneDue } = require("./crmOnAccountCoverage");
 const { emitNotification } = require("./notify");
 const { sendToBookingCustomers, inr, day, BUSINESS_TZ } = require("./pushNotifications");
 const { sendAutoCommunication } = require("./communicationTriggers");
+const messageProviders = require("./messageProviders");
+const { usersHaveWhatsApp } = require("./usersWhatsApp");
 const { SLA_PUSH } = require("./crmSlaEngine");
 
 const INTERVAL_MS = 60 * 60 * 1000; // hourly, like the other CRM engines
 
-// ── The situations a rule can pick ─────────────────────────────────────────────────────────────────────────────────
-// Each: label and description (shown in the setup), the starts it allows, the {fields} its wording may use, the
-// customer page a tap opens (portal / app), the staff notification type and reference, and pending(pool, rule, ctx)
-// returning one row per record still pending: { bookingId, key, starts: { BookingDate, DueDate, DemandDate },
-// refId, contact: { mobile, email, ownerId }, facts }.
+// ── Dynamic Entity Catalog & Rule Evaluator ────────────────────────────────────────────────────────────────────────
+// Zero hardcoded business-condition count: any CRM entity below can drive unlimited conditions stored in
+// dbo.CrmReminderSituation.ConditionConfigJson (and discovered columns come live from INFORMATION_SCHEMA.COLUMNS).
 const COMMON_FIELDS = ["CustomerName", "BookingNo", "Project", "Unit", "StartDate", "DaysSinceStart", "ReminderNo"];
 
-// The live bookings of a rule's project (or every project), with what every message names.
-const bookingsSql = (rule) => `
-  SELECT b.Id AS BookingId, b.BookingNo, b.BookingDate, b.ProjectId, b.ProjectName, b.UnitNo, b.AssignedTo,
-         a.ApplicantName, a.Mobile, a.Email
+const ENTITY_CATALOG = {
+  booking: {
+    key: "booking",
+    label: "Bookings",
+    table: "CrmBooking",
+    alias: "b",
+    isRootBooking: true,
+    keyPrefix: "booking",
+    refIdExpr: "b.Id",
+    referenceNoExpr: "b.BookingNo",
+    itemLabelExpr: "b.Status",
+    ownerExpr: "b.AssignedTo",
+    customerScreen: "CustomerDocuments",
+    portalTarget: "documents",
+    refType: "crm_booking",
+    dateColumns: {
+      BookingDate: { label: "booking date", expr: "b.BookingDate" },
+      ConfirmDeadline: { label: "confirmation deadline", expr: "b.ConfirmDeadline" },
+      ReadyForApprovalAt: { label: "approval submitted date", expr: "b.ReadyForApprovalAt" },
+      FreezeExpiresAt: { label: "freeze expiry date", expr: "b.FreezeExpiresAt" },
+    },
+    fields: [...COMMON_FIELDS, "ItemLabel"],
+  },
+  paymentMilestone: {
+    key: "paymentMilestone",
+    label: "Payment Milestones",
+    table: "CrmPaymentMilestone",
+    alias: "m",
+    joinExpr: "m.BookingId = x.BookingId",
+    supportsPaymentCoverage: true,
+    keyPrefix: "milestone",
+    refIdExpr: "m.Id",
+    referenceNoExpr: "m.DemandNo",
+    itemLabelExpr: "m.MilestoneName",
+    customerScreen: "CustomerPayments",
+    portalTarget: "payments",
+    refType: "payment_milestone",
+    dateColumns: {
+      DueDate: { label: "due date", expr: "m.DueDate" },
+      DemandDate: { label: "demand date", expr: "COALESCE(m.DemandRaisedOn, CAST(m.DemandRaisedAt AS DATE))" },
+      BookingDate: { label: "booking date", expr: "x.BookingDate" },
+    },
+    fields: [...COMMON_FIELDS, "Milestone", "Amount", "DueDate", "MilestoneCount"],
+  },
+  welcomeCall: {
+    key: "welcomeCall",
+    label: "Welcome Calls",
+    table: "CrmWelcomeCall",
+    alias: "wc",
+    joinExpr: "wc.BookingId = x.BookingId",
+    latestOrderExpr: "wc.CallDate DESC, wc.CreatedAt DESC, wc.Id DESC",
+    keyPrefix: "welcome",
+    refIdExpr: "wc.Id",
+    referenceNoExpr: "NULL",
+    itemLabelExpr: "wc.Outcome",
+    customerScreen: "CustomerDocuments",
+    portalTarget: "documents",
+    refType: "crm_booking",
+    dateColumns: {
+      NextCallDate: { label: "next follow-up date", expr: "wc.NextCallDate" },
+      CallDate: { label: "last call date", expr: "wc.CallDate" },
+      PreferredAgreementDate: { label: "preferred agreement date", expr: "wc.PreferredAgreementDate" },
+      BookingDate: { label: "booking date", expr: "x.BookingDate" },
+    },
+    fields: [...COMMON_FIELDS, "ItemLabel"],
+  },
+  agreement: {
+    key: "agreement",
+    label: "Agreements",
+    table: "CrmAgreement",
+    alias: "g",
+    joinExpr: "g.BookingId = x.BookingId",
+    keyPrefix: "agreement",
+    refIdExpr: "g.Id",
+    referenceNoExpr: "g.AgreementNo",
+    itemLabelExpr: "g.Status",
+    customerScreen: "CustomerDocuments",
+    portalTarget: "documents",
+    refType: "crm_booking",
+    dateColumns: {
+      BookingDate: { label: "booking date", expr: "x.BookingDate" },
+      AgreementDate: { label: "agreement date", expr: "g.AgreementDate" },
+      ProposedDate: { label: "proposed date", expr: "g.ProposedDate" },
+      SentToCustomerAt: { label: "sent to customer date", expr: "g.SentToCustomerAt" },
+      CreatedAt: { label: "created date", expr: "g.CreatedAt" },
+    },
+    fields: [...COMMON_FIELDS, "ReferenceNo", "ItemLabel"],
+  },
+  noc: {
+    key: "noc",
+    label: "Bank NOCs",
+    table: "CrmNoc",
+    alias: "n",
+    joinExpr: "n.BookingId = x.BookingId",
+    keyPrefix: "noc",
+    refIdExpr: "n.Id",
+    referenceNoExpr: "n.NocNo",
+    itemLabelExpr: "COALESCE(n.BankName, n.NocType, n.Status)",
+    customerScreen: "CustomerDocuments",
+    portalTarget: "documents",
+    refType: "crm_booking",
+    dateColumns: {
+      NocDate: { label: "NOC request date", expr: "n.NocDate" },
+      ApprovalDate: { label: "approval date", expr: "n.ApprovalDate" },
+      IssuedDate: { label: "issued date", expr: "n.IssuedDate" },
+      LoanSanctionDate: { label: "loan sanction date", expr: "n.LoanSanctionDate" },
+      BookingDate: { label: "booking date", expr: "x.BookingDate" },
+    },
+    fields: [...COMMON_FIELDS, "ReferenceNo", "ItemLabel"],
+  },
+  salesDeed: {
+    key: "salesDeed",
+    label: "Sale Deeds",
+    table: "CrmSalesDeed",
+    alias: "d",
+    joinExpr: "d.BookingId = x.BookingId",
+    keyPrefix: "deed",
+    refIdExpr: "d.Id",
+    referenceNoExpr: "d.DeedNo",
+    itemLabelExpr: "d.Status",
+    customerScreen: "CustomerDocuments",
+    portalTarget: "documents",
+    refType: "crm_sales_deed",
+    dateColumns: {
+      RegistrationDeadline: { label: "registration deadline", expr: "d.RegistrationDeadline" },
+      DeedDate: { label: "deed date", expr: "d.DeedDate" },
+      SentToCustomerAt: { label: "sent to customer date", expr: "d.SentToCustomerAt" },
+      PossessionDate: { label: "possession date", expr: "d.PossessionDate" },
+      BookingDate: { label: "booking date", expr: "x.BookingDate" },
+    },
+    fields: [...COMMON_FIELDS, "ReferenceNo", "ItemLabel"],
+  },
+  prePossession: {
+    key: "prePossession",
+    label: "Pre-Possession",
+    table: "CrmPrePossession",
+    alias: "pp",
+    joinExpr: "pp.BookingId = x.BookingId",
+    keyPrefix: "preposs",
+    refIdExpr: "pp.Id",
+    referenceNoExpr: "NULL",
+    itemLabelExpr: "pp.Status",
+    customerScreen: "CustomerConstruction",
+    portalTarget: "documents",
+    refType: "crm_booking",
+    dateColumns: {
+      ScheduledInspectionDate: { label: "scheduled inspection date", expr: "pp.ScheduledInspectionDate" },
+      InspectionCompletedDate: { label: "inspection completed date", expr: "pp.InspectionCompletedDate" },
+      CreatedAt: { label: "created date", expr: "pp.CreatedAt" },
+      BookingDate: { label: "booking date", expr: "x.BookingDate" },
+    },
+    fields: [...COMMON_FIELDS, "ItemLabel"],
+  },
+  possessionNotice: {
+    key: "possessionNotice",
+    label: "Possession Notices",
+    table: "CrmPossessionNotice",
+    alias: "pn",
+    joinExpr: "pn.BookingId = x.BookingId",
+    keyPrefix: "posnotice",
+    refIdExpr: "pn.Id",
+    referenceNoExpr: "pn.NoticeNo",
+    itemLabelExpr: "pn.Status",
+    customerScreen: "CustomerConstruction",
+    portalTarget: "documents",
+    refType: "crm_booking",
+    dateColumns: {
+      ResponseDeadline: { label: "response deadline", expr: "pn.ResponseDeadline" },
+      NoticeDate: { label: "notice date", expr: "pn.NoticeDate" },
+      OfferedDate: { label: "offered date", expr: "pn.OfferedDate" },
+      SentAt: { label: "sent date", expr: "pn.SentAt" },
+      BookingDate: { label: "booking date", expr: "x.BookingDate" },
+    },
+    fields: [...COMMON_FIELDS, "ReferenceNo", "ItemLabel"],
+  },
+  handover: {
+    key: "handover",
+    label: "Unit Handovers",
+    table: "CrmHandover",
+    alias: "h",
+    joinExpr: "h.BookingId = x.BookingId",
+    keyPrefix: "handover",
+    refIdExpr: "h.Id",
+    referenceNoExpr: "NULL",
+    itemLabelExpr: "h.Status",
+    customerScreen: "CustomerConstruction",
+    portalTarget: "documents",
+    refType: "crm_booking",
+    dateColumns: {
+      ScheduledDate: { label: "scheduled handover date", expr: "h.ScheduledDate" },
+      ActualHandoverDate: { label: "actual handover date", expr: "h.ActualHandoverDate" },
+      CreatedAt: { label: "created date", expr: "h.CreatedAt" },
+      BookingDate: { label: "booking date", expr: "x.BookingDate" },
+    },
+    fields: [...COMMON_FIELDS, "ItemLabel"],
+  },
+  serviceTicket: {
+    key: "serviceTicket",
+    label: "Service Tickets",
+    table: "CrmServiceTicket",
+    alias: "t",
+    joinExpr: "t.BookingId = x.BookingId",
+    keyPrefix: "ticket",
+    refIdExpr: "t.Id",
+    referenceNoExpr: "t.TicketNo",
+    itemLabelExpr: "t.Subject",
+    ownerExpr: "COALESCE(t.AssignedTo, x.AssignedTo)",
+    customerScreen: "CustomerRequests",
+    portalTarget: "documents",
+    refType: "service_ticket",
+    dateColumns: {
+      SlaDueDate: { label: "SLA due date", expr: "t.SlaDueDate" },
+      CreatedAt: { label: "ticket created date", expr: "t.CreatedAt" },
+      BookingDate: { label: "booking date", expr: "x.BookingDate" },
+    },
+    fields: [...COMMON_FIELDS, "ReferenceNo", "ItemLabel"],
+  },
+  bookingDocument: {
+    key: "bookingDocument",
+    label: "Booking Documents",
+    table: "CrmBookingDocument",
+    alias: "doc",
+    joinExpr: "doc.BookingId = x.BookingId",
+    keyPrefix: "doc",
+    refIdExpr: "doc.Id",
+    referenceNoExpr: "doc.FileName",
+    itemLabelExpr: "doc.DocumentType",
+    customerScreen: "CustomerDocuments",
+    portalTarget: "documents",
+    refType: "crm_booking",
+    dateColumns: {
+      CreatedAt: { label: "upload date", expr: "doc.CreatedAt" },
+      VerifiedAt: { label: "verified date", expr: "doc.VerifiedAt" },
+      BookingDate: { label: "booking date", expr: "x.BookingDate" },
+    },
+    fields: [...COMMON_FIELDS, "ReferenceNo", "ItemLabel"],
+  },
+  cancellation: {
+    key: "cancellation",
+    label: "Cancellations",
+    table: "CrmCancellation",
+    alias: "can",
+    joinExpr: "can.BookingId = x.BookingId",
+    includeDeadBookings: true,
+    keyPrefix: "cancel",
+    refIdExpr: "can.Id",
+    referenceNoExpr: "can.CancellationNo",
+    itemLabelExpr: "COALESCE(can.SettlementStatus, can.Status)",
+    customerScreen: "CustomerDocuments",
+    portalTarget: "documents",
+    refType: "crm_booking",
+    dateColumns: {
+      RefundDueDate: { label: "refund due date", expr: "can.RefundDueDate" },
+      RequestedDate: { label: "requested date", expr: "can.RequestedDate" },
+      BookingDate: { label: "booking date", expr: "x.BookingDate" },
+    },
+    fields: [...COMMON_FIELDS, "ReferenceNo", "ItemLabel"],
+  },
+  refund: {
+    key: "refund",
+    label: "Refunds",
+    table: "CrmRefund",
+    alias: "ref",
+    joinExpr: "ref.BookingId = x.BookingId",
+    includeDeadBookings: true,
+    keyPrefix: "refund",
+    refIdExpr: "ref.Id",
+    referenceNoExpr: "ref.RefundNo",
+    itemLabelExpr: "ref.Status",
+    customerScreen: "CustomerPayments",
+    portalTarget: "payments",
+    refType: "crm_booking",
+    dateColumns: {
+      RefundDueDate: { label: "refund due date", expr: "ref.RefundDueDate" },
+      RequestedAt: { label: "requested date", expr: "ref.RequestedAt" },
+      BookingDate: { label: "booking date", expr: "x.BookingDate" },
+    },
+    fields: [...COMMON_FIELDS, "ReferenceNo", "ItemLabel"],
+  },
+};
+
+const VALID_RULE_OPS = new Set([
+  "eq", "neq", "in", "notIn", "isNull", "isNotNull", "gt", "lt", "gte", "lte", "isTrue", "isFalse",
+]);
+
+let cachedColumnsByTable = null;
+let cachedColumnsAt = 0;
+async function getEntityColumns(pool) {
+  if (cachedColumnsByTable && Date.now() - cachedColumnsAt < 5 * 60 * 1000) return cachedColumnsByTable;
+  const tables = [...new Set(Object.values(ENTITY_CATALOG).map((e) => e.table))];
+  const map = {};
+  try {
+    const r = await pool.request().input("tables", sql.NVarChar(sql.MAX), JSON.stringify(tables)).query(`
+      SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE
+      FROM INFORMATION_SCHEMA.COLUMNS
+      WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME IN (SELECT value FROM OPENJSON(@tables))
+      ORDER BY TABLE_NAME, ORDINAL_POSITION`);
+    for (const row of r.recordset) {
+      if (!map[row.TABLE_NAME]) map[row.TABLE_NAME] = [];
+      map[row.TABLE_NAME].push({ name: row.COLUMN_NAME, type: row.DATA_TYPE });
+    }
+    if (Object.keys(map).length) {
+      cachedColumnsByTable = map;
+      cachedColumnsAt = Date.now();
+    }
+  } catch (e) {
+    logger.warn({ event: "CRM_REMINDER_SCHEMA_INSPECT_FAILED", err: e.message }, "Could not inspect CRM columns");
+  }
+  return map;
+}
+
+// Live bookings query — optionally permits dead/cancelled bookings for refund & cancellation workflows,
+// and joins CRM-connected contacts (salesperson, team lead, channel partner, legal executive).
+const bookingsSql = (rule, { includeDeadBookings = false } = {}) => `
+  SELECT b.Id AS BookingId, b.BookingNo, b.BookingDate, b.ConfirmDeadline, b.ReadyForApprovalAt, b.FreezeExpiresAt,
+         b.Status AS BookingStatus, b.ProjectId, b.ProjectName, b.UnitNo, b.AssignedTo,
+         a.ApplicantName, a.Mobile, a.Email, a.ChannelPartnerId,
+         cp.Name AS ChannelPartnerName, cp.Mobile AS ChannelPartnerMobile, cp.Email AS ChannelPartnerEmail,
+         ld.AssignedTeamLeadId AS TeamLeadId,
+         COALESCE(
+           (SELECT TOP 1 g.LegalExecutiveId FROM dbo.CrmAgreement g WHERE g.BookingId = b.Id AND g.LegalExecutiveId IS NOT NULL ORDER BY g.Id DESC),
+           (SELECT TOP 1 sd.LegalExecutiveId FROM dbo.CrmSalesDeed sd WHERE sd.BookingId = b.Id AND sd.LegalExecutiveId IS NOT NULL ORDER BY sd.Id DESC)
+         ) AS LegalExecutiveId
   FROM dbo.CrmBooking b
   JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
-  WHERE b.IsActive = 1 AND b.Status NOT IN ${DEAD_BOOKING_SQL}${rule.ProjectId ? " AND b.ProjectId = @pid" : ""}`;
+  LEFT JOIN dbo.SaChannelPartner cp ON cp.Id = a.ChannelPartnerId
+  LEFT JOIN dbo.SaLead ld ON ld.Id = a.LeadId
+  WHERE ${includeDeadBookings ? "1 = 1" : `b.IsActive = 1 AND b.Status NOT IN ${DEAD_BOOKING_SQL}`}${rule.ProjectId ? " AND b.ProjectId = @pid" : ""}`;
 
 const commonFacts = (b) => ({ CustomerName: b.ApplicantName, BookingNo: b.BookingNo, Project: b.ProjectName, Unit: b.UnitNo });
-const contactOf = (b) => ({ mobile: b.Mobile || null, email: b.Email || null, ownerId: b.AssignedTo || null });
+const contactOf = (b) => ({
+  mobile: b.Mobile || null,
+  email: b.Email || null,
+  ownerId: b.AssignedTo || null,
+  legalExecutiveId: b.LegalExecutiveId || null,
+  ticketAssigneeId: b.TicketAssignedTo || null,
+  teamLeadId: b.TeamLeadId || null,
+  channelPartner: (b.ChannelPartnerEmail || b.ChannelPartnerMobile)
+    ? { id: b.ChannelPartnerId, name: b.ChannelPartnerName || "Channel Partner", email: b.ChannelPartnerEmail || null, mobile: b.ChannelPartnerMobile || null }
+    : null,
+});
+
+function connectedRolesOf(rule) {
+  let list = [];
+  if (Array.isArray(rule?.ConnectedRoles)) list = rule.ConnectedRoles;
+  else if (rule?.ConnectedRolesJson) list = parseJsonSafe(rule.ConnectedRolesJson, []);
+  const set = new Set((Array.isArray(list) ? list : []).map(String));
+  if (rule?.NotifyBookingOwner) set.add("BookingOwner");
+  return [...set];
+}
+
+function buildRulePredicates(rules, alias, allowedCols, rq, prefix) {
+  if (!Array.isArray(rules) || !rules.length) return [];
+  const clauses = [];
+  let idx = 0;
+  for (const r of rules) {
+    if (!r || !r.field || !VALID_RULE_OPS.has(r.op)) continue;
+    const colName = String(r.field).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(colName)) continue;
+    if (allowedCols && allowedCols.length && !allowedCols.some((c) => c.name === colName)) {
+      throw Object.assign(new Error(`Column "${colName}" does not exist on this CRM entity.`), { status: 400 });
+    }
+    const expr = `${alias}.[${colName}]`;
+    const pName = `${prefix}_${idx++}`;
+    switch (r.op) {
+      case "isNull":
+        clauses.push(`${expr} IS NULL`);
+        break;
+      case "isNotNull":
+        clauses.push(`${expr} IS NOT NULL`);
+        break;
+      case "isTrue":
+        clauses.push(`ISNULL(${expr}, 0) = 1`);
+        break;
+      case "isFalse":
+        clauses.push(`ISNULL(${expr}, 0) = 0`);
+        break;
+      case "eq":
+        rq.input(pName, String(r.value ?? ""));
+        clauses.push(`${expr} = @${pName}`);
+        break;
+      case "neq":
+        rq.input(pName, String(r.value ?? ""));
+        clauses.push(`(${expr} IS NULL OR ${expr} <> @${pName})`);
+        break;
+      case "gt":
+        rq.input(pName, Number.isFinite(Number(r.value)) && r.value !== "" ? Number(r.value) : String(r.value ?? ""));
+        clauses.push(`${expr} > @${pName}`);
+        break;
+      case "lt":
+        rq.input(pName, Number.isFinite(Number(r.value)) && r.value !== "" ? Number(r.value) : String(r.value ?? ""));
+        clauses.push(`${expr} < @${pName}`);
+        break;
+      case "gte":
+        rq.input(pName, Number.isFinite(Number(r.value)) && r.value !== "" ? Number(r.value) : String(r.value ?? ""));
+        clauses.push(`${expr} >= @${pName}`);
+        break;
+      case "lte":
+        rq.input(pName, Number.isFinite(Number(r.value)) && r.value !== "" ? Number(r.value) : String(r.value ?? ""));
+        clauses.push(`${expr} <= @${pName}`);
+        break;
+      case "in":
+      case "notIn": {
+        const list = Array.isArray(r.value) ? r.value.map((v) => String(v).trim()).filter(Boolean)
+          : String(r.value ?? "").split(",").map((v) => v.trim()).filter(Boolean);
+        if (!list.length) break;
+        const pNames = list.map((val, j) => {
+          const pn = `${pName}_${j}`;
+          rq.input(pn, val);
+          return `@${pn}`;
+        });
+        clauses.push(r.op === "in" ? `${expr} IN (${pNames.join(", ")})` : `(${expr} IS NULL OR ${expr} NOT IN (${pNames.join(", ")}))`);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return clauses;
+}
 
 // A booking's milestones that still need money, by the one rule the portal and staff screens use. Cached per run.
 async function stillToPay(pool, ctx, bookingId) {
@@ -58,49 +468,63 @@ async function stillToPay(pool, ctx, bookingId) {
 }
 
 // Milestones not yet paid in the table (a cheap first cut); stillToPay then decides by the money stages.
-async function unpaidMilestones(pool, rule, onlyFirst) {
-  const r = await pool.request().input("pid", sql.Int, rule.ProjectId || null).query(`
+async function unpaidMilestones(pool, rule, { scope = "all", extraPredicates = null } = {}) {
+  const rq = pool.request().input("pid", sql.Int, rule.ProjectId || null);
+  let scopeSql = "";
+  if (scope === "first") {
+    scopeSql = `AND m.ExtraChargeId IS NULL AND m.ParkingAllotmentId IS NULL
+      AND m.MilestoneNo = (SELECT MIN(f.MilestoneNo) FROM dbo.CrmPaymentMilestone f
+                           WHERE f.BookingId = x.BookingId AND f.ExtraChargeId IS NULL AND f.ParkingAllotmentId IS NULL)`;
+  } else if (scope === "demand") {
+    scopeSql = `AND (m.DemandRaisedOn IS NOT NULL OR m.DemandRaisedAt IS NOT NULL)`;
+  } else if (scope === "extra") {
+    scopeSql = `AND (m.ExtraChargeId IS NOT NULL OR m.ParkingAllotmentId IS NOT NULL)`;
+  }
+  const cols = extraPredicates?.length ? await getEntityColumns(pool) : null;
+  const dynClauses = extraPredicates?.length ? buildRulePredicates(extraPredicates, "m", cols?.CrmPaymentMilestone, rq, "pm") : [];
+  const r = await rq.query(`
     SELECT x.*, m.Id AS MilestoneId, m.MilestoneNo, m.MilestoneName, m.DueDate,
            COALESCE(m.DemandRaisedOn, CAST(m.DemandRaisedAt AS DATE)) AS DemandDate
     FROM (${bookingsSql(rule)}) x
     JOIN dbo.CrmPaymentMilestone m ON m.BookingId = x.BookingId
     WHERE m.Status NOT IN (N'${CrmStatus.PAID}', N'Waived') AND m.AmountDue > ISNULL(m.AmountPaid, 0)
-      ${onlyFirst ? `AND m.ExtraChargeId IS NULL AND m.ParkingAllotmentId IS NULL
-        AND m.MilestoneNo = (SELECT MIN(f.MilestoneNo) FROM dbo.CrmPaymentMilestone f
-                             WHERE f.BookingId = x.BookingId AND f.ExtraChargeId IS NULL AND f.ParkingAllotmentId IS NULL)` : ""}`);
+      ${scopeSql}
+      ${dynClauses.length ? `AND ${dynClauses.join(" AND ")}` : ""}`);
   return r.recordset;
 }
 
-async function milestoneRows(pool, rule, ctx, onlyFirst) {
+async function milestoneRows(pool, rule, ctx, scopeOrFirst, extraPredicates) {
+  const scope = scopeOrFirst === true ? "first" : scopeOrFirst === false ? "all" : (scopeOrFirst || "all");
   const out = [];
-  for (const m of await unpaidMilestones(pool, rule, onlyFirst)) {
+  for (const m of await unpaidMilestones(pool, rule, { scope, extraPredicates })) {
     const st = (await stillToPay(pool, ctx, m.BookingId)).get(m.MilestoneId);
-    // Paid or received (matched, held, with Finance or recorded) needs no reminder; part received asks only for the rest.
     if (!st || st.Covered || st.Verifying || !(st.ToPay > 0)) continue;
     out.push({
       bookingId: m.BookingId, key: `milestone:${m.MilestoneId}`, refId: m.MilestoneId, toPay: st.ToPay,
       starts: { BookingDate: m.BookingDate, DueDate: m.DueDate, DemandDate: m.DemandDate },
       contact: contactOf(m),
-      facts: { ...commonFacts(m), Milestone: m.MilestoneName, Amount: inr(st.ToPay), DueDate: m.DueDate ? day(m.DueDate) : "" },
+      facts: { ...commonFacts(m), Milestone: m.MilestoneName, Amount: inr(st.ToPay), DueDate: m.DueDate ? day(m.DueDate) : "scheduled date" },
     });
   }
   return out;
 }
 
 // One reminder per booking for its payment milestones: those already due under the rule (start + offset reached) go
-// in one message — their names, the total still to pay, the oldest due date — numbered from the oldest one. The key
-// carries that oldest payment milestone, so when it is paid the next one starts its own count (Reminder 1 again)
-// instead of colliding with numbers already sent. A booking with none due yet is still pending (its next one).
+// in one message — their names, the total still to pay, the oldest due date — numbered from the oldest one.
 function oneReminderPerBooking(rows, rule, today) {
   const byBooking = new Map();
   for (const r of rows) {
     if (!r.starts[rule.StartFrom]) continue;
     byBooking.set(r.bookingId, [...(byBooking.get(r.bookingId) || []), r]);
   }
+  const sameStartOffsets = Array.isArray(rule._activeRoutines)
+    ? rule._activeRoutines.filter((rt) => (rt.StartFrom || rule.StartFrom) === rule.StartFrom).map((rt) => Number(rt.OffsetDays ?? 0))
+    : [];
+  const effOffset = sameStartOffsets.length ? Math.min(...sameStartOffsets) : Number(rule.OffsetDays ?? 0);
   const out = [];
   for (const [bookingId, list] of byBooking) {
     list.sort((a, b) => toDay(a.starts[rule.StartFrom]) - toDay(b.starts[rule.StartFrom]) || a.refId - b.refId);
-    const due = list.filter((r) => daysBetween(r.starts[rule.StartFrom], today) - rule.OffsetDays >= 0);
+    const due = list.filter((r) => daysBetween(r.starts[rule.StartFrom], today) - effOffset >= 0);
     const group = due.length ? due : [list[0]];
     const first = group[0];
     const names = group.map((r) => r.facts.Milestone);
@@ -117,73 +541,271 @@ function oneReminderPerBooking(rows, rule, today) {
   return out;
 }
 
+// Dynamic evaluator for any declarative ConditionConfigJson row in dbo.CrmReminderSituation.
+function compileConditionEvaluator(situationKey, cfg) {
+  const entity = ENTITY_CATALOG[cfg.entity];
+  if (!entity) return null;
+
+  if (cfg.matchMode === "payment_coverage") {
+    return async (pool, rule, ctx) => {
+      const rows = await milestoneRows(pool, rule, ctx, cfg.milestoneScope || "all", cfg.rules);
+      return cfg.groupBy === "booking" ? oneReminderPerBooking(rows, rule, ctx.today) : rows;
+    };
+  }
+
+  return async (pool, rule, ctx) => {
+    const rq = pool.request().input("pid", sql.Int, rule.ProjectId || null);
+    const colsByTable = await getEntityColumns(pool);
+    const allowedCols = colsByTable?.[entity.table] || null;
+
+    if (cfg.matchMode === "missing_or_match") {
+      const statusFilter = Array.isArray(cfg.bookingStatusIn) && cfg.bookingStatusIn.length
+        ? ` AND x.BookingStatus IN (${cfg.bookingStatusIn.map((s, i) => { rq.input(`bs_${i}`, String(s)); return `@bs_${i}`; }).join(", ")})`
+        : "";
+      const doneClauses = buildRulePredicates(cfg.completedRules || [], entity.alias, allowedCols, rq, "done");
+      const notCompletedSql = entity.isRootBooking
+        ? "1 = 1"
+        : `NOT EXISTS (SELECT 1 FROM dbo.${entity.table} ${entity.alias} WHERE ${entity.joinExpr}${doneClauses.length ? ` AND ${doneClauses.join(" AND ")}` : ""})`;
+      const extraClauses = buildRulePredicates(cfg.rules || [], "x", colsByTable?.CrmBooking, rq, "req");
+      const dateSelect = Object.entries(entity.dateColumns)
+        .filter(([, dc]) => dc.expr.startsWith("x."))
+        .map(([k, dc]) => `${dc.expr} AS [_d_${k}]`)
+        .join(", ");
+      const r = await rq.query(`
+        SELECT x.*${dateSelect ? `, ${dateSelect}` : ""}
+        FROM (${bookingsSql(rule, { includeDeadBookings: entity.includeDeadBookings })}) x
+        WHERE ${notCompletedSql}${statusFilter}${extraClauses.length ? ` AND ${extraClauses.join(" AND ")}` : ""}`);
+      return r.recordset.map((row) => {
+        const starts = { BookingDate: row.BookingDate };
+        for (const k of Object.keys(entity.dateColumns)) {
+          if (row[`_d_${k}`] !== undefined) starts[k] = row[`_d_${k}`];
+        }
+        return {
+          bookingId: row.BookingId,
+          key: `booking:${row.BookingId}:${situationKey}`,
+          refId: row.BookingId,
+          starts,
+          contact: contactOf(row),
+          facts: { ...commonFacts(row), ReferenceNo: row.BookingNo, ItemLabel: row.BookingStatus },
+        };
+      });
+    }
+
+    // matchMode === "matching_records"
+    const recClauses = buildRulePredicates(cfg.rules || [], entity.alias, allowedCols, rq, "rec");
+    const statusFilter = Array.isArray(cfg.bookingStatusIn) && cfg.bookingStatusIn.length
+      ? ` AND ${entity.isRootBooking ? "b.Status" : "x.BookingStatus"} IN (${cfg.bookingStatusIn.map((s, i) => { rq.input(`bs_${i}`, String(s)); return `@bs_${i}`; }).join(", ")})`
+      : "";
+    const latestFilter = cfg.latestOnly && entity.latestOrderExpr
+      ? ` AND ${entity.alias}.Id = (SELECT TOP 1 ${entity.alias}2.Id FROM dbo.${entity.table} ${entity.alias}2 WHERE ${entity.alias}2.BookingId = x.BookingId ORDER BY ${entity.latestOrderExpr.replace(new RegExp(`\\b${entity.alias}\\.`, "g"), `${entity.alias}2.`)})`
+      : "";
+    const dateSelect = Object.entries(entity.dateColumns)
+      .map(([k, dc]) => `${dc.expr} AS [_d_${k}]`)
+      .join(", ");
+    const finalSql = entity.isRootBooking
+      ? `SELECT b.Id AS BookingId, b.BookingNo, b.BookingDate, b.ProjectId, b.ProjectName, b.UnitNo, b.AssignedTo,
+                b.Status AS BookingStatus, a.ApplicantName, a.Mobile, a.Email,
+                b.Id AS _RefId, ${entity.referenceNoExpr} AS _RefNo, ${entity.itemLabelExpr} AS _ItemLabel,
+                ${entity.ownerExpr || "b.AssignedTo"} AS _OwnerId${dateSelect ? `, ${dateSelect}` : ""}
+         FROM dbo.CrmBooking b
+         JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
+         WHERE ${entity.includeDeadBookings ? "1 = 1" : `b.IsActive = 1 AND b.Status NOT IN ${DEAD_BOOKING_SQL}`}${rule.ProjectId ? " AND b.ProjectId = @pid" : ""}${statusFilter}${recClauses.length ? ` AND ${recClauses.join(" AND ")}` : ""}`
+      : `SELECT x.*, ${entity.refIdExpr} AS _RefId, ${entity.referenceNoExpr || "NULL"} AS _RefNo, ${entity.itemLabelExpr || "NULL"} AS _ItemLabel,
+                ${cfg.contactOwnerField === "entity" && entity.ownerExpr ? entity.ownerExpr : "x.AssignedTo"} AS _OwnerId${dateSelect ? `, ${dateSelect}` : ""}
+         FROM (${bookingsSql(rule, { includeDeadBookings: entity.includeDeadBookings })}) x
+         JOIN dbo.${entity.table} ${entity.alias} ON ${entity.joinExpr}
+         WHERE 1 = 1${statusFilter}${latestFilter}${recClauses.length ? ` AND ${recClauses.join(" AND ")}` : ""}`;
+
+    const r = await rq.query(finalSql);
+    const items = r.recordset.map((row) => {
+      const starts = {};
+      for (const k of Object.keys(entity.dateColumns)) starts[k] = row[`_d_${k}`];
+      const baseContact = contactOf(row);
+      if (entity.key === "serviceTicket" && row._OwnerId) baseContact.ticketAssigneeId = row._OwnerId;
+      return {
+        bookingId: row.BookingId,
+        key: `${entity.keyPrefix}:${row._RefId}`,
+        refId: row._RefId,
+        starts,
+        contact: { ...baseContact, ownerId: row._OwnerId || baseContact.ownerId || null },
+        facts: { ...commonFacts(row), ReferenceNo: row._RefNo || row.BookingNo, ItemLabel: row._ItemLabel || entity.label },
+      };
+    });
+
+    if (cfg.groupBy !== "booking") return items;
+    const byBooking = new Map();
+    for (const item of items) {
+      if (!item.starts[rule.StartFrom]) continue;
+      byBooking.set(item.bookingId, [...(byBooking.get(item.bookingId) || []), item]);
+    }
+    const grouped = [];
+    for (const [, list] of byBooking) {
+      list.sort((a, b) => toDay(a.starts[rule.StartFrom]) - toDay(b.starts[rule.StartFrom]) || a.refId - b.refId);
+      const pick = list[0];
+      grouped.push({ ...pick, key: `${entity.keyPrefix}:b:${pick.bookingId}:${situationKey}` });
+    }
+    return grouped;
+  };
+}
+
+// Fallback baseline definitions only used if CrmReminderSituation table does not exist yet (pre-migration 702).
 const SITUATIONS = {
   bookingPayment: {
     label: "Booking payment not received",
-    description: "The booking's first payment milestone is still to pay. Stops once it is paid or the payment is being verified.",
+    category: "Payments & Billing",
+    description: "The booking's first payment milestone still has a balance due. Stops automatically once covered or verified.",
     starts: ["BookingDate"],
     fields: [...COMMON_FIELDS, "Milestone", "Amount", "DueDate"],
     customerScreen: "CustomerPayments", portalTarget: "payments",
     notifyType: "crm_reminder_booking_payment", refType: "crm_payment",
-    pending: (pool, rule, ctx) => milestoneRows(pool, rule, ctx, true),
+    pending: (pool, rule, ctx) => milestoneRows(pool, rule, ctx, "first"),
   },
   instalmentDue: {
     label: "Payment milestone due or overdue",
-    description: "A booking's payment milestones with money still to pay, in one reminder per booking: their names and total, counted from the oldest one's due date or demand date (a negative offset reminds before). Stops once they are paid or the money is received.",
+    category: "Payments & Billing",
+    description: "All unpaid payment milestones grouped into one reminder per booking, counted from the oldest due date or demand date.",
     starts: ["DueDate", "DemandDate"],
     fields: [...COMMON_FIELDS, "Milestone", "Amount", "DueDate", "MilestoneCount"],
     customerScreen: "CustomerPayments", portalTarget: "payments",
     notifyType: "sla_payment_overdue", refType: "crm_payment",
-    pending: async (pool, rule, ctx) => oneReminderPerBooking(await milestoneRows(pool, rule, ctx, false), rule, ctx.today),
+    pending: async (pool, rule, ctx) => oneReminderPerBooking(await milestoneRows(pool, rule, ctx, "all"), rule, ctx.today),
   },
   agreementPending: {
     label: "Agreement not signed",
-    description: "The booking has no executed or registered agreement yet. Stops once the agreement is executed.",
+    category: "Legal & Agreements",
+    description: "The booking has no executed or registered agreement yet. Stops automatically once executed or registered.",
     starts: ["BookingDate"],
     fields: [...COMMON_FIELDS],
     customerScreen: "CustomerDocuments", portalTarget: "documents",
     notifyType: "crm_reminder_agreement", refType: "crm_booking",
-    async pending(pool, rule) {
-      const r = await pool.request().input("pid", sql.Int, rule.ProjectId || null).query(`
-        SELECT x.* FROM (${bookingsSql(rule)}) x
-        WHERE NOT EXISTS (SELECT 1 FROM dbo.CrmAgreement g WHERE g.BookingId = x.BookingId
-                          AND g.Status IN (N'${CrmStatus.EXECUTED}', N'${CrmStatus.REGISTERED}'))`);
-      return r.recordset.map((b) => ({
-        bookingId: b.BookingId, key: `booking:${b.BookingId}`, refId: b.BookingId,
-        starts: { BookingDate: b.BookingDate }, contact: contactOf(b), facts: commonFacts(b),
-      }));
-    },
+    pending: compileConditionEvaluator("agreementPending", {
+      entity: "agreement",
+      matchMode: "missing_or_match",
+      completedRules: [{ field: "Status", op: "in", value: [CrmStatus.EXECUTED, CrmStatus.REGISTERED] }],
+    }),
   },
 };
 
+const parseJsonSafe = (raw, fallback = null) => {
+  if (!raw) return fallback;
+  try { return JSON.parse(raw); } catch { return fallback; }
+};
+
 /**
- * The situations on offer: the database master (CrmReminderSituation, migration 702) over the code above. A situation
- * is offered only when it is active in the master and its pending() check exists here. Before migration 702 the code's
- * own description is used.
+ * Loads all active (or all when includeInactive=true) reminder conditions from dbo.CrmReminderSituation.
+ * Any row carrying a valid ConditionConfigJson runs dynamically through compileConditionEvaluator — zero code edits needed.
  */
-async function loadSituations(pool) {
+async function loadSituations(pool, { includeInactive = false } = {}) {
   let rows = null;
   try {
     const r = await pool.request().query(`
       IF OBJECT_ID('dbo.CrmReminderSituation') IS NOT NULL
-        SELECT Situation, Label, Description, StartsJson, FieldsJson, CustomerScreen, PortalTarget, NotifyType, RefType
-        FROM dbo.CrmReminderSituation WHERE IsActive = 1 ORDER BY SortOrder, Label`);
+        SELECT * FROM dbo.CrmReminderSituation
+        ${includeInactive ? "" : "WHERE IsActive = 1"}
+        ORDER BY SortOrder, Label`);
     rows = r.recordset || null;
-  } catch (e) { logger.warn({ event: "CRM_REMINDER_SITUATIONS_READ_FAILED", err: e.message }, "Reminder situations read from code"); }
+  } catch (e) { logger.warn({ event: "CRM_REMINDER_SITUATIONS_READ_FAILED", err: e.message }, "Reminder situations read from fallback"); }
   if (!rows) return Object.fromEntries(Object.entries(SITUATIONS).map(([key, x]) => [key, { key, ...x }]));
+
   const out = {};
   for (const x of rows) {
+    const cfg = parseJsonSafe(x.ConditionConfigJson);
     const code = SITUATIONS[x.Situation];
-    if (!code) continue; // a master row without a check in code can't be evaluated
-    let starts, fields;
-    try { starts = JSON.parse(x.StartsJson); fields = JSON.parse(x.FieldsJson); } catch { continue; }
+    const pending = cfg ? compileConditionEvaluator(x.Situation, cfg) : code?.pending;
+    if (!pending) continue;
+    const starts = parseJsonSafe(x.StartsJson);
+    const fields = parseJsonSafe(x.FieldsJson);
+    if (!Array.isArray(starts) || !Array.isArray(fields)) continue;
+    const entity = cfg?.entity ? ENTITY_CATALOG[cfg.entity] : null;
+    const startLabels = {};
+    for (const sk of starts) {
+      startLabels[sk] = cfg?.dateAnchors?.[sk] || entity?.dateColumns?.[sk]?.label || sk;
+    }
     out[x.Situation] = {
-      ...code, key: x.Situation, label: x.Label, description: x.Description, starts, fields,
-      customerScreen: x.CustomerScreen || code.customerScreen, portalTarget: x.PortalTarget || code.portalTarget,
-      notifyType: x.NotifyType, refType: x.RefType,
+      key: x.Situation,
+      label: x.Label,
+      category: x.Category || code?.category || "General",
+      description: x.Description,
+      starts,
+      startLabels,
+      fields,
+      customerScreen: x.CustomerScreen || entity?.customerScreen || code?.customerScreen || "CustomerDocuments",
+      portalTarget: x.PortalTarget || entity?.portalTarget || code?.portalTarget || "documents",
+      notifyType: x.NotifyType || code?.notifyType || `crm_reminder_${x.Situation}`,
+      refType: x.RefType || entity?.refType || code?.refType || "crm_booking",
+      conditionConfig: cfg || null,
+      defaultTemplates: parseJsonSafe(x.DefaultTemplatesJson, {}),
+      sampleFacts: parseJsonSafe(x.SampleFactsJson, {}),
+      sortOrder: x.SortOrder ?? 0,
+      isActive: x.IsActive !== false && x.IsActive !== 0,
+      isSystem: !!x.IsSystem,
+      pending,
     };
   }
   return out;
+}
+
+const DEFAULT_CONFIG = {
+  channels: { Staff: ["Bell", "Email", "SMS", "WhatsApp"], Customer: ["App", "Portal", "SMS", "WhatsApp", "Email"] },
+  channelMeta: {
+    Bell: { label: "Staff Bell & Push", audience: "Staff", supportsTitle: true },
+    App: { label: "Customer App", audience: "Customer", supportsTitle: true },
+    Portal: { label: "Customer Portal", audience: "Customer", supportsTitle: true },
+    SMS: { label: "SMS", audience: "Customer", supportsTitle: false, route: "/admin/communicator/sms-setup" },
+    WhatsApp: { label: "WhatsApp", audience: "Customer", supportsTitle: false, route: "/admin/communicator/whatsapp-setup" },
+    Email: { label: "E-mail", audience: "Customer", supportsTitle: true, route: "/admin/communicator/email-setup" },
+  },
+  connectedContacts: [
+    { key: "BookingOwner", label: "Assigned Salesperson", description: "Salesperson assigned on the booking" },
+    { key: "LegalExecutive", label: "Legal Executive", description: "Legal executive assigned on agreement or sale deed" },
+    { key: "TicketAssignee", label: "Service Ticket Assignee", description: "User assigned to handle the customer service ticket" },
+    { key: "TeamLead", label: "Sales Team Lead", description: "Team lead linked from the originating lead" },
+    { key: "ChannelPartner", label: "Channel Partner", description: "Channel partner or broker linked to the application" },
+  ],
+  stages: ["Remind", "Escalate"],
+  limits: { offset: 3650, repeat: 365, max: 100, escalate: 3650 },
+  statusMeta: {
+    Sent: { label: "Sent", tone: "done" },
+    NotSent: { label: "Not sent", tone: "draft" },
+    Failed: { label: "Failed", tone: "stopped" },
+    Pending: { label: "Sending", tone: "waiting" },
+  },
+  sampleFacts: {
+    CustomerName: "Rajesh Sharma", BookingNo: "BKG-2026-0042", Project: "Sunrise Residency",
+    Unit: "A-402", StartDate: "01 Dec 2026", DaysSinceStart: 7, ReminderNo: 1,
+    Milestone: "Booking Amount", Amount: "₹2,50,000", DueDate: "10 Dec 2026",
+    MilestoneCount: 2, ReferenceNo: "REF-2026-01", ItemLabel: "Scheduled Activity",
+  },
+};
+
+async function loadSystemConfig(pool = getPool()) {
+  const cfg = { ...DEFAULT_CONFIG };
+  try {
+    const r = await pool.request().query("IF OBJECT_ID('dbo.CrmReminderConfig') IS NOT NULL SELECT ConfigKey, ConfigJson FROM dbo.CrmReminderConfig");
+    for (const row of r.recordset || []) {
+      const parsed = parseJsonSafe(row.ConfigJson);
+      if (parsed && cfg[row.ConfigKey] !== undefined) cfg[row.ConfigKey] = parsed;
+    }
+  } catch (e) {
+    logger.warn({ event: "CRM_REMINDER_CONFIG_READ_FAILED", err: e.message }, "Reminder config read from fallback");
+  }
+  return cfg;
+}
+
+async function entityCatalogList(pool = getPool()) {
+  const colsByTable = await getEntityColumns(pool);
+  return Object.values(ENTITY_CATALOG).map((e) => ({
+    key: e.key,
+    label: e.label,
+    table: e.table,
+    supportsPaymentCoverage: !!e.supportsPaymentCoverage,
+    customerScreen: e.customerScreen,
+    portalTarget: e.portalTarget,
+    refType: e.refType,
+    fields: e.fields,
+    dateColumns: Object.entries(e.dateColumns).map(([k, v]) => ({ key: k, label: v.label })),
+    columns: (colsByTable?.[e.table] || []).map((c) => ({ name: c.name, type: c.type })),
+  }));
 }
 
 // ── Wording ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -226,9 +848,23 @@ function withinHours(rule, now) {
 }
 
 // ── Who and how ──────────────────────────────────────────────────────────────────────────────────────────────────
-// The staff a rule tells at a stage: every active user of its roles, its chosen users, and (at the reminder) the
-// booking's salesperson when the rule says so.
-async function staffFor(pool, rule, recipients, stage, ownerId, ctx) {
+async function resolveUsersByIds(pool, ids, ctx) {
+  const missing = ids.filter((id) => Number.isInteger(id) && !ctx.usersById?.has(id));
+  if (missing.length) {
+    const hasWa = ctx.hasWa ?? (ctx.hasWa = await usersHaveWhatsApp(pool).catch(() => false));
+    const r = await pool.request().input("ids", sql.NVarChar(sql.MAX), JSON.stringify(missing)).query(`
+      SELECT id, name, email${hasWa ? ", WhatsAppNo" : ""}
+      FROM dbo.users WHERE ISNULL(discontinue, 0) = 0 AND id IN (SELECT CAST(value AS INT) FROM OPENJSON(@ids))`);
+    for (const u of r.recordset) {
+      ctx.usersById.set(u.id, { id: u.id, name: u.name, email: u.email || null, mobile: u.WhatsAppNo || null });
+    }
+  }
+  return ids.map((id) => ctx.usersById.get(id)).filter(Boolean);
+}
+
+// The CRM staff a rule notifies at a stage: active users of its chosen roles, its chosen users,
+// plus (at Remind stage) any selected record-connected CRM internal roles (BookingOwner, LegalExecutive, TicketAssignee, TeamLead).
+async function staffFor(pool, rule, recipients, stage, contact, ctx) {
   const cacheKey = `${rule.Id ?? "new"}:${stage}`;
   if (!ctx.staff.has(cacheKey)) {
     const list = recipients.filter((x) => x.Stage === stage);
@@ -236,32 +872,48 @@ async function staffFor(pool, rule, recipients, stage, ownerId, ctx) {
     const users = list.filter((x) => x.UserId != null).map((x) => x.UserId);
     let ids = [];
     if (list.length) {
+      const hasWa = ctx.hasWa ?? (ctx.hasWa = await usersHaveWhatsApp(pool).catch(() => false));
       const r = await pool.request().input("roles", sql.NVarChar(sql.MAX), JSON.stringify(roles)).input("users", sql.NVarChar(sql.MAX), JSON.stringify(users)).query(`
-        SELECT DISTINCT u.id FROM dbo.users u
+        SELECT DISTINCT u.id, u.name, u.email${hasWa ? ", u.WhatsAppNo" : ""} FROM dbo.users u
         WHERE ISNULL(u.discontinue, 0) = 0
           AND (u.RoleId IN (SELECT CAST(value AS INT) FROM OPENJSON(@roles)) OR u.id IN (SELECT CAST(value AS INT) FROM OPENJSON(@users)))`);
+      for (const u of r.recordset) {
+        ctx.usersById.set(u.id, { id: u.id, name: u.name, email: u.email || null, mobile: u.WhatsAppNo || null });
+      }
       ids = r.recordset.map((x) => x.id);
     }
     ctx.staff.set(cacheKey, ids);
   }
-  const ids = new Set(ctx.staff.get(cacheKey));
-  if (stage === "Remind" && rule.NotifyBookingOwner && ownerId) ids.add(ownerId);
-  return [...ids];
+  const idSet = new Set(ctx.staff.get(cacheKey));
+  if (stage !== "Escalate") {
+    const conn = connectedRolesOf(rule);
+    if (conn.includes("BookingOwner") && contact?.ownerId) idSet.add(contact.ownerId);
+    if (conn.includes("LegalExecutive") && contact?.legalExecutiveId) idSet.add(contact.legalExecutiveId);
+    if (conn.includes("TicketAssignee") && contact?.ticketAssigneeId) idSet.add(contact.ticketAssigneeId);
+    if (conn.includes("TeamLead") && contact?.teamLeadId) idSet.add(contact.teamLeadId);
+  }
+  return resolveUsersByIds(pool, [...idSet], ctx);
 }
 
-// Every send a record needs at one stage: one per staff member for a staff channel, one per customer channel (an
-// escalation goes to staff only). The recipient is where it goes: user:<id>, the mobile, the e-mail, or booking:<id>
-// for the app and the portal.
+// Every send a record needs at one stage: per staff member for Staff channels (Bell, Email, SMS, WhatsApp),
+// per Channel Partner when selected, and one per enabled Customer channel.
 async function sendsFor(pool, rule, recipients, channels, row, occurrence, stage, facts, ctx) {
   const out = [];
+  const conn = stage !== "Escalate" ? connectedRolesOf(rule) : [];
   for (const ch of channels) {
     const base = {
       bookingId: row.bookingId, key: row.key, occurrence, stage, audience: ch.Audience, channel: ch.Channel,
       title: render(ch.Title, facts) || null, body: render(ch.Body, facts), facts, template: ch,
     };
     if (ch.Audience === "Staff") {
-      for (const userId of await staffFor(pool, rule, recipients, stage, row.contact.ownerId, ctx)) out.push({ ...base, recipient: `user:${userId}` });
-    } else if (stage === "Remind") {
+      for (const u of await staffFor(pool, rule, recipients, stage, row.contact, ctx)) {
+        out.push({ ...base, recipient: `user:${u.id}`, targetEmail: u.email, targetMobile: u.mobile });
+      }
+      if (conn.includes("ChannelPartner") && row.contact?.channelPartner && ["Email", "SMS", "WhatsApp"].includes(ch.Channel)) {
+        const cp = row.contact.channelPartner;
+        out.push({ ...base, recipient: `cp:${cp.id}`, targetEmail: cp.email, targetMobile: cp.mobile });
+      }
+    } else if (stage !== "Escalate") {
       const to = ch.Channel === "Email" ? row.contact.email : ["SMS", "WhatsApp"].includes(ch.Channel) ? row.contact.mobile : null;
       out.push({ ...base, recipient: to || `booking:${row.bookingId}` });
     }
@@ -298,10 +950,39 @@ async function settle(pool, logId, result, again = false) {
 async function sendOne(pool, rule, sit, e) {
   const subject = e.title || rule.Name;
   if (e.audience === "Staff") {
-    const userId = Number(String(e.recipient).split(":")[1]);
-    // The reference is the booking: a tap opens its payments (crm_payment) or the booking (crm_booking).
-    await emitNotification(pool, userId, sit.notifyType, subject, e.body, e.bookingId, sit.refType, SLA_PUSH);
-    return { status: "Sent" };
+    const rec = String(e.recipient || "");
+    if (e.channel === "Bell") {
+      const userId = Number(rec.split(":")[1]);
+      if (!Number.isInteger(userId)) return { status: "NotSent", detail: "Invalid staff recipient" };
+      await emitNotification(pool, userId, sit.notifyType, subject, e.body, e.bookingId, sit.refType, SLA_PUSH);
+      return { status: "Sent" };
+    }
+    let toEmail = e.targetEmail || null;
+    let toMobile = e.targetMobile || null;
+    if (!toEmail && !toMobile && rec.startsWith("user:")) {
+      const uid = Number(rec.slice(5));
+      if (Number.isInteger(uid)) {
+        const hasWa = await usersHaveWhatsApp(pool).catch(() => false);
+        const u = (await pool.request().input("uid", sql.Int, uid).query(`SELECT email${hasWa ? ", WhatsAppNo" : ""} FROM dbo.users WHERE id = @uid`)).recordset[0];
+        toEmail = u?.email || null;
+        toMobile = u?.WhatsAppNo || null;
+      }
+    } else if (!toEmail && !toMobile && rec.startsWith("cp:")) {
+      const cpid = Number(rec.slice(3));
+      if (Number.isInteger(cpid)) {
+        const cp = (await pool.request().input("id", sql.Int, cpid).query("SELECT Email, Mobile FROM dbo.SaChannelPartner WHERE Id = @id")).recordset[0];
+        toEmail = cp?.Email || null;
+        toMobile = cp?.Mobile || null;
+      }
+    }
+    const providerKey = messageProviders.PROVIDER_CHANNEL[e.channel];
+    if (!providerKey) return { status: "NotSent", detail: `Unsupported channel ${e.channel}` };
+    const to = e.channel === "Email" ? toEmail : toMobile;
+    if (!to) return { status: "NotSent", detail: e.channel === "Email" ? "No email configured for CRM contact" : "No mobile/WhatsApp configured for CRM contact" };
+    const ch = e.template || {};
+    const template = e.channel === "WhatsApp" && ch.TemplateName ? { name: ch.TemplateName, language: ch.TemplateLanguage, params: templateParams(ch.Body, e.facts || {}) } : null;
+    const res = await messageProviders.send(providerKey, { to, subject, text: e.body, template });
+    return res.ok ? { status: "Sent" } : { status: res.skipped ? "NotSent" : "Failed", detail: res.error };
   }
   if (e.channel === "Portal") return { status: "Sent" };
   if (e.channel === "App") {
@@ -318,19 +999,90 @@ async function sendOne(pool, rule, sit, e) {
   return r.ok ? { status: "Sent" } : { status: r.skipped ? "NotSent" : "Failed", detail: r.error };
 }
 
+// Parse persisted or draft CrmReminderRoutine rows uniformly.
+function parseRoutines(rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter((rt) => rt && rt.IsActive !== false && rt.IsActive !== 0)
+    .map((rt, idx) => ({
+      SortOrder: Number(rt.SortOrder ?? idx + 1),
+      Label: rt.Label || `Routine ${idx + 1}`,
+      TargetType: rt.TargetType || "UsersRoles",
+      ConnectedRoles: Array.isArray(rt.ConnectedRoles) ? rt.ConnectedRoles : parseJsonSafe(rt.ConnectedRolesJson, []),
+      RoleIds: Array.isArray(rt.RoleIds) ? rt.RoleIds.map(Number).filter(Number.isInteger) : parseJsonSafe(rt.RoleIdsJson, []).map(Number).filter(Number.isInteger),
+      UserIds: Array.isArray(rt.UserIds) ? rt.UserIds.map(Number).filter(Number.isInteger) : parseJsonSafe(rt.UserIdsJson, []).map(Number).filter(Number.isInteger),
+      StartFrom: rt.StartFrom || null,
+      OffsetDays: Number(rt.OffsetDays ?? 0),
+      RepeatEveryDays: rt.RepeatEveryDays != null && rt.RepeatEveryDays !== "" ? Number(rt.RepeatEveryDays) : null,
+      MaxTimes: rt.MaxTimes != null && rt.MaxTimes !== "" ? Number(rt.MaxTimes) : null,
+      UpToDays: rt.UpToDays != null && rt.UpToDays !== "" ? Number(rt.UpToDays) : null,
+      Channels: (Array.isArray(rt.Channels) ? rt.Channels : parseJsonSafe(rt.ChannelsJson, []))
+        .filter((c) => c && c.IsActive !== false && c.IsActive !== 0),
+    }));
+}
+
+async function loadRuleRoutines(pool, ruleId) {
+  if (!ruleId) return [];
+  try {
+    const r = await pool.request().input("rule", sql.Int, ruleId).query(`
+      IF OBJECT_ID('dbo.CrmReminderRoutine') IS NOT NULL
+        SELECT * FROM dbo.CrmReminderRoutine WHERE RuleId = @rule ORDER BY SortOrder, Id`);
+    return parseRoutines(r.recordset || []);
+  } catch {
+    return [];
+  }
+}
+
 // ── Planning: what a rule would send today ──────────────────────────────────────────────────────────────────────
-// One plan for the run (which sends it) and the setup page's check (which only counts it).
-async function planRule(pool, sit, rule, recipients, channels, { today, ctx, paused }) {
-  const rows = await sit.pending(pool, rule, ctx);
+// Evaluates either explicit user-wise Routines (each with its own StartFrom, OffsetDays, RepeatEveryDays, UpToDays,
+// recipients, and channels) or legacy flat rule settings.
+async function planRule(pool, sit, rule, recipients, channels, { today, ctx, paused, routines = null }) {
+  const activeRoutines = parseRoutines(routines);
+  const sitRule = activeRoutines.length > 0 ? { ...rule, _activeRoutines: activeRoutines } : rule;
+  const rows = await sit.pending(pool, sitRule, ctx);
   const plan = [];
   let due = 0;
+
+  if (activeRoutines.length > 0) {
+    for (const row of rows) {
+      if (paused(row.bookingId, rule.Id)) continue;
+      let rowDue = false;
+      for (let i = 0; i < activeRoutines.length; i++) {
+        const rt = activeRoutines[i];
+        const startKey = rt.StartFrom || rule.StartFrom;
+        const start = row.starts[startKey];
+        if (!start) continue;
+        const days = daysBetween(start, today);
+        if (rt.UpToDays != null && days > rt.UpToDays) continue;
+        const since = days - rt.OffsetDays;
+        const occurrence = since < 0 ? 0 : rt.RepeatEveryDays ? Math.floor(since / rt.RepeatEveryDays) + 1 : 1;
+        if (occurrence <= 0 || (rt.MaxTimes && occurrence > rt.MaxTimes)) continue;
+        const capped = rt.MaxTimes ? Math.min(occurrence, rt.MaxTimes) : occurrence;
+        const facts = { ...row.facts, StartDate: day(start), DaysSinceStart: days, ReminderNo: capped };
+        const stageTag = `R${rt.SortOrder || i + 1}`;
+        const rtRule = {
+          ...rule,
+          Id: `${rule.Id ?? "new"}:${stageTag}`,
+          ConnectedRoles: rt.ConnectedRoles,
+          NotifyBookingOwner: rt.ConnectedRoles.includes("BookingOwner"),
+        };
+        const rtRecipients = [
+          ...rt.RoleIds.map((roleId) => ({ Stage: stageTag, RoleId: roleId, UserId: null })),
+          ...rt.UserIds.map((userId) => ({ Stage: stageTag, RoleId: null, UserId: userId })),
+        ];
+        if (!rt.Channels.length) continue;
+        rowDue = true;
+        plan.push(...await sendsFor(pool, rtRule, rtRecipients, rt.Channels, row, occurrence, stageTag, facts, ctx));
+      }
+      if (rowDue) due++;
+    }
+    return { rows, plan, due };
+  }
+
   for (const row of rows) {
     const start = row.starts[rule.StartFrom];
     if (!start || paused(row.bookingId, rule.Id)) continue;
     const days = daysBetween(start, today);
     const since = days - rule.OffsetDays;
-    // The occurrence today falls in (1st on the first day, 2nd after one repeat ...) — the reminder's number. Each is
-    // logged once, so it is sent on its day, or once later if that day was missed (the server was down), never twice.
     const occurrence = since < 0 ? 0 : rule.RepeatEveryDays ? Math.floor(since / rule.RepeatEveryDays) + 1 : 1;
     const capped = rule.MaxTimes ? Math.min(occurrence, rule.MaxTimes) : occurrence;
     const facts = { ...row.facts, StartDate: day(start), DaysSinceStart: days, ReminderNo: capped };
@@ -354,7 +1106,7 @@ async function loadPauses(pool, today) {
     WHERE EndedAt IS NULL AND (PausedUntil IS NULL OR PausedUntil >= @d)`)).recordset;
   return (bookingId, rid) => pauses.some((p) => p.BookingId === bookingId && (p.RuleId == null || p.RuleId === rid));
 }
-const newCtx = (today) => ({ today, stages: new Map(), staff: new Map() });
+const newCtx = (today) => ({ today, stages: new Map(), staff: new Map(), usersById: new Map(), hasWa: null });
 const sendKey = (e) => [e.key, e.occurrence, e.stage, e.channel, String(e.recipient).slice(0, 200)].join("|");
 
 /** The reminder migrations (700 to 704) applied: the engine stays quiet and the page explains until they are. */
@@ -371,14 +1123,24 @@ async function schemaReady(pool) {
  * The setup page's check: what a rule (saved, or as typed in the dialog) would send if it ran now — counts by channel,
  * the bookings and a few examples with their wording — without sending or logging anything.
  */
-async function checkRule(rule, recipients, channels, { today = new Date(), sampleSize = 10 } = {}) {
+async function checkRule(rule, recipients, channels, { today = new Date(), sampleSize = 10, routines = null } = {}) {
   const pool = getPool();
   const sit = (await loadSituations(pool))[rule.Situation];
   if (!sit) throw Object.assign(new Error("This reminder's situation is not available."), { status: 400 });
   const ctx = newCtx(today);
   const paused = await loadPauses(pool, today);
   const active = channels.filter((c) => c.IsActive !== false && c.IsActive !== 0);
-  const { rows, plan, due } = await planRule(pool, sit, rule, recipients, active, { today, ctx, paused });
+  const resolvedRoutines = Array.isArray(routines) ? routines : rule.Id ? await loadRuleRoutines(pool, rule.Id) : [];
+  const activeRoutines = parseRoutines(resolvedRoutines);
+  if (activeRoutines.length) {
+    for (const rt of activeRoutines) {
+      const sk = rt.StartFrom || rule.StartFrom;
+      if (!sit.starts.includes(sk)) throw Object.assign(new Error(`"${sit.label}" counts from ${sit.starts.join(" or ")}.`), { status: 400 });
+    }
+  } else if (!sit.starts.includes(rule.StartFrom)) {
+    throw Object.assign(new Error(`"${sit.label}" counts from ${sit.starts.join(" or ")}.`), { status: 400 });
+  }
+  const { rows, plan, due } = await planRule(pool, sit, rule, recipients, active, { today, ctx, paused, routines: resolvedRoutines });
   let fresh = plan;
   if (rule.Id && plan.length) {
     const logged = (await pool.request().input("rule", sql.Int, rule.Id).input("keys", sql.NVarChar(sql.MAX), JSON.stringify([...new Set(plan.map((e) => e.key))])).query(`
@@ -389,23 +1151,94 @@ async function checkRule(rule, recipients, channels, { today = new Date(), sampl
   }
   const byChannel = {};
   for (const e of fresh) { const k = `${e.audience}:${e.channel}`; byChannel[k] = (byChannel[k] || 0) + 1; }
+  const samples = fresh.slice(0, sampleSize);
+  const userIds = [...new Set(samples.map((e) => String(e.recipient || "")).filter((r) => r.startsWith("user:")).map((r) => Number(r.slice(5))).filter(Number.isInteger))];
+  let userNames = new Map();
+  if (userIds.length) {
+    try {
+      const ur = await pool.request().input("ids", sql.NVarChar(sql.MAX), JSON.stringify(userIds))
+        .query("SELECT id, name FROM dbo.users WHERE id IN (SELECT CAST(value AS INT) FROM OPENJSON(@ids))");
+      userNames = new Map(ur.recordset.map((u) => [u.id, u.name]));
+    } catch {}
+  }
+  const formatRecipient = (e) => {
+    const rec = String(e.recipient || "");
+    if (rec.startsWith("user:")) {
+      const uid = Number(rec.slice(5));
+      const baseName = userNames.get(uid) || rec;
+      const addr = e.channel === "Email" ? e.targetEmail : (e.channel === "SMS" || e.channel === "WhatsApp") ? e.targetMobile : null;
+      return addr ? `${baseName} (${addr})` : `${baseName} (Staff)`;
+    }
+    if (rec.startsWith("cp:")) {
+      const addr = e.channel === "Email" ? e.targetEmail : e.targetMobile;
+      return addr ? `Channel Partner (${addr})` : "Channel Partner";
+    }
+    if (rec.startsWith("booking:")) return `Customer (${e.channel})`;
+    return rec;
+  };
   return {
     pending: rows.length, due, toSend: fresh.length, alreadySent: plan.length - fresh.length,
     bookings: new Set(fresh.map((e) => e.bookingId)).size, byChannel,
-    samples: fresh.slice(0, sampleSize).map((e) => ({
+    matchedPreview: rows.slice(0, 25).map((r) => ({
+      bookingId: r.bookingId,
+      bookingNo: r.facts?.BookingNo || "",
+      customer: r.facts?.CustomerName || "",
+      project: r.facts?.Project || "",
+      unit: r.facts?.Unit || "",
+      amount: r.facts?.Amount || null,
+      milestone: r.facts?.Milestone || null,
+      daysElapsed: r.starts?.[rule.StartFrom] ? daysBetween(r.starts[rule.StartFrom], today) : null,
+    })),
+    samples: samples.map((e) => ({
       bookingNo: e.facts.BookingNo, customer: e.facts.CustomerName, stage: e.stage, occurrence: e.occurrence,
-      audience: e.audience, channel: e.channel, recipient: e.recipient, title: e.title, body: e.body,
+      audience: e.audience, channel: e.channel, recipient: formatRecipient(e), title: e.title, body: e.body,
     })),
     withinHours: withinHours(rule, today), hours: { from: hhmm(timeMinutes(rule.SendFromTime)), until: hhmm(timeMinutes(rule.SendUntilTime)) },
   };
 }
 
-// ── One run ──────────────────────────────────────────────────────────────────────────────────────────────────────
-async function runReminders({ today = new Date(), ruleId = null } = {}) {
+// ── One run & Automatic Scheduler Telemetry ──────────────────────────────────────────────────────────────────────
+const schedulerState = {
+  active: false,
+  running: false,
+  intervalMs: INTERVAL_MS,
+  startedAt: null,
+  lastRunAt: null,
+  lastRunTrigger: null,
+  lastDurationMs: null,
+  nextRunAt: null,
+  lastSummary: null,
+};
+
+function getSchedulerStatus() {
+  return { ...schedulerState };
+}
+
+let activeRunPromise = null;
+async function runReminders(opts = {}) {
+  const exec = () => _runRemindersInternal(opts);
+  const next = activeRunPromise ? activeRunPromise.then(exec, exec) : exec();
+  activeRunPromise = next.finally(() => {
+    if (activeRunPromise === next) activeRunPromise = null;
+  });
+  return next;
+}
+
+async function _runRemindersInternal({ today = new Date(), ruleId = null, bypassHours = false, trigger = null } = {}) {
+  const startedMs = Date.now();
+  const effTrigger = trigger || (ruleId != null || bypassHours ? "manual" : "auto");
+  schedulerState.running = true;
+  try {
   const pool = getPool();
   // Deployments can restart between the code release and the migrations. In that window this optional scheduler must
   // remain quiet; the setup route gives the administrator the actionable migration message instead.
   if (!(await schemaReady(pool))) return [];
+  // Clear reminders for bookings that are no longer active/alive even if their rule was later switched off.
+  await pool.request().query(`
+    UPDATE l SET l.ClearedAt = SYSDATETIME()
+    FROM dbo.CrmReminderLog l
+    JOIN dbo.CrmBooking b ON b.Id = l.BookingId
+    WHERE l.ClearedAt IS NULL AND (b.IsActive = 0 OR b.Status IN ${DEAD_BOOKING_SQL})`);
   // A send claimed but never settled (the server stopped mid-send) is marked failed, so "Send again" can retry it.
   await pool.request().input("mins", sql.Int, Math.ceil(INTERVAL_MS / 60000)).query(`
     UPDATE dbo.CrmReminderLog SET Status = N'Failed', Detail = N'Stopped before it was sent (the server restarted).'
@@ -425,25 +1258,39 @@ async function runReminders({ today = new Date(), ruleId = null } = {}) {
       continue;
     }
     try {
-      summary.push(await runRule(pool, rule, sit, { today, ctx, paused }));
+      summary.push(await runRule(pool, rule, sit, { today, ctx, paused, bypassHours }));
     } catch (err) {
       // One rule's failure (bad data, a query error) is logged and the other rules still run.
       logger.error({ event: "CRM_REMINDER_RULE_FAILED", ruleId: rule.Id, err: err.message }, "Reminder rule failed");
       summary.push({ ruleId: rule.Id, rule: rule.Name, error: err.message });
     }
   }
+  schedulerState.lastRunAt = new Date().toISOString();
+  schedulerState.lastRunTrigger = effTrigger;
+  schedulerState.lastDurationMs = Date.now() - startedMs;
+  schedulerState.lastSummary = {
+    rulesEvaluated: summary.length,
+    pending: summary.reduce((a, r) => a + (r.pending || 0), 0),
+    due: summary.reduce((a, r) => a + (r.due || 0), 0),
+    sent: summary.reduce((a, r) => a + (r.sent || 0), 0),
+    errors: summary.filter((r) => r.error).length,
+  };
   return summary;
+  } finally {
+    schedulerState.running = false;
+  }
 }
 
 /** One rule's run: plan, send what is due (inside its hours), clear what is resolved. */
-async function runRule(pool, rule, sit, { today, ctx, paused }) {
-  const [channels, recipients] = await Promise.all([
+async function runRule(pool, rule, sit, { today, ctx, paused, bypassHours = false }) {
+  const [channels, recipients, routines] = await Promise.all([
     pool.request().input("rule", sql.Int, rule.Id).query("SELECT * FROM dbo.CrmReminderChannel WHERE RuleId = @rule AND IsActive = 1"),
     pool.request().input("rule", sql.Int, rule.Id).query("SELECT * FROM dbo.CrmReminderRecipient WHERE RuleId = @rule"),
+    loadRuleRoutines(pool, rule.Id),
   ]);
-  const { rows, plan, due } = await planRule(pool, sit, rule, recipients.recordset, channels.recordset, { today, ctx, paused });
-  // Outside the rule's send hours nothing goes out; the next run inside the hours sends it (the log keeps it once).
-  const open = withinHours(rule, today);
+  const { rows, plan, due } = await planRule(pool, sit, rule, recipients.recordset, channels.recordset, { today, ctx, paused, routines });
+  // Outside the rule's send hours nothing goes out unless manually overridden; the next run inside the hours sends it.
+  const open = bypassHours || withinHours(rule, today);
   let sent = 0;
   if (open) {
     for (const e of plan) {
@@ -464,28 +1311,66 @@ async function runRule(pool, rule, sit, { today, ctx, paused }) {
 
 /**
  * "Send again" for one failed or not-sent reminder from the setup page's log — only while its matter is still open
- * (not cleared). Uses the stored wording and recipient.
+ * (not cleared), booking is live, and reminders are not paused. Resolves fresh customer contact if previously missing.
  */
 async function resendLog(logId) {
   const pool = getPool();
-  const r = await pool.request().input("id", sql.BigInt, logId).query(`
-    SELECT l.*, r.Name AS RuleName, r.Situation FROM dbo.CrmReminderLog l JOIN dbo.CrmReminderRule r ON r.Id = l.RuleId WHERE l.Id = @id`);
+  const r = await pool.request().input("id", sql.BigInt, logId).input("today", sql.Date, businessDate()).query(`
+    SELECT l.*, r.Name AS RuleName, r.Situation,
+           b.IsActive AS BookingActive, b.Status AS BookingStatus, a.Mobile AS CustomerMobile, a.Email AS CustomerEmail,
+           CASE WHEN EXISTS (
+             SELECT 1 FROM dbo.CrmReminderPause p
+             WHERE p.BookingId = l.BookingId AND (p.RuleId IS NULL OR p.RuleId = l.RuleId)
+               AND p.EndedAt IS NULL AND (p.PausedUntil IS NULL OR p.PausedUntil >= @today)
+           ) THEN 1 ELSE 0 END AS IsPaused
+    FROM dbo.CrmReminderLog l
+    JOIN dbo.CrmReminderRule r ON r.Id = l.RuleId
+    LEFT JOIN dbo.CrmBooking b ON b.Id = l.BookingId
+    LEFT JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
+    WHERE l.Id = @id`);
   const l = r.recordset[0];
   if (!l) return { status: 404, error: "Reminder not found" };
   if (!["Failed", "NotSent"].includes(l.Status)) return { status: 400, error: "Only a failed or not-sent reminder can be sent again." };
   if (l.ClearedAt) return { status: 400, error: "The matter was resolved since, so this reminder is no longer needed." };
+  if (l.BookingActive === false || l.BookingActive === 0 || DEAD_BOOKING_STATUSES.includes(l.BookingStatus)) {
+    return { status: 400, error: "This booking is cancelled or inactive, so the reminder cannot be sent." };
+  }
+  if (l.IsPaused) return { status: 400, error: "This booking's reminders are currently paused." };
   const sit = (await loadSituations(pool))[l.Situation];
   if (!sit) return { status: 400, error: "This reminder's situation is no longer available." };
   if (l.Channel === "WhatsApp") {
-    const t = (await pool.request().input("rule", sql.Int, l.RuleId).query(
-      "SELECT TemplateName FROM dbo.CrmReminderChannel WHERE RuleId = @rule AND Channel = N'WhatsApp'")).recordset[0];
+    let hasTemplate = false;
+    if (/^R\d+$/.test(l.Stage || "")) {
+      const sortOrder = Number(String(l.Stage).slice(1));
+      const rtRow = (await pool.request().input("rule", sql.Int, l.RuleId).input("so", sql.Int, sortOrder).query(`
+        IF OBJECT_ID('dbo.CrmReminderRoutine') IS NOT NULL
+          SELECT ChannelsJson FROM dbo.CrmReminderRoutine WHERE RuleId = @rule AND SortOrder = @so`)).recordset?.[0];
+      const rtChs = parseJsonSafe(rtRow?.ChannelsJson, []);
+      hasTemplate = rtChs.some((c) => c.Audience === (l.Audience || "Customer") && c.Channel === "WhatsApp" && c.TemplateName);
+    }
+    if (!hasTemplate) {
+      const t = (await pool.request().input("rule", sql.Int, l.RuleId).input("aud", sql.NVarChar(10), l.Audience || "Customer").query(
+        "SELECT TemplateName FROM dbo.CrmReminderChannel WHERE RuleId = @rule AND Audience = @aud AND Channel = N'WhatsApp'")).recordset[0];
+      hasTemplate = !!t?.TemplateName;
+    }
     // A template's values come from the record at send time, which the log doesn't keep.
-    if (t?.TemplateName) return { status: 400, error: "A WhatsApp template reminder can't be sent again from the log." };
+    if (hasTemplate) return { status: 400, error: "A WhatsApp template reminder can't be sent again from the log." };
   }
-  const e = { bookingId: l.BookingId, key: l.EntityKey, audience: l.Audience, channel: l.Channel, recipient: l.Recipient, title: l.Title, body: l.Body };
+  let resolvedRecipient = l.Recipient;
+  if (l.Audience === "Customer") {
+    if (l.Channel === "Email" && l.CustomerEmail) resolvedRecipient = l.CustomerEmail;
+    else if ((l.Channel === "SMS" || l.Channel === "WhatsApp") && l.CustomerMobile) resolvedRecipient = l.CustomerMobile;
+  }
+  const e = { bookingId: l.BookingId, key: l.EntityKey, audience: l.Audience, channel: l.Channel, recipient: resolvedRecipient, title: l.Title, body: l.Body };
   let result;
   try { result = await sendOne(pool, { Name: l.RuleName }, sit, e); } catch (err) { result = { status: "Failed", detail: err.message }; }
   await settle(pool, logId, result, true);
+  if (resolvedRecipient && resolvedRecipient !== l.Recipient) {
+    try {
+      await pool.request().input("id", sql.BigInt, logId).input("to", sql.NVarChar(200), String(resolvedRecipient).slice(0, 200))
+        .query("UPDATE dbo.CrmReminderLog SET Recipient = @to WHERE Id = @id");
+    } catch { /* keep unique key intact if an identical recipient row already exists */ }
+  }
   return { result };
 }
 
@@ -498,7 +1383,7 @@ const HAND_CHANNELS = ["App", "SMS", "WhatsApp", "Email"];
  * wording and {fields} as the hourly run, with this booking's own figures and its next reminder number — plus the
  * booking's facts (for wording typed by hand) and where the customer can be reached.
  */
-async function composeForBooking(bookingId, { today = new Date() } = {}) {
+async function composeForBooking(bookingId, { today = new Date(), includeRuleId = null } = {}) {
   const pool = getPool();
   const b = (await pool.request().input("id", sql.Int, bookingId).query(`
     SELECT b.Id AS BookingId, b.BookingNo, b.BookingDate, b.ProjectId, b.ProjectName, b.UnitNo, b.AssignedTo, b.Status,
@@ -506,27 +1391,54 @@ async function composeForBooking(bookingId, { today = new Date() } = {}) {
     FROM dbo.CrmBooking b JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId WHERE b.Id = @id`)).recordset[0];
   if (!b) return null;
   const situations = await loadSituations(pool);
-  const rules = (await pool.request().input("pid", sql.Int, b.ProjectId).query(
-    "SELECT * FROM dbo.CrmReminderRule WHERE IsActive = 1 AND (ProjectId IS NULL OR ProjectId = @pid) ORDER BY Name")).recordset;
+  const rules = (await pool.request().input("pid", sql.Int, b.ProjectId).input("inc", sql.Int, includeRuleId).query(
+    "SELECT * FROM dbo.CrmReminderRule WHERE (IsActive = 1 OR Id = @inc) AND (ProjectId IS NULL OR ProjectId = @pid) ORDER BY CASE WHEN Id = @inc THEN 0 ELSE 1 END, Name")).recordset;
   const ctx = newCtx(today);
   const suggestions = [];
   for (const rule of rules) {
     const sit = situations[rule.Situation];
-    if (!sit || !sit.starts.includes(rule.StartFrom)) continue;
-    const channels = (await pool.request().input("rule", sql.Int, rule.Id).query(
-      "SELECT * FROM dbo.CrmReminderChannel WHERE RuleId = @rule AND Audience = N'Customer' AND IsActive = 1")).recordset;
-    if (!channels.length) continue;
-    const row = (await sit.pending(pool, { ...rule, ProjectId: b.ProjectId }, ctx)).find((r) => r.bookingId === bookingId);
-    if (!row || !row.starts[rule.StartFrom]) continue;
-    const start = row.starts[rule.StartFrom];
-    const sent = (await pool.request().input("rule", sql.Int, rule.Id).input("key", sql.NVarChar(60), row.key).query(`
-      SELECT MAX(Occurrence) AS N FROM dbo.CrmReminderLog WHERE RuleId = @rule AND EntityKey = @key AND Stage = N'Remind' AND Status = N'Sent'`)).recordset[0]?.N || 0;
-    const facts = { ...row.facts, StartDate: day(start), DaysSinceStart: daysBetween(start, today), ReminderNo: sent + 1 };
-    // One suggestion per wording: the App's title and message first, else the first channel written.
-    const pick = channels.find((c) => c.Channel === "App") || channels[0];
+    if (!sit) continue;
+    const isExplicit = includeRuleId != null && rule.Id === includeRuleId;
+    const routines = await loadRuleRoutines(pool, rule.Id);
+    const activeCustomerRoutines = routines.filter(
+      (rt) => rt.IsActive !== false && rt.Channels?.some((c) => c.Audience === "Customer" && c.IsActive !== false),
+    );
+    const routineCustomerChannels = activeCustomerRoutines.flatMap((rt) =>
+      rt.Channels.filter((c) => c.Audience === "Customer" && c.IsActive !== false),
+    );
+    const dbChannels = routines.length
+      ? []
+      : (await pool.request().input("rule", sql.Int, rule.Id).query(
+          "SELECT * FROM dbo.CrmReminderChannel WHERE RuleId = @rule AND Audience = N'Customer' AND IsActive = 1")).recordset;
+    const channels = routines.length ? routineCustomerChannels : dbChannels;
+    if (!channels.length && !isExplicit) continue;
+    const effStartKey = activeCustomerRoutines[0]?.StartFrom || rule.StartFrom;
+    if (!sit.starts.includes(effStartKey)) continue;
+    const row = (await sit.pending(pool, { ...rule, StartFrom: effStartKey, ProjectId: b.ProjectId }, ctx)).find((r) => r.bookingId === bookingId);
+    const start = row?.starts?.[effStartKey] || b.BookingDate;
+    if (!row && !isExplicit) continue;
+    const itemKey = row?.key || `booking:${bookingId}`;
+    const sent = (await pool.request().input("rule", sql.Int, rule.Id).input("key", sql.NVarChar(60), itemKey).query(`
+      SELECT MAX(Occurrence) AS N FROM dbo.CrmReminderLog WHERE RuleId = @rule AND EntityKey = @key AND Stage <> N'Escalate' AND Status = N'Sent'`)).recordset[0]?.N || 0;
+    const baseFacts = row?.facts || commonFacts(b);
+    const fallbackFacts = {
+      ReferenceNo: b.BookingNo,
+      ItemLabel: sit.label,
+      Milestone: "Upcoming Milestone",
+      Amount: "₹0",
+      DueDate: start ? day(start) : "scheduled date",
+      MilestoneCount: 1,
+    };
+    const facts = { ...fallbackFacts, ...baseFacts, StartDate: start ? day(start) : "", DaysSinceStart: start ? daysBetween(start, today) : 0, ReminderNo: sent + 1 };
+    // One suggestion per wording: the App's title and message first, else the first channel written, or situation template.
+    const tplFallback = sit.defaultTemplates?.["Customer:App"] || sit.defaultTemplates?.App || sit.defaultTemplates?.Bell;
+    const pick = channels.find((c) => c.Channel === "App")
+      || channels[0]
+      || (routines.flatMap((rt) => rt.Channels || [])[0])
+      || { Title: tplFallback?.title || rule.Name, Body: tplFallback?.body || `Dear {CustomerName}, reminder for {BookingNo}: ${sit.label}.` };
     suggestions.push({
       ruleId: rule.Id, ruleName: rule.Name, situation: sit.label, customerScreen: sit.customerScreen, reminderNo: sent + 1,
-      overdueDays: rule.StartFrom === "DueDate" ? Math.max(0, facts.DaysSinceStart) : null,
+      overdueDays: effStartKey === "DueDate" ? Math.max(0, facts.DaysSinceStart) : null,
       title: render(pick.Title, facts) || rule.Name, body: render(pick.Body, facts), facts,
     });
   }
@@ -586,10 +1498,13 @@ async function sendByHand({ bookingId, channels, title, body, ruleId = null }) {
 let timer = null;
 let running = false;
 function startCrmReminderEngine() {
+  schedulerState.active = true;
+  schedulerState.startedAt = schedulerState.startedAt || new Date().toISOString();
   const run = () => {
     if (running) return; // the previous hourly run is still going
     running = true;
-    runReminders()
+    schedulerState.nextRunAt = new Date(Date.now() + INTERVAL_MS).toISOString();
+    runReminders({ trigger: "auto" })
       .finally(() => { running = false; })
       .then((s) => { const sent = s.reduce((a, r) => a + (r.sent || 0), 0); const failed = s.filter((r) => r.error);
         if (failed.length) logger.warn({ event: "CRM_REMINDER_RULES_FAILED", failed }, "Some reminder rules failed"); if (sent) logger.info({ event: "CRM_REMINDERS_SENT", sent, summary: s }, "CRM reminders sent"); })
@@ -601,15 +1516,37 @@ function startCrmReminderEngine() {
 function stopCrmReminderEngine() {
   if (timer) clearInterval(timer);
   timer = null;
+  schedulerState.active = false;
+  schedulerState.nextRunAt = null;
 }
 
-/** What the setup page offers: each situation's label, description, starts and {fields} (from the master). */
-async function situationList(pool = getPool()) {
-  return Object.values(await loadSituations(pool)).map((x) => ({ key: x.key, label: x.label, description: x.description, starts: x.starts, fields: x.fields }));
+/** What the setup page offers: active situations with category, date anchors, {fields}, templates, and condition spec. */
+async function situationList(pool = getPool(), opts = {}) {
+  return Object.values(await loadSituations(pool, opts)).map((x) => ({
+    key: x.key,
+    label: x.label,
+    category: x.category || "General",
+    description: x.description,
+    starts: x.starts,
+    startLabels: x.startLabels || {},
+    fields: x.fields,
+    defaultTemplates: x.defaultTemplates || {},
+    sampleFacts: x.sampleFacts || {},
+    customerScreen: x.customerScreen,
+    portalTarget: x.portalTarget,
+    notifyType: x.notifyType,
+    refType: x.refType,
+    conditionConfig: x.conditionConfig || null,
+    sortOrder: x.sortOrder ?? 0,
+    isActive: x.isActive !== false,
+    isSystem: !!x.isSystem,
+  }));
 }
 
 module.exports = {
-  SITUATIONS, loadSituations, situationList, SCHEMA_MIGRATIONS, runReminders, checkRule, resendLog, startCrmReminderEngine, stopCrmReminderEngine,
+  SITUATIONS, ENTITY_CATALOG, VALID_RULE_OPS, loadSituations, loadSystemConfig, entityCatalogList,
+  compileConditionEvaluator, buildRulePredicates, getEntityColumns, situationList, SCHEMA_MIGRATIONS,
+  runReminders, getSchedulerStatus, checkRule, resendLog, startCrmReminderEngine, stopCrmReminderEngine,
   composeForBooking, sendByHand, recentCustomerReminders, HAND_CHANNELS,
   render, withinHours, businessOffsetMinutes, businessDate, schemaReady,
 };
