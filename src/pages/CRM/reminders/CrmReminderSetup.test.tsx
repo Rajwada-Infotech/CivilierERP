@@ -686,6 +686,10 @@ describe("CRM Reminder Setup UI end-to-end flows", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Preview Matches$/i }));
     const btn = await screen.findByRole("button", { name: /Authorize & Turn On/i });
     await waitFor(() => expect(btn).toBeEnabled());
+    const previewCall = mockFetchWithAuth.mock.calls.find(
+      ([u, init]) => u === "/api/crm/reminders/check" && !JSON.parse(String(init?.body || "{}")).authorize,
+    );
+    expect(previewCall?.[1]).toMatchObject({ skipRefresh: true, skipActivityLog: true });
     fireEvent.click(btn);
     await waitFor(() => {
       const authCheck = apiCalls.find((c) => c.url === "/api/crm/reminders/check" && c.body?.authorize === true);

@@ -311,7 +311,7 @@ export const ConditionStudio: React.FC<{
   const runLiveTest = async () => {
     setTesting(true);
     try {
-      const res = await sendApi(`${API}/situations/test`, "POST", payload());
+      const res = await sendApi(`${API}/situations/test`, "POST", payload(), { skipRefresh: true, skipActivityLog: true });
       setTestResult(res);
     } catch (e: any) {
       toast.error(translateError(e.message));
