@@ -52,7 +52,7 @@ async function detect(pool, run, employeeId, gross) {
   const wo = (await weekOff.hasWeekOff(pool)) ? "WeekOffDays" : "CAST(NULL AS NVARCHAR(20)) AS WeekOffDays";
   const emp = (await q().query(`SELECT JoiningDate, ${wo} FROM dbo.EmployeeMaster WHERE EmployeeId = @E`)).recordset[0];
   const punches = new Map((await q().query("SELECT AttendanceId, AttendanceDate, InTime, OutTime FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate BETWEEN @F AND @T")).recordset.map((p) => [ymd(p.AttendanceDate), p]));
-  const hr = new Map((await q().query("SELECT AttendanceDate, Status, Remarks FROM dbo.AttendanceRecord WHERE EmployeeId = @E AND IsActive = 1 AND AttendanceDate BETWEEN @F AND @T")).recordset.map((h) => [ymd(h.AttendanceDate), h]));
+  const hr = new Map((await q().query("SELECT AttendanceDate, Status, Remarks, Source FROM dbo.AttendanceRecord WHERE EmployeeId = @E AND IsActive = 1 AND AttendanceDate BETWEEN @F AND @T")).recordset.map((h) => [ymd(h.AttendanceDate), h]));
   const holidays = new Map((await q().query("SELECT HolidayDate, HolidayName FROM dbo.HolidayMaster WHERE IsActive = 1 AND HolidayDate BETWEEN @F AND @T")).recordset.map((h) => [ymd(h.HolidayDate), h.HolidayName]));
   // Applications touching the month (any status) — to explain absences ("leave pending", "leave rejected").
   const apps = (await q().query("SELECT LeaveId, LeaveType, FromDate, ToDate, Status, Reason, HrRemarks FROM dbo.LeaveRecord WHERE EmployeeId = @E AND IsActive = 1 AND ToDate >= @F AND FromDate <= @T")).recordset;
@@ -119,6 +119,7 @@ async function detect(pool, run, employeeId, gross) {
     const h = hr.get(d), p = punches.get(d), lv = approvedOn.get(d);
     let days = 0, why = null;
     if (h?.Status === "Absent") { days = 1; why = "HR marked Absent"; }
+    else if (h?.Status === "Incomplete" || (p && !p.OutTime && (!h || (h.Status === "Present" && h.Source !== "Manual")) && d < istToday())) { days = 1; why = "Punch out missing (no approved punch-out request)"; }
     else if (h && ["Present", "On Leave", "Holiday", "Week Off"].includes(h.Status)) continue;
     else if (h?.Status === "Half Day" && !lv) { days = 0.5; why = "HR marked Half Day (no leave for the other half)"; }
     else if (isOff(d) || p) continue;

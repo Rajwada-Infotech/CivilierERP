@@ -8,7 +8,7 @@ type Row = Record<string, unknown>;
 
 interface EmpSummary {
   id: string; name: string; code: string; company: string;
-  days: number; present: number; absent: number; leave: number; other: number; last: string;
+  days: number; present: number; incomplete: number; absent: number; leave: number; other: number; last: string;
 }
 
 const isPresent = (s: string) => /present|half/i.test(s);
@@ -29,12 +29,12 @@ export function AttendanceByEmployee({ rows, onOpen }: { rows: Row[]; onOpen: (i
       let e = map.get(id);
       if (!e) {
         e = { id, name: String(r.employeeName ?? ""), code: String(r.employeeCode ?? ""), company: String(r.companyName ?? ""),
-          days: 0, present: 0, absent: 0, leave: 0, other: 0, last: "" };
+          days: 0, present: 0, incomplete: 0, absent: 0, leave: 0, other: 0, last: "" };
         map.set(id, e);
       }
       const s = String(r.status ?? "");
       e.days += 1;
-      if (isPresent(s)) e.present += 1; else if (isAbsent(s)) e.absent += 1; else if (isLeave(s)) e.leave += 1; else e.other += 1;
+      if (s === "Incomplete") e.incomplete += 1; else if (isPresent(s)) e.present += 1; else if (isAbsent(s)) e.absent += 1; else if (isLeave(s)) e.leave += 1; else e.other += 1;
       if (d > e.last) e.last = d;
     }
     const term = q.trim().toLowerCase();
@@ -67,7 +67,7 @@ export function AttendanceByEmployee({ rows, onOpen }: { rows: Row[]; onOpen: (i
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left" style={{ borderBottom: HR_RULE }}>
-                {["Employee", "Company", "Days", "Present", "Absent", "Leave", "Other", "Last record", ""].map((h) => (
+                {["Employee", "Company", "Days", "Present", "No punch out", "Absent", "Leave", "Other", "Last record", ""].map((h) => (
                   <th key={h} className={`${HR_LBL} px-3 py-2`}>{h}</th>
                 ))}
               </tr>
@@ -84,6 +84,7 @@ export function AttendanceByEmployee({ rows, onOpen }: { rows: Row[]; onOpen: (i
                   <td className="px-3 py-2 text-muted-foreground">{e.company || "—"}</td>
                   <td className={`px-3 py-2 ${HR_NUM}`}>{e.days}</td>
                   <td className={`px-3 py-2 ${HR_NUM} text-blue-600`}>{e.present}</td>
+                  <td className={`px-3 py-2 ${HR_NUM} ${e.incomplete ? "text-orange-600 font-semibold" : ""}`}>{e.incomplete}</td>
                   <td className={`px-3 py-2 ${HR_NUM} text-red-600`}>{e.absent}</td>
                   <td className={`px-3 py-2 ${HR_NUM} text-yellow-600`}>{e.leave}</td>
                   <td className={`px-3 py-2 ${HR_NUM}`}>{e.other}</td>

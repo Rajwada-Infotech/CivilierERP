@@ -24,12 +24,13 @@ import { getAttendanceCalendar, getCalendarOptions, type CalendarDay } from "@/a
 import { fmtTimeIst } from "@/lib/attendanceFormat";
 
 type View = "week" | "month" | "year";
-type Status = "Present" | "Half Day" | "Absent" | "Leave" | "Holiday" | "Week Off";
+type Status = "Present" | "Half Day" | "Incomplete" | "Absent" | "Leave" | "Holiday" | "Week Off";
 
 // Attended blue · absent red · approved leave yellow · holiday / week off grey.
 const STATUS: Record<Status, { label: string; cell: string; dot: string; soft: string }> = {
   Present: { label: "Present", cell: "bg-blue-600 text-white hover:bg-blue-700", dot: "bg-blue-600", soft: "bg-blue-500/10 text-blue-700 dark:text-blue-300" },
   "Half Day": { label: "Half day", cell: "bg-blue-300 text-blue-950 hover:bg-blue-400", dot: "bg-blue-300", soft: "bg-blue-300/20 text-blue-800 dark:text-blue-200" },
+  Incomplete: { label: "No punch out (not counted)", cell: "bg-orange-500 text-white hover:bg-orange-600", dot: "bg-orange-500", soft: "bg-orange-500/10 text-orange-700 dark:text-orange-300" },
   Absent: { label: "Absent (no leave)", cell: "bg-red-600 text-white hover:bg-red-700", dot: "bg-red-600", soft: "bg-red-500/10 text-red-700 dark:text-red-300" },
   Leave: { label: "Leave (approved)", cell: "bg-yellow-400 text-yellow-950 hover:bg-yellow-500", dot: "bg-yellow-400", soft: "bg-yellow-400/15 text-yellow-800 dark:text-yellow-300" },
   Holiday: { label: "Holiday", cell: "bg-slate-500 text-white hover:bg-slate-600", dot: "bg-slate-500", soft: "bg-slate-500/10 text-slate-700 dark:text-slate-300" },
@@ -240,8 +241,8 @@ export default function EmployeeAttendance() {
                   {cal.data?.employee.company && <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs"><Building2 className="h-3 w-3" />{cal.data.employee.company}</p>}
                 </div>
               </div>
-              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                {([["Present", s?.present], ["Absent", s?.absent], ["Leave", s?.leave], ["Holiday", s?.holiday], ["Week Off", s?.weekOff]] as [Status, number | undefined][]).map(([k, v]) => (
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                {([["Present", s?.present], ["Incomplete", s?.incomplete], ["Absent", s?.absent], ["Leave", s?.leave], ["Holiday", s?.holiday], ["Week Off", s?.weekOff]] as [Status, number | undefined][]).map(([k, v]) => (
                   <div key={k} className={cn("rounded-xl p-3", STATUS[k].soft)}>
                     <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider opacity-80"><span className={cn("h-2 w-2 rounded-full", STATUS[k].dot)} />{k === "Holiday" ? "Holidays" : k}</p>
                     <motion.p key={`${k}-${v}`} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="mt-1 text-2xl font-bold tabular-nums">{v ?? 0}</motion.p>

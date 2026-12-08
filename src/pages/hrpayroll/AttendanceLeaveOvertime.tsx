@@ -2,6 +2,7 @@ import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CompanyFilter, useCompanyRows } from "@/components/hrpayroll/CompanyFilter";
 import { AttendanceByEmployee } from "@/components/hrpayroll/AttendanceByEmployee";
+import { PunchOutRequestsPanel } from "@/components/hrpayroll/PunchOutRequestsPanel";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { CalendarTick } from "iconsax-react";
@@ -407,6 +408,7 @@ const AttendanceLeaveOvertime: React.FC = () => {
               <HrSkeleton />
             ) : (
               <>
+              {!attEmp && <PunchOutRequestsPanel canEdit={rights.canEdit} />}
               {!attEmp && (
                 <div className="flex flex-wrap items-start gap-3 mb-3">
                   <div className="flex-1 min-w-0"><CompanyFilter rows={attendanceAll} get={(r) => r.companyName} value={attCompany} onChange={setAttCompany} /></div>

@@ -31,7 +31,7 @@ export interface SalaryDetails { CTCAmount: number | null; CTCFrequency: string 
 export interface LoginHistoryRow { LoginHistoryId: string; LoginAt: string; Success: boolean; FailureReason: string | null; IpAddress: string | null; UserAgent: string | null; Portal: string | null }
 export interface Holiday { HolidayId: number; HolidayName: string; HolidayDate: string }
 export interface AttendanceDay { BreakMinutes?: number; OfficialMinutes?: number; ExtraMinutes?: number; Date: string; Status: string | null; CheckIn: string | null; CheckOut: string | null; CheckInText?: string | null; CheckOutText?: string | null; Hours: number | null; Note: string | null }
-export interface AttendanceMonth { Month: string; Summary: { Present: number; Absent: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number }; Days: AttendanceDay[] }
+export interface AttendanceMonth { Month: string; Summary: { Present: number; Absent: number; Incomplete?: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number }; Days: AttendanceDay[] }
 export interface LeaveBalance { LeaveType: string; Entitled: number | null; Used: number; Pending: number; Balance: number | null; UnpaidOverBalance?: number }
 export interface LeaveApplication { LeaveId: number; LeaveType: string; FromDate: string; ToDate: string; TotalDays: number; Reason: string | null; Status: string; HrRemarks: string | null; CreatedAt: string; IsHalfDay?: boolean }
 
@@ -59,6 +59,11 @@ export interface PunchState {
   } | null;
 }
 export interface PunchEvidence { photo: string; latitude: number; longitude: number; accuracy: number | null }
+export interface PunchOutRequest { requestId: number; attendanceId: number; date: string; requestedOut: string; reason: string; status: "Pending" | "Approved" | "Rejected"; requestedAt: string; decidedAt: string | null; decidedByName: string | null; decisionNote: string | null }
+export interface MissedPunchOutDay { attendanceId: number; date: string; inTime: string; inTimeIst: string; request: PunchOutRequest | null }
+export const getPortalMissedPunchOuts = () => get<{ enabled: boolean; days: MissedPunchOutDay[] }>(`${PORTAL}/attendance/punch-out-requests`);
+export const requestPortalPunchOut = (attendanceId: number, outTime: string, reason: string) =>
+  send<{ enabled: boolean; days: MissedPunchOutDay[] }>(`${PORTAL}/attendance/punch-out-request`, "POST", { attendanceId, outTime, reason });
 export const getPortalPunchState = () => get<PunchState>(`${PORTAL}/attendance/today`);
 export const getPortalBreakTypes = () => get<BreakType[]>(`${PORTAL}/attendance/break-types`);
 export const portalBreakStart = (type: string, note: string) => send<PunchState>(`${PORTAL}/attendance/break-start`, "POST", { type, note });
