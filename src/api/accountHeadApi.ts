@@ -71,5 +71,5 @@ export interface AccountGroup {
 export const getAccountGroups = async (): Promise<AccountGroup[]> => {
   const res = await fetchWithAuth("/api/account-group");
   if (!res.ok) throw await failure(res, `Account Groups GET failed: ${res.status}`);
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
