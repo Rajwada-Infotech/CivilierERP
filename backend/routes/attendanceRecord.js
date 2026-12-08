@@ -54,6 +54,21 @@ router.get("/", cache("attendance-record", 300), async (req, res) => {
 
 // The punch behind one Attendance Record (same employee, same day): In / Out time, device location and live photo --
 // present when the day was punched (Employee Portal or staff Attendance), null for a day entered by hand.
+// ── Punch-out requests (missed Out): HR / Admin / Super Admin decide ──
+const { requirePageRight } = require("../middleware/requirePageRight");
+const punchOut = require("../services/punchOutRequests");
+router.get("/punch-out-requests", requirePageRight("attendance-leave-overtime", "view"), async (req, res) => {
+  try { res.json(await punchOut.list(getPool(), String(req.query.status || "Pending"))); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+router.patch("/punch-out-requests/:id", requirePageRight("attendance-leave-overtime", "edit"), async (req, res) => {
+  try {
+    const out = await punchOut.decide(getPool(), req.user, req.params.id, !!req.body?.approve, req.body?.note, attendanceSvc.syncById);
+    await bumpCacheVersion("attendance-record");
+    res.json(out);
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
 // Face score / review columns (migration 692) only when they exist.
 let faceColsSql = null;
 async function faceCols() {

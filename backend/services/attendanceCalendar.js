@@ -14,7 +14,7 @@ const leaveLedger = require("./leaveLedger");
 
 const ymd = (d) => new Date(d).toISOString().slice(0, 10);
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-const HR_MAP = { Present: "Present", "Half Day": "Half Day", Absent: "Absent", "On Leave": "Leave", Holiday: "Holiday", "Week Off": "Week Off" };
+const HR_MAP = { Incomplete: "Incomplete", Present: "Present", "Half Day": "Half Day", Absent: "Absent", "On Leave": "Leave", Holiday: "Holiday", "Week Off": "Week Off" };
 
 class CalendarError extends Error { constructor(m, s = 400) { super(m); this.status = s; } }
 
@@ -35,7 +35,7 @@ async function calendar(pool, employeeId, from, to) {
   const [emp, punch, hr, hol] = await Promise.all([
     q().query("SELECT e.EmployeeName, e.EmployeeCode, e.JoiningDate, " + wo + ", comp.name AS CompanyName FROM dbo.EmployeeMaster e LEFT JOIN dbo.enterprise comp ON comp.id = e.CompanyId WHERE e.EmployeeId = @E"),
     q().query("SELECT AttendanceDate, InTime, OutTime FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate BETWEEN @F AND @T"),
-    q().query("SELECT AttendanceDate, Status, Remarks FROM dbo.AttendanceRecord WHERE EmployeeId = @E AND IsActive = 1 AND AttendanceDate BETWEEN @F AND @T"),
+    q().query("SELECT AttendanceDate, Status, Remarks, Source FROM dbo.AttendanceRecord WHERE EmployeeId = @E AND IsActive = 1 AND AttendanceDate BETWEEN @F AND @T"),
     q().query("SELECT HolidayDate, HolidayName FROM dbo.HolidayMaster WHERE IsActive = 1 AND HolidayDate BETWEEN @F AND @T"),
   ]);
   const e = emp.recordset[0];
@@ -61,7 +61,9 @@ async function calendar(pool, employeeId, from, to) {
     const key = ymd(d);
     const p = punches.get(key), h = hrDay.get(key);
     let status = null, note = null;
-    if (h && HR_MAP[h.Status]) { status = HR_MAP[h.Status]; note = h.Remarks || null; }
+    const outMissing = p && !p.OutTime && key < today;
+    if (h && HR_MAP[h.Status] && !(h.Status === "Present" && h.Source !== "Manual" && outMissing)) { status = HR_MAP[h.Status]; note = h.Remarks || null; }
+    else if (outMissing) { status = "Incomplete"; note = "Punch out missing — not counted until HR approves a punch-out request"; }
     else if (p) { status = "Present"; note = p.OutTime ? null : "Not clocked out"; }
     else if (leaves.has(key)) { status = "Leave"; note = leaveNote(leaves.get(key)); }
     else if (holidays.has(key)) { status = "Holiday"; note = holidays.get(key); }
@@ -80,7 +82,7 @@ async function calendar(pool, employeeId, from, to) {
   return {
     employee: { id: employeeId, name: e.EmployeeName, code: e.EmployeeCode, company: e.CompanyName || null, joiningDate: joined, weekOffDays: offDays, weekOffSet: weekOff.clean(e.WeekOffDays) != null },
     from, to, days,
-    summary: { overLimit: days.filter((x) => x.leave?.overLimit).length, unpaidLeave: days.reduce((t, x) => t + (x.leave?.unpaid ?? 0), 0), present: count("Present", "Half Day"), halfDay: count("Half Day"), leave: count("Leave"), absent: count("Absent"), holiday: count("Holiday"), weekOff: count("Week Off") },
+    summary: { overLimit: days.filter((x) => x.leave?.overLimit).length, unpaidLeave: days.reduce((t, x) => t + (x.leave?.unpaid ?? 0), 0), present: count("Present", "Half Day"), halfDay: count("Half Day"), leave: count("Leave"), absent: count("Absent"), incomplete: count("Incomplete"), holiday: count("Holiday"), weekOff: count("Week Off") },
   };
 }
 

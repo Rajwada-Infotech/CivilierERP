@@ -203,12 +203,12 @@ export const hrDeleteBreak = async (breakId: number, reason: string) =>
   parse<Corrected>(await post(`/hr/breaks/${breakId}`, { reason }, "DELETE"), "Couldn't delete the break");
 
 // ─── Attendance calendar (My Attendance page) ───────────────────────────────
-export type CalendarStatus = "Present" | "Half Day" | "Leave" | "Absent" | "Holiday" | "Week Off" | null;
+export type CalendarStatus = "Present" | "Half Day" | "Incomplete" | "Leave" | "Absent" | "Holiday" | "Week Off" | null;
 export interface CalendarDay { date: string; status: CalendarStatus; note: string | null; leave?: { type: string; halfDay: boolean; sandwich: boolean; unpaid: number; overLimit: boolean } | null; inTime: string | null; outTime: string | null; hours: number | null }
 export interface AttendanceCalendar {
   employee: { id: number; name: string; code: string; company: string | null; joiningDate: string | null; weekOffDays: number[]; weekOffSet: boolean };
   from: string; to: string; days: CalendarDay[];
-  summary: { overLimit?: number; unpaidLeave?: number; present: number; halfDay: number; leave: number; absent: number; holiday: number; weekOff: number };
+  summary: { overLimit?: number; unpaidLeave?: number; present: number; halfDay: number; leave: number; absent: number; incomplete?: number; holiday: number; weekOff: number };
 }
 export interface CalendarOptions { companies: { id: number; label: string }[]; employees: { id: number; label: string; code: string; companyId: number | null; department: string | null; designation: string | null }[] }
 export const getCalendarOptions = async () => parse<CalendarOptions>(await fetchWithAuth(`${BASE}/calendar/options`), "Couldn't load the employees.");

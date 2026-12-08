@@ -219,6 +219,15 @@ const hhmmIst = (d) => new Date(new Date(d).getTime() + IST_OFFSET_MIN * 60_000)
  * created / updated to Present with the In and Out time, or removed if the punch is gone. A row somebody entered by hand
  * (Source 'Manual') is never changed. Never throws -- the punch itself has already succeeded.
  */
+// A past day punched In with no Out is "Incomplete" (not counted) until a punch-out request is approved.
+// Before migration 749 the Attendance Record can't hold "Incomplete", so it stays "Present" there.
+let canIncomplete = null;
+async function dayStatus(pool, punch, date) {
+  if (punch.OutTime || String(date).slice(0, 10) >= new Date(Date.now() + IST_OFFSET_MIN * 60_000).toISOString().slice(0, 10)) return "Present";
+  if (canIncomplete !== true) canIncomplete = !!(await pool.request().query("SELECT OBJECT_ID('dbo.AttendancePunchOutRequest','U') AS t")).recordset[0].t;
+  return canIncomplete ? "Incomplete" : "Present";
+}
+
 async function syncAttendanceRecord(pool, employeeId, date) {
   try {
     const punch = (await pool.request().input("E", sql.Int, employeeId).input("D", sql.Date, date)
@@ -228,14 +237,14 @@ async function syncAttendanceRecord(pool, employeeId, date) {
     if (!punch) {
       if (row?.Source === "Punch") await pool.request().input("Id", sql.Int, row.AttendanceId).query("DELETE FROM dbo.AttendanceRecord WHERE AttendanceId = @Id");
     } else if (!row) {
-      await pool.request().input("E", sql.Int, employeeId).input("D", sql.Date, date)
+      await pool.request().input("E", sql.Int, employeeId).input("D", sql.Date, date).input("S", sql.NVarChar(20), await dayStatus(pool, punch, date))
         .input("In", sql.NVarChar(10), hhmmIst(punch.InTime)).input("Out", sql.NVarChar(10), punch.OutTime ? hhmmIst(punch.OutTime) : null)
         .query(`INSERT INTO dbo.AttendanceRecord (EmployeeId, AttendanceDate, Status, CheckIn, CheckOut, Remarks, IsActive, Source)
-                VALUES (@E, @D, N'Present', @In, @Out, N'Employee punch', 1, N'Punch')`);
+                VALUES (@E, @D, @S, @In, @Out, N'Employee punch', 1, N'Punch')`);
     } else if (row.Source === "Punch") {
-      await pool.request().input("Id", sql.Int, row.AttendanceId)
+      await pool.request().input("Id", sql.Int, row.AttendanceId).input("S", sql.NVarChar(20), await dayStatus(pool, punch, date))
         .input("In", sql.NVarChar(10), hhmmIst(punch.InTime)).input("Out", sql.NVarChar(10), punch.OutTime ? hhmmIst(punch.OutTime) : null)
-        .query("UPDATE dbo.AttendanceRecord SET Status = N'Present', CheckIn = @In, CheckOut = @Out, IsActive = 1, UpdatedAt = SYSUTCDATETIME() WHERE AttendanceId = @Id");
+        .query("UPDATE dbo.AttendanceRecord SET Status = @S, CheckIn = @In, CheckOut = @Out, IsActive = 1, UpdatedAt = SYSUTCDATETIME() WHERE AttendanceId = @Id");
     }
     await bumpCacheVersion("attendance-record");
   } catch (err) {
@@ -725,7 +734,7 @@ async function hrDeleteRecord(pool, attendanceId, { reason }, actor) {
 module.exports = {
   hrDeleteRecord,
   AttendanceError, STALE_HOURS, compute, istDate,
-  getMyState, clockIn, clockOut, breakStart, breakStop, getPhoto, cleanEvidence, getBreakTypes,
+  getMyState, clockIn, clockOut, breakStart, breakStop, getPhoto, cleanEvidence, getBreakTypes, syncById,
   listRecords, getRecord, getAudit, summary, notMarked, hrFilterOptions,
   hrUpdateRecord, hrAddBreak, hrUpdateBreak, hrDeleteBreak,
 };

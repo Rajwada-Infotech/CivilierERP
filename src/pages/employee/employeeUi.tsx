@@ -78,6 +78,7 @@ const TONES: Record<string, string> = {
   Absent: "text-red-700 bg-red-500/15 dark:text-red-300",
   "On Leave": "text-sky-700 bg-sky-500/15 dark:text-sky-300",
   Holiday: "text-violet-700 bg-violet-500/15 dark:text-violet-300",
+  Incomplete: "text-orange-700 bg-orange-500/20 dark:text-orange-300",
 };
 export function Mark({ text, label }: { text: string; label?: string }) {
   return <span className={`inline-block px-2.5 py-0.5 rounded-full text-[0.625rem] font-bold uppercase tracking-[0.08em] ${TONES[text] ?? "text-muted-foreground bg-muted"}`}>{label ?? text}</span>;

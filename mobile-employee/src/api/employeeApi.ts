@@ -47,7 +47,7 @@ export interface MonthDay {
 }
 export interface MonthAttendance {
   Month: string;
-  Summary: { Present: number; Absent: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number };
+  Summary: { Present: number; Absent: number; Incomplete?: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number };
   Days: MonthDay[];
 }
 
@@ -104,6 +104,9 @@ export const api = {
   breakStart: (type: string, note?: string) => call<TodayState>("/attendance/break-start", post({ type, note })),
   breakStop: () => call<TodayState>("/attendance/break-stop", post()),
   month: (month: string) => call<MonthAttendance>(`/attendance?month=${month}`),
+  missedPunchOuts: () => call<{ enabled: boolean; days: MissedPunchOutDay[] }>("/attendance/punch-out-requests"),
+  requestPunchOut: (attendanceId: number, outTime: string, reason: string) =>
+    call<{ enabled: boolean; days: MissedPunchOutDay[] }>("/attendance/punch-out-request", post({ attendanceId, outTime, reason })),
   visits: (month: string) => call<{ visits: OfficeVisit[] }>(`/attendance/visits?month=${month}`),
   balances: (year: number) => call<{ Year: number; Balances: LeaveBalance[] }>(`/leave/balances?year=${year}`),
   leaves: () => call<LeaveRow[]>("/leave"),
@@ -115,3 +118,8 @@ export const api = {
   holidays: (year: number) => call<Holiday[]>(`/holidays?year=${year}`),
   loginHistory: () => call<LoginRow[]>("/login-history"),
 };
+
+export interface MissedPunchOutDay {
+  attendanceId: number; date: string; inTime: string; inTimeIst: string;
+  request: { requestId: number; requestedOut: string; reason: string; status: "Pending" | "Approved" | "Rejected"; decisionNote: string | null } | null;
+}
