@@ -1,3 +1,5 @@
+// The real db.js refuses to load without database settings (CI has no .env). These tests only need the sql types.
+jest.mock("../db", () => ({ sql: require("mssql"), getPool: () => null, connectDB: async () => {}, closeDB: async () => {} }));
 const fs = require("fs");
 const path = require("path");
 const { applyLeadScope, isSaAdmin, isSaTeamLead, isSalesPerson } = require("../services/saAccess");
