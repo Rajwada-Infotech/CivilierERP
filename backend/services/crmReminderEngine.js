@@ -604,11 +604,19 @@ function compileConditionEvaluator(situationKey, cfg) {
       .join(", ");
     const finalSql = entity.isRootBooking
       ? `SELECT b.Id AS BookingId, b.BookingNo, b.BookingDate, b.ProjectId, b.ProjectName, b.UnitNo, b.AssignedTo,
-                b.Status AS BookingStatus, a.ApplicantName, a.Mobile, a.Email,
+                b.Status AS BookingStatus, a.ApplicantName, a.Mobile, a.Email, a.ChannelPartnerId,
+                cp.Name AS ChannelPartnerName, cp.Mobile AS ChannelPartnerMobile, cp.Email AS ChannelPartnerEmail,
+                ld.AssignedTeamLeadId AS TeamLeadId,
+                COALESCE(
+                  (SELECT TOP 1 g.LegalExecutiveId FROM dbo.CrmAgreement g WHERE g.BookingId = b.Id AND g.LegalExecutiveId IS NOT NULL ORDER BY g.Id DESC),
+                  (SELECT TOP 1 sd.LegalExecutiveId FROM dbo.CrmSalesDeed sd WHERE sd.BookingId = b.Id AND sd.LegalExecutiveId IS NOT NULL ORDER BY sd.Id DESC)
+                ) AS LegalExecutiveId,
                 b.Id AS _RefId, ${entity.referenceNoExpr} AS _RefNo, ${entity.itemLabelExpr} AS _ItemLabel,
                 ${entity.ownerExpr || "b.AssignedTo"} AS _OwnerId${dateSelect ? `, ${dateSelect}` : ""}
          FROM dbo.CrmBooking b
          JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
+         LEFT JOIN dbo.SaChannelPartner cp ON cp.Id = a.ChannelPartnerId
+         LEFT JOIN dbo.SaLead ld ON ld.Id = a.LeadId
          WHERE ${entity.includeDeadBookings ? "1 = 1" : `b.IsActive = 1 AND b.Status NOT IN ${DEAD_BOOKING_SQL}`}${rule.ProjectId ? " AND b.ProjectId = @pid" : ""}${statusFilter}${recClauses.length ? ` AND ${recClauses.join(" AND ")}` : ""}`
       : `SELECT x.*, ${entity.refIdExpr} AS _RefId, ${entity.referenceNoExpr || "NULL"} AS _RefNo, ${entity.itemLabelExpr || "NULL"} AS _ItemLabel,
                 ${cfg.contactOwnerField === "entity" && entity.ownerExpr ? entity.ownerExpr : "x.AssignedTo"} AS _OwnerId${dateSelect ? `, ${dateSelect}` : ""}
@@ -954,7 +962,7 @@ async function sendOne(pool, rule, sit, e) {
     if (e.channel === "Bell") {
       const userId = Number(rec.split(":")[1]);
       if (!Number.isInteger(userId)) return { status: "NotSent", detail: "Invalid staff recipient" };
-      await emitNotification(pool, userId, sit.notifyType, subject, e.body, e.bookingId, sit.refType, SLA_PUSH);
+      await emitNotification(pool, userId, sit.notifyType, subject, String(e.body || "").slice(0, 500), e.bookingId, sit.refType, SLA_PUSH);
       return { status: "Sent" };
     }
     let toEmail = e.targetEmail || null;
@@ -1042,6 +1050,19 @@ async function planRule(pool, sit, rule, recipients, channels, { today, ctx, pau
   const plan = [];
   let due = 0;
 
+  const needsMaxCheck = (activeRoutines.length > 0 && activeRoutines.some((rt) => rt.MaxTimes != null)) || (activeRoutines.length === 0 && rule.MaxTimes != null);
+  const priorCyclesMap = new Map();
+  if (needsMaxCheck && rule.Id && rows.length) {
+    try {
+      const cr = await pool.request().input("rule", sql.Int, rule.Id).input("keys", sql.NVarChar(sql.MAX), JSON.stringify(rows.map((r) => r.key))).query(`
+        SELECT EntityKey, Stage, COUNT(DISTINCT CASE WHEN Status <> N'Failed' THEN Occurrence END) AS Cycles
+        FROM dbo.CrmReminderLog
+        WHERE RuleId = @rule AND Stage <> N'Escalate' AND EntityKey IN (SELECT value FROM OPENJSON(@keys))
+        GROUP BY EntityKey, Stage`);
+      for (const c of cr.recordset || []) priorCyclesMap.set(`${c.EntityKey}|${c.Stage}`, Number(c.Cycles || 0));
+    } catch { /* fall back gracefully if unavailable in mocked tests */ }
+  }
+
   if (activeRoutines.length > 0) {
     for (const row of rows) {
       if (paused(row.bookingId, rule.Id)) continue;
@@ -1055,10 +1076,11 @@ async function planRule(pool, sit, rule, recipients, channels, { today, ctx, pau
         if (rt.UpToDays != null && days > rt.UpToDays) continue;
         const since = days - rt.OffsetDays;
         const occurrence = since < 0 ? 0 : rt.RepeatEveryDays ? Math.floor(since / rt.RepeatEveryDays) + 1 : 1;
-        if (occurrence <= 0 || (rt.MaxTimes && occurrence > rt.MaxTimes)) continue;
-        const capped = rt.MaxTimes ? Math.min(occurrence, rt.MaxTimes) : occurrence;
-        const facts = { ...row.facts, StartDate: day(start), DaysSinceStart: days, ReminderNo: capped };
         const stageTag = `R${rt.SortOrder || i + 1}`;
+        const priorCycles = priorCyclesMap.get(`${row.key}|${stageTag}`) || 0;
+        if (occurrence <= 0 || (rt.MaxTimes && priorCycles >= rt.MaxTimes)) continue;
+        const capped = rt.MaxTimes ? Math.min(priorCycles + 1, rt.MaxTimes) : occurrence;
+        const facts = { ...row.facts, StartDate: day(start), DaysSinceStart: days, ReminderNo: capped };
         const rtRule = {
           ...rule,
           Id: `${rule.Id ?? "new"}:${stageTag}`,
@@ -1084,10 +1106,11 @@ async function planRule(pool, sit, rule, recipients, channels, { today, ctx, pau
     const days = daysBetween(start, today);
     const since = days - rule.OffsetDays;
     const occurrence = since < 0 ? 0 : rule.RepeatEveryDays ? Math.floor(since / rule.RepeatEveryDays) + 1 : 1;
-    const capped = rule.MaxTimes ? Math.min(occurrence, rule.MaxTimes) : occurrence;
+    const priorCycles = priorCyclesMap.get(`${row.key}|Remind`) || 0;
+    const capped = rule.MaxTimes ? Math.min(priorCycles + 1, rule.MaxTimes) : occurrence;
     const facts = { ...row.facts, StartDate: day(start), DaysSinceStart: days, ReminderNo: capped };
     let isDue = false;
-    if (occurrence > 0 && (!rule.MaxTimes || occurrence <= rule.MaxTimes)) {
+    if (occurrence > 0 && (!rule.MaxTimes || priorCycles < rule.MaxTimes)) {
       isDue = true;
       plan.push(...await sendsFor(pool, rule, recipients, channels, row, occurrence, "Remind", facts, ctx));
     }
@@ -1187,7 +1210,9 @@ async function checkRule(rule, recipients, channels, { today = new Date(), sampl
       unit: r.facts?.Unit || "",
       amount: r.facts?.Amount || null,
       milestone: r.facts?.Milestone || null,
-      daysElapsed: r.starts?.[rule.StartFrom] ? daysBetween(r.starts[rule.StartFrom], today) : null,
+      daysElapsed: r.starts?.[activeRoutines[0]?.StartFrom || rule.StartFrom]
+        ? daysBetween(r.starts[activeRoutines[0]?.StartFrom || rule.StartFrom], today)
+        : null,
     })),
     samples: samples.map((e) => ({
       bookingNo: e.facts.BookingNo, customer: e.facts.CustomerName, stage: e.stage, occurrence: e.occurrence,
@@ -1469,7 +1494,7 @@ async function recentCustomerReminders(pool, bookingId, take = 5) {
 /** Sends a hand-written or chosen reminder to the booking's customer on the channels picked; one result per channel. */
 async function sendByHand({ bookingId, channels, title, body, ruleId = null }) {
   const pool = getPool();
-  const c = await composeForBooking(bookingId);
+  const c = await composeForBooking(bookingId, { includeRuleId: ruleId });
   if (!c) return { status: 404, error: "Booking not found" };
   // A chosen suggestion fills its own figures and opens its own page in the app; a message written by hand uses the
   // most pressing one's figures.

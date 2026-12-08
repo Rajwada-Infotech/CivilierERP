@@ -16,6 +16,7 @@ let mockAudits = [];
 let mockPauseRow = null;
 let mockOverlapPause = false;
 let mockLastSql = "";
+let mockInsertedParams = null;
 const mockSendByHand = jest.fn();
 const mockSendViaProvider = jest.fn();
 const mockRunReminders = jest.fn().mockResolvedValue([]);
@@ -94,7 +95,7 @@ jest.mock("../db", () => ({
           if (/FROM dbo\.CrmReminderRecipient/.test(text)) return { recordset: [] };
           if (/FROM dbo\.CrmReminderChannel/.test(text)) return { recordset: [] };
           if (/FROM dbo\.CrmReminderRoutine/.test(text)) return { recordset: [] };
-          if (/INSERT INTO dbo\.CrmReminderRule/.test(text)) return { recordset: [{ Id: 77 }] };
+          if (/INSERT INTO dbo\.CrmReminderRule/.test(text)) { mockInsertedParams = { ...r.inputs }; return { recordset: [{ Id: 77 }] }; }
           if (/SUM\(CASE WHEN l\.Status = N'Sent' THEN 1 ELSE 0 END\) AS Sent30/.test(text)) {
             return { recordset: [{ RuleId: 10, Sends30: 5, Sent30: 4, LastSentAt: "2026-12-07T08:00:00Z" }] };
           }
@@ -562,5 +563,32 @@ describe("CRM Reminder Setup routes", () => {
     const comp = await callRoute("get", "/compose", { query: { bookingId: "42", ruleId: "10" } });
     expect(comp.status).toBe(200);
     expect(mockComposeForBooking).toHaveBeenCalledWith(42, { includeRuleId: 10 });
+  });
+
+  it("POST /rules keeps EscalateAfterDays null when Routine 2 uses negative pre-due offset", async () => {
+    const res = await callRoute("post", "/rules", {
+      body: {
+        Name: "Negative R2 offset",
+        Situation: "bookingPayment",
+        StartFrom: "BookingDate",
+        Routines: [
+          {
+            Label: "Cust",
+            TargetType: "Customer",
+            OffsetDays: 0,
+            Channels: [{ Audience: "Customer", Channel: "App", Title: "Pay", Body: "Hi {CustomerName}" }],
+          },
+          {
+            Label: "Pre-due Staff",
+            TargetType: "UsersRoles",
+            ConnectedRoles: ["BookingOwner"],
+            OffsetDays: -3,
+            Channels: [{ Audience: "Staff", Channel: "Bell", Title: "Pre", Body: "{BookingNo}" }],
+          },
+        ],
+      },
+    });
+    expect(res.status).toBe(201);
+    expect(mockInsertedParams.esc).toBeNull();
   });
 });

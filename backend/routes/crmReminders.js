@@ -204,7 +204,7 @@ function readRule(b, situations, sysCfg = null) {
         OffsetDays: firstRt.OffsetDays,
         RepeatEveryDays: firstRt.RepeatEveryDays,
         MaxTimes: firstRt.MaxTimes,
-        EscalateAfterDays: routines.length > 1 ? routines[1].OffsetDays : null,
+        EscalateAfterDays: null,
         NotifyBookingOwner: connArr.includes("BookingOwner") ? 1 : 0,
         ConnectedRoles: connArr,
         ConnectedRolesJson: JSON.stringify(connArr),
@@ -1154,11 +1154,15 @@ router.get("/pauses", requireAnyPageRight(BOOKING_PAGES, "view"), async (req, re
 router.get("/bookings", requirePageRight(PAGE, "view"), async (req, res) => {
   try {
     const q = String(req.query.q || "").trim();
-    const r = await getPool().request().input("q", sql.NVarChar(100), `%${q.replace(/[\\%_[]/g, (c) => `\\${c}`)}%`).query(`
+    const pid = posInt(req.query.projectId);
+    if (req.query.projectId && pid == null) return res.status(400).json({ error: "Invalid project id" });
+    const rq = getPool().request().input("q", sql.NVarChar(100), `%${q.replace(/[\\%_[]/g, (c) => `\\${c}`)}%`);
+    if (pid != null) rq.input("filterPid", sql.Int, pid);
+    const r = await rq.query(`
       SELECT TOP 20 b.Id, b.BookingNo, a.ApplicantName, b.ProjectId, b.ProjectName, b.UnitNo
       FROM dbo.CrmBooking b JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
       WHERE b.IsActive = 1 AND b.Status NOT IN ${DEAD_BOOKING_SQL}
-        AND (b.BookingNo LIKE @q ESCAPE '\\' OR a.ApplicantName LIKE @q ESCAPE '\\')${projectPredicate(req.projectScope, "b.ProjectId")}
+        AND (b.BookingNo LIKE @q ESCAPE '\\' OR a.ApplicantName LIKE @q ESCAPE '\\')${pid != null ? " AND b.ProjectId = @filterPid" : ""}${projectPredicate(req.projectScope, "b.ProjectId")}
       ORDER BY b.BookingDate DESC`);
     res.json({ rows: r.recordset });
   } catch (e) { fail(res, e, "GET /bookings"); }
