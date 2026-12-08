@@ -4,7 +4,7 @@
  *
  *   - Face matched  → no photo kept (time, location and face score are enough).
  *   - Needs review (face-exempt, or no face check ran) → photo kept, AES-GCM encrypted ("enc:v1:" prefix).
- *   - Kept photos are deleted after PUNCH_PHOTO_KEEP_DAYS (default 30). A daily sweep also clears any
+ *   - Kept photos are deleted after 7 days. A daily sweep also clears any
  *     photo of a face-matched punch (older rows from before this rule).
  */
 const { sql } = require("../db");
@@ -12,7 +12,7 @@ const { encryptBytes, decryptBytes, isConfigured } = require("./face/faceCrypto"
 
 const PREFIX = "enc:v1:";
 const LABEL = "punch-photo";
-const KEEP_DAYS = Math.max(1, Number(process.env.PUNCH_PHOTO_KEEP_DAYS) || 30);
+const KEEP_DAYS = 7; // fixed: review photos are kept 7 days, then deleted
 
 /** Keep the photo only when no face match vouched for the punch. */
 const shouldKeep = (v) => !v || !!v.review || v.faceScore == null;

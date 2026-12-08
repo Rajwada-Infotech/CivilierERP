@@ -43,7 +43,7 @@ export const AttendancePunchEvidence: React.FC<{ attendanceId: number }> = ({ at
     )}
     {data.needsReview && (
       <p className="text-xs border border-orange-500/50 bg-orange-500/10 px-3 py-2">
-        Needs review{data.reviewReason ? `: ${data.reviewReason}` : ""}. Photos are kept encrypted for {data.photoKeepDays ?? 30} days, then deleted.
+        Needs review{data.reviewReason ? `: ${data.reviewReason}` : ""}. Photos are kept encrypted for {data.photoKeepDays ?? 7} days, then deleted.
       </p>
     )}
     <div className="grid sm:grid-cols-2 gap-4">
