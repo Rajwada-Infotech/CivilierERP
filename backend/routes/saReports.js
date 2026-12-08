@@ -23,12 +23,14 @@ function dateRangeFilter(req, column) {
 router.get("/lead-source", requireAnyPageRight(["sa-reports", "sa-leads"], "view"), async (req, res) => {
   try {
     const pool = getPool();
+    const filter = dateRangeFilter(req, "l.CreatedAt");
+    const extra = filter ? filter.replace("WHERE ", "AND ") : "";
     const r = await pool.request().query(`
       SELECT p.Name AS Platform, COUNT(l.Id) AS TotalLeads,
         SUM(CASE WHEN l.CrmBookingId IS NOT NULL THEN 1 ELSE 0 END) AS Bookings,
         SUM(CASE WHEN l.Status = 'Lost' THEN 1 ELSE 0 END) AS Lost
       FROM dbo.SaSocialMediaPlatform p
-      LEFT JOIN dbo.SaLead l ON l.PlatformId = p.Id AND l.IsActive = 1
+      LEFT JOIN dbo.SaLead l ON l.PlatformId = p.Id AND l.IsActive = 1 ${extra}
       GROUP BY p.Name
       ORDER BY TotalLeads DESC
     `);
@@ -294,6 +296,8 @@ router.get("/team-leader-performance", requireAnyPageRight(["sa-reports", "sa-le
 router.get("/executive-performance", requireAnyPageRight(["sa-reports", "sa-site-visits"], "view"), async (req, res) => {
   try {
     const pool = getPool();
+    const filter = dateRangeFilter(req, "v.PreferredDate");
+    const extra = filter ? filter.replace("WHERE ", "AND ") : "";
     const r = await pool.request().query(`
       SELECT u.id AS UserId, u.name AS ExecutiveName,
         COUNT(v.Id) AS VisitsAssigned,
@@ -301,7 +305,7 @@ router.get("/executive-performance", requireAnyPageRight(["sa-reports", "sa-site
         SUM(CASE WHEN v.Status = 'Cancelled' THEN 1 ELSE 0 END) AS VisitsCancelled
       FROM dbo.Users u
       INNER JOIN dbo.SaSiteVisit v ON v.ExecutiveId = u.id
-      WHERE v.IsActive = 1
+      WHERE v.IsActive = 1 ${extra}
       GROUP BY u.id, u.name
       ORDER BY VisitsCompleted DESC
     `);
@@ -336,12 +340,11 @@ router.get("/site-visit", requireAnyPageRight(["sa-reports", "sa-site-visits"], 
     const scopeReq = pool.request();
     const scopeClause = applyLeadScope(scopeReq, req, "l");
     const r = await scopeReq.query(`
-      SELECT v.Id, v.ProjectName, v.PreferredDate, v.Status,
-        ex.name AS ExecutiveName
+      SELECT v.Id, l.CustomerName, l.Mobile, v.ProjectName, ex.name AS ExecutiveName, v.PreferredDate, v.Status
       FROM dbo.SaSiteVisit v
       JOIN dbo.SaLead l ON v.LeadId = l.Id
       LEFT JOIN dbo.Users ex ON v.ExecutiveId = ex.id
-      WHERE ${scopeClause} ${extra}
+      WHERE v.IsActive = 1 AND ${scopeClause} ${extra}
       ORDER BY v.PreferredDate DESC
     `);
     res.json(r.recordset);
@@ -352,6 +355,8 @@ router.get("/site-visit", requireAnyPageRight(["sa-reports", "sa-site-visits"], 
 router.get("/booking-conversion", requireAnyPageRight(["sa-reports", "sa-leads"], "view"), async (req, res) => {
   try {
     const pool = getPool();
+    const filter = dateRangeFilter(req, "l.CreatedAt");
+    const extra = filter ? filter.replace("WHERE ", "AND ") : "";
     const r = await pool.request().query(`
       SELECT c.Name AS CampaignName, c.CampaignCode,
         COUNT(l.Id) AS TotalLeads,
@@ -361,7 +366,7 @@ router.get("/booking-conversion", requireAnyPageRight(["sa-reports", "sa-leads"]
           THEN CAST(SUM(CASE WHEN l.CrmBookingId IS NOT NULL THEN 1 ELSE 0 END) AS FLOAT) / COUNT(l.Id) * 100
           ELSE 0 END AS ConversionPct
       FROM dbo.SaCampaign c
-      LEFT JOIN dbo.SaLead l ON l.CampaignId = c.Id AND l.IsActive = 1
+      LEFT JOIN dbo.SaLead l ON l.CampaignId = c.Id AND l.IsActive = 1 ${extra}
       GROUP BY c.Name, c.CampaignCode
       ORDER BY ConversionPct DESC
     `);

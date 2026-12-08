@@ -209,6 +209,8 @@ const sayFailure = (w) => {
 const named = (raw) => labelOf(String(raw).replace(/\s+/g, "")).replace(/\bID\b/g, "").trim();
 const sayRefusal = (status, said, w) => {
   const s = said.trim().replace(/\.$/, "");
+  if (status === 401 && /^invalid credentials$/i.test(s))
+    return "Incorrect e-mail or password. Please try again.";
   if (status === 401 && /^(user context missing|unauthori[sz]ed|no token|invalid token|token expired)$/i.test(s))
     return "Your session has ended. Sign in again to continue.";
   if (status === 403 && /^(forbidden|access denied|not allowed|permission denied)$/i.test(s))
@@ -242,7 +244,7 @@ const sayRefusal = (status, said, w) => {
   if (/^date must be YYYY-MM-DD$/i.test(s)) return "The date isn't valid. Pick it again from the calendar.";
   if (/^month must be in YYYY-MM format$/i.test(s)) return "The month isn't valid. Pick it again.";
   // "Invalid employee", "Unknown party": the chosen record isn't there any more
-  if ((m = s.match(/^(?:Invalid|Unknown) ([a-z][a-z ]{2,30})$/i)) && !/\b(id|token|request|input|data|payload)\b/i.test(m[1]))
+  if ((m = s.match(/^(?:Invalid|Unknown) ([a-z][a-z ]{2,30})$/i)) && !/\b(id|token|request|input|data|payload|credentials)\b/i.test(m[1]))
     return /\b(mode|type|status|format|kind|option|value|term)$/i.test(m[1])
       ? `Choose a valid ${m[1].toLowerCase()}.` // a fixed choice, not a record that can disappear
       : `That ${m[1].toLowerCase()} isn't available any more. Refresh the page and choose it again.`;
