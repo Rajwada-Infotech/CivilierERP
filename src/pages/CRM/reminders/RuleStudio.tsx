@@ -1245,7 +1245,7 @@ export const RuleStudio: React.FC<{
   const runLiveCheck = async (silent = false) => {
     setChecking(true);
     try {
-      const res = await sendApi(`${API}/check`, "POST", buildPayload(true, true));
+      const res = await sendApi(`${API}/check`, "POST", buildPayload(true, true), { skipRefresh: true, skipActivityLog: true });
       setCheck(res);
     } catch (e: any) {
       if (!silent) toast.error(translateError(e.message));
@@ -1277,7 +1277,7 @@ export const RuleStudio: React.FC<{
         name: name.trim() || sit?.label || "Reminder test",
         situation: situationKey,
         channels: firstActiveChannels.slice(0, 6),
-      });
+      }, { skipRefresh: true, skipActivityLog: true });
       const sent = (res.results || []).filter((r: any) => r.status === "Sent").length;
       toast.success(`Test sent on ${sent} channel${sent === 1 ? "" : "s"} to your account.`);
     } catch (e: any) {

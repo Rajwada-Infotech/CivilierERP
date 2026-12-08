@@ -57,9 +57,10 @@ export const ConfirmDialog: React.FC<{
   const [bypassHours, setBypassHours] = useState(false);
   const q = useQuery<Check>({
     queryKey: [PAGE_KEY, "check", rule.Id, action],
-    queryFn: () => sendApi(`${API}/check`, "POST", { ruleId: rule.Id }),
+    queryFn: () => sendApi(`${API}/check`, "POST", { ruleId: rule.Id }, { skipRefresh: true, skipActivityLog: true }),
     staleTime: 0,
     gcTime: 0,
+    retry: false,
   });
   const go = async () => {
     if (!onConfirm) return;
@@ -721,9 +722,10 @@ export const CaseBookingPickerDialog: React.FC<{
   const [q, setQ] = useState("");
   const checkQ = useQuery<Check>({
     queryKey: [PAGE_KEY, "case-matches", rule?.Id],
-    queryFn: () => sendApi(`${API}/check`, "POST", { ruleId: rule!.Id }),
+    queryFn: () => sendApi(`${API}/check`, "POST", { ruleId: rule!.Id }, { skipRefresh: true, skipActivityLog: true }),
     enabled: !!rule?.Id,
     staleTime: 0,
+    retry: false,
   });
   const searchQ = useQuery<{ rows: { Id: number; BookingNo: string; ApplicantName: string; ProjectName?: string; UnitNo?: string }[] }>({
     queryKey: [PAGE_KEY, "picker-bookings", q, rule?.ProjectId ?? "all"],
