@@ -37,7 +37,6 @@ export default function LandDeedProcessPage() {
   };
   const lands = data?.lands ?? []; // one page, already limited to the picked project on the server
   const act = async (l: DeedProcessLand, action: "Approve" | "Reject" | "Hold") => {
-    let remarks: string | undefined;
     // Every decision carries remarks (Approve too); Hold / Reject give the reason.
     const r = await askLegal({
       title: `${action} ${l.LandCode}?`,
@@ -45,7 +44,7 @@ export default function LandDeedProcessPage() {
       input: { label: action === "Approve" ? "Approval remarks" : "Reason", required: true, multiline: true }, confirmText: action,
     });
     if (r == null) return;
-    remarks = r;
+    const remarks = r;
     try {
       toast.success((await approveDeedProcess(l.LandId, action, remarks)).message);
       qc.invalidateQueries({ queryKey: ["legal-deed-process"] });

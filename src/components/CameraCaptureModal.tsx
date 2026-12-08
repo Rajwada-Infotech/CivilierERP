@@ -47,7 +47,8 @@ export function CameraCaptureModal({
         if (!ok) toast.error("Camera unavailable — you can choose a photo instead");
       }
     });
-    return () => cam.stop();
+    // A start that finishes after the dialog closed mustn't touch its state.
+    return () => { alive = false; cam.stop(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

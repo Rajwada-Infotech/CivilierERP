@@ -75,7 +75,7 @@ const SaDistributionRules: React.FC = () => {
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["sa-distribution-rules"] });
 
-  const toggle = (id: number) => setExpanded((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const toggle = (id: number) => setExpanded((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const handleToggleActive = async (rule: any) => {
     try {

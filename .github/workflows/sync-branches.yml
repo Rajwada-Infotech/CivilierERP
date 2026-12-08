@@ -1,15 +1,17 @@
-# Branch sync — on a schedule (and on demand), brings every working branch together and ships it to main:
+# Branch sync — on a schedule (and on demand), brings every working branch together on dev:
 #
 #   1. dev ← main            (picks up anything merged straight into main, e.g. pull requests)
 #   2. dev ← each branch     (on-account, achar, backend … — whatever is in the list)
 #   3. checks                (typecheck, frontend build, backend syntax — same gate as Build & Test)
-#   4. push dev, then fast-forward main to dev and push main
+#   4. push dev
+#
+# It doesn't touch main: main's ruleset only takes changes through a pull request, so dev goes into main by hand
+# ("merge into main") when it's ready. It doesn't deploy either.
 #
 # Safe by design:
 #   - A branch that conflicts with dev is skipped (merge aborted) and named on the run page; the others still go.
-#   - If the checks fail, NOTHING is pushed — dev and main stay as they were, and the run turns red.
-#   - main only ever fast-forwards to dev, so it never gets a commit dev doesn't have.
-#   - It doesn't deploy. Run "Deploy" as usual when you want the new main live. New migrations are listed on the run page.
+#   - If the checks fail, NOTHING is pushed — dev stays as it was, and the run turns red.
+#   - New migrations brought onto dev are listed on the run page.
 #
 # Which branches: the repository variable SYNC_BRANCHES (Settings → Secrets and variables → Actions → Variables),
 # space-separated, e.g. "on-account achar backend". Without it, the default below is used. A manual run can pass its
@@ -26,11 +28,6 @@ on:
         description: "Branches to merge into dev, space-separated (blank = SYNC_BRANCHES / default)"
         required: false
         default: ""
-      push_main:
-        description: "Also fast-forward main to dev"
-        type: boolean
-        required: false
-        default: true
 
 permissions:
   contents: write
@@ -41,11 +38,10 @@ concurrency:
 
 jobs:
   sync:
-    name: Merge branches → dev → main
+    name: Merge branches → dev
     runs-on: ubuntu-latest
     env:
       BRANCHES: ${{ github.event.inputs.branches || vars.SYNC_BRANCHES || 'on-account achar backend' }}
-      PUSH_MAIN: ${{ github.event_name == 'schedule' || github.event.inputs.push_main == 'true' }}
     steps:
       - name: Checkout dev
         uses: actions/checkout@v7
@@ -91,13 +87,12 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
           echo "skipped=$SKIPPED" >> "$GITHUB_OUTPUT"
-          # The checks run whenever something will be pushed: new merges on dev, or main about to move up to dev.
-          MAIN_BEHIND="$(git rev-list --count origin/main..HEAD)"
-          if [ "$(git rev-parse HEAD)" != "$START" ] || { [ "$PUSH_MAIN" = "true" ] && [ "$MAIN_BEHIND" != "0" ]; }; then
+          # The checks run whenever there is something new to push to dev.
+          if [ "$(git rev-parse HEAD)" != "$START" ]; then
             echo "ship=true" >> "$GITHUB_OUTPUT"
           else
             echo "ship=false" >> "$GITHUB_OUTPUT"
-            echo "" >> "$GITHUB_STEP_SUMMARY"; echo "Nothing to push — dev and main are up to date." >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"; echo "Nothing to push — dev already has everything." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # ── Gate: the same checks Build & Test runs. Nothing is pushed unless they pass. ──
@@ -137,32 +132,14 @@ jobs:
         if: steps.merge.outputs.changed == 'true'
         run: git push origin HEAD:dev
 
-      - name: Fast-forward main to dev
-        id: ff
-        if: env.PUSH_MAIN == 'true' && steps.merge.outputs.ship == 'true'
-        run: |
-          git fetch --no-tags origin main
-          echo "before=$(git rev-parse origin/main)" >> "$GITHUB_OUTPUT"
-          AHEAD="$(git rev-list --count origin/main..HEAD)"
-          if [ "$AHEAD" = "0" ]; then
-            echo "main is already up to date with dev." >> "$GITHUB_STEP_SUMMARY"; exit 0
-          fi
-          if ! git merge-base --is-ancestor origin/main HEAD; then
-            echo "::error title=main moved::main got new commits during this run — the next run picks them up"
-            exit 1
-          fi
-          git push origin HEAD:main
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "**main** fast-forwarded by $AHEAD commit(s) to \`$(git rev-parse --short HEAD)\`. Run **Deploy** to put it live." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: New migrations now on main
-        if: steps.ff.outputs.before != ''
+      - name: New migrations now on dev
+        if: steps.merge.outputs.changed == 'true'
         env:
-          BEFORE: ${{ steps.ff.outputs.before }}
+          BEFORE: ${{ steps.merge.outputs.start }}
         run: |
           NEW="$(git diff --name-only --diff-filter=A "$BEFORE" HEAD -- 'backend/migrations/*.sql' 'backend/migrations/**/*.sql' | sort)"
           [ -z "$NEW" ] && exit 0
-          echo "### New migrations — run these on the server after deploying" >> "$GITHUB_STEP_SUMMARY"
+          echo "### New migrations on dev — run these on the server after deploying" >> "$GITHUB_STEP_SUMMARY"
           echo "$NEW" | sed 's/^/- `/; s/$/`/' >> "$GITHUB_STEP_SUMMARY"
           echo "::notice title=New migrations::$(echo "$NEW" | xargs -n1 basename | paste -sd ' ')"
 

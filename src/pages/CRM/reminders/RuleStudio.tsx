@@ -278,10 +278,13 @@ const RoutineRowEditor: React.FC<{
 
   const applyRepeatMode = (mode: "once" | "repeat") => {
     setRepeatMode(mode);
+    if (mode === "once") setShowAdvancedCap(false);
     setDraft((prev) => ({
       ...prev,
       RepeatEveryDays: mode === "once" ? null : Math.max(1, prev.RepeatEveryDays || 1),
+      ...(mode === "once" ? { MaxTimes: null, UpToDays: null } : {}),
     }));
+    if (mode === "once") setStopMode("resolved");
   };
 
   const applyStopMode = (mode: "resolved" | "day") => {

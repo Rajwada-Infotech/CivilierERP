@@ -76,3 +76,6 @@ google-services.json
 
 # Files people upload live on the server's uploads volume, never in git.
 backend/uploads/
+
+# TypeScript incremental build info
+*.tsbuildinfo

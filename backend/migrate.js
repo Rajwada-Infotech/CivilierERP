@@ -42,10 +42,34 @@ const dbConfig = {
   pool: { max: 3, min: 0, idleTimeoutMillis: 30000 },
 };
 
+// ─── Renamed migration files ──────────────────────────────────────────────────
+// Migrations are tracked by file name, so a renamed file would look new and run again. Each pair here moves the
+// history row from the old name to the new one as the run reads its history (before umzug works out what is
+// pending), so a database that already ran the old file skips the new one. Only fires when the old name is logged
+// and the new one isn't; a fresh database just runs the new file.
+const RENAMED_MIGRATIONS = [
+  // A space in the file name.
+  ["093b-seed-wo-po-doctype .sql", "093b-seed-wo-po-doctype-po-columns.sql"],
+  // Two seeds shared the 122- prefix. Re-running this one would bring back the insidework-dashboard page that
+  // migration 130 renamed to civilworkdpr-dashboard.
+  ["122-seed-insidework-page-definitions.sql", "122b-seed-insidework-page-definitions.sql"],
+];
+
 // ─── Custom MSSQL storage  ────────────────────────────────────────────────────
 // Umzug's built-in storages target SQLite/Postgres; we wire our own for MSSQL.
 function makeMssqlStorage(getPool) {
   const TABLE = "dbo.__Migrations";
+
+  async function applyRenames(pool) {
+    for (const [from, to] of RENAMED_MIGRATIONS) {
+      const r = await pool.request()
+        .input("from", sql.NVarChar(255), from)
+        .input("to", sql.NVarChar(255), to)
+        .query(`UPDATE ${TABLE} SET name = @to
+                WHERE name = @from AND NOT EXISTS (SELECT 1 FROM ${TABLE} WHERE name = @to)`);
+      if (r.rowsAffected[0]) logger.info({ from, to }, "Migration history renamed");
+    }
+  }
 
   async function ensureTable(pool) {
     await pool.request().query(`
@@ -78,6 +102,7 @@ function makeMssqlStorage(getPool) {
     async executed() {
       const pool = await getPool();
       await ensureTable(pool);
+      await applyRenames(pool);
       const result = await pool.request()
         .query(`SELECT name FROM ${TABLE} ORDER BY name ASC`);
       return result.recordset.map((r) => r.name);

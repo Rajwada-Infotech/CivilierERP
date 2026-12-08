@@ -28,6 +28,7 @@ jest.mock("../middleware/auth", () => (req, _res, next) => {
 });
 jest.mock("../middleware/requirePageRight", () => ({
   requirePageRight: () => (_req, _res, next) => next(),
+  requireAnyPageRight: () => (_req, _res, next) => next(),
 }));
 jest.mock("../services/projectScope", () => ({
   crmProjectGuards: (router) => {

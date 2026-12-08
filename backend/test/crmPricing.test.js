@@ -1,5 +1,7 @@
 // The shared pricing pieces the application form's quote and the booking both
 // use: one unit-price rule, one totals formula, one schedule split.
+// The real db.js refuses to load without database settings (CI has no .env). These tests only need the sql types.
+jest.mock("../db", () => ({ sql: require("mssql"), getPool: () => null, connectDB: async () => {}, closeDB: async () => {} }));
 const { unitPrice, priceBooking } = require("../services/bookingUnits");
 const { saleTotals, gstOn } = require("../services/crmGst");
 const { planSchedule } = require("../services/crmEntityCreation");
