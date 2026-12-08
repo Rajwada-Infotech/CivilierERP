@@ -130,7 +130,7 @@ const CrmReminderSetup: React.FC = () => {
   const [dialog, setDialog] = useState<
     | { kind: "rule"; rule?: Rule; duplicate?: boolean }
     | { kind: "pause"; initial?: InitialPause }
-    | { kind: "confirm"; rule: Pick<Rule, "Id" | "Name">; action: "run" | "on" | "check"; fromSave?: boolean }
+    | { kind: "confirm"; rule: Pick<Rule, "Id" | "Name"> & { IsActive?: boolean }; action: "run" | "on" | "check"; fromSave?: boolean }
     | { kind: "history"; rule: Pick<Rule, "Id" | "Name"> }
     | { kind: "pick-booking"; rule?: Rule }
     | { kind: "send"; bookingId: number; ruleId?: number | null }
@@ -1721,7 +1721,7 @@ const CrmReminderSetup: React.FC = () => {
             setDialog(null);
           }}
           onConfirm={
-            dialog.action === "check"
+            dialog.action === "check" && (!rights.canEdit || dialog.rule.IsActive)
               ? undefined
               : async (opts) => {
                   if (dialog.action === "run") {
