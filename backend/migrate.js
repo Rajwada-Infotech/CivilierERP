@@ -8,6 +8,9 @@
  *   node migrate.js down      — roll back the last applied migration
  *   node migrate.js status    — list applied / pending migrations
  *   node migrate.js up --to 010-brs-index.sql   — apply up to a specific file
+ *   node migrate.js init      — build an EMPTY database from baseline/snapshot/, then apply newer migrations
+ *       --admin-email <email> [--admin-name <name>]   also create the first super_admin login; its password
+ *                                                     comes from the INIT_ADMIN_PASSWORD environment variable
  *
  * Tracking table: dbo.__Migrations  (created automatically on first run)
  */
@@ -188,6 +191,32 @@ async function main() {
         break;
       }
 
+      case "init": {
+        const { applyBaseline } = require("./baseline/apply");
+        const flag = (n) => { const i = rest.indexOf(n); return i === -1 ? null : rest[i + 1]; };
+        const adminEmail = flag("--admin-email");
+        const adminPassword = process.env.INIT_ADMIN_PASSWORD;
+        if (adminEmail && !adminPassword) throw new Error("Set INIT_ADMIN_PASSWORD to give the first admin a password.");
+
+        await applyBaseline(dbConfig, (m) => console.log(m));
+        if (adminEmail) {
+          const bcrypt = require("bcrypt");
+          const pool = await getPool();
+          await pool.request()
+            .input("name", sql.NVarChar(255), flag("--admin-name") || "Administrator")
+            .input("email", sql.NVarChar(255), adminEmail)
+            .input("password", sql.NVarChar(255), await bcrypt.hash(adminPassword, 12))
+            .query(`INSERT INTO dbo.users (name, email, password, RoleId)
+                    SELECT @name, @email, @password, RId FROM dbo.Role WHERE RName = 'super_admin'`);
+          console.log(`  super_admin login created for ${adminEmail}`);
+        }
+        const applied = await umzug.up();
+        console.log(applied.length
+          ? `✓  Database built; then applied ${applied.length} newer migration(s): ${applied.map((m) => m.name).join(", ")}`
+          : "✓  Database built; no newer migrations.");
+        break;
+      }
+
       case "down": {
         const rolled = await umzug.down();
         if (rolled.length === 0) {
@@ -211,7 +240,7 @@ async function main() {
 
       default:
         console.error(`Unknown command: ${command}`);
-        console.error("Usage: node migrate.js [up|down|status] [--to <migration-name>]");
+        console.error("Usage: node migrate.js [up|down|status|init] [--to <migration-name>]");
         process.exit(1);
     }
   } catch (err) {
