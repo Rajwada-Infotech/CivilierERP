@@ -158,7 +158,7 @@ export async function getPOItemsRemaining(
     : "";
   const res = await fetchWithAuth(`${BASE}/po-items/${poId}${qs}`);
   if (!res.ok) throw new Error(await res.text());
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 }
 
 /** One PO with goods still outstanding after partial Vehicle In/Out lots
@@ -183,7 +183,7 @@ export async function getPendingVehicleSummary(): Promise<
 > {
   const res = await fetchWithAuth(`${BASE}/pending-summary`);
   if (!res.ok) throw new Error(await res.text());
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 }
 
 export async function previewNextVEHNumber(): Promise<{ nextDocNo: string }> {

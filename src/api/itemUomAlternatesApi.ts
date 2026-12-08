@@ -25,7 +25,7 @@ function toAlternate(row: RawAlternateRow): ItemUOMAlternate {
 export async function getAllItemUomAlternates(): Promise<ItemUOMAlternate[]> {
   const res = await fetchWithAuth(BASE_URL);
   if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
-  const rows: RawAlternateRow[] = await res.json().catch(() => []);
+  const rows: RawAlternateRow[] = await res.json().catch((): never[] => []);
   return (Array.isArray(rows) ? rows : []).map(toAlternate);
 }
 
@@ -34,7 +34,7 @@ export async function getItemUomAlternates(
 ): Promise<ItemUOMAlternate[]> {
   const res = await fetchWithAuth(`${BASE_URL}/${itemId}`);
   if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
-  const rows: RawAlternateRow[] = await res.json().catch(() => []);
+  const rows: RawAlternateRow[] = await res.json().catch((): never[] => []);
   return (Array.isArray(rows) ? rows : []).map(toAlternate);
 }
 

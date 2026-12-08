@@ -44,7 +44,7 @@ export interface DbItem {
 export const getItems = async (): Promise<DbItem[]> => {
   const res = await fetchWithAuth(BASE_URL);
   if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 export const addItem = async (data: Record<string, unknown>) => {

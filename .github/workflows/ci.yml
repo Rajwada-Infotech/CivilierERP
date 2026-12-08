@@ -52,6 +52,10 @@ jobs:
       - name: Typecheck frontend
         run: npm run typecheck
 
+      - name: Strict typecheck (src/api, src/hooks)
+        # noImplicitAny, enforced folder by folder (scripts/check-strict.mjs).
+        run: npm run typecheck:strict
+
       - name: Lint frontend
         # src only for now: errors fail the run, warnings are reported but don't.
         run: npx eslint src

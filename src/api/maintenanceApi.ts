@@ -32,13 +32,13 @@ export interface MaintenanceCustomerCharge {
 }
 
 async function readError(res: Response, fallback: string): Promise<Error> {
-  const body = await res.json().catch(() => null);
+  const body = await res.json().catch((): null => null);
   return new Error(body?.error || body?.message || fallback);
 }
 
 export const getMaintenanceDirectory = (search?: string): Promise<MaintenanceDirectoryRow[]> => {
   const qs = search ? `?search=${encodeURIComponent(search)}` : "";
-  return fetchWithAuth(`${BASE}/directory${qs}`).then((r) => r.json().catch(() => []));
+  return fetchWithAuth(`${BASE}/directory${qs}`).then((r) => r.json().catch((): never[] => []));
 };
 
 export const getMaintenanceCustomer = async (bookingId: string | number): Promise<MaintenanceDirectoryRow> => {
@@ -48,10 +48,10 @@ export const getMaintenanceCustomer = async (bookingId: string | number): Promis
 };
 
 export const getMaintenanceCharges = (bookingId: string | number): Promise<MaintenanceCustomerCharge[]> =>
-  fetchWithAuth(`${BASE}/customers/${bookingId}/charges`).then((r) => r.json().catch(() => []));
+  fetchWithAuth(`${BASE}/customers/${bookingId}/charges`).then((r) => r.json().catch((): never[] => []));
 
 export const getMaintenancePayments = (bookingId: string | number): Promise<unknown[]> =>
-  fetchWithAuth(`${BASE}/customers/${bookingId}/payments`).then((r) => r.json().catch(() => []));
+  fetchWithAuth(`${BASE}/customers/${bookingId}/payments`).then((r) => r.json().catch((): never[] => []));
 
 export const addMaintenanceCharge = async (bookingId: string | number, chargeHeadId: number) => {
   const res = await fetchWithAuth(`${BASE}/customers/${bookingId}/charges`, {

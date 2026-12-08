@@ -29,7 +29,7 @@ export const getUsers = async (): Promise<User[]> => {
   const res = await fetchWithAuth(BASE_URL, {
   });
   if (!res.ok) throw await failure(res, "Couldn't load the users.");
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 export const addUser = async (user: {

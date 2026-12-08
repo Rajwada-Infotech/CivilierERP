@@ -167,7 +167,7 @@ export interface LegalPortalLink {
 }
 export const getLegalPortalLinks = async (): Promise<LegalPortalLink[]> => {
   const res = await fetchWithAuth(`${BASE}/portal-links`);
-  const data = await res.json().catch(() => []);
+  const data = await res.json().catch((): never[] => []);
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
   return data as LegalPortalLink[];
 };

@@ -890,38 +890,10 @@ function buildInboxQueries(module, projectScope = null) {
           CAST(0 AS BIT)                         AS NeedsReview,
           grnpr.name                                AS ProjectName,
           CAST(ISNULL(po.PurchaseOrderNo, '') AS NVARCHAR(255)) AS CreatedBy,
-          ISNULL((
-            SELECT TOP 1 ApproverEmail
-            FROM dbo.ApprovalAuditLog
-            WHERE TableName = 'dbo.GoodsReceiptNotes'
-              AND RecordId = grn.GRNID
-              AND ActionStatus = 'Approved'
-            ORDER BY ActionAt DESC
-          ), '')                                    AS ApprovedBy,
-          ISNULL(CAST((
-            SELECT TOP 1 ActionAt
-            FROM dbo.ApprovalAuditLog
-            WHERE TableName = 'dbo.GoodsReceiptNotes'
-              AND RecordId = grn.GRNID
-              AND ActionStatus = 'Approved'
-            ORDER BY ActionAt DESC
-          ) AS NVARCHAR), '')                       AS ApprovedAt,
-          ISNULL((
-            SELECT TOP 1 ApproverEmail
-            FROM dbo.ApprovalAuditLog
-            WHERE TableName = 'dbo.GoodsReceiptNotes'
-              AND RecordId = grn.GRNID
-              AND ActionStatus = 'Rejected'
-            ORDER BY ActionAt DESC
-          ), '')                                    AS RejectedBy,
-          ISNULL((
-            SELECT TOP 1 Note
-            FROM dbo.ApprovalAuditLog
-            WHERE TableName = 'dbo.GoodsReceiptNotes'
-              AND RecordId = grn.GRNID
-              AND ActionStatus = 'Rejected'
-            ORDER BY ActionAt DESC
-          ), '')                                    AS RejectionNote,
+          ISNULL(aud.ApprovedBy, '')                AS ApprovedBy,
+          ISNULL(CAST(aud.ApprovedAt AS NVARCHAR), '') AS ApprovedAt,
+          ISNULL(aud.RejectedBy, '')                AS RejectedBy,
+          ISNULL(aud.RejectionNote, '')             AS RejectionNote,
           grn.UpdatedAt                             AS LastModified
         FROM dbo.GoodsReceiptNotes grn
         LEFT JOIN dbo.AccountHeadMaster s ON s.LHeadId = grn.SupplierID
@@ -930,6 +902,22 @@ function buildInboxQueries(module, projectScope = null) {
         LEFT JOIN dbo.StockTransfers st ON st.TransferID = grn.SourceTransferID
         LEFT JOIN dbo.Godowns fg ON fg.GodownID = st.FromGodownID
         LEFT JOIN dbo.Godowns tg ON tg.GodownID = st.ToGodownID
+        -- Latest approval and latest rejection per GRN, read in one pass. Four correlated TOP 1 subqueries here
+        -- cost SQL Server ~1s to compile, which stalled the first inbox load after every plan-cache flush.
+        LEFT JOIN (
+          SELECT RecordId,
+            MAX(CASE WHEN ActionStatus = 'Approved' AND rn = 1 THEN ApproverEmail END) AS ApprovedBy,
+            MAX(CASE WHEN ActionStatus = 'Approved' AND rn = 1 THEN ActionAt END)      AS ApprovedAt,
+            MAX(CASE WHEN ActionStatus = 'Rejected' AND rn = 1 THEN ApproverEmail END) AS RejectedBy,
+            MAX(CASE WHEN ActionStatus = 'Rejected' AND rn = 1 THEN Note END)          AS RejectionNote
+          FROM (
+            SELECT RecordId, ActionStatus, ApproverEmail, ActionAt, Note,
+              ROW_NUMBER() OVER (PARTITION BY RecordId, ActionStatus ORDER BY ActionAt DESC) AS rn
+            FROM dbo.ApprovalAuditLog
+            WHERE TableName = 'dbo.GoodsReceiptNotes' AND ActionStatus IN ('Approved', 'Rejected')
+          ) a
+          GROUP BY RecordId
+        ) aud ON aud.RecordId = grn.GRNID
         WHERE grn.Status = 'Pending'${pp("po.ProjectId")}
       `);
     }

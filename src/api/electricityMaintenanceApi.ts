@@ -188,7 +188,7 @@ export interface AuditLogRow {
 }
 
 async function readError(res: Response, fallback: string): Promise<Error> {
-  const body = await res.json().catch(() => null);
+  const body = await res.json().catch((): null => null);
   return new Error(body?.error || body?.message || fallback);
 }
 async function getJson<T>(path: string, fallback: string): Promise<T> {
