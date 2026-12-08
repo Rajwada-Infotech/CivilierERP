@@ -477,6 +477,8 @@ router.post("/situations/test", requirePageRight(PAGE, "view"), async (req, res)
         amount: r.facts.Amount || null,
         startDate: r.starts?.[startCol] || null,
       }));
+    res.locals.noChange = true;
+    res.setHeader("X-Changes-Nothing", "1");
     res.json({ matchCount: rows.length, startField: startCol, samples });
   } catch (e) { fail(res, e, "POST /situations/test"); }
 });
@@ -1040,6 +1042,10 @@ router.post("/check", requirePageRight(PAGE, "view"), async (req, res) => {
     if (authorize) await pool.request().input("id", sql.Int, savedRuleId)
       .query("UPDATE dbo.CrmReminderRule SET LastPreviewedAt = SYSDATETIME() WHERE Id = @id");
     if (authorize) await audit(pool, { ruleId: savedRuleId, action: "Previewed", detail: `${preview.toSend} delivery(s) currently due`, by: actorId(req) });
+    if (!authorize) {
+      res.locals.noChange = true;
+      res.setHeader("X-Changes-Nothing", "1");
+    }
     res.json(preview);
   } catch (e) { fail(res, e, "POST /check"); }
 });
@@ -1363,6 +1369,8 @@ router.post("/test-send", requirePageRight(PAGE, "edit"), async (req, res) => {
         results.push({ channel: ch.Channel, audience: ch.Audience, status: "Failed", detail: err.message || "Delivery failed" });
       }
     }
+    res.locals.noChange = true;
+    res.setHeader("X-Changes-Nothing", "1");
     res.json({ success: true, results });
   } catch (e) { fail(res, e, "POST /test-send"); }
 });

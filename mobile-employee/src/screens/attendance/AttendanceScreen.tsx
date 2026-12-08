@@ -5,13 +5,14 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import { api, type MonthDay } from "@/api/employeeApi";
 import { Screen } from "@/components/Screen";
+import { MissedPunchOuts } from "./MissedPunchOuts";
 import { Chip } from "@/components/Chip";
 import { Body, IconKey, Label, Notice, Panel, Skel, StatGrid, SheetFrame, TitleText } from "@/components/sheet/Sheet";
 import { sheet as S } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 import { fmtDate, fmtTime, MONTHS, todayIst } from "@/utils/format";
 
-const DOT: Record<string, string> = { Present: "#1f8a4c", Absent: "#d64545", "Half Day": "#b7791f", "On Leave": "#3b6fd6", Holiday: "#8b5cf6", "Week Off": "#6b7280" };
+const DOT: Record<string, string> = { Incomplete: "#c2410c", Present: "#1f8a4c", Absent: "#d64545", "Half Day": "#b7791f", "On Leave": "#3b6fd6", Holiday: "#8b5cf6", "Week Off": "#6b7280" };
 
 function Calendar({ month, days }: { month: string; days: MonthDay[] }) {
   const [y, m] = month.split("-").map(Number);
@@ -87,12 +88,15 @@ export default function AttendanceScreen() {
         { label: "Present", value: s?.Present ?? 0 },
         { label: "On leave", value: s?.OnLeave ?? 0 },
         { label: "Absent", value: s?.Absent ?? 0, red: !!s?.Absent },
+        { label: "No punch out", value: s?.Incomplete ?? 0, red: !!s?.Incomplete },
         { label: "Half day", value: s?.HalfDay ?? 0 },
         { label: "Holidays", value: s?.Holiday ?? 0 },
         { label: "Week off", value: s?.WeekOff ?? 0 },
         { label: "Break min", value: s?.BreakMinutes ?? 0 },
         { label: "Extra min", value: s?.ExtraMinutes ?? 0, red: !!s?.ExtraMinutes },
       ]} />
+
+      <MissedPunchOuts />
 
       <Panel title="Calendar">{q.isLoading ? <Skel h={220} /> : <Calendar month={month} days={q.data?.Days ?? []} />}</Panel>
 

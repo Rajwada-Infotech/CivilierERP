@@ -37,6 +37,7 @@ const LIMITED_TYPES = ["Casual", "Sick", "Earned"];
 
 const toDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null);
 const ymd = (d) => new Date(d).toISOString().slice(0, 10);
+const punchOut = require("../services/punchOutRequests");
 const bad = (res, msg, status = 400) => res.status(status).json({ error: msg });
 
 // ── The caller's own Employee Master record ──────────────────────────────────
@@ -225,7 +226,7 @@ router.get("/attendance", async (req, res) => {
     const q = (extra = (r) => r) => extra(pool.request().input("E", sql.Int, req.employee.EmployeeId).input("From", sql.Date, from).input("To", sql.Date, to));
     const [self, hr, leave, hol, brk] = await Promise.all([
       q().query(`SELECT AttendanceDate, InTime, OutTime FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate BETWEEN @From AND @To`),
-      q().query(`SELECT AttendanceDate, Status, CheckIn, CheckOut, Remarks FROM dbo.AttendanceRecord WHERE EmployeeId = @E AND IsActive = 1 AND AttendanceDate BETWEEN @From AND @To`),
+      q().query(`SELECT AttendanceDate, Status, CheckIn, CheckOut, Remarks, Source FROM dbo.AttendanceRecord WHERE EmployeeId = @E AND IsActive = 1 AND AttendanceDate BETWEEN @From AND @To`),
       q().query(`SELECT FromDate, ToDate, LeaveType FROM dbo.LeaveRecord WHERE EmployeeId = @E AND IsActive = 1 AND Status = N'Approved' AND ToDate >= @From AND FromDate <= @To`),
       q().query(`SELECT HolidayDate, HolidayName FROM dbo.HolidayMaster WHERE IsActive = 1 AND HolidayDate BETWEEN @From AND @To`),
       // Break time per day (finished breaks only): taken off work, counted as official work, and beyond the allowance.
@@ -252,12 +253,16 @@ router.get("/attendance", async (req, res) => {
     }
     for (const s of self.recordset) {
       const hours = s.OutTime ? Math.round(((new Date(s.OutTime) - new Date(s.InTime)) / 3600000) * 100) / 100 : null;
-      put(ymd(s.AttendanceDate), { Status: "Present", CheckIn: new Date(s.InTime).toISOString(), CheckOut: s.OutTime ? new Date(s.OutTime).toISOString() : null, Hours: hours, Note: s.OutTime ? null : "Not clocked out" });
+      const missing = !s.OutTime && ymd(s.AttendanceDate) < punchOut.istToday();
+      put(ymd(s.AttendanceDate), { Status: missing ? "Incomplete" : "Present", CheckIn: new Date(s.InTime).toISOString(), CheckOut: s.OutTime ? new Date(s.OutTime).toISOString() : null, Hours: hours,
+        Note: s.OutTime ? null : missing ? "Punch out missing — not counted. Send a punch-out request to HR." : "Not clocked out" });
     }
     for (const b of brk.recordset) {
       put(ymd(b.AttendanceDate), { BreakMinutes: Math.round(b.BreakSec / 60), OfficialMinutes: Math.round(b.OfficialSec / 60), ExtraMinutes: Math.round(b.ExtraSec / 60) });
     }
     for (const a of hr.recordset) {
+      const cur = days.get(ymd(a.AttendanceDate));
+      if (cur?.Status === "Incomplete" && (a.Status === "Present" || a.Status === "Incomplete") && a.Source !== "Manual") continue;
       put(ymd(a.AttendanceDate), { Status: a.Status, CheckInText: a.CheckIn, CheckOutText: a.CheckOut, Note: a.Remarks || null });
     }
 
@@ -265,7 +270,7 @@ router.get("/attendance", async (req, res) => {
     const count = (s) => rows.filter((r) => r.Status === s).length;
     res.json({
       Month: `${year}-${String(month).padStart(2, "0")}`,
-      Summary: { Present: count("Present"), Absent: count("Absent"), HalfDay: count("Half Day"), OnLeave: count("On Leave"), Holiday: count("Holiday"), WeekOff: count("Week Off"),
+      Summary: { Present: count("Present"), Absent: count("Absent"), Incomplete: count("Incomplete"), HalfDay: count("Half Day"), OnLeave: count("On Leave"), Holiday: count("Holiday"), WeekOff: count("Week Off"),
         BreakMinutes: rows.reduce((t, r) => t + (r.BreakMinutes || 0), 0), ExtraMinutes: rows.reduce((t, r) => t + (r.ExtraMinutes || 0), 0) },
       Days: rows,
     });
@@ -284,6 +289,16 @@ function punchFail(res, err, where) {
   console.error(`[employee-portal] ${where}:`, err.message);
   return res.status(500).json({ error: err.message });
 }
+
+// ── Missed punch-out: the employee's Incomplete days and their requests to HR ──
+router.get("/attendance/punch-out-requests", async (req, res) => {
+  try { res.json(await punchOut.mine(getPool(), req.employee.EmployeeId)); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+router.post("/attendance/punch-out-request", async (req, res) => {
+  try { res.json(await punchOut.create(getPool(), req.employee, req.body || {}, req.user?.email)); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
 
 router.get("/attendance/today", async (req, res) => {
   try { res.json(await attendanceSvc.getMyState(getPool(), req.user)); } catch (e) { punchFail(res, e, "GET /attendance/today"); }

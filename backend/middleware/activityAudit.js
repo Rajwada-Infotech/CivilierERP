@@ -22,10 +22,13 @@ const OWN_LOG = [/^\/api\/script-console/];
 // re-ask it after every answer, forever (a price quote ran twice a second).
 const LOOKUP = [
   /^\/api\/doc-search/,
+  /^\/api\/crm\/reminders\/situations\/test(\?|$)/,
   /\/(preview|naming-preview|validate|calculate|bulk-search|price-quote)(\?|$)/,
 ];
 const SKIP = [...HOUSEKEEPING, ...OWN_LOG, ...LOOKUP];
-const isLookup = (req) => LOOKUP.some((rx) => rx.test(req.originalUrl || req.url));
+const isLookup = (req) =>
+  LOOKUP.some((rx) => rx.test(req.originalUrl || req.url))
+  || (/^\/api\/crm\/reminders\/check(\?|$)/.test(req.originalUrl || req.url) && req.body?.authorize !== true);
 const isHousekeeping = (req) => HOUSEKEEPING.some((rx) => rx.test(req.originalUrl || req.url));
 
 const ACTION = { POST: "create", PUT: "update", PATCH: "update", DELETE: "delete" };
