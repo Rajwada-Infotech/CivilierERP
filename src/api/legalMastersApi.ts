@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { askLegal } from "@/components/legal/askLegal";
 
 // Legal module Setup masters — one generic endpoint per master (backend/routes/legal/legalMasters.js).
 const BASE = "/api/legal/masters";
@@ -119,7 +120,6 @@ async function saveRow<T>(url: string, method: string, payload: LegalRow): Promi
   if (res.status === 409) {
     const data = await res.clone().json().catch(() => ({}));
     if (data?.duplicate) {
-      const { askLegal } = await import("@/components/legal/LegalAsk");
       const ok = await askLegal({ title: "Possible duplicate land reference", message: String(data.error), confirmText: "It is a different parcel — save", tone: "danger" });
       if (!ok) throw new Error(String(data.error));
       return handle<T>(await fetchWithAuth(url, json(method, { ...payload, __confirmDuplicate: true })));

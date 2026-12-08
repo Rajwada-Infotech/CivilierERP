@@ -191,14 +191,6 @@ router.post("/:id/approve", requirePageRight("sa-lead-transfers", "edit"), APPRO
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   const { AdminNotes } = req.body;
   const actor = actorId(req);
-  const toTlId = parseInt(ToTeamLeadId, 10);
-  if (toTlId === actor) {
-    return res.status(400).json({ error: "Cannot transfer leads to yourself" });
-  }
-  const uniqueLeadIds = [...new Set(LeadIds.map((x) => parseInt(x, 10)).filter((x) => Number.isFinite(x) && x > 0))];
-  if (!uniqueLeadIds.length) {
-    return res.status(400).json({ error: "No valid lead IDs provided" });
-  }
 
   try {
     const pool = getPool();
@@ -285,14 +277,6 @@ router.post("/:id/reject", requirePageRight("sa-lead-transfers", "edit"), APPROV
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   const { AdminNotes } = req.body;
   const actor = actorId(req);
-  const toTlId = parseInt(ToTeamLeadId, 10);
-  if (toTlId === actor) {
-    return res.status(400).json({ error: "Cannot transfer leads to yourself" });
-  }
-  const uniqueLeadIds = [...new Set(LeadIds.map((x) => parseInt(x, 10)).filter((x) => Number.isFinite(x) && x > 0))];
-  if (!uniqueLeadIds.length) {
-    return res.status(400).json({ error: "No valid lead IDs provided" });
-  }
 
   try {
     const pool = getPool();

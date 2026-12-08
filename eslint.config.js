@@ -6,7 +6,32 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   // The Expo apps (mobile-*) have their own toolchains and are not linted from here.
-  { ignores: ["dist", "backend", "mobile-*"] },
+  { ignores: ["dist", "backend/node_modules", "backend/uploads", "backend/coverage", "mobile-*"] },
+  // Backend: plain CommonJS on Node. Recommended rules only, to catch real mistakes (undefined names, unreachable
+  // code, duplicate keys) rather than style.
+  {
+    files: ["backend/**/*.js"],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2023,
+      sourceType: "commonjs",
+      globals: { ...globals.node, ...globals.jest },
+    },
+    // Errors are what breaks at runtime (no-undef and the rest of recommended). These are reported as warnings
+    // until the backlog is cleared, so CI starts green.
+    rules: {
+      "no-unused-vars": "warn",
+      "no-empty": "warn",
+      "no-useless-escape": "warn",
+      "no-control-regex": "warn",
+      "no-extra-boolean-cast": "warn",
+      "no-irregular-whitespace": "warn",
+      "no-loss-of-precision": "warn",
+      "no-constant-condition": "warn",
+      "no-prototype-builtins": "warn",
+      "no-regex-spaces": "warn",
+    },
+  },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],

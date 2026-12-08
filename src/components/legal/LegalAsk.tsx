@@ -2,28 +2,12 @@ import React, { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LEGAL_GRADIENT } from "./LegalShell";
 
-// In-app confirm / reason dialog for the Legal module, instead of the browser's prompt() and confirm().
-//   const reason = await askLegal({ title: "Skip this step?", input: { label: "Reason", required: true } });
-//   → the text, or null when cancelled.   Without `input`: true / null.
-// One host is mounted by LegalShell, so every Legal page can ask.
-
-export interface AskOptions {
-  title: string;
-  message?: React.ReactNode;
-  input?: { label: string; placeholder?: string; required?: boolean; minLength?: number; multiline?: boolean };
-  confirmText?: string;
-  /** "danger" for irreversible / negative actions (cancel, reject). */
-  tone?: "default" | "danger";
-}
-type Pending = AskOptions & { resolve: (v: string | true | null) => void };
-
-const EVENT = "legal:ask";
-
-export function askLegal(opts: AskOptions & { input: NonNullable<AskOptions["input"]> }): Promise<string | null>;
-export function askLegal(opts: AskOptions): Promise<true | null>;
-export function askLegal(opts: AskOptions): Promise<string | true | null> {
-  return new Promise((resolve) => window.dispatchEvent(new CustomEvent<Pending>(EVENT, { detail: { ...opts, resolve } })));
-}
+// In-app confirm / reason dialog for the Legal module, instead of the browser's prompt() and confirm(). askLegal (in
+// askLegal.ts, re-exported here) asks; this host, mounted once by LegalShell, shows the dialog and answers.
+import { ASK_LEGAL_EVENT, type AskPending } from "./askLegal";
+export { askLegal, type AskOptions } from "./askLegal";
+type Pending = AskPending;
+const EVENT = ASK_LEGAL_EVENT;
 
 export const LegalAskHost: React.FC = () => {
   const [ask, setAsk] = useState<Pending | null>(null);

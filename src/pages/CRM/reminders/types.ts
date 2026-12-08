@@ -273,18 +273,34 @@ export const sampleFactsFor = (meta: Meta | undefined, sit: Situation | undefine
 export const getJson = async (url: string) => {
   const r = await fetchWithAuth(url);
   const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(d?.error || `Couldn't load (${r.status}).`);
+  if (!r.ok) {
+    const err = new Error(d?.error || `Couldn't load (${r.status}).`) as Error & { status?: number };
+    err.status = r.status;
+    throw err;
+  }
   return d;
 };
 
-export const sendApi = async (url: string, method: string, body?: unknown) => {
+export const sendApi = async (
+  url: string,
+  method: string,
+  body?: unknown,
+  opts?: { skipRefresh?: boolean; skipActivityLog?: boolean },
+) => {
   const r = await fetchWithAuth(url, {
     method,
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
+    ...opts,
   });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `The server couldn't complete this (code ${r.status}). Please try again.`);
+  if (!r.ok) {
+    const err = new Error(
+      d.error || `The server couldn't complete this (code ${r.status}). Please try again.`,
+    ) as Error & { status?: number };
+    err.status = r.status;
+    throw err;
+  }
   return d;
 };
 

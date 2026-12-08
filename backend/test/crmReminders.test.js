@@ -162,7 +162,13 @@ async function callRoute(method, path, { query = {}, body = {}, params = {} } = 
   };
   let statusCode = 200;
   let jsonBody = null;
+  const headers = {};
   const res = {
+    locals: {},
+    setHeader(k, v) {
+      headers[k] = v;
+      return res;
+    },
     status(c) {
       statusCode = c;
       return res;
@@ -173,7 +179,7 @@ async function callRoute(method, path, { query = {}, body = {}, params = {} } = 
     },
   };
   await handler(req, res);
-  return { status: statusCode, body: jsonBody };
+  return { status: statusCode, body: jsonBody, headers };
 }
 
 beforeEach(() => {
@@ -590,5 +596,25 @@ describe("CRM Reminder Setup routes", () => {
     });
     expect(res.status).toBe(201);
     expect(mockInsertedParams.esc).toBeNull();
+  });
+
+  it("POST /check and POST /test-send mark non-mutating responses with X-Changes-Nothing: 1", async () => {
+    const previewRes = await callRoute("post", "/check", {
+      body: {
+        Name: "Dry preview",
+        Situation: "bookingPayment",
+        StartFrom: "BookingDate",
+        Routines: [
+          { Label: "Cust", TargetType: "Customer", OffsetDays: 0, Channels: [{ Audience: "Customer", Channel: "App", Title: "Pay", Body: "{CustomerName}" }] },
+        ],
+      },
+    });
+    expect(previewRes.status).toBe(200);
+    expect(previewRes.headers["X-Changes-Nothing"]).toBe("1");
+
+    const { isLookup } = require("../middleware/activityAudit");
+    expect(isLookup({ originalUrl: "/api/crm/reminders/check", body: {} })).toBe(true);
+    expect(isLookup({ originalUrl: "/api/crm/reminders/check", body: { authorize: true } })).toBe(false);
+    expect(isLookup({ originalUrl: "/api/crm/reminders/situations/test", body: {} })).toBe(true);
   });
 });
