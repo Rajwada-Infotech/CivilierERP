@@ -821,7 +821,6 @@ async function startServer() {
       startTrackingSweepEngine();
       startDueDemandEngine();
       startCrmReminderEngine();
-      require("./services/punchPhotos").startPunchPhotoSweep();
       require("./services/punchOutRequests").startIncompleteSweep();
     });
 

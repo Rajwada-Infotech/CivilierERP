@@ -246,6 +246,10 @@ router.put("/:id", requirePageRight("employee-master", "edit"), async (req, res)
     }
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }
+    // Employee made inactive (left the company): their punch photos are no longer needed.
+    if (req.body.IsActive === false || req.body.IsActive === 0) {
+      await require("../services/punchPhotos").purgeAll(pool, id).catch((e) => console.warn("[employee-master] photo cleanup:", e.message));
+    }
     await bumpCacheVersion("employee-master");
     await bumpCacheVersion("account-head-master");
     res.json({ message: "Employee updated" });
@@ -294,6 +298,7 @@ async function deleteEmployeeOnce(pool, id, res) {
       const headId = cur.recordset[0].AccountHeadId;
       await tx.request().input("EmployeeId", sql.Int, id)
         .query("UPDATE dbo.EmployeeMaster SET ReportingManagerId = NULL WHERE ReportingManagerId = @EmployeeId");
+      await require("../services/punchPhotos").purgeAll(tx, id);
       await tx.request().input("EmployeeId", sql.Int, id)
         .query("DELETE FROM dbo.EmployeeMaster WHERE EmployeeId = @EmployeeId");
       // The employee's Account Head goes with it (hard delete) -- in the same

@@ -43,7 +43,7 @@ export const AttendancePunchEvidence: React.FC<{ attendanceId: number }> = ({ at
     )}
     {data.needsReview && (
       <p className="text-xs border border-orange-500/50 bg-orange-500/10 px-3 py-2">
-        Needs review{data.reviewReason ? `: ${data.reviewReason}` : ""}. Photos are kept encrypted for {data.photoKeepDays ?? 7} days, then deleted.
+        Needs review{data.reviewReason ? `: ${data.reviewReason}` : ""}. 
       </p>
     )}
     <div className="grid sm:grid-cols-2 gap-4">
@@ -52,7 +52,7 @@ export const AttendancePunchEvidence: React.FC<{ attendanceId: number }> = ({ at
           <p className="text-sm font-medium">{s.label} <span className="text-muted-foreground tabular-nums">· {ist(s.time)}</span></p>
           {s.photo
             ? <img src={s.photo} alt={`${s.label} photo`} className="w-full max-w-[16rem] border border-foreground/30" />
-            : <div className="w-full max-w-[16rem] aspect-[4/3] bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">{!s.time ? "Not punched out" : s.score != null ? "Face matched — no photo kept" : "No photo (removed after the keep period)"}</div>}
+            : <div className="w-full max-w-[16rem] aspect-[4/3] bg-muted/40 flex items-center justify-center text-xs text-muted-foreground">{!s.time ? "Not punched out" : "Photo deleted (kept only until the next day's punch in)"}</div>}
           {s.score != null && <p className="text-xs text-muted-foreground">Face match score {s.score.toFixed(2)}</p>}
           {s.loc ? (
             <a href={mapUrl(s.loc)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs underline underline-offset-2">

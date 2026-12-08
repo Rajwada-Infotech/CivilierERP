@@ -107,7 +107,6 @@ router.get("/:id/punch", pageRightByMethod("attendance-leave-overtime"), async (
         inFaceScore: p.InFaceScore != null ? Number(p.InFaceScore) : null,
         outFaceScore: p.OutFaceScore != null ? Number(p.OutFaceScore) : null,
         needsReview: !!p.NeedsReview, reviewReason: p.ReviewReason || null,
-        photoKeepDays: punchPhotos.KEEP_DAYS,
         checks: await faceSvc.checksForDay(getPool(), p.EmployeeId, p.D).catch(() => []),
         breaks: (rec?.breaks ?? []).map((b) => ({ type: b.type, note: b.note, start: b.start, end: b.end, seconds: b.seconds, deduct: b.deduct, allowedSeconds: b.allowedSeconds, overSeconds: b.overSeconds })),
         breakSeconds: rec?.breakSeconds ?? 0, officialSeconds: rec?.officialSeconds ?? 0, extraSeconds: rec?.extraSeconds ?? 0,

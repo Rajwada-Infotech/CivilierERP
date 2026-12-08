@@ -2,20 +2,17 @@
 /**
  * Punch photos (EmployeeAttendance.InPhoto / OutPhoto) are evidence for HR, not needed for the face match.
  *
- *   - Face matched  → no photo kept (time, location and face score are enough).
- *   - Needs review (face-exempt, or no face check ran) → photo kept, AES-GCM encrypted ("enc:v1:" prefix).
- *   - Kept photos are deleted after 7 days. A daily sweep also clears any
- *     photo of a face-matched punch (older rows from before this rule).
+ *   - Every punch photo is kept AES-GCM encrypted ("enc:v1:" prefix) for that day only. When the employee punches
+ *     In on a new day, their earlier days' photos are deleted. Time, location and face score stay.
  */
 const { sql } = require("../db");
 const { encryptBytes, decryptBytes, isConfigured } = require("./face/faceCrypto");
 
 const PREFIX = "enc:v1:";
 const LABEL = "punch-photo";
-const KEEP_DAYS = 7; // fixed: review photos are kept 7 days, then deleted
 
-/** Keep the photo only when no face match vouched for the punch. */
-const shouldKeep = (v) => !v || !!v.review || v.faceScore == null;
+/** Every punch photo is kept (until the employee's next punch-in day). */
+const shouldKeep = () => true;
 
 /** Data URL → what is stored (encrypted when the face key is set). */
 function seal(employeeId, dataUrl) {
@@ -37,35 +34,20 @@ function open(employeeId, stored) {
   }
 }
 
-async function purge(pool) {
-  const has = (await pool.request().query(
-    "SELECT COL_LENGTH('dbo.EmployeeAttendance','InFaceScore') AS f, COL_LENGTH('dbo.EmployeeAttendance','NeedsReview') AS n",
-  )).recordset[0];
-  const matched = (side) => (has.f && has.n ? ` OR (ISNULL(NeedsReview, 0) = 0 AND ${side}FaceScore IS NOT NULL)` : "");
-  const r = await pool.request().input("Days", sql.Int, KEEP_DAYS).query(`
-    DECLARE @cut DATE = DATEADD(DAY, -@Days, CAST(SYSUTCDATETIME() AS DATE));
-    UPDATE dbo.EmployeeAttendance SET InPhoto = NULL WHERE InPhoto IS NOT NULL AND (AttendanceDate < @cut${matched("In")});
-    DECLARE @a INT = @@ROWCOUNT;
-    UPDATE dbo.EmployeeAttendance SET OutPhoto = NULL WHERE OutPhoto IS NOT NULL AND (AttendanceDate < @cut${matched("Out")});
-    SELECT @a + @@ROWCOUNT AS cleared;`);
-  return r.recordset[0]?.cleared ?? 0;
+/** On a punch In: delete this employee's photos from every earlier day. */
+async function purgeEarlier(pool, employeeId, attendanceDate) {
+  const r = await pool.request().input("E", sql.Int, employeeId).input("D", sql.Date, attendanceDate).query(`
+    UPDATE dbo.EmployeeAttendance SET InPhoto = NULL, OutPhoto = NULL
+    WHERE EmployeeId = @E AND AttendanceDate < @D AND (InPhoto IS NOT NULL OR OutPhoto IS NOT NULL)`);
+  return r.rowsAffected[0] || 0;
 }
 
-let timer = null;
-function startPunchPhotoSweep() {
-  if (timer) return;
-  const { getPool } = require("../db");
-  const run = async () => {
-    try {
-      const n = await purge(getPool());
-      if (n) console.log(`[punch-photos] cleared ${n} photo(s)`);
-    } catch (e) {
-      console.error("[punch-photos] sweep failed:", e.message);
-    }
-  };
-  setTimeout(run, 60 * 1000);
-  timer = setInterval(run, 24 * 60 * 60 * 1000);
-  timer.unref?.();
+/** The employee left (made inactive or deleted): delete all their punch photos. */
+async function purgeAll(executor, employeeId) {
+  const r = await executor.request().input("E", sql.Int, employeeId).query(`
+    UPDATE dbo.EmployeeAttendance SET InPhoto = NULL, OutPhoto = NULL
+    WHERE EmployeeId = @E AND (InPhoto IS NOT NULL OR OutPhoto IS NOT NULL)`);
+  return r.rowsAffected[0] || 0;
 }
 
-module.exports = { shouldKeep, seal, open, purge, startPunchPhotoSweep, KEEP_DAYS };
+module.exports = { shouldKeep, seal, open, purgeEarlier, purgeAll };

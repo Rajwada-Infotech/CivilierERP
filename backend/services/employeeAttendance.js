@@ -398,6 +398,11 @@ async function clockIn(pool, user, { projectId, evidence, requireEvidence, verif
       VALUES (@E, CAST(DATEADD(MINUTE, ${IST_OFFSET_MIN}, @now) AS DATE), @now, @P, @Photo, @Lat, @Lng, @Acc)
     `);
     if (v) await saveVerification(pool, r.recordset[0].AttendanceId, "In", v);
+    // A new day's punch In: this employee's photos from earlier days are no longer needed.
+    await pool.request().input("Id", sql.Int, r.recordset[0].AttendanceId)
+      .query("SELECT CONVERT(char(10), AttendanceDate, 23) AS D FROM dbo.EmployeeAttendance WHERE AttendanceId = @Id")
+      .then((x) => punchPhotos.purgeEarlier(pool, employee.EmployeeId, x.recordset[0].D))
+      .catch((e) => console.warn("[employeeAttendance] photo cleanup:", e.message));
     await audit(pool, { attendanceId: r.recordset[0].AttendanceId, employeeId: employee.EmployeeId, action: "IN", by: user.email });
     await syncById(pool, r.recordset[0].AttendanceId);
   } catch (e) {
