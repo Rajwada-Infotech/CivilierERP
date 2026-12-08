@@ -6,3 +6,6 @@ nginx.conf text eol=lf
 
 # patch-package patches must keep LF endings or they stop applying to node_modules
 *.patch text eol=lf
+
+# Baseline snapshot: view/trigger text must stay byte for byte as SQL Server holds it
+backend/baseline/snapshot/** -text
