@@ -679,4 +679,19 @@ describe("CRM Reminder Setup UI end-to-end flows", () => {
     );
     expect(screen.getByText(/Schedule 1 · #2/i)).toBeInTheDocument();
   });
+
+  it("allows authorizing and turning on an inactive plan directly from Preview Matches", async () => {
+    serverRules = serverRules.map((r) => ({ ...r, IsActive: false, NeedsPreview: true }));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /^Preview Matches$/i }));
+    const btn = await screen.findByRole("button", { name: /Authorize & Turn On/i });
+    await waitFor(() => expect(btn).toBeEnabled());
+    fireEvent.click(btn);
+    await waitFor(() => {
+      const authCheck = apiCalls.find((c) => c.url === "/api/crm/reminders/check" && c.body?.authorize === true);
+      const actCall = apiCalls.find((c) => c.url === "/api/crm/reminders/rules/10/active" && c.body?.IsActive === true);
+      expect(authCheck).toBeTruthy();
+      expect(actCall).toBeTruthy();
+    });
+  });
 });

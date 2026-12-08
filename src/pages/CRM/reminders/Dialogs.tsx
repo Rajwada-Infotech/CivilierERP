@@ -109,7 +109,7 @@ export const ConfirmDialog: React.FC<{
           <button type="button" onClick={onClose} disabled={busy} className={GRID_BTN}>
             {action === "check" ? "Close" : "Cancel"}
           </button>
-          {action !== "check" && (
+          {onConfirm && (
             <button
               type="button"
               onClick={go}
@@ -726,8 +726,8 @@ export const CaseBookingPickerDialog: React.FC<{
     staleTime: 0,
   });
   const searchQ = useQuery<{ rows: { Id: number; BookingNo: string; ApplicantName: string; ProjectName?: string; UnitNo?: string }[] }>({
-    queryKey: [PAGE_KEY, "picker-bookings", q],
-    queryFn: () => getJson(`${API}/bookings?q=${encodeURIComponent(q)}`),
+    queryKey: [PAGE_KEY, "picker-bookings", q, rule?.ProjectId ?? "all"],
+    queryFn: () => getJson(`${API}/bookings?q=${encodeURIComponent(q)}${rule?.ProjectId != null ? `&projectId=${rule.ProjectId}` : ""}`),
     enabled: q.trim().length >= 2 || !rule,
   });
 
