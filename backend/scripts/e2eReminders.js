@@ -30,7 +30,16 @@ const addDays = (d, n) => { const x = new Date(d); x.setUTCDate(x.getUTCDate() +
 
     section("What the setup offers");
     const sit = (await call("GET", "/r/situations")).json;
-    check("Three situations, each with its starts and fields", sit.situations.length === 3 && sit.situations.every((s) => s.starts.length && s.fields.includes("CustomerName")));
+    check("Dynamic conditions and entity catalog load from database", sit.situations.length >= 10 && Array.isArray(sit.entities) && sit.entities.length >= 10 && sit.situations.every((s) => s.starts.length && s.fields.includes("CustomerName")));
+    const dynTest = await call("POST", "/r/situations/test", {
+      label: "E2E High-Priority Ticket",
+      description: "Open high priority tickets",
+      entity: "serviceTicket",
+      matchMode: "matching_records",
+      starts: ["SlaDueDate"],
+      rules: [{ field: "Status", op: "notIn", value: "Resolved, Closed" }],
+    });
+    check("Custom condition live preview compiles and queries safely", dynTest.status === 200 && Number.isInteger(dynTest.json?.matchCount));
     const opts = (await call("GET", "/r/options")).json;
     check("Roles, users and projects come from the database", opts.roles.length > 0 && opts.users.length > 0 && Array.isArray(opts.projects));
     const rules0 = (await call("GET", "/r/rules")).json.rules;
@@ -275,6 +284,114 @@ const addDays = (d, n) => { const x = new Date(d); x.setUTCDate(x.getUTCDate() +
     const logPage = (await call("GET", `/r/log?ruleId=${ruleId}&pageSize=5`)).json;
     check("The send log pages with a total", logPage.rows.length <= 5 && logPage.total >= logPage.rows.length && logPage.rows[0].RuleName === "E2E agreement");
     expectCall("An unknown rule", await call("PUT", "/r/rules/999999", base), 404);
+
+    section("User-wise Routines: Customer cadence vs Tagged Staff cadence + UpToDays cap");
+    const rtRes = await call("POST", "/r/rules", {
+      Name: "E2E multi-routine booking",
+      Situation: "bookingPayment",
+      StartFrom: "BookingDate",
+      Routines: [
+        {
+          Label: "Customer every 3 days up to day 6",
+          TargetType: "Customer",
+          StartFrom: "BookingDate",
+          OffsetDays: 0,
+          RepeatEveryDays: 3,
+          UpToDays: 6,
+          Channels: [{ Audience: "Customer", Channel: "App", Title: "Booking payment", Body: "{CustomerName}: {Amount} pending on {BookingNo}." }],
+        },
+        {
+          Label: "Tagged user daily from day 1",
+          TargetType: "UsersRoles",
+          UserIds: [me],
+          StartFrom: "BookingDate",
+          OffsetDays: 1,
+          RepeatEveryDays: 1,
+          UpToDays: 14,
+          Channels: [{ Audience: "Staff", Channel: "Bell", Title: "Follow up", Body: "{BookingNo}: call {CustomerName} ({Amount} pending)." }],
+        },
+      ],
+    });
+    check("Multi-routine plan saved", rtRes.status === 201, `${rtRes.status} ${rtRes.json?.error}`);
+    const rtId = rtRes.json.id;
+    const rtSaved = (await call("GET", "/r/rules")).json.rules.find((r) => r.Id === rtId);
+    check("Reads back both Routines in order", Array.isArray(rtSaved?.Routines) && rtSaved.Routines.length === 2 && rtSaved.Routines[0].UpToDays === 6 && rtSaved.Routines[1].RepeatEveryDays === 1, JSON.stringify(rtSaved?.Routines));
+    expectCall("Multi-routine plan checked and enabled", await previewAndEnable(rtId), 200);
+    await q(`UPDATE dbo.CrmPaymentMilestone SET AmountDue = AmountDue + 100000000 WHERE Id = ${zz.FirstId}`);
+    const rtLog = async (extra = "") => q(`SELECT * FROM dbo.CrmReminderLog WHERE RuleId = ${rtId} AND BookingId = ${zz.Id} ${extra} ORDER BY Id`);
+    await engine.runReminders({ today: bDay(1), ruleId: rtId });
+    let rlog = await rtLog();
+    check("Day 1: both Customer (R1 #1) and Staff (R2 #1) are sent", rlog.some((l) => l.Stage === "R1" && l.Audience === "Customer" && l.Status === "Sent") && rlog.some((l) => l.Stage === "R2" && l.Audience === "Staff" && l.Status === "Sent"), JSON.stringify(rlog.map((l) => [l.Stage, l.Audience, l.Occurrence, l.Status])));
+    await engine.runReminders({ today: bDay(2), ruleId: rtId });
+    rlog = await rtLog();
+    check("Day 2: Staff fires again (daily #2) while Customer waits for day 4 (every 3 days)", rlog.filter((l) => l.Stage === "R2").length === 2 && rlog.filter((l) => l.Stage === "R1").length === 1, JSON.stringify(rlog.map((l) => [l.Stage, l.Occurrence])));
+    await engine.runReminders({ today: bDay(7), ruleId: rtId });
+    rlog = await rtLog();
+    check("Day 7: Customer stopped because UpToDays = 6, Staff continues (#3)", rlog.filter((l) => l.Stage === "R1").length === 1 && rlog.filter((l) => l.Stage === "R2").length === 3, JSON.stringify(rlog.map((l) => [l.Stage, l.Occurrence])));
+    const rtLive = ((await call("GET", `/r/live?ruleId=${rtId}`)).json.rows || []).find((x) => x.BookingId === zz.Id);
+    check("Live Queue shows ReminderNo (7) and RemindersSent (3) for multi-routine rules", rtLive && rtLive.ReminderNo === 7 && rtLive.RemindersSent === 3 && rtLive.Deliveries === 4, JSON.stringify(rtLive));
+    const putRt = await call("PUT", `/r/rules/${rtId}`, {
+      Name: "E2E multi-routine booking (edited)",
+      Situation: "bookingPayment",
+      StartFrom: "BookingDate",
+      Routines: [
+        { Label: "Customer", TargetType: "Customer", OffsetDays: 0, RepeatEveryDays: 2, UpToDays: 10, Channels: [{ Audience: "Customer", Channel: "App", Title: "Pay", Body: "{CustomerName} {Amount}" }] },
+      ],
+    });
+    check("PUT /rules/:id returns id for immediate Save & Activate flow", putRt.status === 200 && putRt.json?.id === rtId, JSON.stringify(putRt.json));
+
+    // Version restore brings back both original Routines
+    const rtHist = (await call("GET", `/r/rules/${rtId}/history`)).json.rows || [];
+    const rtCreatedAudit = rtHist.find((x) => x.Action === "Created");
+    const rtRestored = await call("POST", `/r/rules/${rtId}/restore/${rtCreatedAudit.Id}`);
+    const rtAfterRestore = (await call("GET", "/r/rules")).json.rules.find((r) => r.Id === rtId);
+    check("Restore brings back original 2 Routines and sets rule Off", rtRestored.status === 200 && !rtAfterRestore.IsActive && rtAfterRestore.Routines.length === 2, JSON.stringify(rtAfterRestore?.Routines));
+
+    // Once-only + Pre-due negative offset + MaxTimes + Both + inactive routine skipped
+    const edgeRes = await call("POST", "/r/rules", {
+      Name: "E2E edge routines",
+      Situation: "bookingPayment",
+      StartFrom: "BookingDate",
+      Routines: [
+        {
+          Label: "Pre-due shared Both (days -2 and 0, max 2)",
+          TargetType: "Both",
+          UserIds: [me],
+          OffsetDays: -2,
+          RepeatEveryDays: 2,
+          MaxTimes: 2,
+          UpToDays: 10,
+          Channels: [
+            { Audience: "Customer", Channel: "App", Title: "Upcoming", Body: "{CustomerName} pre-due {Amount}" },
+            { Audience: "Staff", Channel: "Bell", Title: "Upcoming", Body: "Call {CustomerName} ({Amount})" },
+          ],
+        },
+        {
+          Label: "Disabled R2 must never fire",
+          TargetType: "UsersRoles",
+          UserIds: [me],
+          OffsetDays: 0,
+          RepeatEveryDays: 1,
+          IsActive: false,
+          Channels: [{ Audience: "Staff", Channel: "Bell", Title: "Never", Body: "{BookingNo}" }],
+        },
+      ],
+    });
+    check("Edge routines rule saved", edgeRes.status === 201, `${edgeRes.status} ${edgeRes.json?.error}`);
+    const edgeId = edgeRes.json.id;
+    expectCall("Edge routines enabled", await previewAndEnable(edgeId), 200);
+    const eLog = async () => q(`SELECT * FROM dbo.CrmReminderLog WHERE RuleId = ${edgeId} AND BookingId = ${zz.Id} ORDER BY Id`);
+    await engine.runReminders({ today: bDay(-2), ruleId: edgeId });
+    let el = await eLog();
+    check("Day -2: TargetType Both notifies Customer & Staff together, disabled R2 skipped", el.some((l) => l.Stage === "R1" && l.Audience === "Customer") && el.some((l) => l.Stage === "R1" && l.Audience === "Staff") && !el.some((l) => l.Stage === "R2"), JSON.stringify(el.map((l) => [l.Stage, l.Audience])));
+    await engine.runReminders({ today: bDay(0), ruleId: edgeId });
+    await engine.runReminders({ today: bDay(2), ruleId: edgeId });
+    el = await eLog();
+    check("Day 0 fires #2, Day 2 skipped because MaxTimes = 2 even though UpToDays = 10", el.filter((l) => l.Audience === "Customer").length === 2 && el.filter((l) => l.Audience === "Staff").length === 2, JSON.stringify(el.map((l) => [l.Occurrence, l.Audience])));
+    await expectCall("Disable edge rule", await call("PATCH", `/r/rules/${edgeId}/active`, { IsActive: false }), 200);
+
+    await q(`UPDATE dbo.CrmPaymentMilestone SET AmountDue = AmountDue - 100000000 WHERE Id = ${zz.FirstId}`);
+    await expectCall("Disable multi-routine rule", await call("PATCH", `/r/rules/${rtId}/active`, { IsActive: false }), 200);
   } catch (e) {
     check("Script ran to the end", false, e.stack);
   }
