@@ -214,7 +214,7 @@ export function GroupTreePicker({
   const togglePickerExpand = (id: string) =>
     setPickerExpanded((prev) => {
       const n = new Set(prev);
-      n.has(id) ? n.delete(id) : n.add(id);
+      if (n.has(id)) n.delete(id); else n.add(id);
       return n;
     });
 

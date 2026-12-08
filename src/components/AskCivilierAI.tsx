@@ -256,7 +256,7 @@ function loadPos() {
       const p = JSON.parse(raw);
       return clampPos(p.x, p.y);
     }
-  } catch {}
+  } catch { /* best effort */ }
   // default: bottom-right
   return clampPos(
     window.innerWidth - ORB_SIZE - 28,
@@ -289,7 +289,7 @@ export default function AskCivilierAI() {
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(orbPos));
-    } catch {}
+    } catch { /* best effort */ }
   }, [orbPos]);
 
   // Re-clamp on resize

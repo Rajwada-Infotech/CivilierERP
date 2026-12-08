@@ -361,7 +361,7 @@ function StockDetailsTable({ godownId, godownName, dateFrom, dateTo, projectName
 
   const allRows = data?.data ?? [];
   // Spaces, dashes and dots don't count, so "readymix" finds "Ready Mix" and "m30" finds "M-30".
-  const squash = (v: unknown) => String(v ?? "").toLowerCase().replace(/[\s.\-]+/g, "");
+  const squash = (v: unknown) => String(v ?? "").toLowerCase().replace(/[\s.-]+/g, "");
   const q = squash(appliedItemSearch);
   const rows = q
     ? allRows.filter((r) => squash(r.ItemName).includes(q) || squash(r.ItemGroupName).includes(q) || squash(r.ItemID).includes(q))
