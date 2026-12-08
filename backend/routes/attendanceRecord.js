@@ -8,6 +8,7 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const attendanceSvc = require("../services/employeeAttendance");
+const punchPhotos = require("../services/punchPhotos");
 
 const STATUSES = ["Present", "Absent", "Half Day", "On Leave", "Holiday", "Week Off"];
 const isUniqueViolation = (err) => /UQ_AttendanceRecord_EmployeeDate/i.test(err.message || "");
@@ -52,6 +53,16 @@ router.get("/", cache("attendance-record", 300), async (req, res) => {
 
 // The punch behind one Attendance Record (same employee, same day): In / Out time, device location and live photo --
 // present when the day was punched (Employee Portal or staff Attendance), null for a day entered by hand.
+// Face score / review columns (migration 692) only when they exist.
+let faceColsSql = null;
+async function faceCols() {
+  if (faceColsSql == null) {
+    const c = (await getPool().request().query("SELECT COL_LENGTH('dbo.EmployeeAttendance','InFaceScore') AS f")).recordset[0].f;
+    faceColsSql = c ? "p.InFaceScore, p.OutFaceScore, p.NeedsReview, p.ReviewReason" : "NULL AS InFaceScore, NULL AS OutFaceScore, NULL AS NeedsReview, NULL AS ReviewReason";
+  }
+  return faceColsSql;
+}
+
 router.get("/:id/punch", pageRightByMethod("attendance-leave-overtime"), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
@@ -59,7 +70,8 @@ router.get("/:id/punch", pageRightByMethod("attendance-leave-overtime"), async (
     const r = await getPool().request().input("Id", sql.Int, id).query(`
       SELECT p.AttendanceId AS PunchId, p.InTime, p.OutTime,
              p.InLatitude, p.InLongitude, p.InAccuracyM, p.OutLatitude, p.OutLongitude, p.OutAccuracyM,
-             p.InPhoto, p.OutPhoto
+             p.InPhoto, p.OutPhoto, p.EmployeeId,
+             ${await faceCols()}
       FROM dbo.AttendanceRecord a
       JOIN dbo.EmployeeAttendance p ON p.EmployeeId = a.EmployeeId AND p.AttendanceDate = a.AttendanceDate
       WHERE a.AttendanceId = @Id
@@ -74,8 +86,12 @@ router.get("/:id/punch", pageRightByMethod("attendance-leave-overtime"), async (
         outTime: p.OutTime ? new Date(p.OutTime).toISOString() : null,
         inLocation: loc(p.InLatitude, p.InLongitude, p.InAccuracyM),
         outLocation: loc(p.OutLatitude, p.OutLongitude, p.OutAccuracyM),
-        inPhoto: p.InPhoto || null,
-        outPhoto: p.OutPhoto || null,
+        inPhoto: punchPhotos.open(p.EmployeeId, p.InPhoto),
+        outPhoto: punchPhotos.open(p.EmployeeId, p.OutPhoto),
+        inFaceScore: p.InFaceScore != null ? Number(p.InFaceScore) : null,
+        outFaceScore: p.OutFaceScore != null ? Number(p.OutFaceScore) : null,
+        needsReview: !!p.NeedsReview, reviewReason: p.ReviewReason || null,
+        photoKeepDays: punchPhotos.KEEP_DAYS,
         breaks: (rec?.breaks ?? []).map((b) => ({ type: b.type, note: b.note, start: b.start, end: b.end, seconds: b.seconds, deduct: b.deduct, allowedSeconds: b.allowedSeconds, overSeconds: b.overSeconds })),
         breakSeconds: rec?.breakSeconds ?? 0, officialSeconds: rec?.officialSeconds ?? 0, extraSeconds: rec?.extraSeconds ?? 0,
         totalSeconds: rec?.totalSeconds ?? null, netSeconds: rec?.netSeconds ?? null,

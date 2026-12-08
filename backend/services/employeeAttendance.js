@@ -17,6 +17,7 @@
 //     and is flagged "Incomplete" for HR.
 //   • HR corrections require a reason and are written to EmployeeAttendanceAudit.
 
+const punchPhotos = require("./punchPhotos");
 const { sql } = require("../db");
 const { bumpCacheVersion } = require("../redis");
 
@@ -341,8 +342,9 @@ function cleanEvidence(raw) {
 /** The punch photo of one record ("in" or "out") as a data URL, or null. */
 async function getPhoto(pool, attendanceId, which) {
   const col = which === "out" ? "OutPhoto" : "InPhoto";
-  const r = await pool.request().input("Id", sql.Int, attendanceId).query(`SELECT ${col} AS Photo FROM dbo.EmployeeAttendance WHERE AttendanceId = @Id`);
-  return r.recordset[0]?.Photo ?? null;
+  const r = await pool.request().input("Id", sql.Int, attendanceId).query(`SELECT EmployeeId, ${col} AS Photo FROM dbo.EmployeeAttendance WHERE AttendanceId = @Id`);
+  const row = r.recordset[0];
+  return row ? punchPhotos.open(row.EmployeeId, row.Photo) : null;
 }
 
 const isUnique = (e) => /UQ_EmployeeAttendance_EmployeeDate|UX_EmployeeAttendanceBreak_OneOpen|duplicate key/i.test(e.message || "");
@@ -379,7 +381,7 @@ async function clockIn(pool, user, { projectId, evidence, requireEvidence, verif
   const v = verify ? await verify(employee, ev) : null;
   try {
     const r = await pool.request().input("E", sql.Int, employee.EmployeeId).input("P", sql.Int, projId)
-      .input("Photo", sql.NVarChar(sql.MAX), ev?.photo ?? null).input("Lat", sql.Decimal(9, 6), ev?.lat ?? null)
+      .input("Photo", sql.NVarChar(sql.MAX), punchPhotos.shouldKeep(v) ? punchPhotos.seal(employee.EmployeeId, ev?.photo) : null).input("Lat", sql.Decimal(9, 6), ev?.lat ?? null)
       .input("Lng", sql.Decimal(9, 6), ev?.lng ?? null).input("Acc", sql.Int, ev?.acc ?? null).query(`
       DECLARE @now DATETIME2(0) = SYSUTCDATETIME();
       INSERT INTO dbo.EmployeeAttendance (EmployeeId, AttendanceDate, InTime, ProjectId, InPhoto, InLatitude, InLongitude, InAccuracyM)
@@ -406,7 +408,7 @@ async function clockOut(pool, user, { evidence, requireEvidence, verify } = {}) 
   const v = verify ? await verify(employee, ev) : null;
   try {
     const r = await pool.request().input("Id", sql.Int, state.current.attendanceId)
-      .input("Photo", sql.NVarChar(sql.MAX), ev?.photo ?? null).input("Lat", sql.Decimal(9, 6), ev?.lat ?? null)
+      .input("Photo", sql.NVarChar(sql.MAX), punchPhotos.shouldKeep(v) ? punchPhotos.seal(employee.EmployeeId, ev?.photo) : null).input("Lat", sql.Decimal(9, 6), ev?.lat ?? null)
       .input("Lng", sql.Decimal(9, 6), ev?.lng ?? null).input("Acc", sql.Int, ev?.acc ?? null).query(`
       UPDATE dbo.EmployeeAttendance SET OutTime = SYSUTCDATETIME(), UpdatedAt = SYSUTCDATETIME(),
         OutPhoto = @Photo, OutLatitude = @Lat, OutLongitude = @Lng, OutAccuracyM = @Acc

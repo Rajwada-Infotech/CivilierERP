@@ -821,6 +821,7 @@ async function startServer() {
       startTrackingSweepEngine();
       startDueDemandEngine();
       startCrmReminderEngine();
+      require("./services/punchPhotos").startPunchPhotoSweep();
     });
 
     setupGracefulShutdown(server, worker);
