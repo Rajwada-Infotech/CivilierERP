@@ -1099,31 +1099,45 @@ router.delete("/:id", authenticateToken, requirePageRight("material-issues", "de
     // Bug 6a — guard against NaN id (e.g. non-numeric route segment)
     if (isNaN(id)) return res.status(400).json({ error: "Invalid id" });
 
-    // Bug 6b — existence + status check: only Draft or Rejected issues may be deleted.
-    // Deleting an Approved/Pending issue would silently reverse stock movements
-    // without any audit trail.
+    // Draft, Rejected and Pending issues may be deleted. Approved issues stay:
+    // they are final. The issue's OUT rows in the stock ledger are removed in the
+    // same transaction, so the issued quantity goes back into the godown's stock.
     const existing = await pool
       .request()
       .input("id", sql.Int, id)
-      .query("SELECT Status FROM dbo.MaterialIssues WHERE IssueId = @id");
+      .query("SELECT Status, DocNo FROM dbo.MaterialIssues WHERE IssueId = @id");
 
     if (existing.recordset.length === 0)
       return res.status(404).json({ error: "Issue not found" });
 
-    const { Status } = existing.recordset[0];
-    if (!["Draft", "Rejected"].includes(Status))
+    const { Status, DocNo } = existing.recordset[0];
+    if (!["Draft", "Rejected", "Pending"].includes(Status))
       return res.status(409).json({
-        error: `Cannot delete an issue with status "${Status}". Only Draft or Rejected issues can be deleted.`,
+        error: `Cannot delete an issue with status "${Status}". Only Draft, Pending or Rejected issues can be deleted.`,
       });
 
-    await pool
-      .request()
-      .input("id", sql.Int, id)
-      .query("DELETE FROM dbo.StockLedger WHERE RefType='ISS' AND RefID=@id");
-    await pool
-      .request()
-      .input("id", sql.Int, id)
-      .query("DELETE FROM dbo.MaterialIssues WHERE IssueId = @id");
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      if (Status === "Pending") {
+        // Keep a trail: the approval chain is closed by this deletion.
+        await writeAuditLog(
+          "MaterialIssues", id, 0, req.user?.role, req.user?.email || req.user?.name,
+          "Deleted", `Deleted while pending${DocNo ? ` (${DocNo})` : ""}; issued stock returned`,
+          tx, req.user?.userId ?? req.user?.id ?? null,
+        );
+      }
+      await new sql.Request(tx)
+        .input("id", sql.Int, id)
+        .query("DELETE FROM dbo.StockLedger WHERE RefType='ISS' AND RefID=@id");
+      await new sql.Request(tx)
+        .input("id", sql.Int, id)
+        .query("DELETE FROM dbo.MaterialIssues WHERE IssueId = @id");
+      await tx.commit();
+    } catch (e) {
+      await tx.rollback().catch(() => {});
+      throw e;
+    }
     await bumpCacheVersion("material-issues");
     await bumpCacheVersion("stock-ledger");
     res.json({ message: "Issue deleted successfully" });
