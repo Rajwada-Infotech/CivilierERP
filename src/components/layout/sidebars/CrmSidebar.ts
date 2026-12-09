@@ -80,14 +80,7 @@ export const crmNavItems: NavItem[] = [
   },
 
   // ── Brokerage ────────────────────────────────────────────────────────────────
-  {
-    label: "Brokerage",
-    icon: Key,
-    children: [
-      { label: "Brokerage",      path: "/crm/brokerage",       pageKey: "crm-brokerage" },
-      { label: "Broker Payment", path: "/crm/broker-payments", pageKey: "crm-brokerage" },
-    ],
-  },
+  { label: "Brokerage", icon: Key, path: "/crm/brokerage", pageKey: "crm-brokerage" },
 
   // ── After-Sales ──────────────────────────────────────────────────────────────
   {
