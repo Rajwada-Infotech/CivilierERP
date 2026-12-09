@@ -12,6 +12,7 @@ import { HrError, HrSkeleton, HrStatStrip, HR_FIELD, HR_LBL, HR_RULE } from "@/c
 import { KEY_INK, KEY_LINE, KEY_RED } from "@/components/sheet/sheetParts";
 import { SheetMark, type MarkTone } from "@/components/sheet/Sheet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FaceRegistrationField } from "./FaceRegistrationField";
 import {
   disablePortalAccess, enablePortalAccess, getBreakRules, saveBreakRules, getEntitlements, getLeavePolicy, getPortalEmployees, resetPortalPassword,
   saveEntitlements, saveLeavePolicy, type PortalAccess, type PortalEmployee,
@@ -226,7 +227,7 @@ export default function EmployeePortalAccess() {
   const { data, isLoading, isError } = useQuery({ queryKey: ["portal-employees"], queryFn: getPortalEmployees });
   const [tab, setTab] = useState<"employees" | "policy" | "breaks">("employees");
   const [search, setSearch] = useState("");
-  const [dialog, setDialog] = useState<{ kind: "enable" | "reset" | "leave"; employee: PortalEmployee } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "enable" | "reset" | "leave" | "face"; employee: PortalEmployee } | null>(null);
   const disable = useMutation({
     mutationFn: (id: number) => disablePortalAccess(id),
     onSuccess: (r) => { toast.success(r.message); qc.invalidateQueries({ queryKey: ["portal-employees"] }); },
@@ -242,7 +243,7 @@ export default function EmployeePortalAccess() {
   return (
     <>
       <Breadcrumbs items={["Dashboard", "HR and Payroll", "HR", "Employee Portal"]} />
-      <HrPayrollShell title="Employee Portal" subtitle="Who can sign in, and their yearly leave days" icon={UserRound}>
+      <HrPayrollShell title="Employee Portal" subtitle="Who can sign in, face registration for attendance, and yearly leave days" icon={UserRound}>
         <HrStatStrip items={[
           { label: "Employees", value: (data ?? []).length },
           { label: "Portal active", value: count("active") },
@@ -282,6 +283,7 @@ export default function EmployeePortalAccess() {
                           <button className={`${KEY_RED} h-8 px-3`} disabled={disable.isPending} onClick={() => { if (window.confirm(`Disable Employee Portal access for ${e.EmployeeName}?`)) disable.mutate(e.EmployeeId); }}>Disable</button>
                         </>}
                         {rights.canEdit && <button className={`${KEY_LINE} h-8 px-3`} onClick={() => setDialog({ kind: "leave", employee: e })}>Leave days</button>}
+                        <button className={`${KEY_LINE} h-8 px-3`} onClick={() => setDialog({ kind: "face", employee: e })}>Face</button>
                       </div>
                     </td>
                   </tr>
@@ -292,6 +294,14 @@ export default function EmployeePortalAccess() {
         )}
       </HrPayrollShell>
 
+      {dialog?.kind === "face" && (
+        <Dialog open onOpenChange={(o) => { if (!o) setDialog(null); }}>
+          <DialogContent className="sheet-frame max-w-3xl max-h-[90vh] overflow-y-auto" style={{ margin: 0 }}>
+            <DialogHeader><DialogTitle>Face registration · {dialog.employee.EmployeeName}</DialogTitle></DialogHeader>
+            <FaceRegistrationField employeeId={dialog.employee.EmployeeId} name={dialog.employee.EmployeeName} />
+          </DialogContent>
+        </Dialog>
+      )}
       {dialog?.kind === "leave" && <EntitlementDialog employee={dialog.employee} onClose={() => setDialog(null)} />}
       {(dialog?.kind === "enable" || dialog?.kind === "reset") && <PasswordDialog employee={dialog.employee} mode={dialog.kind} onClose={() => setDialog(null)} />}
     </>

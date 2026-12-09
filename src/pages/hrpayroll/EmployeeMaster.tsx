@@ -33,8 +33,6 @@ import { getDesignations } from "@/api/designationMasterApi";
 import { Wallet3 } from "iconsax-react";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
-import { PortalLoginField } from "./PortalLoginField";
-import { FaceRegistrationField } from "./FaceRegistrationField";
 import { CompanyFilter, useCompanyRows } from "@/components/hrpayroll/CompanyFilter";
 
 // Employment types offered on the form (stored as plain text, up to 30 characters).
@@ -594,12 +592,6 @@ export default function EmployeeMaster() {
     { name: "nomineeName", label: "Nominee Name", type: "text" },
     { name: "nomineeRelationship", label: "Nominee Relationship", type: "text" },
     { name: "nomineeContact", label: "Nominee Contact", type: "text" },
-
-    { name: "sec-portal", label: "Portal Login", type: "section" },
-    { name: "portalLogin", label: "Employee Portal login", type: "custom", fullWidth: true, render: (p) => <PortalLoginField employeeId={p.formData._id ? Number(p.formData._id) : null} /> },
-
-    { name: "sec-face", label: "Face Registration", type: "section" },
-    { name: "faceRegistration", label: "Face registration for attendance", type: "custom", fullWidth: true, render: (p) => <FaceRegistrationField employeeId={p.formData._id ? Number(p.formData._id) : null} name={String(p.formData.employeeName ?? "")} /> },
 
     { name: "isActive", label: "Active", type: "toggle", defaultValue: true },
   ];

@@ -378,7 +378,9 @@ function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: boolean; 
 
 // ── Page ────────────────────────────────────────────────────────────────────
 
-export default function HrAttendanceManagement() {
+/** Punch details (in, out, breaks, photos, movement, HR corrections), summary and not-marked lists.
+ *  Shown as the "Punch details" tab of Attendance Records; `embedded` drops the page frame. */
+export default function HrAttendanceManagement({ embedded = false }: { embedded?: boolean } = {}) {
   const rights = usePageRights("hr-attendance-management");
   const today = todayIstDate();
 
@@ -441,25 +443,19 @@ export default function HrAttendanceManagement() {
     { header: "Net Working Hours", accessor: (r: Record<string, unknown>) => fmtDuration(r.netSeconds as number) },
   ];
 
-  return (
-    <>
-      <Breadcrumbs items={["Dashboard", "HR and Payroll", "Team Attendance"]} />
-      <HrPayrollShell
-        title="Team Attendance"
-        subtitle="Attendance, breaks and working hours of every employee"
-        icon={CalendarCheck}
-        action={
-          rights.canExport ? (
-            <ExportMenu
-              data={tab === "summary" ? (summary?.employees ?? []) as unknown as Record<string, unknown>[] : records as unknown as Record<string, unknown>[]}
-              columns={tab === "summary" ? summaryColumns : recordColumns}
-              title={tab === "summary" ? `Attendance Summary (${range.from} to ${range.to})` : `Attendance Records (${from} to ${to})`}
-              filename={tab === "summary" ? `attendance-summary-${range.from}_${range.to}` : `attendance-${from}_${to}`}
-              disabled={tab === "missing"}
-            />
-          ) : undefined
-        }
-      >
+  const exportMenu = rights.canExport ? (
+    <ExportMenu
+      data={tab === "summary" ? (summary?.employees ?? []) as unknown as Record<string, unknown>[] : records as unknown as Record<string, unknown>[]}
+      columns={tab === "summary" ? summaryColumns : recordColumns}
+      title={tab === "summary" ? `Attendance Summary (${range.from} to ${range.to})` : `Attendance Records (${from} to ${to})`}
+      filename={tab === "summary" ? `attendance-summary-${range.from}_${range.to}` : `attendance-${from}_${to}`}
+      disabled={tab === "missing"}
+    />
+  ) : undefined;
+
+  const body = (
+      <>
+        {embedded && exportMenu && <div className="flex justify-end mb-3">{exportMenu}</div>}
         {/* Filters */}
         <div className={`${hrCard} p-4 mb-5 grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3`}>
           <div><label className={labelCls}>From</label><DateInput value={from} max={to} onChange={(e) => setFrom(e.target.value)} className={`${inputCls} w-full`} /></div>
@@ -610,7 +606,17 @@ export default function HrAttendanceManagement() {
             </div>
           </div>
         )}
-      </HrPayrollShell>
+      </>
+  );
+
+  return (
+    <>
+      {embedded ? body : (
+        <>
+          <Breadcrumbs items={["Dashboard", "HR and Payroll", "Attendance Records"]} />
+          <HrPayrollShell title="Attendance Records" subtitle="Attendance, breaks and working hours of every employee" icon={CalendarCheck} action={exportMenu}>{body}</HrPayrollShell>
+        </>
+      )}
 
       {deleting && <DeleteRecordDialog rec={deleting} onClose={() => setDeleting(null)} />}
       {openId != null && <RecordDialog id={openId} canEdit={rights.canEdit} onClose={() => setOpenId(null)} />}

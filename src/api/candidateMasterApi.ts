@@ -74,8 +74,8 @@ export interface CandidateImportRow { rowNo: number; cells: Record<string, strin
 export interface CandidateImportResult {
   dryRun: boolean;
   imported: number;
-  summary: { total: number; valid: number; invalid: number };
-  results: { rowNo: number; name: string; errors: string[] }[];
+  summary: { total: number; valid: number; invalid: number; skipped?: number };
+  results: { rowNo: number; name: string; errors: string[]; skipped?: boolean }[];
 }
 
 /** dryRun = true only checks the rows; false saves them all (nothing is saved if any row is invalid). */
@@ -103,3 +103,36 @@ export const deleteCandidate = async (id: number) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
   return handle<{ message: string }>(res);
 };
+
+/** A Google Sheet (shared "Anyone with the link") as a CSV file, read through the server. */
+export const fetchCandidateGoogleSheet = async (url: string): Promise<File> => {
+  const res = await fetchWithAuth(`${BASE}/google-sheet`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  if (!res.ok) {
+    const b = await res.json().catch(() => ({}));
+    throw new Error(b?.error || "Couldn't open that Google Sheet");
+  }
+  return new File([await res.text()], "Google Sheet.csv", { type: "text/csv" });
+};
+
+export interface CandidateSheetSync {
+  ready: boolean;
+  sheetUrl?: string;
+  autoSync?: boolean;
+  lastSyncAt?: string | null;
+  lastAdded?: number | null;
+  lastSkipped?: number | null;
+  lastFailed?: number | null;
+  lastError?: string | null;
+  problems?: { rowNo: number; name: string; errors: string[] }[];
+  updatedByName?: string | null;
+  everyMinutes?: number;
+}
+export const getCandidateSheetSync = async () => handle<CandidateSheetSync>(await fetchWithAuth(`${BASE}/sheet-sync`));
+export const saveCandidateSheetSync = async (body: { sheetUrl: string; autoSync: boolean }) =>
+  handle<CandidateSheetSync>(await fetchWithAuth(`${BASE}/sheet-sync`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+export const runCandidateSheetSync = async () =>
+  handle<CandidateSheetSync>(await fetchWithAuth(`${BASE}/sheet-sync/run`, { method: "POST" }));

@@ -1,5 +1,5 @@
 const allowRoles = require("../middleware/role");
-const { pageRightByMethod } = require("../middleware/requirePageRight");
+const { pageRightByMethod, requirePageRight } = require("../middleware/requirePageRight");
 const express = require("express");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
@@ -7,6 +7,7 @@ const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
+const sheetSync = require("../services/candidateSheetSync");
 
 const isUniqueViolation = (err) => /UQ_CandidateMaster_Code/i.test(err.message || "");
 
@@ -166,6 +167,40 @@ function validateImportRow(cells) {
   };
 }
 
+// ---- Google Sheets ------------------------------------------------------------
+// POST /google-sheet { url } → the sheet as CSV, for the same import check as an Excel file. Only the sheet id (and tab
+// gid) are taken from the link; the request always goes to docs.google.com, never to an address the caller chose.
+// The sheet must be shared as "Anyone with the link can view".
+router.post("/google-sheet", requirePageRight("candidate-master", "create"), async (req, res) => {
+  try {
+    res.type("text/csv").send(await sheetSync.fetchSheetCsv(req.body?.url));
+  } catch (err) {
+    if (err instanceof sheetSync.SheetError) return res.status(400).json({ error: err.message });
+    console.error("[candidate-master] google-sheet:", err.message);
+    res.status(502).json({ error: "Google Sheets didn't answer. Try again in a minute." });
+  }
+});
+
+// ---- Linked Google Sheet (automatic sync) ------------------------------------------------
+router.get("/sheet-sync", requirePageRight("candidate-master", "view"), async (req, res) => {
+  try { res.json(await sheetSync.getConfig(getPool())); }
+  catch (err) { console.error("[candidate-master] sheet-sync GET:", err.message); res.status(500).json({ error: err.message }); }
+});
+router.put("/sheet-sync", requirePageRight("candidate-master", "create"), async (req, res) => {
+  try { res.json(await sheetSync.saveConfig(getPool(), { sheetUrl: req.body?.sheetUrl, autoSync: !!req.body?.autoSync }, req.user)); }
+  catch (err) {
+    if (err instanceof sheetSync.SheetError) return res.status(400).json({ error: err.message });
+    console.error("[candidate-master] sheet-sync PUT:", err.message); res.status(500).json({ error: err.message });
+  }
+});
+router.post("/sheet-sync/run", requirePageRight("candidate-master", "create"), async (req, res) => {
+  try { res.json(await sheetSync.syncNow(getPool(), { by: req.user?.name || req.user?.email || null })); }
+  catch (err) {
+    if (err instanceof sheetSync.SheetError) return res.status(400).json({ error: err.message });
+    console.error("[candidate-master] sheet-sync run:", err.message); res.status(500).json({ error: err.message });
+  }
+});
+
 router.post("/import", pageRightByMethod("candidate-master"), async (req, res) => {
   const rows = Array.isArray(req.body?.rows) ? req.body.rows : null;
   const dryRun = req.body?.dryRun !== false;
@@ -174,24 +209,29 @@ router.post("/import", pageRightByMethod("candidate-master"), async (req, res) =
   const createdBy = (req.user && (req.user.name || req.user.email)) || null;
   try {
     const pool = getPool();
-    const existing = await pool.request().query("SELECT LOWER(Email) AS Email FROM dbo.CandidateMaster WHERE Email IS NOT NULL");
-    const known = new Set(existing.recordset.map((r) => r.Email));
+    // Already a candidate (same e-mail; or same phone when the row has no e-mail) → skipped, so a sheet that keeps
+    // growing can be imported again. A row repeated in the same file is an error, as before.
+    const existing = (await pool.request().query("SELECT Email, Contact FROM dbo.CandidateMaster")).recordset;
+    const knownEmail = new Set(existing.filter((e) => e.Email).map((e) => e.Email.toLowerCase()));
+    const knownPhone = new Set(existing.map((e) => sheetSync.phoneKey(e.Contact)).filter(Boolean));
     const seenInFile = new Map();
 
-    const results = rows.map((r, i) => {
+    const all = rows.map((r, i) => {
       const rowNo = Number(r?.rowNo) || i + 2;
       const { errors, record } = validateImportRow(r?.cells || {});
       const key = record.email ? record.email.toLowerCase() : null;
-      if (key && known.has(key)) errors.push("A candidate with this email already exists");
-      else if (key && seenInFile.has(key)) errors.push(`Same email as row ${seenInFile.get(key)} in this file`);
+      const phone = sheetSync.phoneKey(record.contact);
+      const skipped = key ? knownEmail.has(key) : phone ? knownPhone.has(phone) : false;
+      if (!skipped && key && seenInFile.has(key)) errors.push(`Same email as row ${seenInFile.get(key)} in this file`);
       if (key && !seenInFile.has(key)) seenInFile.set(key, rowNo);
-      return { rowNo, name: record.name, errors, record };
+      return { rowNo, name: record.name, errors: skipped ? [] : errors, record, skipped };
     });
+    const results = all.filter((r) => !r.skipped);
     const invalid = results.filter((r) => r.errors.length);
-    const summary = { total: results.length, valid: results.length - invalid.length, invalid: invalid.length };
-    const slim = results.map(({ rowNo, name, errors }) => ({ rowNo, name, errors }));
+    const summary = { total: all.length, valid: results.length - invalid.length, invalid: invalid.length, skipped: all.length - results.length };
+    const slim = all.map(({ rowNo, name, errors, skipped }) => ({ rowNo, name, errors, skipped }));
 
-    if (dryRun || invalid.length) return res.json({ dryRun, imported: 0, summary, results: slim });
+    if (dryRun || invalid.length || !results.length) return res.json({ dryRun, imported: 0, summary, results: slim });
 
     const tx = new sql.Transaction(pool);
     await tx.begin();
@@ -345,3 +385,4 @@ router.delete("/:id", pageRightByMethod("candidate-master"), async (req, res) =>
 });
 
 module.exports = router;
+module.exports.validateImportRow = validateImportRow;
