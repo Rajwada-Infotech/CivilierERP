@@ -156,6 +156,13 @@ sequence as before. See the comments at the top of
 > genuinely new migrations. Only run it against a DB whose schema you have
 > confirmed already reflects the migrations being baselined.
 
+> ### New environment: build from the baseline snapshot
+>
+> A brand-new, **empty** database is not built by replaying migrations. Instead, run `npm run migrate:init` (see
+> `backend/baseline/README.md`): it loads the committed schema and reference-data snapshot, records the
+> migrations it contains, creates the first admin, and then applies newer migrations. It refuses to run on a
+> database that already has tables. Existing databases keep using `migrate.js up` only.
+
 ## GitHub Actions
 
 Two separate workflows, don't confuse them:

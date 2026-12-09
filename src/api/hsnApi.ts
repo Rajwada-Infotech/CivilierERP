@@ -23,7 +23,7 @@ export interface HsnRow {
 export const getSacCodes = async (): Promise<HsnRow[]> => {
   const res = await fetchWithAuth(BASE_URL);
   if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
-  const rows = (await res.json().catch(() => [])) as HsnRow[];
+  const rows = (await res.json().catch((): never[] => [])) as HsnRow[];
   return Array.isArray(rows)
     ? rows.filter((r) => r.HIsSAC && r.HStatus !== false)
     : [];

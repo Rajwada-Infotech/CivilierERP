@@ -35,7 +35,7 @@ export const getRoles = async (): Promise<RoleRecord[]> => {
   if (!res.ok) {
     throw new Error("Couldn't load the roles.");
   }
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 export const addRole = async (data: {
@@ -87,7 +87,7 @@ export const getRolePermissions = async (
 ): Promise<PagePermission[]> => {
   const res = await fetchWithAuth(`/api/roles/${roleId}/rights`);
   if (!res.ok) throw await failure(res, "Couldn't load the role permissions.");
-  const data = await res.json().catch(() => []);
+  const data = await res.json().catch((): never[] => []);
   return Array.isArray(data) ? data : [];
 };
 

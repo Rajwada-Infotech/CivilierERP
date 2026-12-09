@@ -79,7 +79,7 @@ export const toPayload = (
 export const getActivities = async (): Promise<DbActivity[]> => {
   const res = await fetchWithAuth(BASE);
   if (!res.ok) throw await failure(res, `Failed to fetch activities: ${res.statusText}`);
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 export const addActivity = async (

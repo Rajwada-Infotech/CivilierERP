@@ -1,0 +1,57 @@
+{
+  "_comment": "Tables whose rows go into the baseline snapshot: the setup the app needs before anyone can use it (pages, rights, roles, document types, lookups, system ledger heads). Business data, users and per-company counters stay out. A table can carry a WHERE filter. Regenerate the snapshot after changing this list.",
+  "tables": [
+    { "table": "dbo.Role" },
+    { "table": "dbo.PageDefinitions" },
+    { "table": "dbo.RoleRights" },
+    { "table": "dbo.WidgetCatalog" },
+    { "table": "dbo.TypeOfDoc" },
+    { "table": "dbo.ApprovalWorkflows" },
+    { "table": "dbo.SystemMaintenance" },
+    { "table": "dbo.FeatureAnnouncement" },
+
+    { "table": "dbo.AccountGroup" },
+    { "table": "dbo.AccountHeadMaster", "where": "IsSystemGenerated = 1 AND LHeadType = 'GL' AND CompanyName IS NULL" },
+    { "table": "dbo.HSN" },
+    { "table": "dbo.UOMMaster" },
+    { "table": "dbo.DepartmentMaster" },
+    { "table": "dbo.MaintenanceChargeHead" },
+    { "table": "dbo.ElectricityProvider" },
+    { "table": "dbo.PaymentReasonMaster" },
+    { "table": "dbo.ReturnReasonMaster" },
+    { "table": "dbo.ContractorCategoryType" },
+    { "table": "dbo.EngineeringActivityMaster" },
+
+    { "table": "dbo.ProjectTypeMaster" },
+    { "table": "dbo.PlotFacingMaster" },
+    { "table": "dbo.RoomCategoryMaster" },
+    { "table": "dbo.RoomLayoutType" },
+
+    { "table": "dbo.CrmGstRule" },
+    { "table": "dbo.CrmMilestoneMaster" },
+    { "table": "dbo.CrmConstructedAssetKind" },
+    { "table": "dbo.CrmReminderChannel" },
+    { "table": "dbo.CrmReminderRule" },
+
+    { "table": "dbo.SecurityShift" },
+    { "table": "dbo.AttendanceBreakType" },
+    { "table": "dbo.LeavePolicy" },
+    { "table": "dbo.LeaveSettings" },
+    { "table": "dbo.OfferLetterTemplate" },
+
+    { "table": "dbo.LegalLookupValue" },
+    { "table": "dbo.LegalDocumentType" },
+    { "table": "dbo.LegalLandType" },
+    { "table": "dbo.LegalDeedType" },
+    { "table": "dbo.LegalAreaUnit" },
+    { "table": "dbo.LegalRuleConfig" },
+    { "table": "dbo.LegalStatusReason" },
+    { "table": "dbo.LegalWorkflowStep" },
+    { "table": "dbo.LegalActivityTemplate" },
+    { "table": "dbo.LegalActivityReminderRule" },
+    { "table": "dbo.LegalChecklistTemplate" },
+    { "table": "dbo.LegalChecklistItem" },
+    { "table": "dbo.LegalRegistrationOfficeType" },
+    { "table": "dbo.LegalDistrict" }
+  ]
+}

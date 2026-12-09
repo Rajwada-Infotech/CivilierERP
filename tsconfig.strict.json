@@ -1,0 +1,8 @@
+{
+  // The stricter settings the codebase is moving to, one folder at a time. scripts/check-strict.mjs runs this and
+  // fails only on errors inside the folders it lists; the rest of src is reported by count, not enforced.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noImplicitAny": true
+  }
+}

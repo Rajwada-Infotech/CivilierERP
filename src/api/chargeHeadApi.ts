@@ -19,12 +19,12 @@ export interface ChargeHeadRow {
 }
 
 async function readError(res: Response, fallback: string): Promise<Error> {
-  const body = await res.json().catch(() => null);
+  const body = await res.json().catch((): null => null);
   return new Error(body?.error || body?.message || fallback);
 }
 
 export const getChargeHeads = (): Promise<ChargeHeadRow[]> =>
-  fetchWithAuth(BASE).then((r) => r.json().catch(() => []));
+  fetchWithAuth(BASE).then((r) => r.json().catch((): never[] => []));
 
 export const addChargeHead = async (data: object) => {
   const res = await fetchWithAuth(BASE, {

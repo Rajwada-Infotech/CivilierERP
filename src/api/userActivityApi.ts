@@ -109,7 +109,7 @@ export const getUserActivityLogsLegacy = async (
   const response = await fetchWithAuth(url, { skipActivityLog: true });
   if (!response.ok) throw await failure(response, "Couldn't load the activity logs.");
 
-  return response.json().catch(() => []);
+  return response.json().catch((): never[] => []);
 };
 
 // ==================== SESSION ====================
@@ -123,7 +123,7 @@ export const getSessionActivity = async (
   );
 
   if (!response.ok) throw await failure(response, "Couldn't load the session activity.");
-  return response.json().catch(() => []);
+  return response.json().catch((): never[] => []);
 };
 
 // ==================== LOGGING ====================

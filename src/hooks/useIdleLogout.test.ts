@@ -17,8 +17,8 @@ describe("useIdleLogout", () => {
     const store = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => void store.set(k, String(v)),
-      removeItem: (k: string) => void store.delete(k),
+      setItem: (k: string, v: string): void => void store.set(k, String(v)),
+      removeItem: (k: string): void => void store.delete(k),
       clear: () => store.clear(),
     });
   });

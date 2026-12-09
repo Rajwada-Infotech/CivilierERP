@@ -12,6 +12,7 @@
     "build:dev": "vite build --mode development",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
+    "typecheck:strict": "node scripts/check-strict.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
