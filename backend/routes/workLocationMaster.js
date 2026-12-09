@@ -52,6 +52,7 @@ router.get("/", cache("work-location-master", 300), async (req, res) => {
 });
 
 router.post("/", pageRightByMethod("work-location-master"), async (req, res) => {
+  require("../services/attendanceMovement").forgetLocations(); // office moved / resized: re-read for every employee
   const p = parse(req.body || {});
   if (p.error) return res.status(400).json({ error: p.error });
   try {
@@ -68,6 +69,7 @@ router.post("/", pageRightByMethod("work-location-master"), async (req, res) => 
 });
 
 router.put("/:id", pageRightByMethod("work-location-master"), async (req, res) => {
+  require("../services/attendanceMovement").forgetLocations(); // office moved / resized: re-read for every employee
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   const p = parse(req.body || {});
@@ -88,6 +90,7 @@ router.put("/:id", pageRightByMethod("work-location-master"), async (req, res) =
 });
 
 router.delete("/:id", pageRightByMethod("work-location-master"), async (req, res) => {
+  require("../services/attendanceMovement").forgetLocations(); // office moved / resized: re-read for every employee
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   try {

@@ -339,7 +339,7 @@ export default function LegalVerificationWorkspacePage() {
                 return (
                   <div key={a.ActivityId} className="border-b border-border last:border-0">
                     <button onClick={() => setOpen(isOpen ? null : a.ActivityId)} aria-expanded={isOpen}
-                      className={`grid w-full grid-cols-[2.5rem_1fr] gap-x-2 gap-y-1 px-3 py-2 text-left hover:bg-primary/5 md:grid-cols-[2.5rem_2.2fr_1fr_1fr_1fr_1.1fr_1fr] md:items-center ${dueRow(a.DueDate, a.Status === "Closed" || a.Status === "Submitted for Review")}`}>
+                      className={`grid w-full grid-cols-[2.5rem_1fr] gap-x-2 gap-y-1 px-3 py-2 text-left hover:bg-primary/5 hover:text-foreground md:grid-cols-[2.5rem_2.2fr_1fr_1fr_1fr_1.1fr_1fr] md:items-center ${dueRow(a.DueDate, a.Status === "Closed" || a.Status === "Submitted for Review")}`}>
                       <span className="font-mono text-xs text-muted-foreground">{a.ActivityRef}</span>
                       <span className="text-sm font-semibold">{a.ActivityName}{!a.IsMandatory && <span className="ml-1 text-[0.625rem] font-normal uppercase text-muted-foreground">optional</span>}
                         {a.blocked && <span className="ml-1 text-[0.625rem] font-normal uppercase text-amber-700">waiting</span>}

@@ -15,7 +15,7 @@ export interface MenuMaster {
 export const getMenuMasters = async (): Promise<MenuMaster[]> => {
   const res = await fetchWithAuth(BASE_URL);
   if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 export const addMenuMaster = async (data: {

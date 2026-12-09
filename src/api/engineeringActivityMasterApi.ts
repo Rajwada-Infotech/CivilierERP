@@ -80,7 +80,7 @@ const fail = async (res: Response, fallback: string): Promise<never> => {
 export const getActivities = async (): Promise<DbActivity[]> => {
   const res = await fetchWithAuth(BASE);
   if (!res.ok) await fail(res, "Couldn't load the activities.");
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 export const addActivity = async (

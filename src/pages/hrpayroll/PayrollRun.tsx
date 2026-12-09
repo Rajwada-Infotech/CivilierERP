@@ -12,6 +12,7 @@ import { KEY_INK, KEY_LINE, KEY_RED_SOLID, TONE } from "@/components/sheet/sheet
 import { SheetMark, type MarkTone } from "@/components/sheet/Sheet";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { getEmployeeCompanyOptions } from "@/api/employeeMasterApi";
+import { EmployeeDeductionsPanel } from "@/components/hrpayroll/EmployeeDeductionsPanel";
 import {
   getPayrollRuns,
   getPayrollRun,
@@ -56,6 +57,7 @@ const PayrollRun: React.FC = () => {
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
+  const [dedEmployee, setDedEmployee] = useState<number | null>(null);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["payroll-run"] });
 
@@ -336,6 +338,7 @@ const PayrollRun: React.FC = () => {
                       <th className={`${TH} text-left px-4`}>Structure</th>
                       <th className={`${TH} text-right px-4`}>Gross</th>
                       <th className={`${TH} text-right px-4`}>Deduction</th>
+                      <th className={`${TH} text-right px-4`}>Attendance &amp; leave</th>
                       <th className={`${TH} text-right px-4`}>Net</th>
                       <th className={`${TH} text-right px-4`}>CTC</th>
                       <th className={`${TH} text-right px-5`}>Payslip</th>
@@ -343,7 +346,7 @@ const PayrollRun: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-foreground/15">
                     {detail.Employees.length === 0 ? (
-                      <tr><td colSpan={7} className="px-4 py-10 text-center text-sm text-muted-foreground">Not processed yet — use <b>Process</b> on this run above.</td></tr>
+                      <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-muted-foreground">Not processed yet — use <b>Process</b> on this run above.</td></tr>
                     ) : (
                       detail.Employees.map((e) => (
                         <tr key={e.PayrollRunEmployeeId} className="hover:bg-primary/5 transition-colors">
@@ -359,6 +362,14 @@ const PayrollRun: React.FC = () => {
                           <td className="px-4 py-2.5 text-muted-foreground">{e.SalaryStructureName || "—"}</td>
                           <td className={`px-4 py-2.5 text-right ${HR_NUM}`}>₹{e.GrossSalary.toLocaleString("en-IN")}</td>
                           <td className={`px-4 py-2.5 text-right text-destructive ${HR_NUM}`}>₹{e.TotalEmployeeDeduction.toLocaleString("en-IN")}</td>
+                          <td className="px-4 py-2.5 text-right">
+                            <button type="button" onClick={() => setDedEmployee(e.EmployeeId)}
+                              className={`${KEY_LINE} h-8 px-3 ${e.DeductionReasons ? "" : "opacity-70"}`}
+                              title="Attendance & leave deduction details — choose what to deduct">
+                              {e.AttendanceDeduction ? <span className={`text-destructive ${HR_NUM}`}>−₹{Number(e.AttendanceDeduction).toLocaleString("en-IN")}</span> : "Review"}
+                              {!!e.DeductionReasons && <span className="ml-1.5 text-[10px] text-muted-foreground">{e.DeductionsSelected ?? 0}/{e.DeductionReasons}</span>}
+                            </button>
+                          </td>
                           <td className={`px-4 py-2.5 text-right font-semibold ${HR_NUM}`}>₹{e.NetSalary.toLocaleString("en-IN")}</td>
                           <td className={`px-4 py-2.5 text-right ${HR_NUM}`}>₹{e.TotalCTC.toLocaleString("en-IN")}</td>
                           <td className="px-5 py-2.5 text-right">
@@ -380,6 +391,10 @@ const PayrollRun: React.FC = () => {
         </div>
         )}
       </HrPayrollShell>
+      {detail && (
+        <EmployeeDeductionsPanel runId={detail.PayrollRunId} employeeId={dedEmployee} open={dedEmployee != null}
+          onOpenChange={(v) => { if (!v) setDedEmployee(null); }} canEdit={rights.canEdit} />
+      )}
     </>
   );
 };

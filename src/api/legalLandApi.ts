@@ -146,7 +146,7 @@ export interface LandOverview {
     VerificationStatus?: string; L1Status?: string; L1ReviewedAt?: string | null; L1Remarks?: string | null; L1ReviewerName?: string | null;
     L2Status?: string; L2ApprovedAt?: string | null; L2Remarks?: string | null; L2ApproverName?: string | null;
     CreatedAt: string; LastUpdated: string; CreatedByName: string | null;
-    EnquiryNo?: string | null; EnquiryById?: number | null; EnquiryByName?: string | null; EnquiryByWhatsApp?: string | null;
+    EnquiryNo?: string | null; EnquiryId?: number | null; EnquiryById?: number | null; EnquiryByName?: string | null; EnquiryByWhatsApp?: string | null;
   };
   owners: { OwnerName: string | null; SharePct: number; ValidFrom: string; VerificationStatus: string }[];
   counts: Record<"ownershipRecords" | "transfers" | "documents" | "documentsUnverified" | "activeCases" | "legalRecords" | "legalHistory" | "activeMortgages" | "mortgages"

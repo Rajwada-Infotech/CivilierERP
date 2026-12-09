@@ -26,7 +26,7 @@ export function useLeadActivityHistory(leadId: number | null | undefined) {
     queryFn: async () => {
       const res = await fetchWithAuth(`${ACTIVITIES_API}/lead/${leadId}`);
       if (!res.ok) return [];
-      return res.json().catch(() => []);
+      return res.json().catch((): never[] => []);
     },
     enabled: !!leadId,
   });

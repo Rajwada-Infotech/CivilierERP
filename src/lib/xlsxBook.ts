@@ -38,6 +38,7 @@ const esc = (v: string) =>
 
 // XML 1.0 can't carry control characters; strip them so a stray one in a master
 // name can't corrupt the workbook.
+// eslint-disable-next-line no-control-regex -- control characters XLSX can't hold, on purpose
 const clean = (v: string) => v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
 
 const colName = (i: number): string => {

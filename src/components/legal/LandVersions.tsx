@@ -518,6 +518,7 @@ export function Versions({ versions, landId, code, stages }: { versions: FlowVer
   const [tab, setTab] = useState<"changes" | "details" | "docs" | "open" | "steps">("changes");
   const openOf = (x: FlowVersion) => incomplete(x, x.no === versions.length, stages);
   const [busy, setBusy] = useState("");
+  const [view, setView] = useState<"versions" | "history">("versions");
   if (!versions.length) return <p className="text-sm text-muted-foreground">No versions yet.</p>;
   const v = sel ? versions.find((x) => x.no === sel) ?? null : null;
   const prev = v ? versions.find((x) => x.no === v.no - 1) : undefined;
@@ -534,7 +535,6 @@ export function Versions({ versions, landId, code, stages }: { versions: FlowVer
     </button>
   );
   const open = (no: number, t: typeof tab = "changes") => { setSel(sel === no && t === tab ? null : no); setTab(t); };
-  const [view, setView] = useState<"versions" | "history">("versions");
 
   return (
     <div className="space-y-4">

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getPortalAttendance } from "@/api/employeePortalApi";
 import PunchCard from "./PunchCard";
+import MissedPunchOuts from "./MissedPunchOuts";
 import { Card, Loading, MONTHS, Mark, Note, PageHeader, Stat, fmtDate, fmtTime, fmtWeekday, keyLine } from "./employeeUi";
 
 const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
@@ -28,10 +29,11 @@ export default function EmployeeAttendance() {
         } />
 
       <PunchCard />
+      <MissedPunchOuts />
 
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 mb-6">
         <Stat label="Present" value={s?.Present ?? "—"} />
-        <Stat label="Absent" value={s?.Absent ?? "—"} />
+        <Stat label="Absent" value={s?.Absent ?? "—"} note={s?.Incomplete ? `${s.Incomplete} incomplete (no punch out)` : undefined} />
         <Stat label="Half day" value={s?.HalfDay ?? "—"} />
         <Stat label="On leave" value={s?.OnLeave ?? "—"} />
         <Stat label="Holidays" value={s?.Holiday ?? "—"} />
@@ -49,7 +51,7 @@ export default function EmployeeAttendance() {
             </tr></thead>
             <tbody className="divide-y divide-foreground/15">
               {data.Days.map((d) => (
-                <tr key={d.Date}>
+                <tr key={d.Date} className={d.Status === "Incomplete" ? "bg-orange-500/10" : ""}>
                   <td className="px-4 py-2 whitespace-nowrap">{fmtDate(d.Date)} <span className="text-muted-foreground">{fmtWeekday(d.Date)}</span></td>
                   <td className="px-4 py-2">{d.Status ? <Mark text={d.Status} /> : "—"}</td>
                   <td className="px-4 py-2 tabular-nums">{d.CheckIn ? fmtTime(d.CheckIn) : d.CheckInText || "—"}</td>

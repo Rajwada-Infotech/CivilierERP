@@ -99,7 +99,7 @@ export const getPaidSaleInvoicesForPO = async (): Promise<SaleInvoice[]> => {
   const res = await fetchWithAuth(`${BASE}/paid-for-po`);
   if (!res.ok)
     throw new Error(`Failed to fetch payable sale invoices: ${res.status}`);
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 export interface CreateSaleInvoicePayload {

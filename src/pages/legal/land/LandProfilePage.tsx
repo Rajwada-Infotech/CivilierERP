@@ -23,6 +23,7 @@ import { GovtSiteLinks } from "@/components/legal/GovtSiteLinks";
 import { NextVersionCard } from "@/components/legal/LandVersions";
 import { LandRecordView } from "@/components/legal/LandReviewFlow";
 import { LandIntelligence } from "@/components/legal/LandIntelligence";
+import { LandRecordsSummaryView } from "@/components/legal/LandRecordsSummary";
 import { getLandAmendments } from "@/api/legalAmendmentApi";
 import { DueDiligencePanel } from "@/components/legal/DueDiligencePanel";
 import { PortalFetchButtons } from "@/components/legal/PortalFetch";
@@ -180,7 +181,7 @@ export default function LandProfilePage() {
   const docCount = (kind: DocLink["kind"], id: number) =>
     (landDocs?.documents ?? []).filter((d) => (kind === "legal" ? d.RelatedLegalRecordId : d.RelatedMortgageId) === id).length;
   const docsButton = (link: DocLink) => (
-    <button onClick={(e) => { e.stopPropagation(); setDocsFor(link); }} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted">
+    <button onClick={(e) => { e.stopPropagation(); setDocsFor(link); }} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground">
       Documents ({docCount(link.kind, link.id)})
     </button>
   );
@@ -193,7 +194,7 @@ export default function LandProfilePage() {
   const { data: khatianRows } = useQuery({ queryKey: ["legal-master", "mutation-record", landId], queryFn: () => childRows("mutation-record"), enabled: landId > 0 });
   const { data: hearingRows } = useQuery({ queryKey: ["legal-master", "case-hearing", landId], queryFn: () => childRows("case-hearing"), enabled: landId > 0 });
   const childButton = (c: Child, rows: LegalRow[] | undefined) => (
-    <button onClick={(e) => { e.stopPropagation(); setChild(c); }} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted">
+    <button onClick={(e) => { e.stopPropagation(); setChild(c); }} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground">
       {c.label} ({(rows ?? []).filter((r) => Number(r[c.field]) === c.id).length})
     </button>
   );
@@ -214,7 +215,7 @@ export default function LandProfilePage() {
   const { currentUser } = useAuth();
   const isAdminTier = ["super_admin", "admin", "dba"].includes(currentUser?.role ?? "");
   const c = data?.counts;
-  const btn = "inline-flex items-center gap-1.5 border border-foreground px-3 py-1.5 text-xs font-heading font-semibold uppercase tracking-[0.08em] hover:bg-primary/10";
+  const btn = "inline-flex items-center gap-1.5 border border-foreground px-3 py-1.5 text-xs font-heading font-semibold uppercase tracking-[0.08em] hover:bg-primary/10 hover:text-foreground";
   const renderTab = (tab: TabKey) => {
     if (!land || !c) return null;
     return (
@@ -281,7 +282,7 @@ export default function LandProfilePage() {
                     ["Ownership records", c.ownershipRecords, "ownership"],
                     ["Tax receipts", c.taxRecords, "tax"],
                   ] as const).map(([k, v, t]) => (
-                    <button key={k} onClick={() => setTab(t)} className={`${box} text-left hover:bg-primary/5 transition-colors`}>
+                    <button key={k} onClick={() => setTab(t)} className={`${box} text-left hover:bg-primary/5 hover:text-foreground transition-colors`}>
                       <p className="text-2xl font-heading font-bold tabular-nums text-foreground">{v}</p>
                       <p className="mt-1 text-[0.6875rem] leading-tight text-muted-foreground">{k}</p>
                     </button>
@@ -641,6 +642,16 @@ export default function LandProfilePage() {
             {mode === "view" ? <LandRecordView landId={landId} editor={!registered || amendOpen ? (k) => renderTab((SECTION_TAB[k] ?? k) as TabKey) : undefined}
               extraTabs={[
                 { key: "intel", label: "Land intelligence", render: () => <LandIntelligence landId={landId} editable={!registered || amendOpen} /> },
+                // The enquiry's Land Records Search (sources, records found, mapping, discrepancies, review) — read-only here.
+                { key: "search", label: "Land records search", render: () => land?.EnquiryId ? (
+                  <div className="border border-border bg-card">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 text-xs">
+                      <span>From enquiry <b>{land.EnquiryNo}</b>{registered || land.WorkflowStatus !== "Draft (Verification Pending)" ? " · frozen at conversion" : ""}</span>
+                      <button className="underline" onClick={() => navigate(`/legal/land/deed-search?q=${encodeURIComponent(String(land.EnquiryNo))}`)}>Open in Land Records Search</button>
+                    </div>
+                    <LandRecordsSummaryView enquiryId={Number(land.EnquiryId)} />
+                  </div>
+                ) : <p className="border border-dashed border-border p-4 text-sm text-muted-foreground">This land was entered directly (no enquiry), so it has no Land Records Search.</p> },
                 { key: "versions", label: "Versions", render: () => <div className="border border-border bg-card p-4">{renderTab("versions")}</div> },
                 { key: "activity", label: "Activity history", render: () => <div className="border border-border bg-card p-4">{renderTab("activity")}</div> },
               ]} /> : (
@@ -688,7 +699,7 @@ function AcquisitionRecord({ landId, onOpen }: { landId: number; onOpen: () => v
           <p className="text-sm font-bold">Acquired by the company — deed {l.RegDeedNo ?? "—"}{l.RegFinalDate ? ` registered ${l.RegFinalDate}` : ""}</p>
           <p className="text-xs text-muted-foreground">Read-only record from Deed Registration. The transfer to the company is also in Ownership History.</p>
         </div>
-        <button className="border border-foreground px-3 py-1.5 text-xs font-semibold hover:bg-muted" onClick={onOpen}>Open in Deed Registration</button>
+        <button className="border border-foreground px-3 py-1.5 text-xs font-semibold hover:bg-muted hover:text-foreground" onClick={onOpen}>Open in Deed Registration</button>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className={box}>

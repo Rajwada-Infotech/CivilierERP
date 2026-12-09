@@ -14,6 +14,16 @@ export interface LeaveRow {
   FromDate: string;
   ToDate: string;
   TotalDays: number;
+  IsHalfDay?: boolean;
+  // How the leave rules charge this application (approved / pending days only).
+  ChargedDays?: number;
+  PaidDays?: number;
+  UnpaidDays?: number;
+  SandwichDays?: number;
+  SandwichDates?: string[];
+  OverLimitDays?: number;
+  OverLimitDates?: string[];
+  MonthlyLimit?: number;
   Reason: string | null;
   Status: LeaveStatus;
   HrRemarks?: string | null;
@@ -27,6 +37,7 @@ export interface LeavePayload {
   LeaveType: LeaveType;
   FromDate: string;
   ToDate: string;
+  IsHalfDay?: boolean;
   Reason?: string | null;
   Status?: LeaveStatus;
   HrRemarks?: string | null;
@@ -66,3 +77,8 @@ export const deleteLeaveRecord = async (id: number) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
   return handle<{ message: string }>(res);
 };
+
+export interface LeaveSettings { monthlyLimitDays: number; serviceMonthsBefore: number }
+export const getLeaveSettings = async (): Promise<LeaveSettings> => handle<LeaveSettings>(await fetchWithAuth(`${BASE}/settings`));
+export const saveLeaveSettings = async (body: LeaveSettings): Promise<LeaveSettings> =>
+  handle<LeaveSettings>(await fetchWithAuth(`${BASE}/settings`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));

@@ -2,13 +2,14 @@ import { fetchWithAuth } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/attendance-record";
 
-export type AttendanceStatus = "Present" | "Absent" | "Half Day" | "On Leave" | "Holiday" | "Week Off";
+export type AttendanceStatus = "Present" | "Absent" | "Half Day" | "On Leave" | "Holiday" | "Week Off" | "Incomplete";
 
 export interface AttendanceRow {
   AttendanceId: number;
   EmployeeId: number;
   EmployeeCode: string;
   EmployeeName: string;
+  CompanyName?: string | null;
   AttendanceDate: string;
   Status: AttendanceStatus;
   CheckIn: string | null;
@@ -24,6 +25,8 @@ export interface PunchEvidence {
   inTime: string | null; outTime: string | null;
   inLocation: PunchLocation | null; outLocation: PunchLocation | null;
   inPhoto: string | null; outPhoto: string | null;
+  inFaceScore?: number | null; outFaceScore?: number | null; needsReview?: boolean; reviewReason?: string | null;
+  checks?: { Purpose: string; Result: string; Stage: string | null; Score: number | null; Reason: string | null; DistanceM: number | null; LocationName: string | null; CreatedAt: string }[];
   breaks: { type: string; note: string | null; start: string; end: string | null; seconds: number | null; deduct: boolean; allowedSeconds: number | null; overSeconds: number }[];
   breakSeconds: number; officialSeconds: number; extraSeconds: number; totalSeconds: number | null; netSeconds: number | null;
 }
@@ -77,4 +80,23 @@ export const updateAttendanceRecord = async (id: number, payload: AttendancePayl
 export const deleteAttendanceRecord = async (id: number) => {
   const res = await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" });
   return handle<{ message: string }>(res);
+};
+
+// ── Punch-out requests (missed Out) ──
+export interface HrPunchOutRequest {
+  requestId: number; attendanceId: number; employeeId: number; employeeName: string | null; employeeCode: string | null; companyName: string | null;
+  date: string; inTime: string | null; requestedOutTime: string; requestedOut: string; reason: string; status: "Pending" | "Approved" | "Rejected";
+  requestedAt: string; decidedAt: string | null; decidedByName: string | null; decisionNote: string | null;
+}
+export const getPunchOutRequests = async (status = "Pending"): Promise<{ enabled: boolean; requests: HrPunchOutRequest[] }> => {
+  const res = await fetchWithAuth(`${BASE}/punch-out-requests?status=${encodeURIComponent(status)}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string })?.error || "Couldn't load punch-out requests.");
+  return data as { enabled: boolean; requests: HrPunchOutRequest[] };
+};
+export const decidePunchOutRequest = async (id: number, approve: boolean, note: string) => {
+  const res = await fetchWithAuth(`${BASE}/punch-out-requests/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approve, note }) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string })?.error || "Couldn't save the decision.");
+  return data;
 };

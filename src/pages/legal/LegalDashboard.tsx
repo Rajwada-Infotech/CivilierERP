@@ -227,7 +227,7 @@ export default function LegalDashboard() {
               {land.recent.length > 0 && (
                 <div className="mt-4 divide-y divide-border/60">
                   {land.recent.map((l) => (
-                    <button key={l.LandId} onClick={() => navigate(`/legal/land/properties/${l.LandId}`)} className="flex w-full items-center gap-3 py-2 text-left text-sm hover:bg-muted/40 rounded-md px-1.5">
+                    <button key={l.LandId} onClick={() => navigate(`/legal/land/properties/${l.LandId}`)} className="flex w-full items-center gap-3 py-2 text-left text-sm hover:bg-muted/40 hover:text-foreground rounded-md px-1.5">
                       <span className="font-mono text-xs text-muted-foreground w-28 shrink-0">{l.LandCode}</span>
                       <span className="min-w-0 flex-1 truncate text-foreground">{l.LandName}{l.MouzaName ? <span className="text-muted-foreground"> · {l.MouzaName} (J.L. {l.JLNo ?? "-"})</span> : null}</span>
                       <span className="hidden sm:inline-flex shrink-0 rounded-full border px-2 py-0.5 text-[0.6875rem] border-border text-muted-foreground">
@@ -262,7 +262,7 @@ export default function LegalDashboard() {
                 </div>
                 <button
                   onClick={() => navigate("/legal/land/properties")}
-                  className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold hover:bg-muted"
+                  className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold hover:bg-muted hover:text-foreground"
                 >
                   + Add Land
                 </button>
@@ -292,7 +292,7 @@ export default function LegalDashboard() {
                   </thead>
                   <tbody className="divide-y divide-border/60">
                     {filteredLands.map((item) => (
-                      <tr key={item.LandId} className="hover:bg-muted/20 transition-colors">
+                      <tr key={item.LandId} className="hover:bg-muted/20 hover:text-foreground transition-colors">
                         <td className="px-3 py-2.5 font-mono font-semibold text-primary">
                           <button
                             onClick={() => navigate(`/legal/land/properties/${item.LandId}`)}
@@ -369,7 +369,7 @@ export default function LegalDashboard() {
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               onClick={() => navigate(`/legal/land/properties/${item.LandId}`)}
-                              className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-[0.6875rem] font-medium text-foreground hover:bg-muted"
+                              className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-[0.6875rem] font-medium text-foreground hover:bg-muted hover:text-foreground"
                               title="View full land profile"
                             >
                               <Eye size={12} /> View
@@ -410,7 +410,7 @@ export default function LegalDashboard() {
                       {items.map((it) => (
                         <li key={it.k}>
                           <button disabled={!it.land} onClick={() => it.land && navigate(`/legal/land/properties/${it.land}`)}
-                            className="flex w-full items-center justify-between gap-3 rounded-md px-1.5 py-1 text-left text-sm hover:bg-muted/40 disabled:hover:bg-transparent">
+                            className="flex w-full items-center justify-between gap-3 rounded-md px-1.5 py-1 text-left text-sm hover:bg-muted/40 hover:text-foreground disabled:hover:bg-transparent">
                             <span className="min-w-0 break-words text-foreground sm:truncate">{it.main}</span>
                             <span className="shrink-0 text-xs text-muted-foreground">{it.side}</span>
                           </button>
@@ -526,7 +526,7 @@ export default function LegalDashboard() {
                 <ul className="space-y-1">
                   {readiness.map((r) => (
                     <li key={r.key}>
-                      <button onClick={() => navigate(legalMasterPath(r.key))} className="flex w-full items-start gap-2.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-muted/50">
+                      <button onClick={() => navigate(legalMasterPath(r.key))} className="flex w-full items-start gap-2.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-muted/50 hover:text-foreground">
                         {r.done
                           ? <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-emerald-600" />
                           : <CircleAlert size={16} className="mt-0.5 shrink-0 text-amber-600" />}

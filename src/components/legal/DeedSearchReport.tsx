@@ -43,7 +43,7 @@ export function DeedSearchReport() {
       {/* Project switch */}
       <div className="mb-3 flex flex-wrap gap-1.5">
         {([["all", "All projects"], ...data.projects.map((p) => [keyOf(p.ProjectId), p.ProjectId == null ? "Without a project" : p.ProjectName])] as [number | "all" | "none", string][]).map(([k, label]) => (
-          <button key={String(k)} onClick={() => setPid(k)} className={`border px-3 py-1 text-xs font-semibold ${pid === k ? "border-foreground bg-foreground text-card" : "border-border hover:bg-muted"}`}>{label}</button>
+          <button key={String(k)} onClick={() => setPid(k)} className={`border px-3 py-1 text-xs font-semibold ${pid === k ? "border-foreground bg-foreground text-card" : "border-border hover:bg-muted hover:text-foreground"}`}>{label}</button>
         ))}
       </div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
@@ -69,7 +69,7 @@ export function DeedSearchReport() {
             </thead>
             <tbody>
               {data.projects.map((p) => (
-                <tr key={String(p.ProjectId)} onClick={() => open(keyOf(p.ProjectId))} className={`cursor-pointer border-t border-border hover:bg-muted/40 ${pid === keyOf(p.ProjectId) ? "bg-primary/10" : ""}`}>
+                <tr key={String(p.ProjectId)} onClick={() => open(keyOf(p.ProjectId))} className={`cursor-pointer border-t border-border hover:bg-muted/40 hover:text-foreground ${pid === keyOf(p.ProjectId) ? "bg-primary/10" : ""}`}>
                   <td className="py-1.5 font-semibold">{p.ProjectName}</td>
                   <td className="py-1.5 text-right tabular-nums">{p.Enquiries}</td><td className="py-1.5 text-right tabular-nums">{p.Searches}</td>
                   <td className="py-1.5 text-right tabular-nums text-emerald-700">{p.Completed}</td><td className="py-1.5 text-right tabular-nums text-amber-700">{p.NotCompleted}</td>

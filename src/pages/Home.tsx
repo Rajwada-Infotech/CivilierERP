@@ -442,7 +442,8 @@ function ProjectNetworkMap({
       // need in layout units depends on the fit itself. Solved in two passes:
       // discs first, then re-grown to cover the captions at that fit. Without
       // this the outermost labels clip off the edge on a narrow canvas.
-      let { minX, maxX, minY, maxY } = seed;
+      let { minX, maxX, maxY } = seed;
+      const { minY } = seed;
       const spec = netLabelSpec(box.w);
       for (const n of nodes) {
         const isCo = n.kind === "company";
@@ -917,15 +918,20 @@ function WeekPlot({ rows }: { rows: Array<{ day: string; count: number; amount: 
   );
 }
 
+// Customers go to their portal before any of the home page's hooks run (an early return inside HomeContent would
+// change its hook count between renders).
 export default function HomePage() {
+  const { currentUser } = useAuth();
+  if (currentUser?.role === "customer") return <Navigate to="/customer-portal" replace />;
+  return <HomeContent />;
+}
+
+function HomeContent() {
   const { currentUser, canAccessPage } = useAuth();
   const navigate = useNavigate();
 
   const role: UserRoleStr = currentUser?.role ?? "";
   const firstName = currentUser?.name?.split(" ")[0] ?? "there";
-
-  // Customer portal redirect
-  if (role === "customer") return <Navigate to="/customer-portal" replace />;
 
   const privileged = isPrivileged(role);
   const isDba = role === "dba";

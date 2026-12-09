@@ -63,3 +63,5 @@ export const decideAssessment = async (parcelId: number, decision: "Approved" | 
 export const submitPreRegConversion = async (id: number) => handle<{ message: string }>(await fetchWithAuth(`${BASE}/prereg-conversion/${id}/submit`, post({})));
 export const verifyPreRegConversion = async (id: number, decision: "Verified" | "Returned", remarks?: string) =>
   handle<{ message: string }>(await fetchWithAuth(`${BASE}/prereg-conversion/${id}/verify`, post({ decision, remarks })));
+
+export const getLandPreReg = async (landId: number) => handle<{ ok: boolean; parcels: PreRegParcel[]; blockers: string[] }>(await fetchWithAuth(`${BASE}/land/${landId}/prereg`));

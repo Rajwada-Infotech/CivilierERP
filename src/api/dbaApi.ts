@@ -66,7 +66,7 @@ export interface GLPostingFailure {
 export const getGLPostingFailures = async (showAll = false): Promise<GLPostingFailure[]> => {
   const res = await fetchWithAuth(`${BASE}/gl-posting-failures${showAll ? "?outcome=all" : ""}`);
   if (!res.ok) throw await failure(res, "Couldn't load the GL posting failures.");
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 export const retryGLPosting = async (logId: number) => {

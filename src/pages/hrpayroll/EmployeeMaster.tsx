@@ -17,6 +17,7 @@ import {
   updateEmployee,
   deleteEmployee,
   getEmployeeCompanyOptions,
+  getNextEmployeeCode,
   getEmployeeSalaryBreakup,
   type EmployeeRow,
   type EmployeePayload,
@@ -34,10 +35,36 @@ import { BodyPortal } from "@/components/ui/body-portal";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { PortalLoginField } from "./PortalLoginField";
 import { FaceRegistrationField } from "./FaceRegistrationField";
+import { CompanyFilter, useCompanyRows } from "@/components/hrpayroll/CompanyFilter";
 
 // Employment types offered on the form (stored as plain text, up to 30 characters).
 const EMPLOYMENT_TYPES = ["Permanent", "Probation", "Part-time", "Contract", "Fixed-term", "Temporary", "Daily Wage", "Consultant", "Retainer", "Trainee", "Apprentice", "Intern"];
 const GENDERS = ["Male", "Female", "Other"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** Week-off days: toggle one or more weekdays (stored as 0 = Sunday … 6 = Saturday). */
+function WeekOffPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const on = new Set(value);
+  const toggle = (i: string) => {
+    const next = new Set(on);
+    if (next.has(i)) next.delete(i); else next.add(i);
+    onChange([...next].sort());
+  };
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Week off days">
+      {WEEKDAYS.map((d, i) => {
+        const k = String(i), active = on.has(k);
+        return (
+          <button key={d} type="button" onClick={() => toggle(k)} aria-pressed={active}
+            className={`px-2.5 py-1.5 text-xs font-semibold border transition-colors ${active ? "bg-foreground text-background border-foreground" : "border-foreground/30 hover:bg-muted hover:text-foreground"}`}>
+            {d}
+          </button>
+        );
+      })}
+      {!value.length && <span className="text-xs text-muted-foreground self-center">No week off</span>}
+    </div>
+  );
+}
 
 const mapRow = (r: EmployeeRow): RecordWithId => ({
   _id: String(r.EmployeeId),
@@ -60,9 +87,13 @@ const mapRow = (r: EmployeeRow): RecordWithId => ({
   branchLocation: r.BranchLocation || "",
   workLocationIds: r.WorkLocationIds ? r.WorkLocationIds.split(",") : [],
   workLocationNames: r.WorkLocationNames || "-",
+  visitLocationIds: r.VisitLocationIds ? r.VisitLocationIds.split(",") : [],
+  visitLocationNames: r.VisitLocationNames || "-",
   reportingManagerId: r.ReportingManagerId ? String(r.ReportingManagerId) : "",
   reportingManagerName: r.ReportingManagerName || "-",
   employmentType: r.EmploymentType || "",
+  weekOffDays: r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"],
+  weekOffText: (r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"]).map((n) => WEEKDAYS[Number(n)]).filter(Boolean).join(", ") || "None",
   gradeLevel: r.GradeLevel || "",
   costCenterId: r.CostCenterId ? String(r.CostCenterId) : "",
   costCenterName: r.CostCenterName || "-",
@@ -106,8 +137,10 @@ const toPayload = (form: Record<string, unknown>): EmployeePayload => ({
   Designation: (form.designation as string) || null,
   BranchLocation: (form.branchLocation as string) || null,
   WorkLocationIds: Array.isArray(form.workLocationIds) ? (form.workLocationIds as string[]).map(Number) : [],
+  VisitLocationIds: Array.isArray(form.visitLocationIds) ? (form.visitLocationIds as string[]).map(Number) : [],
   ReportingManagerId: form.reportingManagerId ? Number(form.reportingManagerId) : null,
   EmploymentType: (form.employmentType as string) || null,
+  WeekOffDays: Array.isArray(form.weekOffDays) ? (form.weekOffDays as string[]).map(Number) : [0],
   GradeLevel: (form.gradeLevel as string) || null,
   CostCenterId: form.costCenterId ? Number(form.costCenterId) : null,
   CandidateId: form.candidateId ? Number(form.candidateId) : null,
@@ -282,6 +315,25 @@ const SalaryBreakupModal: React.FC<{
   );
 };
 
+/** Employee ID: read-only. New employee → preview of the next ID for the chosen company; existing → its ID. */
+const EmployeeCodeField: React.FC<{ existing: string | null; companyId: string }> = ({ existing, companyId }) => {
+  const { data, isFetching } = useQuery({
+    queryKey: ["employee-next-code", companyId],
+    queryFn: () => getNextEmployeeCode(companyId),
+    enabled: existing === null && !!companyId,
+    staleTime: 0,
+  });
+  const box = "w-full h-9 px-2.5 flex items-center border border-foreground/20 bg-foreground/5 text-sm";
+  if (existing !== null) return <div className={`${box} ${HR_NUM}`}>{existing || "—"}</div>;
+  if (!companyId) return <div className={`${box} text-muted-foreground`}>Auto — choose the company first</div>;
+  return (
+    <div className={box}>
+      <span className={HR_NUM}>{isFetching ? "…" : data?.code ?? "—"}</span>
+      <span className="ml-2 text-[0.6875rem] text-muted-foreground">auto · confirmed on save</span>
+    </div>
+  );
+};
+
 export default function EmployeeMaster() {
   const rights = usePageRights("employee-master");
   const portalRights = usePageRights("employee-portal-access");
@@ -308,7 +360,9 @@ export default function EmployeeMaster() {
   });
 
   const rows: EmployeeRow[] = Array.isArray(data) ? data : [];
-  const mappedData: RecordWithId[] = rows.map(mapRow);
+  const allMapped: RecordWithId[] = React.useMemo(() => rows.map(mapRow), [rows]);
+  const [company, setCompany] = useState("");
+  const mappedData = useCompanyRows(allMapped, (r) => r.companyName, company);
   const unlinkedCandidates: UnlinkedEmployeeCandidate[] = Array.isArray(unlinkedData) ? unlinkedData : [];
 
   const refresh = () => {
@@ -350,11 +404,11 @@ export default function EmployeeMaster() {
       // A failed save must REACH the page (rethrow): MasterPage only adds the row to its list and says "saved" when
       // this handler doesn't throw — swallowing the error here showed an employee that was never stored.
       try {
-        await addEmployee(toPayload(event.record));
+        const saved = await addEmployee(toPayload(event.record));
+        toast.success(saved?.code ? `Employee added — ID ${saved.code}` : "Employee added");
       } catch (err: any) {
         throw new Error(err?.message || "Couldn't save the employee. Please try again.");
       }
-      toast.success("Employee added");
       await refresh();
     }
     if (event.action === "update") {
@@ -424,12 +478,16 @@ export default function EmployeeMaster() {
       },
     },
     // Rows of three on desktop: identity → contact → personal → photo/address.
-    { name: "employeeCode", label: "Employee ID / Employee Code", type: "text", required: true, uppercase: true, placeholder: "e.g. EMP-0001" },
+    // Auto: company prefix + next number (Delta Realtech → DELREA001). Assigned by the server on save; never typed.
+    {
+      name: "employeeCode", label: "Employee ID / Employee Code", type: "custom",
+      render: (p) => <EmployeeCodeField existing={p.formData._id ? String(p.formData.employeeCode ?? "") : null} companyId={String(p.formData.companyId ?? "")} />,
+    },
     { name: "employeeName", label: "Employee Name", type: "text", required: true },
     // MasterPage calls asyncOptions once, when the form first mounts — so it fetches (via the shared query cache)
     // instead of returning companyOptions, which is still empty if the query hadn't finished yet.
     {
-      name: "companyId", label: "Company", type: "select",
+      name: "companyId", label: "Company", type: "select", required: true,
       asyncOptions: async () =>
         (await queryClient.fetchQuery({ queryKey: ["employee-company-options"], queryFn: getEmployeeCompanyOptions, staleTime: 5 * 60 * 1000 }))
           .map((c) => ({ value: String(c.id), label: c.label })),
@@ -474,8 +532,12 @@ export default function EmployeeMaster() {
       },
     },
     {
-      name: "workLocationIds", label: "Work Locations", type: "custom", fullWidth: true, defaultValue: [] as string[],
-      render: ({ value, onChange }) => <WorkLocationTags value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} />,
+      name: "workLocationIds", label: "Punch Office (In / Out)", type: "custom", fullWidth: true, defaultValue: [] as string[],
+      render: ({ value, onChange, formData }) => <WorkLocationTags value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} exclude={Array.isArray(formData?.visitLocationIds) ? (formData.visitLocationIds as string[]) : []} excludeNote="visit" />,
+    },
+    {
+      name: "visitLocationIds", label: "Visit Offices (tracked on attendance)", type: "custom", fullWidth: true, defaultValue: [] as string[],
+      render: ({ value, onChange, formData }) => <WorkLocationTags value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} title="Select Visit Working Location" exclude={Array.isArray(formData?.workLocationIds) ? (formData.workLocationIds as string[]) : []} excludeNote="punch" />,
     },
     { name: "branchLocation", label: "Branch / Location", type: "text" },
     {
@@ -491,6 +553,10 @@ export default function EmployeeMaster() {
           })),
     },
     { name: "employmentType", label: "Employment Type", type: "select", options: EMPLOYMENT_TYPES },
+    {
+      name: "weekOffDays", label: "Week Off (one or more days)", type: "custom", defaultValue: ["0"] as string[],
+      render: ({ value, onChange }) => <WeekOffPicker value={Array.isArray(value) ? (value as string[]) : ["0"]} onChange={onChange} />,
+    },
     { name: "gradeLevel", label: "Grade / Level", type: "text" },
     {
       name: "costCenterId", label: "Cost Centre", type: "select",
@@ -545,8 +611,10 @@ export default function EmployeeMaster() {
     { key: "candidateCode", label: "Candidate", hideOnMobile: true, sortable: false },
     { key: "designation", label: "Designation", hideOnMobile: true },
     { key: "department", label: "Department", hideOnMobile: true },
-    { key: "workLocationNames", label: "Work Locations", hideOnMobile: true, sortable: false },
+    { key: "workLocationNames", label: "Punch Office", hideOnMobile: true, sortable: false },
+    { key: "visitLocationNames", label: "Visit Offices", hideOnMobile: true, sortable: false },
     { key: "employmentType", label: "Type", hideOnMobile: true },
+    { key: "weekOffText", label: "Week Off", hideOnMobile: true, sortable: false },
     { key: "reportingManagerName", label: "Reporting To", hideOnMobile: true, sortable: false },
     { key: "faceStatus", label: "Face", hideOnMobile: true },
     { key: "documents", label: "Documents", sortable: false },
@@ -642,11 +710,12 @@ export default function EmployeeMaster() {
         <div className="mb-4">
           <HrStatStrip items={summary.map(([label, n], i) => ({ label, value: n, tone: i === 1 ? TONE.blue : i === 2 && n ? TONE.red : undefined }))} />
         </div>
+        <CompanyFilter rows={allMapped} get={(r) => r.companyName} value={company} onChange={setCompany} />
         <MasterPage
           canCreate={rights.canCreate}
           canEdit={rights.canEdit}
           canDelete={rights.canDelete}
-          rowActions={(row) => portalRights.canEdit ? (
+          rowActions={(row) => portalRights.canView ? (
             <button
               type="button"
               onClick={() => openEmployeePortalView(Number(row._id)).catch((e: Error) => toast.error(e.message))}
@@ -685,7 +754,8 @@ export default function EmployeeMaster() {
               { header: "Company", accessor: "companyName" },
               { header: "Department", accessor: "department" },
               { header: "Designation", accessor: "designation" },
-              { header: "Work Locations", accessor: "workLocationNames" },
+              { header: "Punch Office", accessor: "workLocationNames" },
+              { header: "Visit Offices", accessor: "visitLocationNames" },
               { header: "Branch / Location", accessor: "branchLocation" },
               { header: "Reporting To", accessor: "reportingManagerName" },
               { header: "Employment Type", accessor: "employmentType" },

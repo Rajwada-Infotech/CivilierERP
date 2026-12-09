@@ -275,6 +275,7 @@ export const latin = (v: unknown) =>
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
     .replace(/[–—]/g, "-")
+    // eslint-disable-next-line no-control-regex -- drops what the PDF font can't draw, on purpose
     .replace(/[^\x00-\xFF]/g, "");
 
 export async function toDataUrl(src?: string | null): Promise<string | null> {

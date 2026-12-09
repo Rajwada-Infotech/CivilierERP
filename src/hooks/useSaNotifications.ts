@@ -32,7 +32,7 @@ export function useSaNotifications() {
     try {
       const res = await fetchWithAuth("/api/sa/notifications");
       if (res.ok) setNotifications(await res.json());
-    } catch {}
+    } catch { /* best effort */ }
   }, []);
 
   // Initial fetch + 30-second polling
@@ -66,14 +66,14 @@ export function useSaNotifications() {
       setNotifications((prev) =>
         prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
       );
-    } catch {}
+    } catch { /* best effort */ }
   }, []);
 
   const markAllRead = useCallback(async () => {
     try {
       await fetchWithAuth("/api/sa/notifications/read-all", { method: "PUT" });
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-    } catch {}
+    } catch { /* best effort */ }
   }, []);
 
   return { notifications, unreadCount, markRead, markAllRead, refresh: fetchNotifications };

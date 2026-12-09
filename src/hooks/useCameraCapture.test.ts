@@ -52,7 +52,7 @@ describe("useCameraCapture.start", () => {
 
   it("falls back to any camera when the environment camera is over-constrained", async () => {
     const play = vi.fn().mockResolvedValue(undefined);
-    const stream = { getTracks: () => [] } as unknown as MediaStream;
+    const stream = { getTracks: (): MediaStreamTrack[] => [] } as unknown as MediaStream;
     const gum = stubGetUserMedia(async (c) => {
       if (typeof c.video === "object") throw namedError("OverconstrainedError");
       return stream;

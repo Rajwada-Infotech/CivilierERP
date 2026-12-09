@@ -344,7 +344,7 @@ export const getSupplierDetails = (
         LHeadEmail: data.LHeadEmail ?? null,
       };
     })
-    .catch(() => null);
+    .catch((): null => null);
 
 // ─── Company Details (address, GST) ───────────────────────────────────────────
 // Fetches full details for a single company/enterprise by id
@@ -383,4 +383,4 @@ export const getCompanyDetails = (
         logo: data.logo ?? null,
       };
     })
-    .catch(() => null);
+    .catch((): null => null);

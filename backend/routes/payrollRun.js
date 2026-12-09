@@ -1,5 +1,5 @@
 const allowRoles = require("../middleware/role");
-const { pageRightByMethod } = require("../middleware/requirePageRight");
+const { pageRightByMethod, requirePageRight } = require("../middleware/requirePageRight");
 const express = require("express");
 const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
@@ -7,6 +7,7 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const { pickStructureVersion, calculateStructure } = require("../lib/formulaEngine");
 const salaryStructureRoutes = require("./salaryStructure");
+const deductions = require("../services/payrollDeductions");
 
 const RUN_SELECT = `
   SELECT r.PayrollRunId, r.CompanyId, comp.name AS CompanyName, r.PeriodMonth, r.PeriodYear, r.Status,
@@ -48,6 +49,9 @@ router.get("/:id", async (req, res) => {
              pre.SalaryStructureId, ss.Name AS SalaryStructureName,
              pre.CTCUsed, pre.MonthlyCTCUsed, pre.GrossSalary, pre.TotalEmployeeDeduction,
              pre.NetSalary, pre.TotalEmployerContribution, pre.TotalCTC, pre.ComputedAt
+             ${(await deductions.ready(pool)) ? `, pre.AttendanceDeduction,
+             (SELECT COUNT(*) FROM dbo.PayrollRunDeduction d WHERE d.PayrollRunId = pre.PayrollRunId AND d.EmployeeId = pre.EmployeeId) AS DeductionReasons,
+             (SELECT COUNT(*) FROM dbo.PayrollRunDeduction d WHERE d.PayrollRunId = pre.PayrollRunId AND d.EmployeeId = pre.EmployeeId AND d.Selected = 1) AS DeductionsSelected` : ""}
       FROM dbo.PayrollRunEmployee pre
       JOIN dbo.EmployeeMaster e ON e.EmployeeId = pre.EmployeeId
       LEFT JOIN dbo.SalaryStructure ss ON ss.SalaryStructureId = pre.SalaryStructureId
@@ -102,8 +106,9 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   const pool = getPool();
   try {
+    const withDeductions = await deductions.ready(pool);
     const runRes = await pool.request().input("Id", sql.Int, id)
-      .query("SELECT PayrollRunId, CompanyId, PeriodMonth, PeriodYear, Status FROM dbo.PayrollRun WHERE PayrollRunId = @Id");
+      .query(`SELECT PayrollRunId, CompanyId, PeriodMonth, PeriodYear, Status${withDeductions ? ", PerDayBasis, WorkHoursPerDay" : ""} FROM dbo.PayrollRun WHERE PayrollRunId = @Id`);
     const run = runRes.recordset[0];
     if (!run) return res.status(404).json({ error: "Payroll run not found" });
     if (run.Status === "Locked") return res.status(400).json({ error: "This payroll run is locked and cannot be reprocessed" });
@@ -141,13 +146,15 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
         skipped.push({ EmployeeId: emp.EmployeeId, EmployeeName: emp.EmployeeName, reason: calc.errors.map((e) => e.message).join("; ") });
         continue;
       }
-      results.push({ emp, structure, calc, engineLines });
+      // Attendance & leave deduction reasons for this employee (nothing is deducted until HR selects them).
+      const found = withDeductions ? (await deductions.detect(pool, run, emp.EmployeeId, calc.totals.GrossSalary)).items : null;
+      results.push({ emp, structure, calc, engineLines, found });
     }
 
     const tx = pool.transaction();
     await tx.begin();
     try {
-      for (const { emp, structure, calc, engineLines } of results) {
+      for (const { emp, structure, calc, engineLines, found } of results) {
         await tx.request().input("RunId", sql.Int, id).input("EmployeeId", sql.Int, emp.EmployeeId)
           .query(`
             DELETE prl FROM dbo.PayrollRunEmployeeLines prl
@@ -172,11 +179,11 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
           .query(`
             INSERT INTO dbo.PayrollRunEmployee (
               PayrollRunId, EmployeeId, SalaryStructureId, CTCUsed, MonthlyCTCUsed, GrossSalary,
-              TotalEmployeeDeduction, NetSalary, TotalEmployerContribution, TotalCTC, ComputedAt
+              TotalEmployeeDeduction, NetSalary, TotalEmployerContribution, TotalCTC, ComputedAt${withDeductions ? ", StructureNetSalary, StructureDeduction" : ""}
             )
             OUTPUT INSERTED.PayrollRunEmployeeId
             VALUES (@RunId, @EmployeeId, @StructureId, @CTCUsed, @MonthlyCTCUsed, @GrossSalary,
-              @TotalEmployeeDeduction, @NetSalary, @TotalEmployerContribution, @TotalCTC, SYSUTCDATETIME())
+              @TotalEmployeeDeduction, @NetSalary, @TotalEmployerContribution, @TotalCTC, SYSUTCDATETIME()${withDeductions ? ", @NetSalary, @TotalEmployeeDeduction" : ""})
           `);
         const preId = preRes.recordset[0].PayrollRunEmployeeId;
 
@@ -204,6 +211,9 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
             `);
         }
       }
+
+      // Keep HR's earlier deduction choices; refresh what was found and re-apply the selected ones to net pay.
+      if (withDeductions) for (const { emp, found } of results) await deductions.sync(tx, id, emp.EmployeeId, found, req.user);
 
       const processedBy = req.user?.userId || null;
       await tx.request().input("Id", sql.Int, id).input("ProcessedBy", sql.Int, processedBy)
@@ -247,6 +257,43 @@ router.post("/:id/lock", pageRightByMethod("payroll-run"), async (req, res) => {
   }
 });
 
+// ── Attendance & leave deductions (employee-wise, chosen by HR) ─────────────
+// Every change to deductions is an edit of the payroll run (whatever the HTTP verb).
+const dedEdit = requirePageRight("payroll-run", "edit");
+function dedFail(res, err, where) {
+  if (err instanceof deductions.DeductionError) return res.status(err.status).json({ error: err.message });
+  console.error(`[payroll-run] ${where}:`, err.message);
+  return res.status(500).json({ error: err.message });
+}
+const ids = (req) => ({ runId: parseInt(req.params.id, 10), employeeId: parseInt(req.params.employeeId, 10), deductionId: parseInt(req.params.deductionId, 10) });
+router.get("/:id/employee/:employeeId/deductions", async (req, res) => {
+  const { runId, employeeId } = ids(req);
+  try { res.json(await deductions.view(getPool(), runId, employeeId)); } catch (e) { dedFail(res, e, "GET deductions"); }
+});
+router.post("/:id/employee/:employeeId/deductions/refresh", dedEdit, async (req, res) => {
+  const { runId, employeeId } = ids(req);
+  try { res.json(await deductions.refresh(getPool(), runId, employeeId, req.user)); } catch (e) { dedFail(res, e, "POST deductions/refresh"); }
+});
+router.patch("/:id/deductions/:deductionId", dedEdit, async (req, res) => {
+  const { runId, deductionId } = ids(req);
+  try { res.json(await deductions.update(getPool(), runId, deductionId, req.body || {}, req.user)); } catch (e) { dedFail(res, e, "PATCH deduction"); }
+});
+router.post("/:id/employee/:employeeId/deductions/other", dedEdit, async (req, res) => {
+  const { runId, employeeId } = ids(req);
+  try { res.json(await deductions.addOther(getPool(), runId, employeeId, req.body || {}, req.user)); } catch (e) { dedFail(res, e, "POST deductions/other"); }
+});
+router.delete("/:id/deductions/:deductionId", dedEdit, async (req, res) => {
+  const { runId, deductionId } = ids(req);
+  try { res.json(await deductions.removeOther(getPool(), runId, deductionId, req.body || {}, req.user)); } catch (e) { dedFail(res, e, "DELETE deduction"); }
+});
+router.put("/:id/deduction-settings", dedEdit, async (req, res) => {
+  try { res.json(await deductions.setBasis(getPool(), parseInt(req.params.id, 10), req.body || {}, req.user)); } catch (e) { dedFail(res, e, "PUT deduction-settings"); }
+});
+router.get("/:id/employee/:employeeId/deductions/audit", async (req, res) => {
+  const { runId, employeeId } = ids(req);
+  try { res.json(await deductions.history(getPool(), runId, employeeId)); } catch (e) { dedFail(res, e, "GET deductions/audit"); }
+});
+
 // GET the frozen payslip for one employee in this run, shaped into
 // Earnings / Deductions / Net / Employer Contribution / CTC sections
 // (spec 13) -- reads only PayrollRunEmployeeLines, never live data, so it
@@ -278,6 +325,9 @@ router.get("/:id/employee/:employeeId/payslip", async (req, res) => {
       FROM dbo.PayrollRunEmployeeLines WHERE PayrollRunEmployeeId = @PREId ORDER BY LineId
     `);
     const lines = linesRes.recordset;
+    const attendanceDeductions = (await deductions.ready(pool)) ? (await pool.request().input("R", sql.Int, runId).input("E", sql.Int, employeeId).query(`
+      SELECT Category, Title AS HeadName, COALESCE(OverrideAmount, Amount) AS Amount, Days, Minutes FROM dbo.PayrollRunDeduction
+      WHERE PayrollRunId = @R AND EmployeeId = @E AND Selected = 1 ORDER BY DeductionId`)).recordset : [];
 
     res.json({
       Run: runRes.recordset[0],
@@ -286,7 +336,10 @@ router.get("/:id/employee/:employeeId/payslip", async (req, res) => {
       CTCUsed: pre.CTCUsed,
       MonthlyCTCUsed: pre.MonthlyCTCUsed,
       Earnings: lines.filter((l) => l.ComponentType === "Earning"),
-      Deductions: lines.filter((l) => l.ComponentType === "Deduction"),
+      // Attendance & leave deductions HR selected are payslip deduction lines too, so the lines add up to the total.
+      Deductions: [...lines.filter((l) => l.ComponentType === "Deduction"),
+        ...attendanceDeductions.map((d) => ({ HeadName: d.HeadName, HeadCode: d.Category, ComponentType: "Deduction", Amount: Number(d.Amount), IncludeInGross: false, IncludeInCTC: false, IncludeInNet: true, Taxable: false }))],
+      AttendanceDeductions: attendanceDeductions,
       EmployerContributions: lines.filter((l) => l.ComponentType === "Employer Contribution"),
       Informational: lines.filter((l) => l.ComponentType === "Informational"),
       GrossSalary: pre.GrossSalary,

@@ -247,10 +247,10 @@ export const FaceRegistrationField: React.FC<{ employeeId: number | null; name?:
       )}
       {data.recent.length > 0 && (
         <div>
-          <p className={HR_LBL}>Latest checks</p>
+          <p className={HR_LBL}>Today's checks <span className="normal-case tracking-normal font-normal">· earlier days: Attendance Records → that day's eye button</span></p>
           <div className="mt-1 overflow-x-auto"><table className="w-full text-xs">
             <tbody className="divide-y divide-border">
-              {data.recent.slice(0, 8).map((r, i) => (
+              {data.recent.map((r, i) => (
                 <tr key={i}>
                   <td className="py-1 pr-2 whitespace-nowrap">{fmt(r.CreatedAt)}</td>
                   <td className="py-1 pr-2 uppercase">{r.Purpose}</td>

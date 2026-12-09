@@ -219,6 +219,24 @@ export default defineConfig(({ mode }) => {
 
           // ── HTTP / misc ─────────────────────────────────────────────────
           if (n.includes("/node_modules/axios/")) return "vendor-http";
+          if (n.includes("/node_modules/socket.io-parser/") || n.includes("/node_modules/engine.io-parser/"))
+            return "vendor-socketio";
+
+          // ── Page-specific heavy libraries: kept out of vendor-misc so a page only downloads them when it uses them.
+          if (n.includes("/node_modules/iconsax-react/")) return "vendor-icons";
+          if (n.includes("/node_modules/leaflet/") || n.includes("/node_modules/react-leaflet/") || n.includes("/node_modules/@react-leaflet/"))
+            return "vendor-maps";
+          if (n.includes("/node_modules/konva/") || n.includes("/node_modules/react-konva/") || n.includes("/node_modules/react-reconciler/"))
+            return "vendor-konva";
+          // canvg and what it brings (jspdf's html / svg rendering).
+          if (
+            n.includes("/node_modules/canvg/") ||
+            n.includes("/node_modules/core-js/") ||
+            n.includes("/node_modules/stackblur-canvas/") ||
+            n.includes("/node_modules/svg-pathdata/") ||
+            n.includes("/node_modules/rgbcolor/")
+          )
+            return "vendor-canvg";
 
           // ── Everything else in node_modules ────────────────────────────
           return "vendor-misc";

@@ -21,6 +21,7 @@ const { getPool, sql } = require("../../db");
 const { requirePageRight, hasAnyPageAction } = require("../../middleware/requirePageRight");
 const apiRateLimit = require("../../middleware/apiRateLimit");
 const { canAct, isAdmin, ownWork, userOf } = require("./approvalAuthority");
+const rules = require("../../services/legal/legalRules");
 const { writeAudit, nextCodeSql, codePrefix } = require("./legalAudit");
 const { pageable } = require("./paging");
 const projectGuard = require("./projectGuard");
@@ -132,8 +133,8 @@ async function refreshWorkspace(conn, verificationId) {
       (SELECT COUNT(*) FROM dbo.LegalVerificationActivity a WHERE a.VerificationId = v.VerificationId AND a.IsMandatory = 1
          AND a.VerifyStatus NOT IN (N'Verified', N'N/A')) AS OpenMandatory
     FROM dbo.LegalVerification v WHERE v.VerificationId = @V`)).recordset[0];
-  if (!r || ["Closed", "On Hold", "Verified", "Rejected"].includes(r.Status)) return r?.Status;
-  const next = r.OpenMandatory === 0 ? "Ready for Review" : r.Status === "Returned" ? "Returned" : "In Progress";
+  const next = rules.nextWorkspaceStatus(r?.Status, r?.OpenMandatory);
+  if (!next) return r?.Status;
   if (next !== r.Status) await conn.request().input("V", sql.Int, verificationId).input("S", sql.NVarChar(30), next)
     .query("UPDATE dbo.LegalVerification SET Status = @S, UpdatedAt = SYSUTCDATETIME() WHERE VerificationId = @V");
   return next;

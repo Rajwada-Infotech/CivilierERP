@@ -37,7 +37,7 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && !isLoginRoute && !isUsersListRoute) {
       const sent = String(error.config?.headers?.Authorization || "").replace(/^Bearer /, "");
       if (sent && getToken() === sent) {
-        const check = await fetch("/api/user-rights/my", { headers: { Authorization: `Bearer ${sent}` } }).catch(() => null);
+        const check = await fetch("/api/user-rights/my", { headers: { Authorization: `Bearer ${sent}` } }).catch((): null => null);
         if (check?.status === 401 && getToken() === sent) {
           sessionStorage.removeItem("token");
           sessionStorage.removeItem("user");

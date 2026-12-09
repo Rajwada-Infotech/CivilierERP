@@ -5,9 +5,8 @@
 const crypto = require("crypto");
 const { sql } = require("../../db");
 
-const OPEN = ["Open", "Under Investigation", "Unresolved", "Referred to Legal Team"];
-const PROCEED = ["Recommended to Proceed", "Proceed with Conditions"];
-const STOP = ["Hold for Further Investigation", "Not Recommended"];
+const rules = require("../../services/legal/legalRules");
+const OPEN = rules.OPEN_DISCREPANCY;
 
 async function has(db, table) {
   return !!(await db.request().input("t", sql.NVarChar(128), `dbo.${table}`).query("SELECT OBJECT_ID(@t, 'U') AS id")).recordset[0].id;
@@ -56,33 +55,9 @@ async function buildSummary(db, enquiryId) {
   const docs = await q(`SELECT N'Year result' AS Kind, s.OfficeType + N' ' + CAST(s.CalendarYear AS NVARCHAR(10)) AS RelatedTo, f.FileName
     FROM dbo.LegalEnquiryDeedSearch s JOIN dbo.LegalMasterFile f ON f.FileId = s.EvidenceFileId WHERE s.EnquiryId = @e`);
 
-  const mandatory = sources.filter((s) => s.Mandatory !== false && s.Mandatory !== 0);
-  const figures = {
-    totalSources: sources.length, completed: sources.filter((s) => s.Status === "Completed").length,
-    pending: sources.filter((s) => s.Status === "Pending").length, overdue: sources.filter((s) => s.Overdue).length,
-    mandatoryOpen: mandatory.filter((s) => s.Status === "Pending").length,
-    found: sources.reduce((a, s) => a + s.Found, 0), notFound: sources.reduce((a, s) => a + s.NotFound, 0),
-    notApplicable: sources.reduce((a, s) => a + s.NotApplicable, 0), waiting: sources.reduce((a, s) => a + s.Waiting, 0),
-    exceptions: sources.filter((s) => s.ExceptionNote).length,
-    openDiscrepancies: discrepancies.filter((d) => OPEN.includes(d.InvestigationStatus)).length,
-    seriousOpen: discrepancies.filter((d) => OPEN.includes(d.InvestigationStatus) && ["High", "Critical"].includes(d.Severity)).length,
-    mappingPending: maps.filter((m) => m.MatchStatus === "Requires Legal Review").length,
-  };
-  // Observations: plain facts the legal team should look at (never conclusions).
-  const observations = [];
-  const areas = ["CS", "RS", "LR"].flatMap((t) => records[t].filter((r) => r.Area != null).map((r) => `${t} ${Number(r.Area)} ${r.Unit ?? ""}`.trim()));
-  if (new Set(areas.map((a) => a.slice(3))).size > 1) observations.push(`Land area differs between records: ${areas.join(" · ")}`);
-  const holders = ["CS", "RS", "LR"].flatMap((t) => records[t].filter((r) => r.RecordedHolder).map((r) => `${t} ${r.RecordedHolder}`));
-  if (new Set(holders.map((h) => h.slice(3).toLowerCase())).size > 1) observations.push(`Recorded holder changes: ${holders.join(" → ")}`);
-  ["CS", "RS", "LR"].forEach((t) => { if (!records[t].length) observations.push(`No ${t} record entered`); });
-  if (alternative.length) observations.push(`${alternative.length} alternative history entr${alternative.length === 1 ? "y" : "ies"} (${[...new Set(alternative.map((a) => a.Subcategory ?? a.Category))].join(", ")})`);
-  const unauthorised = possession.filter((p) => ["Unauthorized Occupation", "Disputed Possession"].includes(p.PossessionType) && !p.EndDate);
-  if (unauthorised.length) observations.push(`Current possession concern: ${unauthorised.map((p) => `${p.OccupantName} (${p.PossessionType})`).join(", ")}`);
-  if (figures.exceptions) observations.push(`${figures.exceptions} source${figures.exceptions > 1 ? "s" : ""} completed with an exception`);
-  const overall = figures.mandatoryOpen ? "Search in progress"
-    : review && STOP.includes(review.Recommendation) ? review.Recommendation
-    : figures.seriousOpen || figures.exceptions || figures.openDiscrepancies ? (review && PROCEED.includes(review.Recommendation) ? review.Recommendation : "Further verification required")
-    : review && PROCEED.includes(review.Recommendation) ? review.Recommendation : "Search complete — legal review pending";
+  const figures = rules.searchFigures({ sources, discrepancies, maps });
+  const observations = rules.searchObservations({ records, alternative, possession, figures });
+  const overall = rules.searchOverall(figures, review);
   return { enquiry, sources, found, records, maps, discrepancies, alternative, possession, review: review ?? null, documents: docs, figures, observations, overall };
 }
 
@@ -94,13 +69,7 @@ async function gateError(db, enquiryId) {
   if (!(await has(db, "LegalLandSearchReview"))) return null;
   const s = await buildSummary(db, enquiryId);
   if (!s) return null;
-  if (s.review && STOP.includes(s.review.Recommendation)) return `The latest legal review says "${s.review.Recommendation}" — record a new review before converting.`;
-  const needs = [];
-  if (s.figures.openDiscrepancies) needs.push(`${s.figures.openDiscrepancies} open discrepanc${s.figures.openDiscrepancies === 1 ? "y" : "ies"}`);
-  if (s.figures.exceptions) needs.push(`${s.figures.exceptions} search exception${s.figures.exceptions === 1 ? "" : "s"}`);
-  if (needs.length && !(s.review && PROCEED.includes(s.review.Recommendation)))
-    return `${needs.join(" and ")} — a legal review recommending to proceed (Land Records Search → Legal review) is needed before conversion.`;
-  return null;
+  return rules.searchGateMessage(s.figures, s.review);
 }
 
 /** Freezes the whole investigation at conversion (JSON + SHA-256). */

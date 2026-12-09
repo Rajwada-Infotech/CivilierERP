@@ -50,7 +50,7 @@ export function VerificationDashboardSection({ project }: { project: string }) {
       </header>
       <div className="grid grid-cols-2 border-b border-border sm:grid-cols-4 lg:grid-cols-7">
         {tiles.map(([label, n, path, tone]) => (
-          <button key={label} onClick={() => navigate(path)} className="border-b border-r border-border px-3 py-2 text-left hover:bg-primary/5">
+          <button key={label} onClick={() => navigate(path)} className="border-b border-r border-border px-3 py-2 text-left hover:bg-primary/5 hover:text-foreground">
             <span className="block text-[0.625rem] uppercase tracking-[0.08em] text-muted-foreground">{label}</span>
             <b className={`text-xl tabular-nums ${tone ?? ""}`}>{n}</b>
           </button>

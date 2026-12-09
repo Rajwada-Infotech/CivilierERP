@@ -276,8 +276,7 @@ router.put("/:userId", authMiddleware, adminOnly, async (req, res) => {
           VALUES (@UserId, @WidgetsJson, 1, GETDATE(), GETDATE());
       `);
 
-    emitWidgetsUpdated(`role:${roleId}`);
-
+    // A personal override changes only this user's widgets.
     emitWidgetsUpdated(`user:${userId}`);
 
     return res.json({ success: true, allowedWidgets: valid });

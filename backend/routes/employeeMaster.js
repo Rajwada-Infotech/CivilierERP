@@ -11,13 +11,16 @@ const { requirePageRight } = require("../middleware/requirePageRight");
 const faceSvc = require("../services/face/faceService");
 const { pickStructureVersion, calculateStructure } = require("../lib/formulaEngine");
 const salaryStructureRoutes = require("./salaryStructure");
+const { nextEmployeeCode } = require("../services/employeeCode");
 const { createEmployeeAccountHead, syncEmployeeAccountHead, deleteAccountHeadById } = require("../services/employeeAccountHead");
 
 const headFields = (body) => ({
   name: body.EmployeeName, phone: body.Mobile, email: body.Email, address: body.Address, isActive: body.IsActive !== false,
 });
 
-const SELECT_COLUMNS = "e.EmployeeId, e.EmployeeCode, e.EmployeeName, e.PhotoBase64, e.DateOfBirth, e.Gender, e.Mobile, e.Email, e.Address, e.EmergencyContactName, e.EmergencyContactPhone, e.JoiningDate, e.ConfirmationDate, e.CompanyId, comp.name AS CompanyName, e.Department, e.Designation, e.BranchLocation, (SELECT STRING_AGG(CAST(x.LocationId AS varchar(10)), ',') FROM dbo.EmployeeWorkLocation x WHERE x.EmployeeId = e.EmployeeId) AS WorkLocationIds, (SELECT STRING_AGG(w.LocationName, ', ') WITHIN GROUP (ORDER BY w.LocationName) FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId WHERE x.EmployeeId = e.EmployeeId) AS WorkLocationNames, e.ReportingManagerId, mgr.EmployeeName AS ReportingManagerName, e.EmploymentType, e.GradeLevel, e.CostCenterId, cc.Name AS CostCenterName, e.CandidateId, cand.CandidateCode AS CandidateCode, cand.CandidateName AS CandidateName, e.BankName, e.BankAccountNumber, e.BankIFSC, e.PAN, e.Aadhaar, e.UAN, e.ESICNumber, e.PFNumber, e.NomineeName, e.NomineeRelationship, e.NomineeContact, e.CTCAmount, e.CTCFrequency, e.SalaryStructureCode, e.IsActive, e.CreatedBy, e.CreatedAt, e.UpdatedBy, e.UpdatedAt, (SELECT COUNT(*) FROM dbo.EmployeeDocuments d WHERE d.EmployeeId = e.EmployeeId) AS DocumentCount";
+const SELECT_COLUMNS_TPL = "e.EmployeeId, e.EmployeeCode, e.EmployeeName, e.PhotoBase64, e.DateOfBirth, e.Gender, e.Mobile, e.Email, e.Address, e.EmergencyContactName, e.EmergencyContactPhone, e.JoiningDate, e.ConfirmationDate, e.CompanyId, comp.name AS CompanyName, e.Department, e.Designation, e.BranchLocation, (SELECT STRING_AGG(CAST(x.LocationId AS varchar(10)), ',') FROM dbo.EmployeeWorkLocation x WHERE x.EmployeeId = e.EmployeeId AND {PUNCH}) AS WorkLocationIds, (SELECT STRING_AGG(w.LocationName, ', ') WITHIN GROUP (ORDER BY w.LocationName) FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId WHERE x.EmployeeId = e.EmployeeId AND {PUNCH}) AS WorkLocationNames, (SELECT STRING_AGG(CAST(x.LocationId AS varchar(10)), ',') FROM dbo.EmployeeWorkLocation x WHERE x.EmployeeId = e.EmployeeId AND {VISIT}) AS VisitLocationIds, (SELECT STRING_AGG(w.LocationName, ', ') WITHIN GROUP (ORDER BY w.LocationName) FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId WHERE x.EmployeeId = e.EmployeeId AND {VISIT}) AS VisitLocationNames, e.ReportingManagerId, mgr.EmployeeName AS ReportingManagerName, e.EmploymentType, e.GradeLevel, e.CostCenterId, cc.Name AS CostCenterName, e.CandidateId, cand.CandidateCode AS CandidateCode, cand.CandidateName AS CandidateName, e.BankName, e.BankAccountNumber, e.BankIFSC, e.PAN, e.Aadhaar, e.UAN, e.ESICNumber, e.PFNumber, e.NomineeName, e.NomineeRelationship, e.NomineeContact, e.CTCAmount, e.CTCFrequency, e.SalaryStructureCode, e.IsActive, e.CreatedBy, e.CreatedAt, e.UpdatedBy, e.UpdatedAt, (SELECT COUNT(*) FROM dbo.EmployeeDocuments d WHERE d.EmployeeId = e.EmployeeId) AS DocumentCount";
+const { hasAccessType, kindSql } = require("../services/workLocationAccess");
+const selectColumns = async (pool) => { const h = await hasAccessType(pool); return SELECT_COLUMNS_TPL.replaceAll("{PUNCH}", kindSql(h, "Punch")).replaceAll("{VISIT}", kindSql(h, "Visit")); };
 // Face registration state per employee (Pending first), once migration 692 has created the table.
 const FACE_STATUS_SQL = ", (SELECT TOP 1 f.Status FROM dbo.EmployeeFaceTemplate f WHERE f.EmployeeId = e.EmployeeId AND f.Status IN (N'Pending', N'Active') ORDER BY CASE f.Status WHEN N'Pending' THEN 0 ELSE 1 END) AS FaceStatus";
 let faceTable = false;
@@ -25,6 +28,14 @@ const faceCols = async (pool) => {
   if (!faceTable) faceTable = !!(await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeFaceTemplate', 'U') AS t")).recordset[0].t;
   return faceTable ? FACE_STATUS_SQL : "";
 };
+const weekOff = require("../services/weekOff");
+const weekOffCols = async (pool) => ((await weekOff.hasWeekOff(pool)) ? ", e.WeekOffDays" : "");
+// Week-off days are saved on their own so the form keeps working before migration 746 runs. Left alone when absent.
+async function saveWeekOff(tx, employeeId, value) {
+  if (value === undefined || !(await weekOff.hasWeekOff(tx))) return;
+  await tx.request().input("Id", sql.Int, employeeId).input("W", sql.NVarChar(20), weekOff.clean(value))
+    .query("UPDATE dbo.EmployeeMaster SET WeekOffDays = @W WHERE EmployeeId = @Id");
+}
 
 
 // Rolls a transaction back without letting a failed rollback replace the ORIGINAL error: when SQL Server has already
@@ -38,7 +49,7 @@ router.get("/", cache("employee-master", 300), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(
-      "SELECT " + SELECT_COLUMNS + (await faceCols(pool)) + " FROM dbo.EmployeeMaster e " +
+      "SELECT " + (await selectColumns(pool)) + (await faceCols(pool)) + (await weekOffCols(pool)) + " FROM dbo.EmployeeMaster e " +
       "LEFT JOIN dbo.EmployeeMaster mgr ON mgr.EmployeeId = e.ReportingManagerId " +
       "LEFT JOIN dbo.CostCenter cc ON cc.CostCenterId = e.CostCenterId " +
       "LEFT JOIN dbo.enterprise comp ON comp.id = e.CompanyId " +
@@ -63,14 +74,33 @@ router.get("/options", async (req, res) => {
   }
 });
 
-// The employee's Work Locations (any number): replace the saved set with the ids sent. Left alone when the field is absent.
-async function saveWorkLocations(tx, employeeId, ids) {
-  if (!Array.isArray(ids)) return;
-  const clean = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
-  await tx.request().input("EmployeeId", sql.Int, employeeId).query("DELETE FROM dbo.EmployeeWorkLocation WHERE EmployeeId = @EmployeeId");
-  for (const locId of clean) {
-    await tx.request().input("EmployeeId", sql.Int, employeeId).input("LocationId", sql.Int, locId)
+// The employee's offices: Punch (own office — In / Out allowed) and Visit (other offices they may visit for work).
+// Each list replaces its saved set; a list left out of the body is left alone. An office in both lists stays Punch.
+const cleanIds = (ids) => [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+async function saveWorkLocations(tx, employeeId, punchIds, visitIds) {
+  require("../services/attendanceMovement").forgetLocations(employeeId);
+  const punch = Array.isArray(punchIds) ? cleanIds(punchIds) : null;
+  if (punch) await saveKind(tx, employeeId, "Punch", punch);
+  if (Array.isArray(visitIds)) {
+    const own = punch ?? (await tx.request().input("E", sql.Int, employeeId)
+      .query(`SELECT LocationId FROM dbo.EmployeeWorkLocation x WHERE EmployeeId = @E AND ${kindSql(await hasAccessType(tx), "Punch")}`)).recordset.map((r) => r.LocationId);
+    await saveKind(tx, employeeId, "Visit", cleanIds(visitIds).filter((id) => !own.includes(id)));
+  }
+}
+async function saveKind(tx, employeeId, kind, ids) {
+  if (!(await hasAccessType(tx))) {
+    if (kind === "Visit") return; // migration 745 not run yet: Visit offices can't be stored
+    await tx.request().input("EmployeeId", sql.Int, employeeId).query("DELETE FROM dbo.EmployeeWorkLocation WHERE EmployeeId = @EmployeeId");
+    for (const locId of ids) await tx.request().input("EmployeeId", sql.Int, employeeId).input("LocationId", sql.Int, locId)
       .query("INSERT INTO dbo.EmployeeWorkLocation (EmployeeId, LocationId) VALUES (@EmployeeId, @LocationId)");
+    return;
+  }
+  await tx.request().input("EmployeeId", sql.Int, employeeId).input("K", sql.NVarChar(10), kind)
+    .query("DELETE FROM dbo.EmployeeWorkLocation WHERE EmployeeId = @EmployeeId AND AccessType = @K");
+  for (const locId of ids) {
+    await tx.request().input("EmployeeId", sql.Int, employeeId).input("LocationId", sql.Int, locId).input("K", sql.NVarChar(10), kind)
+      .query(`DELETE FROM dbo.EmployeeWorkLocation WHERE EmployeeId = @EmployeeId AND LocationId = @LocationId;
+              INSERT INTO dbo.EmployeeWorkLocation (EmployeeId, LocationId, AccessType) VALUES (@EmployeeId, @LocationId, @K)`);
   }
 }
 
@@ -114,20 +144,31 @@ function bindEmployeeFields(request, body) {
     .input("IsActive", sql.Bit, body.IsActive !== false ? 1 : 0);
 }
 
+// GET /next-code?companyId= — the Employee ID the next new employee of this company will get (preview only;
+// the code is assigned again on save so two people adding at once never get the same one).
+router.get("/next-code", requirePageRight("employee-master", "create"), async (req, res) => {
+  try {
+    res.json({ code: await nextEmployeeCode(getPool(), sql, Number(req.query.companyId) || null) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.post("/", requirePageRight("employee-master", "create"), async (req, res) => {
-  const EmployeeCode = req.body.EmployeeCode;
   const EmployeeName = req.body.EmployeeName;
-  if (!EmployeeCode || !EmployeeName)
-    return res.status(400).json({ error: "Employee Code and Employee Name are required" });
+  if (!EmployeeName) return res.status(400).json({ error: "Employee Name is required" });
+  if (!req.body.CompanyId) return res.status(400).json({ error: "Choose the company — the Employee ID is made from it" });
   try {
     const pool = getPool();
     const actor = (req.user && (req.user.name || req.user.email)) || null;
     const tx = pool.transaction();
     await tx.begin();
-    let newId;
+    let newId, EmployeeCode;
     try {
+    // Employee ID is always generated here (company prefix + next number), never typed.
+    EmployeeCode = await nextEmployeeCode(tx, sql, req.body.CompanyId);
     let request = tx.request();
-    request = bindEmployeeFields(request, req.body);
+    request = bindEmployeeFields(request, { ...req.body, EmployeeCode });
     const result = await request
       .input("CreatedBy", sql.NVarChar(150), actor)
       .query(
@@ -145,13 +186,14 @@ router.post("/", requirePageRight("employee-master", "create"), async (req, res)
         "@NomineeName, @NomineeRelationship, @NomineeContact, @CTCAmount, @CTCFrequency, @SalaryStructureCode, @IsActive, @CreatedBy, SYSDATETIME())"
       );
     newId = result.recordset[0].EmployeeId;
-    await saveWorkLocations(tx, newId, req.body.WorkLocationIds);
+    await saveWorkLocations(tx, newId, req.body.WorkLocationIds, req.body.VisitLocationIds);
+    await saveWeekOff(tx, newId, req.body.WeekOffDays);
     await createEmployeeAccountHead(tx, newId, headFields(req.body), actor);
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }
     await bumpCacheVersion("employee-master");
     await bumpCacheVersion("account-head-master");
-    res.json({ message: "Employee added", id: newId });
+    res.json({ message: `Employee added — ${EmployeeCode}`, id: newId, code: EmployeeCode });
   } catch (err) {
     if (err.number === 2627 || err.number === 2601) {
       if (/UQ_EmployeeMaster_CandidateId/i.test(err.message || "")) {
@@ -199,10 +241,15 @@ router.put("/:id", requirePageRight("employee-master", "edit"), async (req, res)
       );
     if (upd.rowsAffected[0] > 0) {
       await syncEmployeeAccountHead(tx, id, headFields(req.body), actor);
-      await saveWorkLocations(tx, id, req.body.WorkLocationIds);
+      await saveWorkLocations(tx, id, req.body.WorkLocationIds, req.body.VisitLocationIds);
+      await saveWeekOff(tx, id, req.body.WeekOffDays);
     }
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }
+    // Employee made inactive (left the company): their punch photos are no longer needed.
+    if (req.body.IsActive === false || req.body.IsActive === 0) {
+      await require("../services/punchPhotos").purgeAll(pool, id).catch((e) => console.warn("[employee-master] photo cleanup:", e.message));
+    }
     await bumpCacheVersion("employee-master");
     await bumpCacheVersion("account-head-master");
     res.json({ message: "Employee updated" });
@@ -251,6 +298,7 @@ async function deleteEmployeeOnce(pool, id, res) {
       const headId = cur.recordset[0].AccountHeadId;
       await tx.request().input("EmployeeId", sql.Int, id)
         .query("UPDATE dbo.EmployeeMaster SET ReportingManagerId = NULL WHERE ReportingManagerId = @EmployeeId");
+      await require("../services/punchPhotos").purgeAll(tx, id);
       await tx.request().input("EmployeeId", sql.Int, id)
         .query("DELETE FROM dbo.EmployeeMaster WHERE EmployeeId = @EmployeeId");
       // The employee's Account Head goes with it (hard delete) -- in the same

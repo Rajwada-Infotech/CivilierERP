@@ -108,7 +108,7 @@ export interface SecurityAttendanceLogRow {
 }
 
 async function readError(res: Response, fallback: string): Promise<Error> {
-  const body = await res.json().catch(() => null);
+  const body = await res.json().catch((): null => null);
   return new Error(body?.error || body?.message || fallback);
 }
 
@@ -134,7 +134,7 @@ async function putJson<T>(path: string, body: unknown, fallback: string): Promis
 
 // ── Shifts ───────────────────────────────────────────────────────────────
 export const getSecurityShifts = (): Promise<SecurityShift[]> =>
-  fetchWithAuth(`${BASE}/shifts`).then((r) => r.json().catch(() => []));
+  fetchWithAuth(`${BASE}/shifts`).then((r) => r.json().catch((): never[] => []));
 
 export const createSecurityShift = (payload: { name: string; startTime: string; endTime: string; graceMinutes?: number }) =>
   postJson<{ id: number; message: string }>("/shifts", payload, "Couldn't create the shift.");
@@ -147,7 +147,7 @@ export const updateSecurityShift = (
 // ── Personnel ────────────────────────────────────────────────────────────
 export const getSecurityPersonnel = (search?: string): Promise<SecurityPersonnelRow[]> => {
   const qs = search ? `?search=${encodeURIComponent(search)}` : "";
-  return fetchWithAuth(`${BASE}/personnel${qs}`).then((r) => r.json().catch(() => []));
+  return fetchWithAuth(`${BASE}/personnel${qs}`).then((r) => r.json().catch((): never[] => []));
 };
 
 export const createSecurityPersonnel = (payload: {
@@ -167,7 +167,7 @@ export const updateSecurityPersonnel = (
 // form's "Vendor" field (which agency supplies this guard).
 export const searchSecurityVendors = (q: string): Promise<VendorOption[]> => {
   if (q.trim().length < 2) return Promise.resolve([]);
-  return fetchWithAuth(`${BASE}/vendor-search?q=${encodeURIComponent(q)}`).then((r) => r.json().catch(() => []));
+  return fetchWithAuth(`${BASE}/vendor-search?q=${encodeURIComponent(q)}`).then((r) => r.json().catch((): never[] => []));
 };
 
 // ── Attendance list / history ────────────────────────────────────────────
@@ -191,7 +191,7 @@ function toQueryString(filters: AttendanceFilters): string {
 }
 
 export const getSecurityAttendance = (filters: AttendanceFilters = {}): Promise<SecurityAttendanceRow[]> =>
-  fetchWithAuth(`${BASE}${toQueryString(filters)}`).then((r) => r.json().catch(() => []));
+  fetchWithAuth(`${BASE}${toQueryString(filters)}`).then((r) => r.json().catch((): never[] => []));
 
 export const getSecurityAttendanceDashboard = (): Promise<SecurityAttendanceDashboard> =>
   fetchWithAuth(`${BASE}/dashboard`).then((r) => r.json());
@@ -212,7 +212,7 @@ export const getSecurityHistorySummary = (
 };
 
 export const getSecurityAttendanceLogs = (attendanceId: number): Promise<SecurityAttendanceLogRow[]> =>
-  fetchWithAuth(`${BASE}/${attendanceId}/logs`).then((r) => r.json().catch(() => []));
+  fetchWithAuth(`${BASE}/${attendanceId}/logs`).then((r) => r.json().catch((): never[] => []));
 
 // ── Actions ──────────────────────────────────────────────────────────────
 export const checkInSecurity = (payload: { securityId: number; shiftId: number; remarks?: string }) =>

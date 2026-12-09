@@ -17,6 +17,7 @@
 //     and is flagged "Incomplete" for HR.
 //   • HR corrections require a reason and are written to EmployeeAttendanceAudit.
 
+const punchPhotos = require("./punchPhotos");
 const { sql } = require("../db");
 const { bumpCacheVersion } = require("../redis");
 
@@ -218,6 +219,15 @@ const hhmmIst = (d) => new Date(new Date(d).getTime() + IST_OFFSET_MIN * 60_000)
  * created / updated to Present with the In and Out time, or removed if the punch is gone. A row somebody entered by hand
  * (Source 'Manual') is never changed. Never throws -- the punch itself has already succeeded.
  */
+// A past day punched In with no Out is "Incomplete" (not counted) until a punch-out request is approved.
+// Before migration 749 the Attendance Record can't hold "Incomplete", so it stays "Present" there.
+let canIncomplete = null;
+async function dayStatus(pool, punch, date) {
+  if (punch.OutTime || String(date).slice(0, 10) >= new Date(Date.now() + IST_OFFSET_MIN * 60_000).toISOString().slice(0, 10)) return "Present";
+  if (canIncomplete !== true) canIncomplete = !!(await pool.request().query("SELECT OBJECT_ID('dbo.AttendancePunchOutRequest','U') AS t")).recordset[0].t;
+  return canIncomplete ? "Incomplete" : "Present";
+}
+
 async function syncAttendanceRecord(pool, employeeId, date) {
   try {
     const punch = (await pool.request().input("E", sql.Int, employeeId).input("D", sql.Date, date)
@@ -227,14 +237,14 @@ async function syncAttendanceRecord(pool, employeeId, date) {
     if (!punch) {
       if (row?.Source === "Punch") await pool.request().input("Id", sql.Int, row.AttendanceId).query("DELETE FROM dbo.AttendanceRecord WHERE AttendanceId = @Id");
     } else if (!row) {
-      await pool.request().input("E", sql.Int, employeeId).input("D", sql.Date, date)
+      await pool.request().input("E", sql.Int, employeeId).input("D", sql.Date, date).input("S", sql.NVarChar(20), await dayStatus(pool, punch, date))
         .input("In", sql.NVarChar(10), hhmmIst(punch.InTime)).input("Out", sql.NVarChar(10), punch.OutTime ? hhmmIst(punch.OutTime) : null)
         .query(`INSERT INTO dbo.AttendanceRecord (EmployeeId, AttendanceDate, Status, CheckIn, CheckOut, Remarks, IsActive, Source)
-                VALUES (@E, @D, N'Present', @In, @Out, N'Employee punch', 1, N'Punch')`);
+                VALUES (@E, @D, @S, @In, @Out, N'Employee punch', 1, N'Punch')`);
     } else if (row.Source === "Punch") {
-      await pool.request().input("Id", sql.Int, row.AttendanceId)
+      await pool.request().input("Id", sql.Int, row.AttendanceId).input("S", sql.NVarChar(20), await dayStatus(pool, punch, date))
         .input("In", sql.NVarChar(10), hhmmIst(punch.InTime)).input("Out", sql.NVarChar(10), punch.OutTime ? hhmmIst(punch.OutTime) : null)
-        .query("UPDATE dbo.AttendanceRecord SET Status = N'Present', CheckIn = @In, CheckOut = @Out, IsActive = 1, UpdatedAt = SYSUTCDATETIME() WHERE AttendanceId = @Id");
+        .query("UPDATE dbo.AttendanceRecord SET Status = @S, CheckIn = @In, CheckOut = @Out, IsActive = 1, UpdatedAt = SYSUTCDATETIME() WHERE AttendanceId = @Id");
     }
     await bumpCacheVersion("attendance-record");
   } catch (err) {
@@ -341,8 +351,9 @@ function cleanEvidence(raw) {
 /** The punch photo of one record ("in" or "out") as a data URL, or null. */
 async function getPhoto(pool, attendanceId, which) {
   const col = which === "out" ? "OutPhoto" : "InPhoto";
-  const r = await pool.request().input("Id", sql.Int, attendanceId).query(`SELECT ${col} AS Photo FROM dbo.EmployeeAttendance WHERE AttendanceId = @Id`);
-  return r.recordset[0]?.Photo ?? null;
+  const r = await pool.request().input("Id", sql.Int, attendanceId).query(`SELECT EmployeeId, ${col} AS Photo FROM dbo.EmployeeAttendance WHERE AttendanceId = @Id`);
+  const row = r.recordset[0];
+  return row ? punchPhotos.open(row.EmployeeId, row.Photo) : null;
 }
 
 const isUnique = (e) => /UQ_EmployeeAttendance_EmployeeDate|UX_EmployeeAttendanceBreak_OneOpen|duplicate key/i.test(e.message || "");
@@ -379,7 +390,7 @@ async function clockIn(pool, user, { projectId, evidence, requireEvidence, verif
   const v = verify ? await verify(employee, ev) : null;
   try {
     const r = await pool.request().input("E", sql.Int, employee.EmployeeId).input("P", sql.Int, projId)
-      .input("Photo", sql.NVarChar(sql.MAX), ev?.photo ?? null).input("Lat", sql.Decimal(9, 6), ev?.lat ?? null)
+      .input("Photo", sql.NVarChar(sql.MAX), punchPhotos.shouldKeep(v) ? punchPhotos.seal(employee.EmployeeId, ev?.photo) : null).input("Lat", sql.Decimal(9, 6), ev?.lat ?? null)
       .input("Lng", sql.Decimal(9, 6), ev?.lng ?? null).input("Acc", sql.Int, ev?.acc ?? null).query(`
       DECLARE @now DATETIME2(0) = SYSUTCDATETIME();
       INSERT INTO dbo.EmployeeAttendance (EmployeeId, AttendanceDate, InTime, ProjectId, InPhoto, InLatitude, InLongitude, InAccuracyM)
@@ -387,6 +398,11 @@ async function clockIn(pool, user, { projectId, evidence, requireEvidence, verif
       VALUES (@E, CAST(DATEADD(MINUTE, ${IST_OFFSET_MIN}, @now) AS DATE), @now, @P, @Photo, @Lat, @Lng, @Acc)
     `);
     if (v) await saveVerification(pool, r.recordset[0].AttendanceId, "In", v);
+    // A new day's punch In: this employee's photos from earlier days are no longer needed.
+    await pool.request().input("Id", sql.Int, r.recordset[0].AttendanceId)
+      .query("SELECT CONVERT(char(10), AttendanceDate, 23) AS D FROM dbo.EmployeeAttendance WHERE AttendanceId = @Id")
+      .then((x) => punchPhotos.purgeEarlier(pool, employee.EmployeeId, x.recordset[0].D))
+      .catch((e) => console.warn("[employeeAttendance] photo cleanup:", e.message));
     await audit(pool, { attendanceId: r.recordset[0].AttendanceId, employeeId: employee.EmployeeId, action: "IN", by: user.email });
     await syncById(pool, r.recordset[0].AttendanceId);
   } catch (e) {
@@ -406,7 +422,7 @@ async function clockOut(pool, user, { evidence, requireEvidence, verify } = {}) 
   const v = verify ? await verify(employee, ev) : null;
   try {
     const r = await pool.request().input("Id", sql.Int, state.current.attendanceId)
-      .input("Photo", sql.NVarChar(sql.MAX), ev?.photo ?? null).input("Lat", sql.Decimal(9, 6), ev?.lat ?? null)
+      .input("Photo", sql.NVarChar(sql.MAX), punchPhotos.shouldKeep(v) ? punchPhotos.seal(employee.EmployeeId, ev?.photo) : null).input("Lat", sql.Decimal(9, 6), ev?.lat ?? null)
       .input("Lng", sql.Decimal(9, 6), ev?.lng ?? null).input("Acc", sql.Int, ev?.acc ?? null).query(`
       UPDATE dbo.EmployeeAttendance SET OutTime = SYSUTCDATETIME(), UpdatedAt = SYSUTCDATETIME(),
         OutPhoto = @Photo, OutLatitude = @Lat, OutLongitude = @Lng, OutAccuracyM = @Acc
@@ -723,7 +739,7 @@ async function hrDeleteRecord(pool, attendanceId, { reason }, actor) {
 module.exports = {
   hrDeleteRecord,
   AttendanceError, STALE_HOURS, compute, istDate,
-  getMyState, clockIn, clockOut, breakStart, breakStop, getPhoto, cleanEvidence, getBreakTypes,
+  getMyState, clockIn, clockOut, breakStart, breakStop, getPhoto, cleanEvidence, getBreakTypes, syncById,
   listRecords, getRecord, getAudit, summary, notMarked, hrFilterOptions,
   hrUpdateRecord, hrAddBreak, hrUpdateBreak, hrDeleteBreak,
 };

@@ -1,6 +1,7 @@
 "use strict";
 /** Geofence check against the employee's assigned Work Locations (Work Location Master + EmployeeWorkLocation). */
 const { sql } = require("../../db");
+const { hasAccessType, kindSql } = require("../workLocationAccess");
 
 const R = 6371008.8; // mean Earth radius, metres
 const rad = (d) => (d * Math.PI) / 180;
@@ -20,8 +21,8 @@ async function checkGeofence(pool, employeeId, { lat, lng, acc }) {
   const locs = (await pool.request().input("E", sql.Int, employeeId).query(`
     SELECT w.LocationId, w.LocationName, CAST(w.Latitude AS FLOAT) AS Lat, CAST(w.Longitude AS FLOAT) AS Lng, w.RadiusMeters
     FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId AND w.IsActive = 1
-    WHERE x.EmployeeId = @E`)).recordset;
-  if (!locs.length) return { ok: false, reason: "No work location is assigned to you. Ask HR to add one in Employee Master." };
+    WHERE x.EmployeeId = @E AND ${kindSql(await hasAccessType(pool), "Punch")}`)).recordset;
+  if (!locs.length) return { ok: false, reason: "No punch office is assigned to you. Ask HR to add one in Employee Master." };
   if (acc == null || acc > maxAccuracy()) {
     return { ok: false, accuracyM: acc, reason: `Your GPS signal is too weak (±${acc ?? "?"} m, needs ±${maxAccuracy()} m or better). Move to an open area and try again.` };
   }

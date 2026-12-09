@@ -106,13 +106,13 @@ export default function LandReportsPage() {
               <div className="flex w-full flex-wrap gap-2 sm:w-auto">
                 <input className="min-w-0 flex-1 rounded-lg border border-border bg-muted px-2.5 py-1.5 text-sm sm:w-56 sm:flex-none" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
                 {rights.canExport && data && (
-                  <button className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted"
+                  <button className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted hover:text-foreground"
                     onClick={() => exportToCsv(rows.map((r) => Object.fromEntries(data.columns.map((c) => [c, cell(r[c])]))), data.columns.map((c) => ({ header: c, accessor: c })), `legal-${key}`)}>
                     <Download size={13} /> CSV
                   </button>
                 )}
                 {data && (
-                  <button className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted" onClick={print}>
+                  <button className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted hover:text-foreground" onClick={print}>
                     <Printer size={13} /> PDF
                   </button>
                 )}

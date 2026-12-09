@@ -9,7 +9,9 @@
     "monitor": "node scripts/monitor.js",
     "migrate": "node migrate.js up",
     "migrate:status": "node migrate.js status",
-    "migrate:down": "node migrate.js down"
+    "migrate:down": "node migrate.js down",
+    "migrate:init": "node migrate.js init",
+    "baseline:snapshot": "node baseline/snapshot.js"
   },
   "keywords": [],
   "author": "",

@@ -236,14 +236,7 @@ router.put("/:id", pageRightByMethod("offer-letter-joining"), async (req, res) =
   }
 });
 
-async function nextEmployeeCode(pool, sql) {
-  const res = await pool.request().query(`
-    SELECT ISNULL(MAX(TRY_CAST(SUBSTRING(EmployeeCode, 5, 10) AS INT)), 0) AS MaxSeq
-    FROM dbo.EmployeeMaster WHERE EmployeeCode LIKE 'EMP-%'
-  `);
-  const next = (res.recordset[0].MaxSeq || 0) + 1;
-  return `EMP-${String(next).padStart(5, "0")}`;
-}
+const { nextEmployeeCode } = require("../services/employeeCode");
 
 // Creates the Employee Master record for a just-joined candidate, if one
 // doesn't already exist for them -- idempotent (safe to call every time
@@ -269,7 +262,7 @@ async function autoCreateEmployeeFromOffer(pool, sql, offerId, createdBy) {
   if (existingEmp.recordset.length) return null;
 
   for (let attempt = 0; attempt < 5; attempt++) {
-    const employeeCode = await nextEmployeeCode(pool, sql);
+    const employeeCode = await nextEmployeeCode(pool, sql, info.CompanyId);
     const tx = pool.transaction();
     await tx.begin();
     try {

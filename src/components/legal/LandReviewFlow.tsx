@@ -40,7 +40,7 @@ function FieldCell({ f, old, diff, fk, decisions, remarks, onDecide }: { f: Entr
             <button type="button" title="Wrong" onClick={() => onDecide(fk, d === "bad" ? null : "bad")}
               className={`h-8 w-8 border text-sm font-bold leading-none sm:h-5 sm:w-5 sm:text-[0.6875rem] ${d === "bad" ? "border-destructive bg-destructive text-white" : "border-destructive/50 text-destructive hover:bg-destructive/10"}`}>✗</button>
             <button type="button" title="Not needed / not required" onClick={() => onDecide(fk, d === "na" ? null : "na")}
-              className={`h-8 border px-1.5 text-xs font-bold leading-none sm:h-5 sm:px-1 sm:text-[0.5625rem] ${d === "na" ? "border-foreground bg-foreground text-background" : "border-foreground/30 text-muted-foreground hover:bg-muted"}`}>N/A</button>
+              className={`h-8 border px-1.5 text-xs font-bold leading-none sm:h-5 sm:px-1 sm:text-[0.5625rem] ${d === "na" ? "border-foreground bg-foreground text-background" : "border-foreground/30 text-muted-foreground hover:bg-muted hover:text-foreground"}`}>N/A</button>
           </span>
         ) : d ? <span className={`text-xs font-bold ${d === "ok" ? "text-emerald-700" : d === "bad" ? "text-destructive" : "text-muted-foreground"}`}>{d === "ok" ? "✓" : d === "bad" ? "✗" : "N/A"}</span> : null}
       </dt>
@@ -183,7 +183,7 @@ export function LandRecordView({ landId, editor, extraTabs = [] }: { landId: num
           const on = cur === s.key;
           return (
             <button key={s.key} role="tab" aria-selected={on} onClick={() => { pick(s.key); setInline(null); setEditing(null); }}
-              className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-left ${on ? "border-foreground bg-muted/40" : "border-transparent hover:bg-muted/30"}`}>
+              className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-left ${on ? "border-foreground bg-muted/40" : "border-transparent hover:bg-muted/30 hover:text-foreground"}`}>
               <span className="flex items-center gap-1.5 text-sm">
                 <span className={`flex h-5 w-5 items-center justify-center text-[0.625rem] font-bold ${on ? "bg-foreground text-background" : "bg-muted"}`}>{i + 1}</span>
                 <span className={on ? "font-semibold" : ""}>{s.label}</span>
@@ -197,7 +197,7 @@ export function LandRecordView({ landId, editor, extraTabs = [] }: { landId: num
         })}
         {extraTabs.map((x) => (
           <button key={x.key} role="tab" aria-selected={cur === x.key} onClick={() => pick(x.key)}
-            className={`-mb-px shrink-0 border-b-2 border-l border-l-border px-3 py-2 text-sm ${cur === x.key ? "border-b-foreground bg-muted/40 font-semibold" : "border-b-transparent hover:bg-muted/30"}`}>{x.label}</button>
+            className={`-mb-px shrink-0 border-b-2 border-l border-l-border px-3 py-2 text-sm ${cur === x.key ? "border-b-foreground bg-muted/40 font-semibold" : "border-b-transparent hover:bg-muted/30 hover:text-foreground"}`}>{x.label}</button>
         ))}
       </nav>
       {extra && <div>{extra.render()}</div>}
@@ -218,7 +218,7 @@ export function LandRecordView({ landId, editor, extraTabs = [] }: { landId: num
                 <span className="flex border border-foreground" role="tablist">
                   {(["records", "tree"] as const).map((v) => (
                     <button key={v} role="tab" aria-selected={(views[s.key] ?? "records") === v} onClick={() => setViews((x) => ({ ...x, [s.key]: v }))}
-                      className={`h-7 px-3 text-[0.6875rem] font-semibold uppercase tracking-[0.06em] ${(views[s.key] ?? "records") === v ? "bg-foreground text-background" : "hover:bg-muted"}`}>
+                      className={`h-7 px-3 text-[0.6875rem] font-semibold uppercase tracking-[0.06em] ${(views[s.key] ?? "records") === v ? "bg-foreground text-background" : "hover:bg-muted hover:text-foreground"}`}>
                       {v === "records" ? "Records" : s.key === "ownership" ? "Tree view" : "Structure"}
                     </button>
                   ))}

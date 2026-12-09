@@ -79,7 +79,7 @@ export default function LegalFlowChartPage() {
                         const active = (h.LandId && h.LandId === landId) || (!h.LandId && h.EnquiryId === enquiryId);
                         return (
                           <li key={`${h.LandId}-${h.EnquiryId}`}>
-                            <button onClick={() => open(h)} className={`flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-left text-sm hover:bg-primary/5 ${active ? "bg-primary/10" : ""}`}>
+                            <button onClick={() => open(h)} className={`flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-left text-sm hover:bg-primary/5 hover:text-foreground ${active ? "bg-primary/10" : ""}`}>
                               <b className="font-mono">{h.LandCode ?? h.EnquiryNo}</b>
                               <span>{h.LandName ?? h.EnquiryLocation}</span>
                               <span className="text-xs text-muted-foreground">{[h.MouzaName, h.LandId ? h.WorkflowStatus : `Enquiry · ${h.EnquiryStatus ?? ""}`].filter(Boolean).join(" · ")}</span>

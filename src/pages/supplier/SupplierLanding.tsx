@@ -1147,7 +1147,7 @@ function QuickActions() {
       col: "text-blue-600 dark:text-blue-400", bg: "bg-blue-500/10",
       onClick: () => {
         const el = document.getElementById("quotations-section");
-        el ? el.scrollIntoView({ behavior: "smooth", block: "start" }) : navigate("/supplier");
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); else navigate("/supplier");
       },
     },
     {

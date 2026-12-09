@@ -8,13 +8,22 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const attendanceSvc = require("../services/employeeAttendance");
+const punchPhotos = require("../services/punchPhotos");
+const faceSvc = require("../services/face/faceService");
 
-const STATUSES = ["Present", "Absent", "Half Day", "On Leave", "Holiday", "Week Off"];
+const STATUSES = ["Present", "Absent", "Half Day", "On Leave", "Holiday", "Week Off", "Incomplete"];
 const isUniqueViolation = (err) => /UQ_AttendanceRecord_EmployeeDate/i.test(err.message || "");
 
 // A day that was punched (Employee Portal / staff Attendance) has a punch behind its Attendance Record, and the employee sees
 // the punch. So deleting or retiming the record here must change the punch too, or the employee keeps seeing the old one.
 const HHMM = /^([01]?\d|2[0-3]):[0-5]\d$/;
+// Times typed as "15.01", "15 01" or "1501" are read as "15:01"; anything else is left for HHMM to reject.
+const normTime = (v) => {
+  const t = String(v ?? "").trim();
+  if (!t) return "";
+  const m = /^(\d{1,2})[.: ]?(\d{2})$/.exec(t);
+  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : t;
+};
 const istHHMM = (d) => new Date(new Date(d).getTime() + 330 * 60_000).toISOString().slice(11, 16);
 const istMoment = (date, hhmm) => new Date(`${date}T${hhmm.padStart(5, "0")}:00+05:30`);
 
@@ -32,10 +41,11 @@ async function findPunch(pool, employeeId, date) {
 }
 
 const SELECT_COLUMNS = `
-  SELECT a.AttendanceId, a.EmployeeId, e.EmployeeCode, e.EmployeeName, a.AttendanceDate,
+  SELECT a.AttendanceId, a.EmployeeId, e.EmployeeCode, e.EmployeeName, comp.name AS CompanyName, a.AttendanceDate,
          a.Status, a.CheckIn, a.CheckOut, a.Remarks, a.IsActive, a.CreatedAt, a.UpdatedAt
   FROM dbo.AttendanceRecord a
   JOIN dbo.EmployeeMaster e ON e.EmployeeId = a.EmployeeId
+  LEFT JOIN dbo.enterprise comp ON comp.id = e.CompanyId
 `;
 
 router.get("/", cache("attendance-record", 300), async (req, res) => {
@@ -51,6 +61,31 @@ router.get("/", cache("attendance-record", 300), async (req, res) => {
 
 // The punch behind one Attendance Record (same employee, same day): In / Out time, device location and live photo --
 // present when the day was punched (Employee Portal or staff Attendance), null for a day entered by hand.
+// ── Punch-out requests (missed Out): HR / Admin / Super Admin decide ──
+const { requirePageRight } = require("../middleware/requirePageRight");
+const punchOut = require("../services/punchOutRequests");
+router.get("/punch-out-requests", requirePageRight("attendance-leave-overtime", "view"), async (req, res) => {
+  try { res.json(await punchOut.list(getPool(), String(req.query.status || "Pending"))); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+router.patch("/punch-out-requests/:id", requirePageRight("attendance-leave-overtime", "edit"), async (req, res) => {
+  try {
+    const out = await punchOut.decide(getPool(), req.user, req.params.id, !!req.body?.approve, req.body?.note, attendanceSvc.syncById);
+    await bumpCacheVersion("attendance-record");
+    res.json(out);
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+// Face score / review columns (migration 692) only when they exist.
+let faceColsSql = null;
+async function faceCols() {
+  if (faceColsSql == null) {
+    const c = (await getPool().request().query("SELECT COL_LENGTH('dbo.EmployeeAttendance','InFaceScore') AS f")).recordset[0].f;
+    faceColsSql = c ? "p.InFaceScore, p.OutFaceScore, p.NeedsReview, p.ReviewReason" : "NULL AS InFaceScore, NULL AS OutFaceScore, NULL AS NeedsReview, NULL AS ReviewReason";
+  }
+  return faceColsSql;
+}
+
 router.get("/:id/punch", pageRightByMethod("attendance-leave-overtime"), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
@@ -58,7 +93,8 @@ router.get("/:id/punch", pageRightByMethod("attendance-leave-overtime"), async (
     const r = await getPool().request().input("Id", sql.Int, id).query(`
       SELECT p.AttendanceId AS PunchId, p.InTime, p.OutTime,
              p.InLatitude, p.InLongitude, p.InAccuracyM, p.OutLatitude, p.OutLongitude, p.OutAccuracyM,
-             p.InPhoto, p.OutPhoto
+             p.InPhoto, p.OutPhoto, p.EmployeeId, CONVERT(char(10), p.AttendanceDate, 23) AS D,
+             ${await faceCols()}
       FROM dbo.AttendanceRecord a
       JOIN dbo.EmployeeAttendance p ON p.EmployeeId = a.EmployeeId AND p.AttendanceDate = a.AttendanceDate
       WHERE a.AttendanceId = @Id
@@ -73,8 +109,12 @@ router.get("/:id/punch", pageRightByMethod("attendance-leave-overtime"), async (
         outTime: p.OutTime ? new Date(p.OutTime).toISOString() : null,
         inLocation: loc(p.InLatitude, p.InLongitude, p.InAccuracyM),
         outLocation: loc(p.OutLatitude, p.OutLongitude, p.OutAccuracyM),
-        inPhoto: p.InPhoto || null,
-        outPhoto: p.OutPhoto || null,
+        inPhoto: punchPhotos.open(p.EmployeeId, p.InPhoto),
+        outPhoto: punchPhotos.open(p.EmployeeId, p.OutPhoto),
+        inFaceScore: p.InFaceScore != null ? Number(p.InFaceScore) : null,
+        outFaceScore: p.OutFaceScore != null ? Number(p.OutFaceScore) : null,
+        needsReview: !!p.NeedsReview, reviewReason: p.ReviewReason || null,
+        checks: await faceSvc.checksForDay(getPool(), p.EmployeeId, p.D).catch(() => []),
         breaks: (rec?.breaks ?? []).map((b) => ({ type: b.type, note: b.note, start: b.start, end: b.end, seconds: b.seconds, deduct: b.deduct, allowedSeconds: b.allowedSeconds, overSeconds: b.overSeconds })),
         breakSeconds: rec?.breakSeconds ?? 0, officialSeconds: rec?.officialSeconds ?? 0, extraSeconds: rec?.extraSeconds ?? 0,
         totalSeconds: rec?.totalSeconds ?? null, netSeconds: rec?.netSeconds ?? null,
@@ -87,7 +127,11 @@ router.get("/:id/punch", pageRightByMethod("attendance-leave-overtime"), async (
 });
 
 router.post("/", pageRightByMethod("attendance-leave-overtime"), async (req, res) => {
-  const { EmployeeId, AttendanceDate, Status, CheckIn, CheckOut, Remarks, IsActive } = req.body;
+  const { EmployeeId, AttendanceDate, Remarks, IsActive } = req.body;
+  const CheckIn = normTime(req.body.CheckIn), CheckOut = normTime(req.body.CheckOut);
+  let { Status } = req.body;
+  // HR fills in the missing Check Out on an "Incomplete" day → the day counts as Present.
+  if ((Status === "Incomplete" || !Status) && CheckOut) Status = "Present";
   if (!EmployeeId) return res.status(400).json({ error: "Employee is required" });
   if (!AttendanceDate) return res.status(400).json({ error: "Date is required" });
   if (!STATUSES.includes(Status)) return res.status(400).json({ error: `Status must be one of: ${STATUSES.join(", ")}` });
@@ -120,7 +164,11 @@ router.post("/", pageRightByMethod("attendance-leave-overtime"), async (req, res
 router.put("/:id", pageRightByMethod("attendance-leave-overtime"), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
-  const { EmployeeId, AttendanceDate, Status, CheckIn, CheckOut, Remarks, IsActive } = req.body;
+  const { EmployeeId, AttendanceDate, Remarks, IsActive } = req.body;
+  const CheckIn = normTime(req.body.CheckIn), CheckOut = normTime(req.body.CheckOut);
+  let { Status } = req.body;
+  // HR fills in the missing Check Out on an "Incomplete" day → the day counts as Present.
+  if ((Status === "Incomplete" || !Status) && CheckOut) Status = "Present";
   if (!EmployeeId) return res.status(400).json({ error: "Employee is required" });
   if (!AttendanceDate) return res.status(400).json({ error: "Date is required" });
   if (!STATUSES.includes(Status)) return res.status(400).json({ error: `Status must be one of: ${STATUSES.join(", ")}` });
@@ -169,6 +217,16 @@ router.put("/:id", pageRightByMethod("attendance-leave-overtime"), async (req, r
           Source = N'Manual' -- once HR edits a row here it is theirs; later punches no longer overwrite it
         WHERE AttendanceId = @Id
       `);
+    // A punch-out request still waiting for this day is settled by HR's edit.
+    if (punch && CheckOut) {
+      await pool.request().input("A", sql.Int, punch.AttendanceId).input("U", sql.Int, updatedBy)
+        .input("N", sql.NVarChar(150), req.user?.name || req.user?.email || null)
+        .query(`IF OBJECT_ID('dbo.AttendancePunchOutRequest','U') IS NOT NULL
+                  UPDATE dbo.AttendancePunchOutRequest SET Status = N'Approved', DecidedAt = SYSUTCDATETIME(), DecidedBy = @U, DecidedByName = @N,
+                    DecisionNote = N'Check Out set by HR on Attendance Records'
+                  WHERE AttendanceId = @A AND Status = N'Pending'`)
+        .catch((e) => console.warn("[attendance-record] punch-out request close:", e.message));
+    }
     await bumpCacheVersion("attendance-record");
     res.json({ message: "Attendance updated successfully" });
   } catch (err) {

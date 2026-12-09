@@ -74,28 +74,28 @@ export interface DocTypePayload {
 export const getDocumentTypes = async (): Promise<DocTypeRecord[]> => {
   const res = await fetchWithAuth(BASE_URL);
   if (!res.ok) throw await failure(res, "Couldn't load the document types.");
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 /** Entry_Type master — provides EntryType label + Eprefix */
 export const getEntryTypes = async (): Promise<EntryTypeOption[]> => {
   const res = await fetchWithAuth(`${BASE_URL}/entrytypes`);
   if (!res.ok) throw await failure(res, "Couldn't load the entry types.");
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 /** Companies dropdown (enterprise where business_type = 'C') */
 export const getCompanies = async (): Promise<CompanyOption[]> => {
   const res = await fetchWithAuth(`${BASE_URL}/companies`);
   if (!res.ok) throw await failure(res, "Couldn't load the companies.");
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 /** Projects dropdown (enterprise where business_type = 'P') */
 export const getProjects = async (): Promise<ProjectOption[]> => {
   const res = await fetchWithAuth(`${BASE_URL}/projects`);
   if (!res.ok) throw await failure(res, "Couldn't load the projects.");
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 // ── Mutations ─────────────────────────────────────────────────────────────────

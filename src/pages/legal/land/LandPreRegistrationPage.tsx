@@ -19,7 +19,7 @@ import { decideAssessment, getPreReg, submitPreRegConversion, verifyPreRegConver
  * after registration go to the existing Post-registration module; mutation is separate.
  */
 const LAND_PAGE = "legal-land-master";
-const small = "border border-border px-2 py-1 text-xs hover:bg-muted";
+const small = "border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground";
 const TONE: Record<string, string> = { Approved: "text-emerald-700", Verified: "text-emerald-700", Clear: "text-emerald-700", Pending: "text-amber-700", Returned: "text-destructive", Rejected: "text-destructive", Blocked: "text-destructive" };
 
 export default function LandPreRegistrationPage() {

@@ -10,6 +10,7 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { LegalShell, LEGAL_ACCENT } from "@/components/legal/LegalShell";
 import { getLandDossier, getFinalStatus, finalVerifyLand, reverifyDeedChanges } from "@/api/legalLandApi";
 import { LegalFileLink, openLegalMap } from "@/components/legal/LegalDocumentPreview";
+import { LandFullIntel } from "@/components/legal/LandFullIntel";
 
 // Everything recorded on one land property, section by section, on one page. "Download PDF" prints just this
 // sheet (the browser's Save as PDF), so the PDF always matches what is on screen.
@@ -78,7 +79,7 @@ function FinalVerifyPanel({ landId }: { landId: number }) {
           Verified{st.verifiedBy ? ` by ${st.verifiedBy}` : ""}{st.verifiedAt ? ` on ${fmtDate(st.verifiedAt)}` : ""}{st.targetDate ? ` · deed timeline ${fmtDate(st.targetDate)}` : ""}. No changes since verification.
         </p>
       </div>
-      <button onClick={() => navigate("/legal/land/deed-process")} className="border border-foreground px-3 py-1.5 text-xs font-heading font-semibold uppercase tracking-[0.08em] hover:bg-primary/10">Open Deed Process</button>
+      <button onClick={() => navigate("/legal/land/deed-process")} className="border border-foreground px-3 py-1.5 text-xs font-heading font-semibold uppercase tracking-[0.08em] hover:bg-primary/10 hover:text-foreground">Open Deed Process</button>
     </section>
   );
 
@@ -182,7 +183,7 @@ export default function LandDetailsPage({ verify = false, from }: { verify?: boo
         icon={DocumentText}
         action={
           <div className="flex gap-2 print:hidden">
-            <button className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted" onClick={() => navigate(from ? FROM[from].path : home)}><ArrowLeft size={13} /><span className="hidden sm:inline">{from ? FROM[from].label : "Land Profile"}</span></button>
+            <button className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted hover:text-foreground" onClick={() => navigate(from ? FROM[from].path : home)}><ArrowLeft size={13} /><span className="hidden sm:inline">{from ? FROM[from].label : "Land Profile"}</span></button>
             <button className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-card" style={{ background: LEGAL_ACCENT }} disabled={!data} onClick={print}><Download size={13} /> Download PDF</button>
           </div>
         }
@@ -220,6 +221,8 @@ export default function LandDetailsPage({ verify = false, from }: { verify?: boo
               </dl>
             </Section>
 
+            {/* The enquiry and its Land Records Search come first: where the land came from and what the records say. */}
+            <LandFullIntel landId={id} enquiryId={L.EnquiryId as number | null | undefined} part="search" />
             <Section title="Current owners" {...at("ownership")}>
               <Table rows={current} cols={[["OwnerName", "Owner"], ["OwnerGuardian", "Father / husband"], ["SharePct", "Share %"], ["ValidFrom", "Since"]]} />
             </Section>
@@ -259,6 +262,8 @@ export default function LandDetailsPage({ verify = false, from }: { verify?: boo
             <Section title="Mutation" {...at("mutation")}>
               <Table rows={data.mutations} cols={[["ApplicationNo", "Mutation application no."], ["OfficeName", "BL&LRO office"], ["ApplicationStatus", "Application status"], ["OrderNo", "Mutation order no."], ["OrderDate", "Order date"]]} />
             </Section>
+            {/* Legal V3: search, parcels, ownership events, family & inheritance, disputes, possession, conversion gate, approvals. */}
+            <LandFullIntel landId={id} enquiryId={L.EnquiryId as number | null | undefined} part="rest" />
             <FinalVerifyPanel landId={id} />
           </div>
         )}

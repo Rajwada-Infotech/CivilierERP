@@ -47,14 +47,16 @@ export interface MonthDay {
 }
 export interface MonthAttendance {
   Month: string;
-  Summary: { Present: number; Absent: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number };
+  Summary: { Present: number; Absent: number; Incomplete?: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number };
   Days: MonthDay[];
 }
 
+export interface OfficeVisit { date: string; office: string; start: string; end: string | null; minutes: number | null }
+
 export type LeaveType = "Casual" | "Sick" | "Earned" | "Unpaid";
-export interface LeaveBalance { LeaveType: LeaveType; Entitled: number | null; Used: number; Pending: number; Balance: number | null }
+export interface LeaveBalance { LeaveType: LeaveType; Entitled: number | null; Used: number; Pending: number; Balance: number | null; UnpaidOverBalance?: number }
 export interface LeaveRow {
-  LeaveId: number; LeaveType: LeaveType; FromDate: string; ToDate: string; TotalDays: number; Reason: string | null;
+  LeaveId: number; LeaveType: LeaveType; FromDate: string; ToDate: string; TotalDays: number; IsHalfDay?: boolean; Reason: string | null;
   Status: "Pending" | "Approved" | "Rejected" | string; HrRemarks: string | null; CreatedAt: string;
 }
 
@@ -77,13 +79,13 @@ export interface FaceSelf { required: boolean; exempt: boolean; configured: bool
 
 export interface Notice { NoticeId: number; Title: string; Body: string; Priority: string; IsPinned: boolean; PublishFrom: string; ExpiresOn: string | null; PostedBy: string | null; ForWhom: string | null; IsRead: boolean }
 
-export interface MovementPending { movementId: number; kind: "Outside" | "LocationOff"; leftAt: string; returnedAt: string | null }
+export interface MovementPending { movementId: number; kind: "Outside" | "LocationOff" | "TrackingLost"; leftAt: string; returnedAt: string | null }
 export interface LocationPoint { lat: number; lng: number; acc: number | null; at: string }
 
 export const api = {
   // needFix: the server could not decide from this reading (poor accuracy, GPS jump, near the office edge, or an exit
   // not yet confirmed) — take another reading shortly.
-  sendLocation: (points: LocationPoint[]) => call<{ tracking: boolean; needFix?: boolean; pending: MovementPending[] }>("/attendance/location", post({ points })),
+  sendLocation: (points: LocationPoint[], platform?: string) => call<{ tracking: boolean; needFix?: boolean; pending: MovementPending[] }>("/attendance/location", post({ points, platform })),
   locationStatus: (enabled: boolean) => call<{ tracking: boolean; pending: MovementPending[] }>("/attendance/location-status", post({ enabled, at: new Date().toISOString() })),
   movementSkip: (id: number) => call<{ pending: MovementPending[] }>(`/attendance/movement/${id}/skip`, post()),
   movementPending: () => call<{ pending: MovementPending[] }>("/attendance/movement/pending"),
@@ -102,9 +104,13 @@ export const api = {
   breakStart: (type: string, note?: string) => call<TodayState>("/attendance/break-start", post({ type, note })),
   breakStop: () => call<TodayState>("/attendance/break-stop", post()),
   month: (month: string) => call<MonthAttendance>(`/attendance?month=${month}`),
+  missedPunchOuts: () => call<{ enabled: boolean; days: MissedPunchOutDay[] }>("/attendance/punch-out-requests"),
+  requestPunchOut: (attendanceId: number, outTime: string, reason: string) =>
+    call<{ enabled: boolean; days: MissedPunchOutDay[] }>("/attendance/punch-out-request", post({ attendanceId, outTime, reason })),
+  visits: (month: string) => call<{ visits: OfficeVisit[] }>(`/attendance/visits?month=${month}`),
   balances: (year: number) => call<{ Year: number; Balances: LeaveBalance[] }>(`/leave/balances?year=${year}`),
   leaves: () => call<LeaveRow[]>("/leave"),
-  applyLeave: (b: { LeaveType: LeaveType; FromDate: string; ToDate: string; Reason: string }) => call<{ message: string }>("/leave", post(b)),
+  applyLeave: (b: { LeaveType: LeaveType; FromDate: string; ToDate: string; Reason: string; IsHalfDay?: boolean }) => call<{ message: string }>("/leave", post(b)),
   withdrawLeave: (id: number) => call<{ message: string }>(`/leave/${id}`, { method: "DELETE" }),
   salary: () => call<Salary>("/salary"),
   payslips: () => call<PayRow[]>("/payslips"),
@@ -112,3 +118,8 @@ export const api = {
   holidays: (year: number) => call<Holiday[]>(`/holidays?year=${year}`),
   loginHistory: () => call<LoginRow[]>("/login-history"),
 };
+
+export interface MissedPunchOutDay {
+  attendanceId: number; date: string; inTime: string; inTimeIst: string;
+  request: { requestId: number; requestedOut: string; reason: string; status: "Pending" | "Approved" | "Rejected"; decisionNote: string | null } | null;
+}

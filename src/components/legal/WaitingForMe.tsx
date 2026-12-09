@@ -36,7 +36,7 @@ export function WaitingForMe() {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
         {tiles.map((t, i) => (
           <button key={t.label} onClick={() => navigate(t.to)} disabled={!t.mine}
-            className={`px-4 py-3 text-left transition-colors hover:bg-primary/5 disabled:cursor-default disabled:opacity-50 ${i ? "border-l border-border" : ""} ${t.n && t.mine ? (t.tone === "red" ? "bg-destructive/5" : "bg-amber-500/5") : ""}`}
+            className={`px-4 py-3 text-left transition-colors hover:bg-primary/5 hover:text-foreground disabled:cursor-default disabled:opacity-50 ${i ? "border-l border-border" : ""} ${t.n && t.mine ? (t.tone === "red" ? "bg-destructive/5" : "bg-amber-500/5") : ""}`}
             title={t.mine ? `Open ${t.label}` : "Not your approval role"}>
             <span className={`block text-2xl font-heading font-bold tabular-nums ${t.n && t.mine ? (t.tone === "red" ? "text-destructive" : "text-amber-700 dark:text-amber-400") : ""}`}>{t.n}</span>
             <span className="block text-[0.6875rem] font-semibold uppercase tracking-[0.06em]">{t.label}</span>

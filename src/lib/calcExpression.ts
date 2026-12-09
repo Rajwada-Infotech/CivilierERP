@@ -98,7 +98,9 @@ class Parser {
   }
 
   private multiplicative(): { value: number; percent: boolean } {
-    let { value, percent } = this.power();
+    const first = this.power();
+    let value = first.value;
+    const percent = first.percent;
     let multiplied = false;
     while (this.isOp("*") || this.isOp("/")) {
       const op = (this.toks[this.p++] as { v: string }).v;

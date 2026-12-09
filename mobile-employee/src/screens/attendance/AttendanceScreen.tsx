@@ -5,13 +5,14 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import { api, type MonthDay } from "@/api/employeeApi";
 import { Screen } from "@/components/Screen";
+import { MissedPunchOuts } from "./MissedPunchOuts";
 import { Chip } from "@/components/Chip";
 import { Body, IconKey, Label, Notice, Panel, Skel, StatGrid, SheetFrame, TitleText } from "@/components/sheet/Sheet";
 import { sheet as S } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 import { fmtDate, fmtTime, MONTHS, todayIst } from "@/utils/format";
 
-const DOT: Record<string, string> = { Present: "#1f8a4c", Absent: "#d64545", "Half Day": "#b7791f", "On Leave": "#3b6fd6", Holiday: "#8b5cf6", "Week Off": "#6b7280" };
+const DOT: Record<string, string> = { Incomplete: "#c2410c", Present: "#1f8a4c", Absent: "#d64545", "Half Day": "#b7791f", "On Leave": "#3b6fd6", Holiday: "#8b5cf6", "Week Off": "#6b7280" };
 
 function Calendar({ month, days }: { month: string; days: MonthDay[] }) {
   const [y, m] = month.split("-").map(Number);
@@ -57,6 +58,9 @@ function Calendar({ month, days }: { month: string; days: MonthDay[] }) {
 export default function AttendanceScreen() {
   const [month, setMonth] = useState(todayIst().slice(0, 7));
   const q = useQuery({ queryKey: ["month", month], queryFn: () => api.month(month) });
+  // Visits to the other offices tagged to the employee (Employee Master → Visit Offices), shown under each day.
+  const v = useQuery({ queryKey: ["visits", month], queryFn: () => api.visits(month), retry: false });
+  const visitsOn = (date: string) => (v.data?.visits ?? []).filter((x) => x.date === date);
   const shift = (n: number) => {
     const [y, m] = month.split("-").map(Number);
     const d = new Date(Date.UTC(y, m - 1 + n, 1));
@@ -67,7 +71,7 @@ export default function AttendanceScreen() {
   const s = q.data?.Summary;
 
   return (
-    <Screen refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+    <Screen refreshing={q.isRefetching} onRefresh={() => { q.refetch(); v.refetch(); }}>
       <SheetFrame>
         <View style={{ padding: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <IconKey onPress={() => shift(-1)}><ChevronLeft size={16} color={S.ink} /></IconKey>
@@ -84,12 +88,15 @@ export default function AttendanceScreen() {
         { label: "Present", value: s?.Present ?? 0 },
         { label: "On leave", value: s?.OnLeave ?? 0 },
         { label: "Absent", value: s?.Absent ?? 0, red: !!s?.Absent },
+        { label: "No punch out", value: s?.Incomplete ?? 0, red: !!s?.Incomplete },
         { label: "Half day", value: s?.HalfDay ?? 0 },
         { label: "Holidays", value: s?.Holiday ?? 0 },
         { label: "Week off", value: s?.WeekOff ?? 0 },
         { label: "Break min", value: s?.BreakMinutes ?? 0 },
         { label: "Extra min", value: s?.ExtraMinutes ?? 0, red: !!s?.ExtraMinutes },
       ]} />
+
+      <MissedPunchOuts />
 
       <Panel title="Calendar">{q.isLoading ? <Skel h={220} /> : <Calendar month={month} days={q.data?.Days ?? []} />}</Panel>
 
@@ -112,6 +119,11 @@ export default function AttendanceScreen() {
               {!!(d.BreakMinutes || d.ExtraMinutes) && (
                 <Body size={11.5} color={d.ExtraMinutes ? S.red : S.graphite}>Breaks {d.BreakMinutes ?? 0} min{d.ExtraMinutes ? ` · ${d.ExtraMinutes} min extra` : ""}</Body>
               )}
+              {visitsOn(d.Date).map((x, i) => (
+                <Body key={i} size={11.5} color={S.ink2}>
+                  Visit · {x.office} · {fmtTime(x.start)} – {x.end ? fmtTime(x.end) : "now"}{x.minutes != null ? ` (${x.minutes} min)` : ""}
+                </Body>
+              ))}
               {d.Note && <Body size={11.5} color={S.graphite}>{d.Note}</Body>}
             </Pressable>
           ))

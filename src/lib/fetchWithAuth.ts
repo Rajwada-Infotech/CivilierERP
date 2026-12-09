@@ -122,8 +122,6 @@ export async function fetchWithAuth(
     }
   }
 
-  let response: Response;
-
   // Do not force Content-Type when the body is FormData — the browser must set
   // it automatically so it can include the correct multipart boundary string.
   const isFormData = fetchOptions.body instanceof FormData;
@@ -162,7 +160,7 @@ export async function fetchWithAuth(
   }
   };
 
-  response = await send();
+  const response = await send();
   if (isGatewayFailure(response)) {
     throw new ApiError(STABILISING_MESSAGE, response.status);
   }

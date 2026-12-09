@@ -95,7 +95,7 @@ export default function LandEnquiryPage() {
       toast.error(e instanceof Error ? e.message : "Couldn't change the status");
     }
   };
-  const small = "rounded-md border border-border px-2 py-1 text-xs hover:bg-muted";
+  const small = "rounded-md border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground";
   // Row tint and left edge by enquiry status, so the list reads at a glance.
   const STATUS_ROW: Record<string, string> = {
     "Under Review": "legal-enq-review",
@@ -113,7 +113,7 @@ export default function LandEnquiryPage() {
         {orphanN > 0 && scope !== "none" && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border border-amber-500/60 bg-amber-500/10 px-4 py-2 text-sm">
             <span><b>{orphanN} enquir{orphanN > 1 ? "ies have" : "y has"} no project</b> — raised before a project was required, so {orphanN > 1 ? "they don't" : "it doesn't"} show under any project but still count on the dashboard.</span>
-            <button className="border border-foreground px-3 py-1 text-xs font-semibold hover:bg-muted" onClick={() => setOrphans(!orphans)}>Show them</button>
+            <button className="border border-foreground px-3 py-1 text-xs font-semibold hover:bg-muted hover:text-foreground" onClick={() => setOrphans(!orphans)}>Show them</button>
           </div>
         )}
         {(projectId || scope) && (
@@ -123,7 +123,7 @@ export default function LandEnquiryPage() {
               const hot = (k === "overdue" && n > 0);
               return (
                 <button key={k} onClick={() => setFilter(k)}
-                  className={`border border-l-4 ${edge} px-3 py-2 text-left transition-colors ${filter === k ? "bg-foreground text-card" : hot ? "bg-destructive/10" : "bg-card hover:bg-muted/50"}`}>
+                  className={`border border-l-4 ${edge} px-3 py-2 text-left transition-colors ${filter === k ? "bg-foreground text-card" : hot ? "bg-destructive/10" : "bg-card hover:bg-muted/50 hover:text-foreground"}`}>
                   <span className={`block text-lg font-bold tabular-nums leading-none ${filter !== k && hot ? "text-destructive" : ""}`}>{n}</span>
                   <span className={`mt-1 block text-[0.6875rem] leading-tight ${filter === k ? "text-card/80" : "text-muted-foreground"}`}>{label}</span>
                 </button>

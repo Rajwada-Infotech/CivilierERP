@@ -219,7 +219,7 @@ async function fetchFollowUpReminders(): Promise<ReminderItem[]> {
   try {
     const res = await fetchWithAuth("/api/task-master/followup-board");
     if (!res.ok) return [];
-    const rows: any[] = await res.json().catch(() => []);
+    const rows: any[] = await res.json().catch((): never[] => []);
     return rows
       .filter((t) => t.NextFollowUpAt)
       .map((t) => {

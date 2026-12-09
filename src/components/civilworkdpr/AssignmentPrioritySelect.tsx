@@ -10,7 +10,10 @@ const NONE_CLASS = "!rounded-none border border-transparent text-muted-foregroun
 
 export function AssignmentPrioritySelect({ rungId, priority }: { rungId: number; priority?: AssignmentPriority | null }) {
   const queryClient = useQueryClient();
-  const canEdit = usePageRights("civilworkdpr-activity-reporting").canEdit || usePageRights("civilworkdpr-work-done").canEdit;
+  // Both hooks run on every render (a `||` would skip the second whenever the first is true).
+  const reportingRights = usePageRights("civilworkdpr-activity-reporting");
+  const workDoneRights = usePageRights("civilworkdpr-work-done");
+  const canEdit = reportingRights.canEdit || workDoneRights.canEdit;
   const mutation = useMutation({
     mutationFn: (next: AssignmentPriority | "") => updateAssignmentPriority(rungId, next || null),
     onSuccess: () => {

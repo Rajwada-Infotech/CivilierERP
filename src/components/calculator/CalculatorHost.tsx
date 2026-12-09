@@ -122,7 +122,7 @@ function CalculatorPanel({ onClose }: { onClose: () => void }) {
   const copyResult = async (n?: number) => {
     const value = n ?? (result.ok ? result.value : null);
     if (value == null) return toast.error("Nothing to copy yet.");
-    (await copyText(plainNumber(value))) ? toast.success(`Copied ${plainNumber(value)}`) : toast.error("Couldn't copy — select and copy it manually.");
+    if (await copyText(plainNumber(value))) toast.success(`Copied ${plainNumber(value)}`); else toast.error("Couldn't copy — select and copy it manually.");
   };
 
   const pasteFromClipboard = async () => {

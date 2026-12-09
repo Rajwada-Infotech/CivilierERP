@@ -1,5 +1,10 @@
 import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CompanyFilter, useCompanyRows } from "@/components/hrpayroll/CompanyFilter";
+import { AttendanceByEmployee } from "@/components/hrpayroll/AttendanceByEmployee";
+import { PunchOutRequestsPanel } from "@/components/hrpayroll/PunchOutRequestsPanel";
+import { TimeSelect } from "@/components/hrpayroll/TimeSelect";
+import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { CalendarTick } from "iconsax-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -26,6 +31,8 @@ import {
   type LeaveRow,
   type LeaveType,
   type LeaveStatus,
+  getLeaveSettings,
+  saveLeaveSettings,
 } from "@/api/leaveRecordApi";
 import {
   getOvertimeRecords,
@@ -36,7 +43,7 @@ import {
   type OvertimeStatus,
 } from "@/api/overtimeRecordApi";
 
-const ATTENDANCE_STATUSES: AttendanceStatus[] = ["Present", "Absent", "Half Day", "On Leave", "Holiday", "Week Off"];
+const ATTENDANCE_STATUSES: AttendanceStatus[] = ["Present", "Absent", "Half Day", "On Leave", "Holiday", "Week Off", "Incomplete"];
 const LEAVE_TYPES: LeaveType[] = ["Casual", "Sick", "Earned", "Unpaid"];
 const APPROVAL_STATUSES: LeaveStatus[] | OvertimeStatus[] = ["Pending", "Approved", "Rejected"];
 
@@ -64,6 +71,7 @@ const mapAttendance = (r: AttendanceRow): RecordWithId => ({
   employeeId: String(r.EmployeeId),
   employeeName: r.EmployeeName,
   employeeCode: r.EmployeeCode,
+  companyName: r.CompanyName || "",
   attendanceDate: r.AttendanceDate ? r.AttendanceDate.slice(0, 10) : "",
   status: r.Status,
   checkIn: r.CheckIn || "",
@@ -76,8 +84,8 @@ const attendanceFields: FieldDef[] = [
   employeeSelectField("employeeId"),
   { name: "attendanceDate", label: "Date", type: "date", required: true },
   { name: "status", label: "Status", type: "select", required: true, options: ATTENDANCE_STATUSES },
-  { name: "checkIn", label: "Check In", type: "text", placeholder: "e.g. 09:30" },
-  { name: "checkOut", label: "Check Out", type: "text", placeholder: "e.g. 18:30" },
+  { name: "checkIn", label: "Check In", type: "custom", render: ({ value, onChange, error }) => <TimeSelect value={String(value ?? "")} onChange={onChange} error={error} /> },
+  { name: "checkOut", label: "Check Out", type: "custom", render: ({ value, onChange, error }) => <TimeSelect value={String(value ?? "")} onChange={onChange} error={error} /> },
   { name: "remarks", label: "Remarks", type: "textarea", fullWidth: true },
   { name: "isActive", label: "Active", type: "toggle", defaultValue: true },
 ];
@@ -125,7 +133,15 @@ const mapLeave = (r: LeaveRow): RecordWithId => ({
   leaveType: r.LeaveType,
   fromDate: r.FromDate ? r.FromDate.slice(0, 10) : "",
   toDate: r.ToDate ? r.ToDate.slice(0, 10) : "",
-  totalDays: r.TotalDays,
+  totalDays: r.IsHalfDay ? 0.5 : Number(r.TotalDays),
+  isHalfDay: !!r.IsHalfDay,
+  chargedDays: r.ChargedDays ?? 0,
+  paidDays: r.PaidDays ?? 0,
+  unpaidDays: r.UnpaidDays ?? 0,
+  sandwichDays: r.SandwichDays ?? 0,
+  sandwichDates: r.SandwichDates ?? [],
+  overLimitDays: r.OverLimitDays ?? 0,
+  overLimitDates: r.OverLimitDates ?? [],
   reason: r.Reason || "",
   hrRemarks: r.HrRemarks || "",
   status: r.Status,
@@ -136,7 +152,8 @@ const leaveFields: FieldDef[] = [
   employeeSelectField("employeeId"),
   { name: "leaveType", label: "Leave Type", type: "select", required: true, options: LEAVE_TYPES },
   { name: "fromDate", label: "From Date", type: "date", required: true },
-  { name: "toDate", label: "To Date", type: "date", required: true },
+  { name: "toDate", label: "To Date (same as From for a half day)", type: "date", required: true },
+  { name: "isHalfDay", label: "Half day", type: "toggle", defaultValue: false },
   { name: "reason", label: "Reason", type: "textarea", fullWidth: true },
   { name: "status", label: "Status", type: "select", options: APPROVAL_STATUSES, defaultValue: "Pending" },
   { name: "hrRemarks", label: "HR Remarks (shown to the employee)", type: "textarea", fullWidth: true },
@@ -148,20 +165,78 @@ const leaveColumns: ColumnDef[] = [
   { key: "leaveType", label: "Type" },
   { key: "fromDate", label: "From" },
   { key: "toDate", label: "To" },
-  { key: "totalDays", label: "Days", sortable: false },
+  { key: "totalDays", label: "Applied", sortable: false },
+  { key: "chargedDays", label: "Charged", sortable: false },
+  { key: "unpaidDays", label: "Unpaid", sortable: false },
+  { key: "overLimitDays", label: "Monthly limit", sortable: false },
   { key: "status", label: "Status" },
 ];
+
+const fmtD = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: "UTC" });
+const leaveRenderers: Record<string, (v: unknown, row: RecordWithId) => React.ReactNode> = {
+  totalDays: (v, row) => (row.isHalfDay ? "½ day" : `${v} d`),
+  chargedDays: (v, row) => (
+    <span title={(row.sandwichDates as string[]).length ? `Sandwich days: ${(row.sandwichDates as string[]).map(fmtD).join(", ")}` : undefined}>
+      {Number(v) || "—"}{Number(row.sandwichDays) > 0 && <span className="ml-1 text-xs text-muted-foreground">(+{String(row.sandwichDays)} sandwich)</span>}
+    </span>
+  ),
+  unpaidDays: (v) => (Number(v) > 0 ? <span className="font-semibold text-destructive">{String(v)} d unpaid</span> : "—"),
+  overLimitDays: (v, row) => (Number(v) > 0 ? (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/40"
+      title={`Over the monthly limit on: ${(row.overLimitDates as string[]).map(fmtD).join(", ")}`}>
+      ⚠ {String(v)} d over · {(row.overLimitDates as string[]).map(fmtD).join(", ")}
+    </span>
+  ) : "—"),
+};
 
 const leaveToPayload = (r: Record<string, any>) => ({
   EmployeeId: Number(r.employeeId),
   LeaveType: r.leaveType,
   FromDate: r.fromDate,
-  ToDate: r.toDate,
+  ToDate: r.isHalfDay ? r.fromDate : r.toDate,
+  IsHalfDay: r.isHalfDay === true,
   Reason: r.reason?.trim() || null,
   Status: r.status || "Pending",
   HrRemarks: (r.hrRemarks ?? "").trim(),
   IsActive: r.isActive !== false,
 });
+
+/** Leave rules summary + HR settings (monthly warning limit, service months before leave starts). */
+function LeaveRulesBar({ canEdit }: { canEdit: boolean }) {
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["leave-settings"], queryFn: getLeaveSettings, staleTime: 60_000 });
+  const [limit, setLimit] = React.useState<string>("");
+  const [months, setMonths] = React.useState<string>("");
+  React.useEffect(() => { if (data) { setLimit(String(data.monthlyLimitDays)); setMonths(String(data.serviceMonthsBefore)); } }, [data]);
+  const save = async () => {
+    try {
+      await saveLeaveSettings({ monthlyLimitDays: Number(limit), serviceMonthsBefore: Number(months) });
+      toast.success("Leave settings saved");
+      qc.invalidateQueries({ queryKey: ["leave-settings"] });
+      qc.invalidateQueries({ queryKey: ["leave-record"] });
+    } catch (e) { toast.error((e as Error).message); }
+  };
+  const changed = data && (Number(limit) !== data.monthlyLimitDays || Number(months) !== data.serviceMonthsBefore);
+  return (
+    <div className="mb-4 border border-foreground/20 bg-card p-4 grid gap-3 lg:grid-cols-[1fr_auto]">
+      <ul className="text-xs text-muted-foreground space-y-1 list-disc pl-4">
+        <li>Yearly leave starts after <b>{data?.serviceMonthsBefore ?? 6} months</b> of service; that year is pro-rated (months left ÷ 12), full from the next year. An entitlement override for the year always wins.</li>
+        <li>Only <b>approved</b> leave is deducted. Two half days = one day. Approved days beyond the balance are <b className="text-destructive">unpaid</b>.</li>
+        <li>Sandwich: a holiday / week off between two approved full-day leaves is counted as leave.</li>
+        <li>Days beyond <b>{data?.monthlyLimitDays ?? 2}</b> leave days in a month are highlighted <span className="px-1 bg-orange-500/15 text-orange-700 dark:text-orange-300 font-semibold">orange</span> (pending included, so you see it before approving).</li>
+      </ul>
+      <div className="flex items-end gap-2">
+        <label className="text-xs">Monthly limit (days)
+          <input type="number" min={0} max={31} step={0.5} value={limit} onChange={(e) => setLimit(e.target.value)} disabled={!canEdit} className="block w-24 mt-1 border border-foreground/30 bg-background px-2 py-1.5 text-sm" />
+        </label>
+        <label className="text-xs">Service months
+          <input type="number" min={0} max={24} value={months} onChange={(e) => setMonths(e.target.value)} disabled={!canEdit} className="block w-24 mt-1 border border-foreground/30 bg-background px-2 py-1.5 text-sm" />
+        </label>
+        {canEdit && <button type="button" onClick={save} disabled={!changed} className="px-3 py-1.5 text-xs font-semibold bg-foreground text-background disabled:opacity-40">Save</button>}
+      </div>
+    </div>
+  );
+}
 
 // ─── Overtime ───────────────────────────────────────────────────────────────
 
@@ -228,7 +303,17 @@ const AttendanceLeaveOvertime: React.FC = () => {
     staleTime: 60 * 1000,
   });
 
-  const attendanceRows = Array.isArray(attendanceData) ? attendanceData.map(mapAttendance) : [];
+  const attendanceAll = React.useMemo(() => (Array.isArray(attendanceData) ? attendanceData.map(mapAttendance) : []), [attendanceData]);
+  const [attCompany, setAttCompany] = React.useState("");
+  const attendanceRows = useCompanyRows(attendanceAll, (r) => r.companyName, attCompany);
+  // "employees": date → unique employees; clicking one opens that employee's date-wise records.
+  const [attView, setAttView] = React.useState<"employees" | "all">("employees");
+  const [attEmp, setAttEmp] = React.useState<{ id: string; name: string } | null>(null);
+  const attEmpRows = React.useMemo(
+    () => (attEmp ? attendanceAll.filter((r) => String(r.employeeId) === attEmp.id)
+      .sort((a, b) => String(b.attendanceDate).localeCompare(String(a.attendanceDate))) : []),
+    [attendanceAll, attEmp],
+  );
   const leaveRows = Array.isArray(leaveData) ? leaveData.map(mapLeave) : [];
   const overtimeRows = Array.isArray(overtimeData) ? overtimeData.map(mapOvertime) : [];
 
@@ -323,6 +408,44 @@ const AttendanceLeaveOvertime: React.FC = () => {
             {attendanceLoading ? (
               <HrSkeleton />
             ) : (
+              <>
+              {!attEmp && <PunchOutRequestsPanel canEdit={rights.canEdit} />}
+              {!attEmp && (
+                <div className="flex flex-wrap items-start gap-3 mb-3">
+                  <div className="flex-1 min-w-0"><CompanyFilter rows={attendanceAll} get={(r) => r.companyName} value={attCompany} onChange={setAttCompany} /></div>
+                  <div className="flex" style={{ border: HR_RULE }}>
+                    {([["employees", "By employee"], ["all", "All records"]] as const).map(([v, l]) => (
+                      <button key={v} type="button" onClick={() => setAttView(v)}
+                        className={`h-9 px-3 text-xs font-semibold ${attView === v ? "bg-foreground text-background" : "bg-card"}`}>{l}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {attEmp ? (
+                <>
+                  <div className="flex items-center gap-3 mb-3">
+                    <button type="button" onClick={() => setAttEmp(null)} className="h-9 px-3 text-xs font-semibold inline-flex items-center gap-1.5 bg-card" style={{ border: HR_RULE }}>
+                      <ArrowLeft size={14} /> Back to employees
+                    </button>
+                    <span className="text-sm"><b>{attEmp.name}</b> · {attEmpRows.length} day{attEmpRows.length === 1 ? "" : "s"} of attendance</span>
+                  </div>
+                  <MasterPage
+                    key={`emp-${attEmp.id}`}
+                    title={`Attendance · ${attEmp.name}`}
+                    canCreate={rights.canCreate}
+                    canEdit={rights.canEdit}
+                    canDelete={rights.canDelete}
+                    fields={attendanceFields}
+                    columns={attendanceColumns}
+                    initialData={attEmpRows}
+                    viewConfig={attendanceView}
+                    onDataEvent={handleAttendanceEvent}
+                    collapsibleAddForm
+                  />
+                </>
+              ) : attView === "employees" ? (
+                <AttendanceByEmployee rows={attendanceRows} onOpen={(id, name) => setAttEmp({ id, name })} />
+              ) : (
               <MasterPage
                 title="Attendance"
                 canCreate={rights.canCreate}
@@ -335,6 +458,8 @@ const AttendanceLeaveOvertime: React.FC = () => {
                 onDataEvent={handleAttendanceEvent}
                 collapsibleAddForm
               />
+              )}
+              </>
             )}
           </TabsContent>
 
@@ -342,6 +467,8 @@ const AttendanceLeaveOvertime: React.FC = () => {
             {leaveLoading ? (
               <HrSkeleton />
             ) : (
+              <>
+              <LeaveRulesBar canEdit={rights.canEdit} />
               <MasterPage
                 title="Leave"
                 canCreate={rights.canCreate}
@@ -349,10 +476,13 @@ const AttendanceLeaveOvertime: React.FC = () => {
                 canDelete={rights.canDelete}
                 fields={leaveFields}
                 columns={leaveColumns}
+                columnRenderers={leaveRenderers}
+                rowClassName={(row) => (Number(row.overLimitDays) > 0 ? "bg-orange-500/10" : undefined)}
                 initialData={leaveRows}
                 onDataEvent={handleLeaveEvent}
                 collapsibleAddForm
               />
+              </>
             )}
           </TabsContent>
 

@@ -192,7 +192,7 @@ const MultiPick: React.FC<{ options: { value: string; label: string }[]; value: 
           </div>
           <div className="max-h-56 overflow-y-auto py-1">
             {shown.map((o) => (
-              <label key={o.value} className="flex cursor-pointer items-center gap-2 px-2 py-1 text-sm hover:bg-muted/50">
+              <label key={o.value} className="flex cursor-pointer items-center gap-2 px-2 py-1 text-sm hover:bg-muted/50 hover:text-foreground">
                 <input type="checkbox" checked={picked.has(o.value)} onChange={() => toggle(o.value)} /> {o.label}
               </label>
             ))}

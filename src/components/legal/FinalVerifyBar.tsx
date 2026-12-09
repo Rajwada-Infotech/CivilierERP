@@ -19,7 +19,7 @@ export const FinalVerifyBar: React.FC<{ landId: number }> = ({ landId }) => {
     return (
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border border-amber-500 bg-amber-500/10 p-4">
         <p className="text-sm text-foreground"><b className="text-amber-700">Changed after verification</b>{data.changed.by ? ` (last by ${data.changed.by})` : ""} — a verifier must re-verify before the deed can be completed.</p>
-        <button onClick={() => navigate(`/legal/land/properties/${landId}/details`)} className="border border-foreground px-3 py-1.5 text-xs font-heading font-semibold uppercase tracking-[0.08em] hover:bg-primary/10">Re-verify</button>
+        <button onClick={() => navigate(`/legal/land/properties/${landId}/details`)} className="border border-foreground px-3 py-1.5 text-xs font-heading font-semibold uppercase tracking-[0.08em] hover:bg-primary/10 hover:text-foreground">Re-verify</button>
       </div>
     );
   }
@@ -30,7 +30,7 @@ export const FinalVerifyBar: React.FC<{ landId: number }> = ({ landId }) => {
           <CheckCircle2 size={16} className="text-emerald-600" />
           Verified{data.verifiedBy ? ` by ${data.verifiedBy}` : ""}{data.verifiedAt ? ` on ${fmt(data.verifiedAt)}` : ""} — <b>{data.workflowStatus}</b>{data.targetDate ? `, timeline ${fmt(data.targetDate)}` : ""}
         </p>
-        <button onClick={() => navigate("/legal/land/deed-process")} className="border border-foreground px-3 py-1.5 text-xs font-heading font-semibold uppercase tracking-[0.08em] hover:bg-primary/10">
+        <button onClick={() => navigate("/legal/land/deed-process")} className="border border-foreground px-3 py-1.5 text-xs font-heading font-semibold uppercase tracking-[0.08em] hover:bg-primary/10 hover:text-foreground">
           Open Deed Process
         </button>
       </div>

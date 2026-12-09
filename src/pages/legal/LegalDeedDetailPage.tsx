@@ -402,7 +402,7 @@ export default function LegalDeedDetailPage() {
                   </thead>
                   <tbody className="divide-y divide-border/60">
                     {documents.map((doc) => (
-                      <tr key={doc.DocumentId} className="hover:bg-muted/30">
+                      <tr key={doc.DocumentId} className="hover:bg-muted/30 hover:text-foreground">
                         <td className="px-4 py-3 font-semibold text-foreground">
                           {doc.DocTypeName}
                           {doc.FileName && <span className="block text-muted-foreground font-normal">{doc.FileName}</span>}

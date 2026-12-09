@@ -62,7 +62,7 @@ export interface BillExtras {
 }
 
 async function readError(res: Response, fallback: string): Promise<Error> {
-  const body = await res.json().catch(() => null);
+  const body = await res.json().catch((): null => null);
   return new Error(body?.error || body?.message || fallback);
 }
 
@@ -72,7 +72,7 @@ export const getMaintenanceBills = (filters: BillFilters = {}): Promise<Maintena
     if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
   });
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
-  return fetchWithAuth(`${BASE}${suffix}`).then((r) => r.json().catch(() => []));
+  return fetchWithAuth(`${BASE}${suffix}`).then((r) => r.json().catch((): never[] => []));
 };
 
 export const getMaintenanceBill = async (id: number | string): Promise<MaintenanceBillDetail> => {

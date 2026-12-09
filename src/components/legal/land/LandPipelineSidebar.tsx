@@ -45,7 +45,7 @@ export const LandPipelineSidebar: React.FC<{
           <button
             key={s.code}
             onClick={() => onSelect(s.code)}
-            className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${active ? "bg-muted" : "hover:bg-muted/50"}`}
+            className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${active ? "bg-muted" : "hover:bg-muted/50 hover:text-foreground"}`}
             style={active ? { boxShadow: `inset 3px 0 0 ${LEGAL_ACCENT}` } : undefined}
           >
             <span className="mt-0.5">{icon(s)}</span>

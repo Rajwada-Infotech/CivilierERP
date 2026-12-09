@@ -14,12 +14,13 @@ export default function EmployeeLeave() {
   const balances = useQuery({ queryKey: ["ep-balances", year], queryFn: () => getPortalLeaveBalances(year), staleTime: 60_000 });
   const leaves = useQuery({ queryKey: ["ep-leaves"], queryFn: getPortalLeaves, staleTime: 60_000 });
   const [form, setForm] = useState({ LeaveType: "Casual", FromDate: "", ToDate: "", Reason: "" });
+  const [halfDay, setHalfDay] = useState(false);
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v, ...(k === "FromDate" && (!f.ToDate || f.ToDate < v) ? { ToDate: v } : {}) }));
   const refresh = () => { qc.invalidateQueries({ queryKey: ["ep-leaves"] }); qc.invalidateQueries({ queryKey: ["ep-balances"] }); };
 
   const apply = useMutation({
-    mutationFn: () => applyPortalLeave(form),
-    onSuccess: (r) => { toast.success(r.message); setForm({ LeaveType: "Casual", FromDate: "", ToDate: "", Reason: "" }); refresh(); },
+    mutationFn: () => applyPortalLeave({ ...form, ToDate: halfDay ? form.FromDate : form.ToDate, IsHalfDay: halfDay }),
+    onSuccess: (r) => { toast.success(r.message); setForm({ LeaveType: "Casual", FromDate: "", ToDate: "", Reason: "" }); setHalfDay(false); refresh(); },
     onError: (e: Error) => toast.error(e.message),
   });
   const withdraw = useMutation({
@@ -43,7 +44,8 @@ export default function EmployeeLeave() {
               <><p className="font-heading text-2xl font-bold mt-1 tabular-nums">{Number(b.Used)}</p><p className="text-xs text-muted-foreground">days taken · no limit</p></>
             ) : (
               <><p className="font-heading text-2xl font-bold mt-1 tabular-nums">{b.Balance}<span className="text-sm text-muted-foreground font-normal"> / {b.Entitled}</span></p>
-                <p className="text-xs text-muted-foreground">{Number(b.Used)} taken{Number(b.Pending) ? ` · ${Number(b.Pending)} pending` : ""}</p></>
+                <p className="text-xs text-muted-foreground">{Number(b.Used)} taken{Number(b.Pending) ? ` · ${Number(b.Pending)} pending` : ""}</p>
+                {Number(b.UnpaidOverBalance) > 0 && <p className="text-xs font-semibold text-destructive">{Number(b.UnpaidOverBalance)} day(s) beyond balance — unpaid</p>}</>
             )}
           </div>
         ))}
@@ -57,11 +59,14 @@ export default function EmployeeLeave() {
               <select id="lv-type" className={fieldCls} value={form.LeaveType} onChange={(e) => set("LeaveType", e.target.value)}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
             <div className="grid grid-cols-2 gap-3">
               <div><label className={labelCls} htmlFor="lv-from">From</label><input id="lv-from" type="date" className={fieldCls} value={form.FromDate} onChange={(e) => set("FromDate", e.target.value)} /></div>
-              <div><label className={labelCls} htmlFor="lv-to">To</label><input id="lv-to" type="date" className={fieldCls} min={form.FromDate} value={form.ToDate} onChange={(e) => set("ToDate", e.target.value)} /></div>
+              <div><label className={labelCls} htmlFor="lv-to">To</label><input id="lv-to" type="date" className={fieldCls} min={form.FromDate} value={halfDay ? form.FromDate : form.ToDate} disabled={halfDay} onChange={(e) => set("ToDate", e.target.value)} /></div>
             </div>
+            <label className="flex items-center gap-2 text-sm cursor-pointer">
+              <input type="checkbox" checked={halfDay} onChange={(e) => setHalfDay(e.target.checked)} /> Half day <span className="text-xs text-muted-foreground">(two approved half days = one full day)</span>
+            </label>
             <div><label className={labelCls} htmlFor="lv-reason">Reason</label>
               <textarea id="lv-reason" rows={3} maxLength={500} className={`${fieldCls} h-auto py-2`} value={form.Reason} onChange={(e) => set("Reason", e.target.value)} /></div>
-            {days > 0 && <p className="text-xs text-muted-foreground">{days} day{days > 1 ? "s" : ""} (calendar days)</p>}
+            {days > 0 && <p className="text-xs text-muted-foreground">{halfDay ? "Half a day" : `${days} calendar day${days > 1 ? "s" : ""} — holidays and week offs inside are not charged, unless leave on both sides makes them sandwich days`}</p>}
             <button type="submit" className={keyInk} disabled={!ready || apply.isPending || isViewOnly()}>{apply.isPending ? "Submitting…" : "Submit application"}</button>
           </form>
         </Card>
@@ -75,7 +80,7 @@ export default function EmployeeLeave() {
               {leaves.data.map((l) => (
                 <li key={l.LeaveId} className="px-4 py-3 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium">{l.LeaveType} · {fmtDate(l.FromDate)}{l.FromDate !== l.ToDate ? ` – ${fmtDate(l.ToDate)}` : ""} <span className="text-muted-foreground">({l.TotalDays}d)</span></span>
+                    <span className="font-medium">{l.LeaveType} · {fmtDate(l.FromDate)}{l.FromDate !== l.ToDate ? ` – ${fmtDate(l.ToDate)}` : ""} <span className="text-muted-foreground">({l.IsHalfDay ? "½" : Number(l.TotalDays)}d)</span></span>
                     <span className="flex items-center gap-2"><Mark text={l.Status} />
                       {l.Status === "Pending" && <button className={keyLine} onClick={() => withdraw.mutate(l.LeaveId)} disabled={withdraw.isPending || isViewOnly()}>Withdraw</button>}</span>
                   </div>

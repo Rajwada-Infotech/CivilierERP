@@ -19,7 +19,7 @@ import { LEGAL_GRADIENT } from "@/components/legal/LegalShell";
 
 const card = "rounded-2xl bg-card/80 backdrop-blur-lg border border-border shadow-sm";
 const eyebrow = "mb-3 text-[0.6875rem] font-heading uppercase tracking-[0.18em] text-muted-foreground";
-const btn = "inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50";
+const btn = "inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground disabled:opacity-50";
 const input = "w-full rounded-lg border border-border bg-muted px-2.5 py-1.5 text-sm";
 
 const STATE_STYLE: Record<string, string> = {

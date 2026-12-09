@@ -23,10 +23,13 @@ export interface EmployeeRow {
   BranchLocation: string | null;
   /** Comma-separated ids and the matching names of every Work Location the employee is tagged to. */
   WorkLocationIds: string | null;
+  VisitLocationIds: string | null;
+  VisitLocationNames: string | null;
   WorkLocationNames: string | null;
   ReportingManagerId: number | null;
   ReportingManagerName: string | null;
   EmploymentType: string | null;
+  WeekOffDays?: string | null;
   GradeLevel: string | null;
   CostCenterId: number | null;
   CostCenterName: string | null;
@@ -74,8 +77,10 @@ export interface EmployeePayload {
   Designation?: string | null;
   BranchLocation?: string | null;
   WorkLocationIds?: number[];
+  VisitLocationIds?: number[];
   ReportingManagerId?: number | null;
   EmploymentType?: string | null;
+  WeekOffDays?: number[];
   GradeLevel?: string | null;
   CostCenterId?: number | null;
   CandidateId?: number | null;
@@ -125,13 +130,19 @@ export const getEmployeeOptions = async (): Promise<
   return handle(res);
 };
 
+/** The Employee ID the next employee of this company will get (company prefix + number, e.g. DELREA001). Preview only. */
+export const getNextEmployeeCode = async (companyId: string | number): Promise<{ code: string }> => {
+  const res = await fetchWithAuth(`${BASE}/next-code?companyId=${encodeURIComponent(String(companyId))}`);
+  return handle(res);
+};
+
 export const addEmployee = async (payload: EmployeePayload) => {
   const res = await fetchWithAuth(BASE, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  return handle<{ message: string; id: number }>(res);
+  return handle<{ message: string; id: number; code?: string }>(res);
 };
 
 export const updateEmployee = async (id: number, payload: EmployeePayload) => {

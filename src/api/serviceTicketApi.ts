@@ -48,7 +48,7 @@ export interface TicketFilters {
 }
 
 async function readError(res: Response, fallback: string): Promise<Error> {
-  const body = await res.json().catch(() => null);
+  const body = await res.json().catch((): null => null);
   return new Error((body as { error?: string; message?: string } | null)?.error || (body as { message?: string } | null)?.message || fallback);
 }
 
@@ -61,12 +61,12 @@ export const getServiceTickets = async (
   });
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   const res = await fetchWithAuth(`${BASE}${suffix}`);
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 export const getTicketsForBooking = async (bookingId: number | string): Promise<ServiceTicketRow[]> => {
   const res = await fetchWithAuth(`${BASE}/booking/${bookingId}`);
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 export const createServiceTicket = async (data: {

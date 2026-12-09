@@ -17,7 +17,8 @@ const SALT_ROUNDS = 12;
 
 function isSelfOrAdmin(req) {
   const requestedId = parseId(req.params.id);
-  if (!requestedId) return res.status(400).json({ error: "Invalid id" });
+  // An invalid id is nobody's own profile; callers answer 403.
+  if (!requestedId) return false;
   const callerId = req.user?.userId || req.user?.id;
   const callerRole = normalizeRole(req.user?.role);
   if (["admin", "super_admin", "dba"].includes(callerRole)) return true;

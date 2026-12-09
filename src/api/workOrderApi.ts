@@ -25,7 +25,7 @@ export const getWorkOrders = async (params?: { page?: number; limit?: number; se
   const s = qs.toString();
   const res = await fetchWithAuth(s ? `${BASE_URL}?${s}` : BASE_URL);
   if (!res.ok) throw await failure(res, `GET failed: ${res.status}`);
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };
 
 export const getWorkOrder = async (id: number) => {
@@ -270,7 +270,7 @@ export const fetchItems = async (): Promise<WOItemOption[]> => {
             ? Number(r.M_IGST)
             : Number(r.M_CGST ?? 0) + Number(r.M_SGST ?? 0),
         // UOM: M_UOM stores UOMCode — resolved to id/name at point-of-use via uomOptions
-        uomId: null,
+        uomId: null as number | null,
         uomName: r.M_UOM || null,
         isActive: r.M_IsActive !== false,
       }));
@@ -482,7 +482,7 @@ export interface MRSourceOption {
 }
 export const getMRSourceOptions = async (kind: "wo" | "boq"): Promise<MRSourceOption[]> => {
   const res = await fetchWithAuth(`/api/material-requests/source-options/${kind}`);
-  const body = await res.json().catch(() => []);
+  const body = await res.json().catch((): never[] => []);
   if (!res.ok) throw new Error((body as { error?: string }).error || `Failed to load sources: ${res.status}`);
   return Array.isArray(body) ? body : [];
 };

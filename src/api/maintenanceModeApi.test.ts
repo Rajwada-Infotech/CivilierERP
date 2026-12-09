@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getMaintenanceStatus } from "./maintenanceModeApi";
+import { getMaintenanceStatus, type MaintenanceState } from "./maintenanceModeApi";
 
-const off = { active: false, enforced: false, title: null, message: null, startedAt: null, startsAt: null, endsAt: null, updatedBy: null };
+const off: MaintenanceState = { active: false, enforced: false, title: null, message: null, startedAt: null, startsAt: null, endsAt: null, updatedBy: null };
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {

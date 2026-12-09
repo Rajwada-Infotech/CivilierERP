@@ -15,5 +15,5 @@ export interface AuditTrailEntry {
 export const getAuditTrail = async (entityType: string): Promise<AuditTrailEntry[]> => {
   const res = await fetchWithAuth(`/api/audit-trail?entityType=${encodeURIComponent(entityType)}`);
   if (!res.ok) throw await failure(res, "Couldn't load the audit trail. Please try again.");
-  return res.json().catch(() => []);
+  return res.json().catch((): never[] => []);
 };

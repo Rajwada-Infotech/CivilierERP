@@ -39,7 +39,7 @@ export const getGodowns = async () => {
 export const getBlocks = async () => {
   const res = await fetchWithAuth("/api/block-master");
   if (!res.ok) throw await failure(res, "Couldn't load the blocks.");
-  return res.json().catch(() => []) as Promise<
+  return res.json().catch((): never[] => []) as Promise<
     { Id: number; ProjectId: number | null; BlockName: string; IsActive: boolean }[]
   >;
 };
@@ -49,7 +49,7 @@ export const getBlocks = async () => {
 export const getBlockFloors = async (blockId: number) => {
   const res = await fetchWithAuth(`/api/block-master/${blockId}/floors`);
   if (!res.ok) throw await failure(res, "Couldn't load the floors.");
-  return res.json().catch(() => []) as Promise<number[]>;
+  return res.json().catch((): never[] => []) as Promise<number[]>;
 };
 
 export const getItemOptions = async (godownId?: number | null) => {
@@ -140,7 +140,7 @@ export interface IssueWorkOrder {
 export const getIssueWorkOrders = async (companyId: number, projectId: number): Promise<IssueWorkOrder[]> => {
   const res = await fetchWithAuth(`${BASE}/work-orders?companyId=${companyId}&projectId=${projectId}`);
   if (!res.ok) throw await failure(res, "Couldn't load the work orders.");
-  const data = await res.json().catch(() => []);
+  const data = await res.json().catch((): never[] => []);
   return Array.isArray(data) ? data : [];
 };
 

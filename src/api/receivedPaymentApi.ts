@@ -3,7 +3,7 @@ import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 const BASE = "/api/received-payment";
 
 async function readError(res: Response, fallback: string): Promise<Error> {
-  const body = await res.json().catch(() => null);
+  const body = await res.json().catch((): null => null);
   return new Error(body?.error || body?.message || fallback);
 }
 

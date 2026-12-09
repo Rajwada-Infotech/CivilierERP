@@ -30,12 +30,14 @@ const { bumpCacheVersion } = require("../redis");
 const attendanceSvc = require("../services/employeeAttendance");
 const movementSvc = require("../services/attendanceMovement");
 const faceSvc = require("../services/face/faceService");
+const leaveLedger = require("../services/leaveLedger");
 
 const LEAVE_TYPES = ["Casual", "Sick", "Earned", "Unpaid"];
 const LIMITED_TYPES = ["Casual", "Sick", "Earned"];
 
 const toDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null);
 const ymd = (d) => new Date(d).toISOString().slice(0, 10);
+const punchOut = require("../services/punchOutRequests");
 const bad = (res, msg, status = 400) => res.status(status).json({ error: msg });
 
 // ── The caller's own Employee Master record ──────────────────────────────────
@@ -224,7 +226,7 @@ router.get("/attendance", async (req, res) => {
     const q = (extra = (r) => r) => extra(pool.request().input("E", sql.Int, req.employee.EmployeeId).input("From", sql.Date, from).input("To", sql.Date, to));
     const [self, hr, leave, hol, brk] = await Promise.all([
       q().query(`SELECT AttendanceDate, InTime, OutTime FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate BETWEEN @From AND @To`),
-      q().query(`SELECT AttendanceDate, Status, CheckIn, CheckOut, Remarks FROM dbo.AttendanceRecord WHERE EmployeeId = @E AND IsActive = 1 AND AttendanceDate BETWEEN @From AND @To`),
+      q().query(`SELECT AttendanceDate, Status, CheckIn, CheckOut, Remarks, Source FROM dbo.AttendanceRecord WHERE EmployeeId = @E AND IsActive = 1 AND AttendanceDate BETWEEN @From AND @To`),
       q().query(`SELECT FromDate, ToDate, LeaveType FROM dbo.LeaveRecord WHERE EmployeeId = @E AND IsActive = 1 AND Status = N'Approved' AND ToDate >= @From AND FromDate <= @To`),
       q().query(`SELECT HolidayDate, HolidayName FROM dbo.HolidayMaster WHERE IsActive = 1 AND HolidayDate BETWEEN @From AND @To`),
       // Break time per day (finished breaks only): taken off work, counted as official work, and beyond the allowance.
@@ -251,12 +253,16 @@ router.get("/attendance", async (req, res) => {
     }
     for (const s of self.recordset) {
       const hours = s.OutTime ? Math.round(((new Date(s.OutTime) - new Date(s.InTime)) / 3600000) * 100) / 100 : null;
-      put(ymd(s.AttendanceDate), { Status: "Present", CheckIn: new Date(s.InTime).toISOString(), CheckOut: s.OutTime ? new Date(s.OutTime).toISOString() : null, Hours: hours, Note: s.OutTime ? null : "Not clocked out" });
+      const missing = !s.OutTime && ymd(s.AttendanceDate) < punchOut.istToday();
+      put(ymd(s.AttendanceDate), { Status: missing ? "Incomplete" : "Present", CheckIn: new Date(s.InTime).toISOString(), CheckOut: s.OutTime ? new Date(s.OutTime).toISOString() : null, Hours: hours,
+        Note: s.OutTime ? null : missing ? "Punch out missing — not counted. Send a punch-out request to HR." : "Not clocked out" });
     }
     for (const b of brk.recordset) {
       put(ymd(b.AttendanceDate), { BreakMinutes: Math.round(b.BreakSec / 60), OfficialMinutes: Math.round(b.OfficialSec / 60), ExtraMinutes: Math.round(b.ExtraSec / 60) });
     }
     for (const a of hr.recordset) {
+      const cur = days.get(ymd(a.AttendanceDate));
+      if (cur?.Status === "Incomplete" && (a.Status === "Present" || a.Status === "Incomplete") && a.Source !== "Manual") continue;
       put(ymd(a.AttendanceDate), { Status: a.Status, CheckInText: a.CheckIn, CheckOutText: a.CheckOut, Note: a.Remarks || null });
     }
 
@@ -264,7 +270,7 @@ router.get("/attendance", async (req, res) => {
     const count = (s) => rows.filter((r) => r.Status === s).length;
     res.json({
       Month: `${year}-${String(month).padStart(2, "0")}`,
-      Summary: { Present: count("Present"), Absent: count("Absent"), HalfDay: count("Half Day"), OnLeave: count("On Leave"), Holiday: count("Holiday"), WeekOff: count("Week Off"),
+      Summary: { Present: count("Present"), Absent: count("Absent"), Incomplete: count("Incomplete"), HalfDay: count("Half Day"), OnLeave: count("On Leave"), Holiday: count("Holiday"), WeekOff: count("Week Off"),
         BreakMinutes: rows.reduce((t, r) => t + (r.BreakMinutes || 0), 0), ExtraMinutes: rows.reduce((t, r) => t + (r.ExtraMinutes || 0), 0) },
       Days: rows,
     });
@@ -283,6 +289,16 @@ function punchFail(res, err, where) {
   console.error(`[employee-portal] ${where}:`, err.message);
   return res.status(500).json({ error: err.message });
 }
+
+// ── Missed punch-out: the employee's Incomplete days and their requests to HR ──
+router.get("/attendance/punch-out-requests", async (req, res) => {
+  try { res.json(await punchOut.mine(getPool(), req.employee.EmployeeId)); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+router.post("/attendance/punch-out-request", async (req, res) => {
+  try { res.json(await punchOut.create(getPool(), req.employee, req.body || {}, req.user?.email)); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
 
 router.get("/attendance/today", async (req, res) => {
   try { res.json(await attendanceSvc.getMyState(getPool(), req.user)); } catch (e) { punchFail(res, e, "GET /attendance/today"); }
@@ -330,7 +346,7 @@ function moveFail(res, err, where) {
   return punchFail(res, err, where);
 }
 router.post("/attendance/location", async (req, res) => {
-  try { res.json(await movementSvc.recordPoints(getPool(), req.employee.EmployeeId, req.body?.points ?? req.body)); } catch (e) { moveFail(res, e, "POST /attendance/location"); }
+  try { res.json(await movementSvc.recordPoints(getPool(), req.employee.EmployeeId, req.body?.points ?? req.body, req.body?.platform)); } catch (e) { moveFail(res, e, "POST /attendance/location"); }
 });
 router.post("/attendance/location-status", async (req, res) => {
   try { res.json(await movementSvc.locationStatus(getPool(), req.employee.EmployeeId, { enabled: req.body?.enabled !== false, at: req.body?.at })); } catch (e) { moveFail(res, e, "POST /attendance/location-status"); }
@@ -339,6 +355,9 @@ router.post("/attendance/movement/:id/skip", async (req, res) => {
   const id = Number.parseInt(req.params.id, 10);
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   try { res.json({ pending: await movementSvc.skip(getPool(), req.employee.EmployeeId, id) }); } catch (e) { moveFail(res, e, "POST /attendance/movement/:id/skip"); }
+});
+router.get("/attendance/visits", async (req, res) => {
+  try { res.json({ visits: await movementSvc.myVisits(getPool(), req.employee.EmployeeId, req.query.month) }); } catch (e) { moveFail(res, e, "GET /attendance/visits"); }
 });
 router.get("/attendance/movement/pending", async (req, res) => {
   try { res.json({ pending: await movementSvc.pending(getPool(), req.employee.EmployeeId) }); } catch (e) { moveFail(res, e, "GET /attendance/movement/pending"); }
@@ -350,23 +369,11 @@ router.post("/attendance/movement/:id/reason", async (req, res) => {
 });
 
 // ── Leave ────────────────────────────────────────────────────────────────────
+// Balances follow the leave rules (services/leaveLedger.js): pro-rated entitlement, approved-only deduction, half days,
+// sandwich days, and days beyond the balance counted as unpaid.
 async function balancesFor(pool, employeeId, year) {
-  const r = await pool.request().input("E", sql.Int, employeeId).input("Y", sql.Int, year).query(`
-    SELECT p.LeaveType,
-           ISNULL(o.Days, p.DaysPerYear) AS Entitled,
-           ISNULL((SELECT SUM(TotalDays) FROM dbo.LeaveRecord l WHERE l.EmployeeId = @E AND l.IsActive = 1 AND l.LeaveType = p.LeaveType AND l.Status = N'Approved' AND YEAR(l.FromDate) = @Y), 0) AS Used,
-           ISNULL((SELECT SUM(TotalDays) FROM dbo.LeaveRecord l WHERE l.EmployeeId = @E AND l.IsActive = 1 AND l.LeaveType = p.LeaveType AND l.Status = N'Pending' AND YEAR(l.FromDate) = @Y), 0) AS Pending
-    FROM dbo.LeavePolicy p
-    LEFT JOIN dbo.EmployeeLeaveEntitlement o ON o.EmployeeId = @E AND o.LeaveYear = @Y AND o.LeaveType = p.LeaveType
-    ORDER BY CASE p.LeaveType WHEN N'Casual' THEN 1 WHEN N'Sick' THEN 2 ELSE 3 END
-  `);
-  const rows = r.recordset.map((x) => ({ ...x, Entitled: Number(x.Entitled), Balance: Number(x.Entitled) - Number(x.Used) - Number(x.Pending) }));
-  const unpaid = (await pool.request().input("E", sql.Int, employeeId).input("Y", sql.Int, year).query(`
-    SELECT ISNULL(SUM(CASE WHEN Status = N'Approved' THEN TotalDays END), 0) AS Used, ISNULL(SUM(CASE WHEN Status = N'Pending' THEN TotalDays END), 0) AS Pending
-    FROM dbo.LeaveRecord WHERE EmployeeId = @E AND IsActive = 1 AND LeaveType = N'Unpaid' AND YEAR(FromDate) = @Y
-  `)).recordset[0];
-  rows.push({ LeaveType: "Unpaid", Entitled: null, Used: unpaid.Used, Pending: unpaid.Pending, Balance: null });
-  return rows;
+  const l = await leaveLedger.ledger(pool, employeeId, year);
+  return l ? l.balances : [];
 }
 
 router.get("/leave/balances", async (req, res) => {
@@ -382,7 +389,7 @@ router.get("/leave/balances", async (req, res) => {
 router.get("/leave", async (req, res) => {
   try {
     const r = await getPool().request().input("E", sql.Int, req.employee.EmployeeId).query(`
-      SELECT LeaveId, LeaveType, FromDate, ToDate, TotalDays, Reason, Status, HrRemarks, CreatedAt
+      SELECT LeaveId, LeaveType, FromDate, ToDate, TotalDays, Reason, Status, HrRemarks, CreatedAt${(await leaveLedger.hasRules(getPool())) ? ", IsHalfDay" : ""}
       FROM dbo.LeaveRecord WHERE EmployeeId = @E AND IsActive = 1 ORDER BY FromDate DESC, LeaveId DESC
     `);
     res.json(r.recordset);
@@ -394,8 +401,9 @@ router.get("/leave", async (req, res) => {
 
 router.post("/leave", async (req, res) => {
   const { LeaveType, Reason } = req.body || {};
+  const halfDay = req.body?.IsHalfDay === true;
   const FromDate = toDate(req.body?.FromDate);
-  const ToDate = toDate(req.body?.ToDate);
+  const ToDate = halfDay ? FromDate : toDate(req.body?.ToDate);
   if (!LEAVE_TYPES.includes(LeaveType)) return bad(res, `Leave type must be one of: ${LEAVE_TYPES.join(", ")}`);
   if (!FromDate || !ToDate) return bad(res, "From date and to date are required");
   if (ToDate < FromDate) return bad(res, "To date cannot be before from date");
@@ -407,10 +415,12 @@ router.post("/leave", async (req, res) => {
   if (FromDate < ymd(new Date(Date.now() - 30 * 86400000))) return bad(res, "Leave cannot be applied for dates more than 30 days in the past. Please contact HR.");
   if (ToDate > ymd(new Date(Date.now() + 366 * 86400000))) return bad(res, "Leave cannot be applied more than a year ahead");
 
-  const days = Math.round((new Date(ToDate) - new Date(FromDate)) / 86400000) + 1;
   try {
     const pool = getPool();
     const e = req.employee;
+    if (halfDay && !(await leaveLedger.hasRules(pool))) return bad(res, "Half-day leave is not set up on this server yet.");
+    const days = await leaveLedger.workingDays(pool, e.EmployeeId, FromDate, ToDate, halfDay);
+    if (!days) return bad(res, "These dates are all holidays or week offs — no leave is needed.");
 
     const overlap = await pool.request().input("E", sql.Int, e.EmployeeId).input("From", sql.Date, FromDate).input("To", sql.Date, ToDate).query(`
       SELECT TOP 1 LeaveId FROM dbo.LeaveRecord
@@ -418,23 +428,25 @@ router.post("/leave", async (req, res) => {
     `);
     if (overlap.recordset.length) return bad(res, "You already have a pending or approved leave that overlaps these dates.", 409);
 
+    // Applying beyond the balance is allowed: once approved, the extra days are unpaid (salary cut). Tell the employee.
+    let note = null;
     if (LIMITED_TYPES.includes(LeaveType)) {
       const b = (await balancesFor(pool, e.EmployeeId, Number(FromDate.slice(0, 4)))).find((x) => x.LeaveType === LeaveType);
-      if (b && days > b.Balance) return bad(res, `Not enough ${LeaveType} leave: you asked for ${days} day(s) but have ${Math.max(b.Balance, 0)} left this year.`);
+      if (b && days > b.Balance) note = `You have ${Math.max(b.Balance, 0)} ${LeaveType} day(s) left; if approved, ${days - Math.max(b.Balance, 0)} day(s) will be unpaid.`;
     }
 
     const userId = req.user?.userId ?? req.user?.id ?? null;
     const ins = await pool.request()
       .input("E", sql.Int, e.EmployeeId).input("Type", sql.NVarChar(20), LeaveType)
-      .input("From", sql.Date, FromDate).input("To", sql.Date, ToDate).input("Days", sql.Int, days)
-      .input("Reason", sql.NVarChar(500), reason).input("By", sql.Int, userId)
+      .input("From", sql.Date, FromDate).input("To", sql.Date, ToDate).input("Days", sql.Decimal(6, 1), days)
+      .input("Reason", sql.NVarChar(500), reason).input("By", sql.Int, userId).input("Half", sql.Bit, halfDay ? 1 : 0)
       .query(`
-        INSERT INTO dbo.LeaveRecord (EmployeeId, LeaveType, FromDate, ToDate, TotalDays, Reason, Status, IsActive, CreatedBy, CreatedAt)
+        INSERT INTO dbo.LeaveRecord (EmployeeId, LeaveType, FromDate, ToDate, TotalDays, Reason, Status, IsActive, CreatedBy, CreatedAt${(await leaveLedger.hasRules(pool)) ? ", IsHalfDay" : ""})
         OUTPUT INSERTED.LeaveId
-        VALUES (@E, @Type, @From, @To, @Days, @Reason, N'Pending', 1, @By, SYSUTCDATETIME())
+        VALUES (@E, @Type, @From, @To, @Days, @Reason, N'Pending', 1, @By, SYSUTCDATETIME()${(await leaveLedger.hasRules(pool)) ? ", @Half" : ""})
       `);
     await bumpCacheVersion("leave-record");
-    res.status(201).json({ message: "Leave application submitted", LeaveId: ins.recordset[0].LeaveId, TotalDays: days, AppliedOn: today });
+    res.status(201).json({ message: note ? `Leave application submitted. ${note}` : "Leave application submitted", LeaveId: ins.recordset[0].LeaveId, TotalDays: days, AppliedOn: today, Note: note });
   } catch (err) {
     console.error("[employee-portal] POST /leave:", err.message);
     res.status(500).json({ error: err.message });
