@@ -1,12 +1,12 @@
 // Home: today's punch card. In / Out need a live photo and the device location (the backend refuses them otherwise);
 // every time is the server's clock. Break start asks for a reason from the break rules HR set.
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, Modal, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, Image, Linking, Modal, Pressable, Text, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
 import { Coffee, LogIn, LogOut, MapPin, Play } from "lucide-react-native";
 import { api, type BreakType, type TodayState } from "@/api/employeeApi";
-import { currentPosition, EvidenceError } from "@/services/evidence";
+import { checkPreciseLocation, currentPosition, EvidenceError, type LocationCheck } from "@/services/evidence";
 import { CameraCapture } from "@/components/CameraCapture";
 import { Screen } from "@/components/Screen";
 import { Chip } from "@/components/Chip";
@@ -77,7 +77,21 @@ export default function HomeScreen() {
   const [picker, setPicker] = useState(false);
 
   const done = (s: TodayState) => { qc.setQueryData(["today"], s); qc.invalidateQueries({ queryKey: ["month"] }); setError(null); };
-  const fail = (e: unknown) => setError(e instanceof Error ? e.message : "Couldn't update today's attendance.");
+  const fail = (e: unknown) => {
+    setError(e instanceof Error ? e.message : "Couldn't update today's attendance.");
+    if (e instanceof EvidenceError && e.settings) {
+      Alert.alert("Location needed", e.message, [{ text: "Not now", style: "cancel" }, { text: "Open Settings", onPress: () => Linking.openSettings() }]);
+    }
+  };
+
+  // Precise location is required to punch: checked on open and whenever the app comes back from Settings.
+  const [loc, setLoc] = useState<LocationCheck>({ ok: true });
+  useEffect(() => {
+    const check = () => { checkPreciseLocation().then(setLoc).catch(() => setLoc({ ok: true })); };
+    check();
+    const sub = AppState.addEventListener("change", (st) => { if (st === "active") check(); });
+    return () => sub.remove();
+  }, []);
 
   // Punch: location first (a GPS problem shows before the camera), then the in-app camera, then send.
   const [camFor, setCamFor] = useState<"in" | "out" | null>(null);
@@ -193,6 +207,13 @@ export default function HomeScreen() {
                 In location recorded ({cur.inLocation.lat.toFixed(5)}, {cur.inLocation.lng.toFixed(5)}{cur.inLocation.accuracyM != null ? ` · ±${cur.inLocation.accuracyM} m` : ""})
               </Body>
             )}
+            {!loc.ok && (d.allowed.in || d.allowed.out) && (
+              <View style={{ borderWidth: 1, borderColor: "#c2410c", backgroundColor: "#fff1e6", padding: 12, gap: 8 }}>
+                <Body size={12.5} weight="semibold" color="#9a3412">Precise location is off — Punch In / Out is blocked</Body>
+                <Body size={12} color="#9a3412">{loc.message}</Body>
+                {loc.settings && <Key label="Open Settings" onPress={() => Linking.openSettings()} />}
+              </View>
+            )}
             {error && <Notice>{error}</Notice>}
             {busy ? (
               <View style={{ flexDirection: "row", gap: 10, alignItems: "center", justifyContent: "center", minHeight: 44 }}>
@@ -200,10 +221,10 @@ export default function HomeScreen() {
               </View>
             ) : (
               <View style={{ gap: 10 }}>
-                {d.allowed.in && <Key tone="ink" label="Punch In" icon={<LogIn size={16} color={S.paper} />} onPress={() => punch("in")} />}
+                {d.allowed.in && <Key tone="ink" label="Punch In" icon={<LogIn size={16} color={S.paper} />} onPress={() => punch("in")} disabled={!loc.ok} />}
                 {d.allowed.breakStart && <Key label="Start break" icon={<Coffee size={16} color={S.ink} />} onPress={() => setPicker(true)} disabled={breakStart.isPending} />}
                 {d.allowed.breakStop && <Key tone="ink" label="End break" icon={<Play size={16} color={S.paper} />} onPress={() => breakStop.mutate()} disabled={breakStop.isPending} />}
-                {d.allowed.out && <Key tone="red" label="Punch Out" icon={<LogOut size={16} color="#ffffff" />} onPress={confirmOut} />}
+                {d.allowed.out && <Key tone="red" label="Punch Out" icon={<LogOut size={16} color="#ffffff" />} onPress={confirmOut} disabled={!loc.ok} />}
                 {d.state === "ON_BREAK" && <Body size={11.5} color={S.graphite}>End the break before punching out.</Body>}
                 {d.state === "COMPLETED" && <Body size={12} color={S.graphite}>Today's attendance is complete. Worked {fmtDur(cur?.netSeconds)}.</Body>}
               </View>
