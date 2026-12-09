@@ -79,3 +79,6 @@ backend/uploads/
 
 # TypeScript incremental build info
 *.tsbuildinfo
+
+# Expo writes a local cache folder in every app it starts; it is never source.
+.expo/

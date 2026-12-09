@@ -11,6 +11,8 @@
     "migrate:status": "node migrate.js status",
     "migrate:down": "node migrate.js down",
     "migrate:init": "node migrate.js init",
+    "migrate:orphans": "node migrate.js orphans",
+    "migrate:next": "node migrate.js next",
     "baseline:snapshot": "node baseline/snapshot.js"
   },
   "keywords": [],

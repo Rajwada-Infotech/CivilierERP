@@ -163,6 +163,23 @@ sequence as before. See the comments at the top of
 > migrations it contains, creates the first admin, and then applies newer migrations. It refuses to run on a
 > database that already has tables. Existing databases keep using `migrate.js up` only.
 
+> ### Numbering and housekeeping
+>
+> - **New migration:** take its number from `npm run migrate:next`. Numbers are shared by every module, and from
+>   750 on a test fails if two files use the same one.
+> - **Renamed or renumbered a migration?** Its old record stays in `__Migrations`. `npm run migrate:orphans` lists
+>   records whose file no longer exists; `node migrate.js orphans --delete` removes them. This only tidies the
+>   history: nothing runs again either way, because umzug matches records to files by name.
+>
+> ### Transaction log
+>
+> The databases run in the FULL recovery model, so the transaction log only empties after a **log backup**.
+> Full backups alone never truncate it. Without scheduled log backups it grows until the disk fills. Either schedule
+> `BACKUP LOG` (for example hourly) next to the full backups, or, for a dev database that doesn't need
+> point-in-time restore, switch it to SIMPLE. Check with:
+> `SELECT name, recovery_model_desc, log_reuse_wait_desc FROM sys.databases;` — `LOG_BACKUP` means the log is
+> waiting for a log backup.
+
 ## GitHub Actions
 
 Two separate workflows, don't confuse them:
