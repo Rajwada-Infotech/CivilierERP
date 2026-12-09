@@ -107,26 +107,44 @@ export function NetworkDetail({ target, onClose }: { target: NetworkTarget | nul
             exit={{ opacity: 0 }}
             transition={{ duration: 0.3 }}
           />
+          {/* The unfold is clipped on a full-screen layer so the circle grows
+              from the clicked point in viewport terms; the sheet inside it is
+              only as tall as its content (capped to the screen). */}
           <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-label={current.label}
-            className="crm-sheet"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) onClose();
+            }}
             style={{
               position: "absolute",
-              inset: "clamp(8px, 3vw, 36px)",
-              margin: 0,
+              inset: 0,
+              padding: "clamp(8px, 3vw, 36px)",
               display: "flex",
-              flexDirection: "column",
-              overflow: "hidden",
-              boxShadow: "0 30px 80px -20px hsl(var(--foreground) / 0.45)",
+              alignItems: "center",
+              justifyContent: "center",
             }}
             initial={{ clipPath: `circle(0px at ${o.x}px ${o.y}px)` }}
             animate={{ clipPath: `circle(150vmax at ${o.x}px ${o.y}px)` }}
             exit={{ clipPath: `circle(0px at ${o.x}px ${o.y}px)` }}
             transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
           >
-            <AnimatePresence mode="wait">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={current.label}
+            className="crm-sheet"
+            style={{
+              position: "relative",
+              width: "100%",
+              maxWidth: 1280,
+              maxHeight: "100%",
+              margin: 0,
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+              boxShadow: "0 30px 80px -20px hsl(var(--foreground) / 0.45)",
+            }}
+          >
+            <AnimatePresence mode="popLayout">
               <motion.div
                 key={`${current.kind}${current.id}`}
                 style={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1 }}
@@ -150,6 +168,7 @@ export function NetworkDetail({ target, onClose }: { target: NetworkTarget | nul
                 )}
               </motion.div>
             </AnimatePresence>
+          </div>
           </motion.div>
         </motion.div>
       )}
@@ -270,8 +289,8 @@ function Tabs<T extends string>({ tabs, value, onChange }: { tabs: Array<{ key: 
 
 function Body({ tab, children }: { tab: string; children: React.ReactNode }) {
   return (
-    <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "20px 22px 28px" }}>
-      <AnimatePresence mode="wait">
+    <div style={{ position: "relative", flex: 1, minHeight: 0, overflowY: "auto", padding: "20px 22px 28px" }}>
+      <AnimatePresence mode="popLayout">
         <motion.div
           key={tab}
           initial={{ opacity: 0, y: 10 }}
