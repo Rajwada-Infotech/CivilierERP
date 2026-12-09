@@ -346,7 +346,7 @@ function moveFail(res, err, where) {
   return punchFail(res, err, where);
 }
 router.post("/attendance/location", async (req, res) => {
-  try { res.json(await movementSvc.recordPoints(getPool(), req.employee.EmployeeId, req.body?.points ?? req.body)); } catch (e) { moveFail(res, e, "POST /attendance/location"); }
+  try { res.json(await movementSvc.recordPoints(getPool(), req.employee.EmployeeId, req.body?.points ?? req.body, req.body?.platform)); } catch (e) { moveFail(res, e, "POST /attendance/location"); }
 });
 router.post("/attendance/location-status", async (req, res) => {
   try { res.json(await movementSvc.locationStatus(getPool(), req.employee.EmployeeId, { enabled: req.body?.enabled !== false, at: req.body?.at })); } catch (e) { moveFail(res, e, "POST /attendance/location-status"); }

@@ -94,7 +94,7 @@ function classify(locs, lat, lng, acc, c) {
 
 async function openRows(pool, attendanceId) {
   const r = await pool.request().input("A", sql.Int, attendanceId).query(
-    "SELECT MovementId, Kind, LocationId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND EndAt IS NULL AND Kind <> N'LocationOff'",
+    "SELECT MovementId, Kind, LocationId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND EndAt IS NULL AND Kind NOT IN (N'LocationOff', N'TrackingLost')",
   );
   return { trip: r.recordset.find((x) => x.Kind === "Outside") || null, visit: r.recordset.find((x) => x.Kind === "Visit") || null };
 }
@@ -154,13 +154,25 @@ async function closeTrip(pool, trip, at, c) {
  * ATTENDANCE_OUTSIDE_CONFIRM_POINTS reliable outside readings in a row (back-dated to the first), and is cancelled by
  * one reliable inside reading. The reply tells the app to take another reading when one is needed to decide.
  */
-async function recordPoints(pool, employeeId, points) {
+// ── Tracking stopped (app swiped away / killed by the phone) ──
+// Android sends a reading at least every few minutes while on duty. If none arrives for TRACKING_LOST_MIN, the day gets a
+// "TrackingLost" entry (HR sees it, the employee is asked to open the app and give a reason). The next reading closes it.
+// iPhones only report when moving, so silence there is normal and is not flagged.
+const TRACKING_LOST_MIN = 30;
+const seen = new Map(); // employeeId → { platform, at: Date, flagged }
+
+async function recordPoints(pool, employeeId, points, platform) {
+  const sentAt = new Date();
   const list = (Array.isArray(points) ? points : [points]).filter(Boolean).slice(0, 200)
     .map((p) => ({ lat: Number(p.lat), lng: Number(p.lng), acc: p.acc == null ? null : Number(p.acc), at: p.at ? new Date(p.at) : new Date() }))
     .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng) && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 && !Number.isNaN(+p.at))
     .sort((x, y) => x.at - y.at);
   const a = await openAttendance(pool, employeeId);
-  if (!a) return { tracking: false, pending: await pending(pool, employeeId) };
+  if (!a) { seen.delete(employeeId); return { tracking: false, pending: await pending(pool, employeeId) }; }
+  seen.set(employeeId, { platform: String(platform || seen.get(employeeId)?.platform || "").toLowerCase(), at: sentAt, flagged: false });
+  const lost = (await pool.request().input("A", sql.Int, a.AttendanceId)
+    .query("SELECT TOP 1 MovementId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = N'TrackingLost' AND EndAt IS NULL")).recordset[0];
+  if (lost) await close(pool, lost.MovementId, list[0]?.at || sentAt);
   const c = cfg();
   const auditOn = await hasAudit(pool);
   const locs = await workLocations(pool, employeeId);
@@ -236,7 +248,7 @@ async function pending(pool, employeeId) {
     SELECT MovementId, Kind, StartAt, EndAt FROM dbo.EmployeeAttendanceMovement
     WHERE EmployeeId = @E AND Reason IS NULL AND Skipped = 0 AND StartAt >= DATEADD(day, -7, SYSUTCDATETIME())
       ${(await hasAudit(pool)) ? "AND AutoDismissed = 0" : ""}
-      AND ((Kind = N'Outside' AND EndAt IS NOT NULL AND HasVisit = 0) OR Kind = N'LocationOff')
+      AND ((Kind = N'Outside' AND EndAt IS NOT NULL AND HasVisit = 0) OR Kind IN (N'LocationOff', N'TrackingLost'))
     ORDER BY StartAt`);
   return r.recordset.map((x) => ({
     movementId: x.MovementId, kind: x.Kind,
@@ -271,7 +283,7 @@ async function giveReason(pool, employeeId, movementId, reason) {
   if (why.length < 3) throw new MovementError("Enter the reason (at least 3 characters).");
   const r = await pool.request().input("Id", sql.Int, movementId).input("E", sql.Int, employeeId).input("R", sql.NVarChar(500), why.slice(0, 500))
     .query(`UPDATE dbo.EmployeeAttendanceMovement SET Reason = @R, ReasonAt = SYSUTCDATETIME()
-            WHERE MovementId = @Id AND EmployeeId = @E AND Kind IN (N'Outside', N'LocationOff') AND Reason IS NULL`);
+            WHERE MovementId = @Id AND EmployeeId = @E AND Kind IN (N'Outside', N'LocationOff', N'TrackingLost') AND Reason IS NULL`);
   if (!r.rowsAffected[0]) throw new MovementError("This trip was not found or already has a reason.", 404);
   return pending(pool, employeeId);
 }
@@ -296,7 +308,7 @@ async function list(pool, attendanceId) {
     hasVisit: !!x.HasVisit, reason: x.Reason || null, skipped: !!x.Skipped,
     confirmNote: x.ConfirmNote || null, autoDismissed: !!x.AutoDismissed, dismissNote: x.DismissNote || null,
     // Needs HR's eye: location switched off, or a trip outside without a reason (skipped or not given).
-    alert: x.Kind === "LocationOff" || (x.Kind === "Outside" && !x.HasVisit && !x.Reason && !!x.EndAt && !x.AutoDismissed),
+    alert: x.Kind === "LocationOff" || x.Kind === "TrackingLost" || (x.Kind === "Outside" && !x.HasVisit && !x.Reason && !!x.EndAt && !x.AutoDismissed),
   }));
 }
 
@@ -329,4 +341,37 @@ async function myVisits(pool, employeeId, month) {
 /** Drop cached offices after HR changes an employee's tags or the Work Location Master. */
 const forgetLocations = (employeeId) => (employeeId == null ? locCache.clear() : locCache.delete(Number(employeeId)));
 
-module.exports = { forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };
+/** Every 10 min: Android employees on duty with no reading for TRACKING_LOST_MIN → TrackingLost + a push to open the app. */
+async function sweepTrackingLost(pool) {
+  const cut = Date.now() - TRACKING_LOST_MIN * 60_000;
+  let n = 0;
+  for (const [employeeId, v] of seen) {
+    if (v.flagged || v.platform !== "android" || +v.at > cut) continue;
+    const a = await openAttendance(pool, employeeId);
+    if (!a) { seen.delete(employeeId); continue; }
+    v.flagged = true;
+    const open = (await pool.request().input("A", sql.Int, a.AttendanceId)
+      .query("SELECT TOP 1 MovementId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = N'TrackingLost' AND EndAt IS NULL")).recordset[0];
+    if (!open) {
+      try { await open_(pool, a, employeeId, "TrackingLost", v.at, null, null); n++; }
+      catch (e) { if (!/CK_EmployeeAttendanceMovement_Kind/.test(e.message)) throw e; } // before migration 750: only the push is sent
+    }
+    try {
+      const u = (await pool.request().input("E", sql.Int, employeeId).query(`
+        SELECT TOP 1 u.id FROM dbo.EmployeeMaster e JOIN dbo.users u ON LOWER(LTRIM(RTRIM(u.email))) = LOWER(LTRIM(RTRIM(e.Email))) WHERE e.EmployeeId = @E`)).recordset[0];
+      if (u) await require("./notify").emitNotification(pool, u.id, "attendance_tracking_lost", "On-duty tracking stopped",
+        "Civilier was closed, so your location is not being recorded. Open the app to continue.", a.AttendanceId, "attendance", { push: true });
+    } catch { /* notification is best effort */ }
+  }
+  return n;
+}
+
+let lostTimer = null;
+function startTrackingLostSweep() {
+  if (lostTimer) return;
+  const { getPool } = require("../db");
+  lostTimer = setInterval(() => { sweepTrackingLost(getPool()).catch((e) => console.error("[movement] tracking-lost sweep:", e.message)); }, 10 * 60_000);
+  lostTimer.unref?.();
+}
+
+module.exports = { sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };
