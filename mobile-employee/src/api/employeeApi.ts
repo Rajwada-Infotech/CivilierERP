@@ -79,13 +79,13 @@ export interface FaceSelf { required: boolean; exempt: boolean; configured: bool
 
 export interface Notice { NoticeId: number; Title: string; Body: string; Priority: string; IsPinned: boolean; PublishFrom: string; ExpiresOn: string | null; PostedBy: string | null; ForWhom: string | null; IsRead: boolean }
 
-export interface MovementPending { movementId: number; kind: "Outside" | "LocationOff"; leftAt: string; returnedAt: string | null }
+export interface MovementPending { movementId: number; kind: "Outside" | "LocationOff" | "TrackingLost"; leftAt: string; returnedAt: string | null }
 export interface LocationPoint { lat: number; lng: number; acc: number | null; at: string }
 
 export const api = {
   // needFix: the server could not decide from this reading (poor accuracy, GPS jump, near the office edge, or an exit
   // not yet confirmed) — take another reading shortly.
-  sendLocation: (points: LocationPoint[]) => call<{ tracking: boolean; needFix?: boolean; pending: MovementPending[] }>("/attendance/location", post({ points })),
+  sendLocation: (points: LocationPoint[], platform?: string) => call<{ tracking: boolean; needFix?: boolean; pending: MovementPending[] }>("/attendance/location", post({ points, platform })),
   locationStatus: (enabled: boolean) => call<{ tracking: boolean; pending: MovementPending[] }>("/attendance/location-status", post({ enabled, at: new Date().toISOString() })),
   movementSkip: (id: number) => call<{ pending: MovementPending[] }>(`/attendance/movement/${id}/skip`, post()),
   movementPending: () => call<{ pending: MovementPending[] }>("/attendance/movement/pending"),

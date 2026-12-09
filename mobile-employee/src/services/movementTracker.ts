@@ -2,6 +2,7 @@
 // (not on a timer), also when the app is closed, through a foreground-service notification. Each point goes to the
 // server, which records trips outside the employee's own work location and visits to other Work Location Master offices.
 // Started after Punch In (and whenever the app sees the employee is on duty); stopped at Punch Out and on sign-out.
+import { Platform } from "react-native";
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import { api, type LocationPoint } from "@/api/employeeApi";
@@ -15,7 +16,7 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(MOVEMENT_TASK, 
     lat: l.coords.latitude, lng: l.coords.longitude, acc: l.coords.accuracy ?? null, at: new Date(l.timestamp).toISOString(),
   }));
   try {
-    const r = await api.sendLocation(points);
+    const r = await api.sendLocation(points, Platform.OS);
     if (!r.tracking) { await stopMovementTracking(); return; } // punched out elsewhere (web / HR)
     if (r.needFix) void confirmReadings();
   } catch { /* offline or signed out — the next move sends again */ }
@@ -32,7 +33,7 @@ async function confirmReadings() {
     for (let i = 0; i < CONFIRM_FIXES; i++) {
       await new Promise((ok) => setTimeout(ok, CONFIRM_GAP_MS));
       const l = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Highest });
-      const r = await api.sendLocation([{ lat: l.coords.latitude, lng: l.coords.longitude, acc: l.coords.accuracy ?? null, at: new Date(l.timestamp).toISOString() }]);
+      const r = await api.sendLocation([{ lat: l.coords.latitude, lng: l.coords.longitude, acc: l.coords.accuracy ?? null, at: new Date(l.timestamp).toISOString() }], Platform.OS);
       if (!r.tracking) { await stopMovementTracking(); return; }
       if (!r.needFix) return; // decided
     }
@@ -53,8 +54,9 @@ export async function startMovementTracking(): Promise<boolean> {
     if (bg.status !== "granted") return false;
     await Location.startLocationUpdatesAsync(MOVEMENT_TASK, {
       accuracy: Location.Accuracy.High,
-      distanceInterval: 100,
-      deferredUpdatesDistance: 100,
+      // Android: a reading every 5 min even when standing still (the server flags a gap of 30 min as "tracking
+      // stopped"); iPhone: after every 100 m move (iOS does not run timers in the background).
+      ...(Platform.OS === "android" ? { timeInterval: 5 * 60_000, distanceInterval: 0 } : { distanceInterval: 100, deferredUpdatesDistance: 100 }),
       pausesUpdatesAutomatically: false,
       showsBackgroundLocationIndicator: true,
       foregroundService: {

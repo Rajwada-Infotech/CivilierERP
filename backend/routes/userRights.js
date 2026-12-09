@@ -43,6 +43,8 @@ router.get("/my", authMiddleware, async (req, res) => {
   try {
     const userId = req.user?.userId ?? req.user?.id;
     if (!userId) return res.status(401).json({ error: "Not authenticated" });
+    // A view-only Employee Portal session carries the viewer's user id: never hand it the viewer's own role and rights.
+    if (req.user?.viewAs != null) return res.json({ rightsJson: [], roleId: req.user.roleId ?? null, role: req.user.role || "employee portal" });
     let roleId = req.user?.roleId;
     let role = req.user?.role ? allowRoles.normalizeRole(req.user.role) : undefined;
     try {

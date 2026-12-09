@@ -821,6 +821,7 @@ async function startServer() {
       startDueDemandEngine();
       startCrmReminderEngine();
       require("./services/punchOutRequests").startIncompleteSweep();
+      require("./services/attendanceMovement").startTrackingLostSweep();
     });
 
     setupGracefulShutdown(server, worker);
