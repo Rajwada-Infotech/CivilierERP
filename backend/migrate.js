@@ -172,6 +172,21 @@ const umzug = new Umzug({
   },
 });
 
+// Every migration file's tracked name (its basename), across the whole tree —
+// the same set umzug's "**/*.sql" glob finds.
+function migrationFileNames(dir = MIGRATIONS_DIR) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory()
+      ? migrationFileNames(path.join(dir, e.name))
+      : e.name.toLowerCase().endsWith(".sql") ? [e.name] : [],
+  );
+}
+
+function nextMigrationNumber(names) {
+  const nums = names.map((n) => parseInt(n, 10)).filter(Number.isFinite);
+  return (nums.length ? Math.max(...nums) : 0) + 1;
+}
+
 // ─── CLI ──────────────────────────────────────────────────────────────────────
 async function main() {
   const [,, command = "status", ...rest] = process.argv;
@@ -238,9 +253,53 @@ async function main() {
         break;
       }
 
+      // Records in __Migrations whose file no longer exists — left behind
+      // when a migration is renamed or renumbered (umzug keys on the file
+      // name). They're harmless to `up`, but they make the history lie.
+      // Lists them; `--delete` removes them.
+      case "orphans": {
+        const onDisk = new Set(migrationFileNames());
+        // Read the table itself: umzug.executed() drops records whose file is gone.
+        const recorded = (await (await getPool()).request().query("SELECT name FROM dbo.__Migrations")).recordset;
+        const orphans = recorded.map((r) => r.name).filter((n) => !onDisk.has(n)).sort();
+        if (!orphans.length) {
+          console.log("✓  Every applied migration still has its file.");
+          break;
+        }
+        console.log(`${orphans.length} applied migration record(s) with no file:`);
+        orphans.forEach((n) => console.log(`  ✗  ${n}`));
+        if (!rest.includes("--delete")) {
+          console.log("\nRun with --delete to remove these records.");
+          break;
+        }
+        const pool = await getPool();
+        const tx = new sql.Transaction(pool);
+        await tx.begin();
+        try {
+          for (const name of orphans) {
+            await new sql.Request(tx).input("name", sql.NVarChar(255), name)
+              .query("DELETE FROM dbo.__Migrations WHERE name = @name");
+          }
+          await tx.commit();
+        } catch (e) {
+          await tx.rollback();
+          throw e;
+        }
+        console.log(`\n✓  Removed ${orphans.length} record(s).`);
+        break;
+      }
+
+      // The number to give a new migration: one past the highest in use.
+      // Numbers are shared across modules, so always take it from here
+      // rather than from the last file in your own module.
+      case "next": {
+        console.log(String(nextMigrationNumber(migrationFileNames())));
+        break;
+      }
+
       default:
         console.error(`Unknown command: ${command}`);
-        console.error("Usage: node migrate.js [up|down|status|init] [--to <migration-name>]");
+        console.error("Usage: node migrate.js [up|down|status|init|orphans [--delete]|next] [--to <migration-name>]");
         process.exit(1);
     }
   } catch (err) {
