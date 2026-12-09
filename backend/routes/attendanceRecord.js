@@ -11,12 +11,19 @@ const attendanceSvc = require("../services/employeeAttendance");
 const punchPhotos = require("../services/punchPhotos");
 const faceSvc = require("../services/face/faceService");
 
-const STATUSES = ["Present", "Absent", "Half Day", "On Leave", "Holiday", "Week Off"];
+const STATUSES = ["Present", "Absent", "Half Day", "On Leave", "Holiday", "Week Off", "Incomplete"];
 const isUniqueViolation = (err) => /UQ_AttendanceRecord_EmployeeDate/i.test(err.message || "");
 
 // A day that was punched (Employee Portal / staff Attendance) has a punch behind its Attendance Record, and the employee sees
 // the punch. So deleting or retiming the record here must change the punch too, or the employee keeps seeing the old one.
 const HHMM = /^([01]?\d|2[0-3]):[0-5]\d$/;
+// Times typed as "15.01", "15 01" or "1501" are read as "15:01"; anything else is left for HHMM to reject.
+const normTime = (v) => {
+  const t = String(v ?? "").trim();
+  if (!t) return "";
+  const m = /^(\d{1,2})[.: ]?(\d{2})$/.exec(t);
+  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : t;
+};
 const istHHMM = (d) => new Date(new Date(d).getTime() + 330 * 60_000).toISOString().slice(11, 16);
 const istMoment = (date, hhmm) => new Date(`${date}T${hhmm.padStart(5, "0")}:00+05:30`);
 
@@ -120,7 +127,11 @@ router.get("/:id/punch", pageRightByMethod("attendance-leave-overtime"), async (
 });
 
 router.post("/", pageRightByMethod("attendance-leave-overtime"), async (req, res) => {
-  const { EmployeeId, AttendanceDate, Status, CheckIn, CheckOut, Remarks, IsActive } = req.body;
+  const { EmployeeId, AttendanceDate, Remarks, IsActive } = req.body;
+  const CheckIn = normTime(req.body.CheckIn), CheckOut = normTime(req.body.CheckOut);
+  let { Status } = req.body;
+  // HR fills in the missing Check Out on an "Incomplete" day → the day counts as Present.
+  if ((Status === "Incomplete" || !Status) && CheckOut) Status = "Present";
   if (!EmployeeId) return res.status(400).json({ error: "Employee is required" });
   if (!AttendanceDate) return res.status(400).json({ error: "Date is required" });
   if (!STATUSES.includes(Status)) return res.status(400).json({ error: `Status must be one of: ${STATUSES.join(", ")}` });
@@ -153,7 +164,11 @@ router.post("/", pageRightByMethod("attendance-leave-overtime"), async (req, res
 router.put("/:id", pageRightByMethod("attendance-leave-overtime"), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
-  const { EmployeeId, AttendanceDate, Status, CheckIn, CheckOut, Remarks, IsActive } = req.body;
+  const { EmployeeId, AttendanceDate, Remarks, IsActive } = req.body;
+  const CheckIn = normTime(req.body.CheckIn), CheckOut = normTime(req.body.CheckOut);
+  let { Status } = req.body;
+  // HR fills in the missing Check Out on an "Incomplete" day → the day counts as Present.
+  if ((Status === "Incomplete" || !Status) && CheckOut) Status = "Present";
   if (!EmployeeId) return res.status(400).json({ error: "Employee is required" });
   if (!AttendanceDate) return res.status(400).json({ error: "Date is required" });
   if (!STATUSES.includes(Status)) return res.status(400).json({ error: `Status must be one of: ${STATUSES.join(", ")}` });
@@ -202,6 +217,16 @@ router.put("/:id", pageRightByMethod("attendance-leave-overtime"), async (req, r
           Source = N'Manual' -- once HR edits a row here it is theirs; later punches no longer overwrite it
         WHERE AttendanceId = @Id
       `);
+    // A punch-out request still waiting for this day is settled by HR's edit.
+    if (punch && CheckOut) {
+      await pool.request().input("A", sql.Int, punch.AttendanceId).input("U", sql.Int, updatedBy)
+        .input("N", sql.NVarChar(150), req.user?.name || req.user?.email || null)
+        .query(`IF OBJECT_ID('dbo.AttendancePunchOutRequest','U') IS NOT NULL
+                  UPDATE dbo.AttendancePunchOutRequest SET Status = N'Approved', DecidedAt = SYSUTCDATETIME(), DecidedBy = @U, DecidedByName = @N,
+                    DecisionNote = N'Check Out set by HR on Attendance Records'
+                  WHERE AttendanceId = @A AND Status = N'Pending'`)
+        .catch((e) => console.warn("[attendance-record] punch-out request close:", e.message));
+    }
     await bumpCacheVersion("attendance-record");
     res.json({ message: "Attendance updated successfully" });
   } catch (err) {

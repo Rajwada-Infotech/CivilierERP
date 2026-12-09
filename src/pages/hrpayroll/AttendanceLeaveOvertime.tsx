@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CompanyFilter, useCompanyRows } from "@/components/hrpayroll/CompanyFilter";
 import { AttendanceByEmployee } from "@/components/hrpayroll/AttendanceByEmployee";
 import { PunchOutRequestsPanel } from "@/components/hrpayroll/PunchOutRequestsPanel";
+import { TimeSelect } from "@/components/hrpayroll/TimeSelect";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { CalendarTick } from "iconsax-react";
@@ -42,7 +43,7 @@ import {
   type OvertimeStatus,
 } from "@/api/overtimeRecordApi";
 
-const ATTENDANCE_STATUSES: AttendanceStatus[] = ["Present", "Absent", "Half Day", "On Leave", "Holiday", "Week Off"];
+const ATTENDANCE_STATUSES: AttendanceStatus[] = ["Present", "Absent", "Half Day", "On Leave", "Holiday", "Week Off", "Incomplete"];
 const LEAVE_TYPES: LeaveType[] = ["Casual", "Sick", "Earned", "Unpaid"];
 const APPROVAL_STATUSES: LeaveStatus[] | OvertimeStatus[] = ["Pending", "Approved", "Rejected"];
 
@@ -83,8 +84,8 @@ const attendanceFields: FieldDef[] = [
   employeeSelectField("employeeId"),
   { name: "attendanceDate", label: "Date", type: "date", required: true },
   { name: "status", label: "Status", type: "select", required: true, options: ATTENDANCE_STATUSES },
-  { name: "checkIn", label: "Check In", type: "text", placeholder: "e.g. 09:30" },
-  { name: "checkOut", label: "Check Out", type: "text", placeholder: "e.g. 18:30" },
+  { name: "checkIn", label: "Check In", type: "custom", render: ({ value, onChange, error }) => <TimeSelect value={String(value ?? "")} onChange={onChange} error={error} /> },
+  { name: "checkOut", label: "Check Out", type: "custom", render: ({ value, onChange, error }) => <TimeSelect value={String(value ?? "")} onChange={onChange} error={error} /> },
   { name: "remarks", label: "Remarks", type: "textarea", fullWidth: true },
   { name: "isActive", label: "Active", type: "toggle", defaultValue: true },
 ];
