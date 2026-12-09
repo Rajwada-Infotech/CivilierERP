@@ -535,7 +535,6 @@ const CrmPlotMaster        = lazy(() => import("./pages/CRM/CrmPlotMaster"));
 const CrmGstRuleMaster = lazy(() => import("./pages/CRM/CrmGstRuleMaster"));
 const CrmReminderSetup = lazy(() => import("./pages/CRM/CrmReminderSetup"));
 const CrmBrokerMaster      = lazy(() => import("./pages/CRM/CrmBrokerMaster"));
-const CrmBrokerPayments    = lazy(() => import("./pages/CRM/CrmBrokerPayments"));
 const PortalLogin          = lazy(() => import("./pages/CrmCustomerPortal/PortalLogin"));
 const PortalChangePassword = lazy(() => import("./pages/CrmCustomerPortal/PortalChangePassword"));
 const PortalLayout         = lazy(() => import("./pages/CrmCustomerPortal/PortalLayout"));
@@ -3008,7 +3007,7 @@ function AppRoutes() {
       <Route path="/crm/setup/gst-rules"       element={<ProtectedRoute pageKey="crm-gst-rule-master"><CrmGstRuleMaster /></ProtectedRoute>} />
       <Route path="/crm/setup/reminders"       element={<ProtectedRoute pageKey="crm-reminder-setup"><CrmReminderSetup /></ProtectedRoute>} />
       <Route path="/masters/brokers"           element={<ProtectedRoute pageKeys={["broker-master", "crm-brokerage-rate-tiers"]}><CrmBrokerMaster /></ProtectedRoute>} />
-      <Route path="/crm/broker-payments"       element={<ProtectedRoute pageKey="crm-brokerage"><CrmBrokerPayments /></ProtectedRoute>} />
+      <Route path="/crm/broker-payments"       element={<ProtectedRoute pageKey="crm-brokerage"><Navigate to="/crm/brokerage" replace /></ProtectedRoute>} />
       <Route path="/crm/parking-booking"       element={<ProtectedRoute pageKey="crm-parking-booking"><CrmParkingBookingPage /></ProtectedRoute>} />
       <Route path="*" element={<NotFound />} />
     </Routes>

@@ -741,7 +741,7 @@ const CrmBrokerMaster: React.FC = () => {
               <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
               Refresh
             </button>
-            <Link to="/crm/broker-payments" className={GRID_BTN}>
+            <Link to="/crm/brokerage" className={GRID_BTN}>
               <ExternalLink className="h-3.5 w-3.5" />
               Brokerage Payouts
             </Link>
@@ -1362,7 +1362,7 @@ const CrmBrokerMaster: React.FC = () => {
                     Linked Deals &amp; Commissions ({brokerDeals.length})
                   </div>
                   <Link
-                    to="/crm/broker-payments"
+                    to="/crm/brokerage"
                     className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                   >
                     Open Brokerage Payouts
