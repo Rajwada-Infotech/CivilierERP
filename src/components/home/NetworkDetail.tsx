@@ -212,9 +212,15 @@ function Header({
       <button
         onClick={onClose}
         aria-label="Close"
-        style={{ width: 34, height: 34, border: "1.5px solid var(--ink)", borderRadius: "50%", fontSize: 18, lineHeight: 1, flexShrink: 0 }}
+        style={{
+          width: 34, height: 34, padding: 0, border: "1.5px solid var(--ink)", borderRadius: "50%", flexShrink: 0,
+          display: "inline-flex", alignItems: "center", justifyContent: "center", color: "var(--ink)", alignSelf: "flex-start",
+        }}
       >
-        ×
+        {/* Drawn, not a "×" glyph: a font's glyph sits off-centre in the circle. */}
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+          <path d="M1 1L11 11M11 1L1 11" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
       </button>
     </header>
   );
