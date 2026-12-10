@@ -5,7 +5,7 @@
 // Reporting present the exact same location hierarchy instead of each
 // page having its own flat, single-level "group by chain" list.
 import { storeyDisplay, storeyRank as sharedStoreyRank } from "@/lib/floorLabel";
-import React, { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { ChevronRight, FolderTree, Building, Layers, Home, DoorOpen, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { naturalCompare } from "@/lib/utils";
@@ -123,6 +123,9 @@ interface Props<T extends ScopeLocatable> {
    *  one row per actual item, so the tree's badges show the real total
    *  instead of the number of summary rows. */
   getCount?: (item: T) => number;
+  /** When given, which levels are open is kept under this sessionStorage key, so a reload of the page (or coming
+   *  back to it in the same tab) reopens the same projects, blocks, floors and rooms. */
+  persistKey?: string;
 }
 
 // One line of the tree as the page draws it: a node's header, or the contents under an open room.
@@ -131,11 +134,30 @@ type FlatRow<T> =
   | { kind: "leaf"; node: TreeNode<T>; depth: number; groupEnd: boolean };
 
 export function ScopeLocationTree<T extends ScopeLocatable>({
-  rows, renderLeaf, countLabel, countLabelPlural = `${countLabel}s`, forceExpand = false, getCount = () => 1,
+  rows, renderLeaf, countLabel, countLabelPlural = `${countLabel}s`, forceExpand = false, getCount = () => 1, persistKey,
 }: Props<T>) {
   const tree = useMemo(() => buildTree(rows, getCount), [rows, getCount]);
-  // Projects start open so the page never looks empty; deeper levels start closed.
-  const [open, setOpen] = useState<Set<string>>(() => new Set(tree.map((n) => n.key)));
+  // Projects start open so the page never looks empty; deeper levels start closed — unless this tab already had
+  // some open (persistKey).
+  const [open, setOpen] = useState<Set<string>>(() => {
+    if (persistKey) {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(persistKey) || "null");
+        if (Array.isArray(saved)) return new Set(saved.map(String));
+      } catch {
+        /* unreadable: start as usual */
+      }
+    }
+    return new Set(tree.map((n) => n.key));
+  });
+  useEffect(() => {
+    if (!persistKey) return;
+    try {
+      sessionStorage.setItem(persistKey, JSON.stringify([...open]));
+    } catch {
+      /* storage full or blocked: the tree just won't be remembered */
+    }
+  }, [open, persistKey]);
   const roomCount = useMemo(() => countRooms(tree), [tree]);
   const [roomsLeftClosed, setRoomsLeftClosed] = useState(false);
 
