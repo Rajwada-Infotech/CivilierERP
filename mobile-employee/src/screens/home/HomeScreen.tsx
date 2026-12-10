@@ -1,7 +1,7 @@
 // Home: today's punch card. In / Out need a live photo and the device location (the backend refuses them otherwise);
 // every time is the server's clock. Break start asks for a reason from the break rules HR set.
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, AppState, Image, Linking, Modal, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, Image, Linking, Modal, Pressable, Text, View, StyleSheet } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
 import { Bell, CalendarCheck, CalendarDays, Coffee, LogIn, LogOut, MapPin, Megaphone, Plane, Play } from "lucide-react-native";
@@ -11,7 +11,7 @@ import { CameraCapture } from "@/components/CameraCapture";
 import { Screen } from "@/components/Screen";
 import { Chip } from "@/components/Chip";
 import { Body, Field, Input, Key, Label, Notice, Panel, SheetFrame, Skel, StatGrid, TitleText } from "@/components/sheet/Sheet";
-import { sheet as S } from "@/theme/colors";
+import { colors, sheet as S } from "@/theme/colors";
 import HomeDashboard from "./HomeDashboard";
 import { useNotices } from "./NoticesPanel";
 import { fonts } from "@/theme/fonts";
@@ -72,6 +72,8 @@ export default function HomeScreen() {
   const types = useQuery({ queryKey: ["break-types"], queryFn: api.breakTypes, staleTime: 10 * 60_000 });
   const face = useQuery({ queryKey: ["face"], queryFn: api.face, staleTime: 60_000 });
   const nav = useNavigation<{ navigate: (name: string) => void }>();
+  const notices = useNotices();
+  const unread = (notices.data ?? []).filter((n) => !n.IsRead).length;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picker, setPicker] = useState(false);
@@ -141,7 +143,7 @@ export default function HomeScreen() {
   return (
     <Screen refreshing={today.isRefetching} onRefresh={() => { qc.invalidateQueries(); }}>
       {/* Greeting: photo, name, and the notice bell. */}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingTop: 4 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingTop: 4, minHeight: 52 }}>
         <Pressable onPress={() => nav.navigate("Profile")} accessibilityRole="button" accessibilityLabel="Open profile and settings"
           style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12, opacity: pressed ? 0.7 : 1 })}>
         {me.data?.Photo ? (
@@ -155,6 +157,16 @@ export default function HomeScreen() {
           <Body size={12.5} color={S.graphite}>Welcome back,</Body>
           <Text numberOfLines={1} style={{ fontFamily: fonts.heading.semibold, fontSize: 19, color: S.ink }}>{me.data?.EmployeeName ?? d?.employee.name ?? "…"}</Text>
         </View>
+        </Pressable>
+        <Pressable onPress={() => nav.navigate("Notices")} accessibilityRole="button" accessibilityLabel={unread ? `Notices, ${unread} new` : "Notices"} hitSlop={8}
+          style={({ pressed }) => ({ width: 48, height: 48, flexShrink: 0, borderRadius: 24, backgroundColor: S.paper, borderWidth: StyleSheet.hairlineWidth, borderColor: S.line15,
+            alignItems: "center", justifyContent: "center", opacity: pressed ? 0.7 : 1 })}>
+          <Bell size={21} color={S.ink} />
+          {unread > 0 && (
+            <View style={{ position: "absolute", top: -3, right: -3, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, borderWidth: 2, borderColor: colors.background, backgroundColor: S.red, alignItems: "center", justifyContent: "center" }}>
+              <Text allowFontScaling={false} style={{ color: "#ffffff", fontFamily: fonts.body.bold, fontSize: 10, lineHeight: 12 }}>{unread > 99 ? "99+" : unread}</Text>
+            </View>
+          )}
         </Pressable>
       </View>
 
