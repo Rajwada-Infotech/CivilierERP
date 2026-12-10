@@ -13,7 +13,7 @@ import { Chip } from "@/components/Chip";
 import { Body, Field, Input, Key, Label, Notice, Panel, SheetFrame, Skel, StatGrid, TitleText } from "@/components/sheet/Sheet";
 import { sheet as S } from "@/theme/colors";
 import HomeDashboard from "./HomeDashboard";
-import NoticesPanel, { useNotices } from "./NoticesPanel";
+import { useNotices } from "./NoticesPanel";
 import { fonts } from "@/theme/fonts";
 import { clock, fmtDate, fmtDur, fmtTime } from "@/utils/format";
 
@@ -72,8 +72,6 @@ export default function HomeScreen() {
   const types = useQuery({ queryKey: ["break-types"], queryFn: api.breakTypes, staleTime: 10 * 60_000 });
   const face = useQuery({ queryKey: ["face"], queryFn: api.face, staleTime: 60_000 });
   const nav = useNavigation<{ navigate: (name: string) => void }>();
-  const notices = useNotices();
-  const unread = (notices.data ?? []).filter((n) => !n.IsRead).length;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picker, setPicker] = useState(false);
@@ -158,15 +156,6 @@ export default function HomeScreen() {
           <Text numberOfLines={1} style={{ fontFamily: fonts.heading.semibold, fontSize: 19, color: S.ink }}>{me.data?.EmployeeName ?? d?.employee.name ?? "…"}</Text>
         </View>
         </Pressable>
-        <Pressable onPress={() => nav.navigate("Notices")} accessibilityLabel="Notice board" hitSlop={6}
-          style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: S.paper, alignItems: "center", justifyContent: "center" }}>
-          <Bell size={20} color={S.ink} />
-          {unread > 0 && (
-            <View style={{ position: "absolute", top: 6, right: 6, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4, backgroundColor: S.red, alignItems: "center", justifyContent: "center" }}>
-              <Text style={{ color: "#ffffff", fontFamily: fonts.body.bold, fontSize: 10 }}>{unread}</Text>
-            </View>
-          )}
-        </Pressable>
       </View>
 
       {/* Hero: who and when, on the accent. */}
@@ -176,21 +165,6 @@ export default function HomeScreen() {
         <Body size={12.5} color={S.onAccent} style={{ opacity: 0.8 }}>{d ? STATE_LABEL[d.state] : "Loading your day…"}</Body>
       </View>
 
-      {/* Quick tiles. */}
-      <View style={{ flexDirection: "row", gap: 10 }}>
-        {[
-          { key: "Attendance", label: "Attendance", icon: <CalendarCheck size={22} color={S.ink} /> },
-          { key: "Leave", label: "Leave", icon: <Plane size={22} color={S.ink} /> },
-          { key: "Holidays", label: "Holidays", icon: <CalendarDays size={22} color={S.ink} /> },
-          { key: "Notices", label: "Notices", icon: <Megaphone size={22} color={S.ink} /> },
-        ].map((b) => (
-          <Pressable key={b.key} onPress={() => nav.navigate(b.key)} accessibilityRole="button" accessibilityLabel={b.label}
-            style={({ pressed }) => ({ flex: 1, aspectRatio: 0.95, borderRadius: 20, backgroundColor: S.paper, alignItems: "center", justifyContent: "center", gap: 8, opacity: pressed ? 0.7 : 1 })}>
-            {b.icon}
-            <Body size={11.5} weight="medium" color={S.ink2}>{b.label}</Body>
-          </Pressable>
-        ))}
-      </View>
 
       {face.data && face.data.required && !face.data.exempt && face.data.state !== "Active" && (
         <Pressable onPress={() => nav.navigate("FaceRegistration")}>
@@ -200,7 +174,6 @@ export default function HomeScreen() {
         </Pressable>
       )}
 
-      <NoticesPanel />
 
       <Panel title="Today's attendance" icon={<MapPin size={14} color={S.ink} />}>
         {today.isLoading ? (

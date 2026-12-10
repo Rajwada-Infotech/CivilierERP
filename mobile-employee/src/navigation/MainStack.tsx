@@ -6,6 +6,10 @@ import { sheet as S } from "@/theme/colors";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { CalendarCheck, Home, Plane, User, Wallet } from "lucide-react-native";
 import HomeScreen from "@/screens/home/HomeScreen";
+import { useNotices } from "@/screens/home/NoticesPanel";
+import { FloatingBellSpace } from "@/components/Screen";
+import { useNavigation } from "@react-navigation/native";
+import { Bell } from "lucide-react-native";
 import AttendanceScreen from "@/screens/attendance/AttendanceScreen";
 import LeaveScreen from "@/screens/leave/LeaveScreen";
 import PayScreen from "@/screens/pay/PayScreen";
@@ -60,8 +64,31 @@ function PillTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   );
 }
 
+/** Notices: a floating bell in the top-left corner of every tab page, with the unread count. The only way in. */
+function NoticeBell() {
+  const insets = useSafeAreaInsets();
+  const nav = useNavigation<{ navigate: (name: string) => void }>();
+  const { data } = useNotices();
+  const unread = (data ?? []).filter((n) => !n.IsRead).length;
+  return (
+    <Pressable onPress={() => nav.navigate("Notices")} accessibilityRole="button" accessibilityLabel={unread ? `Notices, ${unread} new` : "Notices"} hitSlop={8}
+      style={({ pressed }) => ({ position: "absolute", top: insets.top + 10, left: 16, width: 46, height: 46, borderRadius: 23, backgroundColor: S.paper,
+        alignItems: "center", justifyContent: "center", opacity: pressed ? 0.75 : 1,
+        shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 8 })}>
+      <Bell size={20} color={S.ink} />
+      {unread > 0 && (
+        <View style={{ position: "absolute", top: 4, right: 4, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: S.red, alignItems: "center", justifyContent: "center" }}>
+          <Text style={{ color: "#ffffff", fontFamily: fonts.body.bold, fontSize: 10 }}>{unread > 99 ? "99+" : unread}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
 function Tabs() {
   return (
+    <FloatingBellSpace.Provider value={true}>
+    <View style={{ flex: 1 }}>
     <Tab.Navigator
       tabBar={(p) => <PillTabBar {...p} />}
       screenOptions={{ headerShown: false }}
@@ -72,6 +99,9 @@ function Tabs() {
       <Tab.Screen name="Pay" component={PayScreen} options={{ title: "Salary", tabBarIcon: ({ color, size }) => <Wallet color={color} size={size - 2} /> }} />
       <Tab.Screen name="Profile" component={ProfileScreen} options={{ tabBarIcon: ({ color, size }) => <User color={color} size={size - 2} /> }} />
     </Tab.Navigator>
+    <NoticeBell />
+    </View>
+    </FloatingBellSpace.Provider>
   );
 }
 

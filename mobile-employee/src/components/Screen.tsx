@@ -1,15 +1,19 @@
 // A scrolling page on the app background with pull-to-refresh, in the sheet style the other CivilierERP apps use.
-import type React from "react";
+import React, { createContext, useContext } from "react";
+
+/** True on the tab pages, where the floating notice bell sits in the top-left corner: content starts below it. */
+export const FloatingBellSpace = createContext(false);
 import { RefreshControl, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "@/theme/colors";
 
 export function Screen({ children, refreshing, onRefresh }: { children: React.ReactNode; refreshing?: boolean; onRefresh?: () => void }) {
   const insets = useSafeAreaInsets();
+  const bell = useContext(FloatingBellSpace);
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: 16, paddingTop: insets.top + 14, paddingBottom: insets.bottom + 110, gap: 14 }}
+      contentContainerStyle={{ padding: 16, paddingTop: insets.top + (bell ? 66 : 14), paddingBottom: insets.bottom + 110, gap: 14 }}
       refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} /> : undefined}
       keyboardShouldPersistTaps="handled"
     >
