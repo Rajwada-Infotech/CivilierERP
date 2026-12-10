@@ -2,6 +2,7 @@
 import React from "react";
 import { format } from "date-fns";
 import { ChevronDown, Search, X } from "lucide-react";
+import { DateInput } from "@/components/ui/date-input";
 import type { ActivityActionType } from "@/api/userActivityApi";
 import { PRESETS, YEARS, MONTHS } from "./constants";
 import { INPUT, LBL, RULE, SELECT, chip, kindLabel } from "./activityShared";
@@ -19,8 +20,17 @@ const Select: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>> = ({ child
   </div>
 );
 
+/** A From–To pair from two date boxes: one filled day stands for both ends, and a reversed pair is put in order. */
+export function customRange(from: string, to: string): { dateFrom: string; dateTo: string } | null {
+  const a = from || to, b = to || from;
+  if (!a) return null;
+  return a <= b ? { dateFrom: a, dateTo: b } : { dateFrom: b, dateTo: a };
+}
+
 export const SessionsFilters: React.FC<{
   period?: string;
+  dateFrom?: string;
+  dateTo?: string;
   setDateFilters: (f: Record<string, unknown>) => void;
   clearDateFilters: () => void;
   quickFilter: ActivityActionType | null;
@@ -29,7 +39,7 @@ export const SessionsFilters: React.FC<{
   setSearch: (s: string) => void;
   filterRole: RoleFilter;
   setFilterRole: (r: RoleFilter) => void;
-}> = ({ period, setDateFilters, clearDateFilters, quickFilter, setQuickFilter, search, setSearch, filterRole, setFilterRole }) => (
+}> = ({ period, dateFrom, dateTo, setDateFilters, clearDateFilters, quickFilter, setQuickFilter, search, setSearch, filterRole, setFilterRole }) => (
   <div className="bg-card" style={{ border: RULE }}>
     <div className="flex flex-wrap items-center gap-2 px-4 py-3" style={{ borderBottom: "1px solid hsl(var(--foreground) / 0.2)" }}>
       <span className={`${LBL} mr-1`}>When</span>
@@ -64,6 +74,21 @@ export const SessionsFilters: React.FC<{
           <option key={m.value} value={m.value}>{m.label}</option>
         ))}
       </Select>
+      {/* Custom range: any From–To days (both ends included). */}
+      <span className={`${LBL} ml-1`}>From</span>
+      <DateInput
+        value={period ? "" : dateFrom || ""}
+        onChange={(e) => { const r = customRange(e.target.value, period ? "" : dateTo || ""); if (r) setDateFilters(r); }}
+        className="h-9 w-[8.5rem]"
+        aria-label="Custom range from"
+      />
+      <span className={LBL}>To</span>
+      <DateInput
+        value={period ? "" : dateTo || ""}
+        onChange={(e) => { const r = customRange(period ? "" : dateFrom || "", e.target.value); if (r) setDateFilters(r); }}
+        className="h-9 w-[8.5rem]"
+        aria-label="Custom range to"
+      />
       <button onClick={clearDateFilters} className={`${chip(false)} inline-flex items-center gap-1`}>
         <X size={10} /> Clear
       </button>
