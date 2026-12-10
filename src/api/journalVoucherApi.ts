@@ -104,6 +104,18 @@ export interface JournalVoucherFilters {
   projectId?: number | string;
   dateFrom?: string;
   dateTo?: string;
+  /** Number, narration, status, company, project, who made it, account names or amount. */
+  search?: string;
+}
+
+export interface JournalVoucherPage {
+  rows: JournalVoucherSummary[];
+  /** Vouchers matching the search and filters (all pages). */
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Every voucher the person can see, whatever the search or filters — for the count tiles. */
+  counts: { total: number; approved: number; pending: number; draft: number };
 }
 
 function toQuery(filters: JournalVoucherFilters = {}): string {
@@ -120,6 +132,14 @@ export const getJournalVouchers = async (
 ): Promise<JournalVoucherSummary[]> => {
   const res = await fetchWithAuth(`${BASE}${toQuery(filters)}`);
   return handleResponse<JournalVoucherSummary[]>(res);
+};
+
+/** One page of the list, searched and filtered on the server (newest first). */
+export const getJournalVoucherPage = async (
+  filters: JournalVoucherFilters & { page: number; pageSize: number },
+): Promise<JournalVoucherPage> => {
+  const res = await fetchWithAuth(`${BASE}${toQuery(filters)}`);
+  return handleResponse<JournalVoucherPage>(res);
 };
 
 export const getJournalVoucher = async (id: number): Promise<JournalVoucherDetail> => {
