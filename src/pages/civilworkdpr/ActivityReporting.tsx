@@ -38,12 +38,17 @@ import ActivityDetailModal from "./ActivityDetailModal";
 import { dependencyAutoName } from "@/lib/dependencyAutoName";
 import { PriorityBadge } from "@/components/civilworkdpr/PriorityBadge";
 import { wasPageReloaded } from "@/hooks/useDraftForm";
+import { loadedByAutoReload } from "@/lib/autoReload";
 
-// Where the person was on this page, kept for this browser tab (sessionStorage), so a reload — a new build going
-// live, F5, a dropped connection — puts them back on the same filters, the same open rooms and, after a reload,
-// the same open activity, instead of the page's starting view.
+// Where the person was on this page, kept for this browser tab (sessionStorage):
+//  - the app reloading itself (a new build went live) puts them back on the same filters, open rooms and open
+//    activity — they didn't ask for it, so nothing they were doing is lost;
+//  - a refresh they do themselves (F5, the reload button) starts the page over: everything closed, filters cleared;
+//  - arriving from the menu or a link keeps the filters and open rooms, with no activity open.
 const VIEW_KEY = "cwd-reporting:view";
 const OPEN_KEY = "cwd-reporting:open";
+const ROOMS_KEY = "cwd-reporting:open-rooms";
+type LoadKind = "auto-reload" | "manual-refresh" | "navigation";
 type DetailTabId = "overview" | "blueprint" | "photos";
 const readStored = <T,>(key: string): Partial<T> => {
   try {
@@ -546,6 +551,13 @@ function AutoNameLookup({
 
 export default function ActivityReporting() {
   const rights = usePageRights("civilworkdpr-activity-reporting");
+  // Decided once, before anything reads what was stored: a manual refresh wipes it so the page starts over.
+  const [loadKind] = useState<LoadKind>(() => {
+    if (!wasPageReloaded()) return "navigation";
+    if (loadedByAutoReload()) return "auto-reload";
+    [VIEW_KEY, OPEN_KEY, ROOMS_KEY].forEach((k) => writeStored(k, null));
+    return "manual-refresh";
+  });
   const [stored] = useState(() => readStored<{ status: AssignmentStatus | "ALL"; search: string; projectId: string }>(VIEW_KEY));
   const [statusFilter, setStatusFilter] = useState<AssignmentStatus | "ALL">(stored.status ?? "ALL");
   const [search, setSearch] = useState(stored.search ?? "");
@@ -627,14 +639,15 @@ export default function ActivityReporting() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedRung, rights.canView]);
 
-  // The page was reloaded while an activity was open: open it again, freshly loaded. Only after a reload — arriving
+  // The app reloaded itself (a new build) while an activity was open: open it again, freshly loaded. Only then — a
+  // manual refresh starts the page over, and arriving
   // here any other way (the menu, a link) starts with nothing open, and forgets an activity left open earlier.
   const restoreTried = useRef(false);
   useEffect(() => {
     if (restoreTried.current || !rights.canView) return;
     restoreTried.current = true;
     const open = readStored<{ rungId: number; tab: DetailTabId }>(OPEN_KEY);
-    if (!wasPageReloaded() || linkedRung || !open.rungId) {
+    if (loadKind !== "auto-reload" || linkedRung || !open.rungId) {
       writeStored(OPEN_KEY, null);
       return;
     }
@@ -801,7 +814,7 @@ export default function ActivityReporting() {
                 )}
                 <ScopeLocationTree
                   rows={rooms}
-                  persistKey="cwd-reporting:open-rooms"
+                  persistKey={ROOMS_KEY}
                   countLabel="activity"
                   countLabelPlural="activities"
                   getCount={(r) => r.activityCount}
