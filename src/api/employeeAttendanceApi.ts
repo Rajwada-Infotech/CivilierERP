@@ -206,7 +206,7 @@ export const hrDeleteBreak = async (breakId: number, reason: string) =>
 export type CalendarStatus = "Present" | "Half Day" | "Incomplete" | "Leave" | "Absent" | "Holiday" | "Week Off" | null;
 export interface CalendarDay { date: string; status: CalendarStatus; note: string | null; leave?: { type: string; halfDay: boolean; sandwich: boolean; unpaid: number; overLimit: boolean } | null; inTime: string | null; outTime: string | null; hours: number | null }
 export interface AttendanceCalendar {
-  employee: { id: number; name: string; code: string; company: string | null; joiningDate: string | null; weekOffDays: number[]; weekOffSet: boolean };
+  employee: { id: number; name: string; code: string; company: string | null; joiningDate: string | null; weekOffDays: number[]; flexibleWeekOff?: boolean; weekOffSet: boolean };
   from: string; to: string; days: CalendarDay[];
   summary: { overLimit?: number; unpaidLeave?: number; present: number; halfDay: number; leave: number; absent: number; incomplete?: number; holiday: number; weekOff: number };
 }

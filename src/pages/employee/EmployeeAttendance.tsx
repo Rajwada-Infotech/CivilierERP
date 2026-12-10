@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getPortalAttendance } from "@/api/employeePortalApi";
 import PunchCard from "./PunchCard";
 import MissedPunchOuts from "./MissedPunchOuts";
+import WeekOffPicker from "./WeekOffPicker";
 import { Card, Loading, MONTHS, Mark, Note, PageHeader, Stat, fmtDate, fmtTime, fmtWeekday, keyLine } from "./employeeUi";
 
 const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
@@ -30,6 +31,7 @@ export default function EmployeeAttendance() {
 
       <PunchCard />
       <MissedPunchOuts />
+      <WeekOffPicker />
 
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 mb-6">
         <Stat label="Present" value={s?.Present ?? "—"} />

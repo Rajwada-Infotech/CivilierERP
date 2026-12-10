@@ -41,9 +41,10 @@ const GENDERS = ["Male", "Female", "Other"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** Week-off days: toggle one or more weekdays (stored as 0 = Sunday … 6 = Saturday). */
-function WeekOffPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
-  const on = new Set(value);
+function WeekOffPicker({ value, onChange, single }: { value: string[]; onChange: (v: string[]) => void; single?: boolean }) {
+  const on = new Set(single ? value.slice(0, 1) : value);
   const toggle = (i: string) => {
+    if (single) { onChange(on.has(i) ? [] : [i]); return; }
     const next = new Set(on);
     if (next.has(i)) next.delete(i); else next.add(i);
     onChange([...next].sort());
@@ -59,7 +60,7 @@ function WeekOffPicker({ value, onChange }: { value: string[]; onChange: (v: str
           </button>
         );
       })}
-      {!value.length && <span className="text-xs text-muted-foreground self-center">No week off</span>}
+      {!value.length && <span className="text-xs text-muted-foreground self-center">{single ? "No default day" : "No week off"}</span>}
     </div>
   );
 }
@@ -90,8 +91,9 @@ const mapRow = (r: EmployeeRow): RecordWithId => ({
   reportingManagerId: r.ReportingManagerId ? String(r.ReportingManagerId) : "",
   reportingManagerName: r.ReportingManagerName || "-",
   employmentType: r.EmploymentType || "",
+  flexibleWeekOff: !!r.FlexibleWeekOff,
   weekOffDays: r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"],
-  weekOffText: (r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"]).map((n) => WEEKDAYS[Number(n)]).filter(Boolean).join(", ") || "None",
+  weekOffText: r.FlexibleWeekOff ? "Flexible" : (r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"]).map((n) => WEEKDAYS[Number(n)]).filter(Boolean).join(", ") || "None",
   gradeLevel: r.GradeLevel || "",
   costCenterId: r.CostCenterId ? String(r.CostCenterId) : "",
   costCenterName: r.CostCenterName || "-",
@@ -138,6 +140,7 @@ const toPayload = (form: Record<string, unknown>): EmployeePayload => ({
   VisitLocationIds: Array.isArray(form.visitLocationIds) ? (form.visitLocationIds as string[]).map(Number) : [],
   ReportingManagerId: form.reportingManagerId ? Number(form.reportingManagerId) : null,
   EmploymentType: (form.employmentType as string) || null,
+  FlexibleWeekOff: !!form.flexibleWeekOff,
   WeekOffDays: Array.isArray(form.weekOffDays) ? (form.weekOffDays as string[]).map(Number) : [0],
   GradeLevel: (form.gradeLevel as string) || null,
   CostCenterId: form.costCenterId ? Number(form.costCenterId) : null,
@@ -552,8 +555,24 @@ export default function EmployeeMaster() {
     },
     { name: "employmentType", label: "Employment Type", type: "select", options: EMPLOYMENT_TYPES },
     {
-      name: "weekOffDays", label: "Week Off (one or more days)", type: "custom", defaultValue: ["0"] as string[],
-      render: ({ value, onChange }) => <WeekOffPicker value={Array.isArray(value) ? (value as string[]) : ["0"]} onChange={onChange} />,
+      name: "flexibleWeekOff", label: "Flexible Week Off", type: "custom", defaultValue: false,
+      render: ({ value, onChange }) => (
+        <label className="flex items-start gap-2 text-sm cursor-pointer pt-1">
+          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={!!value} onChange={(e) => onChange(e.target.checked)} />
+          <span>
+            Employee chooses the week off
+            <span className="block text-xs text-muted-foreground">One day per week, picked on the Employee Portal. Any other day off counts as leave / absent.</span>
+          </span>
+        </label>
+      ),
+    },
+    {
+      name: "weekOffDays", label: "Week Off", type: "custom", defaultValue: ["0"] as string[],
+      render: ({ value, onChange, formData }) => (
+        formData?.flexibleWeekOff
+          ? <p className="text-sm text-muted-foreground pt-1">Flexible: the employee picks one day each week on the Employee Portal.</p>
+          : <WeekOffPicker value={Array.isArray(value) ? (value as string[]) : ["0"]} onChange={onChange} />
+      ),
     },
     { name: "gradeLevel", label: "Grade / Level", type: "text" },
     {

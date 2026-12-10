@@ -29,11 +29,17 @@ const faceCols = async (pool) => {
   return faceTable ? FACE_STATUS_SQL : "";
 };
 const weekOff = require("../services/weekOff");
-const weekOffCols = async (pool) => ((await weekOff.hasWeekOff(pool)) ? ", e.WeekOffDays" : "");
+const weekOffCols = async (pool) => ((await weekOff.hasWeekOff(pool)) ? ", e.WeekOffDays" : "") + ((await weekOff.hasFlexible(pool)) ? ", e.FlexibleWeekOff" : "");
 // Week-off days are saved on their own so the form keeps working before migration 746 runs. Left alone when absent.
-async function saveWeekOff(tx, employeeId, value) {
+// Flexible (migration 752): the employee picks the day each week on the portal; HR days are not used.
+async function saveWeekOff(tx, employeeId, value, flexible) {
+  const flex = flexible !== undefined && (await weekOff.hasFlexible(tx));
+  if (flex) await tx.request().input("Id", sql.Int, employeeId).input("F", sql.Bit, !!flexible)
+    .query("UPDATE dbo.EmployeeMaster SET FlexibleWeekOff = @F WHERE EmployeeId = @Id");
   if (value === undefined || !(await weekOff.hasWeekOff(tx))) return;
-  await tx.request().input("Id", sql.Int, employeeId).input("W", sql.NVarChar(20), weekOff.clean(value))
+  if (flex && flexible) return; // the HR days are kept but not used while flexible
+  const v = weekOff.clean(value);
+  await tx.request().input("Id", sql.Int, employeeId).input("W", sql.NVarChar(20), v)
     .query("UPDATE dbo.EmployeeMaster SET WeekOffDays = @W WHERE EmployeeId = @Id");
 }
 
@@ -187,7 +193,7 @@ router.post("/", requirePageRight("employee-master", "create"), async (req, res)
       );
     newId = result.recordset[0].EmployeeId;
     await saveWorkLocations(tx, newId, req.body.WorkLocationIds, req.body.VisitLocationIds);
-    await saveWeekOff(tx, newId, req.body.WeekOffDays);
+    await saveWeekOff(tx, newId, req.body.WeekOffDays, req.body.FlexibleWeekOff);
     await createEmployeeAccountHead(tx, newId, headFields(req.body), actor);
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }
@@ -242,7 +248,7 @@ router.put("/:id", requirePageRight("employee-master", "edit"), async (req, res)
     if (upd.rowsAffected[0] > 0) {
       await syncEmployeeAccountHead(tx, id, headFields(req.body), actor);
       await saveWorkLocations(tx, id, req.body.WorkLocationIds, req.body.VisitLocationIds);
-      await saveWeekOff(tx, id, req.body.WeekOffDays);
+      await saveWeekOff(tx, id, req.body.WeekOffDays, req.body.FlexibleWeekOff);
     }
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }

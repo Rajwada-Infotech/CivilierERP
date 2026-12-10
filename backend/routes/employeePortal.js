@@ -280,6 +280,53 @@ router.get("/attendance", async (req, res) => {
   }
 });
 
+// ── Flexible week off: the employee picks ONE day per week (this week and next) ──
+const weekOffSvc = require("../services/weekOff");
+const addDaysS = (s, n) => ymd(new Date(new Date(`${s}T00:00:00Z`).getTime() + n * 86400000));
+async function weekOffState(pool, employeeId) {
+  const today = punchOut.istToday();
+  const thisWeek = weekOffSvc.weekStart(today), nextWeek = addDaysS(thisWeek, 7);
+  const wk = await weekOffSvc.forEmployee(pool, employeeId, thisWeek, addDaysS(nextWeek, 6));
+  const weeks = [thisWeek, nextWeek].map((start) => ({
+    weekStart: start, weekEnd: addDaysS(start, 6), chosen: wk.choices.get(start) ?? null,
+    days: Array.from({ length: 7 }, (_, i) => addDaysS(start, i)),
+  }));
+  return { flexible: wk.flexible, defaultDays: wk.days, today, weeks };
+}
+router.get("/week-off", async (req, res) => {
+  try {
+    const pool = getPool();
+    if (!(await weekOffSvc.hasFlexible(pool))) return res.json({ flexible: false, defaultDays: [], weeks: [] });
+    res.json(await weekOffState(pool, req.employee.EmployeeId));
+  } catch (err) {
+    console.error("[employee-portal] GET /week-off:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+router.post("/week-off", async (req, res) => {
+  const date = toDate(req.body?.date);
+  if (!date) return bad(res, "Choose a day.");
+  try {
+    const pool = getPool();
+    if (!(await weekOffSvc.hasFlexible(pool))) return bad(res, "Flexible week off isn't available yet.");
+    const st = await weekOffState(pool, req.employee.EmployeeId);
+    if (!st.flexible) return bad(res, "Your week off is set by HR.", 403);
+    const week = st.weeks.find((w) => date >= w.weekStart && date <= w.weekEnd);
+    if (!week) return bad(res, "You can choose a day in this week or next week only.");
+    if (date < st.today) return bad(res, "That day has already passed.");
+    if (week.chosen && week.chosen < st.today) return bad(res, "This week's week off has already been taken.");
+    await pool.request().input("E", sql.Int, req.employee.EmployeeId).input("W", sql.Date, week.weekStart).input("D", sql.Date, date).query(`
+      MERGE dbo.EmployeeWeekOffChoice WITH (HOLDLOCK) AS t
+      USING (SELECT @E AS EmployeeId, @W AS WeekStart) AS s ON t.EmployeeId = s.EmployeeId AND t.WeekStart = s.WeekStart
+      WHEN MATCHED THEN UPDATE SET OffDate = @D, CreatedAt = SYSUTCDATETIME()
+      WHEN NOT MATCHED THEN INSERT (EmployeeId, WeekStart, OffDate) VALUES (@E, @W, @D);`);
+    res.json(await weekOffState(pool, req.employee.EmployeeId));
+  } catch (err) {
+    console.error("[employee-portal] POST /week-off:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ── Punch In / Out with a live photo and the device location ─────────────────
 // The same clock the staff Attendance page uses (services/employeeAttendance.js -- times come from the database clock,
 // one record a day), but a portal punch must carry { photo, latitude, longitude, accuracy }, which are stored with it.

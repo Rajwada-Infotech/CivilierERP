@@ -334,7 +334,6 @@ const EmployeeLoginHistory = lazy(() => import("./pages/employee/EmployeeLoginHi
 const EmployeePortalAccess = lazy(() => import("./pages/hrpayroll/EmployeePortalAccess"));
 const NoticeBoardPage = lazy(() => import("./pages/hrpayroll/NoticeBoardPage"));
 const EmployeeNotices = lazy(() => import("./pages/employee/EmployeeNotices"));
-const DailyAttendanceCheck = lazy(() => import("./pages/hrpayroll/DailyAttendanceCheck"));
 const SupplierQuotationDetail = lazy(
   () => import("./pages/supplier/SupplierQuotationDetail"),
 );
@@ -1283,9 +1282,7 @@ function AppRoutes() {
       <Route
         path="/hr-payroll/daily-attendance"
         element={
-          <ProtectedRoute pageKey="hr-attendance-management">
-            <DailyAttendanceCheck />
-          </ProtectedRoute>
+          <Navigate to="/hr-payroll/attendance-leave-overtime?tab=punches" replace />
         }
       />
       <Route path="/hr-payroll/notice-board" element={<ProtectedRoute pageKey="employee-notice"><NoticeBoardPage /></ProtectedRoute>} />

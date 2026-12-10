@@ -59,8 +59,8 @@ async function detect(pool, run, employeeId, gross) {
   const book = await leaveLedger.ledger(pool, employeeId, run.PeriodYear);
   const leaveDays = (book?.days ?? []).filter((d) => d.date >= from && d.date <= to);
   const approvedOn = new Map(leaveDays.filter((d) => d.status === "Approved").map((d) => [d.date, d]));
-  const offDays = weekOff.days(emp?.WeekOffDays);
-  const isOff = (d) => holidays.has(d) || offDays.includes(new Date(`${d}T00:00:00Z`).getUTCDay());
+  const wk = await weekOff.forEmployee(pool, employeeId, from, to);
+  const isOff = (d) => holidays.has(d) || wk.isOff(d);
   const joined = emp?.JoiningDate ? ymd(emp.JoiningDate) : null;
   const balanceOf = (t) => book?.balances.find((b) => b.LeaveType === t);
   const appsOn = (d) => apps.filter((a) => ymd(a.FromDate) <= d && ymd(a.ToDate) >= d);

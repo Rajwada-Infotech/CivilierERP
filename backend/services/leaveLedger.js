@@ -77,8 +77,8 @@ async function ledger(pool, employeeId, year, preset = null) {
     FROM dbo.LeaveRecord WHERE EmployeeId = @E AND IsActive = 1 AND Status IN (N'Approved', N'Pending') AND ToDate >= @F AND FromDate <= @T
     ORDER BY CASE Status WHEN N'Approved' THEN 0 ELSE 1 END, FromDate, LeaveId`)).recordset;
 
-  const offDays = weekOff.days(emp.WeekOffDays);
-  const isOff = (d) => holidays.has(d) || offDays.includes(new Date(`${d}T00:00:00Z`).getUTCDay());
+  const wk = await weekOff.forEmployee(pool, employeeId, padFrom, padTo);
+  const isOff = (d) => holidays.has(d) || wk.isOff(d);
 
   // Leave days (working days only), first application wins a date.
   const entries = new Map();
@@ -167,13 +167,11 @@ module.exports = { ledger, ledgers, settings, saveSettings, hasRules, entitlemen
 /** Working days an application covers (holidays / week offs excluded; half day = 0.5). Stored as LeaveRecord.TotalDays. */
 async function workingDays(pool, employeeId, from, to, halfDay) {
   if (halfDay) return 0.5;
-  const wo = (await weekOff.hasWeekOff(pool)) ? "WeekOffDays" : "CAST(NULL AS NVARCHAR(20)) AS WeekOffDays";
-  const e = (await pool.request().input("E", sql.Int, employeeId).query(`SELECT ${wo} FROM dbo.EmployeeMaster WHERE EmployeeId = @E`)).recordset[0];
-  const off = weekOff.days(e?.WeekOffDays);
+  const wk = await weekOff.forEmployee(pool, employeeId, from, to);
   const hol = new Set((await pool.request().input("F", sql.Date, from).input("T", sql.Date, to)
     .query("SELECT HolidayDate FROM dbo.HolidayMaster WHERE IsActive = 1 AND HolidayDate BETWEEN @F AND @T")).recordset.map((h) => ymd(h.HolidayDate)));
   let n = 0;
-  for (let d = from; d <= to; d = addDays(d, 1)) if (!hol.has(d) && !off.includes(new Date(`${d}T00:00:00Z`).getUTCDay())) n++;
+  for (let d = from; d <= to; d = addDays(d, 1)) if (!hol.has(d) && !wk.isOff(d)) n++;
   return n;
 }
 module.exports.workingDays = workingDays;

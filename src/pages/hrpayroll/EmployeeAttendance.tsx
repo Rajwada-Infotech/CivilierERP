@@ -356,7 +356,7 @@ export default function EmployeeAttendance() {
             <p className="mt-3 text-xs text-muted-foreground">
               Present comes from Employee Portal / app punches or HR's attendance entry. Absent is a past working day with neither a punch nor approved leave.
               {" "}Week off for this employee: <b>{cal.data?.employee.weekOffDays.length ? cal.data.employee.weekOffDays.map((n) => WD[n]).join(", ") : "none"}</b>
-              {cal.data && !cal.data.employee.weekOffSet ? " (not set in Employee Master, Sunday assumed)" : ""}.
+              {cal.data?.employee.flexibleWeekOff ? " (flexible: the employee picks one day a week on the portal)" : cal.data && !cal.data.employee.weekOffSet ? " (not set in Employee Master, Sunday assumed)" : ""}.
               {view === "year" ? " Click a month to open it." : " Hover a day for its times and notes."}
             </p>
           </>

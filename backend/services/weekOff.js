@@ -2,12 +2,23 @@
 /**
  * EmployeeMaster.WeekOffDays (migration 746): weekday numbers 0 = Sunday … 6 = Saturday, comma separated.
  * Not set (or column not there yet) → Sunday. '-' = deliberately no week off.
+ *
+ * Flexible week off (migration 752): EmployeeMaster.FlexibleWeekOff = 1 → the employee chooses ONE day per week
+ * (Monday–Sunday) in dbo.EmployeeWeekOffChoice. Only the chosen date is the week off; a week without a choice has none.
  */
+const { sql } = require("../db");
+
 let known = false;
 async function hasWeekOff(pool) {
   if (known) return true;
   known = !!(await pool.request().query("SELECT COL_LENGTH('dbo.EmployeeMaster', 'WeekOffDays') AS c")).recordset[0].c;
   return known;
+}
+let flexKnown = false;
+async function hasFlexible(pool) {
+  if (flexKnown) return true;
+  flexKnown = !!(await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeWeekOffChoice', 'U') AS t")).recordset[0].t;
+  return flexKnown;
 }
 /** "0,6" / [0, 6] → "0,6" (sorted, unique, 0–6 only); an empty list → '-' (no week off); null / unset → null. */
 function clean(v) {
@@ -19,4 +30,31 @@ function clean(v) {
 }
 /** Stored value → array of weekday numbers; not set → [0] (Sunday). */
 const days = (stored) => { const c = clean(stored); return c === "-" ? [] : (c ?? "0").split(",").map(Number); };
-module.exports = { hasWeekOff, clean, days };
+
+const ymd = (d) => new Date(d).toISOString().slice(0, 10);
+const dow = (s) => new Date(`${s}T00:00:00Z`).getUTCDay();
+/** Monday of the week containing the date (YYYY-MM-DD). */
+const weekStart = (s) => ymd(new Date(new Date(`${s}T00:00:00Z`).getTime() - ((dow(s) + 6) % 7) * 86400000));
+
+/**
+ * Everything needed to tell whether a date is the employee's week off, between from and to.
+ * → { days, flexible, choices: Map(weekStart → date), isOff(date) }
+ */
+async function forEmployee(pool, employeeId, from, to) {
+  const flex = await hasFlexible(pool);
+  const cols = [(await hasWeekOff(pool)) ? "WeekOffDays" : "CAST(NULL AS NVARCHAR(20)) AS WeekOffDays", flex ? "FlexibleWeekOff" : "CAST(0 AS BIT) AS FlexibleWeekOff"];
+  const e = (await pool.request().input("E", sql.Int, employeeId).query(`SELECT ${cols.join(", ")} FROM dbo.EmployeeMaster WHERE EmployeeId = @E`)).recordset[0];
+  const base = days(e?.WeekOffDays);
+  const flexible = !!e?.FlexibleWeekOff;
+  const choices = new Map();
+  if (flexible) {
+    const r = await pool.request().input("E", sql.Int, employeeId).input("F", sql.Date, weekStart(from)).input("T", sql.Date, to)
+      .query("SELECT WeekStart, OffDate FROM dbo.EmployeeWeekOffChoice WHERE EmployeeId = @E AND WeekStart BETWEEN @F AND @T");
+    for (const c of r.recordset) choices.set(ymd(c.WeekStart), ymd(c.OffDate));
+  }
+  const fallback = flexible ? [] : base;
+  const isOff = (d) => (flexible ? choices.get(weekStart(d)) === d : fallback.includes(dow(d)));
+  return { days: fallback, flexible, choices, isOff, stored: e?.WeekOffDays ?? null };
+}
+
+module.exports = { hasWeekOff, hasFlexible, clean, days, forEmployee, weekStart };

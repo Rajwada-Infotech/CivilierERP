@@ -427,6 +427,8 @@ export default function HrAttendanceManagement({ embedded = false }: { embedded?
     { header: "Out Time", accessor: (r: Record<string, unknown>) => (r.outTime ? fmtTimeIst(r.outTime as string) : "") },
     { header: "Breaks", accessor: (r: Record<string, unknown>) => String(r.breakCount ?? 0) },
     { header: "Break Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.breakSeconds as number) },
+    { header: "Official Work Out", accessor: (r: Record<string, unknown>) => fmtDuration((r.officialSeconds as number) ?? 0) },
+    { header: "Extra Time", accessor: (r: Record<string, unknown>) => fmtDuration((r.extraSeconds as number) ?? 0) },
     { header: "Working Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.totalSeconds as number | null) },
     { header: "Net Working Hours", accessor: (r: Record<string, unknown>) => fmtDuration(r.netSeconds as number | null) },
     { header: "Status", accessor: (r: Record<string, unknown>) => `${r.status}${(r.flags as string[]).length ? ` (${(r.flags as string[]).map((f) => FLAG_TEXT[f]).join(", ")})` : ""}` },
@@ -488,6 +490,18 @@ export default function HrAttendanceManagement({ embedded = false }: { embedded?
 
         {tab === "records" && (
           <>
+            {records.length > 0 && (
+              <div className="mb-4">
+                <HrStatStrip items={[
+                  { label: "Days", value: records.length },
+                  { label: "Working", value: fmtDuration(records.reduce((a, r) => a + (r.totalSeconds ?? 0), 0)) },
+                  { label: "Break time", value: fmtDuration(records.reduce((a, r) => a + (r.breakSeconds ?? 0), 0)) },
+                  { label: "Official work out", value: fmtDuration(records.reduce((a, r) => a + (r.officialSeconds ?? 0), 0)) },
+                  { label: "Extra time", value: fmtDuration(records.reduce((a, r) => a + (r.extraSeconds ?? 0), 0)), tone: records.some((r) => (r.extraSeconds ?? 0) > 0) ? "hsl(var(--destructive))" : undefined },
+                  { label: "Net working", value: fmtDuration(records.reduce((a, r) => a + (r.netSeconds ?? 0), 0)) },
+                ]} />
+              </div>
+            )}
             <p className="text-xs text-muted-foreground mb-2 flex items-center gap-3">
               {isFetching ? <Loader2 size={12} className="animate-spin" /> : null}
               <span><span className={NUM}>{records.length}</span> record{records.length === 1 ? "" : "s"}</span>
@@ -500,13 +514,13 @@ export default function HrAttendanceManagement({ embedded = false }: { embedded?
                   <tr>
                     <th className="font-semibold px-4 py-2.5 text-left">Employee</th><th className="font-semibold px-4 py-2.5 text-left">Company / Dept</th><th className="font-semibold px-4 py-2.5 text-left">Project</th>
                     <th className="font-semibold px-4 py-2.5 text-left">Date</th><th className="font-semibold px-4 py-2.5 text-left">In</th><th className="font-semibold px-4 py-2.5 text-left">Out</th>
-                    <th className="font-semibold px-4 py-2.5 text-right">Breaks</th><th className="font-semibold px-4 py-2.5 text-right">Break Time</th><th className="font-semibold px-4 py-2.5 text-right">Extra</th><th className="font-semibold px-4 py-2.5 text-right">Working</th>
+                    <th className="font-semibold px-4 py-2.5 text-right">Breaks</th><th className="font-semibold px-4 py-2.5 text-right">Break Time</th><th className="font-semibold px-4 py-2.5 text-right">Official Out</th><th className="font-semibold px-4 py-2.5 text-right">Extra</th><th className="font-semibold px-4 py-2.5 text-right">Working</th>
                     <th className="font-semibold px-4 py-2.5 text-right">Net Hours</th><th className="font-semibold px-4 py-2.5 text-left">Status</th>
                     {rights.canEdit && <th className="font-semibold px-4 py-2.5 text-right">Actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-foreground/15">
-                  {records.length === 0 && <tr><td colSpan={13} className="p-8 text-center text-muted-foreground">No attendance records for these filters.</td></tr>}
+                  {records.length === 0 && <tr><td colSpan={14} className="p-8 text-center text-muted-foreground">No attendance records for these filters.</td></tr>}
                   {records.map((r) => (
                     <tr key={r.attendanceId} onClick={() => setOpenId(r.attendanceId)} className={`cursor-pointer transition-colors hover:bg-primary/5 ${r.flags.length ? "bg-destructive/5" : (r.movementAlerts ?? 0) > 0 ? "bg-amber-500/10" : ""}`}
                       style={(r.movementAlerts ?? 0) > 0 ? { boxShadow: "inset 4px 0 0 rgb(217 119 6)" } : undefined}>
@@ -519,6 +533,7 @@ export default function HrAttendanceManagement({ embedded = false }: { embedded?
                       <td className={`px-4 py-3 ${NUM}`}>{r.outTime ? fmtTimeIst(r.outTime) : <span className="text-destructive">—</span>}</td>
                       <td className="px-4 py-3 text-right font-heading tabular-nums">{r.breakCount}</td>
                       <td className="px-4 py-3 text-right font-heading tabular-nums">{fmtDuration(r.breakSeconds)}</td>
+                      <td className="px-4 py-3 text-right font-heading tabular-nums">{(r.officialSeconds ?? 0) > 0 ? fmtDuration(r.officialSeconds) : "—"}</td>
                       <td className={`px-4 py-3 text-right font-heading tabular-nums ${(r.extraSeconds ?? 0) > 0 ? "text-destructive font-semibold" : ""}`}>{(r.extraSeconds ?? 0) > 0 ? fmtDuration(r.extraSeconds) : "—"}</td>
                       <td className="px-4 py-3 text-right font-heading tabular-nums">{fmtDuration(r.totalSeconds)}</td>
                       <td className="px-4 py-3 text-right font-heading tabular-nums font-medium">{fmtDuration(r.netSeconds)}</td>

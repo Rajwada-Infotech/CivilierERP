@@ -30,6 +30,7 @@ export interface EmployeeRow {
   ReportingManagerName: string | null;
   EmploymentType: string | null;
   WeekOffDays?: string | null;
+  FlexibleWeekOff?: boolean | null;
   GradeLevel: string | null;
   CostCenterId: number | null;
   CostCenterName: string | null;
@@ -81,6 +82,7 @@ export interface EmployeePayload {
   ReportingManagerId?: number | null;
   EmploymentType?: string | null;
   WeekOffDays?: number[];
+  FlexibleWeekOff?: boolean;
   GradeLevel?: string | null;
   CostCenterId?: number | null;
   CandidateId?: number | null;
