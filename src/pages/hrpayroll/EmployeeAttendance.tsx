@@ -133,12 +133,23 @@ export default function EmployeeAttendance() {
   const makeDayButton = (big: boolean) => function DayButton(props: DayButtonProps) {
     const d = byDate.get(keyOf(props.day.date));
     const btn = (
-      <RdpDayButton {...props} className={cn(props.className, "relative flex flex-col items-center justify-center gap-0.5 rounded-lg transition-transform hover:scale-[1.04]", big && "h-16 sm:h-20",
+      <RdpDayButton {...props} className={cn(props.className, "relative flex flex-col items-center justify-center gap-0.5 rounded-lg transition-transform hover:scale-[1.04]", big && "h-20 sm:h-28",
         d?.leave?.overLimit && "ring-[3px] ring-orange-500 ring-inset")}>
         {d?.leave?.overLimit && <span className={cn("absolute top-0.5 right-1 font-bold text-orange-700", big ? "text-xs" : "text-[8px]")}>!</span>}
         {big && d?.leave?.halfDay && <span className="absolute top-0.5 left-1 text-[10px] font-bold">½</span>}
-        <span className={cn(big ? "text-base font-semibold" : "text-[11px]")}>{props.day.date.getDate()}</span>
-        {big && d?.inTime && <span className="text-[10px] opacity-90 tabular-nums">{fmtTimeIst(d.inTime)}</span>}
+        {big ? (
+          // Month view: each day shows what the week view shows — status, In / Out and hours.
+          <span className="flex h-full w-full flex-col items-stretch p-1.5 text-left">
+            <span className="text-sm sm:text-base font-semibold leading-none self-end">{props.day.date.getDate()}</span>
+            {!props.day.outside && d?.status && <span className="mt-1 truncate text-[10px] font-semibold leading-tight">{STATUS[d.status as Status]?.label}</span>}
+            {!props.day.outside && d?.inTime && (
+              <span className="mt-auto hidden sm:block text-[10px] leading-tight tabular-nums opacity-90">
+                <span className="block">In {fmtTimeIst(d.inTime)}</span>
+                <span className="block">Out {d.outTime ? fmtTimeIst(d.outTime) : "—"}{d.hours != null ? ` · ${d.hours} h` : ""}</span>
+              </span>
+            )}
+          </span>
+        ) : <span className="text-[11px]">{props.day.date.getDate()}</span>}
       </RdpDayButton>
     );
     if (!d || props.day.outside) return btn;
@@ -156,7 +167,7 @@ export default function EmployeeAttendance() {
     months: "w-full", month: "w-full flex flex-col gap-2", month_grid: "w-full border-collapse",
     weekday: "flex-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground py-2",
     week: "flex w-full mt-1.5 gap-1.5", day: "relative flex-1 p-0 text-center",
-    day_button: "w-full h-16 sm:h-20 p-0 font-normal", today: "ring-2 ring-offset-2 ring-foreground rounded-lg", outside: "opacity-30",
+    day_button: "w-full h-20 sm:h-28 p-0 font-normal", today: "ring-2 ring-offset-2 ring-foreground rounded-lg", outside: "opacity-30",
     month_caption: "hidden", nav: "hidden",
   };
   const small = {
