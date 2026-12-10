@@ -13,6 +13,9 @@
       "infoPlist": {
         "NSCameraUsageDescription": "Civilier Home uses the camera to attach photos to your documents and maintenance records.",
         "NSPhotoLibraryUsageDescription": "Civilier Home needs access to your photo library to attach existing photos to your documents and records."
+      },
+      "config": {
+        "usesNonExemptEncryption": false
       }
     },
     "android": {
