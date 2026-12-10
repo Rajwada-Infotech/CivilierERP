@@ -1,5 +1,8 @@
 // Five tabs (Home, Attendance, Leave, Salary & payslips, Profile) plus pages opened from them.
-import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { createBottomTabNavigator, type BottomTabBarProps } from "@react-navigation/bottom-tabs";
+import { Pressable, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { sheet as S } from "@/theme/colors";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { CalendarCheck, Home, Plane, User, Wallet } from "lucide-react-native";
 import HomeScreen from "@/screens/home/HomeScreen";
@@ -27,16 +30,41 @@ export type MainParamList = {
 const Stack = createNativeStackNavigator<MainParamList>();
 const Tab = createBottomTabNavigator();
 
+/** Floating pill bar: the open tab is a filled pill with its name, the others are icons only. */
+function PillTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(insets.bottom, 10) + 4 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", backgroundColor: S.paper, borderRadius: 999, padding: 6,
+        shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 10 }}>
+        {state.routes.map((route, i) => {
+          const focused = state.index === i;
+          const { options } = descriptors[route.key];
+          const label = (options.title ?? route.name) as string;
+          const color = focused ? S.onAccent : S.graphite;
+          return (
+            <Pressable key={route.key} accessibilityRole="button" accessibilityState={{ selected: focused }} accessibilityLabel={label}
+              onPress={() => {
+                const e = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
+                if (!focused && !e.defaultPrevented) navigation.navigate(route.name);
+              }}
+              style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 46, borderRadius: 999,
+                paddingHorizontal: focused ? 16 : 0, flex: focused ? 0 : 1, minWidth: 46, backgroundColor: focused ? S.accent : "transparent" }}>
+              {options.tabBarIcon?.({ focused, color, size: 22 })}
+              {focused && <Text numberOfLines={1} style={{ color, fontFamily: fonts.body.semibold, fontSize: 13 }}>{label}</Text>}
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 function Tabs() {
   return (
     <Tab.Navigator
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.foreground,
-        tabBarInactiveTintColor: colors.mutedForeground,
-        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
-        tabBarLabelStyle: { fontFamily: fonts.heading.medium, fontSize: 10.5 },
-      }}
+      tabBar={(p) => <PillTabBar {...p} />}
+      screenOptions={{ headerShown: false }}
     >
       <Tab.Screen name="Home" component={HomeScreen} options={{ tabBarIcon: ({ color, size }) => <Home color={color} size={size - 2} /> }} />
       <Tab.Screen name="Attendance" component={AttendanceScreen} options={{ tabBarIcon: ({ color, size }) => <CalendarCheck color={color} size={size - 2} /> }} />
@@ -51,7 +79,8 @@ export default function MainStack() {
   return (
     <Stack.Navigator
       screenOptions={{
-        headerStyle: { backgroundColor: colors.card },
+        headerStyle: { backgroundColor: colors.background },
+        headerShadowVisible: false,
         headerTintColor: colors.foreground,
         headerTitleStyle: { fontFamily: fonts.heading.semibold, fontSize: 16 },
         contentStyle: { backgroundColor: colors.background },

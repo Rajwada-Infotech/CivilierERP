@@ -7,6 +7,7 @@ import { api, type MonthDay } from "@/api/employeeApi";
 import { Screen } from "@/components/Screen";
 import { MissedPunchOuts } from "./MissedPunchOuts";
 import { WeekOffPanel } from "./WeekOffPanel";
+import { DayMovementSheet } from "./DayMovementSheet";
 import { Chip } from "@/components/Chip";
 import { Body, IconKey, Label, Notice, Panel, Skel, StatGrid, SheetFrame, TitleText } from "@/components/sheet/Sheet";
 import { sheet as S } from "@/theme/colors";
@@ -70,6 +71,7 @@ export default function AttendanceScreen() {
   const [y, m] = month.split("-").map(Number);
   const isCurrent = month >= todayIst().slice(0, 7);
   const s = q.data?.Summary;
+  const [openDay, setOpenDay] = useState<string | null>(null);
 
   return (
     <Screen refreshing={q.isRefetching} onRefresh={() => { q.refetch(); v.refetch(); }}>
@@ -107,9 +109,9 @@ export default function AttendanceScreen() {
           <Body color={S.graphite}>Nothing recorded this month.</Body>
         ) : (
           [...q.data.Days].reverse().map((d) => (
-            <Pressable key={d.Date} style={{ borderBottomWidth: 1, borderBottomColor: S.ruleSoft, paddingBottom: 10, gap: 4 }}>
+            <Pressable key={d.Date} disabled={!d.CheckIn} onPress={() => setOpenDay(d.Date)} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, borderBottomWidth: 1, borderBottomColor: S.ruleSoft, paddingBottom: 10, gap: 4 })}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <Body weight="semibold">{fmtDate(d.Date)}</Body>
+                <Body weight="semibold">{fmtDate(d.Date)}{d.CheckIn ? "  ›" : ""}</Body>
                 {d.Status && <Chip text={d.Status} />}
               </View>
               {(d.CheckIn || d.CheckInText) && (
@@ -130,7 +132,9 @@ export default function AttendanceScreen() {
             </Pressable>
           ))
         )}
+        {!!q.data?.Days.some((d) => d.CheckIn) && <Body size={11} color={S.graphite}>Tap a punched day to see your movement while on duty.</Body>}
       </Panel>
+      {openDay && <DayMovementSheet date={openDay} onClose={() => setOpenDay(null)} />}
     </Screen>
   );
 }

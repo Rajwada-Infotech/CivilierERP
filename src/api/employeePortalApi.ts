@@ -68,6 +68,11 @@ export interface WeekOffWeek { weekStart: string; weekEnd: string; chosen: strin
 export interface WeekOffState { flexible: boolean; defaultDays: number[]; today?: string; weeks: WeekOffWeek[]; blocked?: Record<string, string> }
 export const getPortalWeekOff = () => get<WeekOffState>(`${PORTAL}/week-off`);
 export const setPortalWeekOff = (date: string) => send<WeekOffState>(`${PORTAL}/week-off`, "POST", { date });
+export interface DayMovement {
+  movementId: number; kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost"; locationName: string | null;
+  start: string; end: string | null; seconds: number | null; hasVisit: boolean; reason: string | null; skipped: boolean;
+}
+export const getPortalDayMovement = (date: string) => get<{ date: string; movements: DayMovement[] }>(`${PORTAL}/attendance/day?date=${date}`);
 export const getPortalPunchState = () => get<PunchState>(`${PORTAL}/attendance/today`);
 export const getPortalBreakTypes = () => get<BreakType[]>(`${PORTAL}/attendance/break-types`);
 export const portalBreakStart = (type: string, note: string) => send<PunchState>(`${PORTAL}/attendance/break-start`, "POST", { type, note });

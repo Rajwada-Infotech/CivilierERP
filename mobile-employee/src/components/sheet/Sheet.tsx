@@ -128,7 +128,7 @@ export const Press: React.FC<
 /** A capital label: Sora semibold 10, tracked out, graphite. */
 export const Label: React.FC<{ children: React.ReactNode; color?: string; style?: StyleProp<TextStyle> }> = ({ children, color = S.graphite, style }) => (
   <Text
-    style={[{ fontFamily: fonts.heading.semibold, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase", color }, style]}
+    style={[{ fontFamily: fonts.body.medium, fontSize: 11.5, letterSpacing: 0.2, color }, style]}
   >
     {children}
   </Text>
@@ -185,9 +185,8 @@ const Grid: React.FC<{ height: number }> = ({ height }) => {
 export const SheetFrame: React.FC<{ children: React.ReactNode; style?: StyleProp<ViewStyle>; still?: boolean }> = ({ children, style, still }) => {
   const [h, setH] = useState(GRID_TILE);
   return (
-  <View style={[{ margin: 5, padding: 3, borderWidth: 1, borderColor: S.rule }, style]}>
-    <View onLayout={(e) => setH(e.nativeEvent.layout.height)} style={{ backgroundColor: S.paper, borderWidth: 1.5, borderColor: S.ink, overflow: "hidden" }}>
-      <Grid height={h} />
+  <View style={style}>
+    <View onLayout={(e) => setH(e.nativeEvent.layout.height)} style={{ backgroundColor: S.paper, borderRadius: 26, overflow: "hidden" }}>
       {still
         ? children
         : React.Children.toArray(children).map((child, i) => (
@@ -312,16 +311,16 @@ export const statusTone = (status: string): "done" | "waiting" | "stopped" =>
 /** Segmented keys with an ink border; the chosen one is filled ink. */
 export function Seg<T extends string>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   return (
-    <View style={{ flexDirection: "row", alignSelf: "flex-start", borderWidth: 1, borderColor: S.ink }}>
+    <View style={{ flexDirection: "row", alignSelf: "flex-start", gap: 6 }}>
       {options.map((o, i) => {
         const on = o.value === value;
         return (
           <Pressable
             key={o.value}
             onPress={() => onChange(o.value)}
-            style={{ paddingHorizontal: 12, paddingVertical: 8, backgroundColor: on ? S.ink : "transparent", borderLeftWidth: i ? 1 : 0, borderLeftColor: S.ink }}
+            style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: on ? S.accent : S.surface }}
           >
-            <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 10, letterSpacing: 1.2, textTransform: "uppercase", color: on ? S.paper : S.graphite }}>{o.label}</Text>
+            <Text style={{ fontFamily: fonts.body.semibold, fontSize: 12.5, color: on ? S.onAccent : S.graphite }}>{o.label}</Text>
           </Pressable>
         );
       })}
@@ -343,22 +342,21 @@ export const Key: React.FC<{
   style?: StyleProp<ViewStyle>;
 }> = ({ children, label, onPress, disabled, tone = "line", icon, style }) => {
   const filled = tone !== "line";
-  const bg = tone === "ink" ? S.ink : tone === "red" ? S.red : "transparent";
-  const border = tone === "red" ? S.red : S.ink;
-  const fg = tone === "ink" ? S.paper : tone === "red" ? "#ffffff" : S.ink;
+  const bg = tone === "ink" ? S.accent : tone === "red" ? S.red : S.surface;
+  const fg = tone === "ink" ? S.onAccent : tone === "red" ? "#ffffff" : S.ink;
   return (
     <Press
       onPress={onPress}
       disabled={disabled}
       style={(pressed) =>
         one(
-        { minHeight: 44, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderWidth: 1, borderColor: border, backgroundColor: pressed && !filled ? S.blueWash : bg, opacity: disabled ? 0.4 : pressed && filled ? 0.85 : 1 },
+        { minHeight: 50, paddingHorizontal: 20, borderRadius: 999, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.82 : 1 },
         style,
         )
       }
     >
       {icon}
-      {children ?? <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 11, letterSpacing: 1.1, textTransform: "uppercase", color: fg }}>{label}</Text>}
+      {children ?? <Text style={{ fontFamily: fonts.body.semibold, fontSize: 14.5, color: fg }}>{label}</Text>}
     </Press>
   );
 };
@@ -378,7 +376,7 @@ export const Field: React.FC<{ label: string; required?: boolean; children: Reac
 export const Input = React.forwardRef<React.ComponentRef<typeof TextInput>, TextInputProps & { right?: React.ReactNode }>(function Input({ right, style, onFocus, onBlur, ...props }, ref) {
   const [focused, setFocused] = useState(false);
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: focused ? S.ink : S.line40, backgroundColor: S.paper }}>
+    <View style={{ flexDirection: "row", alignItems: "center", borderRadius: 14, borderWidth: 1, borderColor: focused ? S.accent : "transparent", backgroundColor: S.surface }}>
       <TextInput
         ref={ref}
         placeholderTextColor={S.faint}
@@ -391,7 +389,7 @@ export const Input = React.forwardRef<React.ComponentRef<typeof TextInput>, Text
           onBlur?.(e);
         }}
         // outlineWidth 0: the wrapper's border is the focus mark; the browser's own ring (web) would sit inside it.
-        style={[{ flex: 1, minHeight: 44, paddingHorizontal: 10, fontFamily: fonts.body.regular, fontSize: 14, color: S.ink, outlineWidth: 0 }, style]}
+        style={[{ flex: 1, minHeight: 48, paddingHorizontal: 14, fontFamily: fonts.body.regular, fontSize: 14, color: S.ink, outlineWidth: 0 }, style]}
         {...props}
       />
       {right}
@@ -401,7 +399,7 @@ export const Input = React.forwardRef<React.ComponentRef<typeof TextInput>, Text
 
 /** A message in the sheet's red: square, a red rule, no fill beyond a wash. */
 export const Notice: React.FC<{ children: React.ReactNode; tone?: "red" | "ink" }> = ({ children, tone = "red" }) => (
-  <View style={{ borderWidth: 1, borderColor: tone === "red" ? S.red : S.ink, backgroundColor: tone === "red" ? S.redWash : "transparent", paddingHorizontal: 12, paddingVertical: 9 }}>
+  <View style={{ borderRadius: 14, backgroundColor: tone === "red" ? S.redWash : S.surface, paddingHorizontal: 14, paddingVertical: 11 }}>
     <Text style={{ fontFamily: fonts.body.medium, fontSize: 13, color: tone === "red" ? S.red : S.ink }}>{children}</Text>
   </View>
 );
@@ -415,7 +413,7 @@ export const Skel: React.FC<{ h?: number; w?: number | `${number}%` }> = ({ h = 
     loop.start();
     return () => loop.stop();
   }, [v]);
-  return <Animated.View style={{ height: h, width: w, marginBottom: 10, backgroundColor: S.ruleSoft, opacity: v }} />;
+  return <Animated.View style={{ height: h, width: w, marginBottom: 10, borderRadius: 10, backgroundColor: S.surface, opacity: v }} />;
 };
 
 // ── Numbers ──────────────────────────────────────────────────────────────────
@@ -443,7 +441,7 @@ export type StatCell = { label: string; value: React.ReactNode; red?: boolean; o
 
 /** Figures in a ruled grid (2 columns by default): capital label over the number; a cell with onPress opens something. */
 export const StatGrid: React.FC<{ items: StatCell[]; cols?: 1 | 2 | 3; loading?: boolean; size?: number }> = ({ items, cols = 2, loading, size = 20 }) => (
-  <View style={{ flexDirection: "row", flexWrap: "wrap", borderTopWidth: 1, borderLeftWidth: 1, borderColor: S.rule }}>
+  <View style={{ flexDirection: "row", flexWrap: "wrap", marginHorizontal: -4 }}>
     {items.map((st) => {
       const body = (
         <>
@@ -451,14 +449,15 @@ export const StatGrid: React.FC<{ items: StatCell[]; cols?: 1 | 2 | 3; loading?:
           {loading ? <Skel h={size} w="60%" /> : typeof st.value === "string" || typeof st.value === "number" ? <Figure size={size} color={st.red ? S.red : S.ink}>{st.value}</Figure> : st.value}
         </>
       );
-      const cell: ViewStyle = { width: st.wide ? "100%" : `${100 / cols}%`, padding: 12, gap: 6, borderRightWidth: 1, borderBottomWidth: 1, borderColor: S.rule };
-      return st.onPress ? (
-        <Press key={st.label} onPress={st.onPress} style={(pressed) => one(cell, pressed && { backgroundColor: S.blueWash })}>
-          {body}
-        </Press>
-      ) : (
-        <View key={st.label} style={cell}>
-          {body}
+      const outer: ViewStyle = { width: st.wide ? "100%" : `${100 / cols}%`, padding: 4 };
+      const cell: ViewStyle = { flex: 1, padding: 14, gap: 6, borderRadius: 18, backgroundColor: S.paper };
+      return (
+        <View key={st.label} style={outer}>
+          {st.onPress ? (
+            <Press onPress={st.onPress} style={(pressed) => one(cell, pressed && { backgroundColor: S.surface })}>{body}</Press>
+          ) : (
+            <View style={cell}>{body}</View>
+          )}
         </View>
       );
     })}
@@ -471,7 +470,7 @@ export const IconKey: React.FC<{ onPress?: () => void; children: React.ReactNode
     onPress={onPress}
     disabled={disabled}
     hitSlop={4}
-    style={(pressed) => ({ width: size, height: size, borderWidth: 1, borderColor: red ? S.red : S.ink, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? (red ? S.redWash : S.blueWash) : "transparent", opacity: disabled ? 0.4 : 1 })}
+    style={(pressed) => ({ width: size + 4, height: size + 4, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: red ? S.redWash : S.surface, opacity: disabled ? 0.35 : pressed ? 0.75 : 1 })}
   >
     {children}
   </Press>
@@ -730,12 +729,12 @@ export const RegisterHead: React.FC<{ title: string; count: number; unit?: [stri
 
 /** A boxed part of a working page (web: Card with an ink border): its title in capitals over an ink rule. */
 export const Panel: React.FC<{ title: string; icon?: React.ReactNode; children: React.ReactNode; style?: StyleProp<ViewStyle> }> = ({ title, icon, children, style }) => (
-  <View style={[{ borderWidth: 1, borderColor: S.ink }, style]}>
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: S.ink }}>
-      {icon}
-      <Label color={S.ink}>{title}</Label>
+  <View style={[{ borderRadius: 24, backgroundColor: S.paper, overflow: "hidden" }, style]}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 4 }}>
+      {icon && <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: S.accentWash, alignItems: "center", justifyContent: "center" }}>{icon}</View>}
+      <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15.5, color: S.ink, flex: 1 }}>{title}</Text>
     </View>
-    <View style={{ padding: 12, gap: 14 }}>{children}</View>
+    <View style={{ paddingHorizontal: 18, paddingTop: 10, paddingBottom: 18, gap: 14 }}>{children}</View>
   </View>
 );
 

@@ -116,6 +116,7 @@ export const api = {
   payslips: () => call<PayRow[]>("/payslips"),
   payslip: (runId: number) => call<Payslip>(`/payslips/${runId}`),
   holidays: (year: number) => call<Holiday[]>(`/holidays?year=${year}`),
+  dayMovement: (date: string) => call<{ date: string; movements: DayMovement[] }>(`/attendance/day?date=${date}`),
   weekOff: () => call<WeekOffState>("/week-off"),
   setWeekOff: (date: string) => call<WeekOffState>("/week-off", post({ date })),
   loginHistory: () => call<LoginRow[]>("/login-history"),
@@ -128,3 +129,7 @@ export interface MissedPunchOutDay {
 
 export interface WeekOffWeek { weekStart: string; weekEnd: string; chosen: string | null; days: string[] }
 export interface WeekOffState { flexible: boolean; defaultDays: number[]; today?: string; weeks: WeekOffWeek[]; blocked?: Record<string, string> }
+export interface DayMovement {
+  movementId: number; kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost"; locationName: string | null;
+  start: string; end: string | null; seconds: number | null; hasVisit: boolean; reason: string | null; skipped: boolean;
+}

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, AppState, Image, Linking, Modal, Pressable, Text, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
-import { CalendarDays, Coffee, LogIn, LogOut, MapPin, Megaphone, Play } from "lucide-react-native";
+import { Bell, CalendarCheck, CalendarDays, Coffee, LogIn, LogOut, MapPin, Megaphone, Plane, Play } from "lucide-react-native";
 import { api, type BreakType, type TodayState } from "@/api/employeeApi";
 import { checkPreciseLocation, currentPosition, EvidenceError, type LocationCheck } from "@/services/evidence";
 import { CameraCapture } from "@/components/CameraCapture";
@@ -142,40 +142,52 @@ export default function HomeScreen() {
 
   return (
     <Screen refreshing={today.isRefetching} onRefresh={() => { qc.invalidateQueries(); }}>
-      <SheetFrame>
-        <View style={{ padding: 16, flexDirection: "row", alignItems: "center", gap: 12 }}>
-          {me.data?.Photo ? (
-            <Image source={{ uri: me.data.Photo.startsWith("data:") ? me.data.Photo : `data:image/jpeg;base64,${me.data.Photo}` }} style={{ width: 48, height: 48, borderRadius: 24 }} />
-          ) : (
-            <View style={{ width: 48, height: 48, borderRadius: 24, borderWidth: 1, borderColor: S.ink, alignItems: "center", justifyContent: "center" }}>
-              <Text style={{ color: S.ink, fontFamily: fonts.heading.semibold }}>{(me.data?.EmployeeName ?? "?").slice(0, 1)}</Text>
+      {/* Greeting: photo, name, and the notice bell. */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingTop: 4 }}>
+        {me.data?.Photo ? (
+          <Image source={{ uri: me.data.Photo.startsWith("data:") ? me.data.Photo : `data:image/jpeg;base64,${me.data.Photo}` }} style={{ width: 48, height: 48, borderRadius: 24 }} />
+        ) : (
+          <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: S.accent, alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ color: S.onAccent, fontFamily: fonts.heading.semibold, fontSize: 18 }}>{(me.data?.EmployeeName ?? "?").slice(0, 1)}</Text>
+          </View>
+        )}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Body size={12.5} color={S.graphite}>Welcome back,</Body>
+          <Text numberOfLines={1} style={{ fontFamily: fonts.heading.semibold, fontSize: 19, color: S.ink }}>{me.data?.EmployeeName ?? d?.employee.name ?? "…"}</Text>
+        </View>
+        <Pressable onPress={() => nav.navigate("Notices")} accessibilityLabel="Notice board" hitSlop={6}
+          style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: S.paper, alignItems: "center", justifyContent: "center" }}>
+          <Bell size={20} color={S.ink} />
+          {unread > 0 && (
+            <View style={{ position: "absolute", top: 6, right: 6, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4, backgroundColor: S.red, alignItems: "center", justifyContent: "center" }}>
+              <Text style={{ color: "#ffffff", fontFamily: fonts.body.bold, fontSize: 10 }}>{unread}</Text>
             </View>
           )}
-          <View style={{ flex: 1, gap: 2 }}>
-            <Label>{d ? fmtDate(d.today) : "Today"}</Label>
-            <TitleText size={20}>{me.data?.EmployeeName ?? d?.employee.name ?? "…"}</TitleText>
-            <Body size={12} color={S.graphite}>{[me.data?.Designation, me.data?.Department].filter(Boolean).join(" · ") || me.data?.EmployeeCode || ""}</Body>
-          </View>
-        </View>
-        <View style={{ flexDirection: "row", borderTopWidth: 1, borderTopColor: S.rule }}>
-          {[
-            { key: "Notices", label: "Notice board", icon: <Megaphone size={15} color={S.ink} /> },
-            { key: "Holidays", label: "Holidays", icon: <CalendarDays size={15} color={S.ink} /> },
-          ].map((b, i) => (
-            <Pressable key={b.key} onPress={() => nav.navigate(b.key)} accessibilityRole="button"
-              style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, paddingVertical: 12,
-                borderLeftWidth: i ? 1 : 0, borderLeftColor: S.rule, backgroundColor: pressed ? S.ruleSoft : "transparent" })}>
-              {b.icon}
-              <Body size={12.5} weight="semibold">{b.label}</Body>
-              {b.key === "Notices" && unread > 0 && (
-                <View style={{ minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5, backgroundColor: S.red, alignItems: "center", justifyContent: "center" }}>
-                  <Text style={{ color: "#ffffff", fontFamily: fonts.heading.semibold, fontSize: 10.5 }}>{unread}</Text>
-                </View>
-              )}
-            </Pressable>
-          ))}
-        </View>
-      </SheetFrame>
+        </Pressable>
+      </View>
+
+      {/* Hero: who and when, on the accent. */}
+      <View style={{ borderRadius: 26, backgroundColor: S.accent, padding: 18, gap: 6 }}>
+        <Body size={12} color={S.onAccent} style={{ opacity: 0.75 }}>{d ? fmtDate(d.today) : "Today"}</Body>
+        <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 22, color: S.onAccent }}>{[me.data?.Designation, me.data?.Department].filter(Boolean).join(" · ") || me.data?.EmployeeCode || "Have a good day"}</Text>
+        <Body size={12.5} color={S.onAccent} style={{ opacity: 0.8 }}>{d ? STATE_LABEL[d.state] : "Loading your day…"}</Body>
+      </View>
+
+      {/* Quick tiles. */}
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        {[
+          { key: "Attendance", label: "Attendance", icon: <CalendarCheck size={22} color={S.ink} /> },
+          { key: "Leave", label: "Leave", icon: <Plane size={22} color={S.ink} /> },
+          { key: "Holidays", label: "Holidays", icon: <CalendarDays size={22} color={S.ink} /> },
+          { key: "Notices", label: "Notices", icon: <Megaphone size={22} color={S.ink} /> },
+        ].map((b) => (
+          <Pressable key={b.key} onPress={() => nav.navigate(b.key)} accessibilityRole="button" accessibilityLabel={b.label}
+            style={({ pressed }) => ({ flex: 1, aspectRatio: 0.95, borderRadius: 20, backgroundColor: S.paper, alignItems: "center", justifyContent: "center", gap: 8, opacity: pressed ? 0.7 : 1 })}>
+            {b.icon}
+            <Body size={11.5} weight="medium" color={S.ink2}>{b.label}</Body>
+          </Pressable>
+        ))}
+      </View>
 
       {face.data && face.data.required && !face.data.exempt && face.data.state !== "Active" && (
         <Pressable onPress={() => nav.navigate("FaceRegistration")}>

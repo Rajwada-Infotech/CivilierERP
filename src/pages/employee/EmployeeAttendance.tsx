@@ -6,6 +6,7 @@ import { getPortalAttendance } from "@/api/employeePortalApi";
 import PunchCard from "./PunchCard";
 import MissedPunchOuts from "./MissedPunchOuts";
 import WeekOffPicker from "./WeekOffPicker";
+import DayMovementDialog from "./DayMovementDialog";
 import { Card, Loading, MONTHS, Mark, Note, PageHeader, Stat, fmtDate, fmtTime, fmtWeekday, keyLine } from "./employeeUi";
 
 const monthKey = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
@@ -17,6 +18,7 @@ export default function EmployeeAttendance() {
   const { data, isLoading, isError, error } = useQuery({ queryKey: ["ep-attendance", key], queryFn: () => getPortalAttendance(key), staleTime: 60_000 });
   const step = (d: number) => setYm(({ y, m }) => { const t = y * 12 + (m - 1) + d; return { y: Math.floor(t / 12), m: (t % 12) + 1 }; });
   const s = data?.Summary;
+  const [openDay, setOpenDay] = useState<string | null>(null);
 
   return (
     <>
@@ -53,7 +55,8 @@ export default function EmployeeAttendance() {
             </tr></thead>
             <tbody className="divide-y divide-foreground/15">
               {data.Days.map((d) => (
-                <tr key={d.Date} className={d.Status === "Incomplete" ? "bg-orange-500/10" : ""}>
+                <tr key={d.Date} onClick={() => d.CheckIn && setOpenDay(d.Date)} title={d.CheckIn ? "Show the day's movement" : undefined}
+                  className={`${d.Status === "Incomplete" ? "bg-orange-500/10" : ""} ${d.CheckIn ? "cursor-pointer hover:bg-muted/60" : ""}`}>
                   <td className="px-4 py-2 whitespace-nowrap">{fmtDate(d.Date)} <span className="text-muted-foreground">{fmtWeekday(d.Date)}</span></td>
                   <td className="px-4 py-2">{d.Status ? <Mark text={d.Status} /> : "—"}</td>
                   <td className="px-4 py-2 tabular-nums">{d.CheckIn ? fmtTime(d.CheckIn) : d.CheckInText || "—"}</td>
@@ -68,6 +71,8 @@ export default function EmployeeAttendance() {
           </table></div>
         )}
       </Card>
+      {data && data.Days.some((d) => d.CheckIn) && <p className="text-xs text-muted-foreground mt-2">Click a punched day to see your movement while on duty.</p>}
+      {openDay && <DayMovementDialog date={openDay} onClose={() => setOpenDay(null)} />}
     </>
   );
 }

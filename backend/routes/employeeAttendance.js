@@ -5,7 +5,7 @@ router.use(apiRateLimit);
 const rateLimit = require("../middleware/rateLimiter");
 router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 1500, validate: false, message: { error: "Too many requests, please try again later." } }));
 
-const { getPool } = require("../db");
+const { getPool, sql } = require("../db");
 const authenticateToken = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const svc = require("../services/employeeAttendance");
@@ -84,6 +84,18 @@ router.get("/hr/not-marked", requirePageRight(HR, "view"), async (req, res) => {
     if (!date) return res.status(400).json({ error: "date is required" });
     res.json(await svc.notMarked(getPool(), { date, companyId: f.companyId, department: f.department, employeeId: f.employeeId }));
   } catch (e) { fail(res, e, "GET /hr/not-marked"); }
+});
+
+// The punch record (if any) of one employee on one date → { id } — for opening the day's details from other screens.
+router.get("/hr/day-record", requirePageRight(HR, "view"), async (req, res) => {
+  const employeeId = toInt(req.query.employeeId);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || "")) ? String(req.query.date) : null;
+  if (!employeeId || !date) return res.status(400).json({ error: "Invalid employee or date" });
+  try {
+    const r = await getPool().request().input("E", sql.Int, employeeId).input("D", sql.Date, date)
+      .query("SELECT TOP 1 AttendanceId FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate = @D");
+    res.json({ id: r.recordset[0]?.AttendanceId ?? null });
+  } catch (e) { fail(res, e, "GET /hr/day-record"); }
 });
 
 router.get("/hr/records/:id", requirePageRight(HR, "view"), async (req, res) => {

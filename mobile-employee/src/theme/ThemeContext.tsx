@@ -7,7 +7,9 @@ import * as SecureStore from "expo-secure-store";
 import { applyTheme, isLightTheme, type ThemeName } from "./colors";
 
 const KEY = "ui_theme";
-const NAMES: ThemeName[] = ["dark", "light", "glass", "bw", "sage"];
+const NAMES: ThemeName[] = ["dark", "light"];
+// Older builds offered Glass, BW and Sage: those were light themes.
+const migrate = (v: string | null): ThemeName => (v === "dark" ? "dark" : v ? "light" : "dark");
 
 type ThemeCtx = { theme: ThemeName; setTheme: (t: ThemeName) => void; light: boolean; version: number };
 const Ctx = createContext<ThemeCtx>({ theme: "dark", setTheme: () => {}, light: false, version: 0 });
@@ -20,7 +22,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     SecureStore.getItemAsync(KEY)
       .then((v) => {
-        const t = NAMES.includes(v as ThemeName) ? (v as ThemeName) : "dark";
+        const t = NAMES.includes(v as ThemeName) ? (v as ThemeName) : migrate(v);
         applyTheme(t);
         setThemeState(t);
       })

@@ -9,11 +9,11 @@ export function Screen({ children, refreshing, onRefresh }: { children: React.Re
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: 12, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 32, gap: 12 }}
+      contentContainerStyle={{ padding: 16, paddingTop: insets.top + 14, paddingBottom: insets.bottom + 110, gap: 14 }}
       refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} /> : undefined}
       keyboardShouldPersistTaps="handled"
     >
-      <View style={{ gap: 12 }}>{children}</View>
+      <View style={{ gap: 14 }}>{children}</View>
     </ScrollView>
   );
 }

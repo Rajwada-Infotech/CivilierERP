@@ -16,6 +16,7 @@ export interface AttendanceRow {
   CheckOut: string | null;
   Remarks: string | null;
   IsActive: boolean;
+  Source?: "Punch" | "Manual" | null;
   CreatedAt: string;
   UpdatedAt: string | null;
 }

@@ -280,6 +280,23 @@ router.get("/attendance", async (req, res) => {
   }
 });
 
+// ── One day's movement while on duty (own record only) ──
+router.get("/attendance/day", async (req, res) => {
+  const date = toDate(req.query.date);
+  if (!date) return bad(res, "Invalid date");
+  try {
+    const pool = getPool();
+    const r = await pool.request().input("E", sql.Int, req.employee.EmployeeId).input("D", sql.Date, date)
+      .query("SELECT TOP 1 AttendanceId FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate = @D");
+    const id = r.recordset[0]?.AttendanceId;
+    const movements = id ? (await movementSvc.list(pool, id).catch(() => [])).filter((m) => !m.autoDismissed) : [];
+    res.json({ date, movements });
+  } catch (err) {
+    console.error("[employee-portal] GET /attendance/day:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ── Flexible week off: the employee picks ONE day per week (this week and next) ──
 const weekOffSvc = require("../services/weekOff");
 const addDaysS = (s, n) => ymd(new Date(new Date(`${s}T00:00:00Z`).getTime() + n * 86400000));

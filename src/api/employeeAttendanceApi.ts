@@ -187,6 +187,9 @@ export const getNotMarked = async (f: HrFilters & { date: string }) => parse<Not
 export const getHrRecord = async (id: number) =>
   parse<{ record: AttendanceRecord; audit: AuditEntry[]; movements?: AttendanceMovement[]; points?: LocationPointAudit[] }>(await fetchWithAuth(`${BASE}/hr/records/${id}`), "Couldn't load the record.");
 
+export const getHrDayRecordId = async (employeeId: number, date: string) =>
+  parse<{ id: number | null }>(await fetchWithAuth(`${BASE}/hr/day-record?employeeId=${employeeId}&date=${date}`), "Couldn't find the punch record.");
+
 export const getHrPunchPhoto = async (id: number, which: "in" | "out") =>
   parse<{ photo: string | null }>(await fetchWithAuth(`${BASE}/hr/records/${id}/photo/${which}`), "Couldn't load the photo.");
 
@@ -204,7 +207,7 @@ export const hrDeleteBreak = async (breakId: number, reason: string) =>
 
 // ─── Attendance calendar (My Attendance page) ───────────────────────────────
 export type CalendarStatus = "Present" | "Half Day" | "Incomplete" | "Leave" | "Absent" | "Holiday" | "Week Off" | null;
-export interface CalendarDay { date: string; status: CalendarStatus; note: string | null; leave?: { type: string; halfDay: boolean; sandwich: boolean; unpaid: number; overLimit: boolean } | null; inTime: string | null; outTime: string | null; hours: number | null }
+export interface CalendarDay { date: string; status: CalendarStatus; note: string | null; leave?: { type: string; halfDay: boolean; sandwich: boolean; unpaid: number; overLimit: boolean } | null; inTime: string | null; outTime: string | null; hours: number | null; attendanceId?: number | null }
 export interface AttendanceCalendar {
   employee: { id: number; name: string; code: string; company: string | null; joiningDate: string | null; weekOffDays: number[]; flexibleWeekOff?: boolean; weekOffSet: boolean };
   from: string; to: string; days: CalendarDay[];

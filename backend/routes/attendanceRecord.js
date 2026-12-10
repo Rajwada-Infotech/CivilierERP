@@ -42,7 +42,7 @@ async function findPunch(pool, employeeId, date) {
 
 const SELECT_COLUMNS = `
   SELECT a.AttendanceId, a.EmployeeId, e.EmployeeCode, e.EmployeeName, comp.name AS CompanyName, a.AttendanceDate,
-         a.Status, a.CheckIn, a.CheckOut, a.Remarks, a.IsActive, a.CreatedAt, a.UpdatedAt
+         a.Status, a.CheckIn, a.CheckOut, a.Remarks, a.IsActive, a.Source, a.CreatedAt, a.UpdatedAt
   FROM dbo.AttendanceRecord a
   JOIN dbo.EmployeeMaster e ON e.EmployeeId = a.EmployeeId
   LEFT JOIN dbo.enterprise comp ON comp.id = e.CompanyId

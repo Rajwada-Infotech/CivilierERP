@@ -22,6 +22,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getAttendanceCalendar, getCalendarOptions, type CalendarDay } from "@/api/employeeAttendanceApi";
 import { fmtTimeIst } from "@/lib/attendanceFormat";
+import { RecordDialog } from "./HrAttendanceManagement";
+import { usePageRights } from "@/hooks/usePageRights";
 
 type View = "week" | "month" | "year";
 type Status = "Present" | "Half Day" | "Incomplete" | "Absent" | "Leave" | "Holiday" | "Week Off";
@@ -101,6 +103,8 @@ export default function EmployeeAttendance() {
   const [employeeId, setEmployeeId] = useState("");
   const [pickOpen, setPickOpen] = useState(false);
   const [view, setView] = useState<View>("month");
+  const [openRec, setOpenRec] = useState<number | null>(null);
+  const punchRights = usePageRights("hr-attendance-management");
   const [anchor, setAnchor] = useState(() => local(today));
 
   const opts = useQuery({ queryKey: ["attendance-calendar-options"], queryFn: getCalendarOptions, staleTime: 5 * 60_000 });
@@ -133,7 +137,8 @@ export default function EmployeeAttendance() {
   const makeDayButton = (big: boolean) => function DayButton(props: DayButtonProps) {
     const d = byDate.get(keyOf(props.day.date));
     const btn = (
-      <RdpDayButton {...props} className={cn(props.className, "relative flex flex-col items-center justify-center gap-0.5 rounded-lg transition-transform hover:scale-[1.04]", big && "h-20 sm:h-28",
+      <RdpDayButton {...props} onClick={(e) => { if (d?.attendanceId && !props.day.outside) setOpenRec(d.attendanceId); else props.onClick?.(e); }}
+        className={cn(props.className, d?.attendanceId && "cursor-pointer", "relative flex flex-col items-center justify-center gap-0.5 rounded-lg transition-transform hover:scale-[1.04]", big && "h-20 sm:h-28",
         d?.leave?.overLimit && "ring-[3px] ring-orange-500 ring-inset")}>
         {d?.leave?.overLimit && <span className={cn("absolute top-0.5 right-1 font-bold text-orange-700", big ? "text-xs" : "text-[8px]")}>!</span>}
         {big && d?.leave?.halfDay && <span className="absolute top-0.5 left-1 text-[10px] font-bold">½</span>}
@@ -303,7 +308,9 @@ export default function EmployeeAttendance() {
                         const st = day?.status as Status | null | undefined;
                         const isToday = keyOf(d) === today;
                         return (
-                          <div key={keyOf(d)} className={cn("rounded-xl border p-3 min-h-[150px] flex flex-col", st ? STATUS[st].soft : "bg-muted/30", isToday && "ring-2 ring-foreground", day?.leave?.overLimit && "ring-[3px] ring-orange-500")}>
+                          <div key={keyOf(d)} role={day?.attendanceId ? "button" : undefined} tabIndex={day?.attendanceId ? 0 : undefined}
+                            onClick={() => day?.attendanceId && setOpenRec(day.attendanceId)} onKeyDown={(e) => e.key === "Enter" && day?.attendanceId && setOpenRec(day.attendanceId)}
+                            className={cn("rounded-xl border p-3 min-h-[150px] flex flex-col", day?.attendanceId && "cursor-pointer hover:shadow-md transition-shadow", st ? STATUS[st].soft : "bg-muted/30", isToday && "ring-2 ring-foreground", day?.leave?.overLimit && "ring-[3px] ring-orange-500")}>
                             <div className="flex items-baseline justify-between">
                               <span className="text-xs font-semibold uppercase tracking-wider opacity-70">{WD[d.getDay()]}</span>
                               <span className="text-2xl font-bold tabular-nums">{d.getDate()}</span>
@@ -357,10 +364,11 @@ export default function EmployeeAttendance() {
               Present comes from Employee Portal / app punches or HR's attendance entry. Absent is a past working day with neither a punch nor approved leave.
               {" "}Week off for this employee: <b>{cal.data?.employee.weekOffDays.length ? cal.data.employee.weekOffDays.map((n) => WD[n]).join(", ") : "none"}</b>
               {cal.data?.employee.flexibleWeekOff ? " (flexible: the employee picks one day a week on the portal)" : cal.data && !cal.data.employee.weekOffSet ? " (not set in Employee Master, Sunday assumed)" : ""}.
-              {view === "year" ? " Click a month to open it." : " Hover a day for its times and notes."}
+              {view === "year" ? " Click a month to open it." : " Hover a day for its times and notes; click a punched day for its full details and movement."}
             </p>
           </>
         )}
+      {openRec != null && punchRights.canView && <RecordDialog id={openRec} canEdit={punchRights.canEdit} onClose={() => setOpenRec(null)} />}
       </HrPayrollShell>
     </TooltipProvider>
   );
