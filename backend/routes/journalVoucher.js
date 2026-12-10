@@ -63,20 +63,25 @@ function validateLines(lines) {
  * the Balance Sheet can't tell whose drawings they are (it showed up as an
  * unexplained "Partners Drawings" pseudo-partner). Blocks any line on a
  * non-partner head whose name or group is a drawings account. */
+// The same test decides both: the save check below, and which heads GET /ledger-options shows as not selectable.
+// Expects AccountHeadMaster as ahm and AccountGroup as ag (LEFT JOIN on ag.AGId = ahm.LBelongsTo).
+const GENERIC_DRAWINGS_SQL = "(ISNULL(ahm.LHeadType, '') <> 'P' AND (ahm.LHeadName LIKE '%drawing%' OR ag.Name LIKE '%drawing%'))";
+const GENERIC_DRAWINGS_REASON = "No partner attached — use the partner's own \"(For Withdrawings)\" account";
+
 async function assertNoGenericDrawingsHead(pool, lines) {
   const ids = [...new Set(lines.map((l) => parseInt(l.LHeadId, 10)).filter(Number.isFinite))];
   if (!ids.length) return null;
   const r = await pool.request().query(`
-    SELECT TOP 1 ISNULL(ahm.DisplayName, ahm.LHeadName) AS name
+    SELECT ahm.LHeadId AS id, ISNULL(ahm.DisplayName, ahm.LHeadName) AS name
     FROM dbo.AccountHeadMaster ahm
     LEFT JOIN dbo.AccountGroup ag ON ag.AGId = ahm.LBelongsTo
-    WHERE ahm.LHeadId IN (${ids.join(",")})
-      AND ISNULL(ahm.LHeadType, '') <> 'P'
-      AND (ahm.LHeadName LIKE '%drawing%' OR ag.Name LIKE '%drawing%')
+    WHERE ahm.LHeadId IN (${ids.join(",")}) AND ${GENERIC_DRAWINGS_SQL}
   `);
-  return r.recordset.length
-    ? `"${r.recordset[0].name}" is a generic drawings account with no partner attached. Post drawings/remuneration to the partner's own Current Account ("… (For Withdrawings)") instead, so it shows against the right partner.`
-    : null;
+  if (!r.recordset.length) return null;
+  const bad = r.recordset[0];
+  // Name the line, so on a long voucher the person can see which one to change.
+  const lineNo = lines.findIndex((l) => parseInt(l.LHeadId, 10) === bad.id) + 1;
+  return `Line ${lineNo}: "${bad.name}" is a generic drawings account with no partner attached. Post drawings/remuneration to the partner's own Current Account ("… (For Withdrawings)") instead, so it shows against the right partner.`;
 }
 
 // ── GET / — list, with filters ──────────────────────────────────────────────
@@ -173,22 +178,27 @@ router.get("/ledger-options", authenticateToken, async (req, res) => {
     // place — LHeadStatus (the real active/inactive toggle) is what
     // actually governs usability.
     const result = await pool.request().query(`
-      SELECT LHeadId AS id, ISNULL(DisplayName, LHeadName) AS label, LHeadCode AS code, LHeadType AS type,
-        LHeadCategory AS category,
+      SELECT ahm.LHeadId AS id, ISNULL(ahm.DisplayName, ahm.LHeadName) AS label, ahm.LHeadCode AS code, ahm.LHeadType AS type,
+        ahm.LHeadCategory AS category,
         -- Bank heads only — lets the frontend show "...1234" alongside the
         -- bank name so picking between two accounts at the same bank
         -- doesn't require opening Bank Master to tell them apart.
-        CASE WHEN LHeadType = 'B' THEN RIGHT(LAccountNo, 4) ELSE NULL END AS accountNoLast4
-      FROM dbo.AccountHeadMaster
-      WHERE ISNULL(LHeadStatus, 1) = 1 AND LHeadType <> 'LN'
-      ORDER BY LHeadType, LHeadName
+        CASE WHEN ahm.LHeadType = 'B' THEN RIGHT(ahm.LAccountNo, 4) ELSE NULL END AS accountNoLast4,
+        -- A generic drawings head is refused on save (assertNoGenericDrawingsHead): the picker shows it greyed out
+        -- with this reason instead of letting someone choose it and only find out when saving.
+        CASE WHEN ${GENERIC_DRAWINGS_SQL} THEN 1 ELSE 0 END AS genericDrawings
+      FROM dbo.AccountHeadMaster ahm
+      LEFT JOIN dbo.AccountGroup ag ON ag.AGId = ahm.LBelongsTo
+      WHERE ISNULL(ahm.LHeadStatus, 1) = 1 AND ahm.LHeadType <> 'LN'
+      ORDER BY ahm.LHeadType, ahm.LHeadName
     `);
     // "group" is what the picker groups/labels by — see ledgerOptionGroup for
     // why LHeadType alone would mislabel Landlords, Cash and project ledgers.
     res.json(
-      result.recordset.map(({ category, ...row }) => ({
+      result.recordset.map(({ category, genericDrawings, ...row }) => ({
         ...row,
         group: ledgerOptionGroup(row.type, category, row.code),
+        blockedReason: genericDrawings ? GENERIC_DRAWINGS_REASON : null,
       })),
     );
   } catch (err) {

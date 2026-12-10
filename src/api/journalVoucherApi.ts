@@ -70,6 +70,9 @@ export interface JournalVoucherLedgerOption {
   group: string;
   /** Last 4 digits of the bank account number — Bank ("B") heads only, null otherwise. */
   accountNoLast4: string | null;
+  /** Set when a save would refuse this head (a generic "Partners Drawings" account with no partner): the picker
+   *  shows it greyed out with this reason, and a line already on it in red. */
+  blockedReason?: string | null;
 }
 
 export const getJournalVoucherLedgerOptions = async (): Promise<JournalVoucherLedgerOption[]> => {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, ChevronsUpDown } from "lucide-react";
+import { AlertTriangle, Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -68,9 +68,13 @@ export function LedgerHeadPicker({
           type="button"
           role="combobox"
           aria-expanded={open}
+          // A line already on a head a save would refuse (an older voucher on "Partners Drawings") shows in red, with
+          // the reason on hover, so on a long voucher it's clear which line to change.
+          title={selected?.blockedReason ?? undefined}
           className="flex h-8 w-full items-center justify-between gap-2 text-left text-xs focus:outline-none"
         >
-          <span className={cn("truncate", !selected && "text-muted-foreground")}>
+          <span className={cn("truncate flex items-center gap-1.5", !selected && "text-muted-foreground", selected?.blockedReason && "text-destructive")}>
+            {selected?.blockedReason && <AlertTriangle size={12} className="shrink-0" />}
             {selected ? selected.label : "Select account…"}
           </span>
           <ChevronsUpDown size={12} className="shrink-0 text-muted-foreground" />
@@ -104,14 +108,24 @@ export function LedgerHeadPicker({
                   <CommandItem
                     key={o.id}
                     value={String(o.id)}
+                    // Shown, so people searching for it learn why and what to use instead, but can't be chosen.
+                    disabled={!!o.blockedReason}
                     onSelect={() => {
+                      if (o.blockedReason) return;
                       onChange(o.id);
                       setOpen(false);
                     }}
-                    className="text-xs text-foreground data-[selected=true]:bg-primary/10 data-[selected=true]:text-foreground"
+                    className="text-xs text-foreground data-[selected=true]:bg-primary/10 data-[selected=true]:text-foreground data-[disabled=true]:opacity-60"
                   >
                     <Check size={12} className={cn("mr-2 shrink-0", o.id === value ? "opacity-100" : "opacity-0")} />
-                    <span className="truncate text-foreground">{o.label}</span>
+                    {o.blockedReason ? (
+                      <span className="min-w-0">
+                        <span className="block truncate text-muted-foreground line-through">{o.label}</span>
+                        <span className="block text-[0.625rem] leading-snug text-muted-foreground">{o.blockedReason}</span>
+                      </span>
+                    ) : (
+                      <span className="truncate text-foreground">{o.label}</span>
+                    )}
                     {suffix(o) && <span className="ml-auto pl-2 text-[0.625rem] text-muted-foreground">{suffix(o)}</span>}
                   </CommandItem>
                 ))}
