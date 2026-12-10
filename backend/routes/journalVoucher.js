@@ -120,6 +120,21 @@ router.get("/", authenticateToken, async (req, res) => {
       request.input("dateTo", sql.Date, dateTo);
     }
 
+    // Search (the list page's box): number, narration, status, company, project, who made it, account names, amount.
+    const q = String(req.query.search || "").trim();
+    if (q) {
+      // LIKE wildcards typed in the box are matched literally.
+      request.input("q", sql.NVarChar(200), `%${q.replace(/[[%_]/g, (ch) => `[${ch}]`)}%`);
+      const digits = q.replace(/[,\s₹]/g, "");
+      const amount = /^\d+(\.\d+)?$/.test(digits);
+      if (amount) request.input("qAmt", sql.NVarChar(60), `%${digits}%`);
+      conditions.push(`(jv.JVNo LIKE @q OR jv.Narration LIKE @q OR jv.Status LIKE @q OR co.name LIKE @q OR pr.name LIKE @q
+        OR jv.CreatedBy LIKE @q
+        OR EXISTS (SELECT 1 FROM dbo.JournalVoucherLines l JOIN dbo.AccountHeadMaster ahm ON ahm.LHeadId = l.LHeadId
+                    WHERE l.JVID = jv.JVID AND ISNULL(ahm.DisplayName, ahm.LHeadName) LIKE @q)${amount ? `
+        OR CAST((SELECT SUM(DebitAmount) FROM dbo.JournalVoucherLines WHERE JVID = jv.JVID) AS NVARCHAR(60)) LIKE @qAmt` : ""})`);
+    }
+
     let query = `
       SELECT jv.JVID, jv.JVNo, jv.JVDate, jv.Narration, jv.CompanyId, jv.ProjectId,
              co.name AS CompanyName, pr.name AS ProjectName,
@@ -138,6 +153,66 @@ router.get("/", authenticateToken, async (req, res) => {
       LEFT JOIN dbo.enterprise co ON co.id = jv.CompanyId
       LEFT JOIN dbo.enterprise pr ON pr.id = jv.ProjectId
     `;
+    // ?page= — one page, searched and filtered here, with the total and the status counts. The per-voucher extras
+    // (total, account names, posted-to-GL) are worked out only for the rows on that page: the whole-table list did
+    // them for every voucher on every load, which is what made the page slow as vouchers piled up.
+    if (req.query.page !== undefined) {
+      const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+      const pageSize = Math.min(100, Math.max(1, Number.parseInt(req.query.pageSize, 10) || 20));
+      request.input("Off", sql.Int, (page - 1) * pageSize).input("Size", sql.Int, pageSize);
+      const filterSql = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+      // The tiles count every voucher the person can see, whatever the search or filters.
+      const scopeSql = req.projectScope ? `WHERE ${projectPredicate(req.projectScope, "jv.ProjectId", "").trim()}` : "";
+      const r = await request.query(`
+        WITH pg AS (
+          SELECT jv.JVID
+          FROM dbo.JournalVoucher jv
+          LEFT JOIN dbo.enterprise co ON co.id = jv.CompanyId
+          LEFT JOIN dbo.enterprise pr ON pr.id = jv.ProjectId
+          ${filterSql}
+          ORDER BY jv.JVDate DESC, jv.JVID DESC
+          OFFSET @Off ROWS FETCH NEXT @Size ROWS ONLY
+        )
+        SELECT jv.JVID, jv.JVNo, jv.JVDate, jv.Narration, jv.CompanyId, jv.ProjectId,
+               co.name AS CompanyName, pr.name AS ProjectName,
+               jv.Status, jv.CreatedBy, jv.CreatedAt,
+               (SELECT SUM(DebitAmount) FROM dbo.JournalVoucherLines WHERE JVID = jv.JVID) AS TotalAmount,
+               (SELECT STRING_AGG(ISNULL(ahm.DisplayName, ahm.LHeadName), ', ')
+                  FROM dbo.JournalVoucherLines l
+                  JOIN dbo.AccountHeadMaster ahm ON ahm.LHeadId = l.LHeadId
+                 WHERE l.JVID = jv.JVID) AS AccountNames,
+               CASE WHEN EXISTS (
+                 SELECT 1 FROM dbo.GeneralLedgerEntry gle
+                 WHERE gle.SourceType = 'JournalVoucher' AND gle.SourceId = jv.JVID AND gle.IsReversed = 0
+               ) THEN 1 ELSE 0 END AS PostedToGL
+        FROM pg
+        JOIN dbo.JournalVoucher jv ON jv.JVID = pg.JVID
+        LEFT JOIN dbo.enterprise co ON co.id = jv.CompanyId
+        LEFT JOIN dbo.enterprise pr ON pr.id = jv.ProjectId
+        ORDER BY jv.JVDate DESC, jv.JVID DESC;
+
+        SELECT COUNT(*) AS total
+        FROM dbo.JournalVoucher jv
+        LEFT JOIN dbo.enterprise co ON co.id = jv.CompanyId
+        LEFT JOIN dbo.enterprise pr ON pr.id = jv.ProjectId
+        ${filterSql};
+
+        SELECT COUNT(*) AS allRows,
+               SUM(CASE WHEN jv.Status = 'Approved' THEN 1 ELSE 0 END) AS approved,
+               SUM(CASE WHEN jv.Status = 'Pending' THEN 1 ELSE 0 END) AS pending,
+               SUM(CASE WHEN jv.Status = 'Draft' THEN 1 ELSE 0 END) AS draft
+        FROM dbo.JournalVoucher jv ${scopeSql};
+      `);
+      const c = r.recordsets[2][0] || {};
+      return res.json({
+        rows: r.recordsets[0],
+        total: r.recordsets[1][0]?.total || 0,
+        page,
+        pageSize,
+        counts: { total: c.allRows || 0, approved: c.approved || 0, pending: c.pending || 0, draft: c.draft || 0 },
+      });
+    }
+
     if (conditions.length) query += " WHERE " + conditions.join(" AND ");
     query += " ORDER BY jv.JVDate DESC, jv.JVID DESC";
 

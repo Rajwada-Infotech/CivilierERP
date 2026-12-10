@@ -2,6 +2,8 @@ import { useLiveData } from "@/hooks/useLiveData";
 import React from "react";
 import { useState, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ServerPager } from "@/components/ServerPager";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell, SheetMark, statusTone } from "@/components/sheet/Sheet";
 import { preventEnterSubmit, wasPageReloaded } from "@/hooks/useDraftForm";
@@ -33,6 +35,7 @@ import {
 import { useAmendMode } from "@/components/amendment/useAmendMode";
 import {
   getJournalVouchers,
+  getJournalVoucherPage,
   getJournalVoucher,
   createJournalVoucher,
   updateJournalVoucher,
@@ -95,8 +98,6 @@ const editTitle = (status: string) =>
 
 export default function JournalVoucher() {
   const rights = usePageRights("journal-voucher");
-  const [vouchers, setVouchers] = useState<JournalVoucherSummary[]>([]);
-  const [loading, setLoading] = useState(true);
   const [ledgerOptions, setLedgerOptions] = useState<JournalVoucherLedgerOption[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -104,6 +105,49 @@ export default function JournalVoucher() {
   const [dateTo, setDateTo] = useState("");
   const filtersOn = !!(search.trim() || statusFilter || dateFrom || dateTo);
   const clearFilters = () => { setSearch(""); setStatusFilter(""); setDateFrom(""); setDateTo(""); };
+
+  // ── The list: one page at a time, searched and filtered on the server, cached ──
+  // It used to download every voucher (with each one's total, account names and GL state) on every visit and every
+  // save, then filter in the browser — slower with every voucher added. Now a page is 20 rows; going back to a page
+  // or filter you've seen shows it at once while it checks for changes, and a save (here or by anyone) refreshes it.
+  const queryClient = useQueryClient();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
+    return () => clearTimeout(t);
+  }, [search]);
+  // A new search or filter starts from the first page.
+  useEffect(() => setPage(1), [debouncedSearch, statusFilter, dateFrom, dateTo]);
+  const listFilters = { status: statusFilter, dateFrom, dateTo, search: debouncedSearch };
+  const listQ = useQuery({
+    queryKey: ["journal-vouchers", { page, pageSize, ...listFilters }],
+    queryFn: () => getJournalVoucherPage({ page, pageSize, ...listFilters }),
+    enabled: rights.canView,
+    placeholderData: (prev) => prev, // keep the rows on screen while the next page / search loads
+    staleTime: 30_000,
+  });
+  useEffect(() => {
+    if (listQ.error) toast.error((listQ.error as Error).message || "Couldn't load the journal vouchers.");
+  }, [listQ.error]);
+  const vouchers: JournalVoucherSummary[] = listQ.data?.rows ?? [];
+  const loading = listQ.isLoading;
+  const refreshing = listQ.isFetching;
+  // After a save, delete or approval here: the list and any cached voucher views are read again.
+  const load = () => {
+    void queryClient.invalidateQueries({ queryKey: ["journal-vouchers"] });
+    void queryClient.invalidateQueries({ queryKey: ["journal-voucher"] });
+  };
+  // Someone else saved something: refresh the page on screen (a cheap 20-row read), so new vouchers appear.
+  useLiveData("any", () => { void queryClient.invalidateQueries({ queryKey: ["journal-vouchers"] }); });
+  // A voucher's view is kept for a minute, and fetched ahead when the pointer rests on its row, so it opens at once.
+  const voucherQuery = (id: number) => ({
+    queryKey: ["journal-voucher", id],
+    queryFn: () => getJournalVoucher(id),
+    staleTime: 60_000,
+  });
+  const prefetchVoucher = (id: number) => void queryClient.prefetchQuery(voucherQuery(id));
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -144,7 +188,7 @@ export default function JournalVoucher() {
   const openJVDetail = async (id: number) => {
     setViewingJVLoading(true);
     try {
-      setViewingJV(await getJournalVoucher(id));
+      setViewingJV(await queryClient.fetchQuery(voucherQuery(id)));
     } catch (err: any) {
       toast.error(err?.message || `Journal Voucher #${id} not found`);
     } finally {
@@ -165,17 +209,6 @@ export default function JournalVoucher() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams.get("view")]);
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const data = await getJournalVouchers();
-      setVouchers(data);
-    } catch (err: any) {
-      toast.error(err?.message || "Couldn't load the journal vouchers.");
-    } finally {
-      setLoading(false);
-    }
-  };
 
   // A ledger or vendor added anywhere shows up in the line pickers straight away. On a failed live reload the list on
   // screen is kept (the first load below still clears it on failure, as before).
@@ -184,7 +217,6 @@ export default function JournalVoucher() {
   });
 
   useEffect(() => {
-    load();
     getJournalVoucherLedgerOptions().then(setLedgerOptions).catch(() => setLedgerOptions([]));
     getBanks().then(setBanks).catch(() => setBanks([]));
     getEnterpriseOptions(undefined, "C")
@@ -404,12 +436,7 @@ export default function JournalVoucher() {
   };
 
   // Stats
-  const stats = useMemo(() => ({
-    total:    vouchers.length,
-    approved: vouchers.filter((v) => v.Status === "Approved").length,
-    pending:  vouchers.filter((v) => v.Status === "Pending").length,
-    draft:    vouchers.filter((v) => v.Status === "Draft").length,
-  }), [vouchers]);
+  const stats = listQ.data?.counts ?? { total: 0, approved: 0, pending: 0, draft: 0 };
 
   const exportColumns: ExportColumn[] = useMemo(() => [
     { header: "JV No", accessor: (r) => (r as unknown as JournalVoucherSummary).JVNo || `JV-${(r as unknown as JournalVoucherSummary).JVID}` },
@@ -428,20 +455,8 @@ export default function JournalVoucher() {
   // Filtered list
   // Search matches number, narration, status, company, project, account heads
   // and amount; status and the date range narrow it further.
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const qDigits = q.replace(/[,\s₹]/g, "");
-    return vouchers.filter((v) => {
-      if (statusFilter && v.Status !== statusFilter) return false;
-      const d = (v.JVDate || "").slice(0, 10);
-      if (dateFrom && d < dateFrom) return false;
-      if (dateTo && d > dateTo) return false;
-      if (!q) return true;
-      return [v.JVNo, v.Narration, v.Status, v.CompanyName, v.ProjectName, v.AccountNames, v.CreatedByName]
-        .some((x) => (x || "").toLowerCase().includes(q))
-        || (!!qDigits && /^\d+(\.\d+)?$/.test(qDigits) && String(v.TotalAmount ?? "").includes(qDigits));
-    });
-  }, [vouchers, search, statusFilter, dateFrom, dateTo]);
+  // The server already searched and filtered this page.
+  const filtered = vouchers;
 
   return (
     <>
@@ -463,6 +478,7 @@ export default function JournalVoucher() {
             )}
             <ExportMenu
               data={filtered as unknown as Record<string, unknown>[]}
+              fetchData={async () => (await getJournalVouchers(listFilters)) as unknown as Record<string, unknown>[]}
               columns={exportColumns}
               title="Journal Voucher"
               filename="journal-voucher"
@@ -470,11 +486,11 @@ export default function JournalVoucher() {
             />
             <button
               onClick={load}
-              disabled={loading}
+              disabled={refreshing}
               title="Refresh"
               className="w-8 h-8 flex items-center justify-center border border-foreground text-foreground hover:bg-primary/10 transition-colors disabled:opacity-50"
             >
-              <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
+              <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
             </button>
           </div>
         }
@@ -691,10 +707,11 @@ export default function JournalVoucher() {
                   <tr
                     key={v.JVID}
                     onClick={() => openJVDetail(v.JVID)}
+                    onMouseEnter={() => prefetchVoucher(v.JVID)}
                     className="hover:bg-primary/[0.06] transition-colors cursor-pointer align-top"
                     style={{ borderBottom: "1px solid hsl(var(--border) / 0.6)" }}
                   >
-                    <td className="px-3 py-3 font-heading text-[0.625rem] font-semibold tabular-nums text-muted-foreground">{String(i + 1).padStart(2, "0")}</td>
+                    <td className="px-3 py-3 font-heading text-[0.625rem] font-semibold tabular-nums text-muted-foreground">{String((page - 1) * pageSize + i + 1).padStart(2, "0")}</td>
                     <td className="px-3 py-3 font-heading text-[0.6875rem] font-semibold tabular-nums text-foreground whitespace-nowrap">{v.JVNo || `JV-${v.JVID}`}</td>
                     <td className="px-3 py-3 text-[0.75rem] text-foreground tabular-nums whitespace-nowrap">{fmtDate(v.JVDate)}</td>
                     <td className="px-3 py-3">
@@ -758,13 +775,13 @@ export default function JournalVoucher() {
             </tbody>
           </table>
 
-          {!loading && filtered.length > 0 && filtersOn && (
-            <div className="px-3 py-2.5" style={{ borderTop: "1px solid hsl(var(--foreground))" }}>
-              <p className="font-heading text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                Showing {filtered.length} of {vouchers.length} vouchers
-              </p>
-            </div>
-          )}
+          <ServerPager
+            page={page}
+            pageSize={pageSize}
+            total={listQ.data?.total ?? 0}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
         </div>
       </SheetShell>
 
