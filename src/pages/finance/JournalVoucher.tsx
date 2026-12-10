@@ -61,6 +61,7 @@ import { getBanks, type BankRecord } from "@/api/bankMasterApi";
 import { ExportMenu } from "@/components/ExportMenu";
 import type { ExportColumn } from "@/lib/export";
 import { DateInput } from "@/components/ui/date-input";
+import { fmtIstDateTime } from "@/lib/istTime";
 
 type JournalVoucherLineUI = JournalVoucherLine & { _id: string };
 const emptyLine = (): JournalVoucherLineUI => ({
@@ -977,7 +978,9 @@ export default function JournalVoucher() {
                 </div>
                 <DialogTitle className="text-sm font-semibold mt-1.5">Journal Voucher</DialogTitle>
                 <DialogDescription className="text-[0.6875rem] mt-0.5">
-                  {fmtDate(viewingJV.JVDate)}
+                  {/* Doc date is the voucher's own date; entry date is the day it was keyed in (CreatedAt, shown in IST). */}
+                  <span className="text-foreground">Doc date</span> {fmtDate(viewingJV.JVDate)}
+                  {viewingJV.CreatedAt && <> · <span className="text-foreground">Entry date</span> {fmtIstDateTime(viewingJV.CreatedAt)}</>}
                   {viewingJV.CompanyName ? ` · ${viewingJV.CompanyName}` : ""}
                   {viewingJV.ProjectName ? ` · ${viewingJV.ProjectName}` : ""}
                   {viewingJV.CreatedByName || viewingJV.CreatedBy ? ` · Created by ${viewingJV.CreatedByName || viewingJV.CreatedBy}` : ""}
