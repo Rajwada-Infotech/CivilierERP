@@ -4,6 +4,8 @@ import { CompanyFilter, useCompanyRows } from "@/components/hrpayroll/CompanyFil
 import { AttendanceByEmployee } from "@/components/hrpayroll/AttendanceByEmployee";
 import { PunchOutRequestsPanel } from "@/components/hrpayroll/PunchOutRequestsPanel";
 import { TimeSelect } from "@/components/hrpayroll/TimeSelect";
+import HrAttendanceManagement from "./HrAttendanceManagement";
+import { useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { CalendarTick } from "iconsax-react";
@@ -285,6 +287,12 @@ const overtimeToPayload = (r: Record<string, any>) => ({
 
 const AttendanceLeaveOvertime: React.FC = () => {
   const rights = usePageRights("attendance-leave-overtime");
+  // Punch details (the former Team Attendance page) keep their own right, so Role Rights still decide who sees them.
+  const punchRights = usePageRights("hr-attendance-management");
+  const [params, setParams] = useSearchParams();
+  const tabParam = params.get("tab");
+  const tab = tabParam === "punches" && !punchRights.canView ? "attendance" : (tabParam || "attendance");
+  const setTab = (v: string) => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", v); return n; }, { replace: true });
   const queryClient = useQueryClient();
 
   const { data: attendanceData, isLoading: attendanceLoading } = useQuery({
@@ -381,13 +389,14 @@ const AttendanceLeaveOvertime: React.FC = () => {
     <>
       <Breadcrumbs items={["Dashboard", "HR and Payroll", "Attendance Records"]} />
       <HrPayrollShell title="Attendance Records" subtitle="Daily attendance, leave requests, and overtime hours per employee" icon={CalendarTick}>
-        <Tabs defaultValue="attendance">
+        <Tabs value={tab} onValueChange={setTab}>
           {/* The three lists as ruled tab cells: what each holds and how many records it has. */}
-          <TabsList className="!h-auto !bg-transparent !p-0 !rounded-none grid w-full grid-cols-1 sm:grid-cols-3 gap-0 mb-5 bg-card" style={{ border: HR_RULE }}>
+          <TabsList className={`!h-auto !bg-transparent !p-0 !rounded-none grid w-full grid-cols-1 ${punchRights.canView ? "sm:grid-cols-4" : "sm:grid-cols-3"} gap-0 mb-5 bg-card`} style={{ border: HR_RULE }}>
             {([
               ["attendance", "Attendance", "Daily check-in and check-out", attendanceRows.length],
               ["leave", "Leave", "Leave requests and days", leaveRows.length],
               ["overtime", "Overtime", "Extra hours per employee", overtimeRows.length],
+              ...(punchRights.canView ? [["punches", "Punch details", "Breaks, photos, movement, summary", ""] as const] : []),
             ] as const).map(([v, label, hint, n], i) => (
               <TabsTrigger
                 key={v}
@@ -485,6 +494,12 @@ const AttendanceLeaveOvertime: React.FC = () => {
               </>
             )}
           </TabsContent>
+
+          {punchRights.canView && (
+            <TabsContent value="punches">
+              <HrAttendanceManagement embedded />
+            </TabsContent>
+          )}
 
           <TabsContent value="overtime">
             {overtimeLoading ? (

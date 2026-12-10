@@ -298,7 +298,6 @@ const AssetTransfer = lazy(() => import("./pages/fixedAsset/AssetTransfer"));
 const FixedAssetQualityCheck = lazy(() => import("./pages/fixedAsset/FixedAssetQualityCheck"));
 const FixedAssetMaintenance = lazy(() => import("./pages/fixedAsset/FixedAssetMaintenance"));
 const EmployeeAttendance = lazy(() => import("./pages/hrpayroll/EmployeeAttendance"));
-const HrAttendanceManagement = lazy(() => import("./pages/hrpayroll/HrAttendanceManagement"));
 const FixedAssetDepreciationGenerate = lazy(() => import("./pages/fixedAsset/FixedAssetDepreciationGenerate"));
 const IDTemplateMaster = lazy(() => import("./pages/fixedAsset/IDTemplateMaster"));
 const ShortClose = lazy(() => import("./pages/material/ShortClose"));
@@ -1278,9 +1277,7 @@ function AppRoutes() {
       <Route
         path="/hr-payroll/hr-attendance"
         element={
-          <ProtectedRoute pageKey="hr-attendance-management">
-            <HrAttendanceManagement />
-          </ProtectedRoute>
+          <Navigate to="/hr-payroll/attendance-leave-overtime?tab=punches" replace />
         }
       />
       <Route

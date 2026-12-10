@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { ProfileAdd, DocumentText } from "iconsax-react";
 import { Upload } from "lucide-react";
 import { CandidateImportDialog } from "./CandidateImportDialog";
+import { CandidateSheetSyncPanel } from "./CandidateSheetSyncPanel";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { HrPayrollShell } from "@/components/hrpayroll/HrPayrollShell";
@@ -393,7 +394,18 @@ const CandidateMaster: React.FC = () => {
   return (
     <>
       <Breadcrumbs items={["Dashboard", "HR and Payroll", "Setup", "Candidates"]} />
-      <HrPayrollShell title="Candidates" subtitle="Recruitment pipeline & interview tracking" icon={ProfileAdd}>
+      <HrPayrollShell title="Candidates" subtitle="Recruitment pipeline & interview tracking" icon={ProfileAdd}
+        action={rights.canCreate ? (
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold border border-foreground/40 hover:bg-muted whitespace-nowrap"
+            >
+              <Upload size={13} /> Import Excel / Google Sheet
+            </button>
+          ) : null}
+      >
+        <CandidateSheetSyncPanel canEdit={rights.canCreate} />
         {isLoading ? (
           <HrSkeleton />
         ) : error ? (
@@ -409,15 +421,6 @@ const CandidateMaster: React.FC = () => {
           columnRenderers={columnRenderers}
           initialData={mappedData}
           onDataEvent={handleDataEvent}
-          toolbarExtra={rights.canCreate ? (
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold border border-foreground/40 hover:bg-muted whitespace-nowrap"
-            >
-              <Upload size={13} /> Import Excel
-            </button>
-          ) : null}
           exportConfig={{
             title: "Candidate Master",
             filename: "candidate-master",

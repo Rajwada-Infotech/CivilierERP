@@ -7,7 +7,7 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const faceSvc = require("../services/face/faceService");
 const { pickStructureVersion, calculateStructure } = require("../lib/formulaEngine");
 const salaryStructureRoutes = require("./salaryStructure");
@@ -453,31 +453,31 @@ const faceFail = (res, err, where) => {
   return res.status(500).json({ error: "Face registration failed" });
 };
 const empId = (req) => { const n = Number(req.params.id); return Number.isInteger(n) && n > 0 ? n : null; };
-router.get("/:id/face", requirePageRight("employee-master", "view"), async (req, res) => {
+router.get("/:id/face", requireAnyPageRight(["employee-master", "employee-portal-access"], "view"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { res.json(await faceSvc.status(getPool(), empId(req))); } catch (e) { faceFail(res, e, "face status"); }
 });
-router.post("/:id/face/enroll", requirePageRight("employee-master", "edit"), async (req, res) => {
+router.post("/:id/face/enroll", requireAnyPageRight(["employee-master", "employee-portal-access"], "edit"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { faceDone(res, await faceSvc.enroll(getPool(), empId(req), req.body || {}, req.user?.userId || null, req.ip)); } catch (e) { faceFail(res, e, "face enroll"); }
 });
-router.get("/:id/face/review-photo/:tid", requirePageRight("employee-master", "view"), async (req, res) => {
+router.get("/:id/face/review-photo/:tid", requireAnyPageRight(["employee-master", "employee-portal-access"], "view"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { res.json({ photo: await faceSvc.reviewPhoto(getPool(), empId(req), Number(req.params.tid)) }); } catch (e) { faceFail(res, e, "face review photo"); }
 });
-router.post("/:id/face/approve", requirePageRight("employee-master", "edit"), async (req, res) => {
+router.post("/:id/face/approve", requireAnyPageRight(["employee-master", "employee-portal-access"], "edit"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { faceDone(res, await faceSvc.approve(getPool(), empId(req), Number(req.body?.templateId), req.user?.userId || null)); } catch (e) { faceFail(res, e, "face approve"); }
 });
-router.post("/:id/face/reject", requirePageRight("employee-master", "edit"), async (req, res) => {
+router.post("/:id/face/reject", requireAnyPageRight(["employee-master", "employee-portal-access"], "edit"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { faceDone(res, await faceSvc.reject(getPool(), empId(req), Number(req.body?.templateId), req.body?.reason, req.user?.userId || null)); } catch (e) { faceFail(res, e, "face reject"); }
 });
-router.post("/:id/face/revoke", requirePageRight("employee-master", "edit"), async (req, res) => {
+router.post("/:id/face/revoke", requireAnyPageRight(["employee-master", "employee-portal-access"], "edit"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { faceDone(res, await faceSvc.revoke(getPool(), empId(req), req.body?.reason, req.user?.userId || null)); } catch (e) { faceFail(res, e, "face revoke"); }
 });
-router.put("/:id/face/exempt", requirePageRight("employee-master", "edit"), async (req, res) => {
+router.put("/:id/face/exempt", requireAnyPageRight(["employee-master", "employee-portal-access"], "edit"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { faceDone(res, await faceSvc.setExempt(getPool(), empId(req), !!req.body?.exempt, req.body?.reason)); } catch (e) { faceFail(res, e, "face exempt"); }
 });
