@@ -65,7 +65,7 @@ export const getPortalMissedPunchOuts = () => get<{ enabled: boolean; days: Miss
 export const requestPortalPunchOut = (attendanceId: number, outTime: string, reason: string) =>
   send<{ enabled: boolean; days: MissedPunchOutDay[] }>(`${PORTAL}/attendance/punch-out-request`, "POST", { attendanceId, outTime, reason });
 export interface WeekOffWeek { weekStart: string; weekEnd: string; chosen: string | null; days: string[] }
-export interface WeekOffState { flexible: boolean; defaultDays: number[]; today?: string; weeks: WeekOffWeek[] }
+export interface WeekOffState { flexible: boolean; defaultDays: number[]; today?: string; weeks: WeekOffWeek[]; blocked?: Record<string, string> }
 export const getPortalWeekOff = () => get<WeekOffState>(`${PORTAL}/week-off`);
 export const setPortalWeekOff = (date: string) => send<WeekOffState>(`${PORTAL}/week-off`, "POST", { date });
 export const getPortalPunchState = () => get<PunchState>(`${PORTAL}/attendance/today`);

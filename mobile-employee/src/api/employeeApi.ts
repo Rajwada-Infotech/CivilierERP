@@ -127,4 +127,4 @@ export interface MissedPunchOutDay {
 }
 
 export interface WeekOffWeek { weekStart: string; weekEnd: string; chosen: string | null; days: string[] }
-export interface WeekOffState { flexible: boolean; defaultDays: number[]; today?: string; weeks: WeekOffWeek[] }
+export interface WeekOffState { flexible: boolean; defaultDays: number[]; today?: string; weeks: WeekOffWeek[]; blocked?: Record<string, string> }

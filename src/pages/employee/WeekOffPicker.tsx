@@ -1,5 +1,6 @@
 // Flexible week off: the employee picks ONE week-off day for this week and next. Shown only when HR turned
 // "Flexible Week Off" on in Employee Master. A week left unchosen has no week off; any other day off is leave.
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarOff } from "lucide-react";
 import { toast } from "sonner";
@@ -12,11 +13,13 @@ const dow = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
 export default function WeekOffPicker() {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["ep-week-off"], queryFn: getPortalWeekOff, staleTime: 60_000 });
+  const [pick, setPick] = useState<Record<string, string>>({});
   const save = useMutation({
     mutationFn: setPortalWeekOff,
     onSuccess: (s) => {
       qc.setQueryData(["ep-week-off"], s);
       qc.invalidateQueries({ queryKey: ["ep-attendance"] });
+      setPick({});
       toast.success("Week off saved.");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -24,17 +27,20 @@ export default function WeekOffPicker() {
   if (!data?.flexible) return null;
   const today = data.today ?? "";
   const viewOnly = isViewOnly();
+  const blocked = data.blocked ?? {};
 
   return (
     <Card className="mb-6" title="My week off" right={<CalendarOff size={16} className="text-muted-foreground" />}>
       <div className="px-4 py-4 space-y-5">
         <p className="text-sm text-muted-foreground">
-          Pick <b className="text-foreground">one</b> day off each week. A week with no pick has no week off, and any other day
+          Pick <b className="text-foreground">one</b> day off each week, then Submit. A week with no pick has no week off, and any other day
           you don't work counts as leave or absent.
         </p>
         {viewOnly && <p className="text-xs border border-dashed border-foreground/30 px-3 py-2">Preview: only the employee can choose.</p>}
         {data.weeks.map((w, i) => {
-          const locked = !!w.chosen && w.chosen < today;
+          const locked = !!w.chosen && w.chosen <= today;
+          const sel = pick[w.weekStart] ?? w.chosen;
+          const changed = !!pick[w.weekStart] && pick[w.weekStart] !== w.chosen;
           return (
             <div key={w.weekStart}>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-2">
@@ -46,13 +52,13 @@ export default function WeekOffPicker() {
               </div>
               <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
                 {w.days.map((d) => {
-                  const active = w.chosen === d;
-                  const past = d < today;
-                  const disabled = viewOnly || locked || past || save.isPending;
+                  const active = sel === d;
+                  const reason = locked ? "This week's week off is already used" : blocked[d];
+                  const disabled = viewOnly || !!reason || save.isPending;
                   return (
                     <button key={d} type="button" disabled={disabled && !active} aria-pressed={active}
-                      title={past ? "Already passed" : active ? "Your week off" : "Make this my week off"}
-                      onClick={() => !active && !disabled && save.mutate(d)}
+                      title={reason ?? (active ? "Selected" : "Select as week off")}
+                      onClick={() => !disabled && setPick((p) => ({ ...p, [w.weekStart]: d }))}
                       className={`flex flex-col items-center justify-center rounded-md border py-2 sm:py-2.5 min-h-[3.25rem] transition-colors
                         ${active ? "bg-foreground text-background border-foreground" : "border-foreground/20 hover:border-foreground hover:bg-muted"}
                         ${d === today && !active ? "ring-1 ring-foreground/50" : ""}
@@ -63,6 +69,19 @@ export default function WeekOffPicker() {
                   );
                 })}
               </div>
+              {changed && (
+                <div className="flex flex-wrap items-center justify-end gap-2 mt-2">
+                  <button type="button" className="ep-btn ep-btn-line" onClick={() => setPick((p) => { const n = { ...p }; delete n[w.weekStart]; return n; })}>Cancel</button>
+                  <button type="button" className="ep-btn ep-btn-gold" disabled={save.isPending} onClick={() => save.mutate(sel!)}>
+                    {save.isPending ? "Saving…" : `Submit ${WD[dow(sel!)]}, ${fmtDate(sel!)}`}
+                  </button>
+                </div>
+              )}
+              {w.days.some((d) => blocked[d] && d >= today) && (
+                <p className="text-xs text-muted-foreground mt-1.5">
+                  {w.days.filter((d) => blocked[d] && d >= today).map((d) => `${WD[dow(d)]} ${Number(d.slice(8))}: ${blocked[d]}`).join(" · ")}
+                </p>
+              )}
             </div>
           );
         })}

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, AppState, Image, Linking, Modal, Pressable, Text, View } from "react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
-import { Coffee, LogIn, LogOut, MapPin, Play } from "lucide-react-native";
+import { CalendarDays, Coffee, LogIn, LogOut, MapPin, Megaphone, Play } from "lucide-react-native";
 import { api, type BreakType, type TodayState } from "@/api/employeeApi";
 import { checkPreciseLocation, currentPosition, EvidenceError, type LocationCheck } from "@/services/evidence";
 import { CameraCapture } from "@/components/CameraCapture";
@@ -13,7 +13,7 @@ import { Chip } from "@/components/Chip";
 import { Body, Field, Input, Key, Label, Notice, Panel, SheetFrame, Skel, StatGrid, TitleText } from "@/components/sheet/Sheet";
 import { sheet as S } from "@/theme/colors";
 import HomeDashboard from "./HomeDashboard";
-import NoticesPanel from "./NoticesPanel";
+import NoticesPanel, { useNotices } from "./NoticesPanel";
 import { fonts } from "@/theme/fonts";
 import { clock, fmtDate, fmtDur, fmtTime } from "@/utils/format";
 
@@ -72,6 +72,8 @@ export default function HomeScreen() {
   const types = useQuery({ queryKey: ["break-types"], queryFn: api.breakTypes, staleTime: 10 * 60_000 });
   const face = useQuery({ queryKey: ["face"], queryFn: api.face, staleTime: 60_000 });
   const nav = useNavigation<{ navigate: (name: string) => void }>();
+  const notices = useNotices();
+  const unread = (notices.data ?? []).filter((n) => !n.IsRead).length;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picker, setPicker] = useState(false);
@@ -154,6 +156,24 @@ export default function HomeScreen() {
             <TitleText size={20}>{me.data?.EmployeeName ?? d?.employee.name ?? "…"}</TitleText>
             <Body size={12} color={S.graphite}>{[me.data?.Designation, me.data?.Department].filter(Boolean).join(" · ") || me.data?.EmployeeCode || ""}</Body>
           </View>
+        </View>
+        <View style={{ flexDirection: "row", borderTopWidth: 1, borderTopColor: S.rule }}>
+          {[
+            { key: "Notices", label: "Notice board", icon: <Megaphone size={15} color={S.ink} /> },
+            { key: "Holidays", label: "Holidays", icon: <CalendarDays size={15} color={S.ink} /> },
+          ].map((b, i) => (
+            <Pressable key={b.key} onPress={() => nav.navigate(b.key)} accessibilityRole="button"
+              style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, paddingVertical: 12,
+                borderLeftWidth: i ? 1 : 0, borderLeftColor: S.rule, backgroundColor: pressed ? S.ruleSoft : "transparent" })}>
+              {b.icon}
+              <Body size={12.5} weight="semibold">{b.label}</Body>
+              {b.key === "Notices" && unread > 0 && (
+                <View style={{ minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5, backgroundColor: S.red, alignItems: "center", justifyContent: "center" }}>
+                  <Text style={{ color: "#ffffff", fontFamily: fonts.heading.semibold, fontSize: 10.5 }}>{unread}</Text>
+                </View>
+              )}
+            </Pressable>
+          ))}
         </View>
       </SheetFrame>
 

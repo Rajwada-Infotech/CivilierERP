@@ -287,11 +287,24 @@ async function weekOffState(pool, employeeId) {
   const today = punchOut.istToday();
   const thisWeek = weekOffSvc.weekStart(today), nextWeek = addDaysS(thisWeek, 7);
   const wk = await weekOffSvc.forEmployee(pool, employeeId, thisWeek, addDaysS(nextWeek, 6));
+  const end = addDaysS(nextWeek, 6);
+  // Days that can't be the week off, with the reason shown to the employee.
+  const blocked = {};
+  const q = () => pool.request().input("E", sql.Int, employeeId).input("F", sql.Date, thisWeek).input("T", sql.Date, end);
+  const [punch, hol, leave] = await Promise.all([
+    q().query("SELECT AttendanceDate FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate BETWEEN @F AND @T"),
+    q().query("SELECT HolidayDate, HolidayName FROM dbo.HolidayMaster WHERE IsActive = 1 AND HolidayDate BETWEEN @F AND @T"),
+    q().query("SELECT FromDate, ToDate, Status FROM dbo.LeaveRecord WHERE EmployeeId = @E AND IsActive = 1 AND Status IN (N'Approved', N'Pending') AND ToDate >= @F AND FromDate <= @T"),
+  ]);
+  for (let d = thisWeek; d <= end; d = addDaysS(d, 1)) if (d < today) blocked[d] = "Already passed";
+  for (const l of leave.recordset) for (let d = ymd(l.FromDate); d <= ymd(l.ToDate); d = addDaysS(d, 1)) if (d >= thisWeek && d <= end && !blocked[d]) blocked[d] = l.Status === "Approved" ? "On leave" : "Leave applied";
+  for (const h of hol.recordset) blocked[ymd(h.HolidayDate)] = `Holiday: ${h.HolidayName}`;
+  for (const p of punch.recordset) blocked[ymd(p.AttendanceDate)] = "You punched in this day";
   const weeks = [thisWeek, nextWeek].map((start) => ({
     weekStart: start, weekEnd: addDaysS(start, 6), chosen: wk.choices.get(start) ?? null,
     days: Array.from({ length: 7 }, (_, i) => addDaysS(start, i)),
   }));
-  return { flexible: wk.flexible, defaultDays: wk.days, today, weeks };
+  return { flexible: wk.flexible, defaultDays: wk.days, today, weeks, blocked };
 }
 router.get("/week-off", async (req, res) => {
   try {
@@ -313,8 +326,10 @@ router.post("/week-off", async (req, res) => {
     if (!st.flexible) return bad(res, "Your week off is set by HR.", 403);
     const week = st.weeks.find((w) => date >= w.weekStart && date <= w.weekEnd);
     if (!week) return bad(res, "You can choose a day in this week or next week only.");
-    if (date < st.today) return bad(res, "That day has already passed.");
-    if (week.chosen && week.chosen < st.today) return bad(res, "This week's week off has already been taken.");
+    if (week.chosen === date) return res.json(st);
+    if (st.blocked[date]) return bad(res, `You can't choose ${date}: ${st.blocked[date].toLowerCase()}.`);
+    if (week.chosen && week.chosen <= st.today)
+      return bad(res, "This week's week off is already used and can't be changed.");
     await pool.request().input("E", sql.Int, req.employee.EmployeeId).input("W", sql.Date, week.weekStart).input("D", sql.Date, date).query(`
       MERGE dbo.EmployeeWeekOffChoice WITH (HOLDLOCK) AS t
       USING (SELECT @E AS EmployeeId, @W AS WeekStart) AS s ON t.EmployeeId = s.EmployeeId AND t.WeekStart = s.WeekStart
