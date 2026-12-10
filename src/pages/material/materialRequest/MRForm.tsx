@@ -7,10 +7,13 @@ import { alternatesForItem, getItemUomFactor, convertItemQuantity } from "@/lib/
 import { DateInput } from "@/components/ui/date-input";
 import { inputCls, selectCls, blankCartItem, PRIORITY_OPTIONS, Field, HEAD, LBL, RULE, KEY_INK, KEY_LINE, ACT } from "./config";
 import type { MRState } from "./useMaterialRequest";
-import { MRSourcePicker } from "./MRSourcePicker";
+import { MRSourcePicker, type SourceKind } from "./MRSourcePicker";
+import { useState } from "react";
 
 // Create / edit a material request: header, items, save.
 export function MRForm({ m }: { m: MRState }) {
+  // Which kind of source document is chosen — kept here because it decides where Company and Project go.
+  const [sourceKind, setSourceKind] = useState<SourceKind>(m.woSource?.kind ?? "");
   const { editingId, header, setHeader, cart, setCart, woSource, setH, companies, filteredProjects, finYears, finYearStr, uoms, itemUomAlternates, mrDocTypes, mrDocTypesLoading, itemMap, availableSupplyDays, pickableItems, uomMap, maxDaysOfSupply, minRequiredByDate, updateCartItem, pickItem, addCartRow, removeCartRow, cartIsValid, canSave, isSaving, saved, goToList, resetFields, onSave } = m;
   return (
     <div className="space-y-5">
@@ -103,58 +106,17 @@ export function MRForm({ m }: { m: MRState }) {
           </div>
 
           {/* Source document: an approved BOQ / Work Order (new requests only) */}
-          {!editingId && <MRSourcePicker m={m} />}
+          {/* For a BOQ, Company and Project sit inside it, before the BOQ list, which they narrow down. */}
+          {!editingId && (
+            <MRSourcePicker m={m} kind={sourceKind} setKind={setSourceKind}>
+              {/* Picking another company or project lets go of a BOQ picked for the old one. */}
+              <CompanyProjectFields m={m} onScopeChange={() => woSource?.kind === "boq" && m.setWoSource(null)} />
+            </MRSourcePicker>
+          )}
 
           {/* Row 1: Company | Project | Fin Year | Priority */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <Field label="Company" required>
-              <div className="relative">
-                <select
-                  value={header.companyId}
-                  onChange={(e) => {
-                    setH("companyId", e.target.value);
-                    setH("projectId", "");
-                    setCart([blankCartItem()]);
-                  }}
-                  className={selectCls}
-                >
-                  <option value="">Select company</option>
-                  {(companies as any[]).map((c) => (
-                    <option key={c.id} value={String(c.id)}>
-                      {c.label ?? c.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  size={13}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
-                />
-              </div>
-            </Field>
-
-            <Field label="Project" required>
-              <div className="relative">
-                <select
-                  value={header.projectId}
-                  onChange={(e) => {
-                    setH("projectId", e.target.value);
-                    setCart([blankCartItem()]);
-                  }}
-                  className={selectCls}
-                >
-                  <option value="">Select project</option>
-                  {filteredProjects.map((p) => (
-                    <option key={p.id} value={String(p.id)}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  size={13}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
-                />
-              </div>
-            </Field>
+            {(editingId || sourceKind !== "boq") && <CompanyProjectFields m={m} />}
 
             <Field label="Financial Year">
               <div className="relative">
@@ -672,5 +634,65 @@ export function MRForm({ m }: { m: MRState }) {
         </div>
       </div>
     </div>
+  );
+}
+
+// Company and Project. On a direct request or a Work Order they lead the header row; with a BOQ as the source they
+// move up beside it (MRSourcePicker) and narrow its list to that company and project.
+function CompanyProjectFields({ m, onScopeChange }: { m: MRState; onScopeChange?: () => void }) {
+  const { header, setH, setCart, companies, filteredProjects } = m;
+  return (
+    <>
+      <Field label="Company" required>
+        <div className="relative">
+          <select
+            value={header.companyId}
+            onChange={(e) => {
+              setH("companyId", e.target.value);
+              setH("projectId", "");
+              setCart([blankCartItem()]);
+              onScopeChange?.();
+            }}
+            className={selectCls}
+          >
+            <option value="">Select company</option>
+            {(companies as any[]).map((c) => (
+              <option key={c.id} value={String(c.id)}>
+                {c.label ?? c.name}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            size={13}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
+          />
+        </div>
+      </Field>
+
+      <Field label="Project" required>
+        <div className="relative">
+          <select
+            value={header.projectId}
+            onChange={(e) => {
+              setH("projectId", e.target.value);
+              setCart([blankCartItem()]);
+              onScopeChange?.();
+            }}
+            className={selectCls}
+          >
+            <option value="">Select project</option>
+            {filteredProjects.map((p) => (
+              <option key={p.id} value={String(p.id)}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            size={13}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
+          />
+        </div>
+      </Field>
+    </>
   );
 }
