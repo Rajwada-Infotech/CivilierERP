@@ -336,7 +336,7 @@ function Facts({ rows }: { rows: Array<{ l: string; v: React.ReactNode | null | 
   const shown = rows.filter((r) => r.v != null && r.v !== "");
   if (!shown.length) return null;
   return (
-    <motion.dl variants={stagger} initial="initial" animate="animate" style={{ margin: 0, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", columnGap: 24 }}>
+    <motion.dl variants={stagger} initial="initial" animate="animate" style={{ margin: 0, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(220px, 100%), 1fr))", columnGap: 24 }}>
       {shown.map((r) => (
         <motion.div key={r.l} variants={rise} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, padding: "9px 0", borderBottom: "1px solid var(--rule-soft)", minWidth: 0 }}>
           <dt className="label" style={{ flexShrink: 0 }}>{r.l}</dt>
@@ -877,7 +877,7 @@ function Layout({ d, blockId, setBlockId }: { d: ProjectDetail; blockId: number 
           <Legend items={active === "plots" ? ["Booked", "OnHold", "Available", "Converted"] : ["Booked", "OnHold", "Available"]} />
         </div>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 220px", gap: 18, alignItems: "start" }} className="net-layout">
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(200px, 260px)", gap: 18, alignItems: "start" }} className="net-layout">
         <style>{`@media (max-width: 760px) { .net-layout { grid-template-columns: minmax(0, 1fr) !important; } }`}</style>
         <AnimatePresence mode="wait">
           <motion.div key={String(active)} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} style={{ minWidth: 0 }}>
@@ -893,7 +893,7 @@ function Layout({ d, blockId, setBlockId }: { d: ProjectDetail; blockId: number 
             )}
           </motion.div>
         </AnimatePresence>
-        <aside style={{ border: "1px solid var(--ink)", padding: "12px 14px", position: "sticky", top: 0 }}>
+        <aside style={{ border: "1px solid var(--ink)", padding: "12px 14px", position: "sticky", top: 0, minWidth: 0 }}>
           {hover ? (
             <>
               <p className="label">{"floor" in hover ? (hover.floor != null ? `Floor ${hover.floor}` : "Unit") : "Plot"}</p>
@@ -922,7 +922,8 @@ function Layout({ d, blockId, setBlockId }: { d: ProjectDetail; blockId: number 
   );
 }
 
-function Cell({ status, label, onEnter, i }: { status: Status; label: string; onEnter: () => void; i: number }) {
+// `fill`: stretch to the grid slot it sits in (the stacking plan and the plot grid) instead of sizing to its label.
+function Cell({ status, label, onEnter, i, fill = false }: { status: Status; label: string; onEnter: () => void; i: number; fill?: boolean }) {
   const s = STATUS[status];
   return (
     <motion.span
@@ -937,7 +938,8 @@ function Cell({ status, label, onEnter, i }: { status: Status; label: string; on
       className={status === "Converted" ? "hatch" : undefined}
       style={{
         position: "relative",
-        minWidth: 44,
+        minWidth: fill ? 0 : 44,
+        width: fill ? "100%" : undefined,
         height: 26,
         padding: "0 6px",
         display: "inline-flex",
@@ -950,9 +952,10 @@ function Cell({ status, label, onEnter, i }: { status: Status; label: string; on
         border: "1px solid var(--rule)",
         cursor: "default",
         whiteSpace: "nowrap",
+        overflow: "hidden",
       }}
     >
-      {label}
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
     </motion.span>
   );
 }
@@ -969,17 +972,21 @@ function StackingPlan({ units, onHover }: { units: UnitRow[]; onHover: (u: UnitR
     });
     return [...m.entries()].sort((a, b) => (b[0] === "—" ? -1 : a[0] === "—" ? 1 : Number(b[0]) - Number(a[0])));
   }, [units]);
+  // Every floor is laid out on the same columns (the widest floor's unit count), so units line up floor to floor.
+  // Each column grows with the space there is (up to 96px, so a short floor doesn't turn into a few long bars) and
+  // shrinks to 40px; below that the plan scrolls sideways, with a scrollbar you can see.
+  const cols = Math.max(1, ...floors.map(([, rows]) => rows.length));
   let i = 0;
   return (
-    <div style={{ border: "1.5px solid var(--ink)", borderBottomWidth: 3, overflowX: "auto" }} className="noscroll">
+    <div style={{ border: "1.5px solid var(--ink)", borderBottomWidth: 3, overflowX: "auto" }} className="thin-scroll">
       {floors.map(([floor, rows]) => (
-        <div key={floor} style={{ display: "flex", alignItems: "stretch", borderBottom: "1px solid var(--rule-soft)" }}>
+        <div key={floor} style={{ display: "flex", alignItems: "stretch", borderBottom: "1px solid var(--rule-soft)", minWidth: 52 + 8 + cols * 44 }}>
           <span className="label" style={{ width: 52, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", borderRight: "1px solid var(--rule)", color: "var(--ink)" }}>
             {floor === "—" ? "—" : Number(floor) === 0 ? "G" : `F${floor}`}
           </span>
-          <div style={{ display: "flex", gap: 4, padding: 4, flexWrap: "nowrap" }}>
+          <div style={{ flex: 1, minWidth: 0, display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(40px, 96px))`, gap: 4, padding: 4 }}>
             {rows.map((u) => (
-              <Cell key={u.id} status={u.status} label={shortUnit(u.name)} onEnter={() => onHover(u)} i={i++} />
+              <Cell key={u.id} status={u.status} label={shortUnit(u.name)} onEnter={() => onHover(u)} i={i++} fill />
             ))}
           </div>
         </div>
@@ -1003,11 +1010,11 @@ function PlotGrid({ plots, onHover }: { plots: PlotRow[]; onHover: (p: PlotRow) 
   const rows = Math.max(...gridded.map((p) => p.row!)) + 1;
   const cols = Math.max(...gridded.map((p) => p.col!)) + 1;
   return (
-    <div style={{ overflow: "auto", border: "1.5px solid var(--ink)", padding: 8 }} className="noscroll">
+    <div style={{ overflow: "auto", border: "1.5px solid var(--ink)", padding: 8 }} className="thin-scroll">
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(44px, 1fr))`, gridTemplateRows: `repeat(${rows}, 34px)`, gap: 3 }}>
         {gridded.map((p, i) => (
           <div key={p.id} style={{ gridRow: p.row! + 1, gridColumn: p.col! + 1, display: "flex" }}>
-            <Cell status={p.status} label={p.name} onEnter={() => onHover(p)} i={i} />
+            <Cell status={p.status} label={p.name} onEnter={() => onHover(p)} i={i} fill />
           </div>
         ))}
       </div>
