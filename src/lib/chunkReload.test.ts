@@ -55,4 +55,24 @@ describe("reloadForNewVersion", () => {
     vi.advanceTimersByTime(31_000);
     expect(reloadForNewVersion()).toBe(true);
   });
+
+  it("waits while a pop-up is open (Reporting's activity), then reloads once it's closed", () => {
+    window.history.replaceState({ __overlay: 1 }, "");
+    expect(reloadForNewVersion()).toBe(false);
+    expect(toastMock.info).toHaveBeenCalledWith(expect.stringContaining("once you've finished"), expect.anything());
+    vi.advanceTimersByTime(20_000);
+    expect(reload).not.toHaveBeenCalled();
+
+    window.history.replaceState(null, "");
+    vi.advanceTimersByTime(5_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads at once when forced (the page already failed to draw), pop-up or not", () => {
+    window.history.replaceState({ __overlay: 1 }, "");
+    expect(reloadForNewVersion({ force: true })).toBe(true);
+    vi.advanceTimersByTime(1000);
+    expect(reload).toHaveBeenCalledTimes(1);
+    window.history.replaceState(null, "");
+  });
 });
