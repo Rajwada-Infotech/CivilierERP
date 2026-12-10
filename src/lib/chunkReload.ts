@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import { isUserBusy, trackUserActivity } from "@/lib/userBusy";
+import { autoReload } from "@/lib/autoReload";
 
 // After a new build is deployed, the hashed files of the previous build are gone. A tab that was opened
 // before the deploy still points at them, so opening a page that hasn't been loaded yet fails with a
@@ -39,7 +40,7 @@ export function reloadForNewVersion({ force = false }: { force?: boolean } = {})
       toast.info("A new version of CivilierERP is available. It will load once you've finished here.", {
         id: WAITING_TOAST_ID,
         duration: Infinity,
-        action: { label: "Refresh now", onClick: () => window.location.reload() },
+        action: { label: "Refresh now", onClick: autoReload },
       });
       waiting = window.setInterval(() => {
         if (isUserBusy()) return;
@@ -59,6 +60,6 @@ export function reloadForNewVersion({ force = false }: { force?: boolean } = {})
     return false;
   }
   toast.info("A new version of CivilierERP is available. Refreshing the page…", { duration: 3000 });
-  window.setTimeout(() => window.location.reload(), 800);
+  window.setTimeout(autoReload, 800);
   return true;
 }
