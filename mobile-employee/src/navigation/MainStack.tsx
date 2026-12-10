@@ -87,7 +87,6 @@ function NoticeBell() {
 
 function Tabs() {
   return (
-    <FloatingBellSpace.Provider value={true}>
     <View style={{ flex: 1 }}>
     <Tab.Navigator
       tabBar={(p) => <PillTabBar {...p} />}
@@ -99,9 +98,7 @@ function Tabs() {
       <Tab.Screen name="Pay" component={PayScreen} options={{ title: "Salary", tabBarIcon: ({ color, size }) => <Wallet color={color} size={size - 2} /> }} />
       <Tab.Screen name="Profile" component={ProfileScreen} options={{ tabBarIcon: ({ color, size }) => <User color={color} size={size - 2} /> }} />
     </Tab.Navigator>
-    <NoticeBell />
     </View>
-    </FloatingBellSpace.Provider>
   );
 }
 

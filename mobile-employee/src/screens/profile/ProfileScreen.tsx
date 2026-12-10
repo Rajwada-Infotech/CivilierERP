@@ -55,6 +55,7 @@ export default function ProfileScreen() {
 
       <Panel title="More">
         <Link icon={<ScanFace size={16} color={S.ink} />} label="Face registration" onPress={() => nav.navigate("FaceRegistration")} />
+        <Link icon={<Megaphone size={16} color={S.ink} />} label="Notices" onPress={() => nav.navigate("Notices")} />
         <Link icon={<CalendarDays size={16} color={S.ink} />} label="Holiday calendar" onPress={() => nav.navigate("Holidays")} />
         <Link icon={<History size={16} color={S.ink} />} label="My login history" onPress={() => nav.navigate("LoginHistory")} />
       </Panel>
