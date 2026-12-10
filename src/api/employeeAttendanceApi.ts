@@ -7,6 +7,8 @@ export type AttendanceFlag = "MISSING_OUT" | "OPEN_BREAK";
 
 export interface AttendanceBreak {
   breakId: number;
+  /** Added from movement (outside office / location off), not a break the employee took; breakId is negative. */
+  fromMovement?: boolean;
   no: number;
   start: string;
   end: string | null;

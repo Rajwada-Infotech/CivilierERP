@@ -69,6 +69,7 @@ function compute(rec, breaks, now = new Date()) {
       type: b.BreakType ?? "Break",
       note: b.BreakNote ?? null,
       deduct: b.DeductFromWork == null ? true : !!b.DeductFromWork,
+      fromMovement: !!b.IsMovement,
       allowedSeconds,
       overSeconds: allowedSeconds != null ? Math.max(0, (seconds ?? running) - allowedSeconds) : 0,
     };
@@ -171,7 +172,47 @@ async function loadBreaks(pool, attendanceIds) {
     if (!map.has(b.AttendanceId)) map.set(b.AttendanceId, []);
     map.get(b.AttendanceId).push(b);
   }
+  // Time away from the office counts as break: a trip outside (not to one of the employee's tagged visit offices, not
+  // ignored as GPS drift) and location switched off / tracking lost. Only the part not already inside a break is added.
+  for (const m of await loadAwayTime(pool, attendanceIds)) {
+    if (!map.has(m.AttendanceId)) map.set(m.AttendanceId, []);
+    const real = map.get(m.AttendanceId).filter((b) => !b.IsMovement && b.BreakEnd);
+    let piece = 0;
+    for (const [s0, e0] of subtract([+new Date(m.StartAt), +new Date(m.EndAt)], real.map((b) => [+new Date(b.BreakStart), +new Date(b.BreakEnd)]))) {
+      if (e0 - s0 < 1000) continue;
+      map.get(m.AttendanceId).push({
+        BreakId: -(m.MovementId * 10 + piece++), AttendanceId: m.AttendanceId, BreakStart: new Date(s0), BreakEnd: new Date(e0), IsHrEdited: 0,
+        BreakType: m.Kind === "Outside" ? "Outside office" : m.Kind === "LocationOff" ? "Location off" : "Tracking stopped",
+        BreakNote: m.Reason || null, AllowedMinutes: null, DeductFromWork: 1, IsMovement: 1, MovementId: m.MovementId,
+      });
+    }
+  }
   return map;
+}
+
+/** [s, e] minus the given intervals → the pieces left. */
+function subtract([s, e], cuts) {
+  let parts = [[s, e]];
+  for (const [cs, ce] of cuts) {
+    parts = parts.flatMap(([a, b]) => (ce <= a || cs >= b ? [[a, b]] : [[a, Math.min(b, cs)], [Math.max(a, ce), b]].filter(([x, y]) => y > x)));
+  }
+  return parts;
+}
+
+let movementCols = null;
+async function loadAwayTime(pool, attendanceIds) {
+  if (!attendanceIds.length) return [];
+  if (movementCols == null) {
+    const t = (await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeAttendanceMovement', 'U') AS t, COL_LENGTH('dbo.EmployeeAttendanceMovement', 'AutoDismissed') AS d")).recordset[0];
+    movementCols = !t.t ? "none" : t.d ? "audit" : "basic";
+  }
+  if (movementCols === "none") return [];
+  const r = await pool.request().query(`
+    SELECT MovementId, AttendanceId, Kind, StartAt, EndAt, Reason FROM dbo.EmployeeAttendanceMovement
+    WHERE AttendanceId IN (${attendanceIds.map((i) => Number(i)).join(",")}) AND EndAt IS NOT NULL
+      AND (Kind IN (N'LocationOff', N'TrackingLost') OR (Kind = N'Outside' AND HasVisit = 0))
+      ${movementCols === "audit" ? "AND ISNULL(AutoDismissed, 0) = 0" : ""}`);
+  return r.recordset;
 }
 
 /** Computed records for the filters (newest first). `status` filters on the derived status / "flagged". */

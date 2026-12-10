@@ -215,7 +215,7 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
     setOutV(toIstInput(rec.outTime));
     setInLoc(rec.inWorkLocation ? String(rec.inWorkLocation.id) : "");
     setOutLoc(rec.outWorkLocation ? String(rec.outWorkLocation.id) : "");
-    setEdits(Object.fromEntries(rec.breaks.map((b) => [b.breakId, { start: toIstInput(b.start), end: toIstInput(b.end) }])));
+    setEdits(Object.fromEntries(rec.breaks.filter((b) => !b.fromMovement).map((b) => [b.breakId, { start: toIstInput(b.start), end: toIstInput(b.end) }])));
   }, [rec]);
 
   const refresh = (res: { record: AttendanceRecord }) => {
@@ -339,7 +339,7 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
                     ) : (
                       <div className="flex flex-wrap gap-x-6 gap-y-1">
                         <span className={`font-medium ${NUM}`}>#{b.no}</span>
-                        <span>{b.type ?? "Break"}{b.note ? <span className="text-muted-foreground"> — {b.note}</span> : null}</span>
+                        <span>{b.type ?? "Break"}{b.fromMovement && <span className="ml-1.5 text-[0.625rem] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">from movement</span>}{b.note ? <span className="text-muted-foreground"> — {b.note}</span> : null}</span>
                         <span className={NUM}>{fmtTimeIst(b.start)} → {b.end ? fmtTimeIst(b.end) : <b className="text-destructive">not stopped</b>}</span>
                         <span className={`text-muted-foreground ${NUM}`}>{b.end ? fmtDuration(b.seconds) : "—"}{b.deduct === false ? " (work)" : ""}</span>
                         {(b.overSeconds ?? 0) > 0 && <span className={`text-destructive font-semibold ${NUM}`}>{fmtDuration(b.overSeconds)} extra</span>}
@@ -446,8 +446,8 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   }, [statusRows, from, to]);
   const q = search.trim().toLowerCase();
   const matches = (name?: string | null, code?: string | null) => !q || `${name ?? ""} ${code ?? ""}`.toLowerCase().includes(q);
-  const employees = (summary?.employees ?? []).filter((e) => matches(e.employeeName, e.employeeCode));
-  const days = records.filter((r) => matches(r.employeeName, r.employeeCode));
+  const employees = useMemo(() => (summary?.employees ?? []).filter((e) => matches(e.employeeName, e.employeeCode)), [summary, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  const days = useMemo(() => records.filter((r) => matches(r.employeeName, r.employeeCode)), [records, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const absentTotal = [...statusByEmp.values()].reduce((a, e) => a + e.absent, 0);
   const leaveTotal = [...statusByEmp.values()].reduce((a, e) => a + e.leave, 0);
   const flagged = days.filter((r) => r.flags.length > 0).length;
@@ -693,7 +693,11 @@ export function DayMovement({ employeeId, date }: { employeeId: number; date: st
   const id = idQ.data?.id ?? null;
   const recQ = useQuery({ queryKey: ["hr-attendance-record", id], queryFn: () => getHrRecord(id!), enabled: id != null });
   if (idQ.isLoading || recQ.isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (idQ.isError || recQ.isError) return <p className="text-sm text-destructive">{((idQ.error ?? recQ.error) as Error).message}</p>;
+  if (idQ.isError || recQ.isError) {
+    const msg = ((idQ.error ?? recQ.error) as Error).message;
+    // Without the Punch details right the movement simply isn't shown (no red error in the dialog).
+    return /permission|forbidden|access|403/i.test(msg) ? <p className="text-sm text-muted-foreground">Movement is visible to users with the Punch details right.</p> : <p className="text-sm text-destructive">{msg}</p>;
+  }
   if (id == null) return <p className="text-sm text-muted-foreground">No punch on this day, so no movement.</p>;
   return <MovementLog items={recQ.data?.movements ?? []} />;
 }

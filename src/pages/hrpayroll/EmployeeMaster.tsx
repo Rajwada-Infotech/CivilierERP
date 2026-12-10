@@ -360,8 +360,8 @@ export default function EmployeeMaster() {
     staleTime: 30 * 1000,
   });
 
-  const rows: EmployeeRow[] = Array.isArray(data) ? data : [];
-  const allMapped: RecordWithId[] = React.useMemo(() => rows.map(mapRow), [rows]);
+  // Mapped once per fetch (a fresh [] each render made the whole list re-map and re-render every time).
+  const allMapped: RecordWithId[] = React.useMemo(() => (Array.isArray(data) ? (data as EmployeeRow[]) : []).map(mapRow), [data]);
   const [company, setCompany] = useState("");
   const mappedData = useCompanyRows(allMapped, (r) => r.companyName, company);
   const unlinkedCandidates: UnlinkedEmployeeCandidate[] = Array.isArray(unlinkedData) ? unlinkedData : [];

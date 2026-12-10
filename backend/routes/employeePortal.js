@@ -260,6 +260,10 @@ router.get("/attendance", async (req, res) => {
     for (const b of brk.recordset) {
       put(ymd(b.AttendanceDate), { BreakMinutes: Math.round(b.BreakSec / 60), OfficialMinutes: Math.round(b.OfficialSec / 60), ExtraMinutes: Math.round(b.ExtraSec / 60) });
     }
+    // Break time as HR sees it: breaks plus time away from the office (outside, location off) — see employeeAttendance.
+    for (const r of await attendanceSvc.listRecords(pool, { employeeId: req.employee.EmployeeId, from, to }).catch(() => [])) {
+      if (r.breakSeconds) put(r.attendanceDate, { BreakMinutes: Math.round(r.breakSeconds / 60) });
+    }
     for (const a of hr.recordset) {
       const cur = days.get(ymd(a.AttendanceDate));
       if (cur?.Status === "Incomplete" && (a.Status === "Present" || a.Status === "Incomplete") && a.Source !== "Manual") continue;
