@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { isUserBusy, trackUserActivity } from "@/lib/userBusy";
+import { autoReload } from "@/lib/autoReload";
 
 const CHECK_MS = 60_000;
 const SETTLE_MS = 4_000;
@@ -35,7 +36,7 @@ export function NewBuildWatcher() {
     const first = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute("src");
     current = first ?? null;
     const poll = window.setInterval(() => { if (!stale && !document.hidden) void check(); }, CHECK_MS);
-    const settle = window.setInterval(() => { if (stale && !isUserBusy()) window.location.reload(); }, SETTLE_MS);
+    const settle = window.setInterval(() => { if (stale && !isUserBusy()) autoReload(); }, SETTLE_MS);
     return () => {
       window.clearInterval(poll);
       window.clearInterval(settle);
