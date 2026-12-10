@@ -6,6 +6,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { queryClient } from "@/services/queryClient";
 import { AuthProvider } from "@/auth/AuthContext";
 import RootNavigator from "@/navigation/RootNavigator";
+import { UpdatePrompt } from "@/components/UpdatePrompt";
 import { useAppFonts } from "@/theme/fonts";
 import { ThemeProvider, ThemedTree, useTheme } from "@/theme/ThemeContext";
 
@@ -30,6 +31,7 @@ export default function App() {
           <AuthProvider>
             <ThemedTree>
               <RootNavigator />
+              <UpdatePrompt />
             </ThemedTree>
           </AuthProvider>
         </QueryClientProvider>
