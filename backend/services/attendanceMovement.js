@@ -24,6 +24,8 @@ const { haversine } = require("./face/geofence");
 
 const num = (k, d) => { const v = Number(process.env[k]); return Number.isFinite(v) && v >= 0 ? v : d; };
 const maxAccuracy = () => num("ATTENDANCE_GPS_MAX_ACCURACY_M", 100) || 100;
+// The app sends a reading only after the employee moves this far from the last one it sent (50–500 m, default 100).
+const moveMetres = () => Math.min(500, Math.max(50, num("ATTENDANCE_GPS_MOVE_M", 100) || 100));
 const cfg = () => ({
   inBuf: num("ATTENDANCE_GEOFENCE_INSIDE_BUFFER_M", 5), outBuf: num("ATTENDANCE_GEOFENCE_OUTSIDE_BUFFER_M", 10),
   confirm: Math.max(1, Math.round(num("ATTENDANCE_OUTSIDE_CONFIRM_POINTS", 3))), visitConfirm: Math.max(1, Math.round(num("ATTENDANCE_VISIT_CONFIRM_POINTS", 2))),
@@ -155,7 +157,8 @@ async function closeTrip(pool, trip, at, c) {
  * one reliable inside reading. The reply tells the app to take another reading when one is needed to decide.
  */
 // ── Tracking stopped (app swiped away / killed by the phone) ──
-// Android sends a reading at least every few minutes while on duty. If none arrives for TRACKING_LOST_MIN, the day gets a
+// Android sends a reading after each move of moveMetres(), and a "still here" reading every 20 min when standing still,
+// so silence means the app is not running. If none arrives for TRACKING_LOST_MIN, the day gets a
 // "TrackingLost" entry (HR sees it, the employee is asked to open the app and give a reason). The next reading closes it.
 // iPhones only report when moving, so silence there is normal and is not flagged.
 const TRACKING_LOST_MIN = 30;
@@ -236,7 +239,7 @@ async function recordPoints(pool, employeeId, points, platform) {
     } else if (visit) await close(pool, visit.MovementId, p.at);
   }
   // needFix: the app should take another reading soon (poor accuracy, a jump, an uncertain point or an unconfirmed exit).
-  return { tracking: true, needFix, pending: await pending(pool, employeeId) };
+  return { tracking: true, needFix, moveM: moveMetres(), pending: await pending(pool, employeeId) };
 }
 
 /**
@@ -267,7 +270,7 @@ async function locationStatus(pool, employeeId, { enabled, at }) {
     .query("SELECT TOP 1 MovementId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = N'LocationOff' AND EndAt IS NULL")).recordset[0];
   if (enabled) { if (open) await close(pool, open.MovementId, t); }
   else if (!open) await open_(pool, a, employeeId, "LocationOff", t, null, null);
-  return { tracking: true, pending: await pending(pool, employeeId) };
+  return { tracking: true, moveM: moveMetres(), pending: await pending(pool, employeeId) };
 }
 
 /** The employee closed the popup without a reason: not asked again, highlighted for HR. */

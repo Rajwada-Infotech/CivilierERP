@@ -1,5 +1,5 @@
-// On-duty movement tracking. While the employee is punched in, Android reports the location after every 100 m move
-// (not on a timer), also when the app is closed, through a foreground-service notification. Each point goes to the
+// On-duty movement tracking. While the employee is punched in, the app reports the location after each move
+// (not on a timer; distance set by the server, 50–500 m), also when the app is closed, through a foreground-service notification. Each point goes to the
 // server, which records trips outside the employee's own work location and visits to other Work Location Master offices.
 // Started after Punch In (and whenever the app sees the employee is on duty); stopped at Punch Out and on sign-out.
 import { Platform } from "react-native";
@@ -9,35 +9,62 @@ import { api, type LocationPoint } from "@/api/employeeApi";
 
 export const MOVEMENT_TASK = "civilier-on-duty-movement";
 
+// What gets sent (the phone's own GPS readings cost no data; only sends to the server do):
+//  • a reading once the employee has moved MOVE_M or more from the last reading sent (server setting, 50–500 m);
+//  • while standing still, one "still here" reading every HEARTBEAT_MS, so the server can tell a closed app from a
+//    quiet desk (it flags "tracking stopped" after 30 min of silence);
+//  • extra readings to settle whether the employee is inside the office, at most one burst every CONFIRM_COOLDOWN_MS.
+let MOVE_M = 100;
+const HEARTBEAT_MS = 20 * 60_000;
+const CONFIRM_COOLDOWN_MS = 10 * 60_000;
+let lastSent: { lat: number; lng: number; at: number } | null = null;
+
+const metres = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+  const R = 6371000, r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+};
+
+async function send(points: LocationPoint[]) {
+  const r = await api.sendLocation(points, Platform.OS);
+  const last = points[points.length - 1];
+  lastSent = { lat: last.lat, lng: last.lng, at: Date.now() };
+  if (r.moveM && r.moveM !== MOVE_M) MOVE_M = r.moveM;
+  if (!r.tracking) { await stopMovementTracking(); return; } // punched out elsewhere (web / HR)
+  if (r.needFix) void confirmReadings();
+}
+
 // Must be defined at module load (imported from index.ts) so Android can run it with the app closed.
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(MOVEMENT_TASK, async ({ data, error }) => {
   if (error || !data?.locations?.length) return;
   const points: LocationPoint[] = data.locations.map((l) => ({
     lat: l.coords.latitude, lng: l.coords.longitude, acc: l.coords.accuracy ?? null, at: new Date(l.timestamp).toISOString(),
   }));
-  try {
-    const r = await api.sendLocation(points, Platform.OS);
-    if (!r.tracking) { await stopMovementTracking(); return; } // punched out elsewhere (web / HR)
-    if (r.needFix) void confirmReadings();
-  } catch { /* offline or signed out — the next move sends again */ }
+  const last = points[points.length - 1];
+  const moved = !lastSent || metres(lastSent, last) >= MOVE_M;
+  const due = !lastSent || Date.now() - lastSent.at >= HEARTBEAT_MS;
+  if (!moved && !due) return; // still at the same spot: nothing to send
+  try { await send(moved ? points : [last]); } catch { /* offline or signed out — the next reading sends again */ }
 });
 
 // When the server cannot decide from a reading (poor accuracy, a GPS jump, near the office edge, or an exit not yet
-// confirmed by 3 readings) it asks for more: take up to 3 fresh high-accuracy fixes about 20 s apart. One run at a time.
-let confirming = false;
+// confirmed) it asks for more: up to 3 fresh high-accuracy fixes about 20 s apart, one burst per 10 minutes at most.
+let confirming = false, lastConfirm = 0;
 const CONFIRM_FIXES = 3, CONFIRM_GAP_MS = 20_000;
 async function confirmReadings() {
-  if (confirming) return;
-  confirming = true;
+  if (confirming || Date.now() - lastConfirm < CONFIRM_COOLDOWN_MS) return;
+  confirming = true; lastConfirm = Date.now();
   try {
     for (let i = 0; i < CONFIRM_FIXES; i++) {
       await new Promise((ok) => setTimeout(ok, CONFIRM_GAP_MS));
       const l = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Highest });
       const r = await api.sendLocation([{ lat: l.coords.latitude, lng: l.coords.longitude, acc: l.coords.accuracy ?? null, at: new Date(l.timestamp).toISOString() }], Platform.OS);
+      lastSent = { lat: l.coords.latitude, lng: l.coords.longitude, at: Date.now() };
       if (!r.tracking) { await stopMovementTracking(); return; }
       if (!r.needFix) return; // decided
     }
-  } catch { /* no fix / offline — the next 100 m move sends again */ } finally { confirming = false; }
+  } catch { /* no fix / offline — the next move sends again */ } finally { confirming = false; }
 }
 
 export async function isTracking() {
@@ -54,9 +81,9 @@ export async function startMovementTracking(): Promise<boolean> {
     if (bg.status !== "granted") return false;
     await Location.startLocationUpdatesAsync(MOVEMENT_TASK, {
       accuracy: Location.Accuracy.High,
-      // Android: a reading every 5 min even when standing still (the server flags a gap of 30 min as "tracking
-      // stopped"); iPhone: after every 100 m move (iOS does not run timers in the background).
-      ...(Platform.OS === "android" ? { timeInterval: 5 * 60_000, distanceInterval: 0 } : { distanceInterval: 100, deferredUpdatesDistance: 100 }),
+      // Android: the phone checks its GPS every 2 min (on the phone only — no data used); the task above sends only
+      // after a move of MOVE_M, or the 20-min "still here". iPhone: iOS itself wakes the app only after a move.
+      ...(Platform.OS === "android" ? { timeInterval: 2 * 60_000, distanceInterval: 0 } : { distanceInterval: MOVE_M, deferredUpdatesDistance: MOVE_M }),
       pausesUpdatesAutomatically: false,
       showsBackgroundLocationIndicator: true,
       foregroundService: {
@@ -72,5 +99,6 @@ export async function startMovementTracking(): Promise<boolean> {
 }
 
 export async function stopMovementTracking() {
+  lastSent = null;
   try { if (await isTracking()) await Location.stopLocationUpdatesAsync(MOVEMENT_TASK); } catch { /* not running */ }
 }
