@@ -87,9 +87,10 @@ router.get("/hr/not-marked", requirePageRight(HR, "view"), async (req, res) => {
 });
 
 // The punch record (if any) of one employee on one date → { id } — for opening the day's details from other screens.
-router.get("/hr/day-record", requirePageRight(HR, "view"), async (req, res) => {
-  const employeeId = toInt(req.query.employeeId);
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || "")) ? String(req.query.date) : null;
+// The employee and date are in the path, not the query string, so an employee id isn't read from a GET query.
+router.get("/hr/day-record/:employeeId/:date", requirePageRight(HR, "view"), async (req, res) => {
+  const employeeId = toInt(req.params.employeeId);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.params.date || "")) ? String(req.params.date) : null;
   if (!employeeId || !date) return res.status(400).json({ error: "Invalid employee or date" });
   try {
     const r = await getPool().request().input("E", sql.Int, employeeId).input("D", sql.Date, date)

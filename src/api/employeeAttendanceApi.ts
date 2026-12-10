@@ -190,7 +190,7 @@ export const getHrRecord = async (id: number) =>
   parse<{ record: AttendanceRecord; audit: AuditEntry[]; movements?: AttendanceMovement[]; points?: LocationPointAudit[] }>(await fetchWithAuth(`${BASE}/hr/records/${id}`), "Couldn't load the record.");
 
 export const getHrDayRecordId = async (employeeId: number, date: string) =>
-  parse<{ id: number | null }>(await fetchWithAuth(`${BASE}/hr/day-record?employeeId=${employeeId}&date=${date}`), "Couldn't find the punch record.");
+  parse<{ id: number | null }>(await fetchWithAuth(`${BASE}/hr/day-record/${encodeURIComponent(employeeId)}/${encodeURIComponent(date)}`), "Couldn't find the punch record.");
 
 export const getHrPunchPhoto = async (id: number, which: "in" | "out") =>
   parse<{ photo: string | null }>(await fetchWithAuth(`${BASE}/hr/records/${id}/photo/${which}`), "Couldn't load the photo.");
