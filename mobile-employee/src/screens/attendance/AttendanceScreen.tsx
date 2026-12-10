@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import { api, type MonthDay } from "@/api/employeeApi";
 import { Screen } from "@/components/Screen";
 import { MissedPunchOuts } from "./MissedPunchOuts";
+import { WeekOffPanel } from "./WeekOffPanel";
 import { Chip } from "@/components/Chip";
 import { Body, IconKey, Label, Notice, Panel, Skel, StatGrid, SheetFrame, TitleText } from "@/components/sheet/Sheet";
 import { sheet as S } from "@/theme/colors";
@@ -97,6 +98,7 @@ export default function AttendanceScreen() {
       ]} />
 
       <MissedPunchOuts />
+      <WeekOffPanel />
 
       <Panel title="Calendar">{q.isLoading ? <Skel h={220} /> : <Calendar month={month} days={q.data?.Days ?? []} />}</Panel>
 
