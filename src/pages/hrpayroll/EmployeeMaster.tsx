@@ -2,7 +2,10 @@ import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Profile2User, Camera } from "iconsax-react";
-import { Eye, FileText, X } from "lucide-react";
+import { Eye, FileText, MapPin, X } from "lucide-react";
+import { EmployeeLiveLocationDialog } from "./EmployeeLiveLocation";
+import { useAuth } from "@/contexts/AuthContext";
+import { isSuperAdminRole } from "@/contexts/auth.utils";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { HrPayrollShell } from "@/components/hrpayroll/HrPayrollShell";
@@ -338,6 +341,9 @@ const EmployeeCodeField: React.FC<{ existing: string | null; companyId: string }
 export default function EmployeeMaster() {
   const rights = usePageRights("employee-master");
   const portalRights = usePageRights("employee-portal-access");
+  const { currentUser } = useAuth();
+  const isSuperAdmin = isSuperAdminRole(currentUser?.role);
+  const [liveLoc, setLiveLoc] = useState<{ id: number; name: string } | null>(null);
   const queryClient = useQueryClient();
   const [docsFor, setDocsFor] = useState<{ id: number; name: string } | null>(null);
   const [breakupFor, setBreakupFor] = useState<{ id: number; name: string } | null>(null);
@@ -726,7 +732,15 @@ export default function EmployeeMaster() {
           canCreate={rights.canCreate}
           canEdit={rights.canEdit}
           canDelete={rights.canDelete}
-          rowActions={(row) => portalRights.canView ? (
+          rowActions={(row) => (<>
+            {isSuperAdmin && row.isActive !== false && (
+              <button type="button" onClick={() => setLiveLoc({ id: Number(row._id), name: String(row.employeeName ?? "") })}
+                className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-500/10 transition-colors"
+                title="Where is this employee now? (only while punched in)" aria-label="Current location">
+                <MapPin size={13} />
+              </button>
+            )}
+            {portalRights.canView ? (
             <button
               type="button"
               onClick={() => openEmployeePortalView(Number(row._id)).catch((e: Error) => toast.error(e.message))}
@@ -736,7 +750,7 @@ export default function EmployeeMaster() {
             >
               <Eye size={13} />
             </button>
-          ) : null}
+          ) : null}</>)}
           title="Employee"
           gridCols={3}
           collapsibleAddForm
@@ -800,6 +814,7 @@ export default function EmployeeMaster() {
           onClose={() => setBreakupFor(null)}
         />
       )}
+      {liveLoc && isSuperAdmin && <EmployeeLiveLocationDialog id={liveLoc.id} name={liveLoc.name} onClose={() => setLiveLoc(null)} />}
     </>
   );
 }

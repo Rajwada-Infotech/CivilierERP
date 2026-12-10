@@ -319,6 +319,50 @@ async function deleteEmployeeOnce(pool, id, res) {
   }
 }
 
+// ── Where the employee is now (Super Admin only) ──
+// Only while the employee is on duty: between today's Punch In and Punch Out. Before Punch In, after Punch Out, or a
+// session left open past STALE_HOURS, nothing is shown. The location is the latest reliable point the Employee Portal
+// app sent after Punch In (EmployeeLocationPoint), else the Punch In location. Never guessed.
+const { superAdminOnly } = require("../middleware/role");
+const LIVE_STALE_HOURS = 18;
+router.get("/:id/live-location", superAdminOnly, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid employee" });
+  try {
+    const pool = getPool();
+    const att = (await pool.request().input("E", sql.Int, id).query(`
+      SELECT TOP 1 a.AttendanceId, a.AttendanceDate, a.InTime, a.OutTime,
+             CAST(a.InLatitude AS FLOAT) AS InLat, CAST(a.InLongitude AS FLOAT) AS InLng, a.InAccuracyM
+      FROM dbo.EmployeeAttendance a
+      WHERE a.EmployeeId = @E AND a.AttendanceDate = CAST(DATEADD(MINUTE, 330, SYSUTCDATETIME()) AS DATE)
+      ORDER BY a.AttendanceId DESC`)).recordset[0];
+    const iso = (d) => (d ? new Date(d).toISOString() : null);
+    if (!att) return res.json({ status: "Not on duty", message: "Not punched in today. The location is shown only between Punch In and Punch Out." });
+    if (att.OutTime) return res.json({ status: "Punched out", punchIn: iso(att.InTime), punchOut: iso(att.OutTime), message: "Punched out — the location is no longer shown after Punch Out." });
+    if (Date.now() - new Date(att.InTime).getTime() > LIVE_STALE_HOURS * 3_600_000)
+      return res.json({ status: "Not on duty", punchIn: iso(att.InTime), message: "Punch out missing from a long session — not treated as on duty." });
+
+    let point = null;
+    const hasPoints = (await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeLocationPoint', 'U') AS t")).recordset[0].t;
+    if (hasPoints) {
+      point = (await pool.request().input("A", sql.Int, att.AttendanceId).input("In", sql.DateTime2, att.InTime).query(`
+        SELECT TOP 1 CAST(p.Lat AS FLOAT) AS Lat, CAST(p.Lng AS FLOAT) AS Lng, p.AccuracyM, p.PointAt, p.Result, p.DistanceM, w.LocationName
+        FROM dbo.EmployeeLocationPoint p LEFT JOIN dbo.WorkLocationMaster w ON w.LocationId = p.LocationId
+        WHERE p.AttendanceId = @A AND p.PointAt >= @In AND p.Result NOT IN (N'LowAccuracy', N'Jump', N'Ignored')
+        ORDER BY p.PointAt DESC, p.PointId DESC`)).recordset[0] || null;
+    }
+    const live = point ? { lat: point.Lat, lng: point.Lng, accuracyM: point.AccuracyM == null ? null : Number(point.AccuracyM), at: iso(point.PointAt), source: "App location",
+      result: point.Result, nearest: point.LocationName || null, distanceM: point.DistanceM == null ? null : Number(point.DistanceM) } : null;
+    const inn = att.InLat != null ? { lat: att.InLat, lng: att.InLng, accuracyM: att.InAccuracyM, at: iso(att.InTime), source: "Punch in" } : null;
+    const best = live ?? inn;
+    if (!best) return res.json({ status: "On duty", punchIn: iso(att.InTime), message: "On duty, but no location has been recorded yet." });
+    res.json({ status: "On duty", location: best, punchIn: iso(att.InTime), punchOut: null });
+  } catch (err) {
+    console.error("[employee-master] GET /:id/live-location:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.get("/:id/documents", requirePageRight("employee-master", "view"), async (req, res) => {
   const employeeId = parseInt(req.params.id, 10);
   if (!Number.isFinite(employeeId)) return res.status(400).json({ error: "Invalid id" });

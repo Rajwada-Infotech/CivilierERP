@@ -259,3 +259,17 @@ export const setFaceExempt = (id: number, exempt: boolean, reason: string) => fa
 export const getFaceReviewPhoto = (id: number, tid: number) => faceCall<{ photo: string }>(`/${id}/face/review-photo/${tid}`);
 export const approveFace = (id: number, templateId: number) => faceCall<{ message: string }>(`/${id}/face/approve`, { method: "POST", body: JSON.stringify({ templateId }) });
 export const rejectFace = (id: number, templateId: number, reason: string) => faceCall<{ message: string }>(`/${id}/face/reject`, { method: "POST", body: JSON.stringify({ templateId, reason }) });
+
+// ── Where the employee is now (Super Admin only) ──
+export interface EmployeeLiveLocation {
+  status: "Not on duty" | "On duty" | "Punched out";
+  message?: string;
+  punchIn?: string | null; punchOut?: string | null;
+  location?: { lat: number; lng: number; accuracyM: number | null; at: string; source: string; result?: string; nearest?: string | null; distanceM?: number | null };
+}
+export async function getEmployeeLiveLocation(id: number): Promise<EmployeeLiveLocation> {
+  const res = await fetchWithAuth(`/api/employee-master/${id}/live-location`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error || "Couldn't load the location.");
+  return data as EmployeeLiveLocation;
+}

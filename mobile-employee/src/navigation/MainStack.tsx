@@ -53,7 +53,7 @@ function PillTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
                 if (!focused && !e.defaultPrevented) navigation.navigate(route.name);
               }}
               style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 46, borderRadius: 999,
-                paddingHorizontal: focused ? 10 : 0, flex: focused ? 2.2 : 1, minWidth: 0, backgroundColor: focused ? S.accent : "transparent" }}>
+                paddingHorizontal: focused ? 10 : 0, flex: focused ? 2.8 : 1, minWidth: 0, backgroundColor: focused ? S.accent : "transparent" }}>
               {options.tabBarIcon?.({ focused, color, size: 22 })}
               {focused && <Text numberOfLines={1} style={{ color, fontFamily: fonts.body.semibold, fontSize: 12.5, flexShrink: 1 }}>{label}</Text>}
             </Pressable>

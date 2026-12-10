@@ -16,7 +16,9 @@ import { fmtDate, fmtTime, MONTHS, todayIst } from "@/utils/format";
 
 const DOT: Record<string, string> = { Incomplete: "#c2410c", Present: "#1f8a4c", Absent: "#d64545", "Half Day": "#b7791f", "On Leave": "#3b6fd6", Holiday: "#8b5cf6", "Week Off": "#6b7280" };
 
-function Calendar({ month, days }: { month: string; days: MonthDay[] }) {
+const CHOSEN_OFF = "#9c7a4e"; // the week off the employee picked (sand / caramel)
+
+function Calendar({ month, days, chosenOff }: { month: string; days: MonthDay[]; chosenOff: Set<string> }) {
   const [y, m] = month.split("-").map(Number);
   const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
   const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -24,32 +26,42 @@ function Calendar({ month, days }: { month: string; days: MonthDay[] }) {
   const today = todayIst();
   const cells: (number | null)[] = [...Array(first).fill(null), ...Array.from({ length: count }, (_, i) => i + 1)];
   while (cells.length % 7) cells.push(null);
+  // Real rows of 7 (flex: 1 each): a % width wraps the 7th day onto the next line on some phones.
+  const weeks = Array.from({ length: cells.length / 7 }, (_, w) => cells.slice(w * 7, w * 7 + 7));
   return (
     <View>
       <View style={{ flexDirection: "row" }}>
         {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => <Text key={i} style={{ flex: 1, textAlign: "center", color: S.graphite, fontFamily: fonts.heading.semibold, fontSize: 10 }}>{d}</Text>)}
       </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 6 }}>
-        {cells.map((n, i) => {
-          const key = n ? `${month}-${String(n).padStart(2, "0")}` : "";
-          const st = n ? byDate.get(key)?.Status : null;
-          const c = st ? DOT[st] ?? S.graphite : null;
-          return (
-            <View key={i} style={{ width: `${100 / 7}%`, aspectRatio: 1, padding: 2 }}>
-              {n && (
-                <View style={{ flex: 1, alignItems: "center", justifyContent: "center", borderWidth: key === today ? 1.5 : 1, borderColor: key === today ? S.ink : S.ruleSoft, backgroundColor: c ? `${c}22` : "transparent" }}>
-                  <Text style={{ color: S.ink, fontFamily: fonts.body.medium, fontSize: 12 }}>{n}</Text>
-                  {c && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: c, marginTop: 2 }} />}
+      <View style={{ marginTop: 6, gap: 4 }}>
+        {weeks.map((row, w) => (
+          <View key={w} style={{ flexDirection: "row", gap: 4 }}>
+            {row.map((n, i) => {
+              const key = n ? `${month}-${String(n).padStart(2, "0")}` : "";
+              const st = n ? byDate.get(key)?.Status : null;
+              const off = !!n && chosenOff.has(key);
+              const c = off && (!st || st === "Week Off") ? CHOSEN_OFF : st ? DOT[st] ?? S.graphite : null;
+              return (
+                <View key={i} style={{ flex: 1, aspectRatio: 1 }}>
+                  {n != null && (
+                    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 10,
+                      borderWidth: key === today || off ? 1.5 : 1, borderColor: off ? CHOSEN_OFF : key === today ? S.ink : S.ruleSoft,
+                      backgroundColor: off ? `${CHOSEN_OFF}33` : c ? `${c}22` : "transparent" }}>
+                      <Text style={{ color: S.ink, fontFamily: off ? fonts.body.bold : fonts.body.medium, fontSize: 12 }}>{n}</Text>
+                      {off ? <Text style={{ color: CHOSEN_OFF, fontFamily: fonts.body.bold, fontSize: 8, marginTop: 1 }}>OFF</Text>
+                        : c && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: c, marginTop: 2 }} />}
+                    </View>
+                  )}
                 </View>
-              )}
-            </View>
-          );
-        })}
+              );
+            })}
+          </View>
+        ))}
       </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 10 }}>
-        {Object.entries(DOT).map(([k, c]) => (
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 12 }}>
+        {[...Object.entries(DOT), ...(chosenOff.size ? [["My week off", CHOSEN_OFF] as [string, string]] : [])].map(([k, c]) => (
           <View key={k} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <View style={{ width: 8, height: 8, backgroundColor: c }} /><Body size={11} color={S.graphite}>{k}</Body>
+            <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: c }} /><Body size={11} color={S.graphite}>{k}</Body>
           </View>
         ))}
       </View>
@@ -72,6 +84,9 @@ export default function AttendanceScreen() {
   const isCurrent = month >= todayIst().slice(0, 7);
   const s = q.data?.Summary;
   const [openDay, setOpenDay] = useState<string | null>(null);
+  // Week-off days the employee chose (flexible week off), highlighted on the calendar.
+  const wo = useQuery({ queryKey: ["week-off"], queryFn: api.weekOff, staleTime: 60_000, retry: false });
+  const chosenOff = new Set((wo.data?.flexible ? wo.data.weeks : []).map((w) => w.chosen).filter((d): d is string => !!d));
 
   return (
     <Screen refreshing={q.isRefetching} onRefresh={() => { q.refetch(); v.refetch(); }}>
@@ -102,7 +117,7 @@ export default function AttendanceScreen() {
       <MissedPunchOuts />
       <WeekOffPanel />
 
-      <Panel title="Calendar">{q.isLoading ? <Skel h={220} /> : <Calendar month={month} days={q.data?.Days ?? []} />}</Panel>
+      <Panel title="Calendar">{q.isLoading ? <Skel h={220} /> : <Calendar month={month} days={q.data?.Days ?? []} chosenOff={chosenOff} />}</Panel>
 
       <Panel title="Days">
         {q.isLoading ? <Skel h={60} /> : !q.data?.Days.length ? (
