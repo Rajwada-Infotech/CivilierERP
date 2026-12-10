@@ -476,6 +476,7 @@ function invokeRoute(router, method, path, { params, body, user }) {
       baseUrl: "",
       id: `amendment-${Date.now()}`,
     };
+    req[require("../middleware/auth").INTERNAL_CALL] = true; // the requester is already signed in: skip the token check
     Promise.resolve()
       .then(() => layer.route.dispatch(req, res, (err) => (done ? null : err ? ((done = true), reject(err)) : finish({ error: "The edit route did not answer." }))))
       .catch((err) => (done ? null : ((done = true), reject(err))));
