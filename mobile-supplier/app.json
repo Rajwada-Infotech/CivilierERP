@@ -13,6 +13,9 @@
       "infoPlist": {
         "NSCameraUsageDescription": "CivilierERP Supplier uses the camera to attach photos to records.",
         "NSPhotoLibraryUsageDescription": "CivilierERP Supplier needs access to your photo library to attach existing photos to records."
+      },
+      "config": {
+        "usesNonExemptEncryption": false
       }
     },
     "android": {

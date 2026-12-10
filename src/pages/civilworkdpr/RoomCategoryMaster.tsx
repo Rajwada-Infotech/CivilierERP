@@ -187,7 +187,7 @@ export default function RoomCategoryMaster() {
 
   return (
     <>
-      <Breadcrumbs items={[{ label: "Civil Work DPR", path: "/civilworkdpr" }, { label: "Room Master" }]} />
+      <Breadcrumbs items={[{ label: "Civil Work DPR", path: "/civilworkdpr" }, { label: "Room Category Master" }]} />
       <SheetShell
         eyebrow="CivilierERP · Civil Work DPR"
         title="Room types"

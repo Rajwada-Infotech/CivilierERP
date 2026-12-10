@@ -13,6 +13,9 @@
       "infoPlist": {
         "NSCameraUsageDescription": "CivilierERP Follow-Up uses the camera to attach photos to task follow-up notes.",
         "NSPhotoLibraryUsageDescription": "CivilierERP Follow-Up needs access to your photo library to attach existing photos to task follow-up notes."
+      },
+      "config": {
+        "usesNonExemptEncryption": false
       }
     },
     "android": {

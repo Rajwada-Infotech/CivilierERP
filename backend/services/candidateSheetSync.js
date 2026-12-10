@@ -29,12 +29,19 @@ const ALIASES = {
 
 class SheetError extends Error {}
 
+// The request always goes to this host: the link only supplies the sheet id (a fixed alphabet, URL-encoded on the
+// way in) and the tab number (parsed to an integer), so a pasted link can't point the server anywhere else.
+const SHEETS_ORIGIN = "https://docs.google.com";
+
 function sheetExportUrl(link) {
   const s = String(link || "").trim();
   const id = s.match(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/)?.[1];
   if (!id) throw new SheetError("Paste a Google Sheets link (https://docs.google.com/spreadsheets/d/…).");
-  const gid = s.match(/[#&?]gid=(\d+)/)?.[1];
-  return `https://docs.google.com/spreadsheets/d/${id}/export?format=csv${gid ? `&gid=${gid}` : ""}`;
+  const gid = Number.parseInt(s.match(/[#&?]gid=(\d+)/)?.[1] ?? "", 10);
+  const url = new URL(`/spreadsheets/d/${encodeURIComponent(id)}/export`, SHEETS_ORIGIN);
+  url.searchParams.set("format", "csv");
+  if (Number.isSafeInteger(gid)) url.searchParams.set("gid", String(gid));
+  return url.href;
 }
 
 async function fetchSheetCsv(link) {

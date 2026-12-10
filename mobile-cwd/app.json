@@ -21,6 +21,9 @@
       "infoPlist": {
         "NSCameraUsageDescription": "CivilierERP Work DPR uses the camera to attach site photos to activities.",
         "NSPhotoLibraryUsageDescription": "CivilierERP Work DPR needs access to your photo library to attach existing photos to activities."
+      },
+      "config": {
+        "usesNonExemptEncryption": false
       }
     },
     "android": {

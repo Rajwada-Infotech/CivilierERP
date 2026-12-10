@@ -13,6 +13,9 @@
       "infoPlist": {
         "NSCameraUsageDescription": "CivilierERP Fixed Asset uses the camera to attach photos to asset records.",
         "NSPhotoLibraryUsageDescription": "CivilierERP Fixed Asset needs access to your photo library to attach existing photos to records."
+      },
+      "config": {
+        "usesNonExemptEncryption": false
       }
     },
     "android": {
