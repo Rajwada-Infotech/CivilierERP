@@ -266,7 +266,7 @@ async function seed(pool) {
   console.log("  Gates: Main Gate (rule: don't let in without approval), Back Gate (rule: may let in after calling) — each with a zone.");
   console.log("  Guards: guard1 / guard2 on Main Gate (morning / night), guard3 on Back Gate (morning). Admin: sec.admin.");
   console.log("  Residents: A-101 Asha (primary) + Rohu (member); A-102 and B-201 Priya; B-202 Vikram + Meera (no login).");
-  console.log(`  Guest pass for A-101: code ${passCode} (Ramesh, 3 entries, until midnight).`);
+  console.log("  Guest pass for A-101: Ramesh, 3 entries, until midnight (its code shows under Guest passes in the resident app).");
   console.log("  Logins are listed at the top of backend/scripts/seed-security-test.js.");
 }
 

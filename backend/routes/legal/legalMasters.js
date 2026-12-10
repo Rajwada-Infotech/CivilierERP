@@ -562,7 +562,8 @@ router.get("/:master", withRight("view"), listCache, async (req, res) => {
     const status = String(req.query.status || "all");
     const statusSql = hasActive && status === "active" ? "b.IsActive = 1" : hasActive && status === "inactive" ? "b.IsActive = 0" : null;
     const sortable = new Set([...cfg.fields.map((f) => f.name), ...cfg.fields.filter((f) => f.type === "ref").map((f) => `${f.name}__label`), ...(cfg.extras || []).map((x) => x.name)]);
-    const sortCol = sortable.has(String(req.query.sort)) ? String(req.query.sort) : null;
+    // The column name written into the query is the allowed one itself, never the request's text.
+    const sortCol = [...sortable].find((c) => c === String(req.query.sort)) ?? null;
     const sort = sortCol ? `b.[${sortCol}] ${req.query.dir === "desc" ? "DESC" : "ASC"}${order.some((o) => o !== sortCol) ? ", " : ""}` : "";
     const w = (extra) => { const all = [...where, ...(extra ? [extra] : [])]; return all.length ? `WHERE ${all.join(" AND ")}` : ""; };
     const r = await request.query(`
