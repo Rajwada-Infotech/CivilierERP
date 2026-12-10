@@ -25,7 +25,7 @@ class ErrorBoundary extends React.Component<Props, State> {
   public componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error("[ErrorBoundary] Render error caught:", error);
     console.error("[ErrorBoundary] Component stack:", info.componentStack);
-    if (isChunkLoadError(error) && reloadForNewVersion()) this.setState({ updating: true });
+    if (isChunkLoadError(error) && reloadForNewVersion({ force: true })) this.setState({ updating: true });
   }
 
   public reset = () => this.setState({ hasError: false, error: null, updating: false });
