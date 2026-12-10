@@ -144,6 +144,8 @@ export default function HomeScreen() {
     <Screen refreshing={today.isRefetching} onRefresh={() => { qc.invalidateQueries(); }}>
       {/* Greeting: photo, name, and the notice bell. */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingTop: 4 }}>
+        <Pressable onPress={() => nav.navigate("Profile")} accessibilityRole="button" accessibilityLabel="Open profile and settings"
+          style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12, opacity: pressed ? 0.7 : 1 })}>
         {me.data?.Photo ? (
           <Image source={{ uri: me.data.Photo.startsWith("data:") ? me.data.Photo : `data:image/jpeg;base64,${me.data.Photo}` }} style={{ width: 48, height: 48, borderRadius: 24 }} />
         ) : (
@@ -155,6 +157,7 @@ export default function HomeScreen() {
           <Body size={12.5} color={S.graphite}>Welcome back,</Body>
           <Text numberOfLines={1} style={{ fontFamily: fonts.heading.semibold, fontSize: 19, color: S.ink }}>{me.data?.EmployeeName ?? d?.employee.name ?? "…"}</Text>
         </View>
+        </Pressable>
         <Pressable onPress={() => nav.navigate("Notices")} accessibilityLabel="Notice board" hitSlop={6}
           style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: S.paper, alignItems: "center", justifyContent: "center" }}>
           <Bell size={20} color={S.ink} />
