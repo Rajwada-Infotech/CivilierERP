@@ -1,4 +1,4 @@
--- Migration 752: flexible week off. EmployeeMaster.FlexibleWeekOff = 1 → the employee picks ONE week-off day per week
+-- Migration 753: flexible week off. EmployeeMaster.FlexibleWeekOff = 1 → the employee picks ONE week-off day per week
 -- (Mon–Sun) on the Employee Portal (dbo.EmployeeWeekOffChoice). A week with no choice has no week off.
 -- Any other day not worked is absent / leave as usual.
 

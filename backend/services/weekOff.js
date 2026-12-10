@@ -3,7 +3,7 @@
  * EmployeeMaster.WeekOffDays (migration 746): weekday numbers 0 = Sunday … 6 = Saturday, comma separated.
  * Not set (or column not there yet) → Sunday. '-' = deliberately no week off.
  *
- * Flexible week off (migration 752): EmployeeMaster.FlexibleWeekOff = 1 → the employee chooses ONE day per week
+ * Flexible week off (migration 753): EmployeeMaster.FlexibleWeekOff = 1 → the employee chooses ONE day per week
  * (Monday–Sunday) in dbo.EmployeeWeekOffChoice. Only the chosen date is the week off; a week without a choice has none.
  */
 const { sql } = require("../db");

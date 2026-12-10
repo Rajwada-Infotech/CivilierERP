@@ -26,29 +26,39 @@ export default function WeekOffPicker() {
   const viewOnly = isViewOnly();
 
   return (
-    <Card className="mb-6" title="My week off" right={<CalendarOff size={16} />}>
-      <p className="text-sm text-muted-foreground mb-3">
-        Choose <b>one</b> day off each week. If you don't choose, that week has no week off.
-        Any other day you don't work counts as leave or absent.
-      </p>
-      <div className="space-y-3">
+    <Card className="mb-6" title="My week off" right={<CalendarOff size={16} className="text-muted-foreground" />}>
+      <div className="px-4 py-4 space-y-5">
+        <p className="text-sm text-muted-foreground">
+          Pick <b className="text-foreground">one</b> day off each week. A week with no pick has no week off, and any other day
+          you don't work counts as leave or absent.
+        </p>
+        {viewOnly && <p className="text-xs border border-dashed border-foreground/30 px-3 py-2">Preview: only the employee can choose.</p>}
         {data.weeks.map((w, i) => {
           const locked = !!w.chosen && w.chosen < today;
           return (
             <div key={w.weekStart}>
-              <div className="text-xs font-semibold mb-1.5">
-                {i === 0 ? "This week" : "Next week"} · {fmtDate(w.weekStart)} – {fmtDate(w.weekEnd)}
-                {w.chosen ? <span className="text-muted-foreground"> · chosen {WD[dow(w.chosen)]}</span> : <span className="text-muted-foreground"> · not chosen</span>}
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-2">
+                <span className="text-sm font-semibold">{i === 0 ? "This week" : "Next week"}
+                  <span className="font-normal text-muted-foreground"> · {fmtDate(w.weekStart)} – {fmtDate(w.weekEnd)}</span></span>
+                <span className={`text-xs font-semibold ${w.chosen ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>
+                  {w.chosen ? `Week off: ${WD[dow(w.chosen)]}, ${fmtDate(w.chosen)}` : "Not chosen yet"}
+                </span>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
                 {w.days.map((d) => {
                   const active = w.chosen === d;
-                  const disabled = viewOnly || locked || d < today || save.isPending;
+                  const past = d < today;
+                  const disabled = viewOnly || locked || past || save.isPending;
                   return (
-                    <button key={d} type="button" disabled={disabled} aria-pressed={active}
-                      onClick={() => !active && save.mutate(d)}
-                      className={`px-2.5 py-1.5 text-xs font-semibold border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${active ? "bg-foreground text-background border-foreground" : "border-foreground/30 hover:bg-muted"}`}>
-                      {WD[dow(d)]} {Number(d.slice(8))}
+                    <button key={d} type="button" disabled={disabled && !active} aria-pressed={active}
+                      title={past ? "Already passed" : active ? "Your week off" : "Make this my week off"}
+                      onClick={() => !active && !disabled && save.mutate(d)}
+                      className={`flex flex-col items-center justify-center rounded-md border py-2 sm:py-2.5 min-h-[3.25rem] transition-colors
+                        ${active ? "bg-foreground text-background border-foreground" : "border-foreground/20 hover:border-foreground hover:bg-muted"}
+                        ${d === today && !active ? "ring-1 ring-foreground/50" : ""}
+                        disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:border-foreground/20`}>
+                      <span className="text-[0.625rem] sm:text-[0.6875rem] font-bold uppercase tracking-wider">{WD[dow(d)]}</span>
+                      <span className="text-base sm:text-lg font-heading font-bold leading-tight">{Number(d.slice(8))}</span>
                     </button>
                   );
                 })}

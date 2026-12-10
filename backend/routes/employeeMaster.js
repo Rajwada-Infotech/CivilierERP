@@ -31,7 +31,7 @@ const faceCols = async (pool) => {
 const weekOff = require("../services/weekOff");
 const weekOffCols = async (pool) => ((await weekOff.hasWeekOff(pool)) ? ", e.WeekOffDays" : "") + ((await weekOff.hasFlexible(pool)) ? ", e.FlexibleWeekOff" : "");
 // Week-off days are saved on their own so the form keeps working before migration 746 runs. Left alone when absent.
-// Flexible (migration 752): the employee picks the day each week on the portal; HR days are not used.
+// Flexible (migration 753): the employee picks the day each week on the portal; HR days are not used.
 async function saveWeekOff(tx, employeeId, value, flexible) {
   const flex = flexible !== undefined && (await weekOff.hasFlexible(tx));
   if (flex) await tx.request().input("Id", sql.Int, employeeId).input("F", sql.Bit, !!flexible)
