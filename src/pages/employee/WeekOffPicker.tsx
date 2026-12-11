@@ -38,7 +38,7 @@ export default function WeekOffPicker() {
         </p>
         {viewOnly && <p className="text-xs border border-dashed border-foreground/30 px-3 py-2">Preview: only the employee can choose.</p>}
         {data.weeks.map((w, i) => {
-          const locked = !!w.chosen && w.chosen < today; // one chosen for today can still move to a later day
+          const locked = w.locked ?? (!!w.chosen && w.chosen < today); // server: worked on the chosen day → not used, still movable
           const sel = pick[w.weekStart] ?? w.chosen;
           const changed = !!pick[w.weekStart] && pick[w.weekStart] !== w.chosen;
           return (
