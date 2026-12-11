@@ -92,15 +92,19 @@ async function main() {
     return;
   }
 
+  // Production's table still has the pre-June single version_name column (NOT NULL, read by nothing now); it gets
+  // the app version so the insert works on both shapes of the table.
+  const hasVersionName = (await pool.request().query("SELECT COL_LENGTH('dbo.Version', 'version_name') AS len")).recordset[0].len;
   await pool.request()
     .input("t", sql.Int, TENANT_ID)
+    .input("vname", sql.NVarChar(50), appVersion)
     .input("db", sql.NVarChar(50), dbVersion)
     .input("app", sql.NVarChar(50), appVersion)
     .input("commit", sql.NVarChar(40), commit)
     .input("run", sql.Int, runNumber)
     .input("mig", sql.NVarChar(255), lastMigration)
-    .query(`INSERT INTO dbo.Version (tenant_id, db_version, application_version, commit_sha, run_number, last_migration)
-            VALUES (@t, @db, @app, @commit, @run, @mig)`);
+    .query(`INSERT INTO dbo.Version (tenant_id, db_version, application_version, commit_sha, run_number, last_migration${hasVersionName ? ", version_name" : ""})
+            VALUES (@t, @db, @app, @commit, @run, @mig${hasVersionName ? ", @vname" : ""})`);
   console.log(`Recorded${runNumber ? ` for run ${runNumber}` : ""}${commit ? ` (${commit.slice(0, 9)})` : ""}.`);
 }
 
