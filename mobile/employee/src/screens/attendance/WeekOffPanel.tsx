@@ -36,7 +36,7 @@ export function WeekOffPanel() {
     <Panel title="My week off" icon={<CalendarOff size={14} color={S.ink} />}>
       <Body size={12.5} color={S.graphite}>Pick one day off each week and tap Submit. A week with no pick has no week off; any other day you don't work counts as leave or absent.</Body>
       {data.weeks.map((w, i) => {
-        const locked = !!w.chosen && w.chosen < today; // one chosen for today can still move to a later day
+        const locked = w.locked ?? (!!w.chosen && w.chosen < today); // server: worked on the chosen day → not used, still movable
         const sel = pick[w.weekStart] ?? w.chosen;
         const changed = !!pick[w.weekStart] && pick[w.weekStart] !== w.chosen;
         return (
