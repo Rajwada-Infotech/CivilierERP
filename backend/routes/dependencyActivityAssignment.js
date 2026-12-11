@@ -297,6 +297,9 @@ router.get(
   //   overdue / dueSoon — same definitions as the Civil Work DPR dashboard's counts
   //   rungId  — exactly one activity (its current attempt)
   const search = req.query.search ? String(req.query.search).trim().slice(0, 100) : null;
+  //   sort=project — by project name (A–Z, none last), newest first within each project (Quality Check);
+  //   otherwise newest first overall
+  const byProject = req.query.sort === "project";
   const overdueOnly = req.query.overdue === "1";
   const dueSoonOnly = req.query.dueSoon === "1";
   // Quality Check's queue: Completed work that hasn't already passed QC (a passed one is waiting on approval).
@@ -375,7 +378,7 @@ router.get(
     // ~10 million pages, on ~340,000 current activities.
     const r = await request.query(`
       WITH pageRows AS (
-        SELECT daa.Id, daa.UpdatedAt
+        SELECT daa.Id, daa.UpdatedAt, ep.name AS ProjectName
         FROM dbo.DependencyActivityAssignment daa
         JOIN dbo.DependencyMasterActivity dma ON dma.Id = daa.DependencyMasterActivityId
         JOIN dbo.DependencyMaster dm ON dm.Id = dma.DependencyMasterId
@@ -385,7 +388,7 @@ router.get(
         LEFT JOIN dbo.UnitMaster  um ON um.Id = dm.FlatId
         LEFT JOIN dbo.RoomMaster  rm ON rm.Id = dm.RoomId
         ${where}
-        ORDER BY daa.UpdatedAt DESC, daa.Id DESC
+        ORDER BY ${byProject ? "CASE WHEN ep.name IS NULL THEN 1 ELSE 0 END, ep.name, " : ""}daa.UpdatedAt DESC, daa.Id DESC
         OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
       )
       SELECT
@@ -467,7 +470,7 @@ router.get(
       LEFT JOIN dbo.BlockMaster bm ON bm.Id = dm.TowerId
       LEFT JOIN dbo.UnitMaster  um ON um.Id = dm.FlatId
       LEFT JOIN dbo.RoomMaster  rm ON rm.Id = dm.RoomId
-      ORDER BY p.UpdatedAt DESC, p.Id DESC
+      ORDER BY ${byProject ? "CASE WHEN p.ProjectName IS NULL THEN 1 ELSE 0 END, p.ProjectName, " : ""}p.UpdatedAt DESC, p.Id DESC
     `);
     const rows = r.recordset.map(({ materialsJson, ...row }) => ({
       ...row,

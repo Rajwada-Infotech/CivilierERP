@@ -705,7 +705,8 @@ export const QC_QUEUE_LIMIT = 500;
 /** Quality Check's queue: Completed work that hasn't passed QC yet, narrowed on the server by project and search
  *  (it used to fetch every Completed activity, capped at the route's default of 2000, and filter here). */
 export const getQcQueue = async (params: { projectId?: number; search?: string }): Promise<ReportedAssignment[]> => {
-  const q = new URLSearchParams({ status: "COMPLETED", qcPending: "1", limit: String(QC_QUEUE_LIMIT) });
+  // Grouped by project (A–Z), newest first within each.
+  const q = new URLSearchParams({ status: "COMPLETED", qcPending: "1", limit: String(QC_QUEUE_LIMIT), sort: "project" });
   if (params.projectId) q.set("projectId", String(params.projectId));
   if (params.search) q.set("search", params.search);
   const res = await fetchWithAuth(`${BASE}?${q}`);
