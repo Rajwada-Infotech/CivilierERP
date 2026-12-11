@@ -39,6 +39,8 @@ export interface TodayState {
   history: AttendanceRec[];
   /** An earlier day the server punched out at 11:59 PM (not punched out): its reason is required before Punch In. */
   missedPunchOut?: MissedPunchOut | null;
+  /** Today is the employee's chosen flexible week off: Punch In needs it moved to a later day or given up first. */
+  weekOffToday?: { date: string; weekStart: string } | null;
 }
 export interface MissedPunchOut { attendanceId: number; date: string; inTime: string; outTime: string | null; note: string | null }
 export interface BreakType { type: string; deduct: boolean; allowedMinutes: number | null; requiresNote: boolean }
@@ -123,6 +125,8 @@ export const api = {
   dayMovement: (date: string) => call<{ date: string; movements: DayMovement[] }>(`/attendance/day?date=${date}`),
   weekOff: () => call<WeekOffState>("/week-off"),
   setWeekOff: (date: string) => call<WeekOffState>("/week-off", post({ date })),
+  /** Give up a week's week off (this week or next) that hasn't passed. */
+  clearWeekOff: (weekStart: string) => call<WeekOffState>(`/week-off?weekStart=${weekStart}`, { method: "DELETE" }),
   loginHistory: () => call<LoginRow[]>("/login-history"),
 };
 

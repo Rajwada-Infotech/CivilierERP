@@ -59,6 +59,8 @@ export interface PunchState {
   } | null;
   /** An earlier day the server punched out at 11:59 PM (not punched out): its reason is required before Punch In. */
   missedPunchOut?: MissedPunchOut | null;
+  /** Today is the employee's chosen flexible week off: Punch In needs it moved to a later day or given up first. */
+  weekOffToday?: { date: string; weekStart: string } | null;
 }
 export interface MissedPunchOut { attendanceId: number; date: string; inTime: string; outTime: string | null; note: string | null }
 export const portalMissedOutReason = (attendanceId: number, reason: string) =>
@@ -73,6 +75,8 @@ export interface WeekOffWeek { weekStart: string; weekEnd: string; chosen: strin
 export interface WeekOffState { flexible: boolean; defaultDays: number[]; today?: string; weeks: WeekOffWeek[]; blocked?: Record<string, string> }
 export const getPortalWeekOff = () => get<WeekOffState>(`${PORTAL}/week-off`);
 export const setPortalWeekOff = (date: string) => send<WeekOffState>(`${PORTAL}/week-off`, "POST", { date });
+/** Give up a week's week off (this week or next) that hasn't passed. */
+export const clearPortalWeekOff = (weekStart: string) => send<WeekOffState>(`${PORTAL}/week-off?weekStart=${weekStart}`, "DELETE");
 export interface DayMovement {
   movementId: number; kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost"; locationName: string | null;
   start: string; end: string | null; seconds: number | null; hasVisit: boolean; reason: string | null; skipped: boolean;

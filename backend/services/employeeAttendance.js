@@ -19,6 +19,7 @@
 
 const punchPhotos = require("./punchPhotos");
 const autoOut = require("./autoPunchOut");
+const weekOff = require("./weekOff");
 const { sql } = require("../db");
 const { bumpCacheVersion } = require("../redis");
 
@@ -382,6 +383,8 @@ async function getMyState(pool, user) {
     history,
     // An earlier day the server punched out (not punched out by the employee): its reason is asked before Punch In.
     missedPunchOut: await autoOut.pendingReason(pool, employee.EmployeeId),
+    // Today is the employee's chosen (flexible) week off: Punch In needs the week off moved or given up first.
+    weekOffToday: state === "NOT_STARTED" ? await weekOff.chosenToday(pool, employee.EmployeeId).catch(() => null) : null,
   };
 }
 
@@ -438,6 +441,9 @@ async function clockIn(pool, user, { projectId, evidence, requireEvidence, verif
     throw new AttendanceError(
       state.state === "COMPLETED" ? "Today's attendance is already complete — In Time can be recorded only once." : "You are already clocked in.",
     );
+  }
+  if (state.weekOffToday) {
+    throw new AttendanceError("Today is your week off. Move your week off to another day (or give it up for this week), then punch in.", 409);
   }
   if (state.missedPunchOut) {
     const m = state.missedPunchOut;
