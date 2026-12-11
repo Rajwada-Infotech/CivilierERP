@@ -822,6 +822,7 @@ async function startServer() {
       startCrmReminderEngine();
       require("./services/punchOutRequests").startIncompleteSweep();
       require("./services/attendanceMovement").startTrackingLostSweep();
+      require("./services/autoPunchOut").startAutoPunchOutSweep();
       require("./services/candidateSheetSync").startSheetSync();
     });
 

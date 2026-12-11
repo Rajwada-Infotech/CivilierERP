@@ -5,7 +5,7 @@ import { ActivityIndicator, Alert, AppState, Image, Linking, Modal, Pressable, T
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
 import { Bell, CalendarCheck, CalendarDays, Coffee, LogIn, LogOut, MapPin, Megaphone, Plane, Play } from "lucide-react-native";
-import { api, type BreakType, type TodayState } from "@/api/employeeApi";
+import { api, type BreakType, type MissedPunchOut, type TodayState } from "@/api/employeeApi";
 import { checkPreciseLocation, currentPosition, EvidenceError, type LocationCheck } from "@/services/evidence";
 import { CameraCapture } from "@/components/CameraCapture";
 import { Screen } from "@/components/Screen";
@@ -65,6 +65,42 @@ function BreakPicker({ open, types, onClose, onPick }: { open: boolean; types: B
   );
 }
 
+/** Not punched out on an earlier day: the server set Out to the last time GPS saw them at work; ask why before Punch In. */
+function MissedOutSheet({ missed, onClose, onSaved }: { missed: MissedPunchOut | null; onClose: () => void; onSaved: (s: TodayState) => void }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { if (missed) { setReason(""); setErr(null); } }, [missed?.attendanceId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async () => {
+    if (!missed) return;
+    setBusy(true);
+    setErr(null);
+    try { onSaved(await api.missedOutReason(missed.attendanceId, reason.trim())); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Couldn't save the reason."); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Modal visible={!!missed} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "#00000088", justifyContent: "flex-end" }}>
+        <Pressable onPress={() => {}} style={{ backgroundColor: S.paper, padding: 16, gap: 14, borderTopWidth: 1, borderColor: S.ink }}>
+          <Label color={S.ink}>You didn't punch out on {missed ? fmtDate(missed.date) : ""}</Label>
+          <Body size={13}>
+            In {fmtTime(missed?.inTime)} · Out was recorded automatically as {fmtTime(missed?.outTime)}, the last time your location showed you at work. HR can see this day and correct it.
+          </Body>
+          <Field label="Why didn't you punch out?" required>
+            <Input value={reason} onChangeText={setReason} placeholder="e.g. Forgot to punch out, left at 7 pm" maxLength={500} multiline />
+          </Field>
+          {err && <Notice>{err}</Notice>}
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <Key label="Cancel" onPress={onClose} style={{ flex: 1 }} />
+            <Key tone="ink" label={busy ? "Saving…" : "Save & punch in"} disabled={busy || reason.trim().length < 5} onPress={save} style={{ flex: 1 }} />
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
 export default function HomeScreen() {
   const qc = useQueryClient();
   const me = useQuery({ queryKey: ["me"], queryFn: api.me, staleTime: 10 * 60_000 });
@@ -77,6 +113,7 @@ export default function HomeScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picker, setPicker] = useState(false);
+  const [askMissed, setAskMissed] = useState(false);
 
   const done = (s: TodayState) => { qc.setQueryData(["today"], s); qc.invalidateQueries({ queryKey: ["month"] }); setError(null); };
   const fail = (e: unknown) => {
@@ -123,6 +160,14 @@ export default function HomeScreen() {
     } finally {
       setBusy(null);
     }
+  };
+  // Punch In first asks why an earlier day wasn't punched out (the server refuses the punch until it is answered).
+  const startIn = () => (today.data?.missedPunchOut ? setAskMissed(true) : punch("in"));
+  const missedSaved = (s: TodayState) => {
+    done(s);
+    setAskMissed(false);
+    if (s.missedPunchOut) setTimeout(() => setAskMissed(true), 300); // another day to explain
+    else punch("in");
   };
   const breakStart = useMutation({ mutationFn: (v: { t: string; n: string }) => api.breakStart(v.t, v.n), onSuccess: done, onError: fail });
   const breakStop = useMutation({ mutationFn: api.breakStop, onSuccess: done, onError: fail });
@@ -227,6 +272,11 @@ export default function HomeScreen() {
                 In location recorded ({cur.inLocation.lat.toFixed(5)}, {cur.inLocation.lng.toFixed(5)}{cur.inLocation.accuracyM != null ? ` · ±${cur.inLocation.accuracyM} m` : ""})
               </Body>
             )}
+            {d.missedPunchOut && (
+              <Notice tone="red">
+                You didn't punch out on {fmtDate(d.missedPunchOut.date)} — Out was recorded as {fmtTime(d.missedPunchOut.outTime)}. You'll be asked why when you punch in.
+              </Notice>
+            )}
             {!loc.ok && (d.allowed.in || d.allowed.out) && (
               <View style={{ borderWidth: 1, borderColor: "#c2410c", backgroundColor: "#fff1e6", padding: 12, gap: 8 }}>
                 <Body size={12.5} weight="semibold" color="#9a3412">Precise location is off — Punch In / Out is blocked</Body>
@@ -241,7 +291,7 @@ export default function HomeScreen() {
               </View>
             ) : (
               <View style={{ gap: 10 }}>
-                {d.allowed.in && <Key tone="ink" label="Punch In" icon={<LogIn size={16} color={S.paper} />} onPress={() => punch("in")} disabled={!loc.ok} />}
+                {d.allowed.in && <Key tone="ink" label="Punch In" icon={<LogIn size={16} color={S.paper} />} onPress={startIn} disabled={!loc.ok} />}
                 {d.allowed.breakStart && <Key label="Start break" icon={<Coffee size={16} color={S.ink} />} onPress={() => setPicker(true)} disabled={breakStart.isPending} />}
                 {d.allowed.breakStop && <Key tone="ink" label="End break" icon={<Play size={16} color={S.paper} />} onPress={() => breakStop.mutate()} disabled={breakStop.isPending} />}
                 {d.allowed.out && <Key tone="red" label="Punch Out" icon={<LogOut size={16} color="#ffffff" />} onPress={confirmOut} disabled={!loc.ok} />}
@@ -277,6 +327,8 @@ export default function HomeScreen() {
 
       <CameraCapture open={!!camFor} title={camFor === "in" ? "Punch In" : "Punch Out"} hint="Look straight at the camera — your face is checked against your registered face."
         onClose={() => setCamFor(null)} onPhoto={sendPunch} />
+
+      <MissedOutSheet missed={askMissed ? d?.missedPunchOut ?? null : null} onClose={() => setAskMissed(false)} onSaved={missedSaved} />
 
       <BreakPicker open={picker} types={types.data ?? []} onClose={() => setPicker(false)}
         onPick={(t, n) => { setPicker(false); breakStart.mutate({ t, n }); }} />

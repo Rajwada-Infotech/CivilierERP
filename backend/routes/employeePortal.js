@@ -38,6 +38,7 @@ const LIMITED_TYPES = ["Casual", "Sick", "Earned"];
 const toDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null);
 const ymd = (d) => new Date(d).toISOString().slice(0, 10);
 const punchOut = require("../services/punchOutRequests");
+const autoOut = require("../services/autoPunchOut");
 const bad = (res, msg, status = 400) => res.status(status).json({ error: msg });
 
 // ── The caller's own Employee Master record ──────────────────────────────────
@@ -405,6 +406,16 @@ router.post("/face/enroll", async (req, res) => {
 const verifier = (req, kind) => (employee, ev) => faceSvc.verifyPunch(getPool(), employee, kind, req.body?.nonce, ev, req.ip);
 router.post("/attendance/in", async (req, res) => {
   try { res.json(await attendanceSvc.clockIn(getPool(), req.user, { evidence: req.body, requireEvidence: true, verify: verifier(req, "in") })); } catch (e) { punchFail(res, e, "POST /attendance/in"); }
+});
+// Not punched out on an earlier day: the server punched it out at 11:59 PM; the employee says why before the next Punch In.
+router.post("/attendance/missed-out-reason", async (req, res) => {
+  try {
+    await autoOut.giveReason(getPool(), req.employee.EmployeeId, req.body?.attendanceId, req.body?.reason, req.user?.email);
+    res.json(await attendanceSvc.getMyState(getPool(), req.user));
+  } catch (e) {
+    if (e instanceof autoOut.AutoOutError) return res.status(e.status).json({ error: e.message });
+    punchFail(res, e, "POST /attendance/missed-out-reason");
+  }
 });
 router.get("/attendance/break-types", async (req, res) => {
   try { res.json(await attendanceSvc.getBreakTypes(getPool())); } catch (e) { punchFail(res, e, "GET /attendance/break-types"); }

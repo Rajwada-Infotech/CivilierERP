@@ -18,6 +18,7 @@
 //   • HR corrections require a reason and are written to EmployeeAttendanceAudit.
 
 const punchPhotos = require("./punchPhotos");
+const autoOut = require("./autoPunchOut");
 const { sql } = require("../db");
 const { bumpCacheVersion } = require("../redis");
 
@@ -126,19 +127,23 @@ function compute(rec, breaks, now = new Date()) {
     outWorkLocation: rec.OutLocationId != null ? { id: rec.OutLocationId, name: rec.OutLocationName || null, distanceM: rec.OutDistanceM ?? null } : null,
     hasInPhoto: !!rec.HasInPhoto,
     hasOutPhoto: !!rec.HasOutPhoto,
+    // Not punched out: the server closed the day at 11:59 PM with the last time GPS saw the employee at work (migration 754).
+    autoOut: rec.AutoOutAt ? { at: toIso(rec.AutoOutAt), note: rec.AutoOutNote ?? null, reason: rec.MissedOutReason ?? null, reasonAt: toIso(rec.MissedOutReasonAt) } : null,
     live: !outT && !stale ? { sessionSeconds: sessionSoFar, breakSeconds: liveBreakSec, netSeconds: Math.max(0, sessionSoFar - liveBreakSec) } : null,
   };
 }
 
 // ─── Loading ─────────────────────────────────────────────────────────────────
 
-const RECORD_SELECT = `
+const recordSelect = (auto) => `
   SELECT a.AttendanceId, a.EmployeeId, e.EmployeeCode, e.EmployeeName, e.CompanyId, comp.name AS CompanyName,
          e.Department, a.ProjectId, pr.name AS ProjectName, CONVERT(NVARCHAR(10), a.AttendanceDate, 23) AS AttendanceDate,
          a.InTime, a.OutTime, a.IsHrEdited,
          a.InLatitude, a.InLongitude, a.InAccuracyM, a.OutLatitude, a.OutLongitude, a.OutAccuracyM,
          (SELECT COUNT(*) FROM dbo.EmployeeAttendanceMovement m WHERE m.AttendanceId = a.AttendanceId
-            AND (m.Kind = N'LocationOff' OR (m.Kind = N'Outside' AND m.HasVisit = 0 AND m.Reason IS NULL AND m.EndAt IS NOT NULL))) AS MovementAlerts,
+            AND (m.Kind = N'LocationOff' OR (m.Kind = N'Outside' AND m.HasVisit = 0 AND m.Reason IS NULL AND m.EndAt IS NOT NULL))
+            ${auto.dismissed ? "AND ISNULL(m.AutoDismissed, 0) = 0" : ""}) AS MovementAlerts,
+         ${auto.out ? "a.AutoOutAt, a.AutoOutNote, a.MissedOutReason, a.MissedOutReasonAt," : ""}
          a.InLocationId, inl.LocationName AS InLocationName, a.InDistanceM, a.OutLocationId, outl.LocationName AS OutLocationName, a.OutDistanceM,
          CASE WHEN a.InPhoto IS NULL THEN 0 ELSE 1 END AS HasInPhoto, CASE WHEN a.OutPhoto IS NULL THEN 0 ELSE 1 END AS HasOutPhoto
   FROM dbo.EmployeeAttendance a
@@ -148,6 +153,14 @@ const RECORD_SELECT = `
   LEFT JOIN dbo.WorkLocationMaster inl ON inl.LocationId = a.InLocationId
   LEFT JOIN dbo.WorkLocationMaster outl ON outl.LocationId = a.OutLocationId
 `;
+// Optional columns: auto punch-out (754) and dismissed drift trips (721). Cached once found.
+let selectCols = null;
+async function selectFor(pool) {
+  if (selectCols?.out && selectCols?.dismissed) return recordSelect(selectCols);
+  const c = (await pool.request().query("SELECT COL_LENGTH('dbo.EmployeeAttendance', 'AutoOutAt') AS o, COL_LENGTH('dbo.EmployeeAttendanceMovement', 'AutoDismissed') AS d")).recordset[0];
+  selectCols = { out: !!c.o, dismissed: !!c.d };
+  return recordSelect(selectCols);
+}
 
 function bindFilters(request, f = {}) {
   const where = [];
@@ -219,16 +232,17 @@ async function loadAwayTime(pool, attendanceIds) {
 async function listRecords(pool, filters = {}, now = new Date()) {
   const request = pool.request();
   const where = bindFilters(request, filters);
-  const r = await request.query(`SELECT TOP 5000 * FROM (${RECORD_SELECT} ${where}) x ORDER BY AttendanceDate DESC, EmployeeName`);
+  const r = await request.query(`SELECT TOP 5000 * FROM (${await selectFor(pool)} ${where}) x ORDER BY AttendanceDate DESC, EmployeeName`);
   const breaks = await loadBreaks(pool, r.recordset.map((x) => x.AttendanceId));
   let rows = r.recordset.map((rec) => compute(rec, breaks.get(rec.AttendanceId) || [], now));
   if (filters.status === "Flagged") rows = rows.filter((x) => x.flags.length > 0);
+  else if (filters.status === "AutoOut") rows = rows.filter((x) => !!x.autoOut);
   else if (filters.status) rows = rows.filter((x) => x.status === filters.status);
   return rows;
 }
 
 async function getRecord(pool, attendanceId, now = new Date()) {
-  const r = await pool.request().input("Id", sql.Int, attendanceId).query(`${RECORD_SELECT} WHERE a.AttendanceId = @Id`);
+  const r = await pool.request().input("Id", sql.Int, attendanceId).query(`${await selectFor(pool)} WHERE a.AttendanceId = @Id`);
   const rec = r.recordset[0];
   if (!rec) return null;
   const breaks = await loadBreaks(pool, [attendanceId]);
@@ -337,6 +351,8 @@ async function dbNow(pool) {
 /** What the employee's screen needs: today's record, which buttons are allowed, recent days. */
 async function getMyState(pool, user) {
   const employee = await resolveEmployee(pool, user);
+  // A day left open past 11:59 PM is closed now, so the screen and the reason prompt are right straight after midnight.
+  await autoOut.run(pool, employee.EmployeeId).catch((e) => console.warn("[employeeAttendance] auto punch-out:", e.message));
   const now = await dbNow(pool);
   const activeId = await findActive(pool, employee.EmployeeId);
   let current = activeId ? await getRecord(pool, activeId, now) : null;
@@ -364,6 +380,8 @@ async function getMyState(pool, user) {
     allowed,
     current,
     history,
+    // An earlier day the server punched out (not punched out by the employee): its reason is asked before Punch In.
+    missedPunchOut: await autoOut.pendingReason(pool, employee.EmployeeId),
   };
 }
 
@@ -420,6 +438,11 @@ async function clockIn(pool, user, { projectId, evidence, requireEvidence, verif
     throw new AttendanceError(
       state.state === "COMPLETED" ? "Today's attendance is already complete — In Time can be recorded only once." : "You are already clocked in.",
     );
+  }
+  if (state.missedPunchOut) {
+    const m = state.missedPunchOut;
+    const day = new Date(`${m.date}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+    throw new AttendanceError(`You didn't punch out on ${day}. Tell us why before punching in.`, 428);
   }
   let projId = null;
   if (projectId) {
@@ -542,12 +565,13 @@ async function summary(pool, filters = {}, now = new Date()) {
     if (!s) {
       s = {
         employeeId: r.employeeId, employeeCode: r.employeeCode, employeeName: r.employeeName, companyName: r.companyName,
-        department: r.department, days: 0, completeDays: 0, incompleteDays: 0, breakCount: 0,
+        department: r.department, days: 0, completeDays: 0, incompleteDays: 0, autoOutDays: 0, breakCount: 0,
         breakSeconds: 0, officialSeconds: 0, extraSeconds: 0, totalSeconds: 0, netSeconds: 0,
       };
       byEmp.set(r.employeeId, s);
     }
     s.days++;
+    if (r.autoOut) s.autoOutDays++;
     s.breakCount += r.breakCount;
     s.breakSeconds += r.breakSeconds;
     s.officialSeconds += r.officialSeconds || 0;
@@ -563,7 +587,7 @@ async function summary(pool, filters = {}, now = new Date()) {
   return {
     employees,
     totals: {
-      employees: employees.length, days: sum("days"), completeDays: sum("completeDays"), incompleteDays: sum("incompleteDays"),
+      employees: employees.length, days: sum("days"), completeDays: sum("completeDays"), incompleteDays: sum("incompleteDays"), autoOutDays: sum("autoOutDays"),
       breakCount: sum("breakCount"), breakSeconds: sum("breakSeconds"), officialSeconds: sum("officialSeconds"), extraSeconds: sum("extraSeconds"), totalSeconds: sum("totalSeconds"), netSeconds: sum("netSeconds"),
     },
   };

@@ -45,6 +45,9 @@ async function openAttendance(pool, employeeId) {
            CASE WHEN EXISTS (SELECT 1 FROM dbo.EmployeeAttendanceBreak b WHERE b.AttendanceId = a.AttendanceId AND b.BreakEnd IS NULL) THEN 1 ELSE 0 END AS OnBreak
     FROM dbo.EmployeeAttendance a
     WHERE a.EmployeeId = @E AND a.OutTime IS NULL
+      -- Not after the day's 11:59 PM (IST): the day is punched out automatically then (services/autoPunchOut.js), so
+      -- a forgotten punch-out never turns the evening at home into an "Outside office" trip.
+      AND DATEADD(MINUTE, ${23 * 60 + 59 - 330}, CAST(a.AttendanceDate AS DATETIME2(0))) > SYSUTCDATETIME()
     ORDER BY a.InTime DESC`);
   return r.recordset[0] || null;
 }

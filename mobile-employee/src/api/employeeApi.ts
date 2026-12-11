@@ -37,7 +37,10 @@ export interface TodayState {
   allowed: { in: boolean; out: boolean; breakStart: boolean; breakStop: boolean };
   current: AttendanceRec | null;
   history: AttendanceRec[];
+  /** An earlier day the server punched out at 11:59 PM (not punched out): its reason is required before Punch In. */
+  missedPunchOut?: MissedPunchOut | null;
 }
+export interface MissedPunchOut { attendanceId: number; date: string; inTime: string; outTime: string | null; note: string | null }
 export interface BreakType { type: string; deduct: boolean; allowedMinutes: number | null; requiresNote: boolean }
 export interface Evidence { photo: string; latitude: number; longitude: number; accuracy: number | null }
 
@@ -101,6 +104,7 @@ export const api = {
   // geofence and verifies the face against the one HR registered in Employee Master.
   punchIn: async (e: Evidence) => call<TodayState>("/attendance/in", post({ ...e, nonce: (await challenge("in")).nonce })),
   punchOut: async (e: Evidence) => call<TodayState>("/attendance/out", post({ ...e, nonce: (await challenge("out")).nonce })),
+  missedOutReason: (attendanceId: number, reason: string) => call<TodayState>("/attendance/missed-out-reason", post({ attendanceId, reason })),
   breakStart: (type: string, note?: string) => call<TodayState>("/attendance/break-start", post({ type, note })),
   breakStop: () => call<TodayState>("/attendance/break-stop", post()),
   month: (month: string) => call<MonthAttendance>(`/attendance?month=${month}`),

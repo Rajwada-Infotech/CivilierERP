@@ -6,7 +6,9 @@
  * Selected = 0. HR ticks the ones that apply (or overrides an amount, with a reason); only selected rows reduce net pay.
  * Every choice is written to PayrollRunDeductionAudit.
  *
- * Reasons (one checkbox each): UnpaidLeave · Absent · HalfDay · Sandwich · ExcessBreak · Other (added by HR).
+ * Reasons (one checkbox each): UnpaidLeave · Absent · HalfDay · Sandwich · ExcessBreak · AutoPunchOut · Other (added by HR).
+ * AutoPunchOut (migration 754): days the employee didn't punch out and the server punched them out at 11:59 PM with the
+ * last time GPS saw them at work. Those days count as worked, so each is offered at one day — HR decides.
  * A date is charged by at most one reason, and never for more than one day in total:
  *   sandwich / unpaid leave / unpaid half day come from the leave ledger (approved leave only);
  *   a working day with approved leave is never "absent"; an approved half day with no punch adds a 0.5-day absence.
@@ -17,13 +19,15 @@
 const { sql } = require("../db");
 const leaveLedger = require("./leaveLedger");
 const weekOff = require("./weekOff");
+const autoOut = require("./autoPunchOut");
 
 const pad = (n) => String(n).padStart(2, "0");
 const ymd = (d) => new Date(d).toISOString().slice(0, 10);
 const addDays = (s, n) => ymd(new Date(new Date(`${s}T00:00:00Z`).getTime() + n * 86400000));
 const money = (n) => Math.round(n * 100) / 100;
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-const CATEGORIES = ["UnpaidLeave", "Absent", "HalfDay", "Sandwich", "ExcessBreak", "Other"];
+const CATEGORIES = ["UnpaidLeave", "Absent", "HalfDay", "Sandwich", "ExcessBreak", "AutoPunchOut", "Other"];
+const istTime = (d) => new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
 class DeductionError extends Error { constructor(m, s = 400) { super(m); this.status = s; } }
 
@@ -142,6 +146,34 @@ async function detect(pool, run, employeeId, gross) {
     });
   }
 
+  // F. Auto punch-out: not punched out; Out set to the last time GPS saw them at work, so the day counts as worked.
+  // Offered at one day per date (what a missed punch-out was offered as before) — HR ticks it or overrides the amount.
+  if (await autoOut.isReady(pool)) {
+    const auto = (await q().query(`
+      SELECT AttendanceDate, InTime, OutTime, AutoOutNote, MissedOutReason, IsHrEdited FROM dbo.EmployeeAttendance
+      WHERE EmployeeId = @E AND AttendanceDate BETWEEN @F AND @T AND AutoOutAt IS NOT NULL AND OutTime IS NOT NULL
+      ORDER BY AttendanceDate`)).recordset;
+    const rows = [];
+    for (const p of auto) {
+      const d = ymd(p.AttendanceDate);
+      const take = claim(d, 1);
+      if (!take) continue; // already charged by leave / absence
+      rows.push({
+        date: d, punch: `In ${istTime(p.InTime)} – Out ${istTime(p.OutTime)} (auto)`,
+        hours: Math.round(((new Date(p.OutTime) - new Date(p.InTime)) / 3_600_000) * 100) / 100,
+        howOutWasSet: p.AutoOutNote || null, employeeReason: p.MissedOutReason || null, hrCorrected: !!p.IsHrEdited, days: take,
+      });
+    }
+    if (rows.length) {
+      const days = rows.reduce((t, x) => t + x.days, 0);
+      push("AutoPunchOut", `Auto punch-out — ${rows.length} day(s) not punched out`, days, 0, days * r.rawPerDay, {
+        dates: rows, workHoursPerDay: Number(run.WorkHoursPerDay || 8),
+        note: "The employee didn't punch out; Out was set to the last time GPS saw them at work and the day counts as worked. "
+          + "Tick to deduct, or override the amount (e.g. half a day) — check the hours and the employee's reason first.",
+      });
+    }
+  }
+
   // E. Excess break time (finished breaks beyond the allowed minutes).
   const brk = (await q().query(`
     SELECT a.AttendanceDate, b.BreakType, b.AllowedMinutes, DATEDIFF(SECOND, b.BreakStart, b.BreakEnd) AS Sec
@@ -245,7 +277,7 @@ async function view(pool, runId, employeeId) {
     items,
     summary: {
       gross, structureDeduction,
-      unpaidLeave: sel("UnpaidLeave"), absent: sel("Absent"), halfDay: sel("HalfDay"), sandwich: sel("Sandwich"), excessBreak: sel("ExcessBreak"), other: sel("Other"),
+      unpaidLeave: sel("UnpaidLeave"), absent: sel("Absent"), halfDay: sel("HalfDay"), sandwich: sel("Sandwich"), excessBreak: sel("ExcessBreak"), autoPunchOut: sel("AutoPunchOut"), other: sel("Other"),
       attendanceDeduction: attendance, totalDeduction: money(structureDeduction + attendance),
       net: money(Number(pre.StructureNetSalary ?? pre.NetSalary + pre.AttendanceDeduction) - attendance),
     },

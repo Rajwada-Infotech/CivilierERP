@@ -55,7 +55,32 @@ function StatusBadge({ r }: { r: AttendanceRecord }) {
       {r.flags.map((f) => (
         <span key={f} className="text-[0.625rem] text-destructive flex items-center gap-1"><AlertTriangle size={10} /> {FLAG_TEXT[f]}</span>
       ))}
+      {r.autoOut && (
+        <span className="text-[0.625rem] font-semibold text-rose-700 dark:text-rose-400 flex items-center gap-1" title={r.autoOut.note ?? undefined}>
+          <AlertTriangle size={10} /> Auto punch-out{r.autoOut.reason ? "" : " · no reason yet"}
+        </span>
+      )}
       {r.hrEdited && <span className="text-[0.625rem] text-muted-foreground">HR corrected</span>}
+    </div>
+  );
+}
+
+/** Not punched out: what the server did and what the employee said — shown at the top of the day. */
+function AutoOutBanner({ r }: { r: AttendanceRecord }) {
+  if (!r.autoOut) return null;
+  const a = r.autoOut;
+  return (
+    <div className="p-3 space-y-1.5 bg-rose-500/10 text-sm" style={{ borderLeft: "4px solid rgb(225 29 72)" }}>
+      <p className="font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
+        <AlertTriangle size={14} /> Did not punch out — punched out automatically at 11:59 PM
+      </p>
+      <p>Out Time set to <b className={NUM}>{r.outTime ? fmtTimeIst(r.outTime) : "—"}</b>, the last time GPS saw them at work.{a.note ? <span className="text-muted-foreground"> {a.note}.</span> : null}</p>
+      <p>
+        <span className={HR_LBL}>Employee's reason</span>{" "}
+        {a.reason ? <>“{a.reason}”{a.reasonAt && <span className="text-xs text-muted-foreground"> — {fmtDateTimeIst(a.reasonAt)}</span>}</>
+          : <span className="text-rose-700 dark:text-rose-400">Not given yet — asked before their next Punch In.</span>}
+      </p>
+      <p className="text-xs text-muted-foreground">Counted as worked up to that time. Correct the Out Time below if it is wrong.</p>
     </div>
   );
 }
@@ -262,7 +287,7 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
           <div className="space-y-5 text-sm">
             <div className="grid grid-cols-2 sm:grid-cols-3 bg-card" style={{ border: HR_RULE }}>
               {[
-                ["In Time", fmtTimeIst(rec.inTime)], ["Out Time", rec.outTime ? fmtTimeIst(rec.outTime) : "—"], ["Breaks", String(rec.breakCount)],
+                ["In Time", fmtTimeIst(rec.inTime)], ["Out Time", rec.outTime ? `${fmtTimeIst(rec.outTime)}${rec.autoOut ? " (auto)" : ""}` : "—"], ["Breaks", String(rec.breakCount)],
                 ["Break Duration", fmtDuration(rec.breakSeconds)], ["Working Duration", fmtDuration(rec.totalSeconds)], ["Net Working Hours", fmtDuration(rec.netSeconds)],
                 ["In Location", rec.inWorkLocation ? `${rec.inWorkLocation.name ?? "—"}${rec.inWorkLocation.distanceM != null ? ` · ${Math.round(rec.inWorkLocation.distanceM)} m` : ""}` : "—"],
                 ["Out Location", rec.outWorkLocation ? `${rec.outWorkLocation.name ?? "—"}${rec.outWorkLocation.distanceM != null ? ` · ${Math.round(rec.outWorkLocation.distanceM)} m` : ""}` : "—"],
@@ -273,6 +298,7 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
                 </div>
               ))}
             </div>
+            <AutoOutBanner r={rec} />
             {((rec.officialSeconds ?? 0) > 0 || (rec.extraSeconds ?? 0) > 0) && (
               <p className="text-xs text-muted-foreground">
                 Official work out of office (counted as work): <b className={NUM}>{fmtDuration(rec.officialSeconds ?? 0)}</b>
@@ -452,6 +478,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const leaveTotal = [...statusByEmp.values()].reduce((a, e) => a + e.leave, 0);
   const flagged = days.filter((r) => r.flags.length > 0).length;
   const moveAlerts = days.filter((r) => (r.movementAlerts ?? 0) > 0).length;
+  const autoOuts = days.filter((r) => r.autoOut).length;
   const selectedEmp = employeeId ? opts?.employees.find((e) => String(e.id) === employeeId) : undefined;
 
   const openEmployee = (id: number) => { setEmployeeId(String(id)); setView("days"); };
@@ -472,7 +499,8 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
     { header: "Extra Time", accessor: (r: Record<string, unknown>) => fmtDuration((r.extraSeconds as number) ?? 0) },
     { header: "Working Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.totalSeconds as number | null) },
     { header: "Net Working Hours", accessor: (r: Record<string, unknown>) => fmtDuration(r.netSeconds as number | null) },
-    { header: "Status", accessor: (r: Record<string, unknown>) => `${r.status}${(r.flags as string[]).length ? ` (${(r.flags as string[]).map((f) => FLAG_TEXT[f]).join(", ")})` : ""}` },
+    { header: "Status", accessor: (r: Record<string, unknown>) => `${r.status}${(r.flags as string[]).length ? ` (${(r.flags as string[]).map((f) => FLAG_TEXT[f]).join(", ")})` : ""}${r.autoOut ? " (Auto punch-out)" : ""}` },
+    { header: "Missed Punch-out Reason", accessor: (r: Record<string, unknown>) => { const a = r.autoOut as AttendanceRecord["autoOut"]; return a ? a.reason ?? "Not given yet" : ""; } },
   ];
   const summaryColumns = [
     { header: "Employee", accessor: (r: Record<string, unknown>) => String(r.employeeName ?? "") },
@@ -538,7 +566,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
               <select value={department} onChange={(e) => setDepartment(e.target.value)} className={HR_FIELD} aria-label="Department"><option value="">All departments</option>{opts?.departments.map((d) => <option key={d} value={d}>{d}</option>)}</select>
               <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={HR_FIELD} aria-label="Project"><option value="">All projects</option>{opts?.projects.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
               <select value={status} onChange={(e) => setStatus(e.target.value)} className={HR_FIELD} aria-label="Status">
-                <option value="">Any status</option><option value="Flagged">Needs review (incomplete)</option><option value="Present">Present</option><option value="Working">Working</option><option value="On Break">On Break</option><option value="Incomplete">Incomplete</option>
+                <option value="">Any status</option><option value="Flagged">Needs review (incomplete)</option><option value="Present">Present</option><option value="Working">Working</option><option value="On Break">On Break</option><option value="Incomplete">Incomplete</option><option value="AutoOut">Not punched out (auto)</option>
               </select>
             </>
           )}
@@ -566,6 +594,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
         </div>
         {isFetching && <Loader2 size={14} className="animate-spin text-muted-foreground" />}
         {view === "days" && flagged > 0 && <span className="text-xs text-destructive font-medium flex items-center gap-1"><AlertTriangle size={12} /> {flagged} need review</span>}
+        {view === "days" && autoOuts > 0 && <span className="text-xs text-rose-700 dark:text-rose-400 font-medium flex items-center gap-1"><AlertTriangle size={12} /> {autoOuts} not punched out (auto punch-out)</span>}
         {view === "days" && moveAlerts > 0 && <span className="text-xs text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1"><AlertTriangle size={12} /> {moveAlerts} location off / outside without reason</span>}
       </div>
 
@@ -592,7 +621,8 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
                   <tr key={e.employeeId} onClick={() => openEmployee(e.employeeId)} className="cursor-pointer hover:bg-primary/5 transition-colors">
                     <td className={td}><p className="font-medium">{e.employeeName}</p><p className={`text-xs text-muted-foreground ${NUM}`}>{e.employeeCode}{e.department ? ` · ${e.department}` : ""}</p></td>
                     <td className={`${td} text-right ${NUM}`}>{e.days}</td>
-                    <td className={`${td} text-right ${NUM} ${e.incompleteDays ? "text-destructive font-semibold" : "text-muted-foreground"}`}>{e.incompleteDays}</td>
+                    <td className={`${td} text-right ${NUM} ${e.incompleteDays + (e.autoOutDays ?? 0) ? "text-destructive font-semibold" : "text-muted-foreground"}`}
+                      title={e.autoOutDays ? `${e.incompleteDays} incomplete · ${e.autoOutDays} punched out automatically` : undefined}>{e.incompleteDays + (e.autoOutDays ?? 0)}</td>
                     <td className={`${td} text-right ${NUM} ${st?.absent ? "text-destructive font-semibold" : "text-muted-foreground"}`}>{st?.absent ?? 0}</td>
                     <td className={`${td} text-right ${NUM} ${st?.leave ? "" : "text-muted-foreground"}`}>{st?.leave ?? 0}</td>
                     <td className={`${td} text-right ${NUM} hidden md:table-cell`}>{fmtDuration(e.breakSeconds)}</td>
@@ -622,12 +652,13 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
             <tbody className="divide-y divide-foreground/15">
               {days.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No punched days for these filters.</td></tr>}
               {days.map((r) => (
-                <tr key={r.attendanceId} onClick={() => setOpenId(r.attendanceId)} className={`cursor-pointer transition-colors hover:bg-primary/5 ${r.flags.length ? "bg-destructive/5" : (r.movementAlerts ?? 0) > 0 ? "bg-amber-500/10" : ""}`}
-                  style={(r.movementAlerts ?? 0) > 0 ? { boxShadow: "inset 4px 0 0 rgb(217 119 6)" } : undefined}>
+                <tr key={r.attendanceId} onClick={() => setOpenId(r.attendanceId)} className={`cursor-pointer transition-colors hover:bg-primary/5 ${r.flags.length ? "bg-destructive/5" : r.autoOut ? "bg-rose-500/10" : (r.movementAlerts ?? 0) > 0 ? "bg-amber-500/10" : ""}`}
+                  style={r.autoOut ? { boxShadow: "inset 4px 0 0 rgb(225 29 72)" } : (r.movementAlerts ?? 0) > 0 ? { boxShadow: "inset 4px 0 0 rgb(217 119 6)" } : undefined}>
                   {!selectedEmp && <td className={td}><p className="font-medium">{r.employeeName}</p><p className={`text-xs text-muted-foreground ${NUM}`}>{r.employeeCode}</p></td>}
                   <td className={`${td} whitespace-nowrap ${NUM}`}>{fmtDateIst(r.attendanceDate)}
                     {(r.movementAlerts ?? 0) > 0 && <span className="block text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400">Movement · {r.movementAlerts}</span>}</td>
-                  <td className={`${td} whitespace-nowrap ${NUM}`}>{fmtTimeIst(r.inTime)} – {r.outTime ? fmtTimeIst(r.outTime) : <span className="text-destructive">no out</span>}</td>
+                  <td className={`${td} whitespace-nowrap ${NUM}`}>{fmtTimeIst(r.inTime)} – {r.outTime ? fmtTimeIst(r.outTime) : <span className="text-destructive">no out</span>}
+                    {r.autoOut && <span className="block text-[0.6875rem] font-semibold text-rose-700 dark:text-rose-400" title={r.autoOut.note ?? undefined}>Auto out · last seen at work</span>}</td>
                   <td className={`${td} text-right ${NUM} hidden md:table-cell`}>{r.breakCount ? `${fmtDuration(r.breakSeconds)} (${r.breakCount})` : "—"}</td>
                   <td className={`${td} text-right ${NUM} hidden lg:table-cell`}>{(r.officialSeconds ?? 0) > 0 ? fmtDuration(r.officialSeconds) : "—"}</td>
                   <td className={`${td} text-right ${NUM} hidden md:table-cell ${(r.extraSeconds ?? 0) > 0 ? "text-destructive font-semibold" : ""}`}>{(r.extraSeconds ?? 0) > 0 ? fmtDuration(r.extraSeconds) : "—"}</td>
