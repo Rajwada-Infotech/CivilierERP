@@ -28,6 +28,9 @@ export interface RoomBlueprint {
   fileName: string;
   mimeType: string;
   dataBase64: string;
+  /** "floor" when the room has none of its own and this is its floor's drawing from Floor Master. */
+  source?: "room" | "floor";
+  floorLabel?: string;
 }
 
 // null when no blueprint has been uploaded for this room — not an error,
