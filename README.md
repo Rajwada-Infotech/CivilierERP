@@ -45,7 +45,7 @@
 The platform integrates all critical business functions — project management, procurement, inventory, finance, HR, and reporting — into a single secure and scalable system. It provides real-time visibility across multiple sites and projects, streamlines multi-level approval workflows, reduces manual effort, and enables better decision-making at every level of the organization.
 
 > **⚠️ Status: Under Active Development**
-> This project is a work-in-progress. Production deployment preparation lives in [DEPLOYMENT.md](DEPLOYMENT.md).
+> This project is a work-in-progress. Production deployment preparation lives in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ---
 
@@ -258,7 +258,8 @@ CivilierERP/
 ├── mobile/                     # Expo apps per department (mobile/admin, mobile/crm, …)
 ├── apk-releases/               # Android release builds
 ├── docker-compose.yml · nginx.conf   # the frontend build (frontend-build) and the stack
-└── DEPLOYMENT.md · SECURITY.md
+├── docs/                       # Deployment guide, design notes, audit reports
+└── SECURITY.md
 ```
 
 ---
