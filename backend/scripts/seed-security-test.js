@@ -1,6 +1,6 @@
 "use strict";
 /**
- * Test data for the Civilier Security app (mobile-security-intercom). Development / test databases only — refuses to
+ * Test data for the Civilier Security app (mobile/security-intercom). Development / test databases only — refuses to
  * run when NODE_ENV is "production".
  *
  *   node scripts/seed-security-test.js            add (or top up) the test data; safe to run again

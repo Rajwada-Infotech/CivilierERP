@@ -54,12 +54,12 @@ build_and_fetch() {
 # Keep this list in sync with src/pages/DownloadAndroidApp.tsx's APPS array —
 # each entry's out_file must match that page's apkPath basename.
 build_and_fetch mobile                  CivilierERP.apk
-build_and_fetch mobile-admin            CivilierERPAdmin.apk
-build_and_fetch mobile-supplier         CivilierERPSupplier.apk
-build_and_fetch mobile-Fixed-Asset      CivilierERPFixedAsset.apk
-build_and_fetch mobile-follow-up        CivilierERPFollowUp.apk
-build_and_fetch mobile-maintenance      CivilierERPMaintenance.apk
-build_and_fetch mobile-cwd              CivilierERPWorkDPR.apk
+build_and_fetch mobile/admin            CivilierERPAdmin.apk
+build_and_fetch mobile/supplier         CivilierERPSupplier.apk
+build_and_fetch mobile/fixed-asset      CivilierERPFixedAsset.apk
+build_and_fetch mobile/follow-up        CivilierERPFollowUp.apk
+build_and_fetch mobile/maintenance      CivilierERPMaintenance.apk
+build_and_fetch mobile/cwd              CivilierERPWorkDPR.apk
 
 APKS=(
   CivilierERP.apk
