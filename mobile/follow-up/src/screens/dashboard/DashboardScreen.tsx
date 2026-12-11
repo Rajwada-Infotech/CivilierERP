@@ -40,8 +40,13 @@ function isDueToday(t: Task) {
 type Shortcut = {
   label: string;
   icon: React.ComponentType<{ size?: number; color?: string }>;
-  nav: Exclude<keyof MainStackParamList, "TaskDetail">;
+  nav: NoParamScreen;
 };
+
+// Screens that open without parameters — the only ones a shortcut can go to (TaskDetail and PostUpdate need an id).
+type NoParamScreen = {
+  [K in keyof MainStackParamList]: MainStackParamList[K] extends undefined ? K : never;
+}[keyof MainStackParamList];
 
 // Same three groups the nav menu (NavSheet) shows — Transactions / Reports /
 // Setup — surfaced on the landing screen so every Follow-Up destination is
@@ -220,7 +225,7 @@ export default function DashboardScreen() {
               {group.items.map((sc, i) => (
                 <FadeSlideIn key={sc.nav} delay={160 + (gi * 4 + i) * 40} distance={10}>
                   <Pressable
-                    onPress={() => navigation.navigate(sc.nav)}
+                    onPress={() => navigation.navigate({ name: sc.nav, params: undefined })}
                     className="flex-row items-center gap-3 rounded-2xl px-4 py-3 mb-2"
                     style={{ backgroundColor: `${colors.card}80`, borderWidth: 1, borderColor: `${colors.border}99` }}
                   >

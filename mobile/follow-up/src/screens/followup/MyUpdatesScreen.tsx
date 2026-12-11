@@ -66,7 +66,7 @@ export default function MyUpdatesScreen() {
       <ScrollView
         style={{ flex: 1, backgroundColor: colors.background }}
         contentContainerStyle={{ padding: 16, paddingBottom: 60 }}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} tintColor={ACCENT} />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} tintColor={ACCENT} />}
       >
         <Section title={`Due now (${pending.length})`}>
           {pending.length === 0 ? (
