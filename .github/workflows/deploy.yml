@@ -89,6 +89,11 @@ jobs:
             echo "Running pending migrations..."
             docker compose run --rm backend npm run migrate
 
+            # One dbo.Version row per deploy: app version +0.0.1, DB version +0.0.1 when migrations were applied.
+            # A failure here never stops the deploy; the sidebar just keeps showing the previous version.
+            echo "Bumping app and DB version..."
+            docker compose run --rm backend npm run version:bump || echo "Version bump failed; continuing." >&2
+
             echo "Rebuilding frontend..."
             docker compose --profile build run --rm frontend-build
 
