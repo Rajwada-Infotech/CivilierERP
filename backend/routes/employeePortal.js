@@ -338,6 +338,27 @@ router.get("/week-off", async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+// Give up a week's week off (this week or next) that hasn't passed — e.g. working on the chosen day with no later day free.
+router.delete("/week-off", async (req, res) => {
+  const start = toDate(req.query?.weekStart);
+  if (!start) return bad(res, "Choose the week.");
+  try {
+    const pool = getPool();
+    if (!(await weekOffSvc.hasFlexible(pool))) return bad(res, "Flexible week off isn't available yet.");
+    const st = await weekOffState(pool, req.employee.EmployeeId);
+    if (!st.flexible) return bad(res, "Your week off is set by HR.", 403);
+    const week = st.weeks.find((w) => w.weekStart === start);
+    if (!week) return bad(res, "You can change this week or next week only.");
+    if (!week.chosen) return res.json(st);
+    if (week.chosen < st.today) return bad(res, "This week's week off is already used and can't be changed.");
+    await pool.request().input("E", sql.Int, req.employee.EmployeeId).input("W", sql.Date, week.weekStart)
+      .query("DELETE FROM dbo.EmployeeWeekOffChoice WHERE EmployeeId = @E AND WeekStart = @W");
+    res.json(await weekOffState(pool, req.employee.EmployeeId));
+  } catch (err) {
+    console.error("[employee-portal] DELETE /week-off:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
 router.post("/week-off", async (req, res) => {
   const date = toDate(req.body?.date);
   if (!date) return bad(res, "Choose a day.");
@@ -350,7 +371,9 @@ router.post("/week-off", async (req, res) => {
     if (!week) return bad(res, "You can choose a day in this week or next week only.");
     if (week.chosen === date) return res.json(st);
     if (st.blocked[date]) return bad(res, `You can't choose ${date}: ${st.blocked[date].toLowerCase()}.`);
-    if (week.chosen && week.chosen <= st.today)
+    // A week off that has passed is used. One chosen for today can still be moved to a later day (the employee came to
+    // work today — Punch In asks for this); "Already passed" blocks moving it to an earlier day.
+    if (week.chosen && week.chosen < st.today)
       return bad(res, "This week's week off is already used and can't be changed.");
     await pool.request().input("E", sql.Int, req.employee.EmployeeId).input("W", sql.Date, week.weekStart).input("D", sql.Date, date).query(`
       MERGE dbo.EmployeeWeekOffChoice WITH (HOLDLOCK) AS t

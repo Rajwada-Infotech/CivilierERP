@@ -57,4 +57,17 @@ async function forEmployee(pool, employeeId, from, to) {
   return { days: fallback, flexible, choices, isOff, stored: e?.WeekOffDays ?? null };
 }
 
-module.exports = { hasWeekOff, hasFlexible, clean, days, forEmployee, weekStart };
+const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+
+/**
+ * Flexible week off chosen for TODAY (IST), or null. Punch In is refused on it: the employee first moves this week's
+ * week off to a later day or gives it up for the week (a day can't be both Week Off and worked).
+ */
+async function chosenToday(pool, employeeId) {
+  if (!(await hasFlexible(pool))) return null;
+  const today = istToday();
+  const wk = await forEmployee(pool, employeeId, today, today);
+  return wk.flexible && wk.isOff(today) ? { date: today, weekStart: weekStart(today) } : null;
+}
+
+module.exports = { hasWeekOff, hasFlexible, clean, days, forEmployee, weekStart, chosenToday };
