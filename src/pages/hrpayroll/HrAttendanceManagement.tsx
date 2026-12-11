@@ -5,7 +5,7 @@ import { AlertTriangle, CalendarCheck, Loader2, Pencil, Plus, Trash2, Save } fro
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { HrPayrollShell } from "@/components/hrpayroll/HrPayrollShell";
-import { HrStatStrip, hrCard, HR_FIELD, HR_HEAD, HR_LBL, HR_NUM, HR_RULE } from "@/components/hrpayroll/HrUi";
+import { hrCard, HR_FIELD, HR_HEAD, HR_LBL, HR_NUM, HR_RULE } from "@/components/hrpayroll/HrUi";
 import { KEY_INK, KEY_LINE, KEY_RED } from "@/components/sheet/sheetParts";
 import { SheetMark, type MarkTone } from "@/components/sheet/Sheet";
 import { ExportMenu } from "@/components/ExportMenu";
@@ -474,8 +474,6 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const matches = (name?: string | null, code?: string | null) => !q || `${name ?? ""} ${code ?? ""}`.toLowerCase().includes(q);
   const employees = useMemo(() => (summary?.employees ?? []).filter((e) => matches(e.employeeName, e.employeeCode)), [summary, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const days = useMemo(() => records.filter((r) => matches(r.employeeName, r.employeeCode)), [records, q]); // eslint-disable-line react-hooks/exhaustive-deps
-  const absentTotal = [...statusByEmp.values()].reduce((a, e) => a + e.absent, 0);
-  const leaveTotal = [...statusByEmp.values()].reduce((a, e) => a + e.leave, 0);
   const flagged = days.filter((r) => r.flags.length > 0).length;
   const moveAlerts = days.filter((r) => (r.movementAlerts ?? 0) > 0).length;
   const autoOuts = days.filter((r) => r.autoOut).length;
@@ -573,16 +571,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
         </div>
       </div>
 
-      {/* 2 · One totals strip for the period and filters. */}
-      <HrStatStrip items={[
-        { label: "Employees", value: summary?.totals.employees ?? "—" },
-        { label: "Days worked", value: summary?.totals.days ?? "—", hint: summary?.totals.incompleteDays ? `${summary.totals.incompleteDays} without punch out` : "all punched out" },
-        { label: "Absent / Leave", value: `${absentTotal} / ${leaveTotal}`, tone: absentTotal ? "hsl(var(--destructive))" : undefined },
-        { label: "Break · Extra", value: summary ? `${fmtDuration(summary.totals.breakSeconds)} · ${fmtDuration(summary.totals.extraSeconds ?? 0)}` : "—", tone: (summary?.totals.extraSeconds ?? 0) > 0 ? "hsl(var(--destructive))" : undefined },
-        { label: "Net working", value: summary ? fmtDuration(summary.totals.netSeconds) : "—", hint: summary ? `of ${fmtDuration(summary.totals.totalSeconds)} on duty` : undefined },
-      ]} />
-
-      {/* 3 · Views. */}
+      {/* 2 · Views. */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="inline-flex flex-wrap bg-card" style={{ border: HR_RULE }} role="tablist">
           {views.map(([k, l, n], i) => (
