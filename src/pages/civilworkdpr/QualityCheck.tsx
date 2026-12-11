@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Search, Camera, Loader2, CheckCircle2, RotateCcw } from "lucide-react";
+import { Search, Camera, Loader2, CheckCircle2, RotateCcw, ChevronDown, ChevronRight, Building2 } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
 import { QcBadge, AttemptBadge } from "@/components/civilworkdpr/QcBadge";
@@ -325,6 +325,19 @@ export default function QualityCheck() {
     placeholderData: (prev) => prev,
   });
   const filtered = rows;
+  // One header per project, A to Z (no project last); newest start first inside each, as the server sends them.
+  const groups = useMemo(() => {
+    const map = new Map<string, { key: string; name: string; rows: ReportedAssignment[] }>();
+    for (const r of rows) {
+      const key = r.projectId ? `prj-${r.projectId}` : "no-project";
+      if (!map.has(key)) map.set(key, { key, name: r.projectName || "No project", rows: [] });
+      map.get(key)!.rows.push(r);
+    }
+    return [...map.values()].sort((a, b) =>
+      a.key === "no-project" ? 1 : b.key === "no-project" ? -1 : a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    );
+  }, [rows]);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const capped = rows.length >= QC_QUEUE_LIMIT;
 
   return (
@@ -397,7 +410,29 @@ export default function QualityCheck() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((r) => (
+                  groups.map((g) => (
+                    <React.Fragment key={g.key}>
+                      <tr>
+                        <td colSpan={7} className="p-0">
+                          <button
+                            type="button"
+                            onClick={() => setCollapsed((c) => ({ ...c, [g.key]: !c[g.key] }))}
+                            className="w-full flex items-center gap-2.5 px-4 py-3 bg-foreground/[0.04] hover:bg-primary/5 transition-colors text-left"
+                          >
+                            {collapsed[g.key] ? (
+                              <ChevronRight size={15} className="text-muted-foreground shrink-0" />
+                            ) : (
+                              <ChevronDown size={15} className="text-muted-foreground shrink-0" />
+                            )}
+                            <Building2 size={14} className="text-primary shrink-0" />
+                            <span className="text-sm font-heading font-bold text-foreground truncate">{g.name}</span>
+                            <span className="ml-auto shrink-0 text-[0.625rem] font-medium text-muted-foreground tabular-nums">
+                              {g.rows.length} activit{g.rows.length === 1 ? "y" : "ies"}
+                            </span>
+                          </button>
+                        </td>
+                      </tr>
+                      {!collapsed[g.key] && g.rows.map((r) => (
                     <tr key={r.rungId}>
                       <td className="px-4 py-3">
                         <p className="text-[0.8125rem] font-medium text-foreground flex items-center gap-2 flex-wrap">
@@ -409,7 +444,7 @@ export default function QualityCheck() {
                         <p className="text-[0.6875rem] text-muted-foreground mt-0.5">{r.alias}</p>
                       </td>
                       <td className="px-4 py-3 text-xs text-muted-foreground max-w-[260px]">
-                        {r.projectName ? `${r.projectName} > ` : ""}{r.scopePath}
+                        {r.scopePath}
                       </td>
                       <td className="px-4 py-3 text-xs text-foreground">{r.engineerNames || "—"}</td>
                       <td className="px-4 py-3 text-xs text-foreground">{r.qcNames || "—"}</td>
@@ -427,6 +462,8 @@ export default function QualityCheck() {
                         </button>
                       </td>
                     </tr>
+                      ))}
+                    </React.Fragment>
                   ))
                 )}
               </tbody>
