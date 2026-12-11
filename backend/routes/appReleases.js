@@ -31,11 +31,11 @@ const APP_CATALOG = {
   "follow-up": { label: "Civilier Follow-Up", packageName: "com.rajwadainfotech.civilierfollowup", fileName: "CivilierERPFollowUp.apk" },
   maintenance: { label: "Civilier Home", packageName: "com.rajwadainfotech.civiliermaintenance", fileName: "CivilierERPMaintenance.apk" },
   cwd: { label: "Civilier Work DPR", packageName: "com.rajwadainfotech.civiliercwd", fileName: "CivilierERPWorkDPR.apk" },
-  // The Employee Portal app (mobile-employee): listed before its first build, so its builds can be published here.
+  // The Employee Portal app (mobile/employee): listed before its first build, so its builds can be published here.
   employee: { label: "Civilier Employee Portal", packageName: "com.rajwadainfotech.civilieremployee", fileName: "CivilierERPEmployeePortal.apk" },
-  // The staff app (mobile-crm): CRM + the Maintenance module; Civilier Home above is the customers' app.
+  // The staff app (mobile/crm): CRM + the Maintenance module; Civilier Home above is the customers' app.
   crm: { label: "Civilier CRM", packageName: "com.rajwadainfotech.civiliercrm", fileName: "CivilierCRM.apk" },
-  // The Security Intercom app (mobile-security-intercom): guards, security admins and residents. Listed before its first build.
+  // The Security Intercom app (mobile/security-intercom): guards, security admins and residents. Listed before its first build.
   "security-intercom": { label: "Civilier Security", packageName: "com.rajwadainfotech.civiliersecurity", fileName: "CivilierSecurity.apk" },
 };
 

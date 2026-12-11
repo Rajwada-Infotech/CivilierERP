@@ -5,8 +5,8 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  // The Expo apps (mobile-*) have their own toolchains and are not linted from here.
-  { ignores: ["dist", "backend/node_modules", "backend/uploads", "backend/coverage", "mobile-*"] },
+  // The Expo apps (mobile/) have their own toolchains and are not linted from here.
+  { ignores: ["dist", "backend/node_modules", "backend/uploads", "backend/coverage", "mobile"] },
   // Backend: plain CommonJS on Node. Recommended rules only, to catch real mistakes (undefined names, unreachable
   // code, duplicate keys) rather than style.
   {

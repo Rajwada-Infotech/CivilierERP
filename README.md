@@ -183,20 +183,23 @@ layouts size themselves by the space available (`legal-cq` container-query class
 
 ## Mobile Apps
 
-Each department has its own Expo app in the repo root, sharing the same backend API:
+Each department has its own Expo app, all under `mobile/` and sharing the same backend API:
 
 | Folder | App |
 |---|---|
-| `mobile-admin/` | Admin & approvals |
-| `mobile-finance-material/` | Finance & material (MR, PO, GRN, vehicle in/out) |
-| `mobile-cwd/` | Civil Work DPR (allocation, transfer, reporting) |
-| `mobile-follow-up/` | Follow-up tasks |
-| `mobile-maintenance/` | Maintenance |
-| `mobile-Fixed-Asset/` | Fixed assets |
-| `mobile-supplier/` | Supplier portal |
+| `mobile/admin/` | Admin & approvals |
+| `mobile/crm/` | CRM staff app (Civilier CRM) |
+| `mobile/finance-material/` | Finance & material (MR, PO, GRN, vehicle in/out) |
+| `mobile/cwd/` | Civil Work DPR (allocation, transfer, reporting) |
+| `mobile/employee/` | Employee Portal (attendance, leave) |
+| `mobile/follow-up/` | Follow-up tasks |
+| `mobile/maintenance/` | Maintenance |
+| `mobile/fixed-asset/` | Fixed assets |
+| `mobile/security-intercom/` | Security & intercom (guards, residents) |
+| `mobile/supplier/` | Supplier portal |
 
 ```bash
-cd mobile-admin        # or any mobile-* folder
+cd mobile/admin        # or any folder under mobile/
 npm install
 npx expo start
 ```
@@ -252,7 +255,7 @@ CivilierERP/
 │   ├── migrations/             # Ordered SQL migrations (run by migrate.js)
 │   ├── seeds/ scripts/         # Seed data & maintenance scripts
 │   └── test/                   # Jest tests
-├── mobile-*/                   # Expo apps per department
+├── mobile/                     # Expo apps per department (mobile/admin, mobile/crm, …)
 ├── apk-releases/               # Android release builds
 ├── docker-compose.yml · nginx.conf   # the frontend build (frontend-build) and the stack
 └── DEPLOYMENT.md · SECURITY.md

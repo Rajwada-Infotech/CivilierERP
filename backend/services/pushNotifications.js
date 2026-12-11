@@ -201,7 +201,7 @@ async function sendToBookingCustomers(bookingId, message = {}) {
 
 /**
  * What a customer is told, on their phone, when something on their booking needs them or reaches them — one list,
- * so the wording lives in one place. `screen` is the customer screen a tap opens (mobile-maintenance
+ * so the wording lives in one place. `screen` is the customer screen a tap opens (mobile/maintenance
  * CustomerStack). Each takes the facts its message names.
  */
 const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
