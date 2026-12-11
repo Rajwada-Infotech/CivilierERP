@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Coffee, Pause, Play, Square } from "lucide-react";
 import { toast } from "sonner";
 import { getPortalBreakTypes, getPortalPunchState, portalBreakStop, type PunchState } from "@/api/employeePortalApi";
-import { CaptureDialog, place } from "./PunchCard";
+import { CaptureDialog, MissedOutDialog, place } from "./PunchCard";
 import { StartDialog, fmtDur, useBreakReminder } from "./BreakPanel";
 import { fmtTime, isViewOnly } from "./employeeUi";
 
@@ -17,7 +17,10 @@ const two = (n: number) => String(Math.floor(n)).padStart(2, "0");
 export default function TimeTracker() {
   const qc = useQueryClient();
   const { data, isLoading, isError, error } = useQuery({ queryKey: ["ep-punch"], queryFn: getPortalPunchState, refetchInterval: 60_000 });
-  const [dialog, setDialog] = useState<"in" | "out" | "break" | null>(null);
+  const [dialog, setDialog] = useState<"in" | "out" | "break" | "missed" | null>(null);
+  // Punch In first asks why an earlier day wasn't punched out (the server refuses the punch until it is answered).
+  const startIn = () => setDialog(data?.missedPunchOut ? "missed" : "in");
+  const missedDone = (s: PunchState) => { qc.setQueryData(["ep-punch"], s); setDialog(s.missedPunchOut ? "missed" : "in"); };
   const cur = data?.current;
   const skewMs = data ? new Date(data.serverNow).getTime() - Date.now() : 0;
   const running = data?.state === "WORKING" || data?.state === "ON_BREAK";
@@ -79,7 +82,7 @@ export default function TimeTracker() {
           <div className="grid gap-2 mt-3">
             {data?.state === "ON_BREAK"
               ? <button className="ep-btn ep-btn-gold w-full" onClick={() => stop.mutate()} disabled={stop.isPending || view}><Play size={15} /> End break</button>
-              : <button className="ep-btn ep-btn-gold w-full" onClick={() => setDialog("in")} disabled={!data?.allowed.in || view}><Play size={15} /> Punch in</button>}
+              : <button className="ep-btn ep-btn-gold w-full" onClick={startIn} disabled={!data?.allowed.in || view}><Play size={15} /> Punch in</button>}
             <div className="grid grid-cols-2 gap-2">
               <button className="ep-btn ep-btn-ink" onClick={() => setDialog("break")} disabled={!data?.allowed.breakStart || !types.data?.length || view}><Pause size={15} /> Take a break</button>
               <button className="ep-btn ep-btn-ink" onClick={() => setDialog("out")} disabled={!data?.allowed.out || view}><Square size={14} /> Punch out</button>
@@ -103,6 +106,7 @@ export default function TimeTracker() {
         </>
       )}
 
+      {dialog === "missed" && data?.missedPunchOut && <MissedOutDialog missed={data.missedPunchOut} onClose={() => setDialog(null)} onDone={missedDone} />}
       {(dialog === "in" || dialog === "out") && <CaptureDialog kind={dialog} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "break" && types.data && <StartDialog types={types.data} onClose={() => setDialog(null)} onStarted={(s) => { setDialog(null); setState(s); }} />}
     </section>

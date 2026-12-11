@@ -57,7 +57,12 @@ export interface PunchState {
     breaks: PunchBreak[]; breakSeconds: number; officialSeconds: number; extraSeconds: number; totalSeconds: number | null; netSeconds: number | null;
     live: { sessionSeconds: number; breakSeconds: number; netSeconds: number } | null;
   } | null;
+  /** An earlier day the server punched out at 11:59 PM (not punched out): its reason is required before Punch In. */
+  missedPunchOut?: MissedPunchOut | null;
 }
+export interface MissedPunchOut { attendanceId: number; date: string; inTime: string; outTime: string | null; note: string | null }
+export const portalMissedOutReason = (attendanceId: number, reason: string) =>
+  send<PunchState>(`${PORTAL}/attendance/missed-out-reason`, "POST", { attendanceId, reason });
 export interface PunchEvidence { photo: string; latitude: number; longitude: number; accuracy: number | null }
 export interface PunchOutRequest { requestId: number; attendanceId: number; date: string; requestedOut: string; reason: string; status: "Pending" | "Approved" | "Rejected"; requestedAt: string; decidedAt: string | null; decidedByName: string | null; decisionNote: string | null }
 export interface MissedPunchOutDay { attendanceId: number; date: string; inTime: string; inTimeIst: string; request: PunchOutRequest | null }

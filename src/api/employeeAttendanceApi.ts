@@ -61,7 +61,19 @@ export interface AttendanceRecord {
   outWorkLocation?: { id: number; name: string | null; distanceM: number | null } | null;
   hasInPhoto?: boolean;
   hasOutPhoto?: boolean;
+  /** Not punched out: the server closed the day at 11:59 PM with the last time GPS saw the employee at work. */
+  autoOut?: AutoPunchOut | null;
   live: { sessionSeconds: number; breakSeconds: number; netSeconds: number } | null;
+}
+
+export interface AutoPunchOut {
+  /** When the server punched the day out. */
+  at: string;
+  /** How the Out time was chosen (left the office at …, last reading at …). */
+  note: string | null;
+  /** The employee's reason, asked before their next Punch In (null until given). */
+  reason: string | null;
+  reasonAt: string | null;
 }
 
 /** One on-duty trip: left the own work locations (Outside) or was at another office (Visit). */
@@ -136,6 +148,8 @@ export interface EmployeeSummary {
   days: number;
   completeDays: number;
   incompleteDays: number;
+  /** Days the server punched out because the employee didn't. */
+  autoOutDays?: number;
   breakCount: number;
   breakSeconds: number;
   officialSeconds?: number;
