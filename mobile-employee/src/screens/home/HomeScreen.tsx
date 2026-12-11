@@ -101,6 +101,64 @@ function MissedOutSheet({ missed, onClose, onSaved }: { missed: MissedPunchOut |
   );
 }
 
+const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const wd = (d: string) => WD[new Date(`${d}T00:00:00Z`).getUTCDay()];
+
+/** Today is the chosen week off: move it to a later day this week, or give it up for the week, before punching in. */
+function WeekOffTodaySheet({ weekOff, onClose, onChanged }: { weekOff: { date: string; weekStart: string } | null; onClose: () => void; onChanged: (s: TodayState) => void }) {
+  const qc = useQueryClient();
+  const wo = useQuery({ queryKey: ["week-off"], queryFn: api.weekOff, enabled: !!weekOff });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const week = wo.data?.weeks.find((w) => w.weekStart === weekOff?.weekStart);
+  const later = (week?.days ?? []).filter((d) => weekOff && d > weekOff.date && !wo.data?.blocked?.[d]);
+  const run = async (key: string, change: () => Promise<unknown>) => {
+    setBusy(key);
+    setErr(null);
+    try {
+      await change();
+      qc.invalidateQueries({ queryKey: ["week-off"] });
+      qc.invalidateQueries({ queryKey: ["month"] });
+      onChanged(await api.today());
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't change your week off.");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Modal visible={!!weekOff} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "#00000088", justifyContent: "flex-end" }}>
+        <Pressable onPress={() => {}} style={{ backgroundColor: S.paper, padding: 16, gap: 14, borderTopWidth: 1, borderColor: S.ink }}>
+          <Label color={S.ink}>Today ({weekOff ? `${wd(weekOff.date)}, ${fmtDate(weekOff.date)}` : ""}) is your week off</Label>
+          <Body size={13}>A day can't be both your week off and a working day. To punch in today, move this week's week off to another day, or give it up for this week.</Body>
+          {wo.isLoading ? <Skel h={40} /> : (
+            <View style={{ gap: 8 }}>
+              <Label>Move my week off to</Label>
+              {later.length ? (
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  {later.map((d) => (
+                    <Key key={d} label={busy === d ? "Saving…" : `${wd(d)}, ${fmtDate(d)}`} disabled={!!busy} onPress={() => run(d, () => api.setWeekOff(d))} />
+                  ))}
+                </View>
+              ) : <Body size={12.5} color={S.graphite}>No other day is free this week.</Body>}
+            </View>
+          )}
+          {err && <Notice>{err}</Notice>}
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <Key label="Cancel" onPress={onClose} style={{ flex: 1 }} />
+            <Key tone="ink" label={busy === "none" ? "Saving…" : "No week off this week"} disabled={!!busy || wo.isLoading}
+              onPress={() => weekOff && run("none", () => api.clearWeekOff(weekOff.weekStart))} style={{ flex: 1 }} />
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+/** What Punch In has to ask first: week off today → missed punch-out reason → the camera. */
+const punchInStep = (s?: TodayState | null): "weekoff" | "missed" | "in" => (s?.weekOffToday ? "weekoff" : s?.missedPunchOut ? "missed" : "in");
+
 export default function HomeScreen() {
   const qc = useQueryClient();
   const me = useQuery({ queryKey: ["me"], queryFn: api.me, staleTime: 10 * 60_000 });
@@ -113,7 +171,7 @@ export default function HomeScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picker, setPicker] = useState(false);
-  const [askMissed, setAskMissed] = useState(false);
+  const [ask, setAsk] = useState<"weekoff" | "missed" | null>(null);
 
   const done = (s: TodayState) => { qc.setQueryData(["today"], s); qc.invalidateQueries({ queryKey: ["month"] }); setError(null); };
   const fail = (e: unknown) => {
@@ -161,13 +219,13 @@ export default function HomeScreen() {
       setBusy(null);
     }
   };
-  // Punch In first asks why an earlier day wasn't punched out (the server refuses the punch until it is answered).
-  const startIn = () => (today.data?.missedPunchOut ? setAskMissed(true) : punch("in"));
-  const missedSaved = (s: TodayState) => {
+  // Punch In first clears what the server would refuse it for: today being the week off, then a missed punch-out reason.
+  const next = (s?: TodayState | null) => { const st = punchInStep(s); if (st === "in") punch("in"); else setAsk(st); };
+  const startIn = () => next(today.data);
+  const stepDone = (s: TodayState) => {
     done(s);
-    setAskMissed(false);
-    if (s.missedPunchOut) setTimeout(() => setAskMissed(true), 300); // another day to explain
-    else punch("in");
+    setAsk(null);
+    setTimeout(() => next(s), 300); // let one sheet close before the next opens
   };
   const breakStart = useMutation({ mutationFn: (v: { t: string; n: string }) => api.breakStart(v.t, v.n), onSuccess: done, onError: fail });
   const breakStop = useMutation({ mutationFn: api.breakStop, onSuccess: done, onError: fail });
@@ -272,6 +330,9 @@ export default function HomeScreen() {
                 In location recorded ({cur.inLocation.lat.toFixed(5)}, {cur.inLocation.lng.toFixed(5)}{cur.inLocation.accuracyM != null ? ` · ±${cur.inLocation.accuracyM} m` : ""})
               </Body>
             )}
+            {d.weekOffToday && (
+              <Notice tone="ink">Today is your week off. To work today, Punch In will ask you to move your week off to another day.</Notice>
+            )}
             {d.missedPunchOut && (
               <Notice tone="red">
                 You didn't punch out on {fmtDate(d.missedPunchOut.date)} — Out was recorded as {fmtTime(d.missedPunchOut.outTime)}. You'll be asked why when you punch in.
@@ -328,7 +389,8 @@ export default function HomeScreen() {
       <CameraCapture open={!!camFor} title={camFor === "in" ? "Punch In" : "Punch Out"} hint="Look straight at the camera — your face is checked against your registered face."
         onClose={() => setCamFor(null)} onPhoto={sendPunch} />
 
-      <MissedOutSheet missed={askMissed ? d?.missedPunchOut ?? null : null} onClose={() => setAskMissed(false)} onSaved={missedSaved} />
+      <WeekOffTodaySheet weekOff={ask === "weekoff" ? d?.weekOffToday ?? null : null} onClose={() => setAsk(null)} onChanged={stepDone} />
+      <MissedOutSheet missed={ask === "missed" ? d?.missedPunchOut ?? null : null} onClose={() => setAsk(null)} onSaved={stepDone} />
 
       <BreakPicker open={picker} types={types.data ?? []} onClose={() => setPicker(false)}
         onPick={(t, n) => { setPicker(false); breakStart.mutate({ t, n }); }} />

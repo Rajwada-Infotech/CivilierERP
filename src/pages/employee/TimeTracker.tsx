@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Coffee, Pause, Play, Square } from "lucide-react";
 import { toast } from "sonner";
 import { getPortalBreakTypes, getPortalPunchState, portalBreakStop, type PunchState } from "@/api/employeePortalApi";
-import { CaptureDialog, MissedOutDialog, place } from "./PunchCard";
+import { CaptureDialog, MissedOutDialog, place, punchInStep, WeekOffTodayDialog } from "./PunchCard";
 import { StartDialog, fmtDur, useBreakReminder } from "./BreakPanel";
 import { fmtTime, isViewOnly } from "./employeeUi";
 
@@ -17,10 +17,10 @@ const two = (n: number) => String(Math.floor(n)).padStart(2, "0");
 export default function TimeTracker() {
   const qc = useQueryClient();
   const { data, isLoading, isError, error } = useQuery({ queryKey: ["ep-punch"], queryFn: getPortalPunchState, refetchInterval: 60_000 });
-  const [dialog, setDialog] = useState<"in" | "out" | "break" | "missed" | null>(null);
-  // Punch In first asks why an earlier day wasn't punched out (the server refuses the punch until it is answered).
-  const startIn = () => setDialog(data?.missedPunchOut ? "missed" : "in");
-  const missedDone = (s: PunchState) => { qc.setQueryData(["ep-punch"], s); setDialog(s.missedPunchOut ? "missed" : "in"); };
+  const [dialog, setDialog] = useState<"in" | "out" | "break" | "missed" | "weekoff" | null>(null);
+  // Punch In first clears what the server would refuse it for: today being the week off, then a missed punch-out reason.
+  const startIn = () => setDialog(punchInStep(data));
+  const stepDone = (s: PunchState) => { qc.setQueryData(["ep-punch"], s); setDialog(punchInStep(s)); };
   const cur = data?.current;
   const skewMs = data ? new Date(data.serverNow).getTime() - Date.now() : 0;
   const running = data?.state === "WORKING" || data?.state === "ON_BREAK";
@@ -106,7 +106,8 @@ export default function TimeTracker() {
         </>
       )}
 
-      {dialog === "missed" && data?.missedPunchOut && <MissedOutDialog missed={data.missedPunchOut} onClose={() => setDialog(null)} onDone={missedDone} />}
+      {dialog === "weekoff" && data?.weekOffToday && <WeekOffTodayDialog weekOff={data.weekOffToday} onClose={() => setDialog(null)} onDone={stepDone} />}
+      {dialog === "missed" && data?.missedPunchOut && <MissedOutDialog missed={data.missedPunchOut} onClose={() => setDialog(null)} onDone={stepDone} />}
       {(dialog === "in" || dialog === "out") && <CaptureDialog kind={dialog} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "break" && types.data && <StartDialog types={types.data} onClose={() => setDialog(null)} onStarted={(s) => { setDialog(null); setState(s); }} />}
     </section>
