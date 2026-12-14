@@ -13,7 +13,7 @@ import { DateInput, DateTimeInput } from "@/components/ui/date-input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   getHrDayRecordId, getHrFilterOptions, getHrPunchPhoto, getHrRecord, getHrRecords, getHrSummary, getNotMarked,
-  hrAddBreak, hrCreateRecord, hrDeleteBreak, hrDeleteRecord, hrUpdateBreak, hrUpdateRecord,
+  hrAddBreak, hrCreateRecord, hrDeleteBreak, hrReviewInterruption, hrDeleteRecord, hrUpdateBreak, hrUpdateRecord,
   type AttendanceMovement, type AttendanceRecord, type HrFilters, type LocationPointAudit,
 } from "@/api/employeeAttendanceApi";
 import { getWorkLocations } from "@/api/workLocationMasterApi";
@@ -152,6 +152,67 @@ function PunchEvidence({ rec }: { rec: AttendanceRecord }) {
 }
 
 // Trips outside the employee's own work locations and visits to other offices, from the app's location (every 100 m move).
+const STATUS_TEXT = (m: AttendanceMovement) =>
+  m.kind === "LocationOff" ? "Location disabled" : m.cause === "Network unavailable" ? "Network unavailable" : m.cause === "Permission denied" ? "Permission denied" : m.cause ? `Tracking interrupted · ${m.cause}` : "Tracking stopped";
+const placeText = (p?: AttendanceMovement["lastBefore"]) =>
+  p ? <a className="underline underline-offset-2" target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${p.lat},${p.lng}`}>{p.place ?? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`}</a> : <span className="text-muted-foreground">—</span>;
+
+/** Tracking interruptions of the day: details + HR's Work / Break decision (reason required, audited). */
+function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMovement[]; attendanceId?: number; canEdit?: boolean }) {
+  const qc = useQueryClient();
+  const list = items.filter((m) => m.interruption);
+  const [reason, setReason] = useState<Record<number, string>>({});
+  const save = useMutation({
+    mutationFn: (v: { id: number; decision: "Work" | "Break" }) => hrReviewInterruption(v.id, { decision: v.decision, reason: reason[v.id] ?? "" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["hr-attendance"] });
+      if (attendanceId != null) qc.invalidateQueries({ queryKey: ["hr-attendance-record", attendanceId] });
+      toast.success("Review saved");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  if (!list.length) return null;
+  const pending = list.filter((m) => !m.review && m.end).length;
+  return (
+    <div className="bg-card p-4 space-y-3" style={{ border: HR_RULE }}>
+      <p className={HR_HEAD}>Tracking interruptions{" "}
+        <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— not counted as break or as paid work until HR decides{pending ? ` · ${pending} to review` : ""}</span></p>
+      {list.map((m) => {
+        const r = reason[m.movementId] ?? "";
+        return (
+        <div key={m.movementId} className={`p-3 text-sm space-y-2 ${!m.review && m.end ? "bg-amber-500/10" : ""}`} style={{ border: "1px solid hsl(var(--foreground) / 0.15)" }}>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <b className="text-destructive">{STATUS_TEXT(m)}</b>
+            <span className="tabular-nums">{fmtTimeIst(m.start)} – {m.end ? fmtTimeIst(m.end) : "still going on"}</span>
+            <span className="tabular-nums font-semibold">{m.seconds != null ? fmtDuration(m.seconds) : "—"}</span>
+            {m.review
+              ? <span className={`text-xs font-semibold ${m.review.decision === "Work" ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>HR: {m.review.decision === "Work" ? "counted as work" : "counted as break"}</span>
+              : m.end ? <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">Unverified — needs review</span> : null}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs">
+            <p><span className="text-muted-foreground">Last location before: </span>{placeText(m.lastBefore)}{m.lastBefore && <span className="text-muted-foreground"> · {fmtTimeIst(m.lastBefore.at)}</span>}</p>
+            <p><span className="text-muted-foreground">First location after: </span>{placeText(m.firstAfter)}{m.firstAfter && <span className="text-muted-foreground"> · {fmtTimeIst(m.firstAfter.at)}</span>}</p>
+            <p><span className="text-muted-foreground">Cause: </span>{m.cause ?? (m.kind === "LocationOff" ? "Location switched off on the phone" : "Not known — no readings arrived")}</p>
+            <p><span className="text-muted-foreground">Employee's reason: </span>{m.reason ?? (m.skipped ? "Skipped" : "—")}</p>
+          </div>
+          {m.review && <p className="text-xs text-muted-foreground">Reviewed by {m.review.by ?? "HR"}{m.review.at ? ` on ${fmtDateTimeIst(m.review.at)}` : ""} — {m.review.reason}</p>}
+          {canEdit && m.end && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input value={r} onChange={(e) => setReason((x) => ({ ...x, [m.movementId]: e.target.value }))}
+                placeholder={m.review ? "Reason to change the decision" : "Reason (required), e.g. Manager confirmed in office"} className={`${inputCls} flex-1 min-w-[14rem]`} />
+              <button type="button" disabled={r.trim().length < 3 || save.isPending} onClick={() => save.mutate({ id: m.movementId, decision: "Work" })}
+                className="h-9 px-3 text-xs font-semibold border border-emerald-700 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-40">Count as work</button>
+              <button type="button" disabled={r.trim().length < 3 || save.isPending} onClick={() => save.mutate({ id: m.movementId, decision: "Break" })}
+                className="h-9 px-3 text-xs font-semibold border border-destructive text-destructive hover:bg-destructive/10 disabled:opacity-40">Count as break</button>
+            </div>
+          )}
+        </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function MovementLog({ items }: { items: AttendanceMovement[] }) {
   return (
     <div className="bg-card p-4" style={{ border: HR_RULE }}>
@@ -288,7 +349,7 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
             <div className="grid grid-cols-2 sm:grid-cols-3 bg-card" style={{ border: HR_RULE }}>
               {[
                 ["In Time", fmtTimeIst(rec.inTime)], ["Out Time", rec.outTime ? `${fmtTimeIst(rec.outTime)}${rec.autoOut ? " (auto)" : ""}` : "—"], ["Breaks", String(rec.breakCount)],
-                ["Break Duration", fmtDuration(rec.breakSeconds)], ["Working Duration", fmtDuration(rec.totalSeconds)], ["Net Working Hours", fmtDuration(rec.netSeconds)],
+                ["Break Duration", fmtDuration(rec.breakSeconds)], ...((rec.unverifiedSeconds ?? 0) > 0 ? [["Unverified (HR review)", fmtDuration(rec.unverifiedSeconds ?? 0)]] : []), ["Working Duration", fmtDuration(rec.totalSeconds)], ["Net Working Hours", fmtDuration(rec.netSeconds)],
                 ["In Location", rec.inWorkLocation ? `${rec.inWorkLocation.name ?? "—"}${rec.inWorkLocation.distanceM != null ? ` · ${Math.round(rec.inWorkLocation.distanceM)} m` : ""}` : "—"],
                 ["Out Location", rec.outWorkLocation ? `${rec.outWorkLocation.name ?? "—"}${rec.outWorkLocation.distanceM != null ? ` · ${Math.round(rec.outWorkLocation.distanceM)} m` : ""}` : "—"],
                 ["HR edited", rec.hrEdited ? "Yes" : "No"],
@@ -312,6 +373,7 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
 
             <PunchEvidence rec={rec} />
 
+            <TrackingReview items={data?.movements ?? []} attendanceId={id} canEdit={canEdit} />
             <MovementLog items={data?.movements ?? []} />
             <LocationPointsLog points={data?.points ?? []} />
 
@@ -729,7 +791,8 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
                     {(r.movementAlerts ?? 0) > 0 && <span className="block text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400">Movement · {r.movementAlerts}</span>}</td>
                   <td className={`${td} whitespace-nowrap ${NUM}`}>{fmtTimeIst(r.inTime)} – {r.outTime ? fmtTimeIst(r.outTime) : <span className="text-destructive">no out</span>}
                     {r.autoOut && <span className="block text-[0.6875rem] font-semibold text-rose-700 dark:text-rose-400" title={r.autoOut.note ?? undefined}>Auto out · last seen at work</span>}</td>
-                  <td className={`${td} text-right ${NUM} hidden md:table-cell`}>{r.breakCount ? `${fmtDuration(r.breakSeconds)} (${r.breakCount})` : "—"}</td>
+                  <td className={`${td} text-right ${NUM} hidden md:table-cell`}>{r.breakCount ? `${fmtDuration(r.breakSeconds)} (${r.breakCount})` : "—"}
+                    {(r.unverifiedSeconds ?? 0) > 0 && <span className="block text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400">{fmtDuration(r.unverifiedSeconds ?? 0)} unverified</span>}</td>
                   <td className={`${td} text-right ${NUM} hidden lg:table-cell`}>{(r.officialSeconds ?? 0) > 0 ? fmtDuration(r.officialSeconds) : "—"}</td>
                   <td className={`${td} text-right ${NUM} hidden md:table-cell ${(r.extraSeconds ?? 0) > 0 ? "text-destructive font-semibold" : ""}`}>{(r.extraSeconds ?? 0) > 0 ? fmtDuration(r.extraSeconds) : "—"}</td>
                   <td className={`${td} text-right ${NUM} font-semibold`}>{fmtDuration(r.netSeconds)}</td>

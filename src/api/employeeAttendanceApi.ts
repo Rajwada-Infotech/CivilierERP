@@ -41,6 +41,8 @@ export interface AttendanceRecord {
   breaks: AttendanceBreak[];
   /** Break time that comes off working time (a Meeting at other office counts as work and is in officialSeconds). */
   breakSeconds: number;
+  /** Tracking interruptions HR hasn't reviewed: neither break nor paid work. */
+  unverifiedSeconds?: number;
   officialSeconds?: number;
   /** Time beyond the allowed minutes, summed over the day's breaks. */
   extraSeconds?: number;
@@ -99,6 +101,12 @@ export interface AttendanceMovement {
   reason: string | null;
   skipped?: boolean;
   alert?: boolean;
+  /** Location disabled / tracking stopped: not a confirmed break — HR reviews it (migration 758). */
+  interruption?: boolean;
+  cause?: string | null;
+  review?: { decision: "Work" | "Break"; reason: string | null; by: string | null; at: string | null } | null;
+  lastBefore?: { lat: number; lng: number; at: string; place: string | null } | null;
+  firstAfter?: { lat: number; lng: number; at: string; place: string | null } | null;
 }
 
 export type MyState = "NOT_STARTED" | "WORKING" | "ON_BREAK" | "COMPLETED";
@@ -212,6 +220,8 @@ export const getHrPunchPhoto = async (id: number, which: "in" | "out") =>
 type Corrected = { record: AttendanceRecord; audit: AuditEntry[] };
 export const hrCreateRecord = async (body: { employeeId: number; inTime: string; outTime?: string | null; inLocationId?: number | null; outLocationId?: number | null; reason: string }) =>
   parse<Corrected>(await post(`/hr/records`, body), "Couldn't add the attendance");
+export const hrReviewInterruption = async (movementId: number, body: { decision: "Work" | "Break"; reason: string }) =>
+  parse<Corrected>(await post(`/hr/movements/${movementId}/review`, body, "PUT"), "Couldn't save the review");
 export const hrUpdateRecord = async (id: number, body: { inTime?: string; outTime?: string | null; inLocationId?: number | null; outLocationId?: number | null; reason: string }) =>
   parse<Corrected>(await post(`/hr/records/${id}`, body, "PUT"), "Couldn't save the correction");
 export const hrAddBreak = async (id: number, body: { start: string; end?: string | null; reason: string }) =>

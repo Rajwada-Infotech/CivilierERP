@@ -33,6 +33,9 @@ const cfg = () => ({
 });
 // Table present once migration has run: cached once found, so a busy day doesn't repeat the check per reading.
 let auditKnown = false;
+let reviewKnown = false;
+/** Migration 758: Cause + HR review columns on movements. */
+const hasReview = async (pool) => reviewKnown || (reviewKnown = !!(await pool.request().query("SELECT COL_LENGTH('dbo.EmployeeAttendanceMovement', 'ReviewDecision') AS c")).recordset[0].c);
 const hasAudit = async (pool) => auditKnown || (auditKnown = !!(await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeLocationPoint', 'U') AS t")).recordset[0].t);
 
 class MovementError extends Error {
@@ -182,7 +185,12 @@ async function recordPoints(pool, employeeId, points, platform) {
   seen.set(employeeId, { platform: String(platform || seen.get(employeeId)?.platform || "").toLowerCase(), at: sentAt, flagged: false });
   const lost = (await pool.request().input("A", sql.Int, a.AttendanceId)
     .query("SELECT TOP 1 MovementId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = N'TrackingLost' AND EndAt IS NULL")).recordset[0];
-  if (lost) await close(pool, lost.MovementId, list[0]?.at || sentAt);
+  if (lost) {
+    await close(pool, lost.MovementId, list[0]?.at || sentAt);
+    // Readings taken during the gap but only uploaded now: the phone was tracking, the network wasn't there.
+    if (list.length && sentAt - list[0].at > 5 * 60_000 && (await hasReview(pool)))
+      await pool.request().input("Id", sql.Int, lost.MovementId).query("UPDATE dbo.EmployeeAttendanceMovement SET Cause = ISNULL(Cause, N'Network unavailable') WHERE MovementId = @Id");
+  }
   const c = cfg();
   const auditOn = await hasAudit(pool);
   const locs = await workLocations(pool, employeeId);
@@ -329,15 +337,32 @@ async function closeAll(pool, employeeId, at = new Date()) {
 async function list(pool, attendanceId) {
   const r = await pool.request().input("A", sql.Int, attendanceId).query(`
     SELECT m.MovementId, m.Kind, m.LocationId, w.LocationName, m.StartAt, m.EndAt, m.HasVisit, m.Reason, m.ReasonAt, m.Skipped
-           ${(await hasAudit(pool)) ? ", m.ConfirmNote, m.AutoDismissed, m.DismissNote" : ""}
+           ${(await hasAudit(pool)) ? `, m.ConfirmNote, m.AutoDismissed, m.DismissNote,
+             lb.Lat AS BeforeLat, lb.Lng AS BeforeLng, lb.PointAt AS BeforeAt, lbw.LocationName AS BeforePlace,
+             fa.Lat AS AfterLat, fa.Lng AS AfterLng, fa.PointAt AS AfterAt, faw.LocationName AS AfterPlace` : ""}
+           ${(await hasReview(pool)) ? ", m.Cause, m.ReviewDecision, m.ReviewReason, m.ReviewedBy, m.ReviewedAt" : ""}
     FROM dbo.EmployeeAttendanceMovement m LEFT JOIN dbo.WorkLocationMaster w ON w.LocationId = m.LocationId
+    ${(await hasAudit(pool)) ? `
+    OUTER APPLY (SELECT TOP 1 CAST(p.Lat AS FLOAT) AS Lat, CAST(p.Lng AS FLOAT) AS Lng, p.PointAt, p.LocationId FROM dbo.EmployeeLocationPoint p
+                 WHERE p.AttendanceId = m.AttendanceId AND p.PointAt <= m.StartAt AND p.Result NOT IN (N'LowAccuracy', N'Ignored', N'Jump') ORDER BY p.PointAt DESC) lb
+    LEFT JOIN dbo.WorkLocationMaster lbw ON lbw.LocationId = lb.LocationId
+    OUTER APPLY (SELECT TOP 1 CAST(p.Lat AS FLOAT) AS Lat, CAST(p.Lng AS FLOAT) AS Lng, p.PointAt, p.LocationId FROM dbo.EmployeeLocationPoint p
+                 WHERE p.AttendanceId = m.AttendanceId AND m.EndAt IS NOT NULL AND p.PointAt >= m.EndAt AND p.Result NOT IN (N'LowAccuracy', N'Ignored', N'Jump') ORDER BY p.PointAt) fa
+    LEFT JOIN dbo.WorkLocationMaster faw ON faw.LocationId = fa.LocationId` : ""}
     WHERE m.AttendanceId = @A ORDER BY m.StartAt, m.MovementId`);
+  const at = (lat, lng, t, place) => (lat == null ? null : { lat: Number(lat), lng: Number(lng), at: new Date(t).toISOString(), place: place || null });
   return r.recordset.map((x) => ({
     movementId: x.MovementId, kind: x.Kind, locationId: x.LocationId, locationName: x.LocationName || null,
     start: new Date(x.StartAt).toISOString(), end: x.EndAt ? new Date(x.EndAt).toISOString() : null,
     seconds: x.EndAt ? Math.max(0, Math.round((new Date(x.EndAt) - new Date(x.StartAt)) / 1000)) : null,
     hasVisit: !!x.HasVisit, reason: x.Reason || null, skipped: !!x.Skipped,
     confirmNote: x.ConfirmNote || null, autoDismissed: !!x.AutoDismissed, dismissNote: x.DismissNote || null,
+    // Tracking interruption (location disabled / tracking stopped): what is known about it, and HR's decision.
+    interruption: x.Kind === "LocationOff" || x.Kind === "TrackingLost",
+    cause: x.Cause || null,
+    review: x.ReviewDecision ? { decision: x.ReviewDecision, reason: x.ReviewReason || null, by: x.ReviewedBy || null, at: x.ReviewedAt ? new Date(x.ReviewedAt).toISOString() : null } : null,
+    lastBefore: at(x.BeforeLat, x.BeforeLng, x.BeforeAt, x.BeforePlace),
+    firstAfter: at(x.AfterLat, x.AfterLng, x.AfterAt, x.AfterPlace),
     // Needs HR's eye: location switched off, or a trip outside without a reason (skipped or not given).
     alert: x.Kind === "LocationOff" || x.Kind === "TrackingLost" || (x.Kind === "Outside" && !x.HasVisit && !x.Reason && !!x.EndAt && !x.AutoDismissed),
   }));
@@ -405,4 +430,14 @@ function startTrackingLostSweep() {
   lostTimer.unref?.();
 }
 
-module.exports = { WORK_REASONS, isWorkReason, sites, sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };
+/** The app reported permission denied / tracking could not start while an interruption is open → record the cause. */
+async function trackingEvent(pool, employeeId, event) {
+  const cause = { permission_denied: "Permission denied", start_failed: "Tracking could not start" }[event];
+  if (!cause || !(await hasReview(pool))) return;
+  const a = await openAttendance(pool, employeeId);
+  if (!a) return;
+  await pool.request().input("A", sql.Int, a.AttendanceId).input("C", sql.NVarChar(40), cause)
+    .query("UPDATE dbo.EmployeeAttendanceMovement SET Cause = @C WHERE AttendanceId = @A AND Kind IN (N'TrackingLost', N'LocationOff') AND EndAt IS NULL");
+}
+
+module.exports = { trackingEvent, hasReview, WORK_REASONS, isWorkReason, sites, sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };
