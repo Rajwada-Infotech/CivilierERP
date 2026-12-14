@@ -72,9 +72,9 @@ function NoticeBell() {
   const unread = (data ?? []).filter((n) => !n.IsRead).length;
   return (
     <Pressable onPress={() => nav.navigate("Notices")} accessibilityRole="button" accessibilityLabel={unread ? `Notices, ${unread} new` : "Notices"} hitSlop={8}
-      style={({ pressed }) => ({ position: "absolute", top: insets.top + 10, left: 16, width: 46, height: 46, borderRadius: 23, backgroundColor: S.paper,
-        alignItems: "center", justifyContent: "center", opacity: pressed ? 0.75 : 1,
-        shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 8 })}>
+      style={{ position: "absolute", top: insets.top + 10, left: 16, width: 46, height: 46, borderRadius: 23, backgroundColor: S.paper,
+        alignItems: "center", justifyContent: "center",
+        shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 8 }}>
       <Bell size={20} color={S.ink} />
       {unread > 0 && (
         <View style={{ position: "absolute", top: 4, right: 4, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: S.red, alignItems: "center", justifyContent: "center" }}>

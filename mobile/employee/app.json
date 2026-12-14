@@ -4,7 +4,7 @@
     "slug": "mobile-employee",
     "owner": "sumitachar1997s-team",
     "scheme": "civilieremployee",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -50,6 +50,7 @@
     },
     "plugins": [
       "expo-secure-store",
+      ["expo-notifications", { "color": "#1a1a1a" }],
       "expo-font",
       [
         "expo-audio",

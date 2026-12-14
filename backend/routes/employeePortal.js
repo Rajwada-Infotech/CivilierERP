@@ -471,6 +471,14 @@ router.post("/attendance/location", async (req, res) => {
 router.post("/attendance/location-status", async (req, res) => {
   try { res.json(await movementSvc.locationStatus(getPool(), req.employee.EmployeeId, { enabled: req.body?.enabled !== false, at: req.body?.at })); } catch (e) { moveFail(res, e, "POST /attendance/location-status"); }
 });
+// The app reports its tracking service starting, stopping or failing (permission refused, service not allowed). The
+// reply is all; the request itself is the record — it lands in the Activity Browser (middleware/activityAudit.js).
+const TRACKING_EVENTS = new Set(["started", "stopped", "permission_denied", "start_failed", "closed_by_server"]);
+router.post("/attendance/tracking-event", (req, res) => {
+  const event = String(req.body?.event || "");
+  if (!TRACKING_EVENTS.has(event)) return bad(res, "Unknown tracking event.");
+  res.json({ ok: true });
+});
 router.post("/attendance/movement/:id/skip", async (req, res) => {
   const id = Number.parseInt(req.params.id, 10);
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
@@ -485,7 +493,11 @@ router.get("/attendance/movement/pending", async (req, res) => {
 router.post("/attendance/movement/:id/reason", async (req, res) => {
   const id = Number.parseInt(req.params.id, 10);
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
-  try { res.json({ pending: await movementSvc.giveReason(getPool(), req.employee.EmployeeId, id, req.body?.reason) }); } catch (e) { moveFail(res, e, "POST /attendance/movement/:id/reason"); }
+  try { res.json({ pending: await movementSvc.giveReason(getPool(), req.employee.EmployeeId, id, req.body?.reason, req.body?.siteId) }); } catch (e) { moveFail(res, e, "POST /attendance/movement/:id/reason"); }
+});
+// Sites (active projects) for "which site?" on a site visit.
+router.get("/attendance/sites", async (_req, res) => {
+  try { res.json(await movementSvc.sites(getPool())); } catch (e) { moveFail(res, e, "GET /attendance/sites"); }
 });
 
 // ── Leave ────────────────────────────────────────────────────────────────────

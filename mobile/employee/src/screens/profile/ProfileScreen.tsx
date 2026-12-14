@@ -1,5 +1,6 @@
 // Profile: the employee's own record, theme, holidays, login history, sign out.
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { dialog } from "@/components/ui/Kit";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -73,7 +74,7 @@ export default function ProfileScreen() {
       </Panel>
 
       <Key tone="red" label="Sign out" icon={<LogOut size={16} color="#ffffff" />} onPress={() =>
-        Alert.alert("Sign out?", "", [{ text: "Cancel", style: "cancel" }, { text: "Sign out", style: "destructive", onPress: () => void logout() }])} />
+        dialog.show("Sign out?", "", [{ text: "Cancel", style: "cancel" }, { text: "Sign out", style: "destructive", onPress: () => void logout() }])} />
     </Screen>
   );
 }

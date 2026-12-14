@@ -1,6 +1,7 @@
 // Days punched In but never Out: "Incomplete", not counted until HR approves a punch-out request sent from here.
 import { useState } from "react";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
+import { dialog } from "@/components/ui/Kit";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type MissedPunchOutDay } from "@/api/employeeApi";
 import { Body, Field, Input, Key, Panel } from "@/components/sheet/Sheet";
@@ -19,12 +20,12 @@ export function MissedPunchOuts() {
   const send = useMutation({
     mutationFn: () => api.requestPunchOut(open!.attendanceId, time.trim(), reason.trim()),
     onSuccess: () => {
-      Alert.alert("Sent", "Your punch-out request is with HR.");
+      dialog.show("Sent", "Your punch-out request is with HR.");
       setOpen(null); setReason("");
       qc.invalidateQueries({ queryKey: ["missed-out"] });
       qc.invalidateQueries({ queryKey: ["month"] });
     },
-    onError: (e: Error) => Alert.alert("Couldn't send", e.message),
+    onError: (e: Error) => dialog.show("Couldn't send", e.message),
   });
 
   const days = q.data?.enabled ? q.data.days : [];

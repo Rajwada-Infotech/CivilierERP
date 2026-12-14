@@ -1,5 +1,6 @@
 // One payslip: earnings, deductions, net. Share sends a PDF made on the phone (expo-print) from the same figures.
-import { Alert, View } from "react-native";
+import { View } from "react-native";
+import { dialog } from "@/components/ui/Kit";
 import { useQuery } from "@tanstack/react-query";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import * as Print from "expo-print";
@@ -32,7 +33,7 @@ export default function PayslipScreen({ route }: NativeStackScreenProps<MainPara
       const { uri } = await Print.printToFileAsync({ html: html(p) });
       await Sharing.shareAsync(uri, { mimeType: "application/pdf", dialogTitle: "Payslip" });
     } catch (e) {
-      Alert.alert("Couldn't create the PDF", e instanceof Error ? e.message : "");
+      dialog.show("Couldn't create the PDF", e instanceof Error ? e.message : "");
     }
   };
   const Lines = ({ l }: { l: Payslip["Earnings"] }) => (
