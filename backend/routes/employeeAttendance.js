@@ -120,6 +120,15 @@ router.get("/hr/records/:id/photo/:which", requirePageRight(HR, "view"), async (
 });
 
 // Corrections — each needs a reason and is written to the audit trail.
+// HR adds a missed day (the employee couldn't punch — phone trouble etc.).
+router.post("/hr/records", requirePageRight(HR, "edit"), async (req, res) => {
+  try {
+    const { employeeId, inTime, outTime, inLocationId, outLocationId, reason } = req.body || {};
+    const record = await svc.hrCreateRecord(getPool(), { employeeId, inTime, outTime, inLocationId, outLocationId, reason }, actorOf(req));
+    res.json({ record, audit: await svc.getAudit(getPool(), record.attendanceId) });
+  } catch (e) { fail(res, e, "POST /hr/records"); }
+});
+
 router.put("/hr/records/:id", requirePageRight(HR, "edit"), async (req, res) => {
   const id = toInt(req.params.id);
   if (!id) return res.status(400).json({ error: "Invalid id" });

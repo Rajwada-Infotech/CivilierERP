@@ -210,6 +210,8 @@ export const getHrPunchPhoto = async (id: number, which: "in" | "out") =>
   parse<{ photo: string | null }>(await fetchWithAuth(`${BASE}/hr/records/${id}/photo/${which}`), "Couldn't load the photo.");
 
 type Corrected = { record: AttendanceRecord; audit: AuditEntry[] };
+export const hrCreateRecord = async (body: { employeeId: number; inTime: string; outTime?: string | null; inLocationId?: number | null; outLocationId?: number | null; reason: string }) =>
+  parse<Corrected>(await post(`/hr/records`, body), "Couldn't add the attendance");
 export const hrUpdateRecord = async (id: number, body: { inTime?: string; outTime?: string | null; inLocationId?: number | null; outLocationId?: number | null; reason: string }) =>
   parse<Corrected>(await post(`/hr/records/${id}`, body, "PUT"), "Couldn't save the correction");
 export const hrAddBreak = async (id: number, body: { start: string; end?: string | null; reason: string }) =>
