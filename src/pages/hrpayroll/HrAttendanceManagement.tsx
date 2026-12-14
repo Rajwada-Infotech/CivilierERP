@@ -176,7 +176,7 @@ function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMov
   return (
     <div className="bg-card p-4 space-y-3" style={{ border: HR_RULE }}>
       <p className={HR_HEAD}>Tracking interruptions{" "}
-        <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— not counted as break or as paid work until HR decides{pending ? ` · ${pending} to review` : ""}</span></p>
+        <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— clear cases are decided automatically (under 15 min, network, in office before and after up to 2 h, outside); the rest wait for HR{pending ? ` · ${pending} to review` : ""}</span></p>
       {list.map((m) => {
         const r = reason[m.movementId] ?? "";
         return (
@@ -186,7 +186,7 @@ function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMov
             <span className="tabular-nums">{fmtTimeIst(m.start)} – {m.end ? fmtTimeIst(m.end) : "still going on"}</span>
             <span className="tabular-nums font-semibold">{m.seconds != null ? fmtDuration(m.seconds) : "—"}</span>
             {m.review
-              ? <span className={`text-xs font-semibold ${m.review.decision === "Work" ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>HR: {m.review.decision === "Work" ? "counted as work" : "counted as break"}</span>
+              ? <span className={`text-xs font-semibold ${m.review.decision === "Work" ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>{m.review.by === "Auto" ? "Auto" : "HR"}: {m.review.decision === "Work" ? "counted as work" : "counted as break"}</span>
               : m.end ? <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">Unverified — needs review</span> : null}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs">
@@ -195,7 +195,7 @@ function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMov
             <p><span className="text-muted-foreground">Cause: </span>{m.cause ?? (m.kind === "LocationOff" ? "Location switched off on the phone" : "Not known — no readings arrived")}</p>
             <p><span className="text-muted-foreground">Employee's reason: </span>{m.reason ?? (m.skipped ? "Skipped" : "—")}</p>
           </div>
-          {m.review && <p className="text-xs text-muted-foreground">Reviewed by {m.review.by ?? "HR"}{m.review.at ? ` on ${fmtDateTimeIst(m.review.at)}` : ""} — {m.review.reason}</p>}
+          {m.review && <p className="text-xs text-muted-foreground">{m.review.by === "Auto" ? "Decided automatically" : `Reviewed by ${m.review.by ?? "HR"}`}{m.review.at ? ` on ${fmtDateTimeIst(m.review.at)}` : ""} — {m.review.reason}</p>}
           {canEdit && m.end && (
             <div className="flex flex-wrap items-center gap-2">
               <input value={r} onChange={(e) => setReason((x) => ({ ...x, [m.movementId]: e.target.value }))}
@@ -701,7 +701,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
               <select value={department} onChange={(e) => setDepartment(e.target.value)} className={HR_FIELD} aria-label="Department"><option value="">All departments</option>{opts?.departments.map((d) => <option key={d} value={d}>{d}</option>)}</select>
               <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={HR_FIELD} aria-label="Project"><option value="">All projects</option>{opts?.projects.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
               <select value={status} onChange={(e) => setStatus(e.target.value)} className={HR_FIELD} aria-label="Status">
-                <option value="">Any status</option><option value="Flagged">Needs review (incomplete)</option><option value="Present">Present</option><option value="Working">Working</option><option value="On Break">On Break</option><option value="Incomplete">Incomplete</option><option value="AutoOut">Not punched out (auto)</option>
+                <option value="">Any status</option><option value="Flagged">Needs review (incomplete)</option><option value="Present">Present</option><option value="Working">Working</option><option value="On Break">On Break</option><option value="Incomplete">Incomplete</option><option value="AutoOut">Not punched out (auto)</option><option value="PendingReview">Tracking gaps to review</option>
               </select>
             </>
           )}

@@ -171,6 +171,11 @@ const TRACKING_LOST_MIN = 30;
 const seen = new Map(); // employeeId → { platform, at: Date, flagged }
 
 async function recordPoints(pool, employeeId, points, platform) {
+  const res = await recordPoints_(pool, employeeId, points, platform);
+  if (res && res.__lostAttendance) { const id = res.__lostAttendance; delete res.__lostAttendance; await autoReview(pool, id).catch(() => {}); }
+  return res;
+}
+async function recordPoints_(pool, employeeId, points, platform) {
   const sentAt = new Date();
   const list = (Array.isArray(points) ? points : [points]).filter(Boolean).slice(0, 200)
     .map((p) => ({ lat: Number(p.lat), lng: Number(p.lng), acc: p.acc == null ? null : Number(p.acc), at: p.at ? new Date(p.at) : new Date() }))
@@ -185,11 +190,14 @@ async function recordPoints(pool, employeeId, points, platform) {
   seen.set(employeeId, { platform: String(platform || seen.get(employeeId)?.platform || "").toLowerCase(), at: sentAt, flagged: false });
   const lost = (await pool.request().input("A", sql.Int, a.AttendanceId)
     .query("SELECT TOP 1 MovementId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = N'TrackingLost' AND EndAt IS NULL")).recordset[0];
+  let lostClosed = false;
   if (lost) {
+    lostClosed = true;
     await close(pool, lost.MovementId, list[0]?.at || sentAt);
     // Readings taken during the gap but only uploaded now: the phone was tracking, the network wasn't there.
     if (list.length && sentAt - list[0].at > 5 * 60_000 && (await hasReview(pool)))
       await pool.request().input("Id", sql.Int, lost.MovementId).query("UPDATE dbo.EmployeeAttendanceMovement SET Cause = ISNULL(Cause, N'Network unavailable') WHERE MovementId = @Id");
+    lostClosed = true;
   }
   const c = cfg();
   const auditOn = await hasAudit(pool);
@@ -254,7 +262,8 @@ async function recordPoints(pool, employeeId, points, platform) {
     } else if (visit) await close(pool, visit.MovementId, p.at);
   }
   // needFix: the app should take another reading soon (poor accuracy, a jump, an uncertain point or an unconfirmed exit).
-  return { tracking: true, needFix, moveM: moveMetres(), pending: await pending(pool, employeeId) };
+  // A gap just closed: decide it now that the reading after it is stored.
+  return { tracking: true, needFix, moveM: moveMetres(), pending: await pending(pool, employeeId), ...(lostClosed ? { __lostAttendance: a.AttendanceId } : {}) };
 }
 
 /**
@@ -283,7 +292,7 @@ async function locationStatus(pool, employeeId, { enabled, at }) {
   const t = when < new Date(a.InTime) ? new Date(a.InTime) : when;
   const open = (await pool.request().input("A", sql.Int, a.AttendanceId)
     .query("SELECT TOP 1 MovementId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = N'LocationOff' AND EndAt IS NULL")).recordset[0];
-  if (enabled) { if (open) await close(pool, open.MovementId, t); }
+  if (enabled) { if (open) { await close(pool, open.MovementId, t); await autoReview(pool, a.AttendanceId).catch(() => {}); } }
   else if (!open) await open_(pool, a, employeeId, "LocationOff", t, null, null);
   return { tracking: true, moveM: moveMetres(), pending: await pending(pool, employeeId) };
 }
@@ -422,11 +431,65 @@ async function sweepTrackingLost(pool) {
   return n;
 }
 
+// ── Automatic decision on tracking interruptions (HR sees only the doubtful ones) ──
+// Settings: ATTENDANCE_AUTO_WORK_MIN (default 15) and ATTENDANCE_AUTO_OFFICE_MAX_MIN (default 120).
+const minSetting = (name, def) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : def; };
+const IN_OFFICE = new Set(["Inside", "Office"]);
+const READING = "Result IN (N'Inside', N'Outside', N'Office')";
+
+/** Decide one closed, unreviewed interruption: { decision: "Work" | "Break", rule } or null (left for HR). */
+async function autoDecision(pool, m) {
+  const mins = (new Date(m.EndAt) - new Date(m.StartAt)) / 60_000;
+  const shortMin = minSetting("ATTENDANCE_AUTO_WORK_MIN", 15);
+  const officeMax = minSetting("ATTENDANCE_AUTO_OFFICE_MAX_MIN", 120);
+  const len = `${Math.round(mins)} min`;
+  if (mins < shortMin) return { decision: "Work", rule: `under ${shortMin} min (${len})` };
+  if (m.Cause === "Network unavailable") return { decision: "Work", rule: `network unavailable — readings taken during the gap arrived late (${len})` };
+  if (m.Kind === "LocationOff") {
+    if (m.Reason && isWorkReason(m.Reason)) return { decision: "Work", rule: `location off, work reason given: ${m.Reason} (${len})` };
+    if (m.Reason || Date.now() - new Date(m.EndAt) > 12 * 3_600_000) return { decision: "Break", rule: `location switched off by the employee${m.Reason ? `, reason: ${m.Reason}` : ""} (${len})` };
+    return null; // wait for the employee's reason (up to 12 h)
+  }
+  const side = async (before) => (await pool.request().input("A", sql.Int, m.AttendanceId).input("T", sql.DateTime2(0), before ? m.StartAt : m.EndAt).query(
+    `SELECT TOP 1 Result FROM dbo.EmployeeLocationPoint WHERE AttendanceId = @A AND ${READING} AND PointAt ${before ? "<= @T ORDER BY PointAt DESC" : ">= @T ORDER BY PointAt"}`)).recordset[0]?.Result;
+  if (!(await hasAudit(pool))) return null;
+  const b = await side(true), a = await side(false);
+  if (!b || !a) return null; // location unknown on a side → HR
+  if (IN_OFFICE.has(b) && IN_OFFICE.has(a)) return mins <= officeMax ? { decision: "Work", rule: `in the office before and after (${len})` } : null;
+  return { decision: "Break", rule: `${IN_OFFICE.has(b) ? "in the office" : "outside"} before, ${IN_OFFICE.has(a) ? "in the office" : "outside"} after (${len})` };
+}
+
+/** Auto-decide closed, unreviewed interruptions (all, or one attendance day). Saved as "Auto" with the rule; HR can overturn. */
+async function autoReview(pool, attendanceId = null) {
+  if (!(await hasReview(pool))) return 0;
+  const req = pool.request();
+  if (attendanceId) req.input("A", sql.Int, attendanceId);
+  const rows = (await req.query(`SELECT TOP 300 MovementId, AttendanceId, Kind, StartAt, EndAt, Cause, Reason FROM dbo.EmployeeAttendanceMovement
+    WHERE Kind IN (N'LocationOff', N'TrackingLost') AND EndAt IS NOT NULL AND ReviewDecision IS NULL ${attendanceId ? "AND AttendanceId = @A" : ""}
+    ORDER BY MovementId`)).recordset;
+  let n = 0;
+  const days = new Set();
+  for (const m of rows) {
+    const d = await autoDecision(pool, m);
+    if (!d) continue;
+    await pool.request().input("Id", sql.Int, m.MovementId).input("D", sql.NVarChar(10), d.decision).input("R", sql.NVarChar(500), `Auto: ${d.rule}`.slice(0, 500))
+      .query("UPDATE dbo.EmployeeAttendanceMovement SET ReviewDecision = @D, ReviewReason = @R, ReviewedBy = N'Auto', ReviewedAt = SYSUTCDATETIME() WHERE MovementId = @Id AND ReviewDecision IS NULL");
+    days.add(m.AttendanceId); n++;
+  }
+  // Payroll's attendance summary follows the decision.
+  const ea = require("./employeeAttendance");
+  for (const id of days) await ea.syncById(pool, id).catch(() => {});
+  return n;
+}
+
 let lostTimer = null;
 function startTrackingLostSweep() {
   if (lostTimer) return;
   const { getPool } = require("../db");
-  lostTimer = setInterval(() => { sweepTrackingLost(getPool()).catch((e) => console.error("[movement] tracking-lost sweep:", e.message)); }, 10 * 60_000);
+  lostTimer = setInterval(() => {
+    sweepTrackingLost(getPool()).catch((e) => console.error("[movement] tracking-lost sweep:", e.message));
+    autoReview(getPool()).catch((e) => console.error("[movement] auto review:", e.message));
+  }, 10 * 60_000);
   lostTimer.unref?.();
 }
 
@@ -440,4 +503,4 @@ async function trackingEvent(pool, employeeId, event) {
     .query("UPDATE dbo.EmployeeAttendanceMovement SET Cause = @C WHERE AttendanceId = @A AND Kind IN (N'TrackingLost', N'LocationOff') AND EndAt IS NULL");
 }
 
-module.exports = { trackingEvent, hasReview, WORK_REASONS, isWorkReason, sites, sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };
+module.exports = { autoReview, autoDecision, trackingEvent, hasReview, WORK_REASONS, isWorkReason, sites, sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };

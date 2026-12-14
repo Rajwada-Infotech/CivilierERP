@@ -256,6 +256,7 @@ async function listRecords(pool, filters = {}, now = new Date()) {
   let rows = r.recordset.map((rec) => compute(rec, breaks.get(rec.AttendanceId) || [], now));
   if (filters.status === "Flagged") rows = rows.filter((x) => x.flags.length > 0);
   else if (filters.status === "AutoOut") rows = rows.filter((x) => !!x.autoOut);
+  else if (filters.status === "PendingReview") rows = rows.filter((x) => x.unverifiedSeconds > 0);
   else if (filters.status) rows = rows.filter((x) => x.status === filters.status);
   return rows;
 }
