@@ -1,8 +1,8 @@
 // Keeps on-duty movement tracking in step with the punch state, and asks for the reason after a trip outside the
 // employee's own work location (one that was not a break and not a visit to another office).
 import { useEffect, useRef, useState } from "react";
-import { AppState, Linking, Modal, Pressable, ScrollView, View } from "react-native";
-import { dialog } from "@/components/ui/Kit";
+import { AppState, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, View } from "react-native";
+import { BottomSheet, dialog } from "@/components/ui/Kit";
 import * as Location from "expo-location";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, MapPin, MapPinOff } from "lucide-react-native";
@@ -116,8 +116,8 @@ export default function MovementWatcher() {
     const off = trip.kind === "LocationOff" || lostApp;
     const stillOff = off && !trip.returnedAt && !lostApp;
     return (
-      <Modal visible transparent animationType="fade" onRequestClose={() => {}}>
-        <View style={{ flex: 1, backgroundColor: "#000000aa", justifyContent: "center", padding: 20 }}>
+      <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => {}}>
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: "#000000aa", justifyContent: "center", padding: 20 }}>
           <View style={{ backgroundColor: S.paper, borderWidth: 1, borderColor: S.ink, borderTopWidth: 5, borderTopColor: S.red, maxHeight: "85%" }}>
             <View style={{ padding: 18, gap: 8, borderBottomWidth: 1, borderBottomColor: S.ruleSoft }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -169,13 +169,11 @@ export default function MovementWatcher() {
                 onPress={() => send.mutate({ id: trip.movementId, reason: reason.trim(), siteId: isSiteVisit ? site?.id : undefined })} style={{ flex: 2 }} />
             </View>
           </View>
-        </View>
-        <Modal visible={sitePick} transparent animationType="slide" onRequestClose={() => setSitePick(false)}>
-          <Pressable onPress={() => setSitePick(false)} style={{ flex: 1, backgroundColor: "#000000a6", justifyContent: "flex-end" }}>
-            <Pressable style={{ backgroundColor: S.paper, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 18, gap: 12, maxHeight: "75%" }}>
+        </KeyboardAvoidingView>
+        <BottomSheet open={sitePick} onClose={() => setSitePick(false)}>
               <TitleText size={18}>Which site did you visit?</TitleText>
               <Input value={siteQ} onChangeText={setSiteQ} placeholder="Search sites" autoCorrect={false} />
-              <ScrollView keyboardShouldPersistTaps="handled">
+              <View>
                 {sites.isLoading ? <Body color={S.graphite}>Loading sites…</Body> : sites.isError ? <Body color={S.red}>{(sites.error as Error).message}</Body> : (
                   (sites.data ?? []).filter((x) => x.name.toLowerCase().includes(siteQ.trim().toLowerCase())).map((x) => (
                     <Pressable key={x.id} onPress={() => { setSite(x); setSitePick(false); setSiteQ(""); }}
@@ -188,10 +186,8 @@ export default function MovementWatcher() {
                 {!sites.isLoading && !(sites.data ?? []).some((x) => x.name.toLowerCase().includes(siteQ.trim().toLowerCase())) && (
                   <Body color={S.graphite}>No site matches "{siteQ}".</Body>
                 )}
-              </ScrollView>
-            </Pressable>
-          </Pressable>
-        </Modal>
+              </View>
+        </BottomSheet>
       </Modal>
     );
   }

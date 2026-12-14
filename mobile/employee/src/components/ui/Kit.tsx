@@ -1,7 +1,8 @@
 // The app's calm-premium kit, on top of the sheet primitives: themed dialogs (instead of the plain system alert), list
 // rows, empty states, inline metric strips, a progress bar and a date badge. Rounded, soft fills, no boxed borders.
 import React, { useEffect, useState } from "react";
-import { Modal, Pressable, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronRight } from "lucide-react-native";
 import { sheet as S } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
@@ -145,5 +146,25 @@ export function EmptyState({ icon, title, hint }: { icon: React.ReactNode; title
       <Body size={14} weight="semibold">{title}</Body>
       {hint && <Body size={12.5} color={S.graphite} style={{ textAlign: "center", maxWidth: 280 }}>{hint}</Body>}
     </View>
+  );
+}
+
+// ── Bottom sheet ─────────────────────────────────────────────────────────────
+/** A sheet from the bottom that rises above the keyboard and clears the phone's navigation bar; scrolls when tall. */
+export function BottomSheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={open} transparent animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
+        <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "#000000a6", justifyContent: "flex-end" }}>
+          <Pressable onPress={() => {}} style={{ backgroundColor: S.paper, borderTopLeftRadius: 26, borderTopRightRadius: 26, maxHeight: "88%" }}>
+            <View style={{ alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: S.rule, marginTop: 10 }} />
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 18, paddingBottom: 18 + Math.max(insets.bottom, 12), gap: 14 }}>
+              {children}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }

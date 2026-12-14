@@ -2,7 +2,7 @@
 // every time is the server's clock. Break start asks for a reason from the break rules HR set.
 import { useEffect, useState } from "react";
 import { ActivityIndicator, AppState, Image, Linking, Modal, Pressable, Text, View, StyleSheet } from "react-native";
-import { dialog, ListRow, MetricStrip } from "@/components/ui/Kit";
+import { BottomSheet, dialog, ListRow, MetricStrip } from "@/components/ui/Kit";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
 import { Bell, Coffee, LogIn, LogOut, Play } from "lucide-react-native";
@@ -38,9 +38,7 @@ function BreakPicker({ open, types, onClose, onPick }: { open: boolean; types: B
   const rule = types.find((t) => t.type === type);
   useEffect(() => { if (open) { setType(types[0]?.type ?? null); setNote(""); } }, [open, types]);
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "#00000088", justifyContent: "flex-end" }}>
-        <Pressable onPress={() => {}} style={{ backgroundColor: S.paper, padding: 16, gap: 14, borderTopWidth: 1, borderColor: S.ink }}>
+    <BottomSheet open={open} onClose={onClose}>
           <Label color={S.ink}>Start a break</Label>
           {types.map((t) => (
             <Pressable key={t.type} onPress={() => setType(t.type)}
@@ -60,9 +58,7 @@ function BreakPicker({ open, types, onClose, onPick }: { open: boolean; types: B
             <Key label="Cancel" onPress={onClose} style={{ flex: 1 }} />
             <Key tone="ink" label="Start break" disabled={!type || (!!rule?.requiresNote && note.trim().length < 3)} onPress={() => type && onPick(type, note.trim())} style={{ flex: 1 }} />
           </View>
-        </Pressable>
-      </Pressable>
-    </Modal>
+    </BottomSheet>
   );
 }
 
@@ -81,9 +77,7 @@ function MissedOutSheet({ missed, onClose, onSaved }: { missed: MissedPunchOut |
     finally { setBusy(false); }
   };
   return (
-    <Modal visible={!!missed} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "#00000088", justifyContent: "flex-end" }}>
-        <Pressable onPress={() => {}} style={{ backgroundColor: S.paper, padding: 16, gap: 14, borderTopWidth: 1, borderColor: S.ink }}>
+    <BottomSheet open={!!missed} onClose={onClose}>
           <Label color={S.ink}>You didn't punch out on {missed ? fmtDate(missed.date) : ""}</Label>
           <Body size={13}>
             In {fmtTime(missed?.inTime)} · Out was recorded automatically as {fmtTime(missed?.outTime)}, the last time your location showed you at work. HR can see this day and correct it.
@@ -96,9 +90,7 @@ function MissedOutSheet({ missed, onClose, onSaved }: { missed: MissedPunchOut |
             <Key label="Cancel" onPress={onClose} style={{ flex: 1 }} />
             <Key tone="ink" label={busy ? "Saving…" : "Save & punch in"} disabled={busy || reason.trim().length < 5} onPress={save} style={{ flex: 1 }} />
           </View>
-        </Pressable>
-      </Pressable>
-    </Modal>
+    </BottomSheet>
   );
 }
 
@@ -128,9 +120,7 @@ function WeekOffTodaySheet({ weekOff, onClose, onChanged }: { weekOff: { date: s
     }
   };
   return (
-    <Modal visible={!!weekOff} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "#00000088", justifyContent: "flex-end" }}>
-        <Pressable onPress={() => {}} style={{ backgroundColor: S.paper, padding: 16, gap: 14, borderTopWidth: 1, borderColor: S.ink }}>
+    <BottomSheet open={!!weekOff} onClose={onClose}>
           <Label color={S.ink}>Today ({weekOff ? `${wd(weekOff.date)}, ${fmtDate(weekOff.date)}` : ""}) is your week off</Label>
           <Body size={13}>A day can't be both your week off and a working day. To punch in today, move this week's week off to another day, or give it up for this week.</Body>
           {wo.isLoading ? <Skel h={40} /> : (
@@ -151,9 +141,7 @@ function WeekOffTodaySheet({ weekOff, onClose, onChanged }: { weekOff: { date: s
             <Key tone="ink" label={busy === "none" ? "Saving…" : "No week off this week"} disabled={!!busy || wo.isLoading}
               onPress={() => weekOff && run("none", () => api.clearWeekOff(weekOff.weekStart))} style={{ flex: 1 }} />
           </View>
-        </Pressable>
-      </Pressable>
-    </Modal>
+    </BottomSheet>
   );
 }
 
