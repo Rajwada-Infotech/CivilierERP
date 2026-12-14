@@ -13,7 +13,7 @@ import { DateInput, DateTimeInput } from "@/components/ui/date-input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   getHrDayRecordId, getHrFilterOptions, getHrPunchPhoto, getHrRecord, getHrRecords, getHrSummary, getNotMarked,
-  hrAddBreak, hrDeleteBreak, hrDeleteRecord, hrUpdateBreak, hrUpdateRecord,
+  hrAddBreak, hrCreateRecord, hrDeleteBreak, hrDeleteRecord, hrUpdateBreak, hrUpdateRecord,
   type AttendanceMovement, type AttendanceRecord, type HrFilters, type LocationPointAudit,
 } from "@/api/employeeAttendanceApi";
 import { getWorkLocations } from "@/api/workLocationMasterApi";
@@ -417,6 +417,80 @@ type Preset = "today" | "week" | "month" | "lastMonth" | "custom";
  *   filters (one bar) → totals (one strip) → Employees / All days / Not marked / Marked by HR.
  *   Employees → click → that employee's days → click a day → the Day dialog (times, breaks, photos, movement, edit).
  */
+/** HR / Super Admin adds a day an employee couldn't punch (phone trouble etc.). Picks from employees with no In Time that day. */
+function AddRecordDialog({ initial, onClose, onAdded }: { initial: { date: string; employeeId?: number }; onClose: () => void; onAdded: (id: number) => void }) {
+  const qc = useQueryClient();
+  const today = todayIstDate();
+  const [date, setDate] = useState(initial.date);
+  const [emp, setEmp] = useState(initial.employeeId ? String(initial.employeeId) : "");
+  const [inT, setInT] = useState("10:00");
+  const [outT, setOutT] = useState("19:00");
+  const [inLoc, setInLoc] = useState("");
+  const [outLoc, setOutLoc] = useState("");
+  const [reason, setReason] = useState("");
+  const { data: people = [], isLoading } = useQuery({ queryKey: ["hr-attendance", "missing", { date }], queryFn: () => getNotMarked({ date } as HrFilters & { date: string }) });
+  const { data: locations } = useQuery({ queryKey: ["work-location-master"], queryFn: getWorkLocations, staleTime: 5 * 60 * 1000 });
+  const locOptions = (Array.isArray(locations) ? locations : []).filter((l) => l.IsActive !== false);
+  const at = (t: string) => (t ? fromIstInput(`${date}T${t}`) : null);
+  const save = useMutation({
+    mutationFn: () => hrCreateRecord({
+      employeeId: Number(emp), inTime: at(inT)!, outTime: at(outT),
+      inLocationId: inLoc ? Number(inLoc) : null, outLocationId: outT && outLoc ? Number(outLoc) : null, reason,
+    }),
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["hr-attendance"] }); toast.success("Attendance added"); onAdded(r.record.attendanceId); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const ready = !!emp && !!inT && reason.trim().length >= 3 && (!outT || outT > inT);
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="sheet-frame max-w-xl" style={{ margin: 0 }}>
+        <DialogHeader><DialogTitle className={HR_HEAD}>Add attendance</DialogTitle></DialogHeader>
+        <div className="space-y-3 text-sm">
+          <p className="text-xs text-muted-foreground">For a day the employee couldn't punch in the app (phone trouble, no network …). It is marked "HR edited" and written to the audit trail. To change a day that already has a punch, open it from "All days".</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label className={labelCls}>Date *</label><DateInput value={date} max={today} onChange={(e) => { if (e.target.value) { setDate(e.target.value); setEmp(""); } }} className={`${inputCls} w-full`} /></div>
+            <div>
+              <label className={labelCls}>Employee *</label>
+              <select value={emp} onChange={(e) => setEmp(e.target.value)} className={`${inputCls} w-full`} disabled={isLoading}>
+                <option value="">{isLoading ? "Loading…" : people.length ? "Choose…" : "Everyone has attendance this day"}</option>
+                {people.map((p) => <option key={p.EmployeeId} value={p.EmployeeId}>{p.EmployeeName} · {p.EmployeeCode}</option>)}
+              </select>
+            </div>
+            <div><label className={labelCls}>In time *</label><input type="time" value={inT} onChange={(e) => setInT(e.target.value)} className={`${inputCls} w-full`} /></div>
+            <div><label className={labelCls}>Out time (leave empty if still working)</label><input type="time" value={outT} onChange={(e) => setOutT(e.target.value)} className={`${inputCls} w-full`} /></div>
+            <div>
+              <label className={labelCls}>In location</label>
+              <select value={inLoc} onChange={(e) => setInLoc(e.target.value)} className={`${inputCls} w-full`}>
+                <option value="">— none —</option>
+                {locOptions.map((l) => <option key={l.LocationId} value={l.LocationId}>{l.LocationName}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Out location</label>
+              <select value={outLoc} onChange={(e) => setOutLoc(e.target.value)} disabled={!outT} className={`${inputCls} w-full`}>
+                <option value="">— none —</option>
+                {locOptions.map((l) => <option key={l.LocationId} value={l.LocationId}>{l.LocationName}</option>)}
+              </select>
+            </div>
+          </div>
+          {outT && inT && outT <= inT && <p className="text-xs text-destructive">Out time must be after In time.</p>}
+          <div>
+            <label className={labelCls}>Reason (required) *</label>
+            <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Phone not working — came to office, confirmed by manager" className={`${inputCls} w-full`} />
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" onClick={onClose} className="h-9 px-4 text-xs font-semibold border border-foreground/40 hover:bg-primary/10">Cancel</button>
+            <button type="button" disabled={!ready || save.isPending} onClick={() => save.mutate()}
+              className="h-9 px-4 text-xs font-semibold bg-foreground text-card inline-flex items-center gap-1.5 disabled:opacity-40">
+              {save.isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Add attendance
+            </button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function HrAttendanceManagement({ embedded = false, statusRows = [], markedByHr, alerts }: {
   embedded?: boolean; statusRows?: DayStatusRow[]; markedByHr?: React.ReactNode; alerts?: React.ReactNode;
 } = {}) {
@@ -437,6 +511,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const [missingDate, setMissingDate] = useState(today);
   const [openId, setOpenId] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<AttendanceRecord | null>(null);
+  const [adding, setAdding] = useState<{ date: string; employeeId?: number } | null>(null);
 
   const applyPreset = (p: Preset) => {
     setPreset(p);
@@ -585,6 +660,12 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
         {view === "days" && flagged > 0 && <span className="text-xs text-destructive font-medium flex items-center gap-1"><AlertTriangle size={12} /> {flagged} need review</span>}
         {view === "days" && autoOuts > 0 && <span className="text-xs text-rose-700 dark:text-rose-400 font-medium flex items-center gap-1"><AlertTriangle size={12} /> {autoOuts} not punched out (auto punch-out)</span>}
         {view === "days" && moveAlerts > 0 && <span className="text-xs text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1"><AlertTriangle size={12} /> {moveAlerts} location off / outside without reason</span>}
+        {rights.canEdit && (
+          <button type="button" onClick={() => setAdding({ date: view === "missing" ? missingDate : today })}
+            className="ml-auto h-9 px-4 text-xs font-semibold bg-foreground text-card inline-flex items-center gap-1.5 hover:opacity-90">
+            <Plus size={14} /> Add attendance
+          </button>
+        )}
       </div>
 
       {view === "days" && selectedEmp && (
@@ -676,11 +757,16 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
           </div>
           <div className={`${hrCard} overflow-x-auto`}>
             <table className="w-full text-sm">
-              <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}><tr><th className={`${th} text-left`}>Employee</th><th className={`${th} text-left`}>Company</th><th className={`${th} text-left hidden sm:table-cell`}>Department</th></tr></thead>
+              <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}><tr><th className={`${th} text-left`}>Employee</th><th className={`${th} text-left`}>Company</th><th className={`${th} text-left hidden sm:table-cell`}>Department</th>{rights.canEdit && <th className={`${th} text-right`}><span className="sr-only">Actions</span></th>}</tr></thead>
               <tbody className="divide-y divide-foreground/15">
-                {missing.filter((m) => matches(m.EmployeeName, m.EmployeeCode)).length === 0 && <tr><td colSpan={3} className="p-8 text-center text-muted-foreground">Everyone has an In Time on {fmtDateIst(missingDate)}.</td></tr>}
+                {missing.filter((m) => matches(m.EmployeeName, m.EmployeeCode)).length === 0 && <tr><td colSpan={rights.canEdit ? 4 : 3} className="p-8 text-center text-muted-foreground">Everyone has an In Time on {fmtDateIst(missingDate)}.</td></tr>}
                 {missing.filter((m) => matches(m.EmployeeName, m.EmployeeCode)).map((m) => (
-                  <tr key={m.EmployeeId}><td className={td}><p className="font-medium">{m.EmployeeName}</p><p className={`text-xs text-muted-foreground ${NUM}`}>{m.EmployeeCode}</p></td><td className={td}>{m.CompanyName || "—"}</td><td className={`${td} hidden sm:table-cell`}>{m.Department || "—"}</td></tr>
+                  <tr key={m.EmployeeId}><td className={td}><p className="font-medium">{m.EmployeeName}</p><p className={`text-xs text-muted-foreground ${NUM}`}>{m.EmployeeCode}</p></td><td className={td}>{m.CompanyName || "—"}</td><td className={`${td} hidden sm:table-cell`}>{m.Department || "—"}</td>{rights.canEdit && (
+                    <td className={`${td} text-right`}>
+                      <button type="button" onClick={() => setAdding({ date: missingDate, employeeId: m.EmployeeId })}
+                        className="h-8 px-3 text-xs font-semibold border border-foreground inline-flex items-center gap-1 hover:bg-primary/10"><Plus size={13} /> Add</button>
+                    </td>
+                  )}</tr>
                 ))}
               </tbody>
             </table>
@@ -702,6 +788,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
       )}
 
       {deleting && <DeleteRecordDialog rec={deleting} onClose={() => setDeleting(null)} />}
+      {adding && <AddRecordDialog initial={adding} onClose={() => setAdding(null)} onAdded={(id) => { setAdding(null); setOpenId(id); }} />}
       {openId != null && <RecordDialog id={openId} canEdit={rights.canEdit} onClose={() => setOpenId(null)} />}
     </>
   );

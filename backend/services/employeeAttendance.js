@@ -815,10 +815,55 @@ async function hrDeleteRecord(pool, attendanceId, { reason }, actor) {
   await syncAttendanceRecord(pool, rec.EmployeeId, istDate(rec.InTime));
 }
 
+/** HR adds a punch day the employee missed (phone trouble etc.): In / Out times, optional work locations, a reason. */
+async function hrCreateRecord(pool, { employeeId, inTime, outTime, inLocationId, outLocationId, reason }, actor) {
+  const why = needReason(reason);
+  const emp = Number(employeeId);
+  if (!Number.isInteger(emp) || emp <= 0) throw new AttendanceError("Choose the employee.", 400);
+  const inAt = parseWhen(inTime, "In Time");
+  const outAt = outTime ? parseWhen(outTime, "Out Time") : null;
+  if (inAt > new Date()) throw new AttendanceError("In Time can't be in the future.", 400);
+  if (outAt && outAt <= inAt) throw new AttendanceError("Out Time must be after In Time.", 400);
+  if (outAt && outAt > new Date()) throw new AttendanceError("Out Time can't be in the future.", 400);
+  const e = (await pool.request().input("E", sql.Int, emp).query("SELECT EmployeeId FROM dbo.EmployeeMaster WHERE EmployeeId = @E")).recordset[0];
+  if (!e) throw new AttendanceError("Employee not found.", 404);
+
+  const req = pool.request().input("E", sql.Int, emp).input("In", sql.DateTime2(0), inAt).input("Out", sql.DateTime2(0), outAt).input("D", sql.Date, istDate(inAt));
+  const cols = [], vals = [], names = {};
+  for (const [side, val] of [["In", inLocationId], ["Out", outLocationId]]) {
+    if (val === undefined || val === null || val === "") continue;
+    const id = Number(val);
+    if (!Number.isInteger(id) || id <= 0) throw new AttendanceError(`Invalid ${side} work location.`, 400);
+    if (side === "Out" && !outAt) throw new AttendanceError("Set the Out Time before the Out location.", 400);
+    const l = (await pool.request().input("L", sql.Int, id).query("SELECT LocationName, Latitude, Longitude FROM dbo.WorkLocationMaster WHERE LocationId = @L")).recordset[0];
+    if (!l) throw new AttendanceError("Work location not found.", 404);
+    names[side] = l.LocationName;
+    req.input(`${side}Loc`, sql.Int, id).input(`${side}Lat`, sql.Float, l.Latitude).input(`${side}Lng`, sql.Float, l.Longitude);
+    cols.push(`${side}LocationId`, `${side}Latitude`, `${side}Longitude`, `${side}DistanceM`);
+    vals.push(`@${side}Loc`, `@${side}Lat`, `@${side}Lng`, "0");
+  }
+  let attendanceId;
+  try {
+    const r = await req.query(`
+      INSERT INTO dbo.EmployeeAttendance (EmployeeId, AttendanceDate, InTime, OutTime, IsHrEdited${cols.map((c) => ", " + c).join("")})
+      OUTPUT INSERTED.AttendanceId
+      VALUES (@E, @D, @In, @Out, 1${vals.map((v) => ", " + v).join("")})`);
+    attendanceId = r.recordset[0].AttendanceId;
+  } catch (err) {
+    if (isUnique(err)) throw new AttendanceError("The employee already has an attendance record on that date — open it and correct it instead.");
+    if (isCheck(err)) throw new AttendanceError("Out Time must be after In Time.", 400);
+    throw err;
+  }
+  const detail = [`Added by HR: In ${fmtIst(inAt)}`, `Out ${fmtIst(outAt)}`, names.In && `In location ${names.In}`, names.Out && `Out location ${names.Out}`].filter(Boolean).join("; ");
+  await audit(pool, { attendanceId, employeeId: emp, action: "HR_ADD", detail, reason: why, by: actor });
+  await syncById(pool, attendanceId);
+  return getRecord(pool, attendanceId);
+}
+
 module.exports = {
   hrDeleteRecord,
   AttendanceError, STALE_HOURS, compute, istDate,
   getMyState, clockIn, clockOut, breakStart, breakStop, getPhoto, cleanEvidence, getBreakTypes, syncById,
   listRecords, getRecord, getAudit, summary, notMarked, hrFilterOptions,
-  hrUpdateRecord, hrAddBreak, hrUpdateBreak, hrDeleteBreak,
+  hrCreateRecord, hrUpdateRecord, hrAddBreak, hrUpdateBreak, hrDeleteBreak,
 };
