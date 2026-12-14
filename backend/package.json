@@ -13,6 +13,7 @@
     "migrate:init": "node migrate.js init",
     "migrate:orphans": "node migrate.js orphans",
     "migrate:next": "node migrate.js next",
+    "version:bump": "node scripts/bumpVersion.js",
     "baseline:snapshot": "node baseline/snapshot.js"
   },
   "keywords": [],
