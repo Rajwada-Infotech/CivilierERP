@@ -1,20 +1,23 @@
 // Keeps on-duty movement tracking in step with the punch state, and asks for the reason after a trip outside the
 // employee's own work location (one that was not a break and not a visit to another office).
 import { useEffect, useRef, useState } from "react";
-import { Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, View } from "react-native";
-import * as SecureStore from "expo-secure-store";
+import { AppState, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, View } from "react-native";
+import { BottomSheet, dialog } from "@/components/ui/Kit";
 import * as Location from "expo-location";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MapPin, MapPinOff } from "lucide-react-native";
+import { Check, ChevronDown, MapPin, MapPinOff } from "lucide-react-native";
 import { api } from "@/api/employeeApi";
 import { Body, Input, Key, Label, TitleText } from "@/components/sheet/Sheet";
 import { sheet as S } from "@/theme/colors";
-import { startMovementTracking, stopMovementTracking } from "@/services/movementTracker";
+import * as Notifications from "expo-notifications";
+import { endTracking, isTracking, locationAccess, startMovementTracking } from "@/services/movementTracker";
+import { needsTrackingSetup, TrackingSetup } from "@/components/TrackingSetup";
 
-const BATTERY_TIP_KEY = "civilier_battery_tip_v1";
 
 const OFF_PRESETS = ["Phone battery saver", "GPS turned off by mistake", "Phone restarted", "Network / GPS problem"];
+// Work reasons (first four) are duty, not break — the server matches them (services/attendanceMovement.js WORK_REASONS).
 const PRESETS = ["Site visit", "Client / vendor meeting", "Bank / government office work", "Material purchase", "Personal work", "Lunch / tea outside"];
+const WORK = new Set(PRESETS.slice(0, 4));
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
 const mins = (a: string, b: string) => Math.max(1, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 60000));
 
@@ -23,26 +26,41 @@ export default function MovementWatcher() {
   const today = useQuery({ queryKey: ["today"], queryFn: api.today, staleTime: 30_000 });
   const pending = useQuery({ queryKey: ["movement-pending"], queryFn: api.movementPending, staleTime: 30_000, refetchInterval: 120_000, retry: false });
   const [denied, setDenied] = useState(false);
-  // Android: once per install, after tracking starts, show how to stop the phone killing it in the background.
-  const [batteryTip, setBatteryTip] = useState(false);
-  const closeBatteryTip = () => { setBatteryTip(false); SecureStore.setItemAsync(BATTERY_TIP_KEY, "1").catch(() => {}); };
+  // Android: after tracking starts, the one-time phone setup (battery, Autostart, Recents lock) — TrackingSetup.tsx.
+  const [setup, setSetup] = useState(false);
+  // Before the system location prompt: why location is needed (shown only while access is missing).
+  const [explain, setExplain] = useState(false);
   const [reason, setReason] = useState("");
+  const [site, setSite] = useState<{ id: number; name: string } | null>(null);
+  const [sitePick, setSitePick] = useState(false);
+  const [siteQ, setSiteQ] = useState("");
+  const isSiteVisit = reason.trim().toLowerCase() === "site visit";
+  const sites = useQuery({ queryKey: ["sites"], queryFn: api.sites, staleTime: 10 * 60_000, enabled: isSiteVisit });
   const asked = useRef(false);
 
   // Punched in → track; punched out / not started → stop.
   const state = today.data?.state;
+  const begin = async () => {
+    setExplain(false);
+    await Notifications.requestPermissionsAsync().catch(() => null); // for the "duty ended" notice (Android 13+)
+    const ok = await startMovementTracking();
+    setDenied(!ok);
+    if (ok && (await needsTrackingSetup())) setSetup(true);
+  };
   useEffect(() => {
     if (!state) return;
     if (state === "WORKING" || state === "ON_BREAK") {
       if (asked.current) return;
       asked.current = true;
-      startMovementTracking().then(async (ok) => {
-        setDenied(!ok);
-        if (ok && Platform.OS === "android" && !(await SecureStore.getItemAsync(BATTERY_TIP_KEY).catch(() => "1"))) setBatteryTip(true);
-      });
+      (async () => {
+        if (await isTracking()) { if (await needsTrackingSetup()) setSetup(true); return; }
+        if ((await locationAccess()) !== "all") setExplain(true); // explain first, then the system prompt
+        else void begin();
+      })();
     } else {
       asked.current = false;
-      stopMovementTracking();
+      // Closed without the app's own Punch Out (web, HR, automatic punch-out): stop and tell the employee.
+      void endTracking("closed");
     }
   }, [state]);
 
@@ -79,14 +97,14 @@ export default function MovementWatcher() {
   }, [qc]);
 
   const send = useMutation({
-    mutationFn: (v: { id: number; reason: string }) => api.movementReason(v.id, v.reason),
-    onSuccess: (r) => { qc.setQueryData(["movement-pending"], r); setReason(""); },
+    mutationFn: (v: { id: number; reason: string; siteId?: number }) => api.movementReason(v.id, v.reason, v.siteId),
+    onSuccess: (r) => { qc.setQueryData(["movement-pending"], r); setReason(""); setSite(null); qc.invalidateQueries({ queryKey: ["today"] }); },
   });
   const skip = useMutation({
     mutationFn: (id: number) => api.movementSkip(id),
     onSuccess: (r) => { qc.setQueryData(["movement-pending"], r); setReason(""); },
   });
-  const askSkip = (id: number) => Alert.alert(
+  const askSkip = (id: number) => dialog.show(
     "Skip the reason?",
     "Without a reason this record is marked and highlighted for HR and Super Admin. It may be treated as unexplained absence from work.",
     [{ text: "Give reason", style: "cancel" }, { text: "Skip anyway", style: "destructive", onPress: () => skip.mutate(id) }],
@@ -98,8 +116,8 @@ export default function MovementWatcher() {
     const off = trip.kind === "LocationOff" || lostApp;
     const stillOff = off && !trip.returnedAt && !lostApp;
     return (
-      <Modal visible transparent animationType="fade" onRequestClose={() => {}}>
-        <View style={{ flex: 1, backgroundColor: "#000000aa", justifyContent: "center", padding: 20 }}>
+      <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={() => {}}>
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: "#000000aa", justifyContent: "center", padding: 20 }}>
           <View style={{ backgroundColor: S.paper, borderWidth: 1, borderColor: S.ink, borderTopWidth: 5, borderTopColor: S.red, maxHeight: "85%" }}>
             <View style={{ padding: 18, gap: 8, borderBottomWidth: 1, borderBottomColor: S.ruleSoft }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -121,18 +139,69 @@ export default function MovementWatcher() {
             <ScrollView contentContainerStyle={{ padding: 18, gap: 12 }} keyboardShouldPersistTaps="handled">
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 {(off ? OFF_PRESETS : PRESETS).map((p) => (
-                  <Pressable key={p} onPress={() => setReason(p)} style={{ paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: reason === p ? S.ink : S.ruleSoft, backgroundColor: reason === p ? S.ink : "transparent" }}>
-                    <Body size={12} color={reason === p ? S.paper : S.ink}>{p}</Body>
+                  <Pressable key={p} onPress={() => { setReason(p); if (p !== "Site visit") setSite(null); }} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: reason === p ? S.accent : S.surface }}>
+                    <Body size={12.5} weight="medium" color={reason === p ? S.onAccent : S.ink}>{p}</Body>
                   </Pressable>
                 ))}
               </View>
-              <Input value={reason} onChangeText={setReason} placeholder="Or write the reason" maxLength={500} multiline />
+              {isSiteVisit ? (
+                <View style={{ gap: 6 }}>
+                  <Label>Which site?</Label>
+                  <Pressable onPress={() => setSitePick(true)} accessibilityRole="button"
+                    style={{ minHeight: 48, borderRadius: 14, backgroundColor: S.surface, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                    <Body size={14} color={site ? S.ink : S.faint}>{site ? site.name : "Select the site"}</Body>
+                    <ChevronDown size={16} color={S.graphite} />
+                  </Pressable>
+                </View>
+              ) : (
+                <Input value={reason} onChangeText={(t) => { setReason(t); setSite(null); }} placeholder="Or write the reason" maxLength={500} multiline />
+              )}
+              {!off && (
+                <Body size={12} color={S.graphite}>
+                  {WORK.has(reason.trim()) ? "Work trip — not counted as break." : reason.trim() ? "Counted as break." : "Site visit, client meeting, bank work or material purchase is work and not counted as break."}
+                </Body>
+              )}
               {send.isError && <Body size={12} color={S.red}>{(send.error as Error).message}</Body>}
             </ScrollView>
             <View style={{ flexDirection: "row", gap: 10, padding: 14, borderTopWidth: 1, borderTopColor: S.ruleSoft }}>
               <Key label="Skip" onPress={() => askSkip(trip.movementId)} disabled={skip.isPending} style={{ flex: 1 }} />
-              <Key tone="ink" label={send.isPending ? "Saving…" : "Submit reason"} disabled={reason.trim().length < 3 || send.isPending}
-                onPress={() => send.mutate({ id: trip.movementId, reason: reason.trim() })} style={{ flex: 2 }} />
+              <Key tone="ink" label={send.isPending ? "Saving…" : "Submit reason"} disabled={reason.trim().length < 3 || send.isPending || (isSiteVisit && !site)}
+                onPress={() => send.mutate({ id: trip.movementId, reason: reason.trim(), siteId: isSiteVisit ? site?.id : undefined })} style={{ flex: 2 }} />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+        <BottomSheet open={sitePick} onClose={() => setSitePick(false)}>
+              <TitleText size={18}>Which site did you visit?</TitleText>
+              <Input value={siteQ} onChangeText={setSiteQ} placeholder="Search sites" autoCorrect={false} />
+              <View>
+                {sites.isLoading ? <Body color={S.graphite}>Loading sites…</Body> : sites.isError ? <Body color={S.red}>{(sites.error as Error).message}</Body> : (
+                  (sites.data ?? []).filter((x) => x.name.toLowerCase().includes(siteQ.trim().toLowerCase())).map((x) => (
+                    <Pressable key={x.id} onPress={() => { setSite(x); setSitePick(false); setSiteQ(""); }}
+                      style={{ paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: S.ruleSoft, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                      <Body size={14} weight={site?.id === x.id ? "semibold" : "regular"}>{x.name}</Body>
+                      {site?.id === x.id && <Check size={16} color={S.accent} />}
+                    </Pressable>
+                  ))
+                )}
+                {!sites.isLoading && !(sites.data ?? []).some((x) => x.name.toLowerCase().includes(siteQ.trim().toLowerCase())) && (
+                  <Body color={S.graphite}>No site matches "{siteQ}".</Body>
+                )}
+              </View>
+        </BottomSheet>
+      </Modal>
+    );
+  }
+
+  if (explain) {
+    return (
+      <Modal visible transparent animationType="fade" onRequestClose={() => setExplain(false)}>
+        <View style={{ flex: 1, backgroundColor: "#000000aa", justifyContent: "center", padding: 20 }}>
+          <View style={{ backgroundColor: S.paper, borderRadius: 22, padding: 18, gap: 12 }}>
+            <Label>Location while you are on duty</Label>
+            <Body size={13}>{"Civilier records your location only between Punch In and Punch Out, to log office visits, trips outside the office and time away (counted as break).\n\nOn the next screens choose \"While using the app\", then \"Allow all the time\" — so it keeps working with the screen locked or the app in the background. A notification shows whenever tracking is on, and it stops at Punch Out."}</Body>
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <Key label="Not now" onPress={() => { setExplain(false); setDenied(true); }} style={{ flex: 1 }} />
+              <Key tone="ink" label="Continue" onPress={() => void begin()} style={{ flex: 2 }} />
             </View>
           </View>
         </View>
@@ -140,23 +209,7 @@ export default function MovementWatcher() {
     );
   }
 
-  if (batteryTip) {
-    return (
-      <Modal visible transparent animationType="fade" onRequestClose={closeBatteryTip}>
-        <View style={{ flex: 1, backgroundColor: "#000000aa", justifyContent: "center", padding: 20 }}>
-          <View style={{ backgroundColor: S.paper, borderWidth: 1, borderColor: S.ink, padding: 18, gap: 12 }}>
-            <Label color={S.red}>Keep on-duty tracking running</Label>
-            <Body size={13}>Some phones stop Civilier in the background to save battery, and then your office visits are not recorded.</Body>
-            <Body size={12.5} color={S.ink2}>{"1. Open Settings → Battery (or App battery usage).\n2. Choose \"Unrestricted\" / \"No restrictions\" / \"Don't optimise\".\n3. Xiaomi, Redmi, Oppo, Vivo, Realme: also turn on Autostart.\n4. Don't swipe Civilier away from recent apps while on duty."}</Body>
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              <Key label="Done" onPress={closeBatteryTip} style={{ flex: 1 }} />
-              <Key tone="ink" label="Open Settings" onPress={() => { Linking.openSettings(); closeBatteryTip(); }} style={{ flex: 1 }} />
-            </View>
-          </View>
-        </View>
-      </Modal>
-    );
-  }
+  if (setup) return <TrackingSetup onClose={() => setSetup(false)} />;
 
   if (denied) {
     return (
@@ -164,11 +217,11 @@ export default function MovementWatcher() {
         <View style={{ flex: 1, backgroundColor: "#000000aa", justifyContent: "center", padding: 20 }}>
           <View style={{ backgroundColor: S.paper, borderWidth: 1, borderColor: S.ink, padding: 18, gap: 12 }}>
             <Label color={S.red}>Location access needed</Label>
-            <Body size={13}>While you are on duty the app records when you leave and return to your office. Allow location "All the time" for Employee Portal App in phone Settings → Apps → Permissions.</Body>
+            <Body size={13}>Without location "All the time", your trips and office visits while on duty are not recorded, and HR sees "Tracking stopped". Allow it in phone Settings → Apps → Civilier → Permissions → Location.</Body>
             <View style={{ flexDirection: "row", gap: 10 }}>
               <Key label="Later" onPress={() => setDenied(false)} style={{ flex: 1 }} />
               <Key label="Open Settings" onPress={() => Linking.openSettings()} style={{ flex: 1 }} />
-              <Key tone="ink" label="Try again" onPress={() => startMovementTracking().then((ok) => setDenied(!ok))} style={{ flex: 1 }} />
+              <Key tone="ink" label="Try again" onPress={() => void begin()} style={{ flex: 1 }} />
             </View>
           </View>
         </View>

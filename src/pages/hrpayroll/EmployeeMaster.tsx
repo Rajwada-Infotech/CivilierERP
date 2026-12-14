@@ -95,6 +95,7 @@ const mapRow = (r: EmployeeRow): RecordWithId => ({
   reportingManagerName: r.ReportingManagerName || "-",
   employmentType: r.EmploymentType || "",
   flexibleWeekOff: !!r.FlexibleWeekOff,
+  punchOutAtVisit: !!r.PunchOutAtVisit,
   weekOffDays: r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"],
   weekOffText: r.FlexibleWeekOff ? "Flexible" : (r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"]).map((n) => WEEKDAYS[Number(n)]).filter(Boolean).join(", ") || "None",
   gradeLevel: r.GradeLevel || "",
@@ -144,6 +145,7 @@ const toPayload = (form: Record<string, unknown>): EmployeePayload => ({
   ReportingManagerId: form.reportingManagerId ? Number(form.reportingManagerId) : null,
   EmploymentType: (form.employmentType as string) || null,
   FlexibleWeekOff: !!form.flexibleWeekOff,
+  PunchOutAtVisit: !!form.punchOutAtVisit,
   WeekOffDays: Array.isArray(form.weekOffDays) ? (form.weekOffDays as string[]).map(Number) : [0],
   GradeLevel: (form.gradeLevel as string) || null,
   CostCenterId: form.costCenterId ? Number(form.costCenterId) : null,
@@ -546,6 +548,10 @@ export default function EmployeeMaster() {
       name: "visitLocationIds", label: "Visit Offices (tracked on attendance)", type: "custom", fullWidth: true, defaultValue: [] as string[],
       render: ({ value, onChange, formData }) => <WorkLocationTags value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} title="Select Visit Working Location" exclude={Array.isArray(formData?.workLocationIds) ? (formData.workLocationIds as string[]) : []} excludeNote="punch" />,
     },
+    {
+      // On: Punch Out also allowed at any Visit Office above. Punch In stays at the Punch Office only.
+      name: "punchOutAtVisit", label: "Allow Punch Out at Visit Offices (Punch In: own office only)", type: "toggle", defaultValue: false,
+    },
     { name: "branchLocation", label: "Branch / Location", type: "text" },
     {
       name: "reportingManagerId",
@@ -643,6 +649,8 @@ export default function EmployeeMaster() {
   const chip = "inline-flex items-center px-1.5 py-0.5 border border-foreground/30 font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] text-foreground";
 
   const columnRenderers: Record<string, (value: unknown, row: RecordWithId) => React.ReactNode> = {
+    // Visit offices: a wide column, so a long list wraps over 2–3 lines instead of one word a line.
+    visitLocationNames: (v) => <div className="min-w-[260px] max-w-[360px] leading-snug">{String(v ?? "-")}</div>,
     // Face registration: "Approve" stands out — a self-registration from the app is waiting for HR.
     faceStatus: (v) => v === "Pending" ? <span className="text-xs font-semibold text-amber-600">Approve</span>
       : v === "Active" ? <span className="text-xs text-emerald-600">Active</span> : <span className="text-xs text-muted-foreground">—</span>,

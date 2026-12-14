@@ -275,7 +275,7 @@ async function verifyPunch(pool, employee, kind, nonce, ev, ip) {
   // 3. Geofence.
   let geo = { ok: true };
   if (geofenceRequired()) {
-    geo = await checkGeofence(pool, employeeId, ev);
+    geo = await checkGeofence(pool, employeeId, ev, kind);
     if (!geo.ok) await fail("geofence", geo.reason, { locationId: geo.location?.LocationId, distanceM: geo.distanceM });
   }
   const where = { locationId: geo.location?.LocationId ?? null, distanceM: geo.distanceM ?? null };

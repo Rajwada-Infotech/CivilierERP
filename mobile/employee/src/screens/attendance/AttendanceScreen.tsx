@@ -1,15 +1,16 @@
 // Attendance: one month at a time — summary figures, a calendar grid coloured by status, and the day list.
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight } from "lucide-react-native";
+import { CalendarX2, ChevronLeft, ChevronRight, Coffee, MapPin } from "lucide-react-native";
 import { api, type MonthDay } from "@/api/employeeApi";
 import { Screen } from "@/components/Screen";
 import { MissedPunchOuts } from "./MissedPunchOuts";
 import { WeekOffPanel } from "./WeekOffPanel";
 import { DayMovementSheet } from "./DayMovementSheet";
 import { Chip } from "@/components/Chip";
-import { Body, IconKey, Label, Notice, Panel, Skel, StatGrid, SheetFrame, TitleText } from "@/components/sheet/Sheet";
+import { Body, IconKey, Label, Notice, Panel, Skel, TitleText } from "@/components/sheet/Sheet";
+import { DateBadge, EmptyState, fmtMins, ListRow, MetricStrip, Pill, Progress } from "@/components/ui/Kit";
 import { sheet as S } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 import { fmtDate, fmtTime, MONTHS, todayIst } from "@/utils/format";
@@ -90,29 +91,52 @@ export default function AttendanceScreen() {
 
   return (
     <Screen refreshing={q.isRefetching} onRefresh={() => { q.refetch(); v.refetch(); }}>
-      <SheetFrame>
-        <View style={{ padding: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <IconKey onPress={() => shift(-1)}><ChevronLeft size={16} color={S.ink} /></IconKey>
-          <View style={{ alignItems: "center" }}>
-            <Label>Attendance</Label>
-            <TitleText size={20}>{MONTHS[m - 1]} {y}</TitleText>
-          </View>
-          <IconKey onPress={() => shift(1)} disabled={isCurrent}><ChevronRight size={16} color={S.ink} /></IconKey>
+      {/* Month switcher */}
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 4 }}>
+        <IconKey onPress={() => shift(-1)}><ChevronLeft size={16} color={S.ink} /></IconKey>
+        <View style={{ alignItems: "center" }}>
+          <Label>Attendance</Label>
+          <TitleText size={21}>{MONTHS[m - 1]} {y}</TitleText>
         </View>
-      </SheetFrame>
+        <IconKey onPress={() => shift(1)} disabled={isCurrent}><ChevronRight size={16} color={S.ink} /></IconKey>
+      </View>
 
       {q.isError && <Notice>{(q.error as Error).message}</Notice>}
-      <StatGrid cols={3} size={18} loading={q.isLoading} items={[
-        { label: "Present", value: s?.Present ?? 0 },
-        { label: "On leave", value: s?.OnLeave ?? 0 },
-        { label: "Absent", value: s?.Absent ?? 0, red: !!s?.Absent },
-        { label: "No punch out", value: s?.Incomplete ?? 0, red: !!s?.Incomplete },
-        { label: "Half day", value: s?.HalfDay ?? 0 },
-        { label: "Holidays", value: s?.Holiday ?? 0 },
-        { label: "Week off", value: s?.WeekOff ?? 0 },
-        { label: "Break min", value: s?.BreakMinutes ?? 0 },
-        { label: "Extra min", value: s?.ExtraMinutes ?? 0, red: !!s?.ExtraMinutes },
-      ]} />
+      {/* Month summary: one card — days present against days counted, then the exceptions only when they happen. */}
+      <View style={{ borderRadius: 26, backgroundColor: S.paper, padding: 18, gap: 16 }}>
+        {q.isLoading ? <><Skel h={44} w="50%" /><Skel h={8} /><Skel h={40} /></> : (() => {
+          const present = (s?.Present ?? 0) + (s?.HalfDay ?? 0) * 0.5;
+          const counted = (s?.Present ?? 0) + (s?.HalfDay ?? 0) + (s?.Absent ?? 0) + (s?.OnLeave ?? 0) + (s?.Incomplete ?? 0);
+          const flags = [
+            s?.Absent ? { t: `${s.Absent} absent`, tone: "bad" as const } : null,
+            s?.Incomplete ? { t: `${s.Incomplete} no punch-out`, tone: "bad" as const } : null,
+            s?.HalfDay ? { t: `${s.HalfDay} half day`, tone: "warn" as const } : null,
+            s?.OnLeave ? { t: `${s.OnLeave} on leave`, tone: "info" as const } : null,
+            s?.Holiday ? { t: `${s.Holiday} holiday`, tone: "info" as const } : null,
+            s?.WeekOff ? { t: `${s.WeekOff} week off`, tone: "info" as const } : null,
+          ].filter(Boolean) as { t: string; tone: "bad" | "warn" | "info" }[];
+          return (
+            <>
+              <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" }}>
+                <View>
+                  <Label>Days present</Label>
+                  <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 34, color: S.ink, fontVariant: ["tabular-nums"], marginTop: 2 }}>
+                    {present}<Text style={{ fontSize: 17, color: S.graphite }}> / {counted}</Text>
+                  </Text>
+                </View>
+                {counted > 0 && <Pill text={`${Math.round((present / counted) * 100)}%`} tone={present / counted >= 0.9 ? "ok" : present / counted >= 0.75 ? "warn" : "bad"} />}
+              </View>
+              <Progress value={counted ? present / counted : 0} />
+              <MetricStrip items={[
+                { label: "Breaks", value: fmtMins(s?.BreakMinutes) },
+                { label: "Extra break", value: fmtMins(s?.ExtraMinutes), tone: s?.ExtraMinutes ? "red" : "muted" },
+                { label: "Week off", value: String(s?.WeekOff ?? 0) },
+              ]} />
+              {flags.length > 0 && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{flags.map((f) => <Pill key={f.t} text={f.t} tone={f.tone} />)}</View>}
+            </>
+          );
+        })()}
+      </View>
 
       <MissedPunchOuts />
       <WeekOffPanel />
@@ -121,33 +145,37 @@ export default function AttendanceScreen() {
 
       <Panel title="Days">
         {q.isLoading ? <Skel h={60} /> : !q.data?.Days.length ? (
-          <Body color={S.graphite}>Nothing recorded this month.</Body>
+          <EmptyState icon={<CalendarX2 size={22} color={S.graphite} />} title="Nothing recorded" hint="Days you punch in, take leave or have off show up here." />
         ) : (
-          [...q.data.Days].reverse().map((d) => (
-            <Pressable key={d.Date} disabled={!d.CheckIn} onPress={() => setOpenDay(d.Date)} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, borderBottomWidth: 1, borderBottomColor: S.ruleSoft, paddingBottom: 10, gap: 4 })}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <Body weight="semibold">{fmtDate(d.Date)}{d.CheckIn ? "  ›" : ""}</Body>
-                {d.Status && <Chip text={d.Status} />}
-              </View>
-              {(d.CheckIn || d.CheckInText) && (
-                <Body size={12} color={S.ink2}>
-                  In {d.CheckIn ? fmtTime(d.CheckIn) : d.CheckInText} · Out {d.CheckOut ? fmtTime(d.CheckOut) : d.CheckOutText || "—"}
-                  {d.Hours != null ? ` · ${d.Hours} h` : ""}
-                </Body>
-              )}
-              {!!(d.BreakMinutes || d.ExtraMinutes) && (
-                <Body size={11.5} color={d.ExtraMinutes ? S.red : S.graphite}>Breaks {d.BreakMinutes ?? 0} min{d.ExtraMinutes ? ` · ${d.ExtraMinutes} min extra` : ""}</Body>
-              )}
-              {visitsOn(d.Date).map((x, i) => (
-                <Body key={i} size={11.5} color={S.ink2}>
-                  Visit · {x.office} · {fmtTime(x.start)} – {x.end ? fmtTime(x.end) : "now"}{x.minutes != null ? ` (${x.minutes} min)` : ""}
-                </Body>
-              ))}
-              {d.Note && <Body size={11.5} color={S.graphite}>{d.Note}</Body>}
-            </Pressable>
-          ))
+          [...q.data.Days].reverse().map((d, i, all) => {
+            const visits = visitsOn(d.Date);
+            return (
+              <ListRow key={d.Date} last={i === all.length - 1} lead={<DateBadge date={d.Date} />}
+                onPress={d.CheckIn ? () => setOpenDay(d.Date) : undefined}
+                title={<View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <Body size={14} weight="semibold">{d.CheckIn || d.CheckInText ? `${d.CheckIn ? fmtTime(d.CheckIn) : d.CheckInText} – ${d.CheckOut ? fmtTime(d.CheckOut) : d.CheckOutText || "…"}` : fmtDate(d.Date)}</Body>
+                </View>}
+                sub={[d.Hours != null ? `${d.Hours} h worked` : null, d.BreakMinutes ? `${fmtMins(d.BreakMinutes)} break` : null].filter(Boolean).join(" · ") || undefined}
+                extra={<>
+                  {!!d.ExtraMinutes && <Body size={12} color={S.red}>{fmtMins(d.ExtraMinutes)} extra break</Body>}
+                  {visits.map((x, k) => (
+                    <View key={k} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                      <MapPin size={11} color={S.graphite} />
+                      <Body size={12} color={S.graphite}>{x.office} · {fmtTime(x.start)} – {x.end ? fmtTime(x.end) : "now"}{x.minutes != null ? ` · ${fmtMins(x.minutes)}` : ""}</Body>
+                    </View>
+                  ))}
+                  {d.Note && <Body size={12} color={S.graphite}>{d.Note}</Body>}
+                </>}
+                trail={d.Status ? <Chip text={d.Status} /> : undefined}
+              />
+            );
+          })
         )}
-        {!!q.data?.Days.some((d) => d.CheckIn) && <Body size={11} color={S.graphite}>Tap a punched day to see your movement while on duty.</Body>}
+        {!!q.data?.Days.some((d) => d.CheckIn) && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Coffee size={12} color={S.graphite} /><Body size={11.5} color={S.graphite}>Tap a worked day to see breaks and movement.</Body>
+          </View>
+        )}
       </Panel>
       {openDay && <DayMovementSheet date={openDay} onClose={() => setOpenDay(null)} />}
     </Screen>

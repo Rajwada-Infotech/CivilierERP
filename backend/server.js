@@ -214,6 +214,7 @@ const ALL_ROUTES = [
   { path: "/api/incentive-record", file: "./routes/incentiveRecord" },
   { path: "/api/interviews", file: "./routes/interview" },
   { path: "/api/offer-letter", file: "./routes/offerLetter" },
+  { path: "/api/appointment-letter", file: "./routes/appointmentLetter" },
   { path: "/api/payment-terms", file: "./routes/vendorPaymentTerm" },
   { path: "/api/profit-center", file: "./routes/profitCenter" },
   { path: "/api/document-type", file: "./routes/document-type" },

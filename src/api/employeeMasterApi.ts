@@ -31,6 +31,7 @@ export interface EmployeeRow {
   EmploymentType: string | null;
   WeekOffDays?: string | null;
   FlexibleWeekOff?: boolean | null;
+  PunchOutAtVisit?: boolean | null;
   GradeLevel: string | null;
   CostCenterId: number | null;
   CostCenterName: string | null;
@@ -83,6 +84,7 @@ export interface EmployeePayload {
   EmploymentType?: string | null;
   WeekOffDays?: number[];
   FlexibleWeekOff?: boolean;
+  PunchOutAtVisit?: boolean;
   GradeLevel?: string | null;
   CostCenterId?: number | null;
   CandidateId?: number | null;

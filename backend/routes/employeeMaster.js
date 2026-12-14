@@ -19,7 +19,7 @@ const headFields = (body) => ({
 });
 
 const SELECT_COLUMNS_TPL = "e.EmployeeId, e.EmployeeCode, e.EmployeeName, e.PhotoBase64, e.DateOfBirth, e.Gender, e.Mobile, e.Email, e.Address, e.EmergencyContactName, e.EmergencyContactPhone, e.JoiningDate, e.ConfirmationDate, e.CompanyId, comp.name AS CompanyName, e.Department, e.Designation, e.BranchLocation, (SELECT STRING_AGG(CAST(x.LocationId AS varchar(10)), ',') FROM dbo.EmployeeWorkLocation x WHERE x.EmployeeId = e.EmployeeId AND {PUNCH}) AS WorkLocationIds, (SELECT STRING_AGG(w.LocationName, ', ') WITHIN GROUP (ORDER BY w.LocationName) FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId WHERE x.EmployeeId = e.EmployeeId AND {PUNCH}) AS WorkLocationNames, (SELECT STRING_AGG(CAST(x.LocationId AS varchar(10)), ',') FROM dbo.EmployeeWorkLocation x WHERE x.EmployeeId = e.EmployeeId AND {VISIT}) AS VisitLocationIds, (SELECT STRING_AGG(w.LocationName, ', ') WITHIN GROUP (ORDER BY w.LocationName) FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId WHERE x.EmployeeId = e.EmployeeId AND {VISIT}) AS VisitLocationNames, e.ReportingManagerId, mgr.EmployeeName AS ReportingManagerName, e.EmploymentType, e.GradeLevel, e.CostCenterId, cc.Name AS CostCenterName, e.CandidateId, cand.CandidateCode AS CandidateCode, cand.CandidateName AS CandidateName, e.BankName, e.BankAccountNumber, e.BankIFSC, e.PAN, e.Aadhaar, e.UAN, e.ESICNumber, e.PFNumber, e.NomineeName, e.NomineeRelationship, e.NomineeContact, e.CTCAmount, e.CTCFrequency, e.SalaryStructureCode, e.IsActive, e.CreatedBy, e.CreatedAt, e.UpdatedBy, e.UpdatedAt, (SELECT COUNT(*) FROM dbo.EmployeeDocuments d WHERE d.EmployeeId = e.EmployeeId) AS DocumentCount";
-const { hasAccessType, kindSql } = require("../services/workLocationAccess");
+const { hasAccessType, kindSql, hasPunchOutAtVisit } = require("../services/workLocationAccess");
 const selectColumns = async (pool) => { const h = await hasAccessType(pool); return SELECT_COLUMNS_TPL.replaceAll("{PUNCH}", kindSql(h, "Punch")).replaceAll("{VISIT}", kindSql(h, "Visit")); };
 // Face registration state per employee (Pending first), once migration 692 has created the table.
 const FACE_STATUS_SQL = ", (SELECT TOP 1 f.Status FROM dbo.EmployeeFaceTemplate f WHERE f.EmployeeId = e.EmployeeId AND f.Status IN (N'Pending', N'Active') ORDER BY CASE f.Status WHEN N'Pending' THEN 0 ELSE 1 END) AS FaceStatus";
@@ -29,7 +29,13 @@ const faceCols = async (pool) => {
   return faceTable ? FACE_STATUS_SQL : "";
 };
 const weekOff = require("../services/weekOff");
-const weekOffCols = async (pool) => ((await weekOff.hasWeekOff(pool)) ? ", e.WeekOffDays" : "") + ((await weekOff.hasFlexible(pool)) ? ", e.FlexibleWeekOff" : "");
+const weekOffCols = async (pool) => ((await weekOff.hasWeekOff(pool)) ? ", e.WeekOffDays" : "") + ((await weekOff.hasFlexible(pool)) ? ", e.FlexibleWeekOff" : "")
+  + ((await hasPunchOutAtVisit(pool)) ? ", e.PunchOutAtVisit" : "");
+// Migration 757: HR lets the employee Punch Out at a Visit Office. Left alone when absent / before the migration.
+async function savePunchOutAtVisit(tx, employeeId, value) {
+  if (value === undefined || !(await hasPunchOutAtVisit(tx))) return;
+  await tx.request().input("Id", sql.Int, employeeId).input("V", sql.Bit, !!value).query("UPDATE dbo.EmployeeMaster SET PunchOutAtVisit = @V WHERE EmployeeId = @Id");
+}
 // Week-off days are saved on their own so the form keeps working before migration 746 runs. Left alone when absent.
 // Flexible (migration 753): the employee picks the day each week on the portal; HR days are not used.
 async function saveWeekOff(tx, employeeId, value, flexible) {
@@ -194,6 +200,7 @@ router.post("/", requirePageRight("employee-master", "create"), async (req, res)
     newId = result.recordset[0].EmployeeId;
     await saveWorkLocations(tx, newId, req.body.WorkLocationIds, req.body.VisitLocationIds);
     await saveWeekOff(tx, newId, req.body.WeekOffDays, req.body.FlexibleWeekOff);
+    await savePunchOutAtVisit(tx, newId, req.body.PunchOutAtVisit);
     await createEmployeeAccountHead(tx, newId, headFields(req.body), actor);
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }
@@ -249,6 +256,7 @@ router.put("/:id", requirePageRight("employee-master", "edit"), async (req, res)
       await syncEmployeeAccountHead(tx, id, headFields(req.body), actor);
       await saveWorkLocations(tx, id, req.body.WorkLocationIds, req.body.VisitLocationIds);
       await saveWeekOff(tx, id, req.body.WeekOffDays, req.body.FlexibleWeekOff);
+      await savePunchOutAtVisit(tx, id, req.body.PunchOutAtVisit);
     }
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }

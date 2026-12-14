@@ -54,7 +54,7 @@ export default function EmployeeAttendance() {
               <th className="px-4 py-2">Date</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">In</th><th className="px-4 py-2">Out</th><th className="px-4 py-2 text-right">Hours</th><th className="px-4 py-2 text-right">Break</th><th className="px-4 py-2 text-right">Extra</th><th className="px-4 py-2">Note</th>
             </tr></thead>
             <tbody className="divide-y divide-foreground/15">
-              {data.Days.map((d) => (
+              {[...data.Days].sort((a, b) => b.Date.localeCompare(a.Date)).map((d) => (
                 <tr key={d.Date} onClick={() => d.CheckIn && setOpenDay(d.Date)} title={d.CheckIn ? "Show the day's movement" : undefined}
                   className={`${d.Status === "Incomplete" ? "bg-orange-500/10" : ""} ${d.CheckIn ? "cursor-pointer hover:bg-muted/60" : ""}`}>
                   <td className="px-4 py-2 whitespace-nowrap">{fmtDate(d.Date)} <span className="text-muted-foreground">{fmtWeekday(d.Date)}</span></td>

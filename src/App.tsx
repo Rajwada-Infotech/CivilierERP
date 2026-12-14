@@ -174,6 +174,7 @@ const SalaryCalculation = lazy(() => import("./pages/hrpayroll/SalaryCalculation
 const IncentiveMaster = lazy(() => import("./pages/hrpayroll/IncentiveMaster"));
 const Interview = lazy(() => import("./pages/hrpayroll/Interview"));
 const OfferLetterJoining = lazy(() => import("./pages/hrpayroll/OfferLetterJoining"));
+const AppointmentLetter = lazy(() => import("./pages/hrpayroll/AppointmentLetter"));
 const MaintenanceDirectory = lazy(() => import("./pages/maintenance/MaintenanceDirectory"));
 const CustomerMaintenanceProfile = lazy(() => import("./pages/maintenance/CustomerMaintenanceProfile"));
 const MaintenanceBills = lazy(() => import("./pages/maintenance/MaintenanceBills"));
@@ -1339,6 +1340,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="offer-letter-joining">
             <OfferLetterJoining />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hr-payroll/appointment-letters"
+        element={
+          <ProtectedRoute pageKey="appointment-letter">
+            <AppointmentLetter />
           </ProtectedRoute>
         }
       />
