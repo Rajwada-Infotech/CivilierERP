@@ -2,7 +2,8 @@
 // "Flexible Week Off" on. Days already passed, punched in, holidays and leave days can't be picked (server checks too).
 // A chosen day can be changed until that day has passed (on the day itself only to a later day).
 import { useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { dialog } from "@/components/ui/Kit";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarOff } from "lucide-react-native";
 import { api } from "@/api/employeeApi";
@@ -23,9 +24,9 @@ export function WeekOffPanel() {
     onSuccess: (s, date) => {
       qc.setQueryData(["week-off"], s); qc.invalidateQueries({ queryKey: ["month"] });
       setPick({}); setWhy(null);
-      Alert.alert("Week off saved", `${WD[dow(date)]}, ${fmtDate(date)} is your week off.`);
+      dialog.show("Week off saved", `${WD[dow(date)]}, ${fmtDate(date)} is your week off.`);
     },
-    onError: (e: Error) => Alert.alert("Week off", e.message),
+    onError: (e: Error) => dialog.show("Week off", e.message),
   });
   const data = q.data;
   if (!data?.flexible) return null;

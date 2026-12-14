@@ -175,6 +175,10 @@ async function recordPoints(pool, employeeId, points, platform) {
     .sort((x, y) => x.at - y.at);
   const a = await openAttendance(pool, employeeId);
   if (!a) { seen.delete(employeeId); return { tracking: false, pending: await pending(pool, employeeId) }; }
+  // A late or queued reading from before this session's Punch In (yesterday's day, a stale background send) never
+  // lands on this attendance record.
+  const inAt = a.InTime ? new Date(a.InTime) : null;
+  if (inAt) for (let i = list.length - 1; i >= 0; i--) if (list[i].at < inAt) list.splice(i, 1);
   seen.set(employeeId, { platform: String(platform || seen.get(employeeId)?.platform || "").toLowerCase(), at: sentAt, flagged: false });
   const lost = (await pool.request().input("A", sql.Int, a.AttendanceId)
     .query("SELECT TOP 1 MovementId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = N'TrackingLost' AND EndAt IS NULL")).recordset[0];
@@ -284,9 +288,30 @@ async function skip(pool, employeeId, movementId) {
   return pending(pool, employeeId);
 }
 
-async function giveReason(pool, employeeId, movementId, reason) {
-  const why = String(reason || "").trim();
+// Reasons that make a trip outside the office official work: it is NOT counted as break (services/employeeAttendance.js
+// loadAwayTime). Anything else (personal work, lunch / tea outside, a free-text reason) or no reason counts as break.
+const WORK_REASONS = ["Site visit", "Client / vendor meeting", "Bank / government office work", "Material purchase"];
+const isWorkReason = (r) => { const t = String(r || "").trim().toLowerCase(); return WORK_REASONS.some((w) => t === w.toLowerCase() || t.startsWith(`${w.toLowerCase()} ·`)); };
+
+/** Active projects (enterprise rows of type P, not discontinued), for "which site?" on a site visit. */
+async function sites(pool) {
+  const r = await pool.request().query(`
+    SELECT id AS Id, LTRIM(RTRIM(name)) AS Name FROM dbo.enterprise
+    WHERE business_type = 'P' AND ISNULL(discontinue, 0) = 0 AND NULLIF(LTRIM(RTRIM(name)), N'') IS NOT NULL ORDER BY 2`);
+  return r.recordset.map((x) => ({ id: x.Id, name: x.Name }));
+}
+
+async function giveReason(pool, employeeId, movementId, reason, siteId) {
+  let why = String(reason || "").trim();
   if (why.length < 3) throw new MovementError("Enter the reason (at least 3 characters).");
+  // A site visit names the site (a project), saved as "Site visit · <site>".
+  if (why.toLowerCase() === "site visit") {
+    const id = Number(siteId);
+    if (!Number.isInteger(id) || id <= 0) throw new MovementError("Choose which site you visited.");
+    const site = (await sites(pool)).find((x) => x.id === id);
+    if (!site) throw new MovementError("That site was not found.");
+    why = `Site visit · ${site.name}`;
+  }
   const r = await pool.request().input("Id", sql.Int, movementId).input("E", sql.Int, employeeId).input("R", sql.NVarChar(500), why.slice(0, 500))
     .query(`UPDATE dbo.EmployeeAttendanceMovement SET Reason = @R, ReasonAt = SYSUTCDATETIME()
             WHERE MovementId = @Id AND EmployeeId = @E AND Kind IN (N'Outside', N'LocationOff', N'TrackingLost') AND Reason IS NULL`);
@@ -380,4 +405,4 @@ function startTrackingLostSweep() {
   lostTimer.unref?.();
 }
 
-module.exports = { sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };
+module.exports = { WORK_REASONS, isWorkReason, sites, sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };

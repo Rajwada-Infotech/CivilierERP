@@ -226,7 +226,9 @@ async function loadAwayTime(pool, attendanceIds) {
     WHERE AttendanceId IN (${attendanceIds.map((i) => Number(i)).join(",")}) AND EndAt IS NOT NULL
       AND (Kind IN (N'LocationOff', N'TrackingLost') OR (Kind = N'Outside' AND HasVisit = 0))
       ${movementCols === "audit" ? "AND ISNULL(AutoDismissed, 0) = 0" : ""}`);
-  return r.recordset;
+  // A trip outside for work (site visit, client meeting, bank work, material purchase) is duty, not break.
+  const { isWorkReason } = require("./attendanceMovement");
+  return r.recordset.filter((x) => !(x.Kind === "Outside" && isWorkReason(x.Reason)));
 }
 
 /** Computed records for the filters (newest first). `status` filters on the derived status / "flagged". */

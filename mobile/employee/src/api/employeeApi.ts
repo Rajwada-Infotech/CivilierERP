@@ -91,10 +91,13 @@ export const api = {
   // needFix: the server could not decide from this reading (poor accuracy, GPS jump, near the office edge, or an exit
   // not yet confirmed) — take another reading shortly.
   sendLocation: (points: LocationPoint[], platform?: string) => call<{ tracking: boolean; needFix?: boolean; moveM?: number; pending: MovementPending[] }>("/attendance/location", post({ points, platform })),
+  trackingEvent: (event: "started" | "stopped" | "permission_denied" | "start_failed" | "closed_by_server", detail?: string) =>
+    call<{ ok: boolean }>("/attendance/tracking-event", post({ event, detail: detail?.slice(0, 200), at: new Date().toISOString() })),
   locationStatus: (enabled: boolean) => call<{ tracking: boolean; moveM?: number; pending: MovementPending[] }>("/attendance/location-status", post({ enabled, at: new Date().toISOString() })),
   movementSkip: (id: number) => call<{ pending: MovementPending[] }>(`/attendance/movement/${id}/skip`, post()),
   movementPending: () => call<{ pending: MovementPending[] }>("/attendance/movement/pending"),
-  movementReason: (id: number, reason: string) => call<{ pending: MovementPending[] }>(`/attendance/movement/${id}/reason`, post({ reason })),
+  movementReason: (id: number, reason: string, siteId?: number) => call<{ pending: MovementPending[] }>(`/attendance/movement/${id}/reason`, post({ reason, siteId })),
+  sites: () => call<{ id: number; name: string }[]>("/attendance/sites"),
   notices: () => call<Notice[]>("/notices"),
   readNotice: (id: number) => call<{ ok: boolean }>(`/notices/${id}/read`, post()),
   face: () => call<FaceSelf>("/face"),

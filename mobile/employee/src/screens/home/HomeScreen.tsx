@@ -1,16 +1,17 @@
 // Home: today's punch card. In / Out need a live photo and the device location (the backend refuses them otherwise);
 // every time is the server's clock. Break start asks for a reason from the break rules HR set.
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, AppState, Image, Linking, Modal, Pressable, Text, View, StyleSheet } from "react-native";
+import { ActivityIndicator, AppState, Image, Linking, Modal, Pressable, Text, View, StyleSheet } from "react-native";
+import { dialog, ListRow, MetricStrip } from "@/components/ui/Kit";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
-import { Bell, CalendarCheck, CalendarDays, Coffee, LogIn, LogOut, MapPin, Megaphone, Plane, Play } from "lucide-react-native";
+import { Bell, Coffee, LogIn, LogOut, Play } from "lucide-react-native";
 import { api, type BreakType, type MissedPunchOut, type TodayState } from "@/api/employeeApi";
+import { endTracking } from "@/services/movementTracker";
 import { checkPreciseLocation, currentPosition, EvidenceError, type LocationCheck } from "@/services/evidence";
 import { CameraCapture } from "@/components/CameraCapture";
 import { Screen } from "@/components/Screen";
-import { Chip } from "@/components/Chip";
-import { Body, Field, Input, Key, Label, Notice, Panel, SheetFrame, Skel, StatGrid, TitleText } from "@/components/sheet/Sheet";
+import { Body, Field, Input, Key, Label, Notice, Panel, Skel } from "@/components/sheet/Sheet";
 import { colors, sheet as S } from "@/theme/colors";
 import HomeDashboard from "./HomeDashboard";
 import { useNotices } from "./NoticesPanel";
@@ -177,7 +178,7 @@ export default function HomeScreen() {
   const fail = (e: unknown) => {
     setError(e instanceof Error ? e.message : "Couldn't update today's attendance.");
     if (e instanceof EvidenceError && e.settings) {
-      Alert.alert("Location needed", e.message, [{ text: "Not now", style: "cancel" }, { text: "Open Settings", onPress: () => Linking.openSettings() }]);
+      dialog.show("Location needed", e.message, [{ text: "Not now", style: "cancel" }, { text: "Open Settings", onPress: () => Linking.openSettings() }]);
     }
   };
 
@@ -212,7 +213,8 @@ export default function HomeScreen() {
     setBusy(kind === "in" ? "Verifying face and location…" : "Verifying face and location…");
     try {
       const ev = { photo, ...pos };
-      done(kind === "in" ? await api.punchIn(ev) : await api.punchOut(ev));
+      if (kind === "in") done(await api.punchIn(ev));
+      else { const r = await api.punchOut(ev); await endTracking("punchOut"); done(r); } // stop the service at once
     } catch (e) {
       fail(e);
     } finally {
@@ -238,7 +240,7 @@ export default function HomeScreen() {
   const breakNow = useTicker(openBreak ? (new Date(d!.serverNow).getTime() - new Date(openBreak.start).getTime()) / 1000 : null, d?.serverNow, d?.state === "ON_BREAK");
 
   const confirmOut = () =>
-    Alert.alert("Punch out?", "Your day ends now. Out can be recorded only once.", [
+    dialog.show("Punch out?", "Your day ends now. Out can be recorded only once.", [
       { text: "Cancel", style: "cancel" },
       { text: "Punch out", style: "destructive", onPress: () => punch("out") },
     ]);
@@ -248,7 +250,7 @@ export default function HomeScreen() {
       {/* Greeting: photo, name, and the notice bell. */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingTop: 4, minHeight: 52 }}>
         <Pressable onPress={() => nav.navigate("Profile")} accessibilityRole="button" accessibilityLabel="Open profile and settings"
-          style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12, opacity: pressed ? 0.7 : 1 })}>
+          style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 12 }}>
         {me.data?.Photo ? (
           <Image source={{ uri: me.data.Photo.startsWith("data:") ? me.data.Photo : `data:image/jpeg;base64,${me.data.Photo}` }} style={{ width: 48, height: 48, borderRadius: 24 }} />
         ) : (
@@ -262,8 +264,8 @@ export default function HomeScreen() {
         </View>
         </Pressable>
         <Pressable onPress={() => nav.navigate("Notices")} accessibilityRole="button" accessibilityLabel={unread ? `Notices, ${unread} new` : "Notices"} hitSlop={8}
-          style={({ pressed }) => ({ width: 48, height: 48, flexShrink: 0, borderRadius: 24, backgroundColor: S.paper, borderWidth: StyleSheet.hairlineWidth, borderColor: S.line15,
-            alignItems: "center", justifyContent: "center", opacity: pressed ? 0.7 : 1 })}>
+          style={{ width: 48, height: 48, flexShrink: 0, borderRadius: 24, backgroundColor: S.paper, borderWidth: StyleSheet.hairlineWidth, borderColor: S.line15,
+            alignItems: "center", justifyContent: "center" }}>
           <Bell size={21} color={S.ink} />
           {unread > 0 && (
             <View style={{ position: "absolute", top: -3, right: -3, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, borderWidth: 2, borderColor: colors.background, backgroundColor: S.red, alignItems: "center", justifyContent: "center" }}>
@@ -273,13 +275,45 @@ export default function HomeScreen() {
         </Pressable>
       </View>
 
-      {/* Hero: who and when, on the accent. */}
-      <View style={{ borderRadius: 26, backgroundColor: S.accent, padding: 18, gap: 6 }}>
-        <Body size={12} color={S.onAccent} style={{ opacity: 0.75 }}>{d ? fmtDate(d.today) : "Today"}</Body>
-        <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 22, color: S.onAccent }}>{[me.data?.Designation, me.data?.Department].filter(Boolean).join(" · ") || me.data?.EmployeeCode || "Have a good day"}</Text>
-        <Body size={12.5} color={S.onAccent} style={{ opacity: 0.8 }}>{d ? STATE_LABEL[d.state] : "Loading your day…"}</Body>
+      {/* Duty card: today, status, the running clock and In / Out / Breaks — on the accent. */}
+      <View style={{ borderRadius: 28, backgroundColor: S.accent, padding: 20, gap: 16 }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Body size={12} color={S.onAccent} style={{ opacity: 0.75 }}>{d ? fmtDate(d.today) : "Today"}</Body>
+            <Text numberOfLines={1} style={{ fontFamily: fonts.heading.semibold, fontSize: 16, color: S.onAccent, marginTop: 2 }}>
+              {[me.data?.Designation, me.data?.Department].filter(Boolean).join(" · ") || me.data?.EmployeeCode || "Have a good day"}
+            </Text>
+          </View>
+          {d && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: `${S.onAccent}1f` }}>
+              <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: d.state === "WORKING" ? "#2f9e62" : d.state === "ON_BREAK" ? "#c08a2b" : S.onAccent, opacity: d.state === "NOT_STARTED" || d.state === "COMPLETED" ? 0.5 : 1 }} />
+              <Text style={{ fontFamily: fonts.body.semibold, fontSize: 11.5, color: S.onAccent }}>{STATE_LABEL[d.state]}</Text>
+            </View>
+          )}
+        </View>
+        {today.isLoading ? <Skel h={46} w="60%" /> : d ? (
+          <View>
+            <Text style={{ fontFamily: fonts.body.medium, fontSize: 12, color: S.onAccent, opacity: 0.75 }}>{d.state === "ON_BREAK" ? `On ${openBreak?.type ?? "break"}` : "Net working time"}</Text>
+            <Text style={{ color: S.onAccent, fontFamily: fonts.heading.semibold, fontSize: 44, letterSpacing: -1, fontVariant: ["tabular-nums"] }}>
+              {d.state === "ON_BREAK" ? clock(breakNow ?? 0) : net != null ? clock(net) : "00:00:00"}
+            </Text>
+            {d.state === "ON_BREAK" && openBreak?.type && (
+              <Body size={12} color={S.onAccent} style={{ opacity: 0.8 }}>
+                {openBreak.allowedSeconds != null ? `${fmtDur(openBreak.allowedSeconds)} allowed · ` : "No limit · "}work paused at {fmtDur(cur?.live?.netSeconds)}
+              </Body>
+            )}
+          </View>
+        ) : null}
+        {d && (
+          <View style={{ marginHorizontal: -12 }}>
+            <MetricStrip onAccent items={[
+              { label: "In", value: fmtTime(cur?.inTime) },
+              { label: "Out", value: fmtTime(cur?.outTime) },
+              { label: "Breaks", value: fmtDur(cur?.live?.breakSeconds ?? cur?.breakSeconds ?? 0) },
+            ]} />
+          </View>
+        )}
       </View>
-
 
       {face.data && face.data.required && !face.data.exempt && face.data.state !== "Active" && (
         <Pressable onPress={() => nav.navigate("FaceRegistration")}>
@@ -289,97 +323,62 @@ export default function HomeScreen() {
         </Pressable>
       )}
 
-
-      <Panel title="Today's attendance" icon={<MapPin size={14} color={S.ink} />}>
-        {today.isLoading ? (
-          <><Skel h={40} /><Skel h={44} /></>
-        ) : today.isError ? (
-          <Notice>{(today.error as Error).message}</Notice>
-        ) : d ? (
-          <>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-              <Chip text={STATE_LABEL[d.state]} tone={d.state === "COMPLETED" ? "ok" : d.state === "NOT_STARTED" ? "info" : "warn"} />
-              {cur?.flags?.length ? <Chip text="Incomplete" tone="bad" /> : null}
+      {today.isError && <Notice>{(today.error as Error).message}</Notice>}
+      {d && (
+        <View style={{ gap: 12 }}>
+          {d.state === "ON_BREAK" && openBreak?.allowedSeconds != null && (breakNow ?? 0) > openBreak.allowedSeconds && (
+            <Notice>Break over the allowed time by {fmtDur((breakNow ?? 0) - openBreak.allowedSeconds)}</Notice>
+          )}
+          {d.weekOffToday && <Notice tone="ink">Today is your week off. To work today, Punch In will ask you to move your week off to another day.</Notice>}
+          {d.missedPunchOut && (
+            <Notice>You didn't punch out on {fmtDate(d.missedPunchOut.date)} — Out was recorded as {fmtTime(d.missedPunchOut.outTime)}. You'll be asked why when you punch in.</Notice>
+          )}
+          {!loc.ok && (d.allowed.in || d.allowed.out) && (
+            <View style={{ borderRadius: 18, backgroundColor: S.redWash, padding: 14, gap: 8 }}>
+              <Body size={13.5} weight="semibold" color={S.red}>Precise location is off</Body>
+              <Body size={12.5} color={S.ink2}>{loc.message} Punch In / Out needs it.</Body>
+              {loc.settings && <Key label="Open Settings" onPress={() => Linking.openSettings()} style={{ alignSelf: "flex-start" }} />}
             </View>
-            <View style={{ alignItems: "center", paddingVertical: 6 }}>
-              <Label>{d.state === "ON_BREAK" ? `On ${openBreak?.type ?? "break"}` : "Net working time"}</Label>
-              <Text style={{ color: d.state === "ON_BREAK" ? S.red : S.ink, fontFamily: fonts.heading.semibold, fontSize: 40, fontVariant: ["tabular-nums"], marginTop: 6 }}>
-                {d.state === "ON_BREAK" ? clock(breakNow ?? 0) : net != null ? clock(net) : "00:00:00"}
-              </Text>
-              {d.state === "ON_BREAK" && openBreak?.type && (
-                <Body size={11.5} color={S.graphite}>
-                  {openBreak.allowedSeconds != null ? `${fmtDur(openBreak.allowedSeconds)} allowed · ` : "No limit · "}Working time paused at {fmtDur(cur?.live?.netSeconds)}
-                </Body>
-              )}
-              {d.state === "ON_BREAK" && openBreak?.allowedSeconds != null && (breakNow ?? 0) > openBreak.allowedSeconds && (
-                <Chip text={`Break over time +${fmtDur((breakNow ?? 0) - openBreak.allowedSeconds)}`} tone="bad" />
-              )}
+          )}
+          {error && <Notice>{error}</Notice>}
+          {busy ? (
+            <View style={{ flexDirection: "row", gap: 10, alignItems: "center", justifyContent: "center", minHeight: 50, borderRadius: 999, backgroundColor: S.paper }}>
+              <ActivityIndicator color={S.ink} /><Body>{busy}</Body>
             </View>
-            <StatGrid cols={3} size={15} items={[
-              { label: "In", value: fmtTime(cur?.inTime) },
-              { label: "Out", value: fmtTime(cur?.outTime) },
-              { label: "Breaks", value: fmtDur(cur?.live?.breakSeconds ?? cur?.breakSeconds ?? 0) },
-            ]} />
-            {cur && (
-              <Body size={11.5} color={S.graphite}>
-                Official out {fmtDur(cur.officialSeconds)} · Extra <Body size={11.5} color={cur.extraSeconds > 0 ? S.red : S.graphite}>{fmtDur(cur.extraSeconds)}</Body>
-              </Body>
-            )}
-            {cur?.inLocation && (
-              <Body size={11} color={S.graphite}>
-                In location recorded ({cur.inLocation.lat.toFixed(5)}, {cur.inLocation.lng.toFixed(5)}{cur.inLocation.accuracyM != null ? ` · ±${cur.inLocation.accuracyM} m` : ""})
-              </Body>
-            )}
-            {d.weekOffToday && (
-              <Notice tone="ink">Today is your week off. To work today, Punch In will ask you to move your week off to another day.</Notice>
-            )}
-            {d.missedPunchOut && (
-              <Notice tone="red">
-                You didn't punch out on {fmtDate(d.missedPunchOut.date)} — Out was recorded as {fmtTime(d.missedPunchOut.outTime)}. You'll be asked why when you punch in.
-              </Notice>
-            )}
-            {!loc.ok && (d.allowed.in || d.allowed.out) && (
-              <View style={{ borderWidth: 1, borderColor: "#c2410c", backgroundColor: "#fff1e6", padding: 12, gap: 8 }}>
-                <Body size={12.5} weight="semibold" color="#9a3412">Precise location is off — Punch In / Out is blocked</Body>
-                <Body size={12} color="#9a3412">{loc.message}</Body>
-                {loc.settings && <Key label="Open Settings" onPress={() => Linking.openSettings()} />}
-              </View>
-            )}
-            {error && <Notice>{error}</Notice>}
-            {busy ? (
-              <View style={{ flexDirection: "row", gap: 10, alignItems: "center", justifyContent: "center", minHeight: 44 }}>
-                <ActivityIndicator color={S.ink} /><Body>{busy}</Body>
-              </View>
-            ) : (
-              <View style={{ gap: 10 }}>
-                {d.allowed.in && <Key tone="ink" label="Punch In" icon={<LogIn size={16} color={S.paper} />} onPress={startIn} disabled={!loc.ok} />}
-                {d.allowed.breakStart && <Key label="Start break" icon={<Coffee size={16} color={S.ink} />} onPress={() => setPicker(true)} disabled={breakStart.isPending} />}
-                {d.allowed.breakStop && <Key tone="ink" label="End break" icon={<Play size={16} color={S.paper} />} onPress={() => breakStop.mutate()} disabled={breakStop.isPending} />}
-                {d.allowed.out && <Key tone="red" label="Punch Out" icon={<LogOut size={16} color="#ffffff" />} onPress={confirmOut} disabled={!loc.ok} />}
-                {d.state === "ON_BREAK" && <Body size={11.5} color={S.graphite}>End the break before punching out.</Body>}
-                {d.state === "COMPLETED" && <Body size={12} color={S.graphite}>Today's attendance is complete. Worked {fmtDur(cur?.netSeconds)}.</Body>}
-              </View>
-            )}
-            {!running && d.state === "NOT_STARTED" && (
-              <Body size={11} color={S.graphite}>Punch In takes a live photo and your current location.</Body>
-            )}
-          </>
-        ) : null}
-      </Panel>
+          ) : (
+            <>
+              {d.allowed.in && <Key tone="ink" label="Punch In" icon={<LogIn size={17} color={S.onAccent} />} onPress={startIn} disabled={!loc.ok} />}
+              {(d.allowed.breakStart || d.allowed.out) && (
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  {d.allowed.breakStart && <Key label="Break" icon={<Coffee size={16} color={S.ink} />} onPress={() => setPicker(true)} disabled={breakStart.isPending} style={{ flex: 1 }} />}
+                  {d.allowed.out && <Key tone="red" label="Punch Out" icon={<LogOut size={16} color="#ffffff" />} onPress={confirmOut} disabled={!loc.ok} style={{ flex: 1 }} />}
+                </View>
+              )}
+              {d.allowed.breakStop && <Key tone="ink" label="End break" icon={<Play size={16} color={S.onAccent} />} onPress={() => breakStop.mutate()} disabled={breakStop.isPending} />}
+            </>
+          )}
+          {cur && (d.state !== "NOT_STARTED") && (
+            <Body size={12} color={S.graphite} style={{ textAlign: "center" }}>
+              Official out {fmtDur(cur.officialSeconds)} · Extra <Body size={12} color={cur.extraSeconds > 0 ? S.red : S.graphite}>{fmtDur(cur.extraSeconds)}</Body>
+              {cur.inLocation ? ` · In location saved${cur.inLocation.accuracyM != null ? ` (±${Math.round(cur.inLocation.accuracyM)} m)` : ""}` : ""}
+            </Body>
+          )}
+          {d.state === "ON_BREAK" && <Body size={12} color={S.graphite} style={{ textAlign: "center" }}>End the break before punching out.</Body>}
+          {d.state === "COMPLETED" && <Body size={12.5} color={S.graphite} style={{ textAlign: "center" }}>Today's attendance is complete · worked {fmtDur(cur?.netSeconds)}</Body>}
+          {!running && d.state === "NOT_STARTED" && <Body size={12} color={S.graphite} style={{ textAlign: "center" }}>Punch In takes a live photo and your current location.</Body>}
+        </View>
+      )}
 
       {!!cur?.breaks.length && (
         <Panel title={`Breaks today · ${cur.breaks.length}`} icon={<Coffee size={14} color={S.ink} />}>
-          {cur.breaks.map((b) => (
-            <View key={b.breakId} style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-              <View style={{ flex: 1 }}>
-                <Body weight="semibold">{b.type}{b.note ? ` · ${b.note}` : ""}</Body>
-                <Body size={11.5} color={S.graphite}>{fmtTime(b.start)} – {b.open ? "running" : fmtTime(b.end)}</Body>
-              </View>
-              <View style={{ alignItems: "flex-end" }}>
-                <Body>{b.open ? "…" : fmtDur(b.seconds)}</Body>
-                {b.overSeconds > 0 && <Body size={11} color={S.red}>+{fmtDur(b.overSeconds)} extra</Body>}
-              </View>
-            </View>
+          {cur.breaks.map((b, i) => (
+            <ListRow key={b.breakId} last={i === cur.breaks.length - 1}
+              title={`${b.type}${b.note ? ` · ${b.note}` : ""}`}
+              sub={`${fmtTime(b.start)} – ${b.open ? "running" : fmtTime(b.end)}`}
+              trail={<View style={{ alignItems: "flex-end" }}>
+                <Body weight="semibold">{b.open ? "…" : fmtDur(b.seconds)}</Body>
+                {b.overSeconds > 0 && <Body size={11.5} color={S.red}>+{fmtDur(b.overSeconds)}</Body>}
+              </View>} />
           ))}
         </Panel>
       )}

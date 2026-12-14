@@ -1,23 +1,35 @@
-// On-duty movement tracking. While the employee is punched in, the app reports the location after each move
-// (not on a timer; distance set by the server, 50–500 m), also when the app is closed, through a foreground-service notification. Each point goes to the
-// server, which records trips outside the employee's own work location and visits to other Work Location Master offices.
-// Started after Punch In (and whenever the app sees the employee is on duty); stopped at Punch Out and on sign-out.
+// On-duty movement tracking — only between Punch In and Punch Out, never 24/7.
+//
+// Android runs it as expo-location's foreground service (type "location") with a persistent "On Duty" notification, so
+// it keeps going with the screen locked, in another app, and after Civilier is swiped out of Recent Apps
+// (killServiceOnDestroy: false — the service ignores onTaskRemoved and is restarted with its intent if the system
+// stops it). Some makers (Vivo / iQOO, Oppo / Realme, Xiaomi, OnePlus) still kill it unless battery optimisation is off
+// and Autostart is on: TrackingSetup.tsx walks the employee through that once.
+//
+// What is sent (the phone's own GPS readings cost no data; only sends to the server do):
+//  • the Punch In spot, straight away;
+//  • a reading once the employee has moved MOVE_M or more from the last one sent (server setting, 50–500 m);
+//  • while standing still, one "still here" reading every HEARTBEAT_MS, so the server can tell a closed app from a
+//    quiet desk (it records "tracking stopped" after 30 min of silence);
+//  • extra readings to settle whether the employee is inside the office, at most one burst every CONFIRM_COOLDOWN_MS.
+// Readings that cannot be sent (no network) wait in a small queue and go with the next send, so a network gap is never
+// mistaken for the employee leaving. When the server says the day is closed (Punch Out on the web, HR, or the
+// automatic 11:59 PM punch-out) tracking stops at once and the employee is told.
 import { Platform } from "react-native";
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
+import * as Notifications from "expo-notifications";
 import { api, type LocationPoint } from "@/api/employeeApi";
 
 export const MOVEMENT_TASK = "civilier-on-duty-movement";
 
-// What gets sent (the phone's own GPS readings cost no data; only sends to the server do):
-//  • a reading once the employee has moved MOVE_M or more from the last reading sent (server setting, 50–500 m);
-//  • while standing still, one "still here" reading every HEARTBEAT_MS, so the server can tell a closed app from a
-//    quiet desk (it flags "tracking stopped" after 30 min of silence);
-//  • extra readings to settle whether the employee is inside the office, at most one burst every CONFIRM_COOLDOWN_MS.
 let MOVE_M = 100;
 const HEARTBEAT_MS = 20 * 60_000;
 const CONFIRM_COOLDOWN_MS = 10 * 60_000;
+const QUEUE_MAX = 60; // ~20 h of still-here readings; older ones are dropped first
 let lastSent: { lat: number; lng: number; at: number } | null = null;
+let queue: LocationPoint[] = [];
+let sending: Promise<void> | null = null;
 
 const metres = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
   const R = 6371000, r = Math.PI / 180;
@@ -25,27 +37,41 @@ const metres = (a: { lat: number; lng: number }, b: { lat: number; lng: number }
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 };
+const toPoint = (l: Location.LocationObject): LocationPoint => ({
+  lat: l.coords.latitude, lng: l.coords.longitude, acc: l.coords.accuracy ?? null, at: new Date(l.timestamp).toISOString(),
+});
 
-async function send(points: LocationPoint[]) {
-  const r = await api.sendLocation(points, Platform.OS);
-  const last = points[points.length - 1];
-  lastSent = { lat: last.lat, lng: last.lng, at: Date.now() };
-  if (r.moveM && r.moveM !== MOVE_M) MOVE_M = r.moveM;
-  if (!r.tracking) { await stopMovementTracking(); return; } // punched out elsewhere (web / HR)
-  if (r.needFix) void confirmReadings();
+/** Send the queue plus these points. One send at a time (no duplicate uploads); on failure they stay queued. */
+async function send(points: LocationPoint[]): Promise<{ needFix?: boolean } | null> {
+  queue = [...queue, ...points].slice(-QUEUE_MAX);
+  if (sending) { await sending.catch(() => {}); if (!queue.length) return null; }
+  let out: { needFix?: boolean } | null = null;
+  sending = (async () => {
+    const batch = queue;
+    const r = await api.sendLocation(batch, Platform.OS);
+    queue = queue.slice(batch.length);
+    const last = batch[batch.length - 1];
+    lastSent = { lat: last.lat, lng: last.lng, at: Date.now() };
+    if (r.moveM && r.moveM !== MOVE_M) MOVE_M = r.moveM;
+    if (!r.tracking) { await endTracking("closed"); return; } // punched out elsewhere / auto punch-out
+    out = r;
+  })();
+  try { await sending; } finally { sending = null; }
+  return out;
 }
 
 // Must be defined at module load (imported from index.ts) so Android can run it with the app closed.
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(MOVEMENT_TASK, async ({ data, error }) => {
   if (error || !data?.locations?.length) return;
-  const points: LocationPoint[] = data.locations.map((l) => ({
-    lat: l.coords.latitude, lng: l.coords.longitude, acc: l.coords.accuracy ?? null, at: new Date(l.timestamp).toISOString(),
-  }));
+  const points = data.locations.map(toPoint);
   const last = points[points.length - 1];
   const moved = !lastSent || metres(lastSent, last) >= MOVE_M;
-  const due = !lastSent || Date.now() - lastSent.at >= HEARTBEAT_MS;
+  const due = !lastSent || Date.now() - lastSent.at >= HEARTBEAT_MS || queue.length > 0;
   if (!moved && !due) return; // still at the same spot: nothing to send
-  try { await send(moved ? points : [last]); } catch { /* offline or signed out — the next reading sends again */ }
+  try {
+    const r = await send(moved ? points : [last]);
+    if (r?.needFix) void confirmReadings();
+  } catch { /* offline or signed out — queued, the next reading sends again */ }
 });
 
 // When the server cannot decide from a reading (poor accuracy, a GPS jump, near the office edge, or an exit not yet
@@ -58,11 +84,10 @@ async function confirmReadings() {
   try {
     for (let i = 0; i < CONFIRM_FIXES; i++) {
       await new Promise((ok) => setTimeout(ok, CONFIRM_GAP_MS));
+      if (!(await isTracking())) return;
       const l = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Highest });
-      const r = await api.sendLocation([{ lat: l.coords.latitude, lng: l.coords.longitude, acc: l.coords.accuracy ?? null, at: new Date(l.timestamp).toISOString() }], Platform.OS);
-      lastSent = { lat: l.coords.latitude, lng: l.coords.longitude, at: Date.now() };
-      if (!r.tracking) { await stopMovementTracking(); return; }
-      if (!r.needFix) return; // decided
+      const r = await send([toPoint(l)]);
+      if (!r || !r.needFix) return; // decided (or tracking ended)
     }
   } catch { /* no fix / offline — the next move sends again */ } finally { confirming = false; }
 }
@@ -71,14 +96,25 @@ export async function isTracking() {
   try { return await Location.hasStartedLocationUpdatesAsync(MOVEMENT_TASK); } catch { return false; }
 }
 
-/** Ask for "Allow all the time" and start the 100 m updates. Returns false when the employee did not allow it. */
+/** Location permission state without asking: "all" = background allowed, "foreground" = while-in-use only. */
+export async function locationAccess(): Promise<"all" | "foreground" | "none"> {
+  try {
+    const fg = await Location.getForegroundPermissionsAsync();
+    if (fg.status !== "granted") return "none";
+    const bg = await Location.getBackgroundPermissionsAsync();
+    return bg.status === "granted" ? "all" : "foreground";
+  } catch { return "none"; }
+}
+
+/** Ask for location ("Allow all the time") and start tracking. Call after explaining why (TrackingSetup does). */
 export async function startMovementTracking(): Promise<boolean> {
   try {
-    if (await isTracking()) return true;
+    if (await isTracking()) return true; // never a second service
     const fg = await Location.requestForegroundPermissionsAsync();
-    if (fg.status !== "granted") return false;
+    if (fg.status !== "granted") { void api.trackingEvent("permission_denied", "location").catch(() => {}); return false; }
     const bg = await Location.requestBackgroundPermissionsAsync();
-    if (bg.status !== "granted") return false;
+    if (bg.status !== "granted") { void api.trackingEvent("permission_denied", "background location").catch(() => {}); return false; }
+    lastSent = null; queue = [];
     await Location.startLocationUpdatesAsync(MOVEMENT_TASK, {
       accuracy: Location.Accuracy.High,
       // Android: the phone checks its GPS every 2 min (on the phone only — no data used); the task above sends only
@@ -87,18 +123,51 @@ export async function startMovementTracking(): Promise<boolean> {
       pausesUpdatesAutomatically: false,
       showsBackgroundLocationIndicator: true,
       foregroundService: {
-        notificationTitle: "On duty",
-        notificationBody: "Your location is shared with HR while you are punched in.",
+        notificationTitle: "Civilier – On Duty",
+        notificationBody: "Your location is being shared with HR.",
         notificationColor: "#1a1a1a",
+        killServiceOnDestroy: false, // keep tracking when the app is swiped out of Recent Apps
       },
     });
+    void api.trackingEvent("started", Platform.OS).catch(() => {});
+    // The Punch In spot, straight away (the service's first reading can take a couple of minutes).
+    Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High })
+      .then((l) => send([toPoint(l)])).then((r) => { if (r?.needFix) void confirmReadings(); }).catch(() => {});
     return true;
-  } catch {
+  } catch (e) {
+    void api.trackingEvent("start_failed", (e as Error)?.message).catch(() => {});
     return false;
   }
 }
 
-export async function stopMovementTracking() {
-  lastSent = null;
-  try { if (await isTracking()) await Location.stopLocationUpdatesAsync(MOVEMENT_TASK); } catch { /* not running */ }
+async function notify(title: string, body: string) {
+  try {
+    if (Platform.OS === "android") {
+      await Notifications.setNotificationChannelAsync("duty", { name: "Duty status", importance: Notifications.AndroidImportance.DEFAULT });
+    }
+    const p = await Notifications.getPermissionsAsync();
+    if (!p.granted) return;
+    await Notifications.scheduleNotificationAsync({ content: { title, body }, trigger: Platform.OS === "android" ? { channelId: "duty" } : null });
+  } catch { /* a notice is best effort */ }
 }
+
+/**
+ * Stop the service, its On Duty notification and every pending reading for this session.
+ * why: "punchOut" — the employee punched out in the app; "closed" — the server says the day is closed (web / HR /
+ * automatic punch-out); "signOut" — silent.
+ */
+export async function endTracking(why: "punchOut" | "closed" | "signOut") {
+  const was = await isTracking();
+  lastSent = null; queue = []; lastConfirm = Date.now(); // no confirm burst after the stop
+  try { if (was) await Location.stopLocationUpdatesAsync(MOVEMENT_TASK); } catch { /* not running */ }
+  if (!was || why === "signOut") return;
+  void api.trackingEvent(why === "punchOut" ? "stopped" : "closed_by_server").catch(() => {});
+  await notify(
+    why === "punchOut" ? "Your duty has ended" : "Your duty was closed",
+    (why === "punchOut" ? "" : "Your attendance for today was closed. ")
+      + "Civilier location tracking has been stopped. You may turn off Location permission for Civilier in your phone settings if you wish.",
+  );
+}
+
+/** Kept for existing callers: stop without a notice. */
+export const stopMovementTracking = () => endTracking("signOut");
