@@ -192,7 +192,12 @@ async function loadBreaks(pool, attendanceIds) {
     if (!map.has(m.AttendanceId)) map.set(m.AttendanceId, []);
     const real = map.get(m.AttendanceId).filter((b) => !b.IsMovement && b.BreakEnd);
     let piece = 0;
-    for (const [s0, e0] of subtract([+new Date(m.StartAt), +new Date(m.EndAt)], real.map((b) => [+new Date(b.BreakStart), +new Date(b.BreakEnd)]))) {
+    // Only inside the day's In – Out (HR may have corrected them since): a spell running past Out, or into a later day,
+    // never adds more break than the day has.
+    const from = Math.max(+new Date(m.StartAt), m.InTime ? +new Date(m.InTime) : -Infinity);
+    const to = Math.min(+new Date(m.EndAt), m.OutTime ? +new Date(m.OutTime) : Date.now());
+    if (!(to > from)) continue;
+    for (const [s0, e0] of subtract([from, to], real.map((b) => [+new Date(b.BreakStart), +new Date(b.BreakEnd)]))) {
       if (e0 - s0 < 1000) continue;
       map.get(m.AttendanceId).push({
         BreakId: -(m.MovementId * 10 + piece++), AttendanceId: m.AttendanceId, BreakStart: new Date(s0), BreakEnd: new Date(e0), IsHrEdited: 0,
@@ -222,10 +227,11 @@ async function loadAwayTime(pool, attendanceIds) {
   }
   if (movementCols === "none") return [];
   const r = await pool.request().query(`
-    SELECT MovementId, AttendanceId, Kind, StartAt, EndAt, Reason FROM dbo.EmployeeAttendanceMovement
-    WHERE AttendanceId IN (${attendanceIds.map((i) => Number(i)).join(",")}) AND EndAt IS NOT NULL
-      AND (Kind IN (N'LocationOff', N'TrackingLost') OR (Kind = N'Outside' AND HasVisit = 0))
-      ${movementCols === "audit" ? "AND ISNULL(AutoDismissed, 0) = 0" : ""}`);
+    SELECT m.MovementId, m.AttendanceId, m.Kind, m.StartAt, m.EndAt, m.Reason, a.InTime, a.OutTime
+    FROM dbo.EmployeeAttendanceMovement m JOIN dbo.EmployeeAttendance a ON a.AttendanceId = m.AttendanceId
+    WHERE m.AttendanceId IN (${attendanceIds.map((i) => Number(i)).join(",")}) AND m.EndAt IS NOT NULL
+      AND (m.Kind IN (N'LocationOff', N'TrackingLost') OR (m.Kind = N'Outside' AND m.HasVisit = 0))
+      ${movementCols === "audit" ? "AND ISNULL(m.AutoDismissed, 0) = 0" : ""}`);
   // A trip outside for work (site visit, client meeting, bank work, material purchase) is duty, not break.
   const { isWorkReason } = require("./attendanceMovement");
   return r.recordset.filter((x) => !(x.Kind === "Outside" && isWorkReason(x.Reason)));
