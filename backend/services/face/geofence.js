@@ -1,7 +1,7 @@
 "use strict";
 /** Geofence check against the employee's assigned Work Locations (Work Location Master + EmployeeWorkLocation). */
 const { sql } = require("../../db");
-const { hasAccessType, kindSql } = require("../workLocationAccess");
+const { hasAccessType, kindSql, hasPunchOutAtVisit } = require("../workLocationAccess");
 
 const R = 6371008.8; // mean Earth radius, metres
 const rad = (d) => (d * Math.PI) / 180;
@@ -17,11 +17,15 @@ const maxAccuracy = () => Number(process.env.ATTENDANCE_GPS_MAX_ACCURACY_M) || 1
  * { ok, location, distanceM, accuracyM, reason } — ok when the point is inside at least one assigned, active location's
  * radius and the reported GPS accuracy is good enough. The nearest location is reported either way.
  */
-async function checkGeofence(pool, employeeId, { lat, lng, acc }) {
+async function checkGeofence(pool, employeeId, { lat, lng, acc }, kind = "in") {
+  // Punch Out may also be at a Visit Office when HR has allowed it for this employee (Punch In: own punch office only).
+  const has = await hasAccessType(pool);
+  const visitOut = kind === "out" && has && (await hasPunchOutAtVisit(pool))
+    && !!(await pool.request().input("E", sql.Int, employeeId).query("SELECT PunchOutAtVisit FROM dbo.EmployeeMaster WHERE EmployeeId = @E")).recordset[0]?.PunchOutAtVisit;
   const locs = (await pool.request().input("E", sql.Int, employeeId).query(`
     SELECT w.LocationId, w.LocationName, CAST(w.Latitude AS FLOAT) AS Lat, CAST(w.Longitude AS FLOAT) AS Lng, w.RadiusMeters
     FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId AND w.IsActive = 1
-    WHERE x.EmployeeId = @E AND ${kindSql(await hasAccessType(pool), "Punch")}`)).recordset;
+    WHERE x.EmployeeId = @E AND (${kindSql(has, "Punch")}${visitOut ? ` OR ${kindSql(has, "Visit")}` : ""})`)).recordset;
   if (!locs.length) return { ok: false, reason: "No punch office is assigned to you. Ask HR to add one in Employee Master." };
   if (acc == null || acc > maxAccuracy()) {
     return { ok: false, accuracyM: acc, reason: `Your GPS signal is too weak (±${acc ?? "?"} m, needs ±${maxAccuracy()} m or better). Move to an open area and try again.` };
