@@ -1,4 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
+import { MapPin } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SheetMark } from "@/components/sheet/Sheet";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Location } from "iconsax-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -81,6 +84,7 @@ const WorkLocationMaster: React.FC = () => {
   const rights = usePageRights("work-location-master");
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useQuery({ queryKey: ["work-location-master"], queryFn: getWorkLocations, staleTime: 60 * 1000 });
+  const [mapOf, setMapOf] = useState<RecordWithId | null>(null);
   const mappedData: RecordWithId[] = (Array.isArray(data) ? data : []).map(mapRow);
 
   // Errors are thrown (not toasted here): MasterPage shows them and keeps the form open for correction.
@@ -115,6 +119,13 @@ const WorkLocationMaster: React.FC = () => {
             columns={columns}
             initialData={mappedData}
             onDataEvent={handleDataEvent}
+            columnRenderers={{ isActive: (v) => <SheetMark text={v ? "Active" : "Inactive"} tone={v ? "done" : "draft"} /> }}
+            rowActions={(row) => (
+              <button type="button" onClick={() => setMapOf(row)} title="Show on map" aria-label="Show on map"
+                className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-500/10 transition-colors">
+                <MapPin size={13} />
+              </button>
+            )}
             exportConfig={{ title: "Work Location Master", filename: "work-location-master", columns: exportColumns }}
             viewConfig={{
               title: "Work Location Details",
@@ -135,6 +146,16 @@ const WorkLocationMaster: React.FC = () => {
               ],
             }}
           />
+        )}
+        {mapOf && (
+          <Dialog open onOpenChange={(o) => { if (!o) setMapOf(null); }}>
+            <DialogContent className="sheet-frame max-w-3xl" style={{ margin: 0 }}>
+              <DialogHeader><DialogTitle>{String(mapOf.locationName)} · {String(mapOf.locationCode)}</DialogTitle></DialogHeader>
+              <p className="text-xs text-muted-foreground">{String(mapOf.address || "")}{mapOf.address ? " · " : ""}Area {String(mapOf.radius)} m around {Number(mapOf.latitude).toFixed(6)}, {Number(mapOf.longitude).toFixed(6)}</p>
+              <LocationMapView latitude={Number(mapOf.latitude)} longitude={Number(mapOf.longitude)} radius={Number(mapOf.radius)} />
+              <a className="text-xs underline underline-offset-2" target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${Number(mapOf.latitude)},${Number(mapOf.longitude)}`}>Open in Google Maps</a>
+            </DialogContent>
+          </Dialog>
         )}
       </HrPayrollShell>
     </>

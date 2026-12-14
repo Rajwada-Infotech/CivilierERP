@@ -35,6 +35,7 @@ export const hrPayrollNavItems: NavItem[] = [
     children: [
       { label: "Interviews", path: "/hr-payroll/interviews", pageKey: "interview" },
       { label: "Offers & Joining", path: "/hr-payroll/offer-letter-joining", pageKey: "offer-letter-joining" },
+      { label: "Appointment Letters", path: "/hr-payroll/appointment-letters", pageKey: "appointment-letter" },
       { label: "Employee Portal", path: "/hr-payroll/employee-portal-access", pageKey: "employee-portal-access" },
       { label: "Notice Board", path: "/hr-payroll/notice-board", pageKey: "employee-notice" },
     ],
