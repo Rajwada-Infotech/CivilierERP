@@ -643,6 +643,8 @@ export default function EmployeeMaster() {
   const chip = "inline-flex items-center px-1.5 py-0.5 border border-foreground/30 font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] text-foreground";
 
   const columnRenderers: Record<string, (value: unknown, row: RecordWithId) => React.ReactNode> = {
+    // Visit offices: a wide column, so a long list wraps over 2–3 lines instead of one word a line.
+    visitLocationNames: (v) => <div className="min-w-[260px] max-w-[360px] leading-snug">{String(v ?? "-")}</div>,
     // Face registration: "Approve" stands out — a self-registration from the app is waiting for HR.
     faceStatus: (v) => v === "Pending" ? <span className="text-xs font-semibold text-amber-600">Approve</span>
       : v === "Active" ? <span className="text-xs text-emerald-600">Active</span> : <span className="text-xs text-muted-foreground">—</span>,
