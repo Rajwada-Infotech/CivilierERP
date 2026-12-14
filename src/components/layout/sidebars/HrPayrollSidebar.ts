@@ -1,4 +1,4 @@
-import { Profile2User, UserSquare, MoneyRecive } from "iconsax-react";
+import { Profile2User, UserSquare, MoneyRecive, CalendarTick } from "iconsax-react";
 import { NavItem } from "./SidebarPrimitives";
 
 // New module - Employee Master is the first real page; Attendance lands
@@ -6,14 +6,22 @@ import { NavItem } from "./SidebarPrimitives";
 export const hrPayrollNavItems: NavItem[] = [
   { label: "Dashboard", icon: Profile2User, path: "/hr-payroll", isDashboard: true },
 
+  // Attendance section
+  {
+    label: "Attendance",
+    icon: CalendarTick,
+    children: [
+      { label: "Attendance Calendar", path: "/hr-payroll/attendance", pageKey: "employee-attendance" },
+      { label: "Attendance Records", path: "/hr-payroll/attendance-leave-overtime", pageKey: "attendance-leave-overtime" },
+    ],
+  },
+
   // Payroll section
   {
     label: "Payroll",
     icon: MoneyRecive,
     children: [
       // Employees and Salary Structures are setup records — they live in the Setup dropdown (hrPayrollSetupItems).
-      { label: "Attendance Calendar", path: "/hr-payroll/attendance", pageKey: "employee-attendance" },
-      { label: "Attendance Records", path: "/hr-payroll/attendance-leave-overtime", pageKey: "attendance-leave-overtime" },
       { label: "Salary Calculation", path: "/hr-payroll/salary-calculation", pageKey: "salary-calculation" },
       { label: "Incentives", path: "/hr-payroll/incentive", pageKey: "incentive" },
       { label: "Payroll Run", path: "/hr-payroll/payroll-run", pageKey: "payroll-run" },

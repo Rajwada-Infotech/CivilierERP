@@ -72,12 +72,15 @@ function compute(rec, breaks, now = new Date()) {
       note: b.BreakNote ?? null,
       deduct: b.DeductFromWork == null ? true : !!b.DeductFromWork,
       fromMovement: !!b.IsMovement,
+      unverified: !!b.Unverified,
       allowedSeconds,
       overSeconds: allowedSeconds != null ? Math.max(0, (seconds ?? running) - allowedSeconds) : 0,
     };
   });
   const openBreak = list.find((b) => b.open) || null;
-  const breakSec = list.reduce((s, b) => s + (b.deduct ? b.seconds || 0 : 0), 0);
+  const breakSec = list.reduce((s, b) => s + (b.deduct && !b.unverified ? b.seconds || 0 : 0), 0);
+  // Tracking interruptions HR hasn't reviewed: not counted as break, and not counted as paid work until approved.
+  const unverifiedSec = list.reduce((s, b) => s + (b.unverified ? b.seconds || 0 : 0), 0);
   const officialSec = list.reduce((s, b) => s + (!b.deduct ? b.seconds || 0 : 0), 0);
   const extraSec = list.reduce((s, b) => s + b.overSeconds, 0);
 
@@ -86,7 +89,7 @@ function compute(rec, breaks, now = new Date()) {
   if (openBreak && (outT || stale)) flags.push("OPEN_BREAK");
 
   const totalSec = outT ? secs(inT, outT) : null;
-  const netSec = totalSec != null ? Math.max(0, totalSec - breakSec) : null;
+  const netSec = totalSec != null ? Math.max(0, totalSec - breakSec - unverifiedSec) : null;
 
   let status;
   if (flags.length) status = "Incomplete";
@@ -113,6 +116,7 @@ function compute(rec, breaks, now = new Date()) {
     breakCount: list.length,
     breaks: list,
     breakSeconds: breakSec,
+    unverifiedSeconds: unverifiedSec,
     officialSeconds: officialSec,
     extraSeconds: extraSec,
     totalSeconds: totalSec,
@@ -130,7 +134,7 @@ function compute(rec, breaks, now = new Date()) {
     hasOutPhoto: !!rec.HasOutPhoto,
     // Not punched out: the server closed the day at 11:59 PM with the last time GPS saw the employee at work (migration 754).
     autoOut: rec.AutoOutAt ? { at: toIso(rec.AutoOutAt), note: rec.AutoOutNote ?? null, reason: rec.MissedOutReason ?? null, reasonAt: toIso(rec.MissedOutReasonAt) } : null,
-    live: !outT && !stale ? { sessionSeconds: sessionSoFar, breakSeconds: liveBreakSec, netSeconds: Math.max(0, sessionSoFar - liveBreakSec) } : null,
+    live: !outT && !stale ? { sessionSeconds: sessionSoFar, breakSeconds: liveBreakSec, netSeconds: Math.max(0, sessionSoFar - liveBreakSec - unverifiedSec) } : null,
   };
 }
 
@@ -201,8 +205,10 @@ async function loadBreaks(pool, attendanceIds) {
       if (e0 - s0 < 1000) continue;
       map.get(m.AttendanceId).push({
         BreakId: -(m.MovementId * 10 + piece++), AttendanceId: m.AttendanceId, BreakStart: new Date(s0), BreakEnd: new Date(e0), IsHrEdited: 0,
-        BreakType: m.Kind === "Outside" ? "Outside office" : m.Kind === "LocationOff" ? "Location off" : "Tracking stopped",
+        BreakType: m.Kind === "Outside" ? "Outside office" : m.Kind === "LocationOff" ? "Location disabled" : (m.Cause || "Tracking stopped"),
         BreakNote: m.Reason || null, AllowedMinutes: null, DeductFromWork: 1, IsMovement: 1, MovementId: m.MovementId,
+        // A tracking interruption is not a confirmed break: until HR decides it is "unverified" — not break, not paid work.
+        Unverified: m.Kind !== "Outside" && m.ReviewDecision !== "Break" ? 1 : 0,
       });
     }
   }
@@ -219,22 +225,26 @@ function subtract([s, e], cuts) {
 }
 
 let movementCols = null;
+let movementReview = false;
 async function loadAwayTime(pool, attendanceIds) {
   if (!attendanceIds.length) return [];
   if (movementCols == null) {
-    const t = (await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeAttendanceMovement', 'U') AS t, COL_LENGTH('dbo.EmployeeAttendanceMovement', 'AutoDismissed') AS d")).recordset[0];
+    const t = (await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeAttendanceMovement', 'U') AS t, COL_LENGTH('dbo.EmployeeAttendanceMovement', 'AutoDismissed') AS d, COL_LENGTH('dbo.EmployeeAttendanceMovement', 'ReviewDecision') AS r")).recordset[0];
     movementCols = !t.t ? "none" : t.d ? "audit" : "basic";
+    movementReview = !!t.r;
   }
   if (movementCols === "none") return [];
   const r = await pool.request().query(`
     SELECT m.MovementId, m.AttendanceId, m.Kind, m.StartAt, m.EndAt, m.Reason, a.InTime, a.OutTime
+           ${movementReview ? ", m.ReviewDecision, m.Cause" : ", NULL AS ReviewDecision, NULL AS Cause"}
     FROM dbo.EmployeeAttendanceMovement m JOIN dbo.EmployeeAttendance a ON a.AttendanceId = m.AttendanceId
     WHERE m.AttendanceId IN (${attendanceIds.map((i) => Number(i)).join(",")}) AND m.EndAt IS NOT NULL
       AND (m.Kind IN (N'LocationOff', N'TrackingLost') OR (m.Kind = N'Outside' AND m.HasVisit = 0))
       ${movementCols === "audit" ? "AND ISNULL(m.AutoDismissed, 0) = 0" : ""}`);
   // A trip outside for work (site visit, client meeting, bank work, material purchase) is duty, not break.
   const { isWorkReason } = require("./attendanceMovement");
-  return r.recordset.filter((x) => !(x.Kind === "Outside" && isWorkReason(x.Reason)));
+  // HR reviewed a tracking interruption as work → not away time.
+  return r.recordset.filter((x) => !(x.Kind === "Outside" && isWorkReason(x.Reason)) && x.ReviewDecision !== "Work");
 }
 
 /** Computed records for the filters (newest first). `status` filters on the derived status / "flagged". */
@@ -246,6 +256,7 @@ async function listRecords(pool, filters = {}, now = new Date()) {
   let rows = r.recordset.map((rec) => compute(rec, breaks.get(rec.AttendanceId) || [], now));
   if (filters.status === "Flagged") rows = rows.filter((x) => x.flags.length > 0);
   else if (filters.status === "AutoOut") rows = rows.filter((x) => !!x.autoOut);
+  else if (filters.status === "PendingReview") rows = rows.filter((x) => x.unverifiedSeconds > 0);
   else if (filters.status) rows = rows.filter((x) => x.status === filters.status);
   return rows;
 }
@@ -860,10 +871,29 @@ async function hrCreateRecord(pool, { employeeId, inTime, outTime, inLocationId,
   return getRecord(pool, attendanceId);
 }
 
+/** HR decides an unverified tracking interruption: "Work" (paid) or "Break". Reason required; audited. */
+async function hrReviewInterruption(pool, movementId, { decision, reason }, actor) {
+  const why = needReason(reason);
+  if (!["Work", "Break"].includes(decision)) throw new AttendanceError("Choose Work or Break.", 400);
+  const mv = require("./attendanceMovement");
+  if (!(await mv.hasReview(pool))) throw new AttendanceError("Tracking review isn't available yet (migration 758).", 409);
+  const m = (await pool.request().input("Id", sql.Int, movementId).query(
+    "SELECT MovementId, AttendanceId, EmployeeId, Kind, StartAt, EndAt, ReviewDecision FROM dbo.EmployeeAttendanceMovement WHERE MovementId = @Id")).recordset[0];
+  if (!m || !["LocationOff", "TrackingLost"].includes(m.Kind)) throw new AttendanceError("Tracking interruption not found.", 404);
+  if (!m.EndAt) throw new AttendanceError("This interruption is still going on — review it once tracking resumes.", 400);
+  await pool.request().input("Id", sql.Int, movementId).input("D", sql.NVarChar(10), decision).input("R", sql.NVarChar(500), why).input("B", sql.NVarChar(200), actor || null)
+    .query("UPDATE dbo.EmployeeAttendanceMovement SET ReviewDecision = @D, ReviewReason = @R, ReviewedBy = @B, ReviewedAt = SYSUTCDATETIME() WHERE MovementId = @Id");
+  const label = m.Kind === "LocationOff" ? "Location disabled" : "Tracking stopped";
+  await audit(pool, { attendanceId: m.AttendanceId, employeeId: m.EmployeeId, action: "HR_TRACKING_REVIEW",
+    detail: `${label} ${fmtIst(m.StartAt)} → ${fmtIst(m.EndAt)}: ${m.ReviewDecision ? `${m.ReviewDecision} → ` : ""}${decision}`, reason: why, by: actor });
+  await syncById(pool, m.AttendanceId);
+  return getRecord(pool, m.AttendanceId);
+}
+
 module.exports = {
   hrDeleteRecord,
   AttendanceError, STALE_HOURS, compute, istDate,
   getMyState, clockIn, clockOut, breakStart, breakStop, getPhoto, cleanEvidence, getBreakTypes, syncById,
   listRecords, getRecord, getAudit, summary, notMarked, hrFilterOptions,
-  hrCreateRecord, hrUpdateRecord, hrAddBreak, hrUpdateBreak, hrDeleteBreak,
+  hrReviewInterruption, hrCreateRecord, hrUpdateRecord, hrAddBreak, hrUpdateBreak, hrDeleteBreak,
 };

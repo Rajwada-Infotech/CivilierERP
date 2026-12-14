@@ -477,6 +477,7 @@ const TRACKING_EVENTS = new Set(["started", "stopped", "permission_denied", "sta
 router.post("/attendance/tracking-event", (req, res) => {
   const event = String(req.body?.event || "");
   if (!TRACKING_EVENTS.has(event)) return bad(res, "Unknown tracking event.");
+  movementSvc.trackingEvent(getPool(), req.employee.EmployeeId, event).catch((e) => console.error("[movement] tracking event:", e.message));
   res.json({ ok: true });
 });
 router.post("/attendance/movement/:id/skip", async (req, res) => {

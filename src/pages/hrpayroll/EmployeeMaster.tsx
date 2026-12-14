@@ -95,6 +95,7 @@ const mapRow = (r: EmployeeRow): RecordWithId => ({
   reportingManagerName: r.ReportingManagerName || "-",
   employmentType: r.EmploymentType || "",
   flexibleWeekOff: !!r.FlexibleWeekOff,
+  punchOutAtVisit: !!r.PunchOutAtVisit,
   weekOffDays: r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"],
   weekOffText: r.FlexibleWeekOff ? "Flexible" : (r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"]).map((n) => WEEKDAYS[Number(n)]).filter(Boolean).join(", ") || "None",
   gradeLevel: r.GradeLevel || "",
@@ -144,6 +145,7 @@ const toPayload = (form: Record<string, unknown>): EmployeePayload => ({
   ReportingManagerId: form.reportingManagerId ? Number(form.reportingManagerId) : null,
   EmploymentType: (form.employmentType as string) || null,
   FlexibleWeekOff: !!form.flexibleWeekOff,
+  PunchOutAtVisit: !!form.punchOutAtVisit,
   WeekOffDays: Array.isArray(form.weekOffDays) ? (form.weekOffDays as string[]).map(Number) : [0],
   GradeLevel: (form.gradeLevel as string) || null,
   CostCenterId: form.costCenterId ? Number(form.costCenterId) : null,
@@ -545,6 +547,10 @@ export default function EmployeeMaster() {
     {
       name: "visitLocationIds", label: "Visit Offices (tracked on attendance)", type: "custom", fullWidth: true, defaultValue: [] as string[],
       render: ({ value, onChange, formData }) => <WorkLocationTags value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} title="Select Visit Working Location" exclude={Array.isArray(formData?.workLocationIds) ? (formData.workLocationIds as string[]) : []} excludeNote="punch" />,
+    },
+    {
+      // On: Punch Out also allowed at any Visit Office above. Punch In stays at the Punch Office only.
+      name: "punchOutAtVisit", label: "Allow Punch Out at Visit Offices (Punch In: own office only)", type: "toggle", defaultValue: false,
     },
     { name: "branchLocation", label: "Branch / Location", type: "text" },
     {
