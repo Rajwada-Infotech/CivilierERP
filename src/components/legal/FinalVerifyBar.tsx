@@ -3,8 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, ShieldCheck } from "lucide-react";
 import { getFinalStatus } from "@/api/legalLandApi";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
+const fmt = (d: string | null) => fmtDateWith(d, { fallback: "" });
 
 /**
  * End of the Land page. While data is missing it lists what to fill; once complete it shows "Final verify", which opens

@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Home, Landmark } from "lucide-react";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
-const fmt = (n: number | null | undefined) => (n != null ? `₹${Number(n).toLocaleString("en-IN")}` : "—");
+const fmt = (n: number | null | undefined) => fmtAmountWith(n);
 
 interface PropertyMilestone {
   Id: number; BookingId: number; BookingNo: string; Part: "Land" | "Villa";

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { OrderChat } from "@/components/orders/OrderChat";
 import { BodyPortal } from "@/components/ui/body-portal";
-import { fmtDate } from "@/lib/format";
+import { fmtAmount as fmtAmountWith, fmtDate } from "@/lib/format";
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
 
@@ -385,7 +385,7 @@ function OrderDetailDialog({ orderId, onClose }: { orderId: number; onClose: () 
                       const gstAmt    = subtotal * gstRate / 100;
                       const isIGST    = (detail.GstType ?? "").toUpperCase().includes("IGST");
                       const hasTax    = gstRate > 0 && subtotal > 0;
-                      const fmt       = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                      const fmt = (n: number) => fmtAmountWith(n, { decimals: 2, symbol: "", emptyAsZero: true });
                       return (
                         <div className="border-t border-border divide-y divide-border/60">
                           {/* Subtotal row */}

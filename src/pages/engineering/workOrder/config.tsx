@@ -2,6 +2,7 @@
 import React from "react";
 import { type WOItemOption } from "@/api/workOrderApi";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 // ─── WO Chain Status Hook ─────────────────────────────────────────────────────
 export interface WOChainStatus {
@@ -221,12 +222,7 @@ export const generateDocNumber = () => {
 
 export const uid = () => Math.random().toString(36).slice(2, 9);
 
-export const fmt = (n: number) =>
-  new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 2,
-  }).format(n);
+export const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 2, emptyAsZero: true });
 
 export function ensureArray<T>(val: unknown): T[] {
   if (Array.isArray(val)) return val as T[];

@@ -1,3 +1,4 @@
+const { round2 } = require("../utils/routeHelpers");
 // Shared financial-breakdown renderer used by every customer-facing CRM
 // document — Application Form, Money Receipt, Tax Invoice — so a "reputed
 // real estate firm" shows the SAME professional, GST-compliant tax
@@ -11,9 +12,6 @@
 
 function money(n) {
   return Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-function round2(n) {
-  return Math.round(Number(n || 0) * 100) / 100;
 }
 
 // Palette — kept here so all three documents share one identity.

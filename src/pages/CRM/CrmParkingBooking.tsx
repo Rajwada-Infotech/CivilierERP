@@ -23,7 +23,6 @@ import { DateInput } from "@/components/ui/date-input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CrmCompanyProjectBlockFilter, type CrmCompanyProjectBlockValue } from "@/components/crm/CrmCompanyProjectBlockFilter";
 import { ApplicantNames } from "@/components/crm/ApplicantNames";
-import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import {
   CrmGrid, GRID_BTN, GRID_CARD, GRID_KEY, GRID_KEY_BRAND, GridColumnChooser,
   GridGuidance, GridHighlights, GridSearch, GridTabs, GridToneMark, exportGrid,
@@ -33,6 +32,7 @@ import { cn, naturalCompare } from "@/lib/utils";
 import { Initials, asName } from "./payments/parts";
 import { localDay } from "./salesDeed/config";
 import { MATRIX_BTN, MATRIX_BTN_BRAND, MATRIX_BTN_DANGER, MATRIX_INP, MATRIX_TEXTAREA } from "./matrix/shared";
+import { fmtAmount as fmtAmountWith, fmtDate as formatDate } from "@/lib/format";
 
 const API = "/api/crm/parking";
 const APP_API = "/api/crm/applications";
@@ -47,9 +47,7 @@ const TONE_EMERALD_PILL = "bg-emerald-500/15 border-emerald-500/30 text-emerald-
 const TONE_AMBER_PILL = "bg-amber-500/15 border-amber-500/30 text-amber-300 [[data-theme]_&]:bg-amber-500/10 [[data-theme]_&]:border-amber-500/30 [[data-theme]_&]:text-amber-700";
 const TONE_PRIMARY_PILL = "bg-primary/15 border-primary/30 text-primary [[data-theme]_&]:bg-primary/10 [[data-theme]_&]:border-primary/25";
 
-const inr = (n: number | null | undefined) => (n != null ? fmtRupees(Number(n)) : "—");
-const formatDate = (s: string | null | undefined) =>
-  (s ? new Date(s).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+const inr = (n: number | null | undefined) => fmtAmountWith(n, { decimals: "auto" });
 const errMessage = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
 interface Allotment {

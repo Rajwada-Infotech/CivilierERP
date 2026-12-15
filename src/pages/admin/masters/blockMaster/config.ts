@@ -1,5 +1,6 @@
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { safeHtml } from "@/utils/escapeHtml";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 export const BLOCK_API = "/api/block-master";
 export const DROPDOWN_API = "/api/business/dropdown";
@@ -305,8 +306,7 @@ export function computeIndicativeBaseValue(row: SpecRow): number | null {
   return Math.round(sbu * rate);
 }
 
-export const inr = (value: number) =>
-  `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+export const inr = (value: number) => fmtAmountWith(value, { maxDecimals: 0, emptyAsZero: true });
 
 export async function fetchBlocks(): Promise<RawBlockRecord[]> {
   const res = await fetchWithAuth(BLOCK_API);

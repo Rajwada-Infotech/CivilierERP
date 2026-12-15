@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useReminders } from "@/hooks/useReminders";
 import { formatDate } from "@/hooks/useReminders";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 interface CustomerTicket {
   id: number; subject: string; description: string; status: string;
@@ -23,9 +24,8 @@ interface ConstructionUpdate {
   Status: string; SharedWith?: string;
 }
 
-function fmtDate(d: string | null | undefined): string {
-  if (!d) return "—";
-  return new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+function fmtDate(d: string | null | undefined): string  {
+  return fmtDateWith(d, { format: { day: "numeric", month: "short", year: "numeric" } });
 }
 
 // Status configuration — customer-friendly labels

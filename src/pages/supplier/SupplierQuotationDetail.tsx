@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { DateInput } from "@/components/ui/date-input";
 import { BodyPortal } from "@/components/ui/body-portal";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 const inputCls =
   "w-full text-sm rounded-lg border border-border/60 px-3 py-2 bg-background/60 text-foreground placeholder:text-muted-foreground/40 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 transition";
@@ -31,8 +32,7 @@ interface RowState {
   Quality: string;
 }
 
-const fmtDate = (d?: string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : null;
+const fmtDate = (d?: string | null) => fmtDateWith(d, { fallback: null });
 
 export default function SupplierQuotationDetail() {
   const { qtId } = useParams<{ qtId: string }>();

@@ -6,8 +6,9 @@ import { ChevronDown, ChevronUp, ExternalLink, Loader2, RefreshCw } from "lucide
 import { HR_FIELD, HR_LBL, HR_RULE } from "@/components/hrpayroll/HrUi";
 import { KEY_INK, KEY_LINE } from "@/components/sheet/sheetParts";
 import { getCandidateSheetSync, runCandidateSheetSync, saveCandidateSheetSync, type CandidateSheetSync } from "@/api/candidateMasterApi";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
-const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+const fmt = (iso?: string | null) => fmtDateWith(iso, { format: { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" } });
 
 export const CandidateSheetSyncPanel: React.FC<{ canEdit: boolean }> = ({ canEdit }) => {
   const qc = useQueryClient();

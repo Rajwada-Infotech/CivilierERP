@@ -905,7 +905,6 @@ router.get("/receipts", async (req, res) => {
 //              be matched, being verified, refunded, moved, bounced. Only the customer's own receipt number is shown, and
 //              only an approved receipt can be opened.
 const { getMilestoneMoneyStages, getBookingMoneyTrail, milestoneDue } = require("../services/crmOnAccountCoverage");
-const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 // A payment mode as people read it: stored codes like "CreditNote" / "BankTransfer" become "Credit note" / "Bank
 // transfer"; plain words and abbreviations (NEFT, Cheque) stay as they are.
 const modeText = (m) => (m && /[a-z][A-Z]/.test(m) ? m.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/ ([A-Z])(?=[a-z])/g, (_, c) => ` ${c.toLowerCase()}`) : m);
@@ -2485,6 +2484,7 @@ router.get("/transfer-deeds", async (req, res) => {
 // Each item: kind (what it is), label + sub (the customer's words), target (which page takes the action:
 // documents | payments | construction | transferDeed), urgent (blocks progress), applicationId (whose it is).
 const { inr, day } = require("../services/pushNotifications");
+const { round2: r2 } = require("../utils/routeHelpers");
 function needsYou({ applicationId, timeline: t, agreement, documents, deeds, reminders }) {
   const out = [];
   const add = (kind, label, sub, target, urgent = false) => out.push({ applicationId, kind, label, sub, target, urgent });

@@ -3,6 +3,7 @@ const { sql } = require("../db");
 const { dmSansFonts } = require("./pdfFonts");
 const { getGstSplit, gstSplitByRatio } = require("./crmLedger");
 const { placeOfSupply, STATE_CODES, normalizeGstin } = require("./gstin");
+const { round2: round } = require("../utils/routeHelpers");
 
 const PDF_TEMPLATE_MARKER = "CivilierInvoiceV4";
 
@@ -782,7 +783,6 @@ async function getFinalStatementPdfBuffer(pool, bookingId) {
 
     const L = doc.page.margins.left;
     const W = doc.page.width - L - doc.page.margins.right;
-    const round = (n) => Math.round(n * 100) / 100;
 
     drawLetterhead(doc, F, head, {
       copyLabel: "Consolidated Billing Summary",

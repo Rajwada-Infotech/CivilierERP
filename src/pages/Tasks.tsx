@@ -25,6 +25,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import TaskFormModal from "./tasks/TaskFormModal";
 import { usePageRights } from "@/hooks/usePageRights";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -82,12 +83,7 @@ const isDueSoon = (task: Task) => {
   );
 };
 
-const formatDate = (date: string) =>
-  new Date(date).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+const formatDate = (date: string) => fmtDateWith(date, { format: { day: "numeric", month: "short", year: "numeric"} });
 
 // ─── Skeleton ─────────────────────────────────────────────────────────────────
 

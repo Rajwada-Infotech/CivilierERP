@@ -11,10 +11,10 @@
 import React from "react";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { GridToneMark } from "@/components/crm/CrmDataTable";
-import { fmtRupees } from "@/components/crm/FinancialStatusBar";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 export const API = "/api/crm/refunds";
-export const inr = (n: any) => fmtRupees(Number(n || 0));
+export const inr = (n: any) => fmtAmountWith(n as number, { decimals: "auto", emptyAsZero: true });
 export const day = (d: any) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 export const formatSac = (hsn: any) => {
   if (!hsn) return "9954";

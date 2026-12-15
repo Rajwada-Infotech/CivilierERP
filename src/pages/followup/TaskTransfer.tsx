@@ -34,6 +34,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 const API = "/api/task-transfer";
 const ACCENT = "hsl(var(--foreground))";
@@ -105,13 +106,8 @@ function formatDateTime(dateStr: string | null): string {
   });
 }
 
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return "—";
-  return new Date(dateStr).toLocaleDateString(undefined, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+function formatDate(dateStr: string | null): string  {
+  return fmtDateWith(dateStr, { locale: undefined });
 }
 
 function useGlass() {

@@ -10,6 +10,7 @@ import {
   type LetterheadDoc,
 } from "@/utils/letterheadDocument";
 import { loadLetterheadContext, type POSupplier } from "@/utils/purchaseOrderDocument";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 // EntryTime/ExitTime are stored in the DB as wall-clock IST but the mssql
 // driver serialises them as ISO strings with a trailing "Z" (as if they were
@@ -17,17 +18,7 @@ import { loadLetterheadContext, type POSupplier } from "@/utils/purchaseOrderDoc
 // (see config.tsx fmtServerDateTime). Print/PDF must do the same — without it
 // the browser's own local IST offset is applied a second time, shifting every
 // gate time forward by +5:30 hours.
-const fmtDateTime = (d?: string | null) => {
-  if (!d) return "";
-  const dt = new Date(d);
-  return isNaN(dt.getTime())
-    ? ""
-    : dt.toLocaleString("en-IN", {
-        day: "2-digit", month: "short", year: "numeric",
-        hour: "2-digit", minute: "2-digit",
-        timeZone: "UTC",   // IST wall-clock stored as-is under UTC column
-      });
-};
+const fmtDateTime = (d?: string | null) => fmtDateWith(d, { format: { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC"}, fallback: "", invalid: "fallback" });
 
 export function buildVehicleInOutLetterhead(rec: any, company: LetterheadCompany, supplier: POSupplier): LetterheadDoc {
   const items: any[] = Array.isArray(rec.Items) ? rec.Items : [];

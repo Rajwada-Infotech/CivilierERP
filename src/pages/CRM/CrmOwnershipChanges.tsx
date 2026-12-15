@@ -59,7 +59,7 @@ import {
 import type { CrmSort } from "@/hooks/useCrmListState";
 import { BAND_DOT, CollectionBar, MoneyBand } from "./payments/parts";
 import { localDay } from "./salesDeed/config";
-import { fmtRupees as fmtMoney } from "@/lib/format";
+import { fmtDate as fmtDateWith, fmtRupees as fmtMoney } from "@/lib/format";
 
 // Ownership Changes — after a property's sale deed is registered it is its
 // owner's; if they sell it on, the sale is between owners and we only RECORD
@@ -68,8 +68,7 @@ import { fmtRupees as fmtMoney } from "@/lib/format";
 // follow them.
 
 const API = "/api/crm/ownership-changes";
-const fmtDate = (d: any) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";
+const fmtDate = (d: any) => fmtDateWith(d as string, { format: { day: "numeric", month: "short", year: "numeric" } });
 
 const STATUS_LABEL: Record<string, string> = {
   Draft: "Being prepared",

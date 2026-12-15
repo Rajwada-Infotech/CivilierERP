@@ -8,9 +8,9 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { getCompanyOptions, type CompanyOption } from "@/api/bankMasterApi";
 import { CompanyFilterCombo } from "@/components/CompanyFilterCombo";
 import { SHEET_CSS, Detail, Skel, SheetMark } from "@/components/sheet/Sheet";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
-const fmt = (n: number) =>
-  "₹" + new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(n);
+const fmt = (n: number) => fmtAmountWith(n, { maxDecimals: 0, emptyAsZero: true });
 const fmtNum = (n: number) => new Intl.NumberFormat("en-IN").format(n);
 const short = (v: number) =>
   v >= 1e7 ? `${(v / 1e7).toFixed(1)}Cr` : v >= 1e5 ? `${(v / 1e5).toFixed(1)}L` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}k` : String(v);

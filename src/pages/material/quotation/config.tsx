@@ -2,6 +2,7 @@
 import React from "react";
 import { type ExportColumn } from "@/lib/export";
 import { printStatusLabel } from "@/utils/printStatus";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 // ─── Shared styles ──────────────────────────────────────────────────────────────
 
@@ -41,11 +42,7 @@ export const Field = ({
   </div>
 );
 
-export const fmtDate = (d: string | null | undefined) => {
-  if (!d) return "";
-  const dt = new Date(d);
-  return isNaN(dt.getTime()) ? d : dt.toLocaleDateString("en-IN");
-};
+export const fmtDate = (d: string | null | undefined) => fmtDateWith(d, { format: {}, fallback: "", invalid: "raw" });
 
 export const EXPORT_COLUMNS: ExportColumn[] = [
   { header: "Doc No", accessor: "DocNo" },

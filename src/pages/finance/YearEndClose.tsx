@@ -4,8 +4,8 @@ import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
 import { usePageRights } from "@/hooks/usePageRights";
 import { useAuth } from "@/contexts/AuthContext";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
-import { formatINR } from "@/utils/formatCurrency";
 import { Lock, RefreshCw, Loader2, ChevronDown, ChevronRight } from "lucide-react";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -27,7 +27,7 @@ interface HistoryEntry {
   details: { headName: string; debit: number; credit: number }[];
 }
 
-const fmt = (n: number) => formatINR(Math.abs(n));
+const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 0, abs: true, emptyAsZero: true });
 const fmtDay = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";

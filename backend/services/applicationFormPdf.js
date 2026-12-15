@@ -1,5 +1,6 @@
 const PDFDocument = require("pdfkit");
 const { sql } = require("../db");
+const { round2 } = require("../utils/routeHelpers");
 const {
   getHsnRate,
   resolveUnitParkingHsn,
@@ -19,7 +20,6 @@ function fmtDateTime(d) {
     day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
   });
 }
-function round2(n) { return Math.round(Number(n || 0) * 100) / 100; }
 function decodeLogo(dataUrl) {
   if (!dataUrl || typeof dataUrl !== "string") return null;
   const m = /^data:image\/(png|jpe?g);base64,(.+)$/i.exec(dataUrl.trim());

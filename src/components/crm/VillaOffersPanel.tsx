@@ -8,6 +8,7 @@ import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { cn } from "@/lib/utils";
 import { GRID_CARD, GRID_KEY, GRID_TD, GRID_TH } from "@/components/crm/CrmDataTable";
 import { personName } from "@/pages/CRM/payments/parts";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 interface VillaOffer {
   UnitId: number;
@@ -27,7 +28,7 @@ interface VillaOffer {
   LandDue: number;
 }
 
-const fmt = (n: number) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
+const fmt = (n: number) => fmtAmountWith(n, { emptyAsZero: true });
 const villaTypeLabel = (o: VillaOffer) => [o.VillaTypeCode, o.VillaTypeName].filter(Boolean).join(" · ") || "—";
 
 /**

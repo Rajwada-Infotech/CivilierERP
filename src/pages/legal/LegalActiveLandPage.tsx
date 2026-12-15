@@ -6,6 +6,7 @@ import { CheckCircle2, ChevronRight, Download } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { LegalShell } from "@/components/legal/LegalShell";
 import { getLegalDeeds, type LegalDeedSummary } from "@/api/legalOperationsApi";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 // The final approved land register — all deeds that have been approved.
 // This is the user's single source of truth for what land the company owns.
@@ -18,8 +19,7 @@ function statusBadge(status: string) {
 }
 
 function inr(v: number | null | undefined) {
-  if (v == null) return "—";
-  return "₹" + Number(v).toLocaleString("en-IN");
+  return fmtAmountWith(v);
 }
 
 export default function LegalActiveLandPage() {

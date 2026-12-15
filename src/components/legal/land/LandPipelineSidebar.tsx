@@ -2,6 +2,7 @@ import React from "react";
 import { CheckCircle2, Circle, CircleDot, Clock, Lock, RotateCcw, SkipForward } from "lucide-react";
 import { LEGAL_ACCENT } from "@/components/legal/LegalShell";
 import type { PipelineStep, StepStatus } from "@/api/legalLandApi";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 // The land property's 31-step pipeline: number, name, status, who last moved it and when.
 
@@ -28,7 +29,7 @@ const icon = (s: PipelineStep) => {
   return <Circle size={15} className="text-muted-foreground" />;
 };
 
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "");
+const fmt = (d: string | null) => fmtDateWith(d, { format: { day: "2-digit", month: "short" }, fallback: "" });
 
 export const LandPipelineSidebar: React.FC<{
   steps: PipelineStep[];

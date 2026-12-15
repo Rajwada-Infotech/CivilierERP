@@ -5,6 +5,7 @@ router.use(apiRateLimit);
 const authenticateToken = require("../middleware/auth");
 router.use(authenticateToken);
 const { getPool, sql } = require("../db");
+const { round2: r2 } = require("../utils/routeHelpers");
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Balance Sheet + Profit & Loss — read the same dbo.GeneralLedgerEntry ledger
@@ -610,7 +611,6 @@ router.get("/balance-sheet", async (req, res) => {
     const isZeroRow = (p) =>
       [p.opening, p.capitalIntroduced, p.credits, p.drawings, p.closing].every((n) => Math.abs(n) < 0.005);
 
-    const r2 = (n) => Math.round(n * 100) / 100;
     const partners = Array.from(partnerRows.values())
       .filter((p) => !isZeroRow(p))
       .map((p) => ({

@@ -11,6 +11,7 @@ import { ExportMenu } from "@/components/ExportMenu";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useTheme, isLightTheme } from "@/contexts/ThemeContext";
 import type { ExportColumn } from "@/lib/export";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 const API = "/api/task-master";
 const PRIORITIES = ["Very Important", "Important", "Normal"] as const;
@@ -60,12 +61,8 @@ async function fetchCancelledBoard(): Promise<CancelledTask[]> {
   return res.json().catch(() => []);
 }
 
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString(undefined, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+function formatDate(dateStr: string): string  {
+  return fmtDateWith(dateStr, { locale: undefined });
 }
 
 function useGlass() {

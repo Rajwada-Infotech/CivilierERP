@@ -6,6 +6,7 @@
 // becomes can't disagree.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 export type PriceQuoteInput = {
   unitIds: (string | number)[];
@@ -77,6 +78,6 @@ export const sumMoney = <T,>(rows: readonly T[] | null | undefined, pick: (r: T)
   round2((rows || []).reduce((s, r) => s + (Number(pick(r)) || 0), 0));
 
 /** Indian-format rupees, paise only when there are any. */
-export function inr(n: number | null | undefined): string {
-  return `₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+export function inr(n: number | null | undefined): string  {
+  return fmtAmountWith(n, { maxDecimals: 2, emptyAsZero: true });
 }

@@ -34,6 +34,7 @@ import {
 } from "@/api/salaryStructureApi";
 import { DateInput } from "@/components/ui/date-input";
 import { BodyPortal } from "@/components/ui/body-portal";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 const RESERVED_KEYWORDS = [
   "CTC",
@@ -449,7 +450,7 @@ const SalaryStructure: React.FC = () => {
       {on && <TickCircle size={11} />} {label}
     </button>
   );
-  const inr = (n: number) => "₹" + n.toLocaleString("en-IN");
+  const inr = (n: number) => fmtAmountWith(n, { emptyAsZero: true });
 
   const canWrite = editingId === null ? rights.canCreate : rights.canEdit;
   const t = previewResult?.totals;

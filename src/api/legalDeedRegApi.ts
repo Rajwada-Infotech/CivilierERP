@@ -1,4 +1,5 @@
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 const BASE = "/api/legal/deed-reg";
 const handle = async <T,>(res: Response): Promise<T> => {
@@ -45,7 +46,7 @@ export const saveFinalRegistration = async (id: number, b: { date: string; offic
 export const addDeedTracking = async (id: number, b: { statusDate: string; igrStatusId: string; deedLocationId: string; trackingUrl: string; remarks: string }) =>
   handle<Msg>(await fetchWithAuth(`${BASE}/${id}/tracking`, send("POST", b)));
 
-export const inr = (n: number | null | undefined) => (n == null ? "—" : `₹${Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`);
+export const inr = (n: number | null | undefined) => fmtAmountWith(n, { maxDecimals: 2 });
 export const addPayment = async (id: number, b: { paymentDate: string; txnTypeId: string; amount: string; paymentModeId: string; payee: string; transactionRef: string; receiptNo: string; receiptFileId?: number | null; remarks: string }) =>
   handle<Msg>(await fetchWithAuth(`${BASE}/${id}/payment`, send("POST", b)));
 export const deletePayment = async (pid: number) => handle<Msg>(await fetchWithAuth(`${BASE}/payment/${pid}`, send("DELETE")));

@@ -22,6 +22,7 @@ import {
   type MeterRow, type ElectricityBillRow, type BillPreview, type MeterReadingRow, type BillStatus,
 } from "@/api/electricityMaintenanceApi";
 import { DateInput } from "@/components/ui/date-input";
+import { fmtAmount as fmtAmountWith, fmtDate as fmtDateWith } from "@/lib/format";
 
 const PAGE_KEY = "maintenance-electricity";
 const TABS = ["overview", "meters", "bills", "reports", "audit"] as const;
@@ -31,9 +32,9 @@ const TAB_LABEL: Record<Tab, string> = { overview: "Overview", meters: "Meters &
 const inputCls = `${HR_FIELD} w-auto`;
 const labelCls = `block mb-1.5 ${HR_LBL}`;
 const fieldCls = HR_FIELD;
-const fmt = (n: number | null | undefined) => `₹${(Number(n) || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const fmtDate = (d: string | null | undefined) => (d ? new Date(d).toLocaleDateString("en-IN") : "—");
-const fmtDateTime = (d: string | null | undefined) => (d ? new Date(d).toLocaleString("en-IN") : "—");
+const fmt = (n: number | null | undefined) => fmtAmountWith(n, { decimals: 2, emptyAsZero: true });
+const fmtDate = (d: string | null | undefined) => fmtDateWith(d, { format: {} });
+const fmtDateTime = (d: string | null | undefined) => fmtDateWith(d, { format: {}, time: true });
 
 // Status as sheet marks: solid = settled, hatched = waiting, half = under way, red = stopped, empty = not started.
 const BILL_STATUS_TONE: Record<BillStatus, MarkTone> = {

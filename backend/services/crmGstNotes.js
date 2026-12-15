@@ -14,8 +14,8 @@
 const { sql } = require("../db");
 const { REFUND_DROPPED_SQL } = require("../constants/crmStatuses");
 const { getGstSplit } = require("./crmLedger");
+const { round2: r2 } = require("../utils/routeHelpers");
 
-const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const iso = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 
 /** Last day a credit note for an invoice dated `d` can be declared: 30 Nov after its financial year (Apr–Mar). */

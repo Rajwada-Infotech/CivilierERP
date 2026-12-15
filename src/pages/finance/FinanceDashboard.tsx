@@ -5,6 +5,7 @@ import { usePageRights } from "@/hooks/usePageRights";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { SHEET_CSS, Detail, Dimension, Skel } from "@/components/sheet/Sheet";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 // Finance Dashboard, on the same drawing sheet as Home and CRM (components/sheet/Sheet).
 //
@@ -107,7 +108,7 @@ const money = (v: unknown) => {
   const m = split(v);
   return `${n0(v) < 0 ? "−" : ""}₹${m.num}${m.unit ? ` ${m.unit}` : ""}`;
 };
-const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "—");
+const fmtDate = (d: string | null) => fmtDateWith(d, { format: { day: "2-digit", month: "short" } });
 const share = (part: number, whole: number) => (whole > 0 ? Math.min(100, Math.max(0, (part / whole) * 100)) : 0);
 
 const Figure: React.FC<{ value: unknown; size?: string; color?: string }> = ({ value, size = "clamp(36px, 4.6vw, 62px)", color }) => {

@@ -31,6 +31,7 @@ import {
   Target,
 } from "lucide-react";
 import { DateInput } from "@/components/ui/date-input";
+import { fmtAmount as fmtAmountWith, fmtDate as fmtDateWith } from "@/lib/format";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -149,15 +150,10 @@ type FilterMode = "fy" | "range" | "ason";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const fmt = (n: number) => (n === 0 ? "—" : formatINR(n));
+const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 0, emptyAsZero: true, zero: "—" });
 
 function fmtDate(s: string) {
-  if (!s) return "";
-  return new Date(s).toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return fmtDateWith(s, { fallback: "" });
 }
 
 function toDateStr(s: string) {

@@ -13,8 +13,9 @@ import {
   addOtherDeduction, getDeductionAudit, getEmployeeDeductions, refreshEmployeeDeductions, removeOtherDeduction, setDeductionBasis, updateDeduction,
   type DeductionCategory, type DeductionItem, type EmployeeDeductions,
 } from "@/api/payrollRunApi";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
-const inr = (n: number) => "₹" + Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const inr = (n: number) => fmtAmountWith(n, { decimals: 2, emptyAsZero: true });
 const dt = (s?: string | null) => (s ? new Date(`${s.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", timeZone: "UTC" }) : "—");
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 

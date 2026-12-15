@@ -17,6 +17,7 @@ const { sql } = require("../db");
 const { getGLHeadId, postVoucher, hasPosting, GL_ACCOUNTS } = require("./generalLedger");
 const { getGLHeadIdByCode } = require("./generalLedger");
 const { getBookingLandSplit } = require("./projectType");
+const { round2 } = require("../utils/routeHelpers");
 
 const CRM_COLLECTIONS_ACCOUNT = "CRM Collections A/c";
 const CRM_STAMP_DUTY_ACCOUNT = "Stamp Duty & Registration Expense";
@@ -805,7 +806,6 @@ async function postCrmRefundPaid(pool, refundId, userEmail) {
     if (onAdvance) {
       const gstNet = netAmount > 0 ? (await getGstSplit(pool, row.BookingId, netAmount)).gstAmount : 0;
       const gstDed = deduction > 0 ? (await getGstSplit(pool, row.BookingId, deduction)).gstAmount : 0;
-      const round2 = (n) => Math.round(n * 100) / 100;
       const advanceDebit = round2(netAmount - gstNet + deduction - gstDed);
       if (advanceDebit > 0) legs.push({ lHeadId: advanceHeadId, debit: advanceDebit, narration: `${docNo} — advance cleared on refund / forfeiture` });
       if (gstNet > 0) legs.push({ lHeadId: await getGLHeadId(pool, CRM_GST_OUTPUT_ACCOUNT), debit: gstNet, narration: `${docNo} — GST output liability reversed (credit note on refund; verify Sec.34 time limit)` });

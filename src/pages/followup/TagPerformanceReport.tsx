@@ -47,6 +47,7 @@ import { usePageRights } from "@/hooks/usePageRights";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { DateInput } from "@/components/ui/date-input";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 const REPORT_API = "/api/task-performance-report";
 const ACCENT = "hsl(var(--foreground))";
@@ -145,9 +146,8 @@ async function fetchReport(filters: Filters): Promise<ReportRow[]> {
   return Array.isArray(data) ? data : [];
 }
 
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return "—";
-  return new Date(dateStr).toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
+function formatDate(dateStr: string | null): string  {
+  return fmtDateWith(dateStr, { locale: undefined });
 }
 
 function useGlass() {

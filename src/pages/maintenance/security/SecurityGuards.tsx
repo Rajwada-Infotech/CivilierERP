@@ -24,10 +24,11 @@ import {
   type GuardOptions,
 } from "@/api/securityIntercomApi";
 import { EmptyRow, Field, SheetDialog, fieldCls, filterCls } from "./securityParts";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 const PAGE_KEY = "security-guards";
 const todayIst = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-const fmtDate = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+const fmtDate = (d: string | null) => fmtDateWith(d, { dateOnly: true });
 
 /** Current: active and today falls in its dates. Ended: past its end date or switched off. Upcoming: starts later. */
 function stateOf(a: GuardAssignment): { text: string; tone: "done" | "waiting" | "draft" } {

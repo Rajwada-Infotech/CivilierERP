@@ -11,12 +11,10 @@ import type {
 } from "./types";
 import { makeDirectLineItem } from "./DirectItemsTable";
 import type { DirectLineItem } from "./DirectItemsTable";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 export function fmt(n: number) {
-  return n.toLocaleString("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  return fmtAmountWith(n, { decimals: 2, symbol: "", emptyAsZero: true });
 }
 
 // Client-side preview only — the backend always recomputes and is the

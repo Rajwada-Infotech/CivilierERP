@@ -2,10 +2,10 @@
 import React from "react";
 import { CrmStatus } from "@/constants/crmStatuses";
 import { SheetMark } from "@/components/sheet/Sheet";
-import { fmtRupees } from "@/components/crm/FinancialStatusBar";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 export const API = "/api/crm/brokerage";
-export const fmt = (n: any) => fmtRupees(Number(n || 0));
+export const fmt = (n: any) => fmtAmountWith(n as number, { decimals: "auto", emptyAsZero: true });
 
 /** How a tranche unlocks — the payment plan decides: one payout, or a booking part and an agreement part. */
 export function trancheText(r: any): string {

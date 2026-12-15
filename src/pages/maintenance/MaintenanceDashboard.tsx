@@ -11,8 +11,9 @@ import { getMaintenanceBills } from "@/api/maintenanceBillApi";
 import { getServiceTickets, type ServiceTicketRow } from "@/api/serviceTicketApi";
 import { getElectricityDashboard } from "@/api/electricityMaintenanceApi";
 import { getSecurityAttendanceDashboard } from "@/api/securityAttendanceApi";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
-const fmt = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+const fmt = (n: number) => fmtAmountWith(n, { maxDecimals: 0, emptyAsZero: true });
 const fmtNum = (n: number) => n.toLocaleString("en-IN");
 const short = (v: number) =>
   v >= 1e7 ? `${(v / 1e7).toFixed(1)}Cr` : v >= 1e5 ? `${(v / 1e5).toFixed(1)}L` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}k` : String(Math.round(v));

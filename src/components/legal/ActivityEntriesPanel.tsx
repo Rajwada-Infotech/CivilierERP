@@ -11,10 +11,11 @@ import {
   addActivityEntry, getActivityEntries, getEntryConfig, removeActivityEntry, updateActivityEntry,
   type ActivityEntry, type EntryConfig, type EntryField,
 } from "@/api/legalVerificationApi";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 const input = "h-9 w-full border border-foreground/30 bg-background px-2 text-sm focus:border-foreground focus:outline-none";
 const lbl = "mb-1 block text-[0.625rem] uppercase tracking-[0.08em] text-muted-foreground";
-const fmtDate = (d: unknown) => (d ? new Date(String(d)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
+const fmtDate = (d: unknown) => fmtDateWith(d as string, { fallback: "" });
 const BAD = ["Unmatched", "Partly matched", "Disputed", "Mismatch", "Missing Owner", "Additional Owner", "Unable to Verify", "Partial Match", "Missing Link",
   "Discrepancy Found", "Additional Document Required", "No", "Damaged", "Case Found", "Further Investigation Required", "Missing Document", "Gap", "Not Cleared",
   "Incomplete", "Records Not Available", "Search Incomplete", "Not Available", "Issue Found"];

@@ -48,6 +48,7 @@ import {
 } from "@/components/crm/CrmDataTable";
 import { type CrmSort } from "@/hooks/useCrmListState";
 import { cn } from "@/lib/utils";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 const API = "/api/extra-charge-master";
 const NUM = "tabular-nums";
@@ -105,8 +106,7 @@ const EMPTY_FORM: ChargeForm = {
   isActive: true,
 };
 
-const fmtINR = (v: number | null | undefined) =>
-  v == null ? "—" : `₹${Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const fmtINR = (v: number | null | undefined) => fmtAmountWith(v, { maxDecimals: 2 });
 
 async function fetchChargeTypes(): Promise<ExtraChargeRow[]> {
   const res = await fetchWithAuth(API);

@@ -41,6 +41,7 @@ import { toast } from "sonner";
 import { finYearSchema, type FinYearForm, type FinYearFormInput } from "@/schemas/finYearSchema";
 import { usePageRights } from "@/hooks/usePageRights";
 import { DateInput } from "@/components/ui/date-input";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -53,11 +54,7 @@ const EMPTY_FORM: FinYearForm = {
 };
 
 function fmtDate(d: string) {
-  if (!d) return "—";
-  const dt = new Date(d);
-  return isNaN(dt.getTime())
-    ? d
-    : dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  return fmtDateWith(d, { invalid: "raw" });
 }
 
 /** How far through the financial year are we? (0–100) */

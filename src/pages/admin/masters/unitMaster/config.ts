@@ -1,5 +1,6 @@
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { safeHtml } from "@/utils/escapeHtml";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 export const UNIT_API = "/api/unit-master";
 export const BLOCK_API = "/api/block-master";
@@ -222,8 +223,7 @@ export const floorLabelOf = (floorNo: number | null | undefined): string => {
   return `F${floorNo}`;
 };
 
-export const inr = (value: number) =>
-  `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+export const inr = (value: number) => fmtAmountWith(value, { maxDecimals: 0, emptyAsZero: true });
 
 const toNum = (v: number | string | null | undefined): number | null => {
   if (v == null || v === "") return null;

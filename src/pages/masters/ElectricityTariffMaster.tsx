@@ -19,12 +19,13 @@ import {
   type ElectricityTariff,
 } from "@/api/electricityMaintenanceApi";
 import { DateInput } from "@/components/ui/date-input";
+import { fmtAmount as fmtAmountWith, fmtDate as fmtDateWith } from "@/lib/format";
 
 const PAGE_KEY = "electricity-tariff-master";
 const labelCls = `block mb-1.5 ${HR_LBL}`;
 const fieldCls = HR_FIELD;
-const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN") : "—");
-const fmt = (n: number) => `₹${(Number(n) || 0).toLocaleString("en-IN")}`;
+const fmtDate = (d: string | null) => fmtDateWith(d, { format: {} });
+const fmt = (n: number) => fmtAmountWith(n, { emptyAsZero: true });
 
 export default function ElectricityTariffMaster() {
   const rights = usePageRights(PAGE_KEY);

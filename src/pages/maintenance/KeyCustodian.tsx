@@ -20,11 +20,11 @@ import {
   type KeyCustodianUnitRow,
   type KeyCustodianRecord,
 } from "@/api/maintenanceApi";
-import { fmtDate } from "@/lib/format";
+import { fmtAmount as fmtAmountWith, fmtDate } from "@/lib/format";
 
 const blockLabel = (name: string) => (/^block[^a-z]/i.test(name) ? name : `Block ${name}`);
 const fmtArea = (n: number | null | undefined) => (n ? `${Number(n).toLocaleString("en-IN")} sq ft` : "—");
-const fmtMoney = (n: number | null | undefined) => (n != null ? `₹${Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "—");
+const fmtMoney = (n: number | null | undefined) => fmtAmountWith(n, { maxDecimals: 2 });
 
 export default function KeyCustodian() {
   usePageRights("maintenance-key-custodian");
