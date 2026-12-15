@@ -1,4 +1,4 @@
--- Migration 761: Support Parking-only CRM Applications and Bookings (no Unit or Plot required).
+-- Migration 763: Support Parking-only CRM Applications and Bookings (no Unit or Plot required).
 -- Adds IsParkingOnly flag on dbo.CrmApplication and dbo.CrmBooking so standalone
 -- parking sales can flow through the standard Application -> Submit -> Booking ->
 -- Approval -> Payment Schedule pipeline.
@@ -19,5 +19,5 @@ BEGIN
 END
 GO
 
-PRINT '761-crm-parking-only-booking applied successfully.';
+PRINT '763-crm-parking-only-booking applied successfully.';
 GO
