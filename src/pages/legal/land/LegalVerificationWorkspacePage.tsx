@@ -19,8 +19,8 @@ import { ActivityEntriesPanel, useEntryConfig } from "@/components/legal/Activit
 import { VerificationReviewPanel } from "@/components/legal/VerificationReviewPanel";
 import { VerificationDocumentsPanel } from "@/components/legal/VerificationDocumentsPanel";
 import { VerificationAssignPanel } from "@/components/legal/VerificationAssignPanel";
+import { fmtDate as fmt } from "@/lib/format";
 
-const fmt = (d: string | null | undefined) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const fmtTime = (d: string) => new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const input = "h-9 w-full border border-foreground/30 bg-background px-2 text-sm focus:border-foreground focus:outline-none";
 const lbl = "mb-1 block text-[0.625rem] uppercase tracking-[0.08em] text-muted-foreground";

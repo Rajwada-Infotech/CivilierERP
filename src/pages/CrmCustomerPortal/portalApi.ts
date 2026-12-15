@@ -1,4 +1,6 @@
 import { failure } from "@/lib/fetchWithAuth";
+import { fmtDate } from "@/lib/format";
+export { fmtDate };
 // Shared fetch helpers for every Customer Portal page — one auth scheme
 // (crm_portal_token), one set of endpoints, reused across the dashboard,
 // booking, agreement, payments, documents, construction, tickets and
@@ -229,10 +231,6 @@ export const TICKET_CATEGORIES = ["Warranty", "Complaint", "ServiceRequest", "So
 
 export function fmtMoney(n: number | null | undefined) {
   return n != null ? `₹${Number(n).toLocaleString("en-IN")}` : "—";
-}
-export function fmtDate(v: string | null | undefined) {
-  if (!v) return "—";
-  return new Date(v).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 }
 export function fmtBytes(n: number | null | undefined) {
   if (!n) return "";

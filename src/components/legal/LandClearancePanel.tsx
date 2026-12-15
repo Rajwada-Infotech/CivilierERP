@@ -6,8 +6,8 @@ import { Upload } from "lucide-react";
 import { LegalFileLink } from "@/components/legal/LegalDocumentPreview";
 import { getLandClearance, saveLandClearance, type ClearanceAction, type LandClearance } from "@/api/legalLandApi";
 import { uploadLegalFile } from "@/api/legalMastersApi";
+import { fmtDate as fmt } from "@/lib/format";
 
-const fmt = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const today = () => new Date().toISOString().slice(0, 10);
 // The clearance path: Application Submitted → Under Review → (Query Raised → Query Replied) → Approved, or Rejected /
 // Not Applicable; an approved clearance can Expire and needs a fresh application.

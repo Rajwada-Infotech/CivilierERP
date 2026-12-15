@@ -20,9 +20,9 @@ import {
   type KeyCustodianUnitRow,
   type KeyCustodianRecord,
 } from "@/api/maintenanceApi";
+import { fmtDate } from "@/lib/format";
 
 const blockLabel = (name: string) => (/^block[^a-z]/i.test(name) ? name : `Block ${name}`);
-const fmtDate = (d: string | null | undefined) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const fmtArea = (n: number | null | undefined) => (n ? `${Number(n).toLocaleString("en-IN")} sq ft` : "—");
 const fmtMoney = (n: number | null | undefined) => (n != null ? `₹${Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "—");
 

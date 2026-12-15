@@ -21,6 +21,7 @@ import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { BAND_DOT, BAND_KEY, CollectionBar, Initials, MoneyBand, asName } from "./payments/parts";
 import { fmtShort, pct } from "./payments/config";
 import { KEY_INK, KEY_LINE, KEY_RED, LBL, RULE, RULE_SOFT, TEXTAREA } from "./customers/config";
+import { fmtRupees as fmt } from "@/lib/format";
 
 // A money receipt is made automatically for every payment and has no approval of its own. Finance approving the
 // payment is the one check on the money, and the receipt follows it.
@@ -40,7 +41,6 @@ interface ReceiptRow {
 }
 type Counts = Record<string, { count: number; amount: number }>;
 
-const fmt = (v?: number | null) => (v == null ? "—" : fmtRupees(Number(v)));
 function fmtDate(v?: string | null) {
   if (!v) return "—";
   const d = new Date(v);

@@ -10,9 +10,8 @@ import {
 } from "@/api/dependencyActivityAssignmentApi";
 import { dependencyAutoName, matchesAutoNameSearch } from "@/lib/dependencyAutoName";
 import { Search } from "lucide-react";
+import { fmtDate } from "@/lib/format";
 
-const fmtDate = (d: string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
 const SOURCE_LABEL: Record<string, string> = { QC: "Quality check", APPROVAL: "Approval" };
 

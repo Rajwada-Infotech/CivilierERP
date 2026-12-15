@@ -6,10 +6,10 @@ import { LegalFileLink } from "@/components/legal/LegalDocumentPreview";
 import { askLegal } from "@/components/legal/LegalAsk";
 import { uploadLegalFile } from "@/api/legalMastersApi";
 import { addDocument, getDocuments, updateDocument, verifyDocument, type Activity, type VDoc } from "@/api/legalVerificationApi";
+import { fmtDate as fmt } from "@/lib/format";
 
 const input = "h-9 w-full border border-foreground/30 bg-background px-2 text-sm focus:border-foreground focus:outline-none";
 const lbl = "mb-1 block text-[0.625rem] uppercase tracking-[0.08em] text-muted-foreground";
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const TONE: Record<string, string> = { Verified: "text-emerald-700", Rejected: "text-destructive", "Not Reviewed": "text-amber-700" };
 
 const pickFile = () => new Promise<{ id: number; fileName: string } | null>((resolve) => {

@@ -8,6 +8,8 @@ import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { GridToneMark } from "@/components/crm/CrmDataTable";
 import { cn } from "@/lib/utils";
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
+import { fmtRupees as fmtMoney } from "@/lib/format";
+export { fmtRupees as fmtMoney };
 
 
 export const API = "/api/crm/invoices";
@@ -62,7 +64,6 @@ export interface LedgerSummary {
 }
 export interface BookingBilling { booking: LedgerRow; invoices: InvoiceRow[]; milestones: any[]; creditNotes: any[]; waivers: any[] }
 
-export const fmtMoney = (v?: number | null) => (v == null ? "—" : fmtRupees(Number(v)));
 export function fmtDate(v?: string | null) {
   if (!v) return "—";
   // Bare date strings (YYYY-MM-DD) parsed as UTC shift by one day in IST.

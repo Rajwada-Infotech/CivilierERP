@@ -19,9 +19,8 @@ import {
   type ReportedAssignment,
   type QcRating,
 } from "@/api/dependencyActivityAssignmentApi";
+import { fmtDate } from "@/lib/format";
 
-const fmtDate = (d: string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
 type Verdict = { rating: QcRating | null; note: string };
 

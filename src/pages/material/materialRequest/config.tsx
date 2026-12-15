@@ -2,6 +2,8 @@
 import { generateUUID } from "@/utils/cryptoPolyfill";
 import React from "react";
 import { type ExportColumn } from "@/lib/export";
+import { fmtDate } from "@/lib/format";
+export { fmtDate };
 
 // ─── Template columns ─────────────────────────────────────────────────────────
 export const MR_TEMPLATE_COLUMNS = [
@@ -123,14 +125,6 @@ export const Field = ({
   </div>
 );
 
-export const fmtDate = (d?: string | null) =>
-  d
-    ? new Date(d).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
 
 // One row per item line (rows from useMaterialRequest's fetchExportRows): the request's details on its first line,
 // then each item with its qty and UOM on the same line.

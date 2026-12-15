@@ -12,7 +12,7 @@ const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
 const { validateBody } = require("../middleware/validateRequest");
-const { requireValidId, checkRowsAffected } = require("../utils/routeHelpers");
+const { requireValidId, checkRowsAffected, toJsonText: parseJson, parseJsonOrNull: safeJson } = require("../utils/routeHelpers");
 const {
   customerSaleOrderBodySchema,
   customerSaleOrderUpdateSchema,
@@ -35,19 +35,7 @@ const requireUserName = (req, res) => {
   return name;
 };
 
-const parseJson = (val) => {
-  if (!val) return null;
-  return typeof val === "string" ? val : JSON.stringify(val);
-};
 
-const safeJson = (str) => {
-  if (!str) return null;
-  try {
-    return JSON.parse(str);
-  } catch {
-    return null;
-  }
-};
 
 // Compute total from SOItems array (sum of qty x rate) — falls back to the
 // header-level Quantity x Rate when no line items were supplied.

@@ -43,6 +43,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { fmtDate } from "@/lib/format";
 
 type TicketStatus = "Pending" | "InProgress" | "Resolved" | "Closed";
 type TicketPriority = "Low" | "Medium" | "High" | "Urgent";
@@ -151,14 +152,6 @@ const statusBadge: Record<
   },
 };
 
-const fmtDate = (date?: string | null) =>
-  date
-    ? new Date(date).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
 
 function PriorityBadge({ priority }: { priority: TicketPriority }) {
   return (

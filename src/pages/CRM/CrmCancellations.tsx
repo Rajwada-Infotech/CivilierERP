@@ -29,6 +29,7 @@ import { ApplicantNames } from "@/components/crm/ApplicantNames";
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { BAND_DOT, BAND_KEY, BAND_KEY_MAIN, BandNext, CollectionBar, MoneyBand, StepBar, asName, personName, type StepState } from "./payments/parts";
 import { fmtShort } from "./payments/config";
+import { fmtRupees as fmt } from "@/lib/format";
 
 const API = "/api/crm/cancellations";
 const PREFS_KEY = "crm-cancellations-grid-v2";
@@ -42,7 +43,6 @@ const statusText = (s: string) => (s === "FinancePending" ? "With Finance" : s);
 // Before approval a request can be corrected, or withdrawn with a reason.
 const CORRECTABLE = ["Pending", "Rejected"];
 
-const fmt = (n: number | null | undefined) => (n != null ? fmtRupees(Number(n)) : "—");
 const dt = (v: any) => (v ? new Date(v).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 
 /** This page's own filters beyond the common list ones: when it was requested, and only overdue refunds. */

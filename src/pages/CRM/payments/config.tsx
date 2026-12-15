@@ -2,6 +2,8 @@
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { localDay } from "../salesDeed/config";
+import { fmtRupees as fmt } from "@/lib/format";
+export { fmtRupees as fmt };
 
 export const API = "/api/crm/payments";
 export const BKG_API = "/api/crm/bookings";
@@ -17,7 +19,6 @@ const MODES_WITH_BANK = ["Cheque", "NEFT", "RTGS", "UPI", "Home Loan"];
 export const modeHasBank = (mode: string) => MODES_WITH_BANK.includes(mode);
 
 /** Rupees with paise when there are any; "—" for none. */
-export const fmt = (n: number | null | undefined) => (n != null ? fmtRupees(Number(n)) : "—");
 
 /** Rupees as people read them at a glance: Cr and L; the exact figure goes on hover. */
 export const fmtShort = (n: number | null | undefined) => {

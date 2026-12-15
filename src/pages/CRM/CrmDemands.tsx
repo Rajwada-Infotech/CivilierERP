@@ -21,6 +21,7 @@ import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { BAND_DOT, BAND_KEY, BAND_KEY_MAIN, Initials, MoneyBand, asName } from "./payments/parts";
 import { fmtShort } from "./payments/config";
 import { INP, KEY_INK, KEY_LINE, LBL, RULE, RULE_SOFT, TEXTAREA } from "./customers/config";
+import { fmtRupees as fmt } from "@/lib/format";
 
 // A demand needs no approval: it is raised when a milestone falls due, or by hand here.
 const API = "/api/crm/payments";
@@ -43,7 +44,6 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "all", label: "All demands" }, { key: "overdue", label: "Overdue" }, { key: "pending", label: "Not raised" },
   { key: "demanded", label: "Raised, awaiting payment" }, { key: "paid", label: "Paid" },
 ];
-const fmt = (v?: number | null) => (v == null ? "—" : fmtRupees(Number(v)));
 function fmtDate(v?: string | null) {
   if (!v) return "—";
   const d = new Date(v);

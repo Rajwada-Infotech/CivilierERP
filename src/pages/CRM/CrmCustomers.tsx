@@ -36,9 +36,8 @@ import {
 } from "./customers/config";
 import { NewCustomerDialog } from "./customers/NewCustomerDialog";
 import { CustomerDialog } from "./customers/CustomerDialog";
+import { fmtDate } from "@/lib/format";
 
-const fmtDate = (d: string | null) =>
-  (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 
 const VIEW_TABS: { key: CustomerView; label: string }[] = [
   { key: "all", label: "All Customers" },

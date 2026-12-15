@@ -11,7 +11,7 @@ const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
 const { validateBody } = require("../middleware/validateRequest");
-const { requireValidId, checkRowsAffected } = require("../utils/routeHelpers");
+const { requireValidId, checkRowsAffected, toJsonText: parseJson, parseJsonOrNull: safeJson } = require("../utils/routeHelpers");
 const { downstreamOfPO } = require("../utils/materialChainGuard");
 const { getDocumentChainForPO } = require("../services/poVehicleGrnChain");
 const { getServicePurchaseOrders } = require("../services/invoiceLinking");
@@ -77,19 +77,7 @@ const requireUserName = (req, res) => {
   return name;
 };
 
-const parseJson = (val) => {
-  if (!val) return null;
-  return typeof val === "string" ? val : JSON.stringify(val);
-};
 
-const safeJson = (str) => {
-  if (!str) return null;
-  try {
-    return JSON.parse(str);
-  } catch {
-    return null;
-  }
-};
 
 // Extract scalar GST fields from the GST JSON blob for the new columns
 const extractGstScalars = (gstVal) => {
