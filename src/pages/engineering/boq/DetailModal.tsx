@@ -248,7 +248,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
             <DetailRow label="Block" value={record.BlockName} />
             <DetailRow label="Floor" value={record.FloorNo == null || record.FloorNo === "" ? null : String(record.FloorNo) === "0" ? "Ground floor" : `Floor ${record.FloorNo}`} />
             <DetailRow
-              label="Total Amount"
+              label="Total Amount (incl. tax)"
               value={
                 <span className="font-heading tabular-nums text-foreground font-bold">
                   {fmt(record.TotalAmount)}

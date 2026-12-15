@@ -86,7 +86,7 @@ const COLUMNS: ColumnDef<any, unknown>[] = [
   },
   {
     accessorKey: "TotalAmount",
-    header: "Total Amount",
+    header: "Total (incl. tax)",
     cell: ({ getValue }) => (
       <span className="text-sm font-semibold tabular-nums">
         {fmt(getValue() as number)}
@@ -110,7 +110,7 @@ const EXPORT_COLUMNS: ExportColumn[] = [
   { header: "Project", accessor: "ProjectName" },
   { header: "Block", accessor: (r) => (r.BlockName || "") as string },
   { header: "Floor", accessor: (r) => (r.FloorNo || "") as string },
-  { header: "Total Amount", accessor: (r) => Number(r.TotalAmount ?? 0) },
+  { header: "Total (incl. tax)", accessor: (r) => Number(r.TotalAmount ?? 0) },
   { header: "Status", accessor: (r) => (r.Status || "Draft") as string },
 ];
 
@@ -203,7 +203,7 @@ export default function BOQ() {
   const handlePrintList = async () => {
     setPrinting(true);
     try {
-      printList({ title: "Bills of Quantities", subtitle: filterNote || undefined, columns: EXPORT_COLUMNS, rows: await fetchAllBoqs(), numeric: ["Total Amount"] });
+      printList({ title: "Bills of Quantities", subtitle: filterNote || undefined, columns: EXPORT_COLUMNS, rows: await fetchAllBoqs(), numeric: ["Total (incl. tax)"] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't load the BOQs to print");
     } finally {
