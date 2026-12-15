@@ -183,6 +183,9 @@ async function createMoneyReceiptAfterDataReview(pool, bookingId, actorUserId) {
   const fromUnitChange = (await pool.request().input("bid", sql.Int, bookingId)
     .query("SELECT TOP 1 1 AS x FROM dbo.CrmPropertyChangeRequest WHERE TargetBookingId = @bid")).recordset.length > 0;
   if (fromUnitChange) return null;
+  // No booking amount was entered, so nothing was received yet: there is no receipt to draw.
+  const { TokenValue, BookingAmount } = await getBookingReceiptDefaults(pool, bookingId);
+  if (!(Number(TokenValue ?? BookingAmount) > 0)) return null;
   return createMoneyReceiptForBooking(pool, bookingId, {}, actorUserId, { skipIfExists: true });
 }
 

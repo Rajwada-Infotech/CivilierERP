@@ -16,7 +16,7 @@ const { validateBody } = require("../middleware/validateRequest");
 const { crmMutationCreateSchema, crmMutationApproveSchema } = require("../validation/crmMutationSchemas");
 const { actorId } = require("../services/saAccess");
 const { getNextDocNumber } = require("../services/docNumber");
-const { requireActiveBooking } = require("../services/crmWorkflowGuards");
+const { requireActiveBooking, getProjectSaleGate } = require("../services/crmWorkflowGuards");
 const { assertBookingProjectScope } = require("../services/assertBookingProjectScope");
 const { canPerformCrmGatedAction } = require("../services/approvalService");
 const { logCrmAudit } = require("../services/crmAudit");
@@ -208,6 +208,8 @@ router.get("/eligible-bookings", requirePageRight("crm-mutation", "view"), async
       LEFT JOIN dbo.CrmSalesDeed sd ON sd.BookingId = b.Id AND ISNULL(sd.Status, '') <> 'Cancelled'
       WHERE b.Status <> 'Cancelled'
         ${scope}
+        -- Only bookings POST / accepts (getProjectSaleGate.requiresMutation).
+        AND ISNULL(b.IsParkingOnly, 0) = 0
         AND NOT EXISTS (SELECT 1 FROM dbo.CrmMutation WHERE BookingId = b.Id)
       ORDER BY b.CreatedAt DESC
     `);
@@ -264,6 +266,11 @@ router.post("/", requirePageRight("crm-mutation", "create"), validateBody(crmMut
 
     const activeErr = await requireActiveBooking(pool, bookingId);
     if (activeErr) return res.status(400).json({ error: activeErr });
+
+    const legalTrack = await getProjectSaleGate(pool, bookingId);
+    if (!legalTrack.requiresMutation) {
+      return res.status(400).json({ error: "Mutation is not applicable to this legal track" });
+    }
 
     const reg = await pool.request().input("bid", sql.Int, bookingId)
       .query("SELECT TOP 1 Id, Status, RegistrationNo, SubRegistrarOffice FROM dbo.CrmRegistry WHERE BookingId = @bid ORDER BY CASE WHEN Status = 'Cancelled' THEN 1 ELSE 0 END, Id DESC");

@@ -89,7 +89,7 @@ const CANCEL_SELECT = `
     b.BookingNo,
     COALESCE(bn.UnitNo,      b.UnitNo)      AS UnitNo,
     COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName,
-    b.ProjectId, b.TotalValue, b.AssignedTo,
+    b.ProjectId, COALESCE(NULLIF(b.GrandTotal, 0), b.TotalValue) AS TotalValue, b.AssignedTo,
     b.ApplicationId, a.ApplicantName, a.Mobile,
     rb.name AS RequestedByName, ab.name AS ApprovedByName,
     -- Settlement/refund is no longer tracked on CrmCancellation — the money

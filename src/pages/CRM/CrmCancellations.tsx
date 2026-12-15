@@ -231,7 +231,7 @@ const CancellationRecord: React.FC<{ id: number; canEdit: boolean; onBack: () =>
           <div className="px-4 py-3 space-y-3 text-xs">
             {c.Status === CrmStatus.PENDING && <div className="flex flex-wrap items-center gap-2"><ApprovalActions status={c.Status} recordId={c.Id} endpoint={API} module="crm-cancellations" onSuccess={() => refetch()} /></div>}
             {c.Status === CrmStatus.REJECTED && canEdit && <div className="flex flex-wrap items-center gap-2"><ApprovalActions status={c.Status} recordId={c.Id} endpoint={API} submitOnly onSuccess={() => refetch()} /></div>}
-            <ApprovalTrailTimeline table="CrmCancellation" recordId={c.Id} refreshKey={c.UpdatedAt}
+            <ApprovalTrailTimeline table="CrmCancellation" recordId={c.Id} refreshKey={`${c.Status}|${c.UpdatedAt}`}
               empty={<span className="text-muted-foreground">{c.Status === CrmStatus.PENDING ? "Waiting in the Approval Inbox. No level has acted yet." : "No approval steps recorded."}</span>} />
           </div>
         </GridRelated>

@@ -52,6 +52,11 @@ async function openHarness({ mounts, count, port = 0 }) {
   stub("../middleware/apiRateLimit", (_q, _r, n) => n());
   stub("../middleware/crmPortalAuth", (req, _r, n) => { req.portalUser = portal; n(); });
   stub("../services/notify", new Proxy({}, { get: () => async () => {} })); // no bell, socket or phone push from a test
+  // Nor an SMS, WhatsApp or e-mail. A script that records them instead (e2eReminders) has already put its own in place.
+  if (!require.cache[require.resolve("../services/messageProviders")]) {
+    const real = require("../services/messageProviders");
+    real.send = async () => ({ ok: false, skipped: true, error: "e2e" });
+  }
   const rights = require("../middleware/requirePageRight");
   for (const k of Object.keys(rights)) if (/^require/.test(k)) rights[k] = () => pass;
 

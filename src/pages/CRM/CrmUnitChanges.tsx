@@ -131,7 +131,7 @@ function UnitChangeRecord({ id, canEdit, onBack, onWithdraw }: { id: number; can
         <GridRelated icon={ShieldCheck} title="Approval history">
           <div className="px-4 py-3 space-y-3 text-xs">
             {r.Status === "Pending" && <div className="flex flex-wrap items-center gap-2"><ApprovalActions status={r.Status} recordId={r.Id} endpoint={API} module="crm-unit-change" onSuccess={refreshAll} /></div>}
-            <ApprovalTrailTimeline table="CrmPropertyChangeRequest" recordId={r.Id} refreshKey={r.UpdatedAt}
+            <ApprovalTrailTimeline table="CrmPropertyChangeRequest" recordId={r.Id} refreshKey={`${r.Status}|${r.UpdatedAt}`}
               empty={<span className="text-muted-foreground">{r.Status === "Pending" ? "Waiting in the Approval Inbox. No level has acted yet." : "No approval steps recorded."}</span>} />
           </div>
         </GridRelated>

@@ -47,19 +47,25 @@ async function triggerBookingConfirmed(pool, bookingId, systemUserId = 1) {
   try {
     // Fetch customer details
     const result = await pool.request().input("bid", sql.Int, bookingId).query(`
-      SELECT b.BookingNo, a.ApplicantName, a.Mobile, a.Email, u.UnitName, p.name AS ProjectName
+      SELECT b.BookingNo, a.ApplicantName, a.Mobile, a.Email, COALESCE(u.UnitName, b.UnitNo) AS PropertyName, p.name AS ProjectName,
+             ISNULL(b.IsParkingOnly, 0) AS IsParkingOnly,
+             CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bp WHERE bp.BookingId = b.Id AND bp.Status = N'Active') THEN 1 ELSE 0 END AS IsPlotBooking
       FROM dbo.CrmBooking b
       JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
-      JOIN dbo.UnitMaster u ON u.Id = b.UnitId
+      LEFT JOIN dbo.UnitMaster u ON u.Id = b.UnitId
       JOIN dbo.enterprise p ON p.id = a.ProjectId
       WHERE b.Id = @bid
     `);
     
     if (!result.recordset.length) return;
-    const { BookingNo, ApplicantName, Mobile, Email, UnitName, ProjectName } = result.recordset[0];
+    const { BookingNo, ApplicantName, Mobile, Email, PropertyName, ProjectName, IsParkingOnly, IsPlotBooking } = result.recordset[0];
 
-    const subject = `Booking Confirmed - ${ProjectName} - Unit ${UnitName}`;
-    const message = `Dear ${ApplicantName}, your booking ${BookingNo} for unit ${UnitName} in ${ProjectName} has been confirmed. Welcome to the family!`;
+    // A plot or parking-only sale has no unit: the booking itself carries the plot / slot numbers ("Parking · A/P11").
+    const kind = IsParkingOnly ? "Parking" : IsPlotBooking ? "Plot" : "Unit";
+    const name = IsParkingOnly ? String(PropertyName || "").replace(/^Parking( · )?/, "") : PropertyName || "";
+    const property = `${kind} ${name}`.trim();
+    const subject = `Booking Confirmed - ${ProjectName} - ${property}`;
+    const message = `Dear ${ApplicantName}, your booking ${BookingNo} for ${property.replace(kind, kind.toLowerCase())} in ${ProjectName} has been confirmed. Welcome to the family!`;
 
     // Send SMS
     if (Mobile) {

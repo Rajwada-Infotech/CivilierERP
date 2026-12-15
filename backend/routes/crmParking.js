@@ -47,7 +47,7 @@ async function rollupBookingTotals(pool, bookingId) {
   // reprices parking and can itself move GrandTotal again.
   await recalculateRemainingMilestones(pool, bookingId);
 
-  return gst ? { parkingTotal: gst.parkingTotal, extraTotal: gst.extraChargesTotal } : { parkingTotal: 0, extraTotal: 0 };
+  return gst ? { parkingTotal: gst.parkingTotal, extraTotal: gst.extraChargesTotal, grandTotal: gst.grandTotal } : { parkingTotal: 0, extraTotal: 0, grandTotal: 0 };
 }
 
 // A slot can only ever back one active allotment at a time — same rule as a
@@ -123,8 +123,13 @@ const ALLOTMENT_SELECT = `
          COALESCE(p.ParkingType, s.ParkingType) AS CurrentParkingType,
          COALESCE(p.ProjectId,   s.ProjectId)   AS ProjectId,
          COALESCE(p.BlockId,     s.BlockId)      AS BlockId,
-         s.SlotNo, a.ApplicantName, a.Mobile,
-         b.BookingNo, b.Status AS BookingStatus, b.GrandTotal AS BookingGrandTotal,
+         proj.name AS ProjectName,
+         blk.BlockName,
+         s.SlotNo, a.ApplicationNo, a.ApplicantName, a.Mobile,
+         CAST(ISNULL(a.IsParkingOnly, 0) AS BIT) AS AppIsParkingOnly,
+         b.BookingNo, b.Status AS BookingStatus, b.WorkflowStage AS BookingWorkflowStage,
+         CAST(ISNULL(b.IsParkingOnly, 0) AS BIT) AS BookingIsParkingOnly,
+         b.GrandTotal AS BookingGrandTotal,
          -- Plus unswept On Account balance — under the current "everything
          -- holds in On Account until an explicit sweep" rule, AmountPaid
          -- alone would under-report real cash received against the booking.
@@ -134,6 +139,8 @@ const ALLOTMENT_SELECT = `
   FROM dbo.CrmParkingAllotment pa
   LEFT JOIN dbo.ParkingMaster p ON p.Id = pa.ParkingMasterId
   LEFT JOIN dbo.ParkingSlot s ON s.Id = pa.ParkingSlotId
+  LEFT JOIN dbo.enterprise proj ON proj.id = COALESCE(p.ProjectId, s.ProjectId) AND proj.business_type = 'P'
+  LEFT JOIN dbo.BlockMaster blk ON blk.Id = COALESCE(p.BlockId, s.BlockId)
   LEFT JOIN dbo.CrmApplication a ON a.Id = pa.ApplicationId
   LEFT JOIN dbo.CrmBooking b ON b.Id = pa.BookingId
 `;
@@ -283,13 +290,12 @@ async function applyAddParking(pool, bookingId, b, actorUserId) {
 }
 
 async function applyEditParking(pool, id, b) {
-  const qty = b.Quantity != null && b.Quantity !== "" ? parseInt(b.Quantity) : null;
-  if (!qty || qty < 1) throw parkingError("Quantity must be at least 1");
-
   const row = await pool.request().input("id", sql.Int, id)
-    .query("SELECT BookingId, ApplicationId, PaymentStatus, RateSnapshot, GstRateSnapshot FROM dbo.CrmParkingAllotment WHERE Id = @id AND IsActive = 1");
+    .query("SELECT BookingId, ApplicationId, Quantity, PaymentStatus, RateSnapshot, GstRateSnapshot FROM dbo.CrmParkingAllotment WHERE Id = @id AND IsActive = 1");
   if (!row.recordset.length) throw parkingError("Allotment not found", 404);
-  const { BookingId, ApplicationId, PaymentStatus, RateSnapshot, GstRateSnapshot } = row.recordset[0];
+  const { BookingId, ApplicationId, Quantity: existingQty, PaymentStatus, RateSnapshot, GstRateSnapshot } = row.recordset[0];
+  const qty = b.Quantity != null && b.Quantity !== "" ? parseInt(b.Quantity) : Number(existingQty || 1);
+  if (!qty || qty < 1) throw parkingError("Quantity must be at least 1");
   if (PaymentStatus === CrmStatus.PAID) throw parkingError("This parking sale has already been paid and cannot be edited", 409);
   if (BookingId == null && ApplicationId != null) await require("../services/crmUnitChangeGuards").assertUnitChangeApplicationEditable(pool, ApplicationId);
   if (BookingId != null) {
@@ -432,6 +438,17 @@ async function applyReleaseParking(pool, id, actorUserId = null, reason = null, 
       .query("DELETE FROM dbo.CrmPaymentMilestone WHERE Id = @mid");
   } else if (!force && await isBookingFullySettled(pool, BookingId)) {
     throw parkingError("This booking is fully paid off — parking can no longer be released", 409);
+  }
+
+  if (!force) {
+    const bkRow = await pool.request().input("bid", sql.Int, BookingId).input("id", sql.Int, id).query(`
+      SELECT CAST(ISNULL(b.IsParkingOnly, 0) AS BIT) AS IsParkingOnly,
+             (SELECT COUNT(*) FROM dbo.CrmParkingAllotment pa WHERE pa.BookingId = @bid AND pa.IsActive = 1 AND pa.Id <> @id) AS RemainingSlots
+      FROM dbo.CrmBooking b WHERE b.Id = @bid
+    `);
+    if (bkRow.recordset[0]?.IsParkingOnly && Number(bkRow.recordset[0]?.RemainingSlots || 0) === 0) {
+      throw parkingError("A parking-only booking must keep at least one parking slot — cancel the booking instead if all slots are being released.", 400);
+    }
   }
 
   await pool.request().input("id", sql.Int, id)
@@ -579,34 +596,37 @@ router.get("/available", requireAnyPageRight(["crm-bookings", "crm-parking-booki
       .input("pid", sql.Int, projectId).input("bid", sql.Int, blockId)
       .query(`
         WITH RankedRates AS (
-          SELECT Id, ParkingType, Charge, GstRate, BlockId,
+          SELECT pm.Id, pm.ParkingType, pm.Charge, pm.GstRate, pm.BlockId, bm.BlockName,
             ROW_NUMBER() OVER(
-              PARTITION BY ParkingType 
-              ORDER BY CASE WHEN BlockId = @bid THEN 0 ELSE 1 END
+              PARTITION BY pm.ParkingType, CASE WHEN @bid IS NULL THEN ISNULL(pm.BlockId, 0) ELSE 0 END
+              ORDER BY CASE WHEN pm.BlockId = @bid THEN 0 WHEN pm.BlockId IS NULL THEN 1 ELSE 2 END, pm.Id DESC
             ) as rn
-          FROM dbo.ParkingMaster
-          WHERE ProjectId = @pid AND IsActive = 1 
-            AND (BlockId = @bid OR BlockId IS NULL)
+          FROM dbo.ParkingMaster pm
+          LEFT JOIN dbo.BlockMaster bm ON bm.Id = pm.BlockId
+          WHERE pm.ProjectId = @pid AND pm.IsActive = 1
+            AND (@bid IS NULL OR pm.BlockId = @bid OR pm.BlockId IS NULL)
         )
-        SELECT Id, ParkingType, Charge, GstRate, BlockId
+        SELECT Id, ParkingType, Charge, GstRate, BlockId, BlockName
         FROM RankedRates
         WHERE rn = 1
+        ORDER BY ParkingType, CASE WHEN BlockId IS NULL THEN 0 ELSE 1 END, BlockName
       `);
 
     const slots = await pool.request()
       .input("pid", sql.Int, projectId).input("bid", sql.Int, blockId)
       .query(`
-        SELECT s.Id, s.SlotNo, s.ParkingType
+        SELECT s.Id, s.SlotNo, s.ParkingType, s.BlockId
         FROM dbo.ParkingSlot s
         WHERE s.ProjectId = @pid AND s.IsActive = 1 AND (@bid IS NULL OR s.BlockId IS NULL OR s.BlockId = @bid)
         AND s.Id NOT IN (${takenSlotsSql})
         ORDER BY s.SlotNo
       `);
 
+    const naturalAllSlots = sortNatural(slots.recordset, "SlotNo");
     const slotsByType = new Map();
-    for (const s of sortNatural(slots.recordset, "SlotNo")) {
+    for (const s of naturalAllSlots) {
       if (!slotsByType.has(s.ParkingType)) slotsByType.set(s.ParkingType, []);
-      slotsByType.get(s.ParkingType).push({ Id: s.Id, SlotNo: s.SlotNo });
+      slotsByType.get(s.ParkingType).push({ Id: s.Id, SlotNo: s.SlotNo, BlockId: s.BlockId });
     }
 
     const slotsAnyBlock = await pool.request().input("pid", sql.Int, projectId)
@@ -626,10 +646,15 @@ router.get("/available", requireAnyPageRight(["crm-bookings", "crm-parking-booki
 
     const out = rates.recordset.map((r) => {
       const hasInventory = typesWithInventory.has(r.ParkingType);
-      const blockScoped = slotsByType.get(r.ParkingType) || [];
+      const typeSlots = slotsByType.get(r.ParkingType) || [];
+      const blockScoped = (blockId == null && r.BlockId != null
+        ? typeSlots.filter((s) => s.BlockId === r.BlockId || s.BlockId == null)
+        : typeSlots
+      ).map(({ Id, SlotNo }) => ({ Id, SlotNo }));
       const freeAnyBlock = freeCountByType.get(r.ParkingType) || 0;
       return {
         ParkingMasterId: r.Id, ParkingType: r.ParkingType, Charge: r.Charge, GstRate: r.GstRate,
+        BlockId: r.BlockId ?? null, BlockName: r.BlockName ?? null,
         HasSlots: hasInventory,
         NoInventory: !hasInventory,
         AvailableSlots: blockScoped,
@@ -643,7 +668,7 @@ router.get("/available", requireAnyPageRight(["crm-bookings", "crm-parking-booki
 
     // Include unrated types so staff can still select them and enter a price manually.
     const unratedOut = unratedTypesWithInventory.map((type) => {
-      const blockScoped = slotsByType.get(type) || [];
+      const blockScoped = (slotsByType.get(type) || []).map(({ Id, SlotNo }) => ({ Id, SlotNo }));
       const freeAnyBlock = freeCountByType.get(type) || 0;
       return {
         ParkingMasterId: null, ParkingType: type, Charge: null, GstRate: 0,
@@ -662,7 +687,7 @@ router.get("/available", requireAnyPageRight(["crm-bookings", "crm-parking-booki
 });
 
 // GET /:bookingId — list parking allotments for a booking (unit-linked view)
-router.get("/:bookingId", requirePageRight("crm-bookings", "view"), async (req, res) => {
+router.get("/:bookingId", requireAnyPageRight(["crm-bookings", "crm-parking-booking"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const bookingId = parseId(req.params.bookingId);
@@ -690,7 +715,7 @@ router.get("/application/:applicationId", requireAnyPageRight(["crm-bookings", "
     const applicationId = parseId(req.params.applicationId);
     if (applicationId === null) return res.status(400).json({ error: "Invalid applicationId" });
     const result = await pool.request().input("aid", sql.Int, applicationId)
-      .query(`${ALLOTMENT_SELECT} WHERE pa.ApplicationId = @aid AND pa.IsActive = 1 ORDER BY pa.CreatedAt DESC`);
+      .query(`${ALLOTMENT_SELECT} WHERE (pa.ApplicationId = @aid OR pa.BookingId IN (SELECT Id FROM dbo.CrmBooking WHERE ApplicationId = @aid AND IsActive = 1)) AND pa.IsActive = 1 ORDER BY pa.CreatedAt DESC`);
     const allotments = result.recordset.map((r) => ({ ...r, Kind: "Allotment" }));
 
     const holdRows = await pool.request().input("aid", sql.Int, applicationId).query(`
@@ -915,6 +940,52 @@ router.post("/standalone", requireAnyPageRight(["crm-bookings", "crm-parking-boo
   }
 });
 
+// PUT /hold/:holdId — update negotiated RateOverride on an Application-stage parking hold.
+router.put("/hold/:holdId", requireAnyPageRight(["crm-bookings", "crm-parking-booking", "crm-applications"], "edit"), async (req, res) => {
+  try {
+    const pool = getPool();
+    const holdId = parseId(req.params.holdId);
+    if (holdId === null) return res.status(400).json({ error: "Invalid holdId" });
+    const row = await pool.request().input("id", sql.Int, holdId)
+      .query("SELECT EntityType, EntityId, ApplicationId FROM dbo.CrmInventoryHold WHERE Id = @id AND Status = 'Active'");
+    if (!row.recordset.length || row.recordset[0].EntityType !== "Parking") {
+      return res.status(404).json({ error: "Active parking hold not found" });
+    }
+    const appId = row.recordset[0].ApplicationId;
+    if (appId) {
+      const unitChangeBlock = await require("../services/crmUnitChangeGuards").unitChangeApplicationEditBlock(pool, appId);
+      if (unitChangeBlock) return res.status(409).json({ error: unitChangeBlock });
+      const app = await pool.request().input("aid", sql.Int, appId)
+        .query("SELECT Status FROM dbo.CrmApplication WHERE Id = @aid AND IsActive = 1");
+      if (app.recordset.length && ![CrmStatus.DRAFT, CrmStatus.PENDING, CrmStatus.REJECTED].includes(app.recordset[0].Status)) {
+        return res.status(400).json({
+          error: `Cannot change this application's parking selection once it is ${app.recordset[0].Status} — this is locked after approval.`,
+        });
+      }
+    }
+    const rawRate = req.body?.RateOverride;
+    let rateOverride = null;
+    if (rawRate !== undefined && rawRate !== null && rawRate !== "") {
+      const n = Number(rawRate);
+      if (!Number.isFinite(n) || n <= 0) return res.status(400).json({ error: "RateOverride must be a positive number" });
+      rateOverride = Math.round(n * 100) / 100;
+    } else {
+      const masterRate = await resolveParkingRateForSlot(pool, row.recordset[0].EntityId);
+      if (!masterRate) return res.status(400).json({ error: "This parking type has no master rate — enter a positive rate" });
+    }
+    await pool.request().input("id", sql.Int, holdId).input("rate", sql.Decimal(18, 2), rateOverride)
+      .query("UPDATE dbo.CrmInventoryHold SET RateOverride = @rate WHERE Id = @id AND Status = 'Active'");
+    if (appId) {
+      await require("../services/crmApplicationChecklist").resetVerifiedItems(pool, { applicationId: appId }, ["ParkingExtraCharges"], "parking rate updated");
+    }
+    invalidateParkingMasterCaches();
+    res.json({ success: true, RateOverride: rateOverride });
+  } catch (e) {
+    console.error("[crm-parking] PUT /hold error:", e.message);
+    res.status(e.status || 500).json({ error: e.message });
+  }
+});
+
 // DELETE /hold/:holdId — release an Application-stage parking hold.
 router.delete("/hold/:holdId", requireAnyPageRight(["crm-bookings", "crm-parking-booking", "crm-applications"], "edit"), async (req, res) => {
   try {
@@ -948,7 +1019,7 @@ router.delete("/hold/:holdId", requireAnyPageRight(["crm-bookings", "crm-parking
 });
 
 // POST /:bookingId — allot parking alongside a unit booking.
-router.post("/:bookingId", requirePageRight("crm-bookings", "edit"), async (req, res) => {
+router.post("/:bookingId", requireAnyPageRight(["crm-bookings", "crm-parking-booking"], "edit"), async (req, res) => {
   try {
     const pool = getPool();
     const bookingId = parseId(req.params.bookingId);

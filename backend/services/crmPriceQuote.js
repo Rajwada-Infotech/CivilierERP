@@ -21,10 +21,11 @@ const amounts = (list) => (Array.isArray(list) ? list : []).map(Number).map((n) 
 // after OC / CC (crmGst.checkGstExemption). Nothing is paid before a booking,
 // so the sale is outside GST exactly when every block it sits in is covered —
 // the same block / project rule vw_CrmBookingOcCc applies to a booking.
-async function completedBuilding(pool, { unitIds, plotIds }) {
+async function completedBuilding(pool, { unitIds = [], plotIds = [], parkingSlotIds = [] }) {
   const where = [
     unitIds.length ? `SELECT BlockId, ProjectId FROM dbo.UnitMaster WHERE Id IN (${unitIds.join(",")})` : null,
     plotIds.length ? `SELECT BlockId, ProjectId FROM dbo.PlotMaster WHERE Id IN (${plotIds.join(",")})` : null,
+    parkingSlotIds.length ? `SELECT BlockId, ProjectId FROM dbo.ParkingSlot WHERE Id IN (${parkingSlotIds.join(",")})` : null,
   ].filter(Boolean).join(" UNION ");
   if (!where) return false;
   const r = (await pool.request().query(`
@@ -50,48 +51,62 @@ async function completedBuilding(pool, { unitIds, plotIds }) {
 async function quoteSale(pool, q = {}) {
   const unitIds = ids(q.unitIds);
   const plotIds = ids(q.plotIds);
+  const parkingSlotIds = ids(q.parkingSlotIds);
   const isPlotSale = plotIds.length > 0;
+  const isParkingOnly = !unitIds.length && !isPlotSale && !!q.isParkingOnly;
   const pickedIds = isPlotSale ? plotIds : unitIds;
-  if (!pickedIds.length) return null;
+  if (!pickedIds.length && !isParkingOnly) return null;
 
-  const rows = (await pool.request().query(isPlotSale
-    ? `SELECT Id, AreaSqFt, RatePerSqFt, NULL AS UnitKind FROM dbo.PlotMaster WHERE Id IN (${plotIds.join(",")})`
-    : `SELECT Id, AreaSqFt, RatePerSqFt, UnitKind FROM dbo.UnitMaster WHERE Id IN (${unitIds.join(",")})`)).recordset;
-  // In the order picked: the first is the primary, whose rate is the default.
-  const lines = pickedIds.map((id) => rows.find((r) => r.Id === id)).filter(Boolean);
-  if (!lines.length) return null;
+  let totalValue = 0;
+  let rate = null;
+  let combinedArea = 0;
+  let landValue = 0;
+  let constructionValue = 0;
+  let isPureLand = false;
+  let exempt = false;
 
-  const typedRate = q.ratePerSqFt != null && q.ratePerSqFt !== "" ? Number(q.ratePerSqFt) : null;
-  const rate = typedRate != null && Number.isFinite(typedRate) && typedRate > 0 ? typedRate
-    : lines[0].RatePerSqFt != null ? Number(lines[0].RatePerSqFt) : null;
-  const pricing = priceBooking({ lines: lines.map((l) => ({ unitId: l.Id, areaSqFt: l.AreaSqFt })), ratePerSqFt: rate });
-  const totalValue = pricing.total;
+  if (pickedIds.length) {
+    const rows = (await pool.request().query(isPlotSale
+      ? `SELECT Id, AreaSqFt, RatePerSqFt, NULL AS UnitKind FROM dbo.PlotMaster WHERE Id IN (${plotIds.join(",")})`
+      : `SELECT Id, AreaSqFt, RatePerSqFt, UnitKind FROM dbo.UnitMaster WHERE Id IN (${unitIds.join(",")})`)).recordset;
+    // In the order picked: the first is the primary, whose rate is the default.
+    const lines = pickedIds.map((id) => rows.find((r) => r.Id === id)).filter(Boolean);
+    if (!lines.length) return null;
 
-  // Land vs construction — the split getBookingLandSplit makes for a booking:
-  // a line is land by what it is (a plot, or a land kind), whatever its value.
-  const landKinds = await loadLandKinds(pool);
-  const isLandLine = (i) => isPlotSale || landKinds.has(String(lines[i].UnitKind || "").toUpperCase());
-  const hasLand = lines.some((_, i) => isLandLine(i));
-  let landValue = 0, constructionValue = 0;
-  pricing.lines.forEach((l, i) => { if (isLandLine(i)) landValue += l.allocatedValue; else constructionValue += l.allocatedValue; });
-  const isPureLand = hasLand && constructionValue === 0;
-  if (isPureLand) {
-    landValue = totalValue;
-  } else if (!hasLand) {
-    // A villa sold with its land carries the land inside its price.
-    landValue = Math.min(await directSaleLandValue(pool, unitIds), totalValue);
+    const typedRate = q.ratePerSqFt != null && q.ratePerSqFt !== "" ? Number(q.ratePerSqFt) : null;
+    rate = typedRate != null && Number.isFinite(typedRate) && typedRate > 0 ? typedRate
+      : lines[0].RatePerSqFt != null ? Number(lines[0].RatePerSqFt) : null;
+    const pricing = priceBooking({ lines: lines.map((l) => ({ unitId: l.Id, areaSqFt: l.AreaSqFt })), ratePerSqFt: rate });
+    totalValue = pricing.total;
+    combinedArea = pricing.combinedArea;
+
+    // Land vs construction — the split getBookingLandSplit makes for a booking:
+    // a line is land by what it is (a plot, or a land kind), whatever its value.
+    const landKinds = await loadLandKinds(pool);
+    const isLandLine = (i) => isPlotSale || landKinds.has(String(lines[i].UnitKind || "").toUpperCase());
+    const hasLand = lines.some((_, i) => isLandLine(i));
+    pricing.lines.forEach((l, i) => { if (isLandLine(i)) landValue += l.allocatedValue; else constructionValue += l.allocatedValue; });
+    isPureLand = hasLand && constructionValue === 0;
+    if (isPureLand) {
+      landValue = totalValue;
+    } else if (!hasLand) {
+      // A villa sold with its land carries the land inside its price.
+      landValue = Math.min(await directSaleLandValue(pool, unitIds), totalValue);
+    }
+    landValue = round2(landValue);
+    constructionValue = round2(totalValue - landValue);
+
+    exempt = await completedBuilding(pool, { unitIds: isPlotSale ? [] : unitIds, plotIds });
+  } else if (isParkingOnly && parkingSlotIds.length) {
+    exempt = await completedBuilding(pool, { parkingSlotIds });
   }
-  landValue = round2(landValue);
-  constructionValue = round2(totalValue - landValue);
-
-  const exempt = await completedBuilding(pool, { unitIds: isPlotSale ? [] : unitIds, plotIds });
   const outsideGst = exempt || isPureLand;
   const parkingBases = amounts(q.parkingBases);
   const parkingBase = round2(parkingBases.reduce((a, b) => a + b, 0));
   const { hsnCode, rate: gstRate } = await resolveUnitParkingRate(pool, {
     constructionValue, parkingBase, outsideGst,
-    landOwnedByCustomer: outsideGst || isPlotSale ? null : await landOwnedByCustomer(pool, unitIds, q.customerId ?? null),
-    commercial: outsideGst || isPlotSale ? null : await getUnitsCommercial(pool, unitIds),
+    landOwnedByCustomer: outsideGst || isPlotSale || isParkingOnly ? null : await landOwnedByCustomer(pool, unitIds, q.customerId ?? null),
+    commercial: outsideGst || isPlotSale || isParkingOnly ? null : await getUnitsCommercial(pool, unitIds),
   });
   const parking = parkingBases.map((base) => ({ base, gst: gstOn(base, gstRate), total: round2(base + gstOn(base, gstRate)) }));
   const parkingTotal = round2(parking.reduce((a, p) => a + p.total, 0));
@@ -108,7 +123,7 @@ async function quoteSale(pool, q = {}) {
   let schedule;
   if (isPlotSale) {
     schedule = landSaleSchedule(totals.grandTotal, q.bookingAmount).map((m) => ({ no: m.no, name: m.name, pct: null, amount: m.amount }));
-  } else if (q.paymentPlanId) {
+  } else if (q.paymentPlanId !== null && q.paymentPlanId !== undefined && q.paymentPlanId !== "") {
     const plan = (await pool.request().input("pid", sql.Int, Number(q.paymentPlanId)).query(`
       SELECT BookingAmount FROM dbo.CrmPaymentPlanTemplate WHERE Id = @pid;
       SELECT MilestoneNo, MilestoneName, [Percent] FROM dbo.CrmPaymentPlanTemplateItem WHERE PlanTemplateId = @pid ORDER BY MilestoneNo;
@@ -116,16 +131,23 @@ async function quoteSale(pool, q = {}) {
     const planBooking = plan[0][0]?.BookingAmount;
     schedule = planSchedule(totals.grandTotal, planBooking != null ? Number(planBooking) : q.bookingAmount,
       plan[1].map((r) => ({ no: r.MilestoneNo, name: r.MilestoneName, pct: Number(r.Percent) })));
+  } else if (isParkingOnly) {
+    schedule = landSaleSchedule(totals.grandTotal, q.bookingAmount).map((m) => ({
+      no: m.no,
+      name: m.name === "Full Payment" ? "Parking Allotment" : m.name === "Balance" ? "Parking Balance" : m.name,
+      pct: null,
+      amount: m.amount,
+    }));
   } else {
     schedule = [];
   }
 
   return {
-    areaSqFt: pricing.combinedArea,
+    areaSqFt: combinedArea,
     ratePerSqFt: rate,
     unitValue: totalValue,
     landValue, constructionValue,
-    isLandSale: isPureLand, isGstExempt: exempt,
+    isLandSale: isPureLand, isParkingOnly, isGstExempt: exempt,
     hsnCode, gstRate,
     parking, parkingBase, parkingTotal,
     extraRate, extras, extraChargesTotal, extraWorkGstAmount,

@@ -99,7 +99,13 @@ const PLOT_SALE_LABELS = {
   total_value: "Total land value / grand total confirmed (no GST on land)",
   plan_structure: "Payment schedule (Booking Amount, then the balance) confirmed with customer",
 };
+const PARKING_ONLY_LABELS = {
+  unit_no: "Parking slot(s), block & allocation type confirmed",
+  total_value: "Parking total value / grand total confirmed",
+  plan_structure: "Parking payment schedule (Booking Amount, then balance) confirmed with customer",
+};
 const PLOT_SALE_SECTION_LABELS = { ProjectUnit: "Project & Plot Details", PaymentPlan: "Payment Schedule" };
+const PARKING_ONLY_SECTION_LABELS = { ProjectUnit: "Project & Parking Details", PaymentPlan: "Payment Schedule" };
 
 const SECTION_LABELS = {
   ProjectUnit: "Project & Unit Details",
@@ -135,7 +141,9 @@ async function getActiveTemplate(pool, bookingId) {
       CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmExtraCharge ec WHERE ec.BookingId = b.Id AND ec.IsActive = 1) THEN 1 ELSE 0 END AS HasExtraCharges,
       CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingDocument d WHERE d.BookingId = b.Id OR (d.ApplicationId = b.ApplicationId AND d.BookingId IS NULL))
              OR EXISTS (SELECT 1 FROM dbo.CrmBookingAttachment att WHERE att.BookingId = b.Id) THEN 1 ELSE 0 END AS HasDocuments,
-      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot WHERE BookingId = b.Id) THEN 1 ELSE 0 END AS IsPlotSale
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot WHERE BookingId = b.Id) THEN 1 ELSE 0 END AS IsPlotSale,
+      CAST(ISNULL(b.IsParkingOnly, 0) AS BIT) AS IsParkingOnly,
+      b.PaymentPlanId
     FROM dbo.CrmBooking b
     LEFT JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
     LEFT JOIN dbo.CrmCustomer c ON c.Id = a.CustomerId
@@ -146,12 +154,23 @@ async function getActiveTemplate(pool, bookingId) {
     ...ALWAYS_TEMPLATE,
     ...CONDITIONAL_TEMPLATE.filter((t) => flags[t.existsCol] === 1),
   ];
-  if (flags.IsPlotSale !== 1) return items;
-  return items.map((t) => ({
-    ...t,
-    label: PLOT_SALE_LABELS[t.key] || t.label,
-    sectionLabel: PLOT_SALE_SECTION_LABELS[t.section],
-  }));
+  if (flags.IsPlotSale === 1) {
+    return items.map((t) => ({
+      ...t,
+      label: PLOT_SALE_LABELS[t.key] || t.label,
+      sectionLabel: PLOT_SALE_SECTION_LABELS[t.section],
+    }));
+  }
+  if (flags.IsParkingOnly) {
+    return items.map((t) => ({
+      ...t,
+      label: (t.key === "plan_structure" && flags.PaymentPlanId != null)
+        ? t.label
+        : (PARKING_ONLY_LABELS[t.key] || t.label),
+      sectionLabel: PARKING_ONLY_SECTION_LABELS[t.section],
+    }));
+  }
+  return items;
 }
 
 async function loadItems(pool, bookingId) {

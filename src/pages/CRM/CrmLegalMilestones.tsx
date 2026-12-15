@@ -91,6 +91,7 @@ interface Section {
 interface WorkflowModel {
   isPhysicallyComplete: boolean;
   requiresHandoverBeforeDeed: boolean;
+  needsOcCc: boolean;
   agreementDone: boolean;
   afsRegistered: boolean;
   loanBlocked: boolean;
@@ -123,7 +124,10 @@ function deedInternalStageHint(t: any): string {
 }
 
 function buildWorkflowModel(t: any): WorkflowModel {
+  const isParkingOnly = t.IsParkingOnly === 1 || t.IsParkingOnly === true;
+  const isPlot = t.IsPlotBooking === 1;
   const isPhysicallyComplete = t.ProjectType === "ReadyToMove" || t.ProjectStatus === "Completed";
+  const directHandover = !isParkingOnly && (isPlot || isPhysicallyComplete);
   const requiresHandoverBeforeDeed = t.RequiresHandoverBeforeDeed === 1
     || (t.ProjectType === "UnderConstruction" && t.ProjectStatus !== "Completed");
 
@@ -139,6 +143,8 @@ function buildWorkflowModel(t: any): WorkflowModel {
   const isLoanFinanced = nocType === "Bank";
   const nocNo = nocType === "Bank" ? t.BankNocNo : t.OrgNocNo;
   const nocStatus = nocType === "Bank" ? t.BankNocStatus : t.OrgNocStatus;
+  const hasNocRecord = !!nocStatus;
+  const needsOcCc = !isParkingOnly && !isPlot;
   const loanSanction = t.LoanSanctionStatus || null;
   const loanBlocked = t.FinancingType === "LoanFinanced"
     && t.HasOutstandingDues === 1
@@ -163,47 +169,56 @@ function buildWorkflowModel(t: any): WorkflowModel {
         : [],
       unlockedHint: prevName ? `Waits for: ${prevName}` : "Ready",
       liveDetails: live,
-      action: { path: `/crm/agreements?tab=${st.tab}`, label: "Open Agreement" },
+      action: { path: `/crm/agreements?${t.AgreementId ? `id=${t.AgreementId}&` : ""}tab=${st.tab}`, label: "Open Agreement" },
     };
   });
 
   // Exact prerequisite blockers for downstream gated steps
   const afsRegBlockers: StageBlocker[] = [];
-  if (!agreementDone) afsRegBlockers.push({ label: "Agreement must be Executed first", linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}&tab=legal` });
-  else if (t.AfsQPStatus !== "Confirmed" && !afsRegistered) afsRegBlockers.push({ label: "Confirm Agreement Registration Fees first", linkLabel: "AFS Fees", linkPath: `/crm/agreements?bookingId=${bookingId}&tab=afs-payment` });
+  if (!agreementDone) afsRegBlockers.push({ label: "Agreement must be Executed first", linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}${t.AgreementId ? `&id=${t.AgreementId}` : ""}&tab=legal` });
+  else if (t.AfsQPStatus !== "Confirmed" && !afsRegistered) afsRegBlockers.push({ label: "Confirm Agreement Registration Fees first", linkLabel: "AFS Fees", linkPath: `/crm/agreements?bookingId=${bookingId}${t.AgreementId ? `&id=${t.AgreementId}` : ""}&tab=afs-payment` });
 
-  const ocCcBlockers: StageBlocker[] = !afsRegistered
-    ? [{ label: "Agreement for Sale must be Registered (Visit 1)", linkLabel: "AFS Registry", linkPath: `/crm/agreements?bookingId=${bookingId}&tab=afs-registry` }]
+  // Every unit and plot sale registers its agreement; parking-only has its own rule where it is used.
+  const agreementGateDone = afsRegistered;
+  const agreementGateLabel = "Agreement for Sale must be Registered (Visit 1)";
+  const ocCcBlockers: StageBlocker[] = !agreementGateDone
+    ? [{ label: agreementGateLabel, linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}${t.AgreementId ? `&id=${t.AgreementId}` : ""}&tab=afs-registry` }]
     : [];
 
   const prePossBlockers: StageBlocker[] = [];
-  if (!afsRegistered) prePossBlockers.push({ label: "Agreement for Sale must be Registered (Visit 1)", linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}&tab=afs-registry` });
-  if (t.OcCcReceived !== 1) prePossBlockers.push({ label: `${CERTIFICATE_TERMS.ONE} must be Received`, linkLabel: "OC / CC", linkPath: `/crm/oc-cc${t.ProjectId ? `?open=${t.ProjectId}` : ""}` });
+  if (!afsRegistered) prePossBlockers.push({ label: "Agreement for Sale must be Registered (Visit 1)", linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}${t.AgreementId ? `&id=${t.AgreementId}` : ""}&tab=afs-registry` });
+  if (needsOcCc && t.OcCcReceived !== 1) prePossBlockers.push({ label: `${CERTIFICATE_TERMS.ONE} must be Received`, linkLabel: "OC / CC", linkPath: `/crm/oc-cc${t.ProjectId ? `?open=${t.ProjectId}` : ""}` });
 
   const prePossLive: string[] = [];
   if (t.PrePossessionStatus && !done("prePossession")) {
     prePossLive.push(
       `Docs: ${t.PrePossessionDocCheck ? "✓" : "Pending"}`,
-      `Quality: ${t.PrePossessionQualityCheck ? "✓" : "Pending"}`,
-      `Utilities: ${t.PrePossessionUtilityCheck ? "✓" : "Pending"}`,
+      `${isPlot ? "Boundary/Site" : "Quality"}: ${t.PrePossessionQualityCheck ? "✓" : "Pending"}`,
+      `${isPlot ? "Plot Readiness" : "Utilities"}: ${t.PrePossessionUtilityCheck ? "✓" : "Pending"}`,
       `Dues: ${t.HasOutstandingDues === 1 ? "Outstanding" : "✓ Clear"}`,
     );
   }
 
   const noticeBlockers: StageBlocker[] = [];
-  if (!afsRegistered) noticeBlockers.push({ label: "Agreement for Sale must be Registered", linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}&tab=afs-registry` });
-  if (t.OcCcReceived !== 1) noticeBlockers.push({ label: `${CERTIFICATE_TERMS.ONE} required`, linkLabel: "OC / CC", linkPath: `/crm/oc-cc${t.ProjectId ? `?open=${t.ProjectId}` : ""}` });
+  if (!afsRegistered) noticeBlockers.push({ label: "Agreement for Sale must be Registered", linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}${t.AgreementId ? `&id=${t.AgreementId}` : ""}&tab=afs-registry` });
+  if (needsOcCc && t.OcCcReceived !== 1) noticeBlockers.push({ label: `${CERTIFICATE_TERMS.ONE} required`, linkLabel: "OC / CC", linkPath: `/crm/oc-cc${t.ProjectId ? `?open=${t.ProjectId}` : ""}` });
   if (!done("prePossession")) noticeBlockers.push({ label: `Pre-Possession Check must be Ready (currently ${t.PrePossessionStatus || "Not started"})`, linkLabel: "Possession", linkPath: `/crm/possession?booking=${bookingId}` });
 
   const handoverBlockers: StageBlocker[] = [];
-  if (!afsRegistered) handoverBlockers.push({ label: "Agreement must be Registered", linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}&tab=afs-registry` });
-  if (!done("prePossession")) handoverBlockers.push({ label: `Pre-Possession must remain Ready (${t.PrePossessionStatus || "Not started"})`, linkLabel: "Possession", linkPath: `/crm/possession?booking=${bookingId}` });
-  if (t.PossessionNoticeStatus !== "Acknowledged") handoverBlockers.push({ label: `Customer must acknowledge Possession Notice (${t.PossessionNoticeStatus || "Not sent"})`, linkLabel: "Notice", linkPath: `/crm/possession?booking=${bookingId}` });
+  if (isParkingOnly) {
+    if (!agreementDone) handoverBlockers.push({ label: "Agreement / Allotment must be Executed first", linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}${t.AgreementId ? `&id=${t.AgreementId}` : ""}&tab=legal` });
+  } else {
+    if (!agreementGateDone) handoverBlockers.push({ label: agreementGateLabel, linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}${t.AgreementId ? `&id=${t.AgreementId}` : ""}&tab=afs-registry` });
+    if (!directHandover) {
+      if (!done("prePossession")) handoverBlockers.push({ label: `Pre-Possession must remain Ready (${t.PrePossessionStatus || "Not started"})`, linkLabel: "Possession", linkPath: `/crm/possession?booking=${bookingId}` });
+      if (t.PossessionNoticeStatus !== "Acknowledged") handoverBlockers.push({ label: `Customer must acknowledge Possession Notice (${t.PossessionNoticeStatus || "Not sent"})`, linkLabel: "Notice", linkPath: `/crm/possession?booking=${bookingId}` });
+    }
+  }
   if (["Pending", "Approved"].includes(nocStatus || "")) handoverBlockers.push({ label: `${nocType} NOC is ${nocStatus} — must be Issued`, linkLabel: "Open NOC", linkPath: `/crm/noc?bookingId=${bookingId}&nocType=${nocType}` });
   if (t.HasOutstandingDues === 1) handoverBlockers.push({ label: "All booking payment milestones must be Paid or Waived", linkLabel: "Payments", linkPath: `/crm/payments?bookingId=${bookingId}` });
 
   const saleDeedBlockers: StageBlocker[] = [];
-  if (!afsRegistered) saleDeedBlockers.push({ label: "Agreement for Sale must be Registered (Visit 1)", linkLabel: "AFS Registry", linkPath: `/crm/agreements?bookingId=${bookingId}&tab=afs-registry` });
+  if (!agreementGateDone) saleDeedBlockers.push({ label: agreementGateLabel, linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}&tab=afs-registry` });
   if (t.SalesDeedId == null && loanBlocked) {
     saleDeedBlockers.push({
       label: `Home Loan must be Sanctioned or Disbursed (${loanSanction || "No loan recorded"})`,
@@ -226,7 +241,7 @@ function buildWorkflowModel(t: any): WorkflowModel {
 
   const qpFeeMissing = t.SalesDeedId != null && (Number(t.DeedStampDuty || 0) + Number(t.DeedRegistrationFee || 0) <= 0);
   const qpBlockers: StageBlocker[] = [];
-  if (!afsRegistered) qpBlockers.push({ label: "Agreement Registry (Visit 1) must complete first", linkLabel: "AFS Registry", linkPath: `/crm/agreements?bookingId=${bookingId}&tab=afs-registry` });
+  if (!agreementGateDone) qpBlockers.push({ label: agreementGateLabel, linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}&tab=afs-registry` });
   if (t.SalesDeedId == null || !done("salesDeed")) {
     qpBlockers.push({
       label: `Sale Deed must be Director Approved first${t.SalesDeedId == null ? " (not started)" : ` (${t.DeedDirectorApprovalStatus || "Pending"})`}`,
@@ -236,7 +251,7 @@ function buildWorkflowModel(t: any): WorkflowModel {
   }
 
   const regBlockers: StageBlocker[] = [];
-  if (!afsRegistered) regBlockers.push({ label: "Agreement Registry (Visit 1) must complete first" });
+  if (!agreementGateDone) regBlockers.push({ label: agreementGateLabel });
   if (t.QueryPaymentStatus !== "Confirmed") {
     regBlockers.push({
       label: `Deed Registration Fees must be Confirmed (${t.QueryPaymentStatus || "Pending"})`,
@@ -246,7 +261,7 @@ function buildWorkflowModel(t: any): WorkflowModel {
   }
 
   const mutBlockers: StageBlocker[] = [];
-  if (!afsRegistered) mutBlockers.push({ label: "Agreement Registry (Visit 1) must complete first" });
+  if (!agreementGateDone) mutBlockers.push({ label: agreementGateLabel });
   if (t.RegistryStatus !== "Completed") {
     mutBlockers.push({
       label: `Sale Deed Registry (Visit 2) must be Completed (${t.RegistryStatus || "Not started"})`,
@@ -268,7 +283,7 @@ function buildWorkflowModel(t: any): WorkflowModel {
       key: "afsVisit1",
       title: "Sub-Registrar Visit 1 — Agreement Registration",
       trackLabel: "Phase 2 · Mandatory Anchor",
-      isApplicable: true,
+      isApplicable: !isParkingOnly,
       description: "Registering the Agreement for Sale anchors ownership protection and unlocks NOC, Possession, and downstream conveyance.",
       stages: [
         {
@@ -281,7 +296,7 @@ function buildWorkflowModel(t: any): WorkflowModel {
           isLocked: locked("afsQP"),
           blockers: !agreementDone ? [{ label: "Agreement must be Executed first", linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}&tab=legal` }] : [],
           unlockedHint: "Unlocks once the Agreement is Executed",
-          action: { path: "/crm/agreements?tab=afs-payment", label: "Open AFS Fees" },
+          action: { path: `/crm/agreements?${t.AgreementId ? `id=${t.AgreementId}&` : ""}tab=afs-payment`, label: "Open AFS Fees" },
         },
         {
           key: "afsReg",
@@ -293,7 +308,7 @@ function buildWorkflowModel(t: any): WorkflowModel {
           isLocked: locked("afsReg"),
           blockers: afsRegBlockers,
           unlockedHint: "Requires AFS Registration Fees to be Confirmed first",
-          action: { path: "/crm/agreements?tab=afs-registry", label: "Open AFS Registry" },
+          action: { path: `/crm/agreements?${t.AgreementId ? `id=${t.AgreementId}&` : ""}tab=afs-registry`, label: "Open AFS Registry" },
         },
       ],
     },
@@ -301,7 +316,7 @@ function buildWorkflowModel(t: any): WorkflowModel {
       key: "noc",
       title: "No Objection Certificate",
       trackLabel: "Parallel Clearance Track",
-      isApplicable: true,
+      isApplicable: !isParkingOnly,
       description: isLoanFinanced
         ? "Loan-financed booking — obtain Bank NOC clearing the lender's charge once the Agreement is Registered."
         : "Self-funded booking — obtain Organisation NOC confirming no builder dues/objections once the Agreement is Registered.",
@@ -316,8 +331,8 @@ function buildWorkflowModel(t: any): WorkflowModel {
           status: nocStatus || null,
           isDone: done("noc"),
           isLocked: locked("noc"),
-          blockers: !afsRegistered
-            ? [{ label: "Agreement for Sale must be Registered (Visit 1)", linkLabel: "AFS Registry", linkPath: `/crm/agreements?bookingId=${bookingId}&tab=afs-registry` }]
+          blockers: !agreementGateDone
+            ? [{ label: agreementGateLabel, linkLabel: "Agreement", linkPath: `/crm/agreements?bookingId=${bookingId}&tab=afs-registry` }]
             : [],
           unlockedHint: "Unlocks once the Agreement for Sale is Registered",
           action: { path: `/crm/noc?nocType=${nocType}`, label: nocStatus ? "Open NOC" : "Request NOC" },
@@ -326,14 +341,20 @@ function buildWorkflowModel(t: any): WorkflowModel {
     },
     {
       key: "possession",
-      title: "Possession & Key Handover",
-      trackLabel: requiresHandoverBeforeDeed ? "Required Before Sale Deed (Under Construction)" : "Parallel With Sale Deed (Completed / Ready)",
+      title: isParkingOnly ? "Parking Slot Handover" : "Possession & Key Handover",
+      trackLabel: isParkingOnly
+        ? "Direct Slot Handover (Parking Track)"
+        : requiresHandoverBeforeDeed ? "Required Before Sale Deed (Under Construction)" : "Parallel With Sale Deed (Completed / Ready)",
       isApplicable: true,
-      description: requiresHandoverBeforeDeed
-        ? "For under-construction projects, OC/CC -> Pre-Possession Inspection -> Possession Notice -> Physical Handover MUST complete before the Sale Deed can be prepared."
-        : "With OC/CC issued and Agreement Registered, complete Pre-Possession Inspection, issue the Notice, and hand over keys.",
+      description: isParkingOnly
+        ? "With Agreement Executed and full payment cleared, schedule and complete physical parking slot / access handover."
+        : isPlot
+          ? "With Agreement Registered, complete site/boundary check, issue Possession Notice, and hand over plot possession."
+          : requiresHandoverBeforeDeed
+            ? "For under-construction projects, OC/CC -> Pre-Possession Inspection -> Possession Notice -> Physical Handover MUST complete before the Sale Deed can be prepared."
+            : "With OC/CC issued and Agreement Registered, complete Pre-Possession Inspection, issue the Notice, and hand over keys.",
       stages: [
-        {
+        ...(needsOcCc ? [{
           key: "ocCc",
           label: CERTIFICATE_TERMS.ONE,
           sublabel: t.OcCcSource === "block"
@@ -346,17 +367,17 @@ function buildWorkflowModel(t: any): WorkflowModel {
           blockers: ocCcBlockers,
           unlockedHint: "Tracked on the OC / CC module for this project/block",
           action: { path: `/crm/oc-cc${t.ProjectId ? `?open=${t.ProjectId}` : ""}`, label: "Open OC / CC" },
-        },
-        {
+        }] : []),
+        ...(!isParkingOnly && !directHandover ? [{
           key: "prePossession",
           label: "Pre-Possession Inspection",
-          sublabel: "Site documents, quality snag inspection, utility readiness & dues verification",
+          sublabel: isPlot ? "Site documents, boundary demarcation, readiness & dues verification" : "Site documents, quality snag inspection, utility readiness & dues verification",
           no: null,
           status: t.PrePossessionStatus || null,
           isDone: done("prePossession"),
           isLocked: locked("prePossession"),
           blockers: prePossBlockers,
-          unlockedHint: `Requires Agreement Registered & ${CERTIFICATE_TERMS.ONE} Issued`,
+          unlockedHint: isPlot ? "Requires Agreement Registered" : `Requires Agreement Registered & ${CERTIFICATE_TERMS.ONE} Issued`,
           liveDetails: prePossLive,
           action: { path: "/crm/possession", label: t.PrePossessionStatus ? "Open Inspection" : "Start Check" },
         },
@@ -371,17 +392,19 @@ function buildWorkflowModel(t: any): WorkflowModel {
           blockers: noticeBlockers,
           unlockedHint: "Requires Pre-Possession Inspection to be Ready",
           action: { path: "/crm/possession", label: t.PossessionNoticeStatus ? "Open Notice" : "Issue Notice" },
-        },
+        }] : []),
         {
           key: "handover",
-          label: "Physical Handover",
-          sublabel: "Key handover after dues cleared, no open snags, acknowledged notice & no pending NOC",
+          label: isParkingOnly ? "Parking Slot Handover" : "Physical Handover",
+          sublabel: isParkingOnly
+            ? "Slot access / allocation handover after dues cleared & Agreement executed"
+            : "Key handover after dues cleared, no open snags, acknowledged notice & no pending NOC",
           no: null,
           status: t.HandoverStatus || null,
           isDone: done("handover"),
           isLocked: locked("handover"),
           blockers: handoverBlockers,
-          unlockedHint: "Requires Acknowledged Notice, Dues Cleared & NOC Issued",
+          unlockedHint: isParkingOnly ? "Requires Agreement Executed & Full Dues Cleared" : "Requires Acknowledged Notice, Dues Cleared & NOC Issued",
           liveDetails: Number(t.HandoverOpenSnags || 0) > 0 ? [`${t.HandoverOpenSnags} open snag(s)`] : [],
           action: { path: "/crm/possession", label: t.HandoverStatus ? "Open Handover" : "Schedule Handover" },
         },
@@ -391,7 +414,7 @@ function buildWorkflowModel(t: any): WorkflowModel {
       key: "saleDeed",
       title: "Sale Deed Preparation & Approvals",
       trackLabel: requiresHandoverBeforeDeed ? "Unlocks After Handover & Loan Clearance" : "Conveyance Track",
-      isApplicable: true,
+      isApplicable: !isParkingOnly,
       description: requiresHandoverBeforeDeed
         ? "Under-construction project: requires Agreement Registered, Home Loan Sanctioned/Disbursed (if loan-financed), and Physical Handover Completed before Sale Deed creation."
         : "Project is Ready-to-Move / Completed: Sale Deed opens after Agreement Registration and Loan Sanction (Handover runs independently).",
@@ -415,7 +438,7 @@ function buildWorkflowModel(t: any): WorkflowModel {
                 t.DeedDirectorApprovalStatus ? `Director: ${t.DeedDirectorApprovalStatus}` : null,
               ].filter((x): x is string => Boolean(x))
             : [],
-          action: { path: "/crm/sales-deed", label: t.SalesDeedId != null ? "Open Sale Deed" : "Prepare Deed" },
+          action: { path: t.SalesDeedId != null ? `/crm/sales-deed?deedId=${t.SalesDeedId}` : "/crm/sales-deed", label: t.SalesDeedId != null ? "Open Sale Deed" : "Prepare Deed" },
         },
       ],
     },
@@ -423,7 +446,7 @@ function buildWorkflowModel(t: any): WorkflowModel {
       key: "afsVisit2",
       title: "Sub-Registrar Visit 2 — Sale Deed Registration",
       trackLabel: "Statutory Conveyance",
-      isApplicable: true,
+      isApplicable: !isParkingOnly,
       description: "Stamp duty & registration fee payment followed by Visit 2 Sub-Registrar execution transferring permanent legal title.",
       stages: [
         {
@@ -459,7 +482,7 @@ function buildWorkflowModel(t: any): WorkflowModel {
       key: "mutation",
       title: "Post-Registration — Property Mutation",
       trackLabel: "Final Municipal Record Update",
-      isApplicable: true,
+      isApplicable: !isParkingOnly,
       description: "Update municipal land/revenue records (Khata / Mutation / Dakhil Kharij) after Sale Deed Registration completes.",
       stages: [
         {
@@ -478,11 +501,12 @@ function buildWorkflowModel(t: any): WorkflowModel {
     },
   ];
 
-  const applicableStages = sections.filter((sec) => sec.isApplicable).flatMap((sec) => sec.stages);
+  const applicableSections = sections.filter((sec) => sec.isApplicable);
+  const applicableStages = applicableSections.flatMap((sec) => sec.stages);
   const doneCount = applicableStages.filter((s) => s.isDone).length;
   const totalCount = applicableStages.length;
 
-  const progressChecks = sections.map((sec) => ({
+  const progressChecks = applicableSections.map((sec) => ({
     label: sec.title,
     done: sec.stages.length > 0 && sec.stages.every((s) => s.isDone),
   }));
@@ -498,6 +522,7 @@ function buildWorkflowModel(t: any): WorkflowModel {
   return {
     isPhysicallyComplete,
     requiresHandoverBeforeDeed,
+    needsOcCc,
     agreementDone,
     afsRegistered,
     loanBlocked,
@@ -525,11 +550,12 @@ const PHASE_TAB_NAME: Partial<Record<string, string>> = { afsVisit1: "Agreement 
 const PHASE_STEP: Record<PhaseState, StepState> = { done: "done", open: "active", waiting: "off" };
 const PHASE_WORD: Record<PhaseState, string> = { done: "Done", open: "Action Open", waiting: "Blocked / Waiting" };
 const phaseName = (sec: Section) => PHASE_SHORT[sec.key] ?? sec.title;
-const workableNow = (m: WorkflowModel) => m.sections.flatMap((sec) => { const n = phaseNext(sec); return n ? [{ sec, n }] : []; });
+const workableNow = (m: WorkflowModel) => m.sections.filter((s) => s.isApplicable).flatMap((sec) => { const n = phaseNext(sec); return n ? [{ sec, n }] : []; });
 
 function journeyBar(m: WorkflowModel): { steps: { label: string; state: StepState }[]; caption: string } {
-  const steps = m.sections.map((sec) => ({ label: phaseName(sec), state: PHASE_STEP[phaseState(sec)] }));
-  const at = m.sections.filter((sec) => phaseState(sec) === "open").map(phaseName);
+  const activeSecs = m.sections.filter((s) => s.isApplicable);
+  const steps = activeSecs.map((sec) => ({ label: phaseName(sec), state: PHASE_STEP[phaseState(sec)] }));
+  const at = activeSecs.filter((sec) => phaseState(sec) === "open").map(phaseName);
   const caption = m.journeyLabel.done ? "Journey complete" : at.length ? `Active: ${at.join(" · ")}` : "Waiting on prerequisite";
   return { steps, caption };
 }
@@ -763,6 +789,11 @@ const JourneyRecord: React.FC<{
                   Plot Sale
                 </span>
               )}
+              {(t.IsParkingOnly === 1 || t.IsParkingOnly === true) && (
+                <span className="rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[0.6875rem] font-medium text-foreground">
+                  Parking Only
+                </span>
+              )}
             </div>
 
             <div className="mt-1 flex flex-wrap items-center gap-2.5">
@@ -771,7 +802,11 @@ const JourneyRecord: React.FC<{
             </div>
 
             <p className="text-xs text-muted-foreground mt-0.5">
-              {[t.ProjectName, t.UnitNo && `Unit ${t.UnitNo}`, model.requiresHandoverBeforeDeed ? "Under-construction (Handover before Sale Deed)" : "Ready-to-Move / Completed (Parallel Deed & Handover)"].filter(Boolean).join(" · ")}
+              {[
+                t.ProjectName,
+                t.UnitNo && (t.IsParkingOnly === 1 || t.IsParkingOnly === true || t.IsPlotBooking === 1 ? t.UnitNo : `Unit ${t.UnitNo}`),
+                model.requiresHandoverBeforeDeed ? "Under-construction (Handover before Sale Deed)" : "Ready-to-Move / Completed (Parallel Deed & Handover)",
+              ].filter(Boolean).join(" · ")}
             </p>
           </div>
 
@@ -827,7 +862,7 @@ const JourneyRecord: React.FC<{
             </div>
           </div>
 
-          <div className="rounded-lg border border-border bg-muted/20 px-3 py-2.5">
+          {model.needsOcCc && <div className="rounded-lg border border-border bg-muted/20 px-3 py-2.5">
             <div className="text-[0.6875rem] text-muted-foreground">{CERTIFICATE_TERMS.ONE}</div>
             <div className={cn("text-xs font-semibold mt-0.5", t.OcCcReceived === 1 ? TONE_EMERALD_TEXT : TONE_AMBER_TEXT)}>
               {t.OcCcReceived === 1 ? CERT_STATUS_LABEL.Received : "Pending Issuance"}
@@ -837,7 +872,7 @@ const JourneyRecord: React.FC<{
                 {t.OcCcReceived === 1 ? "Cleared for possession →" : "Open OC / CC module →"}
               </Link>
             </div>
-          </div>
+          </div>}
 
           <div className="rounded-lg border border-border bg-muted/20 px-3 py-2.5">
             <div className="text-[0.6875rem] text-muted-foreground">Handover Dues Gate</div>
@@ -890,7 +925,7 @@ const JourneyRecord: React.FC<{
           </span>
         </div>
         <div>
-          {model.sections.map((sec) => {
+          {model.sections.filter((sec) => sec.isApplicable).map((sec) => {
             const o = isOpen(sec);
             return (
               <PhaseBlock
@@ -949,7 +984,7 @@ const COLS: GridCol<Lane>[] = [
           <span>{t.NocResolvedType === "Bank" ? "Home loan" : "Self-funded"}</span>
           <span>·</span>
           <span>{m.requiresHandoverBeforeDeed ? "Handover before Deed" : "Ready / Parallel"}</span>
-          {t.OcCcReceived !== 1 && (
+          {m.needsOcCc && t.OcCcReceived !== 1 && (
             <span className={cn("inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 border text-[0.625rem]", TONE_AMBER_PILL)}>
               No OC/CC
             </span>
@@ -1058,7 +1093,8 @@ const CrmLegalMilestones: React.FC = () => {
       if (!r.ok) throw new Error(d?.error || `Couldn't load the legal journeys (${r.status}).`);
       return { rows: d?.rows || [], total: d?.total || 0, summary: d?.summary || EMPTY_SUMMARY };
     },
-    staleTime: 30_000,
+    staleTime: 0,
+    refetchOnMount: "always",
     enabled: !openBookingId,
   });
 
@@ -1074,7 +1110,8 @@ const CrmLegalMilestones: React.FC = () => {
     queryKey: ["crm-legal-milestones", "booking", openBookingId],
     queryFn: () => fetchTrackerByBooking(openBookingId!),
     enabled: !!openBookingId,
-    staleTime: 15_000,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const lanes = useMemo<Lane[]>(() => (result?.rows ?? []).map((t) => ({ t, m: buildWorkflowModel(t) })), [result]);

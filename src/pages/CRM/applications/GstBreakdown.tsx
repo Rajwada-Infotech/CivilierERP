@@ -25,17 +25,23 @@ export const GstBreakdownBox: React.FC<{ quote: PriceQuote | undefined; loading?
   }
   const q = quote;
   const hasParking = q.parkingBase > 0;
+  const onlyParking = !!q.isParkingOnly && q.unitValue === 0;
   return (
     <div className="border border-foreground/30 bg-card px-3 py-2 text-xs space-y-1.5">
       <div className="flex items-center justify-between">
         <span className="text-foreground font-medium">GST{q.hsnCode ? ` (${q.hsnCode})` : ""}</span>
         <span className="text-foreground font-semibold">{q.gstRate}%</span>
       </div>
-      <Line label={q.isLandSale ? "Land" : "Unit"} value={q.unitValue} />
-      {q.unitGstAmount > 0 && <Line indent label={`Unit GST (${q.gstRate}%)`} value={q.unitGstAmount} />}
+      {!onlyParking && <Line label={q.isLandSale ? "Land" : "Unit"} value={q.unitValue} />}
+      {!onlyParking && q.unitGstAmount > 0 && <Line indent label={`Unit GST (${q.gstRate}%)`} value={q.unitGstAmount} />}
       {hasParking && <Line label="Parking" value={q.parkingBase} />}
       {hasParking && q.parkingGstAmount > 0 && <Line indent label={`Parking GST (${q.gstRate}%)`} value={q.parkingGstAmount} />}
-      <Line rule strong label={`Total (${q.isLandSale ? "Land" : "Unit"}${hasParking ? " + Parking" : ""})`} value={q.unitValue + q.unitGstAmount + q.parkingTotal} />
+      <Line
+        rule
+        strong
+        label={`Total (${onlyParking ? "Parking" : `${q.isLandSale ? "Land" : "Unit"}${hasParking ? " + Parking" : ""}`})`}
+        value={q.unitValue + q.unitGstAmount + q.parkingTotal}
+      />
       <p className="text-[0.625rem] text-muted-foreground">{gstReason(q)}</p>
     </div>
   );
