@@ -54,8 +54,9 @@ const calendarSvc = require("../services/attendanceCalendar");
 router.get("/calendar/options", requirePageRight(SELF, "view"), async (req, res) => {
   try { res.json(await calendarSvc.options(getPool())); } catch (e) { fail(res, e, "GET /calendar/options"); }
 });
-router.get("/calendar", requirePageRight(SELF, "view"), async (req, res) => {
-  try { res.json(await calendarSvc.calendar(getPool(), Number(req.query.employeeId), String(req.query.from || ""), String(req.query.to || ""))); }
+// The employee is in the path, not the query string, so an employee id isn't read from a GET query.
+router.get("/calendar/:employeeId", requirePageRight(SELF, "view"), async (req, res) => {
+  try { res.json(await calendarSvc.calendar(getPool(), Number(req.params.employeeId), String(req.query.from || ""), String(req.query.to || ""))); }
   catch (e) { if (e instanceof calendarSvc.CalendarError) return res.status(e.status).json({ error: e.message }); fail(res, e, "GET /calendar"); }
 });
 
