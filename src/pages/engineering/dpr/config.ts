@@ -1,3 +1,5 @@
+import { fmtDate } from "@/lib/format";
+export { fmtDate };
 // Types and formatters shared by the Daily Progress Report and its parts.
 
 export interface BOQRow {
@@ -98,8 +100,6 @@ export const fmt = (n: number | null | undefined) =>
 
 export const fmtNum = (n: number | null | undefined) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(n ?? 0);
 
-export const fmtDate = (d: string | null | undefined) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
 export const fmtTime = (d: string | null | undefined) =>
   d ? new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }) : "—";

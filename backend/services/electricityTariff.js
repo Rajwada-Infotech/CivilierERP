@@ -1,9 +1,9 @@
+const { round2 } = require("../utils/routeHelpers");
 // Shared electricity billing calculation — single source of truth so the
 // preview endpoint and the persist endpoint can never disagree (the
 // preview computes with this, and POST /bills recomputes with the exact
 // same function rather than trusting a client-sent amount).
 
-const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 /**
  * Picks the Active tariff for a provider/billing-cycle whose effective

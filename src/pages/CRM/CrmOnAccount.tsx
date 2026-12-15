@@ -41,6 +41,7 @@ import {
 import { BAND_DOT, CollectionBar, MoneyBand, personName } from "./payments/parts";
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { cn } from "@/lib/utils";
+import { fmtRupees as fmt } from "@/lib/format";
 
 const API = "/api/crm/payments";
 
@@ -137,7 +138,6 @@ const STATUS_TABS: { value: string; label: string }[] = [
 ];
 const UNAVAILABLE = ["Bounced", "Held", "Void", "Cancelled", "Refunded"];
 
-const fmt = (v?: number | null) => (v == null ? "—" : fmtRupees(Number(v)));
 const fd = (d?: string | null) =>
   d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 

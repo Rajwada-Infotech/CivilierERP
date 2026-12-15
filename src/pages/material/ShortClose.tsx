@@ -15,11 +15,10 @@ import {
   type ShortCloseCandidate,
 } from "@/api/shortCloseApi";
 import { BodyPortal } from "@/components/ui/body-portal";
+import { fmtDate } from "@/lib/format";
 
 const fmtQty = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 
-const fmtDate = (d: string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
 // Sheet styles
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";

@@ -39,6 +39,7 @@ const { buildDirectExpenseBooking } = require("../services/directExpenseBooking"
 const { computeMultiGRNInvoice } = require("../services/invoiceLinking");
 const { syncBillStatus } = require("../utils/syncBillStatus");
 const { downstreamOfExpenseBooking } = require("../utils/materialChainGuard");
+const { requireUserEmail } = require("../utils/routeHelpers");
 
 // Defends against a corrupted EEmiData blob perpetuating itself. A legit EMI
 // config's own keys are always named fields (enabled, installmentCount, ...)
@@ -330,14 +331,6 @@ router.use((req, res, next) => {
 });
 
 // Helper: Require authenticated user email
-const requireUserEmail = (req, res) => {
-  const email = req.user?.email;
-  if (!email) {
-    res.status(401).json({ error: "User context missing" });
-    return null;
-  }
-  return email;
-};
 
 function parseJsonArray(value) {
   if (Array.isArray(value)) return value;

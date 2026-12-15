@@ -35,6 +35,7 @@ import {
 import { useFinYear } from "@/contexts/FinYearContext";
 import { DateInput } from "@/components/ui/date-input";
 import { BodyPortal } from "@/components/ui/body-portal";
+import { fmtDate } from "@/lib/format";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -45,14 +46,6 @@ const fmtAmt = (n: number) =>
     maximumFractionDigits: 2,
   }).format(n ?? 0);
 
-const fmtDate = (d: string) =>
-  d
-    ? new Date(d).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

@@ -7,19 +7,12 @@ const { getPool, sql } = require("../db")
 const { cache } = require("../middleware/cache")
 const { bumpCacheVersion } = require("../redis")
 const { validateBody } = require("../middleware/validateRequest")
+const { requireUserEmail } = require("../utils/routeHelpers");
 const {
   cardMasterCreateSchema,
   cardMasterUpdateSchema,
 } = require("../validation/cardMasterSchemas")
 
-const requireUserEmail = (req, res) => {
-  const email = req.user?.email;
-  if (!email) {
-    res.status(401).json({ error: "User context missing" });
-    return null;
-  }
-  return email;
-};
 
 // GET all cards
 // created_by/updated_by now store email strings directly — no JOIN needed

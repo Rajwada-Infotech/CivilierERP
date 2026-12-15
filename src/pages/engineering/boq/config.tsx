@@ -1,6 +1,8 @@
 // Types, number / date helpers, line and form conversions, the field and detail-row wrappers shared by the BOQ page and its parts.
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import React from "react";
+import { fmtDate } from "@/lib/format";
+export { fmtDate };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -180,14 +182,6 @@ export const fmt = (n: number) =>
     maximumFractionDigits: 2,
   }).format(n ?? 0);
 
-export const fmtDate = (d?: string) =>
-  d
-    ? new Date(d).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
 
 export const calcAmount = (qty: string, rate: string, wastagePct: string = "") =>
   (parseFloat(qty) || 0) * (1 + (parseFloat(wastagePct) || 0) / 100) * (parseFloat(rate) || 0);

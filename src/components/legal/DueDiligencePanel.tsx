@@ -8,8 +8,8 @@ import { askLegal } from "./LegalAsk";
 import { getLegalLookup, uploadLegalFile } from "@/api/legalMastersApi";
 import { usePageRights } from "@/hooks/usePageRights";
 import { LegalFileLink } from "./LegalDocumentPreview";
+import { fmtDate as fmt } from "@/lib/format";
 
-const fmt = (d: string | null | undefined) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const input = "w-full border border-border bg-background px-2 py-1.5 text-sm";
 const lbl = "block text-[0.6875rem] uppercase tracking-wider text-muted-foreground";
 const card = "border border-border bg-card p-4";

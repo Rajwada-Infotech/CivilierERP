@@ -23,9 +23,8 @@ import {
   ArrowRight,
   Sparkles,
 } from "lucide-react";
+import { fmtDate } from "@/lib/format";
 
-const fmtDate = (d?: string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
 const isOverdue = (due?: string | null) => !!due && new Date(due) < new Date();
 const isDueSoon = (due?: string | null) =>

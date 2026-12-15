@@ -2,6 +2,7 @@ const { sql } = require("../db");
 const { resolveOcCcGate } = require("./crmWorkflowGuards");
 const { getBookingLandSplit, getBookingCommercial } = require("./projectType");
 const { resolveHsnCode, APPLIES_TO } = require("./gstRules");
+const { round2 } = require("../utils/routeHelpers");
 
 // Fixed business rule (migration 283) — never a per-booking input, never
 // editable anywhere except by editing the HSN Master rows themselves:
@@ -19,9 +20,6 @@ const AFFORDABLE_HSN_CODE = "9954AFH";
 const OTHER_RESIDENTIAL_HSN_CODE = "9954OTH";
 const EXTRA_WORK_HSN_CODE = "9954EXW";
 
-function round2(n) {
-  return Math.round((Number(n) || 0) * 100) / 100;
-}
 
 
 /**

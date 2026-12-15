@@ -16,7 +16,7 @@ const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
 const { floorsForBlock } = require("../services/projectFloors");
 const { resolveAllowPostApproval } = require("../middleware/permissions");
 const { requirePageRight } = require("../middleware/requirePageRight");
-const { sortNatural } = require("../utils/routeHelpers");
+const { sortNatural, toJsonText: parseJson, requireUserEmail, parseJsonOrNull: safeJson } = require("../utils/routeHelpers");
 const {
   lockNextDocNumber,
   backPatchRecordId,
@@ -32,28 +32,8 @@ router.use((req, res, next) => {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const requireUserEmail = (req, res) => {
-  const email = req.user?.email;
-  if (!email) {
-    res.status(401).json({ error: "User context missing" });
-    return null;
-  }
-  return email;
-};
 
-const parseJson = (val) => {
-  if (!val) return null;
-  return typeof val === "string" ? val : JSON.stringify(val);
-};
 
-const safeJson = (str) => {
-  if (!str) return null;
-  try {
-    return JSON.parse(str);
-  } catch {
-    return null;
-  }
-};
 
 // Wastage % on a BOQ item line, clamped to 0–100.
 const wastageOf = (it) => Math.min(100, Math.max(0, parseFloat(it?.wastage ?? it?.wastagePct ?? it?.WastagePct) || 0));

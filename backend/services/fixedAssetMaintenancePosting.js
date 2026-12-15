@@ -20,6 +20,7 @@
 
 const { sql } = require("../db");
 const { postVoucher, hasPosting, reversePostingBySource } = require("./generalLedger");
+const { round2 } = require("../utils/routeHelpers");
 
 const SOURCE_TYPE = "FAMaintenance";
 
@@ -39,9 +40,6 @@ function cfgErr(message) {
   const err = new Error(message);
   err.code = "CONFIG_MISSING";
   return err;
-}
-function round2(n) {
-  return Math.round((Number(n) || 0) * 100) / 100;
 }
 
 /** Resolve a GL expense head id by name (seeded by migration 392). */

@@ -32,20 +32,13 @@ router.param("id", async (req, res, next, id) => {
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const { requirePageRight } = require("../middleware/requirePageRight");
+const { requireUserEmail, round2 } = require("../utils/routeHelpers");
 const {
   transition,
   getWorkflow,
   getApprovedLevelCount,
 } = require("../services/approvalService");
 
-const requireUserEmail = (req, res) => {
-  const email = req.user?.email;
-  if (!email) {
-    res.status(401).json({ error: "User context missing" });
-    return null;
-  }
-  return email;
-};
 
 function parseItems(raw) {
   if (Array.isArray(raw)) return raw;
@@ -76,7 +69,6 @@ const HEADER_JOINS = `
   LEFT JOIN dbo.Godowns    tg ON tg.GodownID = so.ToGodownID
   LEFT JOIN dbo.AccountHeadMaster ah ON ah.LHeadId = so.BuyerLHeadId
 `;
-const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 // ─── GET list of sale orders ───────────────────────────────────────────────
 // dropOnAnyWrite: a sale order's status also changes from the Approval Inbox, which doesn't bump "sale-orders".

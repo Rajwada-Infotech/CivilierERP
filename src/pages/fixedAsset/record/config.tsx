@@ -3,6 +3,8 @@ import React from "react";
 import type { ExportColumn } from "@/lib/export";
 import type { FixedAssetDetail, FixedAssetListItem } from "@/api/fixedAssetApi";
 import { SheetMark } from "@/components/sheet/Sheet";
+import { fmtDate } from "@/lib/format";
+export { fmtDate };
 
 export const ASSET_STATUS_OPTIONS = ["Pending", "Active", "Sold", "Scrapped", "Under Maintenance"] as const;
 export const DEP_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -165,8 +167,6 @@ export function estimateDepreciation(purchaseCost: number, rate: number, startDa
 export const fmt = (n: number | null | undefined) => (n == null ? "—" : new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(n));
 export const fmtCur = (n: number | null | undefined) =>
   n == null ? "—" : new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(n);
-export const fmtDate = (s: string | null | undefined) =>
-  s ? new Date(s).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
 /** How an asset's status reads as a sheet mark: in use is settled, scrapped has stopped, the rest are in between. */
 export const assetTone = (status: string): "done" | "waiting" | "stopped" =>

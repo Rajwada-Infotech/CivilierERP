@@ -36,6 +36,7 @@ const {
   previewNextDocNumber,
 } = require("../utils/docNumberLock");
 const { downstreamOfGRN } = require("../utils/materialChainGuard");
+const { requireUserEmail } = require("../utils/routeHelpers");
 const {
   assertVehicleInOutHasNoGRN,
   assertGRNQuantitiesWithinVehicleInOut,
@@ -94,14 +95,6 @@ router.param("poId", async (req, res, next, poId) => {
   }
 });
 
-const requireUserEmail = (req, res) => {
-  const email = req.user?.email;
-  if (!email) {
-    res.status(401).json({ error: "User context missing" });
-    return null;
-  }
-  return email;
-};
 
 function parseGRNItems(grnItems) {
   if (Array.isArray(grnItems)) return grnItems;

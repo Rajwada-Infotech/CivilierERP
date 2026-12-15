@@ -9,6 +9,7 @@ import {
   RefreshCw, FileText, Zap, Package,
 } from "lucide-react";
 import { BodyPortal } from "@/components/ui/body-portal";
+import { fmtDate } from "@/lib/format";
 
 const fade = (delay = 0) => ({
   initial: { opacity: 0, y: 12 },
@@ -16,8 +17,6 @@ const fade = (delay = 0) => ({
   transition: { duration: 0.38, delay, ease: [0.16, 1, 0.3, 1] as const },
 });
 
-const fmtDate = (d?: string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
 const fmtRelative = (d?: string | null) => {
   if (!d) return "";

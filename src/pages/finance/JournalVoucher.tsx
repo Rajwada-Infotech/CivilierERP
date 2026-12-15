@@ -65,6 +65,7 @@ import { ExportMenu } from "@/components/ExportMenu";
 import type { ExportColumn } from "@/lib/export";
 import { DateInput } from "@/components/ui/date-input";
 import { fmtIstDateTime } from "@/lib/istTime";
+import { fmtDate } from "@/lib/format";
 
 type JournalVoucherLineUI = JournalVoucherLine & { _id: string };
 const emptyLine = (): JournalVoucherLineUI => ({
@@ -83,10 +84,6 @@ function GLBadge({ status, postedToGL }: { status: string; postedToGL?: boolean 
   return <SheetMark text={postedToGL ? "Posted" : "Not posted"} tone={status !== "Approved" ? "none" : postedToGL ? "done" : "stopped"} />;
 }
 
-function fmtDate(d?: string | null) {
-  if (!d) return "—";
-  return new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-}
 
 // What saving an edit does to the voucher, by its current status.
 const editTitle = (status: string) =>

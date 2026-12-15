@@ -10,8 +10,8 @@ import { usePaged } from "@/components/legal/usePaged";
 import { usePageRights } from "@/hooks/usePageRights";
 import { getLegalLookup } from "@/api/legalMastersApi";
 import { getStartableEnquiries, getVerifications, startVerification, type VerificationSummary } from "@/api/legalVerificationApi";
+import { fmtDate as fmt } from "@/lib/format";
 
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const input = "h-9 w-full border border-foreground/30 bg-background px-2 text-sm focus:border-foreground focus:outline-none";
 export const WS_TONE: Record<string, string> = { "In Progress": "text-sky-700", "Ready for Review": "text-violet-700", Verified: "text-emerald-700", Returned: "text-destructive", Rejected: "text-destructive", "On Hold": "text-amber-700", Closed: "text-muted-foreground" };
 /** Workspace status as people read it ("Verified" = the Final Legal Review is approved). */

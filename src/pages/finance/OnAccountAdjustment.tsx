@@ -19,6 +19,7 @@ import { previewOAAdjustment, excludeOriginatingInvoice } from "@/api/onAccountA
 import { toast } from "sonner";
 import { ExportMenu } from "@/components/ExportMenu";
 import type { ExportColumn } from "@/lib/export";
+import { fmtDate } from "@/lib/format";
 
 // Informational label only — an adjustment is always a pure internal
 // transfer (Dr Payable / Cr On Account), never a real bank/cheque movement.
@@ -66,10 +67,6 @@ interface CreditEntry {
   CrmNextMilestoneDueDate: string | null;
 }
 
-function fmtDate(d: string | null | undefined) {
-  if (!d) return "—";
-  return new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-}
 
 // Mirrors the visible desktop table's own column order (Party → Payment
 // Voucher → Date → Invoice/Booking → Net Payable → Total Paid → On A/C

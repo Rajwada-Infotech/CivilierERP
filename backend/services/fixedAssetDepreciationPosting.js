@@ -15,6 +15,7 @@
 
 const { sql } = require("../db");
 const { postVoucher, getGLHeadId, reversePostingBySource } = require("./generalLedger");
+const { round2 } = require("../utils/routeHelpers");
 
 const SOURCE_TYPE = "FADepreciation";
 const EXPENSE_HEAD = "Depreciation Expense A/c";
@@ -24,9 +25,6 @@ function cfgErr(message) {
   const err = new Error(message);
   err.code = "CONFIG_MISSING";
   return err;
-}
-function round2(n) {
-  return Math.round((Number(n) || 0) * 100) / 100;
 }
 
 /** "FY 2026-27" for a calendar year/month (Indian FY: Apr–Mar). */

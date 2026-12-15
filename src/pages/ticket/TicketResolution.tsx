@@ -25,6 +25,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { fmtDate } from "@/lib/format";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -48,14 +49,6 @@ interface Ticket {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const fmtDate = (d?: string | null) =>
-  d
-    ? new Date(d).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
 
 const fmtTime = (d?: string | null) =>
   d

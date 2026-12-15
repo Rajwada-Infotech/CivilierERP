@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { animate, useReducedMotion } from "framer-motion";
 import type { ColumnDef } from "@/components/ui/DataTable";
 import { SheetMark, statusTone } from "@/components/sheet/Sheet";
+import { fmtDate } from "@/lib/format";
+export { fmtDate };
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 export interface DashboardData {
@@ -54,8 +56,6 @@ export const fmtNum = (n: number) => new Intl.NumberFormat("en-IN").format(n ?? 
 export const short = (v: number) =>
   v >= 1e7 ? `${(v / 1e7).toFixed(1)}Cr` : v >= 1e5 ? `${(v / 1e5).toFixed(1)}L` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}k` : String(Math.round(v));
 export const share = (part: number, whole: number) => (whole > 0 ? Math.min(100, Math.max(0, (part / whole) * 100)) : 0);
-export const fmtDate = (d: string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
 /** A purchase order is still open until it is fully received, closed, rejected or cancelled. */
 export const isOpenPO = (status: string | null | undefined) => !["Closed", "Rejected", "Received", "Cancelled"].includes(status || "");

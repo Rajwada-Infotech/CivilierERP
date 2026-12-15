@@ -4,6 +4,7 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { usePageRights } from "@/hooks/usePageRights";
 import { SHEET_CSS, Detail, Skel, SheetMark } from "@/components/sheet/Sheet";
+import { fmtDate } from "@/lib/format";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface SalesDashboardData {
@@ -52,8 +53,6 @@ const n = (v: unknown) => Number(v) || 0;
 const fmt = (v: unknown) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n(v));
 const fmtNum = (v: unknown) => n(v).toLocaleString("en-IN");
-const fmtDate = (d: string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
 // Every page of the module (same routes and names as the Sales sidebar).
 const SHORTCUTS = [

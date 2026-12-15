@@ -27,6 +27,7 @@ import { translateError } from "@/lib/translateError";
 import { CERTIFICATE_TERMS, CrmStatus, POSSESSION_PAGE, bookingWorkflowStageLabel } from "@/constants/crmStatuses";
 import { BAND_DOT, BAND_KEY, BAND_KEY_MAIN, BandNext, CollectionBar, MoneyBand, StepBar, personName as asName, type StepState } from "./payments/parts";
 import { fmtShort } from "./payments/config";
+import { fmtDate } from "@/lib/format";
 
 const CHECK_API = "/api/crm/pre-possession";
 const NOTICE_API = "/api/crm/possession-notice";
@@ -64,7 +65,6 @@ const localDay = (offset = 0) => {
   d.setDate(d.getDate() + offset);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
-const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const dayOf = (d?: string | null) => (d ? String(d).slice(0, 10) : "");
 const modeText = (m?: string | null) => (m ? MODE_LABEL[m] ?? m : "—");
 

@@ -21,6 +21,7 @@ import {
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { round2 } from "@/lib/crmPriceQuote";
 import { MONEY_STAGE, isOverdue } from "./payments/config";
+import { fmtRupees as fmt } from "@/lib/format";
 
 const API = "/api/crm/customer-360";
 const PREFS_KEY = "crm-customer-360-grid";
@@ -72,7 +73,6 @@ async function fetchCustomer360(customerId: number): Promise<any> {
   return data;
 }
 
-const fmt = (n: number | null | undefined) => (n != null ? fmtRupees(Number(n)) : "—");
 const dt = (v: any) => (v ? new Date(v).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const num = "tabular-nums";
 const unitLabel = (u: Unit) => [u.ProjectName, u.UnitNo].filter(Boolean).join(" · ") || "—";

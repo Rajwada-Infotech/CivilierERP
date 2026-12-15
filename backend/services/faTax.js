@@ -1,3 +1,4 @@
+const { round2 } = require("../utils/routeHelpers");
 // VAT / GST on a fixed asset's purchase (FixedAssetRecord.TaxType / TaxPct / TaxAmount, migration 668).
 //
 // GST replaced VAT (and CST, excise, service tax) in India on 1 July 2017. So the purchase date decides the tax:
@@ -20,7 +21,6 @@ const taxTypeFor = (date) => {
   return d ? (d < GST_START ? "VAT" : "GST") : null;
 };
 
-const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 // base: cost before tax. pct: tax rate. → { taxType, taxPct, taxAmount, cost } where cost is what goes in
 // PurchaseCost (base + VAT, or base alone under GST). pct null/blank → no tax recorded, cost = base.

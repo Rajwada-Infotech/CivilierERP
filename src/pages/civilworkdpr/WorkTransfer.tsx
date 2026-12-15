@@ -17,9 +17,8 @@ import {
   transferWork,
 } from "@/api/dependencyActivityAssignmentApi";
 import { ArrowRightLeft, Loader2, Search } from "lucide-react";
+import { fmtDate } from "@/lib/format";
 
-const fmtDate = (d: string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
 const labelCls = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground mb-1.5 block";
 

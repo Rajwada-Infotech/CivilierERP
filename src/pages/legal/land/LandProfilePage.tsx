@@ -30,6 +30,7 @@ import { PortalFetchButtons } from "@/components/legal/PortalFetch";
 import { DocumentsStep, RecordDocuments, type DocLink } from "./steps/DocumentsStep";
 import { getLandDocuments } from "@/api/legalDocumentsApi";
 import { getLegalRows, type LegalRow } from "@/api/legalMastersApi";
+import { fmtDate } from "@/lib/format";
 
 // The Central Land Details Profile: complete property record, one page per Land ID.
 // Every section maintains historical records linked directly to this property.
@@ -93,8 +94,6 @@ const QUICK_SECTIONS: { tab: TabKey; label: string; count: keyof LandOverview["c
   { tab: "survey", label: "Survey & Valuation", count: "valuations", hint: "Boundary surveys, maps, and market valuation reports" },
 ];
 
-const fmtDate = (d: string | null | undefined) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 const box = "border border-border p-4";
 const label = "text-[0.625rem] font-heading font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 

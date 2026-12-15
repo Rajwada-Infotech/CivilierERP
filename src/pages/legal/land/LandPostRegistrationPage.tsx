@@ -18,8 +18,8 @@ import { LandClearancePanel } from "@/components/legal/LandClearancePanel";
 import { askLegal } from "@/components/legal/LegalAsk";
 import { InlineRecordEditor } from "@/components/legal/InlineRecordEditor";
 import type { PostRegApplication } from "@/api/legalLandApi";
+import { fmtDate as fmt } from "@/lib/format";
 
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const TONE: Record<string, string> = {
   Completed: "text-emerald-600", Rejected: "text-destructive", "Additional Documents Required": "text-amber-600",
   "Application Submitted": "text-sky-600", "Under Processing": "text-sky-600", "Not Started": "text-muted-foreground",
