@@ -1,4 +1,4 @@
--- Migration 752: Extend vw_CrmBookingOcCc to resolve block-level OC/CC for
+-- Migration 762: Extend vw_CrmBookingOcCc to resolve block-level OC/CC for
 -- Parking-Only bookings (via active CrmParkingAllotment -> ParkingSlot.BlockId,
 -- or CrmBooking.BlockId fallback when no slot has a block) alongside Unit and Plot blocks.
 
@@ -36,5 +36,5 @@ OUTER APPLY (
 LEFT JOIN dbo.vw_CrmProjectOcCc pv ON pv.ProjectId = bk.ProjectId;
 GO
 
-PRINT '752-oc-cc-parking-blocks applied successfully.';
+PRINT '762-oc-cc-parking-blocks applied successfully.';
 GO

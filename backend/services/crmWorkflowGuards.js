@@ -1468,7 +1468,7 @@ function bookingOcCcApplySql(alias = "b", outAlias = "occc") {
 async function resolveOcCcGate(pool, bookingId, certType = null) {
   // One rule: vw_CrmBookingOcCc for unit/plot blocks + inline parking-slot
   // block check via bookingOcCcApplySql so parking-only bookings resolve against
-  // their slot block's certificate immediately even before view migration 752.
+  // their slot block's certificate immediately even before view migration 762.
   const r = await pool.request().input("bid", sql.Int, bookingId).query(`
     SELECT occc.HasReceived AS Received, occc.ReceivedDate, occc.OccSource AS Source
     FROM dbo.CrmBooking b
