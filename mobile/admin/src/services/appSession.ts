@@ -1,3 +1,5 @@
+import { uuid } from "expo";
+
 // Which app and which use of it a request belongs to, for the Activity Browser. The server records every write
 // (backend/middleware/activityAudit.js) with the X-Session-Id and X-Client headers sent here; without them a person
 // using only the app showed 0 sessions next to their changes. One session per sign-in (or per app launch when
@@ -6,8 +8,7 @@ export const APP_CLIENT = "mobile-admin";
 
 let sessionId: string | null = null;
 
-const newId = () =>
-  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`;
+const newId = () => uuid.v4();
 
 export function appSessionId(): string {
   if (!sessionId) sessionId = newId();
