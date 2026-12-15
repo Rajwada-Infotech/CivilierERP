@@ -257,18 +257,27 @@ export const DetailModal: React.FC<DetailModalProps> = ({
             />
           </div>
 
-          {record.Description && (
-            <div
-              style={{
-                background: "hsl(var(--foreground) / 0.04)",
-                borderLeft: "3px solid hsl(var(--foreground))",
-                padding: "10px 14px",
-                fontSize: 13,
-              }}
-            >
-              {record.Description}
-            </div>
-          )}
+          {/* Scope / Description and Remarks, as entered on the form; a dash when left blank. */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {([
+              ["Scope / Description", record.Description],
+              ["Remarks", record.Remarks],
+            ] as const).map(([label, text]) => (
+              <div
+                key={label}
+                style={{
+                  background: "hsl(var(--foreground) / 0.04)",
+                  borderLeft: "3px solid hsl(var(--foreground))",
+                  padding: "10px 14px",
+                }}
+              >
+                <p className="text-[0.625rem] uppercase tracking-[0.12em] text-muted-foreground mb-1">{label}</p>
+                <p className="whitespace-pre-wrap break-words" style={{ fontSize: 13 }}>
+                  {text && String(text).trim() ? text : "—"}
+                </p>
+              </div>
+            ))}
+          </div>
 
           {/* Linked documents: BOQ → Material Request → Quotation → PO → GRN → Invoice (once approved) */}
           {record.Status === "Approved" && (
