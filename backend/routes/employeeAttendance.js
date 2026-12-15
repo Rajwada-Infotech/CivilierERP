@@ -7,7 +7,7 @@ router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 1500, validate: false, mes
 
 const { getPool, sql } = require("../db");
 const authenticateToken = require("../middleware/auth");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requirePageRight, hasAnyPageAction } = require("../middleware/requirePageRight");
 const svc = require("../services/employeeAttendance");
 const movementSvc = require("../services/attendanceMovement");
 
@@ -49,14 +49,24 @@ router.post("/me/break-stop", requirePageRight(SELF, "create"), async (req, res)
   try { res.json(await svc.breakStop(getPool(), req.user)); } catch (e) { fail(res, e, "POST /me/break-stop"); }
 });
 
-// ═══ Attendance calendar (My Attendance page): company → employee → week / month / year ═══
+// ═══ Attendance calendar: company → employee → week / month / year ═══
+// Any employee for those with the HR attendance right (they see everyone in Attendance Records too); otherwise only
+// the signed-in person's own.
+const seesEveryone = (req) => hasAnyPageAction(req, HR, ["view"]);
 const calendarSvc = require("../services/attendanceCalendar");
 router.get("/calendar/options", requirePageRight(SELF, "view"), async (req, res) => {
-  try { res.json(await calendarSvc.options(getPool())); } catch (e) { fail(res, e, "GET /calendar/options"); }
+  try {
+    if (await seesEveryone(req)) return res.json(await calendarSvc.options(getPool()));
+    const e = await svc.resolveEmployee(getPool(), req.user);
+    res.json({ companies: [], employees: [{ id: e.EmployeeId, label: e.EmployeeName, code: e.EmployeeCode, companyId: e.CompanyId, department: e.Department, designation: e.Designation }] });
+  } catch (e) { fail(res, e, "GET /calendar/options"); }
 });
-// The employee is in the path, not the query string, so an employee id isn't read from a GET query.
 router.get("/calendar/:employeeId", requirePageRight(SELF, "view"), async (req, res) => {
-  try { res.json(await calendarSvc.calendar(getPool(), Number(req.params.employeeId), String(req.query.from || ""), String(req.query.to || ""))); }
+  try {
+    const employeeId = Number(req.params.employeeId);
+    if (!(await seesEveryone(req)) && (await svc.resolveEmployee(getPool(), req.user)).EmployeeId !== employeeId) return res.status(403).json({ error: "Access denied" });
+    res.json(await calendarSvc.calendar(getPool(), employeeId, String(req.query.from || ""), String(req.query.to || "")));
+  }
   catch (e) { if (e instanceof calendarSvc.CalendarError) return res.status(e.status).json({ error: e.message }); fail(res, e, "GET /calendar"); }
 });
 
