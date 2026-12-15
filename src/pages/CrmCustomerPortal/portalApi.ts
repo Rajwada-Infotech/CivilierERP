@@ -1,5 +1,5 @@
 import { failure } from "@/lib/fetchWithAuth";
-import { fmtDate } from "@/lib/format";
+import { fmtAmount as fmtAmountWith, fmtDate, fmtDate as fmtDateWith } from "@/lib/format";
 export { fmtDate };
 // Shared fetch helpers for every Customer Portal page — one auth scheme
 // (crm_portal_token), one set of endpoints, reused across the dashboard,
@@ -230,7 +230,7 @@ export async function uploadQueryPaymentProof(applicationId: number, file: File)
 export const TICKET_CATEGORIES = ["Warranty", "Complaint", "ServiceRequest", "SocietyIssue", "Legal", "Modification", "Other"];
 
 export function fmtMoney(n: number | null | undefined) {
-  return n != null ? `₹${Number(n).toLocaleString("en-IN")}` : "—";
+  return fmtAmountWith(n);
 }
 export function fmtBytes(n: number | null | undefined) {
   if (!n) return "";
@@ -245,6 +245,5 @@ export function maskAadhaar(v: string | null | undefined) {
   return `XXXX XXXX ${digits.slice(-4)}`;
 }
 export function fmtDateTime(v: string | null | undefined) {
-  if (!v) return "—";
-  return new Date(v).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return fmtDateWith(v, { format: { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" } });
 }

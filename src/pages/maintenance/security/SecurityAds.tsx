@@ -15,6 +15,7 @@ import { SheetMark } from "@/components/sheet/Sheet";
 import { KEY_INK } from "@/components/sheet/sheetParts";
 import { adVideoUrl, deleteAd, getAds, updateAd, uploadAd, type AdKind, type SecurityAd } from "@/api/securityAdsApi";
 import { EmptyRow, Field, SheetDialog, fieldCls } from "./securityParts";
+import { fmtDate } from "@/lib/format";
 
 const KIND_LABEL: Record<AdKind, string> = { POPUP: "Pop-up ads", BANNER: "Dashboard ads" };
 const KIND_NOTE: Record<AdKind, string> = {
@@ -22,7 +23,6 @@ const KIND_NOTE: Record<AdKind, string> = {
   BANNER: "Play muted, on repeat, in the ad space on the resident's dashboard, one after another.",
 };
 const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1)} MB`;
-const fmtDate = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 
 export default function SecurityAds() {
   const qc = useQueryClient();

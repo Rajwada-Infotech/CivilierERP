@@ -3,6 +3,7 @@
 // graphite), figures in the heading face with tabular numbers.
 import React from "react";
 import { KEY_INK, TONE } from "@/components/sheet/sheetParts";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 // ── Sheet styles for HR pages ────────────────────────────────────────────────────
 export const HR_RULE = "1px solid hsl(var(--foreground))";
@@ -98,7 +99,7 @@ const TYPE_TONE: Record<string, { bar: string; chip: string; label: string }> = 
   Informational: { bar: TONE.graphite, chip: "border-muted-foreground text-muted-foreground", label: "Info" },
 };
 export const hrTypeTone = (t?: string) => TYPE_TONE[t || ""] ?? TYPE_TONE.Informational;
-const inr = (n: number) => "₹" + (n ?? 0).toLocaleString("en-IN");
+const inr = (n: number) => fmtAmountWith(n, { emptyAsZero: true });
 
 export interface HrBreakupLine { DeductionAdditionId: number | string; HeadName: string; HeadType: string; Calculation?: string; Amount: number }
 export interface HrBreakupTotals { GrossSalary: number; TotalEmployeeDeduction: number; NetSalary: number; TotalEmployerContribution: number; TotalCTC: number }

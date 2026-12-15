@@ -17,6 +17,7 @@
 // never developer income. The developer's transfer fee is charged to the buyer.
 const { sql } = require("../db");
 const { REFUND_CLOSED_SQL } = require("../constants/crmStatuses");
+const { round2: r2 } = require("../utils/routeHelpers");
 
 class ResaleError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -159,7 +160,6 @@ async function carvePlotsForResale(tx, resale, actorUserId, actorEmail = "system
   if (sold.length !== plotIds.length) throw new ResaleError("A plot on this case is no longer on the seller's booking — refresh the case", 409);
   if (sold.length === lines.length) return null;
   const kept = lines.filter((l) => !plotIds.includes(l.PlotId));
-  const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
   const sum = (rows, k) => r2(rows.reduce((t, x) => t + Number(x[k] || 0), 0));
   const allValue = sum(lines, "AllocatedValue");
   const soldValue = sum(sold, "AllocatedValue");

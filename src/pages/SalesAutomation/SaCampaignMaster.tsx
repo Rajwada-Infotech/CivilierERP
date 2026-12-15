@@ -16,6 +16,7 @@ import {
 } from "@/components/MasterPage";
 import type { ExportColumn } from "@/lib/export";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 const API = "/api/sa/campaigns";
 
@@ -82,7 +83,7 @@ const columns = [
 ];
 
 const dateRange = (row: RecordWithId) => {
-  const fmt = (d: unknown) => (d ? new Date(String(d)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
+  const fmt = (d: unknown) => fmtDateWith(d as string, { fallback: "" });
   const s = fmt(row.startDate), e = fmt(row.endDate);
   return s || e ? `${s || "…"} – ${e || "ongoing"}` : "";
 };

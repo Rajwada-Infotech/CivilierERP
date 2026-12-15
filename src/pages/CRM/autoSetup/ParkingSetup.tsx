@@ -21,6 +21,7 @@ import { type TileStatus } from "../matrix/shared";
 import { ParkingNamingPanel } from "./NamingPanel";
 import { ProjectPicker } from "./ProjectPicker";
 import { API, INP, KEY_INK, KEY_LINE, KEY_RED, LBL, NUM, Notice, Section, TEXT_LINK, TONE_AMBER_TEXT, TONE_EMERALD_TEXT, TONE_SKY_TEXT, fetchStatus, lockOf, plural } from "./config";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 type ParkingTemplateRow = { ParkingType: string; Count: string; Charge: string; GstRate: string };
 type SlotEdit = { SlotNo: string; ParkingType: string };
@@ -44,7 +45,7 @@ async function fetchProjectSlots(projectId: string): Promise<Slot[]> {
 
 const SMALL_INP = `${INP} !h-8 !text-xs`;
 const num = (v: string) => (v === "" || v == null ? 0 : Number(v) || 0);
-const inr = (v: number) => `₹${v.toLocaleString("en-IN")}`;
+const inr = (v: number) => fmtAmountWith(v, { emptyAsZero: true });
 const inrOrDash = (v: string) => (v === "" || v == null ? "—" : inr(Number(v)));
 // A slot's state on the map: allotted to a booking = booked; on hold = held; else free.
 const slotStatus = (s: Slot): TileStatus => (s.LockAllotmentId || s.LockBookingNo ? "Booked" : s.LockHoldId ? "OnHold" : "Available");

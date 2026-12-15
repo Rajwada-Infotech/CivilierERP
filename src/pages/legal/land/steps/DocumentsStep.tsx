@@ -12,6 +12,7 @@ import {
 import { LegalFileLink } from "@/components/legal/LegalDocumentPreview";
 import { askLegal } from "@/components/legal/LegalAsk";
 import { LEGAL_GRADIENT } from "@/components/legal/LegalShell";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 // A land's documents (Land Profile → Documents). Required documents come from the land's checklist;
 // every upload is a version, a re-upload never replaces the earlier one, and each review belongs to
@@ -33,7 +34,7 @@ const STATE_STYLE: Record<string, string> = {
 const Chip: React.FC<{ s: string }> = ({ s }) => (
   <span className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[0.6875rem] ${STATE_STYLE[s] ?? "border-border text-muted-foreground"}`}>{s}</span>
 );
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
+const fmt = (d: string | null) => fmtDateWith(d, { fallback: "" });
 
 /** Picks a file and uploads it at once; returns the stored file id. */
 function useUpload() {

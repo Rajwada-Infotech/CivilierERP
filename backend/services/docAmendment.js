@@ -26,12 +26,12 @@
 const { getPool, sql } = require("../db");
 const { ebCoversGrnSql } = require("./expenseGrnLink");
 const { snapshotRow, recordAmendment } = require("./amendmentLog");
+const { round2 } = require("../utils/routeHelpers");
 
 /** Any invoice in the chain blocks an amendment. Set false to block only invoices that have a payment against them. */
 const BLOCK_ON_ANY_INVOICE = true;
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
-const round2 = (v) => Math.round(num(v) * 100) / 100;
 const parseArr = (v) => {
   if (Array.isArray(v)) return v;
   if (typeof v === "string" && v.trim()) {

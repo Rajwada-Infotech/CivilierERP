@@ -4,6 +4,7 @@ import { type UOM } from "@/api/grnApi";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { GRNItemLine, RemainingItemsPanel, parseJsonArray, fmt, fmtQty, LinkedExpenseBookings, isTransferGRN, supplierChargesGst } from "./config";
 import type { GRNState } from "./useGRN";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 // One GRN opened: details and posting tabs, print / PDF, edit / delete.
 export function GRNViewModal({ m }: { m: GRNState }) {
@@ -586,7 +587,7 @@ export function GRNViewModal({ m }: { m: GRNState }) {
                       </div>
                     ) : (() => {
                       const { baseAmount, taxAmount, costCentreBreakdown, accounts, items } = grnPostingData;
-                      const fmt = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                      const fmt = (n: number) => fmtAmountWith(n, { decimals: 2, symbol: "", emptyAsZero: true });
                       type PostRow = { key: string; label: string; code: string | null; side: "debit" | "credit"; amount: number };
                       const purchaseLabel = accounts?.purchase?.name ?? accounts?.purchase?.label ?? "Purchase A/c";
                       const purchaseCode = accounts?.purchase?.code ?? null;

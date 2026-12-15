@@ -14,6 +14,7 @@ import { Field } from "./FormFields";
 import { fetchChequeLots, fetchChequeNumbers, deductChequeFromLot } from "../api";
 import type { PaymentRecord, ChequeLot } from "../types";
 import { DateInput } from "@/components/ui/date-input";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 interface ChequePanelProps {
   bankId: number | null;
@@ -330,8 +331,7 @@ export function ChequePanel({ bankId, form, set, isPostDated }: ChequePanelProps
           </div>
 
           {isPostDated && (() => {
-            const fmtDate = (d: Date) =>
-              d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+            const fmtDate = (d: Date) => fmtDateWith(d, { format: { day: "numeric", month: "short", year: "numeric" } });
 
             if (!form.chequeDate) {
               return (

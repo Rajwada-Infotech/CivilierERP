@@ -1,7 +1,7 @@
 // Types, number / date helpers, line and form conversions, the field and detail-row wrappers shared by the BOQ page and its parts.
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import React from "react";
-import { fmtDate } from "@/lib/format";
+import { fmtAmount as fmtAmountWith, fmtDate } from "@/lib/format";
 export { fmtDate };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -175,12 +175,7 @@ export const apiFetch = async (path: string, opts?: RequestInit) => {
   return res.json().catch(() => ({}));
 };
 
-export const fmt = (n: number) =>
-  new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 2,
-  }).format(n ?? 0);
+export const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 2, emptyAsZero: true });
 
 
 export const calcAmount = (qty: string, rate: string, wastagePct: string = "") =>

@@ -3,7 +3,7 @@ import React from "react";
 import type { ExportColumn } from "@/lib/export";
 import type { FixedAssetDetail, FixedAssetListItem } from "@/api/fixedAssetApi";
 import { SheetMark } from "@/components/sheet/Sheet";
-import { fmtDate } from "@/lib/format";
+import { fmtAmount as fmtAmountWith, fmtDate } from "@/lib/format";
 export { fmtDate };
 
 export const ASSET_STATUS_OPTIONS = ["Pending", "Active", "Sold", "Scrapped", "Under Maintenance"] as const;
@@ -164,7 +164,7 @@ export function estimateDepreciation(purchaseCost: number, rate: number, startDa
   };
 }
 
-export const fmt = (n: number | null | undefined) => (n == null ? "—" : new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(n));
+export const fmt = (n: number | null | undefined) => fmtAmountWith(n, { maxDecimals: 2, symbol: "" });
 export const fmtCur = (n: number | null | undefined) =>
   n == null ? "—" : new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(n);
 

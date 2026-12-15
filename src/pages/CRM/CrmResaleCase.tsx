@@ -12,9 +12,9 @@ import {
   ArrowLeft, ArrowRight, ArrowRightLeft, Check, ChevronDown, Eye, Loader2, Lock, Undo2, Upload, X, ExternalLink,
 } from "lucide-react";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
-import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { INP, KEY_INK, KEY_LINE, LBL, RULE, RULE_SOFT } from "./customers/config";
 import { localDay } from "./salesDeed/config";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 // One resale / buy-back CASE, as a guided flow: the step you're on is open
 // with its checklist (✓ done / ○ still needed), the documents that step needs
@@ -23,7 +23,7 @@ import { localDay } from "./salesDeed/config";
 // server from the real records (GET /api/crm/resales/:id/case).
 
 const API = "/api/crm/resales";
-const fmt = (n: any) => (n == null || n === "" ? "—" : fmtRupees(Number(n)));
+const fmt = (n: any) => fmtAmountWith(n as number, { decimals: "auto" });
 const date = (d: any) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const label = `block mb-1 ${LBL}`;
 const input = INP;

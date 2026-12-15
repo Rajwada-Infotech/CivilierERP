@@ -15,6 +15,7 @@
 // reads it from there, so the two can never disagree.
 
 const { sql } = require("../db");
+const { round2: r2 } = require("../utils/routeHelpers");
 
 class VillaLandError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -206,7 +207,6 @@ async function propertyOfBooking(poolOrTx, bookingId) {
     Part: byId.get(m.BookingId).IsLand ? "Land" : "Villa",
     Label: byId.get(m.BookingId).IsLand && bookings.length > 1 ? `Land balance – ${byId.get(m.BookingId).UnitNo || "plot"} · ${m.MilestoneName}` : m.MilestoneName,
   }));
-  const r2 = (n) => Math.round(n * 100) / 100;
   const counted = schedule.filter((m) => m.Status !== "Waived");
   const totals = {
     price: r2(bookings.reduce((s, b) => s + Number(b.TotalValue || 0), 0)),

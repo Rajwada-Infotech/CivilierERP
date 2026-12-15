@@ -1,6 +1,6 @@
 // Types, formatters, form conversions and the sheet styles shared by the Work Done page and its parts.
 import React from "react";
-import { fmtDate } from "@/lib/format";
+import { fmtAmount as fmtAmountWith, fmtDate } from "@/lib/format";
 export { fmtDate };
 
 export interface WorkDoneEntry {
@@ -131,8 +131,7 @@ export const recordToForm = (r: WorkDoneEntry, activeFinYear: string): FormState
 /** Pending entries are with the approvers; everything else can be changed (an approved one goes back for approval). */
 export const canEditWorkDone = (status?: string | null) => status !== "Pending";
 
-export const fmt = (n: number) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n ?? 0);
+export const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 0, emptyAsZero: true });
 
 
 // ── Sheet styles ──

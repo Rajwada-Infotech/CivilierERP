@@ -2,9 +2,9 @@ import { AlertTriangle, ArrowRight, Loader2, Send } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { HEAD, KEY_INK, KEY_LINE, LBL, RULE } from "./config";
 import type { POState } from "./usePurchaseOrder";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
-const inr = (n: number | null | undefined) =>
-  n == null ? "—" : `₹${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const inr = (n: number | null | undefined) => fmtAmountWith(n, { decimals: 2 });
 
 const DOC_LABEL: Record<string, string> = { grn: "GRN", "vehicle-in-out": "Vehicle In/Out" };
 

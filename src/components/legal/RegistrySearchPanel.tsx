@@ -8,13 +8,13 @@ import { usePageRights } from "@/hooks/usePageRights";
 import { GovtSiteLinks } from "./GovtSiteLinks";
 import { LegalFileLink } from "./LegalDocumentPreview";
 import { askLegal } from "./LegalAsk";
+import { fmtDate as fmt } from "@/lib/format";
 
 // Financial years (April–March) as "2026-27": the current one and the ten before it.
 const finYears = () => {
   const d = new Date(); const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
   return Array.from({ length: 11 }, (_, i) => `${y - i}-${String(y - i + 1).slice(2)}`);
 };
-const fmt = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 const input = "w-full border border-border bg-background px-2 py-1.5 text-sm";
 const label = "block text-[0.6875rem] uppercase tracking-wider text-muted-foreground";
 

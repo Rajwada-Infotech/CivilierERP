@@ -4,13 +4,13 @@ import { AlertTriangle, ArrowRight, Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { previewAmendment, raiseAmendment, type AmendableDocType, type AmendmentPreview, type CascadeEntry } from "@/api/docAmendmentsApi";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 const HEAD = "font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em] text-foreground";
 const KEY = "font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed h-9";
 const RULE = "1px solid hsl(var(--foreground))";
-const inr = (n: number | null | undefined) =>
-  n == null ? "—" : `₹${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const inr = (n: number | null | undefined) => fmtAmountWith(n, { decimals: 2 });
 
 const CASCADE_LABEL: Record<string, string> = {
   grn: "GRN",

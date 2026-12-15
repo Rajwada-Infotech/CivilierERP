@@ -5,6 +5,7 @@ import React from "react";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { GRID_SHEET_KEYS } from "@/components/crm/CrmDataTable";
 import { FileCheck, FileImage, File as FileIcon, FileSpreadsheet } from "lucide-react";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 export const API = "/api/crm/welcome-calls";
 export const CO_API = "/api/crm/co-applicants";
@@ -130,7 +131,7 @@ export const EMPTY_FORM = {
   CalledBy: "", CallDate: "", DurationSeconds: "",
   Outcome: "", NextCallDate: "", Notes: "", PreferredAgreementDate: "",
 };
-export const fmt = (n: number | null | undefined) => n != null ? `₹${Number(n).toLocaleString("en-IN")}` : "—";
+export const fmt = (n: number | null | undefined) => fmtAmountWith(n);
 // datetime-local input value for "right now" — pre-filling this is the
 // common case (logging the call as it happens); staff can still change it
 // for a call being logged after the fact.

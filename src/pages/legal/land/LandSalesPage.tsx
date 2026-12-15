@@ -6,9 +6,10 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { LegalShell } from "@/components/legal/LegalShell";
 import { getLegalRows } from "@/api/legalMastersApi";
 import { LegalMasterTable } from "../LegalMasterPage";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 const SALE = { pageKey: "legal-land-master", key: "land-sale", label: "Sales" };
-const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+const inr = (n: number) => fmtAmountWith(n, { round: true, emptyAsZero: true });
 const small = "rounded-md border border-border px-2 py-1 text-xs hover:bg-muted hover:text-foreground";
 
 // Selling land the company owns, mapped to its Land ID. /legal/land/sales lists every sale; /legal/land/properties/:id/sales is one land's.

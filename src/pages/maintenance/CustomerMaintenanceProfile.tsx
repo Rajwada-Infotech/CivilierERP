@@ -29,10 +29,11 @@ import {
 } from "@/api/serviceTicketApi";
 import { getActiveChargeHeads, type ChargeHeadRow } from "@/api/chargeHeadApi";
 import { usePageRights } from "@/hooks/usePageRights";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 const INR = (n: number | null | undefined) =>
   `₹${(Number(n) || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const fmtDate = (d: string | null | undefined) => (d ? new Date(d).toLocaleDateString("en-IN") : "—");
+const fmtDate = (d: string | null | undefined) => fmtDateWith(d, { format: {} });
 
 const TICKET_CATEGORIES: TicketCategory[] = ["Warranty", "Complaint", "ServiceRequest", "SocietyIssue", "Legal", "Modification", "Other"];
 const TICKET_PRIORITIES: TicketPriority[] = ["Low", "Normal", "High", "Urgent"];

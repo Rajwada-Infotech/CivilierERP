@@ -23,6 +23,7 @@ import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { translateError } from "@/lib/translateError";
 
 import { CERTIFICATE_TERMS, CERT_STATUS_LABEL, CERT_TYPE_LABEL } from "@/constants/crmStatuses";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 const API = "/api/crm/oc-cc";
 const PROJ_API = "/api/unit-master/projects";
 
@@ -40,8 +41,7 @@ type OcForm = typeof EMPTY_FORM;
 const NOTE = "flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2.5 text-xs";
 
 function fmtDate(d: any) {
-  if (!d) return null;
-  return new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  return fmtDateWith(d as string, { format: { day: "numeric", month: "short", year: "numeric" }, fallback: null });
 }
 function daysSince(d: any) {
   if (!d) return null;

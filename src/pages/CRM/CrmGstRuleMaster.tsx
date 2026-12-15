@@ -47,6 +47,7 @@ import {
 } from "@/components/crm/CrmDataTable";
 import { type CrmSort } from "@/hooks/useCrmListState";
 import { cn } from "@/lib/utils";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 const API = "/api/crm-gst-rule";
 const OPTIONS_KEY = ["crm-gst-rules", "options"];
@@ -137,8 +138,7 @@ const EMPTY_FORM: GstRuleForm = {
   IsActive: true,
 };
 
-const inr = (v: number | null | undefined) =>
-  v == null ? "—" : `₹${Number(v).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+const inr = (v: number | null | undefined) => fmtAmountWith(v, { maxDecimals: 0 });
 const tri = (v: boolean | number | null | undefined): "" | "1" | "0" =>
   v === true || v === 1 ? "1" : v === false || v === 0 ? "0" : "";
 const triBool = (v: boolean | number | null | undefined): boolean | null =>

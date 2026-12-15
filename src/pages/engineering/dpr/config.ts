@@ -1,4 +1,4 @@
-import { fmtDate } from "@/lib/format";
+import { fmtAmount as fmtAmountWith, fmtDate, fmtDate as fmtDateWith } from "@/lib/format";
 export { fmtDate };
 // Types and formatters shared by the Daily Progress Report and its parts.
 
@@ -95,8 +95,7 @@ export interface DPRResponse {
   workDone: WorkDoneRow[];
 }
 
-export const fmt = (n: number | null | undefined) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n ?? 0);
+export const fmt = (n: number | null | undefined) => fmtAmountWith(n, { currency: true, decimals: 0, emptyAsZero: true });
 
 export const fmtNum = (n: number | null | undefined) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(n ?? 0);
 
@@ -104,10 +103,7 @@ export const fmtNum = (n: number | null | undefined) => new Intl.NumberFormat("e
 export const fmtTime = (d: string | null | undefined) =>
   d ? new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }) : "—";
 
-export const fmtDateTime = (d: string | null | undefined) =>
-  d
-    ? new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })
-    : "—";
+export const fmtDateTime = (d: string | null | undefined) => fmtDateWith(d, { format: { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" } });
 
 /** Today in India — toISOString() would give yesterday's date before 5:30 in the morning. */
 export const todayStr = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });

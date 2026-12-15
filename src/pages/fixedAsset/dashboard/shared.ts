@@ -1,5 +1,6 @@
 // What GET /api/fixed-assets/dashboard sends (backend/services/fixedAssetDashboard.js), and how it is written out.
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 export interface Breakdown { name: string; count: number; cost: number; bookValue: number }
 export interface Activity { at: string; kind: string; ref: string | null; detail: string | null; who: string | null; path: string }
@@ -27,7 +28,7 @@ export async function getFixedAssetDashboard(): Promise<FixedAssetDashboardData>
   return body as FixedAssetDashboardData;
 }
 
-export const fmt = (n: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n ?? 0);
+export const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 0, emptyAsZero: true });
 export const fmtNum = (n: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(n ?? 0);
 export const short = (v: number) =>
   v >= 1e7 ? `${(v / 1e7).toFixed(1)}Cr` : v >= 1e5 ? `${(v / 1e5).toFixed(1)}L` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}k` : String(Math.round(v));

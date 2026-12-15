@@ -1,6 +1,6 @@
 import { ArrowRight } from "lucide-react";
-import { formatINR } from "@/utils/formatCurrency";
 import type { CascadeEntry } from "@/api/docAmendmentsApi";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 type Line = { itemId?: string | null; itemDescription?: string; itemName?: string; quantity?: number | string; rate?: number | string; tax?: number | string; unit?: string };
 
@@ -19,7 +19,7 @@ const parseLines = (v: unknown): Line[] => {
 const nameOf = (l: Line) => String(l.itemDescription || l.itemName || "").trim();
 const keyOf = (l: Line) => (l.itemId ? `id:${l.itemId}` : `name:${nameOf(l).toLowerCase()}`);
 const n = (v: unknown) => Number(v) || 0;
-const inr = (v: number | null | undefined) => (v == null ? "—" : formatINR(v, { decimals: 2 }));
+const inr = (v: number | null | undefined) => fmtAmountWith(v, { currency: true, decimals: 2 });
 
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 

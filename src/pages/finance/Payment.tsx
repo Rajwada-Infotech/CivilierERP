@@ -137,6 +137,7 @@ import { previewOAAdjustment } from "@/api/onAccountAdjustment";
 import { getPayableJVLines, type PayableJVLine } from "@/api/journalVoucherApi";
 import { DateInput } from "@/components/ui/date-input";
 import { BodyPortal } from "@/components/ui/body-portal";
+import { fmtAmount as fmtAmountWith, fmtDate } from "@/lib/format";
 
 // Same helper ReceivedPayment.tsx uses to compare company names for the
 // bank-company scoping filter below — tolerant of casing/whitespace so
@@ -5550,8 +5551,7 @@ const Payment: React.FC = () => {
                   ) : !pmtPostingData.entries?.length ? (
                     <div className="rounded-xl border border-dashed border-border py-10 text-center text-xs text-muted-foreground">No approved payments to post yet.</div>
                   ) : (() => {
-                    const fmtAmt = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                    const fmtDate = (d: string) => d ? new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(d)) : "—";
+                    const fmtAmt = (n: number) => fmtAmountWith(n, { decimals: 2, symbol: "", emptyAsZero: true });
                     type ChainEntry = {
                       date: string; docNo: string; pmtId: number; type: "payment" | "bounce_charge" | "debit_note";
                       amount: number; mode: string; bounceReason?: string;
@@ -5710,7 +5710,7 @@ const Payment: React.FC = () => {
 
             {/* Posting tab — invoice summary bar pinned above footer */}
             {detailTab === "posting" && pmtPostingData?.invoiceTotal > 0 && (() => {
-              const fmtAmt = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+              const fmtAmt = (n: number) => fmtAmountWith(n, { decimals: 2, symbol: "", emptyAsZero: true });
               const totalPosted = (pmtPostingData.entries ?? [])
                 .filter((e: any) => e.type === "payment" && !e.isBounced)
                 .reduce((s: number, e: any) => s + (e.amount ?? 0), 0);

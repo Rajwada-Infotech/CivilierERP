@@ -5,9 +5,9 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { fmtIstDateTime } from "@/lib/istTime";
-import { formatINR } from "@/utils/formatCurrency";
 import { getAmendment, listAmendments, retryApplyAmendment, type DocAmendment } from "@/api/docAmendmentsApi";
 import { AmendmentDiff } from "./AmendmentDiff";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 const HEAD = "font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em] text-foreground";
@@ -26,7 +26,7 @@ const DOC_LABEL: Record<string, string> = {
   "work-order": "Work Order",
   "work-done": "Work Done",
 };
-const inr = (v: number | null) => (v == null ? "—" : formatINR(v, { decimals: 2 }));
+const inr = (v: number | null) => fmtAmountWith(v, { currency: true, decimals: 2 });
 
 /** Where an amendment stands: waiting, applied, approved but not applied (with why), or rejected. */
 function StateTag({ a }: { a: DocAmendment }) {

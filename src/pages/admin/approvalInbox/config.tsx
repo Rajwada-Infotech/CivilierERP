@@ -2,10 +2,11 @@
 // and the small helpers the inbox and the review panel share.
 import React from "react";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
-import { formatINR } from "@/utils/formatCurrency";
 import { computeGrnNetWithTerms } from "@/pages/material/ExpenseBooking/helpers";
 import { ArrowRightLeft, ClipboardCheck, ClipboardList, Package, PackageOpen, Hammer, Banknote, Truck, Receipt, ArrowDownCircle, XCircle, ArrowLeftRight, Warehouse, ShoppingCart, Building2, Home, Car, Eye, FileText, Landmark, UserCheck, FileWarning, Undo2, ShieldCheck, FilePenLine } from "lucide-react";
 import { type ApprovalTable } from "@/components/ApprovalStatusChain";
+import { fmtAmount as fmtAmountWith, fmtDate } from "@/lib/format";
+export { fmtDate };
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -630,23 +631,8 @@ export const fetchInbox = async (): Promise<InboxItem[]> => {
   return res.json().catch(() => []);
 };
 
-export const fmtDate = (d: string | null) => {
-  if (!d) return "—";
-  try {
-    return new Date(d).toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
-  } catch {
-    return "—";
-  }
-};
 
-export const fmtAmount = (n: number | null) => {
-  if (n == null) return "—";
-  return formatINR(n, { decimals: 2 });
-};
+export const fmtAmount = (n: number | null) => fmtAmountWith(n, { currency: true, decimals: 2 });
 
 /**
  * For expense-booking rows, if the record is GRN-linked, compute net payable

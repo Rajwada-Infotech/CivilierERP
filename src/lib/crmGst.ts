@@ -10,6 +10,7 @@
 // shows the server's quote.
 import { useQuery } from "@tanstack/react-query";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 /** The rate (%) an extra charge on this booking is taxed at. */
 export function useExtraWorkRate(bookingId: number | null | undefined) {
@@ -34,6 +35,6 @@ export function computeExtraWorkGst(amount: number, ratePercent: number): ExtraW
   return { rate: ratePercent, base, gstAmount, total: Math.round((base + gstAmount) * 100) / 100 };
 }
 
-export function fmtInr(n: number): string {
-  return `₹${Number(n || 0).toLocaleString("en-IN")}`;
+export function fmtInr(n: number): string  {
+  return fmtAmountWith(n, { emptyAsZero: true });
 }

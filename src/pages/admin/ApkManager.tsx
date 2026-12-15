@@ -15,6 +15,7 @@ import {
   type AppRelease,
   type UpdateNotified,
 } from "@/api/appReleasesApi";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 /** One line on what the update push reached, for the toast after publishing or re-sending. */
 const notifiedLine = (n: UpdateNotified | null | undefined) =>
@@ -24,8 +25,7 @@ const notifiedLine = (n: UpdateNotified | null | undefined) =>
       ? "No phones on an older version to notify."
       : `Notified ${n.sent} of ${n.targeted} phone${n.targeted === 1 ? "" : "s"} on an older version${n.failed ? ` (${n.failed} could not be reached)` : ""}.`;
 
-const fmtDate = (d: string) =>
-  new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmtDate = (d: string) => fmtDateWith(d, { format: { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" } });
 const fmtMB = (b: number) => `${(b / (1024 * 1024)).toFixed(1)} MB`;
 
 const inp =

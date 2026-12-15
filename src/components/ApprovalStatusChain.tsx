@@ -13,6 +13,7 @@
 import { useEffect, useState } from "react";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { cn } from "@/lib/utils";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 export type ApprovalTable =
   | "GoodsReceiptNotes"
@@ -111,11 +112,7 @@ interface Props {
 }
 
 function fmtDate(iso: string | null) {
-  if (!iso) return "";
-  return new Date(iso).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-  });
+  return fmtDateWith(iso, { format: { day: "numeric", month: "short"}, fallback: "" });
 }
 
 function badgeText(

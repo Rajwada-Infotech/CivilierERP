@@ -22,6 +22,7 @@ import {
   deletePayrollRun,
   type PayrollRunStatus,
 } from "@/api/payrollRunApi";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -146,7 +147,7 @@ const PayrollRun: React.FC = () => {
         { gross: 0, ded: 0, net: 0, ctc: 0 },
       )
     : null;
-  const inr = (n: number) => "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 0 });
+  const inr = (n: number) => fmtAmountWith(n, { maxDecimals: 0, emptyAsZero: true });
   const stepOf = (st: PayrollRunStatus) => (st === "Draft" ? 1 : st === "Processed" ? 2 : 3);
 
   const runTone = (st: PayrollRunStatus): MarkTone => (st === "Locked" ? "done" : st === "Processed" ? "moving" : "draft");

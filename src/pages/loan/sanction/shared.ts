@@ -3,6 +3,7 @@ import { type ExportColumn } from "@/lib/export";
 import { PAYMENT_MODES } from "@/pages/finance/payment/types";
 import { BankNamePicker } from "@/components/finance/BankNamePicker";
 import { type LoanSanction, type LoanType, type InterestCalcType, type LoanPayment } from "@/api/loanSanctionApi";
+import { fmtAmount as fmtAmountWith, fmtDate as fmtDateWith } from "@/lib/format";
 
 // A Bank Loan is disbursed by an external bank, not paid out through any of
 // our own cash-handling modes — scoped down from the full PAYMENT_MODES
@@ -91,15 +92,9 @@ export const EMPTY_FORM = {
   demandDraftDate: "",
 };
 
-export const fmt = (n: number | null | undefined) =>
-  n == null
-    ? "—"
-    : "₹" + new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(n);
+export const fmt = (n: number | null | undefined) => fmtAmountWith(n, { maxDecimals: 0 });
 
-export const fmtDate = (d?: string | null) =>
-  d
-    ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
-    : "—";
+export const fmtDate = (d?: string | null) => fmtDateWith(d, { format: { day: "numeric", month: "short", year: "numeric" } });
 
 // What a repayment was actually paid WITH — a Loan EMI is always settled
 // through Finance > Payment first (see migration 340's NewPaymentId link),

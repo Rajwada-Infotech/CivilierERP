@@ -11,13 +11,14 @@ import { HrEmpty, HrError, HrSkeleton, HrStatStrip, HR_FIELD, HR_LBL, HR_RULE } 
 import { KEY_INK, KEY_LINE, KEY_RED } from "@/components/sheet/sheetParts";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { deleteNotice, getNoticeDepartments, getNoticeReaders, getNotices, saveNotice, type Notice, type NoticeInput } from "@/api/employeeNoticeApi";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 // Button sizes (the sheet keys carry no size): page actions and row actions.
 const BTN = "h-10 px-5 text-[0.6875rem]";
 const BTN_SM = "h-9 px-3.5";
 
 const todayIst = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
-const fmt = (d?: string | null) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+const fmt = (d?: string | null) => fmtDateWith(d, { dateOnly: true });
 type Status = "Live" | "Scheduled" | "Ended";
 const statusOf = (n: Notice): Status => {
   const t = todayIst();

@@ -17,6 +17,7 @@ import {
   disablePortalAccess, enablePortalAccess, getBreakRules, saveBreakRules, getEntitlements, getLeavePolicy, getPortalEmployees, resetPortalPassword,
   saveEntitlements, saveLeavePolicy, type PortalAccess, type PortalEmployee,
 } from "@/api/employeePortalApi";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 const labelCls = `block ${HR_LBL} mb-1.5`;
 export const ACCESS: Record<PortalAccess, { text: string; tone: MarkTone }> = {
@@ -25,7 +26,7 @@ export const ACCESS: Record<PortalAccess, { text: string; tone: MarkTone }> = {
   none: { text: "No login", tone: "waiting" },
   other: { text: "E-mail in use", tone: "stopped" },
 };
-const fmt = (d?: string | null) => (d ? new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "—");
+const fmt = (d?: string | null) => fmtDateWith(d, { format: { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" } });
 const newPassword = () => {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
   const bytes = crypto.getRandomValues(new Uint32Array(10));

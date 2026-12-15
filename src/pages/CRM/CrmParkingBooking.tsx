@@ -31,7 +31,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { CrmCompanyProjectBlockFilter, type CrmCompanyProjectBlockValue } from "@/components/crm/CrmCompanyProjectBlockFilter";
 import { ApplicantNames, coApplicantsOf, useCoApplicantNames } from "@/components/crm/ApplicantNames";
 import { SentBackNote, useSentBack, useSentBackStates } from "@/components/crm/CrmListToolbar";
-import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { getStatusLabel } from "@/components/StatusBadge";
 import {
   CrmGrid, GRID_BTN, GRID_CARD, GRID_KEY, GRID_KEY_BRAND, GRID_MENU_GLASS, GridColumnChooser,
@@ -63,6 +62,7 @@ import { BankDetailsStep } from "./applications/BankDetailsStep";
 import { CoApplicantStep } from "./applications/CoApplicantStep";
 import { AttachmentsStep } from "./applications/AttachmentsStep";
 import { localDay } from "./salesDeed/config";
+import { fmtAmount as fmtAmountWith, fmtDate as formatDate } from "@/lib/format";
 
 const API = "/api/crm/parking";
 const APP_API = "/api/crm/applications";
@@ -135,9 +135,7 @@ const STAGE_LABELS: Record<string, string> = {
   Confirmed: "Confirmed",
 };
 
-const inr = (n: number | null | undefined) => (n != null ? fmtRupees(Number(n)) : "—");
-const formatDate = (s: string | null | undefined) =>
-  (s ? new Date(s).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+const inr = (n: number | null | undefined) => fmtAmountWith(n, { decimals: "auto" });
 const errMessage = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
 interface Allotment {

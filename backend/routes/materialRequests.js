@@ -37,6 +37,7 @@ const { makeColumnProbe } = require("../services/columnProbe");
 const { ledgerQtyInBaseSql } = require("../services/uomConversion");
 const { poExistsForMR } = require("../utils/materialChainGuard");
 const { multiMrReady, mrQtySource, poTaggedToMr } = require("../services/poMrLinks");
+const { round2 } = require("../utils/routeHelpers");
 const {
   getMRItemFulfillment,
   summarize,
@@ -576,7 +577,6 @@ async function attachWorkOrderTerms(pool, mrId, items) {
     GROUP BY m.ItemId, uom.UOMCode
   `)).recordset;
 
-  const round2 = (n) => Math.round(n * 100) / 100;
   const byKey = new Map();
   for (const l of lines) {
     const qty = Number(l.Qty) || 0;

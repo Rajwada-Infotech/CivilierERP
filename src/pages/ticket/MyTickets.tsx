@@ -37,6 +37,7 @@ import {
 import { BodyPortal } from "@/components/ui/body-portal";
 
 import { isPrivilegedRole } from "@/contexts/auth.utils";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface TicketAttachment {
@@ -259,14 +260,7 @@ const STATUS_LABELS: Record<StatusFilter, string> = {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const fmtDate = (d?: string | null) =>
-  d
-    ? new Date(d).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      })
-    : null;
+const fmtDate = (d?: string | null) => fmtDateWith(d, { fallback: null });
 
 const fmtTime = (d?: string | null) =>
   d

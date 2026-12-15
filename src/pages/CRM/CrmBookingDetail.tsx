@@ -45,6 +45,7 @@ import { checklistStep } from "./applications/config";
 import { useSentBack, sinceLabel } from "@/components/crm/CrmListToolbar";
 
 import { useUrlParam } from "@/hooks/useUrlParam";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 const API = "/api/crm/bookings";
 const PAY_API = "/api/crm/payments";
 const AMEND_API = "/api/crm/booking-amendments";
@@ -74,8 +75,7 @@ const CHECKLIST_TAB: Record<string, Tab> = {
 // Plain words for a checklist item's state.
 const CHECK_STATE_LABEL: Record<string, string> = { Pending: "To verify", Checked: "Verified", NeedsRecheck: "Flagged — fix needed" };
 
-const fmt = (n: number | null | undefined) =>
-  n != null ? `₹${Number(n).toLocaleString("en-IN")}` : "—";
+const fmt = (n: number | null | undefined) => fmtAmountWith(n);
 
 /** A value that is read here, not typed: label over the value on a hairline, "—" when nothing is on file. */
 function ReadField({ label, value, strong }: { label: string; value: React.ReactNode; strong?: boolean }) {

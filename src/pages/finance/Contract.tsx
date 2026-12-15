@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/dialog";
 import { DateInput } from "@/components/ui/date-input";
 import { BodyPortal } from "@/components/ui/body-portal";
+import { fmtAmount as fmtAmountWith, fmtDate as fmtDateWith } from "@/lib/format";
 
 // ── Shared styles ─────────────────────────────────────────────────────────────
 const inputCls =
@@ -52,14 +53,9 @@ function ensureArray<T>(v: unknown): T[] {
 interface TCRecord { id: number; name: string; terms: string; }
 interface PartyPill { type: "Supplier" | "Contractor" | "Applicant"; id: number; name: string; }
 
-const fmtDate = (d: string | null | undefined) => {
-  if (!d) return "—";
-  const dt = new Date(d);
-  return isNaN(dt.getTime()) ? "—" : dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-};
+const fmtDate = (d: string | null | undefined) => fmtDateWith(d, { invalid: "fallback" });
 
-const fmtAmt = (n: number | null | undefined) =>
-  n != null ? `₹${Number(n).toLocaleString("en-IN")}` : "—";
+const fmtAmt = (n: number | null | undefined) => fmtAmountWith(n);
 
 // ── Empty form ────────────────────────────────────────────────────────────────
 const emptyForm = () => ({
