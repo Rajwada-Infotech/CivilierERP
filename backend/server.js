@@ -214,6 +214,7 @@ const ALL_ROUTES = [
   { path: "/api/incentive-record", file: "./routes/incentiveRecord" },
   { path: "/api/interviews", file: "./routes/interview" },
   { path: "/api/offer-letter", file: "./routes/offerLetter" },
+  { path: "/api/appointment-letter", file: "./routes/appointmentLetter" },
   { path: "/api/payment-terms", file: "./routes/vendorPaymentTerm" },
   { path: "/api/profit-center", file: "./routes/profitCenter" },
   { path: "/api/document-type", file: "./routes/document-type" },
@@ -229,7 +230,7 @@ const ALL_ROUTES = [
   { path: "/api/maintenance-bills", file: "./routes/maintenanceBill" },
   { path: "/api/maintenance-key-custodian", file: "./routes/maintenanceKeyCustodian" },
   { path: "/api/security-attendance", file: "./routes/securityAttendance" },
-  // Civilier Security app (mobile-security-intercom): guard / security admin / resident, by role name.
+  // Civilier Security app (mobile/security-intercom): guard / security admin / resident, by role name.
   { path: "/api/security", file: "./routes/securityIntercom" },
   // Maintenance → Ads (super admins only): video ads for the Civilier Security app's residents.
   { path: "/api/security-ads", file: "./routes/securityAds" },
@@ -503,7 +504,7 @@ async function createApp() {
         "X-Request-Id",
         "X-Page",
         "X-Session-Id",
-        "X-Client", // which mobile app sent it (mobile-*/src/services/appSession.ts)
+        "X-Client", // which mobile app sent it (mobile/*/src/services/appSession.ts)
         "X-Skip-Activity-Log",
         "X-Fresh",
       ],
@@ -822,6 +823,8 @@ async function startServer() {
       startCrmReminderEngine();
       require("./services/punchOutRequests").startIncompleteSweep();
       require("./services/attendanceMovement").startTrackingLostSweep();
+      require("./services/autoPunchOut").startAutoPunchOutSweep();
+      require("./services/candidateSheetSync").startSheetSync();
     });
 
     setupGracefulShutdown(server, worker);

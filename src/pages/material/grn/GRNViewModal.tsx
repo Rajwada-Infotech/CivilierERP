@@ -1,5 +1,5 @@
 import { DocumentChainPanel } from "@/components/material/DocumentChainPanel";
-import { X, FileText, Receipt, CheckCircle2, AlertCircle, AlertTriangle, FileWarning, Printer, FileDown, BookOpen, Landmark } from "lucide-react";
+import { X, FlaskConical, FileText, Receipt, CheckCircle2, AlertCircle, AlertTriangle, FileWarning, Printer, FileDown, BookOpen, Landmark } from "lucide-react";
 import { type UOM } from "@/api/grnApi";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { GRNItemLine, RemainingItemsPanel, parseJsonArray, fmt, fmtQty, LinkedExpenseBookings, isTransferGRN, supplierChargesGst } from "./config";
@@ -224,6 +224,7 @@ export function GRNViewModal({ m }: { m: GRNState }) {
                               <div className="flex items-center justify-between gap-2">
                                 <span className="font-medium text-sm">
                                   {item.itemName || "—"}
+                                  <LabTestNote item={item} />
                                 </span>
                                 <span className="text-[0.625rem] px-2 py-0.5 bg-card text-muted-foreground">
                                   {item.uom || "—"}
@@ -337,6 +338,7 @@ export function GRNViewModal({ m }: { m: GRNState }) {
                                 >
                                   <td className="px-3 py-2.5 font-medium text-xs">
                                     {item.itemName || "—"}
+                                    <LabTestNote item={item} />
                                   </td>
                                   <td className="px-3 py-2.5 text-xs text-muted-foreground">
                                     {item.uom || "—"}
@@ -763,5 +765,19 @@ export function GRNViewModal({ m }: { m: GRNState }) {
           );
         })()}
     </>
+  );
+}
+
+// A line ticked Lab tested on the GRN form: the mark, and the remarks written with it.
+function LabTestNote({ item }: { item: GRNItemLine }) {
+  if (!item.labTested) return null;
+  return (
+    <span className="mt-1 flex items-start gap-1.5 text-[0.6875rem] font-normal text-muted-foreground">
+      <FlaskConical size={11} className="mt-0.5 shrink-0" />
+      <span>
+        <span className="font-semibold uppercase tracking-[0.08em] text-foreground">Lab tested</span>
+        {item.labTestRemarks ? ` · ${item.labTestRemarks}` : ""}
+      </span>
+    </span>
   );
 }

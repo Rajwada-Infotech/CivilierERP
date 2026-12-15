@@ -5,7 +5,7 @@ import { CheckCircle2, Download, FileSpreadsheet, Loader2, Upload } from "lucide
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { readSheetFile } from "@/lib/sheetFile";
 import { buildWorkbook, downloadBlob, readSheetTable, type XlsxCell } from "@/lib/xlsxBook";
-import { importCandidates, type CandidateImportResult, type CandidateImportRow } from "@/api/candidateMasterApi";
+import { fetchCandidateGoogleSheet, importCandidates, type CandidateImportResult, type CandidateImportRow } from "@/api/candidateMasterApi";
 
 // One entry per Candidates Master field (Candidate ID is generated on save, Resume is a file and is added on the
 // candidate's own form). `aliases` are the heading spellings accepted when reading the file (letters/digits only).
@@ -70,9 +70,21 @@ export const CandidateImportDialog: React.FC<Props> = ({ open, onClose }) => {
   const [check, setCheck] = useState<CandidateImportResult | null>(null);
   const [done, setDone] = useState<number | null>(null);
   const [busy, setBusy] = useState<"" | "reading" | "importing">("");
+  const [sheetUrl, setSheetUrl] = useState("");
+  const loadGoogleSheet = async () => {
+    if (!sheetUrl.trim()) return;
+    setBusy("reading");
+    try {
+      const f = await fetchCandidateGoogleSheet(sheetUrl.trim());
+      await pickFile(f);
+    } catch (e: any) {
+      toast.error(e.message || "Couldn't open that Google Sheet");
+      setBusy("");
+    }
+  };
 
   const reset = () => { setFileName(""); setRows([]); setCheck(null); setDone(null); };
-  useEffect(() => { if (!open) reset(); }, [open]);
+  useEffect(() => { if (!open) { reset(); setSheetUrl(""); } }, [open]);
 
   const pickFile = async (f: File | null) => {
     if (!f) return;
@@ -119,7 +131,7 @@ export const CandidateImportDialog: React.FC<Props> = ({ open, onClose }) => {
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
       <DialogContent className="max-w-3xl max-h-[88vh] flex flex-col">
-        <DialogHeader><DialogTitle>Import candidates from Excel</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>Import candidates from Excel or Google Sheets</DialogTitle></DialogHeader>
 
         <div className="flex-1 overflow-y-auto space-y-4 pr-1">
           <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -141,6 +153,19 @@ export const CandidateImportDialog: React.FC<Props> = ({ open, onClose }) => {
             <input ref={fileRef} type="file" accept=".xlsx,.csv,.tsv" className="sr-only" disabled={!!busy || done !== null} onChange={(e) => pickFile(e.target.files?.[0] ?? null)} />
           </label>
 
+          <div className="space-y-1.5">
+            <p className="text-xs text-muted-foreground">Or use a Google Sheet with the same columns. Share it as "Anyone with the link can view", then paste its link.</p>
+            <div className="flex gap-2">
+              <input value={sheetUrl} onChange={(e) => setSheetUrl(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") loadGoogleSheet(); }}
+                placeholder="https://docs.google.com/spreadsheets/d/…" disabled={!!busy || done !== null}
+                className="flex-1 min-w-0 h-9 px-3 text-sm border border-border rounded-lg bg-background" aria-label="Google Sheets link" />
+              <button type="button" onClick={loadGoogleSheet} disabled={!!busy || done !== null || !sheetUrl.trim()}
+                className="inline-flex items-center gap-1.5 px-3 h-9 text-sm border border-border hover:bg-muted rounded-lg disabled:opacity-50">
+                {busy === "reading" ? <Loader2 size={14} className="animate-spin" /> : <FileSpreadsheet size={14} />} Read sheet
+              </button>
+            </div>
+          </div>
+
           {done !== null && (
             <p className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={16} /> {done} candidate{done === 1 ? "" : "s"} saved and added to the Candidates list.</p>
           )}
@@ -150,6 +175,7 @@ export const CandidateImportDialog: React.FC<Props> = ({ open, onClose }) => {
               <div className="flex flex-wrap gap-2 text-xs">
                 <span className="px-2.5 py-1 rounded-full border border-border text-muted-foreground">Rows: {check.summary.total}</span>
                 <span className="px-2.5 py-1 rounded-full border border-emerald-500/40 text-emerald-700 dark:text-emerald-300">Valid: {check.summary.valid}</span>
+                {(check.summary.skipped ?? 0) > 0 && <span className="px-2.5 py-1 rounded-full border border-border text-muted-foreground">Already in Candidates, skipped: {check.summary.skipped}</span>}
                 {check.summary.invalid > 0 && <span className="px-2.5 py-1 rounded-full border border-destructive/40 text-destructive">With errors: {check.summary.invalid}</span>}
               </div>
               {problems.length > 0 ? (
@@ -171,7 +197,7 @@ export const CandidateImportDialog: React.FC<Props> = ({ open, onClose }) => {
                   </div>
                 </>
               ) : (
-                <p className="text-xs text-muted-foreground">All rows are correct and ready to import.</p>
+                <p className="text-xs text-muted-foreground">{check.summary.valid ? "All new rows are correct and ready to import." : "Nothing new to import — every row is already in Candidates."}</p>
               )}
             </section>
           )}
@@ -183,7 +209,7 @@ export const CandidateImportDialog: React.FC<Props> = ({ open, onClose }) => {
           ) : (
             <>
               <button type="button" disabled={!!busy} onClick={onClose} className="px-3 py-2 text-sm border border-border hover:bg-muted rounded-lg">Cancel</button>
-              <button type="button" disabled={!!busy || !check || problems.length > 0} onClick={runImport}
+              <button type="button" disabled={!!busy || !check || problems.length > 0 || !check.summary.valid} onClick={runImport}
                 className="inline-flex items-center gap-1.5 px-4 py-2 btn-module text-white text-sm font-medium rounded-lg disabled:opacity-40">
                 {busy === "importing" && <Loader2 size={14} className="animate-spin" />}
                 Import {check?.summary.valid ?? 0} candidate{check?.summary.valid === 1 ? "" : "s"}

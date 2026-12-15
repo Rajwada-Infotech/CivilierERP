@@ -13,7 +13,9 @@ const { canAct, isAdmin, userOf } = require("./approvalAuthority");
 const engine = require("../../services/inheritanceEngine");
 const rules = require("../../services/legal/legalRules");
 const router = express.Router();
-const LAND = "legal-land-master", ENQ = "legal-land-enquiry";
+// Same per-user request limit as every other legal router.
+router.use(require("../../middleware/apiRateLimit"));
+const LAND ="legal-land-master", ENQ = "legal-land-enquiry";
 const idOf = (v) => (/^\d+$/.test(String(v ?? "")) ? Number(v) : null);
 const txt = (v, n) => { const s = String(v ?? "").trim(); return s ? s.slice(0, n) : null; };
 const fail = (res, where, err) => { console.error(`[legal-intel] ${where}:`, err.message); res.status(500).json({ error: "Something went wrong — please try again" }); };

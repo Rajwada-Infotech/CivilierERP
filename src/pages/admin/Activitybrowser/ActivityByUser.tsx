@@ -13,6 +13,7 @@ import { buildWorkbook, downloadBlob, type XlsxCell } from "@/lib/xlsxBook";
 import { PeopleList, type RangeKey } from "./PeopleList";
 import { PersonActivity, TYPES, dayLabelIst, timeIst } from "./PersonActivity";
 import { describeActivity } from "./describeActivity";
+import { customRange } from "./SessionsFilters";
 
 const IST = "Asia/Kolkata";
 
@@ -36,8 +37,9 @@ async function fetchAllActivity(userId: string, params: { dateFrom?: string; dat
   return all;
 }
 
-function rangeDates(key: RangeKey): { dateFrom?: string; dateTo?: string } {
+function rangeDates(key: RangeKey, custom: { from: string; to: string }): { dateFrom?: string; dateTo?: string } {
   const today = new Date();
+  if (key === "custom") return customRange(custom.from, custom.to) ?? {};
   if (key === "today") return { dateFrom: isoDay(today), dateTo: isoDay(today) };
   if (key === "yesterday") return { dateFrom: isoDay(addDays(today, -1)), dateTo: isoDay(addDays(today, -1)) };
   if (key === "7d") return { dateFrom: isoDay(addDays(today, -6)), dateTo: isoDay(today) };
@@ -47,12 +49,15 @@ function rangeDates(key: RangeKey): { dateFrom?: string; dateTo?: string } {
 
 export default function ActivityByUser() {
   const [range, setRange] = useState<RangeKey>("7d");
+  // Custom starts as the last 7 days, so picking it shows something straight away.
+  const [custom, setCustomState] = useState(() => ({ from: isoDay(addDays(new Date(), -6)), to: isoDay(new Date()) }));
+  const setCustom = (from: string, to: string) => setCustomState({ from, to });
   const [type, setType] = useState<UserActivityType>("changes");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportingAll, setExportingAll] = useState<string | null>(null); // progress text while the everyone export runs
-  const dates = useMemo(() => rangeDates(range), [range]);
+  const dates = useMemo(() => rangeDates(range, custom), [range, custom]);
 
   const { data: users = [], isLoading: loadingUsers } = useQuery({
     queryKey: ["activity-users", dates],
@@ -244,6 +249,9 @@ export default function ActivityByUser() {
         setSearch={setSearch}
         range={range}
         setRange={setRange}
+        customFrom={custom.from}
+        customTo={custom.to}
+        setCustom={setCustom}
         selected={selected}
         setSelected={setSelected}
         onExportAll={handleExportAll}

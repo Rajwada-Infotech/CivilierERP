@@ -2,7 +2,10 @@ import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Profile2User, Camera } from "iconsax-react";
-import { Eye, FileText, X } from "lucide-react";
+import { Eye, FileText, MapPin, X } from "lucide-react";
+import { EmployeeLiveLocationDialog } from "./EmployeeLiveLocation";
+import { useAuth } from "@/contexts/AuthContext";
+import { isSuperAdminRole } from "@/contexts/auth.utils";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { HrPayrollShell } from "@/components/hrpayroll/HrPayrollShell";
@@ -33,8 +36,6 @@ import { getDesignations } from "@/api/designationMasterApi";
 import { Wallet3 } from "iconsax-react";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
-import { PortalLoginField } from "./PortalLoginField";
-import { FaceRegistrationField } from "./FaceRegistrationField";
 import { CompanyFilter, useCompanyRows } from "@/components/hrpayroll/CompanyFilter";
 
 // Employment types offered on the form (stored as plain text, up to 30 characters).
@@ -43,9 +44,10 @@ const GENDERS = ["Male", "Female", "Other"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** Week-off days: toggle one or more weekdays (stored as 0 = Sunday … 6 = Saturday). */
-function WeekOffPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
-  const on = new Set(value);
+function WeekOffPicker({ value, onChange, single }: { value: string[]; onChange: (v: string[]) => void; single?: boolean }) {
+  const on = new Set(single ? value.slice(0, 1) : value);
   const toggle = (i: string) => {
+    if (single) { onChange(on.has(i) ? [] : [i]); return; }
     const next = new Set(on);
     if (next.has(i)) next.delete(i); else next.add(i);
     onChange([...next].sort());
@@ -61,7 +63,7 @@ function WeekOffPicker({ value, onChange }: { value: string[]; onChange: (v: str
           </button>
         );
       })}
-      {!value.length && <span className="text-xs text-muted-foreground self-center">No week off</span>}
+      {!value.length && <span className="text-xs text-muted-foreground self-center">{single ? "No default day" : "No week off"}</span>}
     </div>
   );
 }
@@ -92,8 +94,10 @@ const mapRow = (r: EmployeeRow): RecordWithId => ({
   reportingManagerId: r.ReportingManagerId ? String(r.ReportingManagerId) : "",
   reportingManagerName: r.ReportingManagerName || "-",
   employmentType: r.EmploymentType || "",
+  flexibleWeekOff: !!r.FlexibleWeekOff,
+  punchOutAtVisit: !!r.PunchOutAtVisit,
   weekOffDays: r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"],
-  weekOffText: (r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"]).map((n) => WEEKDAYS[Number(n)]).filter(Boolean).join(", ") || "None",
+  weekOffText: r.FlexibleWeekOff ? "Flexible" : (r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"]).map((n) => WEEKDAYS[Number(n)]).filter(Boolean).join(", ") || "None",
   gradeLevel: r.GradeLevel || "",
   costCenterId: r.CostCenterId ? String(r.CostCenterId) : "",
   costCenterName: r.CostCenterName || "-",
@@ -140,6 +144,8 @@ const toPayload = (form: Record<string, unknown>): EmployeePayload => ({
   VisitLocationIds: Array.isArray(form.visitLocationIds) ? (form.visitLocationIds as string[]).map(Number) : [],
   ReportingManagerId: form.reportingManagerId ? Number(form.reportingManagerId) : null,
   EmploymentType: (form.employmentType as string) || null,
+  FlexibleWeekOff: !!form.flexibleWeekOff,
+  PunchOutAtVisit: !!form.punchOutAtVisit,
   WeekOffDays: Array.isArray(form.weekOffDays) ? (form.weekOffDays as string[]).map(Number) : [0],
   GradeLevel: (form.gradeLevel as string) || null,
   CostCenterId: form.costCenterId ? Number(form.costCenterId) : null,
@@ -337,6 +343,9 @@ const EmployeeCodeField: React.FC<{ existing: string | null; companyId: string }
 export default function EmployeeMaster() {
   const rights = usePageRights("employee-master");
   const portalRights = usePageRights("employee-portal-access");
+  const { currentUser } = useAuth();
+  const isSuperAdmin = isSuperAdminRole(currentUser?.role);
+  const [liveLoc, setLiveLoc] = useState<{ id: number; name: string } | null>(null);
   const queryClient = useQueryClient();
   const [docsFor, setDocsFor] = useState<{ id: number; name: string } | null>(null);
   const [breakupFor, setBreakupFor] = useState<{ id: number; name: string } | null>(null);
@@ -359,8 +368,8 @@ export default function EmployeeMaster() {
     staleTime: 30 * 1000,
   });
 
-  const rows: EmployeeRow[] = Array.isArray(data) ? data : [];
-  const allMapped: RecordWithId[] = React.useMemo(() => rows.map(mapRow), [rows]);
+  // Mapped once per fetch (a fresh [] each render made the whole list re-map and re-render every time).
+  const allMapped: RecordWithId[] = React.useMemo(() => (Array.isArray(data) ? (data as EmployeeRow[]) : []).map(mapRow), [data]);
   const [company, setCompany] = useState("");
   const mappedData = useCompanyRows(allMapped, (r) => r.companyName, company);
   const unlinkedCandidates: UnlinkedEmployeeCandidate[] = Array.isArray(unlinkedData) ? unlinkedData : [];
@@ -539,6 +548,10 @@ export default function EmployeeMaster() {
       name: "visitLocationIds", label: "Visit Offices (tracked on attendance)", type: "custom", fullWidth: true, defaultValue: [] as string[],
       render: ({ value, onChange, formData }) => <WorkLocationTags value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} title="Select Visit Working Location" exclude={Array.isArray(formData?.workLocationIds) ? (formData.workLocationIds as string[]) : []} excludeNote="punch" />,
     },
+    {
+      // On: Punch Out also allowed at any Visit Office above. Punch In stays at the Punch Office only.
+      name: "punchOutAtVisit", label: "Allow Punch Out at Visit Offices (Punch In: own office only)", type: "toggle", defaultValue: false,
+    },
     { name: "branchLocation", label: "Branch / Location", type: "text" },
     {
       name: "reportingManagerId",
@@ -554,8 +567,24 @@ export default function EmployeeMaster() {
     },
     { name: "employmentType", label: "Employment Type", type: "select", options: EMPLOYMENT_TYPES },
     {
-      name: "weekOffDays", label: "Week Off (one or more days)", type: "custom", defaultValue: ["0"] as string[],
-      render: ({ value, onChange }) => <WeekOffPicker value={Array.isArray(value) ? (value as string[]) : ["0"]} onChange={onChange} />,
+      name: "flexibleWeekOff", label: "Flexible Week Off", type: "custom", defaultValue: false,
+      render: ({ value, onChange }) => (
+        <label className="flex items-start gap-2 text-sm cursor-pointer pt-1">
+          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={!!value} onChange={(e) => onChange(e.target.checked)} />
+          <span>
+            Employee chooses the week off
+            <span className="block text-xs text-muted-foreground">One day per week, picked on the Employee Portal. Any other day off counts as leave / absent.</span>
+          </span>
+        </label>
+      ),
+    },
+    {
+      name: "weekOffDays", label: "Week Off", type: "custom", defaultValue: ["0"] as string[],
+      render: ({ value, onChange, formData }) => (
+        formData?.flexibleWeekOff
+          ? <p className="text-sm text-muted-foreground pt-1">Flexible: the employee picks one day each week on the Employee Portal.</p>
+          : <WeekOffPicker value={Array.isArray(value) ? (value as string[]) : ["0"]} onChange={onChange} />
+      ),
     },
     { name: "gradeLevel", label: "Grade / Level", type: "text" },
     {
@@ -595,12 +624,6 @@ export default function EmployeeMaster() {
     { name: "nomineeRelationship", label: "Nominee Relationship", type: "text" },
     { name: "nomineeContact", label: "Nominee Contact", type: "text" },
 
-    { name: "sec-portal", label: "Portal Login", type: "section" },
-    { name: "portalLogin", label: "Employee Portal login", type: "custom", fullWidth: true, render: (p) => <PortalLoginField employeeId={p.formData._id ? Number(p.formData._id) : null} /> },
-
-    { name: "sec-face", label: "Face Registration", type: "section" },
-    { name: "faceRegistration", label: "Face registration for attendance", type: "custom", fullWidth: true, render: (p) => <FaceRegistrationField employeeId={p.formData._id ? Number(p.formData._id) : null} name={String(p.formData.employeeName ?? "")} /> },
-
     { name: "isActive", label: "Active", type: "toggle", defaultValue: true },
   ];
 
@@ -626,6 +649,8 @@ export default function EmployeeMaster() {
   const chip = "inline-flex items-center px-1.5 py-0.5 border border-foreground/30 font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] text-foreground";
 
   const columnRenderers: Record<string, (value: unknown, row: RecordWithId) => React.ReactNode> = {
+    // Visit offices: a wide column, so a long list wraps over 2–3 lines instead of one word a line.
+    visitLocationNames: (v) => <div className="min-w-[260px] max-w-[360px] leading-snug">{String(v ?? "-")}</div>,
     // Face registration: "Approve" stands out — a self-registration from the app is waiting for HR.
     faceStatus: (v) => v === "Pending" ? <span className="text-xs font-semibold text-amber-600">Approve</span>
       : v === "Active" ? <span className="text-xs text-emerald-600">Active</span> : <span className="text-xs text-muted-foreground">—</span>,
@@ -715,7 +740,15 @@ export default function EmployeeMaster() {
           canCreate={rights.canCreate}
           canEdit={rights.canEdit}
           canDelete={rights.canDelete}
-          rowActions={(row) => portalRights.canView ? (
+          rowActions={(row) => (<>
+            {isSuperAdmin && row.isActive !== false && (
+              <button type="button" onClick={() => setLiveLoc({ id: Number(row._id), name: String(row.employeeName ?? "") })}
+                className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-500/10 transition-colors"
+                title="Where is this employee now? (only while punched in)" aria-label="Current location">
+                <MapPin size={13} />
+              </button>
+            )}
+            {portalRights.canView ? (
             <button
               type="button"
               onClick={() => openEmployeePortalView(Number(row._id)).catch((e: Error) => toast.error(e.message))}
@@ -725,7 +758,7 @@ export default function EmployeeMaster() {
             >
               <Eye size={13} />
             </button>
-          ) : null}
+          ) : null}</>)}
           title="Employee"
           gridCols={3}
           collapsibleAddForm
@@ -789,6 +822,7 @@ export default function EmployeeMaster() {
           onClose={() => setBreakupFor(null)}
         />
       )}
+      {liveLoc && isSuperAdmin && <EmployeeLiveLocationDialog id={liveLoc.id} name={liveLoc.name} onClose={() => setLiveLoc(null)} />}
     </>
   );
 }

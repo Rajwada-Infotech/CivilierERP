@@ -63,20 +63,25 @@ function validateLines(lines) {
  * the Balance Sheet can't tell whose drawings they are (it showed up as an
  * unexplained "Partners Drawings" pseudo-partner). Blocks any line on a
  * non-partner head whose name or group is a drawings account. */
+// The same test decides both: the save check below, and which heads GET /ledger-options shows as not selectable.
+// Expects AccountHeadMaster as ahm and AccountGroup as ag (LEFT JOIN on ag.AGId = ahm.LBelongsTo).
+const GENERIC_DRAWINGS_SQL = "(ISNULL(ahm.LHeadType, '') <> 'P' AND (ahm.LHeadName LIKE '%drawing%' OR ag.Name LIKE '%drawing%'))";
+const GENERIC_DRAWINGS_REASON = "No partner attached — use the partner's own \"(For Withdrawings)\" account";
+
 async function assertNoGenericDrawingsHead(pool, lines) {
   const ids = [...new Set(lines.map((l) => parseInt(l.LHeadId, 10)).filter(Number.isFinite))];
   if (!ids.length) return null;
   const r = await pool.request().query(`
-    SELECT TOP 1 ISNULL(ahm.DisplayName, ahm.LHeadName) AS name
+    SELECT ahm.LHeadId AS id, ISNULL(ahm.DisplayName, ahm.LHeadName) AS name
     FROM dbo.AccountHeadMaster ahm
     LEFT JOIN dbo.AccountGroup ag ON ag.AGId = ahm.LBelongsTo
-    WHERE ahm.LHeadId IN (${ids.join(",")})
-      AND ISNULL(ahm.LHeadType, '') <> 'P'
-      AND (ahm.LHeadName LIKE '%drawing%' OR ag.Name LIKE '%drawing%')
+    WHERE ahm.LHeadId IN (${ids.join(",")}) AND ${GENERIC_DRAWINGS_SQL}
   `);
-  return r.recordset.length
-    ? `"${r.recordset[0].name}" is a generic drawings account with no partner attached. Post drawings/remuneration to the partner's own Current Account ("… (For Withdrawings)") instead, so it shows against the right partner.`
-    : null;
+  if (!r.recordset.length) return null;
+  const bad = r.recordset[0];
+  // Name the line, so on a long voucher the person can see which one to change.
+  const lineNo = lines.findIndex((l) => parseInt(l.LHeadId, 10) === bad.id) + 1;
+  return `Line ${lineNo}: "${bad.name}" is a generic drawings account with no partner attached. Post drawings/remuneration to the partner's own Current Account ("… (For Withdrawings)") instead, so it shows against the right partner.`;
 }
 
 // ── GET / — list, with filters ──────────────────────────────────────────────
@@ -115,6 +120,21 @@ router.get("/", authenticateToken, async (req, res) => {
       request.input("dateTo", sql.Date, dateTo);
     }
 
+    // Search (the list page's box): number, narration, status, company, project, who made it, account names, amount.
+    const q = String(req.query.search || "").trim();
+    if (q) {
+      // LIKE wildcards typed in the box are matched literally.
+      request.input("q", sql.NVarChar(200), `%${q.replace(/[[%_]/g, (ch) => `[${ch}]`)}%`);
+      const digits = q.replace(/[,\s₹]/g, "");
+      const amount = /^\d+(\.\d+)?$/.test(digits);
+      if (amount) request.input("qAmt", sql.NVarChar(60), `%${digits}%`);
+      conditions.push(`(jv.JVNo LIKE @q OR jv.Narration LIKE @q OR jv.Status LIKE @q OR co.name LIKE @q OR pr.name LIKE @q
+        OR jv.CreatedBy LIKE @q
+        OR EXISTS (SELECT 1 FROM dbo.JournalVoucherLines l JOIN dbo.AccountHeadMaster ahm ON ahm.LHeadId = l.LHeadId
+                    WHERE l.JVID = jv.JVID AND ISNULL(ahm.DisplayName, ahm.LHeadName) LIKE @q)${amount ? `
+        OR CAST((SELECT SUM(DebitAmount) FROM dbo.JournalVoucherLines WHERE JVID = jv.JVID) AS NVARCHAR(60)) LIKE @qAmt` : ""})`);
+    }
+
     let query = `
       SELECT jv.JVID, jv.JVNo, jv.JVDate, jv.Narration, jv.CompanyId, jv.ProjectId,
              co.name AS CompanyName, pr.name AS ProjectName,
@@ -133,6 +153,66 @@ router.get("/", authenticateToken, async (req, res) => {
       LEFT JOIN dbo.enterprise co ON co.id = jv.CompanyId
       LEFT JOIN dbo.enterprise pr ON pr.id = jv.ProjectId
     `;
+    // ?page= — one page, searched and filtered here, with the total and the status counts. The per-voucher extras
+    // (total, account names, posted-to-GL) are worked out only for the rows on that page: the whole-table list did
+    // them for every voucher on every load, which is what made the page slow as vouchers piled up.
+    if (req.query.page !== undefined) {
+      const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+      const pageSize = Math.min(100, Math.max(1, Number.parseInt(req.query.pageSize, 10) || 20));
+      request.input("Off", sql.Int, (page - 1) * pageSize).input("Size", sql.Int, pageSize);
+      const filterSql = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+      // The tiles count every voucher the person can see, whatever the search or filters.
+      const scopeSql = req.projectScope ? `WHERE ${projectPredicate(req.projectScope, "jv.ProjectId", "").trim()}` : "";
+      const r = await request.query(`
+        WITH pg AS (
+          SELECT jv.JVID
+          FROM dbo.JournalVoucher jv
+          LEFT JOIN dbo.enterprise co ON co.id = jv.CompanyId
+          LEFT JOIN dbo.enterprise pr ON pr.id = jv.ProjectId
+          ${filterSql}
+          ORDER BY jv.JVDate DESC, jv.JVID DESC
+          OFFSET @Off ROWS FETCH NEXT @Size ROWS ONLY
+        )
+        SELECT jv.JVID, jv.JVNo, jv.JVDate, jv.Narration, jv.CompanyId, jv.ProjectId,
+               co.name AS CompanyName, pr.name AS ProjectName,
+               jv.Status, jv.CreatedBy, jv.CreatedAt,
+               (SELECT SUM(DebitAmount) FROM dbo.JournalVoucherLines WHERE JVID = jv.JVID) AS TotalAmount,
+               (SELECT STRING_AGG(ISNULL(ahm.DisplayName, ahm.LHeadName), ', ')
+                  FROM dbo.JournalVoucherLines l
+                  JOIN dbo.AccountHeadMaster ahm ON ahm.LHeadId = l.LHeadId
+                 WHERE l.JVID = jv.JVID) AS AccountNames,
+               CASE WHEN EXISTS (
+                 SELECT 1 FROM dbo.GeneralLedgerEntry gle
+                 WHERE gle.SourceType = 'JournalVoucher' AND gle.SourceId = jv.JVID AND gle.IsReversed = 0
+               ) THEN 1 ELSE 0 END AS PostedToGL
+        FROM pg
+        JOIN dbo.JournalVoucher jv ON jv.JVID = pg.JVID
+        LEFT JOIN dbo.enterprise co ON co.id = jv.CompanyId
+        LEFT JOIN dbo.enterprise pr ON pr.id = jv.ProjectId
+        ORDER BY jv.JVDate DESC, jv.JVID DESC;
+
+        SELECT COUNT(*) AS total
+        FROM dbo.JournalVoucher jv
+        LEFT JOIN dbo.enterprise co ON co.id = jv.CompanyId
+        LEFT JOIN dbo.enterprise pr ON pr.id = jv.ProjectId
+        ${filterSql};
+
+        SELECT COUNT(*) AS allRows,
+               SUM(CASE WHEN jv.Status = 'Approved' THEN 1 ELSE 0 END) AS approved,
+               SUM(CASE WHEN jv.Status = 'Pending' THEN 1 ELSE 0 END) AS pending,
+               SUM(CASE WHEN jv.Status = 'Draft' THEN 1 ELSE 0 END) AS draft
+        FROM dbo.JournalVoucher jv ${scopeSql};
+      `);
+      const c = r.recordsets[2][0] || {};
+      return res.json({
+        rows: r.recordsets[0],
+        total: r.recordsets[1][0]?.total || 0,
+        page,
+        pageSize,
+        counts: { total: c.allRows || 0, approved: c.approved || 0, pending: c.pending || 0, draft: c.draft || 0 },
+      });
+    }
+
     if (conditions.length) query += " WHERE " + conditions.join(" AND ");
     query += " ORDER BY jv.JVDate DESC, jv.JVID DESC";
 
@@ -173,22 +253,27 @@ router.get("/ledger-options", authenticateToken, async (req, res) => {
     // place — LHeadStatus (the real active/inactive toggle) is what
     // actually governs usability.
     const result = await pool.request().query(`
-      SELECT LHeadId AS id, ISNULL(DisplayName, LHeadName) AS label, LHeadCode AS code, LHeadType AS type,
-        LHeadCategory AS category,
+      SELECT ahm.LHeadId AS id, ISNULL(ahm.DisplayName, ahm.LHeadName) AS label, ahm.LHeadCode AS code, ahm.LHeadType AS type,
+        ahm.LHeadCategory AS category,
         -- Bank heads only — lets the frontend show "...1234" alongside the
         -- bank name so picking between two accounts at the same bank
         -- doesn't require opening Bank Master to tell them apart.
-        CASE WHEN LHeadType = 'B' THEN RIGHT(LAccountNo, 4) ELSE NULL END AS accountNoLast4
-      FROM dbo.AccountHeadMaster
-      WHERE ISNULL(LHeadStatus, 1) = 1 AND LHeadType <> 'LN'
-      ORDER BY LHeadType, LHeadName
+        CASE WHEN ahm.LHeadType = 'B' THEN RIGHT(ahm.LAccountNo, 4) ELSE NULL END AS accountNoLast4,
+        -- A generic drawings head is refused on save (assertNoGenericDrawingsHead): the picker shows it greyed out
+        -- with this reason instead of letting someone choose it and only find out when saving.
+        CASE WHEN ${GENERIC_DRAWINGS_SQL} THEN 1 ELSE 0 END AS genericDrawings
+      FROM dbo.AccountHeadMaster ahm
+      LEFT JOIN dbo.AccountGroup ag ON ag.AGId = ahm.LBelongsTo
+      WHERE ISNULL(ahm.LHeadStatus, 1) = 1 AND ahm.LHeadType <> 'LN'
+      ORDER BY ahm.LHeadType, ahm.LHeadName
     `);
     // "group" is what the picker groups/labels by — see ledgerOptionGroup for
     // why LHeadType alone would mislabel Landlords, Cash and project ledgers.
     res.json(
-      result.recordset.map(({ category, ...row }) => ({
+      result.recordset.map(({ category, genericDrawings, ...row }) => ({
         ...row,
         group: ledgerOptionGroup(row.type, category, row.code),
+        blockedReason: genericDrawings ? GENERIC_DRAWINGS_REASON : null,
       })),
     );
   } catch (err) {

@@ -4,6 +4,8 @@ import { CompanyFilter, useCompanyRows } from "@/components/hrpayroll/CompanyFil
 import { AttendanceByEmployee } from "@/components/hrpayroll/AttendanceByEmployee";
 import { PunchOutRequestsPanel } from "@/components/hrpayroll/PunchOutRequestsPanel";
 import { TimeSelect } from "@/components/hrpayroll/TimeSelect";
+import HrAttendanceManagement, { DayMovement, type DayStatusRow } from "./HrAttendanceManagement";
+import { useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { CalendarTick } from "iconsax-react";
@@ -78,6 +80,7 @@ const mapAttendance = (r: AttendanceRow): RecordWithId => ({
   checkOut: r.CheckOut || "",
   remarks: r.Remarks || "",
   isActive: r.IsActive,
+  source: r.Source ?? "Manual",
 });
 
 const attendanceFields: FieldDef[] = [
@@ -101,6 +104,7 @@ const attendanceView = {
     { key: "checkOut", label: "Check Out" },
     { key: "remarks", label: "Remarks" },
     { key: "punch", label: "Punch photo and location", wide: true, render: (_v: unknown, row: RecordWithId) => <AttendancePunchEvidence attendanceId={Number(row._id)} /> },
+    { key: "movement", label: "Movement while on duty", wide: true, render: (_v: unknown, row: RecordWithId) => <DayMovement employeeId={Number(row.employeeId)} date={String(row.attendanceDate ?? "")} /> },
   ],
 };
 
@@ -285,6 +289,13 @@ const overtimeToPayload = (r: Record<string, any>) => ({
 
 const AttendanceLeaveOvertime: React.FC = () => {
   const rights = usePageRights("attendance-leave-overtime");
+  // Punch details (the former Team Attendance page) keep their own right, so Role Rights still decide who sees them.
+  const punchRights = usePageRights("hr-attendance-management");
+  const [params, setParams] = useSearchParams();
+  const tabParam = params.get("tab");
+  // "punches" (the old Punch details tab) is now part of Attendance.
+  const tab = !tabParam || tabParam === "punches" ? "attendance" : tabParam;
+  const setTab = (v: string) => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", v); return n; }, { replace: true });
   const queryClient = useQueryClient();
 
   const { data: attendanceData, isLoading: attendanceLoading } = useQuery({
@@ -381,11 +392,11 @@ const AttendanceLeaveOvertime: React.FC = () => {
     <>
       <Breadcrumbs items={["Dashboard", "HR and Payroll", "Attendance Records"]} />
       <HrPayrollShell title="Attendance Records" subtitle="Daily attendance, leave requests, and overtime hours per employee" icon={CalendarTick}>
-        <Tabs defaultValue="attendance">
+        <Tabs value={tab} onValueChange={setTab}>
           {/* The three lists as ruled tab cells: what each holds and how many records it has. */}
-          <TabsList className="!h-auto !bg-transparent !p-0 !rounded-none grid w-full grid-cols-1 sm:grid-cols-3 gap-0 mb-5 bg-card" style={{ border: HR_RULE }}>
+          <TabsList className={`!h-auto !bg-transparent !p-0 !rounded-none grid w-full grid-cols-1 sm:grid-cols-3 gap-0 mb-5 bg-card`} style={{ border: HR_RULE }}>
             {([
-              ["attendance", "Attendance", "Daily check-in and check-out", attendanceRows.length],
+              ["attendance", "Attendance", "Punches, hours, breaks, movement and day status", ""],
               ["leave", "Leave", "Leave requests and days", leaveRows.length],
               ["overtime", "Overtime", "Extra hours per employee", overtimeRows.length],
             ] as const).map(([v, label, hint, n], i) => (
@@ -405,7 +416,28 @@ const AttendanceLeaveOvertime: React.FC = () => {
           </TabsList>
 
           <TabsContent value="attendance">
-            {attendanceLoading ? (
+            {punchRights.canView ? (
+              <HrAttendanceManagement embedded statusRows={attendanceRows as unknown as DayStatusRow[]}
+                alerts={<PunchOutRequestsPanel canEdit={rights.canEdit} />}
+                markedByHr={
+                  <>
+                    <p className="text-xs text-muted-foreground mb-2">Days HR marked or corrected by hand (Absent, Leave, Holiday, Half Day …). Punched days are under "All days".</p>
+                    <MasterPage
+                      key="marked-by-hr"
+                      title="Marked by HR"
+                      canCreate={rights.canCreate}
+                      canEdit={rights.canEdit}
+                      canDelete={rights.canDelete}
+                      fields={attendanceFields}
+                      columns={attendanceColumns}
+                      initialData={attendanceRows.filter((r) => r.source === "Manual")}
+                      viewConfig={attendanceView}
+                      onDataEvent={handleAttendanceEvent}
+                      collapsibleAddForm
+                    />
+                  </>
+                } />
+            ) : attendanceLoading ? (
               <HrSkeleton />
             ) : (
               <>
@@ -485,6 +517,7 @@ const AttendanceLeaveOvertime: React.FC = () => {
               </>
             )}
           </TabsContent>
+
 
           <TabsContent value="overtime">
             {overtimeLoading ? (

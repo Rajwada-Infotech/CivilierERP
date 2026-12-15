@@ -18,6 +18,8 @@
 //   • HR corrections require a reason and are written to EmployeeAttendanceAudit.
 
 const punchPhotos = require("./punchPhotos");
+const autoOut = require("./autoPunchOut");
+const weekOff = require("./weekOff");
 const { sql } = require("../db");
 const { bumpCacheVersion } = require("../redis");
 
@@ -69,12 +71,16 @@ function compute(rec, breaks, now = new Date()) {
       type: b.BreakType ?? "Break",
       note: b.BreakNote ?? null,
       deduct: b.DeductFromWork == null ? true : !!b.DeductFromWork,
+      fromMovement: !!b.IsMovement,
+      unverified: !!b.Unverified,
       allowedSeconds,
       overSeconds: allowedSeconds != null ? Math.max(0, (seconds ?? running) - allowedSeconds) : 0,
     };
   });
   const openBreak = list.find((b) => b.open) || null;
-  const breakSec = list.reduce((s, b) => s + (b.deduct ? b.seconds || 0 : 0), 0);
+  const breakSec = list.reduce((s, b) => s + (b.deduct && !b.unverified ? b.seconds || 0 : 0), 0);
+  // Tracking interruptions HR hasn't reviewed: not counted as break, and not counted as paid work until approved.
+  const unverifiedSec = list.reduce((s, b) => s + (b.unverified ? b.seconds || 0 : 0), 0);
   const officialSec = list.reduce((s, b) => s + (!b.deduct ? b.seconds || 0 : 0), 0);
   const extraSec = list.reduce((s, b) => s + b.overSeconds, 0);
 
@@ -83,7 +89,7 @@ function compute(rec, breaks, now = new Date()) {
   if (openBreak && (outT || stale)) flags.push("OPEN_BREAK");
 
   const totalSec = outT ? secs(inT, outT) : null;
-  const netSec = totalSec != null ? Math.max(0, totalSec - breakSec) : null;
+  const netSec = totalSec != null ? Math.max(0, totalSec - breakSec - unverifiedSec) : null;
 
   let status;
   if (flags.length) status = "Incomplete";
@@ -110,6 +116,7 @@ function compute(rec, breaks, now = new Date()) {
     breakCount: list.length,
     breaks: list,
     breakSeconds: breakSec,
+    unverifiedSeconds: unverifiedSec,
     officialSeconds: officialSec,
     extraSeconds: extraSec,
     totalSeconds: totalSec,
@@ -125,19 +132,23 @@ function compute(rec, breaks, now = new Date()) {
     outWorkLocation: rec.OutLocationId != null ? { id: rec.OutLocationId, name: rec.OutLocationName || null, distanceM: rec.OutDistanceM ?? null } : null,
     hasInPhoto: !!rec.HasInPhoto,
     hasOutPhoto: !!rec.HasOutPhoto,
-    live: !outT && !stale ? { sessionSeconds: sessionSoFar, breakSeconds: liveBreakSec, netSeconds: Math.max(0, sessionSoFar - liveBreakSec) } : null,
+    // Not punched out: the server closed the day at 11:59 PM with the last time GPS saw the employee at work (migration 754).
+    autoOut: rec.AutoOutAt ? { at: toIso(rec.AutoOutAt), note: rec.AutoOutNote ?? null, reason: rec.MissedOutReason ?? null, reasonAt: toIso(rec.MissedOutReasonAt) } : null,
+    live: !outT && !stale ? { sessionSeconds: sessionSoFar, breakSeconds: liveBreakSec, netSeconds: Math.max(0, sessionSoFar - liveBreakSec - unverifiedSec) } : null,
   };
 }
 
 // ─── Loading ─────────────────────────────────────────────────────────────────
 
-const RECORD_SELECT = `
+const recordSelect = (auto) => `
   SELECT a.AttendanceId, a.EmployeeId, e.EmployeeCode, e.EmployeeName, e.CompanyId, comp.name AS CompanyName,
          e.Department, a.ProjectId, pr.name AS ProjectName, CONVERT(NVARCHAR(10), a.AttendanceDate, 23) AS AttendanceDate,
          a.InTime, a.OutTime, a.IsHrEdited,
          a.InLatitude, a.InLongitude, a.InAccuracyM, a.OutLatitude, a.OutLongitude, a.OutAccuracyM,
          (SELECT COUNT(*) FROM dbo.EmployeeAttendanceMovement m WHERE m.AttendanceId = a.AttendanceId
-            AND (m.Kind = N'LocationOff' OR (m.Kind = N'Outside' AND m.HasVisit = 0 AND m.Reason IS NULL AND m.EndAt IS NOT NULL))) AS MovementAlerts,
+            AND (m.Kind = N'LocationOff' OR (m.Kind = N'Outside' AND m.HasVisit = 0 AND m.Reason IS NULL AND m.EndAt IS NOT NULL))
+            ${auto.dismissed ? "AND ISNULL(m.AutoDismissed, 0) = 0" : ""}) AS MovementAlerts,
+         ${auto.out ? "a.AutoOutAt, a.AutoOutNote, a.MissedOutReason, a.MissedOutReasonAt," : ""}
          a.InLocationId, inl.LocationName AS InLocationName, a.InDistanceM, a.OutLocationId, outl.LocationName AS OutLocationName, a.OutDistanceM,
          CASE WHEN a.InPhoto IS NULL THEN 0 ELSE 1 END AS HasInPhoto, CASE WHEN a.OutPhoto IS NULL THEN 0 ELSE 1 END AS HasOutPhoto
   FROM dbo.EmployeeAttendance a
@@ -147,6 +158,14 @@ const RECORD_SELECT = `
   LEFT JOIN dbo.WorkLocationMaster inl ON inl.LocationId = a.InLocationId
   LEFT JOIN dbo.WorkLocationMaster outl ON outl.LocationId = a.OutLocationId
 `;
+// Optional columns: auto punch-out (754) and dismissed drift trips (721). Cached once found.
+let selectCols = null;
+async function selectFor(pool) {
+  if (selectCols?.out && selectCols?.dismissed) return recordSelect(selectCols);
+  const c = (await pool.request().query("SELECT COL_LENGTH('dbo.EmployeeAttendance', 'AutoOutAt') AS o, COL_LENGTH('dbo.EmployeeAttendanceMovement', 'AutoDismissed') AS d")).recordset[0];
+  selectCols = { out: !!c.o, dismissed: !!c.d };
+  return recordSelect(selectCols);
+}
 
 function bindFilters(request, f = {}) {
   const where = [];
@@ -171,23 +190,79 @@ async function loadBreaks(pool, attendanceIds) {
     if (!map.has(b.AttendanceId)) map.set(b.AttendanceId, []);
     map.get(b.AttendanceId).push(b);
   }
+  // Time away from the office counts as break: a trip outside (not to one of the employee's tagged visit offices, not
+  // ignored as GPS drift) and location switched off / tracking lost. Only the part not already inside a break is added.
+  for (const m of await loadAwayTime(pool, attendanceIds)) {
+    if (!map.has(m.AttendanceId)) map.set(m.AttendanceId, []);
+    const real = map.get(m.AttendanceId).filter((b) => !b.IsMovement && b.BreakEnd);
+    let piece = 0;
+    // Only inside the day's In – Out (HR may have corrected them since): a spell running past Out, or into a later day,
+    // never adds more break than the day has.
+    const from = Math.max(+new Date(m.StartAt), m.InTime ? +new Date(m.InTime) : -Infinity);
+    const to = Math.min(+new Date(m.EndAt), m.OutTime ? +new Date(m.OutTime) : Date.now());
+    if (!(to > from)) continue;
+    for (const [s0, e0] of subtract([from, to], real.map((b) => [+new Date(b.BreakStart), +new Date(b.BreakEnd)]))) {
+      if (e0 - s0 < 1000) continue;
+      map.get(m.AttendanceId).push({
+        BreakId: -(m.MovementId * 10 + piece++), AttendanceId: m.AttendanceId, BreakStart: new Date(s0), BreakEnd: new Date(e0), IsHrEdited: 0,
+        BreakType: m.Kind === "Outside" ? "Outside office" : m.Kind === "LocationOff" ? "Location disabled" : (m.Cause || "Tracking stopped"),
+        BreakNote: m.Reason || null, AllowedMinutes: null, DeductFromWork: 1, IsMovement: 1, MovementId: m.MovementId,
+        // A tracking interruption is not a confirmed break: until HR decides it is "unverified" — not break, not paid work.
+        Unverified: m.Kind !== "Outside" && m.ReviewDecision !== "Break" ? 1 : 0,
+      });
+    }
+  }
   return map;
+}
+
+/** [s, e] minus the given intervals → the pieces left. */
+function subtract([s, e], cuts) {
+  let parts = [[s, e]];
+  for (const [cs, ce] of cuts) {
+    parts = parts.flatMap(([a, b]) => (ce <= a || cs >= b ? [[a, b]] : [[a, Math.min(b, cs)], [Math.max(a, ce), b]].filter(([x, y]) => y > x)));
+  }
+  return parts;
+}
+
+let movementCols = null;
+let movementReview = false;
+async function loadAwayTime(pool, attendanceIds) {
+  if (!attendanceIds.length) return [];
+  if (movementCols == null) {
+    const t = (await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeAttendanceMovement', 'U') AS t, COL_LENGTH('dbo.EmployeeAttendanceMovement', 'AutoDismissed') AS d, COL_LENGTH('dbo.EmployeeAttendanceMovement', 'ReviewDecision') AS r")).recordset[0];
+    movementCols = !t.t ? "none" : t.d ? "audit" : "basic";
+    movementReview = !!t.r;
+  }
+  if (movementCols === "none") return [];
+  const r = await pool.request().query(`
+    SELECT m.MovementId, m.AttendanceId, m.Kind, m.StartAt, m.EndAt, m.Reason, a.InTime, a.OutTime
+           ${movementReview ? ", m.ReviewDecision, m.Cause" : ", NULL AS ReviewDecision, NULL AS Cause"}
+    FROM dbo.EmployeeAttendanceMovement m JOIN dbo.EmployeeAttendance a ON a.AttendanceId = m.AttendanceId
+    WHERE m.AttendanceId IN (${attendanceIds.map((i) => Number(i)).join(",")}) AND m.EndAt IS NOT NULL
+      AND (m.Kind IN (N'LocationOff', N'TrackingLost') OR (m.Kind = N'Outside' AND m.HasVisit = 0))
+      ${movementCols === "audit" ? "AND ISNULL(m.AutoDismissed, 0) = 0" : ""}`);
+  // A trip outside for work (site visit, client meeting, bank work, material purchase) is duty, not break.
+  const { isWorkReason } = require("./attendanceMovement");
+  // HR reviewed a tracking interruption as work → not away time.
+  return r.recordset.filter((x) => !(x.Kind === "Outside" && isWorkReason(x.Reason)) && x.ReviewDecision !== "Work");
 }
 
 /** Computed records for the filters (newest first). `status` filters on the derived status / "flagged". */
 async function listRecords(pool, filters = {}, now = new Date()) {
   const request = pool.request();
   const where = bindFilters(request, filters);
-  const r = await request.query(`SELECT TOP 5000 * FROM (${RECORD_SELECT} ${where}) x ORDER BY AttendanceDate DESC, EmployeeName`);
+  const r = await request.query(`SELECT TOP 5000 * FROM (${await selectFor(pool)} ${where}) x ORDER BY AttendanceDate DESC, EmployeeName`);
   const breaks = await loadBreaks(pool, r.recordset.map((x) => x.AttendanceId));
   let rows = r.recordset.map((rec) => compute(rec, breaks.get(rec.AttendanceId) || [], now));
   if (filters.status === "Flagged") rows = rows.filter((x) => x.flags.length > 0);
+  else if (filters.status === "AutoOut") rows = rows.filter((x) => !!x.autoOut);
+  else if (filters.status === "PendingReview") rows = rows.filter((x) => x.unverifiedSeconds > 0);
   else if (filters.status) rows = rows.filter((x) => x.status === filters.status);
   return rows;
 }
 
 async function getRecord(pool, attendanceId, now = new Date()) {
-  const r = await pool.request().input("Id", sql.Int, attendanceId).query(`${RECORD_SELECT} WHERE a.AttendanceId = @Id`);
+  const r = await pool.request().input("Id", sql.Int, attendanceId).query(`${await selectFor(pool)} WHERE a.AttendanceId = @Id`);
   const rec = r.recordset[0];
   if (!rec) return null;
   const breaks = await loadBreaks(pool, [attendanceId]);
@@ -296,6 +371,8 @@ async function dbNow(pool) {
 /** What the employee's screen needs: today's record, which buttons are allowed, recent days. */
 async function getMyState(pool, user) {
   const employee = await resolveEmployee(pool, user);
+  // A day left open past 11:59 PM is closed now, so the screen and the reason prompt are right straight after midnight.
+  await autoOut.run(pool, employee.EmployeeId).catch((e) => console.warn("[employeeAttendance] auto punch-out:", e.message));
   const now = await dbNow(pool);
   const activeId = await findActive(pool, employee.EmployeeId);
   let current = activeId ? await getRecord(pool, activeId, now) : null;
@@ -323,6 +400,10 @@ async function getMyState(pool, user) {
     allowed,
     current,
     history,
+    // An earlier day the server punched out (not punched out by the employee): its reason is asked before Punch In.
+    missedPunchOut: await autoOut.pendingReason(pool, employee.EmployeeId),
+    // Today is the employee's chosen (flexible) week off: Punch In needs the week off moved or given up first.
+    weekOffToday: state === "NOT_STARTED" ? await weekOff.chosenToday(pool, employee.EmployeeId).catch(() => null) : null,
   };
 }
 
@@ -379,6 +460,14 @@ async function clockIn(pool, user, { projectId, evidence, requireEvidence, verif
     throw new AttendanceError(
       state.state === "COMPLETED" ? "Today's attendance is already complete — In Time can be recorded only once." : "You are already clocked in.",
     );
+  }
+  if (state.weekOffToday) {
+    throw new AttendanceError("Today is your week off. Move your week off to another day (or give it up for this week), then punch in.", 409);
+  }
+  if (state.missedPunchOut) {
+    const m = state.missedPunchOut;
+    const day = new Date(`${m.date}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+    throw new AttendanceError(`You didn't punch out on ${day}. Tell us why before punching in.`, 428);
   }
   let projId = null;
   if (projectId) {
@@ -501,12 +590,13 @@ async function summary(pool, filters = {}, now = new Date()) {
     if (!s) {
       s = {
         employeeId: r.employeeId, employeeCode: r.employeeCode, employeeName: r.employeeName, companyName: r.companyName,
-        department: r.department, days: 0, completeDays: 0, incompleteDays: 0, breakCount: 0,
+        department: r.department, days: 0, completeDays: 0, incompleteDays: 0, autoOutDays: 0, breakCount: 0,
         breakSeconds: 0, officialSeconds: 0, extraSeconds: 0, totalSeconds: 0, netSeconds: 0,
       };
       byEmp.set(r.employeeId, s);
     }
     s.days++;
+    if (r.autoOut) s.autoOutDays++;
     s.breakCount += r.breakCount;
     s.breakSeconds += r.breakSeconds;
     s.officialSeconds += r.officialSeconds || 0;
@@ -522,7 +612,7 @@ async function summary(pool, filters = {}, now = new Date()) {
   return {
     employees,
     totals: {
-      employees: employees.length, days: sum("days"), completeDays: sum("completeDays"), incompleteDays: sum("incompleteDays"),
+      employees: employees.length, days: sum("days"), completeDays: sum("completeDays"), incompleteDays: sum("incompleteDays"), autoOutDays: sum("autoOutDays"),
       breakCount: sum("breakCount"), breakSeconds: sum("breakSeconds"), officialSeconds: sum("officialSeconds"), extraSeconds: sum("extraSeconds"), totalSeconds: sum("totalSeconds"), netSeconds: sum("netSeconds"),
     },
   };
@@ -736,10 +826,74 @@ async function hrDeleteRecord(pool, attendanceId, { reason }, actor) {
   await syncAttendanceRecord(pool, rec.EmployeeId, istDate(rec.InTime));
 }
 
+/** HR adds a punch day the employee missed (phone trouble etc.): In / Out times, optional work locations, a reason. */
+async function hrCreateRecord(pool, { employeeId, inTime, outTime, inLocationId, outLocationId, reason }, actor) {
+  const why = needReason(reason);
+  const emp = Number(employeeId);
+  if (!Number.isInteger(emp) || emp <= 0) throw new AttendanceError("Choose the employee.", 400);
+  const inAt = parseWhen(inTime, "In Time");
+  const outAt = outTime ? parseWhen(outTime, "Out Time") : null;
+  if (inAt > new Date()) throw new AttendanceError("In Time can't be in the future.", 400);
+  if (outAt && outAt <= inAt) throw new AttendanceError("Out Time must be after In Time.", 400);
+  if (outAt && outAt > new Date()) throw new AttendanceError("Out Time can't be in the future.", 400);
+  const e = (await pool.request().input("E", sql.Int, emp).query("SELECT EmployeeId FROM dbo.EmployeeMaster WHERE EmployeeId = @E")).recordset[0];
+  if (!e) throw new AttendanceError("Employee not found.", 404);
+
+  const req = pool.request().input("E", sql.Int, emp).input("In", sql.DateTime2(0), inAt).input("Out", sql.DateTime2(0), outAt).input("D", sql.Date, istDate(inAt));
+  const cols = [], vals = [], names = {};
+  for (const [side, val] of [["In", inLocationId], ["Out", outLocationId]]) {
+    if (val === undefined || val === null || val === "") continue;
+    const id = Number(val);
+    if (!Number.isInteger(id) || id <= 0) throw new AttendanceError(`Invalid ${side} work location.`, 400);
+    if (side === "Out" && !outAt) throw new AttendanceError("Set the Out Time before the Out location.", 400);
+    const l = (await pool.request().input("L", sql.Int, id).query("SELECT LocationName, Latitude, Longitude FROM dbo.WorkLocationMaster WHERE LocationId = @L")).recordset[0];
+    if (!l) throw new AttendanceError("Work location not found.", 404);
+    names[side] = l.LocationName;
+    req.input(`${side}Loc`, sql.Int, id).input(`${side}Lat`, sql.Float, l.Latitude).input(`${side}Lng`, sql.Float, l.Longitude);
+    cols.push(`${side}LocationId`, `${side}Latitude`, `${side}Longitude`, `${side}DistanceM`);
+    vals.push(`@${side}Loc`, `@${side}Lat`, `@${side}Lng`, "0");
+  }
+  let attendanceId;
+  try {
+    const r = await req.query(`
+      INSERT INTO dbo.EmployeeAttendance (EmployeeId, AttendanceDate, InTime, OutTime, IsHrEdited${cols.map((c) => ", " + c).join("")})
+      OUTPUT INSERTED.AttendanceId
+      VALUES (@E, @D, @In, @Out, 1${vals.map((v) => ", " + v).join("")})`);
+    attendanceId = r.recordset[0].AttendanceId;
+  } catch (err) {
+    if (isUnique(err)) throw new AttendanceError("The employee already has an attendance record on that date — open it and correct it instead.");
+    if (isCheck(err)) throw new AttendanceError("Out Time must be after In Time.", 400);
+    throw err;
+  }
+  const detail = [`Added by HR: In ${fmtIst(inAt)}`, `Out ${fmtIst(outAt)}`, names.In && `In location ${names.In}`, names.Out && `Out location ${names.Out}`].filter(Boolean).join("; ");
+  await audit(pool, { attendanceId, employeeId: emp, action: "HR_ADD", detail, reason: why, by: actor });
+  await syncById(pool, attendanceId);
+  return getRecord(pool, attendanceId);
+}
+
+/** HR decides an unverified tracking interruption: "Work" (paid) or "Break". Reason required; audited. */
+async function hrReviewInterruption(pool, movementId, { decision, reason }, actor) {
+  const why = needReason(reason);
+  if (!["Work", "Break"].includes(decision)) throw new AttendanceError("Choose Work or Break.", 400);
+  const mv = require("./attendanceMovement");
+  if (!(await mv.hasReview(pool))) throw new AttendanceError("Tracking review isn't available yet (migration 758).", 409);
+  const m = (await pool.request().input("Id", sql.Int, movementId).query(
+    "SELECT MovementId, AttendanceId, EmployeeId, Kind, StartAt, EndAt, ReviewDecision FROM dbo.EmployeeAttendanceMovement WHERE MovementId = @Id")).recordset[0];
+  if (!m || !["LocationOff", "TrackingLost"].includes(m.Kind)) throw new AttendanceError("Tracking interruption not found.", 404);
+  if (!m.EndAt) throw new AttendanceError("This interruption is still going on — review it once tracking resumes.", 400);
+  await pool.request().input("Id", sql.Int, movementId).input("D", sql.NVarChar(10), decision).input("R", sql.NVarChar(500), why).input("B", sql.NVarChar(200), actor || null)
+    .query("UPDATE dbo.EmployeeAttendanceMovement SET ReviewDecision = @D, ReviewReason = @R, ReviewedBy = @B, ReviewedAt = SYSUTCDATETIME() WHERE MovementId = @Id");
+  const label = m.Kind === "LocationOff" ? "Location disabled" : "Tracking stopped";
+  await audit(pool, { attendanceId: m.AttendanceId, employeeId: m.EmployeeId, action: "HR_TRACKING_REVIEW",
+    detail: `${label} ${fmtIst(m.StartAt)} → ${fmtIst(m.EndAt)}: ${m.ReviewDecision ? `${m.ReviewDecision} → ` : ""}${decision}`, reason: why, by: actor });
+  await syncById(pool, m.AttendanceId);
+  return getRecord(pool, m.AttendanceId);
+}
+
 module.exports = {
   hrDeleteRecord,
   AttendanceError, STALE_HOURS, compute, istDate,
   getMyState, clockIn, clockOut, breakStart, breakStop, getPhoto, cleanEvidence, getBreakTypes, syncById,
   listRecords, getRecord, getAudit, summary, notMarked, hrFilterOptions,
-  hrUpdateRecord, hrAddBreak, hrUpdateBreak, hrDeleteBreak,
+  hrReviewInterruption, hrCreateRecord, hrUpdateRecord, hrAddBreak, hrUpdateBreak, hrDeleteBreak,
 };

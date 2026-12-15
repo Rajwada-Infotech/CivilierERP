@@ -363,11 +363,14 @@ router.get("/situations", requirePageRight(PAGE, "view"), async (req, res) => {
 
 // ── Dynamic Trigger Conditions CRUD ──────────────────────────────────────────────────────────────────────────────
 function sanitizeConditionSlug(raw) {
-  return String(raw || "")
+  const s = String(raw || "")
     .trim()
-    .replace(/[^a-zA-Z0-9_]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 50);
+    .replace(/[^a-zA-Z0-9_]+/g, "_");
+  // Leading/trailing underscores trimmed by index: `_+$` backtracks quadratically on a long run of underscores.
+  let a = 0, b = s.length;
+  while (a < b && s[a] === "_") a++;
+  while (b > a && s[b - 1] === "_") b--;
+  return s.slice(a, b).slice(0, 50);
 }
 
 async function validateConditionPayload(b, pool) {

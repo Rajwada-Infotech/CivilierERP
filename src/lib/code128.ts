@@ -1,6 +1,6 @@
 // Dependency-free Code 128 (subset B) barcode encoder → inline SVG string.
 // Used by the Fixed Asset sticker-print page. Kept in sync with the mobile
-// copy at mobile-Fixed-Asset/src/utils/code128.ts.
+// copy at mobile/fixed-asset/src/utils/code128.ts.
 
 // 107 bar/space module patterns, values 0-106. "1" = one black module,
 // "0" = one white module. Index 106 is the Stop pattern (already includes

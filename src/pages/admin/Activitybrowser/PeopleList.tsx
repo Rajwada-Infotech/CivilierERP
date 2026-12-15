@@ -2,6 +2,7 @@
 import React from "react";
 import { Download, Loader2, Search } from "lucide-react";
 import type { UserActivitySummary } from "@/api/userActivityApi";
+import { DateInput } from "@/components/ui/date-input";
 import { INPUT, KEY_LINE, LBL, RULE, chip } from "./activityShared";
 
 export const RANGES = [
@@ -10,6 +11,7 @@ export const RANGES = [
   { key: "7d", label: "Last 7 days" },
   { key: "30d", label: "Last 30 days" },
   { key: "all", label: "All time" },
+  { key: "custom", label: "Custom" },
 ] as const;
 export type RangeKey = (typeof RANGES)[number]["key"];
 
@@ -28,13 +30,17 @@ export const PeopleList: React.FC<{
   setSearch: (s: string) => void;
   range: RangeKey;
   setRange: (r: RangeKey) => void;
+  /** The Custom range's days (yyyy-MM-dd), both ends included. */
+  customFrom: string;
+  customTo: string;
+  setCustom: (from: string, to: string) => void;
   selected: string | null;
   setSelected: (id: string) => void;
   /** Excel of everyone listed here, for the selected period and kind. */
   onExportAll: () => void;
   /** Progress ("3 / 12") while that export runs, else null. */
   exportingAll: string | null;
-}> = ({ users, loading, search, setSearch, range, setRange, selected, setSelected, onExportAll, exportingAll }) => (
+}> = ({ users, loading, search, setSearch, range, setRange, customFrom, customTo, setCustom, selected, setSelected, onExportAll, exportingAll }) => (
   <div className="bg-card flex flex-col lg:max-h-[calc(100vh-14rem)]" style={{ border: RULE }}>
     <div className="p-3 space-y-2.5" style={{ borderBottom: RULE }}>
       <div className="relative">
@@ -48,6 +54,18 @@ export const PeopleList: React.FC<{
           </button>
         ))}
       </div>
+      {range === "custom" && (
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex flex-col gap-1">
+            <span className={LBL}>From</span>
+            <DateInput value={customFrom} onChange={(e) => setCustom(e.target.value, customTo)} className="h-9" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className={LBL}>To</span>
+            <DateInput value={customTo} onChange={(e) => setCustom(customFrom, e.target.value)} className="h-9" />
+          </label>
+        </div>
+      )}
       <button
         type="button"
         onClick={onExportAll}

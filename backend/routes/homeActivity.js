@@ -537,4 +537,316 @@ router.get("/activity-week", cache("home-activity-week", 60, { dropOnAnyWrite: t
   }
 });
 
+// ── Project network detail ───────────────────────────────────────────────────
+// What the Home page's Project network panel opens when a company or project
+// node is clicked: the record itself plus enough of what hangs off it (blocks,
+// a floor-by-floor unit stack, plot grid, unit mix, sales and purchase totals)
+// to read the project at a glance. Inventory status follows the unit matrix's
+// rule (Booked = approved booking with its booking-amount milestone paid; any
+// other live booking or hold = On hold). Money is included only for callers
+// who could see it on its own page: sales value with the unit matrix's right,
+// purchase value with Purchase Orders'. No customer names leave this endpoint.
+const { hasAnyPageAction } = require("../middleware/requirePageRight");
+const { projectAllowed, projectPredicate } = require("../services/projectScope");
+const { DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
+const { sortNatural } = require("../utils/routeHelpers");
+
+const STATUS_WHEN_SQL = `
+    WHEN bk.Id IS NOT NULL AND bk.Status = 'Approved' AND EXISTS (
+      SELECT 1 FROM dbo.CrmPaymentMilestone m WHERE m.BookingId = bk.Id AND m.MilestoneNo = 1
+        AND m.ExtraChargeId IS NULL AND m.ParkingAllotmentId IS NULL AND m.Status = 'Paid'
+    ) THEN 'Booked'
+    WHEN bk.Id IS NOT NULL OR h.Id IS NOT NULL THEN 'OnHold'
+    ELSE 'Available'`;
+const UNIT_STATUS_SQL = `CASE ${STATUS_WHEN_SQL} END`;
+
+const asNum = (v) => (v == null ? null : Number(v));
+
+async function projectInventory(pool, projectId) {
+  const [blocksRes, unitsRes, plotsRes] = await Promise.all([
+    pool.request().input("pid", sql.Int, projectId).query(`
+      SELECT b.Id, b.BlockName, COALESCE(bt.Name, pt.Name) AS TypeName,
+             (SELECT COUNT(*) FROM dbo.ParkingSlot s WHERE s.BlockId = b.Id AND s.IsActive = 1) AS ParkingSlots,
+             (SELECT COUNT(*) FROM dbo.ParkingSlot s WHERE s.BlockId = b.Id AND s.IsActive = 1
+                AND EXISTS (SELECT 1 FROM dbo.CrmParkingAllotment pa WHERE pa.ParkingSlotId = s.Id AND pa.IsActive = 1)) AS ParkingAllotted
+      FROM dbo.BlockMaster b
+      LEFT JOIN dbo.enterprise e ON e.id = b.ProjectId
+      LEFT JOIN dbo.ProjectTypeMaster bt ON bt.Id = b.ProjectTypeId
+      LEFT JOIN dbo.ProjectTypeMaster pt ON pt.Id = e.project_type_id
+      WHERE b.ProjectId = @pid AND b.IsActive = 1
+    `),
+    pool.request().input("pid", sql.Int, projectId).query(`
+      SELECT TOP 3000
+        u.Id, u.UnitName, u.FloorNo, u.BlockId, u.UnitType, knd.Name AS KindName,
+        u.CarpetAreaSqFt, u.SuperBuiltUpAreaSqFt, u.AreaSqFt, u.RatePerSqFt, u.Facing,
+        ${UNIT_STATUS_SQL} AS Status,
+        CASE WHEN bk.Id IS NOT NULL THEN bk.GrandTotal END AS BookedValue
+      FROM dbo.UnitMaster u
+      OUTER APPLY (SELECT TOP 1 k.Name, k.IsLand FROM dbo.CrmConstructedAssetKind k WHERE k.Code = u.UnitKind) knd
+      OUTER APPLY (
+        SELECT TOP 1 cb.Id, cb.Status, cb.GrandTotal FROM dbo.CrmBooking cb
+        WHERE cb.UnitId = u.Id AND cb.IsActive = 1 AND cb.Status NOT IN ${DEAD_BOOKING_SQL}
+          AND (cb.Status = 'Approved' OR cb.ConfirmDeadline IS NULL OR cb.ConfirmDeadline >= SYSDATETIME())
+        ORDER BY cb.Id DESC
+      ) bk
+      OUTER APPLY (
+        SELECT TOP 1 ih.Id FROM dbo.CrmInventoryHold ih
+        WHERE ih.EntityType = 'Unit' AND ih.EntityId = u.Id AND ih.Status = 'Active' AND ih.HoldUntil >= SYSDATETIME()
+      ) h
+      WHERE u.ProjectId = @pid AND u.IsActive = 1 AND ISNULL(knd.IsLand, 0) = 0
+    `),
+    pool.request().input("pid", sql.Int, projectId).query(`
+      SELECT TOP 2000
+        p.Id, COALESCE(p.PlotName, p.PlotNo) AS PlotName, p.BlockId, p.GridRow, p.GridCol,
+        p.AreaSqFt, p.RatePerSqFt, p.Facing, p.IsCornerPlot, p.PlotWidthFt, p.PlotDepthFt,
+        CASE
+          WHEN p.ConvertedUnitId IS NOT NULL THEN 'Converted'
+          ${STATUS_WHEN_SQL}
+        END AS Status,
+        bk.GrandTotal AS BookedValue
+      FROM dbo.PlotMaster p
+      OUTER APPLY (
+        SELECT TOP 1 cb.Id, cb.Status, cb.GrandTotal
+        FROM dbo.CrmBookingPlot bp JOIN dbo.CrmBooking cb ON cb.Id = bp.BookingId
+        WHERE bp.PlotId = p.Id AND bp.Status = N'Active' AND cb.IsActive = 1 AND cb.Status NOT IN ${DEAD_BOOKING_SQL}
+      ) bk
+      OUTER APPLY (
+        SELECT TOP 1 ih.Id FROM dbo.CrmInventoryHold ih
+        WHERE ih.EntityType = N'Plot' AND ih.EntityId = p.Id AND ih.Status = N'Active' AND ih.HoldUntil >= SYSDATETIME()
+      ) h
+      WHERE p.ProjectId = @pid AND p.IsActive = 1
+    `),
+  ]);
+
+  const units = sortNatural(unitsRes.recordset, "FloorNo", "UnitName");
+  const tally = (rows) => ({
+    total: rows.length,
+    booked: rows.filter((r) => r.Status === "Booked").length,
+    onHold: rows.filter((r) => r.Status === "OnHold").length,
+    available: rows.filter((r) => r.Status === "Available").length,
+  });
+
+  const blocks = sortNatural(blocksRes.recordset, "BlockName").map((b) => {
+    const mine = units.filter((u) => u.BlockId === b.Id);
+    const floors = [...new Set(mine.map((u) => u.FloorNo).filter((f) => f != null))].sort((x, y) => x - y);
+    return {
+      id: b.Id,
+      name: b.BlockName,
+      type: b.TypeName || null,
+      floors: floors.length,
+      topFloor: floors.length ? floors[floors.length - 1] : null,
+      parking: { total: b.ParkingSlots, allotted: b.ParkingAllotted },
+      units: tally(mine),
+    };
+  });
+
+  // Unit mix: one row per unit type with its count, sold share and typical size/rate.
+  const mixMap = new Map();
+  for (const u of units) {
+    const k = u.UnitType || u.KindName || "Unspecified";
+    const m = mixMap.get(k) ?? { type: k, count: 0, booked: 0, areaSum: 0, areaN: 0, rateSum: 0, rateN: 0 };
+    m.count++;
+    if (u.Status === "Booked") m.booked++;
+    const area = asNum(u.SuperBuiltUpAreaSqFt ?? u.AreaSqFt ?? u.CarpetAreaSqFt);
+    if (area) { m.areaSum += area; m.areaN++; }
+    if (u.RatePerSqFt) { m.rateSum += Number(u.RatePerSqFt); m.rateN++; }
+    mixMap.set(k, m);
+  }
+  const unitMix = [...mixMap.values()]
+    .sort((a, b) => b.count - a.count)
+    .map((m) => ({
+      type: m.type,
+      count: m.count,
+      booked: m.booked,
+      avgAreaSqFt: m.areaN ? Math.round(m.areaSum / m.areaN) : null,
+      avgRatePerSqFt: m.rateN ? Math.round(m.rateSum / m.rateN) : null,
+    }));
+
+  const plots = sortNatural(plotsRes.recordset, "PlotName");
+  const bookedValue = [...units, ...plots]
+    .filter((r) => r.Status === "Booked" || r.Status === "OnHold")
+    .reduce((s, r) => s + (Number(r.BookedValue) || 0), 0);
+
+  return {
+    blocks,
+    unitMix,
+    units: units.map((u) => ({
+      id: u.Id, name: u.UnitName, floor: u.FloorNo, blockId: u.BlockId, type: u.UnitType || u.KindName || null,
+      area: asNum(u.SuperBuiltUpAreaSqFt ?? u.AreaSqFt ?? u.CarpetAreaSqFt), facing: u.Facing || null, status: u.Status,
+    })),
+    plots: plots.map((p) => ({
+      id: p.Id, name: p.PlotName, blockId: p.BlockId, row: p.GridRow, col: p.GridCol,
+      area: asNum(p.AreaSqFt), facing: p.Facing || null, corner: !!p.IsCornerPlot,
+      width: asNum(p.PlotWidthFt), depth: asNum(p.PlotDepthFt), status: p.Status,
+    })),
+    totals: { units: tally(units), plots: { ...tally(plots), converted: plots.filter((p) => p.Status === "Converted").length } },
+    bookedValue,
+  };
+}
+
+router.get("/network/project/:id", async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id)) return res.status(400).json({ error: "Invalid project id" });
+  if (!projectAllowed(req.projectScope, id)) return res.status(403).json({ error: "You don't have access to this project." });
+  try {
+    const pool = getPool();
+    const [projRes, inv, canSales, canPurchase] = await Promise.all([
+      pool.request().input("id", sql.Int, id).query(`
+        SELECT p.id AS Id, p.name AS Name, p.short_name AS ShortName, p.business_identity AS Code,
+               p.description AS Description, p.status AS Status, p.rera_no AS Priority,
+               p.start_date AS StartDate, p.end_date AS EndDate, p.team_size AS TeamSize,
+               p.address AS Address1, p.address_line2 AS Address2, p.address_line3 AS Address3, p.pincode AS Pincode,
+               p.latitude AS Latitude, p.longitude AS Longitude, p.remarks AS Remarks,
+               -- the project's own logo, else its company's, else the group's
+               COALESCE(NULLIF(p.logo, ''), NULLIF(c.logo, ''), NULLIF(grp.logo, '')) AS Logo,
+               CASE WHEN p.discontinue = 1 THEN 0 ELSE 1 END AS IsActive,
+               pt.Name AS TypeName, ISNULL(pt.HasFloors, 1) AS HasFloors, ISNULL(pt.SellsLand, 0) AS SellsLand,
+               c.id AS CompanyId, c.name AS CompanyName,
+               ISNULL(p.jv_enabled, 0) AS JvEnabled, p.jv_company_name AS JvCompanyName,
+               (SELECT STRING_AGG(ce.name, ', ') FROM dbo.ProjectCompanies pc
+                  JOIN dbo.enterprise ce ON ce.id = pc.CompanyId
+                 WHERE pc.ProjectId = p.id AND pc.CompanyId <> ISNULL(p.company_id, -1)) AS CoCompanies,
+               (SELECT COUNT(*) FROM dbo.UserProjectAccess upa WHERE upa.ProjectId = p.id) AS AssignedUsers,
+               (SELECT COUNT(*) FROM dbo.CrmApplication a WHERE a.ProjectId = p.id AND a.IsActive = 1
+                  AND a.Status NOT IN ('Cancelled', 'Rejected', 'Expired')) AS Applications,
+               (SELECT COUNT(*) FROM dbo.CrmBooking cb WHERE cb.ProjectId = p.id AND cb.IsActive = 1
+                  AND cb.Status NOT IN ${DEAD_BOOKING_SQL}) AS Bookings
+        FROM dbo.enterprise p
+        LEFT JOIN dbo.enterprise c ON c.id = p.company_id
+        LEFT JOIN dbo.enterprise grp ON grp.id = c.enterprise_id AND grp.business_type = 'E'
+        LEFT JOIN dbo.ProjectTypeMaster pt ON pt.Id = p.project_type_id
+        WHERE p.id = @id AND p.business_type = 'P'
+      `),
+      projectInventory(pool, id),
+      hasAnyPageAction(req, "crm-unit-matrix", ["view"]),
+      hasAnyPageAction(req, "purchase-orders", ["view"]),
+    ]);
+    const p = projRes.recordset[0];
+    if (!p) return res.status(404).json({ error: "Project not found" });
+
+    let purchase = null;
+    if (canPurchase) {
+      const po = await pool.request().input("id", sql.Int, id).query(`
+        SELECT COUNT(*) AS Orders, ISNULL(SUM(TotalAmount), 0) AS Value, MAX(PODate) AS LastOrder
+        FROM dbo.PurchaseOrders WHERE ProjectId = @id AND ISNULL(Status, '') NOT IN ('Cancelled', 'Rejected')
+      `);
+      const r = po.recordset[0];
+      purchase = { orders: r.Orders, value: Number(r.Value) || 0, lastOrder: r.LastOrder };
+    }
+
+    const { bookedValue, ...inventory } = inv;
+    res.json({
+      project: {
+        id: p.Id, name: p.Name, shortName: p.ShortName, code: p.Code, description: p.Description,
+        status: p.Status, active: !!p.IsActive, priority: p.Priority, type: p.TypeName,
+        hasFloors: !!p.HasFloors, sellsLand: !!p.SellsLand,
+        startDate: p.StartDate, endDate: p.EndDate, teamSize: p.TeamSize,
+        address: [p.Address1, p.Address2, p.Address3].filter(Boolean).join(", ") || null, pincode: p.Pincode,
+        latitude: asNum(p.Latitude), longitude: asNum(p.Longitude), logo: p.Logo, remarks: p.Remarks,
+        company: p.CompanyId != null ? { id: p.CompanyId, name: p.CompanyName } : null,
+        jv: p.JvEnabled ? p.JvCompanyName || "Joint venture" : null,
+        coCompanies: p.CoCompanies ? p.CoCompanies.split(", ") : [],
+        assignedUsers: p.AssignedUsers,
+      },
+      ...inventory,
+      sales: canSales ? { applications: p.Applications, bookings: p.Bookings, bookedValue } : null,
+      purchase,
+    });
+  } catch (err) {
+    console.error("[homeActivity] GET /network/project:", err.message);
+    res.status(500).json({ error: "Failed to load the project" });
+  }
+});
+
+router.get("/network/company/:id", async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id)) return res.status(400).json({ error: "Invalid company id" });
+  try {
+    const pool = getPool();
+    const scope = projectPredicate(req.projectScope, "p.id");
+    const [coRes, projRes] = await Promise.all([
+      pool.request().input("id", sql.Int, id).query(`
+        SELECT c.id AS Id, c.name AS Name, c.description AS LegalName, c.short_name AS ShortName,
+               c.business_identity AS Code, c.entity_type AS Type, c.cr_code AS Industry,
+               c.date_of_establishment AS Incorporated, c.cin AS CIN, c.pan_no AS PAN, c.gst_no AS GST,
+               c.address AS Address1, c.address_line2 AS Address2, c.city AS City, c.state AS State,
+               c.country AS Country, c.pincode AS Pincode, c.phone_number AS Phone, c.email AS Email,
+               c.website AS Website, COALESCE(NULLIF(c.logo, ''), NULLIF(parent.logo, '')) AS Logo, c.currency AS Currency,
+               c.authorized_capital AS AuthorizedCapital, c.paid_up_capital AS PaidUpCapital,
+               COALESCE(parent.name, c.belongs_to) AS Enterprise
+        FROM dbo.enterprise c
+        LEFT JOIN dbo.enterprise parent ON parent.id = c.enterprise_id AND parent.business_type = 'E'
+        WHERE c.id = @id AND c.business_type = 'C'
+      `),
+      pool.request().input("id", sql.Int, id).query(`
+        SELECT p.id AS Id, p.name AS Name, p.short_name AS ShortName, p.status AS Status,
+               CASE WHEN p.discontinue = 1 THEN 0 ELSE 1 END AS IsActive,
+               pt.Name AS TypeName, p.start_date AS StartDate, p.end_date AS EndDate, p.team_size AS TeamSize,
+               CASE WHEN p.company_id = @id THEN 0 ELSE 1 END AS CoOwned,
+               (SELECT COUNT(*) FROM dbo.BlockMaster b WHERE b.ProjectId = p.id AND b.IsActive = 1) AS Blocks,
+               u.Units, u.Booked, u.OnHold,
+               (SELECT COUNT(*) FROM dbo.PlotMaster pl WHERE pl.ProjectId = p.id AND pl.IsActive = 1) AS Plots
+        FROM dbo.enterprise p
+        LEFT JOIN dbo.ProjectTypeMaster pt ON pt.Id = p.project_type_id
+        OUTER APPLY (
+          SELECT COUNT(*) AS Units,
+                 SUM(CASE WHEN s.Status = 'Booked' THEN 1 ELSE 0 END) AS Booked,
+                 SUM(CASE WHEN s.Status = 'OnHold' THEN 1 ELSE 0 END) AS OnHold
+          FROM dbo.UnitMaster u
+          OUTER APPLY (SELECT TOP 1 k.IsLand FROM dbo.CrmConstructedAssetKind k WHERE k.Code = u.UnitKind) knd
+          OUTER APPLY (
+            SELECT TOP 1 cb.Id, cb.Status FROM dbo.CrmBooking cb
+            WHERE cb.UnitId = u.Id AND cb.IsActive = 1 AND cb.Status NOT IN ${DEAD_BOOKING_SQL}
+              AND (cb.Status = 'Approved' OR cb.ConfirmDeadline IS NULL OR cb.ConfirmDeadline >= SYSDATETIME())
+            ORDER BY cb.Id DESC
+          ) bk
+          OUTER APPLY (
+            SELECT TOP 1 ih.Id FROM dbo.CrmInventoryHold ih
+            WHERE ih.EntityType = 'Unit' AND ih.EntityId = u.Id AND ih.Status = 'Active' AND ih.HoldUntil >= SYSDATETIME()
+          ) h
+          CROSS APPLY (SELECT ${UNIT_STATUS_SQL} AS Status) s
+          WHERE u.ProjectId = p.id AND u.IsActive = 1 AND ISNULL(knd.IsLand, 0) = 0
+        ) u
+        WHERE p.business_type = 'P'
+          AND (p.company_id = @id OR EXISTS (SELECT 1 FROM dbo.ProjectCompanies pc WHERE pc.ProjectId = p.id AND pc.CompanyId = @id))
+          ${scope}
+      `),
+    ]);
+    const c = coRes.recordset[0];
+    if (!c) return res.status(404).json({ error: "Company not found" });
+    const projects = sortNatural(projRes.recordset, "Name").map((p) => ({
+      id: p.Id, name: p.Name, shortName: p.ShortName, status: p.Status, active: !!p.IsActive,
+      type: p.TypeName, startDate: p.StartDate, endDate: p.EndDate, teamSize: p.TeamSize, coOwned: !!p.CoOwned,
+      blocks: p.Blocks, plots: p.Plots,
+      units: { total: p.Units || 0, booked: p.Booked || 0, onHold: p.OnHold || 0,
+        available: Math.max(0, (p.Units || 0) - (p.Booked || 0) - (p.OnHold || 0)) },
+    }));
+    const sum = (f) => projects.reduce((s, p) => s + f(p), 0);
+    res.json({
+      company: {
+        id: c.Id, name: c.Name, legalName: c.LegalName, shortName: c.ShortName, code: c.Code, type: c.Type,
+        industry: c.Industry, incorporated: c.Incorporated, cin: c.CIN, pan: c.PAN, gst: c.GST,
+        address: [c.Address1, c.Address2, c.City, c.State, c.Pincode, c.Country].filter(Boolean).join(", ") || null,
+        phone: c.Phone, email: c.Email, website: c.Website, logo: c.Logo, enterprise: c.Enterprise,
+        currency: c.Currency,
+        capital: { authorized: asNum(c.AuthorizedCapital), paidUp: asNum(c.PaidUpCapital) },
+      },
+      projects,
+      totals: {
+        projects: projects.length,
+        active: projects.filter((p) => p.active).length,
+        blocks: sum((p) => p.blocks),
+        plots: sum((p) => p.plots),
+        units: sum((p) => p.units.total),
+        booked: sum((p) => p.units.booked),
+        onHold: sum((p) => p.units.onHold),
+        team: sum((p) => p.teamSize || 0),
+      },
+    });
+  } catch (err) {
+    console.error("[homeActivity] GET /network/company:", err.message);
+    res.status(500).json({ error: "Failed to load the company" });
+  }
+});
+
 module.exports = router;

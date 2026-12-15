@@ -289,7 +289,7 @@ function BlueprintPreviewSection({ roomId, rungId, roomLabel }: { roomId: number
         </div>
       ) : !blueprint ? (
         <p className="text-xs text-muted-foreground italic py-1.5">
-          No blueprint uploaded for this room yet — upload one from Setup &gt; Flat Master.
+          No blueprint uploaded for this room yet — upload one for the room in Setup &gt; Flat Master, or for its floor in Setup &gt; Floor Master.
         </p>
       ) : (
         <button

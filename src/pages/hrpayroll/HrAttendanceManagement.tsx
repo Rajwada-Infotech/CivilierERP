@@ -5,15 +5,15 @@ import { AlertTriangle, CalendarCheck, Loader2, Pencil, Plus, Trash2, Save } fro
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { HrPayrollShell } from "@/components/hrpayroll/HrPayrollShell";
-import { HrStatStrip, hrCard, HR_FIELD, HR_HEAD, HR_LBL, HR_NUM, HR_RULE } from "@/components/hrpayroll/HrUi";
+import { hrCard, HR_FIELD, HR_HEAD, HR_LBL, HR_NUM, HR_RULE } from "@/components/hrpayroll/HrUi";
 import { KEY_INK, KEY_LINE, KEY_RED } from "@/components/sheet/sheetParts";
 import { SheetMark, type MarkTone } from "@/components/sheet/Sheet";
 import { ExportMenu } from "@/components/ExportMenu";
 import { DateInput, DateTimeInput } from "@/components/ui/date-input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  getHrFilterOptions, getHrPunchPhoto, getHrRecord, getHrRecords, getHrSummary, getNotMarked,
-  hrAddBreak, hrDeleteBreak, hrDeleteRecord, hrUpdateBreak, hrUpdateRecord,
+  getHrDayRecordId, getHrFilterOptions, getHrPunchPhoto, getHrRecord, getHrRecords, getHrSummary, getNotMarked,
+  hrAddBreak, hrCreateRecord, hrDeleteBreak, hrReviewInterruption, hrDeleteRecord, hrUpdateBreak, hrUpdateRecord,
   type AttendanceMovement, type AttendanceRecord, type HrFilters, type LocationPointAudit,
 } from "@/api/employeeAttendanceApi";
 import { getWorkLocations } from "@/api/workLocationMasterApi";
@@ -55,7 +55,32 @@ function StatusBadge({ r }: { r: AttendanceRecord }) {
       {r.flags.map((f) => (
         <span key={f} className="text-[0.625rem] text-destructive flex items-center gap-1"><AlertTriangle size={10} /> {FLAG_TEXT[f]}</span>
       ))}
+      {r.autoOut && (
+        <span className="text-[0.625rem] font-semibold text-rose-700 dark:text-rose-400 flex items-center gap-1" title={r.autoOut.note ?? undefined}>
+          <AlertTriangle size={10} /> Auto punch-out{r.autoOut.reason ? "" : " · no reason yet"}
+        </span>
+      )}
       {r.hrEdited && <span className="text-[0.625rem] text-muted-foreground">HR corrected</span>}
+    </div>
+  );
+}
+
+/** Not punched out: what the server did and what the employee said — shown at the top of the day. */
+function AutoOutBanner({ r }: { r: AttendanceRecord }) {
+  if (!r.autoOut) return null;
+  const a = r.autoOut;
+  return (
+    <div className="p-3 space-y-1.5 bg-rose-500/10 text-sm" style={{ borderLeft: "4px solid rgb(225 29 72)" }}>
+      <p className="font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
+        <AlertTriangle size={14} /> Did not punch out — punched out automatically at 11:59 PM
+      </p>
+      <p>Out Time set to <b className={NUM}>{r.outTime ? fmtTimeIst(r.outTime) : "—"}</b>, the last time GPS saw them at work.{a.note ? <span className="text-muted-foreground"> {a.note}.</span> : null}</p>
+      <p>
+        <span className={HR_LBL}>Employee's reason</span>{" "}
+        {a.reason ? <>“{a.reason}”{a.reasonAt && <span className="text-xs text-muted-foreground"> — {fmtDateTimeIst(a.reasonAt)}</span>}</>
+          : <span className="text-rose-700 dark:text-rose-400">Not given yet — asked before their next Punch In.</span>}
+      </p>
+      <p className="text-xs text-muted-foreground">Counted as worked up to that time. Correct the Out Time below if it is wrong.</p>
     </div>
   );
 }
@@ -127,7 +152,68 @@ function PunchEvidence({ rec }: { rec: AttendanceRecord }) {
 }
 
 // Trips outside the employee's own work locations and visits to other offices, from the app's location (every 100 m move).
-function MovementLog({ items }: { items: AttendanceMovement[] }) {
+const STATUS_TEXT = (m: AttendanceMovement) =>
+  m.kind === "LocationOff" ? "Location disabled" : m.cause === "Network unavailable" ? "Network unavailable" : m.cause === "Permission denied" ? "Permission denied" : m.cause ? `Tracking interrupted · ${m.cause}` : "Tracking stopped";
+const placeText = (p?: AttendanceMovement["lastBefore"]) =>
+  p ? <a className="underline underline-offset-2" target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${p.lat},${p.lng}`}>{p.place ?? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`}</a> : <span className="text-muted-foreground">—</span>;
+
+/** Tracking interruptions of the day: details + HR's Work / Break decision (reason required, audited). */
+function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMovement[]; attendanceId?: number; canEdit?: boolean }) {
+  const qc = useQueryClient();
+  const list = items.filter((m) => m.interruption);
+  const [reason, setReason] = useState<Record<number, string>>({});
+  const save = useMutation({
+    mutationFn: (v: { id: number; decision: "Work" | "Break" }) => hrReviewInterruption(v.id, { decision: v.decision, reason: reason[v.id] ?? "" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["hr-attendance"] });
+      if (attendanceId != null) qc.invalidateQueries({ queryKey: ["hr-attendance-record", attendanceId] });
+      toast.success("Review saved");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  if (!list.length) return null;
+  const pending = list.filter((m) => !m.review && m.end).length;
+  return (
+    <div className="bg-card p-4 space-y-3" style={{ border: HR_RULE }}>
+      <p className={HR_HEAD}>Tracking interruptions{" "}
+        <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— clear cases are decided automatically (under 15 min, network, in office before and after up to 2 h, outside); the rest wait for HR{pending ? ` · ${pending} to review` : ""}</span></p>
+      {list.map((m) => {
+        const r = reason[m.movementId] ?? "";
+        return (
+        <div key={m.movementId} className={`p-3 text-sm space-y-2 ${!m.review && m.end ? "bg-amber-500/10" : ""}`} style={{ border: "1px solid hsl(var(--foreground) / 0.15)" }}>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <b className="text-destructive">{STATUS_TEXT(m)}</b>
+            <span className="tabular-nums">{fmtTimeIst(m.start)} – {m.end ? fmtTimeIst(m.end) : "still going on"}</span>
+            <span className="tabular-nums font-semibold">{m.seconds != null ? fmtDuration(m.seconds) : "—"}</span>
+            {m.review
+              ? <span className={`text-xs font-semibold ${m.review.decision === "Work" ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>{m.review.by === "Auto" ? "Auto" : "HR"}: {m.review.decision === "Work" ? "counted as work" : "counted as break"}</span>
+              : m.end ? <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">Unverified — needs review</span> : null}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs">
+            <p><span className="text-muted-foreground">Last location before: </span>{placeText(m.lastBefore)}{m.lastBefore && <span className="text-muted-foreground"> · {fmtTimeIst(m.lastBefore.at)}</span>}</p>
+            <p><span className="text-muted-foreground">First location after: </span>{placeText(m.firstAfter)}{m.firstAfter && <span className="text-muted-foreground"> · {fmtTimeIst(m.firstAfter.at)}</span>}</p>
+            <p><span className="text-muted-foreground">Cause: </span>{m.cause ?? (m.kind === "LocationOff" ? "Location switched off on the phone" : "Not known — no readings arrived")}</p>
+            <p><span className="text-muted-foreground">Employee's reason: </span>{m.reason ?? (m.skipped ? "Skipped" : "—")}</p>
+          </div>
+          {m.review && <p className="text-xs text-muted-foreground">{m.review.by === "Auto" ? "Decided automatically" : `Reviewed by ${m.review.by ?? "HR"}`}{m.review.at ? ` on ${fmtDateTimeIst(m.review.at)}` : ""} — {m.review.reason}</p>}
+          {canEdit && m.end && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input value={r} onChange={(e) => setReason((x) => ({ ...x, [m.movementId]: e.target.value }))}
+                placeholder={m.review ? "Reason to change the decision" : "Reason (required), e.g. Manager confirmed in office"} className={`${inputCls} flex-1 min-w-[14rem]`} />
+              <button type="button" disabled={r.trim().length < 3 || save.isPending} onClick={() => save.mutate({ id: m.movementId, decision: "Work" })}
+                className="h-9 px-3 text-xs font-semibold border border-emerald-700 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-40">Count as work</button>
+              <button type="button" disabled={r.trim().length < 3 || save.isPending} onClick={() => save.mutate({ id: m.movementId, decision: "Break" })}
+                className="h-9 px-3 text-xs font-semibold border border-destructive text-destructive hover:bg-destructive/10 disabled:opacity-40">Count as break</button>
+            </div>
+          )}
+        </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function MovementLog({ items }: { items: AttendanceMovement[] }) {
   return (
     <div className="bg-card p-4" style={{ border: HR_RULE }}>
       <p className={`${HR_HEAD} mb-3`}>Movement while on duty <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— from the app's location</span></p>
@@ -193,7 +279,7 @@ function LocationPointsLog({ points }: { points: LocationPointAudit[] }) {
   );
 }
 
-function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: boolean; onClose: () => void }) {
+export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["hr-attendance-record", id], queryFn: () => getHrRecord(id) });
   const rec = data?.record;
@@ -215,7 +301,7 @@ function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: boolean; 
     setOutV(toIstInput(rec.outTime));
     setInLoc(rec.inWorkLocation ? String(rec.inWorkLocation.id) : "");
     setOutLoc(rec.outWorkLocation ? String(rec.outWorkLocation.id) : "");
-    setEdits(Object.fromEntries(rec.breaks.map((b) => [b.breakId, { start: toIstInput(b.start), end: toIstInput(b.end) }])));
+    setEdits(Object.fromEntries(rec.breaks.filter((b) => !b.fromMovement).map((b) => [b.breakId, { start: toIstInput(b.start), end: toIstInput(b.end) }])));
   }, [rec]);
 
   const refresh = (res: { record: AttendanceRecord }) => {
@@ -262,8 +348,8 @@ function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: boolean; 
           <div className="space-y-5 text-sm">
             <div className="grid grid-cols-2 sm:grid-cols-3 bg-card" style={{ border: HR_RULE }}>
               {[
-                ["In Time", fmtTimeIst(rec.inTime)], ["Out Time", rec.outTime ? fmtTimeIst(rec.outTime) : "—"], ["Breaks", String(rec.breakCount)],
-                ["Break Duration", fmtDuration(rec.breakSeconds)], ["Working Duration", fmtDuration(rec.totalSeconds)], ["Net Working Hours", fmtDuration(rec.netSeconds)],
+                ["In Time", fmtTimeIst(rec.inTime)], ["Out Time", rec.outTime ? `${fmtTimeIst(rec.outTime)}${rec.autoOut ? " (auto)" : ""}` : "—"], ["Breaks", String(rec.breakCount)],
+                ["Break Duration", fmtDuration(rec.breakSeconds)], ...((rec.unverifiedSeconds ?? 0) > 0 ? [["Unverified (HR review)", fmtDuration(rec.unverifiedSeconds ?? 0)]] : []), ["Working Duration", fmtDuration(rec.totalSeconds)], ["Net Working Hours", fmtDuration(rec.netSeconds)],
                 ["In Location", rec.inWorkLocation ? `${rec.inWorkLocation.name ?? "—"}${rec.inWorkLocation.distanceM != null ? ` · ${Math.round(rec.inWorkLocation.distanceM)} m` : ""}` : "—"],
                 ["Out Location", rec.outWorkLocation ? `${rec.outWorkLocation.name ?? "—"}${rec.outWorkLocation.distanceM != null ? ` · ${Math.round(rec.outWorkLocation.distanceM)} m` : ""}` : "—"],
                 ["HR edited", rec.hrEdited ? "Yes" : "No"],
@@ -273,6 +359,7 @@ function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: boolean; 
                 </div>
               ))}
             </div>
+            <AutoOutBanner r={rec} />
             {((rec.officialSeconds ?? 0) > 0 || (rec.extraSeconds ?? 0) > 0) && (
               <p className="text-xs text-muted-foreground">
                 Official work out of office (counted as work): <b className={NUM}>{fmtDuration(rec.officialSeconds ?? 0)}</b>
@@ -286,6 +373,7 @@ function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: boolean; 
 
             <PunchEvidence rec={rec} />
 
+            <TrackingReview items={data?.movements ?? []} attendanceId={id} canEdit={canEdit} />
             <MovementLog items={data?.movements ?? []} />
             <LocationPointsLog points={data?.points ?? []} />
 
@@ -339,7 +427,7 @@ function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: boolean; 
                     ) : (
                       <div className="flex flex-wrap gap-x-6 gap-y-1">
                         <span className={`font-medium ${NUM}`}>#{b.no}</span>
-                        <span>{b.type ?? "Break"}{b.note ? <span className="text-muted-foreground"> — {b.note}</span> : null}</span>
+                        <span>{b.type ?? "Break"}{b.fromMovement && <span className="ml-1.5 text-[0.625rem] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">from movement</span>}{b.note ? <span className="text-muted-foreground"> — {b.note}</span> : null}</span>
                         <span className={NUM}>{fmtTimeIst(b.start)} → {b.end ? fmtTimeIst(b.end) : <b className="text-destructive">not stopped</b>}</span>
                         <span className={`text-muted-foreground ${NUM}`}>{b.end ? fmtDuration(b.seconds) : "—"}{b.deduct === false ? " (work)" : ""}</span>
                         {(b.overSeconds ?? 0) > 0 && <span className={`text-destructive font-semibold ${NUM}`}>{fmtDuration(b.overSeconds)} extra</span>}
@@ -378,23 +466,122 @@ function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: boolean; 
 
 // ── Page ────────────────────────────────────────────────────────────────────
 
-export default function HrAttendanceManagement() {
+/** Punch details (in, out, breaks, photos, movement, HR corrections), summary and not-marked lists.
+ *  Shown as the "Punch details" tab of Attendance Records; `embedded` drops the page frame. */
+/** A day status HR keeps (Attendance Record): punched days and days HR marked by hand (Absent, Leave, Holiday …). */
+export interface DayStatusRow { employeeId: string; attendanceDate: string; status: string; source?: string | null }
+
+type View = "employees" | "days" | "missing" | "marked";
+type Preset = "today" | "week" | "month" | "lastMonth" | "custom";
+
+/**
+ * Attendance (one view for punches and HR's day statuses):
+ *   filters (one bar) → totals (one strip) → Employees / All days / Not marked / Marked by HR.
+ *   Employees → click → that employee's days → click a day → the Day dialog (times, breaks, photos, movement, edit).
+ */
+/** HR / Super Admin adds a day an employee couldn't punch (phone trouble etc.). Picks from employees with no In Time that day. */
+function AddRecordDialog({ initial, onClose, onAdded }: { initial: { date: string; employeeId?: number }; onClose: () => void; onAdded: (id: number) => void }) {
+  const qc = useQueryClient();
+  const today = todayIstDate();
+  const [date, setDate] = useState(initial.date);
+  const [emp, setEmp] = useState(initial.employeeId ? String(initial.employeeId) : "");
+  const [inT, setInT] = useState("10:00");
+  const [outT, setOutT] = useState("19:00");
+  const [inLoc, setInLoc] = useState("");
+  const [outLoc, setOutLoc] = useState("");
+  const [reason, setReason] = useState("");
+  const { data: people = [], isLoading } = useQuery({ queryKey: ["hr-attendance", "missing", { date }], queryFn: () => getNotMarked({ date } as HrFilters & { date: string }) });
+  const { data: locations } = useQuery({ queryKey: ["work-location-master"], queryFn: getWorkLocations, staleTime: 5 * 60 * 1000 });
+  const locOptions = (Array.isArray(locations) ? locations : []).filter((l) => l.IsActive !== false);
+  const at = (t: string) => (t ? fromIstInput(`${date}T${t}`) : null);
+  const save = useMutation({
+    mutationFn: () => hrCreateRecord({
+      employeeId: Number(emp), inTime: at(inT)!, outTime: at(outT),
+      inLocationId: inLoc ? Number(inLoc) : null, outLocationId: outT && outLoc ? Number(outLoc) : null, reason,
+    }),
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["hr-attendance"] }); toast.success("Attendance added"); onAdded(r.record.attendanceId); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const ready = !!emp && !!inT && reason.trim().length >= 3 && (!outT || outT > inT);
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="sheet-frame max-w-xl" style={{ margin: 0 }}>
+        <DialogHeader><DialogTitle className={HR_HEAD}>Add attendance</DialogTitle></DialogHeader>
+        <div className="space-y-3 text-sm">
+          <p className="text-xs text-muted-foreground">For a day the employee couldn't punch in the app (phone trouble, no network …). It is marked "HR edited" and written to the audit trail. To change a day that already has a punch, open it from "All days".</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label className={labelCls}>Date *</label><DateInput value={date} max={today} onChange={(e) => { if (e.target.value) { setDate(e.target.value); setEmp(""); } }} className={`${inputCls} w-full`} /></div>
+            <div>
+              <label className={labelCls}>Employee *</label>
+              <select value={emp} onChange={(e) => setEmp(e.target.value)} className={`${inputCls} w-full`} disabled={isLoading}>
+                <option value="">{isLoading ? "Loading…" : people.length ? "Choose…" : "Everyone has attendance this day"}</option>
+                {people.map((p) => <option key={p.EmployeeId} value={p.EmployeeId}>{p.EmployeeName} · {p.EmployeeCode}</option>)}
+              </select>
+            </div>
+            <div><label className={labelCls}>In time *</label><input type="time" value={inT} onChange={(e) => setInT(e.target.value)} className={`${inputCls} w-full`} /></div>
+            <div><label className={labelCls}>Out time (leave empty if still working)</label><input type="time" value={outT} onChange={(e) => setOutT(e.target.value)} className={`${inputCls} w-full`} /></div>
+            <div>
+              <label className={labelCls}>In location</label>
+              <select value={inLoc} onChange={(e) => setInLoc(e.target.value)} className={`${inputCls} w-full`}>
+                <option value="">— none —</option>
+                {locOptions.map((l) => <option key={l.LocationId} value={l.LocationId}>{l.LocationName}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Out location</label>
+              <select value={outLoc} onChange={(e) => setOutLoc(e.target.value)} disabled={!outT} className={`${inputCls} w-full`}>
+                <option value="">— none —</option>
+                {locOptions.map((l) => <option key={l.LocationId} value={l.LocationId}>{l.LocationName}</option>)}
+              </select>
+            </div>
+          </div>
+          {outT && inT && outT <= inT && <p className="text-xs text-destructive">Out time must be after In time.</p>}
+          <div>
+            <label className={labelCls}>Reason (required) *</label>
+            <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Phone not working — came to office, confirmed by manager" className={`${inputCls} w-full`} />
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" onClick={onClose} className="h-9 px-4 text-xs font-semibold border border-foreground/40 hover:bg-primary/10">Cancel</button>
+            <button type="button" disabled={!ready || save.isPending} onClick={() => save.mutate()}
+              className="h-9 px-4 text-xs font-semibold bg-foreground text-card inline-flex items-center gap-1.5 disabled:opacity-40">
+              {save.isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Add attendance
+            </button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export default function HrAttendanceManagement({ embedded = false, statusRows = [], markedByHr, alerts }: {
+  embedded?: boolean; statusRows?: DayStatusRow[]; markedByHr?: React.ReactNode; alerts?: React.ReactNode;
+} = {}) {
   const rights = usePageRights("hr-attendance-management");
   const today = todayIstDate();
 
-  const [from, setFrom] = useState(addDays(today, -6));
+  const [preset, setPreset] = useState<Preset>("month");
+  const [from, setFrom] = useState(periodRange("monthly", today).from);
   const [to, setTo] = useState(today);
   const [employeeId, setEmployeeId] = useState("");
   const [companyId, setCompanyId] = useState("");
   const [department, setDepartment] = useState("");
   const [projectId, setProjectId] = useState("");
   const [status, setStatus] = useState("");
-  const [tab, setTab] = useState<Tab>("records");
-  const [period, setPeriod] = useState<Period>("daily");
-  const [anchor, setAnchor] = useState(today);
+  const [search, setSearch] = useState("");
+  const [moreFilters, setMoreFilters] = useState(false);
+  const [view, setView] = useState<View>("employees");
   const [missingDate, setMissingDate] = useState(today);
   const [openId, setOpenId] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<AttendanceRecord | null>(null);
+  const [adding, setAdding] = useState<{ date: string; employeeId?: number } | null>(null);
+
+  const applyPreset = (p: Preset) => {
+    setPreset(p);
+    if (p === "today") { setFrom(today); setTo(today); }
+    if (p === "week") { setFrom(periodRange("weekly", today).from); setTo(today); }
+    if (p === "month") { setFrom(periodRange("monthly", today).from); setTo(today); }
+    if (p === "lastMonth") { const r = periodRange("monthly", addDays(periodRange("monthly", today).from, -1)); setFrom(r.from); setTo(r.to); }
+  };
 
   const filters: HrFilters = useMemo(() => ({
     from, to,
@@ -404,15 +591,33 @@ export default function HrAttendanceManagement() {
 
   const { data: opts } = useQuery({ queryKey: ["hr-attendance-filters"], queryFn: getHrFilterOptions });
   const { data: records = [], isFetching } = useQuery({ queryKey: ["hr-attendance", "records", filters], queryFn: () => getHrRecords(filters) });
-
-  const range = periodRange(period, anchor);
-  const summaryFilters: HrFilters = { ...filters, status: undefined, from: range.from, to: range.to };
-  const { data: summary } = useQuery({ queryKey: ["hr-attendance", "summary", summaryFilters], queryFn: () => getHrSummary(summaryFilters), enabled: tab === "summary" });
+  const summaryFilters: HrFilters = { ...filters, status: undefined };
+  const { data: summary } = useQuery({ queryKey: ["hr-attendance", "summary", summaryFilters], queryFn: () => getHrSummary(summaryFilters) });
   const missingFilters = { ...filters, status: undefined, date: missingDate };
-  const { data: missing = [] } = useQuery({ queryKey: ["hr-attendance", "missing", missingFilters], queryFn: () => getNotMarked(missingFilters), enabled: tab === "missing" || (tab === "summary" && period === "daily") });
+  const { data: missing = [] } = useQuery({ queryKey: ["hr-attendance", "missing", missingFilters], queryFn: () => getNotMarked(missingFilters), enabled: view === "missing" });
 
-  const flagged = records.filter((r) => r.flags.length > 0).length;
-  const moveAlerts = records.filter((r) => (r.movementAlerts ?? 0) > 0).length;
+  // Day statuses in the range (Absent / Leave come only from here; punches give hours).
+  const statusByEmp = useMemo(() => {
+    const m = new Map<string, { present: number; absent: number; leave: number; other: number }>();
+    for (const r of statusRows) {
+      if (r.attendanceDate < from || r.attendanceDate > to) continue;
+      const e = m.get(r.employeeId) ?? { present: 0, absent: 0, leave: 0, other: 0 };
+      if (/present|half/i.test(r.status)) e.present++; else if (/absent/i.test(r.status)) e.absent++; else if (/leave/i.test(r.status)) e.leave++; else e.other++;
+      m.set(r.employeeId, e);
+    }
+    return m;
+  }, [statusRows, from, to]);
+  const q = search.trim().toLowerCase();
+  const matches = (name?: string | null, code?: string | null) => !q || `${name ?? ""} ${code ?? ""}`.toLowerCase().includes(q);
+  const employees = useMemo(() => (summary?.employees ?? []).filter((e) => matches(e.employeeName, e.employeeCode)), [summary, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  const days = useMemo(() => records.filter((r) => matches(r.employeeName, r.employeeCode)), [records, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  const flagged = days.filter((r) => r.flags.length > 0).length;
+  const moveAlerts = days.filter((r) => (r.movementAlerts ?? 0) > 0).length;
+  const autoOuts = days.filter((r) => r.autoOut).length;
+  const selectedEmp = employeeId ? opts?.employees.find((e) => String(e.id) === employeeId) : undefined;
+
+  const openEmployee = (id: number) => { setEmployeeId(String(id)); setView("days"); };
+  const clearEmployee = () => { setEmployeeId(""); setView("employees"); };
 
   const recordColumns = [
     { header: "Employee", accessor: (r: Record<string, unknown>) => String(r.employeeName ?? "") },
@@ -425,195 +630,244 @@ export default function HrAttendanceManagement() {
     { header: "Out Time", accessor: (r: Record<string, unknown>) => (r.outTime ? fmtTimeIst(r.outTime as string) : "") },
     { header: "Breaks", accessor: (r: Record<string, unknown>) => String(r.breakCount ?? 0) },
     { header: "Break Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.breakSeconds as number) },
+    { header: "Official Work Out", accessor: (r: Record<string, unknown>) => fmtDuration((r.officialSeconds as number) ?? 0) },
+    { header: "Extra Time", accessor: (r: Record<string, unknown>) => fmtDuration((r.extraSeconds as number) ?? 0) },
     { header: "Working Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.totalSeconds as number | null) },
     { header: "Net Working Hours", accessor: (r: Record<string, unknown>) => fmtDuration(r.netSeconds as number | null) },
-    { header: "Status", accessor: (r: Record<string, unknown>) => `${r.status}${(r.flags as string[]).length ? ` (${(r.flags as string[]).map((f) => FLAG_TEXT[f]).join(", ")})` : ""}` },
+    { header: "Status", accessor: (r: Record<string, unknown>) => `${r.status}${(r.flags as string[]).length ? ` (${(r.flags as string[]).map((f) => FLAG_TEXT[f]).join(", ")})` : ""}${r.autoOut ? " (Auto punch-out)" : ""}` },
+    { header: "Missed Punch-out Reason", accessor: (r: Record<string, unknown>) => { const a = r.autoOut as AttendanceRecord["autoOut"]; return a ? a.reason ?? "Not given yet" : ""; } },
   ];
   const summaryColumns = [
     { header: "Employee", accessor: (r: Record<string, unknown>) => String(r.employeeName ?? "") },
     { header: "Employee ID", accessor: (r: Record<string, unknown>) => String(r.employeeCode ?? "") },
     { header: "Department", accessor: (r: Record<string, unknown>) => String(r.department ?? "") },
     { header: "Days", accessor: (r: Record<string, unknown>) => String(r.days) },
-    { header: "Incomplete Days", accessor: (r: Record<string, unknown>) => String(r.incompleteDays) },
-    { header: "Breaks", accessor: (r: Record<string, unknown>) => String(r.breakCount) },
+    { header: "Absent", accessor: (r: Record<string, unknown>) => String(statusByEmp.get(String(r.employeeId))?.absent ?? 0) },
+    { header: "Leave", accessor: (r: Record<string, unknown>) => String(statusByEmp.get(String(r.employeeId))?.leave ?? 0) },
+    { header: "No Punch Out", accessor: (r: Record<string, unknown>) => String(r.incompleteDays) },
     { header: "Break Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.breakSeconds as number) },
+    { header: "Extra Time", accessor: (r: Record<string, unknown>) => fmtDuration((r.extraSeconds as number) ?? 0) },
     { header: "Working Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.totalSeconds as number) },
     { header: "Net Working Hours", accessor: (r: Record<string, unknown>) => fmtDuration(r.netSeconds as number) },
   ];
+  const exportMenu = rights.canExport && (view === "employees" || view === "days") ? (
+    <ExportMenu
+      data={(view === "employees" ? employees : days) as unknown as Record<string, unknown>[]}
+      columns={view === "employees" ? summaryColumns : recordColumns}
+      title={`${view === "employees" ? "Attendance by employee" : "Attendance days"} (${from} to ${to})`}
+      filename={`attendance-${view}-${from}_${to}`}
+    />
+  ) : undefined;
 
-  return (
-    <>
-      <Breadcrumbs items={["Dashboard", "HR and Payroll", "Team Attendance"]} />
-      <HrPayrollShell
-        title="Team Attendance"
-        subtitle="Attendance, breaks and working hours of every employee"
-        icon={CalendarCheck}
-        action={
-          rights.canExport ? (
-            <ExportMenu
-              data={tab === "summary" ? (summary?.employees ?? []) as unknown as Record<string, unknown>[] : records as unknown as Record<string, unknown>[]}
-              columns={tab === "summary" ? summaryColumns : recordColumns}
-              title={tab === "summary" ? `Attendance Summary (${range.from} to ${range.to})` : `Attendance Records (${from} to ${to})`}
-              filename={tab === "summary" ? `attendance-summary-${range.from}_${range.to}` : `attendance-${from}_${to}`}
-              disabled={tab === "missing"}
-            />
-          ) : undefined
-        }
-      >
-        {/* Filters */}
-        <div className={`${hrCard} p-4 mb-5 grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3`}>
-          <div><label className={labelCls}>From</label><DateInput value={from} max={to} onChange={(e) => setFrom(e.target.value)} className={`${inputCls} w-full`} /></div>
-          <div><label className={labelCls}>To</label><DateInput value={to} min={from} onChange={(e) => setTo(e.target.value)} className={`${inputCls} w-full`} /></div>
-          <div><label className={labelCls}>Employee</label>
-            <select value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} className={`${inputCls} w-full`}><option value="">All</option>{opts?.employees.map((e) => <option key={e.id} value={e.id}>{e.label} ({e.code})</option>)}</select></div>
-          <div><label className={labelCls}>Company</label>
-            <select value={companyId} onChange={(e) => setCompanyId(e.target.value)} className={`${inputCls} w-full`}><option value="">All</option>{opts?.companies.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></div>
-          <div><label className={labelCls}>Department</label>
-            <select value={department} onChange={(e) => setDepartment(e.target.value)} className={`${inputCls} w-full`}><option value="">All</option>{opts?.departments.map((d) => <option key={d} value={d}>{d}</option>)}</select></div>
-          <div><label className={labelCls}>Project</label>
-            <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={`${inputCls} w-full`}><option value="">All</option>{opts?.projects.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></div>
-          <div><label className={labelCls}>Status</label>
-            <select value={status} onChange={(e) => setStatus(e.target.value)} className={`${inputCls} w-full`}>
-              <option value="">All</option><option value="Flagged">Needs review (incomplete)</option><option value="Present">Present</option><option value="Working">Working</option><option value="On Break">On Break</option><option value="Incomplete">Incomplete</option>
-            </select></div>
+  const views: [View, string, React.ReactNode][] = [
+    ["employees", "Employees", employees.length],
+    ["days", "All days", days.length],
+    ["missing", "Not marked", null],
+    ...(markedByHr ? [["marked", "Marked by HR", null] as [View, string, React.ReactNode]] : []),
+  ];
+  const th = "font-semibold px-4 py-2.5";
+  const td = "px-4 py-3";
+
+  const body = (
+    <div className="space-y-4">
+      {alerts}
+
+      {/* 1 · Filters: period first, then who. */}
+      <div className={`${hrCard} p-3 sm:p-4 space-y-3`}>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="inline-flex flex-wrap border border-foreground" role="group" aria-label="Period">
+            {([["today", "Today"], ["week", "This week"], ["month", "This month"], ["lastMonth", "Last month"], ["custom", "Custom"]] as const).map(([k, l], i) => (
+              <button key={k} type="button" onClick={() => applyPreset(k)} aria-pressed={preset === k}
+                className={`${i ? "border-l border-foreground " : ""}h-9 px-3 text-xs font-semibold transition-colors ${preset === k ? "bg-foreground text-card" : "hover:bg-primary/10"}`}>{l}</button>
+            ))}
+          </div>
+          {preset === "custom" && (
+            <>
+              <div><label className={labelCls}>From</label><DateInput value={from} max={to} onChange={(e) => setFrom(e.target.value)} className={inputCls} /></div>
+              <div><label className={labelCls}>To</label><DateInput value={to} min={from} onChange={(e) => setTo(e.target.value)} className={inputCls} /></div>
+            </>
+          )}
+          <span className={`text-xs text-muted-foreground pb-2.5 ${NUM}`}>{fmtDateIst(from)}{from !== to ? ` → ${fmtDateIst(to)}` : ""}</span>
+          <div className="ml-auto flex items-end gap-2">{exportMenu}</div>
         </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search employee name or code" className={`${HR_FIELD} sm:col-span-2 lg:col-span-2`} aria-label="Search employee" />
+          <select value={companyId} onChange={(e) => setCompanyId(e.target.value)} className={HR_FIELD} aria-label="Company"><option value="">All companies</option>{opts?.companies.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
+          <button type="button" onClick={() => setMoreFilters((x) => !x)} className={`${KEY_LINE} h-9 px-3 text-xs`}>
+            {moreFilters ? "Fewer filters" : `More filters${department || projectId || status ? " •" : ""}`}
+          </button>
+          {moreFilters && (
+            <>
+              <select value={department} onChange={(e) => setDepartment(e.target.value)} className={HR_FIELD} aria-label="Department"><option value="">All departments</option>{opts?.departments.map((d) => <option key={d} value={d}>{d}</option>)}</select>
+              <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={HR_FIELD} aria-label="Project"><option value="">All projects</option>{opts?.projects.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
+              <select value={status} onChange={(e) => setStatus(e.target.value)} className={HR_FIELD} aria-label="Status">
+                <option value="">Any status</option><option value="Flagged">Needs review (incomplete)</option><option value="Present">Present</option><option value="Working">Working</option><option value="On Break">On Break</option><option value="Incomplete">Incomplete</option><option value="AutoOut">Not punched out (auto)</option><option value="PendingReview">Tracking gaps to review</option>
+              </select>
+            </>
+          )}
+        </div>
+      </div>
 
-        {/* The three views as ruled tab cells, the open one underlined in ink. */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 mb-4 bg-card" style={{ border: HR_RULE }} role="tablist">
-          {([["records", "Attendance records", "Every day's in, out and breaks"], ["summary", "Summary", "Daily, weekly or monthly totals"], ["missing", "Not marked", "Active employees with no In Time"]] as const).map(([k, label, hint], i) => (
-            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-              className={`relative px-4 py-3 text-left transition-colors ${tab === k ? "bg-primary/5" : "hover:bg-primary/5"} ${i ? "sm:border-l sm:border-foreground/20 border-t sm:border-t-0 border-foreground/20" : ""}`}>
-              <span className={`block ${HR_LBL}`} style={{ color: tab === k ? "hsl(var(--foreground))" : undefined }}>{label}</span>
-              <span className="block text-[0.6875rem] text-muted-foreground truncate mt-1">{hint}</span>
-              <span className="absolute inset-x-0 bottom-0 h-0.5" style={{ background: tab === k ? "hsl(var(--foreground))" : "transparent" }} />
+      {/* 2 · Views. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex flex-wrap bg-card" style={{ border: HR_RULE }} role="tablist">
+          {views.map(([k, l, n], i) => (
+            <button key={k} role="tab" aria-selected={view === k} onClick={() => { setView(k); if (k === "employees") setEmployeeId(""); }}
+              className={`${i ? "border-l border-foreground/30 " : ""}h-9 px-4 text-xs font-semibold inline-flex items-center gap-2 ${view === k ? "bg-foreground text-card" : "hover:bg-primary/10"}`}>
+              {l}{n != null && <span className={`${NUM} text-[0.6875rem] ${view === k ? "opacity-80" : "text-muted-foreground"}`}>{n}</span>}
             </button>
           ))}
         </div>
+        {isFetching && <Loader2 size={14} className="animate-spin text-muted-foreground" />}
+        {view === "days" && flagged > 0 && <span className="text-xs text-destructive font-medium flex items-center gap-1"><AlertTriangle size={12} /> {flagged} need review</span>}
+        {view === "days" && autoOuts > 0 && <span className="text-xs text-rose-700 dark:text-rose-400 font-medium flex items-center gap-1"><AlertTriangle size={12} /> {autoOuts} not punched out (auto punch-out)</span>}
+        {view === "days" && moveAlerts > 0 && <span className="text-xs text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1"><AlertTriangle size={12} /> {moveAlerts} location off / outside without reason</span>}
+        {rights.canEdit && (
+          <button type="button" onClick={() => setAdding({ date: view === "missing" ? missingDate : today })}
+            className="ml-auto h-9 px-4 text-xs font-semibold bg-foreground text-card inline-flex items-center gap-1.5 hover:opacity-90">
+            <Plus size={14} /> Add attendance
+          </button>
+        )}
+      </div>
 
-        {tab === "records" && (
-          <>
-            <p className="text-xs text-muted-foreground mb-2 flex items-center gap-3">
-              {isFetching ? <Loader2 size={12} className="animate-spin" /> : null}
-              <span><span className={NUM}>{records.length}</span> record{records.length === 1 ? "" : "s"}</span>
-              {flagged > 0 && <span className="text-destructive font-medium flex items-center gap-1"><AlertTriangle size={12} /> {flagged} incomplete — needs HR review</span>}
-              {moveAlerts > 0 && <span className="text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1"><AlertTriangle size={12} /> {moveAlerts} with location off / outside without reason</span>}
-            </p>
-            <div className={`${hrCard} overflow-x-auto`}>
-              <table className="w-full text-sm">
-                <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}>
-                  <tr>
-                    <th className="font-semibold px-4 py-2.5 text-left">Employee</th><th className="font-semibold px-4 py-2.5 text-left">Company / Dept</th><th className="font-semibold px-4 py-2.5 text-left">Project</th>
-                    <th className="font-semibold px-4 py-2.5 text-left">Date</th><th className="font-semibold px-4 py-2.5 text-left">In</th><th className="font-semibold px-4 py-2.5 text-left">Out</th>
-                    <th className="font-semibold px-4 py-2.5 text-right">Breaks</th><th className="font-semibold px-4 py-2.5 text-right">Break Time</th><th className="font-semibold px-4 py-2.5 text-right">Extra</th><th className="font-semibold px-4 py-2.5 text-right">Working</th>
-                    <th className="font-semibold px-4 py-2.5 text-right">Net Hours</th><th className="font-semibold px-4 py-2.5 text-left">Status</th>
-                    {rights.canEdit && <th className="font-semibold px-4 py-2.5 text-right">Actions</th>}
+      {view === "days" && selectedEmp && (
+        <div className="flex flex-wrap items-center gap-3 bg-primary/5 px-3 py-2" style={{ border: HR_RULE }}>
+          <button type="button" onClick={clearEmployee} className={`${KEY_LINE} h-8 px-3 text-xs`}>← All employees</button>
+          <span className="text-sm"><b>{selectedEmp.label}</b> <span className={`text-muted-foreground ${NUM}`}>{selectedEmp.code}</span></span>
+          {(() => { const st = statusByEmp.get(employeeId); return st ? <span className="text-xs text-muted-foreground">{st.present} present · {st.absent} absent · {st.leave} leave</span> : null; })()}
+        </div>
+      )}
+
+      {view === "employees" && (
+        <div className={`${hrCard} overflow-x-auto`}>
+          <table className="w-full text-sm">
+            <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}>
+              <tr><th className={`${th} text-left`}>Employee</th><th className={`${th} text-right`}>Days</th><th className={`${th} text-right`}>No punch out</th><th className={`${th} text-right`}>Absent</th><th className={`${th} text-right`}>Leave</th>
+                <th className={`${th} text-right hidden md:table-cell`}>Break</th><th className={`${th} text-right hidden md:table-cell`}>Extra</th><th className={`${th} text-right`}>Net hours</th><th className="w-8" /></tr>
+            </thead>
+            <tbody className="divide-y divide-foreground/15">
+              {employees.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No attendance in this period.</td></tr>}
+              {employees.map((e) => {
+                const st = statusByEmp.get(String(e.employeeId));
+                return (
+                  <tr key={e.employeeId} onClick={() => openEmployee(e.employeeId)} className="cursor-pointer hover:bg-primary/5 transition-colors">
+                    <td className={td}><p className="font-medium">{e.employeeName}</p><p className={`text-xs text-muted-foreground ${NUM}`}>{e.employeeCode}{e.department ? ` · ${e.department}` : ""}</p></td>
+                    <td className={`${td} text-right ${NUM}`}>{e.days}</td>
+                    <td className={`${td} text-right ${NUM} ${e.incompleteDays + (e.autoOutDays ?? 0) ? "text-destructive font-semibold" : "text-muted-foreground"}`}
+                      title={e.autoOutDays ? `${e.incompleteDays} incomplete · ${e.autoOutDays} punched out automatically` : undefined}>{e.incompleteDays + (e.autoOutDays ?? 0)}</td>
+                    <td className={`${td} text-right ${NUM} ${st?.absent ? "text-destructive font-semibold" : "text-muted-foreground"}`}>{st?.absent ?? 0}</td>
+                    <td className={`${td} text-right ${NUM} ${st?.leave ? "" : "text-muted-foreground"}`}>{st?.leave ?? 0}</td>
+                    <td className={`${td} text-right ${NUM} hidden md:table-cell`}>{fmtDuration(e.breakSeconds)}</td>
+                    <td className={`${td} text-right ${NUM} hidden md:table-cell ${(e.extraSeconds ?? 0) > 0 ? "text-destructive font-semibold" : "text-muted-foreground"}`}>{(e.extraSeconds ?? 0) > 0 ? fmtDuration(e.extraSeconds) : "—"}</td>
+                    <td className={`${td} text-right ${NUM} font-semibold`}>{fmtDuration(e.netSeconds)}</td>
+                    <td className="pr-3 text-muted-foreground">›</td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-foreground/15">
-                  {records.length === 0 && <tr><td colSpan={13} className="p-8 text-center text-muted-foreground">No attendance records for these filters.</td></tr>}
-                  {records.map((r) => (
-                    <tr key={r.attendanceId} onClick={() => setOpenId(r.attendanceId)} className={`cursor-pointer transition-colors hover:bg-primary/5 ${r.flags.length ? "bg-destructive/5" : (r.movementAlerts ?? 0) > 0 ? "bg-amber-500/10" : ""}`}
-                      style={(r.movementAlerts ?? 0) > 0 ? { boxShadow: "inset 4px 0 0 rgb(217 119 6)" } : undefined}>
-                      <td className="px-4 py-3"><p className="font-medium">{r.employeeName}</p>
-                        {(r.movementAlerts ?? 0) > 0 && <p className="text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1"><AlertTriangle size={11} /> Location off / outside — {r.movementAlerts}</p>}<p className={`text-xs text-muted-foreground ${NUM}`}>{r.employeeCode}</p></td>
-                      <td className="px-4 py-3 text-xs">{r.companyName || "—"}<br /><span className="text-muted-foreground">{r.department || "—"}</span></td>
-                      <td className="px-4 py-3 text-xs">{r.projectName || "—"}</td>
-                      <td className={`px-4 py-3 whitespace-nowrap ${NUM}`}>{fmtDateIst(r.attendanceDate)}</td>
-                      <td className={`px-4 py-3 ${NUM}`}>{fmtTimeIst(r.inTime)}</td>
-                      <td className={`px-4 py-3 ${NUM}`}>{r.outTime ? fmtTimeIst(r.outTime) : <span className="text-destructive">—</span>}</td>
-                      <td className="px-4 py-3 text-right font-heading tabular-nums">{r.breakCount}</td>
-                      <td className="px-4 py-3 text-right font-heading tabular-nums">{fmtDuration(r.breakSeconds)}</td>
-                      <td className={`px-4 py-3 text-right font-heading tabular-nums ${(r.extraSeconds ?? 0) > 0 ? "text-destructive font-semibold" : ""}`}>{(r.extraSeconds ?? 0) > 0 ? fmtDuration(r.extraSeconds) : "—"}</td>
-                      <td className="px-4 py-3 text-right font-heading tabular-nums">{fmtDuration(r.totalSeconds)}</td>
-                      <td className="px-4 py-3 text-right font-heading tabular-nums font-medium">{fmtDuration(r.netSeconds)}</td>
-                      <td className="px-4 py-3"><StatusBadge r={r} /></td>
-                      {rights.canEdit && (
-                        <td className="px-4 py-3">
-                          <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                            <button onClick={() => setOpenId(r.attendanceId)} className={`${KEY_LINE} h-8 px-2.5`} title="Edit In / Out time" aria-label="Edit"><Pencil size={13} /></button>
-                            <button onClick={() => setDeleting(r)} className={`${KEY_RED} h-8 px-2.5`} title="Delete record" aria-label="Delete"><Trash2 size={13} /></button>
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
 
-        {tab === "summary" && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="inline-flex h-9 border border-foreground" role="tablist" aria-label="Summary period">
-                {(["daily", "weekly", "monthly"] as const).map((p, i) => (
-                  <button key={p} onClick={() => setPeriod(p)} aria-pressed={period === p}
-                    className={`${i ? "border-l border-foreground " : ""}px-3 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] transition-colors ${period === p ? "bg-foreground text-card" : "text-muted-foreground hover:bg-primary/10 hover:text-foreground"}`}>{p}</button>
+      {view === "days" && (
+        <div className={`${hrCard} overflow-x-auto`}>
+          <table className="w-full text-sm">
+            <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}>
+              <tr>
+                {!selectedEmp && <th className={`${th} text-left`}>Employee</th>}
+                <th className={`${th} text-left`}>Date</th><th className={`${th} text-left`}>In – Out</th>
+                <th className={`${th} text-right hidden md:table-cell`}>Break</th><th className={`${th} text-right hidden lg:table-cell`}>Official out</th><th className={`${th} text-right hidden md:table-cell`}>Extra</th>
+                <th className={`${th} text-right`}>Net</th><th className={`${th} text-left`}>Status</th>
+                {rights.canEdit && <th className={`${th} text-right`}><span className="sr-only">Actions</span></th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-foreground/15">
+              {days.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No punched days for these filters.</td></tr>}
+              {days.map((r) => (
+                <tr key={r.attendanceId} onClick={() => setOpenId(r.attendanceId)} className={`cursor-pointer transition-colors hover:bg-primary/5 ${r.flags.length ? "bg-destructive/5" : r.autoOut ? "bg-rose-500/10" : (r.movementAlerts ?? 0) > 0 ? "bg-amber-500/10" : ""}`}
+                  style={r.autoOut ? { boxShadow: "inset 4px 0 0 rgb(225 29 72)" } : (r.movementAlerts ?? 0) > 0 ? { boxShadow: "inset 4px 0 0 rgb(217 119 6)" } : undefined}>
+                  {!selectedEmp && <td className={td}><p className="font-medium">{r.employeeName}</p><p className={`text-xs text-muted-foreground ${NUM}`}>{r.employeeCode}</p></td>}
+                  <td className={`${td} whitespace-nowrap ${NUM}`}>{fmtDateIst(r.attendanceDate)}
+                    {(r.movementAlerts ?? 0) > 0 && <span className="block text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400">Movement · {r.movementAlerts}</span>}</td>
+                  <td className={`${td} whitespace-nowrap ${NUM}`}>{fmtTimeIst(r.inTime)} – {r.outTime ? fmtTimeIst(r.outTime) : <span className="text-destructive">no out</span>}
+                    {r.autoOut && <span className="block text-[0.6875rem] font-semibold text-rose-700 dark:text-rose-400" title={r.autoOut.note ?? undefined}>Auto out · last seen at work</span>}</td>
+                  <td className={`${td} text-right ${NUM} hidden md:table-cell`}>{r.breakCount ? `${fmtDuration(r.breakSeconds)} (${r.breakCount})` : "—"}
+                    {(r.unverifiedSeconds ?? 0) > 0 && <span className="block text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400">{fmtDuration(r.unverifiedSeconds ?? 0)} unverified</span>}</td>
+                  <td className={`${td} text-right ${NUM} hidden lg:table-cell`}>{(r.officialSeconds ?? 0) > 0 ? fmtDuration(r.officialSeconds) : "—"}</td>
+                  <td className={`${td} text-right ${NUM} hidden md:table-cell ${(r.extraSeconds ?? 0) > 0 ? "text-destructive font-semibold" : ""}`}>{(r.extraSeconds ?? 0) > 0 ? fmtDuration(r.extraSeconds) : "—"}</td>
+                  <td className={`${td} text-right ${NUM} font-semibold`}>{fmtDuration(r.netSeconds)}</td>
+                  <td className={td}><StatusBadge r={r} /></td>
+                  {rights.canEdit && (
+                    <td className={td}>
+                      <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        <button onClick={() => setOpenId(r.attendanceId)} className={`${KEY_LINE} h-8 px-2.5`} title="Open / edit" aria-label="Edit"><Pencil size={13} /></button>
+                        <button onClick={() => setDeleting(r)} className={`${KEY_RED} h-8 px-2.5`} title="Delete record" aria-label="Delete"><Trash2 size={13} /></button>
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {view === "missing" && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <div><label className={labelCls}>Date</label><DateInput value={missingDate} max={today} onChange={(e) => e.target.value && setMissingDate(e.target.value)} className={inputCls} /></div>
+            <p className="text-xs text-muted-foreground pb-2.5">Active employees with no In Time on this day.</p>
+          </div>
+          <div className={`${hrCard} overflow-x-auto`}>
+            <table className="w-full text-sm">
+              <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}><tr><th className={`${th} text-left`}>Employee</th><th className={`${th} text-left`}>Company</th><th className={`${th} text-left hidden sm:table-cell`}>Department</th>{rights.canEdit && <th className={`${th} text-right`}><span className="sr-only">Actions</span></th>}</tr></thead>
+              <tbody className="divide-y divide-foreground/15">
+                {missing.filter((m) => matches(m.EmployeeName, m.EmployeeCode)).length === 0 && <tr><td colSpan={rights.canEdit ? 4 : 3} className="p-8 text-center text-muted-foreground">Everyone has an In Time on {fmtDateIst(missingDate)}.</td></tr>}
+                {missing.filter((m) => matches(m.EmployeeName, m.EmployeeCode)).map((m) => (
+                  <tr key={m.EmployeeId}><td className={td}><p className="font-medium">{m.EmployeeName}</p><p className={`text-xs text-muted-foreground ${NUM}`}>{m.EmployeeCode}</p></td><td className={td}>{m.CompanyName || "—"}</td><td className={`${td} hidden sm:table-cell`}>{m.Department || "—"}</td>{rights.canEdit && (
+                    <td className={`${td} text-right`}>
+                      <button type="button" onClick={() => setAdding({ date: missingDate, employeeId: m.EmployeeId })}
+                        className="h-8 px-3 text-xs font-semibold border border-foreground inline-flex items-center gap-1 hover:bg-primary/10"><Plus size={13} /> Add</button>
+                    </td>
+                  )}</tr>
                 ))}
-              </div>
-              <div><label className={labelCls}>{period === "daily" ? "Date" : period === "weekly" ? "Any day of the week" : "Any day of the month"}</label>
-                <DateInput value={anchor} max={today} onChange={(e) => e.target.value && setAnchor(e.target.value)} className={inputCls} /></div>
-              <p className={`text-xs text-muted-foreground pb-2.5 ${NUM}`}>{fmtDateIst(range.from)}{range.from !== range.to ? ` → ${fmtDateIst(range.to)}` : ""}</p>
-            </div>
-            {summary && (
-              <HrStatStrip items={[
-                { label: "Employees", value: summary.totals.employees },
-                { label: "Working Duration", value: fmtDuration(summary.totals.totalSeconds) },
-                { label: "Break Duration", value: fmtDuration(summary.totals.breakSeconds) },
-                { label: "Extra Break Time", value: fmtDuration(summary.totals.extraSeconds ?? 0), tone: (summary.totals.extraSeconds ?? 0) > 0 ? "hsl(var(--destructive))" : undefined },
-                { label: "Net Working Hours", value: fmtDuration(summary.totals.netSeconds) },
-                { label: "Incomplete Days", value: summary.totals.incompleteDays, tone: summary.totals.incompleteDays ? "hsl(var(--destructive))" : undefined },
-              ]} />
-            )}
-            <div className={`${hrCard} overflow-x-auto`}>
-              <table className="w-full text-sm">
-                <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}>
-                  <tr><th className="font-semibold px-4 py-2.5 text-left">Employee</th><th className="font-semibold px-4 py-2.5 text-left">Department</th><th className="font-semibold px-4 py-2.5 text-right">Days</th><th className="font-semibold px-4 py-2.5 text-right">Incomplete</th>
-                    <th className="font-semibold px-4 py-2.5 text-right">Breaks</th><th className="font-semibold px-4 py-2.5 text-right">Break Time</th><th className="font-semibold px-4 py-2.5 text-right">Extra</th><th className="font-semibold px-4 py-2.5 text-right">Working</th><th className="font-semibold px-4 py-2.5 text-right">Net Hours</th></tr>
-                </thead>
-                <tbody className="divide-y divide-foreground/15">
-                  {(summary?.employees ?? []).length === 0 && <tr><td colSpan={8} className="p-8 text-center text-muted-foreground">No attendance in this period.</td></tr>}
-                  {(summary?.employees ?? []).map((s) => (
-                    <tr key={s.employeeId}>
-                      <td className="px-4 py-3"><p className="font-medium">{s.employeeName}</p><p className={`text-xs text-muted-foreground ${NUM}`}>{s.employeeCode}</p></td>
-                      <td className="px-4 py-3 text-xs">{s.department || "—"}</td>
-                      <td className="px-4 py-3 text-right font-heading tabular-nums">{s.days}</td>
-                      <td className="px-4 py-3 text-right font-heading tabular-nums">{s.incompleteDays ? <span className="text-destructive font-medium">{s.incompleteDays}</span> : 0}</td>
-                      <td className="px-4 py-3 text-right font-heading tabular-nums">{s.breakCount}</td>
-                      <td className="px-4 py-3 text-right font-heading tabular-nums">{fmtDuration(s.breakSeconds)}</td>
-                      <td className={`px-4 py-3 text-right font-heading tabular-nums ${(s.extraSeconds ?? 0) > 0 ? "text-destructive font-semibold" : ""}`}>{(s.extraSeconds ?? 0) > 0 ? fmtDuration(s.extraSeconds) : "—"}</td>
-                      <td className="px-4 py-3 text-right font-heading tabular-nums">{fmtDuration(s.totalSeconds)}</td>
-                      <td className="px-4 py-3 text-right font-heading tabular-nums font-medium">{fmtDuration(s.netSeconds)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {period === "daily" && <p className="text-xs text-muted-foreground">{missing.length} active employee{missing.length === 1 ? "" : "s"} have no In Time on this day — see "Not Marked".</p>}
+              </tbody>
+            </table>
           </div>
-        )}
+        </div>
+      )}
 
-        {tab === "missing" && (
-          <div className="space-y-3">
-            <div className="max-w-[200px]"><label className={labelCls}>Date</label><DateInput value={missingDate} max={today} onChange={(e) => e.target.value && setMissingDate(e.target.value)} className={`${inputCls} w-full`} /></div>
-            <div className={`${hrCard} overflow-x-auto`}>
-              <table className="w-full text-sm">
-                <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}><tr><th className="font-semibold px-4 py-2.5 text-left">Employee</th><th className="font-semibold px-4 py-2.5 text-left">Employee ID</th><th className="font-semibold px-4 py-2.5 text-left">Company</th><th className="font-semibold px-4 py-2.5 text-left">Department</th></tr></thead>
-                <tbody className="divide-y divide-foreground/15">
-                  {missing.length === 0 && <tr><td colSpan={4} className="p-8 text-center text-muted-foreground">Everyone has an In Time on {fmtDateIst(missingDate)}.</td></tr>}
-                  {missing.map((m) => (
-                    <tr key={m.EmployeeId}><td className="px-4 py-3 font-medium">{m.EmployeeName}</td><td className={`px-4 py-3 ${NUM}`}>{m.EmployeeCode}</td><td className="px-4 py-3">{m.CompanyName || "—"}</td><td className="px-4 py-3">{m.Department || "—"}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-      </HrPayrollShell>
+      {view === "marked" && markedByHr}
+    </div>
+  );
+
+  return (
+    <>
+      {embedded ? body : (
+        <>
+          <Breadcrumbs items={["Dashboard", "HR and Payroll", "Attendance Records"]} />
+          <HrPayrollShell title="Attendance Records" subtitle="Attendance, breaks and working hours of every employee" icon={CalendarCheck}>{body}</HrPayrollShell>
+        </>
+      )}
 
       {deleting && <DeleteRecordDialog rec={deleting} onClose={() => setDeleting(null)} />}
+      {adding && <AddRecordDialog initial={adding} onClose={() => setAdding(null)} onAdded={(id) => { setAdding(null); setOpenId(id); }} />}
       {openId != null && <RecordDialog id={openId} canEdit={rights.canEdit} onClose={() => setOpenId(null)} />}
     </>
   );
+}
+
+/** Movement while on duty for one employee's date (inline, e.g. inside the Attendance Records "View" dialog). */
+export function DayMovement({ employeeId, date }: { employeeId: number; date: string }) {
+  const idQ = useQuery({ queryKey: ["hr-day-record", employeeId, date], queryFn: () => getHrDayRecordId(employeeId, date), enabled: !!employeeId && !!date });
+  const id = idQ.data?.id ?? null;
+  const recQ = useQuery({ queryKey: ["hr-attendance-record", id], queryFn: () => getHrRecord(id!), enabled: id != null });
+  if (idQ.isLoading || recQ.isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (idQ.isError || recQ.isError) {
+    const msg = ((idQ.error ?? recQ.error) as Error).message;
+    // Without the Punch details right the movement simply isn't shown (no red error in the dialog).
+    return /permission|forbidden|access|403/i.test(msg) ? <p className="text-sm text-muted-foreground">Movement is visible to users with the Punch details right.</p> : <p className="text-sm text-destructive">{msg}</p>;
+  }
+  if (id == null) return <p className="text-sm text-muted-foreground">No punch on this day, so no movement.</p>;
+  return <MovementLog items={recQ.data?.movements ?? []} />;
 }

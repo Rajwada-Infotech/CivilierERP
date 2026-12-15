@@ -131,7 +131,12 @@ async function checkBlacklist(token) {
   return val;
 }
 
+// Set only by in-process calls (services/docAmendment.js invokeRoute applying an approved amendment through a document's
+// own save route): the requester is already authenticated and loaded into req.user. A Symbol cannot come from a request.
+const INTERNAL_CALL = Symbol("internal-call");
+
 const authMiddleware = async (req, res, next) => {
+  if (req[INTERNAL_CALL] === true && req.user) return next();
   try {
     let token = null;
 
@@ -237,4 +242,5 @@ const authMiddleware = async (req, res, next) => {
 
 module.exports = authMiddleware;
 module.exports.clearUserAuthCache = clearUserAuthCache;
+module.exports.INTERNAL_CALL = INTERNAL_CALL;
 module.exports.getLiveUserAuthState = getLiveUserAuthState;

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { usePageRights } from "@/hooks/usePageRights";
 import { preventEnterSubmit } from "@/hooks/useDraftForm";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
@@ -6,13 +6,19 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
-import { Plus, Edit2, Trash2 } from "lucide-react";
+import { Plus, Edit2, Trash2, FileText, Upload, X, Loader2 } from "lucide-react";
+import { openBlueprintFrom, BLUEPRINT_ACCEPT, BLUEPRINT_MIME_TYPES } from "@/lib/openBlueprint";
+import { invalidateRoomData } from "@/lib/roomQueries";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 
 // Floor Master: the floors of a project. Floors from Auto Project Setup are listed as they are (changed in the
 // setup wizard); floors it doesn't have are added here for the project — for one block or all of them. The BOQ
 // Floor dropdown offers both.
+//
+// Each floor can carry a blueprint (migration 755). It is stored once on the floor, and every unit on that floor
+// shows it for any room without a drawing of its own — in Flat Master and in Work Allocation's preview and markup,
+// which work as before. A room's own upload in Flat Master still wins.
 
 type Option = { id: number; label: string };
 type Block = { id: number; name: string };
@@ -26,7 +32,13 @@ type FloorRow = {
   name: string;
   unitCount: number | null;
   createdBy: string | null;
+  /** Units on this floor in Unit Master (for an all-blocks floor, across the project's blocks). */
+  units: number;
+  blueprintFileName: string | null;
+  blueprintUploadedAt: string | null;
 };
+
+const floorBlueprintUrl = (f: FloorRow) => `/api/dpr-floor-master/${f.source}/${f.id}/blueprint`;
 
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 const RULE = "1px solid hsl(var(--foreground))";
@@ -92,6 +104,51 @@ export default function FloorMaster() {
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["dpr-floor-master", projectId] });
 
+  // ── Blueprint upload: one hidden file input, aimed at the floor whose button was clicked ──
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploadFor, setUploadFor] = useState<FloorRow | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  // Rooms' cached data, and Work Allocation's cached room blueprints (keyed per room).
+  const refreshRooms = () => { void invalidateRoomData(qc); void qc.invalidateQueries({ queryKey: ["room-blueprint"] }); };
+  const keyOf = (f: FloorRow) => `${f.source}-${f.id}`;
+  const pickBlueprint = (f: FloorRow) => { setUploadFor(f); fileRef.current?.click(); };
+  const uploadBlueprint = async (file: File) => {
+    const f = uploadFor;
+    if (!f) return;
+    if (!BLUEPRINT_MIME_TYPES.has(file.type)) { toast.warning("Choose a PDF, JPG or PNG file for the blueprint."); return; }
+    if (file.size > 10 * 1024 * 1024) { toast.warning("The blueprint must be 10 MB or smaller."); return; }
+    setBusyKey(keyOf(f));
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetchWithAuth(floorBlueprintUrl(f), { method: "POST", body: fd });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error ?? "Upload failed");
+      toast.success(`Blueprint saved for ${f.name}${f.blockName ? ` · ${f.blockName}` : ""} — ${f.units} unit${f.units === 1 ? "" : "s"} on this floor use it`);
+      await invalidate();
+      refreshRooms(); // Flat Master and Work Allocation pick up the floor's drawing
+    } catch (e: any) {
+      toast.error(e.message ?? "Upload failed");
+    } finally {
+      setBusyKey(null);
+      setUploadFor(null);
+    }
+  };
+  const removeBlueprint = async (f: FloorRow) => {
+    if (!window.confirm(`Remove the blueprint of ${f.name}${f.blockName ? ` (${f.blockName})` : ""}? Rooms with their own blueprint keep it.`)) return;
+    setBusyKey(keyOf(f));
+    try {
+      await send(floorBlueprintUrl(f), "DELETE");
+      toast.success("Blueprint removed");
+      await invalidate();
+      refreshRooms();
+    } catch (e: any) {
+      toast.error(e.message ?? "Remove failed");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const openCreate = () => { setEditing(null); setFBlock(blockFilter); setFNo(""); setFLabel(""); setOpen(true); };
   const openEdit = (f: FloorRow) => {
     setEditing(f); setFBlock(f.blockId != null ? String(f.blockId) : ""); setFNo(String(f.floorNo)); setFLabel(f.floorLabel); setOpen(true);
@@ -137,7 +194,56 @@ export default function FloorMaster() {
     {
       id: "units",
       header: "Units",
-      cell: ({ row }) => <span className="font-heading text-xs tabular-nums text-muted-foreground">{row.original.source === "setup" ? row.original.unitCount ?? 0 : "—"}</span>,
+      cell: ({ row }) => <span className="font-heading text-xs tabular-nums text-muted-foreground">{row.original.units ?? 0}</span>,
+    },
+    {
+      id: "blueprint",
+      header: "Blueprint",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const f = row.original;
+        const busy = busyKey === keyOf(f);
+        if (busy) return <Loader2 size={14} className="animate-spin text-muted-foreground" />;
+        return (
+          <div className="flex items-center gap-1 min-w-0">
+            {f.blueprintFileName ? (
+              <button
+                type="button"
+                onClick={() => openBlueprintFrom(floorBlueprintUrl(f))}
+                className="inline-flex items-center gap-1.5 text-sm text-foreground underline underline-offset-2 hover:no-underline min-w-0"
+                title="View this floor's blueprint"
+              >
+                <FileText size={13} className="shrink-0" />
+                <span className="truncate max-w-[12rem]">{f.blueprintFileName}</span>
+              </button>
+            ) : !rights.canEdit ? (
+              <span className="text-sm text-muted-foreground">Not uploaded</span>
+            ) : null}
+            {rights.canEdit && (
+              <button
+                type="button"
+                onClick={() => pickBlueprint(f)}
+                className={f.blueprintFileName ? ACT : `${KEY} h-7 px-2.5 border border-foreground/40 text-foreground hover:border-foreground`}
+                title={f.blueprintFileName ? "Replace the blueprint" : "Upload a blueprint (PDF, JPG or PNG) for every unit on this floor"}
+                aria-label={f.blueprintFileName ? "Replace blueprint" : "Upload blueprint"}
+              >
+                <Upload size={12} />{!f.blueprintFileName && " Upload"}
+              </button>
+            )}
+            {rights.canEdit && f.blueprintFileName && (
+              <button
+                type="button"
+                onClick={() => removeBlueprint(f)}
+                className="w-7 h-7 flex items-center justify-center border border-transparent text-muted-foreground hover:text-destructive hover:border-destructive transition-colors"
+                title="Remove the blueprint"
+                aria-label="Remove blueprint"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+        );
+      },
     },
     {
       id: "actions",
@@ -168,7 +274,7 @@ export default function FloorMaster() {
       <SheetShell
         eyebrow="CivilierERP · Civil Work DPR"
         title="Floors"
-        subtitle="The floors of a project, read from Auto Project Setup. Add the floors it doesn't have — terrace, basement, podium — for one block or all of them. BOQ offers every floor listed here."
+        subtitle="The floors of a project, read from Auto Project Setup. Add the floors it doesn't have — terrace, basement, podium — for one block or all of them. BOQ offers every floor listed here. A floor's blueprint applies to every unit on it, for rooms without their own."
         action={
           rights.canCreate && projectId ? (
             <button onClick={openCreate} className={`${KEY} h-9 px-4 bg-foreground text-card border border-foreground`}>
@@ -236,6 +342,19 @@ export default function FloorMaster() {
           />
         </div>
       </SheetShell>
+
+      <input
+        ref={fileRef}
+        type="file"
+        accept={BLUEPRINT_ACCEPT}
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = ""; // the same file can be picked again
+          if (file) void uploadBlueprint(file);
+          else setUploadFor(null);
+        }}
+      />
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sheet-frame max-w-md" style={{ margin: 0 }}>

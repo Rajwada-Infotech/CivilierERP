@@ -1,0 +1,123 @@
+/**
+ * Appointment Letters (migration 759): active employees who have completed 6 months since joining, the editable
+ * {{Placeholder}} template, and generating a letter (number + date recorded once; reprints reuse them).
+ */
+const express = require("express");
+const router = express.Router();
+const apiRateLimit = require("../middleware/apiRateLimit");
+const { requirePageRight } = require("../middleware/requirePageRight");
+const { getPool, sql } = require("../db");
+router.use(apiRateLimit);
+
+const PAGE = "appointment-letter";
+const MONTHS = 6;
+// Until migration 759 runs the letter tables are missing: the list still works, generating says what is needed.
+let tablesKnown = false;
+const hasTables = async (pool) => tablesKnown || (tablesKnown = !!(await pool.request().query(
+  "SELECT CASE WHEN OBJECT_ID('dbo.EmployeeAppointmentLetter', 'U') IS NOT NULL AND OBJECT_ID('dbo.AppointmentLetterTemplate', 'U') IS NOT NULL THEN 1 ELSE 0 END AS ok")).recordset[0].ok);
+const NOT_READY = "Appointment letters aren't set up on this server yet (database migration 759). Ask the administrator to run it.";
+const actorOf = (req) => req.user?.email || req.user?.name || null;
+
+const DEFAULT_TEMPLATE = `# APPOINTMENT LETTER
+
+Ref: {{LetterNo}}
+Date: {{LetterDate}}
+
+To,
+**{{EmployeeName}}** ({{EmployeeCode}})
+{{Address}}
+
+Dear {{EmployeeName}},
+
+**Subject: Appointment as {{Designation}}**
+
+With reference to your joining on {{JoiningDate}} and your performance during the probation period, we are pleased to confirm your appointment with **{{CompanyName}}** as **{{Designation}}** in the **{{Department}}** department, with effect from {{ConfirmationDate}}.
+
+Your place of work will be {{WorkLocation}}, and you will report to {{ReportingManager}}. Your compensation will be ₹ {{CTC}} ({{CTCFrequency}}), as per the company's salary structure.
+
+You will be governed by the rules, policies and service conditions of the company in force from time to time.
+
+Please sign and return the duplicate copy of this letter as a token of your acceptance.
+
+We wish you a long and successful career with us.
+
+For **{{CompanyName}}**
+
+Authorised Signatory
+
+Accepted: ____________________   Date: ____________`;
+
+/** Active employees who joined at least 6 months ago, with their letter (if generated). */
+router.get("/eligible", requirePageRight(PAGE, "view"), async (req, res) => {
+  try {
+    const ready = await hasTables(getPool());
+    const r = await getPool().request().input("M", sql.Int, MONTHS).query(`
+      SELECT e.EmployeeId, e.EmployeeCode, e.EmployeeName, e.Address, e.Designation, e.Department, e.JoiningDate, e.ConfirmationDate,
+             e.EmploymentType, e.CTCAmount, e.CTCFrequency, comp.name AS CompanyName, mgr.EmployeeName AS ReportingManager,
+             (SELECT STRING_AGG(w.LocationName, ', ') FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId
+               WHERE x.EmployeeId = e.EmployeeId AND (COL_LENGTH('dbo.EmployeeWorkLocation', 'AccessType') IS NULL OR x.AccessType = N'Punch')) AS WorkLocation,
+             DATEDIFF(MONTH, e.JoiningDate, CAST(SYSDATETIME() AS DATE)) - CASE WHEN DAY(CAST(SYSDATETIME() AS DATE)) < DAY(e.JoiningDate) THEN 1 ELSE 0 END AS MonthsDone,
+             ${ready ? "l.LetterNo, l.LetterDate, l.GeneratedBy, l.GeneratedAt" : "NULL AS LetterNo, NULL AS LetterDate, NULL AS GeneratedBy, NULL AS GeneratedAt"}
+      FROM dbo.EmployeeMaster e
+      LEFT JOIN dbo.enterprise comp ON comp.id = e.CompanyId
+      LEFT JOIN dbo.EmployeeMaster mgr ON mgr.EmployeeId = e.ReportingManagerId
+      ${ready ? "LEFT JOIN dbo.EmployeeAppointmentLetter l ON l.EmployeeId = e.EmployeeId" : ""}
+      WHERE e.IsActive = 1 AND e.JoiningDate IS NOT NULL AND e.JoiningDate <= DATEADD(MONTH, -@M, CAST(SYSDATETIME() AS DATE))
+      ORDER BY ${ready ? "CASE WHEN l.LetterId IS NULL THEN 0 ELSE 1 END, " : ""}e.JoiningDate`);
+    res.json(r.recordset);
+  } catch (e) { console.error("[appointment-letter] eligible:", e.message); res.status(500).json({ error: e.message }); }
+});
+
+router.get("/template", requirePageRight(PAGE, "view"), async (req, res) => {
+  try {
+    if (!(await hasTables(getPool()))) return res.json({ Body: DEFAULT_TEMPLATE });
+    const r = await getPool().request().query("SELECT TOP 1 Body FROM dbo.AppointmentLetterTemplate ORDER BY TemplateId");
+    res.json({ Body: r.recordset[0]?.Body || DEFAULT_TEMPLATE });
+  } catch (e) { console.error("[appointment-letter] template:", e.message); res.status(500).json({ error: e.message }); }
+});
+
+router.put("/template", requirePageRight(PAGE, "edit"), async (req, res) => {
+  const body = String(req.body?.Body || "");
+  if (!body.trim()) return res.status(400).json({ error: "The letter text is required." });
+  try {
+    if (!(await hasTables(getPool()))) return res.status(503).json({ error: NOT_READY });
+    await getPool().request().input("B", sql.NVarChar(sql.MAX), body).input("U", sql.Int, req.user?.userId || null).query(`
+      IF EXISTS (SELECT 1 FROM dbo.AppointmentLetterTemplate)
+        UPDATE dbo.AppointmentLetterTemplate SET Body = @B, UpdatedBy = @U, UpdatedAt = SYSUTCDATETIME()
+        WHERE TemplateId = (SELECT MIN(TemplateId) FROM dbo.AppointmentLetterTemplate)
+      ELSE INSERT INTO dbo.AppointmentLetterTemplate (Body, UpdatedBy, UpdatedAt) VALUES (@B, @U, SYSUTCDATETIME())`);
+    res.json({ message: "Template saved" });
+  } catch (e) { console.error("[appointment-letter] save template:", e.message); res.status(500).json({ error: e.message }); }
+});
+
+/** Generate (first time: new number APL/YYYY/0001 and today's date; later: the same number and date for a reprint). */
+router.post("/:employeeId/generate", requirePageRight(PAGE, "create"), async (req, res) => {
+  const id = Number.parseInt(req.params.employeeId, 10);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid employee" });
+  const pool = getPool();
+  try {
+    if (!(await hasTables(pool))) return res.status(503).json({ error: NOT_READY });
+    const e = (await pool.request().input("E", sql.Int, id).input("M", sql.Int, MONTHS).query(`
+      SELECT EmployeeId FROM dbo.EmployeeMaster WHERE EmployeeId = @E AND IsActive = 1 AND JoiningDate <= DATEADD(MONTH, -@M, CAST(SYSDATETIME() AS DATE))`)).recordset[0];
+    if (!e) return res.status(400).json({ error: `Only active employees who have completed ${MONTHS} months can get an appointment letter.` });
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const have = (await pool.request().input("E", sql.Int, id).query("SELECT LetterNo, LetterDate FROM dbo.EmployeeAppointmentLetter WHERE EmployeeId = @E")).recordset[0];
+      if (have) return res.json({ LetterNo: have.LetterNo, LetterDate: have.LetterDate, isNew: false });
+      const year = new Date().getFullYear();
+      const n = (await pool.request().input("P", sql.NVarChar(30), `APL/${year}/%`)
+        .query("SELECT COUNT(*) AS n FROM dbo.EmployeeAppointmentLetter WHERE LetterNo LIKE @P")).recordset[0].n + 1;
+      const no = `APL/${year}/${String(n).padStart(4, "0")}`;
+      try {
+        const r = await pool.request().input("E", sql.Int, id).input("No", sql.NVarChar(30), no).input("By", sql.NVarChar(200), actorOf(req)).query(`
+          INSERT INTO dbo.EmployeeAppointmentLetter (EmployeeId, LetterNo, LetterDate, GeneratedBy)
+          OUTPUT INSERTED.LetterNo, INSERTED.LetterDate VALUES (@E, @No, CAST(DATEADD(MINUTE, 330, SYSUTCDATETIME()) AS DATE), @By)`);
+        return res.json({ ...r.recordset[0], isNew: true });
+      } catch (err) {
+        if (!/UQ_EmployeeAppointmentLetter/.test(err.message)) throw err; // two at once: try the next number
+      }
+    }
+    res.status(409).json({ error: "Couldn't assign a letter number — try again." });
+  } catch (err) { console.error("[appointment-letter] generate:", err.message); res.status(500).json({ error: err.message }); }
+});
+
+module.exports = router;

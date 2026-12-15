@@ -1,11 +1,12 @@
-import { Package, AlertCircle, Lock } from "lucide-react";
+import React from "react";
+import { Package, AlertCircle, Lock, FlaskConical } from "lucide-react";
 import { type UOM } from "@/api/grnApi";
 import { fmt, fmtQty, inp, SectionCard, SectionTitle } from "./config";
 import type { GRNState } from "./useGRN";
 
 // The PO lines: ordered, already received, received now, quality and brand.
 export function GRNItems({ m }: { m: GRNState }) {
-  const { formData, errors, grnTotalWithGST, updateItemField, updateReceivedQty } = m;
+  const { formData, errors, grnTotalWithGST, updateItemField, updateItemLabTest, updateReceivedQty } = m;
   return (
     <>
       {/* ── Section 3: Items Table ── */}
@@ -127,6 +128,12 @@ export function GRNItems({ m }: { m: GRNState }) {
                     ),
                   )}
                 </div>
+                <LabTestField
+                  checked={!!item.labTested}
+                  remarks={item.labTestRemarks ?? ""}
+                  onCheck={(v) => updateItemLabTest(idx, { labTested: v })}
+                  onRemarks={(v) => updateItemLabTest(idx, { labTestRemarks: v })}
+                />
               </div>
             ))
           )}
@@ -191,14 +198,15 @@ export function GRNItems({ m }: { m: GRNState }) {
         <div className="hidden md:block border border-foreground/30 overflow-hidden">
           <table className="w-full text-sm table-fixed">
             <colgroup>
-              <col style={{ width: "20%" }} />
-              <col style={{ width: "9%" }} />
+              <col style={{ width: "19%" }} />
+              <col style={{ width: "8%" }} />
               <col style={{ width: "10%" }} />
               <col style={{ width: "9%" }} />
+              <col style={{ width: "7%" }} />
+              <col style={{ width: "13%" }} />
+              <col style={{ width: "12%" }} />
+              <col style={{ width: "14%" }} />
               <col style={{ width: "8%" }} />
-              <col style={{ width: "14%" }} />
-              <col style={{ width: "14%" }} />
-              <col style={{ width: "16%" }} />
             </colgroup>
             <thead>
               <tr className="bg-card border-b border-foreground/30">
@@ -211,6 +219,7 @@ export function GRNItems({ m }: { m: GRNState }) {
                   { h: "Rate (₹) *", align: "text-right" },
                   { h: "Qty Bill *", align: "text-right" },
                   { h: "Total (₹)", align: "text-right" },
+                  { h: "Lab test", align: "text-center" },
                 ].map(({ h, align }) => (
                   <th
                     key={h}
@@ -228,7 +237,7 @@ export function GRNItems({ m }: { m: GRNState }) {
               {!formData.poId ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={9}
                     className="py-12 text-center text-muted-foreground/40 text-sm italic"
                   >
                     Select a Purchase Order above — items will autofill
@@ -237,9 +246,9 @@ export function GRNItems({ m }: { m: GRNState }) {
                 </tr>
               ) : (
                 formData.items.map((item, idx) => (
+                  <React.Fragment key={idx}>
                   <tr
-                    key={idx}
-                    className="hover:bg-primary/5 transition-colors"
+                    className={`hover:bg-primary/5 transition-colors ${item.labTested ? "border-b-0" : ""}`}
                   >
                     <td className="px-3 py-2.5">
                       <span className="text-xs font-medium text-foreground">
@@ -339,7 +348,29 @@ export function GRNItems({ m }: { m: GRNState }) {
                         ? `₹${fmt(item.totalAmount)}`
                         : "—"}
                     </td>
+                    <td className="px-2 py-2 text-center">
+                      <input
+                        type="checkbox"
+                        checked={!!item.labTested}
+                        onChange={(e) => updateItemLabTest(idx, { labTested: e.target.checked })}
+                        aria-label={`Lab tested: ${item.itemName || `line ${idx + 1}`}`}
+                        title="Tick when this item has been lab tested (RMC, TMT bars and the like)"
+                        className="h-4 w-4 accent-foreground cursor-pointer align-middle"
+                      />
+                    </td>
                   </tr>
+                  {item.labTested && (
+                    <tr className="bg-primary/[0.03]">
+                      <td colSpan={9} className="px-4 pt-1 pb-4">
+                        <LabTestRemarks
+                          value={item.labTestRemarks ?? ""}
+                          itemName={item.itemName}
+                          onChange={(v) => updateItemLabTest(idx, { labTestRemarks: v })}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                  </React.Fragment>
                 ))
               )}
             </tbody>
@@ -355,6 +386,7 @@ export function GRNItems({ m }: { m: GRNState }) {
                   <td className="px-4 py-3 text-right font-bold text-foreground text-sm">
                     ₹{fmt(grnTotalWithGST)}
                   </td>
+                <td />
                 </tr>
                 {formData.poTotalAmount > 0 &&
                   (() => {
@@ -374,6 +406,7 @@ export function GRNItems({ m }: { m: GRNState }) {
                           <td className="px-4 py-2 text-right text-xs font-semibold text-foreground">
                             ₹{fmt(formData.poTotalAmount)}
                           </td>
+                        <td />
                         </tr>
                         {formData.poReceivedAmount > 0 && (
                           <tr className="bg-card border-t border-foreground/30">
@@ -386,6 +419,7 @@ export function GRNItems({ m }: { m: GRNState }) {
                             <td className="px-4 py-2 text-right text-xs font-semibold text-foreground">
                               −₹{fmt(formData.poReceivedAmount)}
                             </td>
+                          <td />
                           </tr>
                         )}
                         <tr
@@ -408,6 +442,7 @@ export function GRNItems({ m }: { m: GRNState }) {
                               ? `₹${fmt(diff)}`
                               : "Fully received"}
                           </td>
+                        <td />
                         </tr>
                       </>
                     );
@@ -418,5 +453,48 @@ export function GRNItems({ m }: { m: GRNState }) {
         </div>
       </SectionCard>
     </>
+  );
+}
+
+// The remarks box that opens under a line once Lab test is ticked.
+function LabTestRemarks({ value, itemName, onChange }: { value: string; itemName?: string; onChange: (v: string) => void }) {
+  return (
+    <label className="flex items-start gap-4 border-l-2 border-foreground/30 pl-4 py-1">
+      <span className="mt-2.5 inline-flex w-36 shrink-0 items-center gap-1.5 text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+        <FlaskConical size={12} /> Lab test remarks
+      </span>
+      <textarea
+        rows={2}
+        maxLength={500}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Test done, lab, report no., result…"
+        aria-label={`Lab test remarks${itemName ? ` for ${itemName}` : ""}`}
+        className={`${inp} text-xs leading-relaxed px-3 py-2 resize-y min-h-[3.5rem]`}
+      />
+    </label>
+  );
+}
+
+// Mobile card: the tick, and the remarks once ticked.
+function LabTestField({ checked, remarks, onCheck, onRemarks }: { checked: boolean; remarks: string; onCheck: (v: boolean) => void; onRemarks: (v: string) => void }) {
+  return (
+    <div className="space-y-2.5 border-t border-foreground/15 pt-3">
+      <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer">
+        <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} className="h-4 w-4 accent-foreground" />
+        <FlaskConical size={12} className="text-muted-foreground" /> Lab tested
+      </label>
+      {checked && (
+        <textarea
+          rows={2}
+          maxLength={500}
+          value={remarks}
+          onChange={(e) => onRemarks(e.target.value)}
+          placeholder="Test done, lab, report no., result…"
+          aria-label="Lab test remarks"
+          className={`${inp} text-xs leading-relaxed px-3 py-2 resize-y min-h-[3.5rem]`}
+        />
+      )}
+    </div>
   );
 }

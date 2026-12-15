@@ -174,6 +174,7 @@ const SalaryCalculation = lazy(() => import("./pages/hrpayroll/SalaryCalculation
 const IncentiveMaster = lazy(() => import("./pages/hrpayroll/IncentiveMaster"));
 const Interview = lazy(() => import("./pages/hrpayroll/Interview"));
 const OfferLetterJoining = lazy(() => import("./pages/hrpayroll/OfferLetterJoining"));
+const AppointmentLetter = lazy(() => import("./pages/hrpayroll/AppointmentLetter"));
 const MaintenanceDirectory = lazy(() => import("./pages/maintenance/MaintenanceDirectory"));
 const CustomerMaintenanceProfile = lazy(() => import("./pages/maintenance/CustomerMaintenanceProfile"));
 const MaintenanceBills = lazy(() => import("./pages/maintenance/MaintenanceBills"));
@@ -298,7 +299,6 @@ const AssetTransfer = lazy(() => import("./pages/fixedAsset/AssetTransfer"));
 const FixedAssetQualityCheck = lazy(() => import("./pages/fixedAsset/FixedAssetQualityCheck"));
 const FixedAssetMaintenance = lazy(() => import("./pages/fixedAsset/FixedAssetMaintenance"));
 const EmployeeAttendance = lazy(() => import("./pages/hrpayroll/EmployeeAttendance"));
-const HrAttendanceManagement = lazy(() => import("./pages/hrpayroll/HrAttendanceManagement"));
 const FixedAssetDepreciationGenerate = lazy(() => import("./pages/fixedAsset/FixedAssetDepreciationGenerate"));
 const IDTemplateMaster = lazy(() => import("./pages/fixedAsset/IDTemplateMaster"));
 const ShortClose = lazy(() => import("./pages/material/ShortClose"));
@@ -335,7 +335,6 @@ const EmployeeLoginHistory = lazy(() => import("./pages/employee/EmployeeLoginHi
 const EmployeePortalAccess = lazy(() => import("./pages/hrpayroll/EmployeePortalAccess"));
 const NoticeBoardPage = lazy(() => import("./pages/hrpayroll/NoticeBoardPage"));
 const EmployeeNotices = lazy(() => import("./pages/employee/EmployeeNotices"));
-const DailyAttendanceCheck = lazy(() => import("./pages/hrpayroll/DailyAttendanceCheck"));
 const SupplierQuotationDetail = lazy(
   () => import("./pages/supplier/SupplierQuotationDetail"),
 );
@@ -1278,17 +1277,13 @@ function AppRoutes() {
       <Route
         path="/hr-payroll/hr-attendance"
         element={
-          <ProtectedRoute pageKey="hr-attendance-management">
-            <HrAttendanceManagement />
-          </ProtectedRoute>
+          <Navigate to="/hr-payroll/attendance-leave-overtime?tab=punches" replace />
         }
       />
       <Route
         path="/hr-payroll/daily-attendance"
         element={
-          <ProtectedRoute pageKey="hr-attendance-management">
-            <DailyAttendanceCheck />
-          </ProtectedRoute>
+          <Navigate to="/hr-payroll/attendance-leave-overtime?tab=punches" replace />
         }
       />
       <Route path="/hr-payroll/notice-board" element={<ProtectedRoute pageKey="employee-notice"><NoticeBoardPage /></ProtectedRoute>} />
@@ -1345,6 +1340,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="offer-letter-joining">
             <OfferLetterJoining />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hr-payroll/appointment-letters"
+        element={
+          <ProtectedRoute pageKey="appointment-letter">
+            <AppointmentLetter />
           </ProtectedRoute>
         }
       />

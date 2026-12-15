@@ -306,7 +306,12 @@ router.get(
       const request = getPool().request();
       for (const [n, ty, v] of inputs) request.input(n, ty, v);
       const result = await request.query(`
-        SELECT UserId AS userId, MAX(UserName) AS userName, MAX(UserEmail) AS userEmail, MAX(UserRole) AS userRole,
+        -- Name, email and role as the account has them now: from its newest row (MAX() picked the alphabetically
+        -- last of every name the account ever had, so a renamed account showed an old name).
+        SELECT UserId AS userId,
+               (SELECT TOP 1 l.UserName FROM dbo.UserActivityLog l WHERE l.UserId = g.UserId ORDER BY l.CreatedAt DESC, l.Id DESC) AS userName,
+               (SELECT TOP 1 l.UserEmail FROM dbo.UserActivityLog l WHERE l.UserId = g.UserId ORDER BY l.CreatedAt DESC, l.Id DESC) AS userEmail,
+               (SELECT TOP 1 l.UserRole FROM dbo.UserActivityLog l WHERE l.UserId = g.UserId ORDER BY l.CreatedAt DESC, l.Id DESC) AS userRole,
                MAX(CreatedAt) AS lastSeen,
                COUNT(DISTINCT SessionId) AS sessions,
                SUM(CASE WHEN EventType = 'login' THEN 1 ELSE 0 END) AS logins,
@@ -315,7 +320,7 @@ router.get(
                SUM(CASE WHEN EventType = 'action' AND ActionType = 'update' THEN 1 ELSE 0 END) AS updates,
                SUM(CASE WHEN EventType = 'action' AND ActionType = 'delete' THEN 1 ELSE 0 END) AS deletes,
                SUM(CASE WHEN EventType = 'action' AND ActionType IN ('export', 'settings_change') THEN 1 ELSE 0 END) AS others
-        FROM dbo.UserActivityLog
+        FROM dbo.UserActivityLog g
         WHERE ${where.join(" AND ")}
         GROUP BY UserId
         ORDER BY MAX(CreatedAt) DESC

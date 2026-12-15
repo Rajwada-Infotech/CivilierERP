@@ -8,6 +8,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const os = require("os");
 const { sql } = require("../db");
 
 const ADS_DIR = process.env.SECURITY_ADS_DIR || path.join(__dirname, "..", "uploads", "security-ads");
@@ -60,16 +61,25 @@ function videoCodec(filePath) {
   }
 }
 
+// The upload route has multer write into the system temp folder (routes/securityAds.js). Only a path inside it is
+// read, copied or removed, so nothing that arrives with a request can point these calls anywhere else.
+function uploadedTempPath(file) {
+  const dir = path.resolve(os.tmpdir());
+  const p = path.resolve(String(file?.path || ""));
+  return p.startsWith(dir + path.sep) ? p : null;
+}
+
 /** Stores an uploaded video (the temp file multer wrote) and records it. */
 async function addAd(pool, userId, { kind, title }, file) {
   const fail = (m) => Object.assign(new Error(m), { status: 400 });
+  const tmp = uploadedTempPath(file);
   try {
-    if (!file) throw fail("Choose a video file.");
+    if (!file || !tmp) throw fail("Choose a video file.");
     const k = String(kind || "").toUpperCase();
     if (!KINDS.includes(k)) throw fail("Choose pop-up or dashboard video.");
     const ext = TYPES[file.mimetype];
     if (!ext) throw fail("Upload an MP4 or MOV video.");
-    const codec = videoCodec(file.path);
+    const codec = videoCodec(tmp);
     if (codec === "AV1" || codec === "VP9")
       throw fail(`This video is encoded in ${codec}, which most iPhones can't show (only the sound plays). Export it again as MP4 with H.264 video and upload that.`);
     if (!codec) throw fail("This file has no H.264 or HEVC video in it. Export it as MP4 with H.264 video and upload that.");
@@ -77,7 +87,7 @@ async function addAd(pool, userId, { kind, title }, file) {
     fs.mkdirSync(ADS_DIR, { recursive: true });
     const name = `${crypto.randomUUID()}${ext}`;
     // Copy then remove: the temp folder may be on another disk than the uploads volume (rename would fail).
-    fs.copyFileSync(file.path, path.join(ADS_DIR, name));
+    fs.copyFileSync(tmp, path.join(ADS_DIR, name));
     const r = await pool
       .request()
       .input("k", sql.NVarChar(10), k)
@@ -92,7 +102,7 @@ async function addAd(pool, userId, { kind, title }, file) {
         VALUES (@k, @t, @f, @o, @m, @s, @u)`);
     return toAd(r.recordset[0]);
   } finally {
-    if (file?.path) fs.rm(file.path, { force: true }, () => {});
+    if (tmp) fs.rm(tmp, { force: true }, () => {});
   }
 }
 

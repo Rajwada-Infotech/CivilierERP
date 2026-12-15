@@ -10,6 +10,11 @@ const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { floorName } = require("../services/projectFloors");
 const { sortNatural, naturalCompare } = require("../utils/routeHelpers");
+const multer = require("multer");
+const { bumpCacheVersion } = require("../redis");
+const { BLUEPRINT_MIME_TYPES, FLOOR_TABLES } = require("../services/floorBlueprint");
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 // Floor Master (Civil Work DPR setup). Lists a project's floors: those from Auto Project Setup (read-only here —
 // they're changed in the setup wizard) and those added for the project in dbo.DprFloorMaster (migration 663).
@@ -27,12 +32,17 @@ router.get("/", authMiddleware, requirePageRight("dpr-floor-master", "view"), as
     const pool = getPool();
     const r = await pool.request().input("P", sql.Int, projectId).query(`
       SELECT 'setup' AS source, f.Id AS id, f.BlockId AS blockId, b.BlockName AS blockName, f.FloorNo AS floorNo,
-             f.FloorLabel AS floorLabel, f.UnitCount AS unitCount, CAST(NULL AS NVARCHAR(200)) AS createdBy
+             f.FloorLabel AS floorLabel, f.UnitCount AS unitCount, CAST(NULL AS NVARCHAR(200)) AS createdBy,
+             f.BlueprintFileName AS blueprintFileName, f.BlueprintUploadedAt AS blueprintUploadedAt,
+             (SELECT COUNT(*) FROM dbo.UnitMaster u WHERE u.BlockId = f.BlockId AND u.FloorNo = f.FloorNo AND u.IsActive = 1) AS units
       FROM dbo.CrmProjectAutoSetupFloor f
       JOIN dbo.BlockMaster b ON b.Id = f.BlockId AND b.IsActive = 1
       WHERE f.ProjectId = @P AND f.IsActive = 1 AND f.FloorNo >= 0
       UNION ALL
-      SELECT 'manual', m.Id, m.BlockId, b.BlockName, m.FloorNo, m.FloorLabel, NULL, m.CreatedBy
+      SELECT 'manual', m.Id, m.BlockId, b.BlockName, m.FloorNo, m.FloorLabel, NULL, m.CreatedBy,
+             m.BlueprintFileName, m.BlueprintUploadedAt,
+             (SELECT COUNT(*) FROM dbo.UnitMaster u WHERE u.ProjectId = m.ProjectId AND u.FloorNo = m.FloorNo
+                AND (m.BlockId IS NULL OR u.BlockId = m.BlockId) AND u.IsActive = 1)
       FROM dbo.DprFloorMaster m
       LEFT JOIN dbo.BlockMaster b ON b.Id = m.BlockId
       WHERE m.ProjectId = @P AND m.IsActive = 1`);
@@ -154,6 +164,75 @@ router.delete("/:id", authMiddleware, requirePageRight("dpr-floor-master", "dele
   } catch (err) {
     console.error("[dpr-floor-master] DELETE error:", err.message);
     res.status(500).json({ error: "Couldn't remove the floor" });
+  }
+});
+
+// ── Floor blueprint (migration 755) ─────────────────────────────────────────────────────────────────────────────────
+// One drawing per floor, stored once on the floor row. Every unit on the floor shows it for any room without a
+// blueprint of its own (room-master GET /:id/blueprint → services/floorBlueprint.js), which is what Work Allocation
+// reads — so its preview and markup flow are unchanged. A room's own upload in Flat Master still wins.
+
+// The floor row behind /:source/:id, checked against the person's projects. → { table, row } or sends the error.
+async function floorRow(req, res) {
+  const table = FLOOR_TABLES[req.params.source];
+  const id = parseInt(req.params.id, 10);
+  if (!table || !id) { res.status(400).json({ error: "Invalid floor" }); return null; }
+  const row = (await getPool().request().input("Id", sql.Int, id)
+    .query(`SELECT Id, ProjectId FROM ${table} WHERE Id = @Id AND IsActive = 1`)).recordset[0];
+  if (!row) { res.status(404).json({ error: "Floor not found" }); return null; }
+  if (!projectAllowed(req.projectScope, row.ProjectId)) { res.status(403).json({ error: "You don't have access to this project." }); return null; }
+  return { table, id };
+}
+
+// POST /:source/:id/blueprint — upload or replace the floor's drawing (PDF, JPG or PNG, up to 10 MB).
+router.post("/:source/:id/blueprint", authMiddleware, requirePageRight("dpr-floor-master", "edit"), upload.single("file"), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "No file uploaded" });
+  if (!BLUEPRINT_MIME_TYPES.has(req.file.mimetype)) return res.status(400).json({ error: "Blueprint must be a PDF, JPG, or PNG file" });
+  try {
+    const f = await floorRow(req, res);
+    if (!f) return;
+    await getPool().request().input("Id", sql.Int, f.id)
+      .input("FileName", sql.NVarChar(255), req.file.originalname)
+      .input("MimeType", sql.NVarChar(100), req.file.mimetype)
+      .input("FileData", sql.NVarChar(sql.MAX), req.file.buffer.toString("base64"))
+      .query(`UPDATE ${f.table} SET BlueprintFileName = @FileName, BlueprintMimeType = @MimeType, BlueprintFileData = @FileData,
+                BlueprintUploadedAt = SYSDATETIME() WHERE Id = @Id`);
+    await bumpCacheVersion("room-master"); // Flat Master's list shows which rooms take the floor's drawing
+    res.json({ fileName: req.file.originalname });
+  } catch (err) {
+    console.error("[dpr-floor-master] POST blueprint error:", err.message);
+    res.status(500).json({ error: "Couldn't upload the blueprint" });
+  }
+});
+
+// GET /:source/:id/blueprint — the drawing as base64 JSON (reached through fetchWithAuth, like room blueprints).
+router.get("/:source/:id/blueprint", authMiddleware, requirePageRight("dpr-floor-master", "view"), async (req, res) => {
+  try {
+    const f = await floorRow(req, res);
+    if (!f) return;
+    const row = (await getPool().request().input("Id", sql.Int, f.id)
+      .query(`SELECT BlueprintFileName, BlueprintMimeType, BlueprintFileData FROM ${f.table} WHERE Id = @Id`)).recordset[0];
+    if (!row?.BlueprintFileData) return res.status(404).json({ error: "No blueprint uploaded for this floor" });
+    res.json({ fileName: row.BlueprintFileName, mimeType: row.BlueprintMimeType, dataBase64: row.BlueprintFileData });
+  } catch (err) {
+    console.error("[dpr-floor-master] GET blueprint error:", err.message);
+    res.status(500).json({ error: "Couldn't load the blueprint" });
+  }
+});
+
+// DELETE /:source/:id/blueprint — remove the floor's drawing (rooms' own blueprints and markup are untouched).
+router.delete("/:source/:id/blueprint", authMiddleware, requirePageRight("dpr-floor-master", "edit"), async (req, res) => {
+  try {
+    const f = await floorRow(req, res);
+    if (!f) return;
+    await getPool().request().input("Id", sql.Int, f.id)
+      .query(`UPDATE ${f.table} SET BlueprintFileName = NULL, BlueprintMimeType = NULL, BlueprintFileData = NULL,
+                BlueprintUploadedAt = NULL WHERE Id = @Id`);
+    await bumpCacheVersion("room-master");
+    res.json({ message: "Blueprint removed" });
+  } catch (err) {
+    console.error("[dpr-floor-master] DELETE blueprint error:", err.message);
+    res.status(500).json({ error: "Couldn't remove the blueprint" });
   }
 });
 

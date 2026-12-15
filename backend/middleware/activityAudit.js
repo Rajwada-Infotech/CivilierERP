@@ -12,6 +12,11 @@ const HOUSEKEEPING = [
   /^\/api\/user-activity/,
   /^\/api\/home\/usage/,
   /^\/api\/users\/(login|logout|refresh)/,
+  // The Employee Portal app's background traffic: location pings every minute while on duty, the GPS/permission
+  // status, the face-check challenge and marking a notice read. Real actions (punch in/out, breaks, leave, week off)
+  // are still logged.
+  /^\/api\/employee-portal\/attendance\/(location|location-status|challenge)(\?|$)/,
+  /^\/api\/employee-portal\/notices\/\d+\/read(\?|$)/,
 ];
 // The Script Console keeps its own encrypted record (dbo.ScriptRunLog); scripts and keys must not land in this
 // log. Not housekeeping: a script can change data, so it still refreshes caches (middleware/writeInvalidator.js).

@@ -7,7 +7,7 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const faceSvc = require("../services/face/faceService");
 const { pickStructureVersion, calculateStructure } = require("../lib/formulaEngine");
 const salaryStructureRoutes = require("./salaryStructure");
@@ -19,7 +19,7 @@ const headFields = (body) => ({
 });
 
 const SELECT_COLUMNS_TPL = "e.EmployeeId, e.EmployeeCode, e.EmployeeName, e.PhotoBase64, e.DateOfBirth, e.Gender, e.Mobile, e.Email, e.Address, e.EmergencyContactName, e.EmergencyContactPhone, e.JoiningDate, e.ConfirmationDate, e.CompanyId, comp.name AS CompanyName, e.Department, e.Designation, e.BranchLocation, (SELECT STRING_AGG(CAST(x.LocationId AS varchar(10)), ',') FROM dbo.EmployeeWorkLocation x WHERE x.EmployeeId = e.EmployeeId AND {PUNCH}) AS WorkLocationIds, (SELECT STRING_AGG(w.LocationName, ', ') WITHIN GROUP (ORDER BY w.LocationName) FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId WHERE x.EmployeeId = e.EmployeeId AND {PUNCH}) AS WorkLocationNames, (SELECT STRING_AGG(CAST(x.LocationId AS varchar(10)), ',') FROM dbo.EmployeeWorkLocation x WHERE x.EmployeeId = e.EmployeeId AND {VISIT}) AS VisitLocationIds, (SELECT STRING_AGG(w.LocationName, ', ') WITHIN GROUP (ORDER BY w.LocationName) FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId WHERE x.EmployeeId = e.EmployeeId AND {VISIT}) AS VisitLocationNames, e.ReportingManagerId, mgr.EmployeeName AS ReportingManagerName, e.EmploymentType, e.GradeLevel, e.CostCenterId, cc.Name AS CostCenterName, e.CandidateId, cand.CandidateCode AS CandidateCode, cand.CandidateName AS CandidateName, e.BankName, e.BankAccountNumber, e.BankIFSC, e.PAN, e.Aadhaar, e.UAN, e.ESICNumber, e.PFNumber, e.NomineeName, e.NomineeRelationship, e.NomineeContact, e.CTCAmount, e.CTCFrequency, e.SalaryStructureCode, e.IsActive, e.CreatedBy, e.CreatedAt, e.UpdatedBy, e.UpdatedAt, (SELECT COUNT(*) FROM dbo.EmployeeDocuments d WHERE d.EmployeeId = e.EmployeeId) AS DocumentCount";
-const { hasAccessType, kindSql } = require("../services/workLocationAccess");
+const { hasAccessType, kindSql, hasPunchOutAtVisit } = require("../services/workLocationAccess");
 const selectColumns = async (pool) => { const h = await hasAccessType(pool); return SELECT_COLUMNS_TPL.replaceAll("{PUNCH}", kindSql(h, "Punch")).replaceAll("{VISIT}", kindSql(h, "Visit")); };
 // Face registration state per employee (Pending first), once migration 692 has created the table.
 const FACE_STATUS_SQL = ", (SELECT TOP 1 f.Status FROM dbo.EmployeeFaceTemplate f WHERE f.EmployeeId = e.EmployeeId AND f.Status IN (N'Pending', N'Active') ORDER BY CASE f.Status WHEN N'Pending' THEN 0 ELSE 1 END) AS FaceStatus";
@@ -29,11 +29,23 @@ const faceCols = async (pool) => {
   return faceTable ? FACE_STATUS_SQL : "";
 };
 const weekOff = require("../services/weekOff");
-const weekOffCols = async (pool) => ((await weekOff.hasWeekOff(pool)) ? ", e.WeekOffDays" : "");
+const weekOffCols = async (pool) => ((await weekOff.hasWeekOff(pool)) ? ", e.WeekOffDays" : "") + ((await weekOff.hasFlexible(pool)) ? ", e.FlexibleWeekOff" : "")
+  + ((await hasPunchOutAtVisit(pool)) ? ", e.PunchOutAtVisit" : "");
+// Migration 757: HR lets the employee Punch Out at a Visit Office. Left alone when absent / before the migration.
+async function savePunchOutAtVisit(tx, employeeId, value) {
+  if (value === undefined || !(await hasPunchOutAtVisit(tx))) return;
+  await tx.request().input("Id", sql.Int, employeeId).input("V", sql.Bit, !!value).query("UPDATE dbo.EmployeeMaster SET PunchOutAtVisit = @V WHERE EmployeeId = @Id");
+}
 // Week-off days are saved on their own so the form keeps working before migration 746 runs. Left alone when absent.
-async function saveWeekOff(tx, employeeId, value) {
+// Flexible (migration 753): the employee picks the day each week on the portal; HR days are not used.
+async function saveWeekOff(tx, employeeId, value, flexible) {
+  const flex = flexible !== undefined && (await weekOff.hasFlexible(tx));
+  if (flex) await tx.request().input("Id", sql.Int, employeeId).input("F", sql.Bit, !!flexible)
+    .query("UPDATE dbo.EmployeeMaster SET FlexibleWeekOff = @F WHERE EmployeeId = @Id");
   if (value === undefined || !(await weekOff.hasWeekOff(tx))) return;
-  await tx.request().input("Id", sql.Int, employeeId).input("W", sql.NVarChar(20), weekOff.clean(value))
+  if (flex && flexible) return; // the HR days are kept but not used while flexible
+  const v = weekOff.clean(value);
+  await tx.request().input("Id", sql.Int, employeeId).input("W", sql.NVarChar(20), v)
     .query("UPDATE dbo.EmployeeMaster SET WeekOffDays = @W WHERE EmployeeId = @Id");
 }
 
@@ -187,7 +199,8 @@ router.post("/", requirePageRight("employee-master", "create"), async (req, res)
       );
     newId = result.recordset[0].EmployeeId;
     await saveWorkLocations(tx, newId, req.body.WorkLocationIds, req.body.VisitLocationIds);
-    await saveWeekOff(tx, newId, req.body.WeekOffDays);
+    await saveWeekOff(tx, newId, req.body.WeekOffDays, req.body.FlexibleWeekOff);
+    await savePunchOutAtVisit(tx, newId, req.body.PunchOutAtVisit);
     await createEmployeeAccountHead(tx, newId, headFields(req.body), actor);
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }
@@ -242,7 +255,8 @@ router.put("/:id", requirePageRight("employee-master", "edit"), async (req, res)
     if (upd.rowsAffected[0] > 0) {
       await syncEmployeeAccountHead(tx, id, headFields(req.body), actor);
       await saveWorkLocations(tx, id, req.body.WorkLocationIds, req.body.VisitLocationIds);
-      await saveWeekOff(tx, id, req.body.WeekOffDays);
+      await saveWeekOff(tx, id, req.body.WeekOffDays, req.body.FlexibleWeekOff);
+      await savePunchOutAtVisit(tx, id, req.body.PunchOutAtVisit);
     }
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }
@@ -312,6 +326,50 @@ async function deleteEmployeeOnce(pool, id, res) {
     return res.json({ message: "Employee deleted" });
   }
 }
+
+// ── Where the employee is now (Super Admin only) ──
+// Only while the employee is on duty: between today's Punch In and Punch Out. Before Punch In, after Punch Out, or a
+// session left open past STALE_HOURS, nothing is shown. The location is the latest reliable point the Employee Portal
+// app sent after Punch In (EmployeeLocationPoint), else the Punch In location. Never guessed.
+const { superAdminOnly } = require("../middleware/role");
+const LIVE_STALE_HOURS = 18;
+router.get("/:id/live-location", superAdminOnly, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid employee" });
+  try {
+    const pool = getPool();
+    const att = (await pool.request().input("E", sql.Int, id).query(`
+      SELECT TOP 1 a.AttendanceId, a.AttendanceDate, a.InTime, a.OutTime,
+             CAST(a.InLatitude AS FLOAT) AS InLat, CAST(a.InLongitude AS FLOAT) AS InLng, a.InAccuracyM
+      FROM dbo.EmployeeAttendance a
+      WHERE a.EmployeeId = @E AND a.AttendanceDate = CAST(DATEADD(MINUTE, 330, SYSUTCDATETIME()) AS DATE)
+      ORDER BY a.AttendanceId DESC`)).recordset[0];
+    const iso = (d) => (d ? new Date(d).toISOString() : null);
+    if (!att) return res.json({ status: "Not on duty", message: "Not punched in today. The location is shown only between Punch In and Punch Out." });
+    if (att.OutTime) return res.json({ status: "Punched out", punchIn: iso(att.InTime), punchOut: iso(att.OutTime), message: "Punched out — the location is no longer shown after Punch Out." });
+    if (Date.now() - new Date(att.InTime).getTime() > LIVE_STALE_HOURS * 3_600_000)
+      return res.json({ status: "Not on duty", punchIn: iso(att.InTime), message: "Punch out missing from a long session — not treated as on duty." });
+
+    let point = null;
+    const hasPoints = (await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeLocationPoint', 'U') AS t")).recordset[0].t;
+    if (hasPoints) {
+      point = (await pool.request().input("A", sql.Int, att.AttendanceId).input("In", sql.DateTime2, att.InTime).query(`
+        SELECT TOP 1 CAST(p.Lat AS FLOAT) AS Lat, CAST(p.Lng AS FLOAT) AS Lng, p.AccuracyM, p.PointAt, p.Result, p.DistanceM, w.LocationName
+        FROM dbo.EmployeeLocationPoint p LEFT JOIN dbo.WorkLocationMaster w ON w.LocationId = p.LocationId
+        WHERE p.AttendanceId = @A AND p.PointAt >= @In AND p.Result NOT IN (N'LowAccuracy', N'Jump', N'Ignored')
+        ORDER BY p.PointAt DESC, p.PointId DESC`)).recordset[0] || null;
+    }
+    const live = point ? { lat: point.Lat, lng: point.Lng, accuracyM: point.AccuracyM == null ? null : Number(point.AccuracyM), at: iso(point.PointAt), source: "App location",
+      result: point.Result, nearest: point.LocationName || null, distanceM: point.DistanceM == null ? null : Number(point.DistanceM) } : null;
+    const inn = att.InLat != null ? { lat: att.InLat, lng: att.InLng, accuracyM: att.InAccuracyM, at: iso(att.InTime), source: "Punch in" } : null;
+    const best = live ?? inn;
+    if (!best) return res.json({ status: "On duty", punchIn: iso(att.InTime), message: "On duty, but no location has been recorded yet." });
+    res.json({ status: "On duty", location: best, punchIn: iso(att.InTime), punchOut: null });
+  } catch (err) {
+    console.error("[employee-master] GET /:id/live-location:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
 
 router.get("/:id/documents", requirePageRight("employee-master", "view"), async (req, res) => {
   const employeeId = parseInt(req.params.id, 10);
@@ -453,31 +511,31 @@ const faceFail = (res, err, where) => {
   return res.status(500).json({ error: "Face registration failed" });
 };
 const empId = (req) => { const n = Number(req.params.id); return Number.isInteger(n) && n > 0 ? n : null; };
-router.get("/:id/face", requirePageRight("employee-master", "view"), async (req, res) => {
+router.get("/:id/face", requireAnyPageRight(["employee-master", "employee-portal-access"], "view"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { res.json(await faceSvc.status(getPool(), empId(req))); } catch (e) { faceFail(res, e, "face status"); }
 });
-router.post("/:id/face/enroll", requirePageRight("employee-master", "edit"), async (req, res) => {
+router.post("/:id/face/enroll", requireAnyPageRight(["employee-master", "employee-portal-access"], "edit"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { faceDone(res, await faceSvc.enroll(getPool(), empId(req), req.body || {}, req.user?.userId || null, req.ip)); } catch (e) { faceFail(res, e, "face enroll"); }
 });
-router.get("/:id/face/review-photo/:tid", requirePageRight("employee-master", "view"), async (req, res) => {
+router.get("/:id/face/review-photo/:tid", requireAnyPageRight(["employee-master", "employee-portal-access"], "view"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { res.json({ photo: await faceSvc.reviewPhoto(getPool(), empId(req), Number(req.params.tid)) }); } catch (e) { faceFail(res, e, "face review photo"); }
 });
-router.post("/:id/face/approve", requirePageRight("employee-master", "edit"), async (req, res) => {
+router.post("/:id/face/approve", requireAnyPageRight(["employee-master", "employee-portal-access"], "edit"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { faceDone(res, await faceSvc.approve(getPool(), empId(req), Number(req.body?.templateId), req.user?.userId || null)); } catch (e) { faceFail(res, e, "face approve"); }
 });
-router.post("/:id/face/reject", requirePageRight("employee-master", "edit"), async (req, res) => {
+router.post("/:id/face/reject", requireAnyPageRight(["employee-master", "employee-portal-access"], "edit"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { faceDone(res, await faceSvc.reject(getPool(), empId(req), Number(req.body?.templateId), req.body?.reason, req.user?.userId || null)); } catch (e) { faceFail(res, e, "face reject"); }
 });
-router.post("/:id/face/revoke", requirePageRight("employee-master", "edit"), async (req, res) => {
+router.post("/:id/face/revoke", requireAnyPageRight(["employee-master", "employee-portal-access"], "edit"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { faceDone(res, await faceSvc.revoke(getPool(), empId(req), req.body?.reason, req.user?.userId || null)); } catch (e) { faceFail(res, e, "face revoke"); }
 });
-router.put("/:id/face/exempt", requirePageRight("employee-master", "edit"), async (req, res) => {
+router.put("/:id/face/exempt", requireAnyPageRight(["employee-master", "employee-portal-access"], "edit"), async (req, res) => {
   if (!empId(req)) return res.status(400).json({ error: "Invalid employee" });
   try { faceDone(res, await faceSvc.setExempt(getPool(), empId(req), !!req.body?.exempt, req.body?.reason)); } catch (e) { faceFail(res, e, "face exempt"); }
 });

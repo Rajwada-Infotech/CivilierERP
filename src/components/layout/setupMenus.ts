@@ -462,7 +462,7 @@ export const civilWorkDprSetupItems: SetupItem[] = [
   },
   {
     icon: LayoutGrid,
-    label: "Room Master",
+    label: "Flat Master",
     path: "/civilworkdpr/room-master",
     color: "text-cyan-500",
     pageKey: "civilworkdpr-room-master",

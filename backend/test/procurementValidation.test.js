@@ -213,7 +213,7 @@ describe("Expense Booking: EDocumentType, EDocDate, ECompanyId are required", ()
       .send(body);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(new RegExp(field === "ECompanyId" ? "Select a company\." : `${field} is required`, "i")); // a picked field reads "Select a company."
+    expect(res.body.error).toMatch(new RegExp(field === "ECompanyId" ? "Select a company\\." : `${field} is required`, "i")); // a picked field reads "Select a company."
   });
 
   // EProjectName is intentionally NOT required — Project is optional on
@@ -250,7 +250,7 @@ describe("Expense Booking: EDocumentType, EDocDate, ECompanyId are required", ()
       .send(body);
 
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(new RegExp(field === "ECompanyId" ? "Select a company\." : `${field} is required`, "i")); // a picked field reads "Select a company."
+    expect(res.body.error).toMatch(new RegExp(field === "ECompanyId" ? "Select a company\\." : `${field} is required`, "i")); // a picked field reads "Select a company."
   });
 });
 

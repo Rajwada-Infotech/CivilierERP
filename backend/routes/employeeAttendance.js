@@ -5,7 +5,7 @@ router.use(apiRateLimit);
 const rateLimit = require("../middleware/rateLimiter");
 router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 1500, validate: false, message: { error: "Too many requests, please try again later." } }));
 
-const { getPool } = require("../db");
+const { getPool, sql } = require("../db");
 const authenticateToken = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const svc = require("../services/employeeAttendance");
@@ -86,6 +86,19 @@ router.get("/hr/not-marked", requirePageRight(HR, "view"), async (req, res) => {
   } catch (e) { fail(res, e, "GET /hr/not-marked"); }
 });
 
+// The punch record (if any) of one employee on one date → { id } — for opening the day's details from other screens.
+// The employee and date are in the path, not the query string, so an employee id isn't read from a GET query.
+router.get("/hr/day-record/:employeeId/:date", requirePageRight(HR, "view"), async (req, res) => {
+  const employeeId = toInt(req.params.employeeId);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.params.date || "")) ? String(req.params.date) : null;
+  if (!employeeId || !date) return res.status(400).json({ error: "Invalid employee or date" });
+  try {
+    const r = await getPool().request().input("E", sql.Int, employeeId).input("D", sql.Date, date)
+      .query("SELECT TOP 1 AttendanceId FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate = @D");
+    res.json({ id: r.recordset[0]?.AttendanceId ?? null });
+  } catch (e) { fail(res, e, "GET /hr/day-record"); }
+});
+
 router.get("/hr/records/:id", requirePageRight(HR, "view"), async (req, res) => {
   const id = toInt(req.params.id);
   if (!id) return res.status(400).json({ error: "Invalid id" });
@@ -107,6 +120,26 @@ router.get("/hr/records/:id/photo/:which", requirePageRight(HR, "view"), async (
 });
 
 // Corrections — each needs a reason and is written to the audit trail.
+// HR decides a tracking interruption (location disabled / tracking stopped): Work or Break, with a reason.
+router.put("/hr/movements/:id/review", requirePageRight(HR, "edit"), async (req, res) => {
+  const id = toInt(req.params.id);
+  if (!id) return res.status(400).json({ error: "Invalid id" });
+  try {
+    const { decision, reason } = req.body || {};
+    const record = await svc.hrReviewInterruption(getPool(), id, { decision, reason }, actorOf(req));
+    res.json({ record, audit: await svc.getAudit(getPool(), record.attendanceId) });
+  } catch (e) { fail(res, e, "PUT /hr/movements/:id/review"); }
+});
+
+// HR adds a missed day (the employee couldn't punch — phone trouble etc.).
+router.post("/hr/records", requirePageRight(HR, "edit"), async (req, res) => {
+  try {
+    const { employeeId, inTime, outTime, inLocationId, outLocationId, reason } = req.body || {};
+    const record = await svc.hrCreateRecord(getPool(), { employeeId, inTime, outTime, inLocationId, outLocationId, reason }, actorOf(req));
+    res.json({ record, audit: await svc.getAudit(getPool(), record.attendanceId) });
+  } catch (e) { fail(res, e, "POST /hr/records"); }
+});
+
 router.put("/hr/records/:id", requirePageRight(HR, "edit"), async (req, res) => {
   const id = toInt(req.params.id);
   if (!id) return res.status(400).json({ error: "Invalid id" });

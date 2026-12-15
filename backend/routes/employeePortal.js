@@ -38,6 +38,7 @@ const LIMITED_TYPES = ["Casual", "Sick", "Earned"];
 const toDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null);
 const ymd = (d) => new Date(d).toISOString().slice(0, 10);
 const punchOut = require("../services/punchOutRequests");
+const autoOut = require("../services/autoPunchOut");
 const bad = (res, msg, status = 400) => res.status(status).json({ error: msg });
 
 // ── The caller's own Employee Master record ──────────────────────────────────
@@ -260,6 +261,10 @@ router.get("/attendance", async (req, res) => {
     for (const b of brk.recordset) {
       put(ymd(b.AttendanceDate), { BreakMinutes: Math.round(b.BreakSec / 60), OfficialMinutes: Math.round(b.OfficialSec / 60), ExtraMinutes: Math.round(b.ExtraSec / 60) });
     }
+    // Break time as HR sees it: breaks plus time away from the office (outside, location off) — see employeeAttendance.
+    for (const r of await attendanceSvc.listRecords(pool, { employeeId: req.employee.EmployeeId, from, to }).catch(() => [])) {
+      if (r.breakSeconds) put(r.attendanceDate, { BreakMinutes: Math.round(r.breakSeconds / 60) });
+    }
     for (const a of hr.recordset) {
       const cur = days.get(ymd(a.AttendanceDate));
       if (cur?.Status === "Incomplete" && (a.Status === "Present" || a.Status === "Incomplete") && a.Source !== "Manual") continue;
@@ -276,6 +281,111 @@ router.get("/attendance", async (req, res) => {
     });
   } catch (err) {
     console.error("[employee-portal] GET /attendance:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── One day's movement while on duty (own record only) ──
+router.get("/attendance/day", async (req, res) => {
+  const date = toDate(req.query.date);
+  if (!date) return bad(res, "Invalid date");
+  try {
+    const pool = getPool();
+    const r = await pool.request().input("E", sql.Int, req.employee.EmployeeId).input("D", sql.Date, date)
+      .query("SELECT TOP 1 AttendanceId FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate = @D");
+    const id = r.recordset[0]?.AttendanceId;
+    const movements = id ? (await movementSvc.list(pool, id).catch(() => [])).filter((m) => !m.autoDismissed) : [];
+    res.json({ date, movements });
+  } catch (err) {
+    console.error("[employee-portal] GET /attendance/day:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Flexible week off: the employee picks ONE day per week (this week and next) ──
+const weekOffSvc = require("../services/weekOff");
+const addDaysS = (s, n) => ymd(new Date(new Date(`${s}T00:00:00Z`).getTime() + n * 86400000));
+async function weekOffState(pool, employeeId) {
+  const today = punchOut.istToday();
+  const thisWeek = weekOffSvc.weekStart(today), nextWeek = addDaysS(thisWeek, 7);
+  const wk = await weekOffSvc.forEmployee(pool, employeeId, thisWeek, addDaysS(nextWeek, 6));
+  const end = addDaysS(nextWeek, 6);
+  // Days that can't be the week off, with the reason shown to the employee.
+  const blocked = {};
+  const q = () => pool.request().input("E", sql.Int, employeeId).input("F", sql.Date, thisWeek).input("T", sql.Date, end);
+  const [punch, hol, leave] = await Promise.all([
+    q().query("SELECT AttendanceDate FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate BETWEEN @F AND @T"),
+    q().query("SELECT HolidayDate, HolidayName FROM dbo.HolidayMaster WHERE IsActive = 1 AND HolidayDate BETWEEN @F AND @T"),
+    q().query("SELECT FromDate, ToDate, Status FROM dbo.LeaveRecord WHERE EmployeeId = @E AND IsActive = 1 AND Status IN (N'Approved', N'Pending') AND ToDate >= @F AND FromDate <= @T"),
+  ]);
+  for (let d = thisWeek; d <= end; d = addDaysS(d, 1)) if (d < today) blocked[d] = "Already passed";
+  for (const l of leave.recordset) for (let d = ymd(l.FromDate); d <= ymd(l.ToDate); d = addDaysS(d, 1)) if (d >= thisWeek && d <= end && !blocked[d]) blocked[d] = l.Status === "Approved" ? "On leave" : "Leave applied";
+  for (const h of hol.recordset) blocked[ymd(h.HolidayDate)] = `Holiday: ${h.HolidayName}`;
+  for (const p of punch.recordset) blocked[ymd(p.AttendanceDate)] = "You punched in this day";
+  const weeks = [thisWeek, nextWeek].map((start) => ({
+    weekStart: start, weekEnd: addDaysS(start, 6), chosen: wk.choices.get(start) ?? null,
+    days: Array.from({ length: 7 }, (_, i) => addDaysS(start, i)),
+  }));
+  // A chosen day that has passed is "used" only if it was really taken off. Worked on it (punched in) → the week off
+  // was not used, so it can still move to a later free day this week.
+  for (const w of weeks) w.locked = !!w.chosen && w.chosen < today && blocked[w.chosen] !== "You punched in this day";
+  return { flexible: wk.flexible, defaultDays: wk.days, today, weeks, blocked };
+}
+router.get("/week-off", async (req, res) => {
+  try {
+    const pool = getPool();
+    if (!(await weekOffSvc.hasFlexible(pool))) return res.json({ flexible: false, defaultDays: [], weeks: [] });
+    res.json(await weekOffState(pool, req.employee.EmployeeId));
+  } catch (err) {
+    console.error("[employee-portal] GET /week-off:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+// Give up a week's week off (this week or next) that hasn't passed — e.g. working on the chosen day with no later day free.
+router.delete("/week-off", async (req, res) => {
+  const start = toDate(req.query?.weekStart);
+  if (!start) return bad(res, "Choose the week.");
+  try {
+    const pool = getPool();
+    if (!(await weekOffSvc.hasFlexible(pool))) return bad(res, "Flexible week off isn't available yet.");
+    const st = await weekOffState(pool, req.employee.EmployeeId);
+    if (!st.flexible) return bad(res, "Your week off is set by HR.", 403);
+    const week = st.weeks.find((w) => w.weekStart === start);
+    if (!week) return bad(res, "You can change this week or next week only.");
+    if (!week.chosen) return res.json(st);
+    if (week.locked) return bad(res, "This week's week off is already used and can't be changed.");
+    await pool.request().input("E", sql.Int, req.employee.EmployeeId).input("W", sql.Date, week.weekStart)
+      .query("DELETE FROM dbo.EmployeeWeekOffChoice WHERE EmployeeId = @E AND WeekStart = @W");
+    res.json(await weekOffState(pool, req.employee.EmployeeId));
+  } catch (err) {
+    console.error("[employee-portal] DELETE /week-off:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+router.post("/week-off", async (req, res) => {
+  const date = toDate(req.body?.date);
+  if (!date) return bad(res, "Choose a day.");
+  try {
+    const pool = getPool();
+    if (!(await weekOffSvc.hasFlexible(pool))) return bad(res, "Flexible week off isn't available yet.");
+    const st = await weekOffState(pool, req.employee.EmployeeId);
+    if (!st.flexible) return bad(res, "Your week off is set by HR.", 403);
+    const week = st.weeks.find((w) => date >= w.weekStart && date <= w.weekEnd);
+    if (!week) return bad(res, "You can choose a day in this week or next week only.");
+    if (week.chosen === date) return res.json(st);
+    if (st.blocked[date]) return bad(res, `You can't choose ${date}: ${st.blocked[date].toLowerCase()}.`);
+    // A week off that has passed is used. One chosen for today can still be moved to a later day (the employee came to
+    // work today — Punch In asks for this); "Already passed" blocks moving it to an earlier day.
+    // A worked chosen day (punched in) was not used and can move to a later free day ("Already passed" blocks earlier).
+    if (week.locked) return bad(res, "This week's week off is already used and can't be changed.");
+    await pool.request().input("E", sql.Int, req.employee.EmployeeId).input("W", sql.Date, week.weekStart).input("D", sql.Date, date).query(`
+      MERGE dbo.EmployeeWeekOffChoice WITH (HOLDLOCK) AS t
+      USING (SELECT @E AS EmployeeId, @W AS WeekStart) AS s ON t.EmployeeId = s.EmployeeId AND t.WeekStart = s.WeekStart
+      WHEN MATCHED THEN UPDATE SET OffDate = @D, CreatedAt = SYSUTCDATETIME()
+      WHEN NOT MATCHED THEN INSERT (EmployeeId, WeekStart, OffDate) VALUES (@E, @W, @D);`);
+    res.json(await weekOffState(pool, req.employee.EmployeeId));
+  } catch (err) {
+    console.error("[employee-portal] POST /week-off:", err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -323,6 +433,16 @@ const verifier = (req, kind) => (employee, ev) => faceSvc.verifyPunch(getPool(),
 router.post("/attendance/in", async (req, res) => {
   try { res.json(await attendanceSvc.clockIn(getPool(), req.user, { evidence: req.body, requireEvidence: true, verify: verifier(req, "in") })); } catch (e) { punchFail(res, e, "POST /attendance/in"); }
 });
+// Not punched out on an earlier day: the server punched it out at 11:59 PM; the employee says why before the next Punch In.
+router.post("/attendance/missed-out-reason", async (req, res) => {
+  try {
+    await autoOut.giveReason(getPool(), req.employee.EmployeeId, req.body?.attendanceId, req.body?.reason, req.user?.email);
+    res.json(await attendanceSvc.getMyState(getPool(), req.user));
+  } catch (e) {
+    if (e instanceof autoOut.AutoOutError) return res.status(e.status).json({ error: e.message });
+    punchFail(res, e, "POST /attendance/missed-out-reason");
+  }
+});
 router.get("/attendance/break-types", async (req, res) => {
   try { res.json(await attendanceSvc.getBreakTypes(getPool())); } catch (e) { punchFail(res, e, "GET /attendance/break-types"); }
 });
@@ -351,6 +471,15 @@ router.post("/attendance/location", async (req, res) => {
 router.post("/attendance/location-status", async (req, res) => {
   try { res.json(await movementSvc.locationStatus(getPool(), req.employee.EmployeeId, { enabled: req.body?.enabled !== false, at: req.body?.at })); } catch (e) { moveFail(res, e, "POST /attendance/location-status"); }
 });
+// The app reports its tracking service starting, stopping or failing (permission refused, service not allowed). The
+// reply is all; the request itself is the record — it lands in the Activity Browser (middleware/activityAudit.js).
+const TRACKING_EVENTS = new Set(["started", "stopped", "permission_denied", "start_failed", "closed_by_server"]);
+router.post("/attendance/tracking-event", (req, res) => {
+  const event = String(req.body?.event || "");
+  if (!TRACKING_EVENTS.has(event)) return bad(res, "Unknown tracking event.");
+  movementSvc.trackingEvent(getPool(), req.employee.EmployeeId, event).catch((e) => console.error("[movement] tracking event:", e.message));
+  res.json({ ok: true });
+});
 router.post("/attendance/movement/:id/skip", async (req, res) => {
   const id = Number.parseInt(req.params.id, 10);
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
@@ -365,7 +494,11 @@ router.get("/attendance/movement/pending", async (req, res) => {
 router.post("/attendance/movement/:id/reason", async (req, res) => {
   const id = Number.parseInt(req.params.id, 10);
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
-  try { res.json({ pending: await movementSvc.giveReason(getPool(), req.employee.EmployeeId, id, req.body?.reason) }); } catch (e) { moveFail(res, e, "POST /attendance/movement/:id/reason"); }
+  try { res.json({ pending: await movementSvc.giveReason(getPool(), req.employee.EmployeeId, id, req.body?.reason, req.body?.siteId) }); } catch (e) { moveFail(res, e, "POST /attendance/movement/:id/reason"); }
+});
+// Sites (active projects) for "which site?" on a site visit.
+router.get("/attendance/sites", async (_req, res) => {
+  try { res.json(await movementSvc.sites(getPool())); } catch (e) { moveFail(res, e, "GET /attendance/sites"); }
 });
 
 // ── Leave ────────────────────────────────────────────────────────────────────

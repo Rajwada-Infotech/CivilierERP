@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { motion, useInView } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
@@ -27,6 +27,7 @@ import {
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { LazyWhenVisible } from "@/components/LazyWhenVisible";
 import { SHEET_CSS, Detail, Dimension, Skel } from "@/components/sheet/Sheet";
+import { NetworkDetail, type NetworkTarget } from "@/components/home/NetworkDetail";
 import { getModuleRanking } from "@/api/homeWidgetsApi";
 import { moduleOfPath } from "@/lib/moduleOfPath";
 import { getFixedAssets } from "@/api/fixedAssetApi";
@@ -397,6 +398,15 @@ function ProjectNetworkMap({
   const [hovered, setHovered] = useState<string | null>(null);
   const [lens, setLens] = useState<"all" | "active" | "idle">("all");
   const [zoom, setZoom] = useState(1);
+  // The detail sheet a click opens, unfolding from the clicked point.
+  const [detail, setDetail] = useState<NetworkTarget | null>(null);
+  const closeDetail = useCallback(() => setDetail(null), []);
+  const openDetail = (n: NetNode, origin: { x: number; y: number }) => {
+    const id = n.kind === "company" ? Number(n.key.slice(1)) : n.project?.id;
+    // "Unassigned" has no company record to open.
+    if (id == null || !Number.isFinite(id)) return;
+    setDetail({ kind: n.kind, id, label: n.label, origin });
+  };
 
   // The viewBox is fitted to the graph, so a unit is not a pixel — and the
   // ratio changes with the data. Measuring the canvas lets captions and
@@ -684,7 +694,8 @@ function ProjectNetworkMap({
                       className="cursor-pointer"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setSelected(isSel ? null : n.key);
+                        setSelected(n.key);
+                        openDetail(n, { x: e.clientX, y: e.clientY });
                       }}
                       onMouseEnter={() => setHovered(n.key)}
                       onMouseLeave={() => setHovered(null)}
@@ -809,6 +820,15 @@ function ProjectNetworkMap({
                   <span style={{ fontSize: 12.5, fontWeight: 600, textAlign: "right", overflowWrap: "anywhere" }}>{row.v}</span>
                 </div>
               ))}
+              {sel.key !== "c_none" && (
+                <button
+                  className="label"
+                  onClick={(e) => openDetail(sel, { x: e.clientX, y: e.clientY })}
+                  style={{ marginTop: 10, width: "100%", padding: "7px 0", border: "1px solid var(--ink)", color: "var(--ink)" }}
+                >
+                  Open details →
+                </button>
+              )}
             </div>
           ) : (
             <>
@@ -816,7 +836,10 @@ function ProjectNetworkMap({
               {hubs.map((h) => (
                 <button
                   key={h.key}
-                  onClick={() => setSelected(h.key)}
+                  onClick={(e) => {
+                    setSelected(h.key);
+                    openDetail(h, { x: e.clientX, y: e.clientY });
+                  }}
                   onMouseEnter={() => setHovered(h.key)}
                   onMouseLeave={() => setHovered(null)}
                   style={{ display: "block", width: "100%", padding: "6px 0" }}
@@ -830,11 +853,13 @@ function ProjectNetworkMap({
                   </span>
                 </button>
               ))}
-              <p style={{ fontSize: 11.5, color: "var(--graphite)", marginTop: "auto", paddingTop: 10 }}>Select a node to inspect it.</p>
+              <p style={{ fontSize: 11.5, color: "var(--graphite)", marginTop: "auto", paddingTop: 10 }}>Click a company or project to open its details.</p>
             </>
           )}
         </aside>
       </div>
+
+      <NetworkDetail target={detail} onClose={closeDetail} />
 
       {/* ── Totals ─────────────────────────────────────────────────────────── */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginTop: 14 }}>

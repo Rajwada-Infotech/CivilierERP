@@ -257,7 +257,7 @@ const sayRefusal = (status, said, w) => {
   if ((m = s.match(/^One or more required system ledgers \((.+)\) are not configured$/i)))
     return `These ledgers aren't set up yet: ${m[1]}. Ask your accounts admin to set them in System Ledgers, then try again.`;
   // only a broken request can trip these — code names, internal codes, several ids at once
-  if (/^[a-z]+(?:[A-Z_][a-zA-Z]*)+ must be a number$/.test(s) || /^[a-z][a-zA-Z]* must be [A-Za-z]{2,4} or [A-Za-z]{2,4}\b/.test(s)
+  if (/^[a-z]+[A-Z_][a-zA-Z_]* must be a number$/.test(s) || /^[a-z][a-zA-Z]* must be [A-Za-z]{2,4} or [A-Za-z]{2,4}\b/.test(s)
     || /^(?:Either )?[a-z]+[A-Z_][\w+]*(?:,| and| or) [\w+, ]*(?:is|are) required$/.test(s) || /^Valid [a-z]+[A-Z]\w* is required$/.test(s)
     || /^[A-Z]_[A-Za-z]+ is required$/.test(s) || /^(method not allowed|invalid no)$/i.test(s))
     return `This request to ${w.verb} ${w.the} was incomplete. Refresh the page and try again.`;

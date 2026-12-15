@@ -1,7 +1,7 @@
 "use strict";
 
 /** Database side of the Script Console (migration 616). Script text, variables and output are encrypted before they are
- *  written (services/scriptVault.js) and decrypted only with the key of an open vault session. */
+ *  written (services/scriptVault.js) with the server's own key. */
 
 const { getPool, sql } = require("../db");
 const vault = require("./scriptVault");
@@ -18,16 +18,6 @@ function notReady(err) {
 const guard = (fn) => async (...a) => {
   try { return await fn(...a); } catch (err) { throw notReady(err); }
 };
-
-// ── The key's verifier ─────────────────────────────────────────────────────────────────────────────────────────────
-const getKeyRow = guard(async () => (await getPool().request().query("SELECT Salt, KeyHash, CreatedBy, CreatedAt, RotatedAt FROM dbo.ScriptConsoleKey WHERE Id = 1")).recordset[0] ?? null);
-
-/** First key: fails (PK) if one already exists. */
-const insertKeyRow = guard(async ({ salt, hash, by }) => {
-  await getPool().request()
-    .input("salt", sql.VarBinary(16), salt).input("hash", sql.VarBinary(32), hash).input("by", sql.NVarChar(200), by || null)
-    .query("INSERT INTO dbo.ScriptConsoleKey (Id, Salt, KeyHash, CreatedBy) VALUES (1, @salt, @hash, @by)");
-});
 
 // ── Saved scripts ──────────────────────────────────────────────────────────────────────────────────────────────────
 const libraryRow = (encKey, r) => ({
@@ -94,29 +84,4 @@ const getRun = guard(async (encKey, runId) => {
   };
 });
 
-// ── Rotating the key: everything is re-encrypted with the new key, with the new verifier, in one transaction ───────────
-const rotateKey = guard(async (oldEnc, newEnc, { salt, hash }) => {
-  const tx = new sql.Transaction(getPool());
-  await tx.begin();
-  try {
-    const re = (blob) => (blob === null ? null : vault.encrypt(newEnc, vault.decrypt(oldEnc, blob) ?? ""));
-    const lib = (await new sql.Request(tx).query("SELECT Id, Script, Env FROM dbo.ScriptLibrary")).recordset;
-    for (const r of lib) {
-      await new sql.Request(tx).input("id", sql.Int, r.Id).input("s", sql.NVarChar(sql.MAX), re(r.Script)).input("e", sql.NVarChar(sql.MAX), re(r.Env))
-        .query("UPDATE dbo.ScriptLibrary SET Script = @s, Env = @e WHERE Id = @id");
-    }
-    const logs = (await new sql.Request(tx).query("SELECT Id, Script, Env, Output FROM dbo.ScriptRunLog")).recordset;
-    for (const r of logs) {
-      await new sql.Request(tx).input("id", sql.Int, r.Id).input("s", sql.NVarChar(sql.MAX), re(r.Script)).input("e", sql.NVarChar(sql.MAX), re(r.Env)).input("o", sql.NVarChar(sql.MAX), re(r.Output))
-        .query("UPDATE dbo.ScriptRunLog SET Script = @s, Env = @e, Output = @o WHERE Id = @id");
-    }
-    await new sql.Request(tx).input("salt", sql.VarBinary(16), salt).input("hash", sql.VarBinary(32), hash)
-      .query("UPDATE dbo.ScriptConsoleKey SET Salt = @salt, KeyHash = @hash, RotatedAt = SYSUTCDATETIME() WHERE Id = 1");
-    await tx.commit();
-  } catch (err) {
-    await tx.rollback();
-    throw err;
-  }
-});
-
-module.exports = { getKeyRow, insertKeyRow, listLibrary, saveLibrary, deleteLibrary, insertRun, finishRun, markInterrupted, listRuns, getRun, rotateKey };
+module.exports = { listLibrary, saveLibrary, deleteLibrary, insertRun, finishRun, markInterrupted, listRuns, getRun };

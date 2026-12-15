@@ -130,6 +130,8 @@ const ActivityBrowser: React.FC = () => {
 
       <SessionsFilters
         period={dateFilters.period}
+        dateFrom={dateFilters.dateFrom}
+        dateTo={dateFilters.dateTo}
         setDateFilters={setDateFilters}
         clearDateFilters={clearDateFilters}
         quickFilter={quickFilter}

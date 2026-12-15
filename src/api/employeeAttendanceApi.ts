@@ -7,6 +7,8 @@ export type AttendanceFlag = "MISSING_OUT" | "OPEN_BREAK";
 
 export interface AttendanceBreak {
   breakId: number;
+  /** Added from movement (outside office / location off), not a break the employee took; breakId is negative. */
+  fromMovement?: boolean;
   no: number;
   start: string;
   end: string | null;
@@ -39,6 +41,8 @@ export interface AttendanceRecord {
   breaks: AttendanceBreak[];
   /** Break time that comes off working time (a Meeting at other office counts as work and is in officialSeconds). */
   breakSeconds: number;
+  /** Tracking interruptions HR hasn't reviewed: neither break nor paid work. */
+  unverifiedSeconds?: number;
   officialSeconds?: number;
   /** Time beyond the allowed minutes, summed over the day's breaks. */
   extraSeconds?: number;
@@ -59,7 +63,19 @@ export interface AttendanceRecord {
   outWorkLocation?: { id: number; name: string | null; distanceM: number | null } | null;
   hasInPhoto?: boolean;
   hasOutPhoto?: boolean;
+  /** Not punched out: the server closed the day at 11:59 PM with the last time GPS saw the employee at work. */
+  autoOut?: AutoPunchOut | null;
   live: { sessionSeconds: number; breakSeconds: number; netSeconds: number } | null;
+}
+
+export interface AutoPunchOut {
+  /** When the server punched the day out. */
+  at: string;
+  /** How the Out time was chosen (left the office at …, last reading at …). */
+  note: string | null;
+  /** The employee's reason, asked before their next Punch In (null until given). */
+  reason: string | null;
+  reasonAt: string | null;
 }
 
 /** One on-duty trip: left the own work locations (Outside) or was at another office (Visit). */
@@ -85,6 +101,12 @@ export interface AttendanceMovement {
   reason: string | null;
   skipped?: boolean;
   alert?: boolean;
+  /** Location disabled / tracking stopped: not a confirmed break — HR reviews it (migration 758). */
+  interruption?: boolean;
+  cause?: string | null;
+  review?: { decision: "Work" | "Break"; reason: string | null; by: string | null; at: string | null } | null;
+  lastBefore?: { lat: number; lng: number; at: string; place: string | null } | null;
+  firstAfter?: { lat: number; lng: number; at: string; place: string | null } | null;
 }
 
 export type MyState = "NOT_STARTED" | "WORKING" | "ON_BREAK" | "COMPLETED";
@@ -134,6 +156,8 @@ export interface EmployeeSummary {
   days: number;
   completeDays: number;
   incompleteDays: number;
+  /** Days the server punched out because the employee didn't. */
+  autoOutDays?: number;
   breakCount: number;
   breakSeconds: number;
   officialSeconds?: number;
@@ -187,10 +211,17 @@ export const getNotMarked = async (f: HrFilters & { date: string }) => parse<Not
 export const getHrRecord = async (id: number) =>
   parse<{ record: AttendanceRecord; audit: AuditEntry[]; movements?: AttendanceMovement[]; points?: LocationPointAudit[] }>(await fetchWithAuth(`${BASE}/hr/records/${id}`), "Couldn't load the record.");
 
+export const getHrDayRecordId = async (employeeId: number, date: string) =>
+  parse<{ id: number | null }>(await fetchWithAuth(`${BASE}/hr/day-record/${encodeURIComponent(employeeId)}/${encodeURIComponent(date)}`), "Couldn't find the punch record.");
+
 export const getHrPunchPhoto = async (id: number, which: "in" | "out") =>
   parse<{ photo: string | null }>(await fetchWithAuth(`${BASE}/hr/records/${id}/photo/${which}`), "Couldn't load the photo.");
 
 type Corrected = { record: AttendanceRecord; audit: AuditEntry[] };
+export const hrCreateRecord = async (body: { employeeId: number; inTime: string; outTime?: string | null; inLocationId?: number | null; outLocationId?: number | null; reason: string }) =>
+  parse<Corrected>(await post(`/hr/records`, body), "Couldn't add the attendance");
+export const hrReviewInterruption = async (movementId: number, body: { decision: "Work" | "Break"; reason: string }) =>
+  parse<Corrected>(await post(`/hr/movements/${movementId}/review`, body, "PUT"), "Couldn't save the review");
 export const hrUpdateRecord = async (id: number, body: { inTime?: string; outTime?: string | null; inLocationId?: number | null; outLocationId?: number | null; reason: string }) =>
   parse<Corrected>(await post(`/hr/records/${id}`, body, "PUT"), "Couldn't save the correction");
 export const hrAddBreak = async (id: number, body: { start: string; end?: string | null; reason: string }) =>
@@ -204,9 +235,9 @@ export const hrDeleteBreak = async (breakId: number, reason: string) =>
 
 // ─── Attendance calendar (My Attendance page) ───────────────────────────────
 export type CalendarStatus = "Present" | "Half Day" | "Incomplete" | "Leave" | "Absent" | "Holiday" | "Week Off" | null;
-export interface CalendarDay { date: string; status: CalendarStatus; note: string | null; leave?: { type: string; halfDay: boolean; sandwich: boolean; unpaid: number; overLimit: boolean } | null; inTime: string | null; outTime: string | null; hours: number | null }
+export interface CalendarDay { date: string; status: CalendarStatus; note: string | null; leave?: { type: string; halfDay: boolean; sandwich: boolean; unpaid: number; overLimit: boolean } | null; inTime: string | null; outTime: string | null; hours: number | null; attendanceId?: number | null }
 export interface AttendanceCalendar {
-  employee: { id: number; name: string; code: string; company: string | null; joiningDate: string | null; weekOffDays: number[]; weekOffSet: boolean };
+  employee: { id: number; name: string; code: string; company: string | null; joiningDate: string | null; weekOffDays: number[]; flexibleWeekOff?: boolean; weekOffSet: boolean };
   from: string; to: string; days: CalendarDay[];
   summary: { overLimit?: number; unpaidLeave?: number; present: number; halfDay: number; leave: number; absent: number; incomplete?: number; holiday: number; weekOff: number };
 }

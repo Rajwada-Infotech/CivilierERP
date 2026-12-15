@@ -181,6 +181,7 @@ export const AuthProvider = ({
       avatarHydratedRef.current = null; // logged out: the next login fetches again
       return;
     }
+    if (sessionStorage.getItem("ep_view_as") != null) return; // view-only portal: the id is HR's, not the employee's
     if (avatarHydratedRef.current === currentUser.id) return;
     avatarHydratedRef.current = currentUser.id;
 
@@ -238,6 +239,8 @@ export const AuthProvider = ({
 
   useEffect(() => {
     if (!currentUser?.id) return;
+    // A view-only portal tab (HR's eye button) must stay the employee's portal: its token carries HR's own user id.
+    if (sessionStorage.getItem("ep_view_as") != null) return;
 
     const fetchRights = () => {
       const token = sessionStorage.getItem("token");

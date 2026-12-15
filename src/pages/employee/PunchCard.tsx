@@ -5,10 +5,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, Clock, LogIn, LogOut, MapPin, X } from "lucide-react";
 import { toast } from "sonner";
-import { getPortalPunchState, portalPunch, type PunchLocation, type PunchState } from "@/api/employeePortalApi";
+import {
+  clearPortalWeekOff, getPortalPunchState, getPortalWeekOff, portalMissedOutReason, portalPunch, setPortalWeekOff,
+  type MissedPunchOut, type PunchLocation, type PunchState,
+} from "@/api/employeePortalApi";
 import BreakPanel from "./BreakPanel";
 import { BodyPortal } from "@/components/ui/body-portal";
-import { fmtTime, isViewOnly, keyInk, keyLine, labelCls } from "./employeeUi";
+import { fieldCls, fmtDate, fmtTime, isViewOnly, keyInk, keyLine, labelCls } from "./employeeUi";
 
 const MAX_WIDTH = 640;
 const JPEG_QUALITY = 0.72;
@@ -133,10 +136,120 @@ export function CaptureDialog({ kind, onClose, onDone }: { kind: "in" | "out"; o
   );
 }
 
+// ── Not punched out on an earlier day: the reason is asked before the next Punch In ──
+export function MissedOutDialog({ missed, onClose, onDone }: { missed: MissedPunchOut; onClose: () => void; onDone: (s: PunchState) => void }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      onDone(await portalMissedOutReason(missed.attendanceId, reason.trim()));
+      toast.success("Reason saved");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't save the reason");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <BodyPortal>
+    <div className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="You didn't punch out">
+      <div className="w-full max-w-md bg-card border border-border rounded-2xl shadow-2xl">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+          <h2 className="font-heading text-sm font-bold">You didn't punch out on {fmtDate(missed.date)}</h2>
+          <button onClick={onClose} aria-label="Close" className="p-1"><X size={16} /></button>
+        </div>
+        <div className="p-4 space-y-3 text-sm">
+          <p>
+            In {fmtTime(missed.inTime)} · Out recorded automatically as <b>{fmtTime(missed.outTime)}</b>, the last time your location showed you at work.
+            HR can see this day and correct it.
+          </p>
+          <div>
+            <label className={labelCls} htmlFor="missed-out-reason">Why didn't you punch out? *</label>
+            <textarea id="missed-out-reason" value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500}
+              placeholder="e.g. Forgot to punch out, left at 7 pm" className={`${fieldCls} w-full mt-1.5`} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button className={keyLine} onClick={onClose}>Cancel</button>
+            <button className={keyInk} disabled={busy || reason.trim().length < 5} onClick={save}>{busy ? "Saving…" : "Save & punch in"}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    </BodyPortal>
+  );
+}
+
+// ── Today is the chosen week off: move it to a later day (or give it up for the week) before punching in ──
+const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const wd = (d: string) => WD[new Date(`${d}T00:00:00Z`).getUTCDay()];
+export function WeekOffTodayDialog({ weekOff, onClose, onDone }: { weekOff: { date: string; weekStart: string }; onClose: () => void; onDone: (s: PunchState) => void }) {
+  const qc = useQueryClient();
+  const { data, isLoading } = useQuery({ queryKey: ["ep-week-off"], queryFn: getPortalWeekOff });
+  const [busy, setBusy] = useState<string | null>(null);
+  const week = data?.weeks.find((w) => w.weekStart === weekOff.weekStart);
+  const later = (week?.days ?? []).filter((d) => d > weekOff.date && !data?.blocked?.[d]);
+  const run = async (key: string, change: () => Promise<unknown>, ok: string) => {
+    setBusy(key);
+    try {
+      await change();
+      qc.invalidateQueries({ queryKey: ["ep-week-off"] });
+      qc.invalidateQueries({ queryKey: ["ep-attendance"] });
+      toast.success(ok);
+      onDone(await getPortalPunchState());
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't change your week off");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <BodyPortal>
+    <div className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="Today is your week off">
+      <div className="w-full max-w-md bg-card border border-border rounded-2xl shadow-2xl">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+          <h2 className="font-heading text-sm font-bold">Today ({wd(weekOff.date)}, {fmtDate(weekOff.date)}) is your week off</h2>
+          <button onClick={onClose} aria-label="Close" className="p-1"><X size={16} /></button>
+        </div>
+        <div className="p-4 space-y-3 text-sm">
+          <p>A day can't be both your week off and a working day. To punch in today, move this week's week off to another day, or give it up for this week.</p>
+          {isLoading ? <p className="text-muted-foreground">Loading your week…</p> : (
+            <>
+              <p className={labelCls}>Move my week off to</p>
+              {later.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {later.map((d) => (
+                    <button key={d} className={keyLine} disabled={!!busy} onClick={() => run(d, () => setPortalWeekOff(d), `Week off moved to ${wd(d)}, ${fmtDate(d)}`)}>
+                      {busy === d ? "Saving…" : `${wd(d)}, ${fmtDate(d)}`}
+                    </button>
+                  ))}
+                </div>
+              ) : <p className="text-muted-foreground">No other day is free this week.</p>}
+            </>
+          )}
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <button className={keyLine} onClick={onClose}>Cancel</button>
+            <button className={keyInk} disabled={!!busy || isLoading} onClick={() => run("none", () => clearPortalWeekOff(weekOff.weekStart), "No week off this week")}>
+              {busy === "none" ? "Saving…" : "No week off this week"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    </BodyPortal>
+  );
+}
+
+/** What Punch In has to ask first: week off today → missed punch-out reason → the camera. */
+export const punchInStep = (s?: PunchState | null): "weekoff" | "missed" | "in" => (s?.weekOffToday ? "weekoff" : s?.missedPunchOut ? "missed" : "in");
+
 export default function PunchCard() {
   const qc = useQueryClient();
   const { data, isLoading, isError, error } = useQuery({ queryKey: ["ep-punch"], queryFn: getPortalPunchState, refetchInterval: 60_000 });
-  const [dialog, setDialog] = useState<"in" | "out" | null>(null);
+  const [dialog, setDialog] = useState<"in" | "out" | "weekoff" | "missed" | null>(null);
+  // Punch In first clears what the server would refuse it for: today being the week off, then a missed punch-out reason.
+  const startIn = () => setDialog(punchInStep(data));
+  const stepDone = (s: PunchState) => { setState(s); setDialog(punchInStep(s)); };
   const done = () => { setDialog(null); qc.invalidateQueries({ queryKey: ["ep-punch"] }); qc.invalidateQueries({ queryKey: ["ep-attendance"] }); };
   const cur = data?.current;
   const setState = (s: PunchState) => { qc.setQueryData(["ep-punch"], s); qc.invalidateQueries({ queryKey: ["ep-attendance"] }); };
@@ -154,6 +267,16 @@ export default function PunchCard() {
             </div>
             <span className="px-2.5 py-1 rounded-full bg-white/20 text-[0.625rem] font-bold uppercase tracking-[0.08em] whitespace-nowrap shrink-0">{statusLabel}</span>
           </div>
+          {data?.weekOffToday && (
+            <p className="mt-3 text-xs bg-white/15 rounded-lg px-3 py-2">
+              Today is your week off. To work today, Punch In will ask you to move your week off to another day.
+            </p>
+          )}
+          {data?.missedPunchOut && (
+            <p className="mt-3 text-xs bg-white/15 rounded-lg px-3 py-2">
+              You didn't punch out on {fmtDate(data.missedPunchOut.date)} — Out was recorded as {fmtTime(data.missedPunchOut.outTime)}. You'll be asked why when you punch in.
+            </p>
+          )}
           {isLoading ? <p className="text-sm text-white/80 mt-4">Loading…</p> : isError ? <p className="text-sm mt-4">{(error as Error).message}</p> : (
             <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
               <div className="grid grid-cols-2 gap-x-8 gap-y-1">
@@ -161,7 +284,7 @@ export default function PunchCard() {
                 <div><p className="text-[0.6875rem] font-bold uppercase tracking-[0.12em] text-white/75">Out time</p><p className="font-heading font-bold text-2xl tabular-nums">{cur?.outTime ? fmtTime(cur.outTime) : "—"}</p><p className="text-xs text-white/85">{place(cur?.outLocation ?? null)}</p></div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {data?.allowed.in && <button className="ep-btn ep-btn-light" disabled={isViewOnly()} onClick={() => setDialog("in")}><LogIn size={14} /> Punch in</button>}
+                {data?.allowed.in && <button className="ep-btn ep-btn-light" disabled={isViewOnly()} onClick={startIn}><LogIn size={14} /> Punch in</button>}
                 {data?.allowed.out && <button className="ep-btn ep-btn-light" disabled={isViewOnly()} onClick={() => setDialog("out")}><LogOut size={14} /> Punch out</button>}
                 {data?.state === "COMPLETED" && <span className="text-sm text-white/90">Today's attendance is complete.</span>}
                 {data?.state === "ON_BREAK" && <span className="text-sm text-white/90">You are on a break — end it before punching out.</span>}
@@ -171,7 +294,9 @@ export default function PunchCard() {
         </div>
         {data && <div className="bg-card text-card-foreground"><BreakPanel state={data} onChange={setState} /></div>}
       </section>
-      {dialog && <CaptureDialog kind={dialog} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog === "weekoff" && data?.weekOffToday && <WeekOffTodayDialog weekOff={data.weekOffToday} onClose={() => setDialog(null)} onDone={stepDone} />}
+      {dialog === "missed" && data?.missedPunchOut && <MissedOutDialog missed={data.missedPunchOut} onClose={() => setDialog(null)} onDone={stepDone} />}
+      {(dialog === "in" || dialog === "out") && <CaptureDialog kind={dialog} onClose={() => setDialog(null)} onDone={done} />}
     </>
   );
 }

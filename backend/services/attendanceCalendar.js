@@ -34,7 +34,7 @@ async function calendar(pool, employeeId, from, to) {
   const wo = (await weekOff.hasWeekOff(pool)) ? "e.WeekOffDays" : "CAST(NULL AS NVARCHAR(20)) AS WeekOffDays";
   const [emp, punch, hr, hol] = await Promise.all([
     q().query("SELECT e.EmployeeName, e.EmployeeCode, e.JoiningDate, " + wo + ", comp.name AS CompanyName FROM dbo.EmployeeMaster e LEFT JOIN dbo.enterprise comp ON comp.id = e.CompanyId WHERE e.EmployeeId = @E"),
-    q().query("SELECT AttendanceDate, InTime, OutTime FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate BETWEEN @F AND @T"),
+    q().query("SELECT AttendanceId, AttendanceDate, InTime, OutTime FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate BETWEEN @F AND @T"),
     q().query("SELECT AttendanceDate, Status, Remarks, Source FROM dbo.AttendanceRecord WHERE EmployeeId = @E AND IsActive = 1 AND AttendanceDate BETWEEN @F AND @T"),
     q().query("SELECT HolidayDate, HolidayName FROM dbo.HolidayMaster WHERE IsActive = 1 AND HolidayDate BETWEEN @F AND @T"),
   ]);
@@ -42,7 +42,8 @@ async function calendar(pool, employeeId, from, to) {
   if (!e) throw new CalendarError("Employee not found.", 404);
   const joined = e.JoiningDate ? ymd(e.JoiningDate) : null;
   const today = istToday();
-  const offDays = weekOff.days(e.WeekOffDays);
+  const wk = await weekOff.forEmployee(pool, employeeId, from, to);
+  const offDays = wk.days;
 
   const punches = new Map(punch.recordset.map((p) => [ymd(p.AttendanceDate), p]));
   const hrDay = new Map(hr.recordset.map((h) => [ymd(h.AttendanceDate), h]));
@@ -67,12 +68,12 @@ async function calendar(pool, employeeId, from, to) {
     else if (p) { status = "Present"; note = p.OutTime ? null : "Not clocked out"; }
     else if (leaves.has(key)) { status = "Leave"; note = leaveNote(leaves.get(key)); }
     else if (holidays.has(key)) { status = "Holiday"; note = holidays.get(key); }
-    else if (offDays.includes(d.getUTCDay())) status = "Week Off";
+    else if (wk.isOff(key)) { status = "Week Off"; if (wk.flexible && wk.choices.has(weekOff.weekStart(key))) note = "Chosen by the employee"; }
     else if (key < today && (!joined || key >= joined)) status = "Absent";
     const lv = leaves.get(key);
     if (status === "Present" && lv) note = [note, `${leaveNote(lv)} (approved)`].filter(Boolean).join(" · ");
     days.push({
-      date: key, status, note,
+      date: key, status, note, attendanceId: p?.AttendanceId ?? null,
       leave: lv ? { type: lv.type, halfDay: lv.halfDay, sandwich: lv.sandwich, unpaid: lv.unpaid, overLimit: lv.overLimit > 0 } : null,
       inTime: p ? new Date(p.InTime).toISOString() : null, outTime: p?.OutTime ? new Date(p.OutTime).toISOString() : null,
       hours: p?.OutTime ? Math.round(((new Date(p.OutTime) - new Date(p.InTime)) / 3600000) * 100) / 100 : null,
@@ -80,7 +81,7 @@ async function calendar(pool, employeeId, from, to) {
   }
   const count = (...s) => days.filter((x) => s.includes(x.status)).length;
   return {
-    employee: { id: employeeId, name: e.EmployeeName, code: e.EmployeeCode, company: e.CompanyName || null, joiningDate: joined, weekOffDays: offDays, weekOffSet: weekOff.clean(e.WeekOffDays) != null },
+    employee: { id: employeeId, name: e.EmployeeName, code: e.EmployeeCode, company: e.CompanyName || null, joiningDate: joined, weekOffDays: offDays, flexibleWeekOff: wk.flexible, weekOffSet: weekOff.clean(e.WeekOffDays) != null },
     from, to, days,
     summary: { overLimit: days.filter((x) => x.leave?.overLimit).length, unpaidLeave: days.reduce((t, x) => t + (x.leave?.unpaid ?? 0), 0), present: count("Present", "Half Day"), halfDay: count("Half Day"), leave: count("Leave"), absent: count("Absent"), incomplete: count("Incomplete"), holiday: count("Holiday"), weekOff: count("Week Off") },
   };

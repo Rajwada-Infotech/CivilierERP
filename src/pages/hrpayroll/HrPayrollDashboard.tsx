@@ -31,7 +31,7 @@ const PAGES: { group: string; items: { label: string; path: string }[] }[] = [
     items: [
       { label: "Interviews", path: "/hr-payroll/interviews" },
       { label: "Offers & joining", path: "/hr-payroll/offer-letter-joining" },
-      { label: "Team attendance", path: "/hr-payroll/hr-attendance" },
+      { label: "Punch details", path: "/hr-payroll/attendance-leave-overtime?tab=punches" },
     ],
   },
   {

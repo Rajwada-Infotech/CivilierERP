@@ -11,6 +11,7 @@ const { getPool, sql } = require("../db");
 const { projectPredicate, assertProjectAllowed } = require("../services/projectScope");
 const { resolveLayoutType, getLayoutComposition, getEffectiveComposition, syncUnitRooms, syncRoomsForUnits, inferRoomCategoryId, bumpFlatMasterCaches, ROOM_NAME_MAX, ROOM_HAS_WORK, floorLabelOf } = require("../services/unitLayout");
 const { sortNatural } = require("../utils/routeHelpers");
+const { FLOOR_BLUEPRINT_FOR_UNIT, floorBlueprintForRoom } = require("../services/floorBlueprint");
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 const BLUEPRINT_MIME_TYPES = new Set(["application/pdf", "image/jpeg", "image/jpg", "image/png"]);
@@ -52,6 +53,8 @@ router.get("/", cache("room-master", 300), async (req, res) => {
         r.IsActive,
         r.BlueprintFileName,
         r.BlueprintMimeType,
+        -- The unit's floor drawing from Floor Master, shown for a room with no blueprint of its own.
+        fbp.BlueprintFileName AS FloorBlueprintFileName,
         r.CreatedAt,
         r.UpdatedAt
       FROM dbo.RoomMaster r
@@ -59,6 +62,7 @@ router.get("/", cache("room-master", 300), async (req, res) => {
       LEFT JOIN dbo.BlockMaster  b ON b.Id  = r.BlockId
       LEFT JOIN dbo.UnitMaster   u ON u.Id  = r.UnitId
       LEFT JOIN dbo.RoomCategoryMaster cat ON cat.Id = r.RoomCategoryId
+      OUTER APPLY (${FLOOR_BLUEPRINT_FOR_UNIT("fb.BlueprintFileName")}) fbp
       ${where}
       -- A villa's rooms run floor by floor (G, 1, 2, …) before name order.
       ORDER BY ep.name, b.BlockName, u.UnitName,
@@ -490,13 +494,20 @@ router.get("/:id/blueprint", async (req, res) => {
       .input("Id", sql.Int, id)
       .query("SELECT BlueprintFileName, BlueprintMimeType, BlueprintFileData FROM dbo.RoomMaster WHERE Id = @Id");
     const row = result.recordset[0];
-    if (!row || !row.BlueprintFileData)
-      return res.status(404).json({ error: "No blueprint uploaded for this room" });
-    res.json({
-      fileName: row.BlueprintFileName,
-      mimeType: row.BlueprintMimeType,
-      dataBase64: row.BlueprintFileData,
-    });
+    if (!row) return res.status(404).json({ error: "Room not found" });
+    if (row.BlueprintFileData) {
+      return res.json({
+        fileName: row.BlueprintFileName,
+        mimeType: row.BlueprintMimeType,
+        dataBase64: row.BlueprintFileData,
+        source: "room",
+      });
+    }
+    // No drawing of its own: the floor its unit is on (uploaded in Floor Master), if there is one. Work Allocation's
+    // preview and markup read the room's blueprint here, so they pick this up unchanged.
+    const floor = await floorBlueprintForRoom(pool, id);
+    if (!floor) return res.status(404).json({ error: "No blueprint uploaded for this room" });
+    res.json({ ...floor, source: "floor" });
   } catch (err) {
     console.error("[room-master] GET /:id/blueprint error:", err.message);
     res.status(500).json({ error: err.message });

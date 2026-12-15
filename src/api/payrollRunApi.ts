@@ -114,7 +114,7 @@ export const deletePayrollRun = async (id: number) => {
 };
 
 // ─── Attendance & leave deductions (employee-wise, chosen by HR) ─────────────
-export type DeductionCategory = "UnpaidLeave" | "Absent" | "HalfDay" | "Sandwich" | "ExcessBreak" | "Other";
+export type DeductionCategory = "UnpaidLeave" | "Absent" | "HalfDay" | "Sandwich" | "ExcessBreak" | "AutoPunchOut" | "Other";
 export interface DeductionItem {
   id: number; category: DeductionCategory; title: string; days: number; minutes: number; amount: number;
   overrideAmount: number | null; overrideReason: string | null; selected: boolean; effective: number;
@@ -125,7 +125,7 @@ export interface EmployeeDeductions {
   employee: { id: number; name: string; code: string };
   rates: { basisDays: number; daysInMonth: number; perDay: number; perMinute: number };
   items: DeductionItem[];
-  summary: { gross: number; structureDeduction: number; unpaidLeave: number; absent: number; halfDay: number; sandwich: number; excessBreak: number; other: number; attendanceDeduction: number; totalDeduction: number; net: number };
+  summary: { gross: number; structureDeduction: number; unpaidLeave: number; absent: number; halfDay: number; sandwich: number; excessBreak: number; autoPunchOut?: number; other: number; attendanceDeduction: number; totalDeduction: number; net: number };
 }
 export interface DeductionAudit { AuditId: number; Category: string | null; Action: string; OldValue: string | null; NewValue: string | null; Reason: string | null; ChangedByName: string | null; ChangedAt: string }
 const json = (method: string, body?: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });

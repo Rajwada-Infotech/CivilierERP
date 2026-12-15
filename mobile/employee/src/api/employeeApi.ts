@@ -1,0 +1,146 @@
+// The existing Employee Portal API (backend/routes/employeePortal.js, /api/employee-portal). The backend finds the
+// employee from the signed-in login; the app never sends an employee id.
+import { fetchWithAuth } from "@/services/fetchWithAuth";
+
+const BASE = "/api/employee-portal";
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetchWithAuth(`${BASE}${path}`, init);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((body as { error?: string }).error || "The server didn't accept this request. Please try again.");
+  return body as T;
+}
+const post = (body?: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body ?? {}) });
+
+export interface Me {
+  EmployeeId: number; EmployeeCode: string; EmployeeName: string; Email: string; Mobile: string | null;
+  Department: string | null; Designation: string | null; BranchLocation: string | null; EmploymentType: string | null;
+  JoiningDate: string | null; CompanyName: string | null; Photo: string | null;
+}
+
+export interface BreakRow {
+  breakId: number; no: number; start: string; end: string | null; seconds: number | null; open: boolean;
+  type: string; note: string | null; deduct: boolean; allowedSeconds?: number | null; overSeconds: number;
+}
+export interface AttendanceRec {
+  attendanceId: number; attendanceDate: string; inTime: string; outTime: string | null;
+  breaks: BreakRow[]; breakSeconds: number; officialSeconds: number; extraSeconds: number;
+  totalSeconds: number | null; netSeconds: number | null; status: string; flags: string[];
+  inLocation: { lat: number; lng: number; accuracyM: number | null } | null;
+  outLocation: { lat: number; lng: number; accuracyM: number | null } | null;
+  live: { sessionSeconds: number; breakSeconds: number; netSeconds: number } | null;
+}
+export type PunchState = "NOT_STARTED" | "WORKING" | "ON_BREAK" | "COMPLETED";
+export interface TodayState {
+  employee: { id: number; code: string; name: string; companyName: string | null; department: string | null; designation: string | null };
+  serverNow: string; today: string; state: PunchState;
+  allowed: { in: boolean; out: boolean; breakStart: boolean; breakStop: boolean };
+  current: AttendanceRec | null;
+  history: AttendanceRec[];
+  /** An earlier day the server punched out at 11:59 PM (not punched out): its reason is required before Punch In. */
+  missedPunchOut?: MissedPunchOut | null;
+  /** Today is the employee's chosen flexible week off: Punch In needs it moved to a later day or given up first. */
+  weekOffToday?: { date: string; weekStart: string } | null;
+}
+export interface MissedPunchOut { attendanceId: number; date: string; inTime: string; outTime: string | null; note: string | null }
+export interface BreakType { type: string; deduct: boolean; allowedMinutes: number | null; requiresNote: boolean }
+export interface Evidence { photo: string; latitude: number; longitude: number; accuracy: number | null }
+
+export interface MonthDay {
+  Date: string; Status: string | null; CheckIn: string | null; CheckOut: string | null; Hours: number | null; Note: string | null;
+  CheckInText?: string | null; CheckOutText?: string | null; BreakMinutes?: number; OfficialMinutes?: number; ExtraMinutes?: number;
+}
+export interface MonthAttendance {
+  Month: string;
+  Summary: { Present: number; Absent: number; Incomplete?: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number };
+  Days: MonthDay[];
+}
+
+export interface OfficeVisit { date: string; office: string; start: string; end: string | null; minutes: number | null }
+
+export type LeaveType = "Casual" | "Sick" | "Earned" | "Unpaid";
+export interface LeaveBalance { LeaveType: LeaveType; Entitled: number | null; Used: number; Pending: number; Balance: number | null; UnpaidOverBalance?: number }
+export interface LeaveRow {
+  LeaveId: number; LeaveType: LeaveType; FromDate: string; ToDate: string; TotalDays: number; IsHalfDay?: boolean; Reason: string | null;
+  Status: "Pending" | "Approved" | "Rejected" | string; HrRemarks: string | null; CreatedAt: string;
+}
+
+export interface PayRow { PayrollRunId: number; PeriodMonth: number; PeriodYear: number; GrossSalary: number; TotalEmployeeDeduction: number; NetSalary: number }
+export interface PayLine { HeadName: string; HeadCode: string | null; ComponentType: string; Amount: number }
+export interface Payslip {
+  Employee: { EmployeeCode: string; EmployeeName: string; Designation: string | null; Department: string | null; CompanyName: string | null; JoiningDate: string | null; BankName: string | null; BankAccountNumber: string | null };
+  PayrollRunId: number; PeriodMonth: number; PeriodYear: number; SalaryStructureName: string | null;
+  Earnings: PayLine[]; Deductions: PayLine[]; GrossSalary: number; TotalEmployeeDeduction: number; NetSalary: number;
+}
+export interface Salary { CTCAmount: number | null; CTCFrequency: string | null; SalaryStructureName: string | null; Latest: Payslip | null; History: PayRow[] }
+
+export interface Holiday { HolidayId: number; HolidayName: string; HolidayDate: string }
+export interface LoginRow { LoginHistoryId: number; LoginAt: string; Success: boolean; FailureReason: string | null; IpAddress: string | null; UserAgent: string | null; Portal: string | null }
+
+const challenge = (kind: "in" | "out") => call<{ nonce: string }>("/attendance/challenge", post({ kind }));
+
+export interface FaceSelf { required: boolean; exempt: boolean; configured: boolean; state: "None" | "Pending" | "Active" | "Rejected" | "Revoked";
+  activeSince: string | null; pendingSince: string | null; rejectReason: string | null }
+
+export interface Notice { NoticeId: number; Title: string; Body: string; Priority: string; IsPinned: boolean; PublishFrom: string; ExpiresOn: string | null; PostedBy: string | null; ForWhom: string | null; IsRead: boolean }
+
+export interface MovementPending { movementId: number; kind: "Outside" | "LocationOff" | "TrackingLost"; leftAt: string; returnedAt: string | null }
+export interface LocationPoint { lat: number; lng: number; acc: number | null; at: string }
+
+export const api = {
+  // needFix: the server could not decide from this reading (poor accuracy, GPS jump, near the office edge, or an exit
+  // not yet confirmed) — take another reading shortly.
+  sendLocation: (points: LocationPoint[], platform?: string) => call<{ tracking: boolean; needFix?: boolean; moveM?: number; pending: MovementPending[] }>("/attendance/location", post({ points, platform })),
+  trackingEvent: (event: "started" | "stopped" | "permission_denied" | "start_failed" | "closed_by_server", detail?: string) =>
+    call<{ ok: boolean }>("/attendance/tracking-event", post({ event, detail: detail?.slice(0, 200), at: new Date().toISOString() })),
+  locationStatus: (enabled: boolean) => call<{ tracking: boolean; moveM?: number; pending: MovementPending[] }>("/attendance/location-status", post({ enabled, at: new Date().toISOString() })),
+  movementSkip: (id: number) => call<{ pending: MovementPending[] }>(`/attendance/movement/${id}/skip`, post()),
+  movementPending: () => call<{ pending: MovementPending[] }>("/attendance/movement/pending"),
+  movementReason: (id: number, reason: string, siteId?: number) => call<{ pending: MovementPending[] }>(`/attendance/movement/${id}/reason`, post({ reason, siteId })),
+  sites: () => call<{ id: number; name: string }[]>("/attendance/sites"),
+  notices: () => call<Notice[]>("/notices"),
+  readNotice: (id: number) => call<{ ok: boolean }>(`/notices/${id}/read`, post()),
+  face: () => call<FaceSelf>("/face"),
+  faceEnroll: (photos: string[]) => call<{ message: string }>("/face/enroll", post({ photos, consent: true })),
+  me: () => call<Me>("/me"),
+  today: () => call<TodayState>("/attendance/today"),
+  breakTypes: () => call<BreakType[]>("/attendance/break-types"),
+  // Each punch: a single-use challenge first, then photo + location + challenge. The server checks the work-location
+  // geofence and verifies the face against the one HR registered in Employee Master.
+  punchIn: async (e: Evidence) => call<TodayState>("/attendance/in", post({ ...e, nonce: (await challenge("in")).nonce })),
+  punchOut: async (e: Evidence) => call<TodayState>("/attendance/out", post({ ...e, nonce: (await challenge("out")).nonce })),
+  missedOutReason: (attendanceId: number, reason: string) => call<TodayState>("/attendance/missed-out-reason", post({ attendanceId, reason })),
+  breakStart: (type: string, note?: string) => call<TodayState>("/attendance/break-start", post({ type, note })),
+  breakStop: () => call<TodayState>("/attendance/break-stop", post()),
+  month: (month: string) => call<MonthAttendance>(`/attendance?month=${month}`),
+  missedPunchOuts: () => call<{ enabled: boolean; days: MissedPunchOutDay[] }>("/attendance/punch-out-requests"),
+  requestPunchOut: (attendanceId: number, outTime: string, reason: string) =>
+    call<{ enabled: boolean; days: MissedPunchOutDay[] }>("/attendance/punch-out-request", post({ attendanceId, outTime, reason })),
+  visits: (month: string) => call<{ visits: OfficeVisit[] }>(`/attendance/visits?month=${month}`),
+  balances: (year: number) => call<{ Year: number; Balances: LeaveBalance[] }>(`/leave/balances?year=${year}`),
+  leaves: () => call<LeaveRow[]>("/leave"),
+  applyLeave: (b: { LeaveType: LeaveType; FromDate: string; ToDate: string; Reason: string; IsHalfDay?: boolean }) => call<{ message: string }>("/leave", post(b)),
+  withdrawLeave: (id: number) => call<{ message: string }>(`/leave/${id}`, { method: "DELETE" }),
+  salary: () => call<Salary>("/salary"),
+  payslips: () => call<PayRow[]>("/payslips"),
+  payslip: (runId: number) => call<Payslip>(`/payslips/${runId}`),
+  holidays: (year: number) => call<Holiday[]>(`/holidays?year=${year}`),
+  dayMovement: (date: string) => call<{ date: string; movements: DayMovement[] }>(`/attendance/day?date=${date}`),
+  weekOff: () => call<WeekOffState>("/week-off"),
+  setWeekOff: (date: string) => call<WeekOffState>("/week-off", post({ date })),
+  /** Give up a week's week off (this week or next) that hasn't passed. */
+  clearWeekOff: (weekStart: string) => call<WeekOffState>(`/week-off?weekStart=${weekStart}`, { method: "DELETE" }),
+  loginHistory: () => call<LoginRow[]>("/login-history"),
+};
+
+export interface MissedPunchOutDay {
+  attendanceId: number; date: string; inTime: string; inTimeIst: string;
+  request: { requestId: number; requestedOut: string; reason: string; status: "Pending" | "Approved" | "Rejected"; decisionNote: string | null } | null;
+}
+
+export interface WeekOffWeek { weekStart: string; weekEnd: string; chosen: string | null; days: string[]; locked?: boolean }
+export interface WeekOffState { flexible: boolean; defaultDays: number[]; today?: string; weeks: WeekOffWeek[]; blocked?: Record<string, string> }
+export interface DayMovement {
+  movementId: number; kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost"; locationName: string | null;
+  start: string; end: string | null; seconds: number | null; hasVisit: boolean; reason: string | null; skipped: boolean;
+}

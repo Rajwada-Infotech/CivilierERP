@@ -29,6 +29,7 @@ export default function MissedPunchOuts() {
 
   return (
     <Card className="mb-6 border-orange-500/60" title="Punch out missing" right={<AlertTriangle size={16} className="text-orange-600" />}>
+      <div className="px-4 py-3">
       <p className="text-sm text-muted-foreground mb-3">
         These days have no punch out, so they are <b className="text-orange-700 dark:text-orange-300">not counted</b> as attendance.
         Send HR the time you left; the day counts once it is approved.
@@ -53,6 +54,7 @@ export default function MissedPunchOuts() {
           </li>
         ))}
       </ul>
+      </div>
 
       {open && (
         <div className="mt-4 p-4 border border-foreground/30 space-y-3">

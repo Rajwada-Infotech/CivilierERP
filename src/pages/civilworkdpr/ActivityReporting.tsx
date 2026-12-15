@@ -37,6 +37,34 @@ import type { ReportedAssignment } from "@/api/dependencyActivityAssignmentApi";
 import ActivityDetailModal from "./ActivityDetailModal";
 import { dependencyAutoName } from "@/lib/dependencyAutoName";
 import { PriorityBadge } from "@/components/civilworkdpr/PriorityBadge";
+import { wasPageReloaded } from "@/hooks/useDraftForm";
+import { loadedByAutoReload } from "@/lib/autoReload";
+
+// Where the person was on this page, kept for this browser tab (sessionStorage):
+//  - the app reloading itself (a new build went live) puts them back on the same filters, open rooms and open
+//    activity — they didn't ask for it, so nothing they were doing is lost;
+//  - a refresh they do themselves (F5, the reload button) starts the page over: everything closed, filters cleared;
+//  - arriving from the menu or a link keeps the filters and open rooms, with no activity open.
+const VIEW_KEY = "cwd-reporting:view";
+const OPEN_KEY = "cwd-reporting:open";
+const ROOMS_KEY = "cwd-reporting:open-rooms";
+type LoadKind = "auto-reload" | "manual-refresh" | "navigation";
+type DetailTabId = "overview" | "blueprint" | "photos";
+const readStored = <T,>(key: string): Partial<T> => {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) || "{}") as Partial<T>;
+  } catch {
+    return {};
+  }
+};
+const writeStored = (key: string, value: unknown | null) => {
+  try {
+    if (value == null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage full or blocked: the page just won't remember */
+  }
+};
 import { AssignmentPrioritySelect } from "@/components/civilworkdpr/AssignmentPrioritySelect";
 
 const FILTER_OPTIONS: Array<{ value: AssignmentStatus | "ALL"; label: string }> = [
@@ -523,14 +551,24 @@ function AutoNameLookup({
 
 export default function ActivityReporting() {
   const rights = usePageRights("civilworkdpr-activity-reporting");
-  const [statusFilter, setStatusFilter] = useState<AssignmentStatus | "ALL">("ALL");
-  const [search, setSearch] = useState("");
-  const [projectId, setProjectId] = useState("");
+  // Decided once, before anything reads what was stored: a manual refresh wipes it so the page starts over.
+  const [loadKind] = useState<LoadKind>(() => {
+    if (!wasPageReloaded()) return "navigation";
+    if (loadedByAutoReload()) return "auto-reload";
+    [VIEW_KEY, OPEN_KEY, ROOMS_KEY].forEach((k) => writeStored(k, null));
+    return "manual-refresh";
+  });
+  const [stored] = useState(() => readStored<{ status: AssignmentStatus | "ALL"; search: string; projectId: string }>(VIEW_KEY));
+  const [statusFilter, setStatusFilter] = useState<AssignmentStatus | "ALL">(stored.status ?? "ALL");
+  const [search, setSearch] = useState(stored.search ?? "");
+  const [projectId, setProjectId] = useState(stored.projectId ?? "");
+  useEffect(() => writeStored(VIEW_KEY, { status: statusFilter, search, projectId }), [statusFilter, search, projectId]);
   const [detailRow, setDetailRow] = useState<ReportedAssignment | null>(null);
-  const [detailTab, setDetailTab] = useState<"overview" | "blueprint" | "photos">("overview");
-  const openDetail = (row: ReportedAssignment, tab: "overview" | "blueprint" | "photos" = "overview") => {
+  const [detailTab, setDetailTab] = useState<DetailTabId>("overview");
+  const openDetail = (row: ReportedAssignment, tab: DetailTabId = "overview") => {
     setDetailRow(row);
     setDetailTab(tab);
+    writeStored(OPEN_KEY, { rungId: row.rungId, tab });
   };
 
   // Opened from a report row (?rung=): open that activity's detail straight away, once. When the link says where
@@ -541,6 +579,7 @@ export default function ActivityReporting() {
   const openedFromLinkRef = useRef(false);
   const closeDetail = () => {
     setDetailRow(null);
+    writeStored(OPEN_KEY, null);
     if (openedFromLinkRef.current && returnToRef.current) {
       openedFromLinkRef.current = false;
       const target = returnToRef.current;
@@ -600,11 +639,37 @@ export default function ActivityReporting() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedRung, rights.canView]);
 
+  // The app reloaded itself (a new build) while an activity was open: open it again, freshly loaded. Only then — a
+  // manual refresh starts the page over, and arriving
+  // here any other way (the menu, a link) starts with nothing open, and forgets an activity left open earlier.
+  const restoreTried = useRef(false);
+  useEffect(() => {
+    if (restoreTried.current || !rights.canView) return;
+    restoreTried.current = true;
+    const open = readStored<{ rungId: number; tab: DetailTabId }>(OPEN_KEY);
+    if (loadKind !== "auto-reload" || linkedRung || !open.rungId) {
+      writeStored(OPEN_KEY, null);
+      return;
+    }
+    let cancelled = false;
+    getReportedAssignments({ rungId: open.rungId })
+      .then((rows) => {
+        if (cancelled) return;
+        if (rows[0]) openDetail(rows[0], open.tab ?? "overview");
+        else writeStored(OPEN_KEY, null);
+      })
+      .catch(() => { /* couldn't load it: the page just starts with nothing open */ });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rights.canView]);
+
   // Debounced so the search box doesn't fire a fresh GROUP BY over the
   // whole (342,000+ row, in production) table on every keystroke.
   // A single letter matches nearly everything (and forces the same full scan
   // as no filter at all), so the server is only asked from 2 characters on.
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState(() => (search.trim().length >= 2 ? search.trim() : ""));
   useEffect(() => {
     const t = setTimeout(() => {
       const q = search.trim();
@@ -749,6 +814,7 @@ export default function ActivityReporting() {
                 )}
                 <ScopeLocationTree
                   rows={rooms}
+                  persistKey={ROOMS_KEY}
                   countLabel="activity"
                   countLabelPlural="activities"
                   getCount={(r) => r.activityCount}
