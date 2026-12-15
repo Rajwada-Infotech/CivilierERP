@@ -836,6 +836,17 @@ export function useGRN() {
   };
 
   // ── Item helpers ──────────────────────────────────────────────────────────────
+  // Lab test, line by line: the tick, and what the test found. Unticking clears the remarks.
+  const updateItemLabTest = (index: number, patch: { labTested?: boolean; labTestRemarks?: string }) => {
+    setFormData((prev) => {
+      const nextItems = [...prev.items];
+      const next = { ...nextItems[index], ...patch };
+      if (patch.labTested === false) next.labTestRemarks = "";
+      nextItems[index] = next;
+      return { ...prev, items: nextItems };
+    });
+  };
+
   const updateItemField = (
     index: number,
     field: "receivedQty" | "rate" | "quantity",
@@ -1108,6 +1119,7 @@ export function useGRN() {
     validate,
     onSubmit,
     updateItemField,
+    updateItemLabTest,
     updateReceivedQty,
     resetForm,
     handleDownloadTemplate,

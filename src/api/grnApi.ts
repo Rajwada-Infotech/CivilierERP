@@ -92,6 +92,9 @@ export interface GRNItemLine {
   // auto-filled from Item Master) — not re-resolved here, since every GRN
   // is raised against a PO.
   costCenterId?: string | null;
+  /** Lab tested on receipt (RMC cubes, TMT bars and the like), with what the test found. Kept in the line's JSON. */
+  labTested?: boolean;
+  labTestRemarks?: string;
 }
 
 export interface GRNFormDataPayload {
