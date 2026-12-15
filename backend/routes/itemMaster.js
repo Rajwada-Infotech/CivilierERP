@@ -223,7 +223,13 @@ router.get("/", cache("item-master", 300), async (req, res) => {
         ${hasActive ? "item.M_IsActive" : "CAST(1 AS BIT) AS M_IsActive"}
       FROM dbo.Item_Master_Group item
       LEFT JOIN dbo.Item_Master_Group grp ON grp.M_Id = item.Parent_Id
-      LEFT JOIN dbo.HSN hsn ON hsn.HCode = item.M_HSN AND hsn.HStatus = 1
+      -- One HSN row per item: a code can have more than one active row, and a plain join repeated the item.
+      OUTER APPLY (
+        SELECT TOP 1 h.HCode, h.HIGST, h.HCGST, h.HSGST
+        FROM dbo.HSN h
+        WHERE h.HCode = item.M_HSN AND h.HStatus = 1
+        ORDER BY h.HId DESC
+      ) hsn
       ${hasDS ? "LEFT JOIN dbo.AccountHeadMaster supp ON supp.LHeadId = item.default_supplier_id" : ""}
       ${hasGL ? "LEFT JOIN dbo.AccountHeadMaster gl ON gl.LHeadId = item.M_GLHeadId" : ""}
       ${hasCC ? "LEFT JOIN dbo.CostCenter cc ON cc.CostCenterId = item.M_CostCenterId" : ""}
