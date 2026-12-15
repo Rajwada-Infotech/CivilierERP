@@ -25,6 +25,8 @@ jest.mock("../services/scriptConsoleStore", () => {
 };
 });
 
+// The route reaches db.js through the maintenance gate; db.js needs backend/.env, which GitHub's runner doesn't have.
+jest.mock("../db", () => ({ getPool: () => { throw new Error("no database in this test"); }, sql: {} }));
 jest.mock("../middleware/apiRateLimit", () => (_req, _res, next) => next());
 jest.mock("../middleware/rateLimiter", () => () => (_req, _res, next) => next());
 
