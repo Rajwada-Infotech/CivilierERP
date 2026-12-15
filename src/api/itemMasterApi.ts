@@ -23,6 +23,8 @@ export interface DbItem {
   M_CGST: number | null;
   M_IGST: number | null;
   M_SGST: number | null;
+  /** GST % from the HSN Master (else the item's own columns); null when neither has one. List endpoint only. */
+  HsnGstRate?: number | null;
   M_UOM: string | null;
   M_CreatedBy: string | null;
   M_CreatedDate: string;

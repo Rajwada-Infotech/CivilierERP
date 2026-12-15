@@ -10,7 +10,7 @@ import { KEY_INK, KEY_LINE, KEY_RED } from "@/components/sheet/sheetParts";
 import { SheetMark, statusTone } from "@/components/sheet/Sheet";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ApprovalStatusChain } from "@/components/ApprovalStatusChain";
-import { BoqRecord, Company, Project, UomOption, apiFetch, fmt, fmtDate, rowToItem, rowToActivity, rowToEquipment, DetailRow, canEditBoq, canOpenBoqEdit } from "./config";
+import { BoqRecord, Company, Project, UomOption, apiFetch, fmt, fmtDate, rowToItem, rowToActivity, rowToEquipment, linesTax, DetailRow, canEditBoq, canOpenBoqEdit } from "./config";
 import { LineEditor, type LineTab } from "./LineEditor";
 import { DocumentChainPanel } from "@/components/material/DocumentChainPanel";
 
@@ -292,6 +292,11 @@ export const DetailModal: React.FC<DetailModalProps> = ({
             itemsTotal={itemsTotal}
             activitiesTotal={activitiesTotal}
             equipmentTotal={(record.BoqEquipment ?? []).reduce((s: number, r: any) => s + (parseFloat(r.LineAmount) || 0), 0)}
+            taxTotal={
+              linesTax((record.BoqItems ?? []).map(rowToItem)) +
+              linesTax((record.BoqActivities ?? []).map(rowToActivity)) +
+              linesTax((record.BoqEquipment ?? []).map(rowToEquipment))
+            }
             onChange={() => {}}
             readOnly
             onTabChange={setLineTab}

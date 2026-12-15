@@ -22,6 +22,8 @@ export interface LineEditorProps {
   itemsTotal?: number;
   activitiesTotal?: number;
   equipmentTotal?: number;
+  /** GST across every activity, item and equipment line. */
+  taxTotal?: number;
   /** Equipment mode: the Equipment Master records the picker offers. */
   equipmentOptions?: EquipmentOption[];
   onChange: (rows: any[]) => void;
@@ -77,6 +79,7 @@ export const LineEditor: React.FC<LineEditorProps> = ({
   itemsTotal = 0,
   activitiesTotal = 0,
   equipmentTotal = 0,
+  taxTotal = 0,
   equipmentOptions = [],
   onChange,
   readOnly,
@@ -136,7 +139,7 @@ export const LineEditor: React.FC<LineEditorProps> = ({
     (s: number, r: any) => s + (parseFloat(r.amount) || 0),
     0,
   );
-  const grandTotal = itemsTotal + activitiesTotal + equipmentTotal;
+  const grandTotal = itemsTotal + activitiesTotal + equipmentTotal + taxTotal;
   // Every mode shows 12 columns (+ delete when editable): items get "For Activity"
   // and "Per Unit Qty"; activities get "Area" and "Per Activity Price".
   // Activities also get a leading "Activity Group" column.
@@ -470,6 +473,8 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                                       itemName: sel.name,
                                       itemCode: sel.code,
                                       uomName: resolvedUom,
+                                      // Tax % from the item's HSN rate; an item without one keeps what the line had.
+                                      ...(sel.taxPct != null ? { tax: String(sel.taxPct) } : {}),
                                     },
                               ),
                             );
@@ -1125,9 +1130,13 @@ export const LineEditor: React.FC<LineEditorProps> = ({
             <span className="boq-lines-lbl">Equipment</span>
             <span className="boq-lines-fig font-heading">{fmt(equipmentTotal)}</span>
           </div>
+          <div>
+            <span className="boq-lines-lbl">Total tax</span>
+            <span className="boq-lines-fig font-heading">{fmt(taxTotal)}</span>
+          </div>
         </div>
         <div className="boq-lines-grand">
-          <span className="boq-lines-lbl">Grand total (excl. tax)</span>
+          <span className="boq-lines-lbl">Grand total (incl. tax)</span>
           <span className="boq-lines-fig boq-lines-fig-big font-heading">{fmt(grandTotal)}</span>
         </div>
       </div>

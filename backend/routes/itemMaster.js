@@ -197,6 +197,13 @@ router.get("/", cache("item-master", 300), async (req, res) => {
         item.M_CGST,
         item.M_IGST,
         item.M_SGST,
+        -- The item's GST % as the PO takes it (work-order meta/items): the HSN Master's current rate, else the item's
+        -- own columns; NULL when neither has one. Lets the BOQ fill Tax % when an item is picked.
+        CASE
+          WHEN hsn.HCode IS NOT NULL THEN CASE WHEN ISNULL(hsn.HIGST, 0) > 0 THEN hsn.HIGST ELSE ISNULL(hsn.HCGST, 0) + ISNULL(hsn.HSGST, 0) END
+          WHEN ISNULL(item.M_IGST, 0) > 0 THEN item.M_IGST
+          WHEN ISNULL(item.M_CGST, 0) + ISNULL(item.M_SGST, 0) > 0 THEN ISNULL(item.M_CGST, 0) + ISNULL(item.M_SGST, 0)
+        END AS HsnGstRate,
         ${hasUOM ? "item.M_UOM," : "NULL AS M_UOM,"}
         item.M_CreatedBy,
         item.M_CreatedDate,
@@ -216,6 +223,7 @@ router.get("/", cache("item-master", 300), async (req, res) => {
         ${hasActive ? "item.M_IsActive" : "CAST(1 AS BIT) AS M_IsActive"}
       FROM dbo.Item_Master_Group item
       LEFT JOIN dbo.Item_Master_Group grp ON grp.M_Id = item.Parent_Id
+      LEFT JOIN dbo.HSN hsn ON hsn.HCode = item.M_HSN AND hsn.HStatus = 1
       ${hasDS ? "LEFT JOIN dbo.AccountHeadMaster supp ON supp.LHeadId = item.default_supplier_id" : ""}
       ${hasGL ? "LEFT JOIN dbo.AccountHeadMaster gl ON gl.LHeadId = item.M_GLHeadId" : ""}
       ${hasCC ? "LEFT JOIN dbo.CostCenter cc ON cc.CostCenterId = item.M_CostCenterId" : ""}

@@ -135,6 +135,8 @@ export interface ItemOption {
   name: string;
   code: string;
   uomCode: string;
+  /** GST % from the item's HSN; null when it has none (the line keeps its Tax %). */
+  taxPct?: number | null;
   /** false = disabled in Item Master: kept on lines that already use it, left out of the picker otherwise. */
   isActive?: boolean;
 }
@@ -485,3 +487,7 @@ export const recordToForm = (r: BoqRecord): FormState => ({
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+
+/** GST on a set of lines: each line's amount (before tax) × its Tax %. */
+export const linesTax = (rows: { amount: number | string; tax: string }[]) =>
+  rows.reduce((s, r) => s + ((parseFloat(String(r.amount)) || 0) * (parseFloat(r.tax) || 0)) / 100, 0);

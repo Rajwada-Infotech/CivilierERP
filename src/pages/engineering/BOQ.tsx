@@ -354,6 +354,7 @@ export default function BOQ() {
           name: it.M_Name ?? "",
           code: it.M_code ?? "",
           uomCode: it.M_UOM ?? "",
+          taxPct: it.HsnGstRate != null ? Number(it.HsnGstRate) : null,
           isActive: it.M_IsActive !== false,
         })),
       );
