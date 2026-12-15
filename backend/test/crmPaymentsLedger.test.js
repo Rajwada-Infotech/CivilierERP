@@ -74,7 +74,7 @@ test("the default queue is what needs action, the most money late the longest fi
   await request(app).get("/ledger?page=1&pageSize=25");
   const q = pageQuery().q;
   expect(q).toContain("ISNULL(oa.Held, 0) + ISNULL(rp.WithFinance, 0) + ISNULL(rec.Recorded, 0)");
-  expect(q).toContain("dbo.CrmMoneyReceipt x");
+  expect(q).toContain("dbo.CrmMoneyReceipt _mr");
   expect(q).toMatch(/ORDER BY m\.MilestoneNo, m\.Id ROWS UNBOUNDED PRECEDING/);
   expect(q).toContain("y.Closed = 0 AND (y.OverdueAmount > 0 OR y.A_soon > 0)");
   expect(q).toMatch(/ORDER BY y\.Closed ASC, y\.OverdueAmount \* y\.DaysLate DESC, y\.A_soon DESC, y\.BookingId DESC/);

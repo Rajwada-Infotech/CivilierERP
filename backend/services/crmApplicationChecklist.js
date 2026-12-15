@@ -139,6 +139,12 @@ const PLOT_SALE_LABELS = {
   ParkingExtraCharges: "Extra charges are correct (no parking with land)",
 };
 
+const PARKING_ONLY_LABELS = {
+  ProjectUnitRate: "Project and parking allocation type are correct",
+  PaymentPlanAmounts: "Payment schedule and Booking Amount match what was quoted to the customer",
+  ParkingExtraCharges: "Parking slot(s), rate and extra charges are correct",
+};
+
 // There is no longer a separate Level-2 checklist — the two-level
 // Marketing Head -> Director approval (crmBookingStageService.js) replaced
 // it. CHECKLIST_ITEMS above is the only checklist now, applied at Level=1
@@ -193,7 +199,8 @@ async function ensureChecklistRows(pool, applicationId, level = 1) {
     .query(`
       SELECT c.*,
              CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmApplicationPlot ap WHERE ap.ApplicationId = c.ApplicationId AND ap.Status = N'Active')
-                       THEN 1 ELSE 0 END AS BIT) AS IsPlotSale
+                       THEN 1 ELSE 0 END AS BIT) AS IsPlotSale,
+             CAST(ISNULL((SELECT TOP 1 a.IsParkingOnly FROM dbo.CrmApplication a WHERE a.Id = c.ApplicationId), 0) AS BIT) AS IsParkingOnly
       FROM dbo.CrmApplicationVerificationChecklist c
       WHERE c.ApplicationId = @aid AND c.Level = @lvl ORDER BY c.Id`);
   const keys = new Set(items.map((it) => it.key));
@@ -202,8 +209,13 @@ async function ensureChecklistRows(pool, applicationId, level = 1) {
 
 // The wording the reader sees for a checklist row, by kind of sale.
 function withSaleLabel(row) {
-  if (!row.IsPlotSale || !PLOT_SALE_LABELS[row.ItemKey]) return row;
-  return { ...row, ItemLabel: PLOT_SALE_LABELS[row.ItemKey] };
+  if (row.IsPlotSale && PLOT_SALE_LABELS[row.ItemKey]) {
+    return { ...row, ItemLabel: PLOT_SALE_LABELS[row.ItemKey] };
+  }
+  if (row.IsParkingOnly && PARKING_ONLY_LABELS[row.ItemKey]) {
+    return { ...row, ItemLabel: PARKING_ONLY_LABELS[row.ItemKey] };
+  }
+  return row;
 }
 
 function assertKnownItem(itemKey, level = 1) {

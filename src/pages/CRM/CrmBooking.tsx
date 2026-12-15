@@ -349,7 +349,7 @@ const CrmBooking: React.FC = () => {
                     <DropdownMenuItem onClick={() => navigate(`/crm/cancellations?bookingId=${b.Id}`)} className="gap-2 text-destructive focus:text-destructive">
                       <AlertTriangle size={14} /> Request cancellation
                     </DropdownMenuItem>
-                    {canEdit && !b.IsPlotSale && Number(b.ActiveUnitCount || 0) <= 1 && (
+                    {canEdit && !b.IsPlotSale && !b.IsParkingOnly && Number(b.ActiveUnitCount || 0) <= 1 && (
                       <DropdownMenuItem onClick={() => setUnitChangeBooking(b)} className="gap-2 text-destructive focus:text-destructive">
                         <Repeat size={14} /> Change unit
                       </DropdownMenuItem>

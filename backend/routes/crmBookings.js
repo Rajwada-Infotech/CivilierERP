@@ -30,7 +30,7 @@ const { getIo } = require("../socket");
 const { bumpCacheVersion } = require("../redis");
 const { guardAndConvertHold, placeHoldIfNeeded } = require("../services/crmHoldService");
 const { getNextDocNumber } = require("../services/docNumber");
-const { requireActiveBooking, recalculateRemainingMilestones, resolveNocType } = require("../services/crmWorkflowGuards");
+const { requireActiveBooking, recalculateRemainingMilestones, resolveNocType, getProjectSaleGate, resolveOcCcGate } = require("../services/crmWorkflowGuards");
 const { generateInvoicePdf, getInvoicePdfBuffer } = require("../services/invoicePdf");
 const { normalizeRole } = require("../middleware/role");
 const { recalculateBookingGst } = require("../services/crmGst");
@@ -182,6 +182,7 @@ const BOOKING_SELECT = `
     -- A plot (land) sale: no parking, no flat areas, no GST. Every screen
     -- that shows a booking reads this one flag instead of guessing.
     CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bpx WHERE bpx.BookingId = b.Id) THEN 1 ELSE 0 END AS BIT) AS IsPlotSale,
+    CAST(ISNULL(b.IsParkingOnly, 0) AS BIT) AS IsParkingOnly,
     -- Display names: always read from master tables so a rename in Block/Project
     -- Master is immediately reflected on every booking without a data migration.
     -- The stored snapshot column is the COALESCE fallback for legacy rows only.
@@ -361,6 +362,9 @@ router.get("/", requireAnyPageRight(BOOKING_PICKER_RIGHTS, "view"), async (req, 
     if (companyId) { bind("companyId", sql.Int, companyId); conds.push("b.CompanyId = @companyId"); }
     if (projectId) { bind("projectId", sql.Int, projectId); conds.push("b.ProjectId = @projectId"); }
     if (blockId) { bind("blockId", sql.Int, blockId); conds.push("b.BlockId = @blockId"); }
+    if (req.query.isParkingOnly === "1" || req.query.isParkingOnly === "true") {
+      conds.push("ISNULL(b.IsParkingOnly, 0) = 1");
+    }
     if (search) {
       bind("search", sql.NVarChar(200), `%${search}%`);
       conds.push("(a.ApplicantName LIKE @search OR a.Mobile LIKE @search OR b.BookingNo LIKE @search OR COALESCE(um.UnitName, b.UnitNo) LIKE @search)");
@@ -925,8 +929,8 @@ async function submitUnitChangeApplication(pool, applicationId, req) {
   if (!row.PreferredUnitId) throw fail(409, "Pick the new unit on the application.");
   const invCheck = (await pool.request().input("aid", sql.Int, applicationId).query(`
     SELECT
-      (SELECT COUNT(*) FROM dbo.CrmApplicationPlot WHERE ApplicationId = @aid AND IsActive = 1) AS PlotCount,
-      (SELECT COUNT(*) FROM dbo.CrmApplicationUnit WHERE ApplicationId = @aid AND IsActive = 1) AS UnitCount`)).recordset[0];
+      (SELECT COUNT(*) FROM dbo.CrmApplicationPlot WHERE ApplicationId = @aid AND Status = N'Active') AS PlotCount,
+      (SELECT COUNT(*) FROM dbo.CrmApplicationUnit WHERE ApplicationId = @aid AND Status = N'Active') AS UnitCount`)).recordset[0];
   if (Number(invCheck?.PlotCount) > 0 || Number(invCheck?.UnitCount) > 1) {
     throw fail(409, `Unit change ${row.RequestNo} supports a single constructed unit only — remove extra units or plots before submitting.`);
   }
@@ -1311,7 +1315,7 @@ router.put("/:id", requirePageRight("crm-bookings", "edit"), async (req, res) =>
     const actor = actorId(req);
 
     const old = await pool.request().input("id", sql.Int, id)
-      .query("SELECT Status, WorkflowStage, ReadyForApprovalAt, AssignedTo, AreaSqFt, PaymentPlanId, CompanyId, ProjectId, UnitId, TotalValue, BookingAmount FROM dbo.CrmBooking WHERE Id = @id AND IsActive = 1");
+      .query("SELECT Status, WorkflowStage, ReadyForApprovalAt, AssignedTo, AreaSqFt, PaymentPlanId, CompanyId, ProjectId, UnitId, TotalValue, BookingAmount, ParkingTotal, GrandTotal, ISNULL(IsParkingOnly, 0) AS IsParkingOnly FROM dbo.CrmBooking WHERE Id = @id AND IsActive = 1");
     if (!old.recordset.length) return res.status(404).json({ error: "Booking not found" });
     const oldRow = old.recordset[0];
 
@@ -1360,7 +1364,13 @@ router.put("/:id", requirePageRight("crm-bookings", "edit"), async (req, res) =>
         // plan must be one of the unit's CrmUnitPaymentPlan tags (or the
         // unit has no tags, in which case any active plan is acceptable).
         try {
-          await resolveApplicationPaymentPlan(pool, { preferredUnitId: oldRow.UnitId, paymentPlanId: newPlanId });
+          if (oldRow.IsParkingOnly) {
+            const pChk = await pool.request().input("pid", sql.Int, newPlanId)
+              .query("SELECT Id FROM dbo.CrmPaymentPlanTemplate WHERE Id = @pid AND IsActive = 1");
+            if (!pChk.recordset.length) return res.status(400).json({ error: "Selected Payment Plan does not exist or is inactive" });
+          } else {
+            await resolveApplicationPaymentPlan(pool, { preferredUnitId: oldRow.UnitId, paymentPlanId: newPlanId });
+          }
         } catch (e) {
           return res.status(e.status || 400).json({ error: e.message });
         }
@@ -1387,7 +1397,9 @@ router.put("/:id", requirePageRight("crm-bookings", "edit"), async (req, res) =>
       ? Number(selectedPlanBookingAmount)
       : b.BookingAmount != null ? parseFloat(b.BookingAmount) : null;
     if (effectiveBookingAmount != null) {
-      const effectiveTotal = total ?? Number(oldRow.TotalValue || 0);
+      const effectiveTotal = oldRow.IsParkingOnly
+        ? Number(oldRow.GrandTotal || oldRow.ParkingTotal || 0)
+        : (total ?? Number(oldRow.TotalValue || 0));
       if (!Number.isFinite(effectiveBookingAmount) || effectiveBookingAmount < 0) {
         return res.status(400).json({ error: "Booking Amount must be a valid non-negative number" });
       }
@@ -1470,16 +1482,19 @@ router.put("/:id", requirePageRight("crm-bookings", "edit"), async (req, res) =>
         if (totalChanged) await recalculateRemainingMilestones(tx, id);
       } else if (planIsChanging) {
         await tx.request().input("bid", sql.Int, id).query("DELETE FROM dbo.CrmPaymentMilestone WHERE BookingId = @bid");
-        const effectiveTotal = total ?? oldRow.TotalValue;
+        const effectiveTotal = oldRow.IsParkingOnly
+          ? Number(oldRow.GrandTotal || oldRow.ParkingTotal || 0)
+          : (total ?? oldRow.TotalValue);
         await generateMilestonesForBooking(tx, id, effectiveTotal, newPlanId, b.BookingDate || null, actor,
-          effectiveBookingAmount != null ? effectiveBookingAmount : oldRow.BookingAmount);
+          effectiveBookingAmount != null ? effectiveBookingAmount : oldRow.BookingAmount, { isParkingOnly: !!oldRow.IsParkingOnly });
       } else if ((totalChanged || bookingAmountChanged) && !(await tx.request().input("bid", sql.Int, id)
           .query("SELECT TOP 1 1 AS x FROM dbo.CrmPaymentMilestone WHERE BookingId = @bid")).recordset.length) {
         // No schedule at all (e.g. it was booked before it had a price) — the
         // new price gets the schedule booking creation would have made.
         const cur = (await tx.request().input("bid", sql.Int, id)
-          .query("SELECT PaymentPlanId, BookingAmount, BookingDate, TotalValue FROM dbo.CrmBooking WHERE Id = @bid")).recordset[0];
-        await generateMilestonesForBooking(tx, id, Number(total ?? cur.TotalValue), cur.PaymentPlanId, cur.BookingDate, actor, Number(cur.BookingAmount || 0));
+          .query("SELECT PaymentPlanId, BookingAmount, BookingDate, TotalValue, ParkingTotal, GrandTotal, ISNULL(IsParkingOnly, 0) AS IsParkingOnly FROM dbo.CrmBooking WHERE Id = @bid")).recordset[0];
+        const curTotal = cur?.IsParkingOnly ? Number(cur.GrandTotal || cur.ParkingTotal || 0) : Number(total ?? cur?.TotalValue ?? 0);
+        await generateMilestonesForBooking(tx, id, curTotal, cur.PaymentPlanId, cur.BookingDate, actor, Number(cur.BookingAmount || 0), { isParkingOnly: !!cur?.IsParkingOnly });
       } else if (total != null && total !== oldRow.TotalValue) {
         // TotalValue moved (rate correction) without a plan switch — the
         // existing schedule's ₹/% no longer add up to what's actually owed.
@@ -1489,8 +1504,28 @@ router.put("/:id", requirePageRight("crm-bookings", "edit"), async (req, res) =>
       }
 
       if (bookingAmountChanged && !planIsChanging && !land.rebuilt && land.reason !== "money is already recorded against the schedule") {
-        const fixedMilestoneId = await syncBookingAmountMilestone(tx, id);
-        if (fixedMilestoneId) await recalculateRemainingMilestones(tx, id, { fixedMilestoneId });
+        const effectivePlanId = newPlanId !== undefined ? newPlanId : oldRow.PaymentPlanId;
+        let rebuiltParkingSchedule = false;
+        if (oldRow.IsParkingOnly && effectivePlanId == null) {
+          const locked = (await tx.request().input("bid", sql.Int, id).query(`
+            SELECT COUNT(*) AS n FROM dbo.CrmPaymentMilestone
+            WHERE BookingId = @bid AND ExtraChargeId IS NULL AND ParkingAllotmentId IS NULL
+              AND (ISNULL(AmountPaid, 0) > 0 OR Status IN ('${CrmStatus.PAID}', 'Waived'))
+          `)).recordset[0]?.n || 0;
+          if (!locked) {
+            await tx.request().input("bid", sql.Int, id)
+              .query("DELETE FROM dbo.CrmPaymentMilestone WHERE BookingId = @bid AND ExtraChargeId IS NULL AND ParkingAllotmentId IS NULL");
+            const curBk = (await tx.request().input("bid", sql.Int, id)
+              .query("SELECT GrandTotal, ParkingTotal, BookingAmount, BookingDate FROM dbo.CrmBooking WHERE Id = @bid")).recordset[0];
+            const pTotal = Number(curBk?.GrandTotal || curBk?.ParkingTotal || 0);
+            await generateMilestonesForBooking(tx, id, pTotal, null, curBk?.BookingDate, actor, Number(curBk?.BookingAmount || 0), { isParkingOnly: true });
+            rebuiltParkingSchedule = true;
+          }
+        }
+        if (!rebuiltParkingSchedule) {
+          const fixedMilestoneId = await syncBookingAmountMilestone(tx, id);
+          if (fixedMilestoneId) await recalculateRemainingMilestones(tx, id, { fixedMilestoneId });
+        }
       }
 
       await tx.commit();
@@ -1580,7 +1615,7 @@ router.put("/:id/submit", requirePageRight("crm-bookings", "edit"), async (req, 
 // truth (the checklist), one action per fact.
 async function checkBookingApprovalReadiness(pool, id) {
   const row = await pool.request().input("id", sql.Int, id).query(`
-    SELECT b.ApplicationId, b.TotalValue
+    SELECT b.ApplicationId, b.TotalValue, b.GrandTotal, b.ParkingTotal, ISNULL(b.IsParkingOnly, 0) AS IsParkingOnly
     FROM dbo.CrmBooking b
     WHERE b.Id = @id
   `);
@@ -1595,7 +1630,8 @@ async function checkBookingApprovalReadiness(pool, id) {
   // A booking can start at ₹0 (e.g. a plot with no rate yet, or a unit with
   // no saleable area), but it can never be approved at ₹0 — a ticked
   // checklist alone mustn't let a zero-value sale through.
-  if (!(Number(chk.TotalValue) > 0)) missing.push("Total value is ₹0 — set the rate (and the unit's saleable area)");
+  const bookingValue = chk.IsParkingOnly ? Number(chk.GrandTotal || chk.ParkingTotal || 0) : Number(chk.TotalValue || 0);
+  if (!(bookingValue > 0)) missing.push(chk.IsParkingOnly ? "Parking total is ₹0 — configure or enter a parking rate" : "Total value is ₹0 — set the rate (and the unit's saleable area)");
   return { notFound: false, missing };
 }
 
@@ -1645,9 +1681,11 @@ router.put("/:id/ready-for-approval", requirePageRight("crm-bookings", "edit"), 
     }
     // A booking goes for approval only with a price and a payment schedule.
     const sched = (await pool.request().input("id", sql.Int, id).query(`
-      SELECT b.TotalValue, (SELECT COUNT(*) FROM dbo.CrmPaymentMilestone m WHERE m.BookingId = b.Id) AS Milestones
+      SELECT b.TotalValue, b.GrandTotal, b.ParkingTotal, ISNULL(b.IsParkingOnly, 0) AS IsParkingOnly,
+             (SELECT COUNT(*) FROM dbo.CrmPaymentMilestone m WHERE m.BookingId = b.Id) AS Milestones
       FROM dbo.CrmBooking b WHERE b.Id = @id`)).recordset[0];
-    if (!(Number(sched?.TotalValue) > 0)) return res.status(400).json({ error: "Cannot submit for approval — this booking has no price. Set the rate first." });
+    const schedValue = sched?.IsParkingOnly ? Number(sched?.GrandTotal || sched?.ParkingTotal || 0) : Number(sched?.TotalValue || 0);
+    if (!(schedValue > 0)) return res.status(400).json({ error: "Cannot submit for approval — this booking has no price. Set the rate first." });
     if (!sched.Milestones) return res.status(400).json({ error: "Cannot submit for approval — this booking has no payment schedule. Re-save its rate / payment plan to create one." });
 
     const actor = actorId(req);
@@ -1711,6 +1749,7 @@ router.post("/:id/trigger-money-receipt", requirePageRight("crm-bookings", "edit
     const activeErr = await requireActiveBooking(pool, id);
     if (activeErr) return res.status(400).json({ error: activeErr });
     const result = await createMoneyReceiptAfterDataReview(pool, id, actorId(req));
+    if (!result) return res.status(400).json({ error: "Amount must be greater than 0" });
     res.status(result.existing ? 200 : 201).json({ success: true, ...result });
   } catch (e) {
     console.error("[crm-bookings] trigger-money-receipt error:", e.message);
@@ -3085,7 +3124,7 @@ router.post("/:id/resync-schedule", requirePageRight("crm-bookings", "edit"), as
     if (land.reason !== "not a plot sale") return res.status(400).json({ error: `The schedule can't be rebuilt — ${land.reason}.` });
 
     const bk = await pool.request().input("id", sql.Int, id)
-      .query("SELECT BookingAmount, GrandTotal, TotalValue, PaymentPlanId, BookingDate FROM dbo.CrmBooking WHERE Id = @id");
+      .query("SELECT BookingAmount, GrandTotal, TotalValue, PaymentPlanId, BookingDate, ISNULL(IsParkingOnly, 0) AS IsParkingOnly FROM dbo.CrmBooking WHERE Id = @id");
     if (!bk.recordset.length) return res.status(404).json({ error: "Booking not found" });
     const booking = bk.recordset[0];
     const bookingAmount = Number(booking.BookingAmount || 0);
@@ -3093,6 +3132,28 @@ router.post("/:id/resync-schedule", requirePageRight("crm-bookings", "edit"), as
     const grandTotal = Number(booking.GrandTotal || booking.TotalValue || 0);
     if (!grandTotal) return res.status(400).json({ error: "This booking has no total value set" });
     if (bookingAmount > grandTotal) return res.status(400).json({ error: "Booking Amount cannot exceed the booking total" });
+
+    if (booking.IsParkingOnly && booking.PaymentPlanId == null) {
+      const locked = await pool.request().input("bid", sql.Int, id).query(`
+        SELECT COUNT(*) AS Cnt FROM dbo.CrmPaymentMilestone
+        WHERE BookingId = @bid AND ParkingAllotmentId IS NULL AND ExtraChargeId IS NULL
+          AND (ISNULL(AmountPaid, 0) > 0 OR Status IN (N'${CrmStatus.PAID}', N'Waived') OR DemandNo IS NOT NULL)
+      `);
+      if ((locked.recordset[0]?.Cnt || 0) === 0) {
+        const tx = pool.transaction();
+        await tx.begin();
+        try {
+          await tx.request().input("bid", sql.Int, id)
+            .query("DELETE FROM dbo.CrmPaymentMilestone WHERE BookingId = @bid AND ParkingAllotmentId IS NULL AND ExtraChargeId IS NULL");
+          await generateMilestonesForBooking(tx, id, grandTotal, null, booking.BookingDate, actorId(req), bookingAmount, { isParkingOnly: true });
+          await tx.commit();
+        } catch (txErr) {
+          try { await tx.rollback(); } catch (_) { /* transaction may already be closed */ }
+          throw txErr;
+        }
+        return res.json({ success: true, changed: true, generated: true });
+      }
+    }
 
     const m1Res = await pool.request().input("bid", sql.Int, id)
       .query("SELECT TOP 1 Id, AmountDue, AmountPaid, Status FROM dbo.CrmPaymentMilestone WHERE BookingId = @bid AND MilestoneNo = 1 AND ExtraChargeId IS NULL AND ParkingAllotmentId IS NULL ORDER BY Id");
@@ -3105,7 +3166,7 @@ router.post("/:id/resync-schedule", requirePageRight("crm-bookings", "edit"), as
       const tx = pool.transaction();
       await tx.begin();
       try {
-        await generateMilestonesForBooking(tx, id, grandTotal, booking.PaymentPlanId, booking.BookingDate, actorId(req), bookingAmount);
+        await generateMilestonesForBooking(tx, id, grandTotal, booking.PaymentPlanId, booking.BookingDate, actorId(req), bookingAmount, { isParkingOnly: !!booking.IsParkingOnly });
         await tx.commit();
       } catch (txErr) {
         try { await tx.rollback(); } catch (_) { /* transaction may already be closed */ }
@@ -3489,7 +3550,7 @@ router.get("/:id/lifecycle", requirePageRight("crm-bookings", "view"), async (re
     const [bkRes, wcRes, agRes, lmRes, ppRes, pnRes, hoRes, sdRes, orgNocRes, bankNocRes, qpRes, regRes, mutRes] = await Promise.all([
       // booking itself
       pool.request().input("id", sql.Int, id)
-        .query("SELECT Id, BookingNo, Status, BookingDate, ApplicationId, WorkflowStage FROM dbo.CrmBooking WHERE Id = @id"),
+        .query("SELECT Id, BookingNo, Status, BookingDate, ApplicationId, WorkflowStage, ISNULL(IsParkingOnly, 0) AS IsParkingOnly FROM dbo.CrmBooking WHERE Id = @id"),
       // welcome call — any 'Welcomed' outcome
       pool.request().input("id", sql.Int, id)
         .query("SELECT TOP 1 CallDate, Outcome FROM dbo.CrmWelcomeCall WHERE BookingId = @id AND Outcome = 'Welcomed' ORDER BY CallDate DESC"),
@@ -3555,6 +3616,7 @@ router.get("/:id/lifecycle", requirePageRight("crm-bookings", "view"), async (re
     // agRegistered is the strict gate Pre-Possession and Handover actually require.
     const agDone       = ag  && [CrmStatus.EXECUTED, CrmStatus.REGISTERED].includes(ag.Status);
     const agRegistered = ag  && ag.Status === CrmStatus.REGISTERED;
+    const isParkingOnly = !!bk.IsParkingOnly;
     // An Executed agreement is not done until it is Registered: AFS stamp
     // duty paid (AFS Query Payment Confirmed) -> Sub-Registrar visit
     // (AFS Registry Completed) -> mark Registered. Say which one it waits on.
@@ -3580,12 +3642,17 @@ router.get("/:id/lifecycle", requirePageRight("crm-bookings", "view"), async (re
     // their dedicated pages; here we show one "Handover" chip whose gate reflects
     // the full sequence: Agreement Registered → Pre-Possession → Possession Notice
     // → Handover. Active once Agreement is Registered; done only when Handover is Completed.
-    const possessionActive = agRegistered;
     const possessionDone   = hoDone;
     const possessionInProgress = pp || pn || ho;
 
     const { nocType: resolvedNocType } = await resolveNocType(pool, id);
     const activeNoc = resolvedNocType === "Bank" ? bankNoc : orgNoc;
+    const saleGate = await getProjectSaleGate(pool, id);
+    const needHandoverBeforeDeed = saleGate.requiresHandoverBeforeDeed;
+    const directHandover = saleGate.skipsPossessionPreparation && !saleGate.isParkingOnly;
+    const agreementGateDone = saleGate.skipsAfsVisit1 ? agDone : agRegistered;
+    const ocCcGate = saleGate.requiresOcCc ? await resolveOcCcGate(pool, id) : { received: true };
+    const possessionActive = agreementGateDone && ocCcGate.received;
 
     const d = (v) => v ? String(v).slice(0, 10) : null;
 
@@ -3632,18 +3699,16 @@ router.get("/:id/lifecycle", requirePageRight("crm-bookings", "view"), async (re
         todo: wc ? null : "Call the buyer and log the welcome call",
       },
       {
-        // Covers the full Agreement phase: AFS registration, legal milestones,
-        // all Agreement sub-steps. Detail is on the dedicated Agreement and
-        // Legal Milestones pages — this chip shows only the headline status.
+        // For Parking-Only deals, Executed Agreement unlocks slot handover (Visit 1 Sub-Registrar registration is not required).
         key: "agreement",
-        label: "Agreement",
-        status: agRegistered ? "done" : ag ? "active" : wc ? "active" : "locked",
-        date: agRegistered ? d(ag.AgreementDate || ag.CreatedAt) : ag ? d(ag.CreatedAt) : null,
+        label: isParkingOnly ? "Allotment / Agreement" : "Agreement",
+        status: agreementGateDone ? "done" : ag ? "active" : wc ? "active" : "locked",
+        date: agreementGateDone ? d(ag.AgreementDate || ag.CreatedAt) : ag ? d(ag.CreatedAt) : null,
         link: `/crm/agreements?bookingId=${id}`,
-        blockedBy: wc ? agWaitingOn : "Welcome Call must be completed first",
-        todo: agRegistered || !wc ? null : agWaitingOn || (ag ? `Agreement is ${ag.Status} — continue it on the Agreement page` : "Prepare the agreement"),
+        blockedBy: wc ? (isParkingOnly ? null : agWaitingOn) : "Welcome Call must be completed first",
+        todo: agreementGateDone || !wc ? null : (!isParkingOnly && agWaitingOn) || (ag ? `Agreement is ${ag.Status} — continue it on the Agreement page` : "Prepare the agreement"),
       },
-      {
+      ...(!isParkingOnly ? [{
         key: "noc",
         // Handover waits for an NOC only when one was requested, so a booking
         // handed over with none never needed one — shown done, not open forever.
@@ -3651,20 +3716,19 @@ router.get("/:id/lifecycle", requirePageRight("crm-bookings", "view"), async (re
         status: activeNoc && activeNoc.Status === "Issued" ? "done"
                : activeNoc ? "active"
                : possessionDone ? "done"
-               : agRegistered ? "active"
+               : agreementGateDone ? "active"
                : "locked",
         date: activeNoc ? d(activeNoc.CreatedAt) : null,
         link: `/crm/noc?bookingId=${id}`,
-        blockedBy: agRegistered ? null : "Agreement must be Registered first",
-        todo: !agRegistered || (activeNoc && activeNoc.Status === "Issued") || (!activeNoc && possessionDone) ? null
+        blockedBy: agreementGateDone ? null : "Agreement must be Registered first",
+        todo: !agreementGateDone || (activeNoc && activeNoc.Status === "Issued") || (!activeNoc && possessionDone) ? null
           : activeNoc ? `NOC is ${activeNoc.Status}` : "Request the NOC",
-      },
+      }] : []),
       {
         // Single "Handover" chip covers: Pre-Possession inspection → Possession
-        // Notice → Handover. Sub-step detail is on the Pre-Possession and
-        // Possession Notice pages; this chip is done when Handover is Completed.
+        // Notice → Handover (or direct Slot Handover for Parking-Only).
         key: "handover",
-        label: "Handover",
+        label: isParkingOnly ? "Slot Handover" : "Handover",
         status: possessionDone ? "done"
                : possessionInProgress ? "active"
                : possessionActive ? "active"
@@ -3672,32 +3736,33 @@ router.get("/:id/lifecycle", requirePageRight("crm-bookings", "view"), async (re
         date: ho ? d(ho.ActualHandoverDate || ho.CreatedAt)
              : pn ? d(pn.OfferedDate || pn.CreatedAt)
              : pp ? d(pp.CreatedAt) : null,
-        link: "/crm/possession",
+        link: `/crm/possession?bookingId=${id}`,
         // Say which possession step the handover is waiting on.
-        blockedBy: !agRegistered ? "Agreement must be Registered first"
+        blockedBy: !agreementGateDone ? (saleGate.skipsAfsVisit1 ? "Agreement must be Executed first" : "Agreement must be Registered first")
+          : !ocCcGate.received ? "Handover requires the applicable OC / CC to be received first"
           : possessionDone ? null
+          : isParkingOnly ? (!ho ? "Next: schedule the parking slot handover" : `Next: complete the slot handover (it is ${ho.Status})`)
+          : directHandover ? (!ho ? "Next: schedule the direct handover" : `Next: complete the handover (it is ${ho.Status})`)
           : !pp || pp.Status !== "Ready" ? "Next: pre-possession check to be Ready (documents, quality inspection, utilities, dues)"
           : !pn ? "Next: send the possession notice"
           : pn.Status !== "Acknowledged" ? `Next: the customer to acknowledge the possession notice (it is ${pn.Status})`
           : !ho ? "Next: schedule the handover"
           : `Next: complete the handover (it is ${ho.Status}) — snags resolved, keys handed, dues confirmed`,
       },
-      {
+      ...(!isParkingOnly ? [{
         key: "sales_deed",
         label: "Sale Deed",
-        status: sdDone ? "done" : sd ? "active" : hoDone ? "active" : "locked",
+        status: sdDone ? "done" : sd ? "active" : (agreementGateDone && (!needHandoverBeforeDeed || hoDone)) ? "active" : "locked",
         date: sd ? d(sd.CreatedAt) : null,
         link: `/crm/sales-deed?bookingId=${id}`,
-        blockedBy: hoDone ? null : "Handover must be Completed first",
-        todo: !hoDone || sdDone ? null : sd ? "Sale deed is waiting for approval" : "Draft the sale deed",
+        blockedBy: !agreementGateDone
+          ? "Agreement must be Registered first"
+          : (needHandoverBeforeDeed && !hoDone) ? "Handover must be Completed first" : null,
+        todo: sdDone || !agreementGateDone || (needHandoverBeforeDeed && !hoDone) ? null : sd ? "Sale deed is waiting for approval" : "Draft the sale deed",
       },
       {
         // Single "Registry" chip covers: Query Payment → Registry appointment
         // → completion — both are now tabs on the Sale Deed page itself.
-        // Link to whichever of the two is actually the live step, so the
-        // chip lands on the step that needs attention instead of always the
-        // Registry tab (which would show empty/not-started while Query
-        // Payment is still the one actually in progress).
         key: "registry",
         label: "Registry",
         status: regDone ? "done"
@@ -3711,7 +3776,7 @@ router.get("/:id/lifecycle", requirePageRight("crm-bookings", "view"), async (re
         link: `/crm/sales-deed?bookingId=${id}&tab=${(qp && !reg) ? "Query+Payment" : "Registry"}`,
         blockedBy: sd ? null : "Sale Deed must be created first",
       },
-      {
+      ...(saleGate.requiresMutation ? [{
         key: "mutation",
         label: "Mutation",
         status: mutDone ? "done" : mut ? "active" : regDone ? "active" : "locked",
@@ -3719,7 +3784,8 @@ router.get("/:id/lifecycle", requirePageRight("crm-bookings", "view"), async (re
         link: `/crm/mutation?bookingId=${id}`,
         blockedBy: regDone ? null : "Registry must be Completed first",
         todo: !regDone || mutDone ? null : mut ? `Mutation is ${mut.Status}` : "Apply for mutation",
-      },
+      }] : []),
+      ] : []),
     ];
 
     // The step that needs attention now: the first one still open, in order.

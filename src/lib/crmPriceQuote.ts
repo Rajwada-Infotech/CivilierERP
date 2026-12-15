@@ -16,6 +16,8 @@ export type PriceQuoteInput = {
   paymentPlanId?: string | number | null;
   bookingAmount?: string | number | null;
   customerId?: string | number | null;
+  isParkingOnly?: boolean;
+  parkingSlotIds?: number[]; // a parking-only sale's slots: their block decides whether GST applies (OC / CC)
 };
 
 type Line = { base: number; gst: number; total: number };
@@ -27,6 +29,7 @@ export type PriceQuote = {
   landValue: number;
   constructionValue: number;
   isLandSale: boolean;
+  isParkingOnly?: boolean;
   isGstExempt: boolean;
   hsnCode: string | null;
   gstRate: number;
@@ -56,7 +59,7 @@ async function fetchPriceQuote(input: PriceQuoteInput): Promise<PriceQuote> {
 
 /** Pass null until a unit or plot is picked. Keeps the last figures while a new one loads. */
 export function usePriceQuote(input: PriceQuoteInput | null) {
-  const enabled = !!input && (input.unitIds.length > 0 || input.plotIds.length > 0);
+  const enabled = !!input && (input.unitIds.length > 0 || input.plotIds.length > 0 || !!input.isParkingOnly);
   return useQuery({
     queryKey: ["crm-price-quote", input],
     queryFn: () => fetchPriceQuote(input as PriceQuoteInput),

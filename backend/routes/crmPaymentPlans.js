@@ -170,7 +170,7 @@ async function syncPaymentPlanProjectTags(db, planId, projectIds, scope) {
 // management page itself omits the param so it can still see/reactivate
 // inactive plans.
 // Unit and Block Master tag units / blocks with plans from this list, so their users may read it too.
-router.get("/", requireAnyPageRight(["crm-payment-plans", "followup-unit-master", "followup-block-master"], "view"), async (req, res) => {
+router.get("/", requireAnyPageRight(["crm-payment-plans", "followup-unit-master", "followup-block-master", "crm-applications", "crm-parking-booking"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const showAll = req.query.showAll === "true";

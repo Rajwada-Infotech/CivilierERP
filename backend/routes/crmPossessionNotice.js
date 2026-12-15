@@ -10,7 +10,7 @@ const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { actorId } = require("../services/saAccess");
 const { getNextDocNumber } = require("../services/docNumber");
-const { NOTICE_RESPONSE_OVERDUE_SQL, OC_CC_NOT_ISSUED, requireActiveBooking, resolveOcCcGate, refreshPrePossessionStatus } = require("../services/crmWorkflowGuards");
+const { NOTICE_RESPONSE_OVERDUE_SQL, OC_CC_NOT_ISSUED, requireActiveBooking, resolveOcCcGate, refreshPrePossessionStatus, bookingOcCcApplySql, getProjectSaleGate, directTrackSql } = require("../services/crmWorkflowGuards");
 const { assertBookingProjectScope } = require("../services/assertBookingProjectScope");
 const { bookingFullyFundedSql } = require("../services/crmPaymentFunding");
 const { getPossessionLetterBuffer } = require("../services/possessionLetterPdf");
@@ -51,6 +51,7 @@ router.get("/eligible-bookings", requirePageRight("crm-possession-notice", "view
       OUTER APPLY (
         SELECT TOP 1 UnitNo FROM dbo.vw_CrmBookingDisplay WHERE BookingId = b.Id
       ) bv
+      ${bookingOcCcApplySql("b", "occc")}
       WHERE b.IsActive = 1
         AND b.Status NOT IN ${require("../constants/crmStatuses").DEAD_BOOKING_SQL}
         ${scope}
@@ -60,10 +61,10 @@ router.get("/eligible-bookings", requirePageRight("crm-possession-notice", "view
             AND pp.DocumentationCheck = 1 AND pp.QualityInspectionCheck = 1 AND pp.UtilityReadinessCheck = 1
             AND (${bookingFullyFundedSql("b.Id")})
         )
-        -- OC/CC cleared for this booking (migration 577, vw_CrmBookingOcCc).
-        AND (b.ProjectId IS NULL OR EXISTS (
-          SELECT 1 FROM dbo.vw_CrmBookingOcCc v WHERE v.BookingId = b.Id AND v.Received = 1
-        ))
+        -- Bookings handed over directly have no notice (POST / refuses them).
+        AND NOT ${directTrackSql("b")}
+        -- OC/CC cleared for constructed buildings (plot/parking-only bookings do not wait for building OC/CC).
+        AND (b.ProjectId IS NULL OR ISNULL(b.IsParkingOnly, 0) = 1 OR EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bp WHERE bp.BookingId = b.Id AND bp.Status = N'Active') OR ISNULL(occc.HasReceived, 0) = 1)
         AND NOT EXISTS (
           SELECT 1 FROM dbo.CrmPossessionNotice pn
           WHERE pn.BookingId = b.Id AND pn.Status IN ('Draft', 'Sent')
@@ -217,6 +218,11 @@ router.post("/", requirePageRight("crm-possession-notice", "create"), async (req
     const activeErr = await requireActiveBooking(pool, bookingId);
     if (activeErr) return res.status(400).json({ error: activeErr });
 
+    const legalTrack = await getProjectSaleGate(pool, bookingId);
+    if (legalTrack.skipsPossessionPreparation) {
+      return res.status(400).json({ error: "Possession notice is not applicable to this legal track" });
+    }
+
     // The same rule as the list of bookings that can get a notice. Migration 632 backs it up.
     const active = await pool.request().input("bid", sql.Int, bookingId)
       .query("SELECT TOP 1 NoticeNo, Status FROM dbo.CrmPossessionNotice WHERE BookingId = @bid AND Status IN (N'Draft', N'Sent')");
@@ -231,11 +237,12 @@ router.post("/", requirePageRight("crm-possession-notice", "create"), async (req
       return res.status(400).json({ error: "Possession notice requires the pre-possession check to be Ready first" });
     }
 
-    // OC / CC must be received — block-level first, project blanket as
-    // fallback (same check as Pre-Possession; see resolveOcCcGate).
+    // OC / CC must be received for constructed units (plot/parking-only skip building OC/CC).
     const bk = await pool.request().input("bid", sql.Int, bookingId)
-      .query("SELECT TOP 1 ProjectId FROM dbo.CrmBooking WHERE Id = @bid");
-    if (bk.recordset[0]?.ProjectId) {
+      .query(`SELECT TOP 1 ProjectId, ISNULL(IsParkingOnly, 0) AS IsParkingOnly,
+              CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bp WHERE bp.BookingId = CrmBooking.Id AND bp.Status = N'Active') THEN 1 ELSE 0 END AS IsPlotBooking
+              FROM dbo.CrmBooking WHERE Id = @bid`);
+    if (bk.recordset[0]?.ProjectId && !bk.recordset[0]?.IsPlotBooking && !bk.recordset[0]?.IsParkingOnly) {
       const gate = await resolveOcCcGate(pool, bookingId);
       if (!gate.received) {
         return res.status(400).json({ error: `A possession notice cannot be issued: ${OC_CC_NOT_ISSUED}.` });

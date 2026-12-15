@@ -311,6 +311,8 @@ router.get("/eligible-bookings", requirePageRight("crm-sales-deed", "view"), asy
         ${scope}
         AND NOT EXISTS (SELECT 1 FROM dbo.CrmSalesDeed WHERE BookingId = b.Id AND ISNULL(Status, '') <> 'Cancelled')
         AND ag.Status = 'Registered'${projectPredicate(req.projectScope, "b.ProjectId")}
+        -- A parking-only booking has no Sale Deed.
+        AND ISNULL(b.IsParkingOnly, 0) = 0
         AND (b.ProjectId IS NULL OR proj.entity_type IS NULL
              OR proj.entity_type <> 'UnderConstruction'
              OR proj.status = 'Completed'

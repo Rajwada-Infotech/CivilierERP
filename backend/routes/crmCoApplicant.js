@@ -212,7 +212,7 @@ async function applyEditCoApplicant(pool, id, b, actorUserId) {
 // the welcome checklist is locked, and routed through the amendment queue
 // once legal work has started (an Application-stage row, with no BookingId
 // yet, has neither concern — there's no Agreement to be stale against).
-router.put("/:id", requireAnyPageRight(["crm-welcome-calls", "crm-applications"], "edit"), async (req, res) => {
+router.put("/:id", requireAnyPageRight(["crm-welcome-calls", "crm-applications", "crm-parking-booking"], "edit"), async (req, res) => {
   try {
     const pool = getPool();
     const id = parseId(req.params.id);
@@ -280,7 +280,7 @@ async function applyRemoveCoApplicant(pool, id) {
 // DELETE /:id — soft delete. Same dual-gate reasoning as PUT /:id above,
 // plus the same legal-work-started amendment gate as POST above (removing a
 // named party from the Agreement is exactly as consequential as adding one).
-router.delete("/:id", requireAnyPageRight(["crm-welcome-calls", "crm-applications"], "edit"), async (req, res) => {
+router.delete("/:id", requireAnyPageRight(["crm-welcome-calls", "crm-applications", "crm-parking-booking"], "edit"), async (req, res) => {
   try {
     const pool = getPool();
     const id = parseId(req.params.id);
@@ -328,7 +328,7 @@ router.delete("/:id", requireAnyPageRight(["crm-welcome-calls", "crm-application
 // Application converts to a Booking.
 
 // GET /application/:applicationId — list co-applicants for an application
-router.get("/application/:applicationId", requirePageRight("crm-applications", "view"), async (req, res) => {
+router.get("/application/:applicationId", requireAnyPageRight(["crm-applications", "crm-parking-booking"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const applicationId = parseInt(req.params.applicationId);
@@ -357,7 +357,7 @@ router.get("/application/:applicationId", requirePageRight("crm-applications", "
 });
 
 // POST /application/:applicationId — add a co-applicant to an application
-router.post("/application/:applicationId", requirePageRight("crm-applications", "edit"), async (req, res) => {
+router.post("/application/:applicationId", requireAnyPageRight(["crm-applications", "crm-parking-booking"], "edit"), async (req, res) => {
   try {
     const pool = getPool();
     const applicationId = parseInt(req.params.applicationId);

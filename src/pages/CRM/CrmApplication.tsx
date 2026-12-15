@@ -821,6 +821,11 @@ const CrmApplication: React.FC = () => {
       const body = await res.json();
       const app = body.application;
       if (!app) throw new Error("Application record missing from response");
+      if (app.IsParkingOnly) {
+        const parkedStep = wantStep === 7 ? 5 : wantStep === 6 ? 4 : wantStep === 5 ? 3 : wantStep === 4 ? 2 : 1;
+        navigate(`/crm/parking-booking?resume=${app.Id}${wantStep ? `&step=${parkedStep}` : ""}`);
+        return;
+      }
       if (body.unitChange && hasSubmittedUnitChange({ UnitChangeStatus: body.unitChange.Status })) {
         toast.info(`Unit change ${body.unitChange.RequestNo} is awaiting approval; its application is locked.`);
         navigate(`/crm/unit-changes?id=${body.unitChange.Id}`);
@@ -1278,7 +1283,7 @@ const CrmApplication: React.FC = () => {
         const displayStatus = r.Stage === "Converted"
           ? r.BookingStatus === CrmStatus.APPROVED ? "Booked" : "In Approval"
           : activeStage === "NotConverted" && r.BookingNo ? r.BookingStatus || "Booking closed" : r.Status;
-        const hasPreferredInventory = !!(r.PreferredUnitId != null || r.PreferredUnitIdsCsv || r.PreferredPlotIdsCsv);
+        const hasPreferredInventory = !!(r.PreferredUnitId != null || r.PreferredUnitIdsCsv || r.PreferredPlotIdsCsv || r.IsParkingOnly);
         return (
           // The pinned Status column is nowrap; the notes under the mark wrap.
           <div className="space-y-1 min-w-0 [&>span]:truncate [&>span]:max-w-[17rem]">
@@ -1342,9 +1347,9 @@ const CrmApplication: React.FC = () => {
         const resumeOnRow = canResume && isResumable(a);
         const editLabel = a.Status === CrmStatus.REJECTED ? "Fix & Resubmit" : "Edit";
         const canCreateBooking = canEditApplications && activeStage === "InProcess" && a.Status === CrmStatus.PENDING && a.Stage !== "Converted"
-          && !a.UnitUnavailableForBooking && !!(a.PreferredUnitId != null || a.PreferredUnitIdsCsv || a.PreferredPlotIdsCsv) && !a.UnitChangeNo;
+          && !a.UnitUnavailableForBooking && !!(a.PreferredUnitId != null || a.PreferredUnitIdsCsv || a.PreferredPlotIdsCsv || a.IsParkingOnly) && !a.UnitChangeNo;
         const needsInventoryFix = activeStage === "InProcess" && a.Status === CrmStatus.PENDING && a.Stage !== "Converted"
-          && (a.UnitUnavailableForBooking || !(a.PreferredUnitId != null || a.PreferredUnitIdsCsv || a.PreferredPlotIdsCsv));
+          && (a.UnitUnavailableForBooking || !(a.PreferredUnitId != null || a.PreferredUnitIdsCsv || a.PreferredPlotIdsCsv || a.IsParkingOnly));
         const canFixInventory = canResume && needsInventoryFix;
         const hasMenu = (canResume && !resumeOnRow && !canFixInventory) || a.Stage === "Converted"
           || canCancelApplication(a) || canDeleteApplication(a);
@@ -1450,14 +1455,16 @@ const CrmApplication: React.FC = () => {
     const actionContent = rowActions(a);
     const hasBooking = a.Stage === "Converted";
     const hasBookingRecord = hasBooking || !!a.BookingNo;
-    const hasPreferredInventory = !!(a.PreferredUnitId != null || a.PreferredUnitIdsCsv || a.PreferredPlotIdsCsv);
+    const hasPreferredInventory = !!(a.PreferredUnitId != null || a.PreferredUnitIdsCsv || a.PreferredPlotIdsCsv || a.IsParkingOnly);
     const displayStatus = hasBooking
       ? a.BookingStatus === CrmStatus.APPROVED ? "Booked" : "In approval"
       : activeStage === "NotConverted" && a.BookingNo ? a.BookingStatus || "Booking closed" : a.Status;
     const project = hasBookingRecord ? a.BookingProjectName : a.InterestedProject;
     const property = hasBookingRecord
       ? a.BookingUnitNo
-      : [a.BhkPreference, a.PropertyType].filter(Boolean).join(" · ") || a.UnitTypeFromMaster;
+      : a.IsParkingOnly
+        ? (a.ParkingHoldSlots ? `Parking · ${a.ParkingHoldSlots}` : "Parking Only")
+        : [a.BhkPreference, a.PropertyType].filter(Boolean).join(" · ") || a.UnitTypeFromMaster;
     const value = hasBookingRecord ? a.BookingGrandTotal ?? a.BookingTotalValue : null;
     const applicationDate = a.DateOfApply || a.CreatedAt;
 
@@ -1522,7 +1529,9 @@ const CrmApplication: React.FC = () => {
   const appValue = (a: any) => (hasBookingRecord(a) ? Number(a.BookingGrandTotal ?? a.BookingTotalValue) || 0 : 0);
   const appProperty = (a: any) => hasBookingRecord(a)
     ? { project: a.BookingProjectName, unit: a.BookingUnitNo }
-    : { project: a.InterestedProject || a.ProjectMasterName, unit: a.PlotNames || a.PreferredUnitName || [a.BhkPreference, a.PropertyType].filter(Boolean).join(" · ") || a.UnitTypeFromMaster };
+    : a.IsParkingOnly
+      ? { project: a.InterestedProject || a.ProjectMasterName, unit: a.ParkingHoldSlots ? `Parking · ${a.ParkingHoldSlots}` : "Parking Only" }
+      : { project: a.InterestedProject || a.ProjectMasterName, unit: a.PlotNames || a.PreferredUnitName || [a.BhkPreference, a.PropertyType].filter(Boolean).join(" · ") || a.UnitTypeFromMaster };
   const appDate = (a: any) => (a.DateOfApply || a.CreatedAt ? String(a.DateOfApply || a.CreatedAt).slice(0, 10) : "");
   const COLS: GridCol<any>[] = [
     { id: "application", label: "Application", sortKey: "ApplicationNo", locked: true, csv: (a) => a.ApplicationNo,

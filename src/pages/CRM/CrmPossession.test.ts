@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eligibilitySteps, gateHold, handoverHolds, nextStep, stepsOf } from "./CrmPossession";
+import { atHandover, eligibilitySteps, gateHold, handoverHolds, nextStep, stepsOf } from "./CrmPossession";
 
 const ready = {
   BookingId: 7, ProjectId: 3, BookingStatus: "Approved", WelcomeDone: 1, AgreementId: 11, AgreementStatus: "Registered",
@@ -83,6 +83,40 @@ describe("the tracker", () => {
   it("disputed notice", () => expect(states({ CheckId: 1, CheckStatus: "Ready", NoticeId: 1, NoticeStatus: "Disputed" })[2]).toBe("stopped"));
   it("cancelled handover is not live", () => expect(states({ HandoverId: 1, HandoverStatus: "Cancelled" })[3]).toBe("off"));
   it("all done", () => expect(states({ CheckId: 1, CheckStatus: "Ready", NoticeId: 1, NoticeStatus: "Acknowledged", HandoverId: 1, HandoverStatus: "Completed" })).toEqual(["done", "done", "done", "done"]));
+});
+
+describe("bookings handed over directly (parking-only, plot, ready project)", () => {
+  const executed = { ...noAgreement, AgreementId: 11, AgreementStatus: "Executed", Gate0_AgreementExecuted: 1, DirectHandover: 1 };
+  const registered = { ...executed, AgreementStatus: "Registered", Gate1a_AfsQueryPayment: 1, Gate1b_AfsRegistryCompleted: 1, Gate1_AfsRegistered: 1 };
+  const parking = { ...executed, IsParkingOnly: true };
+  it("an executed agreement is enough for parking", () => expect(gateHold(parking)).toBeNull());
+  it("a plot or ready unit still registers its agreement", () => {
+    expect(gateHold(executed)?.step).toBe("payment");
+    expect(gateHold({ ...executed, IsPlotBooking: 1 })?.step).toBe("payment");
+    expect(gateHold({ ...registered, IsPlotBooking: 1 })).toBeNull();
+  });
+  it("a draft agreement still holds it", () => expect(gateHold({ ...parking, AgreementStatus: "Draft", Gate0_AgreementExecuted: 0 })?.label).toBe("Agreement is Draft"));
+  it("a ready unit still waits for its certificate", () => expect(gateHold({ ...registered, Gate2_OcCcReceived: 0 })?.step).toBe("certificate"));
+  it("no notice or checklist holds the handover, dues do", () => {
+    expect(handoverHolds(parking)).toEqual([]);
+    expect(nextStep({ ...parking, Stage: "Handover" }).text).toBe("Schedule the handover");
+    expect(handoverHolds({ ...parking, FullyFunded: 0, Balance: 10 })).toHaveLength(1);
+  });
+  it("an open NOC holds a plot but not parking, as on the server", () => {
+    expect(handoverHolds({ ...executed, IsPlotBooking: 1, NocPending: 1 })).toEqual(["NOC still to be issued"]);
+    expect(handoverHolds({ ...parking, NocPending: 1 })).toEqual([]);
+  });
+  it("a handover is offered only once the booking has reached it", () => {
+    expect(atHandover({ ...executed, IsPlotBooking: 1, Stage: "NotReady" })).toBe(false);
+    expect(atHandover({ ...registered, IsPlotBooking: 1, Stage: "Handover" })).toBe(true);
+    expect(atHandover({ ...registered, DirectHandover: 0, Stage: "Notice", NoticeStatus: "Sent" })).toBe(false);
+    expect(atHandover({ ...registered, DirectHandover: 0, Stage: "Handover", NoticeStatus: "Acknowledged" })).toBe(true);
+  });
+  it("shows only the steps it has", () => {
+    expect(stepsOf(parking).map((s) => s.label)).toEqual(["Eligibility", "Handover"]);
+    expect(eligibilitySteps(parking).map((s) => s.key)).toEqual(["approval", "welcome", "amount", "executed"]);
+    expect(eligibilitySteps(executed).map((s) => s.key)).toEqual(["approval", "welcome", "amount", "executed", "payment", "registry", "registered", "certificate"]);
+  });
 });
 
 describe("the steps before possession", () => {

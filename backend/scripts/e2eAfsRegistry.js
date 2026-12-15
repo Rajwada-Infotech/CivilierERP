@@ -49,7 +49,7 @@ const COUNT = `SELECT (SELECT COUNT(*) FROM dbo.CrmAfsQueryPayment) Q, (SELECT C
     expectCall("Correct the stamp duty", await call("PUT", `/aqp/${aqpId}`, { StampDuty: 35000 }), 200);
     check("Saved", Number((await aqpOf()).StampDuty) === 35000);
     expectCall("A wrong amount is refused when editing", await call("PUT", `/aqp/${aqpId}`, { StampDuty: "35000.555" }), 400, "2 decimal");
-    expectCall("Payment can't be confirmed before the details are sent", await call("POST", `/aqp/${aqpId}/confirm`, { proof, ConfirmedAmount: 36000 }), 400, "InfoSent");
+    expectCall("Payment can't be confirmed before the details are sent", await call("POST", `/aqp/${aqpId}/confirm`, { proof, ConfirmedAmount: 36000 }), 400, "must be sent to the customer");
     expectCall("Sending details needs a file", await call("POST", `/aqp/${aqpId}/info`, { files: [] }), 400, "file");
     expectCall("Send the details to the customer", await call("POST", `/aqp/${aqpId}/info`, { files: [proof] }), 200);
     check("Now InfoSent", (await aqpOf()).Status === "InfoSent");
