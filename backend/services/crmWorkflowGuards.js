@@ -164,7 +164,8 @@ async function isBookingPastFirstApproval(pool, bookingId) {
 async function getBookingWorkflowContext(pool, bookingId) {
   const booking = await pool.request().input("bid", sql.Int, bookingId).query(`
     SELECT
-      b.Id, b.BookingNo, b.ApplicationId, b.UnitId, b.Status, b.IsActive, b.AssignedTo,
+      b.Id, b.BookingNo, b.ApplicationId, b.UnitId, ISNULL(b.IsParkingOnly, 0) AS IsParkingOnly, b.Status, b.IsActive, b.AssignedTo,
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bp WHERE bp.BookingId = b.Id AND bp.Status = N'Active') THEN 1 ELSE 0 END AS IsPlotBooking,
       b.FinancingType,
       a.Email, a.Mobile
     FROM dbo.CrmBooking b
@@ -185,7 +186,8 @@ async function validateAgreementPreparationPrerequisites(pool, bookingId) {
     return { ok: false, errors: [`Booking must be Approved before agreement preparation (current status: ${booking?.Status ?? "not found"})`] };
   }
 
-  if (!booking.UnitId) {
+  // A plot sale holds its plots in CrmBookingPlot, a parking-only sale its slots: neither has a unit.
+  if (!booking.UnitId && !booking.IsPlotBooking && !booking.IsParkingOnly) {
     errors.push("Booking must be linked to a Unit Master unit");
   }
   // Neither Email nor Mobile is required here any more (business decision).
@@ -474,9 +476,20 @@ async function maybeAutoCreateLegalMilestone(pool, bookingId, actorUserId) {
  * Registered, AFS Query Payment, NOC, Pre-Possession) is unaffected by this
  * and must stay identical for both.
  */
+/** SQL twin of getProjectSaleGate's skipsPossessionPreparation, for lists: parking-only, plot and ready /
+ *  completed-project bookings are handed over without a pre-possession check or possession notice. Says nothing about
+ *  the agreement: only parking-only (b.IsParkingOnly) is let off registering it. */
+function directTrackSql(alias = "b") {
+  return `(ISNULL(${alias}.IsParkingOnly, 0) = 1
+    OR EXISTS (SELECT 1 FROM dbo.CrmBookingPlot dtp WHERE dtp.BookingId = ${alias}.Id AND dtp.Status = N'Active')
+    OR EXISTS (SELECT 1 FROM dbo.enterprise dte WHERE dte.id = ${alias}.ProjectId AND dte.business_type = 'P'
+               AND (dte.entity_type = 'ReadyToMove' OR dte.status = 'Completed')))`;
+}
 async function getProjectSaleGate(pool, bookingId) {
   const row = await pool.request().input("bid", sql.Int, bookingId).query(`
-    SELECT TOP 1 proj.entity_type AS ProjectType, proj.status AS ProjectStatus
+    SELECT TOP 1 proj.entity_type AS ProjectType, proj.status AS ProjectStatus,
+      ISNULL(b.IsParkingOnly, 0) AS IsParkingOnly,
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bp WHERE bp.BookingId = b.Id AND bp.Status = N'Active') THEN 1 ELSE 0 END AS IsPlotBooking
     FROM dbo.CrmBooking b
     LEFT JOIN dbo.enterprise proj ON proj.id = b.ProjectId AND proj.business_type = 'P'
     WHERE b.Id = @bid
@@ -484,11 +497,23 @@ async function getProjectSaleGate(pool, bookingId) {
   const r = row.recordset[0] || {};
   const projectType = r.ProjectType || null;
   const projectStatus = r.ProjectStatus || null;
+  const isParkingOnly = !!r.IsParkingOnly;
+  const isPlotBooking = !!r.IsPlotBooking;
   const isPhysicallyComplete = projectType === "ReadyToMove" || projectStatus === "Completed";
   return {
     projectType,
     projectStatus,
+    isParkingOnly,
+    isPlotBooking,
     isPhysicallyComplete,
+    legalTrack: isParkingOnly ? "ParkingOnly" : isPlotBooking ? "Plot" : isPhysicallyComplete ? "ReadyToMove" : "UnderConstruction",
+    // Every unit and plot sale registers its Agreement for Sale, whatever the
+    // project's state (see the note above); parking is an allotment sale.
+    skipsAfsVisit1: isParkingOnly,
+    skipsPossessionPreparation: isParkingOnly || isPlotBooking || isPhysicallyComplete,
+    requiresSaleDeed: !isParkingOnly,
+    requiresMutation: !isParkingOnly,
+    requiresOcCc: !isParkingOnly && !isPlotBooking,
     // Only meaningful for the Handover-before-Sale-Deed gate.
     requiresHandoverBeforeDeed: projectType === "UnderConstruction" && !isPhysicallyComplete,
   };
@@ -525,6 +550,9 @@ async function maybeAutoCreateSalesDeed(pool, bookingId, actorUserId) {
     .query("SELECT Id FROM dbo.CrmSalesDeed WHERE BookingId = @bid AND ISNULL(Status, '') <> 'Cancelled'");
   if (existing.recordset.length) return null;
 
+  const gate = await getProjectSaleGate(pool, bookingId);
+  if (!gate.requiresSaleDeed) return null;
+
   // Sale Deed is prepared after possession handover in the under-construction
   // workflow — agreement alone is not sufficient. Handover must be Completed
   // before the Sale Deed shell is created.
@@ -535,7 +563,9 @@ async function maybeAutoCreateSalesDeed(pool, bookingId, actorUserId) {
   const agreement = await pool.request().input("bid", sql.Int, bookingId).query(`
     SELECT TOP 1 Id, Status FROM dbo.CrmAgreement WHERE BookingId = @bid ORDER BY CreatedAt DESC
   `);
-  if (!agreement.recordset.length || agreement.recordset[0].Status !== "Registered") return null;
+  const agreementStatus = agreement.recordset[0]?.Status;
+  // The same agreement rule as POST /crm/sales-deed.
+  if (agreementStatus !== "Registered") return null;
 
   // Do not auto-create a Sales Deed if the loan financing is unresolved —
   // the deed would precede loan confirmation, creating a legal/accounting conflict.
@@ -557,7 +587,7 @@ async function maybeAutoCreateSalesDeed(pool, bookingId, actorUserId) {
       .input("no",   sql.NVarChar(30), deedNo)
       .input("bid",  sql.Int, bookingId)
       .input("agid", sql.Int, agreement.recordset[0].Id)
-      .input("note", sql.NVarChar(sql.MAX), "Auto-created — handover completed and AFS registered")
+      .input("note", sql.NVarChar(sql.MAX), `Auto-created — handover completed and AFS ${agreementStatus.toLowerCase()}`)
       .input("cb",   sql.Int, actorUserId || null)
       .query(`
         INSERT INTO dbo.CrmSalesDeed (DeedNo, BookingId, AgreementId, Status, Notes, CreatedBy, CreatedAt)
@@ -1395,15 +1425,56 @@ async function resolveNocType(pool, bookingId) {
 // A sent possession notice past its response date (a CrmPossessionNotice aliased n).
 const NOTICE_RESPONSE_OVERDUE_SQL = "n.Status = 'Sent' AND n.ResponseDeadline < CAST(SYSDATETIME() AS DATE)";
 const OC_CC_NOT_ISSUED = "the Occupancy or Completion Certificate for this unit's project or block has not been issued yet";
+function bookingOcCcApplySql(alias = "b", outAlias = "occc") {
+  return `OUTER APPLY (
+    SELECT
+      CASE
+        WHEN ISNULL(v.BlockCount, 0) > 0 THEN v.Received
+        WHEN ISNULL(pk.BlockCount, 0) > 0 THEN CASE WHEN pk.CoveredCount = pk.BlockCount THEN 1 ELSE 0 END
+        ELSE ISNULL(v.Received, 0)
+      END AS HasReceived,
+      CASE
+        WHEN ISNULL(v.BlockCount, 0) > 0 THEN v.ReceivedDate
+        WHEN ISNULL(pk.BlockCount, 0) > 0 THEN CASE WHEN pk.CoveredCount = pk.BlockCount THEN pk.LastDate END
+        ELSE v.ReceivedDate
+      END AS ReceivedDate,
+      CASE
+        WHEN ISNULL(v.BlockCount, 0) > 0 THEN v.Source
+        WHEN ISNULL(pk.BlockCount, 0) > 0 THEN 'block'
+        ELSE v.Source
+      END AS OccSource
+    FROM dbo.vw_CrmBookingOcCc v
+    OUTER APPLY (
+      SELECT COUNT(*) AS BlockCount, SUM(ISNULL(bv.Covered, 0)) AS CoveredCount, MAX(bv.CoveredDate) AS LastDate
+      FROM (
+        SELECT ps.BlockId
+        FROM dbo.CrmParkingAllotment pa
+        JOIN dbo.ParkingSlot ps ON ps.Id = pa.ParkingSlotId
+        WHERE pa.BookingId = ${alias}.Id AND pa.IsActive = 1 AND ps.BlockId IS NOT NULL
+        UNION
+        SELECT ${alias}.BlockId
+        WHERE ${alias}.UnitId IS NULL AND ${alias}.BlockId IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM dbo.CrmParkingAllotment pa2
+            JOIN dbo.ParkingSlot ps2 ON ps2.Id = pa2.ParkingSlotId
+            WHERE pa2.BookingId = ${alias}.Id AND pa2.IsActive = 1 AND ps2.BlockId IS NOT NULL
+          )
+      ) pblocks
+      LEFT JOIN dbo.vw_CrmBlockOcCc bv ON bv.BlockId = pblocks.BlockId
+    ) pk
+    WHERE v.BookingId = ${alias}.Id
+  ) ${outAlias}`;
+}
 async function resolveOcCcGate(pool, bookingId, certType = null) {
-  // One rule, kept in the database (migration 577, vw_CrmBookingOcCc): the
-  // booking's own block(s) - the unit's block and any plot's block - must be
-  // covered by their own Received certificate or by a project-wide one that
-  // was received while the block existed; a booking with no block follows the
-  // project, which is complete when every active block is. certType is no
-  // longer used by any caller (any of OC / CC / OC+CC counts).
-  const r = await pool.request().input("bid", sql.Int, bookingId)
-    .query("SELECT Received, ReceivedDate, Source FROM dbo.vw_CrmBookingOcCc WHERE BookingId = @bid");
+  // One rule: vw_CrmBookingOcCc for unit/plot blocks + inline parking-slot
+  // block check via bookingOcCcApplySql so parking-only bookings resolve against
+  // their slot block's certificate immediately even before view migration 762.
+  const r = await pool.request().input("bid", sql.Int, bookingId).query(`
+    SELECT occc.HasReceived AS Received, occc.ReceivedDate, occc.OccSource AS Source
+    FROM dbo.CrmBooking b
+    ${bookingOcCcApplySql("b", "occc")}
+    WHERE b.Id = @bid
+  `);
   const row = r.recordset[0];
   if (!row || row.Received !== 1) return { received: false, source: null, receivedDate: null, certType: null, certRow: null };
   return { received: true, source: row.Source, receivedDate: row.ReceivedDate, certType: null, certRow: null };
@@ -1475,7 +1546,7 @@ function agreementStepFlagsSql(c) {
     `${flag(`ISNULL(${c.status}, '') = 'Registered'`)} AS D_agrRegistered`].join(",\n    ");
 }
 
-module.exports = { AGREEMENT_STEP_KEYS, agreementStepConditions, agreementStepFlagsSql, NOTICE_RESPONSE_OVERDUE_SQL, OC_CC_NOT_ISSUED, prePossessionStatusSql, refreshPrePossessionStatus, requireNotMidApproval, releaseBookingInventoryLines,
+module.exports = { AGREEMENT_STEP_KEYS, agreementStepConditions, agreementStepFlagsSql, NOTICE_RESPONSE_OVERDUE_SQL, OC_CC_NOT_ISSUED, bookingOcCcApplySql, directTrackSql, prePossessionStatusSql, refreshPrePossessionStatus, requireNotMidApproval, releaseBookingInventoryLines,
   assertWelcomeChecklistUnlocked,
   resolveNocType,
   resolveOcCcGate,

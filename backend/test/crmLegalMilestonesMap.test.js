@@ -48,7 +48,18 @@ test("a page carries every step's done / locked flags, each phase's state and th
     expect(q).toContain(`AS L_${k}`);
   }
   for (const p of ["agreement", "afsVisit1", "noc", "possession", "saleDeed", "afsVisit2", "mutation"]) expect(q).toContain(`AS P_${p}`);
-  expect(q).toMatch(/AS DoneCount, 19 AS StepCount/);
+  // Progress is based on applicable steps, not the legacy fixed 19-step path.
+  expect(q).toMatch(/AS DoneCount, \(f\.A_agrInit/);
+  expect(q).toMatch(/AS StepCount/);
+  // Parking skips all registrar/deed/mutation steps; plots and ready units
+  // skip only the pre-possession/notice chain.
+  expect(q).toContain("CASE WHEN (NOT (ISNULL(x.IsParkingOnly, 0) = 1)) THEN 1 ELSE 0 END AS INT) AS A_afsQP");
+  expect(q).toContain("CASE WHEN NOT (ISNULL(x.IsParkingOnly, 0) = 1) THEN 1 ELSE 0 END AS INT) AS A_mutation");
+  expect(q).toContain("AS A_afsQP");
+  expect(q).toContain("AS A_prePossession");
+  expect(q).toContain("AS A_mutation");
+  expect(q).toContain("ISNULL(x.IsParkingOnly, 0) = 1");
+  expect(q).toContain("ISNULL(x.IsPlotBooking, 0) = 1");
   // nulls never count as a match: every status is read through ISNULL
   expect(q).toMatch(/ISNULL\(x\.HandoverStatus, ''\) = 'Completed'/);
   // the agreement's steps are its own record's (no director meeting); the sale deed counts once director-approved
@@ -93,4 +104,21 @@ test("one booking's journey carries the same flags", async () => {
   expect(res.status).toBe(200);
   expect(mockQueries[0].q).toMatch(/AS D_mutation/);
   expect(mockQueries[0].q).toMatch(/m\.BookingId = @bid/);
+});
+
+test("a project with no type set is not treated as ready: it still needs the agreement registered", async () => {
+  await request(app).get("/booking/5");
+  const q = mockQueries[0].q;
+  expect(q).toContain("ISNULL(x.ProjectType, '') = 'ReadyToMove' OR ISNULL(x.ProjectStatus, '') = 'Completed'");
+  expect(q).not.toMatch(/RequiresHandoverBeforeDeed, 0\) = 0/);
+});
+
+test("bookingFullyFundedSql never collides with outer CrmLegalMilestone alias m and OC/CC resolves parking slots", async () => {
+  const res = await request(app).get("/booking/5");
+  expect(res.status).toBe(200);
+  const q = mockQueries[0].q;
+  expect(q).not.toMatch(/\bm\.BookingId\s*=\s*m\.BookingId\b/);
+  expect(q).toContain("_pmf1.BookingId = m.BookingId");
+  expect(q).toContain("AS IsParkingOnly");
+  expect(q).toContain("dbo.CrmParkingAllotment");
 });

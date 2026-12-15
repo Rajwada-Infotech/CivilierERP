@@ -185,7 +185,7 @@ function uploadToBooking(req, res, onlyTypes = null) {
 // (Phase 1 of the Application/Booking redesign) — same table, same file
 // pipeline, just keyed by ApplicationId instead of BookingId since no
 // booking exists yet at this point.
-router.get("/application/:applicationId", requirePageRight("crm-applications", "view"), async (req, res) => {
+router.get("/application/:applicationId", requireAnyPageRight(["crm-applications", "crm-parking-booking"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const applicationId = parseId(req.params.applicationId);
@@ -208,7 +208,7 @@ router.get("/application/:applicationId", requirePageRight("crm-applications", "
   }
 });
 
-router.post("/application/:applicationId/upload", requirePageRight("crm-applications", "edit"), (req, res) => {
+router.post("/application/:applicationId/upload", requireAnyPageRight(["crm-applications", "crm-parking-booking"], "edit"), (req, res) => {
   upload.array("files", 10)(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.message });
     try {
@@ -302,7 +302,7 @@ router.get("/possession-file/:id", requireAnyPageRight(POSSESSION_PAGES, "view")
 });
 
 // GET /file/:id — stream a document's file for inline preview/download
-router.get("/file/:id", requireAnyPageRight(["crm-applications", "crm-welcome-calls", "crm-bookings"], "view"), async (req, res) => {
+router.get("/file/:id", requireAnyPageRight(["crm-applications", "crm-welcome-calls", "crm-bookings", "crm-parking-booking"], "view"), async (req, res) => {
   try {
     const id = parseId(req.params.id);
     if (id === null) return res.status(400).json({ error: "Invalid id" });
@@ -360,7 +360,7 @@ router.put("/:id/verify", requirePageRight("crm-welcome-calls", "edit"), async (
 });
 
 // DELETE /:id — same booking-status gate as PUT /:id/verify above.
-router.delete("/:id", requireAnyPageRight(["crm-applications", "crm-welcome-calls"], "edit"), async (req, res) => {
+router.delete("/:id", requireAnyPageRight(["crm-applications", "crm-welcome-calls", "crm-parking-booking"], "edit"), async (req, res) => {
   try {
     const pool = getPool();
     const id = parseId(req.params.id);

@@ -102,6 +102,11 @@ function useChange(refresh: () => void) {
 }
 
 // Where a booking stands, worked out once for the list and the record.
+// DirectHandover (server: directTrackSql): parking-only, plot and ready / completed bookings go from the agreement
+// straight to handover, with no checklist or notice. Only parking-only is let off registering the agreement.
+const agreementOk = (r: any) => !!(r.IsParkingOnly ? r.Gate0_AgreementExecuted : r.Gate1_AfsRegistered);
+const needsCertificate = (r: any) => !r.IsParkingOnly && !r.IsPlotBooking;
+const unitText = (r: any) => r.UnitNo && (r.IsParkingOnly || r.IsPlotBooking ? r.UnitNo : `Unit ${r.UnitNo}`);
 const hasLiveHandover = (r: any) => !!r.HandoverId && r.HandoverStatus !== "Cancelled";
 const checksLeft = (r: any) => [r.FullyFunded ? null : "Dues", ...MANUAL_CHECKS.map((c) => (r[c.key] ? null : c.short))].filter(Boolean) as string[];
 const amountBlock = (r: any): string | undefined => r.AgreementBlocks?.find((e: string) => e.includes("Milestone 1"));
@@ -109,7 +114,7 @@ const amountBlock = (r: any): string | undefined => r.AgreementBlocks?.find((e: 
 export function gateHold(r: any): { step: string; label: string; path: string; action: string } | null {
   const id = r.BookingId;
   if (r.BookingStatus !== CrmStatus.APPROVED) return { step: "approval", label: `Booking awaiting ${bookingWorkflowStageLabel[r.WorkflowStage] ?? "approval"}`, path: `/crm/bookings?view=${id}`, action: "Open Booking" };
-  if (!r.Gate1_AfsRegistered) {
+  if (!agreementOk(r)) {
     const agreement = { path: `/crm/agreements?bookingId=${id}`, action: "Open Agreement" };
     if (!r.AgreementId) {
       if (!r.WelcomeDone) return { step: "welcome", label: "Welcome call not completed", path: `/crm/welcome-calls?bookingId=${id}`, action: "Open Welcome Call" };
@@ -131,19 +136,23 @@ export const eligibilitySteps = (r: any): { key: string; label: string; ok: bool
   { key: "welcome", label: "Welcome call completed", ok: !!r.WelcomeDone || !!r.AgreementId },
   { key: "amount", label: "Booking amount received", ok: !!r.AgreementId || (r.BookingStatus === CrmStatus.APPROVED && !amountBlock(r)) },
   { key: "executed", label: "Agreement executed", ok: !!r.Gate0_AgreementExecuted },
-  { key: "payment", label: "Registration payment confirmed", ok: !!r.Gate1a_AfsQueryPayment },
-  { key: "registry", label: "Registry visit completed", ok: !!r.Gate1b_AfsRegistryCompleted },
-  { key: "registered", label: "Agreement registered", ok: !!r.Gate1_AfsRegistered },
-  { key: "certificate", label: `${CERTIFICATE_TERMS.ONE} issued`, ok: !!r.Gate2_OcCcReceived },
+  ...(r.IsParkingOnly ? [] : [
+    { key: "payment", label: "Registration payment confirmed", ok: !!r.Gate1a_AfsQueryPayment },
+    { key: "registry", label: "Registry visit completed", ok: !!r.Gate1b_AfsRegistryCompleted },
+    { key: "registered", label: "Agreement registered", ok: !!r.Gate1_AfsRegistered },
+  ]),
+  ...(needsCertificate(r) ? [{ key: "certificate", label: `${CERTIFICATE_TERMS.ONE} issued`, ok: !!r.Gate2_OcCcReceived }] : []),
 ];
 export function handoverHolds(r: any): string[] {
   return [
-    r.NoticeStatus !== "Acknowledged" ? "Possession notice not acknowledged" : null,
+    !r.DirectHandover && r.NoticeStatus !== "Acknowledged" ? "Possession notice not acknowledged" : null,
     !r.FullyFunded ? `Balance due of ${fmtRupees(r.Balance)}` : null,
-    r.NocPending ? "NOC still to be issued" : null,
-    r.CheckId && checksLeft(r).length ? "Checklist not complete" : null,
+    r.NocPending && !r.IsParkingOnly ? "NOC still to be issued" : null,
+    !r.DirectHandover && r.CheckId && checksLeft(r).length ? "Checklist not complete" : null,
   ].filter(Boolean) as string[];
 }
+/** The booking has reached its handover: notice acknowledged, or, with no notice step, its agreement and certificate in place. */
+export const atHandover = (r: any): boolean => (r.DirectHandover ? r.Stage === "Handover" : r.NoticeStatus === "Acknowledged");
 export function nextStep(r: any): { text: string; late?: boolean } {
   switch (r.Stage) {
     case "Closed": return { text: `Booking ${r.BookingStatus}` };
@@ -167,9 +176,9 @@ export function nextStep(r: any): { text: string; late?: boolean } {
   }
 }
 export const stepsOf = (r: any): { label: string; state: StepState }[] => [
-  { label: "Eligibility", state: r.Gate1_AfsRegistered && r.Gate2_OcCcReceived ? "done" : r.Stage === "Closed" ? "off" : "active" },
-  { label: "Checklist", state: r.CheckStatus === "Ready" ? "done" : r.CheckStatus === "Blocked" ? "stopped" : r.CheckId ? "active" : "off" },
-  { label: "Notice", state: r.NoticeStatus === "Acknowledged" ? "done" : r.NoticeStatus === "Disputed" ? "stopped" : r.NoticeId ? "active" : "off" },
+  { label: "Eligibility", state: agreementOk(r) && r.Gate2_OcCcReceived ? "done" : r.Stage === "Closed" ? "off" : "active" },
+  ...(r.DirectHandover && !r.CheckId ? [] : [{ label: "Checklist", state: (r.CheckStatus === "Ready" ? "done" : r.CheckStatus === "Blocked" ? "stopped" : r.CheckId ? "active" : "off") as StepState }]),
+  ...(r.DirectHandover && !r.NoticeId ? [] : [{ label: "Notice", state: (r.NoticeStatus === "Acknowledged" ? "done" : r.NoticeStatus === "Disputed" ? "stopped" : r.NoticeId ? "active" : "off") as StepState }]),
   { label: "Handover", state: r.HandoverStatus === "Completed" ? "done" : hasLiveHandover(r) ? "active" : "off" },
 ];
 const Tracker = ({ r, onDark }: { r: any; onDark?: boolean }) => <StepBar steps={stepsOf(r)} onDark={onDark} />;
@@ -184,7 +193,7 @@ const COLS: GridCol<any>[] = [
   { id: "project", label: "Project and unit", sortKey: "ProjectName", csv: (r) => [r.ProjectName, r.BlockName, r.UnitNo].filter(Boolean).join(" / "), cell: (r) => (
     <span className="block py-1.5 min-w-0">
       <span className="block font-medium truncate">{r.ProjectName || "—"}</span>
-      <span className="block text-xs text-muted-foreground truncate">{[r.BlockName && `Block ${r.BlockName}`, r.UnitNo && `Unit ${r.UnitNo}`].filter(Boolean).join(" · ")}</span>
+      <span className="block text-xs text-muted-foreground truncate">{[r.BlockName && `Block ${r.BlockName}`, unitText(r)].filter(Boolean).join(" · ")}</span>
     </span>
   ) },
   { id: "progress", label: "Progress", sortKey: "Priority", csv: (r) => STAGE_LABEL[r.Stage], cell: (r) => <span className="block min-w-[17rem] py-1.5"><Tracker r={r} /></span> },
@@ -445,7 +454,7 @@ function HandoverSection({ r, refresh, focus, setPrimary }: { r: any; refresh: (
   const live = hasLiveHandover(r);
   const finish = async (work: () => Promise<unknown>, done: string) => { const ok = await run(work, done); if (ok) close(); return ok; };
   const holds = handoverHolds(r);
-  const canSchedule = rights.canCreate && !live && r.HandoverStatus !== "Completed" && r.NoticeStatus === "Acknowledged" && r.Stage !== "Closed";
+  const canSchedule = rights.canCreate && !live && r.HandoverStatus !== "Completed" && atHandover(r) && r.Stage !== "Closed";
 
   const submitComplete = async () => {
     if (!complete.ActualHandoverDate) return void toast.warning("Enter the handover date.");
@@ -482,7 +491,7 @@ function HandoverSection({ r, refresh, focus, setPrimary }: { r: any; refresh: (
       </span>
     )}>
       {!r.HandoverId || !live && r.HandoverStatus === "Cancelled" && canSchedule ? (
-        <p className="px-4 py-4 text-xs text-muted-foreground">{r.NoticeStatus === "Acknowledged" ? (holds.length ? `On hold: ${holds.join(", ")}.` : r.HandoverStatus === "Cancelled" ? "The last handover was cancelled. A new one can be scheduled." : "Ready to be scheduled.") : "Available once the customer acknowledges the notice."}</p>
+        <p className="px-4 py-4 text-xs text-muted-foreground">{atHandover(r) ? (holds.length ? `On hold: ${holds.join(", ")}.` : r.HandoverStatus === "Cancelled" ? "The last handover was cancelled. A new one can be scheduled." : "Ready to be scheduled.") : (r.DirectHandover && gateHold(r)?.label) || "Available once the customer acknowledges the notice."}</p>
       ) : !rights.canView ? <p className="px-4 py-4 text-xs text-muted-foreground">You don't have access to this step.</p>
         : isLoading || !h ? <p className="px-4 py-4 text-xs text-muted-foreground">Loading…</p> : (
         <>
@@ -659,7 +668,7 @@ function PossessionRecord({ id, onBack, refresh }: { id: string; onBack: () => v
     <div className="space-y-4">
       <MoneyBand eyebrow={`${POSSESSION_PAGE} · ${r.BookingNo}`} title={<span className="capitalize">{asName(r.ApplicantName)}</span>}
         status={<span className="inline-flex items-center h-5 px-2 rounded-full border border-border text-[0.6875rem] font-semibold text-foreground">{STAGE_LABEL[r.Stage]}</span>}
-        sub={[r.ProjectName, r.BlockName && `Block ${r.BlockName}`, r.UnitNo && `Unit ${r.UnitNo}`, r.Mobile].filter(Boolean).join(" · ")}
+        sub={[r.ProjectName, r.BlockName && `Block ${r.BlockName}`, unitText(r), r.Mobile].filter(Boolean).join(" · ")}
         actions={<>
           <button type="button" onClick={onBack} className={BAND_KEY}><ArrowLeft size={13} /> All bookings</button>
           {hold?.action !== "Open Booking" && <Link to={`/crm/bookings?view=${r.BookingId}`} className={BAND_KEY}><ExternalLink size={13} /> Open Booking</Link>}
@@ -672,15 +681,15 @@ function PossessionRecord({ id, onBack, refresh }: { id: string; onBack: () => v
           { label: "Booking value", value: fmtShort(required), exact: fmtRupees(required), note: "Payable on this booking" },
           { label: "Collected", dot: BAND_DOT.collected, value: fmtShort(collected), exact: fmtRupees(collected), note: collected > required + 0.009 ? `${fmtShort(collected - required)} above booking value` : "Received so far" },
           ...(notReady ? [{ label: "Steps complete", value: `${steps.filter((x) => x.ok).length} of ${steps.length}`, note: "Before possession" }] : [
-            { label: "Agreement", dot: r.Gate1_AfsRegistered ? BAND_DOT.collected : BAND_DOT.finance, value: r.AgreementStatus || "Not started", note: r.Gate1_AfsRegistered ? "Agreement for sale" : "Must be registered" },
-            { label: "Certificate", dot: r.Gate2_OcCcReceived ? BAND_DOT.collected : BAND_DOT.overdue, value: r.Gate2_OcCcReceived ? "Issued" : "Not issued", note: "Occupancy or Completion" },
+            { label: "Agreement", dot: agreementOk(r) ? BAND_DOT.collected : BAND_DOT.finance, value: r.AgreementStatus || "Not started", note: agreementOk(r) ? "Agreement for sale" : "Must be registered" },
+            ...(needsCertificate(r) ? [{ label: "Certificate", dot: r.Gate2_OcCcReceived ? BAND_DOT.collected : BAND_DOT.overdue, value: r.Gate2_OcCcReceived ? "Issued" : "Not issued", note: "Occupancy or Completion" }] : []),
           ]),
         ]}
         footer={<BandNext text={next} finished={finished} action={hold ? { label: hold.action, run: () => navigate(hold.path) } : primary} />} />
       {notReady ? <EligibilityCard r={r} /> : (
         <>
-          {step("check", <ChecklistSection r={r} refresh={refresh} focus={focus === "check"} setPrimary={setPrimary} />)}
-          {step("notice", <NoticeSection r={r} refresh={refresh} focus={focus === "notice"} setPrimary={setPrimary} />)}
+          {(!r.DirectHandover || r.CheckId) && step("check", <ChecklistSection r={r} refresh={refresh} focus={focus === "check"} setPrimary={setPrimary} />)}
+          {(!r.DirectHandover || r.NoticeId) && step("notice", <NoticeSection r={r} refresh={refresh} focus={focus === "notice"} setPrimary={setPrimary} />)}
           {step("handover", <HandoverSection r={r} refresh={refresh} focus={focus === "handover"} setPrimary={setPrimary} />)}
         </>
       )}

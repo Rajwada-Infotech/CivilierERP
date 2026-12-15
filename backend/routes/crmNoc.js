@@ -261,7 +261,9 @@ router.get("/eligible-bookings", requirePageRight("crm-noc", "create"), async (r
         AND b.Status NOT IN ${require("../constants/crmStatuses").DEAD_BOOKING_SQL}
         ${scope}
         -- Agreement for Sale, registered at the Sub-Registrar, is mandatory
-        -- for every booking regardless of project type — no exception.
+        -- for every unit and plot booking regardless of project type. A
+        -- parking-only booking has no NOC step.
+        AND ISNULL(b.IsParkingOnly, 0) = 0
         AND EXISTS (SELECT 1 FROM dbo.CrmAgreement ag WHERE ag.BookingId = b.Id AND ag.Status = '${CrmStatus.REGISTERED}')
         -- one NOC ever per booking, of whichever type applies
         AND NOT EXISTS (SELECT 1 FROM dbo.CrmNoc n WHERE n.BookingId = b.Id AND n.Status <> '${CrmStatus.REJECTED}')

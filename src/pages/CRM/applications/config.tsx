@@ -241,16 +241,17 @@ export function useCorrections(applicationId: number | null | undefined) {
  * was flagged on THIS step (reason, who, when) with the existing "send for
  * recheck" action beside it, and the flags on other steps as links to them.
  */
-export function CorrectionBanner({ applicationId, step, stepLabels, onJump }: {
-  applicationId: number | null; step: number; stepLabels: string[]; onJump: (step: number) => void;
+export function CorrectionBanner({ applicationId, step, stepLabels, onJump, stepMap }: {
+  applicationId: number | null; step: number; stepLabels: string[]; onJump: (step: number) => void; stepMap?: Record<string, number>;
 }) {
   const qc = useQueryClient();
   const { flags, bounce, resent } = useCorrections(applicationId);
   const [busy, setBusy] = useState<string | null>(null);
   if (applicationId == null || (!flags.length && !bounce && !resent.length)) return null;
 
-  const here = flags.filter((f) => checklistStep(f.ItemKey) === step);
-  const elsewhere = flags.filter((f) => checklistStep(f.ItemKey) !== step);
+  const stepOf = (key: string | null | undefined) => (key && stepMap?.[key]) || checklistStep(key);
+  const here = flags.filter((f) => stepOf(f.ItemKey) === step);
+  const elsewhere = flags.filter((f) => stepOf(f.ItemKey) !== step);
   const resend = async (f: any) => {
     setBusy(f.ItemKey);
     try {
@@ -315,9 +316,9 @@ export function CorrectionBanner({ applicationId, step, stepLabels, onJump }: {
         <div className="px-4 py-2 border-t border-destructive/20 flex flex-wrap items-center gap-2 text-xs">
           <span className="text-muted-foreground">{here.length ? "Also flagged:" : "Flagged on:"}</span>
           {elsewhere.map((f) => (
-            <button key={f.ItemKey} type="button" onClick={() => onJump(checklistStep(f.ItemKey))}
+            <button key={f.ItemKey} type="button" onClick={() => onJump(stepOf(f.ItemKey))}
               className="inline-flex items-center gap-1 px-2 h-6 border border-destructive/40 text-destructive hover:bg-destructive/5">
-              {stepLabels[checklistStep(f.ItemKey) - 1] || `Step ${checklistStep(f.ItemKey)}`} — {f.Item.split(/[(,]/)[0].trim()} ›
+              {stepLabels[stepOf(f.ItemKey) - 1] || `Step ${stepOf(f.ItemKey)}`} — {f.Item.split(/[(,]/)[0].trim()} ›
             </button>
           ))}
         </div>

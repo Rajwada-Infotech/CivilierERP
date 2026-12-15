@@ -244,4 +244,4 @@ export interface AttendanceCalendar {
 export interface CalendarOptions { companies: { id: number; label: string }[]; employees: { id: number; label: string; code: string; companyId: number | null; department: string | null; designation: string | null }[] }
 export const getCalendarOptions = async () => parse<CalendarOptions>(await fetchWithAuth(`${BASE}/calendar/options`), "Couldn't load the employees.");
 export const getAttendanceCalendar = async (employeeId: number, from: string, to: string) =>
-  parse<AttendanceCalendar>(await fetchWithAuth(`${BASE}/calendar?employeeId=${employeeId}&from=${from}&to=${to}`), "Couldn't load the attendance.");
+  parse<AttendanceCalendar>(await fetchWithAuth(`${BASE}/calendar/${employeeId}?from=${from}&to=${to}`), "Couldn't load the attendance.");
