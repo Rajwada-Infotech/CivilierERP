@@ -361,7 +361,7 @@ export function GRNItems({ m }: { m: GRNState }) {
                   </tr>
                   {item.labTested && (
                     <tr className="bg-primary/[0.03]">
-                      <td colSpan={9} className="px-3 pb-2.5 pt-0">
+                      <td colSpan={9} className="px-4 pt-1 pb-4">
                         <LabTestRemarks
                           value={item.labTestRemarks ?? ""}
                           itemName={item.itemName}
@@ -459,8 +459,8 @@ export function GRNItems({ m }: { m: GRNState }) {
 // The remarks box that opens under a line once Lab test is ticked.
 function LabTestRemarks({ value, itemName, onChange }: { value: string; itemName?: string; onChange: (v: string) => void }) {
   return (
-    <label className="flex items-start gap-2">
-      <span className="mt-2 inline-flex shrink-0 items-center gap-1.5 text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+    <label className="flex items-start gap-4 border-l-2 border-foreground/30 pl-4 py-1">
+      <span className="mt-2.5 inline-flex w-36 shrink-0 items-center gap-1.5 text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
         <FlaskConical size={12} /> Lab test remarks
       </span>
       <textarea
@@ -470,7 +470,7 @@ function LabTestRemarks({ value, itemName, onChange }: { value: string; itemName
         onChange={(e) => onChange(e.target.value)}
         placeholder="Test done, lab, report no., result…"
         aria-label={`Lab test remarks${itemName ? ` for ${itemName}` : ""}`}
-        className={`${inp} text-xs resize-y min-h-[2.25rem]`}
+        className={`${inp} text-xs leading-relaxed px-3 py-2 resize-y min-h-[3.5rem]`}
       />
     </label>
   );
@@ -479,7 +479,7 @@ function LabTestRemarks({ value, itemName, onChange }: { value: string; itemName
 // Mobile card: the tick, and the remarks once ticked.
 function LabTestField({ checked, remarks, onCheck, onRemarks }: { checked: boolean; remarks: string; onCheck: (v: boolean) => void; onRemarks: (v: string) => void }) {
   return (
-    <div className="space-y-2 border-t border-foreground/15 pt-2">
+    <div className="space-y-2.5 border-t border-foreground/15 pt-3">
       <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer">
         <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} className="h-4 w-4 accent-foreground" />
         <FlaskConical size={12} className="text-muted-foreground" /> Lab tested
@@ -492,7 +492,7 @@ function LabTestField({ checked, remarks, onCheck, onRemarks }: { checked: boole
           onChange={(e) => onRemarks(e.target.value)}
           placeholder="Test done, lab, report no., result…"
           aria-label="Lab test remarks"
-          className={`${inp} text-xs resize-y`}
+          className={`${inp} text-xs leading-relaxed px-3 py-2 resize-y min-h-[3.5rem]`}
         />
       )}
     </div>
