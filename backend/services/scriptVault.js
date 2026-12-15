@@ -1,89 +1,23 @@
 "use strict";
 
 /**
- * The Script Console's vault (see routes/scriptConsole.js). A 256-bit random key opens it.
- *
- *   key        32 random bytes, shown to the super admin once, as 13 groups of 4 base32 characters.
- *              The server keeps only salt + SHA-256(salt || key) to check it - never the key.
- *   session    entering the right key opens the vault for ONE sign-in (bound to that login's token) until it has
- *              been idle for IDLE_MS. The session holds the AES key in memory only; a restart locks everything.
- *   encryption saved scripts, run history and output are AES-256-GCM encrypted with a key derived (HKDF-SHA256) from
- *              the vault key, so a copy of the database alone reads nothing.
- *   attempts   MAX_FAILS wrong keys in WINDOW_MS lock the user out for LOCK_MS.
+ * Encryption at rest for the Script Console (see routes/scriptConsole.js). Saved scripts, run history and output are
+ * AES-256-GCM encrypted with a key the server derives (HKDF-SHA256) from SCRIPT_CONSOLE_SECRET, or JWT_SECRET when that
+ * is not set, so a copy of the database alone reads nothing. There is no key for a person to enter: being signed in as
+ * a super admin is what opens the console (decided 2026-12-15). Changing that secret makes the saved rows unreadable.
  */
 
 const crypto = require("crypto");
 
-const IDLE_MS = 15 * 60 * 1000;
-const MAX_FAILS = 5;
-const WINDOW_MS = 15 * 60 * 1000;
-const LOCK_MS = 15 * 60 * 1000;
-
-// ── The key ──────────────────────────────────────────────────────────────────────────────────────────────────────
-// Crockford base32 (no I, L, O, U): easy to read out and type, 52 characters for 256 bits.
-const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-
-function toBase32(buf) {
-  let bits = 0, value = 0, out = "";
-  for (const byte of buf) {
-    value = (value << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      out += ALPHABET[(value >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-  }
-  if (bits > 0) out += ALPHABET[(value << (5 - bits)) & 31];
-  return out;
+let cached = null;
+/** The 32-byte encryption key, from the server's own secret. */
+function serverEncKey() {
+  if (cached) return cached;
+  const secret = process.env.SCRIPT_CONSOLE_SECRET || process.env.JWT_SECRET;
+  if (!secret) throw Object.assign(new Error("The Script Console needs SCRIPT_CONSOLE_SECRET or JWT_SECRET on the server."), { status: 503 });
+  cached = Buffer.from(crypto.hkdfSync("sha256", Buffer.from(secret, "utf8"), Buffer.alloc(0), "civilier/script-console/aes-256-gcm", 32));
+  return cached;
 }
-
-function fromBase32(text) {
-  let bits = 0, value = 0;
-  const out = [];
-  for (const ch of text) {
-    const idx = ALPHABET.indexOf(ch);
-    if (idx < 0) return null;
-    value = (value << 5) | idx;
-    bits += 5;
-    if (bits >= 8) {
-      out.push((value >>> (bits - 8)) & 255);
-      bits -= 8;
-    }
-  }
-  return Buffer.from(out);
-}
-
-/** A new random 256-bit key. */
-const generateKey = () => crypto.randomBytes(32);
-
-/** "ABCD-EFGH-..." : the form a person writes down and types back. */
-const formatKey = (buf) => toBase32(buf).match(/.{1,4}/g).join("-");
-
-/** What a person typed back -> the 32 key bytes, or null when it is not a well-formed key. */
-function parseKey(text) {
-  const clean = String(text || "").toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
-  if (clean.length !== 52) return null;
-  const buf = fromBase32(clean);
-  return buf && buf.length >= 32 ? buf.subarray(0, 32) : null;
-}
-
-// ── Checking the key (only a salted hash is stored) ────────────────────────────────────────────────────────────────
-const hashKey = (salt, keyBuf) => crypto.createHash("sha256").update(salt).update(keyBuf).digest();
-
-function newVerifier(keyBuf) {
-  const salt = crypto.randomBytes(16);
-  return { salt, hash: hashKey(salt, keyBuf) };
-}
-
-function verifyKey(keyBuf, row) {
-  if (!keyBuf || !row) return false;
-  const expected = Buffer.from(row.KeyHash);
-  const actual = hashKey(Buffer.from(row.Salt), keyBuf);
-  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
-}
-
-// ── Encryption at rest ─────────────────────────────────────────────────────────────────────────────────────────────
-const deriveEncKey = (keyBuf) => Buffer.from(crypto.hkdfSync("sha256", keyBuf, Buffer.alloc(0), "civilier/script-console/aes-256-gcm", 32));
 
 /** "v1:" + base64(iv | tag | ciphertext). Null stays null. */
 function encrypt(encKey, plaintext) {
@@ -108,72 +42,4 @@ function decrypt(encKey, blob) {
   }
 }
 
-// ── Sessions: one per sign-in, in memory only ──────────────────────────────────────────────────────────────────────
-const sessions = new Map(); // sha256(token) -> { userId, encKey, until }
-const tokenId = (token) => crypto.createHash("sha256").update(String(token || "")).digest("hex");
-
-function sweep(now = Date.now()) {
-  for (const [id, s] of sessions) if (s.until <= now) sessions.delete(id);
-}
-
-function openSession(token, userId, keyBuf, now = Date.now()) {
-  sweep(now);
-  sessions.set(tokenId(token), { userId, encKey: deriveEncKey(keyBuf), until: now + IDLE_MS });
-}
-
-/** The open session for this sign-in (and its idle clock restarted), or null when the vault is locked. */
-function getSession(token, userId, now = Date.now()) {
-  const s = sessions.get(tokenId(token));
-  if (!s || s.userId !== userId || s.until <= now) {
-    sessions.delete(tokenId(token));
-    return null;
-  }
-  s.until = now + IDLE_MS;
-  return s;
-}
-
-/** Same as getSession but without restarting the idle clock (for status polling). */
-function peekSession(token, userId, now = Date.now()) {
-  const s = sessions.get(tokenId(token));
-  return s && s.userId === userId && s.until > now ? s : null;
-}
-
-const closeSession = (token) => void sessions.delete(tokenId(token));
-const closeAllSessions = () => sessions.clear();
-const replaceEncKeyInSessions = (userId, token, keyBuf) => {
-  const s = sessions.get(tokenId(token));
-  if (s && s.userId === userId) s.encKey = deriveEncKey(keyBuf);
-};
-
-// ── Wrong-key lockout ──────────────────────────────────────────────────────────────────────────────────────────────
-const attempts = new Map(); // userId -> { fails: number[], lockedUntil }
-
-/** Milliseconds this user is still locked out for (0 = may try). */
-function lockedFor(userId, now = Date.now()) {
-  const a = attempts.get(userId);
-  return a && a.lockedUntil > now ? a.lockedUntil - now : 0;
-}
-
-function recordFailure(userId, now = Date.now()) {
-  const a = attempts.get(userId) ?? { fails: [], lockedUntil: 0 };
-  a.fails = a.fails.filter((t) => now - t < WINDOW_MS);
-  a.fails.push(now);
-  if (a.fails.length >= MAX_FAILS) {
-    a.lockedUntil = now + LOCK_MS;
-    a.fails = [];
-  }
-  attempts.set(userId, a);
-  return { remaining: Math.max(0, MAX_FAILS - a.fails.length), lockedUntil: a.lockedUntil };
-}
-
-const clearFailures = (userId) => void attempts.delete(userId);
-const resetAttempts = () => attempts.clear();
-
-module.exports = {
-  IDLE_MS, MAX_FAILS, LOCK_MS,
-  generateKey, formatKey, parseKey,
-  newVerifier, verifyKey,
-  deriveEncKey, encrypt, decrypt,
-  openSession, getSession, peekSession, closeSession, closeAllSessions, replaceEncKeyInSessions,
-  lockedFor, recordFailure, clearFailures, resetAttempts,
-};
+module.exports = { serverEncKey, encrypt, decrypt };

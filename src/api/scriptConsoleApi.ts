@@ -1,13 +1,9 @@
-import { fetchWithAuth, ApiError } from "@/lib/fetchWithAuth";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
 
 // Script Console (Admin > Script Console, super admin only): see backend/routes/scriptConsole.js.
 
-export interface VaultStatus {
-  configured: boolean;
-  unlocked: boolean;
-  idleMinutes: number;
-  /** Seconds this person is still locked out of unlocking for (after too many wrong keys). */
-  lockedOutSec: number;
+/** A script that is still running, so a reopened page can attach to it. */
+export interface ConsoleStatus {
   running: { id: string; startedAt: number; name: string | null } | null;
 }
 
@@ -19,9 +15,6 @@ export interface RunView { id: string; status: RunStatus; exitCode: number | nul
 export interface HistoryRow { RunId: string; UserEmail: string | null; Name: string | null; Status: RunStatus; ExitCode: number | null; StartedAt: string; FinishedAt: string | null }
 export interface HistoryRun { runId: string; userEmail: string | null; name: string | null; status: RunStatus; exitCode: number | null; startedAt: string; finishedAt: string | null; script: string; env: EnvRow[]; output: string }
 
-/** The server said the vault is locked (it was locked, idled out, or this sign-in never opened it). */
-export const isVaultLocked = (err: unknown) => err instanceof ApiError && err.status === 403 && /vault is locked/i.test(err.message);
-
 const BASE = "/api/script-console";
 const json = (body: unknown): RequestInit => ({ headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
@@ -32,12 +25,7 @@ async function read<T>(res: Response): Promise<T> {
 }
 const call = <T>(path: string, init?: RequestInit) => fetchWithAuth(`${BASE}${path}`, { skipActivityLog: true, ...init }).then((r) => read<T>(r));
 
-export const getVaultStatus = () => call<VaultStatus>("/status");
-/** The new key (shown once). */
-export const createVaultKey = (password: string) => call<{ key: string }>("/setup", { method: "POST", ...json({ password }) });
-export const unlockVault = (key: string) => call<{ ok: true }>("/unlock", { method: "POST", ...json({ key }) });
-export const lockVault = () => call<{ ok: true }>("/lock", { method: "POST" });
-export const rotateVaultKey = (currentKey: string) => call<{ key: string }>("/rotate", { method: "POST", ...json({ currentKey }) });
+export const getConsoleStatus = () => call<ConsoleStatus>("/status");
 
 export const listScripts = () => call<SavedScript[]>("/library");
 export const saveScript = (s: { id?: number; name: string; description?: string; script: string; env: EnvRow[] }) =>
