@@ -537,6 +537,77 @@ router.get("/activity-week", cache("home-activity-week", 60, { dropOnAnyWrite: t
   }
 });
 
+// ── One day's documents, for the breakdown that opens from a bar of the seven-day chart ──
+// ?date=YYYY-MM-DD (an India day, one of the last seven) and the same ?modules= as the chart, so a user only sees
+// the modules the chart counted for them. The documents are newest first, capped at DAY_LIMIT; the totals by module
+// and by person cover the whole day.
+const DAY_LIMIT = 500;
+
+router.get("/activity-day", cache("home-activity-day", 60, { dropOnAnyWrite: true }), async (req, res) => {
+  try {
+    const date = String(req.query.date || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      return res.status(400).json({ error: "Give the day as YYYY-MM-DD." });
+    }
+    // The India day as a UTC window: 00:00 IST is 18:30 UTC the evening before.
+    const start = new Date(Date.parse(`${date}T00:00:00Z`) - IST_MINUTES * 60_000);
+    const end = new Date(start.getTime() + 24 * 60 * 60_000);
+    if (start.getTime() < Date.now() - 9 * 24 * 60 * 60_000 || start.getTime() > Date.now()) {
+      return res.status(400).json({ error: "Only the last seven days can be opened." });
+    }
+
+    const pool = getPool();
+    const requested = String(req.query.modules || "")
+      .split(",")
+      .map((m) => m.trim().toLowerCase())
+      .filter(Boolean);
+    const allow = requested.length ? new Set(requested) : null;
+    const hasCreatedBy = await usersHaveCreatedBy(pool);
+    const branches = Object.values(SOURCES)
+      .filter((s) => !allow || allow.has(s.module))
+      .map((s) => `SELECT * FROM (${sourceSql(s, hasCreatedBy)}) x`);
+    if (!branches.length) return res.json({ date, total: 0, items: [] });
+
+    // Three result sets from one pass: the documents (newest first, capped), and the whole day's totals by module
+    // and by person, so the breakdown adds up to the bar even when there are more documents than are listed.
+    const result = await pool.request()
+      .input("perSource", sql.Int, WEEK_PER_SOURCE)
+      .input("start", sql.DateTime2, start)
+      .input("end", sql.DateTime2, end)
+      .input("limit", sql.Int, DAY_LIMIT)
+      .query(`
+        SELECT feed.* INTO #day
+        FROM (
+          ${branches.join(" UNION ALL ")}
+        ) feed
+        WHERE feed.At >= @start AND feed.At < @end;
+
+        SELECT TOP (@limit) * FROM #day ORDER BY At DESC;
+        SELECT Module, COUNT(*) AS Cnt, ISNULL(SUM(Amount), 0) AS Amt FROM #day GROUP BY Module;
+        SELECT NULLIF(LTRIM(RTRIM(ISNULL(Actor, ''))), '') AS Actor, COUNT(*) AS Cnt, ISNULL(SUM(Amount), 0) AS Amt
+        FROM #day GROUP BY NULLIF(LTRIM(RTRIM(ISNULL(Actor, ''))), '');
+        DROP TABLE #day;`);
+
+    const [items = [], modules = [], people = []] = result.recordsets;
+    const tally = (rows, key) =>
+      rows
+        .map((r) => ({ [key]: r[key[0].toUpperCase() + key.slice(1)] ?? null, count: Number(r.Cnt) || 0, amount: Math.round(Number(r.Amt) || 0) }))
+        .sort((a, b) => b.count - a.count || b.amount - a.amount);
+    const byModule = tally(modules, "module");
+    res.json({
+      date,
+      total: byModule.reduce((n, m) => n + m.count, 0),
+      amount: byModule.reduce((n, m) => n + m.amount, 0),
+      byModule,
+      byPerson: tally(people, "actor"),
+      items,
+    });
+  } catch (err) {
+    console.error("[homeActivity] GET /activity-day:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ── Project network detail ───────────────────────────────────────────────────
 // What the Home page's Project network panel opens when a company or project
 // node is clicked: the record itself plus enough of what hangs off it (blocks,
