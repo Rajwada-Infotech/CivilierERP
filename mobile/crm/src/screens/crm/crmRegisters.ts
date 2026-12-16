@@ -516,9 +516,10 @@ export const CRM_REGISTERS: CrmRegister[] = [
     lines: (r) => [
       joinDot(`${r.MilestoneNo}. ${r.MilestoneName}`, r.Percent && `${r.Percent}%`),
       joinDot(r.DueDate && `Due ${fmtDate(r.DueDate)}`, r.DemandNo, r.IsOverdue && r.DaysOverdue && `${r.DaysOverdue} days late`),
+      joinDot(r.ReceiptNos, r.InvoiceNo || (r.DemandStatus === "Paid" && (r.NonInvoice ? "Final invoice only" : "Not invoiced"))),
       r.DemandStatus !== "Paid" && Number(r.Missing) > 0 && `Still to collect ${money(r.Missing)}`,
     ],
-    searchIn: (r) => [...buyerSearch(r), r.MilestoneName, r.DemandNo, r.DemandStatus],
+    searchIn: (r) => [...buyerSearch(r), r.MilestoneName, r.DemandNo, r.DemandStatus, r.ReceiptNos, r.InvoiceNo],
     open: (r) => ({ to: "demand-detail" as const, milestoneId: Number(r.Id), demand: r, title: r.DemandNo ? `Demand #${r.DemandNo}` : r.MilestoneName || "Demand" }),
     dateOf: (r) => r.DueDate,
     amountOf: (r) => r.AmountDue,
@@ -551,7 +552,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
       label: "Raise all", pages: ["crm-payments"], right: "edit",
       dialog: (project) => ({
         title: "Raise all eligible demands",
-        note: `Raises a demand for every milestone not yet raised that still has a balance, in the project chosen on the list${project ? "" : " (none chosen: every project you can see)"}. Raised or paid milestones are skipped.`,
+        note: `Raises a demand for every milestone that is due, or has no due date, and still has a balance, in the project chosen on the list${project ? "" : " (none chosen: every project you can see)"}. Milestones not yet due, raised or paid are skipped.`,
         notes: { label: "Only this milestone (optional)", placeholder: "e.g. Slab completion", key: "milestoneName" },
         cancel: "Cancel", confirm: "Raise all", busy: "Raising…",
         path: "/api/crm/payments/demands/bulk", method: "POST", send: { projectName: project || undefined },
@@ -575,7 +576,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
         }),
       },
       {
-        label: "Undo", pages: ["crm-payments"], right: "edit", outline: true, when: (r) => r.DemandStatus === "Demanded",
+        label: "Undo", pages: ["crm-payments"], right: "edit", outline: true, when: (r) => r.DemandStatus === "Demanded" && Number(r.Missing) > 0,
         dialog: (r) => ({
           title: `Undo demand ${r.DemandNo}?`,
           body: `It goes back to "Not raised" for ${r.ApplicantName} (${r.MilestoneName}) and its demand number is cleared.`,

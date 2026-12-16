@@ -20,7 +20,7 @@ import {
   type GridCol, type GridDateRange,
 } from "@/components/crm/CrmDataTable";
 import { useCrmListState, useSticky } from "@/hooks/useCrmListState";
-import { Initials, TONE_AMBER_TEXT, TONE_EMERALD_TEXT, TONE_ROSE_TEXT, WaiverSection, asName, moneyWords } from "./payments/parts";
+import { DocLinks, Initials, TONE_AMBER_TEXT, TONE_EMERALD_TEXT, TONE_ROSE_TEXT, WaiverSection, asName, moneyWords } from "./payments/parts";
 import { fmtShort, pct, pendingWaiverIds } from "./payments/config";
 import {
   BILLING_MARK, CreditedNote, InvoiceBar, InvoiceMark, billingStateOf, downloadFinalStatement, downloadInvoicePdf, fetchBookingBilling, fetchInvoice, fetchInvoiceExport, fetchInvoiceRows,
@@ -53,7 +53,7 @@ function ledgerCols(canCreate: boolean, onGenerate: (r: LedgerRow) => void, onFi
     { id: "customer", label: "Customer", locked: true, sortKey: "ApplicantName", csv: (r) => r.ApplicantName, cell: (r) => (
       <span className="flex items-center gap-3 py-1.5 min-w-0">
         <Initials name={r.ApplicantName} />
-        <span className="min-w-0">
+        <span className="min-w-0 max-w-[14rem]" title={[r.BookingNo, r.UnitNo, r.ProjectName].filter(Boolean).join(" · ")}>
           <span className="block font-semibold text-foreground capitalize truncate" title={r.ApplicantName}>{asName(r.ApplicantName)}</span>
           <span className="block text-xs text-muted-foreground tabular-nums truncate">{r.BookingNo} · {r.UnitNo}{r.ProjectName ? ` · ${r.ProjectName}` : ""}{r.Closed ? <span className="text-destructive"> · {r.BookingStatus}</span> : null}</span>
         </span>
@@ -91,9 +91,9 @@ function ledgerCols(canCreate: boolean, onGenerate: (r: LedgerRow) => void, onFi
     // What can be generated on this booking: a Non-Invoice customer gets only the final invoice, once it falls due.
     { id: "act", label: "Actions", cell: (r: LedgerRow) => (r.StatementDue
       ? <button type="button" onClick={(e) => { e.stopPropagation(); onStatement(r); }} className={cn(KEY_LINE, SMALL)}><Download size={12} /> Final statement</button>
-      : !canCreate || r.Closed || r.HasFinal ? null
+      : !canCreate || r.Closed || r.HasFinal ? dash
       : r.FinalDue ? <button type="button" onClick={(e) => { e.stopPropagation(); onFinal(r); }} className={cn(KEY_INK, SMALL)}>Final invoice</button>
-      : r.NonInvoice ? null
+      : r.NonInvoice ? dash
       : <button type="button" onClick={(e) => { e.stopPropagation(); onGenerate(r); }} className={cn(KEY_LINE, SMALL)}><Plus size={12} /> Invoice</button>) },
     // Under Columns, for whoever needs them; the export writes them all.
     { id: "booking", label: "Booking", hiddenByDefault: true, sortKey: "BookingNo", cell: (r) => <span className="tabular-nums">{r.BookingNo}</span>, csv: (r) => r.BookingNo },
@@ -107,18 +107,25 @@ function ledgerCols(canCreate: boolean, onGenerate: (r: LedgerRow) => void, onFi
   ];
 }
 
-function invoiceCols(actions: (inv: InvoiceRow) => React.ReactNode): GridCol<InvoiceRow>[] {
+function invoiceCols(canViewPayments: boolean, actions: (inv: InvoiceRow) => React.ReactNode): GridCol<InvoiceRow>[] {
   return [
     { id: "no", label: "Invoice", locked: true, sortKey: "InvoiceNo", csv: (i) => i.InvoiceNo, cell: (i) => <span className={cn("tabular-nums font-semibold text-foreground", i.Status === "Void" && "line-through text-muted-foreground")}>{i.InvoiceNo}</span> },
     { id: "date", label: "Date", sortKey: "InvoiceDate", csv: (i) => i.InvoiceDate, cell: (i) => <span className="tabular-nums">{fmtDate(i.InvoiceDate)}</span> },
-    { id: "customer", label: "Customer", sortKey: "ApplicantName", csv: (i) => i.ApplicantName, cell: (i) => <span className="capitalize">{asName(i.ApplicantName)}</span> },
-    { id: "booking", label: "Booking", sortKey: "BookingNo", csv: (i) => i.BookingNo, cell: (i) => <span className="tabular-nums text-muted-foreground">{i.BookingNo}</span> },
+    { id: "customer", label: "Customer", sortKey: "ApplicantName", csv: (i) => i.ApplicantName, cell: (i) => (
+      <span className="inline-flex flex-col leading-tight py-1">
+        <span className="capitalize">{asName(i.ApplicantName)}</span>
+        <span className="mt-0.5 text-xs text-muted-foreground tabular-nums">{i.BookingNo}</span>
+      </span>
+    ) },
+    { id: "booking", label: "Booking", hiddenByDefault: true, sortKey: "BookingNo", csv: (i) => i.BookingNo, cell: (i) => <span className="tabular-nums text-muted-foreground">{i.BookingNo}</span> },
     { id: "unit", label: "Unit", hiddenByDefault: true, sortKey: "ProjectName", csv: (i) => i.UnitNo, cell: (i) => <span title={i.ProjectName || undefined}>{i.UnitNo}</span> },
     { id: "type", label: "Type", sortKey: "InvoiceType", csv: (i) => i.InvoiceType, cell: (i) => typeLabel(i.InvoiceType) },
     { id: "taxable", label: "Taxable value", align: "right", csv: (i) => i.TaxableValue, cell: (i) => <span className={cn("tabular-nums", i.Status === "Void" && "text-muted-foreground")}>{fmtMoney(i.TaxableValue)}</span> },
     { id: "gst", label: "GST", align: "right", csv: (i) => i.GstAmount, cell: (i) => <span className={cn("tabular-nums", i.Status === "Void" && "text-muted-foreground")}>{fmtMoney(i.GstAmount)}</span> },
     { id: "amount", label: "Amount", align: "right", sortKey: "Amount", csv: (i) => i.Amount, cell: (i) => <span className={cn("tabular-nums font-semibold", i.Status === "Void" && "line-through font-normal text-muted-foreground")}>{fmtMoney(i.Amount)}</span> },
     { id: "credit", label: "Credit note", csv: (i) => i.CreditedAmount, cell: (i) => (Number(i.CreditedAmount) > 0 ? <CreditedNote inv={i} /> : dash) },
+    { id: "demand", label: "Demand", csv: (i) => i.DemandNos, cell: (i) => <DocLinks nos={i.DemandNos} to={canViewPayments ? `/crm/demands?search=${encodeURIComponent(i.MilestoneId ? i.DemandNos || "" : i.BookingNo)}` : null} /> },
+    { id: "receipt", label: "Receipt", csv: (i) => i.ReceiptNos, cell: (i) => <DocLinks nos={i.ReceiptNos} to={canViewPayments ? `/crm/payments?bookingId=${i.BookingId}` : null} /> },
     { id: "status", label: "Status", sortKey: "Status", csv: (i) => i.Status, cell: (i) => <span title={i.VoidReason || undefined}><InvoiceMark inv={i} /></span> },
     { id: "by", label: "Generated by", hiddenByDefault: true, sortKey: "CreatedByName", csv: (i) => i.CreatedByName, cell: (i) => <span className="text-muted-foreground">{i.CreatedByName || "—"}</span> },
     { id: "act", label: "Actions", locked: true, cell: actions },
@@ -317,7 +324,7 @@ const CrmInvoices: React.FC = () => {
     </span>
   );
   const bookingCols = useMemo(() => ledgerCols(rights.canCreate, (r) => setGenBookingId(r.BookingId), askFinal, downloadStatement), [rights.canCreate]); // eslint-disable-line react-hooks/exhaustive-deps
-  const allInvoiceCols = useMemo(() => invoiceCols(rowActions), [canVoid]); // eslint-disable-line react-hooks/exhaustive-deps
+  const allInvoiceCols = useMemo(() => invoiceCols(paymentRights.canView, rowActions), [canVoid, paymentRights.canView]); // eslint-disable-line react-hooks/exhaustive-deps
   const [bookingPrefs, setBookingPrefs] = useGridPrefs(PREFS_BOOKINGS, bookingCols);
   const [invoicePrefs, setInvoicePrefs] = useGridPrefs(PREFS_INVOICES, allInvoiceCols);
 
@@ -837,7 +844,7 @@ const CrmInvoices: React.FC = () => {
                 return <GridToneMark text={mark.label} tone={mark.tone} />;
               } },
               { header: "Actions", cell: (m: any) => {
-                if (b.Closed) return null;
+                if (b.Closed) return dash;
                 const state = billingStateOf(m, billing.invoices, !!b.NonInvoice);
                 if (state === "ready" && rights.canCreate) {
                   return <button type="button" onClick={() => askMilestones(b.BookingId, [m])} className={cn(KEY_INK, SMALL)}><Plus size={12} /> Invoice</button>;
@@ -851,7 +858,7 @@ const CrmInvoices: React.FC = () => {
                     </button>
                   );
                 }
-                return null;
+                return dash;
               } },
             ]} />
           )}

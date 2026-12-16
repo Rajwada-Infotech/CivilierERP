@@ -40,6 +40,9 @@ export interface InvoiceRow {
   Balance?: number | null;
   BookingId: number;
   MilestoneId?: number | null;
+  // The demands it bills and the receipts that paid them, comma-separated.
+  DemandNos?: string | null;
+  ReceiptNos?: string | null;
   BookingNo: string;
   ProjectName: string | null;
   UnitNo: string;
@@ -144,6 +147,7 @@ export async function fetchOnAccount(id: number): Promise<any | null> {
 // list, the dialog and a bulk-generate result can never disagree or go stale independently.
 export function invalidateInvoiceRelatedQueries(qc: ReturnType<typeof useQueryClient>, bookingId?: number) {
   qc.invalidateQueries({ queryKey: ["crm-invoices"] });
+  qc.invalidateQueries({ queryKey: ["crm-demands"] });
   for (const k of ["crm-invoice-gen-existing", "crm-invoice-gen-booking-detail", "crm-invoice-gen-on-account"]) {
     qc.invalidateQueries({ queryKey: bookingId != null ? [k, bookingId] : [k] });
   }

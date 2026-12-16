@@ -24,15 +24,15 @@ const bookingCreateSchema = z.object({
   { message: "Either UnitIds or PlotIds must be provided", path: ["UnitIds"] }
 );
 
-// POST /api/crm/payments/demands/bulk
+// POST /api/crm/payments/demands/bulk — every filter is optional: none means every project the user can see.
+// The web page sends the ids; the CRM app sends the project's name.
 const bulkDemandSchema = z.object({
-  projectName: emptyToUndef(z.string().trim().min(1)),
-  projectIds:  z.array(z.coerce.number().int().positive()).optional(),
-  dueDate:     emptyToUndef(z.string()),
-}).refine(
-  (data) => data.projectName || (data.projectIds && data.projectIds.length > 0),
-  { message: "Either projectName or projectIds must be provided" }
-);
+  companyId:     emptyToUndef(z.coerce.number().int().positive()),
+  projectId:     emptyToUndef(z.coerce.number().int().positive()),
+  blockId:       emptyToUndef(z.coerce.number().int().positive()),
+  projectName:   emptyToUndef(z.string().trim()),
+  milestoneName: emptyToUndef(z.string().trim()),
+});
 
 // POST /api/crm/customers — create customer
 const customerCreateSchema = z.object({

@@ -44,6 +44,11 @@ const CREDIT_COLS = `
   (SELECT ISNULL(SUM(n.TotalAmount), 0) FROM dbo.CrmGstNote n WHERE n.InvoiceId = inv.Id AND n.Status IN (N'Issued', N'TimeBarred')) AS CreditedAmount,
   (SELECT TOP 1 n.Id FROM dbo.CrmGstNote n WHERE n.InvoiceId = inv.Id AND n.Status IN (N'Issued', N'TimeBarred') ORDER BY n.Id) AS CreditNoteId,
   STUFF((SELECT N', ' + n.DocNo FROM dbo.CrmGstNote n WHERE n.InvoiceId = inv.Id AND n.Status = N'Issued' AND n.DocNo IS NOT NULL FOR XML PATH('')), 1, 2, N'') AS CreditNoteNos`;
+// What an invoice bills: the milestones behind it - its own, or for a Final invoice every one on the booking.
+const BILLED = "m.BookingId = inv.BookingId AND (m.Id = inv.MilestoneId OR inv.InvoiceType = 'Final')";
+const CHAIN_COLS = `
+  (SELECT STRING_AGG(CONVERT(NVARCHAR(MAX), m.DemandNo), ', ') WITHIN GROUP (ORDER BY m.MilestoneNo, m.Id) FROM dbo.CrmPaymentMilestone m WHERE ${BILLED} AND m.DemandNo IS NOT NULL) AS DemandNos,
+  (SELECT STRING_AGG(CONVERT(NVARCHAR(MAX), r.ReceiptNo), ', ') WITHIN GROUP (ORDER BY CASE WHEN r.Amount > 0 THEN 0 ELSE 1 END, r.Id DESC) FROM dbo.CrmPaymentReceipt r JOIN dbo.CrmPaymentMilestone m ON m.Id = r.MilestoneId WHERE ${BILLED}) AS ReceiptNos`;
 const BOOKING_JOINS = `
   JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
   LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId AND um.IsActive = 1
@@ -54,7 +59,7 @@ const INVOICE_FROM = `
   ${BOOKING_JOINS}`;
 const FLAT_SELECT = `
   SELECT inv.Id, inv.InvoiceNo, inv.InvoiceType, inv.Amount, inv.InvoiceDate, inv.Description, inv.Status, inv.VoidReason, inv.CreatedAt,
-         ${CREDIT_COLS},
+         ${CREDIT_COLS}, ${CHAIN_COLS},
          inv.MilestoneId, b.Id AS BookingId, b.BookingNo, b.ProjectId, b.TotalGstAmount, b.GrandTotal,
          COALESCE(proj.name, b.ProjectName) AS ProjectName,
          COALESCE(um.UnitName, b.UnitNo) AS UnitNo,
@@ -91,7 +96,8 @@ function flatWhere(request, query, scope) {
   if (dateTo)   { w.push("inv.InvoiceDate <= @dt"); request.input("dt", sql.Date, dateTo); }
   if (search) {
     request.input("s", sql.NVarChar(200), `%${search}%`);
-    w.push("(a.ApplicantName LIKE @s OR b.BookingNo LIKE @s OR inv.InvoiceNo LIKE @s)");
+    w.push("(a.ApplicantName LIKE @s OR b.BookingNo LIKE @s OR inv.InvoiceNo LIKE @s"
+      + ` OR EXISTS (SELECT 1 FROM dbo.CrmPaymentMilestone m LEFT JOIN dbo.CrmPaymentReceipt r ON r.MilestoneId = m.Id WHERE ${BILLED} AND (m.DemandNo LIKE @s OR r.ReceiptNo LIKE @s)))`);
   }
   return w.length ? `WHERE ${w.join(" AND ")}` : "";
 }

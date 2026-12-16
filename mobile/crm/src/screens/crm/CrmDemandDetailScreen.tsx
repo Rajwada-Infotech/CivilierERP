@@ -178,7 +178,7 @@ export default function CrmDemandDetailScreen() {
                 }}
               />
             )}
-            {row.DemandStatus === "Demanded" && (
+            {row.DemandStatus === "Demanded" && missing > 0 && (
               <ActionKey
                 label="Undo Demand"
                 tone={b.danger}

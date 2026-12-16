@@ -45,6 +45,10 @@ async function openHarness({ mounts, count, port = 0 }) {
   const RealTransaction = db.sql.Transaction;
   db.sql.Transaction = function (pool) { return pool === fakePool ? transaction() : new RealTransaction(pool); };
 
+  // Likewise new sql.Request(tx) on one of those: it runs in the same transaction.
+  const RealRequest = db.sql.Request;
+  db.sql.Request = function (on) { return on === fakePool || (on && on.request === request) ? request() : new RealRequest(on); };
+
   let actor = { userId: 1, id: 1, role: "super_admin", email: "e2e" };
   let portal = {};
   const pass = (req, _r, n) => { req.user = actor; n(); };
