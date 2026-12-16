@@ -1,40 +1,29 @@
 // CrmDemandDetailScreen — milestone demand detail and operations.
 // Web counterpart: src/pages/CRM/CrmDemands.tsx
 // Endpoints:
-//   GET /api/crm/payments/demands?view=all
-//   POST /api/crm/payments/:id/demand      { Notes?: string }
-//   PATCH /api/crm/payments/:id/demand/undo
+//   GET /api/crm/payments/demands?view=all (Raise and Undo: the demands list's own keys, crmRegisters.ts)
 import React, { useState } from "react";
 import {
   ActivityIndicator,
   Linking,
-  Modal,
   Pressable,
   ScrollView,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { useRoute, useNavigation, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Send, Undo2, AlertTriangle, PhoneCall, CreditCard, ExternalLink } from "lucide-react-native";
-import { crmGet, crmSend, type Row } from "@/api/crmApi";
+import { AlertTriangle, PhoneCall } from "lucide-react-native";
+import { crmGet, type Row } from "@/api/crmApi";
 import { useAuth } from "@/auth/AuthContext";
-import { toast } from "@/components/Toast";
 import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { ActionKey, CRM, Kv, Pill, Section, fmtDate, money, words } from "./ui";
+import { ActionSheet } from "./CrmRegisterScreen";
+import { demandBalance, demandHeld, demandLocked, demandState, registerByKey, type ActionDialog, type CardAction } from "./crmRegisters";
+import { ActionKey, Kv, Pill, Section, fmtDate, money } from "./ui";
 import { BookingRemindersSection } from "./CrmForms";
-
-const DEMAND_TONES: Record<string, { label: string; color: string }> = {
-  Paid: { label: "Paid", color: "#10b981" },
-  Overdue: { label: "Overdue", color: "#ef4444" },
-  Demanded: { label: "Raised", color: "#3b82f6" },
-  Pending: { label: "Not raised", color: "#f59e0b" },
-};
 
 export default function CrmDemandDetailScreen() {
   const { params } = useRoute<RouteProp<MainStackParamList, "CrmDemandDetail">>();
@@ -43,12 +32,8 @@ export default function CrmDemandDetailScreen() {
   const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const { canDoAction, canAccessPage } = useAuth();
   const qc = useQueryClient();
-  const insets = useSafeAreaInsets();
 
-  const [raiseSheet, setRaiseSheet] = useState(false);
-  const [raiseNotes, setRaiseNotes] = useState("");
-  const [undoSheet, setUndoSheet] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [dialog, setDialog] = useState<ActionDialog | null>(null);
 
   const canEdit = canDoAction("crm-payments", "edit");
 
@@ -61,43 +46,9 @@ export default function CrmDemandDetailScreen() {
 
   const row = (demandsQ.data?.demands ?? []).find((r) => Number(r.Id) === milestoneId) || params.demand;
 
-  const handleRaise = async () => {
-    setBusy(true);
-    try {
-      const res = await crmSend<{ DemandNo?: string }>(
-        `/api/crm/payments/${milestoneId}/demand`,
-        "POST",
-        { Notes: raiseNotes.trim() || undefined }
-      );
-      toast.success(`Demand raised: ${res.DemandNo || "Success"}`);
-      ["crm-demands", "crm-milestones", "crm-payments", "crm"].forEach((k) =>
-        qc.invalidateQueries({ queryKey: [k] })
-      );
-      setRaiseSheet(false);
-      setRaiseNotes("");
-      void demandsQ.refetch();
-    } catch (e: any) {
-      toast.error(e?.message || "Couldn't raise demand");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleUndo = async () => {
-    setBusy(true);
-    try {
-      await crmSend(`/api/crm/payments/${milestoneId}/demand/undo`, "PATCH");
-      toast.success("Demand reverted");
-      ["crm-demands", "crm-milestones", "crm-payments", "crm"].forEach((k) =>
-        qc.invalidateQueries({ queryKey: [k] })
-      );
-      setUndoSheet(false);
-      void demandsQ.refetch();
-    } catch (e: any) {
-      toast.error(e?.message || "Couldn't undo demand");
-    } finally {
-      setBusy(false);
-    }
+  const changed = () => {
+    ["crm-demands", "crm-milestones", "crm-payments", "crm"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    void demandsQ.refetch();
   };
 
   if (demandsQ.isLoading && !row) {
@@ -119,11 +70,11 @@ export default function CrmDemandDetailScreen() {
   }
 
   const isOverdue = !!row.IsOverdue;
-  const statusKey = row.DemandStatus === "Paid" ? "Paid" : isOverdue ? "Overdue" : row.DemandStatus === "Demanded" ? "Demanded" : "Pending";
-  const statusInfo = DEMAND_TONES[statusKey] ?? { label: words(row.DemandStatus as string), color: b.textSecondary };
-  const balance = Math.max(0, Number(row.AmountDue || 0) - Number(row.AmountPaid || 0));
-  const missing = Number(row.Missing ?? balance);
-  const onAccountHeld = Math.max(0, balance - missing);
+  const state = demandState(row);
+  const missing = Number(row.Missing ?? demandBalance(row));
+  const held = demandHeld(row);
+  // The list's own Raise and Undo keys, with the web's dialogs.
+  const keys = (registerByKey("demands")!.cardAction as CardAction[]).filter((a) => a.pages.some((p) => canDoAction(p, a.right)) && (!a.when || a.when(row)));
 
   return (
     <>
@@ -132,17 +83,17 @@ export default function CrmDemandDetailScreen() {
         contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 64 }}
       >
         {/* Milestone & Status */}
-        <Section title="Demand Overview">
+        <Section title="Milestone">
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: b.textPrimary }}>
                 {row.MilestoneNo ? `${row.MilestoneNo}. ` : ""}{row.MilestoneName || "Milestone"}
               </Text>
               <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textSecondary, marginTop: 3 }}>
-                {row.DemandNo ? `Demand #${row.DemandNo}` : "No demand number yet"}
+                {row.DemandNo ? row.DemandNo : "No demand yet"}
               </Text>
             </View>
-            <Pill label={statusInfo.label} tone={statusInfo.color} />
+            <Pill label={state} tone={state === "Paid" ? b.success : state === "Overdue" ? b.danger : state === "Raised" ? b.accent : b.textSecondary} />
           </View>
 
           {isOverdue && row.DaysOverdue != null && (
@@ -166,27 +117,12 @@ export default function CrmDemandDetailScreen() {
         </Section>
 
         {/* Operational Actions */}
-        {canEdit && (
+        {canEdit && (keys.length > 0 || !demandLocked(row)) && (
           <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
-            {row.DemandStatus === "Pending" && balance > 0 && (
-              <ActionKey
-                label="Raise Demand"
-                tone={b.success}
-                onPress={() => {
-                  setRaiseNotes("");
-                  setRaiseSheet(true);
-                }}
-              />
-            )}
-            {row.DemandStatus === "Demanded" && missing > 0 && (
-              <ActionKey
-                label="Undo Demand"
-                tone={b.danger}
-                outline
-                onPress={() => setUndoSheet(true)}
-              />
-            )}
-            {canAccessPage("crm-payments") && row.BookingId && (
+            {keys.map((a) => (
+              <ActionKey key={a.label} label={a.label} outline={a.outline} onPress={() => setDialog(a.dialog!(row))} />
+            ))}
+            {canAccessPage("crm-payments") && row.BookingId && !demandLocked(row) && (
               <ActionKey
                 label="Record Payment"
                 tone={b.accent}
@@ -203,13 +139,13 @@ export default function CrmDemandDetailScreen() {
         )}
 
         {/* Financial Breakdown */}
-        <Section title="Financial Breakdown">
-          <Kv label="Total Amount Due" value={money(row.AmountDue)} />
-          <Kv label="Amount Paid / Adjusted" value={money(row.AmountPaid)} />
+        <Section title="Amount">
+          <Kv label="Amount" value={money(row.AmountDue)} />
+          <Kv label="Adjusted" value={money(row.AmountPaid)} />
           <View style={{ height: 1, backgroundColor: b.border, marginVertical: 4 }} />
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>
-              Net Balance Due
+              Balance
             </Text>
             <Text
               style={{
@@ -218,20 +154,20 @@ export default function CrmDemandDetailScreen() {
                 color: missing > 0 ? (isOverdue ? b.danger : b.accent) : b.success,
               }}
             >
-              {missing > 0 ? money(missing) : "Nil (Settled)"}
+              {missing > 0 ? money(missing) : "Nil"}
             </Text>
           </View>
-          {onAccountHeld > 0 && (
-            <Kv label="Held On Account" value={`${money(onAccountHeld)} available`} />
+          {held > 0 && (
+            <Kv label="On account" value={money(held)} />
           )}
           {row.Percent != null && (
-            <Kv label="Share of Value" value={`${row.Percent}%`} />
+            <Kv label="Share of value" value={`${row.Percent}%`} />
           )}
         </Section>
 
         {/* Customer & Booking Details */}
-        <Section title="Buyer & Booking">
-          <Kv label="Applicant" value={row.ApplicantName} />
+        <Section title="Customer">
+          <Kv label="Customer" value={row.ApplicantName} />
           {row.Mobile ? (
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
               <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textFaint }}>Mobile</Text>
@@ -246,16 +182,16 @@ export default function CrmDemandDetailScreen() {
               </Pressable>
             </View>
           ) : null}
-          <Kv label="Booking No" value={row.BookingNo} />
+          <Kv label="Booking" value={row.BookingNo} />
           <Kv label="Project" value={row.ProjectName || "—"} />
-          <Kv label="Unit No" value={row.UnitNo || "—"} />
-          {row.AssignedToName && <Kv label="Relationship Manager" value={row.AssignedToName} />}
+          <Kv label="Unit" value={row.UnitNo || "—"} />
+          {row.AssignedToName && <Kv label="Owner" value={row.AssignedToName} />}
 
           {row.BookingId && (canAccessPage("crm-bookings") || canAccessPage("crm-payments")) && (
             <View style={{ flexDirection: "row", marginTop: 4 }}>
               <ActionKey
                 outline
-                label="Open Booking Details"
+                label="Open Booking"
                 onPress={() =>
                   nav.navigate("CrmBooking", {
                     bookingId: Number(row.BookingId),
@@ -268,13 +204,20 @@ export default function CrmDemandDetailScreen() {
         </Section>
 
         {/* Demand Schedule & Timeline */}
-        <Section title="Schedule & Dates">
-          <Kv label="Due Date" value={fmtDate(row.DueDate)} />
-          {row.DemandRaisedOn && <Kv label="Raised On" value={fmtDate(row.DemandRaisedOn)} />}
+        <Section title="Due date, payment and invoice">
+          <Kv label="Due date" value={row.DueDate ? fmtDate(row.DueDate) : "No due date"} />
+          {row.DemandRaisedOn && <Kv label="Raised" value={fmtDate(row.DemandRaisedOn)} />}
+          <Kv label="Receipt" value={row.ReceiptNos || "—"} />
+          <Kv label="Invoice" value={row.InvoiceNo || (row.DemandStatus === "Paid" ? (row.NonInvoice ? "Final invoice only" : "Not invoiced") : "—")} />
+          {demandLocked(row) ? (
+            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>
+              {row.DemandStatus === "Paid" ? "Paid, so it can't be changed" : "The money for it is already in, so it can't be changed"}
+            </Text>
+          ) : null}
           {row.DemandNotes ? (
             <View style={{ marginTop: 6, backgroundColor: b.surfaceCard, borderRadius: 10, padding: 12 }}>
               <Text style={{ fontSize: 11.5, fontFamily: fonts.heading.semibold, color: b.textFaint }}>
-                Demand Notes
+                Notes
               </Text>
               <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textPrimary, marginTop: 4 }}>
                 {row.DemandNotes}
@@ -290,127 +233,7 @@ export default function CrmDemandDetailScreen() {
         ) : null}
       </ScrollView>
 
-      {/* Raise Demand Modal */}
-      <Modal
-        visible={raiseSheet}
-        transparent
-        animationType="slide"
-        onRequestClose={() => {
-          if (!busy) setRaiseSheet(false);
-        }}
-      >
-        <Pressable
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)" }}
-          onPress={() => !busy && setRaiseSheet(false)}
-        />
-        <View
-          style={{
-            backgroundColor: b.surface,
-            borderTopLeftRadius: 24,
-            borderTopRightRadius: 24,
-            padding: 20,
-            paddingBottom: insets.bottom + 16,
-            gap: 14,
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Send size={18} color={b.success} />
-            <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>
-              Raise Milestone Demand
-            </Text>
-          </View>
-          <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textSecondary }}>
-            Raising demand for {row.MilestoneName} ({money(row.AmountDue)}) for booking {row.BookingNo}.
-          </Text>
-
-          <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: b.textSecondary }}>
-              Notes (optional)
-            </Text>
-            <TextInput
-              value={raiseNotes}
-              onChangeText={setRaiseNotes}
-              placeholder="Notes for demand notice..."
-              placeholderTextColor={b.textFaint}
-              multiline
-              numberOfLines={3}
-              style={{
-                minHeight: 70,
-                textAlignVertical: "top",
-                borderWidth: 1,
-                borderColor: b.border,
-                borderRadius: 12,
-                padding: 10,
-                fontSize: 14,
-                fontFamily: fonts.body.regular,
-                color: b.textPrimary,
-                backgroundColor: b.surfaceCard,
-              }}
-            />
-          </View>
-
-          <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
-            <ActionKey
-              label="Cancel"
-              outline
-              onPress={() => !busy && setRaiseSheet(false)}
-            />
-            <ActionKey
-              label={busy ? "Raising…" : "Raise Demand"}
-              tone={b.success}
-              onPress={handleRaise}
-            />
-          </View>
-        </View>
-      </Modal>
-
-      {/* Undo Demand Modal */}
-      <Modal
-        visible={undoSheet}
-        transparent
-        animationType="slide"
-        onRequestClose={() => {
-          if (!busy) setUndoSheet(false);
-        }}
-      >
-        <Pressable
-          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)" }}
-          onPress={() => !busy && setUndoSheet(false)}
-        />
-        <View
-          style={{
-            backgroundColor: b.surface,
-            borderTopLeftRadius: 24,
-            borderTopRightRadius: 24,
-            padding: 20,
-            paddingBottom: insets.bottom + 16,
-            gap: 14,
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Undo2 size={18} color={b.danger} />
-            <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>
-              Undo Demand
-            </Text>
-          </View>
-          <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textSecondary, lineHeight: 18 }}>
-            Are you sure you want to revert demand {row.DemandNo ? `#${row.DemandNo}` : ""} back to "Not Raised"?
-          </Text>
-
-          <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
-            <ActionKey
-              label="Keep Demand"
-              outline
-              onPress={() => !busy && setUndoSheet(false)}
-            />
-            <ActionKey
-              label={busy ? "Reverting…" : "Undo Demand"}
-              tone={b.danger}
-              onPress={handleUndo}
-            />
-          </View>
-        </View>
-      </Modal>
+      <ActionSheet d={dialog} onClose={() => setDialog(null)} onDone={changed} />
     </>
   );
 }
