@@ -128,8 +128,8 @@ export default function AttendanceScreen() {
               </View>
               <Progress value={counted ? present / counted : 0} />
               <MetricStrip items={[
-                { label: "Breaks", value: fmtMins(s?.BreakMinutes) },
-                { label: "Extra break", value: fmtMins(s?.ExtraMinutes), tone: s?.ExtraMinutes ? "red" : "muted" },
+                { label: "Snaps", value: fmtMins(s?.BreakMinutes) },
+                { label: "Extra snap", value: fmtMins(s?.ExtraMinutes), tone: s?.ExtraMinutes ? "red" : "muted" },
                 { label: "Week off", value: String(s?.WeekOff ?? 0) },
               ]} />
               {flags.length > 0 && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{flags.map((f) => <Pill key={f.t} text={f.t} tone={f.tone} />)}</View>}
@@ -155,7 +155,7 @@ export default function AttendanceScreen() {
                 title={<View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <Body size={14} weight="semibold">{d.CheckIn || d.CheckInText ? `${d.CheckIn ? fmtTime(d.CheckIn) : d.CheckInText} – ${d.CheckOut ? fmtTime(d.CheckOut) : d.CheckOutText || "…"}` : fmtDate(d.Date)}</Body>
                 </View>}
-                sub={[d.Hours != null ? `${d.Hours} h worked` : null, d.BreakMinutes ? `${fmtMins(d.BreakMinutes)} break` : null].filter(Boolean).join(" · ") || undefined}
+                sub={[d.Hours != null ? `${d.Hours} h worked` : null, d.BreakMinutes ? `${fmtMins(d.BreakMinutes)} snap` : null].filter(Boolean).join(" · ") || undefined}
                 extra={<>
                   {!!d.ExtraMinutes && <Body size={12} color={S.red}>{fmtMins(d.ExtraMinutes)} extra break</Body>}
                   {visits.map((x, k) => (
@@ -166,14 +166,14 @@ export default function AttendanceScreen() {
                   ))}
                   {d.Note && <Body size={12} color={S.graphite}>{d.Note}</Body>}
                 </>}
-                trail={d.Status ? <Chip text={d.Status} /> : undefined}
+                trail={d.Status ? <Chip text={d.Status === "On Break" ? "On Snap" : d.Status} /> : undefined}
               />
             );
           })
         )}
         {!!q.data?.Days.some((d) => d.CheckIn) && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Coffee size={12} color={S.graphite} /><Body size={11.5} color={S.graphite}>Tap a worked day to see breaks and movement.</Body>
+            <Coffee size={12} color={S.graphite} /><Body size={11.5} color={S.graphite}>Tap a worked day to see snaps and movement.</Body>
           </View>
         )}
       </Panel>

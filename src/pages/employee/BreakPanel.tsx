@@ -38,9 +38,9 @@ export function StartDialog({ types, onClose, onStarted }: { types: BreakType[];
   const ok = !!rule && (!rule.requiresNote || note.trim().length >= 3);
   return (
     <BodyPortal>
-    <div className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="Start a break">
+    <div className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="Start a snap">
       <div className="w-full max-w-md max-h-[calc(100vh-1.5rem)] overflow-y-auto bg-card border border-border rounded-2xl shadow-2xl">
-        <div className="px-4 py-3 border-b border-border"><h2 className="font-heading text-sm font-bold">Start a break</h2></div>
+        <div className="px-4 py-3 border-b border-border"><h2 className="font-heading text-sm font-bold">Start a snap</h2></div>
         <div className="p-4 space-y-3">
           <div className="space-y-2" role="radiogroup" aria-label="Reason">
             {types.map((t) => (
@@ -83,9 +83,9 @@ export function useBreakReminder(open: PunchBreak | undefined, skewMs: number) {
     const step = Math.floor(over / 600); // 0 the moment the limit passes, then every 10 minutes
     if (step === reminded.current) return;
     reminded.current = step;
-    const text = step === 0 ? `Your ${open.type.toLowerCase()} allowance of ${fmtDur(open.allowedSeconds)} is over. Please end your break.` : `You are ${fmtDur(over)} over your allowed break time. Please end your break.`;
+    const text = step === 0 ? `Your ${open.type.toLowerCase()} allowance of ${fmtDur(open.allowedSeconds)} is over. Please end your snap.` : `You are ${fmtDur(over)} over your allowed snap time. Please end your snap.`;
     toast.warning(text, { duration: 15000 });
-    if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("Break time is over", { body: text });
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("Snap time is over", { body: text });
   }, [open, over]);
   return { elapsed, over };
 }
@@ -103,8 +103,8 @@ export default function BreakPanel({ state, onChange }: { state: PunchState; onC
     // Not punched in yet: the button is shown so it can be found, but a break can only start during a working day.
     return (
       <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">Breaks, meetings at another office and other reasons are tracked once you punch in.</p>
-        <button className={keyLine} disabled title="Punch in first"><Coffee size={13} /> Take a break</button>
+        <p className="text-sm text-muted-foreground">Snaps, meetings at another office and other reasons are tracked once you punch in.</p>
+        <button className={keyLine} disabled title="Punch in first"><Coffee size={13} /> Take a snap</button>
       </div>
     );
   }
@@ -126,19 +126,19 @@ export default function BreakPanel({ state, onChange }: { state: PunchState; onC
           </div>
           <div className="flex items-center gap-3">
             <span className="font-heading text-2xl font-bold tabular-nums">{clock(elapsed)}</span>
-            <button className={keyInk} onClick={() => stop.mutate()} disabled={stop.isPending || isViewOnly()}><Pause size={13} /> {stop.isPending ? "Ending…" : "End break"}</button>
+            <button className={keyInk} onClick={() => stop.mutate()} disabled={stop.isPending || isViewOnly()}><Pause size={13} /> {stop.isPending ? "Ending…" : "End snap"}</button>
           </div>
         </div>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-x-8 gap-y-1 text-sm">
-          <div><p className={labelCls}>Break time</p><p className="font-heading font-bold tabular-nums">{fmtDur(cur.breakSeconds)}</p></div>
+          <div><p className={labelCls}>Snap time</p><p className="font-heading font-bold tabular-nums">{fmtDur(cur.breakSeconds)}</p></div>
           <div><p className={labelCls}>Official work out</p><p className="font-heading font-bold tabular-nums">{fmtDur(cur.officialSeconds)}</p></div>
           <div><p className={labelCls}>Extra time</p><p className={`font-heading font-bold tabular-nums ${cur.extraSeconds > 0 ? "text-red-600 dark:text-red-400" : ""}`}>{fmtDur(cur.extraSeconds)}</p></div>
           {cur.netSeconds != null && <div><p className={labelCls}>Net working</p><p className="font-heading font-bold tabular-nums">{fmtDur(cur.netSeconds)}</p></div>}
         </div>
-        {state.allowed.breakStart && <button className={keyLine} onClick={() => setStarting(true)} disabled={!types.data?.length || isViewOnly()}><Coffee size={13} /> Take a break</button>}
+        {state.allowed.breakStart && <button className={keyLine} onClick={() => setStarting(true)} disabled={!types.data?.length || isViewOnly()}><Coffee size={13} /> Take a snap</button>}
       </div>
 
       {finished.length > 0 && (

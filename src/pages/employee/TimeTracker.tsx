@@ -54,7 +54,7 @@ export default function TimeTracker() {
     }
   }
   const progress = Math.min(1, workSec / TARGET_SEC);
-  const label = !cur ? "Not in yet" : cur.outTime ? "Day complete" : data?.state === "ON_BREAK" ? (over > 0 ? "Break over time" : "On break") : "Working";
+  const label = !cur ? "Not in yet" : cur.outTime ? "Day complete" : data?.state === "ON_BREAK" ? (over > 0 ? "Snap over time" : "On snap") : "Working";
 
   return (
     <section className="ep-card p-5 flex flex-col h-full" aria-label="Time tracker">
@@ -81,15 +81,15 @@ export default function TimeTracker() {
           {/* play / pause / stop */}
           <div className="grid gap-2 mt-3">
             {data?.state === "ON_BREAK"
-              ? <button className="ep-btn ep-btn-gold w-full" onClick={() => stop.mutate()} disabled={stop.isPending || view}><Play size={15} /> End break</button>
+              ? <button className="ep-btn ep-btn-gold w-full" onClick={() => stop.mutate()} disabled={stop.isPending || view}><Play size={15} /> End snap</button>
               : <button className="ep-btn ep-btn-gold w-full" onClick={startIn} disabled={!data?.allowed.in || view}><Play size={15} /> Punch in</button>}
             <div className="grid grid-cols-2 gap-2">
-              <button className="ep-btn ep-btn-ink" onClick={() => setDialog("break")} disabled={!data?.allowed.breakStart || !types.data?.length || view}><Pause size={15} /> Take a break</button>
+              <button className="ep-btn ep-btn-ink" onClick={() => setDialog("break")} disabled={!data?.allowed.breakStart || !types.data?.length || view}><Pause size={15} /> Take a snap</button>
               <button className="ep-btn ep-btn-ink" onClick={() => setDialog("out")} disabled={!data?.allowed.out || view}><Square size={14} /> Punch out</button>
             </div>
           </div>
           {!data?.allowed.in && !data?.allowed.out && data?.state !== "ON_BREAK" && <p className="text-center text-[0.6875rem] text-muted-foreground mt-1.5">Today's attendance is complete</p>}
-          {!cur && <p className="text-center text-[0.6875rem] text-muted-foreground mt-1.5">Punch in first to start your day and take breaks</p>}
+          {!cur && <p className="text-center text-[0.6875rem] text-muted-foreground mt-1.5">Punch in first to start your day and take snaps</p>}
 
           {openBreak && (
             <div className={`mt-3 rounded-2xl p-3 text-sm flex items-center justify-between gap-2 ${over > 0 ? "bg-red-500/10 border border-red-500/50" : "bg-muted/50"}`} role="status">

@@ -132,7 +132,7 @@ export function Summaries({ balances, latest, month }: { balances?: LeaveBalance
         {(balances ?? []).filter((b) => b.LeaveType !== "Unpaid").map((b) => <React.Fragment key={b.LeaveType}>{kv(b.LeaveType, `${b.Balance} of ${b.Entitled} left`)}</React.Fragment>)}
       </Row>
       <Row title="Attendance this month" to="/employee/attendance">
-        {month ? <>{kv("Present days", month.Present)}{kv("Absent", month.Absent)}{kv("Break time", `${month.BreakMinutes} min`)}{kv("Extra time", `${month.ExtraMinutes} min`)}</> : <p className="text-muted-foreground">Loading…</p>}
+        {month ? <>{kv("Present days", month.Present)}{kv("Absent", month.Absent)}{kv("Snap time", `${month.BreakMinutes} min`)}{kv("Extra time", `${month.ExtraMinutes} min`)}</> : <p className="text-muted-foreground">Loading…</p>}
       </Row>
     </section>
   );

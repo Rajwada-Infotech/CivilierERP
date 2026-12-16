@@ -87,7 +87,7 @@ export default function HomeDashboard() {
       <StatGrid cols={3} size={18} loading={att.isLoading || bal.isLoading} items={[
         { label: "Present days", value: s?.Present ?? "–", onPress: () => nav.navigate("Attendance") },
         { label: "Leave left", value: bal.data ? left : "–", onPress: () => nav.navigate("Leave") },
-        { label: "Break time", value: s ? `${s.BreakMinutes}m` : "–", red: !!s?.ExtraMinutes },
+        { label: "Snap time", value: s ? `${s.BreakMinutes}m` : "–", red: !!s?.ExtraMinutes },
       ]} />
 
       <WeekHours />

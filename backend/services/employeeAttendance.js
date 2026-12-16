@@ -68,7 +68,7 @@ function compute(rec, breaks, now = new Date()) {
       seconds,
       open: !b.BreakEnd,
       hrEdited: !!b.IsHrEdited,
-      type: b.BreakType ?? "Break",
+      type: b.BreakType ?? "Snap",
       note: b.BreakNote ?? null,
       deduct: b.DeductFromWork == null ? true : !!b.DeductFromWork,
       fromMovement: !!b.IsMovement,
@@ -507,7 +507,7 @@ async function clockOut(pool, user, { evidence, requireEvidence, verify } = {}) 
   const state = await getMyState(pool, user);
   if (state.state === "NOT_STARTED") throw new AttendanceError("Record In Time first — Out Time can only follow it.");
   if (state.state === "COMPLETED") throw new AttendanceError("Out Time is already recorded for today.");
-  if (state.state === "ON_BREAK") throw new AttendanceError("Stop your current break before recording Out Time.");
+  if (state.state === "ON_BREAK") throw new AttendanceError("Stop your current snap before recording Out Time.");
   const v = verify ? await verify(employee, ev) : null;
   try {
     const r = await pool.request().input("Id", sql.Int, state.current.attendanceId)
@@ -537,15 +537,15 @@ async function getBreakTypes(pool) {
 
 async function breakStart(pool, user, { type, note } = {}) {
   const types = await getBreakTypes(pool);
-  const rule = types.find((t) => t.type === (type || "Break"));
-  if (!rule) throw new AttendanceError("Choose a valid break reason.", 400);
+  const rule = types.find((t) => t.type === (type || "Snap")) || (!type ? types[0] : undefined);
+  if (!rule) throw new AttendanceError("Choose a valid snap reason.", 400);
   const cleanNote = String(note ?? "").trim().slice(0, 300);
-  if (rule.requiresNote && cleanNote.length < 3) throw new AttendanceError("Please write the reason for this break.", 400);
+  if (rule.requiresNote && cleanNote.length < 3) throw new AttendanceError("Please write the reason for this snap.", 400);
   const employee = await resolveEmployee(pool, user);
   const state = await getMyState(pool, user);
-  if (state.state === "NOT_STARTED") throw new AttendanceError("Record In Time before starting a break.");
+  if (state.state === "NOT_STARTED") throw new AttendanceError("Record In Time before starting a snap.");
   if (state.state === "COMPLETED") throw new AttendanceError("You have already clocked out for today.");
-  if (state.state === "ON_BREAK") throw new AttendanceError("A break is already running — stop it before starting another.");
+  if (state.state === "ON_BREAK") throw new AttendanceError("A snap is already running — stop it before starting another.");
   try {
     await pool.request().input("Id", sql.Int, state.current.attendanceId)
       .input("Type", sql.NVarChar(40), rule.type).input("Note", sql.NVarChar(300), cleanNote || null)
@@ -554,7 +554,7 @@ async function breakStart(pool, user, { type, note } = {}) {
       VALUES (@Id, SYSUTCDATETIME(), @Type, @Note, @Allowed, @Deduct)
     `);
   } catch (e) {
-    if (isUnique(e)) throw new AttendanceError("A break is already running — stop it before starting another.");
+    if (isUnique(e)) throw new AttendanceError("A snap is already running — stop it before starting another.");
     throw e;
   }
   await audit(pool, { attendanceId: state.current.attendanceId, employeeId: employee.EmployeeId, action: "BREAK_START", detail: `${rule.type}${cleanNote ? `: ${cleanNote}` : ""}`, by: user.email });
@@ -564,13 +564,13 @@ async function breakStart(pool, user, { type, note } = {}) {
 async function breakStop(pool, user) {
   const employee = await resolveEmployee(pool, user);
   const state = await getMyState(pool, user);
-  if (state.state !== "ON_BREAK") throw new AttendanceError("There is no running break to stop.");
+  if (state.state !== "ON_BREAK") throw new AttendanceError("There is no running snap to stop.");
   try {
     const r = await pool.request().input("Id", sql.Int, state.current.attendanceId).query(`
       UPDATE dbo.EmployeeAttendanceBreak SET BreakEnd = SYSUTCDATETIME()
       WHERE AttendanceId = @Id AND BreakEnd IS NULL
     `);
-    if (r.rowsAffected[0] === 0) throw new AttendanceError("There is no running break to stop.");
+    if (r.rowsAffected[0] === 0) throw new AttendanceError("There is no running snap to stop.");
   } catch (e) {
     if (isCheck(e)) throw new AttendanceError(TOO_FAST);
     throw e;
@@ -672,20 +672,20 @@ function assertBreaksValid(inT, outT, breaks) {
   let prevEnd = null;
   let open = 0;
   for (const b of sorted) {
-    if (b.start < inT) throw new AttendanceError("A break can't start before In Time.", 400);
-    if (outT && b.start >= outT) throw new AttendanceError("A break can't start at or after Out Time.", 400);
+    if (b.start < inT) throw new AttendanceError("A snap can't start before In Time.", 400);
+    if (outT && b.start >= outT) throw new AttendanceError("A snap can't start at or after Out Time.", 400);
     if (b.end) {
-      if (b.end <= b.start) throw new AttendanceError("Break Stop must be after Break Start.", 400);
-      if (outT && b.end > outT) throw new AttendanceError("A break can't end after Out Time.", 400);
+      if (b.end <= b.start) throw new AttendanceError("Snap Stop must be after Snap Start.", 400);
+      if (outT && b.end > outT) throw new AttendanceError("A snap can't end after Out Time.", 400);
     } else {
       open++;
-      if (outT) throw new AttendanceError("A break still running can't coexist with an Out Time — give it a Break Stop.", 400);
+      if (outT) throw new AttendanceError("A snap still running can't coexist with an Out Time — give it a Snap Stop.", 400);
     }
-    if (prevEnd && b.start < prevEnd) throw new AttendanceError("Breaks overlap — each break must start after the previous one ended.", 400);
+    if (prevEnd && b.start < prevEnd) throw new AttendanceError("Snaps overlap — each snap must start after the previous one ended.", 400);
     prevEnd = b.end || null;
-    if (!b.end && b !== sorted[sorted.length - 1]) throw new AttendanceError("Only the last break can be left running.", 400);
+    if (!b.end && b !== sorted[sorted.length - 1]) throw new AttendanceError("Only the last snap can be left running.", 400);
   }
-  if (open > 1) throw new AttendanceError("Only one break can be running.", 400);
+  if (open > 1) throw new AttendanceError("Only one snap can be running.", 400);
 }
 
 async function loadRaw(pool, attendanceId) {
@@ -761,7 +761,7 @@ async function hrAddBreak(pool, attendanceId, { start, end, reason }, actor) {
     await pool.request().input("Id", sql.Int, attendanceId).input("S", sql.DateTime2(0), s).input("E", sql.DateTime2(0), e)
       .query("INSERT INTO dbo.EmployeeAttendanceBreak (AttendanceId, BreakStart, BreakEnd, IsHrEdited) VALUES (@Id, @S, @E, 1)");
   } catch (err) {
-    if (isUnique(err)) throw new AttendanceError("A break is already running on this record.");
+    if (isUnique(err)) throw new AttendanceError("A snap is already running on this record.");
     throw err;
   }
   await pool.request().input("Id", sql.Int, attendanceId).query("UPDATE dbo.EmployeeAttendance SET IsHrEdited = 1, UpdatedAt = SYSUTCDATETIME() WHERE AttendanceId = @Id");
@@ -773,7 +773,7 @@ async function hrUpdateBreak(pool, breakId, { start, end, reason }, actor) {
   const why = needReason(reason);
   const row = await pool.request().input("B", sql.Int, breakId).query("SELECT AttendanceId, BreakStart, BreakEnd FROM dbo.EmployeeAttendanceBreak WHERE BreakId = @B");
   const cur = row.recordset[0];
-  if (!cur) throw new AttendanceError("Break not found.", 404);
+  if (!cur) throw new AttendanceError("Snap not found.", 404);
   const { rec, breaks } = await loadRaw(pool, cur.AttendanceId);
   const s = start !== undefined ? parseWhen(start, "Break Start") : new Date(cur.BreakStart);
   const e = end === undefined ? (cur.BreakEnd ? new Date(cur.BreakEnd) : null) : end === null || end === "" ? null : parseWhen(end, "Break Stop");
@@ -782,7 +782,7 @@ async function hrUpdateBreak(pool, breakId, { start, end, reason }, actor) {
     await pool.request().input("B", sql.Int, breakId).input("S", sql.DateTime2(0), s).input("E", sql.DateTime2(0), e)
       .query("UPDATE dbo.EmployeeAttendanceBreak SET BreakStart = @S, BreakEnd = @E, IsHrEdited = 1 WHERE BreakId = @B");
   } catch (err) {
-    if (isUnique(err)) throw new AttendanceError("A break is already running on this record.");
+    if (isUnique(err)) throw new AttendanceError("A snap is already running on this record.");
     throw err;
   }
   await pool.request().input("Id", sql.Int, cur.AttendanceId).query("UPDATE dbo.EmployeeAttendance SET IsHrEdited = 1, UpdatedAt = SYSUTCDATETIME() WHERE AttendanceId = @Id");
@@ -797,7 +797,7 @@ async function hrDeleteBreak(pool, breakId, { reason }, actor) {
   const why = needReason(reason);
   const row = await pool.request().input("B", sql.Int, breakId).query("SELECT AttendanceId, BreakStart, BreakEnd FROM dbo.EmployeeAttendanceBreak WHERE BreakId = @B");
   const cur = row.recordset[0];
-  if (!cur) throw new AttendanceError("Break not found.", 404);
+  if (!cur) throw new AttendanceError("Snap not found.", 404);
   const { rec } = await loadRaw(pool, cur.AttendanceId);
   await pool.request().input("B", sql.Int, breakId).query("DELETE FROM dbo.EmployeeAttendanceBreak WHERE BreakId = @B");
   await pool.request().input("Id", sql.Int, cur.AttendanceId).query("UPDATE dbo.EmployeeAttendance SET IsHrEdited = 1, UpdatedAt = SYSUTCDATETIME() WHERE AttendanceId = @Id");
@@ -874,7 +874,7 @@ async function hrCreateRecord(pool, { employeeId, inTime, outTime, inLocationId,
 /** HR decides an unverified tracking interruption: "Work" (paid) or "Break". Reason required; audited. */
 async function hrReviewInterruption(pool, movementId, { decision, reason }, actor) {
   const why = needReason(reason);
-  if (!["Work", "Break"].includes(decision)) throw new AttendanceError("Choose Work or Break.", 400);
+  if (!["Work", "Break"].includes(decision)) throw new AttendanceError("Choose Work or Snap.", 400);
   const mv = require("./attendanceMovement");
   if (!(await mv.hasReview(pool))) throw new AttendanceError("Tracking review isn't available yet (migration 758).", 409);
   const m = (await pool.request().input("Id", sql.Int, movementId).query(

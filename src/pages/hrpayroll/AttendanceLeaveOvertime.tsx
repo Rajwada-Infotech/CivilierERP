@@ -396,7 +396,7 @@ const AttendanceLeaveOvertime: React.FC = () => {
           {/* The three lists as ruled tab cells: what each holds and how many records it has. */}
           <TabsList className={`!h-auto !bg-transparent !p-0 !rounded-none grid w-full grid-cols-1 sm:grid-cols-3 gap-0 mb-5 bg-card`} style={{ border: HR_RULE }}>
             {([
-              ["attendance", "Attendance", "Punches, hours, breaks, movement and day status", ""],
+              ["attendance", "Attendance", "Punches, hours, snaps, movement and day status", ""],
               ["leave", "Leave", "Leave requests and days", leaveRows.length],
               ["overtime", "Overtime", "Extra hours per employee", overtimeRows.length],
             ] as const).map(([v, label, hint, n], i) => (

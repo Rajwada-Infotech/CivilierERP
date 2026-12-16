@@ -1,5 +1,5 @@
 // Home: today's punch card. In / Out need a live photo and the device location (the backend refuses them otherwise);
-// every time is the server's clock. Break start asks for a reason from the break rules HR set.
+// every time is the server's clock. Snap start asks for a type from the snap types HR set.
 import { useEffect, useState } from "react";
 import { ActivityIndicator, AppState, Image, Linking, Modal, Pressable, Text, View, StyleSheet } from "react-native";
 import { BottomSheet, dialog, ListRow, MetricStrip } from "@/components/ui/Kit";
@@ -18,7 +18,7 @@ import { useNotices } from "./NoticesPanel";
 import { fonts } from "@/theme/fonts";
 import { clock, fmtDate, fmtDur, fmtTime } from "@/utils/format";
 
-const STATE_LABEL = { NOT_STARTED: "Not punched in", WORKING: "Working", ON_BREAK: "On break", COMPLETED: "Day complete" } as const;
+const STATE_LABEL = { NOT_STARTED: "Not punched in", WORKING: "Working", ON_BREAK: "On snap", COMPLETED: "Day complete" } as const;
 
 /** Seconds since the server's reading, ticking every second. */
 function useTicker(base: number | null | undefined, serverNow: string | undefined, running: boolean) {
@@ -39,7 +39,7 @@ function BreakPicker({ open, types, onClose, onPick }: { open: boolean; types: B
   useEffect(() => { if (open) { setType(types[0]?.type ?? null); setNote(""); } }, [open, types]);
   return (
     <BottomSheet open={open} onClose={onClose}>
-          <Label color={S.ink}>Start a break</Label>
+          <Label color={S.ink}>Start a snap</Label>
           {types.map((t) => (
             <Pressable key={t.type} onPress={() => setType(t.type)}
               style={{ borderWidth: 1, borderColor: type === t.type ? S.ink : S.rule, backgroundColor: type === t.type ? S.blueWash : "transparent", padding: 12, gap: 2 }}>
@@ -51,12 +51,12 @@ function BreakPicker({ open, types, onClose, onPick }: { open: boolean; types: B
           ))}
           {rule?.requiresNote && (
             <Field label="Reason" required>
-              <Input value={note} onChangeText={setNote} placeholder="Why are you taking this break?" maxLength={300} />
+              <Input value={note} onChangeText={setNote} placeholder="Why are you taking this snap?" maxLength={300} />
             </Field>
           )}
           <View style={{ flexDirection: "row", gap: 10 }}>
             <Key label="Cancel" onPress={onClose} style={{ flex: 1 }} />
-            <Key tone="ink" label="Start break" disabled={!type || (!!rule?.requiresNote && note.trim().length < 3)} onPress={() => type && onPick(type, note.trim())} style={{ flex: 1 }} />
+            <Key tone="ink" label="Start snap" disabled={!type || (!!rule?.requiresNote && note.trim().length < 3)} onPress={() => type && onPick(type, note.trim())} style={{ flex: 1 }} />
           </View>
     </BottomSheet>
   );
@@ -281,7 +281,7 @@ export default function HomeScreen() {
         </View>
         {today.isLoading ? <Skel h={46} w="60%" /> : d ? (
           <View>
-            <Text style={{ fontFamily: fonts.body.medium, fontSize: 12, color: S.onAccent, opacity: 0.75 }}>{d.state === "ON_BREAK" ? `On ${openBreak?.type ?? "break"}` : "Net working time"}</Text>
+            <Text style={{ fontFamily: fonts.body.medium, fontSize: 12, color: S.onAccent, opacity: 0.75 }}>{d.state === "ON_BREAK" ? `On ${openBreak?.type ?? "snap"}` : "Net working time"}</Text>
             <Text style={{ color: S.onAccent, fontFamily: fonts.heading.semibold, fontSize: 44, letterSpacing: -1, fontVariant: ["tabular-nums"] }}>
               {d.state === "ON_BREAK" ? clock(breakNow ?? 0) : net != null ? clock(net) : "00:00:00"}
             </Text>
@@ -297,7 +297,7 @@ export default function HomeScreen() {
             <MetricStrip onAccent items={[
               { label: "In", value: fmtTime(cur?.inTime) },
               { label: "Out", value: fmtTime(cur?.outTime) },
-              { label: "Breaks", value: fmtDur(cur?.live?.breakSeconds ?? cur?.breakSeconds ?? 0) },
+              { label: "Snaps", value: fmtDur(cur?.live?.breakSeconds ?? cur?.breakSeconds ?? 0) },
             ]} />
           </View>
         )}
@@ -315,7 +315,7 @@ export default function HomeScreen() {
       {d && (
         <View style={{ gap: 12 }}>
           {d.state === "ON_BREAK" && openBreak?.allowedSeconds != null && (breakNow ?? 0) > openBreak.allowedSeconds && (
-            <Notice>Break over the allowed time by {fmtDur((breakNow ?? 0) - openBreak.allowedSeconds)}</Notice>
+            <Notice>Snap over the allowed time by {fmtDur((breakNow ?? 0) - openBreak.allowedSeconds)}</Notice>
           )}
           {d.weekOffToday && <Notice tone="ink">Today is your week off. To work today, Punch In will ask you to move your week off to another day.</Notice>}
           {d.missedPunchOut && (
@@ -338,11 +338,11 @@ export default function HomeScreen() {
               {d.allowed.in && <Key tone="ink" label="Punch In" icon={<LogIn size={17} color={S.onAccent} />} onPress={startIn} disabled={!loc.ok} />}
               {(d.allowed.breakStart || d.allowed.out) && (
                 <View style={{ flexDirection: "row", gap: 10 }}>
-                  {d.allowed.breakStart && <Key label="Break" icon={<Coffee size={16} color={S.ink} />} onPress={() => setPicker(true)} disabled={breakStart.isPending} style={{ flex: 1 }} />}
+                  {d.allowed.breakStart && <Key label="Snap" icon={<Coffee size={16} color={S.ink} />} onPress={() => setPicker(true)} disabled={breakStart.isPending} style={{ flex: 1 }} />}
                   {d.allowed.out && <Key tone="red" label="Punch Out" icon={<LogOut size={16} color="#ffffff" />} onPress={confirmOut} disabled={!loc.ok} style={{ flex: 1 }} />}
                 </View>
               )}
-              {d.allowed.breakStop && <Key tone="ink" label="End break" icon={<Play size={16} color={S.onAccent} />} onPress={() => breakStop.mutate()} disabled={breakStop.isPending} />}
+              {d.allowed.breakStop && <Key tone="ink" label="End snap" icon={<Play size={16} color={S.onAccent} />} onPress={() => breakStop.mutate()} disabled={breakStop.isPending} />}
             </>
           )}
           {cur && (d.state !== "NOT_STARTED") && (
@@ -351,14 +351,14 @@ export default function HomeScreen() {
               {cur.inLocation ? ` · In location saved${cur.inLocation.accuracyM != null ? ` (±${Math.round(cur.inLocation.accuracyM)} m)` : ""}` : ""}
             </Body>
           )}
-          {d.state === "ON_BREAK" && <Body size={12} color={S.graphite} style={{ textAlign: "center" }}>End the break before punching out.</Body>}
+          {d.state === "ON_BREAK" && <Body size={12} color={S.graphite} style={{ textAlign: "center" }}>End the snap before punching out.</Body>}
           {d.state === "COMPLETED" && <Body size={12.5} color={S.graphite} style={{ textAlign: "center" }}>Today's attendance is complete · worked {fmtDur(cur?.netSeconds)}</Body>}
           {!running && d.state === "NOT_STARTED" && <Body size={12} color={S.graphite} style={{ textAlign: "center" }}>Punch In takes a live photo and your current location.</Body>}
         </View>
       )}
 
       {!!cur?.breaks.length && (
-        <Panel title={`Breaks today · ${cur.breaks.length}`} icon={<Coffee size={14} color={S.ink} />}>
+        <Panel title={`Snaps today · ${cur.breaks.length}`} icon={<Coffee size={14} color={S.ink} />}>
           {cur.breaks.map((b, i) => (
             <ListRow key={b.breakId} last={i === cur.breaks.length - 1}
               title={`${b.type}${b.note ? ` · ${b.note}` : ""}`}
