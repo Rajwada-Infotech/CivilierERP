@@ -1866,6 +1866,9 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                                 {demandBusyId === m.Id ? "Raising…" : "Raise Demand"}
                               </button>
                             )}
+                            {m.Status === CrmStatus.PAID && (
+                              <span className="ml-1 inline-flex items-center gap-1 align-middle text-[0.6875rem] text-muted-foreground" title="Paid, so it can't be changed"><Lock size={11} /> {m.DemandNo || "Locked"}</span>
+                            )}
                             {m.DemandStatus === "Demanded" && m.Status !== CrmStatus.PAID && (
                               <>
                                 {m.DemandNo && (

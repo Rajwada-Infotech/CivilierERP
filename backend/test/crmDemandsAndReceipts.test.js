@@ -39,6 +39,7 @@ const router = require("../routes/crmPayments");
 const { deriveStatus } = require("../services/moneyReceiptPdf");
 
 const app = express();
+app.use(express.json());
 app.use("/", router);
 
 beforeEach(() => { mockQueries.length = 0; });
@@ -63,6 +64,42 @@ describe("the Demands page", () => {
     await load();
     expect(summaryQuery()).toMatch(/CROSS APPLY \(SELECT[\s\S]*AS Upto[\s\S]*AS MoneyIn\) cov/);
     expect(summaryQuery()).toContain("cov.Upto > cov.MoneyIn + 0.009");
+  });
+});
+
+describe("Demands: sorting, Raise all and Undo", () => {
+  const listQuery = () => mockQueries.find((q) => /OFFSET @offset/.test(q));
+
+  test.each(["ApplicantName", "BookingNo", "MilestoneName", "DueDate", "AmountDue", "DemandNo", "Balance"])("sorting by %s names no column twice", async (key) => {
+    await request(app).get(`/demands?page=1&pageSize=25&sortKey=${key}&sortDir=desc`);
+    const cols = listQuery().match(/ORDER BY ([^\n]*?) OFFSET/s)?.[1] ?? listQuery().split("ORDER BY ").pop().split("OFFSET")[0];
+    expect(cols.match(/b\.BookingNo/g)).toHaveLength(1);
+    if (key === "BookingNo") expect(cols).toContain("b.BookingNo DESC");
+    if (key === "Balance") expect(cols).toContain("cov.Upto");
+  });
+
+  test("Raise all takes the page's filters, or none, and only milestones that are due", async () => {
+    for (const body of [{}, { projectId: "16" }, { companyId: "1", milestoneName: "Slab" }, { projectName: "" }]) {
+      expect((await request(app).post("/demands/bulk").send(body)).status).toBe(200);
+    }
+    for (const q of mockQueries.filter((x) => /SELECT m\.Id, m\.BookingId/.test(x))) {
+      expect(q).toContain("m.DueDate IS NULL OR m.DueDate <= CAST(SYSDATETIME() AS DATE)");
+      expect(q).toContain("b.ProjectId IN (16)");
+    }
+  });
+
+  test("each demand carries its receipts and its live invoice, and is found by either number", async () => {
+    await request(app).get("/demands?page=1&pageSize=25&search=INV-1");
+    const q = listQuery();
+    expect(q).toContain("AS ReceiptNos");
+    expect(q).toMatch(/i\.Status <> 'Void' AND \(i\.MilestoneId = m\.Id OR i\.InvoiceType = 'Final'\)/);
+    expect(q).toContain("r.ReceiptNo LIKE @q");
+    expect(q).toContain("i.InvoiceNo LIKE @q");
+  });
+
+  test("the hourly run leaves a demand that was undone by hand", async () => {
+    await require("../services/crmDemandScheduler").runDueDemandCheck();
+    expect(mockQueries.find((q) => /m\.DueDate IS NOT NULL/.test(q))).toContain("m.DemandUndoneAt IS NULL");
   });
 });
 

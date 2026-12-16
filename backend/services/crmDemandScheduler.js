@@ -8,7 +8,8 @@
  * demand, the usual sweep adjusts it.
  *
  * A booking still at Data Review is skipped until it has been verified, and a
- * milestone with no DueDate is left for staff to raise by hand.
+ * milestone with no DueDate is left for staff to raise by hand. So is one whose
+ * demand was undone by hand (DemandUndoneAt, migration 768).
  */
 const { getPool, sql } = require("../db");
 const { STAGE_REVIEW } = require("./crmBookingStageService");
@@ -30,6 +31,7 @@ async function runDueDemandCheck() {
       AND ISNULL(b.WorkflowStage, @review) <> @review
       AND m.Status NOT IN ('${CrmStatus.PAID}', 'Waived')
       AND m.DemandStatus = '${CrmStatus.PENDING}'
+      AND m.DemandUndoneAt IS NULL
       AND m.AmountDue > ISNULL(m.AmountPaid, 0)
       AND m.DueDate IS NOT NULL
       AND m.DueDate <= CAST(SYSDATETIME() AS DATE)

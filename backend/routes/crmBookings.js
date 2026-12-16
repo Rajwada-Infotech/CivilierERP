@@ -2586,7 +2586,7 @@ router.post("/:id/invoices", requireAnyPageRight(["crm-bookings", "crm-invoices"
       const already = await pool.request().input("mid", sql.Int, milestoneId).query("SELECT Id FROM dbo.CrmInvoice WHERE MilestoneId = @mid AND Status <> 'Void'");
       if (already.recordset.length) return res.status(400).json({ error: `"${mRow.MilestoneName}" already has an invoice` });
       amount = Number(mRow.AmountDue);
-      invoiceDate = mRow.DemandRaisedOn || null;
+      invoiceDate = null; // the day it is generated, like every other invoice
       description = b.Description || `${mRow.MilestoneName} — invoice`;
       _diagStep.step = "dupCheckPassed"; _diagStep.amount = amount;
     } else {
@@ -2762,7 +2762,7 @@ async function generateMilestoneInvoiceForBooking(pool, bookingId, milestoneId, 
   if (invoiceableErr) { const e = new Error(invoiceableErr); e.status = 400; throw e; }
 
   const m = await pool.request().input("mid", sql.Int, milestoneId).input("bid", sql.Int, bookingId).query(`
-    SELECT Id, MilestoneName, AmountDue, Status, DemandStatus, DemandRaisedOn FROM dbo.CrmPaymentMilestone WHERE Id = @mid AND BookingId = @bid
+    SELECT Id, MilestoneName, AmountDue, Status, DemandStatus FROM dbo.CrmPaymentMilestone WHERE Id = @mid AND BookingId = @bid
   `);
   const mRow = m.recordset[0];
   if (!mRow) { const e = new Error("Milestone not found on this booking"); e.status = 404; throw e; }
@@ -2786,7 +2786,7 @@ async function generateMilestoneInvoiceForBooking(pool, bookingId, milestoneId, 
   if (already.recordset.length) { const e = new Error(`"${mRow.MilestoneName}" already has an invoice`); e.status = 400; throw e; }
 
   const amount = Number(mRow.AmountDue);
-  const invoiceDate = mRow.DemandRaisedOn || null;
+  const invoiceDate = null; // the day it is generated, like the Final invoice: never into an earlier month
   const description = `${mRow.MilestoneName} — invoice`;
   const invoiceNo = await getNextDocNumber(pool, "INV", "INV");
 

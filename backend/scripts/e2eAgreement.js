@@ -6,7 +6,9 @@ const { openHarness } = require("./e2eHarness");
 const AGR = 36;            // ZZTEST-AGR-UI, booking 213 (BKG-2026-00133), executed on dev
 const BOOKING = 213;
 const LOCKED_AGR = 33;     // ZZTEST-AGR-BB, booking 210 cancelled
-const DATE = "2026-12-15";
+// Always ahead of today: an agreement date can't be in the past.
+const inDays = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+const DATE = inDays(7);
 const COUNT = `SELECT (SELECT COUNT(*) FROM dbo.CrmAgreement) N, (SELECT COUNT(*) FROM dbo.CrmAgreementDocument) D,
   (SELECT COUNT(*) FROM dbo.CrmAgreementDateHistory) H, (SELECT COUNT(*) FROM dbo.CrmAgreementRevision) R,
   (SELECT COUNT(*) FROM dbo.ApprovalAuditLog WHERE TableName = 'CrmAgreement') A,
@@ -86,9 +88,9 @@ const COUNT = `SELECT (SELECT COUNT(*) FROM dbo.CrmAgreement) N, (SELECT COUNT(*
     a = (await get()).agreement;
     check("Waiting for the customer's answer", a.ProposedDateStatus === "PendingCustomerReview" && String(a.ProposedDate).startsWith(DATE), a.ProposedDateStatus);
     expectCall("We can't accept our own proposal", await call("PUT", `/a/${AGR}/date/accept`), 400, "turn");
-    expectCall("The customer proposes another (offline)", await call("PUT", `/a/${AGR}/proxy-propose-date`, { ProxyMethod: "Phone", ProxyRemarks: "Called: prefers the 20th", ProposedDate: "2026-12-20" }), 200);
+    expectCall("The customer proposes another (offline)", await call("PUT", `/a/${AGR}/proxy-propose-date`, { ProxyMethod: "Phone", ProxyRemarks: "Called: prefers the 20th", ProposedDate: inDays(12) }), 200);
     a = (await get()).agreement;
-    check("Now ours to answer", a.ProposedDateStatus === "PendingCompanyReview" && String(a.ProposedDate).startsWith("2026-12-20"), a.ProposedDateStatus);
+    check("Now ours to answer", a.ProposedDateStatus === "PendingCompanyReview" && String(a.ProposedDate).startsWith(inDays(12)), a.ProposedDateStatus);
     expectCall("We accept their date", await call("PUT", `/a/${AGR}/date/accept`), 200);
     a = (await get()).agreement;
     check("Agreed by both, waiting for its approval", a.DateApprovalStatus === "Pending" && !a.AgreementDate, a.DateApprovalStatus);
@@ -101,7 +103,7 @@ const COUNT = `SELECT (SELECT COUNT(*) FROM dbo.CrmAgreement) N, (SELECT COUNT(*
     expectCall("Approve the date", await call("PUT", `/a/${AGR}/date/approve`), 200);
     a = (await get()).agreement;
     check("Signing date set", String(a.AgreementDate).startsWith(DATE), String(a.AgreementDate));
-    expectCall("No more proposals once the date is set", await call("PUT", `/a/${AGR}/propose-date`, { proposedDate: "2026-12-30" }), 400, "already");
+    expectCall("No more proposals once the date is set", await call("PUT", `/a/${AGR}/propose-date`, { proposedDate: inDays(22) }), 400, "already");
     const hist = (await call("GET", `/a/${AGR}/date-history`)).json;
     check("Every proposal is in the date history", Array.isArray(hist) && hist.length >= 3, `${hist?.length}`);
 

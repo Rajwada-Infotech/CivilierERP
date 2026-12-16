@@ -28,9 +28,20 @@ const DEMAND_FOCUS = {
   demanded: `m.DemandStatus = 'Demanded' AND ${COVER_IS_OVERDUE_SQL} = 0`,
   paid: "m.DemandStatus = 'Paid'",
 };
+// The rest of a demand's chain: the receipts adjusted against it (with the deposit each came from), latest first and reversals last, and its live invoice -
+// its own, or the booking's one Final invoice (Non-Invoice customers).
+const DEMAND_CHAIN_COLS = `
+             (SELECT STRING_AGG(r.ReceiptNo, ', ') WITHIN GROUP (ORDER BY CASE WHEN r.Amount > 0 THEN 0 ELSE 1 END, r.Id DESC) FROM dbo.CrmPaymentReceipt r WHERE r.MilestoneId = m.Id) AS ReceiptNos,
+             (SELECT STRING_AGG(CONVERT(NVARCHAR(MAX), r.ReceiptNo + N' · ' + CONVERT(NVARCHAR(30), r.Amount) + ISNULL(N' · ' + o.ReceiptNo, N'')), CHAR(10)) WITHIN GROUP (ORDER BY CASE WHEN r.Amount > 0 THEN 0 ELSE 1 END, r.Id DESC)
+                FROM dbo.CrmPaymentReceipt r LEFT JOIN dbo.CrmOnAccountPayment o ON o.Id = r.OnAccountPaymentId WHERE r.MilestoneId = m.Id) AS ReceiptDetail,
+             inv.Id AS InvoiceId, inv.InvoiceNo, inv.InvoiceType, inv.InvoiceDate`;
+const DEMAND_INVOICE_APPLY = `
+      OUTER APPLY (SELECT TOP 1 i.Id, i.InvoiceNo, i.InvoiceType, i.InvoiceDate FROM dbo.CrmInvoice i
+                   WHERE i.BookingId = m.BookingId AND i.Status <> 'Void' AND (i.MilestoneId = m.Id OR i.InvoiceType = 'Final')
+                   ORDER BY CASE WHEN i.MilestoneId = m.Id THEN 0 ELSE 1 END, i.Id DESC) inv`;
 const DEMAND_SORT = {
-  ApplicantName: "a.ApplicantName", BookingNo: "b.BookingNo", MilestoneName: "m.MilestoneName", DueDate: "m.DueDate", AmountDue: "m.AmountDue", DemandNo: "m.DemandNo",
-  Balance: "m.AmountDue - ISNULL(m.AmountPaid, 0)",
+  ApplicantName: "a.ApplicantName", MilestoneName: "m.MilestoneName", DueDate: "m.DueDate", AmountDue: "m.AmountDue", DemandNo: "m.DemandNo",
+  Balance: COVER_MISSING_SQL, // the figure the Balance column shows
 };
 const { bulkDemandSchema } = require("../validation/crmBookingSchemas");
 const ON_ACCOUNT_AVAILABLE_SQL = onAccountAvailableSql("o");
@@ -613,16 +624,19 @@ router.get("/demands", requirePageRight("crm-payments", "view"), async (req, res
     }
     if (search) {
       req0.input("q", sql.NVarChar(200), `%${search}%`);
-      conds.push("(a.ApplicantName LIKE @q OR b.BookingNo LIKE @q OR m.DemandNo LIKE @q OR m.MilestoneName LIKE @q)");
+      conds.push("(a.ApplicantName LIKE @q OR b.BookingNo LIKE @q OR m.DemandNo LIKE @q OR m.MilestoneName LIKE @q"
+        + " OR EXISTS (SELECT 1 FROM dbo.CrmPaymentReceipt r WHERE r.MilestoneId = m.Id AND r.ReceiptNo LIKE @q)"
+        + " OR EXISTS (SELECT 1 FROM dbo.CrmInvoice i WHERE i.BookingId = m.BookingId AND i.Status <> 'Void' AND (i.MilestoneId = m.Id OR i.InvoiceType = 'Final') AND i.InvoiceNo LIKE @q))");
     }
     if (companyId) { req0.input("companyId", sql.Int, companyId); conds.push("b.CompanyId = @companyId"); }
     if (projectId) { req0.input("projectId", sql.Int, projectId); conds.push("b.ProjectId = @projectId"); }
     if (blockId) { req0.input("blockId", sql.Int, blockId); conds.push("b.BlockId = @blockId"); }
     const whereAll = conds.length ? "WHERE " + conds.join(" AND ") : "";
     const where = Object.hasOwn(DEMAND_FOCUS, req.query.focus) ? `${whereAll} AND ${DEMAND_FOCUS[req.query.focus]}` : whereAll;
-    const ORDER = Object.hasOwn(DEMAND_SORT, req.query.sortKey)
-      ? `ORDER BY ${DEMAND_SORT[req.query.sortKey]} ${req.query.sortDir === "desc" ? "DESC" : "ASC"}, b.BookingNo, m.MilestoneNo`
-      : "ORDER BY b.BookingNo, m.MilestoneNo";
+    const sortDir = req.query.sortDir === "desc" ? "DESC" : "ASC";
+    // Booking is always the second sort, so sorting by it only turns its direction (SQL Server refuses a column named
+    // twice). The id last keeps rows with equal values from moving between pages.
+    const ORDER = `ORDER BY ${Object.hasOwn(DEMAND_SORT, req.query.sortKey) ? `${DEMAND_SORT[req.query.sortKey]} ${sortDir}, ` : ""}b.BookingNo ${req.query.sortKey === "BookingNo" ? sortDir : "ASC"}, m.MilestoneNo, m.Id`;
     const BASE_SELECT = `
       SELECT m.Id, m.MilestoneNo, m.MilestoneName, m.AmountDue, m.AmountPaid, m.[Percent], m.DueDate, m.Status,
              m.DemandStatus, m.DemandNo, m.DemandRaisedOn, m.DemandNotes,
@@ -631,13 +645,14 @@ router.get("/demands", requirePageRight("crm-payments", "view"), async (req, res
              a.ApplicantName, a.Mobile,
              u.name AS AssignedToName,
              ${COVER_IS_OVERDUE_SQL} AS IsOverdue, ${COVER_OVERDUE_SHORT_SQL} AS OverdueShort, ${COVER_MISSING_SQL} AS Missing,
-             DATEDIFF(DAY, m.DueDate, CAST(SYSDATETIME() AS DATE)) AS DaysOverdue
+             DATEDIFF(DAY, m.DueDate, CAST(SYSDATETIME() AS DATE)) AS DaysOverdue,${DEMAND_CHAIN_COLS}
       FROM dbo.CrmPaymentMilestone m
       JOIN dbo.CrmBooking b ON b.Id = m.BookingId
       JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
       LEFT JOIN dbo.Users u ON u.id = b.AssignedTo
       LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId
       ${MILESTONE_COVER_APPLY}
+      ${DEMAND_INVOICE_APPLY}
     `;
 
     // Summary is always computed over the FULL filtered set, independent of
@@ -721,10 +736,11 @@ router.get("/demands", requirePageRight("crm-payments", "view"), async (req, res
 async function raiseDemandForMilestone(pool, milestoneId, notes, { notifyCustomer = true } = {}) {
   const m = await pool.request().input("id", sql.Int, milestoneId).query(`
     SELECT m.MilestoneNo, m.MilestoneName, m.AmountDue, m.AmountPaid, m.Status, m.DemandStatus, m.DueDate, m.BookingId,
-           b.BookingNo, b.AssignedTo, a.ApplicantName
+           b.BookingNo, b.AssignedTo, a.ApplicantName, ${COVER_MISSING_SQL} AS Missing
     FROM dbo.CrmPaymentMilestone m
     JOIN dbo.CrmBooking b ON b.Id = m.BookingId
     JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
+    ${MILESTONE_COVER_APPLY}
     WHERE m.Id = @id
   `);
   if (!m.recordset.length) { const e = new Error("Milestone not found"); e.status = 404; throw e; }
@@ -750,7 +766,7 @@ async function raiseDemandForMilestone(pool, milestoneId, notes, { notifyCustome
   const demandRaisedOn = new Date().toISOString().slice(0, 10);
   const cleanNotes = (notes || "").trim() || null;
 
-  await pool.request()
+  const upd = await pool.request()
     .input("id", sql.Int, milestoneId)
     .input("no", sql.NVarChar(60), demandNo)
     .input("dt", sql.Date, demandRaisedOn)
@@ -759,9 +775,11 @@ async function raiseDemandForMilestone(pool, milestoneId, notes, { notifyCustome
       UPDATE dbo.CrmPaymentMilestone SET
         DemandStatus = '${CrmStatus.DEMANDED}', DemandNo = @no, DemandRaisedOn = @dt,
         DemandNotes = ISNULL(@notes, DemandNotes),
-        DemandRaisedAt = SYSDATETIME()
-      WHERE Id = @id
+        DemandRaisedAt = SYSDATETIME(), DemandUndoneAt = NULL
+      WHERE Id = @id AND DemandStatus = '${CrmStatus.PENDING}'
     `);
+  // Someone else (or the hourly run) raised it in between: theirs stands, and nobody is notified twice.
+  if (!upd.rowsAffected[0]) { const e = new Error("This demand has already been raised"); e.status = 400; throw e; }
 
   if (row.AssignedTo) {
     await emitNotification(pool, row.AssignedTo, "payment_demand",
@@ -769,10 +787,12 @@ async function raiseDemandForMilestone(pool, milestoneId, notes, { notifyCustome
       `${row.ApplicantName} · ${row.BookingNo} — ${row.MilestoneName} demand raised (₹${balance.toLocaleString("en-IN")})`,
       milestoneId, "payment_milestone");
   }
-  // ...and the customer, on their phone (Customer Portal).
-  if (notifyCustomer) {
+  // ...and the customer, on their phone (Customer Portal): only what they still have to pay, and nothing when money
+  // already received covers it.
+  const missing = round2(Number(row.Missing || 0));
+  if (notifyCustomer && missing > 0) {
     require("../services/pushNotifications").notifyBookingCustomers(row.BookingId, "demandRaised",
-      { milestone: row.MilestoneName, amount: balance, due: row.DueDate });
+      { milestone: row.MilestoneName, amount: missing, due: row.DueDate });
   }
   return { DemandNo: demandNo, DemandRaisedOn: demandRaisedOn };
 }
@@ -801,9 +821,16 @@ async function handleMilestoneBecamePaid(pool, { bookingId, bookingNo, milestone
   return { brokerWarning };
 }
 
-// POST /demands/bulk — raise demands for all eligible Pending milestones in
-// one shot.  Accepts optional filters { projectName, milestoneName } —
-// without filters it targets every Pending milestone that has a balance.
+// Raising or undoing one demand: only in the user's projects, like the list and the bulk raise.
+async function milestoneAllowed(req, res, pool, id) {
+  if (!req.projectScope) return true;
+  const row = (await pool.request().input("id", sql.Int, id).query("SELECT BookingId FROM dbo.CrmPaymentMilestone WHERE Id = @id")).recordset[0];
+  return !row || require("../services/projectScope").assertBookingAllowed(req, res, row.BookingId);
+}
+
+// POST /demands/bulk — raise demands for the milestones that are due (or have
+// no due date) in one shot; a future one waits for its date (the hourly run) or
+// the single Raise. Optional filters: company, project, block, milestone name.
 // Returns { raised, skipped, errors } so the caller knows exactly what
 // happened; partial success is the expected case (some milestones may already
 // be Demanded or have no balance).
@@ -815,9 +842,7 @@ router.post("/demands/bulk", requirePageRight("crm-payments", "edit"), async (re
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid request body" });
     }
-    const { projectName, milestoneName } = req.body || {};
-    const int = (v) => (v != null && v !== "" && Number.isInteger(Number(v)) ? Number(v) : null);
-    const companyId = int(req.body?.companyId), projectId = int(req.body?.projectId), blockId = int(req.body?.blockId);
+    const { projectName, milestoneName, companyId, projectId, blockId } = parsed.data;
 
     const req0 = pool.request();
     // The same milestones the Demands list shows as "ready to raise": live bookings, not waived, a balance left — and
@@ -829,6 +854,7 @@ router.post("/demands/bulk", requirePageRight("crm-payments", "edit"), async (re
       `b.Status NOT IN ${DEAD_BOOKING_SQL}`,
       "a.Status NOT IN ('Cancelled','Rejected','Expired')",
       "(m.AmountDue - ISNULL(m.AmountPaid, 0)) > 0",
+      "(m.DueDate IS NULL OR m.DueDate <= CAST(SYSDATETIME() AS DATE))",
     ];
     if (req.projectScope) conds.push(require("../services/projectScope").projectPredicate(req.projectScope, "b.ProjectId", "").trim());
     if (companyId) { req0.input("companyId", sql.Int, companyId); conds.push("b.CompanyId = @companyId"); }
@@ -890,6 +916,7 @@ router.post("/:id/demand", requirePageRight("crm-payments", "edit"), async (req,
     const pool = getPool();
     const id = parseId(req.params.id);
     if (id === null) return res.status(400).json({ error: "Invalid id" });
+    if (!await milestoneAllowed(req, res, pool, id)) return;
     const result = await raiseDemandForMilestone(pool, id, req.body?.Notes);
     // If the full price is already on account, settle now (the sweep is
     // otherwise only triggered by a newly approved payment).
@@ -906,23 +933,33 @@ router.post("/:id/demand", requirePageRight("crm-payments", "edit"), async (req,
 // PATCH /:id/demand/undo — walk a wrongly-raised demand back to Pending.
 // Blocked once the milestone is actually paid (DemandStatus='Paid') —
 // undoing a settled demand would misrepresent real money already collected.
+// It stays undone until someone raises it again (DemandUndoneAt).
 router.patch("/:id/demand/undo", requirePageRight("crm-payments", "edit"), async (req, res) => {
   try {
     const pool = getPool();
     const id = parseId(req.params.id);
     if (id === null) return res.status(400).json({ error: "Invalid id" });
+    if (!await milestoneAllowed(req, res, pool, id)) return;
     const cur = await pool.request().input("id", sql.Int, id)
-      .query("SELECT DemandStatus FROM dbo.CrmPaymentMilestone WHERE Id = @id");
+      .query(`SELECT m.DemandStatus, ${COVER_MISSING_SQL} AS Missing FROM dbo.CrmPaymentMilestone m ${MILESTONE_COVER_APPLY} WHERE m.Id = @id`);
     if (!cur.recordset.length) return res.status(404).json({ error: "Milestone not found" });
+    // Paid, or covered by money already in (held on account until the whole price is): the demand is locked.
     if (cur.recordset[0].DemandStatus === CrmStatus.PAID) {
-      return res.status(400).json({ error: "Cannot undo a demand that's already paid" });
+      return res.status(400).json({ error: "This demand is paid, so it is locked" });
     }
+    if (cur.recordset[0].DemandStatus === CrmStatus.DEMANDED && Number(cur.recordset[0].Missing) <= 0) {
+      return res.status(400).json({ error: "The money for this demand is already in, so it is locked" });
+    }
+    // After a bounce or a deleted payment the milestone is open again but its invoice stands: newest document first.
+    const inv = (await pool.request().input("id", sql.Int, id).query(`
+      SELECT inv.InvoiceNo FROM dbo.CrmPaymentMilestone m ${DEMAND_INVOICE_APPLY} WHERE m.Id = @id AND inv.Id IS NOT NULL`)).recordset[0];
+    if (inv) return res.status(409).json({ error: `Invoice ${inv.InvoiceNo} covers this milestone. Void it first, then undo the demand.` });
 
     await pool.request().input("id", sql.Int, id).query(`
       UPDATE dbo.CrmPaymentMilestone SET
         DemandStatus = '${CrmStatus.PENDING}', DemandNo = NULL, DemandRaisedOn = NULL,
-        DemandNotes = NULL, DemandRaisedAt = NULL
-      WHERE Id = @id
+        DemandNotes = NULL, DemandRaisedAt = NULL, DemandUndoneAt = SYSDATETIME()
+      WHERE Id = @id AND DemandStatus = '${CrmStatus.DEMANDED}'
     `);
     res.json({ success: true });
   } catch (e) {
@@ -1617,13 +1654,18 @@ router.put("/:id", requirePageRight("crm-payments", "edit"), async (req, res) =>
     // Fetch the current row up front — needed for the AmountDue override's
     // %-recompute against the booking's GrandTotal.
     const curRes = await pool.request().input("id", sql.Int, id).query(`
-      SELECT m.AmountDue, m.MilestoneName, bk.Id AS BookingId, bk.GrandTotal, bk.TotalValue, bk.ProjectId
+      SELECT m.AmountDue, m.MilestoneName, m.Status, CONVERT(CHAR(10), m.DueDate, 23) AS DueDay, bk.Id AS BookingId, bk.GrandTotal, bk.TotalValue, bk.ProjectId
       FROM dbo.CrmPaymentMilestone m
       JOIN dbo.CrmBooking bk ON bk.Id = m.BookingId
       WHERE m.Id = @id
     `);
     if (!curRes.recordset.length) return res.status(404).json({ error: "Milestone not found" });
     const curRow = curRes.recordset[0];
+    // Paid is locked: its receipts, and any invoice, already say this name, date and amount. Remarks and papers stay open.
+    if (curRow.Status === CrmStatus.PAID && ((amountDueOverride != null && round2(amountDueOverride) !== round2(Number(curRow.AmountDue)))
+      || (b.MilestoneName && b.MilestoneName !== curRow.MilestoneName) || (b.DueDate && String(b.DueDate).slice(0, 10) !== curRow.DueDay))) {
+      return res.status(400).json({ error: "This milestone is paid, so its name, due date and amount are locked" });
+    }
 
     // Every other mutation on this table gates on the booking still being
     // active — a payment (paidRaw != null) already gets this for free via
