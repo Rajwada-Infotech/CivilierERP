@@ -1,9 +1,10 @@
 const express = require("express");
-const { pageRightByMethod } = require("../middleware/requirePageRight");
+const { pageRightByMethod, requirePageRight } = require("../middleware/requirePageRight");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const apiRateLimit = require("../middleware/apiRateLimit");
 const { getPool, sql } = require("../db");
+const { hasAccessType } = require("../services/workLocationAccess");
 
 const router = express.Router();
 router.use(apiRateLimit);
@@ -13,6 +14,13 @@ const uniqueMessage = (err) =>
   /UQ_WorkLocationMaster_Code/i.test(err.message || "")
     ? "A work location with this Location Code already exists"
     : "A work location with this Location Name already exists";
+
+// After a write has landed (not before: a reading in between would cache the old point again): the list is re-read, and
+// attendance tracking re-reads every employee's offices.
+async function changed() {
+  require("../services/attendanceMovement").forgetLocations();
+  await bumpCacheVersion("work-location-master");
+}
 
 // Validates and normalises the body; returns { error } or { v }.
 function parse(body) {
@@ -51,15 +59,30 @@ router.get("/", cache("work-location-master", 300), async (req, res) => {
   }
 });
 
+// Who is tagged to each location (active employees). Names are for people who may open this page only; the list above is
+// read by other pages too. Not cached: tags are changed in Employee Master.
+router.get("/employees", requirePageRight("work-location-master", "view"), async (req, res) => {
+  try {
+    const pool = getPool();
+    const r = await pool.request().query(`
+      SELECT x.LocationId, e.EmployeeId, e.EmployeeName, ${(await hasAccessType(pool)) ? "x.AccessType" : "N'Punch' AS AccessType"}
+      FROM dbo.EmployeeWorkLocation x JOIN dbo.EmployeeMaster e ON e.EmployeeId = x.EmployeeId AND e.IsActive = 1
+      ORDER BY e.EmployeeName`);
+    res.json(r.recordset);
+  } catch (err) {
+    console.error("[work-location-master] GET employees error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.post("/", pageRightByMethod("work-location-master"), async (req, res) => {
-  require("../services/attendanceMovement").forgetLocations(); // office moved / resized: re-read for every employee
   const p = parse(req.body || {});
   if (p.error) return res.status(400).json({ error: p.error });
   try {
     await bind(getPool().request(), p.v).input("CreatedBy", sql.Int, req.user?.userId || null).query(`
       INSERT INTO dbo.WorkLocationMaster (LocationName, LocationCode, Latitude, Longitude, Address, RadiusMeters, IsActive, CreatedBy, CreatedAt)
       VALUES (@Name, @Code, @Lat, @Lng, @Address, @Radius, @IsActive, @CreatedBy, SYSUTCDATETIME())`);
-    await bumpCacheVersion("work-location-master");
+    await changed();
     res.json({ message: "Work location added successfully" });
   } catch (err) {
     if (isUnique(err)) return res.status(409).json({ error: uniqueMessage(err) });
@@ -69,7 +92,6 @@ router.post("/", pageRightByMethod("work-location-master"), async (req, res) => 
 });
 
 router.put("/:id", pageRightByMethod("work-location-master"), async (req, res) => {
-  require("../services/attendanceMovement").forgetLocations(); // office moved / resized: re-read for every employee
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   const p = parse(req.body || {});
@@ -80,7 +102,7 @@ router.put("/:id", pageRightByMethod("work-location-master"), async (req, res) =
         RadiusMeters=@Radius, IsActive=@IsActive, UpdatedBy=@UpdatedBy, UpdatedAt=SYSUTCDATETIME()
       WHERE LocationId=@Id`);
     if (!r.rowsAffected[0]) return res.status(404).json({ error: "Work location not found" });
-    await bumpCacheVersion("work-location-master");
+    await changed();
     res.json({ message: "Work location updated successfully" });
   } catch (err) {
     if (isUnique(err)) return res.status(409).json({ error: uniqueMessage(err) });
@@ -90,7 +112,6 @@ router.put("/:id", pageRightByMethod("work-location-master"), async (req, res) =
 });
 
 router.delete("/:id", pageRightByMethod("work-location-master"), async (req, res) => {
-  require("../services/attendanceMovement").forgetLocations(); // office moved / resized: re-read for every employee
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   try {
@@ -98,7 +119,7 @@ router.delete("/:id", pageRightByMethod("work-location-master"), async (req, res
     const ex = await pool.request().input("Id", sql.Int, id).query("SELECT LocationName FROM dbo.WorkLocationMaster WHERE LocationId=@Id");
     if (!ex.recordset.length) return res.status(404).json({ error: "Work location not found" });
     await pool.request().input("Id", sql.Int, id).query("DELETE FROM dbo.WorkLocationMaster WHERE LocationId=@Id");
-    await bumpCacheVersion("work-location-master");
+    await changed();
     res.json({ message: `Work location "${ex.recordset[0].LocationName}" deleted successfully` });
   } catch (err) {
     if (err.number === 547) return res.status(409).json({ error: "This work location is assigned to employees. Set it Inactive instead of deleting it, or move those employees first." });

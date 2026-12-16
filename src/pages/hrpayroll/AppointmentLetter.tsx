@@ -9,52 +9,26 @@ import { HrPayrollShell } from "@/components/hrpayroll/HrPayrollShell";
 import { hrCard, HR_FIELD, HR_LBL, HR_RULE, HrError, HrSkeleton } from "@/components/hrpayroll/HrUi";
 import { SheetMark } from "@/components/sheet/Sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { safeHtml, escapeHtml, raw } from "@/utils/escapeHtml";
 import {
-  generateAppointmentLetter, getAppointmentEmployees, getAppointmentTemplate, saveAppointmentTemplate, type AppointmentEmployee,
+  DEFAULT_DESIGN, generateAppointmentLetter, getAppointmentEmployees, getAppointmentTemplate, getLetterhead, saveAppointmentTemplate,
+  type AppointmentEmployee, type LetterDesign,
 } from "@/api/appointmentLetterApi";
+import { fmtD as d, letterHtml, PLACEHOLDERS } from "./appointmentLetterHtml";
 
-const NL = String.fromCharCode(10);
-const d = (v?: string | null) => {
-  if (!v) return "";
-  const [y, m, day] = v.slice(0, 10).split("-");
-  return `${day}/${m}/${y}`;
+const SAMPLE: AppointmentEmployee = {
+  EmployeeId: 0, CompanyId: null, EmployeeCode: "EMP/001", EmployeeName: "Sample Employee", Address: "Sonarpur, South 24 Parganas, West Bengal",
+  Designation: "Site Engineer", Department: "Site", JoiningDate: "2026-01-05", ConfirmationDate: null, EmploymentType: "Permanent",
+  CTCAmount: 28000, CTCFrequency: "Monthly", CompanyName: "Your Company", ReportingManager: "Reporting Manager", WorkLocation: "Head Office",
+  MonthsDone: 11, LetterNo: null, LetterDate: null, GeneratedBy: null, GeneratedAt: null,
 };
-const PLACEHOLDERS = ["LetterNo", "LetterDate", "EmployeeName", "EmployeeCode", "Address", "Designation", "Department", "CompanyName",
-  "JoiningDate", "ConfirmationDate", "WorkLocation", "ReportingManager", "EmploymentType", "CTC", "CTCFrequency"];
 
-function fill(template: string, e: AppointmentEmployee, letter: { LetterNo: string; LetterDate: string }) {
-  const v: Record<string, string> = {
-    LetterNo: letter.LetterNo, LetterDate: d(letter.LetterDate), EmployeeName: e.EmployeeName, EmployeeCode: e.EmployeeCode,
-    Address: e.Address || "", Designation: e.Designation || "", Department: e.Department || "", CompanyName: e.CompanyName || "",
-    JoiningDate: d(e.JoiningDate), ConfirmationDate: d(e.ConfirmationDate) || d(letter.LetterDate), WorkLocation: e.WorkLocation || "",
-    ReportingManager: e.ReportingManager || "", EmploymentType: e.EmploymentType || "",
-    CTC: e.CTCAmount != null ? Number(e.CTCAmount).toLocaleString("en-IN") : "", CTCFrequency: e.CTCFrequency || "",
-  };
-  return template.replace(/\{\{(\w+)\}\}/g, (_m, k) => v[k] ?? "");
-}
-
-// "# Heading" → centred heading, "**bold**", blank line = paragraph, newline = line break. Text is escaped first.
-function render(text: string) {
-  return text.split(NL + NL).map((p) => p.trim()).filter(Boolean).map((p) => {
-    const h = p.startsWith("# ");
-    const html = escapeHtml(h ? p.slice(2) : p).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-    return h ? `<h1>${html}</h1>` : `<p>${html.split(NL).join("<br/>")}</p>`;
-  }).join(NL);
-}
-
-function printLetter(e: AppointmentEmployee, body: string) {
-  const win = window.open("", "_blank", "width=800,height=900");
+function printHtml(html: string) {
+  const win = window.open("", "_blank", "width=860,height=1000");
   if (!win) { toast.warning("Your browser blocked the letter window. Allow pop-ups for this site and try again."); return; }
-  win.document.write(safeHtml`<html><head><title>Appointment Letter — ${e.EmployeeName}</title>
-    <style>
-      body { font-family: Georgia, serif; padding: 48px; max-width: 760px; margin: 0 auto; color: #1a1a1a; line-height: 1.7; font-size: 14px; }
-      h1 { font-size: 20px; text-align: center; letter-spacing: 1px; margin: 0 0 24px; }
-      p { margin: 0 0 14px; } strong { font-weight: 700; }
-    </style></head><body>${raw(render(body))}</body></html>`);
+  win.document.write(html);
   win.document.close();
   win.focus();
-  win.print();
+  setTimeout(() => win.print(), 400); // let the logo load first
 }
 
 export default function AppointmentLetter() {
@@ -65,20 +39,31 @@ export default function AppointmentLetter() {
   const list = useQuery({ queryKey: ["appointment-letter", "eligible"], queryFn: getAppointmentEmployees });
   const tpl = useQuery({ queryKey: ["appointment-letter", "template"], queryFn: getAppointmentTemplate });
   const [body, setBody] = useState("");
-  useEffect(() => { if (tpl.data) setBody(tpl.data.Body); }, [tpl.data]);
+  const [design, setDesign] = useState<LetterDesign>(DEFAULT_DESIGN);
+  useEffect(() => { if (tpl.data) { setBody(tpl.data.Body); setDesign({ ...DEFAULT_DESIGN, ...(tpl.data.Design ?? {}) }); } }, [tpl.data]);
+  const set = <K extends keyof LetterDesign>(k: K, v: LetterDesign[K]) => setDesign((x) => ({ ...x, [k]: v }));
+  const savedDesign = { ...DEFAULT_DESIGN, ...(tpl.data?.Design ?? {}) };
+  // Preview: the first employee in the list (or a sample), with their company's letterhead.
+  const sample = list.data?.[0] ?? SAMPLE;
+  const previewCompany = sample.CompanyId ?? list.data?.find((x) => x.CompanyId)?.CompanyId ?? null;
+  const head = useQuery({ queryKey: ["appointment-letter", "letterhead", previewCompany], queryFn: () => getLetterhead(previewCompany!), enabled: previewCompany != null, staleTime: 10 * 60_000 });
 
   const gen = useMutation({
-    mutationFn: async (e: AppointmentEmployee) => ({ e, letter: await generateAppointmentLetter(e.EmployeeId) }),
-    onSuccess: ({ e, letter }) => {
-      printLetter(e, fill(tpl.data?.Body || body, e, letter));
+    mutationFn: async (e: AppointmentEmployee) => {
+      const letter = await generateAppointmentLetter(e.EmployeeId);
+      const lh = e.CompanyId ? await qc.fetchQuery({ queryKey: ["appointment-letter", "letterhead", e.CompanyId], queryFn: () => getLetterhead(e.CompanyId!), staleTime: 10 * 60_000 }).catch(() => null) : null;
+      return { e, letter, lh };
+    },
+    onSuccess: ({ e, letter, lh }) => {
+      printHtml(letterHtml(savedDesign, lh, e, letter, tpl.data?.Body || body));
       if (letter.isNew) toast.success(`Appointment letter ${letter.LetterNo} generated`);
       qc.invalidateQueries({ queryKey: ["appointment-letter", "eligible"] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
   const saveTpl = useMutation({
-    mutationFn: () => saveAppointmentTemplate(body),
-    onSuccess: () => { toast.success("Letter text saved"); qc.invalidateQueries({ queryKey: ["appointment-letter", "template"] }); },
+    mutationFn: () => saveAppointmentTemplate(body, design),
+    onSuccess: () => { toast.success("Letter design saved"); qc.invalidateQueries({ queryKey: ["appointment-letter", "template"] }); },
     onError: (err: Error) => toast.error(err.message),
   });
 
@@ -95,7 +80,7 @@ export default function AppointmentLetter() {
       <HrPayrollShell title="Appointment Letters" subtitle="Employees who have completed 6 months — generate their appointment letter" icon={DocumentText1}>
         <Tabs defaultValue="employees">
           <TabsList className="!h-auto !bg-transparent !p-0 !rounded-none grid w-full grid-cols-2 gap-0 mb-5 bg-card" style={{ border: HR_RULE }}>
-            {([["employees", "Employees", "Completed 6 months since joining"], ["body", "Letter text", "The template used for every letter"]] as const).map(([v, label, hint], i) => (
+            {([["employees", "Employees", "Completed 6 months since joining"], ["body", "Letter design", "Letterhead, colours, signatory and text — with live preview"]] as const).map(([v, label, hint], i) => (
               <TabsTrigger key={v} value={v} className={`group relative !justify-start !items-start !rounded-none !shadow-none bg-card px-4 py-3.5 text-left data-[state=active]:!bg-primary/5 ${i ? "border-l border-foreground/20" : ""}`}>
                 <span className="min-w-0">
                   <span className={`block ${HR_LBL} group-data-[state=active]:text-foreground`}>{label}</span>
@@ -151,20 +136,78 @@ export default function AppointmentLetter() {
             )}
           </TabsContent>
 
-          <TabsContent value="body" className="space-y-3">
-            <p className="text-xs text-muted-foreground">
-              Fill-ins: {PLACEHOLDERS.map((p) => `{{${p}}}`).join("  ")}. "# " starts the heading, **text** is bold, a blank line starts a new paragraph.
-            </p>
+          <TabsContent value="body">
             {tpl.isLoading ? <HrSkeleton /> : (
-              <textarea value={body} onChange={(e) => setBody(e.target.value)} readOnly={!rights.canEdit} rows={24}
-                className={`${HR_FIELD} font-mono text-[0.8125rem] leading-relaxed`} />
-            )}
-            {rights.canEdit && (
-              <div className="flex justify-end">
-                <button type="button" disabled={saveTpl.isPending || !body.trim()} onClick={() => saveTpl.mutate()}
-                  className="h-9 px-4 text-xs font-semibold bg-foreground text-card inline-flex items-center gap-1.5 disabled:opacity-40">
-                  {saveTpl.isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Save letter text
-                </button>
+              <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] gap-4">
+                <div className="space-y-4">
+                  <div className={`${hrCard} p-4 space-y-3`}>
+                    <p className={HR_LBL}>Letterhead</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {([["band", "Colour band"], ["classic", "Classic centred"], ["minimal", "Minimal"]] as const).map(([k, l]) => (
+                        <button key={k} type="button" disabled={!rights.canEdit} onClick={() => set("style", k)}
+                          className={`h-16 text-xs font-semibold border flex flex-col items-center justify-center gap-1.5 ${design.style === k ? "border-foreground bg-primary/10" : "border-foreground/30 hover:bg-primary/5"}`}>
+                          <span className="w-12 h-3 rounded-sm" style={k === "band" ? { background: design.accent } : k === "classic" ? { borderBottom: `2px solid ${design.accent}` } : { borderLeft: `3px solid ${design.accent}` }} />
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-muted-foreground mr-1">Colour</span>
+                      {["#1f4e5f", "#14532d", "#7c2d12", "#1e3a8a", "#581c87", "#111827", "#9f1239"].map((c) => (
+                        <button key={c} type="button" disabled={!rights.canEdit} onClick={() => set("accent", c)} aria-label={c}
+                          className={`w-7 h-7 rounded-full border-2 ${design.accent === c ? "border-foreground scale-110" : "border-transparent"}`} style={{ background: c }} />
+                      ))}
+                      <input type="color" value={design.accent} disabled={!rights.canEdit} onChange={(e) => set("accent", e.target.value)} className="w-8 h-8 p-0 border-0 bg-transparent cursor-pointer" title="Any colour" />
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+                      <label className="inline-flex items-center gap-2"><span className="text-xs text-muted-foreground">Font</span>
+                        <select value={design.font} disabled={!rights.canEdit} onChange={(e) => set("font", e.target.value as LetterDesign["font"])} className={`${HR_FIELD.replace("w-full ", "")} w-32`}>
+                          <option value="serif">Classic serif</option><option value="sans">Modern sans</option>
+                        </select></label>
+                      {([["showLogo", "Company logo"], ["showDetails", "Address & contact"], ["showAcceptance", "Acceptance box"], ["watermark", "Watermark"]] as const).map(([k, l]) => (
+                        <label key={k} className="inline-flex items-center gap-1.5"><input type="checkbox" disabled={!rights.canEdit} checked={design[k]} onChange={(e) => set(k, e.target.checked)} /> {l}</label>
+                      ))}
+                    </div>
+                  </div>
+                  <div className={`${hrCard} p-4 space-y-3`}>
+                    <p className={HR_LBL}>Title, signatory & footer</p>
+                    <label className="block"><span className="text-xs text-muted-foreground">Title</span>
+                      <input value={design.title} readOnly={!rights.canEdit} onChange={(e) => set("title", e.target.value)} className={HR_FIELD} /></label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block"><span className="text-xs text-muted-foreground">Signatory name</span>
+                        <input value={design.signatoryName} readOnly={!rights.canEdit} onChange={(e) => set("signatoryName", e.target.value)} placeholder="e.g. HR Manager's name" className={HR_FIELD} /></label>
+                      <label className="block"><span className="text-xs text-muted-foreground">Signatory designation</span>
+                        <input value={design.signatoryTitle} readOnly={!rights.canEdit} onChange={(e) => set("signatoryTitle", e.target.value)} className={HR_FIELD} /></label>
+                    </div>
+                    <label className="block"><span className="text-xs text-muted-foreground">Footer line (optional)</span>
+                      <input value={design.footer} readOnly={!rights.canEdit} onChange={(e) => set("footer", e.target.value)} placeholder="e.g. This is a computer-generated letter." className={HR_FIELD} /></label>
+                  </div>
+                  <div className={`${hrCard} p-4 space-y-2`}>
+                    <p className={HR_LBL}>Letter text</p>
+                    <p className="text-[0.6875rem] text-muted-foreground leading-relaxed">Fill-ins: {PLACEHOLDERS.map((p) => `{{${p}}}`).join(" ")}<br />**text** = bold · "# " = sub-heading · blank line = new paragraph</p>
+                    <textarea value={body} onChange={(e) => setBody(e.target.value)} readOnly={!rights.canEdit} rows={16}
+                      className={`${HR_FIELD} !h-auto py-2 font-mono text-[0.8125rem] leading-relaxed`} />
+                  </div>
+                  {rights.canEdit && (
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={() => { setDesign(savedDesign); setBody(tpl.data?.Body ?? ""); }}
+                        className="h-9 px-4 text-xs font-semibold border border-foreground/40 hover:bg-primary/10">Undo changes</button>
+                      <button type="button" disabled={saveTpl.isPending || !body.trim()} onClick={() => saveTpl.mutate()}
+                        className="h-9 px-4 text-xs font-semibold bg-foreground text-card inline-flex items-center gap-1.5 disabled:opacity-40">
+                        {saveTpl.isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Save design
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className={`${hrCard} p-3 xl:sticky xl:top-4 self-start`}>
+                  <div className="flex items-center justify-between mb-2">
+                    <p className={HR_LBL}>Live preview <span className="normal-case tracking-normal font-normal text-muted-foreground">— {sample.EmployeeId ? sample.EmployeeName : "sample employee"}</span></p>
+                    <button type="button" onClick={() => printHtml(letterHtml(design, head.data ?? null, sample, { LetterNo: "APL/2026/0000", LetterDate: new Date().toISOString().slice(0, 10) }, body))}
+                      className="h-8 px-3 text-xs font-semibold border border-foreground inline-flex items-center gap-1.5 hover:bg-primary/10"><Printer size={13} /> Test print</button>
+                  </div>
+                  <iframe title="Letter preview" className="w-full bg-white border border-foreground/20" style={{ height: "78vh" }}
+                    srcDoc={letterHtml(design, head.data ?? null, sample, { LetterNo: "APL/2026/0000", LetterDate: new Date().toISOString().slice(0, 10) }, body)} />
+                </div>
               </div>
             )}
           </TabsContent>

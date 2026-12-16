@@ -15,15 +15,13 @@ const MONTHS = 6;
 let tablesKnown = false;
 const hasTables = async (pool) => tablesKnown || (tablesKnown = !!(await pool.request().query(
   "SELECT CASE WHEN OBJECT_ID('dbo.EmployeeAppointmentLetter', 'U') IS NOT NULL AND OBJECT_ID('dbo.AppointmentLetterTemplate', 'U') IS NOT NULL THEN 1 ELSE 0 END AS ok")).recordset[0].ok);
+let designKnown = false;
+const hasDesign = async (pool) => designKnown || (designKnown = !!(await pool.request().query("SELECT COL_LENGTH('dbo.AppointmentLetterTemplate', 'Design') AS c")).recordset[0].c);
 const NOT_READY = "Appointment letters aren't set up on this server yet (database migration 759). Ask the administrator to run it.";
 const actorOf = (req) => req.user?.email || req.user?.name || null;
 
-const DEFAULT_TEMPLATE = `# APPOINTMENT LETTER
-
-Ref: {{LetterNo}}
-Date: {{LetterDate}}
-
-To,
+// The letter body only: the letterhead, title, Ref / Date, signature and acceptance come from the design settings.
+const DEFAULT_TEMPLATE = `To,
 **{{EmployeeName}}** ({{EmployeeCode}})
 {{Address}}
 
@@ -39,20 +37,14 @@ You will be governed by the rules, policies and service conditions of the compan
 
 Please sign and return the duplicate copy of this letter as a token of your acceptance.
 
-We wish you a long and successful career with us.
-
-For **{{CompanyName}}**
-
-Authorised Signatory
-
-Accepted: ____________________   Date: ____________`;
+We wish you a long and successful career with us.`;
 
 /** Active employees who joined at least 6 months ago, with their letter (if generated). */
 router.get("/eligible", requirePageRight(PAGE, "view"), async (req, res) => {
   try {
     const ready = await hasTables(getPool());
     const r = await getPool().request().input("M", sql.Int, MONTHS).query(`
-      SELECT e.EmployeeId, e.EmployeeCode, e.EmployeeName, e.Address, e.Designation, e.Department, e.JoiningDate, e.ConfirmationDate,
+      SELECT e.EmployeeId, e.CompanyId, e.EmployeeCode, e.EmployeeName, e.Address, e.Designation, e.Department, e.JoiningDate, e.ConfirmationDate,
              e.EmploymentType, e.CTCAmount, e.CTCFrequency, comp.name AS CompanyName, mgr.EmployeeName AS ReportingManager,
              (SELECT STRING_AGG(w.LocationName, ', ') FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId
                WHERE x.EmployeeId = e.EmployeeId AND (COL_LENGTH('dbo.EmployeeWorkLocation', 'AccessType') IS NULL OR x.AccessType = N'Punch')) AS WorkLocation,
@@ -70,9 +62,12 @@ router.get("/eligible", requirePageRight(PAGE, "view"), async (req, res) => {
 
 router.get("/template", requirePageRight(PAGE, "view"), async (req, res) => {
   try {
-    if (!(await hasTables(getPool()))) return res.json({ Body: DEFAULT_TEMPLATE });
-    const r = await getPool().request().query("SELECT TOP 1 Body FROM dbo.AppointmentLetterTemplate ORDER BY TemplateId");
-    res.json({ Body: r.recordset[0]?.Body || DEFAULT_TEMPLATE });
+    const pool = getPool();
+    if (!(await hasTables(pool))) return res.json({ Body: DEFAULT_TEMPLATE, Design: null });
+    const r = await pool.request().query(`SELECT TOP 1 Body${(await hasDesign(pool)) ? ", Design" : ", NULL AS Design"} FROM dbo.AppointmentLetterTemplate ORDER BY TemplateId`);
+    let design = null;
+    try { design = r.recordset[0]?.Design ? JSON.parse(r.recordset[0].Design) : null; } catch { design = null; }
+    res.json({ Body: r.recordset[0]?.Body || DEFAULT_TEMPLATE, Design: design });
   } catch (e) { console.error("[appointment-letter] template:", e.message); res.status(500).json({ error: e.message }); }
 });
 
@@ -81,13 +76,33 @@ router.put("/template", requirePageRight(PAGE, "edit"), async (req, res) => {
   if (!body.trim()) return res.status(400).json({ error: "The letter text is required." });
   try {
     if (!(await hasTables(getPool()))) return res.status(503).json({ error: NOT_READY });
-    await getPool().request().input("B", sql.NVarChar(sql.MAX), body).input("U", sql.Int, req.user?.userId || null).query(`
+    const withDesign = await hasDesign(getPool()) && req.body?.Design && typeof req.body.Design === "object";
+    const design = withDesign ? JSON.stringify(req.body.Design).slice(0, 20000) : null;
+    await getPool().request().input("B", sql.NVarChar(sql.MAX), body).input("G", sql.NVarChar(sql.MAX), design).input("U", sql.Int, req.user?.userId || null).query(`
       IF EXISTS (SELECT 1 FROM dbo.AppointmentLetterTemplate)
-        UPDATE dbo.AppointmentLetterTemplate SET Body = @B, UpdatedBy = @U, UpdatedAt = SYSUTCDATETIME()
+        UPDATE dbo.AppointmentLetterTemplate SET Body = @B${withDesign ? ", Design = @G" : ""}, UpdatedBy = @U, UpdatedAt = SYSUTCDATETIME()
         WHERE TemplateId = (SELECT MIN(TemplateId) FROM dbo.AppointmentLetterTemplate)
-      ELSE INSERT INTO dbo.AppointmentLetterTemplate (Body, UpdatedBy, UpdatedAt) VALUES (@B, @U, SYSUTCDATETIME())`);
+      ELSE INSERT INTO dbo.AppointmentLetterTemplate (Body${withDesign ? ", Design" : ""}, UpdatedBy, UpdatedAt) VALUES (@B${withDesign ? ", @G" : ""}, @U, SYSUTCDATETIME())`);
     res.json({ message: "Template saved" });
   } catch (e) { console.error("[appointment-letter] save template:", e.message); res.status(500).json({ error: e.message }); }
+});
+
+/** Letterhead of a company (logo + contact lines), for the letter's header. */
+router.get("/letterhead/:companyId", requirePageRight(PAGE, "view"), async (req, res) => {
+  const id = Number.parseInt(req.params.companyId, 10);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid company" });
+  try {
+    const c = (await getPool().request().input("I", sql.Int, id).query(`
+      SELECT name, logo, address, address_line2, address_line3, city, state, pincode, phone_number, phone, email, website, cin, gst_no
+      FROM dbo.enterprise WHERE id = @I`)).recordset[0];
+    if (!c) return res.status(404).json({ error: "Company not found" });
+    const place = [c.city, c.state].filter(Boolean).join(", ") + (c.pincode ? ` - ${c.pincode}` : "");
+    res.json({
+      name: c.name, logo: typeof c.logo === "string" && c.logo.startsWith("data:image/") ? c.logo : null,
+      address: [c.address, c.address_line2, c.address_line3, place].filter((x) => x && String(x).trim()).join(", "),
+      phone: c.phone_number || c.phone || null, email: c.email || null, website: c.website || null, cin: c.cin || null, gst: c.gst_no || null,
+    });
+  } catch (e) { console.error("[appointment-letter] letterhead:", e.message); res.status(500).json({ error: e.message }); }
 });
 
 /** Generate (first time: new number APL/YYYY/0001 and today's date; later: the same number and date for a reprint). */
