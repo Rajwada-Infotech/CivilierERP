@@ -24,6 +24,7 @@ import type { CrmSort } from "@/hooks/useCrmListState";
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { BAND_DOT, BAND_KEY, BandNext, MoneyBand, StepBar, asName, personName, type StepState } from "./payments/parts";
 import { fmtShort } from "./payments/config";
+import { fmtRupees as fmt } from "@/lib/format";
 
 const API = "/api/crm/bookings/unit-changes";
 const TABS = ["Open", "Draft", "Pending", "MovingMoney", "Failed", "Completed", "Rejected", "Withdrawn", "All"];
@@ -32,7 +33,6 @@ const STATUS_TEXT: Record<string, string> = {
   Completed: "Completed", Rejected: "Rejected", Withdrawn: "Withdrawn", All: "All",
 };
 const statusText = (s: string) => STATUS_TEXT[s] ?? s;
-const fmt = (n: number | null | undefined) => (n != null ? fmtRupees(Number(n)) : "—");
 const dt = (v: any) => (v ? new Date(v).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const addOnsOf = (r: any): any[] => { try { return JSON.parse(r.AddOnsJson || "[]"); } catch { return []; } };
 const received = (r: any) => Number(r.ClearedAtRequest || 0) + Number(r.AvailableCreditAtRequest || 0);
@@ -131,7 +131,7 @@ function UnitChangeRecord({ id, canEdit, onBack, onWithdraw }: { id: number; can
         <GridRelated icon={ShieldCheck} title="Approval history">
           <div className="px-4 py-3 space-y-3 text-xs">
             {r.Status === "Pending" && <div className="flex flex-wrap items-center gap-2"><ApprovalActions status={r.Status} recordId={r.Id} endpoint={API} module="crm-unit-change" onSuccess={refreshAll} /></div>}
-            <ApprovalTrailTimeline table="CrmPropertyChangeRequest" recordId={r.Id} refreshKey={r.UpdatedAt}
+            <ApprovalTrailTimeline table="CrmPropertyChangeRequest" recordId={r.Id} refreshKey={`${r.Status}|${r.UpdatedAt}`}
               empty={<span className="text-muted-foreground">{r.Status === "Pending" ? "Waiting in the Approval Inbox. No level has acted yet." : "No approval steps recorded."}</span>} />
           </div>
         </GridRelated>

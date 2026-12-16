@@ -95,6 +95,7 @@ import { usePageRights } from "@/hooks/usePageRights";
 import { DepositBankAssignPanel } from "./DepositBankAssignPanel";
 import { DateInput } from "@/components/ui/date-input";
 import { BodyPortal } from "@/components/ui/body-portal";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 // ─── Export ───────────────────────────────────────────────────────────────────
 
@@ -209,7 +210,7 @@ const PAYMENT_MODES: PaymentMode[] = [
   "EMI",
 ];
 
-const fmt = (n: number) => formatINR(n, { decimals: 2 });
+const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 2, emptyAsZero: true });
 
 const normalizeCompanyName = (value: string | null | undefined) =>
   String(value || "")

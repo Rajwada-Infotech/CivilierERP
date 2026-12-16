@@ -10,7 +10,7 @@ import { fetchNextDocNumber } from "@/pages/material/ExpenseBooking/DocNumberPre
 import { DateInput } from "@/components/ui/date-input";
 import { useQuery } from "@tanstack/react-query";
 import { getEquipment } from "@/api/equipmentMasterApi";
-import { BoqEquipmentLine, EquipmentOption, rowToEquipment } from "./config";
+import { BoqEquipmentLine, EquipmentOption, rowToEquipment, linesTax } from "./config";
 import { type LineTab } from "./LineEditor";
 import { BoqItem, BoqActivity, BoqRecord, Company, Project, DocType, UomOption, ItemOption, ActivityOption, ActivityGroupOption, apiFetch, rowToItem, rowToActivity, buildPayload, Field, FormState, defaultForm, recordToForm } from "./config";
 import { LineEditor } from "./LineEditor";
@@ -223,6 +223,7 @@ export const FormModal: React.FC<FormModalProps> = ({
     0,
   );
   const equipmentTotal = equipment.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  const taxTotal = linesTax(items) + linesTax(activities) + linesTax(equipment);
 
   return (
     <div
@@ -594,6 +595,7 @@ export const FormModal: React.FC<FormModalProps> = ({
               itemsTotal={itemsTotal}
               activitiesTotal={activitiesTotal}
               equipmentTotal={equipmentTotal}
+              taxTotal={taxTotal}
               equipmentOptions={equipmentOptions}
               onChange={
                 lineTab === "items" ? (setItems as any) : lineTab === "equipment" ? (setEquipment as any) : (setActivities as any)

@@ -50,6 +50,11 @@ async function getPendingVehicleInOutsForPO(pool, poId) {
         SELECT 1 FROM dbo.GoodsReceiptNotes g
         WHERE g.VehicleInOutID = v.VehicleInOutID AND g.Status <> 'Rejected'
       )
+      -- Nothing left to receive on the PO (its goods came in on other GRNs): no lot is pending.
+      AND EXISTS (
+        SELECT 1 FROM dbo.PurchaseOrderItems poi
+        WHERE poi.PurchaseOrderID = @POID AND ISNULL(poi.ReceivedQty, 0) < ISNULL(poi.Quantity, 0) - 0.0001
+      )
     ORDER BY v.VehicleInOutID DESC
   `);
   return result.recordset;

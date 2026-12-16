@@ -1,10 +1,9 @@
 // Depreciation run: months, money, and how each asset's state for the month reads as a sheet mark.
 import type { GenerateAssetRow, GenerateOutcome, GeneratePreview } from "@/api/fixedAssetDepreciationGenerateApi";
+import { fmtAmount as fmtAmountWith, fmtDate as fmtDateWith } from "@/lib/format";
 
-export const fmtAmt = (n: number | null | undefined) =>
-  n == null ? "—" : new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
-export const fmtDateTime = (s?: string | null) =>
-  s ? new Date(s).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+export const fmtAmt = (n: number | null | undefined) => fmtAmountWith(n, { decimals: 2, symbol: "" });
+export const fmtDateTime = (s?: string | null) => fmtDateWith(s, { format: { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" } });
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const monthLabel = (y: number, m: number) => `${MONTH_NAMES[m - 1]} ${y}`;

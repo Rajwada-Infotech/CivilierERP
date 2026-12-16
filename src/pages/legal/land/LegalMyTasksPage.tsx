@@ -7,8 +7,8 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { LegalShell } from "@/components/legal/LegalShell";
 import { getMyTasks, type Activity, type OtherTask } from "@/api/legalVerificationApi";
 import { STATUS_TONE, VERIFY_TONE } from "./LegalVerificationWorkspacePage";
+import { fmtDate as fmt } from "@/lib/format";
 
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const DONE = ["Closed"];
 
 /** Deed drafting, post-registration tasks and mutation / conversion assigned to me. */

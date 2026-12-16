@@ -37,6 +37,7 @@ import { toast } from "sonner";
 import { printInvoice, downloadInvoicePdf, type InvoiceFigures, type InvoiceItemRow } from "@/utils/invoiceDocument";
 import { RotateCcw } from "lucide-react";
 import { ArrowDownCircle } from "lucide-react";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 interface GRNItemLine {
   itemName?: string;
@@ -639,7 +640,7 @@ export function ExpenseBookingPreviewModal({
             ) : (() => {
               const { isGrnLinked, baseAmount, taxAmount, totalAmount, tdsAmount = 0, accounts, grnBreakdown, expenseHeadAllocations: postingAllocations } = invPostingData;
               const isMultiGrn = isGrnLinked && Array.isArray(grnBreakdown) && grnBreakdown.length > 1;
-              const fmtAmt = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+              const fmtAmt = (n: number) => fmtAmountWith(n, { decimals: 2, symbol: "", emptyAsZero: true });
               const fmtGrnDate = (d: string | null) =>
                 d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
               type PostRow = { key: string; label: string; code: string | null; side: "debit" | "credit"; amount: number };

@@ -3,6 +3,7 @@ import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
 
 import { isPrivilegedRole } from "@/contexts/auth.utils";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 export type ReminderType =
   | "purchase_order"
   | "work_order"
@@ -77,11 +78,8 @@ export function formatRelative(dueDateStr: string): string {
   return `Due in ${diffDays}d`;
 }
 
-export function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-  });
+export function formatDate(dateStr: string): string  {
+  return fmtDateWith(dateStr, { format: { day: "numeric", month: "short"} });
 }
 
 async function fetchEmiReminders(): Promise<ReminderItem[]> {

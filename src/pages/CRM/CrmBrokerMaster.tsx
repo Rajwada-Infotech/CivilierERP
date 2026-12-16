@@ -60,6 +60,7 @@ import {
 import { type CrmSort } from "@/hooks/useCrmListState";
 import { cn } from "@/lib/utils";
 import { BrokerageTiersTab } from "./brokerMaster/BrokerageTiersTab";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 function AuthDownloadLink({ url, filename, label }: { url: string; filename: string; label: string }) {
   const [loading, setLoading] = useState(false);
@@ -98,8 +99,7 @@ function AuthDownloadLink({ url, filename, label }: { url: string; filename: str
 
 const BROKER_TYPE = "BR";
 const NUM = "tabular-nums";
-const fmtINR = (n: number | null | undefined) =>
-  n == null ? "—" : `₹${Number(n).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+const fmtINR = (n: number | null | undefined) => fmtAmountWith(n, { maxDecimals: 0 });
 
 function initialsOf(name: string): string {
   const parts = String(name || "")

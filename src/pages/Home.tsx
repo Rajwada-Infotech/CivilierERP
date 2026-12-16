@@ -28,6 +28,7 @@ import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { LazyWhenVisible } from "@/components/LazyWhenVisible";
 import { SHEET_CSS, Detail, Dimension, Skel } from "@/components/sheet/Sheet";
 import { NetworkDetail, type NetworkTarget } from "@/components/home/NetworkDetail";
+import { DayBreakdown, type DayPick } from "@/components/home/DayBreakdown";
 import { getModuleRanking } from "@/api/homeWidgetsApi";
 import { moduleOfPath } from "@/lib/moduleOfPath";
 import { getFixedAssets } from "@/api/fixedAssetApi";
@@ -881,7 +882,7 @@ function ProjectNetworkMap({
 
 // ─── HomePage ─────────────────────────────────────────────────────────────────
 // Seven days: bars for how many documents were made, a line for their rupee value.
-function WeekPlot({ rows }: { rows: Array<{ day: string; count: number; amount: number }> }) {
+function WeekPlot({ rows, onPick }: { rows: Array<{ day: string; date: string; count: number; amount: number }>; onPick?: (date: string, origin: { x: number; y: number }) => void }) {
   const [hover, setHover] = useState<number | null>(null);
   // The scale label sits in its own band above the plot (y 12), clear of the tallest bar's count (top - 9).
   const W = 760, H = 220, pad = 8, top = 40, base = 178;
@@ -899,7 +900,7 @@ function WeekPlot({ rows }: { rows: Array<{ day: string; count: number; amount: 
         <span className="label" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><i style={{ width: 10, height: 10, background: "var(--blue)", display: "inline-block" }} /> Documents</span>
         <span className="label" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><i style={{ width: 14, height: 2, background: "var(--ink)", display: "inline-block" }} /> Value</span>
         <span style={{ marginLeft: "auto", fontSize: 12, color: "var(--ink-2)" }}>
-          {active ? `${active.day} · ${active.count.toLocaleString("en-IN")} document${active.count === 1 ? "" : "s"} · ${compactINR(active.amount)}` : "Hover a day for its figures"}
+          {active ? `${active.day} · ${active.count.toLocaleString("en-IN")} document${active.count === 1 ? "" : "s"} · ${compactINR(active.amount)}${onPick ? " · click for the breakdown" : ""}` : onPick ? "Hover a day for its figures, click it for the breakdown" : "Hover a day for its figures"}
         </span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label="Documents created and their value, last seven days" onMouseLeave={() => setHover(null)}>
@@ -910,7 +911,22 @@ function WeekPlot({ rows }: { rows: Array<{ day: string; count: number; amount: 
           const h = base - y(r.count, maxCount);
           const w = Math.min(46, slot * 0.5);
           return (
-            <g key={i} onMouseEnter={() => setHover(i)}>
+            <g
+              key={i}
+              onMouseEnter={() => setHover(i)}
+              onClick={onPick ? (e) => onPick(r.date, { x: e.clientX, y: e.clientY }) : undefined}
+              onKeyDown={onPick ? (e) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                const b = (e.currentTarget as SVGGElement).getBoundingClientRect();
+                onPick(r.date, { x: b.left + b.width / 2, y: b.top + b.height / 2 });
+              } : undefined}
+              onFocus={() => setHover(i)}
+              tabIndex={onPick ? 0 : undefined}
+              role={onPick ? "button" : undefined}
+              aria-label={onPick ? `${r.day}: ${r.count} documents, open the breakdown` : undefined}
+              style={onPick ? { cursor: "pointer", outline: "none" } : undefined}
+            >
               <rect x={pad + slot * i} y={0} width={slot} height={H} fill={hover === i ? "var(--blue-wash)" : "transparent"} />
               <rect x={cx(i) - w / 2} y={base - h} width={w} height={Math.max(0, h)} fill="var(--blue)" fillOpacity={hover == null || hover === i ? 0.9 : 0.4} />
               <text x={cx(i)} y={base + 20} textAnchor="middle" fontFamily="Sora, sans-serif" fontWeight="600" fontSize="10" letterSpacing="1" fill={hover === i ? "var(--ink)" : "var(--graphite)"}>{r.day.toUpperCase()}</text>
@@ -1232,6 +1248,9 @@ function HomeContent() {
   // the server. The charts used to be bucketed from the 50-item feed above,
   // which on a busy site only reaches back a day or two — so every earlier day
   // read zero.
+  // The day whose breakdown is open, from a click on a bar of the seven-day chart.
+  const [dayPick, setDayPick] = useState<DayPick | null>(null);
+  const closeDayPick = useCallback(() => setDayPick(null), []);
   const { data: weekActivity } = useQuery<{ days: Array<{ date: string; count: number; amount: number }> }>({
     queryKey: ["home-activity-week", feedModules],
     queryFn: async () => {
@@ -1346,6 +1365,7 @@ function HomeContent() {
   });
   const activitySeries = (weekActivity?.days?.length ? weekActivity.days : fallbackDays).map((d) => ({
     day: dayLabel(d.date),
+    date: d.date,
     count: d.count,
     amount: d.amount,
   }));
@@ -1372,6 +1392,13 @@ function HomeContent() {
   return (
     <div className="font-body flex flex-col" /* the layout gives Home no page padding, so the sheet's border runs right round the screen */ style={{ minHeight: "calc(100vh - 3.5rem)" }}>
       <style>{SHEET_CSS}</style>
+      <DayBreakdown
+        pick={dayPick}
+        modules={feedModules ?? ""}
+        moduleLabel={(m) => moduleMeta(m).label}
+        onClose={closeDayPick}
+        onOpen={(href) => { setDayPick(null); navigate(href); }}
+      />
       <div className="crm-sheet sheet-in" style={{ flex: 1, margin: 6 }}>
         {/* Title block */}
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "stretch" }}>
@@ -1441,7 +1468,7 @@ function HomeContent() {
             {/* B + C */}
             <div className="grid2">
               <Detail tag="B" title="Seven days of work" note="Documents on the bars, their value on the line">
-                <WeekPlot rows={activitySeries} />
+                <WeekPlot rows={activitySeries} onPick={(date, origin) => setDayPick({ date, origin })} />
               </Detail>
 
               <Detail tag="C" title="Work orders" note="Completed against open">

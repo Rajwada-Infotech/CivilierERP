@@ -18,6 +18,7 @@ import { getLandStats, getLandReports, deleteLand, type LandSummaryItem } from "
 import { LEGAL_MASTERS, LEGAL_MASTER_GROUPS, legalMasterPath } from "./legalMasters";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 // The setup lists the land screens pick from: each shows as done once it has at least one active row.
 const READINESS: { key: string; label: string; hint: string }[] = [
@@ -31,8 +32,7 @@ const READINESS: { key: string; label: string; hint: string }[] = [
   { key: "portal-link", label: "Government site links", hint: "Banglarbhumi, WB registration … for checking plots" },
 ];
 
-const fmtDate = (d: string | null) =>
-  d ? new Date(d.slice(0, 10)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "Never tested";
+const fmtDate = (d: string | null) => fmtDateWith(d, { fallback: "Never tested", dateOnly: true });
 
 const PARTY_KEYS = ["owner", "seller", "buyer", "witness"] as const;
 

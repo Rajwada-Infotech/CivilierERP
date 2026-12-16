@@ -17,6 +17,7 @@ import {
   type SettlementValue,
 } from "./settlement";
 import { DateInput } from "@/components/ui/date-input";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -124,7 +125,7 @@ export function SettlementModeSection({
     const d = new Date(value.chequeDate);
     const until = new Date(d);
     until.setMonth(until.getMonth() + 3);
-    const fmt = (x: Date) => x.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+    const fmt = (x: Date) => fmtDateWith(x, { format: { day: "numeric", month: "short", year: "numeric" } });
     return { from: fmt(d), until: fmt(until), expired: until < new Date() };
   })();
 

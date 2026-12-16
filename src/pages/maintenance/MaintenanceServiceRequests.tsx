@@ -17,8 +17,9 @@ import {
   type ServiceTicketRow,
 } from "@/api/serviceTicketApi";
 import { ApplicantNames } from "@/components/crm/ApplicantNames";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
-const fmtDate = (d: string | null | undefined) => (d ? new Date(d).toLocaleDateString("en-IN") : "—");
+const fmtDate = (d: string | null | undefined) => fmtDateWith(d, { format: {} });
 
 const STATUS_TABS: { label: string; value: string }[] = [
   { label: "All", value: "" },

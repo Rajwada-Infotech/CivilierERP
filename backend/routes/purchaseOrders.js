@@ -11,7 +11,7 @@ const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
 const { validateBody } = require("../middleware/validateRequest");
-const { requireValidId, checkRowsAffected } = require("../utils/routeHelpers");
+const { requireValidId, checkRowsAffected, toJsonText: parseJson, parseJsonOrNull: safeJson } = require("../utils/routeHelpers");
 const { downstreamOfPO } = require("../utils/materialChainGuard");
 const { getDocumentChainForPO } = require("../services/poVehicleGrnChain");
 const { getServicePurchaseOrders } = require("../services/invoiceLinking");
@@ -77,19 +77,7 @@ const requireUserName = (req, res) => {
   return name;
 };
 
-const parseJson = (val) => {
-  if (!val) return null;
-  return typeof val === "string" ? val : JSON.stringify(val);
-};
 
-const safeJson = (str) => {
-  if (!str) return null;
-  try {
-    return JSON.parse(str);
-  } catch {
-    return null;
-  }
-};
 
 // Extract scalar GST fields from the GST JSON blob for the new columns
 const extractGstScalars = (gstVal) => {
@@ -814,6 +802,11 @@ async function getPOSelect(pool) {
     po.PaymentTerms,
     po.Remarks,
     po.Status,
+    -- Every line's received quantity (kept in step by each GRN) has reached what was ordered.
+    CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.PurchaseOrderItems fr WHERE fr.PurchaseOrderID = po.PurchaseOrderID)
+      AND NOT EXISTS (SELECT 1 FROM dbo.PurchaseOrderItems fr WHERE fr.PurchaseOrderID = po.PurchaseOrderID
+                        AND ISNULL(fr.ReceivedQty, 0) < ISNULL(fr.Quantity, 0) - 0.0001)
+      THEN 1 ELSE 0 END AS BIT) AS FullyReceived,
     po.CreatedBy,
     COALESCE(cu.name, po.CreatedBy) AS CreatedByName,
     po.CreatedAt,

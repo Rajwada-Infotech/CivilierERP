@@ -13389,6 +13389,16 @@ OUTER APPLY (
     UNION
     SELECT pm.BlockId FROM dbo.CrmBookingPlot bp JOIN dbo.PlotMaster pm ON pm.Id = bp.PlotId
     WHERE bp.BookingId = bk.Id AND bp.Status = N'Active' AND pm.BlockId IS NOT NULL
+    UNION
+    SELECT ps.BlockId FROM dbo.CrmParkingAllotment pa JOIN dbo.ParkingSlot ps ON ps.Id = pa.ParkingSlotId
+    WHERE pa.BookingId = bk.Id AND pa.IsActive = 1 AND ps.BlockId IS NOT NULL
+    UNION
+    SELECT bk.BlockId
+    WHERE bk.UnitId IS NULL AND bk.BlockId IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bp2 JOIN dbo.PlotMaster pm2 ON pm2.Id = bp2.PlotId
+                      WHERE bp2.BookingId = bk.Id AND bp2.Status = N'Active' AND pm2.BlockId IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM dbo.CrmParkingAllotment pa2 JOIN dbo.ParkingSlot ps2 ON ps2.Id = pa2.ParkingSlotId
+                      WHERE pa2.BookingId = bk.Id AND pa2.IsActive = 1 AND ps2.BlockId IS NOT NULL)
   ) blocks
   LEFT JOIN dbo.vw_CrmBlockOcCc v ON v.BlockId = blocks.BlockId
 ) x

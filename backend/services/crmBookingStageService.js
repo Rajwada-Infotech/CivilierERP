@@ -193,7 +193,7 @@ async function submitForApproval(pool, bookingId, userEmail, userRole, userId) {
   }
 
   const readiness = await pool.request().input("bid", sql.Int, bookingId).query(`
-    SELECT b.Status, b.TotalValue
+    SELECT b.Status, b.TotalValue, b.GrandTotal, b.ParkingTotal, ISNULL(b.IsParkingOnly, 0) AS IsParkingOnly
     FROM dbo.CrmBooking b
     WHERE b.Id = @bid
   `);
@@ -204,8 +204,11 @@ async function submitForApproval(pool, bookingId, userEmail, userRole, userId) {
     return { ok: true, noop: true, stage: STAGE_CONFIRMED };
   }
   // Same rule as checkBookingApprovalReadiness (crmBookings.js): never into approval at ₹0.
-  if (!(Number(chk.TotalValue) > 0)) {
-    throw Object.assign(new Error("Total value is ₹0 — set the rate (and the unit's saleable area) before sending for approval"), { status: 400 });
+  const bookingValue = chk.IsParkingOnly ? Number(chk.GrandTotal || chk.ParkingTotal || 0) : Number(chk.TotalValue || 0);
+  if (!(bookingValue > 0)) {
+    throw Object.assign(new Error(chk.IsParkingOnly
+      ? "Parking total is ₹0 — configure or enter a parking rate before sending for approval"
+      : "Total value is ₹0 — set the rate (and the unit's saleable area) before sending for approval"), { status: 400 });
   }
 
   const tx = pool.transaction();

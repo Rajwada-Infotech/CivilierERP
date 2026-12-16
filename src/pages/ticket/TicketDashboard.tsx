@@ -15,6 +15,7 @@ import { SheetSection, SheetStats } from "@/components/sheet/sheetParts";
 import { AlertCircle, CheckCircle2, MessageSquare, Plus, RefreshCw } from "lucide-react";
 
 import { isPrivilegedRole } from "@/contexts/auth.utils";
+import { fmtDate } from "@/lib/format";
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface Ticket {
@@ -35,14 +36,6 @@ const ACCENT = "hsl(var(--foreground))";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const fmtDate = (d?: string | null) =>
-  d
-    ? new Date(d).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 

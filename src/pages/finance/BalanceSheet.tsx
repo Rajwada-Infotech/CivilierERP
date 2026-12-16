@@ -3,7 +3,6 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fetchWithAuth} from "@/lib/fetchWithAuth";
-import { formatINR } from "@/utils/formatCurrency";
 import { ExportMenu } from "@/components/ExportMenu";
 import type { ExportColumn } from "@/lib/export";
 import {
@@ -20,6 +19,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { DateInput } from "@/components/ui/date-input";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -101,7 +101,7 @@ interface BalanceSheetResponse {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-const fmt = (n: number) => formatINR(Math.abs(n));
+const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 0, abs: true, emptyAsZero: true });
 const r2  = (n: number | null) => n == null ? "—" : n.toFixed(2);
 
 function Signed({ amount, className = "" }: { amount: number; className?: string }) {

@@ -1,5 +1,6 @@
 import type { ColumnDef } from "@/components/ui/DataTable";
 import { SheetMark, statusTone } from "@/components/sheet/Sheet";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
 export interface StatusRow { Status: string; Count: number; TotalValue: number }
@@ -30,8 +31,7 @@ export const normalise = (raw: any): EngineeringDashboardData => ({
 });
 
 // ─── Format ───────────────────────────────────────────────────────────────────
-export const fmt = (n: number) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n ?? 0);
+export const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 0, emptyAsZero: true });
 export const fmtNum = (n: number) => new Intl.NumberFormat("en-IN").format(n ?? 0);
 export const short = (v: number) =>
   v >= 1e7 ? `${(v / 1e7).toFixed(1)}Cr` : v >= 1e5 ? `${(v / 1e5).toFixed(1)}L` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}k` : String(Math.round(v));

@@ -25,12 +25,8 @@ import { AnimatePresence } from "framer-motion";
 import TaskFormModal from "./TaskFormModal";
 
 import { isPrivilegedRole } from "@/contexts/auth.utils";
-const formatDate = (date: string) =>
-  new Date(date).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+import { fmtDate as fmtDateWith } from "@/lib/format";
+const formatDate = (date: string) => fmtDateWith(date, { format: { day: "numeric", month: "short", year: "numeric"} });
 
 const formatDateTime = (date: string) =>
   new Date(date).toLocaleString("en-IN", {

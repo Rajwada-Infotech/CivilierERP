@@ -10,6 +10,7 @@ import { SearchableSelect } from "@/components/SearchableSelect";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { translateError } from "@/lib/translateError";
 import { KEY_INK, KEY_LINE, LBL, RULE, RULE_SOFT } from "../customers/config";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 export { KEY_INK, KEY_LINE, KEY_RED, LBL, RULE, RULE_SOFT } from "../customers/config";
 export const HOLDS_API = "/api/crm/holds";
@@ -17,7 +18,7 @@ export const HOLDS_API = "/api/crm/holds";
 export type TileStatus = "Available" | "Booked" | "OnHold" | "Blocked";
 export interface Option { Id: number; Name: string }
 
-export const fmtMoney = (n: number | null | undefined) => (n != null ? `₹${Number(n).toLocaleString("en-IN")}` : "—");
+export const fmtMoney = (n: number | null | undefined) => fmtAmountWith(n);
 
 export async function fetchOptions<T>(url: string): Promise<T[]> {
   const res = await fetchWithAuth(url);

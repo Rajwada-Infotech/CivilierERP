@@ -11,8 +11,9 @@ import { KEY_INK, KEY_LINE, KEY_RED } from "@/components/sheet/sheetParts";
 import { SheetMark } from "@/components/sheet/Sheet";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { approveFace, enrollFace, getFaceReviewPhoto, getFaceStatus, rejectFace, revokeFace, setFaceExempt, type FaceTemplateRow } from "@/api/employeeMasterApi";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
-const fmt = (d?: string | null) => (d ? new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "—");
+const fmt = (d?: string | null) => fmtDateWith(d, { format: { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" } });
 const NEED = 3;
 const MAX = 5;
 

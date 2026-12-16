@@ -6,6 +6,7 @@ import { printStatusLabel } from "@/utils/printStatus";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { FileText, BadgeCheck, Clock, XCircle, AlertCircle } from "lucide-react";
 import { type ExportColumn } from "@/lib/export";
+import { fmtAmount as fmtAmountWith, fmtDate as fmtDateWith } from "@/lib/format";
 
 // ─── Template columns ─────────────────────────────────────────────────────────
 export const PO_TEMPLATE_COLUMNS = [
@@ -147,23 +148,9 @@ export const PO_EXPORT_COLUMNS: ExportColumn[] = [
 
 export const uid = () => generateUUID();
 
-export const fmt = (n: number) =>
-  new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 2,
-  }).format(n);
+export const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 2, emptyAsZero: true });
 
-export const fmtDate = (d: string) => {
-  const dt = new Date(d);
-  return isNaN(dt.getTime())
-    ? ""
-    : dt.toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      });
-};
+export const fmtDate = (d: string) => fmtDateWith(d, { fallback: "", invalid: "fallback" });
 
 export function ensureArray<T>(val: unknown): T[] {
   if (Array.isArray(val)) return val as T[];

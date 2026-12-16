@@ -4,11 +4,9 @@ import { useTheme, isLightTheme } from "@/contexts/ThemeContext";
 import * as spApi from "@/api/supplierPortalApi";
 import { Input } from "@/components/ui/input";
 import { RefreshCw, Search, ReceiptText, AlertTriangle } from "lucide-react";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
-const fmt = (n: number | null | undefined) =>
-  n == null
-    ? "—"
-    : "₹" + new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(Number(n));
+const fmt = (n: number | null | undefined) => fmtAmountWith(n, { maxDecimals: 2 });
 
 const fmtPercent1 = (n: number | null | undefined) => {
   if (n == null) return "—";

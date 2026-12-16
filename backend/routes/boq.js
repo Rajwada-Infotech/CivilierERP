@@ -16,7 +16,7 @@ const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
 const { floorsForBlock } = require("../services/projectFloors");
 const { resolveAllowPostApproval } = require("../middleware/permissions");
 const { requirePageRight } = require("../middleware/requirePageRight");
-const { sortNatural } = require("../utils/routeHelpers");
+const { sortNatural, toJsonText: parseJson, requireUserEmail, parseJsonOrNull: safeJson } = require("../utils/routeHelpers");
 const {
   lockNextDocNumber,
   backPatchRecordId,
@@ -32,50 +32,32 @@ router.use((req, res, next) => {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const requireUserEmail = (req, res) => {
-  const email = req.user?.email;
-  if (!email) {
-    res.status(401).json({ error: "User context missing" });
-    return null;
-  }
-  return email;
-};
 
-const parseJson = (val) => {
-  if (!val) return null;
-  return typeof val === "string" ? val : JSON.stringify(val);
-};
 
-const safeJson = (str) => {
-  if (!str) return null;
-  try {
-    return JSON.parse(str);
-  } catch {
-    return null;
-  }
-};
 
 // Wastage % on a BOQ item line, clamped to 0–100.
 const wastageOf = (it) => Math.min(100, Math.max(0, parseFloat(it?.wastage ?? it?.wastagePct ?? it?.WastagePct) || 0));
-// Compute total from both Items (Quantity * (1 + Wastage %) * Rate) and Activities (Quantity * Rate)
+// A line's Tax %, clamped to 0–100 (form rows send `tax`, saved rows carry TaxPct).
+const taxOf = (r) => Math.min(100, Math.max(0, parseFloat(r?.tax ?? r?.TaxPct) || 0));
+// The saved TotalAmount INCLUDES tax (decided 2026-12-15): every line's amount × (1 + Tax %).
+//   items      Quantity × (1 + Wastage %) × Rate
+//   activities Quantity × Rate
+//   equipment  Quantity × Rate
+// Migration 761 brought the BOQs saved before this into line with it.
 const computeTotal = (items, activities, equipment = []) => {
+  const withTax = (r, base) => base * (1 + taxOf(r) / 100);
   let sum = 0;
   if (Array.isArray(equipment)) {
-    sum += equipment.reduce((s, eq) => s + (parseFloat(eq.quantity) || 0) * (parseFloat(eq.rate) || 0), 0);
+    sum += equipment.reduce((s, eq) => s + withTax(eq, (parseFloat(eq.quantity) || 0) * (parseFloat(eq.rate) || 0)), 0);
   }
   if (Array.isArray(items)) {
     sum += items.reduce(
-      (s, it) =>
-        s + (parseFloat(it.quantity) || 0) * (1 + wastageOf(it) / 100) * (parseFloat(it.rate) || 0),
+      (s, it) => s + withTax(it, (parseFloat(it.quantity) || 0) * (1 + wastageOf(it) / 100) * (parseFloat(it.rate) || 0)),
       0,
     );
   }
   if (Array.isArray(activities)) {
-    sum += activities.reduce(
-      (s, ac) =>
-        s + (parseFloat(ac.quantity) || 0) * (parseFloat(ac.rate) || 0),
-      0,
-    );
+    sum += activities.reduce((s, ac) => s + withTax(ac, (parseFloat(ac.quantity) || 0) * (parseFloat(ac.rate) || 0)), 0);
   }
   return sum;
 };
@@ -702,7 +684,7 @@ router.put("/:id", requirePageRight("boq", "edit"), async (req, res) => {
     // A client without the Equipment tab sends none: the saved equipment still counts in the total.
     if (equipmentArray === undefined) {
       const kept = (await pool.request().input("Id", sql.Int, id)
-        .query("SELECT ISNULL(SUM(Quantity * Rate), 0) AS t FROM dbo.BoqEquipment WHERE BoqID = @Id")).recordset[0].t;
+        .query("SELECT ISNULL(SUM(Quantity * Rate * (1 + ISNULL(TaxPct, 0) / 100.0)), 0) AS t FROM dbo.BoqEquipment WHERE BoqID = @Id")).recordset[0].t;
       totalAmount += Number(kept) || 0;
     }
     const dupsEdit = await activitiesAlreadyEstimated(pool, {

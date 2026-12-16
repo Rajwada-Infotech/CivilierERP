@@ -4,6 +4,7 @@ import { AnimatePresence, motion, type Variants } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Skel, money, fmtInt, share } from "@/components/sheet/Sheet";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 // The Project network's detail sheet. Clicking a company or project node opens
 // it: the sheet unfolds from the clicked point (a growing circular reveal), then
@@ -58,8 +59,7 @@ const STATUS: Record<Status, { label: string; fill: string; ink: string }> = {
   Converted: { label: "Built on", fill: "var(--hatch)", ink: "var(--ink)" },
 };
 
-const fmtDate = (d: string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";
+const fmtDate = (d: string | null) => fmtDateWith(d, { format: { day: "numeric", month: "short", year: "numeric" } });
 
 async function getJson<T>(url: string, what: string): Promise<T> {
   const res = await fetchWithAuth(url);

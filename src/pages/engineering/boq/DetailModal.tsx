@@ -10,7 +10,7 @@ import { KEY_INK, KEY_LINE, KEY_RED } from "@/components/sheet/sheetParts";
 import { SheetMark, statusTone } from "@/components/sheet/Sheet";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ApprovalStatusChain } from "@/components/ApprovalStatusChain";
-import { BoqRecord, Company, Project, UomOption, apiFetch, fmt, fmtDate, rowToItem, rowToActivity, rowToEquipment, DetailRow, canEditBoq, canOpenBoqEdit } from "./config";
+import { BoqRecord, Company, Project, UomOption, apiFetch, fmt, fmtDate, rowToItem, rowToActivity, rowToEquipment, linesTax, DetailRow, canEditBoq, canOpenBoqEdit } from "./config";
 import { LineEditor, type LineTab } from "./LineEditor";
 import { DocumentChainPanel } from "@/components/material/DocumentChainPanel";
 
@@ -248,7 +248,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
             <DetailRow label="Block" value={record.BlockName} />
             <DetailRow label="Floor" value={record.FloorNo == null || record.FloorNo === "" ? null : String(record.FloorNo) === "0" ? "Ground floor" : `Floor ${record.FloorNo}`} />
             <DetailRow
-              label="Total Amount"
+              label="Total Amount (incl. tax)"
               value={
                 <span className="font-heading tabular-nums text-foreground font-bold">
                   {fmt(record.TotalAmount)}
@@ -257,18 +257,27 @@ export const DetailModal: React.FC<DetailModalProps> = ({
             />
           </div>
 
-          {record.Description && (
-            <div
-              style={{
-                background: "hsl(var(--foreground) / 0.04)",
-                borderLeft: "3px solid hsl(var(--foreground))",
-                padding: "10px 14px",
-                fontSize: 13,
-              }}
-            >
-              {record.Description}
-            </div>
-          )}
+          {/* Scope / Description and Remarks, as entered on the form; a dash when left blank. */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {([
+              ["Scope / Description", record.Description],
+              ["Remarks", record.Remarks],
+            ] as const).map(([label, text]) => (
+              <div
+                key={label}
+                style={{
+                  background: "hsl(var(--foreground) / 0.04)",
+                  borderLeft: "3px solid hsl(var(--foreground))",
+                  padding: "10px 14px",
+                }}
+              >
+                <p className="text-[0.625rem] uppercase tracking-[0.12em] text-muted-foreground mb-1">{label}</p>
+                <p className="whitespace-pre-wrap break-words" style={{ fontSize: 13 }}>
+                  {text && String(text).trim() ? text : "—"}
+                </p>
+              </div>
+            ))}
+          </div>
 
           {/* Linked documents: BOQ → Material Request → Quotation → PO → GRN → Invoice (once approved) */}
           {record.Status === "Approved" && (
@@ -292,6 +301,11 @@ export const DetailModal: React.FC<DetailModalProps> = ({
             itemsTotal={itemsTotal}
             activitiesTotal={activitiesTotal}
             equipmentTotal={(record.BoqEquipment ?? []).reduce((s: number, r: any) => s + (parseFloat(r.LineAmount) || 0), 0)}
+            taxTotal={
+              linesTax((record.BoqItems ?? []).map(rowToItem)) +
+              linesTax((record.BoqActivities ?? []).map(rowToActivity)) +
+              linesTax((record.BoqEquipment ?? []).map(rowToEquipment))
+            }
             onChange={() => {}}
             readOnly
             onTabChange={setLineTab}

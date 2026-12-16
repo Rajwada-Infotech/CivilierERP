@@ -39,8 +39,10 @@ import {
   type GridCol,
 } from "@/components/crm/CrmDataTable";
 import { BAND_DOT, CollectionBar, MoneyBand, personName } from "./payments/parts";
+import { daysLate } from "./payments/config";
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { cn } from "@/lib/utils";
+import { fmtRupees as fmt } from "@/lib/format";
 
 const API = "/api/crm/payments";
 
@@ -137,7 +139,6 @@ const STATUS_TABS: { value: string; label: string }[] = [
 ];
 const UNAVAILABLE = ["Bounced", "Held", "Void", "Cancelled", "Refunded"];
 
-const fmt = (v?: number | null) => (v == null ? "—" : fmtRupees(Number(v)));
 const fd = (d?: string | null) =>
   d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
@@ -149,7 +150,7 @@ function DepositPill({ s }: { s: DepositStatus }) {
 }
 
 function MilestonePill({ m }: { m: Milestone }) {
-  const overdue = m.DueDate && new Date(m.DueDate) < new Date() && m.Status !== "Paid" && m.Status !== "Waived";
+  const overdue = daysLate(m) > 0 && m.Status !== "Paid" && m.Status !== "Waived";
   if (m.Status === "Paid") return <GridStatusPill status="Approved" label="Paid" />;
   if (m.Status === "Waived") return <GridStatusPill status="Draft" label="Waived" />;
   if (m.VirtuallyCovered) return <GridStatusPill status="Approved" label="Covered on account" />;

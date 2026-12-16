@@ -27,7 +27,7 @@ router.use(authMiddleware);
 const { calculateTds } = require("../services/tds");
 
 const BROKERAGE_SELECT = `
-  SELECT br.*, b.BookingNo, b.ApplicationId, COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName, COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo, b.TotalValue, a.ApplicantName,
+  SELECT br.*, b.BookingNo, b.ApplicationId, COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName, COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo, COALESCE(NULLIF(b.GrandTotal, 0), b.TotalValue) AS TotalValue, a.ApplicantName,
          ahm.LHeadName AS BrokerMasterName, ahm.LHeadPhone AS BrokerMasterPhone,
          m.MilestoneName,
          ISNULL((SELECT SUM(Amount) FROM dbo.CrmBrokerPayment WHERE BrokerageId = br.Id), 0) AS TotalPaid,
@@ -123,7 +123,7 @@ router.get("/broker-deals/:brokerId", requireAnyPageRight(["crm-brokerage", "bro
       SELECT TOP 25
         br.Id, br.BookingId, br.RatePercent, br.ComputedAmount, br.Status, br.CreatedAt,
         b.BookingNo, COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName,
-        COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo, b.TotalValue AS DealValue,
+        COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo, COALESCE(NULLIF(b.GrandTotal, 0), b.TotalValue) AS DealValue,
         a.ApplicantName,
         ISNULL((SELECT SUM(Amount) FROM dbo.CrmBrokerPayment WHERE BrokerageId = br.Id), 0) AS TotalPaid
       FROM dbo.CrmBrokerageMaster br

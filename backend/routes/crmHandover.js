@@ -10,7 +10,7 @@ const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { actorId } = require("../services/saAccess");
 const { emitNotification } = require("../services/notify");
-const { requireActiveBooking, maybeAutoCreateSalesDeed, refreshPrePossessionStatus } = require("../services/crmWorkflowGuards");
+const { requireActiveBooking, maybeAutoCreateSalesDeed, refreshPrePossessionStatus, getProjectSaleGate, resolveOcCcGate, directTrackSql } = require("../services/crmWorkflowGuards");
 const { assertBookingProjectScope } = require("../services/assertBookingProjectScope");
 const { getBookingFunding, bookingFullyFundedSql } = require("../services/crmPaymentFunding");
 
@@ -29,7 +29,7 @@ const HANDOVER_SELECT = `
     b.BookingNo,
     COALESCE(bn.UnitNo,      b.UnitNo)      AS UnitNo,
     COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName,
-    b.TotalValue, b.AssignedTo,
+    COALESCE(NULLIF(b.GrandTotal, 0), b.TotalValue) AS TotalValue, b.AssignedTo,
     a.ApplicantName, a.Mobile,
     kh.name AS KeyHandoverByName,
     (SELECT COUNT(*) FROM dbo.CrmSnagItem s WHERE s.HandoverId = h.Id AND s.Status IN ('${CrmStatus.OPEN}','${CrmStatus.IN_PROGRESS}')) AS OpenSnagCount
@@ -161,30 +161,32 @@ router.get("/eligible-bookings", requirePageRight("crm-handover", "create"), asy
       WHERE b.IsActive = 1 AND b.Status NOT IN ${require("../constants/crmStatuses").DEAD_BOOKING_SQL}
         ${scope}
         AND NOT EXISTS (SELECT 1 FROM dbo.CrmHandover h WHERE h.BookingId = b.Id AND h.Status <> '${CrmStatus.CANCELLED}')
-        -- 1. Agreement must be Registered
+        -- 1. Agreement must be Registered (or Executed/Registered for Parking-Only slot handover)
         AND EXISTS (
           SELECT 1 FROM dbo.CrmAgreement ag
-          WHERE ag.BookingId = b.Id AND ag.Status = '${CrmStatus.REGISTERED}'
+          WHERE ag.BookingId = b.Id
+            AND (ag.Status = '${CrmStatus.REGISTERED}'
+              OR (ISNULL(b.IsParkingOnly, 0) = 1 AND ag.Status = '${CrmStatus.EXECUTED}'))
         )
-        -- 2. Possession Notice must be Acknowledged
-        AND EXISTS (
+        -- 2. Possession Notice must be Acknowledged (skipped for parking-only, plot and ready / completed)
+        AND (${directTrackSql("b")} OR EXISTS (
           SELECT 1 FROM dbo.CrmPossessionNotice pn
           WHERE pn.BookingId = b.Id AND pn.Status = 'Acknowledged'
             AND pn.CreatedAt = (
               SELECT MAX(CreatedAt) FROM dbo.CrmPossessionNotice WHERE BookingId = b.Id
             )
-        )
+        ))
         -- 3. No NOC left in Pending or Approved
-        AND NOT EXISTS (
+        AND (ISNULL(b.IsParkingOnly, 0) = 1 OR NOT EXISTS (
           SELECT 1 FROM dbo.CrmNoc n WHERE n.BookingId = b.Id AND n.Status IN ('Pending','Approved')
-        )
+        ))
         -- 4. Net booking funding covers every non-waived due.
         AND (${bookingFullyFundedSql("b.Id")})
         -- 5. A Pre-Possession check, if there is one, has all its items done.
-        AND NOT EXISTS (
+        AND (${directTrackSql("b")} OR NOT EXISTS (
           SELECT 1 FROM dbo.CrmPrePossession pp WHERE pp.BookingId = b.Id
             AND (pp.Status = 'Blocked' OR pp.DocumentationCheck = 0 OR pp.QualityInspectionCheck = 0 OR pp.UtilityReadinessCheck = 0)
-        )
+        ))
       ORDER BY b.BookingNo
     `);
 
@@ -235,25 +237,32 @@ router.post("/", requirePageRight("crm-handover", "create"), async (req, res) =>
     const activeErr = await requireActiveBooking(pool, parseInt(b.BookingId));
     if (activeErr) return res.status(400).json({ error: activeErr });
 
-    // Workflow guard: Agreement for Sale must be Registered (physically
-    // registered at Sub-Registrar, own Doc No recorded). Executed alone is
-    // not sufficient — the AFS registration is the binding legal anchor.
-    // Mandatory for every booking, regardless of project type.
+    // Workflow guard: Agreement for Sale must be Registered (or Executed/Registered
+    // for Parking-Only slot handover).
+    const track = await getProjectSaleGate(pool, parseInt(b.BookingId));
+    const isParkingOnly = track.isParkingOnly;
+
     const agr = await pool.request()
       .input("bid", sql.Int, parseInt(b.BookingId))
       .query(`SELECT TOP 1 Status FROM dbo.CrmAgreement WHERE BookingId = @bid ORDER BY CASE WHEN Status = 'Cancelled' THEN 1 ELSE 0 END, Id DESC`);
-    if (!agr.recordset.length || agr.recordset[0].Status !== CrmStatus.REGISTERED) {
-      return res.status(400).json({ error: "Handover needs the Agreement for Sale registered at the Sub-Registrar first" });
+    const validAgrStatuses = track.skipsAfsVisit1 ? [CrmStatus.EXECUTED, CrmStatus.REGISTERED] : [CrmStatus.REGISTERED];
+    if (!agr.recordset.length || !validAgrStatuses.includes(agr.recordset[0].Status)) {
+      return res.status(400).json({
+        error: isParkingOnly
+          ? "This handover requires the Agreement / Allotment to be Executed first"
+          : "Handover needs the Agreement for Sale registered at the Sub-Registrar first",
+      });
     }
 
     // Workflow guard: Possession Notice must be Acknowledged by the customer
-    // before keys are handed over — the customer's written acceptance of the
-    // possession offer is the trigger for the physical handover event.
-    const pn = await pool.request()
-      .input("bid", sql.Int, parseInt(b.BookingId))
-      .query(`SELECT TOP 1 Status FROM dbo.CrmPossessionNotice WHERE BookingId = @bid ORDER BY CreatedAt DESC`);
-    if (!pn.recordset.length || pn.recordset[0].Status !== "Acknowledged") {
-      return res.status(400).json({ error: "Handover requires the Possession Notice to be Acknowledged by the customer first" });
+    // before keys are handed over (not required for parking-only, plot and ready / completed).
+    if (!track.skipsPossessionPreparation) {
+      const pn = await pool.request()
+        .input("bid", sql.Int, parseInt(b.BookingId))
+        .query(`SELECT TOP 1 Status FROM dbo.CrmPossessionNotice WHERE BookingId = @bid ORDER BY CreatedAt DESC`);
+      if (!pn.recordset.length || pn.recordset[0].Status !== "Acknowledged") {
+        return res.status(400).json({ error: "Handover requires the Possession Notice to be Acknowledged by the customer first" });
+      }
     }
 
     // Re-check Pre-Possession here too: its three manual checklist items can
@@ -262,11 +271,18 @@ router.post("/", requirePageRight("crm-handover", "create"), async (req, res) =>
     // nothing on the notice itself re-validates when that happens. Without
     // this, a flagged, uncorrected inspection defect would still let the
     // unit go out the door because Handover only ever looked at the notice.
+    if (!track.skipsPossessionPreparation) {
     await refreshPrePossessionStatus(pool, parseInt(b.BookingId));
     const pp = await pool.request().input("bid", sql.Int, parseInt(b.BookingId))
       .query(`SELECT TOP 1 Status FROM dbo.CrmPrePossession WHERE BookingId = @bid ORDER BY CreatedAt DESC`);
     if (pp.recordset.length && pp.recordset[0].Status !== "Ready") {
       return res.status(400).json({ error: `Handover requires Pre-Possession to still be Ready — it is currently ${pp.recordset[0].Status}. Resolve the open item there first.` });
+    }
+
+    }
+    if (track.skipsPossessionPreparation && track.requiresOcCc) {
+      const ocCc = await resolveOcCcGate(pool, parseInt(b.BookingId));
+      if (!ocCc.received) return res.status(400).json({ error: "Handover requires the applicable OC / CC to be received first" });
     }
 
     // Workflow guard: if an NOC (Org or Bank) was ever requested for this
@@ -277,7 +293,7 @@ router.post("/", requirePageRight("crm-handover", "create"), async (req, res) =>
     // request exists and was left unfinished.
     const openNoc = await pool.request().input("bid", sql.Int, parseInt(b.BookingId))
       .query(`SELECT TOP 1 NocType, Status FROM dbo.CrmNoc WHERE BookingId = @bid AND Status IN ('${CrmStatus.PENDING}', '${CrmStatus.APPROVED}')`);
-    if (openNoc.recordset.length) {
+    if (!isParkingOnly && openNoc.recordset.length) {
       return res.status(400).json({ error: `Handover requires the ${openNoc.recordset[0].NocType} NOC to be issued first (currently ${openNoc.recordset[0].Status})` });
     }
 
@@ -392,8 +408,9 @@ router.put("/:id", requirePageRight("crm-handover", "edit"), async (req, res) =>
       }
       // Recheck Pre-Possession at completion too, same reasoning — its
       // checklist can be unchecked (e.g. a defect found) any time after the
-      // Possession Notice was already scheduled/acknowledged.
-      {
+      // Possession Notice was already scheduled/acknowledged. Not for a
+      // booking handed over directly: it has no such check (same as POST /).
+      if (!(await getProjectSaleGate(pool, cur0.recordset[0].BookingId)).skipsPossessionPreparation) {
         await refreshPrePossessionStatus(pool, cur0.recordset[0].BookingId);
         const pp = await pool.request().input("bid", sql.Int, cur0.recordset[0].BookingId)
           .query(`SELECT TOP 1 Status FROM dbo.CrmPrePossession WHERE BookingId = @bid ORDER BY CreatedAt DESC`);

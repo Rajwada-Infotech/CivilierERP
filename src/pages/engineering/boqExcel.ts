@@ -15,7 +15,7 @@ export interface BoqImportMasters {
   docTypes: { id: number; code: string; name: string; description: string }[];
   finYears: { year: string }[];
   uoms: { UOMName: string; UOMCode: string }[];
-  items: { id: string; name: string; code: string; uomCode: string }[];
+  items: { id: string; name: string; code: string; uomCode: string; taxPct?: number | null }[];
   activities: { id: string; name: string; code: string; groupId: string }[];
   groups: { id: string; name: string }[];
 }
@@ -431,7 +431,8 @@ export async function parseBoqWorkbook(file: File, m: BoqImportMasters): Promise
       const rate = toNumber(c.rate);
       if (c.rate === "") bad("Rate is required.");
       else if (!(rate >= 0)) bad(`Rate "${c.rate}" must be a number (0 or more).`);
-      const tax = c.tax === "" ? Number(DEFAULT_TAX) : toNumber(c.tax);
+      // A blank Tax % takes the item's HSN rate, as picking the item on the page does; 18 only when it has none.
+      const tax = c.tax === "" ? (item?.taxPct != null ? Number(item.taxPct) : Number(DEFAULT_TAX)) : toNumber(c.tax);
       if (!(tax >= 0 && tax <= 100)) bad(`Tax % "${c.tax}" must be between 0 and 100.`);
 
       if (parent && item) {

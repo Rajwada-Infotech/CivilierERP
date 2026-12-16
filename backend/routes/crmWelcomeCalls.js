@@ -771,6 +771,7 @@ router.get("/:bookingId/call-context", requirePageRight("crm-welcome-calls", "vi
         SELECT b.Id, b.BookingNo, b.ApplicationId, b.BookingDate, b.Status AS BookingStatus,
                b.AssignedTo, uOwner.name AS AssignedToName,
                CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bpx WHERE bpx.BookingId = b.Id) THEN 1 ELSE 0 END AS BIT) AS IsPlotSale,
+               CAST(ISNULL(b.IsParkingOnly, 0) AS BIT) AS IsParkingOnly,
                COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo,
                COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName,
                COALESCE(blk.BlockName, b.BlockName) AS BlockName,
@@ -1334,7 +1335,7 @@ router.delete("/:id", requirePageRight("crm-welcome-calls", "edit"), async (req,
     const { BookingId, Outcome } = call.recordset[0];
     if (Outcome === "Welcomed") {
       const agr = await pool.request().input("bid", sql.Int, BookingId)
-        .query("SELECT TOP 1 Id FROM dbo.CrmAgreement WHERE BookingId = @bid AND IsActive = 1");
+        .query("SELECT TOP 1 Id FROM dbo.CrmAgreement WHERE BookingId = @bid AND Status <> 'Cancelled'");
       if (agr.recordset.length) {
         return res.status(400).json({ error: "This welcome call log cannot be deleted — an Agreement already exists for this booking. Delete the Agreement first if this call was mis-logged." });
       }

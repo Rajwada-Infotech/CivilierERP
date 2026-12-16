@@ -67,10 +67,11 @@ export const ParkingSelectionStep: React.FC<{
   // Reset the slot/quantity pick (not the type) whenever the chosen type's
   // own available list changes under it — e.g. someone else just took the
   // one slot this staff member had highlighted.
-  const currentType = (availableRates as any[]).find((r: any) => r.ParkingType === selectedType) || null;
+  const rateKeyOf = (r: any) => (r.ParkingMasterId != null ? `pm:${r.ParkingMasterId}` : `type:${r.ParkingType}`);
+  const currentType = (availableRates as any[]).find((r: any) => rateKeyOf(r) === selectedType) || null;
   useEffect(() => {
     setSelectedSlotId("");
-    const rate = (availableRates as any[]).find((r: any) => r.ParkingType === selectedType);
+    const rate = (availableRates as any[]).find((r: any) => rateKeyOf(r) === selectedType);
     setRateOverride(rate && rate.Charge != null ? String(rate.Charge) : "");
     // Unrated types have no master price — jump straight to the editable input.
     setRateEditing(!rate || !!rate.NeedsRate);
@@ -148,8 +149,13 @@ export const ParkingSelectionStep: React.FC<{
         <IndianRupee size={11} className="text-foreground shrink-0" />
         {quote ? (
           <>
-            Unit {inr(quote.unitValue)}
-            {quote.parkingBase > 0 && ` + Parking ${inr(quote.parkingBase)}`}
+            {!quote.isParkingOnly && (
+              <>
+                Unit {inr(quote.unitValue)}
+                {quote.parkingBase > 0 && ` + Parking ${inr(quote.parkingBase)}`}
+              </>
+            )}
+            {quote.isParkingOnly && `Parking ${inr(quote.parkingBase)}`}
             {quote.extraChargesTotal > 0 && ` + Extra charges ${inr(quote.extraChargesTotal)}`}
             {quote.totalGstAmount > 0 && ` + GST ${inr(quote.totalGstAmount)}`}
             {" = "}
@@ -211,7 +217,7 @@ export const ParkingSelectionStep: React.FC<{
           <div>
             <label className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground block mb-1">Parking Type</label>
             <select value={selectedType} onChange={(e) => setSelectedType(e.target.value)}
-              className="w-full text-sm border border-border px-2 py-1.5 bg-background">
+              className="w-full h-9 text-sm border border-border px-2.5 !pr-8 truncate rounded-md bg-background">
               <option value="">— Select a parking type —</option>
               {(availableRates as any[]).map((r: any) => {
                 // No ParkingSlot rows entered for this type at all yet —
@@ -229,9 +235,10 @@ export const ParkingSelectionStep: React.FC<{
                 const soldOutEverywhere = noneInBlock && r.SoldOutProjectWide;
                 const availableElsewhere = noneInBlock && !r.SoldOutProjectWide;
                 const disabled = r.NoInventory || noneInBlock;
+                const key = rateKeyOf(r);
                 return (
-                  <option key={r.ParkingType} value={r.ParkingType} disabled={disabled}>
-                    {r.ParkingType} — {r.NeedsRate ? "price required" : `₹${Number(r.Charge).toLocaleString("en-IN")} each`}
+                  <option key={key} value={key} disabled={disabled}>
+                    {r.ParkingType}{!blockId && r.BlockName ? ` (${r.BlockName})` : ""} — {r.NeedsRate ? "price required" : `₹${Number(r.Charge).toLocaleString("en-IN")} each`}
                     {r.HasSlots ? ` (${r.AvailableSlots.length} available)` : ""}
                     {r.NoInventory ? " — Not available (no slots set up yet)" : ""}
                     {soldOutEverywhere ? " — Sold out" : ""}
@@ -246,7 +253,7 @@ export const ParkingSelectionStep: React.FC<{
             <div>
               <label className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground block mb-1">Available Slot</label>
               <select value={selectedSlotId} onChange={(e) => setSelectedSlotId(e.target.value)}
-                className="w-full text-sm border border-border px-2 py-1.5 bg-background">
+                className="w-full h-9 text-sm border border-border px-2.5 !pr-8 truncate rounded-md bg-background">
                 <option value="">— Select a slot —</option>
                 {currentType.AvailableSlots.map((s: any) => (
                   <option key={s.Id} value={String(s.Id)}>Slot {s.SlotNo}</option>

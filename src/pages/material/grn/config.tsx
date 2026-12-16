@@ -10,6 +10,7 @@ import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { ApprovalStatusChain } from "@/components/ApprovalStatusChain";
 import { SheetMark, statusTone } from "@/components/sheet/Sheet";
 import { type GRNItemLine as GRNItemLineBase, type UOM } from "@/api/grnApi";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 
 // A non-GST (Unregistered) supplier charges no GST, so its PO value must not be labelled as including it. Same rule as backend/routes/grns.js.
@@ -258,11 +259,7 @@ export const parseJsonArray = <T,>(val: unknown): T[] => {
   }
 };
 
-export const fmt = (n: number) =>
-  n.toLocaleString("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+export const fmt = (n: number) => fmtAmountWith(n, { decimals: 2, symbol: "", emptyAsZero: true });
 
 // Round a quantity to 3 decimal places, clearing JS floating-point drift
 // (e.g. 499.99 - 400 = 99.99000000000001 → 99.99).

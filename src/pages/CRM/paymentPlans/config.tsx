@@ -1,6 +1,7 @@
 import React from "react";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { raw, safeHtml } from "@/utils/escapeHtml";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 export const API = "/api/crm/payment-plans";
 export const MILESTONE_MASTER_API = "/api/crm/milestone-master";
@@ -102,8 +103,7 @@ export const companiesOf = (p: { company_id?: number; company_ids?: string }): s
     .map((x) => x.trim())
     .filter(Boolean);
 
-export const inr = (value: number) =>
-  `₹${Math.round(value).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+export const inr = (value: number) => fmtAmountWith(value, { maxDecimals: 0, round: true, emptyAsZero: true });
 
 export function parseMilestones(json: string | null | undefined): MilestoneRow[] {
   if (!json) return [];

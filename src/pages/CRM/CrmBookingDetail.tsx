@@ -19,7 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { financialFigures, fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { GridStatusPill } from "@/components/crm/CrmDataTable";
 import { BAND_DOT, MoneyBand, asName } from "./payments/parts";
-import { fmtShort } from "./payments/config";
+import { daysLate, fmtShort } from "./payments/config";
 import { cn } from "@/lib/utils";
 import { BookingLifecycleBar } from "@/components/crm/BookingLifecycleBar";
 import { BookingStatement, fetchStatement } from "@/components/crm/BookingStatement";
@@ -28,7 +28,7 @@ import { CrmInvoiceList } from "@/components/crm/CrmInvoiceList";
 import { usePageRights } from "@/hooks/usePageRights";
 import { AutoInput, DateInput } from "@/components/ui/date-input";
 import { ApplicantNames, coApplicantsOf, useCoApplicantNames } from "@/components/crm/ApplicantNames";
-import { ExtraWorkGstPreview, PdfPreviewDialog, ParkingVcSection } from "./bookings/DetailParts";
+import { ExtraWorkGstPreview, PdfPreviewDialog } from "./bookings/DetailParts";
 import { bookingTone } from "./bookings/config";
 import { GRID_KEY, GRID_KEY_BRAND } from "@/components/crm/CrmDataTable";
 // The dialog in the CRM grid style: rounded keys, soft rules, sentence-case labels.
@@ -45,6 +45,7 @@ import { checklistStep } from "./applications/config";
 import { useSentBack, sinceLabel } from "@/components/crm/CrmListToolbar";
 
 import { useUrlParam } from "@/hooks/useUrlParam";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 const API = "/api/crm/bookings";
 const PAY_API = "/api/crm/payments";
 const AMEND_API = "/api/crm/booking-amendments";
@@ -74,8 +75,7 @@ const CHECKLIST_TAB: Record<string, Tab> = {
 // Plain words for a checklist item's state.
 const CHECK_STATE_LABEL: Record<string, string> = { Pending: "To verify", Checked: "Verified", NeedsRecheck: "Flagged — fix needed" };
 
-const fmt = (n: number | null | undefined) =>
-  n != null ? `₹${Number(n).toLocaleString("en-IN")}` : "—";
+const fmt = (n: number | null | undefined) => fmtAmountWith(n);
 
 /** A value that is read here, not typed: label over the value on a hairline, "—" when nothing is on file. */
 function ReadField({ label, value, strong }: { label: string; value: React.ReactNode; strong?: boolean }) {
@@ -305,6 +305,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   const booking = data?.booking;
   // A plot (land) sale: no parking, no flat areas, no GST, no payment plan.
   const isPlotSale = !!booking?.IsPlotSale;
+  const isParkingOnly = !!booking?.IsParkingOnly;
   const plotLines: any[] = (data?.plots ?? []).filter((p: any) => p.Status === "Active");
   const stageState = data?.stageState;
   const { data: checklistData, isError: checklistError, error: checklistLoadError, refetch: refetchChecklist } = useQuery({
@@ -480,19 +481,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   const parkingExtrasCount = (parking as any[]).length + (extras as any[]).length;
   useEffect(() => { if (tab === "Parking & Extra Charges") refetchChecklist(); }, [parkingExtrasCount]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Verification checklist — only the Parking & ExtraCharges sections are
-  // shown on this tab; the full checklist lives on the Welcome Call page.
-  const { data: parkingChecklist, isError: parkingChecklistError, error: parkingChecklistLoadError, refetch: refetchParkingChecklist } = useQuery({
-    queryKey: ["crm-welcome-verification-checklist", bookingId],
-    queryFn: async () => {
-      const r = await fetchWithAuth(`/api/crm/welcome-checklist/${bookingId}`);
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data?.error || "Couldn't load the parking verification checklist.");
-      return data;
-    },
-    enabled: tab === "Parking & Extra Charges" && bookingId != null,
-    staleTime: 30_000,
-  });
+  // Verification checklist belongs on Welcome Call ([Open Welcome Call →]); keep parking state consistent.
   const { data: availableParking = { rates: [], unratedTypesWithInventory: [] }, isLoading: availableParkingLoading, isError: availableParkingError, error: availableParkingLoadError, refetch: refetchAvailableParking } = useQuery({
     queryKey: ["crm-parking-available", booking?.ProjectId, booking?.BlockId],
     queryFn: async () => {
@@ -898,7 +887,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
       flagged: items.filter((it: any) => it.CheckStatus === "NeedsRecheck").length,
     };
   };
-  const tabName = (t: Tab) => isPlotSale && t === "Parking & Extra Charges" ? "Extra Charges" : isPlotSale && t === "Payment Plan" ? "Payment Schedule" : t;
+  const tabName = (t: Tab) => isPlotSale && t === "Parking & Extra Charges" ? "Extra Charges" : (isPlotSale || isParkingOnly) && t === "Payment Plan" ? "Payment Schedule" : t;
   const checkedCount = checklistItems.filter((it: any) => it.CheckStatus === "Checked").length;
   // Tabs still holding unverified items, in tab order; flagged ones first.
   const tabsLeft = TABS.filter((t) => { const c = tabChecks(t); return c.total > c.checked; })
@@ -928,6 +917,14 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   // Sent back by an approval: who sent it, whose turn it is now (crmStatuses.bookingSendBack).
   const sendBack = bookingSendBack(currentStage, booking?.RejectedFromStage);
   const sendBackChain = bookingSendBackChain(stageState?.history);
+  const editApplicationHref = (stepNum: number) => {
+    if (!booking?.ApplicationId) return "";
+    if (isParkingOnly) {
+      const parkedStep = stepNum === 7 ? 5 : stepNum === 6 ? 4 : stepNum === 5 ? 3 : stepNum === 4 ? 2 : 1;
+      return `/crm/parking-booking?resume=${booking.ApplicationId}&step=${parkedStep}`;
+    }
+    return `/crm/applications?edit=${booking.ApplicationId}&step=${stepNum}`;
+  };
   // "Correct in application" opens the step of the first flagged item (else the first step).
   const correctionStep = (() => {
     const flagged = checklistItems.find((it: any) => it.CheckStatus === "NeedsRecheck");
@@ -938,9 +935,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
   // A cancelled / rejected / expired / transferred booking has no stage left to work on:
   // nothing to verify, submit or approve, and nothing is overdue on it.
   const closed = isBookingClosed(booking?.Status);
-  // The Welcome Call's own parking / extra-charge checks belong to the Welcome
-  // Call, after Data Review — never shown beside the Data Review tick box.
-  const welcomeCallChecks = currentStage !== "Review";
+  const isBookingFullyPaid = grandTotal > 0 && round2(grandTotal - totalCleared) < 1;
+  const hasParkingRowActions = canChangeCharges && (parking as any[]).some((p: any) => !(p.PaymentStatus === CrmStatus.PAID || (isParkingOnly && isBookingFullyPaid)));
   // Who may act at this stage is decided on the server from Approval Setup
   // (the booking workflow's levels: roles and named people).
   const canActOnStage = booking?.Status === CrmStatus.PENDING && !!stageState?.CanActOnStage;
@@ -1257,7 +1253,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 {/* Where the flagged data is edited: the application, at the step that holds it. */}
                 {booking?.ApplicationId && (
-                  <Link to={`/crm/applications?edit=${booking.ApplicationId}&step=${checklistStep(it.ItemKey)}`}
+                  <Link to={editApplicationHref(checklistStep(it.ItemKey))}
                     className={cn(GRID_KEY_BRAND, "h-6 px-2 text-[0.6875rem]")}>
                     Correct in application ›
                   </Link>
@@ -1310,9 +1306,9 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
               const paymentTotalsLoading = onAccountLoading || moneyReceiptsLoading;
               const paymentTotalsError = onAccountError || moneyReceiptsError;
               const paymentTotalsState = paymentTotalsError ? "Unavailable" : paymentTotalsLoading ? "Checking…" : null;
-              const overdueCount = closed ? 0 : milestoneList.filter((m: any) => m.Status === CrmStatus.PENDING && m.DueDate && new Date(m.DueDate) < new Date()).length;
+              const overdueCount = closed ? 0 : milestoneList.filter((m: any) => m.Status === CrmStatus.PENDING && daysLate(m) > 0).length;
               const canRequestCancel = !isBookingClosed(booking.Status) && booking.DeedStatus !== 'Registered' && canDoAction("crm-cancellations", "create");
-              const canChangeUnit = !isBookingClosed(booking.Status) && booking.DeedStatus !== 'Registered' && canEdit && !isPlotSale;
+              const canChangeUnit = !isBookingClosed(booking.Status) && booking.DeedStatus !== 'Registered' && canEdit && !isPlotSale && !isParkingOnly;
               return (
                 <MoneyBand eyebrow={`Booking · ${booking.BookingNo}`}
                   title={<span className="capitalize"><ApplicantNames name={asName(booking.ApplicantName)}
@@ -1439,7 +1435,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                 {/* The action for whoever's turn it is. */}
                 {sendBack.preparerCorrects ? (
                   booking.ApplicationId && (
-                    <Link to={`/crm/applications?edit=${booking.ApplicationId}&step=${correctionStep}`}
+                    <Link to={editApplicationHref(correctionStep)}
                       className={cn(GRID_KEY_BRAND, "shrink-0 self-center h-7 px-2.5")}>
                       Correct in application ›
                     </Link>
@@ -1540,7 +1536,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     ["Application", booking.ApplicationNo],
                     ["Company", booking.CompanyName],
                     // Project and unit are on the record card above; here only while Data Review checks them on this tab.
-                    ...(currentStage === "Review" ? [["Project", booking.ProjectName], [isPlotSale ? "Plots / Block" : "Unit / Block", [booking.UnitNo, booking.BlockName].filter(Boolean).join(" / ")]] : []),
+                    ...(currentStage === "Review" ? [["Project", booking.ProjectName], [isPlotSale ? "Plots / Block" : isParkingOnly ? "Parking / Block" : "Unit / Block", [booking.UnitNo, booking.BlockName].filter(Boolean).join(" / ")]] : []),
                     // A plot sale has no area strip, so its rate is listed here.
                     ...(isPlotSale ? [["Rate / sqft", booking.RatePerSqFt != null ? fmt(booking.RatePerSqFt) : null]] : []),
                   ] as [string, React.ReactNode][]).map(([label, value]) => (
@@ -1552,8 +1548,15 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                 </dl>
                 </div>
                 <div>
-                <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-muted-foreground mb-2.5">{isPlotSale ? "Plots" : "Area & rate"}</p>
-                {isPlotSale ? (
+                <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-muted-foreground mb-2.5">{isPlotSale ? "Plots" : isParkingOnly ? "Parking allocation" : "Area & rate"}</p>
+                {isParkingOnly ? (
+                  <div className="rounded-lg border border-border bg-muted/25 px-4 py-3 text-xs space-y-1">
+                    <div className="font-semibold text-foreground">{booking.UnitNo || "Parking-only booking"}</div>
+                    <p className="text-muted-foreground">
+                      This booking sells standalone parking slot(s) directly through the standard Booking approval and payment schedule workflow. Inspect slot pricing in Price Breakdown below or open the Parking &amp; Extra Charges tab.
+                    </p>
+                  </div>
+                ) : isPlotSale ? (
                   <div className="border border-border/60 overflow-x-auto rounded-lg">
                     <table className="w-full text-xs">
                       <thead className="bg-muted/30 text-muted-foreground">
@@ -1626,7 +1629,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                 </div>
                 </>
                 )}
-                {!isPlotSale && booking.TotalValue != null && booking.TotalDiffersFromRate && (
+                {!isPlotSale && !isParkingOnly && booking.TotalValue != null && booking.TotalDiffersFromRate && (
                   <p className="text-[0.6875rem] text-foreground">
                     The total value (₹{Number(booking.TotalValue).toLocaleString("en-IN")}) was typed in and doesn't match rate × area
                     {booking.AreaSqFt && booking.RatePerSqFt ? ` (₹${Math.round(Number(booking.AreaSqFt) * Number(booking.RatePerSqFt)).toLocaleString("en-IN")})` : ""}.
@@ -1648,6 +1651,9 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                   const rows: { label: string; base: number; gst: number | null; rate: string | null }[] = isPlotSale ? [
                     { label: "Land value", base: n(booking.TotalValue), gst: null, rate: null },
                     ...(n(booking.ExtraChargesTotal) > 0 ? [{ label: "Extra Charges", base: n(booking.ExtraChargesTotal) - extraGst, gst: extraGst, rate: extraGst > 0 ? "18%" : null }] : []),
+                  ] : isParkingOnly ? [
+                    { label: "Parking", base: n(booking.ParkingTotal) - n(booking.ParkingGstAmount), gst: n(booking.ParkingGstAmount), rate: booking.UnitParkingGstRate != null ? `${booking.UnitParkingGstRate}%` : null },
+                    ...(n(booking.ExtraChargesTotal) > 0 ? [{ label: "Extra Charges", base: n(booking.ExtraChargesTotal) - extraGst, gst: extraGst, rate: extraGst > 0 ? "18%" : null }] : []),
                   ] : [
                     { label: "Unit", base: n(booking.TotalValue), gst: n(booking.UnitGstAmount), rate: booking.UnitParkingGstRate != null ? `${booking.UnitParkingGstRate}%` : null },
                     ...(n(booking.ParkingTotal) > 0 ? [{ label: "Parking", base: n(booking.ParkingTotal) - n(booking.ParkingGstAmount), gst: n(booking.ParkingGstAmount), rate: booking.UnitParkingGstRate != null ? `${booking.UnitParkingGstRate}%` : null }] : []),
@@ -1663,7 +1669,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                       </div>
                       {/* GST is fixed, HSN-Master-driven — never a per-booking input. Unit + Parking take the HSN rate (the Rs. 45L
                           bracket); Extra Charges carry their own. Change a rate only in the HSN Master. */}
-                      {(isPlotSale || (!booking.HsnCode && n(booking.TotalValue) > 0)) && (
+                      {(isPlotSale || (!booking.HsnCode && (n(booking.TotalValue) > 0 || (isParkingOnly && n(booking.ParkingTotal) > 0)))) && (
                         <p className="px-4 sm:px-5 py-2 text-xs text-muted-foreground bg-muted/40 border-b border-border flex items-start gap-1.5">
                           <Check size={12} className="shrink-0 mt-0.5 text-emerald-600" />
                           {isPlotSale ? "Land sale — GST is not applicable to the plot value" : <>GST exempt under Schedule III: entire consideration received after the {CERTIFICATE_TERMS.ONE}</>}
@@ -1798,7 +1804,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                         const mrForThis = isFirstUnpaid ? mrOnAccount : 0;
                         const effectivePaid = paid + mrForThis;
                         const bal = m.Status === "Waived" ? 0 : Math.max(0, due - effectivePaid);
-                        const isOverdue = m.Status === CrmStatus.PENDING && m.DueDate && new Date(m.DueDate) < new Date();
+                        const isOverdue = m.Status === CrmStatus.PENDING && daysLate(m) > 0;
                         return (
                         <tr key={m.Id} className={`border-t border-border/60 align-top ${isOverdue ? "bg-destructive/5" : ""}`}>
                           <td className="pl-4 sm:pl-5 pr-2 py-2.5 text-xs text-muted-foreground tabular-nums">{m.MilestoneNo}</td>
@@ -1891,10 +1897,12 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     <section className="rounded-xl border border-border bg-card shadow-[0_1px_2px_hsl(var(--foreground)/0.06)] overflow-hidden">
                       <div className="px-4 sm:px-5 py-3 border-b border-border flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">
-                          <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5 shrink-0"><ClipboardCheck size={15} /> {isPlotSale ? "Payment Schedule" : "Payment Plan"}</h3>
+                          <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5 shrink-0"><ClipboardCheck size={15} /> {isPlotSale || isParkingOnly ? "Payment Schedule" : "Payment Plan"}</h3>
                           {!planEditOpen && <span className="text-sm text-foreground min-w-0">{isPlotSale
                             ? "No payment plan — a plot sale is paid as the Booking Amount, then the balance"
-                            : (booking.PaymentPlanName || "No plan set — 7-stage default schedule")}</span>}
+                            : isParkingOnly
+                              ? (booking.PaymentPlanName || "Parking allotment schedule — Booking Amount, then balance")
+                              : (booking.PaymentPlanName || "No plan set — 7-stage default schedule")}</span>}
                           {!isPlotSale && !planEditOpen && canEdit && booking.Status !== CrmStatus.APPROVED && (
                             <button onClick={() => { setPlanEditOpen(true); setPlanEditValue(booking.PaymentPlanId != null ? String(booking.PaymentPlanId) : ""); }}
                               className="text-xs font-medium text-primary hover:underline shrink-0">Edit</button>
@@ -2000,7 +2008,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     <div className="border border-border px-3 py-2 rounded-md"><span className="text-xs font-medium text-muted-foreground block">Due Remaining</span><span className="font-semibold text-foreground">{bookingAmountDue > 0 ? fmt(bookingAmountBalance) : "—"}</span></div>
                     {firstMilestone?.DueDate && (() => {
                       const isM1Overdue = !closed && bookingAmountBalance > 0 && firstMilestone.Status !== CrmStatus.PAID
-                        && firstMilestone.Status !== "Waived" && new Date(firstMilestone.DueDate) < new Date();
+                        && firstMilestone.Status !== "Waived" && daysLate(firstMilestone) > 0;
                       return (
                         <div className={` border px-3 py-2 rounded-md ${isM1Overdue ? "border-destructive/40 bg-destructive/5" : "border-border"}`}>
                           <span className="text-xs font-medium text-muted-foreground block">Due Date</span>
@@ -2115,7 +2123,11 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                     </p>
                   )}
                   {bookingAmountDue <= 0 && (
-                    <p className="text-[0.6875rem] text-muted-foreground">Booking Amount not set on the payment plan — open the Payment Plan Master and set a fixed Booking Amount.</p>
+                    <p className="text-[0.6875rem] text-muted-foreground">
+                      {isParkingOnly && booking?.PaymentPlanId == null
+                        ? "Booking Amount not set — edit it in the Parking Application (Step 5) or pick a Payment Plan."
+                        : "Booking Amount not set on the payment plan — open the Payment Plan Master and set a fixed Booking Amount."}
+                    </p>
                   )}
                   {!firstMilestone && bookingAmountDue > 0 && (
                     <p role="alert" className="text-[0.6875rem] text-destructive">The Booking Amount milestone is missing. Open Payment Milestones and resync the schedule before submitting a payment.</p>
@@ -2280,7 +2292,6 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
 
             {tab === "Parking & Extra Charges" && (
               <div className="space-y-4 pt-2">
-                {parkingChecklistError && <p role="alert" className="text-xs text-destructive">{translateError((parkingChecklistLoadError as Error)?.message || "Couldn't load the verification checklist.")} <button type="button" onClick={() => refetchParkingChecklist()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                 {/* Pending amendments banner */}
                 {pendingAmendmentsError && <p role="alert" className="text-xs text-destructive">{translateError((pendingAmendmentsLoadError as Error)?.message || "Couldn't load pending amendments.")} <button type="button" onClick={() => refetchPendingAmendments()} className="font-semibold underline underline-offset-2">Try again</button></p>}
                 {(pendingAmendments as any[]).length > 0 && (
@@ -2446,7 +2457,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                             <th className="px-3 py-2 text-[0.6875rem] font-medium uppercase tracking-[0.06em] text-muted-foreground text-right">GST</th>
                             <th className="px-3 py-2 text-[0.6875rem] font-medium uppercase tracking-[0.06em] text-muted-foreground text-right">Total</th>
                             <th className="px-3 py-2 text-[0.6875rem] font-medium uppercase tracking-[0.06em] text-muted-foreground text-left">Receipt</th>
-                            {canChangeCharges && <th className="px-3 py-2 text-[0.6875rem] font-medium uppercase tracking-[0.06em] text-muted-foreground pr-4 sm:pr-5"><span className="sr-only">Actions</span></th>}
+                            {hasParkingRowActions && <th className="px-3 py-2 text-[0.6875rem] font-medium uppercase tracking-[0.06em] text-muted-foreground pr-4 sm:pr-5"><span className="sr-only">Actions</span></th>}
                           </tr>
                         </thead>
                         <tbody>
@@ -2466,18 +2477,33 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                                 <td className="px-3 py-2.5 text-right">{fmt(p.RateSnapshot)}</td>
                                 <td className="px-3 py-2.5 text-right text-muted-foreground">{p.GstRateSnapshot != null ? <>{fmt(p.GstAmount)} <span className="text-[0.6875rem]">({p.GstRateSnapshot}%)</span></> : "—"}</td>
                                 <td className="px-3 py-2.5 text-right font-semibold text-foreground">{fmt(p.TotalAmount)}</td>
-                                <td className="px-3 py-2.5 text-muted-foreground">{p.ReceiptNo || "—"}</td>
-                                {canChangeCharges && <td className="px-3 pr-4 sm:pr-5 py-2.5">
-                                  {editingParkingId !== p.Id ? (
-                                    <div className="flex justify-end gap-1">
-                                      <button onClick={() => startEditParking(p)} className="px-2 py-1 text-xs border border-border text-muted-foreground hover:bg-muted rounded-md">Edit</button>
-                                      <button onClick={() => handleRemoveParking(p.Id)} className="px-2 py-1 text-xs text-destructive border border-destructive/40 hover:bg-destructive/5 rounded-md">Release</button>
-                                    </div>
-                                  ) : null}
+                                <td className="px-3 py-2.5 text-muted-foreground">{p.ReceiptNo || (p.BookingId ? "Via booking" : "—")}</td>
+                                {hasParkingRowActions && <td className="px-3 pr-4 sm:pr-5 py-2.5">
+                                  {editingParkingId !== p.Id ? (() => {
+                                    const rowPaid = p.PaymentStatus === CrmStatus.PAID || (isParkingOnly && isBookingFullyPaid);
+                                    const isLastParkingOnlySlot = isParkingOnly && (parking as any[]).length <= 1;
+                                    return (
+                                      <div className="flex justify-end gap-1">
+                                        {!rowPaid && (
+                                          <button onClick={() => startEditParking(p)} className="px-2 py-1 text-xs border border-border text-muted-foreground hover:bg-muted rounded-md">Edit</button>
+                                        )}
+                                        {!rowPaid && (
+                                          <button
+                                            onClick={() => handleRemoveParking(p.Id)}
+                                            disabled={isLastParkingOnlySlot}
+                                            title={isLastParkingOnlySlot ? "A parking-only booking must keep at least one slot" : "Release parking slot"}
+                                            className="px-2 py-1 text-xs text-destructive border border-destructive/40 hover:bg-destructive/5 rounded-md disabled:opacity-40 disabled:cursor-not-allowed"
+                                          >
+                                            Release
+                                          </button>
+                                        )}
+                                      </div>
+                                    );
+                                  })() : null}
                                 </td>}
                               </tr>
                               {editingParkingId === p.Id && (
-                                <tr className="bg-muted/20"><td colSpan={canChangeCharges ? 7 : 6} className="px-4 sm:px-5 py-3">
+                                <tr className="bg-muted/20"><td colSpan={hasParkingRowActions ? 7 : 6} className="px-4 sm:px-5 py-3">
                             <div className="border border-border bg-card/40 p-3 space-y-3 mt-1 rounded-lg">
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
@@ -2553,11 +2579,6 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                       </table>
                     </div>
                   ) : null}
-                  {(parking as any[]).length > 0 && welcomeCallChecks && (
-                    <div className="px-4 sm:px-5 py-3 border-t border-border">
-                      <ParkingVcSection vc={parkingChecklist} sectionKey="Parking" bookingId={bookingId} onChanged={refetchParkingChecklist} />
-                    </div>
-                  )}
                 </section>
                 )}
 
@@ -2672,11 +2693,6 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                       {extraForm.Amount && Number(extraForm.Amount) > 0 && (
                         <ExtraWorkGstPreview amount={Number(extraForm.Amount)} bookingId={bookingId} />
                       )}
-                    </div>
-                  )}
-                  {(extras as any[]).length > 0 && welcomeCallChecks && (
-                    <div className="px-4 sm:px-5 py-3 border-t border-border">
-                      <ParkingVcSection vc={parkingChecklist} sectionKey="ExtraCharges" bookingId={bookingId} onChanged={refetchParkingChecklist} />
                     </div>
                   )}
                 </section>

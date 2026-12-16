@@ -13,8 +13,8 @@ import { askLegal } from "@/components/legal/LegalAsk";
 import { uploadLegalFile, openLegalFile, getLegalLookup } from "@/api/legalMastersApi";
 import { LegalFileLink } from "@/components/legal/LegalDocumentPreview";
 import { ExternalLink, Upload } from "lucide-react";
+import { fmtDate as fmt } from "@/lib/format";
 
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const today = new Date().toISOString().slice(0, 10);
 
 /** The deed department's list: verified lands with the timeline the verifier set. */

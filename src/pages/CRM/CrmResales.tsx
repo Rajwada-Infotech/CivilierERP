@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SearchableSelect } from "@/components/SearchableSelect";
-import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import {
   CrmGrid,
   CrmRowMenu,
@@ -43,10 +42,11 @@ import { translateError } from "@/lib/translateError";
 import { cn } from "@/lib/utils";
 import { BAND_DOT, CollectionBar, MoneyBand, personName } from "./payments/parts";
 import { localDay } from "./salesDeed/config";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 const API = "/api/crm/resales";
 
-const fmt = (n: any) => (n == null || n === "" ? "—" : fmtRupees(Number(n)));
+const fmt = (n: any) => fmtAmountWith(n as number, { decimals: "auto" });
 
 interface Deal {
   Id: number;

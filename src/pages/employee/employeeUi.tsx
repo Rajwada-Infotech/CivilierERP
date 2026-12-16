@@ -1,21 +1,17 @@
 // Shared pieces for the Employee Portal pages: page heading, rounded card, stat tile, empty/error notes, formatters.
 // The look (orange + deep teal, rounded tiles) comes from the .ep-* classes in components/layout/EmployeeLayout.tsx.
 import React from "react";
+import { fmtAmount as fmtAmountWith, fmtDate as fmtDateWith } from "@/lib/format";
 
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-export const inr = (n: number | null | undefined) => `₹${Number(n ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+export const inr = (n: number | null | undefined) => fmtAmountWith(n, { maxDecimals: 2, emptyAsZero: true });
 
 /** A date-only value (or a UTC midnight timestamp from the server) as 05 Nov 2026. */
-export const fmtDate = (d?: string | null) => {
-  if (!d) return "—";
-  const dt = new Date(d);
-  return isNaN(dt.getTime()) ? "—" : dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
-};
+export const fmtDate = (d?: string | null) => fmtDateWith(d, { format: { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }, invalid: "fallback" });
 export const fmtWeekday = (d: string) => new Date(d).toLocaleDateString("en-IN", { weekday: "short", timeZone: "UTC" });
 /** A real moment (UTC ISO from the server) in Indian time. */
-export const fmtDateTime = (d?: string | null) =>
-  d ? new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "—";
+export const fmtDateTime = (d?: string | null) => fmtDateWith(d, { format: { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" } });
 export const fmtTime = (d?: string | null) =>
   d ? new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "—";
 

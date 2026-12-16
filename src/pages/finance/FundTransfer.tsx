@@ -56,6 +56,7 @@ import { DateInput } from "@/components/ui/date-input";
 import { chequeLotRange } from "./payment/chequeLotRange";
 
 import { isPrivilegedRole } from "@/contexts/auth.utils";
+import { fmtDate, fmtDate as fmtDateWith } from "@/lib/format";
 const PAYMENT_MODES: FundTransferMode[] = ["Cash", "Cheque", "Post-Dated Cheque", "NEFT", "UPI", "RTGS", "IMPS", "Card"];
 const CHEQUE_MODES: FundTransferMode[] = ["Cheque", "Post-Dated Cheque"];
 const DIGITAL_MODES: FundTransferMode[] = ["NEFT", "UPI", "RTGS", "IMPS", "Card"];
@@ -539,10 +540,6 @@ function ModeChip({
   );
 }
 
-function fmtDate(d?: string | null) {
-  if (!d) return "—";
-  return new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-}
 
 function bankLabel(b: BankRecord) {
   const acct = b.BAccountNumber ? ` — ${b.BAccountNumber}` : "";
@@ -1485,7 +1482,7 @@ export default function FundTransfer() {
                   )}
 
                   {isPostDated && chequeDate && (() => {
-                    const fmt = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+                    const fmt = (d: Date) => fmtDateWith(d, { format: { day: "numeric", month: "short", year: "numeric" } });
                     const chequeD = new Date(chequeDate);
                     const validUntil = new Date(chequeD);
                     validUntil.setMonth(validUntil.getMonth() + 3);

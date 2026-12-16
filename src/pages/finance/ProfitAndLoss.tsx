@@ -3,7 +3,6 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell } from "@/components/sheet/Sheet";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fetchWithAuth} from "@/lib/fetchWithAuth";
-import { formatINR } from "@/utils/formatCurrency";
 import { ExportMenu } from "@/components/ExportMenu";
 import type { ExportColumn } from "@/lib/export";
 import {
@@ -20,6 +19,7 @@ import {
   Info,
 } from "lucide-react";
 import { DateInput } from "@/components/ui/date-input";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -63,7 +63,7 @@ interface ProfitLossResponse {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-const fmt     = (n: number) => formatINR(Math.abs(n));
+const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 0, abs: true, emptyAsZero: true });
 const pct     = (n: number, base: number) => base === 0 ? "—" : `${((n / base) * 100).toFixed(1)}%`;
 const romanize = (n: number) =>
   ["I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"][n - 1] ?? String(n);

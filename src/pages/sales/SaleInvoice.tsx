@@ -36,24 +36,12 @@ import { getBanks, type BankRecord } from "@/api/bankMasterApi";
 import { useFinYear } from "@/contexts/FinYearContext";
 import { DateInput } from "@/components/ui/date-input";
 import { ServerPager } from "@/components/ServerPager";
+import { fmtAmount as fmtAmountWith, fmtDate } from "@/lib/format";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-const fmtAmt = (n: number) =>
-  new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 2,
-  }).format(n ?? 0);
+const fmtAmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 2, emptyAsZero: true });
 
-const fmtDate = (d: string) =>
-  d
-    ? new Date(d).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
 
 // Payment status as a sheet mark: solid blue = settled, hatched = waiting.
 const STATUS_CONFIG: Record<string, { tone: MarkTone; label: string }> = {

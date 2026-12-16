@@ -44,6 +44,7 @@ import {
 } from "@/components/crm/CrmDataTable";
 import { type CrmSort } from "@/hooks/useCrmListState";
 import { cn } from "@/lib/utils";
+import { fmtDate } from "@/lib/format";
 
 interface PoolLead {
   Id: number;
@@ -72,8 +73,6 @@ interface PoolLead {
 type LeadFilterTab = "waiting" | "overdue" | "made" | "this_month" | "all";
 
 const NUM = "tabular-nums";
-const fmtDate = (d: string | null) =>
-  d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 const lakh = (n: number) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : `₹${(n / 1e5).toFixed(1)} L`);
 const formatBudget = (l: PoolLead) =>
   l.BudgetMin || l.BudgetMax

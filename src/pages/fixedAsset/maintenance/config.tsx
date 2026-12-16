@@ -7,6 +7,7 @@ import {
   type PostingPlan,
   type RepairExpenseType,
 } from "@/api/fixedAssetMaintenanceApi";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 /** Query keys refreshed after any change (list and every record's own detail share the prefix). */
 export const MAINT_REFRESH = ["fa-maintenance", "fixed-asset-dashboard"];
@@ -31,8 +32,7 @@ export const emptyForm = (): FormState => ({
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
-export const fmtAmt = (n: number | null | undefined) =>
-  n == null ? "—" : new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+export const fmtAmt = (n: number | null | undefined) => fmtAmountWith(n, { decimals: 2, symbol: "" });
 
 /** Status as a sheet mark: posted is settled, a draft is still in progress, cancelled shows a dash. */
 export const maintTone = (s: MaintenanceItem["Status"]) =>

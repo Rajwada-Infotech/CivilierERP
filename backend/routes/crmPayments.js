@@ -1445,7 +1445,7 @@ router.get("/booking/:bookingId", requirePageRight("crm-payments", "view"), asyn
     if (bid === null) return res.status(400).json({ error: "Invalid bookingId" });
     const [milRes, bkRes, oaRes] = await Promise.all([
       pool.request().input("bid", sql.Int, bid).query(`
-        SELECT m.*, cu.name AS CreatedByName,
+        SELECT m.*, cu.name AS CreatedByName, DATEDIFF(DAY, m.DueDate, CAST(SYSDATETIME() AS DATE)) AS DaysLate,
                (SELECT ISNULL(SUM(rp.RPAmount), 0) FROM dbo.ReceivedPayment rp
                 WHERE rp.CrmMilestoneId = m.Id AND rp.RPStatus = '${CrmStatus.PENDING}') AS PendingVerificationAmount
         FROM dbo.CrmPaymentMilestone m
@@ -1456,6 +1456,7 @@ router.get("/booking/:bookingId", requirePageRight("crm-payments", "view"), asyn
       pool.request().input("bid", sql.Int, bid).query(`
         SELECT b.BookingNo, b.Status AS BookingStatus, b.TotalValue,
                CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bpx WHERE bpx.BookingId = b.Id) THEN 1 ELSE 0 END AS BIT) AS IsPlotSale,
+               CAST(ISNULL(b.IsParkingOnly, 0) AS BIT) AS IsParkingOnly,
                COALESCE(bn.UnitNo,      b.UnitNo)      AS UnitNo,
                b.ProjectId,
                COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName,
@@ -1500,7 +1501,7 @@ router.get("/booking/:bookingId", requirePageRight("crm-payments", "view"), asyn
       return { ...m, VirtuallyCovered: !!c?.VirtuallyCovered, HeldOnAccount: c?.HeldOnAccount || 0, WithFinanceCover: c?.WithFinanceCover || 0, RecordedCover: c?.RecordedCover || 0, MoneyStage: c ? c.MoneyStage : null };
     });
     // Overdue = past due with no money for it, verified or entered.
-    const overdue = milestones.filter((m) => m.MoneyStage == null && m.DueDate && new Date(m.DueDate) < new Date()).length;
+    const overdue = milestones.filter((m) => m.MoneyStage == null && m.DaysLate > 0).length; // due today is not late
 
     // The booking's money by stage. Collected = everything Finance has
     // verified (adjusted onto milestones + held On Account).

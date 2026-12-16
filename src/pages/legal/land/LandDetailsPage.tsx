@@ -11,12 +11,13 @@ import { LegalShell, LEGAL_ACCENT } from "@/components/legal/LegalShell";
 import { getLandDossier, getFinalStatus, finalVerifyLand, reverifyDeedChanges } from "@/api/legalLandApi";
 import { LegalFileLink, openLegalMap } from "@/components/legal/LegalDocumentPreview";
 import { LandFullIntel } from "@/components/legal/LandFullIntel";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 // Everything recorded on one land property, section by section, on one page. "Download PDF" prints just this
 // sheet (the browser's Save as PDF), so the PDF always matches what is on screen.
 
 type Row = Record<string, unknown>;
-const fmtDate = (v: unknown) => (v ? new Date(String(v)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
+const fmtDate = (v: unknown) => fmtDateWith(v as string, { fallback: "" });
 const cell = (v: unknown): React.ReactNode =>
   v === null || v === undefined || v === "" ? "—"
     : typeof v === "string" && /^\d{4}-\d{2}-\d{2}T/.test(v) ? fmtDate(v)

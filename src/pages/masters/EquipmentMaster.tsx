@@ -17,8 +17,9 @@ import {
   type Equipment,
   type EquipmentInput,
 } from "@/api/equipmentMasterApi";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
-const inr = (n: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(n);
+const inr = (n: number) => fmtAmountWith(n, { currency: true, decimals: 2, emptyAsZero: true });
 
 const mapRow = (e: Equipment): Record<string, unknown> => ({
   _id: String(e.id),

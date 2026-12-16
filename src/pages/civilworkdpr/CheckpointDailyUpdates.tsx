@@ -11,15 +11,12 @@ import {
 } from "@/api/dependencyActivityAssignmentApi";
 import { CameraCaptureDialog } from "./CameraCaptureDialog";
 import { usePageRights } from "@/hooks/usePageRights";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** Local calendar date as YYYY-MM-DD (never via toISOString — that shifts the day in IST). */
 export const toYmd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const fromYmd = (s: string) => {
-  const [y, m, d] = s.split("-").map(Number);
-  return new Date(y, m - 1, d);
-};
-const fmt = (s: string) => fromYmd(s).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+const fmt = (s: string) => fmtDateWith(s, { dateOnly: true });
 
 /** "15:42" -> "03:42 pm" */
 const fmtTime = (hhmm: string) => {

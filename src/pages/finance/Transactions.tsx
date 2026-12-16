@@ -11,8 +11,8 @@ import {
   IndianRupee,
   RefreshCw,
 } from "lucide-react";
-import { formatINR } from "@/utils/formatCurrency";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 interface Transaction {
   id: string;
@@ -48,7 +48,7 @@ const STATUS_STYLE: Record<string, string> = {
   Posted: "bg-primary/15 text-primary",
 };
 
-const fmt = (n: number) => formatINR(n);
+const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 0, emptyAsZero: true });
 
 function buildColumns(
   resolveUser: (id?: string) => string,

@@ -8,13 +8,14 @@ import { HrAvatar, HrError, HrSkeleton, HR_HEAD, HR_LBL, HR_NUM, HR_RULE } from 
 import { KEY_INK, KEY_LINE, TONE } from "@/components/sheet/sheetParts";
 import { SheetMark } from "@/components/sheet/Sheet";
 import { getPayslip, type PayslipLine } from "@/api/payrollRunApi";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
 
-const inr = (n: number) => `₹${(n ?? 0).toLocaleString("en-IN")}`;
+const inr = (n: number) => fmtAmountWith(n, { emptyAsZero: true });
 
 // One block of the payslip (Earnings, Deductions …): a ruled box, its title in the block's colour over an ink rule,
 // one row per head, the total under a second rule.

@@ -2,6 +2,7 @@ const { sql } = require("../db");
 
 const { hasFullAccess, isSuperAdmin } = require("../middleware/role");
 const { isApproverFor } = require("./approvalService");
+const { requireUserEmail } = require("../utils/routeHelpers");
 
 // The "Marketing Head" switch in Approval Setup (decided 2026-11-10): who, besides the full-access roles, sees and
 // manages every Sales Automation record (leads, tasks, commissions, reports, teams) and runs the CRM admin actions
@@ -65,13 +66,5 @@ function applyLeadScope(request, req, alias = "l") {
 // approvalService.transition() needs the actor's email (for ApprovalAuditLog),
 // not their numeric id — mirrors the requireUserEmail() helper every other
 // module wired into the shared Approval Inbox already defines locally.
-function requireUserEmail(req, res) {
-  const email = req.user?.email;
-  if (!email) {
-    res.status(401).json({ error: "User context missing" });
-    return null;
-  }
-  return email;
-}
 
 module.exports = { MARKETING_HEAD_MODULE, attachMarketingHead, actorId, isSaAdmin, isSuperAdminOnly, isSaTeamLead, isSalesPerson, applyLeadScope, requireUserEmail };

@@ -1,15 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, Copy, Download, KeyRound, Loader2, Lock, Play, Plus, RefreshCw, Save, Square, Trash2, X } from "lucide-react";
+import { Check, Copy, Loader2, Play, Plus, RefreshCw, Save, Square, Trash2, X } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
-import { SheetShell, SheetMark, MarkSquare, type MarkTone } from "@/components/sheet/Sheet";
+import { SheetShell, SheetMark, type MarkTone } from "@/components/sheet/Sheet";
 import { fmtIstDateTime } from "@/lib/istTime";
-import { downloadBlob } from "@/lib/xlsxBook";
 import { CodeEditor } from "@/components/CodeEditor";
 import {
-  createVaultKey, deleteScript, getHistoryRun, getRun, getVaultStatus, isVaultLocked, listHistory, listScripts, lockVault, rotateVaultKey,
-  saveScript, startRun, stopRun, unlockVault,
+  deleteScript, getHistoryRun, getRun, getConsoleStatus, listHistory, listScripts,
+  saveScript, startRun, stopRun,
   type Chunk, type EnvRow, type HistoryRun, type RunStatus, type SavedScript,
 } from "@/api/scriptConsoleApi";
 
@@ -43,7 +42,6 @@ function CopyKey({ text, label, className, iconSize, doneMessage }: { text: stri
   );
 }
 const INPUT = "border border-foreground/40 focus:border-foreground bg-card text-foreground placeholder:text-muted-foreground/60 outline-none";
-const TAGBOX = "inline-flex items-center gap-1.5 border border-foreground/40 px-2 py-1 font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] text-foreground";
 
 // The Admin module styles every ".font-mono" as nowrap (index.css), which would run every output line together, so the
 // output panel and the editor set their font and wrapping themselves.
@@ -53,210 +51,6 @@ const OUTPUT_STYLE = { fontFamily: MONO, whiteSpace: "pre-wrap", overflowWrap: "
 const message = (e: unknown) => (e instanceof Error ? e.message : "The script couldn't be run. Please try again.");
 const STATUS_TONE: Record<RunStatus, MarkTone> = { running: "moving", done: "done", failed: "stopped", killed: "stopped", timeout: "stopped", interrupted: "stopped" };
 const STATUS_TEXT: Record<RunStatus, string> = { running: "Running", done: "Finished", failed: "Failed", killed: "Stopped", timeout: "Timed out", interrupted: "Interrupted" };
-
-// ── Entering the key: never offered to the browser's password manager ────────────────────────────────────────────────
-// A type="password" field makes Chrome / Edge / Firefox offer to SAVE what was typed, and a vault key saved in a browser
-// is no longer a key only the super admin holds. So the key goes into a plain text field that is only drawn as dots
-// (-webkit-text-security), with the "do not store or autofill" hints password managers respect. Where the browser cannot
-// draw a text field as dots (older Firefox), it falls back to a password field with autocomplete off.
-const canMaskText = typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("-webkit-text-security", "disc");
-
-function SecretInput({ value, onChange, onEnter, masked, placeholder, className, label }: {
-  value: string; onChange: (v: string) => void; onEnter?: () => void; masked: boolean; placeholder?: string; className?: string; label?: string;
-}) {
-  const asPassword = masked && !canMaskText;
-  return (
-    <input
-      type={asPassword ? "password" : "text"}
-      name="vault-key"
-      aria-label={label ?? "Vault key"}
-      value={value}
-      placeholder={placeholder}
-      onChange={(e) => onChange(e.target.value)}
-      onKeyDown={(e) => e.key === "Enter" && onEnter?.()}
-      autoComplete={asPassword ? "off" : "one-time-code"}
-      autoCorrect="off"
-      autoCapitalize="off"
-      spellCheck={false}
-      data-lpignore="true"
-      data-1p-ignore="true"
-      data-bwignore="true"
-      data-form-type="other"
-      className={className}
-      style={masked && !asPassword ? ({ WebkitTextSecurity: "disc" } as React.CSSProperties) : undefined}
-    />
-  );
-}
-
-// ── The key, shown once ──────────────────────────────────────────────────────────────────────────────────────────────
-/** The key as a small text file to keep in a password manager or on a safe drive. */
-function keyFileText(vaultKey: string, now = new Date()) {
-  return [
-    "CivilierERP - Script Console vault key",
-    `Created: ${fmtIstDateTime(now)} (IST)`,
-    "",
-    vaultKey,
-    "",
-    "256-bit key, 13 groups of 4. Type it exactly as shown; case and dashes do not matter.",
-    "The server keeps no copy. Without this key the saved scripts and run history cannot be read.",
-    "Keep this file private: whoever holds it (and a super admin login) can run code on the server.",
-    "",
-  ].join("\r\n");
-}
-
-function KeyReveal({ vaultKey, onDone, doneLabel }: { vaultKey: string; onDone: () => void; doneLabel: string }) {
-  const [saved, setSaved] = useState(false);
-  return (
-    <div className="space-y-4">
-      <p className="text-sm text-foreground">
-        This is your vault key. <strong>It is shown this one time.</strong> The server keeps no copy of it: write it down or put it in a password manager now.
-      </p>
-      <div
-        className="flex flex-wrap justify-center gap-x-1 gap-y-2 border border-foreground bg-card px-3 py-4 font-mono text-[clamp(0.8rem,2.6vw,1.25rem)] font-semibold tracking-[0.08em] select-all"
-        data-testid="vault-key"
-        aria-label="Vault key"
-      >
-        {vaultKey.split("-").map((group, i, all) => (
-          <span key={i} className="whitespace-nowrap">{i < all.length - 1 ? `${group}-` : group}</span>
-        ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <CopyKey text={vaultKey} label="Copy key" className={`${KEY_LINE} h-9 px-4`} iconSize={12} doneMessage="Key copied. Paste it somewhere safe, then clear your clipboard." />
-        <button
-          type="button"
-          className={`${KEY_INK} h-9 px-4`}
-          onClick={() => {
-            downloadBlob(new Blob([keyFileText(vaultKey)], { type: "text/plain;charset=utf-8" }), "civilier-script-console-vault-key.txt");
-            toast.success("Key file downloaded. Keep it somewhere private.");
-          }}
-        >
-          <Download size={12} /> Download key
-        </button>
-        <span className={LBL}>256-bit · 13 groups of 4</span>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Lose it and the saved scripts and run history cannot be read again; the only way back in is for someone with database access to remove the key record, which starts the vault over empty.
-      </p>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="mt-1" />
-        <span>I have saved the key somewhere safe.</span>
-      </label>
-      <button type="button" className={`${KEY_INK} h-10 px-6`} disabled={!saved} onClick={onDone}>{doneLabel}</button>
-    </div>
-  );
-}
-
-// ── Before the vault: create the key / enter the key ─────────────────────────────────────────────────────────────────
-function VaultSetup({ onDone }: { onDone: () => void }) {
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [key, setKey] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  const create = async () => {
-    setBusy(true);
-    setError("");
-    try { setKey((await createVaultKey(password)).key); } catch (e) { setError(message(e)); } finally { setBusy(false); setPassword(""); }
-  };
-  return (
-    <div className="w-full bg-card" style={{ border: RULE }}>
-      <div className="flex items-center gap-2 px-4 py-3" style={{ borderBottom: RULE }}>
-        <KeyRound size={14} /> <span className={HEAD}>Create the vault key</span>
-      </div>
-      <div className="grid gap-0 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div className="space-y-3 p-5 text-sm text-foreground lg:border-r lg:border-foreground/25">
-          <p>The Script Console runs code on the server, so it opens only with a 256-bit vault key that you hold.</p>
-          <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
-            <li>The key is made on the server and shown to you once.</li>
-            <li>The server stores only a one-way hash, never the key.</li>
-            <li>Saved scripts, run history and output are encrypted with it (AES-256-GCM).</li>
-            <li>It opens for one sign-in at a time and locks after 15 idle minutes.</li>
-          </ul>
-        </div>
-        <div className="space-y-4 p-5">
-        {key ? (
-          <KeyReveal vaultKey={key} onDone={onDone} doneLabel="Open the Script Console" />
-        ) : (
-          <>
-            <label className="grid gap-1.5 text-sm">
-              <span className={LBL}>Your login password (to confirm it is you)</span>
-              <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === "Enter" && password && void create()} className={`${INPUT} h-10 px-3`} />
-            </label>
-            {error && <p className="text-sm text-destructive">{error}</p>}
-            <button type="button" className={`${KEY_INK} h-10 px-6`} disabled={busy || !password} onClick={() => void create()}>
-              {busy ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />} Create vault key
-            </button>
-          </>
-        )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function VaultUnlock({ lockedOutSec, onUnlocked }: { lockedOutSec: number; onUnlocked: () => void }) {
-  const [key, setKey] = useState("");
-  const [show, setShow] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [lockedUntil, setLockedUntil] = useState<number>(lockedOutSec > 0 ? Date.now() + lockedOutSec * 1000 : 0);
-  const [, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
-  const waitSec = Math.max(0, Math.ceil((lockedUntil - Date.now()) / 1000));
-
-  const unlock = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      await unlockVault(key);
-      setKey("");
-      onUnlocked();
-    } catch (e) {
-      const body = (e as { body?: { attemptsLeft?: number; retryAfterSec?: number } }).body;
-      if (body?.retryAfterSec) setLockedUntil(Date.now() + body.retryAfterSec * 1000);
-      setError(message(e) + (body?.attemptsLeft !== undefined ? ` ${body.attemptsLeft} attempt(s) left.` : ""));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="w-full bg-card" style={{ border: RULE }}>
-      <div className="flex items-center gap-2 px-4 py-3" style={{ borderBottom: RULE }}>
-        <Lock size={14} /> <span className={HEAD}>The vault is locked</span>
-      </div>
-      <div className="grid gap-0 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div className="space-y-3 p-5 text-sm text-foreground lg:border-r lg:border-foreground/25">
-          <p>Enter the vault key to open the Script Console.</p>
-          <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
-            <li>It locks again after 15 minutes without use, and whenever you sign out.</li>
-            <li>Five wrong keys lock you out for 15 minutes.</li>
-            <li>Lost the key? Someone with database access can reset the vault, which empties it.</li>
-          </ul>
-        </div>
-        <div className="space-y-4 p-5">
-        <label className="grid gap-1.5 text-sm">
-          <span className={LBL}>Vault key</span>
-          <div className="flex gap-2">
-            <SecretInput
-              masked={!show} value={key} placeholder="XXXX-XXXX-XXXX-…"
-              onChange={setKey} onEnter={() => key && !waitSec && void unlock()}
-              className={`${INPUT} h-10 min-w-0 flex-1 px-3 font-mono text-sm tracking-wider`}
-            />
-            <button type="button" className={`${KEY_LINE} h-10 px-3`} onClick={() => setShow((s) => !s)}>{show ? "Hide" : "Show"}</button>
-          </div>
-        </label>
-        {waitSec > 0 ? (
-          <p className="text-sm text-destructive">Too many wrong keys. Try again in {Math.floor(waitSec / 60)}:{String(waitSec % 60).padStart(2, "0")}.</p>
-        ) : (
-          error && <p className="text-sm text-destructive">{error}</p>
-        )}
-        <button type="button" className={`${KEY_INK} h-10 px-6`} disabled={busy || !key || waitSec > 0} onClick={() => void unlock()}>
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Lock size={14} />} Unlock
-        </button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 // ── The runner ───────────────────────────────────────────────────────────────────────────────────────────────────────
 const TIMEOUTS = [1, 5, 10, 30, 60];
@@ -272,7 +66,7 @@ const { connectDB, getPool, closeDB } = require("./db");
 })();
 `;
 
-function Runner({ idleMinutes, onLocked }: { idleMinutes: number; onLocked: () => void }) {
+function Runner() {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [script, setScript] = useState(STARTER);
@@ -291,7 +85,7 @@ function Runner({ idleMinutes, onLocked }: { idleMinutes: number; onLocked: () =
   const nextRef = useRef(0);
   const outRef = useRef<HTMLPreElement>(null);
 
-  const guard = useCallback((e: unknown) => { if (isVaultLocked(e)) onLocked(); else toast.error(message(e)); }, [onLocked]);
+  const guard = useCallback((e: unknown) => { toast.error(message(e)); }, []);
 
   const library = useQuery({ queryKey: ["script-console", "library"], queryFn: listScripts, retry: false });
   const history = useQuery({ queryKey: ["script-console", "history"], queryFn: listHistory, retry: false, refetchInterval: runStatus === "running" ? false : 30_000 });
@@ -299,7 +93,7 @@ function Runner({ idleMinutes, onLocked }: { idleMinutes: number; onLocked: () =
   useEffect(() => { if (history.error) guard(history.error); }, [history.error, guard]);
 
   // A run that was going when the page opened (or after a reload) is picked up again.
-  const status = useQuery({ queryKey: ["script-console", "status"], queryFn: getVaultStatus, refetchInterval: 15_000 });
+  const status = useQuery({ queryKey: ["script-console", "status"], queryFn: getConsoleStatus, refetchInterval: 15_000 });
   const attached = useRef(false);
   useEffect(() => {
     if (attached.current || !status.data?.running) return;
@@ -361,7 +155,7 @@ function Runner({ idleMinutes, onLocked }: { idleMinutes: number; onLocked: () =
     try {
       const r = await saveScript({ id: asNew ? undefined : libId ?? undefined, name: label, script, env: cleanEnv });
       setLibId(r.id);
-      toast.success("Saved (encrypted with the vault key).");
+      toast.success("Saved.");
       void qc.invalidateQueries({ queryKey: ["script-console", "library"] });
     } catch (e) { guard(e); }
   };
@@ -457,7 +251,7 @@ function Runner({ idleMinutes, onLocked }: { idleMinutes: number; onLocked: () =
         <div className="max-h-[640px] overflow-y-auto">
           {side === "saved" ? (
             library.isLoading ? <p className="p-4 text-xs text-muted-foreground">Loading…</p>
-            : !library.data?.length ? <p className="p-4 text-xs text-muted-foreground">Nothing saved yet. Name a script and press Save: it is stored encrypted with the vault key.</p>
+            : !library.data?.length ? <p className="p-4 text-xs text-muted-foreground">Nothing saved yet. Name a script and press Save: it is stored encrypted.</p>
             : library.data.map((s) => (
               <div key={s.id} className={`group flex items-start gap-2 px-4 py-3 hover:bg-primary/5 ${libId === s.id ? "bg-primary/10" : ""}`} style={{ borderBottom: "1px solid hsl(var(--border) / 0.55)" }}>
                 <button type="button" className="min-w-0 flex-1 text-left" onClick={() => load(s)}>
@@ -487,7 +281,7 @@ function Runner({ idleMinutes, onLocked }: { idleMinutes: number; onLocked: () =
           )}
         </div>
         <p className="px-4 py-3 text-[0.6875rem] text-muted-foreground" style={{ borderTop: "1px solid hsl(var(--border) / 0.55)" }}>
-          Locks itself after {idleMinutes} minutes without use. Every run is recorded, encrypted, with who ran it.
+          Super admin only. Every run is recorded, encrypted, with who ran it.
         </p>
       </div>
     </div>
@@ -496,72 +290,15 @@ function Runner({ idleMinutes, onLocked }: { idleMinutes: number; onLocked: () =
 
 // ── The page ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 export default function ScriptConsole() {
-  const qc = useQueryClient();
-  const status = useQuery({ queryKey: ["script-console", "status"], queryFn: getVaultStatus, refetchInterval: 15_000 });
-  const [rotating, setRotating] = useState(false);
-  const [currentKey, setCurrentKey] = useState("");
-  const [newKey, setNewKey] = useState<string | null>(null);
-  const [rotateError, setRotateError] = useState("");
-
-  const refresh = useCallback(() => qc.invalidateQueries({ queryKey: ["script-console"] }), [qc]);
-  const lock = async () => { try { await lockVault(); toast.success("Vault locked."); } catch (e) { toast.error(message(e)); } finally { await refresh(); } };
-  const rotate = async () => {
-    setRotateError("");
-    try { setNewKey((await rotateVaultKey(currentKey)).key); setCurrentKey(""); } catch (e) { setRotateError(message(e)); }
-  };
-
-  const s = status.data;
   return (
     <>
       <Breadcrumbs items={["Dashboard", "Admin", "Script Console"]} />
       <SheetShell
         eyebrow="CivilierERP · Admin · Super admin only"
         title="Script Console"
-        subtitle="Run server scripts from here, like docker exec, behind a 256-bit vault key."
-        action={
-          s?.unlocked ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={TAGBOX}><MarkSquare tone="done" /> Vault open</span>
-              <button type="button" className={`${KEY_LINE} h-8 px-3`} onClick={() => { setRotating(true); setNewKey(null); setRotateError(""); }}><KeyRound size={12} /> New key</button>
-              <button type="button" className={`${KEY_INK} h-8 px-3`} onClick={() => void lock()}><Lock size={12} /> Lock now</button>
-            </div>
-          ) : undefined
-        }
+        subtitle="Run server scripts from here, like docker exec. Only a super admin can open it."
       >
-        {status.isLoading || !s ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">{status.error ? message(status.error) : "Loading…"}</p>
-        ) : !s.configured ? (
-          <VaultSetup onDone={() => void refresh()} />
-        ) : !s.unlocked ? (
-          <VaultUnlock lockedOutSec={s.lockedOutSec} onUnlocked={() => void refresh()} />
-        ) : (
-          <>
-            {rotating && (
-              <div className="bg-card" style={{ border: RULE }}>
-                <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: RULE }}>
-                  <span className={HEAD}>New vault key</span>
-                  <button type="button" className={`${KEY_LINE} h-7 w-7`} aria-label="Close" onClick={() => { setRotating(false); setNewKey(null); }}><X size={12} /></button>
-                </div>
-                <div className="space-y-4 p-5">
-                  {newKey ? (
-                    <KeyReveal vaultKey={newKey} doneLabel="Done" onDone={() => { setRotating(false); setNewKey(null); void refresh(); }} />
-                  ) : (
-                    <>
-                      <p className="text-sm">A new key replaces the old one, which stops working. Saved scripts and history are re-encrypted under the new key. Every open vault, on any sign-in, is locked.</p>
-                      <label className="grid gap-1.5 text-sm">
-                        <span className={LBL}>Current vault key</span>
-                        <SecretInput masked value={currentKey} onChange={setCurrentKey} label="Current vault key" className={`${INPUT} h-10 px-3 font-mono text-sm tracking-wider`} />
-                      </label>
-                      {rotateError && <p className="text-sm text-destructive">{rotateError}</p>}
-                      <button type="button" className={`${KEY_INK} h-10 px-6`} disabled={!currentKey} onClick={() => void rotate()}>Make a new key</button>
-                    </>
-                  )}
-                </div>
-              </div>
-            )}
-            <Runner idleMinutes={s.idleMinutes} onLocked={() => void refresh()} />
-          </>
-        )}
+        <Runner />
       </SheetShell>
     </>
   );

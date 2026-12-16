@@ -4,6 +4,8 @@ import React from "react";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { File as FileIcon, FileImage, FileSpreadsheet, FileText } from "lucide-react";
 import { statusTone } from "@/components/sheet/Sheet";
+import { fmtDate } from "@/lib/format";
+export { fmtDate };
 
 export const API = "/api/crm/sales-deed";
 export const USERS_API = "/api/users";
@@ -48,10 +50,6 @@ export const LOG_ACTION_LABEL: Record<string, string> = {
   Cancelled: "Cancelled",
 };
 
-export function fmtDate(d?: string | null) {
-  if (!d) return "—";
-  return new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-}
 
 export function mimeIcon(mime: string | null | undefined) {
   if (mime?.startsWith("image/")) return <FileImage size={16} className="text-foreground shrink-0" />;

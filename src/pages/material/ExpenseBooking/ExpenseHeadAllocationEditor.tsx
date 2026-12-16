@@ -12,6 +12,7 @@ import { Plus, Trash2, AlertCircle, CheckCircle2, BookOpen } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { GLAccountSelect } from "@/components/finance/GLAccountSelect";
 import type { ExpenseHeadAllocationRow } from "./types";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 function makeKey() {
   return `eha-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -33,7 +34,7 @@ export function ExpenseHeadAllocationEditor({ rows, onChange, targetAmount, read
   const sum = Math.round(rows.reduce((s, r) => s + (Number(r.amount) || 0), 0) * 100) / 100;
   const diff = Math.round((targetAmount - sum) * 100) / 100;
   const balanced = rows.length > 0 && Math.abs(diff) < 0.5;
-  const fmt = (n: number) => Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmt = (n: number) => fmtAmountWith(n, { decimals: 2, abs: true, symbol: "", emptyAsZero: true });
 
   const addRow = () => onChange([...rows, blankAllocationRow(diff > 0 ? diff : 0)]);
   const removeRow = (key: string) => onChange(rows.filter((r) => r._key !== key));

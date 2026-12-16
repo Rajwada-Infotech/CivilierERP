@@ -10,6 +10,7 @@ import { LegalFileLink } from "@/components/legal/LegalDocumentPreview";
 import { askLegal } from "@/components/legal/LegalAsk";
 import { LEGAL_GRADIENT } from "@/components/legal/LegalShell";
 import { stepCard } from "./StepTabs";
+import { fmtDate as fmtDateWith } from "@/lib/format";
 
 // Pipeline step 5 — Ownership History & Verification, read the way a chain of title is read:
 //   1. the first documented owner(s);
@@ -23,7 +24,7 @@ const eyebrow = "mb-3 text-[0.6875rem] font-heading uppercase tracking-[0.18em] 
 const input = "w-full rounded-lg border border-border bg-muted px-2.5 py-1.5 text-sm";
 const label = "text-xs text-muted-foreground";
 const btn = "inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted hover:text-foreground disabled:opacity-50";
-const fmt = (d: unknown) => (d ? new Date(String(d).slice(0, 10)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "");
+const fmt = (d: unknown) => fmtDateWith(d as string, { fallback: "", dateOnly: true });
 const pct = (v: unknown) => `${Number(v ?? 0).toFixed(2).replace(/\.00$/, "")}%`;
 const dayBefore = (d: string) => (d ? new Date(new Date(d).getTime() - 86400000).toISOString().slice(0, 10) : "");
 

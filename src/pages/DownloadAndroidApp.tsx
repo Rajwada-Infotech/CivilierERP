@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Download } from "lucide-react";
 import { SheetShell } from "@/components/sheet/Sheet";
 import { apiUrl } from "@/lib/apiBase";
+import { fmtDate } from "@/lib/format";
 
 interface PublicApp {
   appKey: string;
@@ -32,7 +33,6 @@ const ABOUT: Record<string, string> = {
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 const RULE = "1px solid hsl(var(--foreground))";
 const fmtMB = (b: number) => `${(b / (1024 * 1024)).toFixed(1)} MB`;
-const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 
 /** null = still checking; for an app with no published release, whether its file is there at all. */
 function useFileThere(path: string, skip: boolean) {

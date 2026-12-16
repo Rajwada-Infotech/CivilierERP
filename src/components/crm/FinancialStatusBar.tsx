@@ -1,13 +1,9 @@
 import { AlertTriangle, IndianRupee } from "lucide-react";
 import { round2, sumMoney } from "@/lib/crmPriceQuote";
 
-// Rupees in Indian grouping; paise shown as two places when there are any ("₹80,56,156.50", never "…156.5").
-export const fmtRupees = (n: number | null | undefined) => {
-  if (n == null) return "—";
-  const v = Number(n);
-  const frac = Math.round(v * 100) % 100 !== 0;
-  return `₹${v.toLocaleString("en-IN", { minimumFractionDigits: frac ? 2 : 0, maximumFractionDigits: 2 })}`;
-};
+import { fmtRupees } from "@/lib/format";
+// Kept here too: many CRM screens import it from this file.
+export { fmtRupees };
 const fmt = fmtRupees;
 
 interface FinancialStatusBarProps {

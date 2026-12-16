@@ -23,6 +23,7 @@ import {
 import { DateInput } from "@/components/ui/date-input";
 
 import { isSuperAdminRole } from "@/contexts/auth.utils";
+import { fmtDate } from "@/lib/format";
 type Line = { key: number; itemId: string; uom: string; qty: string };
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -37,7 +38,6 @@ const TH_ROW = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[
 const inp =
   "w-full px-3 py-2 text-sm font-body bg-card border border-foreground/40 text-foreground transition-colors focus:outline-none focus:border-foreground disabled:opacity-50";
 const fmtNum = (n: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 }).format(n ?? 0);
-const fmtDate = (d: string) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 
 // The Stock page's figures and item movements, refreshed after any change here.
 const invalidateStock = (qc: ReturnType<typeof useQueryClient>) => {

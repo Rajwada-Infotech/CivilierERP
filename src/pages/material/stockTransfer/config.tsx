@@ -1,3 +1,5 @@
+import { fmtDate } from "@/lib/format";
+export { fmtDate };
 // Number / date formats, line types and the blank line shared by the Stock Transfer page and its parts.
 
 
@@ -13,12 +15,6 @@ export const fmtNum = (n: number) =>
 export const fmtRate = (n: number) =>
   new Intl.NumberFormat("en-IN", { maximumFractionDigits: 4 }).format(n ?? 0);
 
-export const fmtDate = (d: string) =>
-  new Date(d).toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
 
 
 export interface TItem {

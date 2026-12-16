@@ -40,13 +40,18 @@ function tableRows(rows: Line[], kind: "item" | "activity") {
 }
 
 const sum = (rows: Line[]) => rows.reduce((s, r) => s + num(r.amount ?? r.LineAmount ?? r.Amount), 0);
+// GST on the lines: each amount × its Tax %.
+const taxOn = (rows: Line[]) => rows.reduce((s, r) => s + (num(r.amount ?? r.LineAmount ?? r.Amount) * num(r.tax ?? r.TaxPct)) / 100, 0);
 
 export function printBoq(record: BoqRecord) {
   const items: Line[] = Array.isArray(record.BoqItems) ? (record.BoqItems as Line[]) : [];
   const activities: Line[] = Array.isArray(record.BoqActivities) ? (record.BoqActivities as Line[]) : [];
   const itemTotal = sum(items);
   const activityTotal = sum(activities);
-  const grand = num(record.TotalAmount) || itemTotal + activityTotal;
+  const equipment: Line[] = Array.isArray(record.BoqEquipment) ? (record.BoqEquipment as Line[]) : [];
+  const taxTotal = taxOn(items) + taxOn(activities) + taxOn(equipment);
+  // The saved total includes tax (and any equipment).
+  const grand = num(record.TotalAmount) || itemTotal + activityTotal + sum(equipment) + taxTotal;
   const docNo = record.BoqNo || record.DocNo || `#${record.BoqID}`;
   const company = record.CompanyName || "Company";
   const mark = escapeHtml(company.trim().charAt(0).toUpperCase());
@@ -131,7 +136,9 @@ export function printBoq(record: BoqRecord) {
     <h5>Summary</h5>
     <p><span>Items</span>${fmt(itemTotal)}</p>
     <p><span>Activities</span>${fmt(activityTotal)}</p>
-    <p class="big"><span>Total</span>${fmt(grand)}</p>
+    ${equipment.length ? `<p><span>Equipment</span>${fmt(sum(equipment))}</p>` : ""}
+    <p><span>Tax</span>${fmt(taxTotal)}</p>
+    <p class="big"><span>Total (incl. tax)</span>${fmt(grand)}</p>
   </aside>
   <div class="brand">${logoSrc ? `<img class="logo" src="${escapeHtml(logoSrc)}" alt="" />` : `<div class="mark"></div>`}<div class="name">${e(project)}</div><div class="tag">${escapeHtml(company)}</div></div>
   <div class="topbar"><h1>Bills of Quantities<small>(Estimation)</small></h1><div class="status">${e(printStatusLabel(record.Status) || "Draft")}</div></div>
@@ -152,7 +159,9 @@ export function printBoq(record: BoqRecord) {
       <div class="totals">
         <div class="line"><span>Items</span><b>${fmt(itemTotal)}</b></div>
         <div class="line"><span>Activities</span><b>${fmt(activityTotal)}</b></div>
-        <div class="grand"><span>TOTAL</span><span>: ${fmt(grand)}</span></div>
+        ${equipment.length ? `<div class="line"><span>Equipment</span><b>${fmt(sum(equipment))}</b></div>` : ""}
+        <div class="line"><span>Tax</span><b>${fmt(taxTotal)}</b></div>
+        <div class="grand"><span>TOTAL (INCL. TAX)</span><span>: ${fmt(grand)}</span></div>
       </div>
       <div class="sign">Authorised sign</div>
       <div class="foot"><span>CivilierERP</span><span>BOQ ${escapeHtml(String(docNo))}</span><span>Printed ${escapeHtml(printed)}</span></div>

@@ -42,10 +42,10 @@ import { getMaintenanceDirectory } from "@/api/maintenanceApi";
 import { getActiveChargeHeads, type ChargeHeadRow } from "@/api/chargeHeadApi";
 import { DateInput } from "@/components/ui/date-input";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
+import { fmtAmount as fmtAmountWith, fmtDate as fmtDateWith } from "@/lib/format";
 
-const fmt = (n: number | null | undefined) =>
-  `₹${(Number(n) || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-IN") : "—");
+const fmt = (n: number | null | undefined) => fmtAmountWith(n, { decimals: 2, emptyAsZero: true });
+const fmtDate = (d: string | null) => fmtDateWith(d, { format: {} });
 
 const STATUS_OPTIONS = ["Active", "Cancelled"] as const;
 

@@ -138,7 +138,7 @@ const SOURCES = {
         r.RPDocNo AS DocNo,
         CONCAT('Received ', ISNULL(r.RPDocNo, CONCAT('#', r.RPPaymentID))) AS Title,
         CONCAT(ISNULL(r.RPReceivedFrom, '—'), ' · ', ISNULL(r.RPMode, '')) AS Subtitle,
-        NULL AS Actor,
+        r.RPCreatedBy AS Actor,
         CAST(r.RPAmount AS DECIMAL(18,2)) AS Amount,
         r.RPStatus AS Status,
         CAST(COALESCE(r.RPCreatedAt, r.RPDocDate, '2000-01-01') AS DATETIME2) AS At,
@@ -172,8 +172,11 @@ const SOURCES = {
         grn.GRNNo AS DocNo,
         CONCAT('GRN ', ISNULL(grn.GRNNo, CONCAT('#', grn.GRNID))) AS Title,
         ISNULL(s.LHeadName, '—') AS Subtitle,
-        NULL AS Actor,
-        CAST(NULL AS DECIMAL(18,2)) AS Amount,
+        (SELECT TOP 1 l.UserEmail FROM dbo.UserActivityLog l
+          WHERE (l.Resource = '/api/grns' OR l.Resource LIKE '/api/grns/from-transfer/%') AND l.ActionType = 'create'
+            AND ISJSON(l.Details) = 1 AND JSON_VALUE(l.Details, '$.record.id') = CAST(grn.GRNID AS NVARCHAR(20))
+          ORDER BY l.CreatedAt) AS Actor,
+        CAST(grn.TotalAmount AS DECIMAL(18,2)) AS Amount,
         grn.Status AS Status,
         CAST(COALESCE(grn.CreatedDate, grn.GRNDate, '2000-01-01') AS DATETIME2) AS At,
         CONCAT('/material/grn?view=', grn.GRNID) AS Href
@@ -206,7 +209,7 @@ const SOURCES = {
         eb.EDocNo AS DocNo,
         CONCAT('Expense ', ISNULL(eb.EDocNo, CONCAT('#', eb.Eid))) AS Title,
         ISNULL(ah.LHeadName, ISNULL(eb.EProjectName, '—')) AS Subtitle,
-        NULL AS Actor,
+        CAST(eb.ECreatedBy AS NVARCHAR(20)) AS Actor,
         CAST(eb.EAmount AS DECIMAL(18,2)) AS Amount,
         eb.EStatus AS Status,
         CAST(COALESCE(eb.ECreatedAt, eb.EDocDate, '2000-01-01') AS DATETIME2) AS At,
@@ -224,7 +227,7 @@ const SOURCES = {
         h.DocumentNumber AS DocNo,
         CONCAT('Work Order ', ISNULL(h.DocumentNumber, CONCAT('#', h.Id))) AS Title,
         ISNULL(con.LHeadName, ISNULL(ep.name, '—')) AS Subtitle,
-        NULL AS Actor,
+        h.CreatedBy AS Actor,
         CAST(h.TotalAmount AS DECIMAL(18,2)) AS Amount,
         h.Status AS Status,
         CAST(COALESCE(h.DocumentDate, '2000-01-01') AS DATETIME2) AS At,
@@ -244,7 +247,7 @@ const SOURCES = {
         so.DocNo AS DocNo,
         CONCAT('Sale Order ', ISNULL(so.DocNo, CONCAT('#', so.SaleOrderID))) AS Title,
         COALESCE(buyer.LHeadName, tc.name, '—') AS Subtitle,
-        NULL AS Actor,
+        so.CreatedBy AS Actor,
         CAST(so.TotalAmount AS DECIMAL(18,2)) AS Amount,
         so.Status AS Status,
         CAST(COALESCE(so.CreatedAt, so.OrderDate, '2000-01-01') AS DATETIME2) AS At,
@@ -262,7 +265,7 @@ const SOURCES = {
         si.SaleInvoiceNo AS DocNo,
         CONCAT('Sale Invoice ', ISNULL(si.SaleInvoiceNo, CONCAT('#', si.SaleInvoiceID))) AS Title,
         ISNULL(ah.LHeadName, '—') AS Subtitle,
-        NULL AS Actor,
+        si.CreatedBy AS Actor,
         CAST(si.Amount AS DECIMAL(18,2)) AS Amount,
         si.PaymentStatus AS Status,
         CAST(COALESCE(si.CreatedAt, si.InvoiceDate, '2000-01-01') AS DATETIME2) AS At,
@@ -282,7 +285,7 @@ const SOURCES = {
         b.BookingNo AS DocNo,
         CONCAT('Booking ', ISNULL(b.BookingNo, CONCAT('#', b.Id))) AS Title,
         ISNULL(pr.name, '—') AS Subtitle,
-        NULL AS Actor,
+        CAST(b.CreatedBy AS NVARCHAR(20)) AS Actor,
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
         b.Status AS Status,
         CAST(COALESCE(b.CreatedAt, '2000-01-01') AS DATETIME2) AS At,
@@ -376,7 +379,7 @@ const SOURCES = {
         h.DocNo AS DocNo,
         CONCAT('Asset Transfer ', ISNULL(h.DocNo, CONCAT('#', h.Id))) AS Title,
         CONCAT(ISNULL(fu.name, '—'), ' → ', ISNULL(tu.name, '—')) AS Subtitle,
-        NULL AS Actor,
+        CAST(h.TransferredBy AS NVARCHAR(20)) AS Actor,
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
         h.Status AS Status,
         CAST(COALESCE(h.CreatedAt, h.TransferDate, '2000-01-01') AS DATETIME2) AS At,
@@ -429,6 +432,16 @@ const USER_ACTOR_SQL =
   "(SELECT TOP 1 COALESCE(NULLIF(cu.name, ''), cu.email) FROM dbo.users cu WHERE cu.id = u.CreatedBy)";
 const sourceSql = (s, hasCreatedBy) =>
   s.sql.replace("/*USER_ACTOR*/NULL", hasCreatedBy ? USER_ACTOR_SQL : "NULL");
+// One source as a union branch. Tables record their creator as an email, a display name or a user id (and a GRN's
+// only in the activity log), so each is shown as that user's current name; anything else (a seed tag) as it is.
+const branchSql = (s, hasCreatedBy) => `
+  SELECT x.Kind, x.Module, x.DocNo, x.Title, x.Subtitle, COALESCE(au.name, x.Actor) AS Actor,
+    x.Amount, x.Status, x.At, x.Href
+  FROM (${sourceSql(s, hasCreatedBy)}) x
+  OUTER APPLY (
+    SELECT TOP 1 NULLIF(LTRIM(RTRIM(u.name)), '') AS name FROM dbo.users u
+    WHERE x.Actor IS NOT NULL AND (u.email = x.Actor OR CAST(u.id AS NVARCHAR(20)) = x.Actor)
+  ) au`;
 
 router.get("/activity-feed", cache("home-activity-feed", 45, { dropOnAnyWrite: true }), async (req, res) => {
   try {
@@ -445,7 +458,7 @@ router.get("/activity-feed", cache("home-activity-feed", 45, { dropOnAnyWrite: t
     const hasCreatedBy = await usersHaveCreatedBy(pool);
     const branches = Object.values(SOURCES)
       .filter((s) => !allow || allow.has(s.module))
-      .map((s) => `SELECT * FROM (${sourceSql(s, hasCreatedBy)}) x`);
+      .map((s) => branchSql(s, hasCreatedBy));
 
     if (!branches.length) return res.json({ items: [] });
 
@@ -500,7 +513,7 @@ router.get("/activity-week", cache("home-activity-week", 60, { dropOnAnyWrite: t
     const hasCreatedBy = await usersHaveCreatedBy(pool);
     const branches = Object.values(SOURCES)
       .filter((s) => !allow || allow.has(s.module))
-      .map((s) => `SELECT * FROM (${sourceSql(s, hasCreatedBy)}) x`);
+      .map((s) => branchSql(s, hasCreatedBy));
     if (!branches.length) {
       return res.json({ days: days.map((date) => ({ date, count: 0, amount: 0 })) });
     }
@@ -533,6 +546,77 @@ router.get("/activity-week", cache("home-activity-week", 60, { dropOnAnyWrite: t
     });
   } catch (err) {
     console.error("[homeActivity] GET /activity-week:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── One day's documents, for the breakdown that opens from a bar of the seven-day chart ──
+// ?date=YYYY-MM-DD (an India day, one of the last seven) and the same ?modules= as the chart, so a user only sees
+// the modules the chart counted for them. The documents are newest first, capped at DAY_LIMIT; the totals by module
+// and by person cover the whole day.
+const DAY_LIMIT = 500;
+
+router.get("/activity-day", cache("home-activity-day", 60, { dropOnAnyWrite: true }), async (req, res) => {
+  try {
+    const date = String(req.query.date || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      return res.status(400).json({ error: "Give the day as YYYY-MM-DD." });
+    }
+    // The India day as a UTC window: 00:00 IST is 18:30 UTC the evening before.
+    const start = new Date(Date.parse(`${date}T00:00:00Z`) - IST_MINUTES * 60_000);
+    const end = new Date(start.getTime() + 24 * 60 * 60_000);
+    if (start.getTime() < Date.now() - 9 * 24 * 60 * 60_000 || start.getTime() > Date.now()) {
+      return res.status(400).json({ error: "Only the last seven days can be opened." });
+    }
+
+    const pool = getPool();
+    const requested = String(req.query.modules || "")
+      .split(",")
+      .map((m) => m.trim().toLowerCase())
+      .filter(Boolean);
+    const allow = requested.length ? new Set(requested) : null;
+    const hasCreatedBy = await usersHaveCreatedBy(pool);
+    const branches = Object.values(SOURCES)
+      .filter((s) => !allow || allow.has(s.module))
+      .map((s) => branchSql(s, hasCreatedBy));
+    if (!branches.length) return res.json({ date, total: 0, items: [] });
+
+    // Three result sets from one pass: the documents (newest first, capped), and the whole day's totals by module
+    // and by person, so the breakdown adds up to the bar even when there are more documents than are listed.
+    const result = await pool.request()
+      .input("perSource", sql.Int, WEEK_PER_SOURCE)
+      .input("start", sql.DateTime2, start)
+      .input("end", sql.DateTime2, end)
+      .input("limit", sql.Int, DAY_LIMIT)
+      .query(`
+        SELECT feed.* INTO #day
+        FROM (
+          ${branches.join(" UNION ALL ")}
+        ) feed
+        WHERE feed.At >= @start AND feed.At < @end;
+
+        SELECT TOP (@limit) * FROM #day ORDER BY At DESC;
+        SELECT Module, COUNT(*) AS Cnt, ISNULL(SUM(Amount), 0) AS Amt FROM #day GROUP BY Module;
+        SELECT NULLIF(LTRIM(RTRIM(ISNULL(Actor, ''))), '') AS Actor, COUNT(*) AS Cnt, ISNULL(SUM(Amount), 0) AS Amt
+        FROM #day GROUP BY NULLIF(LTRIM(RTRIM(ISNULL(Actor, ''))), '');
+        DROP TABLE #day;`);
+
+    const [items = [], modules = [], people = []] = result.recordsets;
+    const tally = (rows, key) =>
+      rows
+        .map((r) => ({ [key]: r[key[0].toUpperCase() + key.slice(1)] ?? null, count: Number(r.Cnt) || 0, amount: Math.round(Number(r.Amt) || 0) }))
+        .sort((a, b) => b.count - a.count || b.amount - a.amount);
+    const byModule = tally(modules, "module");
+    res.json({
+      date,
+      total: byModule.reduce((n, m) => n + m.count, 0),
+      amount: byModule.reduce((n, m) => n + m.amount, 0),
+      byModule,
+      byPerson: tally(people, "actor"),
+      items,
+    });
+  } catch (err) {
+    console.error("[homeActivity] GET /activity-day:", err.message);
     res.status(500).json({ error: err.message });
   }
 });

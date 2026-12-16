@@ -1,6 +1,8 @@
 // Types, number / date helpers, line and form conversions, the field and detail-row wrappers shared by the BOQ page and its parts.
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import React from "react";
+import { fmtAmount as fmtAmountWith, fmtDate } from "@/lib/format";
+export { fmtDate };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -135,6 +137,8 @@ export interface ItemOption {
   name: string;
   code: string;
   uomCode: string;
+  /** GST % from the item's HSN; null when it has none (the line keeps its Tax %). */
+  taxPct?: number | null;
   /** false = disabled in Item Master: kept on lines that already use it, left out of the picker otherwise. */
   isActive?: boolean;
 }
@@ -171,21 +175,8 @@ export const apiFetch = async (path: string, opts?: RequestInit) => {
   return res.json().catch(() => ({}));
 };
 
-export const fmt = (n: number) =>
-  new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 2,
-  }).format(n ?? 0);
+export const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 2, emptyAsZero: true });
 
-export const fmtDate = (d?: string) =>
-  d
-    ? new Date(d).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
 
 export const calcAmount = (qty: string, rate: string, wastagePct: string = "") =>
   (parseFloat(qty) || 0) * (1 + (parseFloat(wastagePct) || 0) / 100) * (parseFloat(rate) || 0);
@@ -485,3 +476,7 @@ export const recordToForm = (r: BoqRecord): FormState => ({
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+
+/** GST on a set of lines: each line's amount (before tax) × its Tax %. */
+export const linesTax = (rows: { amount: number | string; tax: string }[]) =>
+  rows.reduce((s, r) => s + ((parseFloat(String(r.amount)) || 0) * (parseFloat(r.tax) || 0)) / 100, 0);

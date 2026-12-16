@@ -557,7 +557,8 @@ function paymentStatus(x) {
 /** Every instalment is paid or covered by verified money held (MoneyStage) — the one "payments are done" rule. */
 const instalmentsCovered = (milestones = []) => milestones.length > 0 && milestones.every((m) => m.Covered);
 
-function customerJourney({ booking, welcomeCall, agreement, milestones = [], salesDeed, queryPayment, registry, handover, handoverFirst }) {
+function customerJourney({ booking, welcomeCall, agreement, milestones = [], salesDeed, queryPayment, registry, handover, gate = {} }) {
+  const handoverFirst = gate.requiresHandoverBeforeDeed === true;
   const step = (key, label, hint, done, at) => ({ key, label, hint, done: !!done, at: done ? at || null : null });
   const handoverStep = step("handover", "Key handover", "You receive the keys and move in.",
     handover?.Status === "Completed" || !!handover?.ActualHandoverDate, handover?.ActualHandoverDate);
@@ -580,8 +581,14 @@ function customerJourney({ booking, welcomeCall, agreement, milestones = [], sal
       registry?.Status === "Completed" || !!salesDeed?.RegistrationNo, registry?.CompletedDate || salesDeed?.RegistrationDate),
     ...(handoverFirst ? [] : [handoverStep]),
   ];
-  const current = steps.findIndex((x) => !x.done);
-  return steps.map((x, i) => ({ ...x, state: x.done ? "done" : i === current ? "current" : "upcoming" }));
+  // Steps this booking's legal track does not have (getProjectSaleGate); one already done still shows.
+  const skipped = new Set([
+    ...(gate.skipsAfsVisit1 ? ["agreementRegistered"] : []),
+    ...(gate.requiresSaleDeed === false ? ["saleDeed", "govtFees", "registration"] : []),
+  ]);
+  const shown = steps.filter((x) => x.done || !skipped.has(x.key));
+  const current = shown.findIndex((x) => !x.done);
+  return shown.map((x, i) => ({ ...x, state: x.done ? "done" : i === current ? "current" : "upcoming" }));
 }
 
 async function loadTimeline(pool, appId, { lite = false } = {}) {
@@ -740,7 +747,7 @@ async function loadTimeline(pool, appId, { lite = false } = {}) {
       journey: customerJourney({
         booking: bk, welcomeCall: welcomeCall.recordset[0], agreement: agreement.recordset[0], milestones: paymentMilestones,
         salesDeed: deed.recordset[0], queryPayment: queryPayment.recordset[0], registry: registry.recordset[0], handover: handover.recordset[0],
-        handoverFirst: (await getProjectSaleGate(pool, bk.Id).catch(() => ({}))).requiresHandoverBeforeDeed === true,
+        gate: await getProjectSaleGate(pool, bk.Id).catch(() => ({})),
       }),
       // The buyer's own unit as the site records it (DPR), with its tower and project for context.
       constructionProgress: bk.ProjectId && !lite
@@ -905,7 +912,6 @@ router.get("/receipts", async (req, res) => {
 //              be matched, being verified, refunded, moved, bounced. Only the customer's own receipt number is shown, and
 //              only an approved receipt can be opened.
 const { getMilestoneMoneyStages, getBookingMoneyTrail, milestoneDue } = require("../services/crmOnAccountCoverage");
-const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 // A payment mode as people read it: stored codes like "CreditNote" / "BankTransfer" become "Credit note" / "Bank
 // transfer"; plain words and abbreviations (NEFT, Cheque) stay as they are.
 const modeText = (m) => (m && /[a-z][A-Z]/.test(m) ? m.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/ ([A-Z])(?=[a-z])/g, (_, c) => ` ${c.toLowerCase()}`) : m);
@@ -2485,6 +2491,7 @@ router.get("/transfer-deeds", async (req, res) => {
 // Each item: kind (what it is), label + sub (the customer's words), target (which page takes the action:
 // documents | payments | construction | transferDeed), urgent (blocks progress), applicationId (whose it is).
 const { inr, day } = require("../services/pushNotifications");
+const { round2: r2 } = require("../utils/routeHelpers");
 function needsYou({ applicationId, timeline: t, agreement, documents, deeds, reminders }) {
   const out = [];
   const add = (kind, label, sub, target, urgent = false) => out.push({ applicationId, kind, label, sub, target, urgent });

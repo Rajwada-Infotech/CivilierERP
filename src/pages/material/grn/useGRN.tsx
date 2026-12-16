@@ -330,11 +330,13 @@ export function useGRN() {
         .filter((po) => {
           if (formData.poId && String(po.PurchaseOrderID) === formData.poId)
             return true;
-          // Only Approved POs (or already-partially-received ones) can be
-          // used to raise a GRN. Draft / Pending / Rejected / Cancelled POs
-          // must not show up in the dropdown.
+          // Only Approved POs with something still to receive can be used to
+          // raise a GRN. Draft / Pending / Rejected / Cancelled POs, and ones
+          // already fully received ("Received", or every line's received qty
+          // at its ordered qty), must not show up in the dropdown.
           const status = (po as any).Status;
-          if (status !== "Approved" && status !== "Received") return false;
+          if (status !== "Approved") return false;
+          if ((po as any).FullyReceived) return false;
           if (selectedFinYear) {
             // selectedFinYear is a derived "YYYY-YYYY" string (see
             // activeFinYearRange above) — always derive the PO's FY the
@@ -836,6 +838,17 @@ export function useGRN() {
   };
 
   // ── Item helpers ──────────────────────────────────────────────────────────────
+  // Lab test, line by line: the tick, and what the test found. Unticking clears the remarks.
+  const updateItemLabTest = (index: number, patch: { labTested?: boolean; labTestRemarks?: string }) => {
+    setFormData((prev) => {
+      const nextItems = [...prev.items];
+      const next = { ...nextItems[index], ...patch };
+      if (patch.labTested === false) next.labTestRemarks = "";
+      nextItems[index] = next;
+      return { ...prev, items: nextItems };
+    });
+  };
+
   const updateItemField = (
     index: number,
     field: "receivedQty" | "rate" | "quantity",
@@ -1108,6 +1121,7 @@ export function useGRN() {
     validate,
     onSubmit,
     updateItemField,
+    updateItemLabTest,
     updateReceivedQty,
     resetForm,
     handleDownloadTemplate,

@@ -35,4 +35,36 @@ function sortNatural(rows, ...keys) {
   });
 }
 
-module.exports = { requireValidId, checkRowsAffected, naturalCompare, sortNatural };
+// The signed-in user's email, for CreatedBy / UpdatedBy. Answers 401 and returns null when the session has none.
+function requireUserEmail(req, res) {
+  const email = req.user?.email;
+  if (!email) {
+    res.status(401).json({ error: "User context missing" });
+    return null;
+  }
+  return email;
+}
+
+// Rounded to paise; anything that is not a number counts as 0.
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+// A JSON column's value as text: a string is kept as it is, anything else is stringified; empty gives null.
+const toJsonText = (val) => {
+  if (!val) return null;
+  return typeof val === "string" ? val : JSON.stringify(val);
+};
+
+// JSON text parsed, or null when it is empty or not valid JSON.
+const parseJsonOrNull = (str) => {
+  if (!str) return null;
+  try {
+    return JSON.parse(str);
+  } catch {
+    return null;
+  }
+};
+
+module.exports = {
+  requireValidId, checkRowsAffected, naturalCompare, sortNatural,
+  requireUserEmail, round2, toJsonText, parseJsonOrNull,
+};

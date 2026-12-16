@@ -111,15 +111,17 @@ export function PdfPreviewDialog({ pdfUrl, title, subtitle, filename, onClose }:
 export const VC_API = "/api/crm/welcome-checklist";
 
 export function ParkingVcItem({
-  item, bookingId, locked, onChanged,
-}: { item: any; bookingId: number; locked: boolean; onChanged: () => void }) {
+  item, bookingId, locked, canEdit = true, onChanged,
+}: { item: any; bookingId: number; locked: boolean; canEdit?: boolean; onChanged: () => void }) {
   const [saving, setSaving] = useState(false);
   const [showRemarks, setShowRemarks] = useState(false);
   const [remarks, setRemarks] = useState(item.Remarks || "");
+  useEffect(() => { setRemarks(item.Remarks || ""); }, [item.Remarks]);
   const isOpenRecheck = item.RecheckStatus === "Open";
+  const readOnly = locked || !canEdit;
 
   const toggle = async () => {
-    if (locked || isOpenRecheck || saving) return;
+    if (readOnly || isOpenRecheck || saving) return;
     setSaving(true);
     try {
       const r = await fetchWithAuth(`${VC_API}/${bookingId}/items/${item.ItemKey}`, {
@@ -134,6 +136,7 @@ export function ParkingVcItem({
   };
 
   const saveRemarks = async () => {
+    if (!canEdit) return;
     setSaving(true);
     try {
       const r = await fetchWithAuth(`${VC_API}/${bookingId}/items/${item.ItemKey}`, {
@@ -152,10 +155,10 @@ export function ParkingVcItem({
   return (
     <div className="space-y-1.5">
       <div className="flex items-start gap-2">
-        {locked ? (
+        {readOnly ? (
           item.IsChecked
             ? <span className="shrink-0 mt-0.5 w-4 h-4 rounded bg-primary text-primary-foreground flex items-center justify-center"><Check size={10} strokeWidth={3} /></span>
-            : <span className="shrink-0 mt-0.5 w-4 h-4 border-2 border-dashed border-border" />
+            : <span className="shrink-0 mt-0.5 w-4 h-4 border-2 border-dashed border-border" title={!canEdit ? "Requires Welcome Calls edit permission" : "Checklist locked"} />
         ) : (
           <input type="checkbox" checked={!!item.IsChecked} disabled={saving || isOpenRecheck}
             onChange={toggle}
@@ -170,14 +173,14 @@ export function ParkingVcItem({
             <p className="text-[0.625rem] text-muted-foreground mt-0.5 italic truncate">"{item.Remarks}"</p>
           )}
         </div>
-        {!locked && (
+        {!readOnly && (
           <button onClick={() => setShowRemarks((v) => !v)}
             className="shrink-0 text-[0.625rem] text-muted-foreground hover:text-foreground transition-colors mt-0.5">
             {showRemarks ? "✕" : "note"}
           </button>
         )}
       </div>
-      {showRemarks && (
+      {showRemarks && !readOnly && (
         <div className="flex gap-1.5 ml-6">
           <input value={remarks} onChange={(e) => setRemarks(e.target.value)}
             placeholder="Add a remark…"
@@ -191,27 +194,29 @@ export function ParkingVcItem({
 }
 
 export function ParkingVcSection({
-  vc, sectionKey, bookingId, onChanged,
-}: { vc: any; sectionKey: string; bookingId: number; onChanged: () => void }) {
+  vc, sectionKey, bookingId, canEdit = true, onChanged,
+}: { vc: any; sectionKey: string; bookingId: number; canEdit?: boolean; onChanged: () => void }) {
   if (!vc) return null;
   const sec = (vc.sections as any[])?.find((s: any) => s.section === sectionKey);
   if (!sec) return null;
   const locked = !!vc.submission?.IsLocked;
   return (
-    <div className="mt-3 pt-3 border-t border-border space-y-2">
-      <div className="flex items-center justify-between">
-        <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-          <ClipboardCheck size={12} className="text-foreground" /> Verify: {sec.label}
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+          <ClipboardCheck size={12} className="text-foreground" /> Welcome Call · {sec.label}
         </h4>
-        {sec.complete && (
-          <span className="flex items-center gap-1 text-[0.625rem] font-medium text-foreground">
+        {sec.complete ? (
+          <span className="flex items-center gap-1 text-[0.625rem] font-medium text-emerald-700 dark:text-emerald-400">
             <ShieldCheck size={11} /> Confirmed
           </span>
-        )}
+        ) : !canEdit ? (
+          <span className="text-[0.625rem] text-muted-foreground">View only</span>
+        ) : null}
       </div>
       <div className="space-y-2">
         {(sec.items as any[]).map((item: any) => (
-          <ParkingVcItem key={item.ItemKey} item={item} bookingId={bookingId} locked={locked} onChanged={onChanged} />
+          <ParkingVcItem key={item.ItemKey} item={item} bookingId={bookingId} locked={locked} canEdit={canEdit} onChanged={onChanged} />
         ))}
       </div>
     </div>

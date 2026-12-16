@@ -30,6 +30,7 @@ import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { useUrlParam } from "@/hooks/useUrlParam";
 import { isBookingClosed } from "@/constants/crmStatuses";
+import { fmtRupees as fmt } from "@/lib/format";
 
 const API = "/api/crm/refunds";
 const BKG_API = "/api/crm/bookings";
@@ -56,7 +57,6 @@ const SOURCE_LABEL: Record<string, string> = {
   OverpaymentOnAccount: "Overpayment",
   Manual: "Manual",
 };
-const fmt = (n: number | null | undefined) => (n != null ? fmtRupees(Number(n)) : "—");
 const cleanNote = (n?: string | null) => String(n || "").replace(/^\[[^\]]*\]\s*/, "");
 // Before approval: it can be corrected, or withdrawn with a reason (Withdrawn is final, nothing is deleted).
 const EDITABLE = ["Draft", "Pending", "Rejected"];
@@ -480,7 +480,7 @@ function RefundRecord({ id, canEdit, onBack, onEdit, onFinance, onSendBack, onSu
               </div>
             )}
             {r.Status === "Withdrawn" && <p className="text-xs rounded-md px-3 py-2 border border-border"><strong>Withdrawn:</strong> {note || "No reason recorded"}</p>}
-            <ApprovalTrailTimeline table="CrmRefund" recordId={r.Id} refreshKey={r.UpdatedAt} empty={<span className="text-xs text-muted-foreground">{r.Status === "Draft" ? "Not sent for approval yet." : "No approval steps recorded."}</span>} />
+            <ApprovalTrailTimeline table="CrmRefund" recordId={r.Id} refreshKey={`${r.Status}|${r.UpdatedAt}`} empty={<span className="text-xs text-muted-foreground">{r.Status === "Draft" ? "Not sent for approval yet." : "No approval steps recorded."}</span>} />
           </div>
         </GridRelated>
       </div>

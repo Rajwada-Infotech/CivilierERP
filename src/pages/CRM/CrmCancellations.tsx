@@ -29,6 +29,7 @@ import { ApplicantNames } from "@/components/crm/ApplicantNames";
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { BAND_DOT, BAND_KEY, BAND_KEY_MAIN, BandNext, CollectionBar, MoneyBand, StepBar, asName, personName, type StepState } from "./payments/parts";
 import { fmtShort } from "./payments/config";
+import { fmtRupees as fmt } from "@/lib/format";
 
 const API = "/api/crm/cancellations";
 const PREFS_KEY = "crm-cancellations-grid-v2";
@@ -42,7 +43,6 @@ const statusText = (s: string) => (s === "FinancePending" ? "With Finance" : s);
 // Before approval a request can be corrected, or withdrawn with a reason.
 const CORRECTABLE = ["Pending", "Rejected"];
 
-const fmt = (n: number | null | undefined) => (n != null ? fmtRupees(Number(n)) : "—");
 const dt = (v: any) => (v ? new Date(v).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 
 /** This page's own filters beyond the common list ones: when it was requested, and only overdue refunds. */
@@ -231,7 +231,7 @@ const CancellationRecord: React.FC<{ id: number; canEdit: boolean; onBack: () =>
           <div className="px-4 py-3 space-y-3 text-xs">
             {c.Status === CrmStatus.PENDING && <div className="flex flex-wrap items-center gap-2"><ApprovalActions status={c.Status} recordId={c.Id} endpoint={API} module="crm-cancellations" onSuccess={() => refetch()} /></div>}
             {c.Status === CrmStatus.REJECTED && canEdit && <div className="flex flex-wrap items-center gap-2"><ApprovalActions status={c.Status} recordId={c.Id} endpoint={API} submitOnly onSuccess={() => refetch()} /></div>}
-            <ApprovalTrailTimeline table="CrmCancellation" recordId={c.Id} refreshKey={c.UpdatedAt}
+            <ApprovalTrailTimeline table="CrmCancellation" recordId={c.Id} refreshKey={`${c.Status}|${c.UpdatedAt}`}
               empty={<span className="text-muted-foreground">{c.Status === CrmStatus.PENDING ? "Waiting in the Approval Inbox. No level has acted yet." : "No approval steps recorded."}</span>} />
           </div>
         </GridRelated>

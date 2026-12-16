@@ -17,7 +17,7 @@ const { logStatusChange } = require("./crmApplicationWorkflow");
 const { getIo } = require("../socket");
 const { guardAndConvertHold, assertEntityNotTaken, findActiveHold, placeHoldIfNeeded } = require("./crmHoldService");
 const { rollupBookingTotals, applyAddParking } = require("../routes/crmParking");
-const { recalculateRemainingMilestones } = require("./crmWorkflowGuards");
+const { recalculateRemainingMilestones, syncParkingPaymentStatus } = require("./crmWorkflowGuards");
 const { ensureBrokerForChannelPartner } = require("./channelPartnerBrokerBridge");
 
 const SOURCE_TYPES = ["Ad", "WalkIn", "Referral", "PortalInquiry", "ColdCall", "Website", "EventLead", "Other"];
@@ -336,8 +336,15 @@ async function createCrmApplicationRecord(pool, b, actorUserId) {
     companyId = companyId != null ? companyId : (proj.recordset[0].company_id != null ? proj.recordset[0].company_id : null);
   }
   const hasValue = (v) => v !== undefined && v !== null && v !== "";
+  const isParkingOnly = !!(b.IsParkingOnly === true || b.IsParkingOnly === 1 || b.IsParkingOnly === "true" || b.IsParkingOnly === "1");
   const rawAppPlotIds = Array.isArray(b.PreferredPlotIds) ? b.PreferredPlotIds.map(Number).filter(Number.isInteger) : [];
   const rawAppUnitIds = Array.isArray(b.PreferredUnitIds) && b.PreferredUnitIds.length > 0 ? b.PreferredUnitIds : (hasValue(b.PreferredUnitId) ? [b.PreferredUnitId] : []);
+  if (isParkingOnly && (rawAppPlotIds.length > 0 || rawAppUnitIds.length > 0)) {
+    throw new CrmCreationError("A parking-only application cannot also select a unit or plot");
+  }
+  if (isParkingOnly && !hasValue(b.ProjectId)) {
+    throw new CrmCreationError("Project is required for a parking-only application");
+  }
   const preferredUnitId = rawAppUnitIds.length > 0 ? rawAppUnitIds[0] : null;
   if (rawAppUnitIds.length > 0) {
     await assertVillaBuyer(pool, rawAppUnitIds, customerId);
@@ -385,12 +392,23 @@ async function createCrmApplicationRecord(pool, b, actorUserId) {
   }
   // A plot sale has no payment plan: land is paid as booking amount + balance
   // (see landSaleSchedule), not in construction stages.
-  const effectivePaymentPlanId = rawAppPlotIds.length > 0
-    ? null
-    : await resolveApplicationPaymentPlan(pool, {
-    preferredUnitId: preferredUnitId !== undefined && preferredUnitId !== null && preferredUnitId !== "" ? parseInt(preferredUnitId) : null,
-    paymentPlanId: b.PaymentPlanId !== undefined && b.PaymentPlanId !== null && b.PaymentPlanId !== "" ? b.PaymentPlanId : null,
-  });
+  let effectivePaymentPlanId = null;
+  if (rawAppPlotIds.length > 0) {
+    effectivePaymentPlanId = null;
+  } else if (isParkingOnly) {
+    if (hasValue(b.PaymentPlanId)) {
+      const planId = parseInt(b.PaymentPlanId);
+      const pr = await pool.request().input("pid", sql.Int, planId)
+        .query("SELECT Id FROM dbo.CrmPaymentPlanTemplate WHERE Id = @pid AND IsActive = 1");
+      if (!pr.recordset.length) throw new CrmCreationError("Selected Payment Plan does not exist or is inactive");
+      effectivePaymentPlanId = planId;
+    }
+  } else {
+    effectivePaymentPlanId = await resolveApplicationPaymentPlan(pool, {
+      preferredUnitId: preferredUnitId !== undefined && preferredUnitId !== null && preferredUnitId !== "" ? parseInt(preferredUnitId) : null,
+      paymentPlanId: b.PaymentPlanId !== undefined && b.PaymentPlanId !== null && b.PaymentPlanId !== "" ? b.PaymentPlanId : null,
+    });
+  }
 
   // Last-line defense: CrmApplication.ApplicantName is NOT NULL, but every
   // upstream source (an existing Customer, a Lead's own prefill, or the raw
@@ -420,9 +438,10 @@ async function createCrmApplicationRecord(pool, b, actorUserId) {
       .input("uid",  sql.Int,           preferredUnitId !== undefined && preferredUnitId !== null && preferredUnitId !== "" ? parseInt(preferredUnitId) : null)
       .input("cid",  sql.Int,           companyId)
       .input("proj", sql.NVarChar(200), projectName)
-      .input("unit", sql.NVarChar(100), unitName)
-      .input("pt",   sql.NVarChar(50),  b.PropertyType  || prefill.PropertyType  || null)
+      .input("unit", sql.NVarChar(100), unitName || (isParkingOnly ? "Parking" : null))
+      .input("pt",   sql.NVarChar(50),  b.PropertyType || (isParkingOnly ? "Parking" : null) || prefill.PropertyType || null)
       .input("bhk",  sql.NVarChar(30),  b.BhkPreference || prefill.BhkPreference || null)
+      .input("ispark", sql.Bit,         isParkingOnly ? 1 : 0)
       .input("src",  sql.NVarChar(200), b.Source || prefill.SourceType || null)
       .input("platid", sql.Int, platformId)
       .input("campid", sql.Int, campaignId)
@@ -454,7 +473,7 @@ async function createCrmApplicationRecord(pool, b, actorUserId) {
         INSERT INTO dbo.CrmApplication
           (ApplicationNo, LeadId, CustomerId, ApplicantName, Mobile, AltMobile, Email,
            ProjectId, PreferredUnitId, CompanyId, InterestedProject, InterestedUnit,
-           PropertyType, BhkPreference,
+           PropertyType, BhkPreference, IsParkingOnly,
            Source, PlatformId, CampaignId, AdId, ChannelPartnerId,
            RatePerSqFt, DateOfApply, PaymentPlanId, TokenType, TokenValue, BookingAmount, PaymentMode,
            AssignedTo, AssignedBy, Status, Notes, ReferredByApplicationId, IsActive, CreatedBy, CreatedAt,
@@ -463,7 +482,7 @@ async function createCrmApplicationRecord(pool, b, actorUserId) {
         VALUES
           (@no, @lid, @custid, @name, @mob, @alt, @em,
            @pid, @uid, @cid, @proj, @unit,
-           @pt, @bhk,
+           @pt, @bhk, @ispark,
            @src, @platid, @campid, @adid, @cpid,
            @rate, @doa, @ppid, @ttype, @tval, @bamt, @pmode,
            @asgn, @asgnby, 'Draft', @note, @refApp, 1, @cb, SYSDATETIME(),
@@ -636,13 +655,19 @@ function planSchedule(grandTotal, bookingAmount, items) {
   return list.map((m) => ({ no: m.no, name: m.name, pct: m.no === 1 ? null : Number(m.pct), amount: m.no === 1 ? booking : shares[i++] }));
 }
 
-async function generateMilestonesForBooking(poolOrTx, bookingId, totalValue, paymentPlanId, bookingDate, actorUserId, bookingAmount = 0) {
+async function generateMilestonesForBooking(poolOrTx, bookingId, totalValue, paymentPlanId, bookingDate, actorUserId, bookingAmount = 0, { isParkingOnly = false } = {}) {
   if (!totalValue || totalValue <= 0) return;
   const plotLine = await poolOrTx.request().input("bid", sql.Int, bookingId)
     .query("SELECT TOP 1 1 AS x FROM dbo.CrmBookingPlot WHERE BookingId = @bid");
-  if (plotLine.recordset.length) {
+  const isPlot = plotLine.recordset.length > 0;
+  if (isPlot || (isParkingOnly && (paymentPlanId === null || paymentPlanId === undefined || paymentPlanId === ""))) {
     const due = bookingDate ? new Date(bookingDate) : new Date();
-    for (const m of landSaleSchedule(totalValue, bookingAmount)) {
+    const steps = landSaleSchedule(totalValue, bookingAmount).map((m) => (
+      isPlot
+        ? m
+        : { ...m, name: m.name === "Full Payment" ? "Parking Allotment" : m.name === "Balance" ? "Parking Balance" : m.name }
+    ));
+    for (const m of steps) {
       await poolOrTx.request()
         .input("bid",  sql.Int,           bookingId)
         .input("mno",  sql.Int,           m.no)
@@ -863,14 +888,6 @@ async function assertNoBookingForApplicationLocked(tx, applicationId) {
 
 async function createCrmBookingRecord(pool, b, actorUserId) {
   if (!b.ApplicationId) throw new CrmCreationError("ApplicationId is required");
-  const rawPlotIds = Array.isArray(b.PlotIds) && b.PlotIds.length > 0 ? b.PlotIds : [];
-  const rawUnitIds = Array.isArray(b.UnitIds) && b.UnitIds.length > 0 ? b.UnitIds : (b.UnitId ? [b.UnitId] : []);
-  const isPlotBooking = rawPlotIds.length > 0;
-  if (!isPlotBooking && rawUnitIds.length === 0) throw new CrmCreationError("UnitId or UnitIds is required — at least one unit must be selected");
-  const unitIds = (isPlotBooking ? rawPlotIds : rawUnitIds).map((id) => parseInt(id));
-  if (!unitIds.every(Number.isInteger) || new Set(unitIds).size !== unitIds.length) {
-    throw new CrmCreationError("Select one or more distinct valid plots or units");
-  }
 
   // One Application, one Booking — enforced here (not just at the
   // Application-approval call site) so the manual/fallback creation path
@@ -891,62 +908,115 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
   // never exist for are the genuinely dead ones — the same "not dead"
   // exclusion this used before Approved briefly became a real gate.
   const appRow = await pool.request().input("aid", sql.Int, parseInt(b.ApplicationId))
-    .query("SELECT Status, IsActive, PaymentPlanId, BrokerId, BrokerageRatePercent, BrokeragePaymentPlan, ChannelPartnerId, CustomerId FROM dbo.CrmApplication WHERE Id = @aid");
+    .query("SELECT Status, IsActive, IsParkingOnly, ProjectId, InterestedProject, CompanyId, PaymentPlanId, BrokerId, BrokerageRatePercent, BrokeragePaymentPlan, ChannelPartnerId, CustomerId FROM dbo.CrmApplication WHERE Id = @aid");
   if (!appRow.recordset.length) throw new CrmCreationError("Application not found");
+  const application = appRow.recordset[0];
   // Converted: a resale / ownership-change buyer's application, which takes an existing booking (moved, never
   // created here); once that booking leaves it, it is closed.
   const deadApplicationStatuses = ["Rejected", "Cancelled", "Expired", "Converted"];
-  if (appRow.recordset[0].IsActive === false || deadApplicationStatuses.includes(appRow.recordset[0].Status)) {
-    throw new CrmCreationError(appRow.recordset[0].Status === "Converted"
+  if (application.IsActive === false || deadApplicationStatuses.includes(application.Status)) {
+    throw new CrmCreationError(application.Status === "Converted"
       ? "This application took over a booking in a resale or ownership change and is closed; it can't have a new booking."
-      : `A Booking can't be created for an application that is ${appRow.recordset[0].Status}`, 400);
+      : `A Booking can't be created for an application that is ${application.Status}`, 400);
   }
 
-  if (isPlotBooking) {
-    await validatePlotSelection(pool, unitIds, { applicationId: parseInt(b.ApplicationId) });
+  const rawPlotIds = Array.isArray(b.PlotIds) && b.PlotIds.length > 0 ? b.PlotIds : [];
+  const rawUnitIds = Array.isArray(b.UnitIds) && b.UnitIds.length > 0 ? b.UnitIds : (b.UnitId ? [b.UnitId] : []);
+  const isPlotBooking = rawPlotIds.length > 0;
+  const isParkingOnly = !isPlotBooking && rawUnitIds.length === 0 && !!(b.IsParkingOnly === true || b.IsParkingOnly === 1 || application.IsParkingOnly);
+  if (!isPlotBooking && !isParkingOnly && rawUnitIds.length === 0) {
+    throw new CrmCreationError("UnitId or UnitIds is required — at least one unit must be selected");
+  }
+  const unitIds = (isPlotBooking ? rawPlotIds : rawUnitIds).map((id) => parseInt(id));
+  if (!isParkingOnly && (!unitIds.every(Number.isInteger) || new Set(unitIds).size !== unitIds.length)) {
+    throw new CrmCreationError("Select one or more distinct valid plots or units");
+  }
+
+  let unitRows = [];
+  let unitRow = null;
+  let parkingMeta = null;
+
+  if (isParkingOnly) {
+    const projectId = b.ProjectId != null && b.ProjectId !== "" ? parseInt(b.ProjectId) : application.ProjectId;
+    if (projectId == null) throw new CrmCreationError("Project is required for a parking-only booking");
+    const projRes = await pool.request().input("pid", sql.Int, projectId)
+      .query("SELECT id, name, company_id FROM dbo.enterprise WHERE id = @pid AND business_type = 'P'");
+    if (!projRes.recordset.length) throw new CrmCreationError("Selected project does not exist");
+    const proj = projRes.recordset[0];
+
+    const slotRows = (await pool.request().input("aid", sql.Int, parseInt(b.ApplicationId)).query(`
+      SELECT s.Id AS SlotId, s.SlotNo, s.BlockId, blk.BlockName
+      FROM (
+        SELECT h.EntityId AS SlotId FROM dbo.CrmInventoryHold h
+        WHERE h.EntityType = 'Parking' AND h.ApplicationId = @aid AND h.Status = 'Active'
+        UNION
+        SELECT pa.ParkingSlotId FROM dbo.CrmParkingAllotment pa
+        WHERE pa.ApplicationId = @aid AND pa.BookingId IS NULL AND pa.IsActive = 1 AND pa.ParkingSlotId IS NOT NULL
+      ) x
+      JOIN dbo.ParkingSlot s ON s.Id = x.SlotId AND s.IsActive = 1
+      LEFT JOIN dbo.BlockMaster blk ON blk.Id = s.BlockId
+      ORDER BY s.SlotNo
+    `)).recordset;
+    if (!slotRows.length) {
+      throw new CrmCreationError("Select at least one parking slot before creating a parking-only booking");
+    }
+    const blockIds = [...new Set(slotRows.map((r) => r.BlockId).filter((id) => id != null))];
+    const slotLabel = slotRows.map((r) => r.SlotNo).filter(Boolean).join(", ");
+    parkingMeta = {
+      projectId: proj.id,
+      projectName: proj.name,
+      companyId: proj.company_id != null ? proj.company_id : (application.CompanyId ?? null),
+      blockId: blockIds.length === 1 ? blockIds[0] : null,
+      blockName: blockIds.length === 1 ? (slotRows.find((r) => r.BlockId === blockIds[0])?.BlockName || null) : null,
+      unitNo: slotLabel ? `Parking · ${slotLabel}`.slice(0, 100) : "Parking",
+    };
   } else {
-    await assertVillaBuyer(pool, unitIds, appRow.recordset[0].CustomerId);
-    await assertCommercialGst(pool, unitIds);
-  }
+    if (isPlotBooking) {
+      await validatePlotSelection(pool, unitIds, { applicationId: parseInt(b.ApplicationId) });
+    } else {
+      await assertVillaBuyer(pool, unitIds, application.CustomerId);
+      await assertCommercialGst(pool, unitIds);
+    }
 
-  // Fetch all selected units — parameterized IN list to avoid SQL injection
-  const uReq = pool.request();
-  unitIds.forEach((id, i) => uReq.input(`ubid${i}`, sql.Int, id));
-  const unitInList = unitIds.map((_, i) => `@ubid${i}`).join(",");
-  const unitsRes = await uReq.query(isPlotBooking ? `
-    SELECT p.Id, p.PlotName AS UnitName, p.ProjectId, p.BlockId, CAST(NULL AS NVARCHAR(50)) AS UnitType,
-           p.AreaSqFt, p.RatePerSqFt, proj.name AS ProjectName, proj.company_id AS CompanyId, blk.BlockName
-    FROM dbo.PlotMaster p
-    LEFT JOIN dbo.enterprise proj ON proj.id = p.ProjectId AND proj.business_type = 'P'
-    LEFT JOIN dbo.BlockMaster blk ON blk.Id = p.BlockId
-    WHERE p.Id IN (${unitInList}) AND p.IsActive = 1 AND p.ConvertedUnitId IS NULL
-  ` : `
-    SELECT u.Id, u.UnitName, u.ProjectId, u.BlockId, u.UnitType, u.UnitKind, u.AreaSqFt,
-           u.CarpetAreaSqFt, u.BuiltUpAreaSqFt, u.SuperBuiltUpAreaSqFt, u.OpenTerraceAreaSqFt, u.RatePerSqFt,
-           proj.name AS ProjectName, proj.company_id AS CompanyId,
-           blk.BlockName
-    FROM dbo.UnitMaster u
-    LEFT JOIN dbo.enterprise proj ON proj.id = u.ProjectId AND proj.business_type = 'P'
-    LEFT JOIN dbo.BlockMaster blk ON blk.Id = u.BlockId
-    WHERE u.Id IN (${unitInList}) AND u.IsActive = 1
-  `);
-  if (unitsRes.recordset.length !== unitIds.length) {
-    throw new CrmCreationError("One or more selected units do not exist or are inactive");
-  }
-  // Order to match input array (primary is first)
-  const unitRows = unitIds.map((id) => unitsRes.recordset.find((u) => u.Id === id));
-  const unitRow = unitRows[0]; // Primary unit provides the descriptive fields
+    // Fetch all selected units — parameterized IN list to avoid SQL injection
+    const uReq = pool.request();
+    unitIds.forEach((id, i) => uReq.input(`ubid${i}`, sql.Int, id));
+    const unitInList = unitIds.map((_, i) => `@ubid${i}`).join(",");
+    const unitsRes = await uReq.query(isPlotBooking ? `
+      SELECT p.Id, p.PlotName AS UnitName, p.ProjectId, p.BlockId, CAST(NULL AS NVARCHAR(50)) AS UnitType,
+             p.AreaSqFt, p.RatePerSqFt, proj.name AS ProjectName, proj.company_id AS CompanyId, blk.BlockName
+      FROM dbo.PlotMaster p
+      LEFT JOIN dbo.enterprise proj ON proj.id = p.ProjectId AND proj.business_type = 'P'
+      LEFT JOIN dbo.BlockMaster blk ON blk.Id = p.BlockId
+      WHERE p.Id IN (${unitInList}) AND p.IsActive = 1 AND p.ConvertedUnitId IS NULL
+    ` : `
+      SELECT u.Id, u.UnitName, u.ProjectId, u.BlockId, u.UnitType, u.UnitKind, u.AreaSqFt,
+             u.CarpetAreaSqFt, u.BuiltUpAreaSqFt, u.SuperBuiltUpAreaSqFt, u.OpenTerraceAreaSqFt, u.RatePerSqFt,
+             proj.name AS ProjectName, proj.company_id AS CompanyId,
+             blk.BlockName
+      FROM dbo.UnitMaster u
+      LEFT JOIN dbo.enterprise proj ON proj.id = u.ProjectId AND proj.business_type = 'P'
+      LEFT JOIN dbo.BlockMaster blk ON blk.Id = u.BlockId
+      WHERE u.Id IN (${unitInList}) AND u.IsActive = 1
+    `);
+    if (unitsRes.recordset.length !== unitIds.length) {
+      throw new CrmCreationError("One or more selected units do not exist or are inactive");
+    }
+    // Order to match input array (primary is first)
+    unitRows = unitIds.map((id) => unitsRes.recordset.find((u) => u.Id === id));
+    unitRow = unitRows[0]; // Primary unit provides the descriptive fields
 
-  // The project / block type decides what may be sold and whether several
-  // units can share one booking (Project Type Master flags).
-  {
-    const { bookingTypeViolation, loadLandKinds, loadCommercialKinds } = require("./projectType");
-    const why = await bookingTypeViolation(pool, unitRows, {
-      isPlotBooking,
-      landKinds: await loadLandKinds(pool),
-      commercialKinds: await loadCommercialKinds(pool),
-    });
-    if (why) throw new CrmCreationError(why);
+    // The project / block type decides what may be sold and whether several
+    // units can share one booking (Project Type Master flags).
+    {
+      const { bookingTypeViolation, loadLandKinds, loadCommercialKinds } = require("./projectType");
+      const why = await bookingTypeViolation(pool, unitRows, {
+        isPlotBooking,
+        landKinds: await loadLandKinds(pool),
+        commercialKinds: await loadCommercialKinds(pool),
+      });
+      if (why) throw new CrmCreationError(why);
+    }
   }
 
   // No auto-expiry — a Booking stays "to be confirmed" (Pending, not yet
@@ -956,7 +1026,6 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
   // all that's needed — no sentinel required, unlike CrmInventoryHold's
   // NOT NULL HoldUntil column.
   const confirmDeadline = null;
-  const application = appRow.recordset[0];
   const bookingBridge = (b.BrokerId === undefined || b.BrokerId === null || b.BrokerId === "") && application.BrokerId == null && application.ChannelPartnerId != null
     ? await ensureBrokerForChannelPartner(pool, application.ChannelPartnerId, actorUserId)
     : null;
@@ -973,7 +1042,7 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
   // uses its own internal locking and has partial-failure tolerance; the real
   // double-booking prevention is the UPDLOCK re-check inside the transaction
   // below.
-  for (const uid of (isPlotBooking ? [] : unitIds)) {
+  for (const uid of (isPlotBooking || isParkingOnly ? [] : unitIds)) {
     await guardAndConvertHold(pool, "Unit", uid, parseInt(b.ApplicationId));
   }
 
@@ -984,43 +1053,48 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
   // explicit b.PaymentPlanId still wins if the caller is deliberately
   // changing it at booking time.
   const hasId = (v) => v !== null && v !== undefined && v !== "";
-  const effectivePaymentPlanId = isPlotBooking
-    ? null
-    : await resolveApplicationPaymentPlan(pool, {
-    preferredUnitId: unitRow.Id,
-    paymentPlanId: hasId(b.PaymentPlanId) ? b.PaymentPlanId : (hasId(appRow.recordset[0].PaymentPlanId) ? appRow.recordset[0].PaymentPlanId : null),
-  });
+  let effectivePaymentPlanId = null;
+  if (isPlotBooking) {
+    effectivePaymentPlanId = null;
+  } else if (isParkingOnly) {
+    const rawPlanId = hasId(b.PaymentPlanId) ? parseInt(b.PaymentPlanId) : (hasId(application.PaymentPlanId) ? parseInt(application.PaymentPlanId) : null);
+    if (rawPlanId != null) {
+      const pr = await pool.request().input("pid", sql.Int, rawPlanId)
+        .query("SELECT Id FROM dbo.CrmPaymentPlanTemplate WHERE Id = @pid AND IsActive = 1");
+      if (!pr.recordset.length) throw new CrmCreationError("Selected Payment Plan does not exist or is inactive");
+      effectivePaymentPlanId = rawPlanId;
+    }
+  } else {
+    effectivePaymentPlanId = await resolveApplicationPaymentPlan(pool, {
+      preferredUnitId: unitRow.Id,
+      paymentPlanId: hasId(b.PaymentPlanId) ? b.PaymentPlanId : (hasId(application.PaymentPlanId) ? application.PaymentPlanId : null),
+    });
+  }
 
   // Calculate pricing using the combined multi-unit apportionment logic.
-  // Rate: request body wins (editable at booking time); falls back to primary unit's defined rate.
-  const userRate = b.RatePerSqFt != null && b.RatePerSqFt !== "" ? parseFloat(b.RatePerSqFt)
-                 : unitRow.RatePerSqFt != null ? Number(unitRow.RatePerSqFt) : null;
-
-  const linesInput = unitRows.map((u) => ({
-    unitId: u.Id,
-    areaSqFt: u.AreaSqFt,
-  }));
-  const pricing = priceBooking({ lines: linesInput, ratePerSqFt: userRate });
-
-  // If a manual TotalValue was typed, it overrides the computed sum, but we
-  // still use the combined area.
-  const area  = b.AreaSqFt != null && b.AreaSqFt !== "" ? parseFloat(b.AreaSqFt) : pricing.combinedArea;
-  const rate  = userRate;
-  const total = b.TotalValue != null && b.TotalValue !== "" ? parseFloat(b.TotalValue) : pricing.total;
+  let pricing = { combinedArea: null, total: 0, lines: [] };
+  let area = null;
+  let rate = null;
+  let total = 0;
+  let linesInput = [];
+  if (!isParkingOnly) {
+    const userRate = b.RatePerSqFt != null && b.RatePerSqFt !== "" ? parseFloat(b.RatePerSqFt)
+                   : unitRow.RatePerSqFt != null ? Number(unitRow.RatePerSqFt) : null;
+    linesInput = unitRows.map((u) => ({
+      unitId: u.Id,
+      areaSqFt: u.AreaSqFt,
+    }));
+    pricing = priceBooking({ lines: linesInput, ratePerSqFt: userRate });
+    area  = b.AreaSqFt != null && b.AreaSqFt !== "" ? parseFloat(b.AreaSqFt) : pricing.combinedArea;
+    rate  = userRate;
+    total = b.TotalValue != null && b.TotalValue !== "" ? parseFloat(b.TotalValue) : pricing.total;
+  }
   
   const tokenType = b.TokenType === "Amount" ? "Amount" : "Percentage";
   const tokenValue = b.TokenValue != null && b.TokenValue !== "" ? parseFloat(b.TokenValue) : null;
-  // Booking Amount is ALWAYS the fixed ₹ figure set on the tagged Payment
-  // Plan itself (see CrmPaymentPlans.tsx) — never derived from a % of
-  // TotalValue, and never taken from the Booking form's own Token%/manual
-  // field. TokenType/TokenValue are still recorded below purely as a
-  // historical/display record of what was originally quoted — they no
-  // longer feed into the actual ₹ figure that gets deducted. A plan
-  // without a fixed BookingAmount set (e.g. an old plan saved before this
-  // field existed) can no longer produce a booking via a silent %
-  // fallback — staff must open the plan and set one first.
-  // A plot sale has no payment plan — its Booking Amount is the figure
-  // entered on the application, and the balance is one further milestone.
+  // A unit's Booking Amount is ALWAYS the fixed ₹ figure on its Payment Plan (CrmPaymentPlans.tsx), never a % of
+  // TotalValue or the form's own Token; TokenType / TokenValue are only a record of what was quoted. A plot sale has no
+  // plan, so it is the figure typed on the application; a parking-only sale takes its plan's, else the typed figure.
   let bookingAmount;
   if (isPlotBooking) {
     // The application form records it as the Token (Booking) Amount in ₹.
@@ -1028,6 +1102,16 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
     if (!Number.isFinite(typed) || typed < 0) throw new CrmCreationError("Booking Amount must be zero or more");
     if (typed > total) throw new CrmCreationError("Booking Amount cannot be more than the plot value");
     bookingAmount = typed;
+  } else if (isParkingOnly) {
+    if (effectivePaymentPlanId != null) {
+      const planRes = await pool.request().input("pid", sql.Int, parseInt(effectivePaymentPlanId))
+        .query("SELECT PlanName, BookingAmount FROM dbo.CrmPaymentPlanTemplate WHERE Id = @pid");
+      const planRow = planRes.recordset[0];
+      bookingAmount = planRow?.BookingAmount != null ? Number(planRow.BookingAmount) : (hasId(b.BookingAmount) ? Number(b.BookingAmount) : 0);
+    } else {
+      const typed = hasId(b.BookingAmount) ? Number(b.BookingAmount) : (hasId(b.TokenValue) ? Number(b.TokenValue) : 0);
+      bookingAmount = Number.isFinite(typed) && typed >= 0 ? typed : 0;
+    }
   } else {
     if (effectivePaymentPlanId === null || effectivePaymentPlanId === undefined) {
       throw new CrmCreationError("A Payment Plan must be tagged to this unit before a Booking can be created — Booking Amount can only come from the plan.");
@@ -1043,7 +1127,7 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
   if (!Number.isFinite(bookingAmount) || bookingAmount < 0) {
     throw new CrmCreationError("Booking Amount must be a valid non-negative number");
   }
-  if (bookingAmount > total) {
+  if (!isParkingOnly && bookingAmount > total) {
     throw new CrmCreationError("Booking Amount cannot be more than the booking value");
   }
 
@@ -1067,9 +1151,11 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
   await tx.begin();
   let bookingId;
   try {
-    const taken = await tx.request()
-      .query(`SELECT Id FROM dbo.${isPlotBooking ? "CrmBookingPlot" : "CrmBookingUnit"} WITH (UPDLOCK, ROWLOCK) WHERE ${isPlotBooking ? "PlotId" : "UnitId"} IN (${unitIds.join(",")}) AND Status = N'Active'`);
-    if (taken.recordset.length) throw new CrmCreationError("One or more units are already booked", 409);
+    if (!isParkingOnly) {
+      const taken = await tx.request()
+        .query(`SELECT Id FROM dbo.${isPlotBooking ? "CrmBookingPlot" : "CrmBookingUnit"} WITH (UPDLOCK, ROWLOCK) WHERE ${isPlotBooking ? "PlotId" : "UnitId"} IN (${unitIds.join(",")}) AND Status = N'Active'`);
+      if (taken.recordset.length) throw new CrmCreationError("One or more units are already booked", 409);
+    }
 
     await assertNoBookingForApplicationLocked(tx, parseInt(b.ApplicationId));
 
@@ -1078,28 +1164,28 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
     // plain pool, well before this lock, so a concurrent resale/transfer of
     // the underlying plot could complete in between and leave this booking
     // going through for a buyer who no longer owns the land.
-    if (!isPlotBooking) {
-      await assertVillaBuyer(tx, unitIds, appRow.recordset[0].CustomerId);
+    if (!isPlotBooking && !isParkingOnly) {
+      await assertVillaBuyer(tx, unitIds, application.CustomerId);
     }
 
     const result = await tx.request()
       .input("no",    sql.NVarChar(30),  bookingNo)
       .input("appId", sql.Int,           parseInt(b.ApplicationId))
-      .input("uid",   sql.Int,           isPlotBooking ? null : unitRow.Id)
-      .input("pid",   sql.Int,           unitRow.ProjectId != null ? unitRow.ProjectId : null)
-      .input("pname", sql.NVarChar(200), unitRow.ProjectName || b.ProjectName || null)
-      .input("cid",   sql.Int,           unitRow.CompanyId != null ? unitRow.CompanyId : null)
+      .input("uid",   sql.Int,           (isPlotBooking || isParkingOnly) ? null : unitRow.Id)
+      .input("pid",   sql.Int,           isParkingOnly ? parkingMeta.projectId : (unitRow.ProjectId != null ? unitRow.ProjectId : null))
+      .input("pname", sql.NVarChar(200), isParkingOnly ? parkingMeta.projectName : (unitRow.ProjectName || b.ProjectName || null))
+      .input("cid",   sql.Int,           isParkingOnly ? parkingMeta.companyId : (unitRow.CompanyId != null ? unitRow.CompanyId : null))
       // Name concatenates multiple unit names if there are several
-      .input("unit",  sql.NVarChar(100), unitRows.map(u => u.UnitName).join(", "))
-      .input("blk",   sql.NVarChar(100), unitRow.BlockName || b.BlockName || null)
-      .input("blkid", sql.Int,           unitRow.BlockId != null ? unitRow.BlockId : null)
+      .input("unit",  sql.NVarChar(100), isParkingOnly ? parkingMeta.unitNo : unitRows.map(u => u.UnitName).join(", "))
+      .input("blk",   sql.NVarChar(100), isParkingOnly ? parkingMeta.blockName : (unitRow.BlockName || b.BlockName || null))
+      .input("blkid", sql.Int,           isParkingOnly ? parkingMeta.blockId : (unitRow.BlockId != null ? unitRow.BlockId : null))
       .input("flr",   sql.NVarChar(100), b.FloorName   || null)
-      .input("utype", sql.NVarChar(100), unitRow.UnitType || b.UnitType || null)
+      .input("utype", sql.NVarChar(100), isParkingOnly ? "Parking" : (unitRow.UnitType || b.UnitType || null))
       .input("area",  sql.Decimal(18,2), area)
-      .input("carpetArea",      sql.Decimal(18,2), unitRow.CarpetAreaSqFt != null ? Number(unitRow.CarpetAreaSqFt) : null)
-      .input("builtUpArea",     sql.Decimal(18,2), unitRow.BuiltUpAreaSqFt != null ? Number(unitRow.BuiltUpAreaSqFt) : null)
-      .input("superBuiltUpArea", sql.Decimal(18,2), unitRow.SuperBuiltUpAreaSqFt != null ? Number(unitRow.SuperBuiltUpAreaSqFt) : null)
-      .input("openTerraceArea", sql.Decimal(18,2), unitRow.OpenTerraceAreaSqFt != null ? Number(unitRow.OpenTerraceAreaSqFt) : null)
+      .input("carpetArea",      sql.Decimal(18,2), !isParkingOnly && unitRow?.CarpetAreaSqFt != null ? Number(unitRow.CarpetAreaSqFt) : null)
+      .input("builtUpArea",     sql.Decimal(18,2), !isParkingOnly && unitRow?.BuiltUpAreaSqFt != null ? Number(unitRow.BuiltUpAreaSqFt) : null)
+      .input("superBuiltUpArea", sql.Decimal(18,2), !isParkingOnly && unitRow?.SuperBuiltUpAreaSqFt != null ? Number(unitRow.SuperBuiltUpAreaSqFt) : null)
+      .input("openTerraceArea", sql.Decimal(18,2), !isParkingOnly && unitRow?.OpenTerraceAreaSqFt != null ? Number(unitRow.OpenTerraceAreaSqFt) : null)
       .input("rate",  rateSqlType(), rate)
       .input("tot",   sql.Decimal(18,2), total)
       .input("bamt",  sql.Decimal(18,2), bookingAmount)
@@ -1115,6 +1201,7 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
       .input("brkpct", sql.Decimal(5,2), bookingBrokerageRatePercent)
       .input("brkplan", sql.NVarChar(20), bookingBrokeragePaymentPlan)
       .input("cdl",   sql.DateTime2(3),  confirmDeadline)
+      .input("ispark", sql.Bit,          isParkingOnly ? 1 : 0)
       .query(`
         INSERT INTO dbo.CrmBooking
           (BookingNo, ApplicationId, UnitId, ProjectId, ProjectName, CompanyId, UnitNo, BlockName, BlockId, FloorName, UnitType,
@@ -1122,7 +1209,7 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
            RatePerSqFt, TotalValue, BookingAmount, TokenType, TokenValue, PaymentPlanId,
            BookingDate, PaymentMode, AssignedTo, Status, Notes, IsActive,
            ParkingTotal, ExtraChargesTotal, GrandTotal, CreatedBy, CreatedAt,
-           BrokerId, BrokerageRatePercent, BrokeragePaymentPlan, ConfirmDeadline)
+           BrokerId, BrokerageRatePercent, BrokeragePaymentPlan, ConfirmDeadline, IsParkingOnly)
         OUTPUT INSERTED.Id
         VALUES
           (@no, @appId, @uid, @pid, @pname, @cid, @unit, @blk, @blkid, @flr, @utype,
@@ -1131,7 +1218,7 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
            ISNULL(@bdate, CAST(SYSDATETIME() AS DATE)), @pmode,
            @asgn, 'Pending', @note, 1,
            0, 0, ISNULL(@tot, 0), @cb, SYSDATETIME(),
-           @brkid, @brkpct, @brkplan, @cdl)
+           @brkid, @brkpct, @brkplan, @cdl, @ispark)
       `);
 
     bookingId = result.recordset[0].Id;
@@ -1139,7 +1226,7 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
     // A villa sold directly on plots nobody bought carries its land in its one
     // villa price: that land part (Plot Master area x rate, at most the price)
     // is recorded so GST and the ledger keep it out of construction (552).
-    if (!isPlotBooking) {
+    if (!isPlotBooking && !isParkingOnly) {
       const land = await require("./villaLand").directSaleLandValue(tx, unitIds);
       if (land > 0) {
         await tx.request().input("bid", sql.Int, bookingId)
@@ -1148,37 +1235,31 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
       }
     }
 
-    // Insert unit lines (Migration 505 support for multi-plot sales)
-    // Primary flag set on the first unit in the array.
-    //
-    // When staff type a negotiated lump sum, the booking stores THAT total
-    // (see `total` above) — so the per-line values must be apportioned from it,
-    // not left at what rate x area would have produced. Otherwise each plot's
-    // AllocatedValue — the figure its own conveyance deed and stamp duty are
-    // drawn from — no longer sums to the agreement value a sub-registrar will
-    // compare it against, and with no rate entered at all every line was 0.
-    // allocateConsideration splits pro-rata by area and reconciles to the paisa.
-    const manualTotal = b.TotalValue != null && b.TotalValue !== "";
-    const lineValues = manualTotal
-      ? allocateConsideration({ lines: linesInput, totalConsideration: total }).map((l) => l.allocatedValue)
-      : pricing.lines.map((l) => l.allocatedValue);
-    for (let i = 0; i < pricing.lines.length; i++) {
-      const line = { ...pricing.lines[i], allocatedValue: lineValues[i] };
-      await tx.request()
-        .input("bid", sql.Int, bookingId)
-        .input("uid", sql.Int, line.unitId)
-        .input("area", sql.Decimal(18,2), line.areaSqFt)
-        .input("rate", rateSqlType(), line.ratePerSqFt)
-        .input("premium", sql.Decimal(18,2), line.premiumAmount)
-        .input("alloc", sql.Decimal(18,2), line.allocatedValue)
-        .input("cb", sql.Int, actorUserId)
-        .input("isp", sql.Bit, i === 0 ? 1 : 0)
-        .query(`
-          INSERT INTO dbo.${isPlotBooking ? "CrmBookingPlot" : "CrmBookingUnit"}
-            (BookingId, ${isPlotBooking ? "PlotId" : "UnitId"}, AreaSqFt, RatePerSqFt, PremiumAmount, AllocatedValue, Status, IsPrimary, CreatedBy, CreatedAt)
-          VALUES
-            (@bid, @uid, @area, @rate, @premium, @alloc, N'Active', @isp, @cb, SYSDATETIME())
-        `);
+    if (!isParkingOnly) {
+      // A typed lump sum is what the booking stores, so each line's value is apportioned from it (pro-rata by area, to
+      // the paisa): a plot's deed and stamp duty are drawn from its AllocatedValue, which must sum to the agreement value.
+      const manualTotal = b.TotalValue != null && b.TotalValue !== "";
+      const lineValues = manualTotal
+        ? allocateConsideration({ lines: linesInput, totalConsideration: total }).map((l) => l.allocatedValue)
+        : pricing.lines.map((l) => l.allocatedValue);
+      for (let i = 0; i < pricing.lines.length; i++) {
+        const line = { ...pricing.lines[i], allocatedValue: lineValues[i] };
+        await tx.request()
+          .input("bid", sql.Int, bookingId)
+          .input("uid", sql.Int, line.unitId)
+          .input("area", sql.Decimal(18,2), line.areaSqFt)
+          .input("rate", rateSqlType(), line.ratePerSqFt)
+          .input("premium", sql.Decimal(18,2), line.premiumAmount)
+          .input("alloc", sql.Decimal(18,2), line.allocatedValue)
+          .input("cb", sql.Int, actorUserId)
+          .input("isp", sql.Bit, i === 0 ? 1 : 0)
+          .query(`
+            INSERT INTO dbo.${isPlotBooking ? "CrmBookingPlot" : "CrmBookingUnit"}
+              (BookingId, ${isPlotBooking ? "PlotId" : "UnitId"}, AreaSqFt, RatePerSqFt, PremiumAmount, AllocatedValue, Status, IsPrimary, CreatedBy, CreatedAt)
+            VALUES
+              (@bid, @uid, @area, @rate, @premium, @alloc, N'Active', @isp, @cb, SYSDATETIME())
+          `);
+      }
     }
 
 
@@ -1225,7 +1306,9 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
     // nothing about the actual amounts — it only guarantees parking's
     // MAX(MilestoneNo)+1 resolves against the real schedule instead of an
     // empty table.
-    await generateMilestonesForBooking(tx, bookingId, total, effectivePaymentPlanId, b.BookingDate, actorUserId, bookingAmount);
+    if (!isParkingOnly) {
+      await generateMilestonesForBooking(tx, bookingId, total, effectivePaymentPlanId, b.BookingDate, actorUserId, bookingAmount);
+    }
 
     await tx.commit();
   } catch (e) {
@@ -1259,7 +1342,34 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
   // parking allotment had BookingId set yet — recompute now that the backfill
   // and hold-conversion above have linked any Application-stage parking
   // selections to this Booking.
-  await rollupBookingTotals(pool, bookingId);
+  const rolledTotals = await rollupBookingTotals(pool, bookingId);
+
+  if (isParkingOnly) {
+    const allottedRow = (await pool.request().input("bid", sql.Int, bookingId).query(`
+      SELECT COUNT(*) AS Cnt,
+             STRING_AGG(pa.ParkingSlotNo, N', ') WITHIN GROUP (ORDER BY pa.Id) AS Slots
+      FROM dbo.CrmParkingAllotment pa WHERE pa.BookingId = @bid AND pa.IsActive = 1
+    `)).recordset[0];
+    const parkingGrandTotal = Number(rolledTotals?.grandTotal || 0);
+    if (!allottedRow?.Cnt || !(parkingGrandTotal > 0)) {
+      await pool.request().input("bid", sql.Int, bookingId).input("ub", sql.Int, actorUserId)
+        .query("UPDATE dbo.CrmBooking SET IsActive = 0, UpdatedBy = @ub, UpdatedAt = SYSDATETIME() WHERE Id = @bid");
+      throw new CrmCreationError("Selected parking slot could not be allotted — verify slot availability and rate", 409);
+    }
+    const cleanSlots = String(allottedRow.Slots || "").trim();
+    if (cleanSlots) {
+      await pool.request().input("bid", sql.Int, bookingId)
+        .input("uno", sql.NVarChar(100), `Parking · ${cleanSlots}`.slice(0, 100))
+        .query("UPDATE dbo.CrmBooking SET UnitNo = @uno WHERE Id = @bid");
+    }
+    const effectiveParkingBookingAmt = Math.min(bookingAmount, parkingGrandTotal);
+    if (effectiveParkingBookingAmt !== bookingAmount) {
+      await pool.request().input("bid", sql.Int, bookingId).input("bamt", sql.Decimal(18, 2), effectiveParkingBookingAmt)
+        .query("UPDATE dbo.CrmBooking SET BookingAmount = @bamt WHERE Id = @bid");
+    }
+    await generateMilestonesForBooking(pool, bookingId, parkingGrandTotal, effectivePaymentPlanId, b.BookingDate, actorUserId, effectiveParkingBookingAmt, { isParkingOnly: true });
+    await syncParkingPaymentStatus(pool, bookingId);
+  }
 
   // Booking Amount payment is no longer auto-submitted here. Data Review
   // completion creates the independent Money Receipt, and Money Receipt

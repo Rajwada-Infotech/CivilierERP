@@ -41,10 +41,10 @@ import {
   type GridCol,
 } from "@/components/crm/CrmDataTable";
 import { BAND_DOT, CollectionBar, MoneyBand, StepBar, personName, type StepState } from "./payments/parts";
-import { fmtRupees } from "@/components/crm/FinancialStatusBar";
 import { useUrlParam } from "@/hooks/useUrlParam";
 import { localDay } from "./salesDeed/config";
 import { cn } from "@/lib/utils";
+import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 const BKG_API = "/api/crm/bookings";
 const WC_API = "/api/crm/welcome-calls";
@@ -93,7 +93,7 @@ const EMPTY_FORM = {
   Notes: "",
 };
 
-const fmt = (n: number | null | undefined) => (n != null && n !== 0 ? fmtRupees(Number(n)) : "—");
+const fmt = (n: number | null | undefined) => fmtAmountWith(n, { decimals: "auto", zero: "—" });
 
 interface LoanCpb {
   companyId: string;

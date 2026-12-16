@@ -22,6 +22,8 @@ const COUNT = `SELECT (SELECT COUNT(*) FROM dbo.CrmRefund) R, (SELECT COUNT(*) F
     const src = sources.find((x) => /zztest/i.test(x.CustomerName || "") && x.SourceType === "OverpaymentOnAccount" && Number(x.Remaining) >= 10) || sources.find((x) => Number(x.Remaining) >= 10);
     check("A ZZTEST overpayment to refund", !!src, `${sources.length} sources`);
     if (!src) throw new Error("no source on dev");
+    // A payment still with Finance rightly holds a refund back: dev data may have one, so it is set aside here.
+    await q(`UPDATE dbo.ReceivedPayment SET RPStatus = 'Rejected' WHERE RPStatus = 'Pending' AND CrmBookingId = (SELECT BookingId FROM dbo.CrmOnAccountPayment WHERE Id = ${Number(src.OnAccountId) || 0})`);
     const made = await call("POST", "/r", { GrossAmount: 10, Reason: "E2E", PreferredPaymentMode: "NEFT", SourceType: src.SourceType, SourceOnAccountId: src.OnAccountId });
     check("Raise a 10 rupee NEFT refund with no customer account", made.status < 300 && !!made.json?.RefundNo, `got ${made.status} ${made.json?.error}`);
     const id = made.json.Id ?? made.json.id;
