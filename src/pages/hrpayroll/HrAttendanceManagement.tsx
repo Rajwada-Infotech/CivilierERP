@@ -30,6 +30,9 @@ const STATUS_TONE: Record<string, MarkTone> = {
   Incomplete: "stopped",
 };
 const NUM = "font-heading tabular-nums";
+/** What the day's snaps were for: the employee's note (e.g. "Site visit") or the snap type, without repeats. */
+const snapWhat = (r: { breaks?: { type?: string | null; note?: string | null }[] }) =>
+  [...new Set((r.breaks ?? []).map((b) => (b.note?.trim() || b.type || "Snap")))].join(", ");
 const FLAG_TEXT: Record<string, string> = { MISSING_OUT: "Out Time missing", OPEN_BREAK: "Snap not stopped" };
 
 type Tab = "records" | "summary" | "missing";
@@ -628,7 +631,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
     { header: "Date", accessor: (r: Record<string, unknown>) => String(r.attendanceDate ?? "") },
     { header: "In Time", accessor: (r: Record<string, unknown>) => fmtTimeIst(r.inTime as string) },
     { header: "Out Time", accessor: (r: Record<string, unknown>) => (r.outTime ? fmtTimeIst(r.outTime as string) : "") },
-    { header: "Snaps", accessor: (r: Record<string, unknown>) => String(r.breakCount ?? 0) },
+    { header: "Snaps", accessor: (r: Record<string, unknown>) => (r.breakCount ? snapWhat(r as { breaks?: { type?: string | null; note?: string | null }[] }) : "") },
     { header: "Snap Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.breakSeconds as number) },
     { header: "Official Work Out", accessor: (r: Record<string, unknown>) => fmtDuration((r.officialSeconds as number) ?? 0) },
     { header: "Extra Time", accessor: (r: Record<string, unknown>) => fmtDuration((r.extraSeconds as number) ?? 0) },
@@ -743,7 +746,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
           <table className="w-full text-sm">
             <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}>
               <tr><th className={`${th} text-left`}>Employee</th><th className={`${th} text-right`}>Days</th><th className={`${th} text-right`}>No punch out</th><th className={`${th} text-right`}>Absent</th><th className={`${th} text-right`}>Leave</th>
-                <th className={`${th} text-right hidden md:table-cell`}>Break</th><th className={`${th} text-right hidden md:table-cell`}>Extra</th><th className={`${th} text-right`}>Net hours</th><th className="w-8" /></tr>
+                <th className={`${th} text-right hidden md:table-cell`}>Snap</th><th className={`${th} text-right hidden md:table-cell`}>Extra</th><th className={`${th} text-right`}>Net hours</th><th className="w-8" /></tr>
             </thead>
             <tbody className="divide-y divide-foreground/15">
               {employees.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No attendance in this period.</td></tr>}
@@ -791,7 +794,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
                     {(r.movementAlerts ?? 0) > 0 && <span className="block text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400">Movement · {r.movementAlerts}</span>}</td>
                   <td className={`${td} whitespace-nowrap ${NUM}`}>{fmtTimeIst(r.inTime)} – {r.outTime ? fmtTimeIst(r.outTime) : <span className="text-destructive">no out</span>}
                     {r.autoOut && <span className="block text-[0.6875rem] font-semibold text-rose-700 dark:text-rose-400" title={r.autoOut.note ?? undefined}>Auto out · last seen at work</span>}</td>
-                  <td className={`${td} text-right ${NUM} hidden md:table-cell`}>{r.breakCount ? `${fmtDuration(r.breakSeconds)} (${r.breakCount})` : "—"}
+                  <td className={`${td} text-right ${NUM} hidden md:table-cell`}>{r.breakCount ? <>{fmtDuration(r.breakSeconds)}<span className="block text-[0.6875rem] font-body text-muted-foreground">{snapWhat(r)}</span></> : "—"}
                     {(r.unverifiedSeconds ?? 0) > 0 && <span className="block text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400">{fmtDuration(r.unverifiedSeconds ?? 0)} unverified</span>}</td>
                   <td className={`${td} text-right ${NUM} hidden lg:table-cell`}>{(r.officialSeconds ?? 0) > 0 ? fmtDuration(r.officialSeconds) : "—"}</td>
                   <td className={`${td} text-right ${NUM} hidden md:table-cell ${(r.extraSeconds ?? 0) > 0 ? "text-destructive font-semibold" : ""}`}>{(r.extraSeconds ?? 0) > 0 ? fmtDuration(r.extraSeconds) : "—"}</td>
