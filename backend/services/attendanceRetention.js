@@ -11,7 +11,7 @@
  *    Punch In, and all deleted when the employee leaves.)
  *   • 1 day   : used / expired single-use punch codes
  * Deleted in small batches so the live database isn't locked. Each run is logged in dbo.AttendanceRetentionLog
- * (migration 761) and the server log. Periods can be shortened (never lengthened) with ATTENDANCE_RETENTION_DAYS,
+ * (migration 765) and the server log. Periods can be shortened (never lengthened) with ATTENDANCE_RETENTION_DAYS,
  * ATTENDANCE_REQUEST_RETENTION_DAYS and ATTENDANCE_GPS_FACE_RETENTION_DAYS; ATTENDANCE_RETENTION_DISABLED=true stops it.
  * Not covered here: Security / Worker attendance (other modules), leave records, payroll results and payslips.
  */
