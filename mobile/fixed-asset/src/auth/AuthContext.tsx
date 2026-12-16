@@ -23,6 +23,7 @@ import {
   clearAuthStorage,
 } from "@/services/authStorage";
 import { createPermissionCheckers, getInitials } from "./permissions";
+import { useLiveRights } from "./useLiveRights";
 import type { AppUser, LoginResponse, PageAction, PageKey } from "@/types/auth";
 
 interface AuthContextValue {
@@ -64,6 +65,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
   // fetchWithAuth emits this on any 401 — log the local session out so the
   // navigator falls back to the auth stack (see RootNavigator.tsx).
   useEffect(() => onSessionExpired(() => setCurrentUser(null)), []);
+
+  // Rights given or taken away by an admin apply without signing in again.
+  useLiveRights(currentUser?.id, true, setCurrentUser);
 
   const login = useCallback(
     async (
