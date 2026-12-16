@@ -824,6 +824,7 @@ async function startServer() {
       require("./services/punchOutRequests").startIncompleteSweep();
       require("./services/attendanceMovement").startTrackingLostSweep();
       require("./services/autoPunchOut").startAutoPunchOutSweep();
+      require("./services/attendanceRetention").startAttendanceRetention();
       require("./services/candidateSheetSync").startSheetSync();
     });
 
