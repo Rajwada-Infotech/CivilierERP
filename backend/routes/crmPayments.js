@@ -34,7 +34,9 @@ const DEMAND_CHAIN_COLS = `
              (SELECT STRING_AGG(r.ReceiptNo, ', ') WITHIN GROUP (ORDER BY CASE WHEN r.Amount > 0 THEN 0 ELSE 1 END, r.Id DESC) FROM dbo.CrmPaymentReceipt r WHERE r.MilestoneId = m.Id) AS ReceiptNos,
              (SELECT STRING_AGG(CONVERT(NVARCHAR(MAX), r.ReceiptNo + N' · ' + CONVERT(NVARCHAR(30), r.Amount) + ISNULL(N' · ' + o.ReceiptNo, N'')), CHAR(10)) WITHIN GROUP (ORDER BY CASE WHEN r.Amount > 0 THEN 0 ELSE 1 END, r.Id DESC)
                 FROM dbo.CrmPaymentReceipt r LEFT JOIN dbo.CrmOnAccountPayment o ON o.Id = r.OnAccountPaymentId WHERE r.MilestoneId = m.Id) AS ReceiptDetail,
-             inv.Id AS InvoiceId, inv.InvoiceNo, inv.InvoiceType, inv.InvoiceDate`;
+             inv.Id AS InvoiceId, inv.InvoiceNo, inv.InvoiceType, inv.InvoiceDate,
+             -- 1 = the customer gets one final invoice, never one per milestone
+             CASE WHEN (SELECT cust.InvoiceMode FROM dbo.CrmCustomer cust WHERE cust.Id = a.CustomerId) = N'NonInvoice' THEN 1 ELSE 0 END AS NonInvoice`;
 const DEMAND_INVOICE_APPLY = `
       OUTER APPLY (SELECT TOP 1 i.Id, i.InvoiceNo, i.InvoiceType, i.InvoiceDate FROM dbo.CrmInvoice i
                    WHERE i.BookingId = m.BookingId AND i.Status <> 'Void' AND (i.MilestoneId = m.Id OR i.InvoiceType = 'Final')

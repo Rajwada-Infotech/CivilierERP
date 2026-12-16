@@ -128,6 +128,7 @@ const COUNT = `SELECT (SELECT COUNT(*) FROM dbo.CrmInvoice) I, (SELECT COUNT(*) 
     g = await call("POST", "/b/invoices/bulk-generate", { items: [{ bookingId: B.Id, milestoneId: bms[0].Id }] });
     check("A Non-Invoice customer gets no milestone invoice", g.json.succeeded.length === 0, JSON.stringify(g.json.succeeded));
     for (const s of g.json.succeeded) await call("PUT", `/b/${B.Id}/invoices/${s.id}/void`, { reason: "E2E" });
+    check("Demands say who gets one final invoice", (await demandRows(B)).every((r) => r.NonInvoice === 1 && !r.InvoiceNo) && (await demandRows(A)).every((r) => r.NonInvoice === 0));
     ok("Final invoice", await call("POST", `/b/${B.Id}/invoices/final`));
     rows = await demandRows(B);
     check("Every demand shows the one Final invoice", new Set(rows.map((r) => r.InvoiceNo)).size === 1 && rows[0].InvoiceType === "Final");

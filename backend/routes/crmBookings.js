@@ -1,6 +1,7 @@
 const express = require("express");
 const { parseId } = require("../middleware/validateRequest");
 const { unitPrice, rateSqlType, sumMoney, round2 } = require("../services/bookingUnits");
+const { MILESTONE_COVER_APPLY, COVER_IS_OVERDUE_SQL, COVER_MISSING_SQL, sentBackFilterSql } = require("../services/crmAttentionConditions");
 const { returnLeadToPool } = require("../services/saHandoff");
 const { CrmStatus, DEAD_BOOKING_STATUSES, CANCELLATION_DROPPED_SQL, REFUND_CLOSED_SQL, PROPERTY_CHANGE_CLOSED_SQL } = require("../constants/crmStatuses");
 const multer = require("multer");
@@ -371,7 +372,7 @@ router.get("/", requireAnyPageRight(BOOKING_PICKER_RIGHTS, "view"), async (req, 
     }
     // The status counts cover every status under the other filters, so the figures don't change with the status pick.
     const countsWhere = `WHERE ${conds.join(" AND ")}`;
-    const sentBackCond = status ? require("../services/crmAttentionConditions").sentBackFilterSql(status, "b.Id", "BookingId") : null;
+    const sentBackCond = status ? sentBackFilterSql(status, "b.Id", "BookingId") : null;
     if (sentBackCond) {
       // "Sent back" / "Resubmitted" — the shared rule, not a status column.
       conds.push(sentBackCond);
@@ -1204,8 +1205,9 @@ router.get("/:id", requireAnyPageRight(["crm-bookings", "crm-invoices"], "view")
       pool.request().input("id", sql.Int, id).query(`
         SELECT m.*,
                (SELECT ISNULL(SUM(rp.RPAmount), 0) FROM dbo.ReceivedPayment rp
-                WHERE rp.CrmMilestoneId = m.Id AND rp.RPStatus = '${CrmStatus.PENDING}') AS PendingVerificationAmount
-        FROM dbo.CrmPaymentMilestone m WHERE m.BookingId = @id ORDER BY m.MilestoneNo
+                WHERE rp.CrmMilestoneId = m.Id AND rp.RPStatus = '${CrmStatus.PENDING}') AS PendingVerificationAmount,
+               ${COVER_IS_OVERDUE_SQL} AS IsOverdue, ${COVER_MISSING_SQL} AS Missing
+        FROM dbo.CrmPaymentMilestone m ${MILESTONE_COVER_APPLY} WHERE m.BookingId = @id ORDER BY m.MilestoneNo
       `),
       pool.request().input("id", sql.Int, id).query(
         `SELECT wc.*, u.name AS CalledByName FROM dbo.CrmWelcomeCall wc LEFT JOIN dbo.Users u ON u.id = wc.CalledBy WHERE wc.BookingId = @id ORDER BY wc.CreatedAt DESC`),

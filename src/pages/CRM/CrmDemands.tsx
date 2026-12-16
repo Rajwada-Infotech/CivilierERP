@@ -39,7 +39,7 @@ interface DemandRow {
   DemandStatus: DemandStatus; DemandNo: string | null; DemandRaisedOn: string | null; DemandNotes: string | null; BookingId: number; BookingNo: string;
   ProjectName: string | null; UnitNo: string; ApplicantName: string; Mobile: string | null; AssignedToName: string | null; IsOverdue: number; OverdueShort: number; Missing: number; DaysOverdue: number | null;
   // The payment and invoice behind it: receipts adjusted against it, and its own invoice or the booking's Final one.
-  ReceiptNos: string | null; ReceiptDetail: string | null; InvoiceId: number | null; InvoiceNo: string | null; InvoiceType: string | null; InvoiceDate: string | null;
+  ReceiptNos: string | null; ReceiptDetail: string | null; InvoiceId: number | null; InvoiceNo: string | null; InvoiceType: string | null; InvoiceDate: string | null; NonInvoice: number;
 }
 type Tabs = Record<Exclude<TabKey, "all">, { count: number; amount: number }>;
 
@@ -86,7 +86,7 @@ function demandCols(canEdit: boolean, canViewInvoices: boolean, onRaise: (m: Dem
           <span className="mt-0.5 inline-flex flex-wrap md:flex-nowrap items-center gap-x-1.5 text-xs whitespace-nowrap">
             {m.ReceiptNos && receiptOf(m)}
             {m.ReceiptNos && <span className="text-muted-foreground">·</span>}
-            {m.InvoiceNo ? invoiceOf(m) : <span className="text-muted-foreground">Not invoiced</span>}
+            {m.InvoiceNo ? invoiceOf(m) : <span className="text-muted-foreground" title={m.NonInvoice ? "This customer receives a single final invoice upon completion" : undefined}>{m.NonInvoice ? "Final invoice only" : "Not invoiced"}</span>}
           </span>
         )}
       </span>

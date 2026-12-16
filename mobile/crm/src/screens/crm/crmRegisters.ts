@@ -516,7 +516,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
     lines: (r) => [
       joinDot(`${r.MilestoneNo}. ${r.MilestoneName}`, r.Percent && `${r.Percent}%`),
       joinDot(r.DueDate && `Due ${fmtDate(r.DueDate)}`, r.DemandNo, r.IsOverdue && r.DaysOverdue && `${r.DaysOverdue} days late`),
-      joinDot(r.ReceiptNos, r.InvoiceNo),
+      joinDot(r.ReceiptNos, r.InvoiceNo || (r.DemandStatus === "Paid" && (r.NonInvoice ? "Final invoice only" : "Not invoiced"))),
       r.DemandStatus !== "Paid" && Number(r.Missing) > 0 && `Still to collect ${money(r.Missing)}`,
     ],
     searchIn: (r) => [...buyerSearch(r), r.MilestoneName, r.DemandNo, r.DemandStatus, r.ReceiptNos, r.InvoiceNo],
