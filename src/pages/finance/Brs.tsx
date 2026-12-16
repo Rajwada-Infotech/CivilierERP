@@ -639,6 +639,28 @@ export default function Brs() {
 
   const exportData = useMemo(() => filtered as unknown as Record<string, unknown>[], [filtered]);
 
+  // Export every entry matching the filters and search, not just this page (the API serves 100 at most per call).
+  const fetchAllEntries = useCallback(async () => {
+    const base: Record<string, unknown> = { limit: 100 };
+    if (bankId)        base.bankId = Number(bankId);
+    if (fromDate)      base.fromDate = fromDate;
+    if (toDate)        base.toDate = toDate;
+    if (statusFilter)  base.status = statusFilter;
+    if (hideDummyBank) base.hideDummyBank = "true";
+    const all: BrsEntry[] = [];
+    for (let p = 1, pages = 1; p <= pages; p++) {
+      const d = (await getBRS({ ...base, page: p } as Parameters<typeof getBRS>[0])).data;
+      all.push(...(d.data ?? []));
+      pages = d.totalPages ?? 1;
+    }
+    const q = search.trim().toLowerCase();
+    const rows = !q ? all : all.filter((e) =>
+      [e.CompanyName, e.BankName, e.TxnId, e.ChequeNo, e.PaymentName, e.DocNo, e.Mode, e.BounceReason]
+        .some((v) => (v ?? "").toLowerCase().includes(q)),
+    );
+    return rows as unknown as Record<string, unknown>[];
+  }, [bankId, fromDate, toDate, statusFilter, hideDummyBank, search]);
+
   const EXPORT_COLUMNS: ExportColumn[] = useMemo(() => [
     { header: "Type",       accessor: (r) => TYPE_PILL_META[r.SourceType as BrsSourceType]?.label ?? String(r.SourceType) },
     { header: "Company",    accessor: "CompanyName" },
@@ -742,6 +764,7 @@ export default function Brs() {
           <div className="flex items-center gap-2 shrink-0">
             <ExportMenu
               data={exportData}
+              fetchData={fetchAllEntries}
               columns={EXPORT_COLUMNS}
               title="Bank Reconciliation Statement"
               filename="brs-export"
