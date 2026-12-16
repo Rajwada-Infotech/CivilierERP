@@ -9,7 +9,10 @@ import { HrError, HrSkeleton } from "@/components/hrpayroll/HrUi";
 import { SheetMark } from "@/components/sheet/Sheet";
 import { MasterPage, type ColumnDef, type DataChangeEvent, type FieldDef, type RecordWithId } from "@/components/MasterPage";
 import type { ExportColumn } from "@/lib/export";
-import { addSnapType, deleteSnapType, getSnapTypes, updateSnapType, type SnapTypePayload, type SnapTypeRow } from "@/api/snapTypeMasterApi";
+import {
+  addGapReason, addSnapType, deleteGapReason, deleteSnapType, getGapReasons, getSnapTypes, updateGapReason, updateSnapType,
+  type GapReasonRow, type SnapTypePayload, type SnapTypeRow,
+} from "@/api/snapTypeMasterApi";
 
 const mapRow = (r: SnapTypeRow): RecordWithId => ({
   _id: r.SnapType,
@@ -117,9 +120,74 @@ const SnapTypeMaster: React.FC = () => {
               }}
               exportConfig={{ title: "Snap Types", filename: "snap-types", columns: exportColumns }}
             />
+            <div className="mt-8"><GapReasons canCreate={rights.canCreate} canEdit={rights.canEdit} canDelete={rights.canDelete} /></div>
           </>
         )}
       </HrPayrollShell>
+    </>
+  );
+};
+
+/** Reasons an employee gives for a trip outside or a tracking gap. Work → working time; Snap (or a reason not on the list) → snap time. */
+const GapReasons: React.FC<{ canCreate: boolean; canEdit: boolean; canDelete: boolean }> = ({ canCreate, canEdit, canDelete }) => {
+  const qc = useQueryClient();
+  const { data, isLoading, error } = useQuery({ queryKey: ["gap-reasons"], queryFn: getGapReasons, staleTime: 60_000 });
+  const refresh = () => qc.invalidateQueries({ queryKey: ["gap-reasons"] });
+  const toPayload = (r: Record<string, unknown>) => ({
+    Reason: String(r.reason ?? "").trim(), Category: (r.isWork ? "Work" : "Snap") as "Work" | "Snap", IsActive: r.isActive !== false,
+    SortOrder: r.sortOrder === "" || r.sortOrder == null ? null : Number(r.sortOrder),
+  });
+  const rows: RecordWithId[] = (Array.isArray(data) ? data : []).map((r: GapReasonRow) => ({
+    _id: String(r.ReasonId), reason: r.Reason, isWork: r.Category === "Work", isActive: !!r.IsActive, sortOrder: r.SortOrder,
+  }));
+  const flip = async (row: RecordWithId) => {
+    if (!canEdit) return;
+    try { await updateGapReason(Number(row._id), { ...toPayload(row), Category: row.isWork ? "Snap" : "Work" }); toast.success(`${row.reason}: ${row.isWork ? "now snap time" : "now working time"}`); await refresh(); }
+    catch (e) { toast.error((e as Error).message); }
+  };
+  const handle = async (event: DataChangeEvent) => {
+    if (event.action === "add") { await addGapReason(toPayload(event.record)); toast.success("Reason added"); }
+    if (event.action === "update") { await updateGapReason(Number(event.id), toPayload(event.record)); toast.success("Reason saved"); }
+    if (event.action === "delete") { await deleteGapReason(Number(event.id)); toast.success("Reason deleted"); }
+    await refresh();
+  };
+  if (isLoading) return <HrSkeleton />;
+  if (error) return <HrError text="Couldn't load the reasons." />;
+  return (
+    <>
+      <p className="text-xs text-muted-foreground mb-3">
+        When an employee leaves the office or the phone stops sending location for over 30 minutes, the app asks why.
+        A <b>Work</b> reason adds that time to working time; a <b>Snap</b> reason, a reason not on this list, or no answer takes it off.
+        A gap caused by no network is never made a snap without a reason — HR decides it.
+      </p>
+      <MasterPage
+        title="Away / Tracking Gap Reasons"
+        canCreate={canCreate} canEdit={canEdit} canDelete={canDelete}
+        fields={[
+          { name: "reason", label: "Reason (shown to employees)", type: "text", required: true },
+          { name: "isWork", label: "Counts as working time (On = Work · Off = Snap)", type: "toggle", defaultValue: false },
+          { name: "sortOrder", label: "Order in the list", type: "number" },
+          { name: "isActive", label: "Active (shown to employees)", type: "toggle", defaultValue: true },
+        ]}
+        columns={[{ key: "reason", label: "Reason" }, { key: "isWork", label: "Working Time?" }, { key: "isActive", label: "Status" }]}
+        initialData={rows}
+        onDataEvent={handle}
+        columnRenderers={{
+          isWork: (v, row) => (
+            <button type="button" disabled={!canEdit} onClick={(e) => { e.stopPropagation(); flip(row); }} title={canEdit ? "Click to switch" : undefined}
+              className={`h-8 px-3 text-xs font-semibold border inline-flex items-center gap-1.5 disabled:cursor-default ${v ? "border-emerald-700 text-emerald-800 bg-emerald-500/10 dark:text-emerald-300" : "border-foreground/40 text-muted-foreground hover:bg-primary/10"}`}>
+              <span className={`w-2 h-2 rounded-full ${v ? "bg-emerald-600" : "bg-foreground/30"}`} />
+              {v ? "Work — added to working time" : "Snap — not working time"}
+            </button>
+          ),
+          isActive: (v) => <SheetMark text={v ? "Active" : "Inactive"} tone={v ? "done" : "draft"} />,
+        }}
+        exportConfig={{ title: "Away / Tracking Gap Reasons", filename: "gap-reasons", columns: [
+          { header: "Reason", accessor: "reason" },
+          { header: "Category", accessor: (r: Record<string, unknown>) => (r.isWork ? "Work" : "Snap") },
+          { header: "Status", accessor: (r: Record<string, unknown>) => (r.isActive ? "Active" : "Inactive") },
+        ] }}
+      />
     </>
   );
 };

@@ -147,3 +147,10 @@ export async function openEmployeePortalView(employeeId: number): Promise<void> 
     throw e;
   }
 }
+
+// ── Pending box: trips outside / tracking gaps waiting for the employee's reason ──
+export interface PendingGap { movementId: number; kind: "Outside" | "LocationOff" | "TrackingLost"; leftAt: string; returnedAt: string | null }
+export interface GapReason { reason: string; category: "Work" | "Snap" }
+export const getPortalPendingGaps = () => get<{ pending: PendingGap[] }>(`${PORTAL}/attendance/movement/pending`);
+export const getPortalGapReasons = () => get<{ reasons: GapReason[] }>(`${PORTAL}/attendance/movement/reasons`);
+export const givePortalGapReason = (id: number, reason: string) => send<{ pending: PendingGap[] }>(`${PORTAL}/attendance/movement/${id}/reason`, "POST", { reason });

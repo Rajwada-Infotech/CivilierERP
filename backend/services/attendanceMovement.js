@@ -24,6 +24,8 @@ const { haversine } = require("./face/geofence");
 
 const num = (k, d) => { const v = Number(process.env[k]); return Number.isFinite(v) && v >= 0 ? v : d; };
 const maxAccuracy = () => num("ATTENDANCE_GPS_MAX_ACCURACY_M", 100) || 100;
+// A reading rougher than this can't open a trip outside or a visit (Android "Approximate location" gives ±100–300 m).
+const tripAccuracy = () => num("ATTENDANCE_TRIP_MAX_ACCURACY_M", 50) || 50;
 // The app sends a reading only after the employee moves this far from the last one it sent (50–500 m, default 100).
 const moveMetres = () => Math.min(500, Math.max(50, num("ATTENDANCE_GPS_MOVE_M", 100) || 100));
 const cfg = () => ({
@@ -188,6 +190,13 @@ async function recordPoints_(pool, employeeId, points, platform) {
   const inAt = a.InTime ? new Date(a.InTime) : null;
   if (inAt) for (let i = list.length - 1; i >= 0; i--) if (list[i].at < inAt) list.splice(i, 1);
   seen.set(employeeId, { platform: String(platform || seen.get(employeeId)?.platform || "").toLowerCase(), at: sentAt, flagged: false });
+  await loadReasons(pool);
+  const plat = seen.get(employeeId).platform;
+  if (plat && platformSaved.get(a.AttendanceId) !== plat && (await hasPlatformCol(pool))) {
+    platformSaved.set(a.AttendanceId, plat);
+    await pool.request().input("A", sql.Int, a.AttendanceId).input("P", sql.NVarChar(10), plat.slice(0, 10))
+      .query("UPDATE dbo.EmployeeAttendance SET TrackingPlatform = @P WHERE AttendanceId = @A");
+  }
   const lost = (await pool.request().input("A", sql.Int, a.AttendanceId)
     .query("SELECT TOP 1 MovementId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = N'TrackingLost' AND EndAt IS NULL")).recordset[0];
   let lostClosed = false;
@@ -198,6 +207,22 @@ async function recordPoints_(pool, employeeId, points, platform) {
     if (list.length && sentAt - list[0].at > 5 * 60_000 && (await hasReview(pool)))
       await pool.request().input("Id", sql.Int, lost.MovementId).query("UPDATE dbo.EmployeeAttendanceMovement SET Cause = ISNULL(Cause, N'Network unavailable') WHERE MovementId = @Id");
     lostClosed = true;
+  } else if (list.length && seen.get(employeeId)?.platform === "android" && (await hasAudit(pool))) {
+    // No open gap, but the last saved reading is long ago: the app was stopped and the server's watch missed it (e.g. the
+    // server restarted). Record the silence now from the saved readings, so the gap is never lost.
+    const prev = (await pool.request().input("A", sql.Int, a.AttendanceId)
+      .query("SELECT MAX(PointAt) AS At FROM dbo.EmployeeLocationPoint WHERE AttendanceId = @A")).recordset[0]?.At;
+    const from = prev ? new Date(prev) : inAt;
+    const dup = from && (await pool.request().input("A", sql.Int, a.AttendanceId).input("F", sql.DateTime2(0), from).query(
+      "SELECT TOP 1 1 AS x FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = N'TrackingLost' AND ISNULL(EndAt, '9999-12-31') > @F")).recordset[0];
+    if (from && !dup && list[0].at - from > TRACKING_LOST_MIN * 60_000) {
+      try {
+        await open_(pool, a, employeeId, "TrackingLost", from, null, null);
+        const id = await newId(pool, a.AttendanceId, "TrackingLost");
+        if (id) await close(pool, id, list[0].at);
+        lostClosed = true;
+      } catch (e) { if (!/CK_EmployeeAttendanceMovement_Kind/.test(e.message)) throw e; }
+    }
   }
   const c = cfg();
   const auditOn = await hasAudit(pool);
@@ -227,6 +252,10 @@ async function recordPoints_(pool, employeeId, points, platform) {
     last = { Lat: p.lat, Lng: p.lng, PointAt: p.at };
     const { trip, visit } = await openRows(pool, a.AttendanceId);
     if (k.result === "Uncertain") { await audit(pool, a, employeeId, p, k, "Uncertain", k.note); needFix = needFix || !trip; continue; }
+    if ((k.result === "Outside" || k.result === "Office") && p.acc != null && p.acc > tripAccuracy()) {
+      await audit(pool, a, employeeId, p, k, "Uncertain", `±${Math.round(p.acc)} m is too rough to count as outside (limit ±${tripAccuracy()} m)`);
+      needFix = true; continue;
+    }
     if (k.result === "Inside") {
       if (visit) await close(pool, visit.MovementId, p.at);
       if (trip) await closeTrip(pool, trip, p.at, c);
@@ -302,13 +331,34 @@ async function skip(pool, employeeId, movementId) {
   const r = await pool.request().input("Id", sql.Int, movementId).input("E", sql.Int, employeeId)
     .query("UPDATE dbo.EmployeeAttendanceMovement SET Skipped = 1 WHERE MovementId = @Id AND EmployeeId = @E AND Reason IS NULL");
   if (!r.rowsAffected[0]) throw new MovementError("Not found or already answered.", 404);
+  const day = (await pool.request().input("Id", sql.Int, movementId).query("SELECT AttendanceId FROM dbo.EmployeeAttendanceMovement WHERE MovementId = @Id")).recordset[0];
+  if (day) await autoReview(pool, day.AttendanceId).catch(() => {});
   return pending(pool, employeeId);
 }
 
 // Reasons that make a trip outside the office official work: it is NOT counted as break (services/employeeAttendance.js
 // loadAwayTime). Anything else (personal work, lunch / tea outside, a free-text reason) or no reason counts as break.
 const WORK_REASONS = ["Site visit", "Client / vendor meeting", "Bank / government office work", "Material purchase"];
-const isWorkReason = (r) => { const t = String(r || "").trim().toLowerCase(); return WORK_REASONS.some((w) => t === w.toLowerCase() || t.startsWith(`${w.toLowerCase()} ·`)); };
+// The list is configurable (dbo.AttendanceGapReason, migration 767 — Setup > Snap Types); WORK_REASONS is the fallback.
+// A reason that is not on the list as Work (free text, a Snap reason) is never counted as work.
+let reasonCache = { at: 0, rows: null };
+async function loadReasons(pool, force = false) {
+  if (!force && reasonCache.rows && Date.now() - reasonCache.at < 5 * 60_000) return reasonCache.rows;
+  try {
+    const t = (await pool.request().query("SELECT OBJECT_ID('dbo.AttendanceGapReason', 'U') AS t")).recordset[0].t;
+    const rows = t ? (await pool.request().query("SELECT Reason, Category FROM dbo.AttendanceGapReason WHERE IsActive = 1 ORDER BY SortOrder, Reason")).recordset : null;
+    reasonCache = { at: Date.now(), rows: rows && rows.length ? rows.map((r) => ({ reason: r.Reason, category: r.Category })) : null };
+  } catch { reasonCache = { at: Date.now(), rows: null }; }
+  return reasonCache.rows;
+}
+const forgetReasons = () => { reasonCache = { at: 0, rows: null }; };
+const workList = () => (reasonCache.rows ? reasonCache.rows.filter((r) => r.category === "Work").map((r) => r.reason) : WORK_REASONS);
+const isWorkReason = (r) => { const t = String(r || "").trim().toLowerCase(); return workList().some((w) => t === w.toLowerCase() || t.startsWith(`${w.toLowerCase()} ·`)); };
+/** Reasons for the app: [{ reason, category }] (active, in order). */
+async function reasonList(pool) {
+  const rows = await loadReasons(pool);
+  return rows || [...WORK_REASONS.map((reason) => ({ reason, category: "Work" })), { reason: "Personal work", category: "Snap" }, { reason: "Lunch / tea outside", category: "Snap" }];
+}
 
 /** Active projects (enterprise rows of type P, not discontinued), for "which site?" on a site visit. */
 async function sites(pool) {
@@ -333,11 +383,21 @@ async function giveReason(pool, employeeId, movementId, reason, siteId) {
     .query(`UPDATE dbo.EmployeeAttendanceMovement SET Reason = @R, ReasonAt = SYSUTCDATETIME()
             WHERE MovementId = @Id AND EmployeeId = @E AND Kind IN (N'Outside', N'LocationOff', N'TrackingLost') AND Reason IS NULL`);
   if (!r.rowsAffected[0]) throw new MovementError("This trip was not found or already has a reason.", 404);
+  const day = (await pool.request().input("Id", sql.Int, movementId).query("SELECT AttendanceId FROM dbo.EmployeeAttendanceMovement WHERE MovementId = @Id")).recordset[0];
+  if (day) await autoReview(pool, day.AttendanceId).catch(() => {});
   return pending(pool, employeeId);
 }
 
 /** Close whatever is still open when the employee punches out. */
 async function closeAll(pool, employeeId, at = new Date()) {
+  // Punched out inside a work location: an open trip outside ended before that — at its last outside reading.
+  await pool.request().input("E", sql.Int, employeeId).query(`
+    UPDATE m SET EndAt = CASE WHEN lp.At > m.StartAt THEN lp.At ELSE m.StartAt END
+    FROM dbo.EmployeeAttendanceMovement m
+    JOIN dbo.EmployeeAttendance a ON a.AttendanceId = m.AttendanceId AND a.OutTime IS NOT NULL AND a.OutLocationId IS NOT NULL
+    CROSS APPLY (SELECT MAX(PointAt) AS At FROM dbo.EmployeeLocationPoint p
+                 WHERE p.AttendanceId = m.AttendanceId AND p.Result = N'Outside' AND p.PointAt >= m.StartAt) lp
+    WHERE m.EmployeeId = @E AND m.EndAt IS NULL AND m.Kind = N'Outside' AND lp.At IS NOT NULL`).catch(() => {}); // before migration 721: plain close
   await pool.request().input("E", sql.Int, employeeId).input("At", sql.DateTime2(0), at)
     .query("UPDATE dbo.EmployeeAttendanceMovement SET EndAt = CASE WHEN @At < StartAt THEN StartAt ELSE @At END WHERE EmployeeId = @E AND EndAt IS NULL");
 }
@@ -406,23 +466,36 @@ async function myVisits(pool, employeeId, month) {
 /** Drop cached offices after HR changes an employee's tags or the Work Location Master. */
 const forgetLocations = (employeeId) => (employeeId == null ? locCache.clear() : locCache.delete(Number(employeeId)));
 
-/** Every 10 min: Android employees on duty with no reading for TRACKING_LOST_MIN → TrackingLost + a push to open the app. */
+let platformCol = null;
+const platformSaved = new Map(); // attendanceId → platform already written (one UPDATE per day)
+async function hasPlatformCol(pool) {
+  if (platformCol == null) platformCol = !!(await pool.request().query("SELECT COL_LENGTH('dbo.EmployeeAttendance', 'TrackingPlatform') AS c")).recordset[0].c;
+  return platformCol;
+}
+
+/**
+ * Every 10 min: Android employees on duty with no reading for TRACKING_LOST_MIN → an open TrackingLost gap + a push to
+ * open the app. Read from the database (saved readings and the phone type), so a server restart loses nothing; a day
+ * with a gap already open is skipped, so a gap is never created twice.
+ */
 async function sweepTrackingLost(pool) {
-  const cut = Date.now() - TRACKING_LOST_MIN * 60_000;
+  if (!(await hasPlatformCol(pool)) || !(await hasAudit(pool))) return 0;
+  const rows = (await pool.request().input("M", sql.Int, TRACKING_LOST_MIN).query(`
+    SELECT a.AttendanceId, a.EmployeeId, ISNULL(p.LastAt, a.InTime) AS LastAt
+    FROM dbo.EmployeeAttendance a
+    OUTER APPLY (SELECT MAX(PointAt) AS LastAt FROM dbo.EmployeeLocationPoint WHERE AttendanceId = a.AttendanceId) p
+    WHERE a.OutTime IS NULL AND a.InTime IS NOT NULL AND a.TrackingPlatform = N'android'
+      AND a.InTime > DATEADD(hour, -20, SYSUTCDATETIME())
+      AND ISNULL(p.LastAt, a.InTime) < DATEADD(minute, -@M, SYSUTCDATETIME())
+      AND NOT EXISTS (SELECT 1 FROM dbo.EmployeeAttendanceMovement m WHERE m.AttendanceId = a.AttendanceId AND m.Kind = N'TrackingLost' AND m.EndAt IS NULL)`)).recordset;
   let n = 0;
-  for (const [employeeId, v] of seen) {
-    if (v.flagged || v.platform !== "android" || +v.at > cut) continue;
-    const a = await openAttendance(pool, employeeId);
-    if (!a) { seen.delete(employeeId); continue; }
-    v.flagged = true;
-    const open = (await pool.request().input("A", sql.Int, a.AttendanceId)
-      .query("SELECT TOP 1 MovementId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = N'TrackingLost' AND EndAt IS NULL")).recordset[0];
-    if (!open) {
-      try { await open_(pool, a, employeeId, "TrackingLost", v.at, null, null); n++; }
-      catch (e) { if (!/CK_EmployeeAttendanceMovement_Kind/.test(e.message)) throw e; } // before migration 750: only the push is sent
-    }
+  for (const r of rows) {
+    const a = await openAttendance(pool, r.EmployeeId);
+    if (!a || a.AttendanceId !== r.AttendanceId) continue;
+    try { await open_(pool, a, r.EmployeeId, "TrackingLost", new Date(r.LastAt), null, null); n++; }
+    catch (e) { if (!/CK_EmployeeAttendanceMovement_Kind/.test(e.message)) throw e; continue; }
     try {
-      const u = (await pool.request().input("E", sql.Int, employeeId).query(`
+      const u = (await pool.request().input("E", sql.Int, r.EmployeeId).query(`
         SELECT TOP 1 u.id FROM dbo.EmployeeMaster e JOIN dbo.users u ON LOWER(LTRIM(RTRIM(u.email))) = LOWER(LTRIM(RTRIM(e.Email))) WHERE e.EmployeeId = @E`)).recordset[0];
       if (u) await require("./notify").emitNotification(pool, u.id, "attendance_tracking_lost", "On-duty tracking stopped",
         "Civilier was closed, so your location is not being recorded. Open the app to continue.", a.AttendanceId, "attendance", { push: true });
@@ -443,8 +516,17 @@ async function autoDecision(pool, m) {
   const shortMin = minSetting("ATTENDANCE_AUTO_WORK_MIN", 15);
   const officeMax = minSetting("ATTENDANCE_AUTO_OFFICE_MAX_MIN", 120);
   const len = `${Math.round(mins)} min`;
+  await loadReasons(pool);
   if (mins < shortMin) return { decision: "Work", rule: `under ${shortMin} min (${len})` };
-  if (m.Cause === "Network unavailable") return { decision: "Work", rule: `network unavailable — readings taken during the gap arrived late (${len})` };
+  if (m.Kind === "TrackingLost") {
+    // The employee's reason decides: a Work reason on the list → working time; anything else → snap.
+    if (m.Reason) return isWorkReason(m.Reason) ? { decision: "Work", rule: `tracking gap, work reason: ${m.Reason} (${len})` }
+      : { decision: "Break", rule: `tracking gap, reason: ${m.Reason} (${len})` };
+    if (!m.Skipped && Date.now() - new Date(m.EndAt) < 12 * 3_600_000) return null; // wait for the answer (up to 12 h)
+    // No reason. A network gap is never made a snap automatically — HR decides it.
+    if (m.Cause === "Network unavailable") return null;
+    return { decision: "Break", rule: `tracking gap, no reason given (${len})` };
+  }
   if (m.Kind === "LocationOff") {
     if (m.Reason && isWorkReason(m.Reason)) return { decision: "Work", rule: `location off, work reason given: ${m.Reason} (${len})` };
     if (m.Reason || Date.now() - new Date(m.EndAt) > 12 * 3_600_000) return { decision: "Break", rule: `location switched off by the employee${m.Reason ? `, reason: ${m.Reason}` : ""} (${len})` };
@@ -464,7 +546,7 @@ async function autoReview(pool, attendanceId = null) {
   if (!(await hasReview(pool))) return 0;
   const req = pool.request();
   if (attendanceId) req.input("A", sql.Int, attendanceId);
-  const rows = (await req.query(`SELECT TOP 300 MovementId, AttendanceId, Kind, StartAt, EndAt, Cause, Reason FROM dbo.EmployeeAttendanceMovement
+  const rows = (await req.query(`SELECT TOP 300 MovementId, AttendanceId, Kind, StartAt, EndAt, Cause, Reason, Skipped FROM dbo.EmployeeAttendanceMovement
     WHERE Kind IN (N'LocationOff', N'TrackingLost') AND EndAt IS NOT NULL AND ReviewDecision IS NULL ${attendanceId ? "AND AttendanceId = @A" : ""}
     ORDER BY MovementId`)).recordset;
   let n = 0;
@@ -503,4 +585,4 @@ async function trackingEvent(pool, employeeId, event) {
     .query("UPDATE dbo.EmployeeAttendanceMovement SET Cause = @C WHERE AttendanceId = @A AND Kind IN (N'TrackingLost', N'LocationOff') AND EndAt IS NULL");
 }
 
-module.exports = { autoReview, autoDecision, trackingEvent, hasReview, WORK_REASONS, isWorkReason, sites, sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };
+module.exports = { reasonList, loadReasons, forgetReasons, autoReview, autoDecision, trackingEvent, hasReview, WORK_REASONS, isWorkReason, sites, sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };

@@ -156,14 +156,15 @@ function PunchEvidence({ rec }: { rec: AttendanceRecord }) {
 
 // Trips outside the employee's own work locations and visits to other offices, from the app's location (every 100 m move).
 const STATUS_TEXT = (m: AttendanceMovement) =>
-  m.kind === "LocationOff" ? "Location disabled" : m.cause === "Network unavailable" ? "Network unavailable" : m.cause === "Permission denied" ? "Permission denied" : m.cause ? `Tracking interrupted · ${m.cause}` : "Tracking stopped";
+  m.kind === "Outside" ? "Outside office" : m.kind === "LocationOff" ? "Location disabled" : m.cause === "Network unavailable" ? "Network unavailable" : m.cause === "Permission denied" ? "Permission denied" : m.cause ? `Tracking interrupted · ${m.cause}` : "Tracking stopped";
 const placeText = (p?: AttendanceMovement["lastBefore"]) =>
   p ? <a className="underline underline-offset-2" target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${p.lat},${p.lng}`}>{p.place ?? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`}</a> : <span className="text-muted-foreground">—</span>;
 
 /** Tracking interruptions of the day: details + HR's Work / Break decision (reason required, audited). */
 function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMovement[]; attendanceId?: number; canEdit?: boolean }) {
   const qc = useQueryClient();
-  const list = items.filter((m) => m.interruption);
+  // Interruptions, and finished trips outside (not a visit, not dismissed as drift) — HR can count either as work or snap.
+  const list = items.filter((m) => m.interruption || (m.kind === "Outside" && !!m.end && !m.hasVisit && !m.autoDismissed));
   const [reason, setReason] = useState<Record<number, string>>({});
   const save = useMutation({
     mutationFn: (v: { id: number; decision: "Work" | "Break" }) => hrReviewInterruption(v.id, { decision: v.decision, reason: reason[v.id] ?? "" }),
@@ -178,7 +179,7 @@ function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMov
   const pending = list.filter((m) => !m.review && m.end).length;
   return (
     <div className="bg-card p-4 space-y-3" style={{ border: HR_RULE }}>
-      <p className={HR_HEAD}>Tracking interruptions{" "}
+      <p className={HR_HEAD}>Tracking gaps and trips outside{" "}
         <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— clear cases are decided automatically (under 15 min, network, in office before and after up to 2 h, outside); the rest wait for HR{pending ? ` · ${pending} to review` : ""}</span></p>
       {list.map((m) => {
         const r = reason[m.movementId] ?? "";
@@ -190,19 +191,20 @@ function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMov
             <span className="tabular-nums font-semibold">{m.seconds != null ? fmtDuration(m.seconds) : "—"}</span>
             {m.review
               ? <span className={`text-xs font-semibold ${m.review.decision === "Work" ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>{m.review.by === "Auto" ? "Auto" : "HR"}: {m.review.decision === "Work" ? "counted as work" : "counted as snap"}</span>
+              : m.kind === "Outside" ? <span className="text-xs font-semibold text-muted-foreground">{m.reason ? "by the employee's reason" : "counted as snap (no work reason)"}</span>
               : m.end ? <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">Unverified — needs review</span> : null}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs">
             <p><span className="text-muted-foreground">Last location before: </span>{placeText(m.lastBefore)}{m.lastBefore && <span className="text-muted-foreground"> · {fmtTimeIst(m.lastBefore.at)}</span>}</p>
             <p><span className="text-muted-foreground">First location after: </span>{placeText(m.firstAfter)}{m.firstAfter && <span className="text-muted-foreground"> · {fmtTimeIst(m.firstAfter.at)}</span>}</p>
-            <p><span className="text-muted-foreground">Cause: </span>{m.cause ?? (m.kind === "LocationOff" ? "Location switched off on the phone" : "Not known — no readings arrived")}</p>
+            <p><span className="text-muted-foreground">{m.kind === "Outside" ? "Detected: " : "Cause: "}</span>{m.kind === "Outside" ? (m.confirmNote ?? "Readings outside the work location") : m.cause ?? (m.kind === "LocationOff" ? "Location switched off on the phone" : "Not known — no readings arrived")}</p>
             <p><span className="text-muted-foreground">Employee's reason: </span>{m.reason ?? (m.skipped ? "Skipped" : "—")}</p>
           </div>
           {m.review && <p className="text-xs text-muted-foreground">{m.review.by === "Auto" ? "Decided automatically" : `Reviewed by ${m.review.by ?? "HR"}`}{m.review.at ? ` on ${fmtDateTimeIst(m.review.at)}` : ""} — {m.review.reason}</p>}
           {canEdit && m.end && (
             <div className="flex flex-wrap items-center gap-2">
               <input value={r} onChange={(e) => setReason((x) => ({ ...x, [m.movementId]: e.target.value }))}
-                placeholder={m.review ? "Reason to change the decision" : "Reason (required), e.g. Manager confirmed in office"} className={`${inputCls} flex-1 min-w-[14rem]`} />
+                placeholder={m.review ? "Reason to change the decision" : m.kind === "Outside" ? "Reason (required), e.g. GPS error — was on site all day" : "Reason (required), e.g. Manager confirmed in office"} className={`${inputCls} flex-1 min-w-[14rem]`} />
               <button type="button" disabled={r.trim().length < 3 || save.isPending} onClick={() => save.mutate({ id: m.movementId, decision: "Work" })}
                 className="h-9 px-3 text-xs font-semibold border border-emerald-700 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-40">Count as work</button>
               <button type="button" disabled={r.trim().length < 3 || save.isPending} onClick={() => save.mutate({ id: m.movementId, decision: "Break" })}
@@ -645,8 +647,10 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
     { header: "Employee ID", accessor: (r: Record<string, unknown>) => String(r.employeeCode ?? "") },
     { header: "Department", accessor: (r: Record<string, unknown>) => String(r.department ?? "") },
     { header: "Days", accessor: (r: Record<string, unknown>) => String(r.days) },
-    { header: "Absent", accessor: (r: Record<string, unknown>) => String(statusByEmp.get(String(r.employeeId))?.absent ?? 0) },
-    { header: "Leave", accessor: (r: Record<string, unknown>) => String(statusByEmp.get(String(r.employeeId))?.leave ?? 0) },
+    { header: "Absent", accessor: (r: Record<string, unknown>) => String(r.absentDays ?? statusByEmp.get(String(r.employeeId))?.absent ?? 0) },
+    { header: "Leave", accessor: (r: Record<string, unknown>) => String(r.leaveDays ?? statusByEmp.get(String(r.employeeId))?.leave ?? 0) },
+    { header: "Week Off", accessor: (r: Record<string, unknown>) => String(r.weekOffDays ?? 0) },
+    { header: "Holiday", accessor: (r: Record<string, unknown>) => String(r.holidayDays ?? 0) },
     { header: "No Punch Out", accessor: (r: Record<string, unknown>) => String(r.incompleteDays) },
     { header: "Snap Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.breakSeconds as number) },
     { header: "Extra Time", accessor: (r: Record<string, unknown>) => fmtDuration((r.extraSeconds as number) ?? 0) },
@@ -745,11 +749,11 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
         <div className={`${hrCard} overflow-x-auto`}>
           <table className="w-full text-sm">
             <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}>
-              <tr><th className={`${th} text-left`}>Employee</th><th className={`${th} text-right`}>Days</th><th className={`${th} text-right`}>No punch out</th><th className={`${th} text-right`}>Absent</th><th className={`${th} text-right`}>Leave</th>
+              <tr><th className={`${th} text-left`}>Employee</th><th className={`${th} text-right`}>Days</th><th className={`${th} text-right`}>No punch out</th><th className={`${th} text-right`}>Absent</th><th className={`${th} text-right`}>Leave</th><th className={`${th} text-right`}>Week off</th>
                 <th className={`${th} text-right hidden md:table-cell`}>Snap</th><th className={`${th} text-right hidden md:table-cell`}>Extra</th><th className={`${th} text-right`}>Net hours</th><th className="w-8" /></tr>
             </thead>
             <tbody className="divide-y divide-foreground/15">
-              {employees.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No attendance in this period.</td></tr>}
+              {employees.length === 0 && <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">No attendance in this period.</td></tr>}
               {employees.map((e) => {
                 const st = statusByEmp.get(String(e.employeeId));
                 return (
@@ -758,8 +762,9 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
                     <td className={`${td} text-right ${NUM}`}>{e.days}</td>
                     <td className={`${td} text-right ${NUM} ${e.incompleteDays + (e.autoOutDays ?? 0) ? "text-destructive font-semibold" : "text-muted-foreground"}`}
                       title={e.autoOutDays ? `${e.incompleteDays} incomplete · ${e.autoOutDays} punched out automatically` : undefined}>{e.incompleteDays + (e.autoOutDays ?? 0)}</td>
-                    <td className={`${td} text-right ${NUM} ${st?.absent ? "text-destructive font-semibold" : "text-muted-foreground"}`}>{st?.absent ?? 0}</td>
-                    <td className={`${td} text-right ${NUM} ${st?.leave ? "" : "text-muted-foreground"}`}>{st?.leave ?? 0}</td>
+                    <td className={`${td} text-right ${NUM} ${(e.absentDays ?? st?.absent) ? "text-destructive font-semibold" : "text-muted-foreground"}`}>{e.absentDays ?? st?.absent ?? 0}</td>
+                    <td className={`${td} text-right ${NUM} ${(e.leaveDays ?? st?.leave) ? "" : "text-muted-foreground"}`}>{e.leaveDays ?? st?.leave ?? 0}</td>
+                    <td className={`${td} text-right ${NUM} ${e.weekOffDays ? "" : "text-muted-foreground"}`} title={e.holidayDays ? `${e.holidayDays} holiday(s) too` : undefined}>{e.weekOffDays ?? 0}{e.holidayDays ? <span className="text-xs text-muted-foreground"> +{e.holidayDays}H</span> : null}</td>
                     <td className={`${td} text-right ${NUM} hidden md:table-cell`}>{fmtDuration(e.breakSeconds)}</td>
                     <td className={`${td} text-right ${NUM} hidden md:table-cell ${(e.extraSeconds ?? 0) > 0 ? "text-destructive font-semibold" : "text-muted-foreground"}`}>{(e.extraSeconds ?? 0) > 0 ? fmtDuration(e.extraSeconds) : "—"}</td>
                     <td className={`${td} text-right ${NUM} font-semibold`}>{fmtDuration(e.netSeconds)}</td>

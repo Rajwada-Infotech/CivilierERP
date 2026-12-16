@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import {
-  getPortalAttendance, getPortalHolidays, getPortalLeaves, getPortalSalary,
+  getPortalAttendance, getPortalHolidays, getPortalWeekOff, getPortalLeaves, getPortalSalary,
   type AttendanceDay, type LeaveApplication, type LeaveBalance, type PayslipSummary, type PortalProfile,
 } from "@/api/employeePortalApi";
 import { MONTHS, fmtDate, inr } from "./employeeUi";
@@ -139,7 +139,11 @@ export function Summaries({ balances, latest, month }: { balances?: LeaveBalance
 }
 
 // ── Month calendar ───────────────────────────────────────────────────────────
-const DOT: Record<string, string> = { Present: "hsl(var(--ep-ink))", Holiday: "hsl(var(--ep-gold))", "On Leave": "#0ea5e9", Absent: "#dc2626", "Half Day": "#f59e0b", "Week Off": "hsl(var(--muted-foreground) / .5)" };
+const DOT: Record<string, string> = { Present: "hsl(var(--ep-ink))", Holiday: "hsl(var(--ep-gold))", "On Leave": "#0ea5e9", Absent: "#dc2626", "Half Day": "#f59e0b", "Week Off": "hsl(var(--muted-foreground) / .35)" };
+// Day box: filled background and readable text per status.
+const BOX: Record<string, string> = {
+  Present: "text-white", Holiday: "text-white", "On Leave": "text-white", Absent: "text-white", "Half Day": "text-white", "Week Off": "text-foreground",
+};
 
 export function CalendarCard() {
   const [view, setView] = useState(() => { const t = new Date(); return new Date(t.getFullYear(), t.getMonth(), 1); });
@@ -147,6 +151,15 @@ export function CalendarCard() {
   const att = useQuery({ queryKey: ["ep-attendance", key], queryFn: () => getPortalAttendance(key), staleTime: 60_000 });
   const holidays = useQuery({ queryKey: ["ep-holidays", view.getFullYear()], queryFn: () => getPortalHolidays(view.getFullYear()), staleTime: 5 * 60_000 });
   const status = new Map((att.data?.Days ?? []).map((d) => [d.Date, d.Status]));
+  const weekOff = useQuery({ queryKey: ["ep-week-off"], queryFn: getPortalWeekOff, staleTime: 5 * 60_000 });
+  const holidayDays = new Set((holidays.data ?? []).map((h) => h.HolidayDate.slice(0, 10)));
+  // The employee's week off: the chosen day (flexible week off) or the fixed weekday(s).
+  const isWeekOff = (date: string) => {
+    const w = weekOff.data;
+    if (!w) return false;
+    if (w.flexible) return (w.weeks ?? []).some((x) => x.chosen === date);
+    return (w.defaultDays ?? []).includes(new Date(`${date}T00:00:00`).getDay());
+  };
   const today = ymd(new Date());
   const lead = (view.getDay() + 6) % 7; // Monday-first
   const count = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
@@ -166,18 +179,18 @@ export function CalendarCard() {
         {cells.map((n, i) => {
           if (!n) return <span key={i} />;
           const date = `${key}-${String(n).padStart(2, "0")}`;
-          const st = status.get(date);
+          const st = status.get(date) ?? (holidayDays.has(date) ? "Holiday" : isWeekOff(date) ? "Week Off" : undefined);
           const isToday = date === today;
           return (
             <span key={i} className="flex flex-col items-center py-0.5" title={st ?? undefined}>
-              <span className={`w-8 h-8 rounded-full flex items-center justify-center tabular-nums ${isToday ? "ep-ink font-bold" : ""}`}>{n}</span>
-              <span className="w-1.5 h-1.5 rounded-full mt-0.5" style={{ background: st ? DOT[st] ?? "transparent" : "transparent" }} />
+              <span className={`w-9 h-9 rounded-lg flex items-center justify-center tabular-nums ${st ? BOX[st] ?? "" : ""} ${isToday ? "font-bold ring-2 ring-offset-2 ring-[hsl(var(--ep-gold))] ring-offset-background" : ""}`}
+                style={{ background: st ? DOT[st] ?? "transparent" : "transparent" }}>{n}</span>
             </span>
           );
         })}
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-1 mt-3 text-[0.6875rem] text-muted-foreground">
-        {(["Present", "Holiday", "On Leave", "Absent"] as const).map((s) => <span key={s} className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full" style={{ background: DOT[s] }} />{s}</span>)}
+        {(["Present", "Holiday", "Week Off", "On Leave", "Absent"] as const).map((s) => <span key={s} className="inline-flex items-center gap-1"><span className="w-3 h-3 rounded-sm" style={{ background: DOT[s] }} />{s}</span>)}
       </div>
       {upcoming.length > 0 && (
         <div className="mt-auto pt-4 space-y-2">

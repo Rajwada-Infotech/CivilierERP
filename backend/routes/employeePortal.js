@@ -488,6 +488,9 @@ router.post("/attendance/movement/:id/skip", async (req, res) => {
 router.get("/attendance/visits", async (req, res) => {
   try { res.json({ visits: await movementSvc.myVisits(getPool(), req.employee.EmployeeId, req.query.month) }); } catch (e) { moveFail(res, e, "GET /attendance/visits"); }
 });
+router.get("/attendance/movement/reasons", async (req, res) => {
+  try { res.json({ reasons: await movementSvc.reasonList(getPool()) }); } catch (e) { moveFail(res, e, "GET /attendance/movement/reasons"); }
+});
 router.get("/attendance/movement/pending", async (req, res) => {
   try { res.json({ pending: await movementSvc.pending(getPool(), req.employee.EmployeeId) }); } catch (e) { moveFail(res, e, "GET /attendance/movement/pending"); }
 });
