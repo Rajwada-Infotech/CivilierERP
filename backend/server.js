@@ -200,6 +200,7 @@ const ALL_ROUTES = [
   { path: "/api/legal/intel", file: "./routes/legal/landIntel" },
   { path: "/api/legal", file: "./routes/legal/legalOperations" },
   { path: "/api/grace-time-master", file: "./routes/graceTimeMaster" },
+  { path: "/api/snap-type-master", file: "./routes/snapTypeMaster" },
   { path: "/api/work-location-master", file: "./routes/workLocationMaster" },
   { path: "/api/holiday-master", file: "./routes/holidayMaster" },
   { path: "/api/deduction-addition-master", file: "./routes/deductionAdditionMaster" },

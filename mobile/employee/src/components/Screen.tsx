@@ -26,7 +26,7 @@ export function Screen({ children, refreshing, onRefresh }: { children: React.Re
 export const toneOf = (s?: string | null): "ok" | "warn" | "bad" | "info" => {
   const v = String(s || "").toLowerCase();
   if (["present", "approved", "completed", "success"].includes(v)) return "ok";
-  if (["pending", "on break", "half day", "working", "incomplete"].includes(v)) return "warn";
+  if (["pending", "on break", "on snap", "half day", "working", "incomplete"].includes(v)) return "warn";
   if (["absent", "rejected", "failed"].includes(v)) return "bad";
   return "info";
 };

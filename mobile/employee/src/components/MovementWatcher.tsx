@@ -132,7 +132,7 @@ export default function MovementWatcher() {
                   ? stillOff
                     ? `Your location is off since ${time(trip.leftAt)} while you are on duty. Turn it back on and give the reason. HR sees this.`
                     : `Location was off from ${time(trip.leftAt)} to ${time(trip.returnedAt!)} (${mins(trip.leftAt, trip.returnedAt!)} min) while on duty. HR sees this reason.`
-                  : `Left at ${time(trip.leftAt)}, back at ${time(trip.returnedAt!)} (${mins(trip.leftAt, trip.returnedAt!)} min) without taking a break. HR sees this reason.`}
+                  : `Left at ${time(trip.leftAt)}, back at ${time(trip.returnedAt!)} (${mins(trip.leftAt, trip.returnedAt!)} min) without taking a snap. HR sees this reason.`}
               </Body>
               {stillOff && <Key label="Turn on location" onPress={() => Location.enableNetworkProviderAsync().catch(() => {})} />}
             </View>
@@ -158,7 +158,7 @@ export default function MovementWatcher() {
               )}
               {!off && (
                 <Body size={12} color={S.graphite}>
-                  {WORK.has(reason.trim()) ? "Work trip — not counted as break." : reason.trim() ? "Counted as break." : "Site visit, client meeting, bank work or material purchase is work and not counted as break."}
+                  {WORK.has(reason.trim()) ? "Work trip — not counted as snap." : reason.trim() ? "Counted as snap." : "Site visit, client meeting, bank work or material purchase is work and not counted as break."}
                 </Body>
               )}
               {send.isError && <Body size={12} color={S.red}>{(send.error as Error).message}</Body>}

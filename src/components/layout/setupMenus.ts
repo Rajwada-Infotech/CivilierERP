@@ -264,6 +264,13 @@ export const hrPayrollSetupItems: SetupItem[] = [
   },
   {
     icon: UserSquare,
+    label: "Snap Types",
+    path: "/hr-payroll/setup/snap-types",
+    color: "text-yellow-500",
+    pageKey: "snap-type-master",
+  },
+  {
+    icon: UserSquare,
     label: "Work Location",
     path: "/hr-payroll/setup/work-location-master",
     color: "text-yellow-500",

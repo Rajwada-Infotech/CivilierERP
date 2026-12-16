@@ -41,7 +41,7 @@ export default function EmployeeAttendance() {
         <Stat label="Half day" value={s?.HalfDay ?? "—"} />
         <Stat label="On leave" value={s?.OnLeave ?? "—"} />
         <Stat label="Holidays" value={s?.Holiday ?? "—"} />
-        <Stat label="Break time" value={s ? `${s.BreakMinutes} min` : "—"} note={s && s.ExtraMinutes ? `${s.ExtraMinutes} min extra this month` : "no extra time"} />
+        <Stat label="Snap time" value={s ? `${s.BreakMinutes} min` : "—"} note={s && s.ExtraMinutes ? `${s.ExtraMinutes} min extra this month` : "no extra time"} />
       </div>
 
       <Card>

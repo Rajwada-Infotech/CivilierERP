@@ -30,7 +30,7 @@ const STATUS_TONE: Record<string, MarkTone> = {
   Incomplete: "stopped",
 };
 const NUM = "font-heading tabular-nums";
-const FLAG_TEXT: Record<string, string> = { MISSING_OUT: "Out Time missing", OPEN_BREAK: "Break not stopped" };
+const FLAG_TEXT: Record<string, string> = { MISSING_OUT: "Out Time missing", OPEN_BREAK: "Snap not stopped" };
 
 type Tab = "records" | "summary" | "missing";
 type Period = "daily" | "weekly" | "monthly";
@@ -51,7 +51,7 @@ function periodRange(period: Period, anchor: string): { from: string; to: string
 function StatusBadge({ r }: { r: AttendanceRecord }) {
   return (
     <div className="flex flex-col gap-1 items-start">
-      <SheetMark text={r.status} tone={STATUS_TONE[r.status] ?? "waiting"} />
+      <SheetMark text={r.status === "On Break" ? "On Snap" : r.status} tone={STATUS_TONE[r.status] ?? "waiting"} />
       {r.flags.map((f) => (
         <span key={f} className="text-[0.625rem] text-destructive flex items-center gap-1"><AlertTriangle size={10} /> {FLAG_TEXT[f]}</span>
       ))}
@@ -186,7 +186,7 @@ function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMov
             <span className="tabular-nums">{fmtTimeIst(m.start)} – {m.end ? fmtTimeIst(m.end) : "still going on"}</span>
             <span className="tabular-nums font-semibold">{m.seconds != null ? fmtDuration(m.seconds) : "—"}</span>
             {m.review
-              ? <span className={`text-xs font-semibold ${m.review.decision === "Work" ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>{m.review.by === "Auto" ? "Auto" : "HR"}: {m.review.decision === "Work" ? "counted as work" : "counted as break"}</span>
+              ? <span className={`text-xs font-semibold ${m.review.decision === "Work" ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>{m.review.by === "Auto" ? "Auto" : "HR"}: {m.review.decision === "Work" ? "counted as work" : "counted as snap"}</span>
               : m.end ? <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">Unverified — needs review</span> : null}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs">
@@ -203,7 +203,7 @@ function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMov
               <button type="button" disabled={r.trim().length < 3 || save.isPending} onClick={() => save.mutate({ id: m.movementId, decision: "Work" })}
                 className="h-9 px-3 text-xs font-semibold border border-emerald-700 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-40">Count as work</button>
               <button type="button" disabled={r.trim().length < 3 || save.isPending} onClick={() => save.mutate({ id: m.movementId, decision: "Break" })}
-                className="h-9 px-3 text-xs font-semibold border border-destructive text-destructive hover:bg-destructive/10 disabled:opacity-40">Count as break</button>
+                className="h-9 px-3 text-xs font-semibold border border-destructive text-destructive hover:bg-destructive/10 disabled:opacity-40">Count as snap</button>
             </div>
           )}
         </div>
@@ -324,16 +324,16 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
   });
   const addBreak = useMutation({
     mutationFn: () => hrAddBreak(id, { start: fromIstInput(newStart)!, end: newEnd ? fromIstInput(newEnd) : null, reason }),
-    onSuccess: (r) => { refresh(r); setNewStart(""); setNewEnd(""); toast.success("Break added"); }, onError: fail,
+    onSuccess: (r) => { refresh(r); setNewStart(""); setNewEnd(""); toast.success("Snap added"); }, onError: fail,
   });
   const saveBreak = useMutation({
     mutationFn: (b: { id: number; start: string; end: string }) =>
       hrUpdateBreak(b.id, { start: fromIstInput(b.start) ?? undefined, end: b.end ? fromIstInput(b.end) : null, reason }),
-    onSuccess: (r) => { refresh(r); toast.success("Break corrected"); }, onError: fail,
+    onSuccess: (r) => { refresh(r); toast.success("Snap corrected"); }, onError: fail,
   });
   const delBreak = useMutation({
     mutationFn: (breakId: number) => hrDeleteBreak(breakId, reason),
-    onSuccess: (r) => { refresh(r); toast.success("Break removed"); }, onError: fail,
+    onSuccess: (r) => { refresh(r); toast.success("Snap removed"); }, onError: fail,
   });
 
   return (
@@ -348,8 +348,8 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
           <div className="space-y-5 text-sm">
             <div className="grid grid-cols-2 sm:grid-cols-3 bg-card" style={{ border: HR_RULE }}>
               {[
-                ["In Time", fmtTimeIst(rec.inTime)], ["Out Time", rec.outTime ? `${fmtTimeIst(rec.outTime)}${rec.autoOut ? " (auto)" : ""}` : "—"], ["Breaks", String(rec.breakCount)],
-                ["Break Duration", fmtDuration(rec.breakSeconds)], ...((rec.unverifiedSeconds ?? 0) > 0 ? [["Unverified (HR review)", fmtDuration(rec.unverifiedSeconds ?? 0)]] : []), ["Working Duration", fmtDuration(rec.totalSeconds)], ["Net Working Hours", fmtDuration(rec.netSeconds)],
+                ["In Time", fmtTimeIst(rec.inTime)], ["Out Time", rec.outTime ? `${fmtTimeIst(rec.outTime)}${rec.autoOut ? " (auto)" : ""}` : "—"], ["Snaps", String(rec.breakCount)],
+                ["Snap Duration", fmtDuration(rec.breakSeconds)], ...((rec.unverifiedSeconds ?? 0) > 0 ? [["Unverified (HR review)", fmtDuration(rec.unverifiedSeconds ?? 0)]] : []), ["Working Duration", fmtDuration(rec.totalSeconds)], ["Net Working Hours", fmtDuration(rec.netSeconds)],
                 ["In Location", rec.inWorkLocation ? `${rec.inWorkLocation.name ?? "—"}${rec.inWorkLocation.distanceM != null ? ` · ${Math.round(rec.inWorkLocation.distanceM)} m` : ""}` : "—"],
                 ["Out Location", rec.outWorkLocation ? `${rec.outWorkLocation.name ?? "—"}${rec.outWorkLocation.distanceM != null ? ` · ${Math.round(rec.outWorkLocation.distanceM)} m` : ""}` : "—"],
                 ["HR edited", rec.hrEdited ? "Yes" : "No"],
@@ -411,8 +411,8 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
             )}
 
             <div>
-              <p className={`${HR_LBL} mb-2`}>Breaks</p>
-              {rec.breaks.length === 0 && <p className="text-muted-foreground">No breaks recorded.</p>}
+              <p className={`${HR_LBL} mb-2`}>Snaps</p>
+              {rec.breaks.length === 0 && <p className="text-muted-foreground">No snaps recorded.</p>}
               <div className="space-y-2">
                 {rec.breaks.map((b) => (
                   <div key={b.breakId} className="border border-foreground/30 p-3">
@@ -422,7 +422,7 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
                         <DateTimeInput value={edits[b.breakId].start} onChange={(e) => setEdits((p) => ({ ...p, [b.breakId]: { ...p[b.breakId], start: e.target.value } }))} className={inputCls} />
                         <DateTimeInput value={edits[b.breakId].end} onChange={(e) => setEdits((p) => ({ ...p, [b.breakId]: { ...p[b.breakId], end: e.target.value } }))} className={inputCls} />
                         <button onClick={() => needReason() && saveBreak.mutate({ id: b.breakId, ...edits[b.breakId] })} className={`${KEY_LINE} h-9 px-3`}><Save size={13} /> Save</button>
-                        <button onClick={() => needReason() && delBreak.mutate(b.breakId)} className={`${KEY_RED} h-9 px-3`} title="Remove break"><Trash2 size={13} /></button>
+                        <button onClick={() => needReason() && delBreak.mutate(b.breakId)} className={`${KEY_RED} h-9 px-3`} title="Remove snap"><Trash2 size={13} /></button>
                       </div>
                     ) : (
                       <div className="flex flex-wrap gap-x-6 gap-y-1">
@@ -438,7 +438,7 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
               </div>
               {canEdit && (
                 <div className="mt-3 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
-                  <div><label className={labelCls}>Add a missed break — start (IST)</label><DateTimeInput value={newStart} onChange={(e) => setNewStart(e.target.value)} className={`${inputCls} w-full`} /></div>
+                  <div><label className={labelCls}>Add a missed snap — start (IST)</label><DateTimeInput value={newStart} onChange={(e) => setNewStart(e.target.value)} className={`${inputCls} w-full`} /></div>
                   <div><label className={labelCls}>Stop (IST)</label><DateTimeInput value={newEnd} onChange={(e) => setNewEnd(e.target.value)} className={`${inputCls} w-full`} /></div>
                   <button onClick={() => newStart && needReason() && addBreak.mutate()} disabled={!newStart || addBreak.isPending} className={`${KEY_LINE} h-9 px-3`}><Plus size={13} /> Add</button>
                 </div>
@@ -628,13 +628,13 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
     { header: "Date", accessor: (r: Record<string, unknown>) => String(r.attendanceDate ?? "") },
     { header: "In Time", accessor: (r: Record<string, unknown>) => fmtTimeIst(r.inTime as string) },
     { header: "Out Time", accessor: (r: Record<string, unknown>) => (r.outTime ? fmtTimeIst(r.outTime as string) : "") },
-    { header: "Breaks", accessor: (r: Record<string, unknown>) => String(r.breakCount ?? 0) },
-    { header: "Break Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.breakSeconds as number) },
+    { header: "Snaps", accessor: (r: Record<string, unknown>) => String(r.breakCount ?? 0) },
+    { header: "Snap Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.breakSeconds as number) },
     { header: "Official Work Out", accessor: (r: Record<string, unknown>) => fmtDuration((r.officialSeconds as number) ?? 0) },
     { header: "Extra Time", accessor: (r: Record<string, unknown>) => fmtDuration((r.extraSeconds as number) ?? 0) },
     { header: "Working Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.totalSeconds as number | null) },
     { header: "Net Working Hours", accessor: (r: Record<string, unknown>) => fmtDuration(r.netSeconds as number | null) },
-    { header: "Status", accessor: (r: Record<string, unknown>) => `${r.status}${(r.flags as string[]).length ? ` (${(r.flags as string[]).map((f) => FLAG_TEXT[f]).join(", ")})` : ""}${r.autoOut ? " (Auto punch-out)" : ""}` },
+    { header: "Status", accessor: (r: Record<string, unknown>) => `${r.status === "On Break" ? "On Snap" : r.status}${(r.flags as string[]).length ? ` (${(r.flags as string[]).map((f) => FLAG_TEXT[f]).join(", ")})` : ""}${r.autoOut ? " (Auto punch-out)" : ""}` },
     { header: "Missed Punch-out Reason", accessor: (r: Record<string, unknown>) => { const a = r.autoOut as AttendanceRecord["autoOut"]; return a ? a.reason ?? "Not given yet" : ""; } },
   ];
   const summaryColumns = [
@@ -645,7 +645,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
     { header: "Absent", accessor: (r: Record<string, unknown>) => String(statusByEmp.get(String(r.employeeId))?.absent ?? 0) },
     { header: "Leave", accessor: (r: Record<string, unknown>) => String(statusByEmp.get(String(r.employeeId))?.leave ?? 0) },
     { header: "No Punch Out", accessor: (r: Record<string, unknown>) => String(r.incompleteDays) },
-    { header: "Break Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.breakSeconds as number) },
+    { header: "Snap Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.breakSeconds as number) },
     { header: "Extra Time", accessor: (r: Record<string, unknown>) => fmtDuration((r.extraSeconds as number) ?? 0) },
     { header: "Working Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.totalSeconds as number) },
     { header: "Net Working Hours", accessor: (r: Record<string, unknown>) => fmtDuration(r.netSeconds as number) },
@@ -701,7 +701,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
               <select value={department} onChange={(e) => setDepartment(e.target.value)} className={HR_FIELD} aria-label="Department"><option value="">All departments</option>{opts?.departments.map((d) => <option key={d} value={d}>{d}</option>)}</select>
               <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={HR_FIELD} aria-label="Project"><option value="">All projects</option>{opts?.projects.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
               <select value={status} onChange={(e) => setStatus(e.target.value)} className={HR_FIELD} aria-label="Status">
-                <option value="">Any status</option><option value="Flagged">Needs review (incomplete)</option><option value="Present">Present</option><option value="Working">Working</option><option value="On Break">On Break</option><option value="Incomplete">Incomplete</option><option value="AutoOut">Not punched out (auto)</option><option value="PendingReview">Tracking gaps to review</option>
+                <option value="">Any status</option><option value="Flagged">Needs review (incomplete)</option><option value="Present">Present</option><option value="Working">Working</option><option value="On Break">On Snap</option><option value="Incomplete">Incomplete</option><option value="AutoOut">Not punched out (auto)</option><option value="PendingReview">Tracking gaps to review</option>
               </select>
             </>
           )}
@@ -846,7 +846,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
       {embedded ? body : (
         <>
           <Breadcrumbs items={["Dashboard", "HR and Payroll", "Attendance Records"]} />
-          <HrPayrollShell title="Attendance Records" subtitle="Attendance, breaks and working hours of every employee" icon={CalendarCheck}>{body}</HrPayrollShell>
+          <HrPayrollShell title="Attendance Records" subtitle="Attendance, snaps and working hours of every employee" icon={CalendarCheck}>{body}</HrPayrollShell>
         </>
       )}
 

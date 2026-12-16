@@ -254,7 +254,7 @@ export default function PunchCard() {
   const cur = data?.current;
   const setState = (s: PunchState) => { qc.setQueryData(["ep-punch"], s); qc.invalidateQueries({ queryKey: ["ep-attendance"] }); };
 
-  const statusLabel = cur ? (cur.outTime ? "Day complete" : data?.state === "ON_BREAK" ? "On break" : "Working") : "Not in yet";
+  const statusLabel = cur ? (cur.outTime ? "Day complete" : data?.state === "ON_BREAK" ? "On snap" : "Working") : "Not in yet";
 
   return (
     <>
@@ -287,7 +287,7 @@ export default function PunchCard() {
                 {data?.allowed.in && <button className="ep-btn ep-btn-light" disabled={isViewOnly()} onClick={startIn}><LogIn size={14} /> Punch in</button>}
                 {data?.allowed.out && <button className="ep-btn ep-btn-light" disabled={isViewOnly()} onClick={() => setDialog("out")}><LogOut size={14} /> Punch out</button>}
                 {data?.state === "COMPLETED" && <span className="text-sm text-white/90">Today's attendance is complete.</span>}
-                {data?.state === "ON_BREAK" && <span className="text-sm text-white/90">You are on a break — end it before punching out.</span>}
+                {data?.state === "ON_BREAK" && <span className="text-sm text-white/90">You are on a snap — end it before punching out.</span>}
               </div>
             </div>
           )}
