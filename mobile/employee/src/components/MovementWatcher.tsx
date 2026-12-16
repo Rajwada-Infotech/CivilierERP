@@ -11,7 +11,7 @@ import { Body, Input, Key, Label, TitleText } from "@/components/sheet/Sheet";
 import { sheet as S } from "@/theme/colors";
 import * as Notifications from "expo-notifications";
 import { endTracking, isTracking, locationAccess, startMovementTracking } from "@/services/movementTracker";
-import { needsTrackingSetup, TrackingSetup } from "@/components/TrackingSetup";
+import { needsTrackingSetup, TrackingSetup, type SetupNeeds } from "@/components/TrackingSetup";
 
 
 const OFF_PRESETS = ["Phone battery saver", "GPS turned off by mistake", "Phone restarted", "Network / GPS problem"];
@@ -27,7 +27,7 @@ export default function MovementWatcher() {
   const pending = useQuery({ queryKey: ["movement-pending"], queryFn: api.movementPending, staleTime: 30_000, refetchInterval: 120_000, retry: false });
   const [denied, setDenied] = useState(false);
   // Android: after tracking starts, the one-time phone setup (battery, Autostart, Recents lock) — TrackingSetup.tsx.
-  const [setup, setSetup] = useState(false);
+  const [setup, setSetup] = useState<SetupNeeds | null>(null);
   // Before the system location prompt: why location is needed (shown only while access is missing).
   const [explain, setExplain] = useState(false);
   const [reason, setReason] = useState("");
@@ -45,7 +45,7 @@ export default function MovementWatcher() {
     await Notifications.requestPermissionsAsync().catch(() => null); // for the "duty ended" notice (Android 13+)
     const ok = await startMovementTracking();
     setDenied(!ok);
-    if (ok && (await needsTrackingSetup())) setSetup(true);
+    if (ok) setSetup(await needsTrackingSetup());
   };
   useEffect(() => {
     if (!state) return;
@@ -53,7 +53,7 @@ export default function MovementWatcher() {
       if (asked.current) return;
       asked.current = true;
       (async () => {
-        if (await isTracking()) { if (await needsTrackingSetup()) setSetup(true); return; }
+        if (await isTracking()) { setSetup(await needsTrackingSetup()); return; }
         if ((await locationAccess()) !== "all") setExplain(true); // explain first, then the system prompt
         else void begin();
       })();
@@ -213,7 +213,7 @@ export default function MovementWatcher() {
     );
   }
 
-  if (setup) return <TrackingSetup onClose={() => setSetup(false)} />;
+  if (setup) return <TrackingSetup needs={setup} onClose={() => setSetup(null)} />;
 
   if (denied) {
     return (
