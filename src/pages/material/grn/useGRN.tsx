@@ -330,11 +330,13 @@ export function useGRN() {
         .filter((po) => {
           if (formData.poId && String(po.PurchaseOrderID) === formData.poId)
             return true;
-          // Only Approved POs (or already-partially-received ones) can be
-          // used to raise a GRN. Draft / Pending / Rejected / Cancelled POs
-          // must not show up in the dropdown.
+          // Only Approved POs with something still to receive can be used to
+          // raise a GRN. Draft / Pending / Rejected / Cancelled POs, and ones
+          // already fully received ("Received", or every line's received qty
+          // at its ordered qty), must not show up in the dropdown.
           const status = (po as any).Status;
-          if (status !== "Approved" && status !== "Received") return false;
+          if (status !== "Approved") return false;
+          if ((po as any).FullyReceived) return false;
           if (selectedFinYear) {
             // selectedFinYear is a derived "YYYY-YYYY" string (see
             // activeFinYearRange above) — always derive the PO's FY the

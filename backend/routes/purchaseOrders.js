@@ -802,6 +802,11 @@ async function getPOSelect(pool) {
     po.PaymentTerms,
     po.Remarks,
     po.Status,
+    -- Every line's received quantity (kept in step by each GRN) has reached what was ordered.
+    CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.PurchaseOrderItems fr WHERE fr.PurchaseOrderID = po.PurchaseOrderID)
+      AND NOT EXISTS (SELECT 1 FROM dbo.PurchaseOrderItems fr WHERE fr.PurchaseOrderID = po.PurchaseOrderID
+                        AND ISNULL(fr.ReceivedQty, 0) < ISNULL(fr.Quantity, 0) - 0.0001)
+      THEN 1 ELSE 0 END AS BIT) AS FullyReceived,
     po.CreatedBy,
     COALESCE(cu.name, po.CreatedBy) AS CreatedByName,
     po.CreatedAt,
