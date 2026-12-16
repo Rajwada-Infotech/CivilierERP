@@ -25,3 +25,11 @@ export const addSnapType = async (b: SnapTypePayload) => handle<{ message: strin
 export const updateSnapType = async (name: string, b: SnapTypePayload) =>
   handle<{ message: string }>(await fetchWithAuth(`${BASE}/${encodeURIComponent(name)}`, json("PUT", b)), "Couldn't save the snap type.");
 export const deleteSnapType = async (name: string) => handle<{ message: string }>(await fetchWithAuth(`${BASE}/${encodeURIComponent(name)}`, json("DELETE")), "Couldn't delete the snap type.");
+
+// Tracking gap / trip reasons: Work = added to working time, Snap = taken off it.
+export interface GapReasonRow { ReasonId: number; Reason: string; Category: "Work" | "Snap"; IsActive: boolean; SortOrder: number }
+export type GapReasonPayload = Omit<GapReasonRow, "ReasonId" | "SortOrder"> & { SortOrder?: number | null };
+export const getGapReasons = async () => handle<GapReasonRow[]>(await fetchWithAuth(`${BASE}/reasons`), "Couldn't load the reasons.");
+export const addGapReason = async (b: GapReasonPayload) => handle<{ message: string }>(await fetchWithAuth(`${BASE}/reasons`, json("POST", b)), "Couldn't add the reason.");
+export const updateGapReason = async (id: number, b: GapReasonPayload) => handle<{ message: string }>(await fetchWithAuth(`${BASE}/reasons/${id}`, json("PUT", b)), "Couldn't save the reason.");
+export const deleteGapReason = async (id: number) => handle<{ message: string }>(await fetchWithAuth(`${BASE}/reasons/${id}`, json("DELETE")), "Couldn't delete the reason.");

@@ -1,6 +1,7 @@
 // Home: today's punch card. In / Out need a live photo and the device location (the backend refuses them otherwise);
 // every time is the server's clock. Snap start asks for a type from the snap types HR set.
 import { useEffect, useState } from "react";
+import * as Location from "expo-location";
 import { ActivityIndicator, AppState, Image, Linking, Modal, Pressable, Text, View, StyleSheet } from "react-native";
 import { BottomSheet, dialog, ListRow, MetricStrip } from "@/components/ui/Kit";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -172,8 +173,14 @@ export default function HomeScreen() {
 
   // Precise location is required to punch: checked on open and whenever the app comes back from Settings.
   const [loc, setLoc] = useState<LocationCheck>({ ok: true });
+  // While on duty the location is recorded in the background: without "Allow all the time" it stops when the app is
+  // in the background and the time shows as a tracking gap.
+  const [bgOff, setBgOff] = useState(false);
   useEffect(() => {
-    const check = () => { checkPreciseLocation().then(setLoc).catch(() => setLoc({ ok: true })); };
+    const check = () => {
+      checkPreciseLocation().then(setLoc).catch(() => setLoc({ ok: true }));
+      Location.getBackgroundPermissionsAsync().then((p) => setBgOff(p.status !== "granted")).catch(() => setBgOff(false));
+    };
     check();
     const sub = AppState.addEventListener("change", (st) => { if (st === "active") check(); });
     return () => sub.remove();
@@ -320,6 +327,12 @@ export default function HomeScreen() {
           {d.weekOffToday && <Notice tone="ink">Today is your week off. To work today, Punch In will ask you to move your week off to another day.</Notice>}
           {d.missedPunchOut && (
             <Notice>You didn't punch out on {fmtDate(d.missedPunchOut.date)} — Out was recorded as {fmtTime(d.missedPunchOut.outTime)}. You'll be asked why when you punch in.</Notice>
+          )}
+          {bgOff && loc.ok && d.state !== "NOT_STARTED" && d.state !== "COMPLETED" && (
+            <View style={{ gap: 8 }}>
+              <Notice>Location is not set to "Allow all the time" for Civilier, so your location stops when the app is in the background and that time can count as snap. Open Settings → Location → Allow all the time, and turn on "Use precise location".</Notice>
+              <Key label="Open Settings" onPress={() => Linking.openSettings()} />
+            </View>
           )}
           {!loc.ok && (d.allowed.in || d.allowed.out) && (
             <View style={{ borderRadius: 18, backgroundColor: S.redWash, padding: 14, gap: 8 }}>

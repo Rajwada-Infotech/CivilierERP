@@ -111,6 +111,10 @@ export default function MovementWatcher() {
   );
 
   const trip = pending.data?.pending?.[0];
+  // Reasons and their category (Work / Snap) come from HR's list (Setup > Snap Types); the built-in list is the fallback.
+  const reasonsQ = useQuery({ queryKey: ["movement-reasons"], queryFn: api.movementReasons, staleTime: 10 * 60_000, enabled: !!trip, retry: false });
+  const reasons = reasonsQ.data?.reasons?.length ? reasonsQ.data.reasons : PRESETS.map((r) => ({ reason: r, category: WORK.has(r) ? "Work" : "Snap" }));
+  const workSet = new Set(reasons.filter((r) => r.category === "Work").map((r) => r.reason));
   if (trip) {
     const lostApp = trip.kind === "TrackingLost";
     const off = trip.kind === "LocationOff" || lostApp;
@@ -124,10 +128,10 @@ export default function MovementWatcher() {
                 {off ? <MapPinOff size={16} color={S.red} /> : <MapPin size={16} color={S.red} />}
                 <Label color={S.red}>{lostApp ? "Tracking stopped" : off ? "Location turned off" : "You were outside your office"}</Label>
               </View>
-              <TitleText size={20}>{lostApp ? "Why was the app closed?" : off ? "Why is your location off?" : "Why did you go out?"}</TitleText>
+              <TitleText size={20}>{lostApp ? "Where were you during this time?" : off ? "Why is your location off?" : "Why did you go out?"}</TitleText>
               <Body size={12.5} color={S.graphite}>
                 {lostApp
-                  ? `The app was closed from ${time(trip.leftAt)}${trip.returnedAt ? ` to ${time(trip.returnedAt)} (${mins(trip.leftAt, trip.returnedAt)} min)` : ""} while you were on duty, so your location wasn't recorded. Keep Civilier open in the background (don't swipe it away). HR sees this reason.`
+                  ? `No location was recorded from ${time(trip.leftAt)}${trip.returnedAt ? ` to ${time(trip.returnedAt)} (${mins(trip.leftAt, trip.returnedAt)} min)` : ""} while you were on duty. A work reason counts as working time; any other reason, or none, counts as snap. Keep Civilier open in the background (don't swipe it away).`
                   : off
                   ? stillOff
                     ? `Your location is off since ${time(trip.leftAt)} while you are on duty. Turn it back on and give the reason. HR sees this.`
@@ -138,7 +142,7 @@ export default function MovementWatcher() {
             </View>
             <ScrollView contentContainerStyle={{ padding: 18, gap: 12 }} keyboardShouldPersistTaps="handled">
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                {(off ? OFF_PRESETS : PRESETS).map((p) => (
+                {(off && !lostApp ? OFF_PRESETS : reasons.map((r) => r.reason)).map((p) => (
                   <Pressable key={p} onPress={() => { setReason(p); if (p !== "Site visit") setSite(null); }} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: reason === p ? S.accent : S.surface }}>
                     <Body size={12.5} weight="medium" color={reason === p ? S.onAccent : S.ink}>{p}</Body>
                   </Pressable>
@@ -156,9 +160,9 @@ export default function MovementWatcher() {
               ) : (
                 <Input value={reason} onChangeText={(t) => { setReason(t); setSite(null); }} placeholder="Or write the reason" maxLength={500} multiline />
               )}
-              {!off && (
+              {(!off || lostApp) && (
                 <Body size={12} color={S.graphite}>
-                  {WORK.has(reason.trim()) ? "Work trip — not counted as snap." : reason.trim() ? "Counted as snap." : "Site visit, client meeting, bank work or material purchase is work and not counted as break."}
+                  {[...workSet].some((w) => reason.trim() === w) ? "Work — counted as working time." : reason.trim() ? "Counted as snap (not on the work list)." : `Work reasons: ${[...workSet].join(", ")}. Anything else counts as snap.`}
                 </Body>
               )}
               {send.isError && <Body size={12} color={S.red}>{(send.error as Error).message}</Body>}
