@@ -32,6 +32,22 @@ const STATUS_VERBS: Record<string, string> = {
   disburse: "Disbursed", pay: "Paid", cancel: "Cancelled", restore: "Restored",
 };
 
+// The Employee Portal app's actions, in plain words (they all live under /employee-portal/attendance/…).
+const PORTAL: [RegExp, string, string][] = [
+  [/^employee-portal\/attendance\/in$/, "Punched In", "(Employee Portal app)"],
+  [/^employee-portal\/attendance\/out$/, "Punched Out", "(Employee Portal app)"],
+  [/^employee-portal\/attendance\/break-start$/, "Started a break", "(Employee Portal app)"],
+  [/^employee-portal\/attendance\/break-stop$/, "Ended a break", "(Employee Portal app)"],
+  [/^employee-portal\/attendance\/missed-out-reason$/, "Gave the reason for", "a missed Punch Out"],
+  [/^employee-portal\/attendance\/punch-out-request$/, "Asked HR to correct", "a Punch Out time"],
+  [/^employee-portal\/attendance\/movement\/\d+\/reason$/, "Gave the reason for", "a trip / time away from office"],
+  [/^employee-portal\/attendance\/movement\/\d+\/skip$/, "Skipped the reason for", "a trip / time away from office"],
+  [/^employee-portal\/face\/enroll$/, "Registered", "face for attendance"],
+  [/^employee-portal\/week-off$/, "Chose", "week off"],
+  [/^employee-portal\/leave$/, "Applied for", "leave"],
+  [/^employee-portal\/leave\/\d+$/, "Cancelled", "a leave request"],
+];
+
 export interface Described {
   kind: "login" | "logout" | "create" | "update" | "delete" | "export" | "settings_change" | "read";
   verb: string;
@@ -87,14 +103,15 @@ export function describeActivity(e: SessionEvent): Described {
   const named = api.split("?")[0].split("/").filter(Boolean).filter((seg) => !isId(seg));
   const last = (named[named.length - 1] || "").toLowerCase();
   const done = STATUS_VERBS[last] || STATUS_VERBS[last.split("-")[0]];
-  const subject = titleFromSlug((done ? named.slice(0, -1) : named).slice(0, 2).join(" "));
+  const portal = PORTAL.find(([rx]) => rx.test(api.split("?")[0]));
+  const subject = portal ? portal[2] : titleFromSlug((done ? named.slice(0, -1) : named).slice(0, 2).join(" "));
   const sd = serverDetails(e.details);
   const from = sd ? sd.from : /\(from (\S+)\)/.exec(e.details || "")?.[1];
   const r = sd?.record;
   const record = r ? [r.id && `#${r.id}`, r.no, r.name].filter(Boolean).join(" · ") : undefined;
   return {
     kind,
-    verb: done || verb,
+    verb: portal ? (e.requestMethod === "DELETE" && portal[1] === "Chose" ? "Removed" : portal[1]) : done || verb,
     subject,
     where: from ? pageName(from) : "",
     record: record || undefined,
