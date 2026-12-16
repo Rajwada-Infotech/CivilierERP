@@ -404,3 +404,6 @@ export function ContactKeys({ mobile, compact }: { mobile?: string | null; compa
     </View>
   );
 }
+
+/** A PAN as the web shows it: "PANNOTAVBL" is what Suppliers store when there is none. */
+export const panDisplay = (pan: unknown) => (String(pan ?? "").trim().toUpperCase() === "PANNOTAVBL" ? "Not available" : String(pan ?? ""));

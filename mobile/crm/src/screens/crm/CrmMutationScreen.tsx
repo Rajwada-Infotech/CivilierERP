@@ -1,343 +1,176 @@
-// Mutation (Khata Transfer) tracker: starts after the Sale Deed Registry is
-// Completed. Workflow: Applied → QueryRaised → (resubmit) → Applied → Approved.
-// Endpoints:
-//   GET  /api/crm/mutation/booking/:bookingId → mutation row or null
-//   GET  /api/crm/mutation/eligible-bookings  → bookings with completed registry
-//   POST /api/crm/mutation                    → create tracker
-//   PUT  /api/crm/mutation/:id                → update fields
-//   PUT  /api/crm/mutation/:id/query          → raise query (Remarks required)
-//   PUT  /api/crm/mutation/:id/resubmit       → resubmit after query resolved
-//   PUT  /api/crm/mutation/:id/approve        → mark Approved (NewKhataNo required)
-import { useState } from "react";
+// One property mutation, the web's record (src/pages/CRM/CrmMutation.tsx): the khata transfer once the sale deed is
+// registered, with its application, documents, sale deed and history together and the one next action. Opened without a
+// booking, or for a booking that has none, it is the web's Start Mutation dialog. The server decides every rule.
+import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
-import { useRoute, type RouteProp } from "@react-navigation/native";
-import { useQueryClient, useQuery } from "@tanstack/react-query";
-import { FileText } from "lucide-react-native";
+import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthContext";
 import { crmGet, crmSend, type Row } from "@/api/crmApi";
 import { toast } from "@/components/Toast";
-import { TextField, RemarksField } from "@/components/form/Form";
+import { NumberField, RemarksField, TextField } from "@/components/form/Form";
 import { DateField } from "@/components/form/DateField";
 import { OptionPickerModal, PickerRow } from "@/components/OptionPicker";
 import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { ActionKey, Empty, Kv, Pill, Section, fmtDate, joinDot, money, words } from "./ui";
+import { DialogBox, DocumentCentre, KeyLine as Key, StepLine, Timeline, pickAssets, sendFiles, todayKey, useCanAct, useRun, type StepState } from "./CrmForms";
+import { MUTATION_STATUS, mutationNext } from "./crmRegisters";
+import { Empty, Kv, Muted, Pill, Section, fmtDate, joinDot, money } from "./ui";
 
-const STATUS_COLOR: Record<string, string> = {
-  Applied: "#f59e0b",
-  QueryRaised: "#ef4444",
-  Approved: "#10b981",
+const API = "/api/crm/mutation";
+const isSynced = (d: Row) => !!d.Remarks?.startsWith("Synced automatically");
+/** Days the application has been with the authority (still open), or took (approved). */
+const daysOpen = (m: Row): number | null => {
+  if (!m.ApplicationDate) return null;
+  const end = m.Status === "Approved" && m.ApprovedDate ? new Date(m.ApprovedDate) : new Date();
+  return Math.max(0, Math.floor((end.getTime() - new Date(m.ApplicationDate).getTime()) / 86_400_000));
 };
 
-export default function CrmMutationScreen() {
-  const { params } = useRoute<RouteProp<MainStackParamList, "CrmMutation">>();
-  const initialBookingId = params?.bookingId;
-  const [selectedBookingId, setSelectedBookingId] = useState<number | null>(initialBookingId ?? null);
-  const [showPicker, setShowPicker] = useState(false);
+/** The web's Start Mutation dialog, as a page. */
+function StartMutation({ bookingId, onStarted }: { bookingId?: number; onStarted: (bookingId: number) => void }) {
+  const elig = useQuery({ queryKey: ["crm-mutation-eligible-bookings"], queryFn: () => crmGet<Row[]>(`${API}/eligible-bookings`).then((d) => (Array.isArray(d) ? d : [])) });
+  const list = elig.data ?? [];
+  const [f, setF] = useState<Row>({ BookingId: "", ApplicationNo: "", ApplicationDate: todayKey(), Authority: "", OldKhataNo: "", MutationFee: "" });
+  const [open, setOpen] = useState(false);
+  const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
+  useEffect(() => { if (bookingId && !f.BookingId && list.some((x) => Number(x.Id) === bookingId)) set("BookingId", String(bookingId)); }, [elig.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { busy, run } = useRun(() => onStarted(Number(f.BookingId)));
+  const name = (x: Row) => joinDot(x.BookingNo, x.ApplicantName);
+  const bk = list.find((x) => String(x.Id) === f.BookingId);
+  return (
+    <Section title="Start Mutation">
+      <Muted>Record the application filed with the municipal authority for the khata transfer.</Muted>
+      <View style={{ height: 12 }} />
+      <PickerRow label="Booking" required value={bk ? name(bk) : ""} placeholder={elig.isLoading ? "Loading…" : "Select booking"} onPress={() => setOpen(true)} />
+      <View style={{ marginBottom: 12 }}><Muted>{list.length || elig.isLoading ? "Only bookings whose sale deed registry is complete, and with no mutation yet, are listed." : "No booking is eligible yet: the sale deed registry must be completed first."}</Muted></View>
+      <TextField label="Application no." value={f.ApplicationNo} placeholder="As given by the authority" onChangeText={(v) => set("ApplicationNo", v)} />
+      <DateField label="Application date" value={f.ApplicationDate} max={todayKey()} onChange={(v) => set("ApplicationDate", v)} />
+      <TextField label="Authority" value={f.Authority} placeholder="e.g. Municipal Corporation" onChangeText={(v) => set("Authority", v)} />
+      <TextField label="Old khata no." value={f.OldKhataNo} onChangeText={(v) => set("OldKhataNo", v)} />
+      <NumberField label="Mutation fee" value={f.MutationFee} onChangeText={(v) => set("MutationFee", v)} />
+      <Key label={busy ? "Starting…" : "Start Mutation"} off={!f.BookingId} onPress={() => void run(() => crmSend(API, "POST", { ...f, BookingId: parseInt(f.BookingId) }), (d) => `${d.MutationNo} started`)} />
+      <OptionPickerModal visible={open} title="Booking" searchable searchPlaceholder="Search booking or customer…" loading={elig.isLoading} options={list.map((x) => ({ key: String(x.Id), label: name(x) }))}
+        selectedKey={f.BookingId} onSelect={(k) => { set("BookingId", k); setOpen(false); }} onClose={() => setOpen(false)} />
+    </Section>
+  );
+}
 
-  const { canDoAction } = useAuth();
+function MutationRecord({ data, reload }: { data: { mutation: Row; documents?: Row[]; history?: Row[] }; reload: () => void }) {
   const b = useBrand();
-  const qc = useQueryClient();
-
-  const canCreate = canDoAction("crm-mutation", "create");
+  const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
+  const { canDoAction } = useAuth();
   const canEdit = canDoAction("crm-mutation", "edit");
+  const canApprove = useCanAct("crm-mutation-approve") && canEdit;
+  const m = data.mutation, documents = data.documents ?? [], history = data.history ?? [], url = `${API}/${m.Id}`;
+  const [dlg, setDlg] = useState<null | "query" | "approve">(null);
+  const [f, setF] = useState<Row>({});
+  const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const open = (d: "query" | "approve", form: Row) => { setF(form); setDlg(d); };
+  const close = () => setDlg(null);
+  const { busy, run } = useRun(() => { close(); reload(); });
 
-  // Eligible bookings for when bookingId is not passed in route
-  const eligibleQ = useQuery<Row[]>({
-    queryKey: ["crm-mutation-eligible-bookings"],
-    queryFn: () => crmGet<Row[]>("/api/crm/mutation/eligible-bookings").then((d) => (Array.isArray(d) ? d : [])),
-    enabled: selectedBookingId == null,
-  });
+  const required = documents.filter((d) => d.IsMandatory), verified = required.filter((d) => d.Status === "Verified").length;
+  const ready = required.length > 0 && verified === required.length, locked = m.Status === "Approved", query = m.Status === "QueryRaised";
+  const canDocs = canEdit && !locked, days = daysOpen(m);
+  const steps: StepState[] = ["done", "done", query ? "stopped" : ready || locked ? "done" : "active", locked ? "done" : ready && !query ? "active" : "off"];
+  const caption = locked ? "New khata issued" : query ? "Query raised" : ready ? "New khata issued: waiting" : "Step 3 of 4: Documents verified";
+  const requestForm = () => void run(() => crmSend(`${url}/documents/request`, "POST", { DocumentType: "MutationApplicationForm", Label: "Mutation Application Form", IsMandatory: true }), "Application form requested");
+  const upload = (files: Awaited<ReturnType<typeof pickAssets>>, type: string, label?: string) => sendFiles(`${url}/documents/upload`, "files", files, { DocumentType: type, Label: label });
 
-  const activeBookingId = selectedBookingId;
-
-  const mutQ = useQuery<Row | null>({
-    queryKey: ["crm-mutation-booking", activeBookingId],
-    queryFn: () => crmGet<Row | null>(`/api/crm/mutation/booking/${activeBookingId!}`),
-    enabled: activeBookingId != null,
-  });
-
-  const [busy, setBusy] = useState(false);
-
-  // Create form state
-  const [appNo, setAppNo] = useState("");
-  const [appDate, setAppDate] = useState("");
-  const [authority, setAuthority] = useState("");
-  const [oldKhata, setOldKhata] = useState("");
-  const [fee, setFee] = useState("");
-  const [createRemarks, setCreateRemarks] = useState("");
-
-  // Update form state
-  const [appNoU, setAppNoU] = useState("");
-  const [appDateU, setAppDateU] = useState("");
-  const [authorityU, setAuthorityU] = useState("");
-  const [oldKhataU, setOldKhataU] = useState("");
-  const [feeU, setFeeU] = useState("");
-  const [remarksU, setRemarksU] = useState("");
-  const [showUpdate, setShowUpdate] = useState(false);
-
-  // Status-transition state
-  const [queryRemarks, setQueryRemarks] = useState("");
-  const [showQuery, setShowQuery] = useState(false);
-  const [newKhata, setNewKhata] = useState("");
-  const [approvedNo, setApprovedNo] = useState("");
-  const [approvedDate, setApprovedDate] = useState("");
-  const [approveRemarks, setApproveRemarks] = useState("");
-  const [showApprove, setShowApprove] = useState(false);
-
-  const invalidate = () => {
-    if (!activeBookingId) return;
-    ["crm-mutation-booking", "crm-booking-legal-mil", "crm-booking", "crm-mutation-eligible-bookings"].forEach((k) =>
-      qc.invalidateQueries({ queryKey: [k, activeBookingId] })
-    );
-  };
-
-  const doAction = async (path: string, method: "POST" | "PUT", body: Record<string, unknown>, msg: string) => {
-    setBusy(true);
-    try {
-      await crmSend(path, method, body);
-      toast.success(msg);
-      invalidate();
-    } catch (e) { toast.error((e as Error).message); }
-    finally { setBusy(false); }
-  };
-
-  const createMutation = async () => {
-    if (!activeBookingId) return;
-    setBusy(true);
-    try {
-      const payload: Record<string, unknown> = { BookingId: activeBookingId };
-      if (appNo.trim()) payload.ApplicationNo = appNo.trim();
-      if (appDate) payload.ApplicationDate = appDate;
-      if (authority.trim()) payload.Authority = authority.trim();
-      if (oldKhata.trim()) payload.OldKhataNo = oldKhata.trim();
-      if (fee.trim()) payload.MutationFee = parseFloat(fee);
-      if (createRemarks.trim()) payload.Remarks = createRemarks.trim();
-      await crmSend("/api/crm/mutation", "POST", payload);
-      toast.success("Mutation tracker started");
-      invalidate();
-    } catch (e) { toast.error((e as Error).message); }
-    finally { setBusy(false); }
-  };
-
-  // If no booking selected yet, show eligible bookings picker
-  if (!activeBookingId) {
-    const eligible = eligibleQ.data ?? [];
-    const options = eligible.map((e) => ({
-      key: String(e.Id),
-      label: `${e.ApplicantName} (${e.BookingNo})`,
-      sublabel: [e.UnitNo && `Unit ${e.UnitNo}`, e.RegNo && `Registry ${e.RegNo}`, e.DeedNo && `Deed ${e.DeedNo}`].filter(Boolean).join(" · "),
-    }));
-
-    return (
-      <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 16 }}>
-        <Section title="Start Property Mutation">
-          <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textSecondary }}>
-            Choose a booking whose Sale Deed Registry is Completed to start its Khata / Mutation tracker.
-          </Text>
-          <PickerRow
-            label="Eligible Booking"
-            required
-            value=""
-            placeholder={eligibleQ.isLoading ? "Loading eligible bookings…" : "Choose a booking…"}
-            onPress={() => setShowPicker(true)}
-          />
-        </Section>
-
-        <OptionPickerModal
-          visible={showPicker}
-          title="Select Booking for Mutation"
-          options={options}
-          searchable
-          onSelect={(k) => {
-            setSelectedBookingId(Number(k));
-            setShowPicker(false);
-          }}
-          onClose={() => setShowPicker(false)}
-        />
-      </ScrollView>
-    );
-  }
-
-  if (mutQ.isLoading) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface }}>
-        <ActivityIndicator color={b.accent} />
-      </View>
-    );
-  }
-  if (mutQ.error) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
-        <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>
-          {(mutQ.error as Error).message}
-        </Text>
-      </View>
-    );
-  }
-
-  const mut = mutQ.data;
-  const mutId = mut ? Number(mut.Id) : null;
-  const status = mut?.Status as string | undefined;
-  const isApplied = status === "Applied";
-  const isQuery = status === "QueryRaised";
-  const isApproved = status === "Approved";
-
-  if (!mut) {
-    return (
-      <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
-        <View style={{ backgroundColor: b.warningSoft, borderRadius: 12, padding: 12, flexDirection: "row", gap: 8 }}>
-          <FileText size={15} color={b.warning} style={{ marginTop: 1 }} />
-          <Text style={{ flex: 1, fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textPrimary }}>
-            Mutation can only be started after the Sale Deed Registry is Completed.
-          </Text>
-        </View>
-        {canCreate ? (
-          <Section title="Start Mutation Tracker">
-            <View style={{ gap: 12 }}>
-              <TextField label="Application No. (optional)" value={appNo} onChangeText={setAppNo} />
-              <DateField label="Application date (optional)" value={appDate} onChange={setAppDate} />
-              <TextField label="Authority / Municipal Office (optional)" value={authority} onChangeText={setAuthority} />
-              <TextField label="Old Khata No. (optional)" value={oldKhata} onChangeText={setOldKhata} />
-              <TextField label="Mutation fee (₹, optional)" value={fee} onChangeText={setFee} keyboardType="numeric" />
-              <RemarksField label="Remarks (optional)" value={createRemarks} onChangeText={setCreateRemarks} />
-              <ActionKey label={busy ? "Starting…" : "Start Mutation Tracker"} onPress={createMutation} />
-            </View>
-          </Section>
-        ) : (
-          <Empty text="No mutation tracker yet." />
-        )}
-      </ScrollView>
-    );
-  }
+  // The one action that moves it on, when there is one this user may take.
+  const action = locked ? null
+    : !required.length ? (canDocs ? { label: "Request Application Form", run: requestForm } : null)
+    : query ? (ready && canEdit ? { label: "Resubmit to Authority", run: () => void run(() => crmSend(`${url}/resubmit`, "PUT"), "Resubmitted to the authority") } : null)
+    : ready && canApprove ? { label: "Approve Mutation", run: () => open("approve", { NewKhataNo: "", ApprovedNo: "", ApprovedDate: todayKey() }) } : null;
+  const waitingOnApprover = m.Status === "Applied" && ready && !canApprove && canEdit;
+  const papers = { ok: canDocs, reason: "" };
+  const sub = joinDot(m.ApplicantName, m.MutationNo);
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
-      {/* Overview */}
-      <Section title="Mutation">
-        <View style={{ gap: 10 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{mut.MutationNo as string}</Text>
-            <Pill label={status ?? "Applied"} />
-          </View>
-          {/* Deed link info */}
-          {mut.DeedNo ? <Kv label="Sale Deed" value={joinDot(mut.DeedNo as string, mut.RegistrationNo as string | null)} /> : null}
-          {mut.RegNo ? <Kv label="Registry" value={joinDot(mut.RegNo as string, mut.SubRegistrarOffice as string | null)} /> : null}
-          {/* Application details */}
-          {mut.ApplicationNo ? <Kv label="Application No." value={mut.ApplicationNo as string} /> : null}
-          {mut.ApplicationDate ? <Kv label="Application date" value={fmtDate(mut.ApplicationDate)} /> : null}
-          {mut.Authority ? <Kv label="Authority" value={mut.Authority as string} /> : null}
-          {mut.OldKhataNo ? <Kv label="Old Khata No." value={mut.OldKhataNo as string} /> : null}
-          {mut.NewKhataNo ? <Kv label="New Khata No." value={mut.NewKhataNo as string} /> : null}
-          {mut.MutationFee ? <Kv label="Mutation fee" value={money(mut.MutationFee)} /> : null}
-          {/* Approval */}
-          {mut.ApprovedNo ? <Kv label="Approval No." value={mut.ApprovedNo as string} /> : null}
-          {mut.ApprovedDate ? <Kv label="Approved date" value={fmtDate(mut.ApprovedDate)} /> : null}
-          {/* Documents */}
-          {Number(mut.DocsRequired) > 0 ? (
-            <Kv label="Documents" value={`${mut.DocsVerified}/${mut.DocsRequired} verified — manage on web`} />
-          ) : null}
-          {/* Query remark */}
-          {isQuery && mut.QueryRemarks ? (
-            <View style={{ backgroundColor: b.dangerSoft, borderRadius: 10, padding: 10, marginTop: 4 }}>
-              <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: b.textSecondary }}>Authority query</Text>
-              <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textPrimary, marginTop: 2 }}>{mut.QueryRemarks as string}</Text>
-            </View>
-          ) : null}
-          {mut.Remarks ? <Kv label="Remarks" value={mut.Remarks as string} /> : null}
+    <>
+      <Section title={m.MutationNo} right={<Pill label={MUTATION_STATUS[m.Status] ?? m.Status} tone={locked ? b.success : query ? b.danger : b.warning} />}>
+        <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{m.ApplicantName}</Text>
+        <Muted>{joinDot(m.ProjectName, m.UnitNo && `Unit ${m.UnitNo}`, m.BookingNo, m.Mobile)}</Muted>
+        <StepLine steps={steps} caption={caption} />
+        <View style={{ marginTop: 10 }}>
+          <Kv label={locked ? "Taken by the authority" : `With ${m.Authority || "the authority"}${m.ApplicationDate ? ` since ${fmtDate(m.ApplicationDate)}` : ""}`} value={days != null ? `${days} day${days === 1 ? "" : "s"}` : "—"} strong />
+          <Kv label="Documents" value={`${verified} of ${required.length}\nMandatory verified`} />
+          <Kv label="Khata" value={`${m.NewKhataNo || m.OldKhataNo || "—"}\n${m.NewKhataNo ? `New, was ${m.OldKhataNo || "not recorded"}` : "Old khata, new pending"}`} />
+          <Kv label="Mutation fee" value={`${m.MutationFee ? money(m.MutationFee) : "—"}\nPaid to the authority`} />
+          <Kv label="Applied on" value={`${fmtDate(m.ApplicationDate)}\n${m.ApplicationNo ? `Application ${m.ApplicationNo}` : "Application no. not recorded"}`} />
         </View>
+        <View style={{ marginTop: 8 }}><Key outline label="Open Booking" onPress={() => nav.navigate("CrmBooking", { bookingId: Number(m.BookingId), title: m.ApplicantName || m.BookingNo })} /></View>
       </Section>
 
-      {/* Update fields */}
-      {canEdit && !isApproved ? (
-        <Section title="Update details">
-          {!showUpdate ? (
-            <ActionKey outline label="Edit mutation details" onPress={() => {
-              setAppNoU(String(mut.ApplicationNo ?? ""));
-              setAppDateU(mut.ApplicationDate ? String(mut.ApplicationDate).slice(0, 10) : "");
-              setAuthorityU(String(mut.Authority ?? ""));
-              setOldKhataU(String(mut.OldKhataNo ?? ""));
-              setFeeU(mut.MutationFee ? String(mut.MutationFee) : "");
-              setRemarksU(String(mut.Remarks ?? ""));
-              setShowUpdate(true);
-            }} />
-          ) : (
-            <View style={{ gap: 12 }}>
-              <TextField label="Application No." value={appNoU} onChangeText={setAppNoU} />
-              <DateField label="Application date" value={appDateU} onChange={setAppDateU} />
-              <TextField label="Authority" value={authorityU} onChangeText={setAuthorityU} />
-              <TextField label="Old Khata No." value={oldKhataU} onChangeText={setOldKhataU} />
-              <TextField label="Mutation fee (₹)" value={feeU} onChangeText={setFeeU} keyboardType="numeric" />
-              <RemarksField label="Remarks" value={remarksU} onChangeText={setRemarksU} />
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <ActionKey label={busy ? "Saving…" : "Save"} onPress={() =>
-                  doAction(`/api/crm/mutation/${mutId}`, "PUT", {
-                    ApplicationNo: appNoU || undefined, ApplicationDate: appDateU || undefined,
-                    Authority: authorityU || undefined, OldKhataNo: oldKhataU || undefined,
-                    MutationFee: feeU ? parseFloat(feeU) : undefined, Remarks: remarksU || undefined,
-                  }, "Mutation updated").then(() => setShowUpdate(false))
-                } />
-                <ActionKey outline label="Cancel" onPress={() => setShowUpdate(false)} />
-              </View>
-            </View>
-          )}
-        </Section>
+      <Section title={locked ? "Finished" : "Next"}>
+        <Text style={{ fontSize: 13.5, lineHeight: 20, fontFamily: fonts.body.regular, color: b.textPrimary, marginBottom: 8 }}>
+          {waitingOnApprover ? "Documents verified: waiting for the Legal head or an admin to approve" : mutationNext({ ...m, DocsRequired: required.length, DocsVerified: verified })}
+        </Text>
+        {action ? <Key label={busy ? "Saving…" : action.label} onPress={action.run} /> : null}
+      </Section>
+
+      <Section title="Application">
+        {([["Application no.", m.ApplicationNo], ["Applied on", m.ApplicationDate && fmtDate(m.ApplicationDate)], ["Authority", m.Authority], ["Mutation fee", m.MutationFee && money(m.MutationFee)], ["Old khata no.", m.OldKhataNo],
+          ["New khata no.", m.NewKhataNo], ["Authority's mutation no.", m.ApprovedNo], ["Approved on", m.ApprovedDate && fmtDate(m.ApprovedDate)]] as [string, unknown][]).map(([l, v]) => <Kv key={l} label={l} value={v ? String(v) : null} />)}
+        <Kv label="Last query from the authority" value={m.QueryRemarks} tone={query ? b.danger : undefined} />
+        {m.Status === "Applied" && canEdit ? <View style={{ marginTop: 8 }}><Key outline tone={b.danger} label="Raise Query" onPress={() => open("query", { remarks: "" })} /></View> : null}
+      </Section>
+
+      <Section title="Documents" right={<Muted>{`${verified} of ${required.length} mandatory verified`}</Muted>}>
+        <DocumentCentre documents={documents} hasFile={(d) => !!d.HasFile} fileUrl={(d) => `${API}/documents/file/${d.Id}`} base={`${url}/documents`} onChanged={reload}
+          attach={(d, file) => upload([file], d.DocumentType, d.Label)} upload={{ types: [{ value: "IdentityProof", label: "Identity proof" }, { value: "Other", label: "Other" }], run: upload }}
+          canAttach={{ ...papers, reason: locked ? "Approved: the papers are closed." : "Changing papers needs the edit right." }}
+          canReview={{ ...papers, reason: locked ? "Approved: the papers are closed." : "Reviewing papers needs the edit right." }}
+          nextStep={(d) => (isSynced(d) ? "Pulled from the Registry's own verified copy, nothing to do here." : undefined)} tag={(d) => (isSynced(d) ? "Synced from registry" : undefined)}
+          emptyRequired={<Muted>No mandatory document requested yet. Approval waits until one is requested and verified.</Muted>} />
+      </Section>
+
+      <Section title="Property and Sale Deed">
+        {([["Buyer", m.ApplicantName], ["Mobile", m.Mobile], ["Booking", m.BookingNo], ["Project and unit", joinDot(m.ProjectName, m.UnitNo)], ["Sale deed no.", m.DeedNo], ["Registration no.", m.RegistrationNo || m.RegNo],
+          ["Sub-registrar office", m.SubRegistrarOffice]] as [string, string | null][]).map(([l, v]) => <Kv key={l} label={l} value={v} />)}
+      </Section>
+
+      <Section title="History">
+        {history.length ? <Timeline events={history.map((l) => ({ at: l.CreatedAt, title: l.Action, detail: [`By ${joinDot(l.ActorName || "System", l.ActorType)}`, l.Remarks].filter(Boolean).join("\n") }))} /> : <Muted>No history recorded yet.</Muted>}
+      </Section>
+
+      {dlg === "query" ? (
+        <DialogBox title="Raise Query" note={sub} danger label="Record Query" busy={busy} disabled={!String(f.remarks).trim()} onClose={close}
+          onOk={() => void run(() => crmSend(`${url}/query`, "PUT", { Remarks: String(f.remarks).trim() }), "Query recorded: the documents are reset for correction")}>
+          <RemarksField label="What did the authority flag?" required value={f.remarks} onChangeText={(v) => set("remarks", v)} />
+          <View style={{ marginBottom: 12 }}><Muted>The mandatory documents are reset, so staff correct and reattach them before resubmitting.</Muted></View>
+        </DialogBox>
       ) : null}
-
-      {/* Status actions */}
-      {canEdit && !isApproved ? (
-        <Section title="Actions">
-          <View style={{ gap: 10 }}>
-            {/* Raise query (Applied → QueryRaised) */}
-            {isApplied && !showQuery && !showApprove ? (
-              <ActionKey outline tone={b.danger} label="Raise authority query" onPress={() => setShowQuery(true)} />
-            ) : null}
-            {showQuery ? (
-              <View style={{ gap: 8 }}>
-                <RemarksField label="Query remarks (required)" value={queryRemarks} onChangeText={setQueryRemarks} />
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <ActionKey tone={b.danger} label={busy ? "Raising…" : "Raise query"}
-                    onPress={() => { doAction(`/api/crm/mutation/${mutId}/query`, "PUT", { Remarks: queryRemarks }, "Query raised"); setShowQuery(false); }} />
-                  <ActionKey outline label="Cancel" onPress={() => setShowQuery(false)} />
-                </View>
-              </View>
-            ) : null}
-
-            {/* Resubmit (QueryRaised → Applied) */}
-            {isQuery ? (
-              <ActionKey label={busy ? "Resubmitting…" : "Resubmit application"}
-                onPress={() => doAction(`/api/crm/mutation/${mutId}/resubmit`, "PUT", {}, "Application resubmitted")} />
-            ) : null}
-
-            {/* Approve (Applied → Approved) */}
-            {isApplied && !showQuery && !showApprove ? (
-              <ActionKey label="Mark as Approved" onPress={() => setShowApprove(true)} />
-            ) : null}
-            {showApprove ? (
-              <View style={{ gap: 8 }}>
-                <TextField label="New Khata No. (required)" value={newKhata} onChangeText={setNewKhata} />
-                <TextField label="Approval No. (optional)" value={approvedNo} onChangeText={setApprovedNo} />
-                <DateField label="Approved date (optional)" value={approvedDate} onChange={setApprovedDate} />
-                <RemarksField label="Remarks (optional)" value={approveRemarks} onChangeText={setApproveRemarks} />
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <ActionKey label={busy ? "Approving…" : "Confirm approval"}
-                    onPress={() => {
-                      if (!newKhata.trim()) { toast.error("New Khata No. is required"); return; }
-                      doAction(`/api/crm/mutation/${mutId}/approve`, "PUT", {
-                        NewKhataNo: newKhata.trim(),
-                        ApprovedNo: approvedNo.trim() || undefined,
-                        ApprovedDate: approvedDate || undefined,
-                        Remarks: approveRemarks.trim() || undefined,
-                      }, "Mutation approved").then(() => setShowApprove(false));
-                    }} />
-                  <ActionKey outline label="Cancel" onPress={() => setShowApprove(false)} />
-                </View>
-              </View>
-            ) : null}
-          </View>
-        </Section>
+      {dlg === "approve" ? (
+        <DialogBox title="Approve Mutation" note={`${sub} · the authority has issued the new khata`} label="Approve Mutation" busy={busy} disabled={!String(f.NewKhataNo).trim()} onClose={close}
+          onOk={() => void run(() => crmSend(`${url}/approve`, "PUT", f), "Mutation approved: municipal records updated")}>
+          <TextField label="New khata no." required value={f.NewKhataNo} placeholder="As issued by the authority" onChangeText={(v) => set("NewKhataNo", v)} />
+          <TextField label="Authority's mutation no." value={f.ApprovedNo} onChangeText={(v) => set("ApprovedNo", v)} />
+          <DateField label="Approved on" value={f.ApprovedDate} max={todayKey()} onChange={(v) => set("ApprovedDate", v)} />
+        </DialogBox>
       ) : null}
-    </ScrollView>
+    </>
   );
+}
+
+export default function CrmMutationScreen() {
+  const b = useBrand();
+  const qc = useQueryClient();
+  const { params } = useRoute<RouteProp<MainStackParamList, "CrmMutation">>();
+  const { canDoAction } = useAuth();
+  const [bookingId, setBookingId] = useState<number | undefined>(params?.bookingId);
+  const q = useQuery({ queryKey: ["crm-mutation-detail", bookingId], enabled: bookingId != null, queryFn: async () => {
+    const row = await crmGet<Row | null>(`${API}/booking/${bookingId}`);
+    return row?.Id ? crmGet<{ mutation: Row; documents?: Row[]; history?: Row[] }>(`${API}/${row.Id}`) : null;
+  } });
+  const reload = () => ["crm", "crm-mutation-detail", "crm-mutation-eligible-bookings", "crm-booking", "crm-booking-life", "crm-legal-milestones"].forEach((k) => void qc.invalidateQueries({ queryKey: [k] }));
+  let body: ReactNode;
+  if (q.isLoading) body = <ActivityIndicator color={b.accent} />;
+  else if (q.error) body = <Text style={{ color: b.danger, fontFamily: fonts.body.medium }}>{(q.error as Error).message}</Text>;
+  else if (q.data?.mutation) body = <MutationRecord key={q.data.mutation.Id} data={q.data} reload={reload} />;
+  else if (canDoAction("crm-mutation", "create")) body = <StartMutation bookingId={bookingId} onStarted={(id) => { setBookingId(id); reload(); }} />;
+  else body = <Empty text="No mutation for this booking yet." />;
+  return <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{body}</ScrollView>;
 }
