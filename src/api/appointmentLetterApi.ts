@@ -55,6 +55,7 @@ export interface Letterhead { name: string; logo: string | null; address: string
 export const getAppointmentTemplate = async () => handle<{ Body: string; Design: Partial<LetterDesign> | null }>(await fetchWithAuth(`${BASE}/template`), "Couldn't load the letter text.");
 export const saveAppointmentTemplate = async (Body: string, Design: LetterDesign) =>
   handle<{ message: string }>(await fetchWithAuth(`${BASE}/template`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ Body, Design }) }), "Couldn't save the letter.");
+export const getLetterCompanies = async () => handle<{ CompanyId: number; CompanyName: string }[]>(await fetchWithAuth(`${BASE}/companies`), "Couldn't load the companies.");
 export const getLetterhead = async (companyId: number) => handle<Letterhead>(await fetchWithAuth(`${BASE}/letterhead/${companyId}`), "Couldn't load the company letterhead.");
 export const generateAppointmentLetter = async (employeeId: number) =>
   handle<{ LetterNo: string; LetterDate: string; isNew: boolean }>(await fetchWithAuth(`${BASE}/${employeeId}/generate`, { method: "POST" }), "Couldn't generate the letter.");
