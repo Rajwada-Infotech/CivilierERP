@@ -10,7 +10,7 @@ import { hrCard, HR_FIELD, HR_LBL, HR_RULE, HrError, HrSkeleton } from "@/compon
 import { SheetMark } from "@/components/sheet/Sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  DEFAULT_DESIGN, generateAppointmentLetter, getAppointmentEmployees, getAppointmentTemplate, getLetterhead, saveAppointmentTemplate,
+  DEFAULT_DESIGN, generateAppointmentLetter, getAppointmentEmployees, getAppointmentTemplate, getLetterCompanies, getLetterhead, saveAppointmentTemplate,
   type AppointmentEmployee, type LetterDesign,
 } from "@/api/appointmentLetterApi";
 import { fmtD as d, letterHtml, PLACEHOLDERS } from "./appointmentLetterHtml";
@@ -43,9 +43,13 @@ export default function AppointmentLetter() {
   useEffect(() => { if (tpl.data) { setBody(tpl.data.Body); setDesign({ ...DEFAULT_DESIGN, ...(tpl.data.Design ?? {}) }); } }, [tpl.data]);
   const set = <K extends keyof LetterDesign>(k: K, v: LetterDesign[K]) => setDesign((x) => ({ ...x, [k]: v }));
   const savedDesign = { ...DEFAULT_DESIGN, ...(tpl.data?.Design ?? {}) };
-  // Preview: the first employee in the list (or a sample), with their company's letterhead.
-  const sample = list.data?.[0] ?? SAMPLE;
-  const previewCompany = sample.CompanyId ?? list.data?.find((x) => x.CompanyId)?.CompanyId ?? null;
+  // Preview: any company can be picked; it shows that company's letterhead with one of its employees (or a sample).
+  // Each employee's real letter always uses their own company.
+  const companies = useQuery({ queryKey: ["appointment-letter", "companies"], queryFn: getLetterCompanies, staleTime: 10 * 60_000 });
+  const [pickCompany, setPickCompany] = useState<number | null>(null);
+  const defaultCompany = list.data?.find((x) => x.CompanyId)?.CompanyId ?? companies.data?.[0]?.CompanyId ?? null;
+  const previewCompany = pickCompany ?? defaultCompany;
+  const sample = list.data?.find((x) => x.CompanyId === previewCompany) ?? { ...SAMPLE, CompanyId: previewCompany };
   const head = useQuery({ queryKey: ["appointment-letter", "letterhead", previewCompany], queryFn: () => getLetterhead(previewCompany!), enabled: previewCompany != null, staleTime: 10 * 60_000 });
 
   const gen = useMutation({
@@ -202,6 +206,10 @@ export default function AppointmentLetter() {
                 <div className={`${hrCard} p-3 xl:sticky xl:top-4 self-start`}>
                   <div className="flex items-center justify-between mb-2">
                     <p className={HR_LBL}>Live preview <span className="normal-case tracking-normal font-normal text-muted-foreground">— {sample.EmployeeId ? sample.EmployeeName : "sample employee"}</span></p>
+                    <select value={previewCompany ?? ""} onChange={(e) => setPickCompany(e.target.value ? Number(e.target.value) : null)}
+                      className="h-9 px-2 text-xs border border-foreground/30 bg-card max-w-[14rem]" aria-label="Company for the preview" title="Preview with this company's letterhead">
+                      {(companies.data ?? []).map((c) => <option key={c.CompanyId} value={c.CompanyId}>{c.CompanyName}</option>)}
+                    </select>
                     <button type="button" onClick={() => printHtml(letterHtml(design, head.data ?? null, sample, { LetterNo: "APL/2026/0000", LetterDate: new Date().toISOString().slice(0, 10) }, body))}
                       className="h-8 px-3 text-xs font-semibold border border-foreground inline-flex items-center gap-1.5 hover:bg-primary/10"><Printer size={13} /> Test print</button>
                   </div>

@@ -88,6 +88,16 @@ router.put("/template", requirePageRight(PAGE, "edit"), async (req, res) => {
 });
 
 /** Letterhead of a company (logo + contact lines), for the letter's header. */
+// Companies for the design preview's company picker.
+router.get("/companies", requirePageRight(PAGE, "view"), async (req, res) => {
+  try {
+    const r = await getPool().request().query(`
+      SELECT id AS CompanyId, name AS CompanyName FROM dbo.enterprise
+      WHERE business_type = 'C' AND (discontinue IS NULL OR discontinue = 0) ORDER BY name`);
+    res.json(r.recordset);
+  } catch (e) { console.error("[appointment-letter] companies:", e.message); res.status(500).json({ error: e.message }); }
+});
+
 router.get("/letterhead/:companyId", requirePageRight(PAGE, "view"), async (req, res) => {
   const id = Number.parseInt(req.params.companyId, 10);
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid company" });
