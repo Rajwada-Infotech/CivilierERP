@@ -242,9 +242,11 @@ async function loadAwayTime(pool, attendanceIds) {
       AND (m.Kind IN (N'LocationOff', N'TrackingLost') OR (m.Kind = N'Outside' AND m.HasVisit = 0))
       ${movementCols === "audit" ? "AND ISNULL(m.AutoDismissed, 0) = 0" : ""}`);
   // A trip outside for work (site visit, client meeting, bank work, material purchase) is duty, not break.
-  const { isWorkReason } = require("./attendanceMovement");
+  const { isWorkReason, loadReasons } = require("./attendanceMovement");
+  await loadReasons(pool);
   // HR reviewed a tracking interruption as work → not away time.
-  return r.recordset.filter((x) => !(x.Kind === "Outside" && isWorkReason(x.Reason)) && x.ReviewDecision !== "Work");
+  // HR's (or the automatic) decision wins; otherwise a work reason makes a trip duty.
+  return r.recordset.filter((x) => (x.ReviewDecision ? x.ReviewDecision !== "Work" : !(x.Kind === "Outside" && isWorkReason(x.Reason))));
 }
 
 /** Computed records for the filters (newest first). `status` filters on the derived status / "flagged". */
@@ -607,8 +609,9 @@ async function summary(pool, filters = {}, now = new Date()) {
       s.netSeconds += r.netSeconds || 0;
     } else if (r.status === "Incomplete") s.incompleteDays++;
   }
+  await addDayCounts(pool, byEmp, rows, filters);
   const employees = [...byEmp.values()].sort((a, b) => String(a.employeeName).localeCompare(String(b.employeeName)));
-  const sum = (k) => employees.reduce((t, e) => t + e[k], 0);
+  const sum = (k) => employees.reduce((t, e) => t + (e[k] || 0), 0);
   return {
     employees,
     totals: {
@@ -616,6 +619,53 @@ async function summary(pool, filters = {}, now = new Date()) {
       breakCount: sum("breakCount"), breakSeconds: sum("breakSeconds"), officialSeconds: sum("officialSeconds"), extraSeconds: sum("extraSeconds"), totalSeconds: sum("totalSeconds"), netSeconds: sum("netSeconds"),
     },
   };
+}
+
+/**
+ * Days with no punch in the range (up to yesterday; today is not over): each is a Holiday, the employee's Week Off, an
+ * approved Leave, or else Absent (from the joining date on). Adds holidayDays, weekOffDays, leaveDays, absentDays.
+ */
+async function addDayCounts(pool, byEmp, rows, filters) {
+  if (!filters.from || !filters.to || !byEmp.size) return;
+  const yesterday = istDate(new Date(Date.now() - 86_400_000));
+  const to = filters.to < yesterday ? filters.to : yesterday;
+  const from = filters.from;
+  const dates = [];
+  for (let d = from; d <= to; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) dates.push(d);
+  const zero = { holidayDays: 0, weekOffDays: 0, leaveDays: 0, absentDays: 0 };
+  for (const s of byEmp.values()) Object.assign(s, zero);
+  if (!dates.length) return;
+  const ymd = (v) => new Date(v).toISOString().slice(0, 10);
+  const ids = [...byEmp.keys()].map(Number).filter(Number.isInteger);
+  const q = () => pool.request().input("F", sql.Date, from).input("T", sql.Date, to);
+  const [hol, lv, emp] = await Promise.all([
+    q().query("SELECT HolidayDate FROM dbo.HolidayMaster WHERE IsActive = 1 AND HolidayDate BETWEEN @F AND @T").catch(() => ({ recordset: [] })),
+    q().query(`SELECT EmployeeId, FromDate, ToDate FROM dbo.LeaveRecord WHERE IsActive = 1 AND Status = N'Approved' AND ToDate >= @F AND FromDate <= @T
+               AND EmployeeId IN (${ids.join(",")})`).catch(() => ({ recordset: [] })),
+    pool.request().query(`SELECT EmployeeId, JoiningDate FROM dbo.EmployeeMaster WHERE EmployeeId IN (${ids.join(",")})`),
+  ]);
+  const holidays = new Set(hol.recordset.map((h) => ymd(h.HolidayDate)));
+  const leave = new Map();
+  for (const l of lv.recordset) {
+    const set = leave.get(l.EmployeeId) ?? new Set();
+    for (const d of dates) if (d >= ymd(l.FromDate) && d <= ymd(l.ToDate)) set.add(d);
+    leave.set(l.EmployeeId, set);
+  }
+  const joined = new Map(emp.recordset.map((e) => [e.EmployeeId, e.JoiningDate ? ymd(e.JoiningDate) : null]));
+  const punched = new Map();
+  for (const r of rows) { const set = punched.get(r.employeeId) ?? new Set(); set.add(r.attendanceDate); punched.set(r.employeeId, set); }
+  const weekOffSvc = require("./weekOff");
+  for (const [id, s] of byEmp) {
+    const wk = await weekOffSvc.forEmployee(pool, id, from, to).catch(() => null);
+    const join = joined.get(id);
+    for (const d of dates) {
+      if (punched.get(id)?.has(d) || (join && d < join)) continue;
+      if (holidays.has(d)) s.holidayDays++;
+      else if (wk?.isOff(d)) s.weekOffDays++;
+      else if (leave.get(id)?.has(d)) s.leaveDays++;
+      else s.absentDays++;
+    }
+  }
 }
 
 /** Active employees with no attendance record on `date` (missing In Time). */
@@ -879,11 +929,11 @@ async function hrReviewInterruption(pool, movementId, { decision, reason }, acto
   if (!(await mv.hasReview(pool))) throw new AttendanceError("Tracking review isn't available yet (migration 758).", 409);
   const m = (await pool.request().input("Id", sql.Int, movementId).query(
     "SELECT MovementId, AttendanceId, EmployeeId, Kind, StartAt, EndAt, ReviewDecision FROM dbo.EmployeeAttendanceMovement WHERE MovementId = @Id")).recordset[0];
-  if (!m || !["LocationOff", "TrackingLost"].includes(m.Kind)) throw new AttendanceError("Tracking interruption not found.", 404);
+  if (!m || !["LocationOff", "TrackingLost", "Outside"].includes(m.Kind)) throw new AttendanceError("Tracking interruption or trip not found.", 404);
   if (!m.EndAt) throw new AttendanceError("This interruption is still going on — review it once tracking resumes.", 400);
   await pool.request().input("Id", sql.Int, movementId).input("D", sql.NVarChar(10), decision).input("R", sql.NVarChar(500), why).input("B", sql.NVarChar(200), actor || null)
     .query("UPDATE dbo.EmployeeAttendanceMovement SET ReviewDecision = @D, ReviewReason = @R, ReviewedBy = @B, ReviewedAt = SYSUTCDATETIME() WHERE MovementId = @Id");
-  const label = m.Kind === "LocationOff" ? "Location disabled" : "Tracking stopped";
+  const label = m.Kind === "LocationOff" ? "Location disabled" : m.Kind === "Outside" ? "Outside office" : "Tracking stopped";
   await audit(pool, { attendanceId: m.AttendanceId, employeeId: m.EmployeeId, action: "HR_TRACKING_REVIEW",
     detail: `${label} ${fmtIst(m.StartAt)} → ${fmtIst(m.EndAt)}: ${m.ReviewDecision ? `${m.ReviewDecision} → ` : ""}${decision}`, reason: why, by: actor });
   await syncById(pool, m.AttendanceId);

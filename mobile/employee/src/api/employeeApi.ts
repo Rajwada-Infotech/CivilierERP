@@ -96,6 +96,7 @@ export const api = {
   locationStatus: (enabled: boolean) => call<{ tracking: boolean; moveM?: number; pending: MovementPending[] }>("/attendance/location-status", post({ enabled, at: new Date().toISOString() })),
   movementSkip: (id: number) => call<{ pending: MovementPending[] }>(`/attendance/movement/${id}/skip`, post()),
   movementPending: () => call<{ pending: MovementPending[] }>("/attendance/movement/pending"),
+  movementReasons: () => call<{ reasons: { reason: string; category: "Work" | "Snap" }[] }>("/attendance/movement/reasons"),
   movementReason: (id: number, reason: string, siteId?: number) => call<{ pending: MovementPending[] }>(`/attendance/movement/${id}/reason`, post({ reason, siteId })),
   sites: () => call<{ id: number; name: string }[]>("/attendance/sites"),
   notices: () => call<Notice[]>("/notices"),

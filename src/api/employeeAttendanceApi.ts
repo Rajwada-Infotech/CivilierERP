@@ -156,6 +156,10 @@ export interface EmployeeSummary {
   days: number;
   completeDays: number;
   incompleteDays: number;
+  holidayDays?: number;
+  weekOffDays?: number;
+  leaveDays?: number;
+  absentDays?: number;
   /** Days the server punched out because the employee didn't. */
   autoOutDays?: number;
   breakCount: number;

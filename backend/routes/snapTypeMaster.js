@@ -75,4 +75,64 @@ router.delete("/:type", async (req, res) => {
   } catch (e) { console.error("[snap-type] delete:", e.message); res.status(500).json({ error: e.message }); }
 });
 
+// ── Tracking gap / trip reasons (migration 767): Work = added to working time, Snap = taken off it ──
+const movement = require("../services/attendanceMovement");
+const hasReasons = async (pool) => !!(await pool.request().query("SELECT OBJECT_ID('dbo.AttendanceGapReason', 'U') AS t")).recordset[0].t;
+function cleanReason(b) {
+  const reason = String(b.Reason ?? "").trim().replace(/\s+/g, " ");
+  if (!reason || reason.length > 80) return { error: "Reason is required (up to 80 characters)." };
+  if (!["Work", "Snap"].includes(b.Category)) return { error: "Choose Work or Snap." };
+  return { reason, category: b.Category, active: b.IsActive !== false, sort: Number.isInteger(Number(b.SortOrder)) ? Number(b.SortOrder) : null };
+}
+router.get("/reasons", async (req, res) => {
+  try {
+    const pool = getPool();
+    if (!(await hasReasons(pool))) return res.json([]);
+    res.json((await pool.request().query("SELECT ReasonId, Reason, Category, IsActive, SortOrder FROM dbo.AttendanceGapReason ORDER BY SortOrder, Reason")).recordset);
+  } catch (e) { console.error("[gap-reason] list:", e.message); res.status(500).json({ error: e.message }); }
+});
+router.post("/reasons", async (req, res) => {
+  const c = cleanReason(req.body || {});
+  if (c.error) return bad(res, c.error);
+  try {
+    const pool = getPool();
+    if (!(await hasReasons(pool))) return bad(res, "Reasons aren't available yet (migration 767).", 409);
+    const r = await pool.request().input("R", sql.NVarChar(80), c.reason).input("C", sql.NVarChar(10), c.category).input("A", sql.Bit, c.active ? 1 : 0)
+      .input("S", sql.Int, c.sort).input("By", sql.Int, req.user?.userId ?? null).query(`
+        IF EXISTS (SELECT 1 FROM dbo.AttendanceGapReason WHERE Reason = @R) SELECT 0 AS ok
+        ELSE BEGIN
+          INSERT INTO dbo.AttendanceGapReason (Reason, Category, IsActive, SortOrder, UpdatedBy, UpdatedAt)
+          VALUES (@R, @C, @A, ISNULL(@S, (SELECT ISNULL(MAX(SortOrder), 0) + 1 FROM dbo.AttendanceGapReason)), @By, SYSUTCDATETIME());
+          SELECT 1 AS ok
+        END`);
+    if (!r.recordset[0].ok) return bad(res, `"${c.reason}" is already on the list.`, 409);
+    movement.forgetReasons();
+    res.json({ message: "Reason added" });
+  } catch (e) { console.error("[gap-reason] add:", e.message); res.status(500).json({ error: e.message }); }
+});
+router.put("/reasons/:id", async (req, res) => {
+  const c = cleanReason(req.body || {});
+  if (c.error) return bad(res, c.error);
+  try {
+    const r = await getPool().request().input("Id", sql.Int, parseInt(req.params.id, 10)).input("R", sql.NVarChar(80), c.reason).input("C", sql.NVarChar(10), c.category)
+      .input("A", sql.Bit, c.active ? 1 : 0).input("S", sql.Int, c.sort).input("By", sql.Int, req.user?.userId ?? null).query(`
+        UPDATE dbo.AttendanceGapReason SET Reason = @R, Category = @C, IsActive = @A, SortOrder = ISNULL(@S, SortOrder), UpdatedBy = @By, UpdatedAt = SYSUTCDATETIME()
+        WHERE ReasonId = @Id`);
+    if (!r.rowsAffected[0]) return bad(res, "Reason not found.", 404);
+    movement.forgetReasons();
+    res.json({ message: "Reason saved" });
+  } catch (e) {
+    if (/UQ_AttendanceGapReason/.test(e.message)) return bad(res, `"${c.reason}" is already on the list.`, 409);
+    console.error("[gap-reason] save:", e.message); res.status(500).json({ error: e.message });
+  }
+});
+router.delete("/reasons/:id", async (req, res) => {
+  try {
+    const r = await getPool().request().input("Id", sql.Int, parseInt(req.params.id, 10)).query("DELETE FROM dbo.AttendanceGapReason WHERE ReasonId = @Id");
+    if (!r.rowsAffected[0]) return bad(res, "Reason not found.", 404);
+    movement.forgetReasons();
+    res.json({ message: "Reason deleted" });
+  } catch (e) { console.error("[gap-reason] delete:", e.message); res.status(500).json({ error: e.message }); }
+});
+
 module.exports = router;
