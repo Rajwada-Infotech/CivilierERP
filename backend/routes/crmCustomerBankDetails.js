@@ -378,7 +378,7 @@ router.put("/booking/:bookingId", requirePageRight("crm-customer-bank-details", 
 // instead of Booking, for the new Application-stage payment/KYC capture
 // (Phase 1 of the Application/Booking redesign — a booking doesn't exist
 // yet at this point, so BookingId stays NULL on this row until one does).
-router.get("/application/:applicationId", requirePageRight("crm-customer-bank-details", "view"), async (req, res) => {
+router.get("/application/:applicationId", requireAnyPageRight(["crm-customer-bank-details", "crm-applications", "crm-parking-booking"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const aid = parseId(req.params.applicationId);
@@ -429,7 +429,7 @@ router.get("/application/:applicationId", requirePageRight("crm-customer-bank-de
   }
 });
 
-router.put("/application/:applicationId", requirePageRight("crm-customer-bank-details", "edit"), async (req, res) => {
+router.put("/application/:applicationId", requireAnyPageRight(["crm-customer-bank-details", "crm-applications", "crm-parking-booking"], "edit"), async (req, res) => {
   try {
     const pool = getPool();
     const aid = parseId(req.params.applicationId);

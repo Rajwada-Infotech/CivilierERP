@@ -11,6 +11,7 @@ const { requirePageRight } = require("../middleware/requirePageRight");
 const { actorId } = require("../services/saAccess");
 const { rollupBookingTotals } = require("./crmParking");
 const { bookingFundingApplySql } = require("../services/crmPaymentFunding");
+const { bookingOcCcApplySql } = require("../services/crmWorkflowGuards");
 
 const LIVE_BOOKING_SQL = "b.IsActive = 1 AND b.Status NOT IN " + require("../constants/crmStatuses").DEAD_BOOKING_SQL;
 const { sortNatural } = require("../utils/routeHelpers");
@@ -45,8 +46,8 @@ router.get("/board", requirePageRight("crm-oc-cc", "view"), async (req, res) => 
       pool.request().query(`
         SELECT pv.*, e.name AS ProjectName,
           (SELECT COUNT(*) FROM dbo.CrmBooking b WHERE b.ProjectId = pv.ProjectId AND ${LIVE_BOOKING_SQL}) AS LiveBookings,
-          (SELECT COUNT(*) FROM dbo.CrmBooking b JOIN dbo.vw_CrmBookingOcCc bv ON bv.BookingId = b.Id
-            WHERE b.ProjectId = pv.ProjectId AND bv.Received = 0 AND ${LIVE_BOOKING_SQL}) AS WaitingBookings
+          (SELECT COUNT(*) FROM dbo.CrmBooking b ${bookingOcCcApplySql("b", "occc")}
+            WHERE b.ProjectId = pv.ProjectId AND ISNULL(occc.HasReceived, 0) = 0 AND ${LIVE_BOOKING_SQL}) AS WaitingBookings
         FROM dbo.vw_CrmProjectOcCc pv
         JOIN dbo.enterprise e ON e.id = pv.ProjectId
         WHERE (pv.ActiveBlocks > 0 OR EXISTS (SELECT 1 FROM dbo.CrmOccupancyCertificate oc WHERE oc.ProjectId = pv.ProjectId)) ${scope}
@@ -54,7 +55,10 @@ router.get("/board", requirePageRight("crm-oc-cc", "view"), async (req, res) => 
       pool.request().query(`
         SELECT v.*, oc.CertType, oc.CertificateNo,
           (SELECT COUNT(*) FROM dbo.CrmBooking b LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId
-            WHERE um.BlockId = v.BlockId AND ${LIVE_BOOKING_SQL}) AS LiveBookings
+            WHERE (um.BlockId = v.BlockId OR (b.UnitId IS NULL AND (b.BlockId = v.BlockId OR EXISTS (
+              SELECT 1 FROM dbo.CrmParkingAllotment pa JOIN dbo.ParkingSlot ps ON ps.Id = pa.ParkingSlotId
+              WHERE pa.BookingId = b.Id AND pa.IsActive = 1 AND ps.BlockId = v.BlockId))))
+              AND ${LIVE_BOOKING_SQL}) AS LiveBookings
         FROM dbo.vw_CrmBlockOcCc v
         LEFT JOIN dbo.CrmOccupancyCertificate oc ON oc.Id = v.CertificateId
         WHERE v.IsActive = 1 ${scopeB}
@@ -66,13 +70,13 @@ router.get("/board", requirePageRight("crm-oc-cc", "view"), async (req, res) => 
                ag.Status AS AgreementStatus, ISNULL(fm.RequiredAmount, 0) AS RequiredAmount,
                ISNULL(fm.MilestonePaid, 0) + ISNULL(fo.OnAccountAvailable, 0) AS Collected
         FROM dbo.CrmBooking b
-        JOIN dbo.vw_CrmBookingOcCc bv ON bv.BookingId = b.Id
+        ${bookingOcCcApplySql("b", "occc")}
         JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
         LEFT JOIN dbo.vw_CrmBookingDisplay bn ON bn.BookingId = b.Id
         OUTER APPLY (SELECT TOP 1 g.Status FROM dbo.CrmAgreement g WHERE g.BookingId = b.Id
                      ORDER BY CASE WHEN g.Status = 'Registered' THEN 0 ELSE 1 END, g.Id DESC) ag
         ${bookingFundingApplySql("b")}
-        WHERE bv.Received = 0 AND ${LIVE_BOOKING_SQL} ${scopeH}
+        WHERE ISNULL(occc.HasReceived, 0) = 0 AND ${LIVE_BOOKING_SQL} ${scopeH}
         ORDER BY b.ProjectId, b.BookingNo`),
     ]);
     res.json({
@@ -100,7 +104,10 @@ router.get("/overview", requirePageRight("crm-oc-cc", "view"), async (req, res) 
       pool.request().input("pid", sql.Int, projectId).query(`
         SELECT v.*, oc.CertType, oc.CertificateNo,
                (SELECT COUNT(*) FROM dbo.CrmBooking b LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId
-                 WHERE um.BlockId = v.BlockId AND b.IsActive = 1 AND b.Status NOT IN ${require("../constants/crmStatuses").DEAD_BOOKING_SQL}) AS LiveBookings
+                 WHERE (um.BlockId = v.BlockId OR (b.UnitId IS NULL AND (b.BlockId = v.BlockId OR EXISTS (
+                   SELECT 1 FROM dbo.CrmParkingAllotment pa JOIN dbo.ParkingSlot ps ON ps.Id = pa.ParkingSlotId
+                   WHERE pa.BookingId = b.Id AND pa.IsActive = 1 AND ps.BlockId = v.BlockId))))
+                   AND b.IsActive = 1 AND b.Status NOT IN ${require("../constants/crmStatuses").DEAD_BOOKING_SQL}) AS LiveBookings
         FROM dbo.vw_CrmBlockOcCc v
         LEFT JOIN dbo.CrmOccupancyCertificate oc ON oc.Id = v.CertificateId
         WHERE v.ProjectId = @pid
@@ -127,14 +134,14 @@ function buildSelect() {
     "   LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId",
     "   WHERE b.ProjectId = oc.ProjectId AND b.IsActive = 1",
     "     AND b.Status NOT IN " + require("../constants/crmStatuses").DEAD_BOOKING_SQL,
-    "     AND (oc.BlockId IS NULL OR um.BlockId = oc.BlockId)",
+    "     AND (oc.BlockId IS NULL OR um.BlockId = oc.BlockId OR (b.UnitId IS NULL AND (b.BlockId = oc.BlockId OR EXISTS (SELECT 1 FROM dbo.CrmParkingAllotment pa JOIN dbo.ParkingSlot ps ON ps.Id = pa.ParkingSlotId WHERE pa.BookingId = b.Id AND pa.IsActive = 1 AND ps.BlockId = oc.BlockId))))",
     "  ) AS BookingCount,",
     "  (SELECT COUNT(*) FROM dbo.CrmBooking b",
     "   LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId",
     "   JOIN dbo.CrmAgreement ag ON ag.BookingId = b.Id AND ag.Status = 'Registered'",
     "   WHERE b.ProjectId = oc.ProjectId AND b.IsActive = 1",
     "     AND b.Status NOT IN " + require("../constants/crmStatuses").DEAD_BOOKING_SQL,
-    "     AND (oc.BlockId IS NULL OR um.BlockId = oc.BlockId)",
+    "     AND (oc.BlockId IS NULL OR um.BlockId = oc.BlockId OR (b.UnitId IS NULL AND (b.BlockId = oc.BlockId OR EXISTS (SELECT 1 FROM dbo.CrmParkingAllotment pa JOIN dbo.ParkingSlot ps ON ps.Id = pa.ParkingSlotId WHERE pa.BookingId = b.Id AND pa.IsActive = 1 AND ps.BlockId = oc.BlockId))))",
     "     AND NOT EXISTS (SELECT 1 FROM dbo.CrmPrePossession pp WHERE pp.BookingId = b.Id)",
     "  ) AS BookingsAwaitingPossession",
     "FROM dbo.CrmOccupancyCertificate oc",

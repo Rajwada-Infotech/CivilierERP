@@ -8,7 +8,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { actorId } = require("../services/saAccess");
-const { requireActiveBooking, requireApprovedBooking, recomputeLegalMilestoneCurrentStep, agreementStepConditions } = require("../services/crmWorkflowGuards");
+const { requireActiveBooking, requireApprovedBooking, recomputeLegalMilestoneCurrentStep, agreementStepConditions, bookingOcCcApplySql } = require("../services/crmWorkflowGuards");
 const { applyPagination } = require("../services/crmListPagination");
 const { bookingFullyFundedSql } = require("../services/crmPaymentFunding");
 
@@ -35,8 +35,9 @@ const MANUAL_STEPS = new Set(["DirectorMeeting"]);
 // links out so the team can see the entire journey in one place.
 const LM_SELECT = `
   SELECT m.*, b.BookingNo, b.ProjectId, b.Status AS BookingStatus, b.IsFrozen AS BookingIsFrozen,
-    COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo, COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName, a.ApplicantName, a.Mobile,
+    COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo, COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName, COALESCE(bn.BlockName, b.BlockName) AS BlockName, a.ApplicantName, a.Mobile,
     CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bp WHERE bp.BookingId = b.Id AND bp.Status = N'Active') THEN 1 ELSE 0 END AS IsPlotBooking,
+    CAST(ISNULL(b.IsParkingOnly, 0) AS BIT) AS IsParkingOnly,
     CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmWelcomeCall wc WHERE wc.BookingId = b.Id AND wc.Outcome = 'Welcomed') THEN 1 ELSE 0 END AS WelcomeDone,
     -- Agreement status (Executed / Registered / etc.)
     ag.Id AS AgreementId, ag.Status AS AgreementStatus, ag.AgreementNo,
@@ -130,9 +131,7 @@ const LM_SELECT = `
     SELECT TOP 1 Id, MutationNo, Status FROM dbo.CrmMutation
     WHERE BookingId = m.BookingId ORDER BY CreatedAt DESC
   ) mut
-  OUTER APPLY (
-    SELECT TOP 1 v.Received AS HasReceived, v.Source AS OccSource FROM dbo.vw_CrmBookingOcCc v WHERE v.BookingId = b.Id
-  ) occc
+  ${bookingOcCcApplySql("b", "occc")}
   OUTER APPLY (
     SELECT TOP 1 Status, DocumentationCheck, QualityInspectionCheck, UtilityReadinessCheck FROM dbo.CrmPrePossession
     WHERE BookingId = m.BookingId ORDER BY CreatedAt DESC
@@ -172,7 +171,9 @@ const LM_SELECT = `
 // the progress order and the paging run on the server, however many journeys there are), and every row carries the
 // result as D_<step> / L_<step> (1 = done / locked), which the page draws from. Columns are LM_SELECT's (alias x).
 const S = (col) => `ISNULL(x.${col}, '')`;
-const NOC_STATUS = `CASE WHEN x.NocResolvedType = 'Bank' THEN ${S("BankNocStatus")} ELSE ${S("OrgNocStatus")} END`;
+// Parentheses are essential when this CASE expression is compared or used in
+// an IN predicate inside another CASE expression.
+const NOC_STATUS = `(CASE WHEN x.NocResolvedType = 'Bank' THEN ${S("BankNocStatus")} ELSE ${S("OrgNocStatus")} END)`;
 // The agreement phase: the agreement's own steps up to execution (services/crmWorkflowGuards.js, the one place they live,
 // also read by the Agreement page); its registration is the AFS registration phase.
 const AGREEMENT_STEPS = agreementStepConditions({
@@ -181,33 +182,47 @@ const AGREEMENT_STEPS = agreementStepConditions({
 });
 const AGREEMENT_DONE = AGREEMENT_STEPS[AGREEMENT_STEPS.length - 1].done;
 const AFS_REGISTERED = `${S("AgreementStatus")} = 'Registered'`;
+const IS_PARKING_ONLY = `ISNULL(x.IsParkingOnly, 0) = 1`;
+const IS_PLOT = `ISNULL(x.IsPlotBooking, 0) = 1`;
+// Plots and ready / completed units are handed over without the possession-notice sequence or the readiness checklist;
+// they still register the Agreement for Sale (Visit 1) like every unit and plot sale. The same test as
+// getProjectSaleGate: a project with no type set is not "ready".
+const DIRECT_HANDOVER = `((${IS_PLOT}) OR ${S("ProjectType")} = 'ReadyToMove' OR ${S("ProjectStatus")} = 'Completed')`;
+const AFS_APPLICABLE = `(NOT (${IS_PARKING_ONLY}))`;
+const POSSESSION_PREP_APPLICABLE = `(NOT (${IS_PARKING_ONLY}) AND NOT (${DIRECT_HANDOVER}))`;
+const NOC_APPLICABLE = `(NOT (${IS_PARKING_ONLY}))`;
+const OC_NEEDED = `(NOT (${IS_PARKING_ONLY}) AND NOT (${IS_PLOT}))`;
 const LOAN_BLOCKED = `(${S("FinancingType")} = 'LoanFinanced' AND ISNULL(x.HasOutstandingDues, 0) = 1 AND ${S("LoanSanctionStatus")} NOT IN ('Sanctioned', 'Disbursed'))`;
 const HANDOVER_DONE = `${S("HandoverStatus")} = 'Completed'`;
 // Mirrors getProjectSaleGate + crmSalesDeed.js POST /: under-construction projects require Handover Completed before preparing Sale Deed.
 const DEED_WAIT_FOR_HANDOVER = `(ISNULL(x.RequiresHandoverBeforeDeed, 0) = 1 AND NOT (${HANDOVER_DONE}))`;
+// SQL Server CASE branches return scalar values, not predicate fragments.
+// Express the conditional gate as boolean branches so it remains valid inside
+// NOT(), AND(), and the generated step-flag CASE expressions.
+const AGREEMENT_GATE = `(((${IS_PARKING_ONLY}) AND (${AGREEMENT_DONE})) OR (NOT (${IS_PARKING_ONLY}) AND (${AFS_REGISTERED})))`;
 const LM_STAGES = [
-  ...AGREEMENT_STEPS.map((st, i) => ({ key: st.key, phase: "agreement", done: st.done, locked: i === 0 ? "1 = 0" : `NOT (${AGREEMENT_STEPS[i - 1].done})` })),
-  { key: "afsQP", phase: "afsVisit1", done: `${S("AfsQPStatus")} = 'Confirmed' OR ${AFS_REGISTERED}`, locked: `NOT (${AGREEMENT_DONE})` },
-  { key: "afsReg", phase: "afsVisit1", done: AFS_REGISTERED, locked: `NOT (${AGREEMENT_DONE}) OR (${S("AfsQPStatus")} <> 'Confirmed' AND NOT (${AFS_REGISTERED}))` },
-  { key: "noc", phase: "noc", done: `${NOC_STATUS} = 'Issued'`, locked: `NOT (${AFS_REGISTERED})` },
-  // Project/block certificate: gated behind Visit 1 so Possession doesn't read "In progress" before Agreement is Registered.
-  { key: "ocCc", phase: "possession", done: `ISNULL(x.OcCcReceived, 0) = 1`, locked: `NOT (${AFS_REGISTERED})` },
-  { key: "prePossession", phase: "possession", done: `${S("PrePossessionStatus")} = 'Ready'`, locked: `NOT (${AFS_REGISTERED}) OR ISNULL(x.OcCcReceived, 0) <> 1` },
-  { key: "possessionNotice", phase: "possession", done: `${S("PossessionNoticeStatus")} = 'Acknowledged'`, locked: `NOT (${AFS_REGISTERED}) OR ${S("PrePossessionStatus")} <> 'Ready' OR ISNULL(x.OcCcReceived, 0) <> 1` },
+  ...AGREEMENT_STEPS.map((st, i) => ({ key: st.key, phase: "agreement", applicable: "1 = 1", done: st.done, locked: i === 0 ? "1 = 0" : `NOT (${AGREEMENT_STEPS[i - 1].done})` })),
+  { key: "afsQP", phase: "afsVisit1", applicable: AFS_APPLICABLE, done: `${S("AfsQPStatus")} = 'Confirmed' OR ${AFS_REGISTERED}`, locked: `NOT (${AGREEMENT_DONE})` },
+  { key: "afsReg", phase: "afsVisit1", applicable: AFS_APPLICABLE, done: AFS_REGISTERED, locked: `NOT (${AGREEMENT_DONE}) OR (${S("AfsQPStatus")} <> 'Confirmed' AND NOT (${AFS_REGISTERED}))` },
+  { key: "noc", phase: "noc", applicable: NOC_APPLICABLE, done: `${NOC_STATUS} = 'Issued'`, locked: `NOT (${AGREEMENT_GATE})` },
+  // Project/block certificate: gated behind Visit 1 so Possession doesn't read "In progress" before Agreement is Registered (building sales only).
+  { key: "ocCc", phase: "possession", applicable: OC_NEEDED, done: `ISNULL(x.OcCcReceived, 0) = 1`, locked: `NOT (${AGREEMENT_GATE})` },
+  { key: "prePossession", phase: "possession", applicable: POSSESSION_PREP_APPLICABLE, done: `${S("PrePossessionStatus")} = 'Ready'`, locked: `NOT (${AFS_REGISTERED}) OR (${OC_NEEDED} AND ISNULL(x.OcCcReceived, 0) <> 1)` },
+  { key: "possessionNotice", phase: "possession", applicable: POSSESSION_PREP_APPLICABLE, done: `${S("PossessionNoticeStatus")} = 'Acknowledged'`, locked: `NOT (${AFS_REGISTERED}) OR ${S("PrePossessionStatus")} <> 'Ready' OR (${OC_NEEDED} AND ISNULL(x.OcCcReceived, 0) <> 1)` },
   {
-    key: "handover", phase: "possession", done: HANDOVER_DONE,
-    // Handover's exact backend gates (crmHandover.js POST /).
-    locked: `NOT (${AFS_REGISTERED}) OR ${S("PrePossessionStatus")} <> 'Ready' OR ${S("PossessionNoticeStatus")} <> 'Acknowledged' OR ${NOC_STATUS} IN ('Pending', 'Approved') OR ISNULL(x.HasOutstandingDues, 0) = 1`,
+    key: "handover", phase: "possession", applicable: "1 = 1", done: HANDOVER_DONE,
+    // Handover's exact backend gates (crmHandover.js POST /): Parking-Only unlocks right after Agreement Executed + Dues Clear + No pending NOC.
+    locked: `CASE WHEN ${IS_PARKING_ONLY} THEN CASE WHEN (NOT (${AGREEMENT_DONE}) OR ISNULL(x.HasOutstandingDues, 0) = 1) THEN 1 ELSE 0 END WHEN ${DIRECT_HANDOVER} THEN CASE WHEN (NOT (${AFS_REGISTERED}) OR (${OC_NEEDED} AND ISNULL(x.OcCcReceived, 0) <> 1) OR ${NOC_STATUS} IN ('Pending', 'Approved') OR ISNULL(x.HasOutstandingDues, 0) = 1) THEN 1 ELSE 0 END ELSE CASE WHEN (NOT (${AFS_REGISTERED}) OR ${S("PrePossessionStatus")} <> 'Ready' OR ${S("PossessionNoticeStatus")} <> 'Acknowledged' OR ${NOC_STATUS} IN ('Pending', 'Approved') OR ISNULL(x.HasOutstandingDues, 0) = 1) THEN 1 ELSE 0 END END = 1`,
   },
-  // Done once Director Approved; before creation enforces AFS Registered + Loan cleared + Handover (if Under-Construction).
+  // Done once Director Approved; before creation enforces AFS Registered + Loan cleared + Handover (if Under-Construction). Skipped for Parking-Only.
   {
-    key: "salesDeed", phase: "saleDeed", done: `${S("DeedDirectorApprovalStatus")} = 'Approved'`,
-    locked: `NOT (${AFS_REGISTERED}) OR (x.SalesDeedId IS NULL AND (${LOAN_BLOCKED} OR ${DEED_WAIT_FOR_HANDOVER}))`,
+    key: "salesDeed", phase: "saleDeed", applicable: `NOT (${IS_PARKING_ONLY})`, done: `${S("DeedDirectorApprovalStatus")} = 'Approved'`,
+    locked: `NOT (${AGREEMENT_GATE}) OR (x.SalesDeedId IS NULL AND (${LOAN_BLOCKED} OR ${DEED_WAIT_FOR_HANDOVER}))`,
   },
-  // Visit 2 always waits for Visit 1 (AFS Registered) AND Director Approved Sale Deed.
-  { key: "queryPayment", phase: "afsVisit2", done: `${S("QueryPaymentStatus")} = 'Confirmed'`, locked: `NOT (${AFS_REGISTERED}) OR x.SalesDeedId IS NULL OR ${S("DeedDirectorApprovalStatus")} <> 'Approved'` },
-  { key: "registry", phase: "afsVisit2", done: `${S("RegistryStatus")} = 'Completed'`, locked: `NOT (${AFS_REGISTERED}) OR x.SalesDeedId IS NULL OR ${S("QueryPaymentStatus")} <> 'Confirmed'` },
-  { key: "mutation", phase: "mutation", done: `${S("MutationStatus")} = 'Approved'`, locked: `NOT (${AFS_REGISTERED}) OR ${S("RegistryStatus")} <> 'Completed'` },
+  // Visit 2 always waits for Visit 1 (AFS Registered) AND Director Approved Sale Deed. Skipped for Parking-Only.
+  { key: "queryPayment", phase: "afsVisit2", applicable: `NOT (${IS_PARKING_ONLY})`, done: `${S("QueryPaymentStatus")} = 'Confirmed'`, locked: `NOT (${AGREEMENT_GATE}) OR x.SalesDeedId IS NULL OR ${S("DeedDirectorApprovalStatus")} <> 'Approved'` },
+  { key: "registry", phase: "afsVisit2", applicable: `NOT (${IS_PARKING_ONLY})`, done: `${S("RegistryStatus")} = 'Completed'`, locked: `NOT (${AGREEMENT_GATE}) OR x.SalesDeedId IS NULL OR ${S("QueryPaymentStatus")} <> 'Confirmed'` },
+  { key: "mutation", phase: "mutation", applicable: `NOT (${IS_PARKING_ONLY})`, done: `${S("MutationStatus")} = 'Approved'`, locked: `NOT (${AGREEMENT_GATE}) OR ${S("RegistryStatus")} <> 'Completed'` },
 ];
 // Every phase after the agreement opens once the agreement is executed (this page's display only: the pages that own
 // each step keep their own checks).
@@ -217,18 +232,26 @@ const phaseStages = (p) => LM_STAGES.filter((s) => s.phase === p);
 /** LM_SELECT (with its WHERE) wrapped so each row also carries every step's flags, each phase's state
  *  (P_<phase>: 2 done, 1 workable now, 0 waiting) and DoneCount; the result's alias is y. */
 function withJourneyFlags(innerSql) {
-  const stepFlags = LM_STAGES.map((s) => `${flag(s.done)} AS D_${s.key}, ${flag(`NOT (${s.done}) AND (${s.locked})`)} AS L_${s.key}`).join(",\n      ");
+  const stepFlags = LM_STAGES.map((s) => `${flag(s.done)} AS D_${s.key}, ${flag(`NOT (${s.done}) AND (${s.locked})`)} AS L_${s.key}, ${flag(s.applicable)} AS A_${s.key}`).join(",\n      ");
   const phaseCols = LM_PHASES.map((p) => {
     const st = phaseStages(p);
-    const allDone = st.map((s) => `f.D_${s.key} = 1`).join(" AND ");
-    const anyOpen = st.map((s) => `(f.D_${s.key} = 0 AND f.L_${s.key} = 0)`).join(" OR ");
+    const allDone = st.map((s) => `(f.A_${s.key} = 0 OR f.D_${s.key} = 1)`).join(" AND ");
+    const anyOpen = st.map((s) => `(f.A_${s.key} = 1 AND f.D_${s.key} = 0 AND f.L_${s.key} = 0)`).join(" OR ");
     return `CASE WHEN ${allDone} THEN 2 WHEN ${anyOpen} THEN 1 ELSE 0 END AS P_${p}`;
   }).join(",\n      ");
-  const doneCount = LM_STAGES.map((s) => `f.D_${s.key}`).join(" + ");
+  const doneCount = LM_STAGES.map((s) => `CASE WHEN f.A_${s.key} = 0 OR f.D_${s.key} = 1 THEN 1 ELSE 0 END`).join(" + ");
+  const applicableDoneCount = LM_STAGES.map((s) => `CASE WHEN f.A_${s.key} = 1 AND f.D_${s.key} = 1 THEN 1 ELSE 0 END`).join(" + ");
+  const applicableStepCount = LM_STAGES.map((s) => `f.A_${s.key}`).join(" + ");
   return `
     SELECT f.*,
+      CASE WHEN ISNULL(f.IsParkingOnly, 0) = 1 THEN 'ParkingOnly'
+           WHEN ISNULL(f.IsPlotBooking, 0) = 1 THEN 'Plot'
+           WHEN ISNULL(f.ProjectType, '') = 'ReadyToMove' OR ISNULL(f.ProjectStatus, '') = 'Completed' THEN 'ReadyToMove'
+           ELSE 'UnderConstruction' END AS LegalTrack,
       ${phaseCols},
-      (${doneCount}) AS DoneCount, ${LM_STAGES.length} AS StepCount
+      (${applicableDoneCount}) AS DoneCount, (${applicableStepCount}) AS StepCount,
+      (${applicableDoneCount}) AS ApplicableDoneCount,
+      (${applicableStepCount}) AS ApplicableStepCount
     FROM (
       SELECT x.*,
       ${stepFlags}
@@ -325,7 +348,7 @@ router.get("/eligible-bookings", requirePageRight("crm-legal-milestones", "view"
   try {
     const pool = getPool();
     const result = await pool.request().query(`
-      SELECT b.Id, b.BookingNo, COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo, a.ApplicantName
+      SELECT b.Id, b.BookingNo, COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo, a.ApplicantName, CAST(ISNULL(b.IsParkingOnly, 0) AS BIT) AS IsParkingOnly
       FROM dbo.CrmBooking b
       JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId
       LEFT JOIN dbo.vw_CrmBookingDisplay bn ON bn.BookingId = b.Id

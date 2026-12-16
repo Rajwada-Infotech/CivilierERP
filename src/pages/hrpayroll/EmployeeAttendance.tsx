@@ -1,5 +1,5 @@
-// Attendance Calendar (route /hr-payroll/attendance, page key employee-attendance): choose a company, then an employee,
-// and see their attendance as a week, month or year calendar (shadcn Calendar / react-day-picker).
+// Attendance Calendar (route /hr-payroll/attendance, page key employee-attendance): HR chooses a company, then an employee;
+// everyone else sees only their own (the server enforces it). Week, month or year calendar (shadcn Calendar / react-day-picker).
 //   blue = attended · red = absent without approved leave · yellow = approved leave · grey = holiday / week off
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -100,11 +100,12 @@ function Ring({ value }: { value: number }) {
 export default function EmployeeAttendance() {
   const today = todayIst();
   const [companyId, setCompanyId] = useState("");
-  const [employeeId, setEmployeeId] = useState("");
+  const [pickedId, setEmployeeId] = useState("");
   const [pickOpen, setPickOpen] = useState(false);
   const [view, setView] = useState<View>("month");
   const [openRec, setOpenRec] = useState<number | null>(null);
   const punchRights = usePageRights("hr-attendance-management");
+  const ownOnly = !punchRights.canView;
   const [anchor, setAnchor] = useState(() => local(today));
 
   const opts = useQuery({ queryKey: ["attendance-calendar-options"], queryFn: getCalendarOptions, staleTime: 5 * 60_000 });
@@ -113,6 +114,7 @@ export default function EmployeeAttendance() {
     () => (opts.data?.employees ?? []).filter((e) => !companyId || String(e.companyId ?? "") === companyId),
     [opts.data, companyId],
   );
+  const employeeId = ownOnly ? String(opts.data?.employees[0]?.id ?? "") : pickedId;
   const chosen = (opts.data?.employees ?? []).find((e) => String(e.id) === employeeId);
   const range = rangeOf(view, anchor);
   const cal = useQuery({
@@ -184,9 +186,9 @@ export default function EmployeeAttendance() {
   return (
     <TooltipProvider>
       <Breadcrumbs items={["Dashboard", "HR and Payroll", "Payroll", "Attendance Calendar"]} />
-      <HrPayrollShell title="Attendance Calendar" subtitle="Choose a company and an employee to see their attendance by week, month or year" icon={CalendarCheck}>
+      <HrPayrollShell title="Attendance Calendar" subtitle={ownOnly ? undefined : "Choose a company and an employee to see their attendance by week, month or year"} icon={CalendarCheck}>
         {/* ── Filters ─────────────────────────────────────────────── */}
-        <div className="grid gap-3 md:grid-cols-[1fr_1.4fr] mb-5">
+        {!ownOnly && <div className="grid gap-3 md:grid-cols-[1fr_1.4fr] mb-5">
           <div className="rounded-xl border bg-card p-3">
             <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"><Building2 className="h-3.5 w-3.5" />Company</p>
             <div className="flex flex-wrap gap-1.5">
@@ -235,11 +237,11 @@ export default function EmployeeAttendance() {
               </PopoverContent>
             </Popover>
           </div>
-        </div>
+        </div>}
 
-        {opts.isError && <HrError text="Couldn't load the employees." />}
+        {opts.isError && <HrError text={ownOnly ? (opts.error as Error).message : "Couldn't load the employees."} />}
 
-        {!employeeId ? (
+        {!employeeId && ownOnly ? (opts.isLoading && <HrSkeleton rows={5} />) : !employeeId ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed py-16 text-center">
             <div className="mb-3 rounded-full bg-primary/10 p-4"><CalendarDays className="h-8 w-8 text-primary" /></div>
             <p className="font-semibold">Pick an employee to see their attendance</p>

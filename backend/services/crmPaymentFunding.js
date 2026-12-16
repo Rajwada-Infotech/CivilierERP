@@ -24,22 +24,22 @@ function onAccountWithAvailableSql(alias = "o") {
 // Money entered for a booking that Finance has not been handed yet: its Money Receipts still waiting to go (they go when
 // the Director approves the booking), or, before any receipt exists, the token typed on the application.
 function recordedMoneySql(bookingIdExpr) {
-  return `(SELECT CASE WHEN COUNT(x.Id) = 0
-      THEN (SELECT CASE WHEN bk.TokenType = N'Amount' THEN ISNULL(bk.TokenValue, 0) ELSE 0 END FROM dbo.CrmBooking bk WHERE bk.Id = ${bookingIdExpr})
-      ELSE ISNULL(SUM(CASE WHEN x.Status = N'Pending' AND x.ReceivedPaymentId IS NULL THEN x.Amount ELSE 0 END), 0) END
-    FROM dbo.CrmMoneyReceipt x WHERE x.BookingId = ${bookingIdExpr})`;
+  return `(SELECT CASE WHEN COUNT(_mr.Id) = 0
+      THEN (SELECT CASE WHEN _bkf.TokenType = N'Amount' THEN ISNULL(_bkf.TokenValue, 0) ELSE 0 END FROM dbo.CrmBooking _bkf WHERE _bkf.Id = ${bookingIdExpr})
+      ELSE ISNULL(SUM(CASE WHEN _mr.Status = N'Pending' AND _mr.ReceivedPaymentId IS NULL THEN _mr.Amount ELSE 0 END), 0) END
+    FROM dbo.CrmMoneyReceipt _mr WHERE _mr.BookingId = ${bookingIdExpr})`;
 }
 
 // SQL twin of getBookingFunding for larger list queries. The caller supplies
 // a trusted booking-id expression (for example `b.Id` or `@bid`).
 function bookingFullyFundedSql(bookingIdExpr) {
-  return `COALESCE((SELECT SUM(CASE WHEN m.Status = 'Waived' THEN 0 ELSE ISNULL(m.AmountDue, 0) END)
-      FROM dbo.CrmPaymentMilestone m WHERE m.BookingId = ${bookingIdExpr}),
-      (SELECT ISNULL(NULLIF(bf.GrandTotal, 0), bf.TotalValue) FROM dbo.CrmBooking bf WHERE bf.Id = ${bookingIdExpr}), 0)
-    <= ISNULL((SELECT SUM(ISNULL(m.AmountPaid, 0)) FROM dbo.CrmPaymentMilestone m
-      WHERE m.BookingId = ${bookingIdExpr}), 0)
-      + ISNULL((SELECT SUM(o.AvailableAmount)
-        FROM ${onAccountWithAvailableSql("o")} WHERE o.BookingId = ${bookingIdExpr}), 0) + 0.009`;
+  return `COALESCE((SELECT SUM(CASE WHEN _pmf1.Status = 'Waived' THEN 0 ELSE ISNULL(_pmf1.AmountDue, 0) END)
+      FROM dbo.CrmPaymentMilestone _pmf1 WHERE _pmf1.BookingId = ${bookingIdExpr}),
+      (SELECT ISNULL(NULLIF(_bbf.GrandTotal, 0), _bbf.TotalValue) FROM dbo.CrmBooking _bbf WHERE _bbf.Id = ${bookingIdExpr}), 0)
+    <= ISNULL((SELECT SUM(ISNULL(_pmf2.AmountPaid, 0)) FROM dbo.CrmPaymentMilestone _pmf2
+      WHERE _pmf2.BookingId = ${bookingIdExpr}), 0)
+      + ISNULL((SELECT SUM(_oaf.AvailableAmount)
+        FROM ${onAccountWithAvailableSql("_oaf")} WHERE _oaf.BookingId = ${bookingIdExpr}), 0) + 0.009`;
 }
 
 // What a booking must fund and what has funded it, as APPLY clauses on a dbo.CrmBooking alias (fm.RequiredAmount,

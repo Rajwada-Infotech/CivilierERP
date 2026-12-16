@@ -443,9 +443,11 @@ export function EntryTable({ rows, returned }: { rows: any[]; returned?: boolean
 
 export function PriceTable({ booking }: { booking: any }) {
   const lines = [
-    { l: booking.IsPlotSale ? "Land value (no GST)" : "Unit value", v: booking.TotalValue },
+    ...(!(booking.IsParkingOnly && Number(booking.TotalValue || 0) === 0)
+      ? [{ l: booking.IsPlotSale ? "Land value (no GST)" : "Unit value", v: booking.TotalValue }]
+      : []),
     { l: "+ Unit GST", v: booking.UnitGstAmount, optional: true },
-    { l: "+ Parking", v: booking.ParkingTotal, optional: true },
+    { l: booking.IsParkingOnly ? "Parking" : "+ Parking", v: booking.ParkingTotal, optional: true },
     { l: "+ Extra charges", v: booking.ExtraChargesTotal, optional: true },
     { l: "Grand total", v: booking.GrandTotal ?? booking.TotalValue, strong: true },
     { l: "Booking amount (milestone 1)", v: booking.BookingAmount, optional: true },

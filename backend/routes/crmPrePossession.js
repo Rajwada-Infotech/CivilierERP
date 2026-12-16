@@ -9,7 +9,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { actorId } = require("../services/saAccess");
-const { NOTICE_RESPONSE_OVERDUE_SQL, OC_CC_NOT_ISSUED, validateAgreementPreparationPrerequisites, requireActiveBooking, resolveOcCcGate, prePossessionStatusSql } = require("../services/crmWorkflowGuards");
+const { NOTICE_RESPONSE_OVERDUE_SQL, OC_CC_NOT_ISSUED, validateAgreementPreparationPrerequisites, requireActiveBooking, resolveOcCcGate, prePossessionStatusSql, bookingOcCcApplySql, getProjectSaleGate, directTrackSql } = require("../services/crmWorkflowGuards");
 const { assertBookingProjectScope } = require("../services/assertBookingProjectScope");
 const { bookingFullyFundedSql, bookingFundingApplySql } = require("../services/crmPaymentFunding");
 
@@ -133,11 +133,14 @@ const GATEWAY_COLUMNS = `
   CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmAgreement ag WHERE ag.BookingId = b.Id AND ag.Status = 'Registered') THEN 1 ELSE 0 END AS Gate1_AfsRegistered,
   CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmAfsQueryPayment aqp WHERE aqp.BookingId = b.Id AND aqp.Status = 'Confirmed') THEN 1 ELSE 0 END AS Gate1a_AfsQueryPayment,
   CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmAfsRegistry areg WHERE areg.BookingId = b.Id AND areg.Status = 'Completed') THEN 1 ELSE 0 END AS Gate1b_AfsRegistryCompleted,
-  CASE WHEN b.ProjectId IS NULL OR EXISTS (SELECT 1 FROM dbo.vw_CrmBookingOcCc v WHERE v.BookingId = b.Id AND v.Received = 1) THEN 1 ELSE 0 END AS Gate2_OcCcReceived`;
+  CASE WHEN b.ProjectId IS NULL OR ISNULL(b.IsParkingOnly, 0) = 1
+    OR EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bp WHERE bp.BookingId = b.Id AND bp.Status = N'Active')
+    OR ISNULL(occc.HasReceived, 0) = 1 THEN 1 ELSE 0 END AS Gate2_OcCcReceived`;
 const GATEWAY_APPLIES = `
   OUTER APPLY (SELECT TOP 1 Status FROM dbo.CrmAgreement       WHERE BookingId = b.Id ORDER BY CreatedAt DESC) ag_disp
   OUTER APPLY (SELECT TOP 1 Status FROM dbo.CrmAfsQueryPayment WHERE BookingId = b.Id ORDER BY CreatedAt DESC) aqp_disp
-  OUTER APPLY (SELECT TOP 1 Status FROM dbo.CrmAfsRegistry     WHERE BookingId = b.Id ORDER BY CreatedAt DESC) areg_disp`;
+  OUTER APPLY (SELECT TOP 1 Status FROM dbo.CrmAfsRegistry     WHERE BookingId = b.Id ORDER BY CreatedAt DESC) areg_disp
+  ${bookingOcCcApplySql("b", "occc")}`;
 
 // GET /gateway-status — all active bookings without a pre-possession record,
 // each annotated with per-sub-gate pass/fail so the UI can show the full
@@ -151,6 +154,8 @@ router.get("/gateway-status", requirePageRight("crm-pre-possession", "view"), as
       "b.IsActive = 1",
       "b.Status NOT IN " + DEAD_BOOKING_SQL,
       "NOT EXISTS (SELECT 1 FROM dbo.CrmPrePossession pp WHERE pp.BookingId = b.Id)",
+      // Bookings handed over directly have no pre-possession check (POST / refuses them).
+      `NOT ${directTrackSql("b")}`,
       // A user limited to some projects sees only their bookings (this list and its counts used to show every project's).
       ...(req.projectScope ? [require("../services/projectScope").projectPredicate(req.projectScope, "b.ProjectId", "").trim()] : []),
       ...bindListFilters(request, req.query),
@@ -227,6 +232,9 @@ function boardCte(conds) {
       CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmWelcomeCall wc WHERE wc.BookingId = b.Id AND wc.Outcome = 'Welcomed') THEN 1 ELSE 0 END AS WelcomeDone,
       (SELECT TOP 1 x.Id FROM dbo.CrmAgreement x WHERE x.BookingId = b.Id AND x.Status <> 'Cancelled' ORDER BY x.Id DESC) AS AgreementId,
       CASE WHEN b.IsActive = 1 AND b.Status NOT IN ${DEAD_BOOKING_SQL} THEN 0 ELSE 1 END AS BookingClosed,
+      CAST(ISNULL(b.IsParkingOnly, 0) AS BIT) AS IsParkingOnly,
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bp WHERE bp.BookingId = b.Id AND bp.Status = N'Active') THEN 1 ELSE 0 END AS IsPlotBooking,
+      CASE WHEN ${directTrackSql("b")} THEN 1 ELSE 0 END AS DirectHandover,
       COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo, COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName, a.ApplicantName, a.Mobile,
       ${GATEWAY_COLUMNS},
       pp.Id AS CheckId, pp.Status AS CheckStatus, pp.DocumentationCheck, pp.QualityInspectionCheck, pp.UtilityReadinessCheck,
@@ -253,6 +261,7 @@ function boardCte(conds) {
       CASE WHEN RequiredAmount - Collected > 0 THEN RequiredAmount - Collected ELSE 0 END AS Balance,
       CASE WHEN BookingClosed = 1 THEN 'Closed'
            WHEN HandoverStatus = 'Completed' THEN 'Completed'
+           WHEN DirectHandover = 1 AND (((Gate1_AfsRegistered = 1 OR (IsParkingOnly = 1 AND Gate0_AgreementExecuted = 1)) AND Gate2_OcCcReceived = 1) OR (HandoverId IS NOT NULL AND HandoverStatus <> 'Cancelled')) THEN 'Handover'
            WHEN NoticeStatus = 'Acknowledged' OR (HandoverId IS NOT NULL AND HandoverStatus <> 'Cancelled') THEN 'Handover'
            WHEN CheckStatus = 'Ready' OR NoticeId IS NOT NULL THEN 'Notice'
            WHEN CheckId IS NOT NULL OR (Gate1_AfsRegistered = 1 AND Gate2_OcCcReceived = 1) THEN 'Checklist'
@@ -326,18 +335,18 @@ router.get("/eligible-bookings", requirePageRight("crm-pre-possession", "create"
       "JOIN dbo.CrmApplication a ON a.Id = b.ApplicationId",
       "LEFT JOIN dbo.vw_CrmBookingDisplay bn ON bn.BookingId = b.Id",
       "LEFT JOIN dbo.UnitMaster um ON um.Id = b.UnitId",
+      bookingOcCcApplySql("b", "occc"),
       "WHERE b.IsActive = 1",
       "  AND b.Status NOT IN " + DEAD_BOOKING_SQL,
       "  AND NOT EXISTS (SELECT 1 FROM dbo.CrmPrePossession pp WHERE pp.BookingId = b.Id)",
+      `  AND NOT ${directTrackSql("b")}`,
       // Only the user's own projects can start a check (every project's bookings used to be offered).
       require("../services/projectScope").projectPredicate(req.projectScope, "b.ProjectId"),
       // Agreement for Sale, registered at the Sub-Registrar, is mandatory
       // for every booking regardless of project type — no exception.
       "  AND EXISTS (SELECT 1 FROM dbo.CrmAgreement ag WHERE ag.BookingId = b.Id AND ag.Status = 'Registered')",
-      // Same block-then-project OC/CC fallback as /gateway-status above.
-      "  AND (b.ProjectId IS NULL OR EXISTS (",
-      "    SELECT 1 FROM dbo.vw_CrmBookingOcCc v WHERE v.BookingId = b.Id AND v.Received = 1",
-      "  ))",
+      // Plot sales & parking-only allotments skip building Occupancy Certificate checks.
+      "  AND (b.ProjectId IS NULL OR ISNULL(b.IsParkingOnly, 0) = 1 OR EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bp WHERE bp.BookingId = b.Id AND bp.Status = N'Active') OR ISNULL(occc.HasReceived, 0) = 1)",
       "ORDER BY b.BookingNo",
     ].join(" ");
     const result = await pool.request().query(q);
@@ -379,6 +388,11 @@ router.post("/", requirePageRight("crm-pre-possession", "create"), async (req, r
     const activeErr = await requireActiveBooking(pool, bookingId);
     if (activeErr) return res.status(400).json({ error: activeErr });
 
+    const legalTrack = await getProjectSaleGate(pool, bookingId);
+    if (legalTrack.skipsPossessionPreparation) {
+      return res.status(400).json({ error: "Pre-possession inspection is not applicable to this legal track" });
+    }
+
     // Agreement for Sale must be Registered — mandatory for every booking,
     // regardless of project type.
     const agr = await pool.request().input("bid", sql.Int, bookingId)
@@ -389,8 +403,10 @@ router.post("/", requirePageRight("crm-pre-possession", "create"), async (req, r
       return res.status(400).json({ error: "Pre-possession needs the Agreement for Sale registered at the Sub-Registrar first" });
 
     const bk = await pool.request().input("bid", sql.Int, bookingId)
-      .query("SELECT TOP 1 ProjectId FROM dbo.CrmBooking WHERE Id = @bid");
-    if (bk.recordset[0]?.ProjectId) {
+      .query(`SELECT TOP 1 ProjectId, ISNULL(IsParkingOnly, 0) AS IsParkingOnly,
+              CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmBookingPlot bp WHERE bp.BookingId = CrmBooking.Id AND bp.Status = N'Active') THEN 1 ELSE 0 END AS IsPlotBooking
+              FROM dbo.CrmBooking WHERE Id = @bid`);
+    if (bk.recordset[0]?.ProjectId && !bk.recordset[0]?.IsPlotBooking && !bk.recordset[0]?.IsParkingOnly) {
       // Block-level OC/CC (migration 447) is checked first, falling back to
       // the project's blanket cert — see resolveOcCcGate.
       const gate = await resolveOcCcGate(pool, bookingId);

@@ -232,7 +232,7 @@ function NocRecord({ id, onBack, refreshAll }: { id: number; onBack: () => void;
               </div>
             )}
             <div className="text-xs">
-              <ApprovalTrailTimeline table="CrmNoc" recordId={n.Id} refreshKey={n.UpdatedAt}
+              <ApprovalTrailTimeline table="CrmNoc" recordId={n.Id} refreshKey={`${n.Status}|${n.UpdatedAt}`}
                 empty={<span className="text-muted-foreground">{n.Status === CrmStatus.PENDING ? "Waiting for an approver. No level has acted yet." : "No approval steps recorded."}</span>} />
             </div>
           </div>

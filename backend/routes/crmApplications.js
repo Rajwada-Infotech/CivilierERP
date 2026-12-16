@@ -69,6 +69,8 @@ const APP_SELECT = `
     (SELECT STRING_AGG(CAST(PlotId AS NVARCHAR(10)), ',') FROM dbo.CrmApplicationPlot ap WHERE ap.ApplicationId = a.Id AND ap.Status = 'Active') AS PreferredPlotIdsCsv,
     -- A plot (land) sale: the summary shows land value and no parking / GST.
     CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmApplicationPlot apx WHERE apx.ApplicationId = a.Id AND apx.Status = 'Active') THEN 1 ELSE 0 END AS BIT) AS IsPlotSale,
+    CAST(ISNULL(a.IsParkingOnly, 0) AS BIT) AS IsParkingOnly,
+    (SELECT STRING_AGG(s.SlotNo, ', ') FROM dbo.CrmInventoryHold h JOIN dbo.ParkingSlot s ON s.Id = h.EntityId WHERE h.EntityType = 'Parking' AND h.ApplicationId = a.Id AND h.Status = 'Active') AS ParkingHoldSlots,
     (SELECT SUM(pm.AreaSqFt) FROM dbo.CrmApplicationPlot apa JOIN dbo.PlotMaster pm ON pm.Id = apa.PlotId WHERE apa.ApplicationId = a.Id AND apa.Status = 'Active') AS PlotAreaSqFt,
     (SELECT STRING_AGG(pm.PlotName, ', ') FROM dbo.CrmApplicationPlot apn JOIN dbo.PlotMaster pm ON pm.Id = apn.PlotId WHERE apn.ApplicationId = a.Id AND apn.Status = 'Active') AS PlotNames,
     a.InterestedProject, a.InterestedUnit, a.PropertyType, a.BhkPreference,
@@ -106,6 +108,7 @@ const APP_SELECT = `
     cust.CustomerNo, cust.PanNo, cust.Address AS CustomerAddress, cust.City AS CustomerCity,
     cust.State AS CustomerState, cust.Pincode AS CustomerPincode,
     bk.Id AS BookingId, bk.BookingNo, bk.Status AS BookingStatus, bk.WorkflowStage AS BookingWorkflowStage, bk.ReadyForApprovalAt AS BookingReadyForApprovalAt, bk.UnitNo AS BookingUnitNo,
+    CAST(ISNULL(bk.IsParkingOnly, 0) AS BIT) AS BookingIsParkingOnly,
     bk.ProjectName AS BookingProjectName, bk.TotalValue AS BookingTotalValue, bk.GrandTotal AS BookingGrandTotal, bk.BookingDate,
     (SELECT ISNULL(SUM(m.AmountPaid), 0) FROM dbo.CrmPaymentMilestone m WHERE m.BookingId = bk.Id) AS BookingCleared,
     (SELECT TOP 1 Status FROM dbo.CrmSalesDeed WHERE BookingId = bk.Id ORDER BY CreatedAt DESC) AS DeedStatus,
@@ -168,7 +171,7 @@ const APP_SELECT = `
   LEFT JOIN dbo.UnitMaster um   ON um.Id  = a.PreferredUnitId
   LEFT JOIN dbo.CrmCustomer cust ON cust.Id = a.CustomerId
   OUTER APPLY (
-    SELECT TOP 1 Id, BookingNo, Status, WorkflowStage, ReadyForApprovalAt, UnitNo, ProjectName, TotalValue, GrandTotal, BookingDate
+    SELECT TOP 1 Id, BookingNo, Status, WorkflowStage, ReadyForApprovalAt, UnitNo, ProjectName, TotalValue, GrandTotal, BookingDate, IsParkingOnly
     FROM dbo.CrmBooking
     WHERE ApplicationId = a.Id
     ORDER BY CASE WHEN IsActive = 1 AND Status NOT IN ${DEAD_BOOKING_SQL} THEN 0 ELSE 1 END, CreatedAt DESC
@@ -213,6 +216,7 @@ function buildApplicationFilters(req0, query, projectScope = null) {
   else if (status) { req0.input("st", sql.NVarChar(30), status); conds.push("a.Status = @st"); }
   if (companyId) { req0.input("companyId", sql.Int, parseInt(companyId, 10)); conds.push("a.CompanyId = @companyId"); }
   if (projectId) { req0.input("projectId", sql.Int, parseInt(projectId, 10)); conds.push("a.ProjectId = @projectId"); }
+  if (query.isParkingOnly === "1" || query.isParkingOnly === "true") { conds.push("ISNULL(a.IsParkingOnly, 0) = 1"); }
   // um joins the application's PreferredUnitId, which a LAND application does
   // not have — its plots hang off CrmApplicationPlot. Filtering on um alone
   // therefore dropped every plot application from a block-filtered list.
@@ -234,7 +238,7 @@ const DISPLAY_STAGE_EXPR = `CASE WHEN x.Stage = 'Converted' AND x.BookingStatus 
 
 // What an in-process application is waiting on (?focus=), over the list's own columns (y). One definition for the
 // list filter and the counts, the same tests the row's status notes and actions use.
-const HAS_PROPERTY = "(y.PreferredUnitId IS NOT NULL OR y.PreferredUnitIdsCsv IS NOT NULL OR y.PreferredPlotIdsCsv IS NOT NULL)";
+const HAS_PROPERTY = "(y.PreferredUnitId IS NOT NULL OR y.PreferredUnitIdsCsv IS NOT NULL OR y.PreferredPlotIdsCsv IS NOT NULL OR y.IsParkingOnly = 1)";
 const NOT_BOOKED_PENDING = `y.Status = N'${CrmStatus.PENDING}' AND y.Stage <> 'Converted'`;
 const APPLICATION_FOCUS = {
   draft: `y.Status = N'${CrmStatus.DRAFT}'`,
@@ -382,7 +386,7 @@ router.get("/stage-counts", requirePageRight("crm-applications", "view"), async 
 // POST /price-quote — the sale's price, GST and payment schedule before a
 // booking exists, from the same functions that price the booking itself
 // (services/crmPriceQuote.js). The application form shows this.
-router.post("/price-quote", requireAnyPageRight(["crm-applications", "crm-bookings"], "view"), async (req, res) => {
+router.post("/price-quote", requireAnyPageRight(["crm-applications", "crm-bookings", "crm-parking-booking"], "view"), async (req, res) => {
   try {
     const b = req.body || {};
     const { refuseOutOfScope } = require("../services/projectScope");
@@ -398,7 +402,7 @@ router.post("/price-quote", requireAnyPageRight(["crm-applications", "crm-bookin
 });
 
 // GET /:id — single application with booking summary + status trail
-router.get("/:id", requirePageRight("crm-applications", "view"), async (req, res) => {
+router.get("/:id", requireAnyPageRight(["crm-applications", "crm-parking-booking"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const id = parseId(req.params.id);
@@ -483,7 +487,7 @@ router.get("/:id/pdf", requirePageRight("crm-applications", "view"), async (req,
 // — the exact same function backend/services/saHandoff.js calls for the
 // Sales Automation -> CRM handoff, so there is one single source of truth
 // for what makes a valid CrmApplication.
-router.post("/", requirePageRight("crm-applications", "create"), async (req, res) => {
+router.post("/", requireAnyPageRight(["crm-applications", "crm-parking-booking"], "create"), async (req, res) => {
   try {
     const pool = getPool();
     const actor = actorId(req);
@@ -521,7 +525,7 @@ router.post("/", requirePageRight("crm-applications", "create"), async (req, res
 // PUT /:id — update application details. Status is never editable here —
 // it only ever moves through /submit and /cancel below (or the automated
 // AutoBooking transition), so it can't be silently overwritten.
-router.put("/:id", requirePageRight("crm-applications", "edit"), async (req, res) => {
+router.put("/:id", requireAnyPageRight(["crm-applications", "crm-parking-booking"], "edit"), async (req, res) => {
   try {
     const pool = getPool();
     const b = req.body;
@@ -538,7 +542,7 @@ router.put("/:id", requirePageRight("crm-applications", "edit"), async (req, res
     const actor = actorId(req);
 
     const existing = await pool.request().input("id", sql.Int, id)
-      .query("SELECT Id, PreferredUnitId, Status, ProjectId, CompanyId, PaymentPlanId, DepositBankId, CustomerId FROM dbo.CrmApplication WHERE Id = @id AND IsActive = 1");
+      .query("SELECT Id, PreferredUnitId, Status, ProjectId, CompanyId, PaymentPlanId, DepositBankId, CustomerId, ISNULL(IsParkingOnly, 0) AS IsParkingOnly FROM dbo.CrmApplication WHERE Id = @id AND IsActive = 1");
     // What Data Review ticked, before this save (a changed item goes back to be verified).
     const checklistCols = require("../services/crmApplicationChecklist");
     const beforeChecked = await checklistCols.snapshotColumns(pool, "CrmApplication", "Id", id, checklistCols.APPLICATION_ITEM_COLUMNS);
@@ -725,6 +729,16 @@ router.put("/:id", requirePageRight("crm-applications", "edit"), async (req, res
         if (preferredPlotIds.length > 0) {
           // Plot sales have no payment plan (see landSaleSchedule).
           effectivePaymentPlanId = null;
+        } else if (b.IsParkingOnly || existing.recordset[0]?.IsParkingOnly) {
+          if (b.PaymentPlanId !== undefined && b.PaymentPlanId !== null && b.PaymentPlanId !== "") {
+            const pId = parseInt(b.PaymentPlanId);
+            const pChk = await pool.request().input("pid", sql.Int, pId)
+              .query("SELECT Id FROM dbo.CrmPaymentPlanTemplate WHERE Id = @pid AND IsActive = 1");
+            if (!pChk.recordset.length) return res.status(400).json({ error: "Selected Payment Plan does not exist or is inactive" });
+            effectivePaymentPlanId = pId;
+          } else {
+            effectivePaymentPlanId = null;
+          }
         } else {
           effectivePaymentPlanId = await resolveApplicationPaymentPlan(pool, {
           preferredUnitId: effectiveUnitId,
@@ -796,7 +810,7 @@ router.put("/:id", requirePageRight("crm-applications", "edit"), async (req, res
       // CASE below) — it tracks the furthest point reached, not merely the
       // last one visited, so clicking Back and closing the dialog doesn't
       // erase progress already made.
-      .input("cstep", sql.TinyInt,      b.CurrentStep != null && !isNaN(parseInt(b.CurrentStep)) ? Math.min(6, Math.max(1, parseInt(b.CurrentStep))) : null)
+      .input("cstep", sql.TinyInt,      b.CurrentStep != null && !isNaN(parseInt(b.CurrentStep)) ? Math.min(7, Math.max(1, parseInt(b.CurrentStep))) : null)
       .query(`
         UPDATE dbo.CrmApplication SET
           ApplicantName = ISNULL(@name, ApplicantName),
@@ -902,7 +916,7 @@ router.put("/:id", requirePageRight("crm-applications", "edit"), async (req, res
 // Draft/Rejected -> Pending, handled generically by approvalTransition; the
 // no-op branch below runs for every normal first-time submit since POST /
 // already inserts new Applications straight into 'Pending'.
-router.put("/:id/submit", requirePageRight("crm-applications", "edit"), async (req, res) => {
+router.put("/:id/submit", requireAnyPageRight(["crm-applications", "crm-parking-booking"], "edit"), async (req, res) => {
   const id = parseId(req.params.id);
   if (id === null) return res.status(400).json({ error: "Invalid id" });
   try {
@@ -927,25 +941,34 @@ router.put("/:id/submit", requirePageRight("crm-applications", "edit"), async (r
       const hasBooking = (await pool0.request().input("aid", sql.Int, id)
         .query("SELECT TOP 1 1 AS x FROM dbo.CrmBooking WHERE ApplicationId = @aid AND IsActive = 1")).recordset.length > 0;
       const ap = (await pool0.request().input("id", sql.Int, id)
-        .query("SELECT PreferredUnitId, RatePerSqFt, PaymentPlanId FROM dbo.CrmApplication WHERE Id = @id")).recordset[0];
+        .query("SELECT PreferredUnitId, RatePerSqFt, PaymentPlanId, ISNULL(IsParkingOnly, 0) AS IsParkingOnly FROM dbo.CrmApplication WHERE Id = @id")).recordset[0];
       const plotIds0 = await getApplicationPlotIds(pool0, id);
       if (hasBooking && ap && !plotIds0.length) {
         const existing = (await pool0.request().input("aid", sql.Int, id)
-          .query("SELECT TOP 1 Id, UnitId, PaymentPlanId, TotalValue FROM dbo.CrmBooking WHERE ApplicationId = @aid AND IsActive = 1")).recordset[0];
+          .query("SELECT TOP 1 Id, UnitId, PaymentPlanId, TotalValue, ParkingTotal, GrandTotal, ISNULL(IsParkingOnly, 0) AS IsParkingOnly FROM dbo.CrmBooking WHERE ApplicationId = @aid AND IsActive = 1")).recordset[0];
         const planChanged = Number(ap.PaymentPlanId ?? -1) !== Number(existing?.PaymentPlanId ?? -1);
         if (existing && planChanged) {
-          if (ap.PaymentPlanId == null) {
+          if (ap.PaymentPlanId == null && !existing.IsParkingOnly) {
             return res.status(400).json({ error: "A unit booking must keep a payment plan. Select a valid plan before resubmitting." });
           }
-          try {
-            await resolveApplicationPaymentPlan(pool0, { preferredUnitId: existing.UnitId, paymentPlanId: ap.PaymentPlanId });
-          } catch (e) {
-            return res.status(e.status || 400).json({ error: e.message });
-          }
-          const newPlanAmount = (await pool0.request().input("pid", sql.Int, ap.PaymentPlanId)
-            .query("SELECT BookingAmount FROM dbo.CrmPaymentPlanTemplate WHERE Id = @pid")).recordset[0]?.BookingAmount;
-          if (newPlanAmount != null && Number(newPlanAmount) > Number(existing.TotalValue || 0)) {
-            return res.status(400).json({ error: "The selected plan's Booking Amount is greater than this booking's value. Correct the plan amount before resubmitting." });
+          if (ap.PaymentPlanId != null) {
+            try {
+              if (existing.IsParkingOnly) {
+                const pChk = await pool0.request().input("pid", sql.Int, ap.PaymentPlanId)
+                  .query("SELECT Id FROM dbo.CrmPaymentPlanTemplate WHERE Id = @pid AND IsActive = 1");
+                if (!pChk.recordset.length) return res.status(400).json({ error: "Selected Payment Plan does not exist or is inactive" });
+              } else {
+                await resolveApplicationPaymentPlan(pool0, { preferredUnitId: existing.UnitId, paymentPlanId: ap.PaymentPlanId });
+              }
+            } catch (e) {
+              return res.status(e.status || 400).json({ error: e.message });
+            }
+            const newPlanAmount = (await pool0.request().input("pid", sql.Int, ap.PaymentPlanId)
+              .query("SELECT BookingAmount FROM dbo.CrmPaymentPlanTemplate WHERE Id = @pid")).recordset[0]?.BookingAmount;
+            const maxVal = existing.IsParkingOnly ? Number(existing.GrandTotal || existing.ParkingTotal || 0) : Number(existing.TotalValue || 0);
+            if (newPlanAmount != null && Number(newPlanAmount) > maxVal) {
+              return res.status(400).json({ error: "The selected plan's Booking Amount is greater than this booking's value. Correct the plan amount before resubmitting." });
+            }
           }
           const history = (await pool0.request().input("bid", sql.Int, existing.Id).query(`
             SELECT COUNT(*) AS Cnt FROM dbo.CrmPaymentMilestone
@@ -957,6 +980,17 @@ router.put("/:id/submit", requirePageRight("crm-applications", "edit"), async (r
         }
       }
       if (!hasBooking && ap) {
+        if (ap.IsParkingOnly) {
+          const pCount = (await pool0.request().input("aid", sql.Int, id).query(`
+            SELECT (
+              (SELECT COUNT(*) FROM dbo.CrmInventoryHold WHERE EntityType = 'Parking' AND ApplicationId = @aid AND Status = 'Active')
+              + (SELECT COUNT(*) FROM dbo.CrmParkingAllotment WHERE ApplicationId = @aid AND BookingId IS NULL AND IsActive = 1)
+            ) AS Cnt
+          `)).recordset[0]?.Cnt || 0;
+          if (!pCount) {
+            return res.status(400).json({ error: "Select at least one parking slot before submitting this parking-only application" });
+          }
+        }
         const unitIds0 = plotIds0.length ? [] : await getApplicationUnitIds(pool0, id, ap.PreferredUnitId);
         const ids0 = plotIds0.length ? plotIds0 : unitIds0;
         if (ids0.length) {
@@ -1057,7 +1091,7 @@ router.put("/:id/submit", requirePageRight("crm-applications", "edit"), async (r
         await tx.begin();
         try {
           const before = (await tx.request().input("bid", sql.Int, booking.id)
-            .query("SELECT RatePerSqFt, AreaSqFt, TotalValue, BookingAmount, UnitId, PaymentPlanId FROM dbo.CrmBooking WHERE Id = @bid")).recordset[0];
+            .query("SELECT RatePerSqFt, AreaSqFt, TotalValue, ParkingTotal, GrandTotal, ISNULL(IsParkingOnly, 0) AS IsParkingOnly, BookingAmount, UnitId, PaymentPlanId FROM dbo.CrmBooking WHERE Id = @bid")).recordset[0];
           const paymentPlanChanged = Number(a.PaymentPlanId ?? -1) !== Number(before?.PaymentPlanId ?? -1);
           let planBookingAmount = null;
           if (paymentPlanChanged && a.PaymentPlanId != null) {
@@ -1065,10 +1099,12 @@ router.put("/:id/submit", requirePageRight("crm-applications", "edit"), async (r
               .query("SELECT BookingAmount FROM dbo.CrmPaymentPlanTemplate WHERE Id = @pid")).recordset[0]?.BookingAmount ?? null;
           }
           const newRateForValidation = a.RatePerSqFt != null ? Number(a.RatePerSqFt) : null;
-          const prospectiveTotal = newRateForValidation != null
-            && Number(before?.RatePerSqFt) !== newRateForValidation && Number(before?.AreaSqFt) > 0
-            ? unitPrice(before.AreaSqFt, newRateForValidation)
-            : Number(before?.TotalValue || 0);
+          const prospectiveTotal = before?.IsParkingOnly
+            ? Number(before?.GrandTotal || before?.ParkingTotal || 0)
+            : newRateForValidation != null
+              && Number(before?.RatePerSqFt) !== newRateForValidation && Number(before?.AreaSqFt) > 0
+              ? unitPrice(before.AreaSqFt, newRateForValidation)
+              : Number(before?.TotalValue || 0);
           const effectiveBookingAmount = planBookingAmount != null
             ? Number(planBookingAmount)
             : a.BookingAmount != null ? Number(a.BookingAmount)
@@ -1142,16 +1178,37 @@ router.put("/:id/submit", requirePageRight("crm-applications", "edit"), async (r
             await tx.request().input("bid", sql.Int, booking.id)
               .query("DELETE FROM dbo.CrmPaymentMilestone WHERE BookingId = @bid");
             const currentBooking = (await tx.request().input("bid", sql.Int, booking.id)
-              .query("SELECT TotalValue, BookingDate FROM dbo.CrmBooking WHERE Id = @bid")).recordset[0];
-            await generateMilestonesForBooking(tx, booking.id, Number(currentBooking?.TotalValue || 0), a.PaymentPlanId,
-              currentBooking?.BookingDate, actor, bookingAmount);
+              .query("SELECT TotalValue, GrandTotal, ParkingTotal, ISNULL(IsParkingOnly, 0) AS IsParkingOnly, BookingDate FROM dbo.CrmBooking WHERE Id = @bid")).recordset[0];
+            const genTotal = currentBooking?.IsParkingOnly ? Number(currentBooking?.GrandTotal || currentBooking?.ParkingTotal || 0) : Number(currentBooking?.TotalValue || 0);
+            await generateMilestonesForBooking(tx, booking.id, genTotal, a.PaymentPlanId,
+              currentBooking?.BookingDate, actor, bookingAmount, { isParkingOnly: !!currentBooking?.IsParkingOnly });
           }
 
           // Resync Milestone #1 (Booking Amount) to match the updated
           // BookingAmount. Without this, editing the application's
           // token/booking amount and re-submitting would update the
           // CrmBooking row but leave the milestone's AmountDue stale.
-          if (!paymentPlanChanged && land.reason === "not a plot sale" && a.BookingAmount != null) {
+          // Parking-only without a payment plan behaves like a plot schedule
+          // (Parking Allotment full due, or Booking + Parking Balance): rebuild
+          // instead of letting the unit M1 patch zero out a single Parking Allotment row.
+          if (!paymentPlanChanged && land.reason === "not a plot sale" && before?.IsParkingOnly && a.PaymentPlanId == null) {
+            const touched = (await tx.request().input("bid", sql.Int, booking.id).query(`
+              SELECT COUNT(*) AS n FROM dbo.CrmPaymentMilestone
+              WHERE BookingId = @bid AND ExtraChargeId IS NULL AND ParkingAllotmentId IS NULL
+                AND (ISNULL(AmountPaid, 0) > 0 OR Status IN (N'Paid', N'Waived'))
+            `)).recordset[0].n;
+            if (!touched) {
+              const parkingAmt = effectiveBookingAmount != null ? effectiveBookingAmount : 0;
+              await tx.request().input("bid", sql.Int, booking.id).input("bamt", sql.Decimal(18, 2), parkingAmt)
+                .query("UPDATE dbo.CrmBooking SET BookingAmount = @bamt, UpdatedAt = SYSDATETIME() WHERE Id = @bid");
+              await tx.request().input("bid", sql.Int, booking.id)
+                .query("DELETE FROM dbo.CrmPaymentMilestone WHERE BookingId = @bid AND ExtraChargeId IS NULL AND ParkingAllotmentId IS NULL");
+              const bkCur = (await tx.request().input("bid", sql.Int, booking.id)
+                .query("SELECT GrandTotal, ParkingTotal, BookingDate FROM dbo.CrmBooking WHERE Id = @bid")).recordset[0];
+              const pTotal = Number(bkCur?.GrandTotal || bkCur?.ParkingTotal || 0);
+              await generateMilestonesForBooking(tx, booking.id, pTotal, null, bkCur?.BookingDate, actor, parkingAmt, { isParkingOnly: true });
+            }
+          } else if (!paymentPlanChanged && land.reason === "not a plot sale" && a.BookingAmount != null) {
             const m1Res = await tx.request().input("bid", sql.Int, booking.id)
               .query("SELECT TOP 1 Id, AmountPaid, Status FROM dbo.CrmPaymentMilestone WHERE BookingId = @bid AND MilestoneNo = 1 AND ExtraChargeId IS NULL AND ParkingAllotmentId IS NULL ORDER BY Id");
             const m1 = m1Res.recordset[0];
@@ -1255,18 +1312,20 @@ router.put("/:id/submit", requirePageRight("crm-applications", "edit"), async (r
         console.error("[crm-applications] auto-hold on submit failed:", holdErr.message);
       }
       const app = await pool.request().input("id", sql.Int, id).query(`
-        SELECT PreferredUnitId, RatePerSqFt, PaymentPlanId, DateOfApply,
+        SELECT PreferredUnitId, ProjectId, ISNULL(IsParkingOnly, 0) AS IsParkingOnly, RatePerSqFt, PaymentPlanId, DateOfApply,
                TokenType, TokenValue, BookingAmount, PaymentMode, DepositBankId,
                AssignedTo, Notes, BrokerId, BrokerageRatePercent, BrokeragePaymentPlan
         FROM dbo.CrmApplication WHERE Id = @id
       `);
       const a = app.recordset[0];
       const plotIds = await getApplicationPlotIds(pool, id);
-      if (a?.PreferredUnitId || plotIds.length) {
+      if (a?.PreferredUnitId || plotIds.length || a?.IsParkingOnly) {
         try {
-          const unitIds = await getApplicationUnitIds(pool, id, a.PreferredUnitId);
+          const unitIds = (plotIds.length || a?.IsParkingOnly) ? [] : await getApplicationUnitIds(pool, id, a.PreferredUnitId);
           const created = await createCrmBookingRecord(pool, {
-            ApplicationId: id, ...(plotIds.length ? { PlotIds: plotIds } : { UnitIds: unitIds }), RatePerSqFt: a.RatePerSqFt,
+            ApplicationId: id,
+            ...(a?.IsParkingOnly ? { IsParkingOnly: true, ProjectId: a.ProjectId } : plotIds.length ? { PlotIds: plotIds } : { UnitIds: unitIds }),
+            RatePerSqFt: a.RatePerSqFt,
             PaymentPlanId: a.PaymentPlanId, BookingDate: a.DateOfApply,
             TokenType: a.TokenType, TokenValue: a.TokenValue, BookingAmount: a.BookingAmount,
             PaymentMode: a.PaymentMode, DepositBankId: a.DepositBankId,
@@ -1312,7 +1371,7 @@ router.put("/:id/submit", requirePageRight("crm-applications", "edit"), async (r
 // PUT /:id/submit above); this route exists for the case that auto-create
 // failed (unit taken in the interim, plan unresolved, etc.) and staff need
 // to retry by hand once the underlying issue is fixed.
-router.post("/:id/create-booking", requirePageRight("crm-applications", "edit"), async (req, res) => {
+router.post("/:id/create-booking", requireAnyPageRight(["crm-applications", "crm-parking-booking"], "edit"), async (req, res) => {
   const id = parseId(req.params.id);
   if (id === null) return res.status(400).json({ error: "Invalid id" });
   try {
@@ -1324,7 +1383,7 @@ router.post("/:id/create-booking", requirePageRight("crm-applications", "edit"),
     if (uc) return res.status(409).json({ error: `This application belongs to unit change ${uc.RequestNo}: its booking opens when the unit change is approved.` });
 
     const app = await pool.request().input("id", sql.Int, id).query(`
-      SELECT Status, PreferredUnitId, RatePerSqFt, PaymentPlanId, DateOfApply, TokenType, TokenValue,
+      SELECT Status, PreferredUnitId, ProjectId, ISNULL(IsParkingOnly, 0) AS IsParkingOnly, RatePerSqFt, PaymentPlanId, DateOfApply, TokenType, TokenValue,
              BookingAmount, PaymentMode, AssignedTo, Notes, DepositBankId,
              BrokerId, BrokerageRatePercent, BrokeragePaymentPlan
       FROM dbo.CrmApplication WHERE Id = @id AND IsActive = 1
@@ -1337,13 +1396,15 @@ router.post("/:id/create-booking", requirePageRight("crm-applications", "edit"),
       return res.status(400).json({ error: `Cannot create a booking for a ${a.Status} application — the application must be submitted first` });
     }
     const plotIds = await getApplicationPlotIds(pool, id);
-    if (!a.PreferredUnitId && !plotIds.length) {
-      return res.status(400).json({ error: "This application has no preferred unit or plot selected" });
+    if (!a.PreferredUnitId && !plotIds.length && !a.IsParkingOnly) {
+      return res.status(400).json({ error: "This application has no preferred unit, plot, or parking selection" });
     }
 
-    const unitIds = await getApplicationUnitIds(pool, id, a.PreferredUnitId);
+    const unitIds = (plotIds.length || a.IsParkingOnly) ? [] : await getApplicationUnitIds(pool, id, a.PreferredUnitId);
     const created = await createCrmBookingRecord(pool, {
-      ApplicationId: id, ...(plotIds.length ? { PlotIds: plotIds } : { UnitIds: unitIds }), RatePerSqFt: a.RatePerSqFt,
+      ApplicationId: id,
+      ...(a.IsParkingOnly ? { IsParkingOnly: true, ProjectId: a.ProjectId } : plotIds.length ? { PlotIds: plotIds } : { UnitIds: unitIds }),
+      RatePerSqFt: a.RatePerSqFt,
       PaymentPlanId: a.PaymentPlanId, BookingDate: a.DateOfApply, TokenType: a.TokenType,
       TokenValue: a.TokenValue, BookingAmount: a.BookingAmount, PaymentMode: a.PaymentMode,
       DepositBankId: a.DepositBankId,
@@ -1379,7 +1440,7 @@ router.post("/:id/create-booking", requirePageRight("crm-applications", "edit"),
 // the transition and this route just surfaces that as a 400. Once
 // Approved, undoing the deal has to go through the Booking's own
 // Cancellation Request flow instead of this single-step action.
-router.put("/:id/cancel", requirePageRight("crm-applications", "edit"), async (req, res) => {
+router.put("/:id/cancel", requireAnyPageRight(["crm-applications", "crm-parking-booking"], "edit"), async (req, res) => {
   try {
     const pool = getPool();
     const id = parseId(req.params.id);

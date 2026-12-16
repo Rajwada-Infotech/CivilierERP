@@ -124,3 +124,11 @@ test("sending a booking again redraws its waiting receipt before anything else",
   expect(refresh).toBeGreaterThan(-1);
   expect(create).toBeGreaterThan(refresh);
 });
+
+test("no booking amount entered: no receipt is drawn and nothing is reported as failed", async () => {
+  const { createMoneyReceiptAfterDataReview } = require("../services/crmMoneyReceiptWorkflow");
+  const made = [];
+  const pool = { request() { const r = { input: () => r, query: async (q) => { made.push(q); return { recordset: /AS DepositBankName/.test(q) ? [{ BookingId: 1, TokenValue: null, BookingAmount: 0 }] : [] }; } }; return r; } };
+  await expect(createMoneyReceiptAfterDataReview(pool, 1, 1)).resolves.toBeNull();
+  expect(made.some((q) => /INSERT INTO dbo\.CrmMoneyReceipt/.test(q))).toBe(false);
+});

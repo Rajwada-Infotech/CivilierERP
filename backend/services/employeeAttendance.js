@@ -892,7 +892,7 @@ async function hrReviewInterruption(pool, movementId, { decision, reason }, acto
 
 module.exports = {
   hrDeleteRecord,
-  AttendanceError, STALE_HOURS, compute, istDate,
+  AttendanceError, STALE_HOURS, compute, istDate, resolveEmployee,
   getMyState, clockIn, clockOut, breakStart, breakStop, getPhoto, cleanEvidence, getBreakTypes, syncById,
   listRecords, getRecord, getAudit, summary, notMarked, hrFilterOptions,
   hrReviewInterruption, hrCreateRecord, hrUpdateRecord, hrAddBreak, hrUpdateBreak, hrDeleteBreak,

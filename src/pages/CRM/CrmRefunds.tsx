@@ -480,7 +480,7 @@ function RefundRecord({ id, canEdit, onBack, onEdit, onFinance, onSendBack, onSu
               </div>
             )}
             {r.Status === "Withdrawn" && <p className="text-xs rounded-md px-3 py-2 border border-border"><strong>Withdrawn:</strong> {note || "No reason recorded"}</p>}
-            <ApprovalTrailTimeline table="CrmRefund" recordId={r.Id} refreshKey={r.UpdatedAt} empty={<span className="text-xs text-muted-foreground">{r.Status === "Draft" ? "Not sent for approval yet." : "No approval steps recorded."}</span>} />
+            <ApprovalTrailTimeline table="CrmRefund" recordId={r.Id} refreshKey={`${r.Status}|${r.UpdatedAt}`} empty={<span className="text-xs text-muted-foreground">{r.Status === "Draft" ? "Not sent for approval yet." : "No approval steps recorded."}</span>} />
           </div>
         </GridRelated>
       </div>

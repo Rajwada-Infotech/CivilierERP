@@ -26,6 +26,7 @@ import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { ApplicantNames } from "@/components/crm/ApplicantNames";
 import { cn } from "@/lib/utils";
 import { asName } from "../payments/parts";
+import { daysLate } from "../payments/config";
 import {
   KEY_INK, KEY_LINE, KEY_RED, INP, TEXTAREA,
   TONE_EMERALD_TEXT, TONE_EMERALD_PILL, TONE_AMBER_TEXT,
@@ -542,7 +543,7 @@ export const IntakeDialog: React.FC<{
     grandTotal, cleared, pendingReceipts, approvedOnAccount,
   });
   const overdueCount = (milestones as any[]).filter(
-    (m: any) => m.Status === CrmStatus.PENDING && m.DueDate && new Date(m.DueDate) < new Date(),
+    (m: any) => m.Status === CrmStatus.PENDING && daysLate(m) > 0,
   ).length;
   const recentCalls: any[] = callContext?.recentCalls || [];
   const coNames = useMemo(
@@ -600,7 +601,7 @@ export const IntakeDialog: React.FC<{
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span>{bk?.ProjectName || booking.ProjectName || "—"}</span>
                   {(bk?.UnitNo || booking.UnitNo) && (
-                    <span>· {bk?.IsPlotSale ? "Plot" : "Unit"} {bk?.UnitNo || booking.UnitNo}{bk?.BlockName ? ` (${bk.BlockName})` : ""}</span>
+                    <span>· {bk?.IsPlotSale ? "Plot" : bk?.IsParkingOnly ? "Parking" : "Unit"} {bk?.UnitNo || booking.UnitNo}{bk?.BlockName ? ` (${bk.BlockName})` : ""}</span>
                   )}
                   {bk?.AssignedToName && <span>· Owner: {bk.AssignedToName}</span>}
                   {fullAddress && <span>· {fullAddress}</span>}

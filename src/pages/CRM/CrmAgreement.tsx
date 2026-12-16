@@ -450,7 +450,7 @@ const CrmAgreement: React.FC = () => {
       next = missingPapers
         ? "Mandatory agreement documents must be uploaded (100%) before Senior Approval can pass"
         : "Waiting for Admin Senior Approval in Approval Inbox › Agreements";
-      action = missingPapers ? { label: "Go to Documents", run: go("documents") } : { label: "Open Approval Inbox", run: () => navigate("/approvals") };
+      action = missingPapers ? { label: "Go to Documents", run: go("documents") } : { label: "Open Approval Inbox", run: () => navigate("/admin/approval/inbox") };
     } else if (!senior) {
       next = seniorStatus === CrmStatus.REJECTED ? `Senior approval rejected${a.SeniorApprovalRemarks ? `: ${a.SeniorApprovalRemarks}` : ""} — revise details/documents and resubmit` : "Prepare the papers, then submit for senior approval";
       action = { label: "Go to Legal Work", run: go("legal") };
@@ -458,7 +458,10 @@ const CrmAgreement: React.FC = () => {
     else if (recheck) { next = `The customer asked for a recheck${a.LastRecheckRemarks ? `: "${a.LastRecheckRemarks}"` : ""}`; action = { label: "Resend to Customer", run: () => openSend(a) }; }
     else if (!custApproved) next = `Sent to the customer on ${fmtDate(a.SentToCustomerAt)}: waiting for their review`;
     else if (!dated) {
-      if (a.DateApprovalStatus === CrmStatus.PENDING) next = "Signing date matched by both sides — waiting for Admin Date Approval in Approval Inbox › Agreement Date";
+      if (a.DateApprovalStatus === CrmStatus.PENDING) {
+        next = "Signing date matched by both sides — waiting for Admin Date Approval in Approval Inbox › Agreement Date";
+        action = { label: "Open Approval Inbox", run: () => navigate("/admin/approval/inbox") };
+      }
       else if (a.ProposedDateStatus === CrmStatus.PENDING_CUSTOMER_REVIEW) next = `We proposed ${fmtDate(a.ProposedDate)} — waiting for customer's response`;
       else if (a.ProposedDateStatus === "PendingCompanyReview") { next = `The customer proposed ${fmtDate(a.ProposedDate)} — accept it or propose another signing date`; action = { label: "Accept Date", run: acceptDate }; }
       else { next = "Customer approved the draft — propose the signing date (Welcome Call date pre-filled if captured)"; action = { label: "Propose Signing Date", run: () => openPropose(preferredAgrDate) }; }
@@ -508,7 +511,7 @@ const CrmAgreement: React.FC = () => {
                 </div>
                 <h1 className="mt-1 text-xl font-bold tracking-tight capitalize text-foreground truncate">{personName(a.ApplicantName)}</h1>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  {[a.ProjectName, a.UnitNo && `Unit ${a.UnitNo}`, a.LegalExecutiveName ? `Legal Exec: ${a.LegalExecutiveName}` : "Legal Exec: Unassigned"].filter(Boolean).join(" · ")}
+                  {[a.ProjectName, a.UnitNo && (a.IsParkingOnly ? a.UnitNo : `Unit ${a.UnitNo}`), a.LegalExecutiveName ? `Legal Exec: ${a.LegalExecutiveName}` : "Legal Exec: Unassigned"].filter(Boolean).join(" · ")}
                 </p>
               </div>
             </div>
@@ -574,7 +577,7 @@ const CrmAgreement: React.FC = () => {
           <GridRelated icon={ScrollText} title="Agreement Details" action={canWork && a.Status === CrmStatus.DRAFT && !bookingGone ? <button type="button" onClick={() => openEdit(a)} className={cn(GRID_BTN, "h-8")}><Pencil size={12} /> Edit Details</button> : undefined}>
             <GridFacts items={[
               { label: "Booking", value: a.BookingNo },
-              { label: "Project and unit", value: [a.ProjectName, a.UnitNo].filter(Boolean).join(" · ") },
+              { label: a.IsParkingOnly ? "Project & parking" : "Project and unit", value: [a.ProjectName, a.UnitNo].filter(Boolean).join(" · ") },
               { label: "Legal name", value: a.LegalName || a.ApplicantName },
               { label: "PAN", value: a.PanNo || a.CustomerPanNo },
               { label: "Aadhaar", value: a.AadhaarNo || a.CustomerAadhaarNo },
@@ -582,7 +585,11 @@ const CrmAgreement: React.FC = () => {
               { label: "Legal address", value: a.LegalAddress, wide: true },
               { label: a.IsPlotSale ? "Total value (land, no GST)" : "Total value (incl. GST)", wide: true, value: grand ? (
                 <span><span className="font-semibold tabular-nums">{fmtRupees(grand)}</span>
-                  <span className="text-xs text-muted-foreground tabular-nums"> · {a.IsPlotSale ? "Land" : "Unit"} {fmtRupees(a.TotalValue)}{a.UnitGstAmount > 0 ? ` + GST ${fmtRupees(a.UnitGstAmount)}` : ""}{a.ParkingTotal > 0 ? ` + Parking ${fmtRupees(a.ParkingTotal)}` : ""}{a.ExtraChargesTotal > 0 ? ` + Extra ${fmtRupees(a.ExtraChargesTotal)}` : ""}</span></span>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {a.IsParkingOnly
+                      ? `${a.ParkingTotal > 0 ? ` · Parking ${fmtRupees(a.ParkingTotal)}` : ""}${a.ExtraChargesTotal > 0 ? ` + Extra ${fmtRupees(a.ExtraChargesTotal)}` : ""}`
+                      : ` · ${a.IsPlotSale ? "Land" : "Unit"} ${fmtRupees(a.TotalValue)}${a.UnitGstAmount > 0 ? ` + GST ${fmtRupees(a.UnitGstAmount)}` : ""}${a.ParkingTotal > 0 ? ` + Parking ${fmtRupees(a.ParkingTotal)}` : ""}${a.ExtraChargesTotal > 0 ? ` + Extra ${fmtRupees(a.ExtraChargesTotal)}` : ""}`}
+                  </span></span>
               ) : null },
               { label: "Agreement registration no.", value: a.AfsRegistrationNo },
               { label: "Registered on", value: a.AfsRegistrationDate ? fmtDate(a.AfsRegistrationDate) : null },
@@ -658,7 +665,7 @@ const CrmAgreement: React.FC = () => {
                       <div className="flex items-center gap-2 flex-wrap pt-0.5">
                         <ApprovalActions status={seniorStatus} recordId={a.Id} endpoint={API} submitOnly onSuccess={refreshAll} />
                         {seniorStatus === CrmStatus.PENDING && (
-                          <button type="button" onClick={() => navigate("/approvals")} className={cn(MATRIX_BTN, "!h-8 !px-2.5")}>
+                          <button type="button" onClick={() => navigate("/admin/approval/inbox")} className={cn(MATRIX_BTN, "!h-8 !px-2.5")}>
                             <ExternalLink size={12} /> Open Approval Inbox
                           </button>
                         )}
@@ -682,7 +689,7 @@ const CrmAgreement: React.FC = () => {
                         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
                           <Clock size={13} className={TONE_AMBER_TEXT} />
                           <span className="text-foreground font-medium">Date matched ({fmtDate(a.ProposedDate)}) — awaiting Admin Date Approval in Approval Inbox › Agreement Date</span>
-                          <button type="button" onClick={() => navigate("/approvals")} className={cn(MATRIX_BTN, "ml-auto !h-7 !px-2.5")}>
+                          <button type="button" onClick={() => navigate("/admin/approval/inbox")} className={cn(MATRIX_BTN, "ml-auto !h-7 !px-2.5")}>
                             <ExternalLink size={11} /> Approval Inbox
                           </button>
                         </div>
@@ -836,7 +843,7 @@ const CrmAgreement: React.FC = () => {
             <AgreementActivity agreement={a} documents={documents} dateHistory={dateHistory as any[]} revisions={revisions as any[]} />
             <div className="px-4 py-3 text-xs border-t border-border/70">
               <p className={cn(LBL, "mb-2")}>Approval trail</p>
-              <ApprovalTrailTimeline table="CrmAgreement" recordId={a.Id} refreshKey={a.UpdatedAt} empty={<span className="text-muted-foreground">No approval steps recorded yet.</span>} />
+              <ApprovalTrailTimeline table="CrmAgreement" recordId={a.Id} refreshKey={`${a.Status}|${a.SeniorApprovalStatus}|${a.UpdatedAt}`} empty={<span className="text-muted-foreground">No approval steps recorded yet.</span>} />
             </div>
           </GridRelated>
         ))}
