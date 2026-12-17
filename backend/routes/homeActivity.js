@@ -120,7 +120,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'payment' AS Kind, 'finance' AS Module,
         p.DocNo AS DocNo,
-        CONCAT('Payment ', ISNULL(p.DocNo, CONCAT('#', p.PPaymentID))) AS Title,
+        CONCAT('Payment : ', ISNULL(p.DocNo, CONCAT('#', p.PPaymentID))) AS Title,
         CONCAT(ISNULL(p.PPaymentName, '—'), ' · ', ISNULL(p.PMode, '')) AS Subtitle,
         p.PCreatedBy AS Actor,
         CAST(p.PAmount AS DECIMAL(18,2)) AS Amount,
@@ -136,7 +136,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'receipt' AS Kind, 'finance' AS Module,
         r.RPDocNo AS DocNo,
-        CONCAT('Received ', ISNULL(r.RPDocNo, CONCAT('#', r.RPPaymentID))) AS Title,
+        CONCAT('Received : ', ISNULL(r.RPDocNo, CONCAT('#', r.RPPaymentID))) AS Title,
         CONCAT(ISNULL(r.RPReceivedFrom, '—'), ' · ', ISNULL(r.RPMode, '')) AS Subtitle,
         r.RPCreatedBy AS Actor,
         CAST(r.RPAmount AS DECIMAL(18,2)) AS Amount,
@@ -152,7 +152,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'journal' AS Kind, 'finance' AS Module,
         jv.JVNo AS DocNo,
-        CONCAT('Journal Voucher ', ISNULL(jv.JVNo, CONCAT('#', jv.JVID))) AS Title,
+        CONCAT('Journal Voucher : ', ISNULL(jv.JVNo, CONCAT('#', jv.JVID))) AS Title,
         LEFT(ISNULL(jv.Narration, '—'), 120) AS Subtitle,
         jv.CreatedBy AS Actor,
         CAST((SELECT SUM(DebitAmount) FROM dbo.JournalVoucherLines WHERE JVID = jv.JVID) AS DECIMAL(18,2)) AS Amount,
@@ -170,7 +170,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'grn' AS Kind, 'material' AS Module,
         grn.GRNNo AS DocNo,
-        CONCAT('GRN ', ISNULL(grn.GRNNo, CONCAT('#', grn.GRNID))) AS Title,
+        CONCAT('GRN : ', ISNULL(grn.GRNNo, CONCAT('#', grn.GRNID))) AS Title,
         ISNULL(s.LHeadName, '—') AS Subtitle,
         (SELECT TOP 1 l.UserEmail FROM dbo.UserActivityLog l
           WHERE (l.Resource = '/api/grns' OR l.Resource LIKE '/api/grns/from-transfer/%') AND l.ActionType = 'create'
@@ -190,7 +190,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'po' AS Kind, 'material' AS Module,
         po.PurchaseOrderNo AS DocNo,
-        CONCAT('Purchase Order ', ISNULL(po.PurchaseOrderNo, CONCAT('#', po.PurchaseOrderID))) AS Title,
+        CONCAT('Purchase Order : ', ISNULL(po.PurchaseOrderNo, CONCAT('#', po.PurchaseOrderID))) AS Title,
         ISNULL(ah.LHeadName, '—') AS Subtitle,
         po.CreatedBy AS Actor,
         CAST(po.TotalAmount AS DECIMAL(18,2)) AS Amount,
@@ -207,7 +207,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'expense' AS Kind, 'material' AS Module,
         eb.EDocNo AS DocNo,
-        CONCAT('Expense ', ISNULL(eb.EDocNo, CONCAT('#', eb.Eid))) AS Title,
+        CONCAT('Expense : ', ISNULL(eb.EDocNo, CONCAT('#', eb.Eid))) AS Title,
         ISNULL(ah.LHeadName, ISNULL(eb.EProjectName, '—')) AS Subtitle,
         CAST(eb.ECreatedBy AS NVARCHAR(20)) AS Actor,
         CAST(eb.EAmount AS DECIMAL(18,2)) AS Amount,
@@ -225,7 +225,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'workorder' AS Kind, 'engineering' AS Module,
         h.DocumentNumber AS DocNo,
-        CONCAT('Work Order ', ISNULL(h.DocumentNumber, CONCAT('#', h.Id))) AS Title,
+        CONCAT('Work Order : ', ISNULL(h.DocumentNumber, CONCAT('#', h.Id))) AS Title,
         ISNULL(con.LHeadName, ISNULL(ep.name, '—')) AS Subtitle,
         h.CreatedBy AS Actor,
         CAST(h.TotalAmount AS DECIMAL(18,2)) AS Amount,
@@ -245,7 +245,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'saleorder' AS Kind, 'sales' AS Module,
         so.DocNo AS DocNo,
-        CONCAT('Sale Order ', ISNULL(so.DocNo, CONCAT('#', so.SaleOrderID))) AS Title,
+        CONCAT('Sale Order : ', ISNULL(so.DocNo, CONCAT('#', so.SaleOrderID))) AS Title,
         COALESCE(buyer.LHeadName, tc.name, '—') AS Subtitle,
         so.CreatedBy AS Actor,
         CAST(so.TotalAmount AS DECIMAL(18,2)) AS Amount,
@@ -263,7 +263,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'saleinvoice' AS Kind, 'sales' AS Module,
         si.SaleInvoiceNo AS DocNo,
-        CONCAT('Sale Invoice ', ISNULL(si.SaleInvoiceNo, CONCAT('#', si.SaleInvoiceID))) AS Title,
+        CONCAT('Sale Invoice : ', ISNULL(si.SaleInvoiceNo, CONCAT('#', si.SaleInvoiceID))) AS Title,
         ISNULL(ah.LHeadName, '—') AS Subtitle,
         si.CreatedBy AS Actor,
         CAST(si.Amount AS DECIMAL(18,2)) AS Amount,
@@ -283,7 +283,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'booking' AS Kind, 'crm' AS Module,
         b.BookingNo AS DocNo,
-        CONCAT('Booking ', ISNULL(b.BookingNo, CONCAT('#', b.Id))) AS Title,
+        CONCAT('Booking : ', ISNULL(b.BookingNo, CONCAT('#', b.Id))) AS Title,
         ISNULL(pr.name, '—') AS Subtitle,
         CAST(b.CreatedBy AS NVARCHAR(20)) AS Actor,
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
@@ -302,7 +302,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'ticket' AS Kind, 'ticket' AS Module,
         CONCAT('#', t.id) AS DocNo,
-        CONCAT('Ticket #', t.id, ' — ', LEFT(ISNULL(t.subject, 'Untitled'), 80)) AS Title,
+        CONCAT('Ticket : #', t.id, ' — ', LEFT(ISNULL(t.subject, 'Untitled'), 80)) AS Title,
         CONCAT(ISNULL(t.customer_name, '—'), ' · ', ISNULL(t.priority, '')) AS Subtitle,
         t.created_by AS Actor,
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
@@ -320,7 +320,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'task' AS Kind, 'followup' AS Module,
         t.TaskNo AS DocNo,
-        CONCAT('Task ', ISNULL(t.TaskNo, CONCAT('#', t.Id)), ' — ', LEFT(ISNULL(t.Subject, ''), 70)) AS Title,
+        CONCAT('Task : ', ISNULL(t.TaskNo, CONCAT('#', t.Id)), ' — ', LEFT(ISNULL(t.Subject, ''), 70)) AS Title,
         CONCAT(ISNULL(t.Priority, ''), ' · ', ISNULL(au.name, 'Unassigned')) AS Subtitle,
         cu.name AS Actor,
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
@@ -341,7 +341,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'fa_record' AS Kind, 'fixedasset' AS Module,
         fa.DocNo AS DocNo,
-        CONCAT('Fixed Asset ', ISNULL(fa.DocNo, fa.AssetCode)) AS Title,
+        CONCAT('Fixed Asset : ', ISNULL(fa.DocNo, fa.AssetCode)) AS Title,
         CONCAT(ISNULL(fa.AssetName, '—'), ' · ', ISNULL(fa.AssetCategory, '')) AS Subtitle,
         fa.CreatedBy AS Actor,
         CAST(fa.PurchaseCost AS DECIMAL(18,2)) AS Amount,
@@ -358,7 +358,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'fa_assignment' AS Kind, 'fixedasset' AS Module,
         a.DocNo AS DocNo,
-        CONCAT('Assignment ', ISNULL(a.DocNo, CONCAT('#', a.AssignmentId))) AS Title,
+        CONCAT('Assignment : ', ISNULL(a.DocNo, CONCAT('#', a.AssignmentId))) AS Title,
         CONCAT(ISNULL(fa.FAItemCode, '—'), ' → ', ISNULL(u.name, '—')) AS Subtitle,
         a.CreatedBy AS Actor,
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
@@ -377,7 +377,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'fa_transfer' AS Kind, 'fixedasset' AS Module,
         h.DocNo AS DocNo,
-        CONCAT('Asset Transfer ', ISNULL(h.DocNo, CONCAT('#', h.Id))) AS Title,
+        CONCAT('Asset Transfer : ', ISNULL(h.DocNo, CONCAT('#', h.Id))) AS Title,
         CONCAT(ISNULL(fu.name, '—'), ' → ', ISNULL(tu.name, '—')) AS Subtitle,
         CAST(h.TransferredBy AS NVARCHAR(20)) AS Actor,
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
@@ -396,7 +396,7 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'fa_quality' AS Kind, 'fixedasset' AS Module,
         q.DocNo AS DocNo,
-        CONCAT('Quality Check ', ISNULL(q.DocNo, CONCAT('#', q.QualityCheckId))) AS Title,
+        CONCAT('Quality Check : ', ISNULL(q.DocNo, CONCAT('#', q.QualityCheckId))) AS Title,
         CONCAT(ISNULL(q.FAItemCode, '—'), ' · ', ISNULL(q.QualityStatus, '')) AS Subtitle,
         q.CreatedBy AS Actor,
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
