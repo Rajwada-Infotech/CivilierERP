@@ -177,4 +177,45 @@ async function enrichInboxRows(pool, rows) {
   return rows;
 }
 
-module.exports = { enrichInboxRows, enrichmentSql, SPECS };
+// ── Created by ──────────────────────────────────────────────────────────────────────────────────────
+// Each document records its creator its own way (an email, a user id, a name), and a GRN only in the activity log
+// (its CreatedBy column carries the PO number for the party fallback). CreatedByName is that person's current name;
+// a value that matches no user is shown as it is unless it is a bare number.
+async function addCreatorNames(pool, rows) {
+  if (!rows?.length) return rows;
+  const sql = require("mssql");
+  try {
+    const grnIds = [...new Set(rows.filter((r) => r.Module === "goods-receipt").map((r) => String(r.RecordId)))];
+    const grnCreator = new Map();
+    if (grnIds.length) {
+      const g = await pool.request().input("ids", sql.NVarChar(sql.MAX), JSON.stringify(grnIds)).query(`
+        SELECT x.id AS RecordId,
+          (SELECT TOP 1 l.UserEmail FROM dbo.UserActivityLog l
+            WHERE (l.Resource = '/api/grns' OR l.Resource LIKE '/api/grns/from-transfer/%') AND l.ActionType = 'create'
+              AND ISJSON(l.Details) = 1 AND JSON_VALUE(l.Details, '$.record.id') = x.id
+            ORDER BY l.CreatedAt) AS Creator
+        FROM OPENJSON(@ids) WITH (id NVARCHAR(20) '$') x`);
+      for (const r of g.recordset) if (r.Creator) grnCreator.set(String(r.RecordId), r.Creator);
+    }
+    const raw = (r) => (r.Module === "goods-receipt" ? grnCreator.get(String(r.RecordId)) : r.CreatedBy);
+    const values = [...new Set(rows.map(raw).map((v) => String(v ?? "").trim()).filter(Boolean))];
+    const names = new Map();
+    if (values.length) {
+      const u = await pool.request().input("v", sql.NVarChar(sql.MAX), JSON.stringify(values)).query(`
+        SELECT v.val AS Val, NULLIF(LTRIM(RTRIM(u.name)), '') AS Name
+        FROM OPENJSON(@v) WITH (val NVARCHAR(255) '$') v
+        CROSS APPLY (SELECT TOP 1 us.name FROM dbo.users us
+                     WHERE us.email = v.val OR CAST(us.id AS NVARCHAR(20)) = v.val OR us.name = v.val) u`);
+      for (const r of u.recordset) if (r.Name) names.set(r.Val, r.Name);
+    }
+    for (const r of rows) {
+      const v = String(raw(r) ?? "").trim();
+      r.CreatedByName = names.get(v) || (v && !/^\d+$/.test(v) ? v : null);
+    }
+  } catch (err) {
+    logger.warn({ err: err.message }, "approval-inbox creator names skipped");
+  }
+  return rows;
+}
+
+module.exports = { enrichInboxRows, enrichmentSql, SPECS, addCreatorNames };
