@@ -94,6 +94,23 @@ router.get("/departments", requirePageRight(PAGE, "view"), async (_req, res) => 
   }
 });
 
+/** A new notice that is already live: a push to the phones of the employees it is for (Employee Portal App). */
+async function pushNotice(pool, noticeId) {
+  const r = await pool.request().input("N", sql.Int, noticeId).query(`
+    DECLARE @today DATE = CAST(DATEADD(MINUTE, 330, SYSUTCDATETIME()) AS DATE);
+    SELECT DISTINCT u.id, n.Title, n.Priority FROM dbo.EmployeeNotice n
+    JOIN dbo.EmployeeMaster e ON e.IsActive = 1
+    JOIN dbo.users u ON LOWER(LTRIM(RTRIM(u.email))) = LOWER(LTRIM(RTRIM(e.Email)))
+    WHERE n.NoticeId = @N AND n.IsActive = 1 AND n.PublishFrom <= @today AND (n.ExpiresOn IS NULL OR n.ExpiresOn >= @today)
+      AND (n.Audience = N'All' OR EXISTS (SELECT 1 FROM dbo.EmployeeNoticeDepartment nd JOIN dbo.DepartmentMaster d ON d.Id = nd.DepartmentId
+             WHERE nd.NoticeId = n.NoticeId AND LOWER(LTRIM(RTRIM(d.DepartmentName))) = LOWER(LTRIM(RTRIM(e.Department)))))`);
+  if (!r.recordset.length) return;
+  const { sendToUsers } = require("../services/pushNotifications");
+  const n = r.recordset[0];
+  await sendToUsers(r.recordset.map((x) => x.id), { title: n.Priority === "Important" ? `Important notice: ${n.Title}` : `New notice: ${n.Title}`,
+    body: "Open the app to read it.", data: { type: "notice", refId: noticeId } }, { apps: ["employee"] });
+}
+
 async function save(req, res, id) {
   const n = clean(req.body);
   if (n.error) return res.status(400).json({ error: n.error });
@@ -120,6 +137,7 @@ async function save(req, res, id) {
     }
     await tx.commit();
     res.json({ message: id ? "Notice updated" : "Notice published", noticeId });
+    if (!id) pushNotice(pool, noticeId).catch((e) => console.warn("[notices] push:", e.message));
   } catch (err) {
     await tx.rollback().catch(() => {});
     console.error("[notices] save:", err.message);

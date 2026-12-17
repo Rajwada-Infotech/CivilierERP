@@ -364,6 +364,8 @@ export default function HomeScreen() {
               {cur.inLocation ? ` · In location saved${cur.inLocation.accuracyM != null ? ` (±${Math.round(cur.inLocation.accuracyM)} m)` : ""}` : ""}
             </Body>
           )}
+          <ShiftLine d={d} />
+          {(d.state === "WORKING" || d.state === "ON_BREAK") && <TrackingLine at={d.lastLocationAt ?? null} />}
           {d.state === "ON_BREAK" && <Body size={12} color={S.graphite} style={{ textAlign: "center" }}>End the snap before punching out.</Body>}
           {d.state === "COMPLETED" && <Body size={12.5} color={S.graphite} style={{ textAlign: "center" }}>Today's attendance is complete · worked {fmtDur(cur?.netSeconds)}</Body>}
           {!running && d.state === "NOT_STARTED" && <Body size={12} color={S.graphite} style={{ textAlign: "center" }}>Punch In takes a live photo and your current location.</Body>}
@@ -395,5 +397,36 @@ export default function HomeScreen() {
       <BreakPicker open={picker} types={types.data ?? []} onClose={() => setPicker(false)}
         onPick={(t, n) => { setPicker(false); breakStart.mutate({ t, n }); }} />
     </Screen>
+  );
+}
+
+/** The shift and, once punched, late In / early Out against it. */
+function ShiftLine({ d }: { d: TodayState }) {
+  const sh = d.current?.shift ?? d.myShift;
+  if (!sh) return null;
+  const late = d.current?.lateMinutes ?? 0, early = d.current?.earlyOutMinutes ?? 0;
+  return (
+    <Body size={12} color={S.graphite} style={{ textAlign: "center" }}>
+      Shift {sh.in}–{sh.out}{sh.graceMinutes ? ` · grace ${sh.graceMinutes} min` : ""}
+      {late > 0 ? <Body size={12} weight="semibold" color={S.red}>{` · Late by ${fmtDur(late * 60)}`}</Body> : null}
+      {early > 0 ? <Body size={12} weight="semibold" color={S.red}>{` · Early out ${fmtDur(early * 60)}`}</Body> : null}
+    </Body>
+  );
+}
+
+/** Tracking status while on duty: when the server last received a location. */
+function TrackingLine({ at }: { at: string | null }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 60_000); return () => clearInterval(t); }, []);
+  const mins = at ? Math.max(0, Math.round((Date.now() - Date.parse(at)) / 60_000)) : null;
+  const ok = mins != null && mins <= 30;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }}>
+      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: ok ? "#16a34a" : S.red }} />
+      <Body size={12} color={ok ? S.graphite : S.red}>
+        {mins == null ? "Tracking: no location received yet" : ok ? `Tracking on · last location ${mins < 1 ? "just now" : `${mins} min ago`}`
+          : `No location for ${fmtDur(mins * 60)} — keep Civilier open in the background`}
+      </Body>
+    </View>
   );
 }
