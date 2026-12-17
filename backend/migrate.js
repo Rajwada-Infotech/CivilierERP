@@ -50,6 +50,8 @@ const dbConfig = {
 // history row from the old name to the new one as the run reads its history (before umzug works out what is
 // pending), so a database that already ran the old file skips the new one. Only fires when the old name is logged
 // and the new one isn't; a fresh database just runs the new file.
+// A migration only RENUMBERED (same name after the number, e.g. 752-flexible-week-off.sql -> 753-flexible-week-off.sql,
+// as happens when two branches pick the same number) needs no entry here: renumberedHistory() finds those itself.
 const RENAMED_MIGRATIONS = [
   // A space in the file name.
   ["093b-seed-wo-po-doctype .sql", "093b-seed-wo-po-doctype-po-columns.sql"],
@@ -71,6 +73,33 @@ function makeMssqlStorage(getPool) {
         .query(`UPDATE ${TABLE} SET name = @to
                 WHERE name = @from AND NOT EXISTS (SELECT 1 FROM ${TABLE} WHERE name = @to)`);
       if (r.rowsAffected[0]) logger.info({ from, to }, "Migration history renamed");
+    }
+  }
+
+  // A logged migration whose file is gone, when exactly one not-yet-logged file has the same name after its number
+  // ("751-crm-parking-only-booking.sql" -> "763-crm-parking-only-booking.sql"): the file was renumbered, so its
+  // history row moves to the new name instead of the file running a second time.
+  async function applyRenumbers(pool) {
+    const slug = (n) => { const m = /^\d+[a-z]?[-_](.+)$/i.exec(n); return m ? m[1].toLowerCase() : null; };
+    const files = migrationFileNames();
+    const fileSet = new Set(files);
+    const logged = new Set((await pool.request().query(`SELECT name FROM ${TABLE}`)).recordset.map((r) => r.name));
+    for (const old of [...logged].sort()) {
+      if (fileSet.has(old) || !slug(old)) continue;
+      const candidates = files.filter((f) => !logged.has(f) && slug(f) === slug(old));
+      if (candidates.length !== 1) continue;
+      const to = candidates[0];
+      const r = await pool.request()
+        .input("from", sql.NVarChar(255), old)
+        .input("to", sql.NVarChar(255), to)
+        .query(`UPDATE ${TABLE} SET name = @to
+                WHERE name = @from AND NOT EXISTS (SELECT 1 FROM ${TABLE} WHERE name = @to)`);
+      if (r.rowsAffected[0]) {
+        logged.delete(old);
+        logged.add(to);
+        logger.info({ from: old, to }, "Renumbered migration: history moved to the new name");
+        console.log(`  ${old} was renumbered to ${to}: recorded as already applied`);
+      }
     }
   }
 
@@ -106,6 +135,7 @@ function makeMssqlStorage(getPool) {
       const pool = await getPool();
       await ensureTable(pool);
       await applyRenames(pool);
+      await applyRenumbers(pool);
       const result = await pool.request()
         .query(`SELECT name FROM ${TABLE} ORDER BY name ASC`);
       return result.recordset.map((r) => r.name);
@@ -196,6 +226,14 @@ async function main() {
       case "up": {
         const toFlag = rest.indexOf("--to");
         const opts   = toFlag !== -1 ? { to: rest[toFlag + 1] } : {};
+        // An empty database cannot be built by replaying migrations (the early ones assume tables that existed before
+        // migrations did), so build it from the baseline snapshot first, as "init" does, then run the newer ones.
+        const { applyBaseline, isEmptyDatabase } = require("./baseline/apply");
+        if (await isEmptyDatabase(await getPool())) {
+          console.log("Empty database: building it from the baseline snapshot first (as `npm run migrate:init`).");
+          await applyBaseline(dbConfig, (m) => console.log(m));
+          console.log("  No login was created. For the first super_admin, use `npm run migrate:init` on an empty database instead (see baseline/README.md).");
+        }
         const applied = await umzug.up(opts);
         if (applied.length === 0) {
           console.log("✓  No pending migrations.");
