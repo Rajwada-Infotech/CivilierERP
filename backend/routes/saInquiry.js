@@ -93,7 +93,7 @@ router.post("/:leadId/call", requirePageRight("sa-inquiry", "create"), async (re
     const scope = applyLeadScope(scopeReq, req, "l");
     const check = await scopeReq.input("lid", sql.Int, lid)
       .query(`SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`);
-    if (!check.recordset.length) return res.status(403).json({ error: "Access denied or lead not found" });
+    if (!check.recordset.length) return res.status(403).json({ error: "This lead was not found among your team's leads: it may have been deleted, or it belongs to another team." });
 
     const b = req.body;
     const actor = actorId(req);

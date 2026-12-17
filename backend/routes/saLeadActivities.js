@@ -53,7 +53,7 @@ router.get("/lead/:leadId", requirePageRight("sa-lead-activities", "view"), asyn
       `SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`
     );
     if (!check.recordset.length)
-      return res.status(403).json({ error: "Access denied" });
+      return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
 
     const result = await pool.request().input("lid", sql.Int, lid).query(`
       SELECT a.Id, a.ActivityType, a.Direction, a.DurationSeconds,
@@ -114,7 +114,7 @@ router.post("/lead/:leadId", requirePageRight("sa-lead-activities", "create"), a
       `SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`
     );
     if (!check.recordset.length)
-      return res.status(403).json({ error: "Access denied or lead not found" });
+      return res.status(403).json({ error: "This lead was not found among your team's leads: it may have been deleted, or it belongs to another team." });
 
     const b   = req.body;
     const actor = actorId(req);
@@ -201,7 +201,7 @@ router.post("/lead/:leadId/send", requirePageRight("sa-lead-activities", "create
     const req0 = pool.request().input("lid", sql.Int, lid);
     const scope = applyLeadScope(req0, req, "l");
     const check = await req0.query(`SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`);
-    if (!check.recordset.length) return res.status(403).json({ error: "Access denied" });
+    if (!check.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
 
     const r = await messageLead(pool, lid, channel, { subject, text }, actorId(req));
     if (!r.ok) return res.status(422).json({ error: r.skipped && /^(Not set up|Missing|Switched off)/.test(r.error) ? `${channel} is not set up — ask an admin to set it up in Admin → Integrations (${r.error}).` : r.error });
@@ -223,7 +223,7 @@ router.put("/:id", requirePageRight("sa-lead-activities", "edit"), async (req, r
     const scope = applyLeadScope(scopeReq, req, "l");
     const owned = await scopeReq.input("id", sql.Int, id)
       .query(`SELECT 1 AS ok FROM dbo.SaLeadActivity a JOIN dbo.SaLead l ON l.Id = a.LeadId WHERE a.Id = @id AND l.IsActive = 1 AND ${scope}`);
-    if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
+    if (!owned.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
     const hasFollowup = b.NextFollowupDate !== undefined;
     await pool.request()
       .input("id",         sql.Int,           id)
@@ -255,7 +255,7 @@ router.delete("/:id", requirePageRight("sa-lead-activities", "delete"), async (r
     const scope = applyLeadScope(scopeReq, req, "l");
     const owned = await scopeReq.input("id", sql.Int, id)
       .query(`SELECT 1 AS ok FROM dbo.SaLeadActivity a JOIN dbo.SaLead l ON l.Id = a.LeadId WHERE a.Id = @id AND l.IsActive = 1 AND ${scope}`);
-    if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
+    if (!owned.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
     await pool.request()
       .input("id", sql.Int, id)
       .query("DELETE FROM dbo.SaLeadActivity WHERE Id = @id");

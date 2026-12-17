@@ -64,7 +64,7 @@ router.post("/", requirePageRight("sa-site-visits", "create"), async (req, res) 
     const scope = applyLeadScope(scopeReq, req, "l");
     const owned = await scopeReq.input("lid", sql.Int, lid)
       .query(`SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`);
-    if (!owned.recordset.length) return res.status(403).json({ error: "Access denied or lead not found" });
+    if (!owned.recordset.length) return res.status(403).json({ error: "This lead was not found among your team's leads: it may have been deleted, or it belongs to another team." });
 
     // No conflict check existed at all — two different leads could be
     // scheduled to the same executive at the same date+time with nothing
@@ -130,7 +130,7 @@ router.put("/:id", requirePageRight("sa-site-visits", "edit"), async (req, res) 
     const scope = applyLeadScope(scopeReq, req, "l");
     const owned = await scopeReq.input("id", sql.Int, id)
       .query(`SELECT 1 AS ok FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE v.Id = @id AND v.IsActive = 1 AND l.IsActive = 1 AND ${scope}`);
-    if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
+    if (!owned.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
 
     const VALID_VISIT_STATUSES = ["Scheduled", "Confirmed", "Rescheduled", "Completed", "Cancelled"];
     if (b.Status && !VALID_VISIT_STATUSES.includes(b.Status))
@@ -198,7 +198,7 @@ router.delete("/:id", requirePageRight("sa-site-visits", "delete"), async (req, 
     const scope = applyLeadScope(scopeReq, req, "l");
     const owned = await scopeReq.input("id", sql.Int, id)
       .query(`SELECT 1 AS ok FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE v.Id = @id AND v.IsActive = 1 AND l.IsActive = 1 AND ${scope}`);
-    if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
+    if (!owned.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
     await pool.request()
       .input("id", sql.Int, id)
       .query("UPDATE dbo.SaSiteVisit SET IsActive = 0, UpdatedAt = SYSDATETIME() WHERE Id = @id");

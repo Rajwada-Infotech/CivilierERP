@@ -394,6 +394,15 @@ async function userHasPermissionByPage(userId, pageKey, action) {
     return actions.includes(targetAction);
   });
 }
+// "CanEdit" on Material / Purchase Order -> a sentence naming both, for the 403.
+const denied = (module, subModule, action) => {
+  const right = String(action || "").replace(/^Can/i, "") || "View";
+  const where = [subModule, module].filter(Boolean).join(" in ");
+  return {
+    error: `You don't have the "${right}" right on ${where || "this page"}. Ask your admin to give it to your role in Role Rights.`,
+    code: "NO_PAGE_RIGHT",
+  };
+};
 const checkPermission = (module, subModule, action = "CanView") => {
   return async (req, res, next) => {
     try {
@@ -421,7 +430,7 @@ const checkPermission = (module, subModule, action = "CanView") => {
       );
       if (override.hasOverride) {
         if (override.allowed) return next();
-        return res.status(403).json({ error: "Access denied" });
+        return res.status(403).json(denied(module, subModule, normalizedAction));
       }
 
       const permission = await permissionCache.get(roleId, module, subModule);
@@ -430,7 +439,7 @@ const checkPermission = (module, subModule, action = "CanView") => {
         return next();
       }
 
-      return res.status(403).json({ error: "Access denied" });
+      return res.status(403).json(denied(module, subModule, normalizedAction));
     } catch (err) {
       console.error("Permission check failed:", err);
       res.status(500).json({ error: "Permission check error" });

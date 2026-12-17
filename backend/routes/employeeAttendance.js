@@ -64,7 +64,7 @@ router.get("/calendar/options", requirePageRight(SELF, "view"), async (req, res)
 router.get("/calendar/:employeeId", requirePageRight(SELF, "view"), async (req, res) => {
   try {
     const employeeId = Number(req.params.employeeId);
-    if (!(await seesEveryone(req)) && (await svc.resolveEmployee(getPool(), req.user)).EmployeeId !== employeeId) return res.status(403).json({ error: "Access denied" });
+    if (!(await seesEveryone(req)) && (await svc.resolveEmployee(getPool(), req.user)).EmployeeId !== employeeId) return res.status(403).json({ error: "You can only see your own attendance. Seeing other employees' needs the \"View\" right on HR Attendance Management." });
     res.json(await calendarSvc.calendar(getPool(), employeeId, String(req.query.from || ""), String(req.query.to || "")));
   }
   catch (e) { if (e instanceof calendarSvc.CalendarError) return res.status(e.status).json({ error: e.message }); fail(res, e, "GET /calendar"); }

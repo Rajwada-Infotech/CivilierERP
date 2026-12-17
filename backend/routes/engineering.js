@@ -36,16 +36,7 @@ const tableExists = {
   WorkOrderHeader: null,
 };
 
-const requireUserEmail = (req, res) => {
-  const email = req.user?.email;
-  if (!email) {
-    res.status(401).json({
-      error: "User email missing from session. Cannot audit this action.",
-    });
-    return null;
-  }
-  return email;
-};
+const { requireUserEmail } = require("../utils/routeHelpers");
 
 const toIntOrNull = (value) => {
   const n = parseInt(value, 10);
