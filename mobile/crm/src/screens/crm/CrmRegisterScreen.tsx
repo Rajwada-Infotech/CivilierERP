@@ -1,14 +1,17 @@
 ﻿// Any CRM list (crmRegisters.ts) on the phone: a search box, the statuses present as quick filters, a Filter & sort
 // sheet (project, period, order), and one card per row with the buyer's Call / WhatsApp keys and the list's own job
 // (Log call). Tap a card for the booking, customer, ticket or document. The same rows the web page shows.
-import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, ScrollView, SectionList, Switch, Text, TextInput, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import Reanimated, { useAnimatedStyle, type SharedValue } from "react-native-reanimated";
+import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
+import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowDown, ArrowUp, ChevronRight, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react-native";
-import { colors } from "@/theme/colors";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react-native";
+import { colors, material } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 import { DataList, statusText } from "@/components/list/DataList";
 import { crmGet, crmSend, type Row } from "@/api/crmApi";
@@ -19,7 +22,9 @@ import { useAuth } from "@/auth/AuthContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
 import { planItemsTotal, registerByKey, switchParent, type ActionDialog, type CardAction, type CrmOpen, type CrmRegister, type EditField, type EditForm, type PlanItem } from "./crmRegisters";
 import { GenerateInvoiceDialog, VillaOffers } from "./CrmForms";
-import { AccentAvatar, ActionKey, CRM, ContactKeys, Figure, Pill, useCardStyle } from "./ui";
+import { BellKey, initialsOf } from "@/navigation/TopHeader";
+import { useBrand } from "@/theme/ThemeContext";
+import { AccentAvatar, ActionKey, CRM, ContactKeys, ErrorText, Figure, FloatingKey, MoneyHero, PageTitle, Pill, Ring, RoundKey, SearchField, TAB_BAR_CLEARANCE, Tabs, Tap, joinDot, statusTone, useCardStyle, webGlassStyle } from "./ui";
 
 const ALL = "All";
 
@@ -133,10 +138,11 @@ function inPeriod(d: string | null | undefined, p: Period) {
 }
 
 function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  const b = useBrand();
   return (
-    <Pressable onPress={onPress} style={{ paddingHorizontal: 13, paddingVertical: 7, borderRadius: 999, borderWidth: 1,
-      borderColor: active ? `${CRM}80` : colors.border, backgroundColor: active ? `${CRM}22` : colors.card }}>
-      <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: active ? colors.foreground : colors.mutedForeground }}>{label}</Text>
+    <Pressable onPress={onPress} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1,
+      borderColor: active ? b.accentBorder : b.border, backgroundColor: active ? b.accentSoft : b.surface }}>
+      <Text style={{ fontSize: 12.5, fontFamily: active ? fonts.heading.semibold : fonts.body.medium, color: active ? b.accent : b.textSecondary }}>{label}</Text>
     </Pressable>
   );
 }
@@ -145,36 +151,48 @@ function FilterSheet({ open, onClose, reg, projects, project, setProject, period
   open: boolean; onClose: () => void; reg: CrmRegister; projects: string[];
   project: string; setProject: (v: string) => void; period: Period; setPeriod: (v: Period) => void; sort: Sort; setSort: (v: Sort) => void; onReset: () => void;
 }) {
+  const b = useBrand();
   const insets = useSafeAreaInsets();
   const sorts = SORTS.filter((s) => !s.needs || (s.needs === "date" ? !!reg.dateOf : !!reg.amountOf));
   const group = (title: string, children: React.ReactNode) => (
     <View style={{ marginBottom: 18 }}>
-      <Text style={{ fontSize: 10, fontFamily: fonts.heading.bold, color: colors.mutedForeground, textTransform: "uppercase", letterSpacing: 1.4, marginBottom: 10 }}>{title}</Text>
+      <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: b.textSecondary, marginBottom: 10 }}>{title}</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{children}</View>
     </View>
   );
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={onClose} />
-      <View style={{ backgroundColor: colors.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderColor: colors.border, maxHeight: "80%", paddingBottom: insets.bottom + 12 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 18, paddingBottom: 10 }}>
-          <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>Filter & sort</Text>
-          <Pressable onPress={onClose} hitSlop={10}><X size={18} color={colors.mutedForeground} /></Pressable>
+    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable
+        style={{ flex: 1, justifyContent: "flex-end", alignItems: "center", ...material.scrim }}
+        onPress={onClose}
+      >
+        <Pressable
+          onPress={() => {}}
+          style={{
+            width: "100%", maxWidth: 680, ...material.panel, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomWidth: 0,
+            maxHeight: "82%", paddingBottom: insets.bottom + 14,
+          }}
+        >
+        <View style={{ alignSelf: "center", width: 38, height: 4, borderRadius: 2, backgroundColor: b.textFaint, marginTop: 10 }} />
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 14, paddingBottom: 12 }}>
+          <Text style={{ fontSize: 18, fontFamily: fonts.heading.semibold, letterSpacing: -0.3, color: b.textPrimary }}>Filter & sort</Text>
+          <Pressable onPress={onClose} hitSlop={10}><X size={19} color={b.textSecondary} /></Pressable>
         </View>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 18 }}>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 20 }}>
           {projects.length > 1 ? group("Project", [ALL, ...projects].map((p) => <Chip key={p} label={p === ALL ? "All projects" : p} active={project === p} onPress={() => setProject(p)} />)) : null}
           {reg.dateOf ? group("Period", PERIODS.map((p) => <Chip key={p.value} label={p.label} active={period === p.value} onPress={() => setPeriod(p.value)} />)) : null}
           {group("Sort", sorts.map((s) => <Chip key={s.value} label={s.label} active={sort === s.value} onPress={() => setSort(s.value)} />))}
         </ScrollView>
-        <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 18, paddingTop: 6 }}>
-          <Pressable onPress={onReset} style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
-            <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: colors.foreground }}>Reset</Text>
+        <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingTop: 10 }}>
+          <Pressable onPress={onReset} style={{ flex: 1, alignItems: "center", paddingVertical: 13, borderRadius: 14, backgroundColor: b.surfaceGlass }}>
+            <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>Reset</Text>
           </Pressable>
-          <Pressable onPress={onClose} style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderRadius: 12, backgroundColor: CRM }}>
-            <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: "#fff" }}>Show results</Text>
+          <Pressable onPress={onClose} style={{ flex: 1, alignItems: "center", paddingVertical: 13, borderRadius: 14, backgroundColor: b.accent }}>
+            <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: "#fff" }}>Show results</Text>
           </Pressable>
         </View>
-      </View>
+      </Pressable>
+    </Pressable>
     </Modal>
   );
 }
@@ -287,8 +305,8 @@ function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: E
   };
   return (
     <Modal visible={!!row} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={onClose} />
-      <View style={{ backgroundColor: colors.background, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: insets.bottom + 20, gap: 14 }}>
+      <Pressable style={{ flex: 1, ...material.scrim }} onPress={onClose} />
+      <View style={{ ...material.panel, borderBottomWidth: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, paddingBottom: insets.bottom + 20, gap: 14 }}>
         <View style={{ flexDirection: "row", alignItems: "center" }}>
           <Text style={{ flex: 1, fontSize: 18, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{isNew ? form.addLabel ?? `New ${form.noun}` : `Edit ${form.noun}`}</Text>
           <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close"><X size={18} color={colors.mutedForeground} /></Pressable>
@@ -368,6 +386,7 @@ function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: E
 /** A web page's confirm dialog (crmRegisters.ts ActionDialog) as a bottom sheet: its title and line, the rows, the
  * warning, the notes box, its two keys; then its server call and its message. */
 export function ActionSheet({ d, onClose, onDone }: { d: ActionDialog | null; onClose: () => void; onDone: () => void }) {
+  const b = useBrand();
   const insets = useSafeAreaInsets();
   const [notes, setNotes] = useState("");
   const [dateVal, setDateVal] = useState("");
@@ -382,48 +401,58 @@ export function ActionSheet({ d, onClose, onDone }: { d: ActionDialog | null; on
       toast.success(d.done(res)); onDone(); onClose();
     } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
-  const tone = d.danger ? colors.destructive : CRM;
+  const tone = d.danger ? b.danger : b.accent;
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={onClose} />
-      <View style={{ backgroundColor: colors.background, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: insets.bottom + 20, gap: 14 }}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable
+        style={{ flex: 1, justifyContent: "flex-end", alignItems: "center", ...material.scrim }}
+        onPress={onClose}
+      >
+        <Pressable
+          onPress={() => {}}
+          style={{
+            width: "100%", maxWidth: 680, ...material.panel, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomWidth: 0,
+            paddingHorizontal: 20, paddingTop: 10, paddingBottom: insets.bottom + 20, gap: 14,
+          }}
+        >
+        <View style={{ alignSelf: "center", width: 38, height: 4, borderRadius: 2, backgroundColor: b.textFaint }} />
         <View style={{ gap: 4 }}>
-          <Text style={{ fontSize: 18, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{d.title}</Text>
-          {d.note ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{d.note}</Text> : null}
+          <Text style={{ fontSize: 18.5, fontFamily: fonts.heading.semibold, letterSpacing: -0.3, color: b.textPrimary }}>{d.title}</Text>
+          {d.note ? <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textSecondary }}>{d.note}</Text> : null}
         </View>
-        {d.body ? <Text style={{ fontSize: 14, lineHeight: 20, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{d.body}</Text> : null}
+        {d.body ? <Text style={{ fontSize: 14, lineHeight: 20, fontFamily: fonts.body.regular, color: b.textSecondary }}>{d.body}</Text> : null}
         {d.rows?.length ? (
-          <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 14 }}>
+          <View style={{ borderWidth: 1, borderColor: b.border, borderRadius: 16, backgroundColor: b.surface }}>
             {d.rows.map(([label, value], i) => (
-              <View key={label} style={{ flexDirection: "row", justifyContent: "space-between", gap: 12, paddingHorizontal: 12, paddingVertical: 9, borderTopWidth: i ? 1 : 0, borderTopColor: colors.border }}>
-                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{label}</Text>
-                <Text style={{ flexShrink: 1, textAlign: "right", fontSize: 13.5, fontFamily: fonts.body.medium, color: colors.foreground, fontVariant: ["tabular-nums"] }}>{value || "—"}</Text>
+              <View key={label} style={{ flexDirection: "row", justifyContent: "space-between", gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: b.border }}>
+                <Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: b.textSecondary }}>{label}</Text>
+                <Text style={{ flexShrink: 1, textAlign: "right", fontSize: 13.5, fontFamily: fonts.body.medium, color: b.textPrimary, fontVariant: ["tabular-nums"] }}>{value || "—"}</Text>
               </View>
             ))}
           </View>
         ) : null}
         {d.date ? <DateField label={d.date.label} value={dateVal} onChange={(v: string) => setDateVal(v)} /> : null}
         {d.info ? (
-          <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 }}>
-            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.foreground }}>{d.info}</Text>
+          <View style={{ borderRadius: 14, backgroundColor: b.surfaceGlass, paddingHorizontal: 14, paddingVertical: 10 }}>
+            <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textPrimary }}>{d.info}</Text>
           </View>
         ) : null}
         {d.warn ? (
-          <View style={{ borderWidth: 1, borderColor: `${colors.destructive}66`, borderLeftWidth: 3, borderLeftColor: colors.destructive, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 }}>
-            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.destructive }}>{d.warn}</Text>
+          <View style={{ borderRadius: 14, backgroundColor: b.dangerSoft, paddingHorizontal: 14, paddingVertical: 10 }}>
+            <Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: b.danger }}>{d.warn}</Text>
           </View>
         ) : null}
         {d.notes ? (
           <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{d.notes.label}</Text>
-            <TextInput value={notes} onChangeText={setNotes} multiline placeholder={d.notes.placeholder} placeholderTextColor={`${colors.mutedForeground}99`}
-              style={{ minHeight: 64, textAlignVertical: "top", borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14.5, fontFamily: fonts.body.regular, color: colors.foreground, backgroundColor: colors.card }} />
-            {d.notes.hint ? <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{d.notes.hint}</Text> : null}
+            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: b.textSecondary }}>{d.notes.label}</Text>
+            <TextInput value={notes} onChangeText={setNotes} multiline placeholder={d.notes.placeholder} placeholderTextColor={b.textFaint}
+              style={{ minHeight: 68, textAlignVertical: "top", borderWidth: 1, borderColor: b.border, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14.5, fontFamily: fonts.body.regular, color: b.textPrimary, backgroundColor: b.surface }} />
+            {d.notes.hint ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>{d.notes.hint}</Text> : null}
           </View>
         ) : null}
         <View style={{ flexDirection: "row", gap: 10 }}>
-          <Pressable onPress={onClose} style={{ flex: 1, alignItems: "center", paddingVertical: 13, borderRadius: 14, borderWidth: 1, borderColor: colors.border }}>
-            <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{d.cancel}</Text>
+          <Pressable onPress={onClose} style={{ flex: 1, alignItems: "center", paddingVertical: 13, borderRadius: 14, backgroundColor: b.surfaceGlass }}>
+            <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{d.cancel}</Text>
           </Pressable>
           <Pressable onPress={go} disabled={busy || (!!d.notes?.required && !notes.trim()) || (!!d.date?.required && !dateVal)}
             style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 13, borderRadius: 14, backgroundColor: tone, opacity: busy || (!!d.notes?.required && !notes.trim()) ? 0.5 : pressed ? 0.85 : 1 })}>
@@ -431,8 +460,162 @@ export function ActionSheet({ d, onClose, onDone }: { d: ActionDialog | null; on
             <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: "#fff" }}>{busy ? d.busy : d.confirm}</Text>
           </Pressable>
         </View>
-      </View>
+      </Pressable>
+      </Pressable>
     </Modal>
+  );
+}
+
+// ── The ledger look (a list with `ledger`, crmRegisters.ts): Bookings ────────
+type Tab = { key: string; label: string; count?: number };
+const monthOf = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { month: "long", year: "numeric" }) : "");
+
+/** One row: the paid ring round the initials, who and how much, what and where, its status; a third line only when
+ * something waits. Swipe left for Call and WhatsApp. */
+/** A row's Call and WhatsApp keys: they come in with the swipe, so a row at rest never shows them through. */
+function SwipeKeys({ mobile, progress }: { mobile: string; progress: SharedValue<number> }) {
+  const shown = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, progress.value)) }));
+  return <Reanimated.View style={[{ justifyContent: "center", paddingHorizontal: 18 }, shown]}><ContactKeys mobile={mobile} compact /></Reanimated.View>;
+}
+
+function LedgerRow({ reg, r, onOpen }: { reg: CrmRegister; r: Row; onOpen?: () => void }) {
+  const b = useBrand();
+  const L = reg.ledger!;
+  const name = String(reg.title(r) || "—");
+  const mobile = reg.mobile ? reg.mobile(r) : r.Mobile;
+  const st = reg.status?.(r);
+  const note = L.note?.(r);
+  const tone = st ? statusTone(b, st).fg : b.textPrimary;
+  // A closed row (cancelled, transferred) steps back, its amount in grey.
+  const closed = tone === b.textSecondary;
+  // Letting go of a swipe is not a tap.
+  const swiped = useRef(0);
+  const onSwipe = () => { swiped.current = Date.now(); };
+  const row = (
+    <Tap onPress={() => { if (Date.now() - swiped.current > 600) onOpen?.(); }} disabled={!onOpen} accessibilityRole="button" accessibilityLabel={joinDot(name, L.amount(r), L.where(r), st && statusText(st), note)}
+      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 13, paddingHorizontal: 18, paddingVertical: 11, backgroundColor: pressed ? b.surfaceGlass : "transparent" })}>
+      <Ring size={50} stroke={3} pct={0} segments={L.ring(r)}>
+        <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: b.surfaceCard, alignItems: "center", justifyContent: "center" }}>
+          <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{initialsOf(name)}</Text>
+        </View>
+      </Ring>
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 10 }}>
+          <Text numberOfLines={1} style={{ flex: 1, fontSize: 15, lineHeight: 21, fontFamily: fonts.heading.semibold, letterSpacing: -0.3, color: b.textPrimary }}>{name}</Text>
+          <Text style={{ fontSize: 15, lineHeight: 21, fontFamily: fonts.heading.semibold, letterSpacing: -0.3, color: closed ? b.textSecondary : b.textPrimary, fontVariant: ["tabular-nums"] }}>{L.amount(r)}</Text>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 10 }}>
+          <Text numberOfLines={1} style={{ flex: 1, fontSize: 13, lineHeight: 18, fontFamily: fonts.body.regular, color: b.textSecondary }}>{L.where(r)}</Text>
+          {st ? <Text style={{ fontSize: 12.5, lineHeight: 18, fontFamily: fonts.body.medium, color: tone }}>{statusText(st)}</Text> : null}
+        </View>
+        {note ? <Text numberOfLines={2} style={{ fontSize: 12.5, lineHeight: 17, fontFamily: fonts.body.regular, color: L.late && !L.late(r) ? b.textSecondary : b.warning }}>{note}</Text> : null}
+      </View>
+    </Tap>
+  );
+  if (!mobile || String(mobile).replace(/\D/g, "").length < 10) return row;
+  return (
+    <ReanimatedSwipeable friction={1.6} rightThreshold={36} overshootRight={false}
+      onSwipeableOpenStartDrag={onSwipe} onSwipeableCloseStartDrag={onSwipe} onSwipeableWillOpen={onSwipe} onSwipeableWillClose={onSwipe}
+      renderRightActions={(progress) => <SwipeKeys mobile={String(mobile)} progress={progress} />}>
+      {row}
+    </ReanimatedSwipeable>
+  );
+}
+
+/** The page: a title bar with search, filter and the bell; the tabs, always in reach; the totals; the rows by month;
+ * the new key by the thumb. */
+function LedgerPage({ reg, query, items, tabs, tab, onTab, search, onSearch, filters, filterNote, onFilter, emptyText, byMonth, create, extra, onOpen }: {
+  reg: CrmRegister; query: UseQueryResult<Row[], Error>; items: Row[]; tabs: Tab[]; tab: string; onTab: (k: string) => void;
+  search: string; onSearch: (v: string) => void; filters: number; filterNote: string; onFilter: () => void; emptyText: string; byMonth: boolean;
+  create?: { label: string; go: () => void } | null; extra?: React.ReactNode; onOpen: (r: Row) => (() => void) | undefined;
+}) {
+  const b = useBrand();
+  const insets = useSafeAreaInsets();
+  const nav = useNavigation();
+  const route = useRoute();
+  const inTab = route.name !== "CrmRegister";
+  const [finding, setFinding] = useState(!!search);
+  const [busy, setBusy] = useState(false);
+  const [small, setSmall] = useState(false);
+
+  const loading = query.isLoading;
+  const sections = useMemo(() => {
+    const out: { title: string; data: Row[] }[] = [];
+    for (const r of items) {
+      const title = byMonth ? monthOf(reg.dateOf?.(r)) : "";
+      if (!out.length || out[out.length - 1].title !== title) out.push({ title, data: [] });
+      out[out.length - 1].data.push(r);
+    }
+    return out;
+  }, [items, byMonth, reg]);
+  const total = reg.ledger!.total(items);
+
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <View style={[{ paddingTop: insets.top + 8, backgroundColor: b.chrome, borderBottomWidth: 1, borderBottomColor: b.border }, webGlassStyle(24)]}>
+        <View style={{ width: "100%", maxWidth: 680, alignSelf: "center" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 16, height: 48 }}>
+            {finding ? (
+              <View style={{ flex: 1 }}><SearchField value={search} onChangeText={onSearch} placeholder={reg.searchHint} autoFocus onClear={() => { onSearch(""); setFinding(false); }} /></View>
+            ) : (
+              <>
+                {inTab ? null : <RoundKey icon={ChevronLeft} label="Back" onPress={() => nav.goBack()} />}
+                <PageTitle title={reg.label} small={small} />
+                <RoundKey icon={Search} label="Search" onPress={() => setFinding(true)} />
+              </>
+            )}
+            <RoundKey icon={SlidersHorizontal} label="Filter and sort" onPress={onFilter} count={filters} />
+            {finding ? null : <BellKey />}
+          </View>
+          <Tabs tabs={tabs} value={tab} onChange={onTab} />
+        </View>
+      </View>
+
+      <SectionList
+        style={{ flex: 1 }}
+        sections={loading || query.error ? [] : sections}
+        keyExtractor={reg.id}
+        stickySectionHeadersEnabled={false}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={32}
+        onScroll={(e) => { const y = e.nativeEvent.contentOffset.y; setSmall((s) => (s ? y > 8 : y > 48)); }}
+        contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingBottom: (inTab ? TAB_BAR_CLEARANCE : insets.bottom + 24) + (create ? 64 : 0) }}
+        refreshControl={<RefreshControl refreshing={busy} tintColor={b.accent} colors={[b.accent]} progressBackgroundColor={b.surfaceCard}
+          onRefresh={async () => { setBusy(true); try { await query.refetch(); } finally { setBusy(false); } }} />}
+        ListHeaderComponent={
+          <View style={{ paddingHorizontal: 16, paddingTop: 14, gap: 10 }}>
+            {loading ? <MoneyHero label={reg.ledger!.valueLabel} /> : total ? <MoneyHero {...total} label={reg.ledger!.valueLabel} /> : null}
+            {extra}
+            {filterNote ? <Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: b.textSecondary, paddingHorizontal: 4, paddingTop: 4 }}>{filterNote}</Text> : null}
+          </View>
+        }
+        renderSectionHeader={({ section }) => section.title
+          ? <Text style={{ fontSize: 13, fontFamily: fonts.body.semibold, color: b.textSecondary, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 6 }}>{section.title}</Text>
+          : <View style={{ height: 12 }} />}
+        renderItem={({ item }) => <LedgerRow reg={reg} r={item} onOpen={onOpen(item)} />}
+        ListEmptyComponent={loading ? (
+          <View accessibilityLabel="Loading" style={{ paddingTop: 20 }}>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 13, paddingHorizontal: 18, paddingVertical: 11 }}>
+                <View style={{ width: 50, height: 50, borderRadius: 25, backgroundColor: b.surfaceCard }} />
+                <View style={{ flex: 1, gap: 9 }}>
+                  <View style={{ height: 13, width: "62%", borderRadius: 6, backgroundColor: b.surfaceCard }} />
+                  <View style={{ height: 11, width: "42%", borderRadius: 6, backgroundColor: b.surfaceCard }} />
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : query.error ? <View style={{ padding: 16 }}><ErrorText error={query.error} /></View> : (
+          <View style={{ alignItems: "center", gap: 14, paddingTop: 56, paddingHorizontal: 32 }}>
+            <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: b.surfaceCard, alignItems: "center", justifyContent: "center" }}><reg.icon size={26} color={b.textSecondary} /></View>
+            <Text style={{ fontSize: 15, fontFamily: fonts.body.medium, color: b.textSecondary, textAlign: "center" }}>{emptyText}</Text>
+          </View>
+        )}
+      />
+
+      {create ? <FloatingKey label={create.label} small={small} onPress={create.go} bottom={inTab ? Math.max(insets.bottom, 10) + 6 + 68 + 14 : insets.bottom + 18} /> : null}
+    </GestureHandlerRootView>
   );
 }
 
@@ -518,7 +701,8 @@ export default function CrmRegisterScreen() {
     const out = scoped.filter((r) => (reg.views ? !view || view.test(r, bandQ.data) : status === ALL || reg.status?.(r) === status));
     const time = (r: Row) => { const d = reg.dateOf?.(r); return d ? new Date(d).getTime() : 0; };
     const amt = (r: Row) => Number(reg.amountOf?.(r)) || 0;
-    if (sort === "newest") out.sort((a, b) => time(b) - time(a));
+    // The ledger look groups by month, so as listed it runs by date (rows of one day keep the server's order).
+    if (sort === "newest" || (sort === "default" && reg.ledger && reg.dateOf)) out.sort((a, b) => time(b) - time(a));
     else if (sort === "oldest") out.sort((a, b) => time(a) - time(b));
     else if (sort === "amountHigh") out.sort((a, b) => amt(b) - amt(a));
     else if (sort === "amountLow") out.sort((a, b) => amt(a) - amt(b));
@@ -566,8 +750,32 @@ export default function CrmRegisterScreen() {
   const canAdd = !!form && !form.noAdd && form.pages.some((p) => canDoAction(p, form.addRight ?? "create"));
   const canEdit = !!form && form.pages.some((p) => canDoAction(p, "edit"));
 
+  const emptyText = debounced || status !== firstView || activeFilters ? "Nothing matches." : reg.empty;
+  const goNew = () => create && (nav.navigate as (s: string, p?: object) => void)(create.screen, create.params);
+  const goListAction = () => {
+    if (!listAction) return;
+    if (listAction.screen) { nav.navigate(listAction.screen as never); return; }
+    if (listAction.dialog) { setDialog(listAction.dialog(project !== ALL ? project : null)); return; }
+    const c = listAction.call;
+    if (!c) return;
+    setListBusy(true);
+    void crmSend<Row>(c.path, c.method).then((d) => { toast.success(c.done(d)); void query.refetch(); })
+      .catch((e) => toast.error(e instanceof Error ? e.message : String(e)))
+      .finally(() => setListBusy(false));
+  };
+
   return (
     <>
+      {reg.ledger ? (
+        <LedgerPage reg={reg} query={query} items={items} tabs={filters} tab={status} onTab={setStatus}
+          search={search} onSearch={setSearch} filters={activeFilters} onFilter={() => setSheet(true)} emptyText={emptyText}
+          filterNote={[project !== ALL && project, period !== "all" && PERIODS.find((p) => p.value === period)?.label, sort !== "default" && SORTS.find((s) => s.value === sort)?.label].filter(Boolean).join(" · ")}
+          byMonth={sort === "default" || sort === "newest" || sort === "oldest"}
+          create={create ? { label: create.label, go: goNew } : listAction ? { label: listAction.label, go: goListAction } : null}
+          extra={reg.key === "bookings" ? <VillaOffers /> : create && listAction
+            ? <View style={{ flexDirection: "row" }}><ActionKey outline label={listBusy && listAction.call ? listAction.call.busy : listAction.label} onPress={goListAction} /></View> : null}
+          onOpen={(r) => { const t = reg.open?.(r); return canOpen(t) ? () => open(t) : undefined; }} />
+      ) : (
       <DataList<Row>
         query={query}
         items={items}
@@ -575,7 +783,7 @@ export default function CrmRegisterScreen() {
         filters={filters}
         activeFilter={status}
         onFilter={setStatus}
-        emptyText={debounced || status !== firstView || activeFilters ? "Nothing matches." : reg.empty}
+        emptyText={emptyText}
         header={
           <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
             {parent?.switcher ? (
@@ -613,10 +821,9 @@ export default function CrmRegisterScreen() {
                 ) : null}
               </Pressable>
             </View>
-            {reg.key === "bookings" ? <VillaOffers /> : null}
             {create ? (
               <View style={{ flexDirection: "row", marginTop: 10 }}>
-                <ActionKey label={create.label} icon={Plus} onPress={() => (nav.navigate as (s: string, p?: object) => void)(create.screen, create.params)} />
+                <ActionKey label={create.label} icon={Plus} onPress={goNew} />
               </View>
             ) : null}
             {lead ? (
@@ -735,6 +942,7 @@ export default function CrmRegisterScreen() {
           );
         }}
       />
+      )}
       <FilterSheet open={sheet} onClose={() => setSheet(false)} reg={reg} projects={projects}
         project={project} setProject={setProject} period={period} setPeriod={setPeriod} sort={sort} setSort={setSort}
         onReset={() => { setProject(ALL); setPeriod("all"); setSort("default"); }} />

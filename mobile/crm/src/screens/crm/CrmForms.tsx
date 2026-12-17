@@ -10,7 +10,8 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, Platfor
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { BellRing, Check, FileText, Pause, Phone, Play, Search, Square, User } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BellRing, Check, ChevronLeft, ChevronRight, FileText, House, Pause, Phone, Play, Search, Square, User } from "lucide-react-native";
 import { useAuth } from "@/auth/AuthContext";
 import { fetchWithAuth } from "@/services/fetchWithAuth";
 import { crmGet, crmSend, getBookingPayments, type Row } from "@/api/crmApi";
@@ -23,14 +24,14 @@ import { statusText } from "@/components/list/DataList";
 import { toast } from "@/components/Toast";
 import { openDocument } from "@/utils/documents";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { colors } from "@/theme/colors";
+import { colors, material } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
 import {
   CERT_STATUS_LABEL, CERT_TYPE_LABEL, OUTCOME_LABEL, POSS_CHECKS, POSS_STAGE_LABEL, WELCOME_OUTCOMES, possAtHandover, possEligibility, possHandoverHolds, possHold,
   possNeedsCertificate, possNextStep, possSteps, possUnit, type PossHold,
 } from "./crmRegisters";
-import { ActionKey, CRM, ContactKeys, Empty, Kv, LinkRow, Pill, Section, fmtDate, joinDot, money, panDisplay, words } from "./ui";
+import { ActionBanner, ActionKey, BottomSheet, Button, CRM, ContactKeys, Empty, FlatSections, Kv, LinkRow, MONEY_TONE, MoneyHero, Pill, RoundKey, Section, Tap, fmtDate, joinDot, money, panDisplay, words } from "./ui";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 
@@ -83,8 +84,8 @@ export function NotePrompt({ open, title, hint, placeholder, submitLabel, busy, 
   const tone = danger ? colors.destructive : CRM;
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 20 }}>
-        <View style={{ backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border, padding: 18 }}>
+      <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 20 }}>
+        <View style={{ ...material.panel, borderRadius: 24, padding: 18 }}>
           <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>{title}</Text>
           <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginTop: 4, marginBottom: 12 }}>{hint}</Text>
           <TextInput value={text} onChangeText={setText} placeholder={placeholder} placeholderTextColor={`${colors.mutedForeground}99`} multiline autoFocus
@@ -232,8 +233,8 @@ export function WelcomeCallScreen() {
   const note = (text: string, danger = false) => <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: danger ? colors.destructive : colors.mutedForeground, marginVertical: 6 }}>{text}</Text>;
   const keyRow = (children: React.ReactNode) => <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>{children}</View>;
 
-  if (ctxQ.isLoading) return <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
-  if (!ctx) return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Empty text={(ctxQ.error as Error)?.message || "Booking not found"} /></View>;
+  if (ctxQ.isLoading) return <View style={{ flex: 1, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
+  if (!ctx) return <View style={{ flex: 1, padding: 16 }}><Empty text={(ctxQ.error as Error)?.message || "Booking not found"} /></View>;
 
   // The web's financialFigures (components/crm/FinancialStatusBar.tsx): money received but not settled counts as on
   // account, up to the price.
@@ -248,7 +249,7 @@ export function WelcomeCallScreen() {
   const docs = docsQ.data?.documents ?? [], cos = coQ.data ?? [], banks = banksQ.data ?? [];
 
   return (
-    <ScrollView ref={scroll.ref} style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 96 }} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scroll.ref} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 96 }} keyboardShouldPersistTaps="handled">
       <Section title={ctx.customer?.CustomerName || bk.ApplicantName || params.title || "Welcome Call"}>
         {note(joinDot(bk.BookingNo, bk.ProjectName, bk.UnitNo && `${bk.IsPlotSale ? "Plot" : bk.IsParkingOnly ? "Parking" : "Unit"} ${bk.UnitNo}${bk.BlockName ? ` (${bk.BlockName})` : ""}`, bk.AssignedToName && `Owner: ${bk.AssignedToName}`,
           [ctx.customer?.Address, ctx.customer?.City, ctx.customer?.State, ctx.customer?.Pincode].filter(Boolean).join(", ")))}
@@ -452,8 +453,8 @@ export function ApplyOnAccountPrompt({ milestone, deposits, busy, onApply, onClo
   const ok = !!pick && n > 0;
   return (
     <Modal visible={!!milestone} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 20 }}>
-        <View style={{ backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border, padding: 18, gap: 10 }}>
+      <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 20 }}>
+        <View style={{ ...material.panel, borderRadius: 24, padding: 18, gap: 10 }}>
           <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>Apply on-account to a milestone</Text>
           <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>
             {milestone ? `${milestone.MilestoneName} · ${money(balance)} outstanding` : ""}
@@ -494,6 +495,8 @@ export const nextOpenMilestone = (plan: Row[]) => plan.find((m) => m.Status !== 
 export function PaymentScreen() {
   const nav = useNavigation<Nav>();
   const qc = useQueryClient();
+  const br = useBrand();
+  const insets = useSafeAreaInsets();
   const { params } = useRoute<RouteProp<MainStackParamList, "CrmPayment">>();
   const { canDoAction } = useAuth();
   const toMilestone = params.milestoneId != null;
@@ -539,48 +542,104 @@ export function PaymentScreen() {
     }
   };
 
-  if (!allowed) {
-    return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Empty text="You don't have the right to record payments." /></View>;
-  }
-  if (payQ.isLoading) return <View style={{ flex: 1, backgroundColor: colors.background }}><ActivityIndicator color={colors.mutedForeground} style={{ paddingVertical: 60 }} /></View>;
-
   const b = payQ.data?.booking;
-  return (
-    <FormScaffold tone={CRM} toneInk="#fff" onSubmit={submit} submitLabel="Submit for approval" onCancel={() => nav.goBack()} submitting={busy}>
-      <Section title={toMilestone ? "Milestone" : "Booking"}>
-        <Kv label="Booking" value={b ? [b.BookingNo, b.UnitNo].filter(Boolean).join(" · ") : params.title} strong />
-        <Kv label="Buyer" value={b?.ApplicantName} />
-        {milestone ? (
-          <>
-            <Kv label="Milestone" value={`${milestone.MilestoneNo}. ${milestone.MilestoneName}`} />
-            <Kv label="Amount due" value={money(milestone.AmountDue)} />
-            <Kv label="Balance" value={money(missing)} strong />
-          </>
-        ) : (
-          <>
-            <Kv label="Still to collect" value={money(payQ.data?.money?.toCollect)} strong />
-            <Kv label="On account now" value={money(b?.OnAccountAvailable)} />
-          </>
-        )}
-      </Section>
-      <Hint>{toMilestone
-        ? "Goes to Finance's Received Payment queue, then to the Directors. It counts as paid only once approved."
-        : "Goes to Finance's Received Payment queue, then to the Directors. Once approved it's held as credit and applied to the next due milestone, in order."}</Hint>
+  const header = (
+    <View style={{ paddingTop: insets.top + 8, borderBottomWidth: 1, borderBottomColor: br.border }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingBottom: 12, minHeight: 52 }}>
+        <RoundKey icon={ChevronLeft} label="Back" onPress={() => nav.goBack()} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text numberOfLines={1} accessibilityRole="header" style={{ fontSize: 17, lineHeight: 23, fontFamily: fonts.heading.semibold, letterSpacing: -0.4, color: br.textPrimary }}>
+            {toMilestone ? "Submit Payment" : "On-account Deposit"}
+          </Text>
+          <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, fontFamily: fonts.body.regular, color: br.textSecondary }}>
+            {b ? joinDot(b.BookingNo, b.UnitNo, b.ApplicantName) : params.title || "Booking"}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
 
-      <FormSection title="Money received">
-        <NumberField label="Amount (₹)" required value={amount} onChangeText={setAmount} />
-        {Number(amount) > missing && toMilestone && missing > 0 ? (
-          <Hint>{`${money(Number(amount) - missing)} more than this milestone's balance — the extra stays on account for the next milestone.`}</Hint>
-        ) : null}
+  if (!allowed) {
+    return (
+      <View style={{ flex: 1 }}>
+        {header}
+        <View style={{ padding: 18 }}><Empty text="You don't have the right to record payments." /></View>
+      </View>
+    );
+  }
+  if (payQ.isLoading) {
+    return (
+      <View style={{ flex: 1 }}>
+        {header}
+        <View style={{ padding: 18, gap: 16 }}><MoneyHero label={toMilestone ? "Milestone balance" : "Still to collect"} /><ActivityIndicator color={br.accent} style={{ paddingVertical: 20 }} /></View>
+      </View>
+    );
+  }
+
+  const paid = Number(milestone?.AmountPaid) || 0;
+  const due = Number(milestone?.AmountDue) || 0;
+  const overflow = toMilestone && missing > 0 && Number(amount) > missing ? Number(amount) - missing : 0;
+
+  return (
+    <View style={{ flex: 1 }}>
+      {header}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 16, paddingBottom: 24, gap: 18 }}>
+          {milestone ? (
+            <MoneyHero
+              label={`${milestone.MilestoneNo}. ${milestone.MilestoneName}`}
+              value={money(missing)}
+              note="Balance"
+              parts={[
+                { label: "Amount due", value: money(due), share: due },
+                { label: "Adjusted", value: money(paid), share: paid, tone: MONEY_TONE.received },
+                { label: "Balance", value: money(missing), share: missing, tone: MONEY_TONE.left },
+              ]}
+            />
+          ) : (
+            <MoneyHero
+              label="Still to collect"
+              value={money(payQ.data?.money?.toCollect)}
+              note={b?.BookingNo}
+              parts={[
+                { label: "On account", value: money(b?.OnAccountAvailable), share: Number(b?.OnAccountAvailable) || 0, tone: MONEY_TONE.held },
+                { label: "To collect", value: money(payQ.data?.money?.toCollect), share: Number(payQ.data?.money?.toCollect) || 0, tone: MONEY_TONE.left },
+              ]}
+            />
+          )}
+
+          {overflow > 0 ? (
+            <ActionBanner tone="amber" title={`${money(overflow)} goes to On Account`} sub="Exceeds this milestone's balance; the extra stays on account for the next milestone." />
+          ) : null}
+
+          <FlatSections.Provider value>
+            <Section title="Money received">
+              <NumberField label="Amount (₹)" required value={amount} onChangeText={setAmount} />
         <DateField label="Received date" required value={date} onChange={setDate} />
         <Chips label="Payment mode" options={PAY_MODES} value={mode} onChange={(m) => { setMode(m); if (!MODES_WITH_BANK.includes(m)) setBank(""); }} labelOf={(m) => m} />
         {mode && MODES_WITH_BANK.includes(mode) ? <TextField label="Customer's bank" value={bank} onChangeText={setBank} placeholder="Bank of customer" /> : null}
         <TextField label="Transaction ref" value={ref} onChangeText={setRef} placeholder="UTR / cheque / reference no." autoCapitalize="characters" />
         <RemarksField label="Notes" value={notes} onChangeText={setNotes} placeholder="Optional note for Finance…" />
-        <Hint>Deposit bank — Accounts assigns it on the Received Payment before approving.</Hint>
-      </FormSection>
-      {error ? <Text style={{ color: colors.destructive, fontSize: 12.5, fontFamily: fonts.body.medium, marginBottom: 12 }}>{error}</Text> : null}
-    </FormScaffold>
+              <Text style={{ fontSize: 12.5, lineHeight: 18, fontFamily: fonts.body.regular, color: br.textSecondary, marginTop: 4 }}>
+                {toMilestone
+                  ? "Goes to Finance's Received Payment queue, then to the Directors. Counts as paid once approved. Accounts assigns the deposit bank."
+                  : "Goes to Finance's Received Payment queue, then to the Directors. Once approved it is held as credit for the next due milestone."}
+              </Text>
+            </Section>
+          </FlatSections.Provider>
+
+          {error ? (
+            <View style={{ borderRadius: 14, backgroundColor: br.dangerSoft, padding: 12 }}>
+              <Text style={{ color: br.danger, fontSize: 13, fontFamily: fonts.body.medium }}>{error}</Text>
+            </View>
+          ) : null}
+        </ScrollView>
+      </KeyboardAvoidingView>
+      <View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: insets.bottom + 12, borderTopWidth: 1, borderTopColor: br.border, backgroundColor: br.chrome }}>
+        <Button label="Submit for approval" onPress={submit} busy={busy} />
+      </View>
+    </View>
   );
 }
 
@@ -622,7 +681,7 @@ export function NewTicketScreen() {
     }
   };
 
-  if (!allowed) return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Empty text="You don't have the right to raise service tickets." /></View>;
+  if (!allowed) return <View style={{ flex: 1, padding: 16 }}><Empty text="You don't have the right to raise service tickets." /></View>;
 
   return (
     <FormScaffold tone={CRM} toneInk="#fff" onSubmit={submit} submitLabel="Raise ticket" onCancel={() => nav.goBack()} submitting={busy}>
@@ -706,8 +765,8 @@ export function CustomerFormScreen() {
     finally { setBusy(false); }
   };
 
-  if (!allowed) return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Empty text={`You don't have the right to ${editId ? "edit" : "add"} customers.`} /></View>;
-  if (editId && existing.isLoading) return <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
+  if (!allowed) return <View style={{ flex: 1, padding: 16 }}><Empty text={`You don't have the right to ${editId ? "edit" : "add"} customers.`} /></View>;
+  if (editId && existing.isLoading) return <View style={{ flex: 1, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
 
   const address = (prefix: "Permanent" | "Current") => ADDRESS_PARTS.map((part) => (
     <TextField key={prefix + part} label={part === "Address" ? (prefix === "Permanent" ? "Permanent address" : "Current address") : part}
@@ -916,7 +975,7 @@ export function BankDetailsScreen() {
 
   if (locked) {
     return (
-      <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
         {body}
       </ScrollView>
     );
@@ -1001,7 +1060,7 @@ export function CustomerImportScreen() {
   ];
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 12 }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 12 }}>
       <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>{step === 1 ? "1. Choose source" : step === 3 ? "3. Check & confirm" : "4. Result"}</Text>
       {step === 1 ? (
         <>
@@ -1129,7 +1188,7 @@ export function AfsQueryPaymentScreen() {
     catch (e) { toast.error((e as Error).message); }
     finally { setBusy(false); }
   };
-  if (q.isLoading || !dt) return <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: "center" }}>{q.error ? <Empty text={(q.error as Error).message} /> : <ActivityIndicator color={colors.mutedForeground} />}</View>;
+  if (q.isLoading || !dt) return <View style={{ flex: 1, justifyContent: "center" }}>{q.error ? <Empty text={(q.error as Error).message} /> : <ActivityIndicator color={colors.mutedForeground} />}</View>;
   const attachments: Row[] = dt.attachments || [];
   const info = attachments.filter((a) => a.DocType === "Info");
   const attachRow = (a: Row) => (
@@ -1145,7 +1204,7 @@ export function AfsQueryPaymentScreen() {
   };
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
       <Section title={dt.AfsQPNo} right={<Pill label={dt.Status === "InfoSent" ? "Info Sent" : dt.Status} />}>
         <Text style={{ fontSize: 12.5, color: colors.mutedForeground, marginBottom: 6 }}>{dt.ApplicantName} · {dt.BookingNo}</Text>
         <Kv label="Stamp duty" value={dt.StampDuty != null ? money(dt.StampDuty) : "—"} />
@@ -1358,7 +1417,7 @@ export function OcCcCertificateScreen() {
   if (mode === "view" && cert) {
     const issued = cert.Status === "Received";
     return (
-      <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
         <Section title={typeLabel(cert.CertType)}>
           <Text style={{ fontSize: 12.5, color: colors.mutedForeground, marginBottom: 8 }}>{cert.ProjectName} · {scope}</Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
@@ -1496,7 +1555,7 @@ export function ParkingAllotmentScreen() {
   };
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
       <Section title={a.ApplicantName || "—"} right={<Pill label={linked ? "With booking" : paid ? "Paid" : "Payment pending"} />}>
         <Kv label="Mobile" value={a.Mobile || "—"} />
         <Kv label="Type" value={a.CurrentParkingType} />
@@ -1551,8 +1610,8 @@ export function ParkingAllotmentScreen() {
       <OptionPickerModal visible={modePick} title="Payment mode" options={PARKING_PAY_MODES.map((m) => ({ key: m, label: m }))} selectedKey={mode}
         onSelect={(k) => { setMode(k ?? ""); setModePick(false); }} onClose={() => setModePick(false)} />
       <Modal visible={releasing} transparent animationType="fade" onRequestClose={() => setReleasing(false)}>
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-          <View style={{ backgroundColor: colors.card, borderRadius: 18, padding: 18, gap: 10 }}>
+        <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+          <View style={{ ...material.panel, borderRadius: 24, padding: 18, gap: 10 }}>
             <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: colors.foreground }}>Release slot {a.SlotNo || a.ParkingSlotNo || "—"}?</Text>
             <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>
               {a.CurrentParkingType} allotted to {a.ApplicantName}.{linked ? " The booking's grand total and milestones are recalculated." : ""} It can't be undone without allotting again.
@@ -1785,13 +1844,13 @@ export function BookingChargesScreen() {
     </View>
   );
 
-  if (bkQ.isLoading) return <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
+  if (bkQ.isLoading) return <View style={{ flex: 1, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
   const addEffRate = addForm.RateOverride ? Number(addForm.RateOverride) : selRate?.Charge != null ? Number(selRate.Charge) : 0;
   const addGst = selRate ? Math.round(addEffRate * Number(selRate.GstRate) / 100 * 100) / 100 : 0;
   const xGst = rateQ.data != null && Number(xForm.Amount) > 0 ? Math.round(Number(xForm.Amount) * rateQ.data) / 100 : null;
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
       {amendments.length > 0 ? (
         <Section title={`Pending Amendments (${amendments.length})`}>
           {amendments.map((a) => (
@@ -1968,8 +2027,8 @@ export function BookingChargesScreen() {
         onClose={() => setTypePick(null)} />
 
       <Modal visible={!!reasonFor} transparent animationType="fade" onRequestClose={() => setReasonFor(null)}>
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-          <View style={{ backgroundColor: colors.card, borderRadius: 18, padding: 18, gap: 12 }}>
+        <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+          <View style={{ ...material.panel, borderRadius: 24, padding: 18, gap: 12 }}>
             <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{reasonFor?.title}</Text>
             <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{reasonFor?.label}</Text>
             <TextInput value={reasonText} onChangeText={setReasonText} multiline
@@ -2383,8 +2442,8 @@ export function ApplicationFormScreen() {
     finally { setBusy(false); }
   };
 
-  if (!allowed) return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Empty text={`You don't have the right to ${editId ? "edit" : "file"} applications.`} /></View>;
-  if (editId && existing.isLoading) return <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
+  if (!allowed) return <View style={{ flex: 1, padding: 16 }}><Empty text={`You don't have the right to ${editId ? "edit" : "file"} applications.`} /></View>;
+  if (editId && existing.isLoading) return <View style={{ flex: 1, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
 
   const options: Record<NonNullable<typeof picker>, Pick[]> = {
     customer: (custQ.data?.rows ?? []).map((c) => ({ key: String(c.Id), label: c.CustomerName, sublabel: joinDot(c.CustomerNo, c.Mobile) })),
@@ -2456,7 +2515,7 @@ export function ApplicationFormScreen() {
   const shownSteps = STEPS.map((lbl, i) => ({ lbl, n: i + 1 })).filter((x) => !(isPlotSale && x.n === 2));
   const pos = shownSteps.findIndex((x) => x.n === step);
   const head = (
-    <View style={{ borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.background }}>
+    <View style={{ borderBottomWidth: 1, borderBottomColor: colors.border }}>
       {editId && existing.data ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 12 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -2741,11 +2800,11 @@ export function WelcomeChecklistScreen() {
   const base = `/api/crm/welcome-checklist/${params.bookingId}`;
   const remarkOf = (it: Row) => remarks[it.ItemKey] ?? it.Remarks ?? "";
 
-  if (q.isLoading) return <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
-  if (!vc) return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Empty text={(q.error as Error)?.message || "No checklist for this booking."} /></View>;
+  if (q.isLoading) return <View style={{ flex: 1, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
+  if (!vc) return <View style={{ flex: 1, padding: 16 }}><Empty text={(q.error as Error)?.message || "No checklist for this booking."} /></View>;
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 96 }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 96 }}>
       <Section title={params.title || "Welcome call checklist"}>
         <Kv label="Verified" value={`${vc.checkedCount} of ${vc.totalCount}`} strong />
         {vc.openRecheckCount ? <Kv label="Open rechecks" value={String(vc.openRecheckCount)} /> : null}
@@ -2857,8 +2916,8 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: Row; onClose: 
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-        <View style={{ maxHeight: "92%", backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border }}>
+      <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+        <View style={{ maxHeight: "92%", ...material.panel, borderRadius: 24 }}>
           <ScrollView contentContainerStyle={{ padding: 18, gap: 10 }} keyboardShouldPersistTaps="handled">
             <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>Change unit</Text>
             {open ? (
@@ -3008,8 +3067,8 @@ export function PossessionScreen() {
     ) : null;
   };
 
-  if (boardQ.isLoading) return <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
-  if (!r) return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Empty text={(boardQ.error as Error)?.message || "Booking not found."} /></View>;
+  if (boardQ.isLoading) return <View style={{ flex: 1, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
+  if (!r) return <View style={{ flex: 1, padding: 16 }}><Empty text={(boardQ.error as Error)?.message || "Booking not found."} /></View>;
   const liveHo = !!r.HandoverId && r.HandoverStatus !== "Cancelled";
   const notReady = r.Stage === "NotReady" && !r.CheckId && !r.NoticeId && !r.HandoverId;
   const hold = notReady ? possHold(r) : null;
@@ -3026,7 +3085,7 @@ export function PossessionScreen() {
   const moves = h && right("crm-handover", "edit") && !closed ? (HANDOVER_NEXT[h.Status] ?? []) : [];
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 96 }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 96 }}>
       <Section title={`Possession & Handover · ${r.BookingNo}`}>
         <Text style={{ fontSize: 17, fontFamily: fonts.heading.bold, color: colors.foreground }}>{r.ApplicantName}</Text>
         <Text style={NOTE_LINE}>{joinDot(r.ProjectName, r.BlockName && `Block ${r.BlockName}`, possUnit(r), r.Mobile)}</Text>
@@ -3181,8 +3240,8 @@ export function PossessionScreen() {
         onSelect={(k) => { setDocType(k ?? ""); setTypePick(false); }} onClose={() => setTypePick(false)} />
 
       <Modal visible={!!dlg} transparent animationType="fade" onRequestClose={() => setDlg(null)}>
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-          <View style={{ maxHeight: "90%", backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border }}>
+        <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+          <View style={{ maxHeight: "90%", ...material.panel, borderRadius: 24 }}>
             <ScrollView contentContainerStyle={{ padding: 18, gap: 8 }} keyboardShouldPersistTaps="handled">
               {dlg === "start" ? (
                 <>
@@ -3388,8 +3447,8 @@ export function GenerateInvoiceDialog({ bookingId, onClose }: { bookingId: numbe
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-        <View style={{ maxHeight: "92%", backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border }}>
+      <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+        <View style={{ maxHeight: "92%", ...material.panel, borderRadius: 24 }}>
           <ScrollView contentContainerStyle={{ padding: 18, gap: 10 }} keyboardShouldPersistTaps="handled">
             <Text style={DLG_TITLE}>Generate invoice</Text>
             {detailQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} /> : nonInvoice ? (
@@ -3513,8 +3572,8 @@ export function CustomerSearchPicker({ label, value, onChange, excludeId }: {
         </TouchableOpacity>
       )}
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)" }} onPress={() => setOpen(false)}>
-          <Pressable onPress={() => {}} style={{ margin: 24, marginTop: 80, backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.border, maxHeight: "70%" }}>
+        <Pressable style={{ flex: 1, ...material.scrim }} onPress={() => setOpen(false)}>
+          <Pressable onPress={() => {}} style={{ margin: 24, marginTop: 80, ...material.panel, borderRadius: 24, maxHeight: "70%" }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
               <Search size={16} color={colors.mutedForeground} />
               <TextInput autoFocus value={query} onChangeText={onType} placeholder="Name or mobile number…"
@@ -3586,8 +3645,8 @@ export function ResaleDealDialog({ bookingId, sellerId, onClose }: {
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-        <View style={{ maxHeight: "92%", backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border }}>
+      <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+        <View style={{ maxHeight: "92%", ...material.panel, borderRadius: 24 }}>
           <ScrollView contentContainerStyle={{ padding: 18, gap: 4 }} keyboardShouldPersistTaps="handled">
             <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground, marginBottom: 10 }}>Resale / Buy-back</Text>
             <Chips label="Type" options={["Resale", "BuyBack"] as const} value={kind} onChange={(v) => { setKind(v); setBuyer(null); }}
@@ -3715,7 +3774,7 @@ const fmtReminderTime = (d: unknown): string => {
     dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
 };
 
-export function BookingRemindersSection({ bookingId, canEdit, bookingNo }: { bookingId: number; canEdit: boolean; bookingNo?: string }) {
+export function BookingRemindersSection({ bookingId, canEdit, bookingNo, noSendKey }: { bookingId: number; canEdit: boolean; bookingNo?: string; /** The page has its own "Send reminder". */ noSendKey?: boolean }) {
   const b = useBrand();
   const qc = useQueryClient();
   const [pausing, setPausing] = useState(false);
@@ -3782,7 +3841,7 @@ export function BookingRemindersSection({ bookingId, canEdit, bookingNo }: { boo
   };
 
   const cancelPause = () => { if (busy) return; setPausing(false); setReason(""); setHasEndDate(false); setUntil(""); };
-  const sendKey = canEdit ? (
+  const sendKey = canEdit && !noSendKey ? (
     <View style={{ flexDirection: "row", marginTop: 8 }}>
       <ActionKey outline label="Send reminder" icon={BellRing} onPress={() => setSending(true)} />
     </View>
@@ -3964,8 +4023,8 @@ export function SendReminderSheet({ bookingId, onClose }: { bookingId: number; o
   const can = !!d && channels.length > 0 && !!title.trim() && !!body.trim() && !busy;
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-        <View style={{ maxHeight: "92%", backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border }}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+        <View style={{ maxHeight: "92%", ...material.panel, borderRadius: 24 }}>
           <ScrollView contentContainerStyle={{ padding: 18, gap: 10 }} keyboardShouldPersistTaps="handled">
             <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>{`Send a reminder${d ? ` · ${d.booking.bookingNo}` : ""}`}</Text>
             <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>
@@ -4067,8 +4126,8 @@ export function DialogBox({ title, note, children, busy, busyLabel = "Saving…"
   const off = !!busy || !!disabled;
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-        <View style={{ maxHeight: "90%", backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border }}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+        <View style={{ maxHeight: "90%", ...material.panel, borderRadius: 24 }}>
           <ScrollView contentContainerStyle={{ padding: 18 }} keyboardShouldPersistTaps="handled">
             <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>{title}</Text>
             {note ? <Text style={{ fontSize: 12.5, lineHeight: 18, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginTop: 4 }}>{note}</Text> : null}
@@ -4453,8 +4512,8 @@ export const fmtDateTime = (v: unknown) => (v ? new Date(String(v)).toLocaleStri
 function MatrixDialog({ over, title, sub, children, keys, onClose }: { over?: string; title: string; sub?: string; children: ReactNode; keys: ReactNode; onClose: () => void }) {
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-        <View style={{ maxHeight: "90%", backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border }}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+        <View style={{ maxHeight: "90%", ...material.panel, borderRadius: 24 }}>
           <ScrollView contentContainerStyle={{ padding: 18, gap: 10 }} keyboardShouldPersistTaps="handled">
             {over ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{over}</Text> : null}
             <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{title}</Text>
@@ -4585,7 +4644,8 @@ export function PropertySection({ bookingId }: { bookingId: number }) {
 const ENTRY_KIND: Record<string, string> = { demand: "Demand", payment: "Payment", applied: "Applied", deposit: "On account", awaiting: "Awaiting approval", refund: "Refund", void: "Not counted" };
 const ENTRY_SIDE: Record<string, string> = { demand: "Due", payment: "Received", deposit: "Received" };
 
-export function StatementSection({ bookingId }: { bookingId: number }) {
+/** `closed`: a cancelled or moved booking — its unpaid milestones stay on record but nothing on it is due. */
+export function StatementSection({ bookingId, closed }: { bookingId: number; closed?: boolean }) {
   const q = useQuery({ queryKey: ["crm-booking-pay", bookingId, "statement"], queryFn: () => crmGet<Row>(`/api/crm/booking-statement/${bookingId}`) });
   const [all, setAll] = useState(false);
   const d = q.data;
@@ -4597,8 +4657,8 @@ export function StatementSection({ bookingId }: { bookingId: number }) {
       {q.isLoading ? muted("Loading…") : !d ? <Text style={{ fontSize: 12.5, color: colors.destructive }}>{(q.error as Error)?.message || "Couldn't load the statement"}</Text> : (
         <>
           <Kv label="On account (unused)" value={money(d.totals.onAccount)} />
-          <Kv label="Balance to pay" value={money(d.totals.balance)} strong />
-          <Kv label="Demanded, unpaid" value={money(d.totals.demandedOpen)} tone={d.totals.demandedOpen > 0 ? colors.destructive : undefined} />
+          <Kv label="Balance to pay" value={money(closed ? 0 : d.totals.balance)} strong />
+          <Kv label="Demanded, unpaid" value={money(closed ? 0 : d.totals.demandedOpen)} tone={!closed && d.totals.demandedOpen > 0 ? colors.destructive : undefined} />
           <Kv label="Awaiting approval" value={money(d.totals.awaitingApproval)} />
           {!entries.length ? <Empty text="No demand or payment recorded yet." /> : null}
           {shown.length < entries.length ? <View style={{ flexDirection: "row", marginVertical: 8 }}><ActionKey outline label={`Show all ${entries.length}`} onPress={() => setAll(true)} /></View> : null}
@@ -4619,7 +4679,7 @@ export function StatementSection({ bookingId }: { bookingId: number }) {
               </View>
             );
           })}
-          {d.upcoming?.length ? (
+          {d.upcoming?.length && !closed ? (
             <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10, marginTop: 4, gap: 4 }}>
               {muted("Not yet demanded")}
               {(d.upcoming as Row[]).map((u, i) => <Kv key={i} label={joinDot(u.text, u.dueDate && `due ${u.dueDate}`)} value={`${money(u.amount)}${u.paid > 0 ? ` (${money(u.paid)} paid)` : ""}`} />)}
@@ -4668,34 +4728,43 @@ export function UnitChangeHistorySection({ bookingId }: { bookingId: number }) {
 // ── Bookings list: villas to offer their plot's owner ────────────────────────
 /** The web's VillaOffersPanel.tsx; nothing shows when there are none. */
 export function VillaOffers() {
+  const b = useBrand();
   const nav = useNavigation<Nav>();
   const { canDoAction } = useAuth();
   const [open, setOpen] = useState(false);
   const [deal, setDeal] = useState<Row | null>(null);
   const { data = [] } = useQuery({ queryKey: ["crm", "villa-offers"], queryFn: () => crmGet<Row[]>("/api/crm/bookings/villa-offers") });
   if (!data.length) return null;
+  const title = "Villa ready — offer to plot owner";
+  const go: Nav["navigate"] = ((...a: Parameters<Nav["navigate"]>) => { setOpen(false); nav.navigate(...a); }) as Nav["navigate"];
   return (
-    <View style={{ marginTop: 12, marginBottom: -12 }}>
-      <Section title="Villa ready — offer to plot owner" right={<Pill label={String(data.length)} tone="#f59e0b" />}>
+    <>
+      <Tap onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`${title}, ${data.length}`}
+        style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 11, minHeight: 50, paddingHorizontal: 14, borderRadius: 17, backgroundColor: b.surfaceCard, borderWidth: 1, borderColor: b.border, opacity: pressed ? 0.75 : 1 })}>
+        <House size={19} color={b.warning} />
+        <Text numberOfLines={1} style={{ flex: 1, fontSize: 14, fontFamily: fonts.body.medium, color: b.textPrimary }}>{title}</Text>
+        <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: b.warning }}>{data.length}</Text>
+        <ChevronRight size={17} color={b.textSecondary} />
+      </Tap>
+      <BottomSheet open={open} title={title} onClose={() => setOpen(false)}>
         {muted("The owner can buy the villa (new application for this customer at its extended price — any plot balance is settled first), sell the plot back to us, or resell it.")}
-        {open ? data.map((o) => (
+        {data.map((o) => (
           <View key={`${o.UnitId}-${o.LandBookingId}`} style={{ borderTopWidth: 1, borderTopColor: colors.border, marginTop: 10, paddingTop: 10, gap: 2 }}>
             <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{joinDot(o.UnitName, o.ProjectName)}</Text>
             {muted(joinDot(o.PlotName && `${String(o.PlotName).includes(",") ? "Plots" : "Plot"}: ${o.PlotName}`, o.VillaTypeCode, o.VillaTypeName))}
             <LinkRow title={o.CustomerName || "—"} sub={joinDot(o.Mobile, o.LandBookingNo)} 
-              onPress={() => nav.navigate("CrmBooking", { bookingId: Number(o.LandBookingId), title: o.LandBookingNo })} />
+              onPress={() => go("CrmBooking", { bookingId: Number(o.LandBookingId), title: o.LandBookingNo })} />
             {o.LandDue > 0 ? <Kv label="Plot balance due" value={money(o.LandDue)} tone="#f59e0b" /> : <Kv label="Plot balance" value="Plot paid" tone="#10b981" />}
             <View style={{ gap: 8 }}>
-              {canDoAction("crm-applications", "create") ? <View style={{ flexDirection: "row" }}><ActionKey label="Start villa application" onPress={() => nav.navigate("CrmApplicationForm", {
+              {canDoAction("crm-applications", "create") ? <View style={{ flexDirection: "row" }}><ActionKey label="Start villa application" onPress={() => go("CrmApplicationForm", {
                 customer: { Id: Number(o.CustomerId), Name: o.CustomerName || "" }, pick: { ProjectId: Number(o.ProjectId), UnitId: Number(o.UnitId), CompanyId: o.CompanyId ?? undefined } })} /></View> : null}
-              {canDoAction("crm-resales", "create") ? <View style={{ flexDirection: "row" }}><ActionKey outline label="Resale / Buy-back" onPress={() => setDeal(o)} /></View> : null}
+              {canDoAction("crm-resales", "create") ? <View style={{ flexDirection: "row" }}><ActionKey outline label="Resale / Buy-back" onPress={() => { setOpen(false); setDeal(o); }} /></View> : null}
             </View>
           </View>
-        )) : null}
-        <View style={{ flexDirection: "row", marginTop: 10 }}><ActionKey outline label={open ? "Collapse" : "Expand"} onPress={() => setOpen(!open)} /></View>
-      </Section>
+        ))}
+      </BottomSheet>
       {deal ? <ResaleDealDialog bookingId={Number(deal.LandBookingId)} sellerId={Number(deal.CustomerId)} onClose={() => setDeal(null)} /> : null}
-    </View>
+    </>
   );
 }
 
@@ -4711,7 +4780,7 @@ export function BrokerScreen() {
   const deals = dealsQ.data ?? [];
   const inr = (v: unknown, or: number) => `₹${Number(v ?? or).toLocaleString("en-IN")}`;
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 96 }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 96 }}>
       <Section title={b.LHeadName} right={<Pill label={b.LHeadStatus ? "Active" : "Inactive"} />}>
         <Kv label="Linked Deals" value={String(sum?.DealCount ?? deals.length)} />
         <Kv label="Commission Earned" value={money(sum?.TotalCommission ?? 0)} strong />

@@ -276,5 +276,5 @@ export default function CrmCreditNoteScreen() {
   else if (q.isLoading) body = <ActivityIndicator color={b.accent} />;
   else if (q.error || !q.data) body = <Text style={{ color: b.danger, fontFamily: fonts.body.medium }}>{(q.error as Error)?.message || "Credit note not found"}</Text>;
   else body = <NoteRecord key={id} n={q.data} refresh={reload} />;
-  return <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{body}</ScrollView>;
+  return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{body}</ScrollView>;
 }

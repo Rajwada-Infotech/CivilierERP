@@ -4,14 +4,14 @@
 // due date + notes, save. Same LedgerSheet-shaped preview as BillViewScreen
 // so what you build here is what prints on web.
 import { useEffect, useMemo, useState } from "react";
-import { View, Text, Pressable, ScrollView, ActivityIndicator } from "react-native";
+import { View, Text, Pressable } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Trash2, Plus } from "lucide-react-native";
-import { colors } from "@/theme/colors";
+import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
 import { toast } from "@/components/Toast";
-import { FormSection, RemarksField } from "@/components/form/Form";
+import { FormScaffold, FormSection, RemarksField } from "@/components/form/Form";
 import { DateField } from "@/components/form/DateField";
 import { PickerRow, OptionPickerModal, type PickerOption } from "@/components/OptionPicker";
 import { formatINR } from "@/utils/formatCurrency";
@@ -23,11 +23,12 @@ import {
   updateMaintenanceBill,
 } from "@/api/maintenanceBillApi";
 import type { MainStackParamList } from "@/navigation/MainStack";
-
+import { Loading, Page } from "@/screens/crm/ui";
 
 type Props = NativeStackScreenProps<MainStackParamList, "BillForm">;
 
 export default function BillFormScreen({ route, navigation }: Props) {
+  const b = useBrand();
   const billId = route.params?.billId ?? null;
   const isEdit = billId !== null;
   const qc = useQueryClient();
@@ -118,17 +119,16 @@ export default function BillFormScreen({ route, navigation }: Props) {
     }
   };
 
-  if (isEdit && loadingExisting) {
-    return (
-      <View style={{ flex: 1, backgroundColor: colors.background, alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator color={colors.mutedForeground} />
-      </View>
-    );
-  }
+  if (isEdit && loadingExisting) return <Page><Loading /></Page>;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+    <>
+      <FormScaffold
+        onSubmit={handleSave}
+        onCancel={() => navigation.goBack()}
+        submitLabel={isEdit ? "Save Changes" : "Create Bill"}
+        submitting={saving}
+      >
         {!isEdit && (
           <FormSection title="Customer">
             <PickerRow
@@ -145,47 +145,37 @@ export default function BillFormScreen({ route, navigation }: Props) {
           {selectedCharges.length === 0 ? (
             <View
               style={{
-                borderWidth: 1,
-                borderStyle: "dashed",
-                borderColor: colors.border,
-                borderRadius: 12,
-                paddingVertical: 20,
-                alignItems: "center",
-                marginBottom: 12,
+                borderWidth: 1, borderStyle: "dashed", borderColor: b.border,
+                borderRadius: 15, paddingVertical: 22, alignItems: "center", marginBottom: 12,
               }}
             >
-              <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: fonts.body.regular }}>
+              <Text style={{ color: b.textSecondary, fontSize: 13, fontFamily: fonts.body.regular }}>
                 No charge heads added yet.
               </Text>
             </View>
           ) : (
-            <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, overflow: "hidden", marginBottom: 12 }}>
+            <View style={{ borderWidth: 1, borderColor: b.border, borderRadius: 16, overflow: "hidden", marginBottom: 12, backgroundColor: b.surfaceCard }}>
               {selectedCharges.map((c, i) => (
                 <View
                   key={c.Id}
                   style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    paddingVertical: 10,
-                    paddingHorizontal: 12,
-                    borderBottomWidth: i === selectedCharges.length - 1 ? 0 : 1,
-                    borderBottomColor: colors.border,
-                    backgroundColor: colors.card,
+                    flexDirection: "row", alignItems: "center", paddingVertical: 11, paddingHorizontal: 14,
+                    borderBottomWidth: i === selectedCharges.length - 1 ? 0 : 1, borderBottomColor: b.border,
                   }}
                 >
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: 12.5, fontFamily: fonts.body.medium }}>
+                    <Text numberOfLines={1} style={{ color: b.textPrimary, fontSize: 13.5, fontFamily: fonts.body.medium }}>
                       {c.Name}
                     </Text>
-                    <Text style={{ color: colors.mutedForeground, fontSize: 10.5, fontFamily: fonts.body.regular, marginTop: 1 }}>
+                    <Text style={{ color: b.textSecondary, fontSize: 11.5, fontFamily: fonts.body.regular, marginTop: 2 }}>
                       {formatINR(c.Rate)} + {c.TaxPct || 0}% tax
                     </Text>
                   </View>
-                  <Text style={{ color: colors.foreground, fontSize: 12.5, fontFamily: fonts.heading.semibold, marginRight: 12 }}>
+                  <Text style={{ color: b.textPrimary, fontSize: 13.5, fontFamily: fonts.heading.semibold, marginRight: 12, fontVariant: ["tabular-nums"] }}>
                     {formatINR(lineAmount(c))}
                   </Text>
                   <Pressable onPress={() => setChargeHeadIds((prev) => prev.filter((id) => id !== c.Id))} hitSlop={8}>
-                    <Trash2 size={14} color={colors.mutedForeground} />
+                    <Trash2 size={15} color={b.textSecondary} />
                   </Pressable>
                 </View>
               ))}
@@ -195,26 +185,19 @@ export default function BillFormScreen({ route, navigation }: Props) {
           <Pressable
             onPress={() => setChargeHeadPickerOpen(true)}
             style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 6,
-              paddingVertical: 11,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderStyle: "dashed",
-              borderColor: `${colors.primary}55`,
-              backgroundColor: `${colors.primary}0f`,
+              flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
+              paddingVertical: 12, borderRadius: 15, borderWidth: 1, borderStyle: "dashed",
+              borderColor: b.accentBorder, backgroundColor: b.accentSoft,
             }}
           >
-            <Plus size={13} color={colors.primary} />
-            <Text style={{ color: colors.primary, fontSize: 12.5, fontFamily: fonts.heading.semibold }}>Add Charge Head</Text>
+            <Plus size={14} color={b.accent} />
+            <Text style={{ color: b.accent, fontSize: 13.5, fontFamily: fonts.heading.semibold }}>Add Charge Head</Text>
           </Pressable>
 
           {selectedCharges.length > 0 && (
-            <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
-              <Text style={{ color: colors.foreground, fontSize: 13, fontFamily: fonts.heading.bold }}>Total Payable</Text>
-              <Text style={{ color: colors.foreground, fontSize: 14, fontFamily: fonts.heading.bold }}>{formatINR(grandTotal)}</Text>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: b.border }}>
+              <Text style={{ color: b.textPrimary, fontSize: 14, fontFamily: fonts.heading.semibold }}>Total Payable</Text>
+              <Text style={{ color: b.textPrimary, fontSize: 15, fontFamily: fonts.heading.semibold, fontVariant: ["tabular-nums"] }}>{formatINR(grandTotal)}</Text>
             </View>
           )}
         </FormSection>
@@ -228,28 +211,7 @@ export default function BillFormScreen({ route, navigation }: Props) {
             placeholder="e.g. Cheque should be drawn in favour of the society only."
           />
         </FormSection>
-      </ScrollView>
-
-      <View style={{ flexDirection: "row", gap: 10, padding: 12, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.background }}>
-        <Pressable
-          onPress={saving ? undefined : () => navigation.goBack()}
-          style={{ flex: 1, paddingVertical: 13, borderRadius: 12, borderWidth: 1, borderColor: colors.border, alignItems: "center" }}
-        >
-          <Text style={{ color: colors.foreground, fontSize: 13, fontFamily: fonts.heading.semibold }}>Cancel</Text>
-        </Pressable>
-        <Pressable
-          onPress={saving ? undefined : handleSave}
-          style={{ flex: 1.5, paddingVertical: 13, borderRadius: 12, alignItems: "center", backgroundColor: colors.primary, opacity: saving ? 0.6 : 1 }}
-        >
-          {saving ? (
-            <ActivityIndicator color="#1a1a1a" size="small" />
-          ) : (
-            <Text style={{ color: "#1a1a1a", fontSize: 13, fontFamily: fonts.heading.bold }}>
-              {isEdit ? "Save Changes" : "Create Bill"}
-            </Text>
-          )}
-        </Pressable>
-      </View>
+      </FormScaffold>
 
       <OptionPickerModal
         visible={customerPickerOpen}
@@ -279,6 +241,6 @@ export default function BillFormScreen({ route, navigation }: Props) {
         }}
         onClose={() => setChargeHeadPickerOpen(false)}
       />
-    </View>
+    </>
   );
 }

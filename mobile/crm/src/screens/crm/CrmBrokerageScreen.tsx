@@ -118,7 +118,7 @@ function Record({ id }: { id: number }) {
   const { busy, run } = useRun(reload);
   const r = q.data?.brokerage;
   if (!r) return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
       {q.isLoading ? <ActivityIndicator color={b.accent} /> : <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>{(q.error as Error)?.message || "Brokerage record not found"}</Text>}
     </View>
   );
@@ -127,7 +127,7 @@ function Record({ id }: { id: number }) {
   const gross = Number(r.ComputedAmount || 0), tds = Number(r.TDSAmount || 0);
   const state = brokerageState(r), payments = q.data?.payments ?? [];
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
       <Section title={r.BookingNo} right={<Pill label={state} tone={r.IsLocked ? b.textFaint : r.Status === "Paid" ? b.success : r.Status === "Rejected" ? b.danger : b.warning} />}>
         <Muted>{joinDot(r.ProjectName, r.UnitNo, r.ApplicantName)}</Muted>
         <View style={{ marginTop: 8 }}>

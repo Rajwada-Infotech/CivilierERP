@@ -61,14 +61,14 @@ export default function CrmOcCcBoardScreen() {
 
   if (boardQ.isLoading) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface }}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
         <ActivityIndicator color={b.accent} />
       </View>
     );
   }
   if (boardQ.error) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
         <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>
           {(boardQ.error as Error).message}
         </Text>
@@ -80,7 +80,7 @@ export default function CrmOcCcBoardScreen() {
   const totalWaiting = projects.reduce((s, p) => s + (p.WaitingBookings ?? 0), 0);
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
 
       {/* Quick Action: Manage Certificates */}
       <Tap
@@ -168,8 +168,8 @@ export default function CrmOcCcBoardScreen() {
                   <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: b.textSecondary }}>Held bookings</Text>
                   {projHeld.map((h) => (
                     <View key={h.BookingId} style={{ backgroundColor: b.surfaceCard, borderRadius: 10, padding: 10, borderWidth: 1, borderColor: b.border, gap: 4 }}>
-                      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                        <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{h.ApplicantName}</Text>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
+                        <Text style={{ flexShrink: 1, fontSize: 13, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{h.ApplicantName}</Text>
                         <Text style={{ fontSize: 11.5, fontFamily: fonts.heading.semibold, color: b.accent }}>{h.BookingNo}</Text>
                       </View>
                       <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>
@@ -178,11 +178,9 @@ export default function CrmOcCcBoardScreen() {
                       {h.AgreementStatus ? (
                         <Kv label="Agreement" value={h.AgreementStatus} />
                       ) : null}
-                      <View style={{ flexDirection: "row", gap: 16, marginTop: 2 }}>
-                        <Kv label="Required" value={money(h.RequiredAmount)} />
-                        <Kv label="Collected" value={money(h.Collected)} />
-                        {h.Balance > 0 ? <Kv label="Balance" value={money(h.Balance)} /> : null}
-                      </View>
+                      <Kv label="Required" value={money(h.RequiredAmount)} />
+                      <Kv label="Collected" value={money(h.Collected)} />
+                      {h.Balance > 0 ? <Kv label="Balance" value={money(h.Balance)} /> : null}
                     </View>
                   ))}
                 </View>

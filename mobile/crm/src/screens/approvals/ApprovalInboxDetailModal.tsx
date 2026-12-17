@@ -30,9 +30,9 @@ const fmtAmount = (n: number | null) => (n == null ? "—" : formatINR(n, { deci
 
 const PREVIEW_HIDDEN_KEYS = new Set([
   "id", "_id", "attachments", "parties", "lineitems", "items", "poitems", "billingtermsdata", "termsandconditions", "createdat",
-  "updatedat", "approvedat", "rejectedat", "docnumber", "belongsto", "createdby", "updatedby", "approvedby", "rejectedby", "projectname",
+  "updatedat", "approvedat", "rejectedat", "docnumber", "belongsto", "createdby", "updatedby", "approvedby", "rejectedby",
 ]);
-const stripDbPrefix = (key: string) => key.replace(/^[A-Z](?=[A-Z])/, "");
+const stripDbPrefix = (key: string) => key.replace(/^(RP|[A-Z])(?=[A-Z])/, "");
 const isIdField = (key: string) => /id$/i.test(key);
 function isJsonBlob(value: unknown): boolean {
   if (typeof value !== "string" || !value.trim()) return false;
@@ -190,7 +190,9 @@ export function ApprovalInboxDetailModal({
   const isMaterialRequest = item.Module === "material-requests";
   const extraFields = detail
     ? Object.entries(detail).filter(
-        ([k, v]) => !PREVIEW_HIDDEN_KEYS.has(stripDbPrefix(k).toLowerCase()) && !isIdField(k) && !isJsonBlob(v) && !(Array.isArray(v) && v.length === 0) && typeof v !== "object",
+        ([k, v]) => !PREVIEW_HIDDEN_KEYS.has(stripDbPrefix(k).toLowerCase())
+          // Some documents keep the project's id in ProjectName; only a real name is shown.
+          && !(stripDbPrefix(k).toLowerCase() === "projectname" && (v == null || /^\d*$/.test(String(v).trim()))) && !isIdField(k) && !isJsonBlob(v) && !(Array.isArray(v) && v.length === 0) && typeof v !== "object",
       )
     : [];
   const summary = [

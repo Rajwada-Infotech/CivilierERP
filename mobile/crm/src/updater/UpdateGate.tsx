@@ -15,6 +15,9 @@ import * as Application from "expo-application";
 import * as FileSystem from "expo-file-system/legacy";
 import * as IntentLauncher from "expo-intent-launcher";
 import { apiUrl } from "@/utils/apiBase";
+import { material } from "@/theme/colors";
+import { fonts } from "@/theme/fonts";
+import { useBrand, type BrandTokens } from "@/theme/ThemeContext";
 
 // In-app updater. On launch and whenever the app returns to the foreground it
 // asks the server for the newest published build of THIS app
@@ -47,6 +50,7 @@ export const checkForUpdateNow = (): Promise<UpdateCheck> => (checkNow ? checkNo
 const mb = (b?: number) => (b ? `${(b / (1024 * 1024)).toFixed(1)} MB` : "");
 
 export function UpdateGate({ appKey }: { appKey: string }) {
+  const b = useBrand();
   const [latest, setLatest] = useState<Latest | null>(null);
   const [visible, setVisible] = useState(false);
   const [phase, setPhase] = useState<"idle" | "downloading" | "installing" | "error">("idle");
@@ -135,6 +139,7 @@ export function UpdateGate({ appKey }: { appKey: string }) {
   };
 
   if (!visible || !latest) return null;
+  const s = styles(b);
   const mandatory = !!latest.mandatory;
   const busy = phase === "downloading" || phase === "installing";
 
@@ -165,7 +170,7 @@ export function UpdateGate({ appKey }: { appKey: string }) {
           )}
           {phase === "installing" && (
             <View style={s.row}>
-              <ActivityIndicator color="#a78bfa" />
+              <ActivityIndicator color={b.accent} />
               <Text style={s.progressText}>Opening the installer…</Text>
             </View>
           )}
@@ -193,25 +198,26 @@ export function UpdateGate({ appKey }: { appKey: string }) {
   );
 }
 
-const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.7)", alignItems: "center", justifyContent: "center", padding: 24 },
-  card: { width: "100%", maxWidth: 420, borderRadius: 20, padding: 22, backgroundColor: "#15112b", borderWidth: 1, borderColor: "#2a2352" },
-  title: { color: "#fff", fontSize: 19, fontWeight: "700" },
-  sub: { color: "#a1a1c2", fontSize: 13, marginTop: 4 },
-  notes: { maxHeight: 160, marginTop: 14, padding: 12, borderRadius: 12, backgroundColor: "#1d1840" },
-  notesText: { color: "#d4d4ee", fontSize: 13, lineHeight: 19 },
-  warn: { color: "#fbbf24", fontSize: 12, marginTop: 12 },
+/** The pop-up in the app's own glass, light or dark. */
+const styles = (b: BrandTokens) => StyleSheet.create({
+  backdrop: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, ...material.scrim },
+  card: { width: "100%", maxWidth: 420, borderRadius: 26, padding: 22, ...material.panel },
+  title: { color: b.textPrimary, fontSize: 19, fontFamily: fonts.heading.bold, letterSpacing: -0.4 },
+  sub: { color: b.textSecondary, fontSize: 13, fontFamily: fonts.body.regular, marginTop: 4 },
+  notes: { maxHeight: 160, marginTop: 14, padding: 12, borderRadius: 14, backgroundColor: b.surfaceCard, borderWidth: 1, borderColor: b.border },
+  notesText: { color: b.textPrimary, fontSize: 13, fontFamily: fonts.body.regular, lineHeight: 19 },
+  warn: { color: b.warning, fontSize: 12, fontFamily: fonts.body.medium, marginTop: 12 },
   progressWrap: { marginTop: 16 },
-  progressTrack: { height: 8, borderRadius: 4, backgroundColor: "#2a2352", overflow: "hidden" },
-  progressFill: { height: 8, backgroundColor: "#7c3aed" },
-  progressText: { color: "#a1a1c2", fontSize: 12, marginTop: 6 },
+  progressTrack: { height: 8, borderRadius: 4, backgroundColor: b.surfaceGlass, overflow: "hidden" },
+  progressFill: { height: 8, borderRadius: 4, backgroundColor: b.accent },
+  progressText: { color: b.textSecondary, fontSize: 12, fontFamily: fonts.body.regular, marginTop: 6 },
   row: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 16 },
-  error: { color: "#f87171", fontSize: 12, marginTop: 12 },
+  error: { color: b.danger, fontSize: 12, fontFamily: fonts.body.medium, marginTop: 12 },
   buttons: { flexDirection: "row", gap: 10, marginTop: 18 },
-  btn: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: "center" },
-  btnPrimary: { backgroundColor: "#7c3aed" },
-  btnPrimaryText: { color: "#fff", fontWeight: "700", fontSize: 14 },
-  btnGhost: { borderWidth: 1, borderColor: "#3b3470" },
-  btnGhostText: { color: "#c4c4e6", fontWeight: "600", fontSize: 14 },
-  link: { color: "#a78bfa", fontSize: 12, textAlign: "center", textDecorationLine: "underline" },
+  btn: { flex: 1, paddingVertical: 13, borderRadius: 14, alignItems: "center" },
+  btnPrimary: { backgroundColor: b.accent },
+  btnPrimaryText: { color: "#fff", fontFamily: fonts.heading.semibold, fontSize: 14 },
+  btnGhost: { borderWidth: 1, borderColor: b.border, backgroundColor: b.surfaceGlass },
+  btnGhostText: { color: b.textPrimary, fontFamily: fonts.heading.semibold, fontSize: 14 },
+  link: { color: b.accent, fontSize: 12, fontFamily: fonts.body.medium, textAlign: "center", textDecorationLine: "underline" },
 });

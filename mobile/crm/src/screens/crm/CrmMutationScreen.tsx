@@ -172,5 +172,5 @@ export default function CrmMutationScreen() {
   else if (q.data?.mutation) body = <MutationRecord key={q.data.mutation.Id} data={q.data} reload={reload} />;
   else if (canDoAction("crm-mutation", "create")) body = <StartMutation bookingId={bookingId} onStarted={(id) => { setBookingId(id); reload(); }} />;
   else body = <Empty text="No mutation for this booking yet." />;
-  return <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{body}</ScrollView>;
+  return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{body}</ScrollView>;
 }

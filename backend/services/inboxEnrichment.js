@@ -174,7 +174,25 @@ async function enrichInboxRows(pool, rows) {
     });
   }
   await runWithConcurrency(tasks, ENRICH_CONCURRENCY);
+  await nameCreators(pool, rows);
   return rows;
+}
+
+/** Many documents keep who made them as a user id: show that person's name. */
+async function nameCreators(pool, rows) {
+  const isId = (v) => /^[1-9]\d{0,8}$/.test(String(v ?? "").trim());
+  const ids = [...new Set(rows.filter((r) => isId(r.CreatedBy)).map((r) => Number(r.CreatedBy)))];
+  if (!ids.length) return;
+  try {
+    const names = new Map();
+    for (let i = 0; i < ids.length; i += ENRICH_BATCH_SIZE) {
+      const res = await pool.request().query(`SELECT id, name FROM dbo.users WHERE id IN (${ids.slice(i, i + ENRICH_BATCH_SIZE).join(",")})`);
+      for (const u of res.recordset || []) if (!blank(u.name)) names.set(Number(u.id), u.name);
+    }
+    for (const r of rows) if (isId(r.CreatedBy)) r.CreatedBy = names.get(Number(r.CreatedBy)) ?? r.CreatedBy;
+  } catch (err) {
+    logger.warn({ err: err.message }, "approval-inbox creator names skipped");
+  }
 }
 
 module.exports = { enrichInboxRows, enrichmentSql, SPECS };

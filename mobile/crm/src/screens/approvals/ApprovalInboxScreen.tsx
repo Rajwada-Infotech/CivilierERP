@@ -1,84 +1,106 @@
-// RN port of src/pages/admin/ApprovalInbox.tsx, on the drawing sheet as the web draws it: the title block with Refresh;
-// the figures (waiting, types, showing); a search box over document numbers; the type filter (several types at once,
-// grouped by business category, each with its count) beside the date-order key; then every record waiting on this
-// approver, grouped by category (Material, Finance, Engineering, Civil Work DPR, Sales / CRM, Admin) and, within it, by
-// module — each module a ruled head with its count that opens to its records (collapsed at first, as on the web, so a
-// long inbox reads as a short list of kinds). A record's row carries its reference, date, party, amount (or activity),
-// status and step, and opens ApprovalInboxDetailModal to approve, reject or confirm. Approving or rejecting hides the
-// row at once; the next fetch is the truth again.
+// Approval Inbox — every CRM record waiting on this approver, grouped by category and module, in the private-banking
+// layout (custom header with shrinking PageTitle, search & filter RoundKeys, HeroSurface summary, flat module sections
+// with tinted icon chips, hairline rows, and a slide-up BottomSheet type filter).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { View, Text, ScrollView } from "react-native";
+import { ActivityIndicator, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChevronDown, ChevronRight, ClipboardCheck, RefreshCw, SlidersHorizontal } from "lucide-react-native";
-import { sheet as S } from "@/theme/colors";
+import { ArrowDownWideNarrow, ArrowUpWideNarrow, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, RefreshCw, Search, SlidersHorizontal } from "lucide-react-native";
 import { fonts } from "@/theme/fonts";
+import { useBrand } from "@/theme/ThemeContext";
 import { formatINR } from "@/utils/formatCurrency";
 import { fetchInbox, type InboxItem } from "@/api/approvalInboxApi";
-import { Body, IconKey, Key, Label, Notice, Press, SearchBox, SheetMark, SheetShell, statusTone } from "@/components/sheet/Sheet";
-import { OptionRow, SheetPicker } from "@/components/sheet/FormParts";
-import { RegisterBox, RegisterLoading, SheetPage, fmtDate } from "@/components/sheet/Register";
+import { ActionKey, BottomSheet, Empty, ErrorText, HeroSurface, ON_HERO, PageTitle, RoundKey, SearchField, Tap, fmtDate, joinDot, statusTone } from "../crm/ui";
 import { ALL_MODULES, CATEGORY_LABEL, CATEGORY_ORDER, DISPLAY_GROUP, MODULE_CONFIG, categoryOf, moduleOrderOf, type CategoryId } from "./approvalInboxConfig";
 import { ApprovalInboxDetailModal } from "./ApprovalInboxDetailModal";
 
 const statusText = (item: InboxItem) => (item._stage ? `${item.Status} · ${item._stage.label}` : item.Status);
-const markOf = (status?: string | null) => (/draft/i.test(status || "") ? "draft" : statusTone(status || "Pending")) as "draft" | "done" | "waiting" | "stopped";
 
-function InboxRow({ item, onPress }: { item: InboxItem; onPress: () => void }) {
+function InboxRow({ item, onPress, last }: { item: InboxItem; onPress: () => void; last?: boolean }) {
+  const b = useBrand();
   const party = item.SupplierName || item.ContractorName || item.CreatedBy || "—";
   const activity = item.Module === "civilworkdpr-approval" ? item.ActivityName?.trim() || null : null;
   const transfer = item.Module === "goods-receipt" && item.SourceTransferDocNo;
+  const st = statusText(item);
+  const stTone = statusTone(b, item.Status || "Pending").fg;
+  const sub = transfer
+    ? `Transfer ${item.SourceTransferDocNo}${item.FromGodownName && item.ToGodownName ? ` · ${item.FromGodownName} → ${item.ToGodownName}` : ""}`
+    : party;
+  const extra = item.RejectedBy
+    ? `Rejected · ${item.RejectedBy}`
+    : item.Status === "Pending" && item._canAct === false
+      ? `Waiting · level ${item._currentLevel}${item._totalLevels ? `/${item._totalLevels}` : ""}`
+      : null;
+
   return (
-    <Press
+    <Tap
       onPress={onPress}
-      style={(pressed) => ({ marginTop: 8, borderRadius: 10, borderWidth: 1, borderColor: S.line15, backgroundColor: pressed ? S.blueWash : S.paper, padding: 12, gap: 6 })}
+      accessibilityRole="button"
+      style={({ pressed }) => ({
+        paddingVertical: 12,
+        paddingLeft: 48,
+        gap: 3,
+        borderBottomWidth: last ? 0 : 1,
+        borderBottomColor: b.border,
+        opacity: pressed ? 0.65 : 1,
+      })}
     >
-      <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
-        <Text style={{ flex: 1, minWidth: 0, fontFamily: fonts.heading.semibold, fontSize: 13, color: S.ink }}>
+      <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
+        <Text numberOfLines={1} style={{ flex: 1, fontFamily: fonts.heading.semibold, fontSize: 14.5, color: b.textPrimary }}>
           {item.Reference || `#${item.RecordId}`}
-          {"  "}
-          <Text style={{ fontFamily: fonts.body.regular, fontSize: 11, color: S.graphite }}>{fmtDate(item.RecordDate)}</Text>
         </Text>
-        {/* A material request has no amount (pricing comes with its PO): no "₹0.00". */}
         {item.Amount != null ? (
-          <Text style={{ fontFamily: fonts.heading.bold, fontSize: 14, color: S.ink, fontVariant: ["tabular-nums"] }}>{formatINR(item.Amount, { decimals: 0 })}</Text>
+          <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 14.5, color: b.textPrimary, fontVariant: ["tabular-nums"] }}>
+            {formatINR(item.Amount, { decimals: 0 })}
+          </Text>
         ) : activity ? (
-          <Text numberOfLines={1} style={{ maxWidth: "45%", fontFamily: fonts.body.medium, fontSize: 12, color: S.ink }}>{activity}</Text>
+          <Text numberOfLines={1} style={{ maxWidth: "45%", fontFamily: fonts.body.medium, fontSize: 12.5, color: b.textPrimary }}>
+            {activity}
+          </Text>
         ) : null}
       </View>
-      <Text numberOfLines={1} style={{ fontFamily: fonts.body.regular, fontSize: 12.5, color: S.ink2 }}>
-        {transfer ? `Transfer ${item.SourceTransferDocNo}${item.FromGodownName && item.ToGodownName ? ` · ${item.FromGodownName} → ${item.ToGodownName}` : ""}` : party}
-      </Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-        <SheetMark text={statusText(item)} tone={markOf(item.Status)} />
-        {item.Status === "Pending" && item._canAct === false && <Label>{`Waiting · level ${item._currentLevel}${item._totalLevels ? `/${item._totalLevels}` : ""}`}</Label>}
-        {!!item.RejectedBy && <Label color={S.red}>{`Rejected · ${item.RejectedBy}`}</Label>}
+      <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
+        <Text numberOfLines={2} style={{ flex: 1, fontFamily: fonts.body.regular, fontSize: 13, color: b.textSecondary }}>
+          {joinDot(sub, fmtDate(item.RecordDate))}
+        </Text>
+        <Text numberOfLines={1} style={{ fontFamily: fonts.body.medium, fontSize: 12, color: stTone }}>
+          {st}
+        </Text>
       </View>
-    </Press>
+      {extra ? (
+        <Text numberOfLines={1} style={{ fontFamily: fonts.body.regular, fontSize: 12, color: item.RejectedBy ? b.danger : b.warning }}>
+          {extra}
+        </Text>
+      ) : null}
+    </Tap>
   );
 }
 
 export default function ApprovalInboxScreen() {
+  const b = useBrand();
+  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const [activeModules, setActiveModules] = useState<string[]>([]);
   const [dateSort, setDateSort] = useState<"desc" | "asc">("desc");
   const [docSearch, setDocSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [small, setSmall] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [filterOpen, setFilterOpen] = useState(false);
   const [selected, setSelected] = useState<InboxItem | null>(null);
   const [removedKeys, setRemovedKeys] = useState<Set<string>>(new Set());
 
-  const { data: allItems = [], dataUpdatedAt, isLoading, isError, isFetching, refetch } = useQuery({
+  const { data: allItems = [], dataUpdatedAt, isLoading, isError, error, isFetching, refetch } = useQuery({
     queryKey: ["approval-inbox"],
     queryFn: fetchInbox,
     refetchInterval: 60_000,
     staleTime: 30_000,
   });
 
-  // A fresh fetch is the truth about what is pending, so the rows hidden on approve / reject come back into its hands.
   const lastFetch = useRef(dataUpdatedAt);
   useEffect(() => {
     if (dataUpdatedAt !== lastFetch.current) {
@@ -92,11 +114,11 @@ export default function ApprovalInboxScreen() {
     return (activeModules.length ? allItems.filter((i) => activeModules.includes(i.Module)) : allItems)
       .filter((i) => !removedKeys.has(`${i.Module}-${i.RecordId}`))
       .filter((i) => !q || (i.Reference ?? "").toLowerCase().includes(q) || String(i.RecordId).includes(q))
-      .sort((a, b) => {
-        const m = moduleOrderOf(a.Module) - moduleOrderOf(b.Module);
+      .sort((a, bItem) => {
+        const m = moduleOrderOf(a.Module) - moduleOrderOf(bItem.Module);
         if (m) return m;
         const da = a.RecordDate ? new Date(a.RecordDate).getTime() : 0;
-        const db = b.RecordDate ? new Date(b.RecordDate).getTime() : 0;
+        const db = bItem.RecordDate ? new Date(bItem.RecordDate).getTime() : 0;
         return dateSort === "desc" ? db - da : da - db;
       });
   }, [allItems, activeModules, removedKeys, docSearch, dateSort]);
@@ -117,7 +139,6 @@ export default function ApprovalInboxScreen() {
     [items],
   );
 
-  // Auto-expand Sales / CRM modules once — most relevant category in this app.
   const hasAutoExpanded = useRef(false);
   useEffect(() => {
     if (!isLoading && grouped.length > 0 && !hasAutoExpanded.current) {
@@ -140,6 +161,8 @@ export default function ApprovalInboxScreen() {
       return next;
     });
   const filtering = activeModules.length > 0 || !!docSearch.trim();
+  const actionableCount = items.filter((i) => i._canAct !== false).length;
+  const typesCount = new Set(allItems.map((i) => i.Module)).size;
 
   const handleActionDone = (recordId: string, module: string) => {
     setRemovedKeys((prev) => new Set(prev).add(`${module}-${recordId}`));
@@ -148,149 +171,164 @@ export default function ApprovalInboxScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <SheetPage refreshing={isFetching && !isLoading} onRefresh={() => void refetch()}>
-        {/* The header names the page (Approval Inbox), so the sheet doesn't repeat it. */}
-        <SheetShell
-          subtitle="Every CRM record waiting on your approval, grouped by the kind of document."
-          action={<Key label={isFetching ? "Reading…" : "Refresh"} icon={<RefreshCw size={13} color={S.ink} />} onPress={() => void refetch()} disabled={isFetching} style={{ alignSelf: "flex-start" }} />}
-        >
-          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, paddingVertical: 4 }}>
-            <Text style={{ fontFamily: fonts.heading.bold, fontSize: 28, color: S.ink, fontVariant: ["tabular-nums"] }}>
-              {isLoading ? "…" : (filtering ? items : allItems).length.toLocaleString("en-IN")}
-            </Text>
-            <Text style={{ fontFamily: fonts.body.regular, fontSize: 13, color: S.graphite }}>
-              {isLoading ? "" : filtering
-                ? `showing · ${allItems.length} total across ${new Set(allItems.map((i) => i.Module)).size} types`
-                : `waiting across ${new Set(allItems.map((i) => i.Module)).size} types`}
-            </Text>
+      <View style={{ paddingTop: insets.top + 8, borderBottomWidth: 1, borderBottomColor: b.border }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingBottom: 10, minHeight: 50 }}>
+          <RoundKey icon={ChevronLeft} label="Back" onPress={() => nav.goBack()} />
+          <PageTitle title="Approval Inbox" small={small} />
+          <RoundKey icon={Search} label="Search" count={docSearch.trim() ? 1 : 0} onPress={() => { if (searchOpen) setDocSearch(""); setSearchOpen(!searchOpen); }} />
+          <RoundKey icon={SlidersHorizontal} label="Filter by type" count={activeModules.length} onPress={() => setFilterOpen(true)} />
+          <RoundKey icon={RefreshCw} label="Refresh" onPress={() => { void refetch(); }} />
+        </View>
+        {searchOpen ? (
+          <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
+            <SearchField value={docSearch} onChangeText={setDocSearch} autoFocus placeholder="Search document no. (e.g. BKG-2026…)"
+              onClear={() => { setDocSearch(""); setSearchOpen(false); }} />
           </View>
+        ) : null}
+      </View>
 
-          <RegisterBox>
-            <SearchBox value={docSearch} onChange={setDocSearch} placeholder="Search by document number (e.g. JV-2026-00067)…" />
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Press
-                onPress={() => setFilterOpen(true)}
-                style={(pressed) => ({ flex: 1, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: activeModules.length ? S.blue : S.rule, backgroundColor: pressed ? S.blueWash : S.paper })}
-              >
-                <SlidersHorizontal size={14} color={activeModules.length ? S.blue : S.graphite} />
-                <Text numberOfLines={1} style={{ flex: 1, fontFamily: fonts.body.regular, fontSize: 13.5, color: activeModules.length ? S.ink : S.faint }}>
-                  {activeModules.length === 0
-                    ? "All approval types"
-                    : activeModules.length === 1
-                      ? MODULE_CONFIG[activeModules[0]]?.label ?? activeModules[0]
-                      : `${activeModules.length} types`}
-                </Text>
-                <ChevronDown size={13} color={S.graphite} />
-              </Press>
-              <IconKey onPress={() => setDateSort((s) => (s === "desc" ? "asc" : "desc"))} size={48}>
-                {dateSort === "desc" ? <ArrowDownWideNarrow size={15} color={S.ink} /> : <ArrowUpWideNarrow size={15} color={S.ink} />}
-              </IconKey>
-            </View>
-            <Label>{dateSort === "desc" ? "Newest first" : "Oldest first"}</Label>
-
-            {isLoading ? (
-              <RegisterLoading />
-            ) : isError ? (
-              <Notice>Could not load the inbox. Pull down to try again.</Notice>
-            ) : items.length === 0 ? (
-              <View style={{ alignItems: "center", paddingVertical: 28, gap: 4 }}>
-                <Text style={{ fontFamily: fonts.heading.bold, fontSize: 15, color: S.ink }}>
-                  {docSearch.trim() ? `No document matches "${docSearch.trim()}"` : activeModules.length ? "No pending items for the chosen types" : "All clear"}
-                </Text>
-                <Body size={12} color={S.graphite}>
-                  {docSearch.trim() ? "Clear the search to see the full inbox." : activeModules.length ? "Clear the filter to see the full inbox." : "No records are awaiting approval right now."}
-                </Body>
-              </View>
-            ) : (
-              <View>
-                {grouped.map(({ cat, count, modules }) => (
-                  <View key={cat}>
-                    {/* The category heading only when the list spans more than one. */}
-                    {grouped.length > 1 && (
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingTop: 16 }}>
-                        <Text style={{ fontFamily: fonts.heading.bold, fontSize: 10.5, color: S.graphite, letterSpacing: 0.8, textTransform: "uppercase" }}>
-                          {CATEGORY_LABEL[cat as CategoryId]}
-                        </Text>
-                        <View style={{ flex: 1, height: 1, backgroundColor: S.ruleSoft }} />
-                        <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 11, color: S.graphite }}>{count}</Text>
-                      </View>
-                    )}
-                    {modules.map(([mod, modItems]) => {
-                      const key = `${cat}:${mod}`;
-                      const open = expanded.has(key) || !!docSearch.trim();
-                      const cfg = MODULE_CONFIG[mod];
-                      const Icon = cfg?.icon ?? ClipboardCheck;
-                      return (
-                        <View key={key} style={{ borderBottomWidth: 1, borderBottomColor: S.ruleSoft, paddingBottom: open ? 10 : 0 }}>
-                          <Press
-                            onPress={() => toggle(key)}
-                            style={(pressed) => ({ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12, backgroundColor: pressed ? S.blueWash : "transparent" })}
-                          >
-                            {open ? <ChevronDown size={14} color={S.graphite} /> : <ChevronRight size={14} color={S.graphite} />}
-                            <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: S.blueTint, alignItems: "center", justifyContent: "center" }}>
-                              <Icon size={16} color={S.blue} />
-                            </View>
-                            <Text numberOfLines={1} style={{ flex: 1, fontFamily: fonts.heading.semibold, fontSize: 14, color: S.ink }}>{cfg?.label ?? modItems[0]?.ModuleLabel ?? mod}</Text>
-                            <View style={{ borderRadius: 999, backgroundColor: S.blueTint, paddingHorizontal: 9, paddingVertical: 3 }}>
-                              <Text style={{ fontFamily: fonts.heading.bold, fontSize: 11, color: S.blue, fontVariant: ["tabular-nums"] }}>{modItems.length}</Text>
-                            </View>
-                          </Press>
-                          {open && modItems.map((item) => <InboxRow key={`${item.Module}-${item.RecordId}`} item={item} onPress={() => setSelected(item)} />)}
-                        </View>
-                      );
-                    })}
-                  </View>
-                ))}
-                <Label style={{ paddingTop: 10 }}>
-                  {`${items.length} record${items.length === 1 ? "" : "s"} pending approval${activeModules.length ? ` · ${activeModules.map((m) => MODULE_CONFIG[m]?.label ?? m).join(", ")}` : ""}`}
-                </Label>
-              </View>
-            )}
-          </RegisterBox>
-        </SheetShell>
-      </SheetPage>
-
-      {/* The type filter: every module, grouped by category, several at once, with its pending count. */}
-      <SheetPicker
-        visible={filterOpen}
-        title="Filter by type"
-        note={activeModules.length ? `${activeModules.length} chosen` : "All approval types"}
-        onClose={() => setFilterOpen(false)}
-        footer={
-          <View style={{ flexDirection: "row", gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: S.rule }}>
-            <Key label="Clear" onPress={() => setActiveModules([])} disabled={!activeModules.length} />
-            <Key tone="ink" label="Done" onPress={() => setFilterOpen(false)} style={{ flex: 1 }} />
-          </View>
-        }
+      <ScrollView
+        style={{ flex: 1 }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={32}
+        onScroll={(e) => { const y = e.nativeEvent.contentOffset.y; setSmall((s) => (s ? y > 8 : y > 48)); }}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 16, paddingBottom: insets.bottom + 36, gap: 20 }}
+        refreshControl={<RefreshControl refreshing={isFetching && !isLoading} onRefresh={() => { void refetch(); }} tintColor={b.accent} colors={[b.accent]} progressBackgroundColor={b.surfaceCard} />}
       >
-        <ScrollView>
+        <HeroSurface padding={18}>
+          <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: ON_HERO.secondary }}>
+            {filtering ? "Matching approvals" : "Waiting on approval"}
+          </Text>
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 10, marginTop: 2 }}>
+            <Text style={{ fontSize: 32, lineHeight: 38, fontFamily: fonts.heading.semibold, letterSpacing: -1, color: ON_HERO.primary, fontVariant: ["tabular-nums"] }}>
+              {isLoading ? "…" : items.length.toLocaleString("en-IN")}
+            </Text>
+            <Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: ON_HERO.secondary }}>
+              {isLoading ? "" : `${filtering ? `of ${allItems.length} ` : ""}across ${typesCount} type${typesCount === 1 ? "" : "s"}`}
+            </Text>
+          </View>
+          {activeModules.length ? (
+            <Text style={{ fontSize: 12.5, lineHeight: 17, fontFamily: fonts.body.medium, color: ON_HERO.secondary, marginTop: 4 }}>
+              {activeModules.map((m) => MODULE_CONFIG[m]?.label ?? m).join(", ")}
+            </Text>
+          ) : null}
+          {!isLoading ? (
+            <View style={{ flexDirection: "row", gap: 16, marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: ON_HERO.glass }}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: ON_HERO.secondary }}>Actionable now</Text>
+                <Text style={{ fontSize: 15.5, fontFamily: fonts.heading.semibold, color: ON_HERO.primary, fontVariant: ["tabular-nums"] }}>{actionableCount}</Text>
+              </View>
+              <Tap onPress={() => setDateSort((s) => (s === "desc" ? "asc" : "desc"))} accessibilityRole="button" accessibilityLabel={`Sort order, ${dateSort === "desc" ? "Newest first" : "Oldest first"}`} hitSlop={8}
+                style={({ pressed }) => ({ flex: 1, gap: 2, opacity: pressed ? 0.6 : 1 })}>
+                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: ON_HERO.secondary }}>Sort order</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: ON_HERO.primary }}>{dateSort === "desc" ? "Newest first" : "Oldest first"}</Text>
+                  {dateSort === "desc" ? <ArrowDownWideNarrow size={15} color={ON_HERO.primary} /> : <ArrowUpWideNarrow size={15} color={ON_HERO.primary} />}
+                </View>
+              </Tap>
+            </View>
+          ) : null}
+        </HeroSurface>
+
+        {isLoading ? (
+          <ActivityIndicator color={b.accent} style={{ paddingVertical: 32 }} />
+        ) : isError ? (
+          <View style={{ gap: 12 }}>
+            <ErrorText error={error || "Could not load the inbox."} />
+            <ActionKey label="Retry" outline onPress={() => { void refetch(); }} />
+          </View>
+        ) : items.length === 0 ? (
+          <View style={{ alignItems: "center", gap: 12, paddingTop: 32, paddingHorizontal: 20 }}>
+            <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: b.surfaceCard, alignItems: "center", justifyContent: "center" }}>
+              <ClipboardCheck size={24} color={b.textSecondary} />
+            </View>
+            <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary, textAlign: "center" }}>
+              {docSearch.trim() ? `No document matches "${docSearch.trim()}"` : activeModules.length ? "No pending items for chosen types" : "All clear"}
+            </Text>
+            <Empty text={docSearch.trim() ? "Clear the search to see the full inbox." : activeModules.length ? "Clear the filter to see the full inbox." : "No records are awaiting approval right now."} />
+          </View>
+        ) : (
+          <View style={{ gap: 18 }}>
+            {grouped.map(({ cat, count, modules }) => (
+              <View key={cat} style={{ gap: 4 }}>
+                {grouped.length > 1 ? (
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 4 }}>
+                    <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: b.textSecondary, letterSpacing: 0.6, textTransform: "uppercase" }}>
+                      {CATEGORY_LABEL[cat as CategoryId]}
+                    </Text>
+                    <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: b.textSecondary, fontVariant: ["tabular-nums"] }}>{count}</Text>
+                  </View>
+                ) : null}
+                {modules.map(([mod, modItems]) => {
+                  const key = `${cat}:${mod}`;
+                  const isOpen = expanded.has(key) || !!docSearch.trim();
+                  const cfg = MODULE_CONFIG[mod];
+                  const Icon = cfg?.icon ?? ClipboardCheck;
+                  return (
+                    <View key={key} style={{ borderBottomWidth: 1, borderBottomColor: b.border }}>
+                      <Tap
+                        onPress={() => toggle(key)}
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: isOpen }}
+                        style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, opacity: pressed ? 0.65 : 1 })}
+                      >
+                        <View style={{ width: 36, height: 36, borderRadius: 11, backgroundColor: b.accentSoft, alignItems: "center", justifyContent: "center" }}>
+                          <Icon size={17} color={b.accent} />
+                        </View>
+                        <Text numberOfLines={1} style={{ flex: 1, fontFamily: fonts.heading.semibold, fontSize: 15, color: b.textPrimary }}>
+                          {cfg?.label ?? modItems[0]?.ModuleLabel ?? mod}
+                        </Text>
+                        <View style={{ borderRadius: 999, backgroundColor: b.surfaceGlass, paddingHorizontal: 9, paddingVertical: 3 }}>
+                          <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 12, color: b.textPrimary, fontVariant: ["tabular-nums"] }}>{modItems.length}</Text>
+                        </View>
+                        {isOpen ? <ChevronDown size={17} color={b.textSecondary} /> : <ChevronRight size={17} color={b.textFaint} />}
+                      </Tap>
+                      {isOpen ? modItems.map((item, idx) => (
+                        <InboxRow key={`${item.Module}-${item.RecordId}`} item={item} last={idx === modItems.length - 1} onPress={() => setSelected(item)} />
+                      )) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+        )}
+      </ScrollView>
+
+      <BottomSheet open={filterOpen} title="Filter by type" onClose={() => setFilterOpen(false)}>
+        <View style={{ gap: 14 }}>
           {CATEGORY_ORDER.map((cat) => {
             const mods = ALL_MODULES.filter((m) => categoryOf(m) === cat);
             if (!mods.length) return null;
             return (
-              <View key={cat}>
-                <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: S.ruleSoft }}>
-                  <Label color={S.ink}>{CATEGORY_LABEL[cat]}</Label>
-                </View>
+              <View key={cat} style={{ gap: 2 }}>
+                <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: b.textSecondary, letterSpacing: 0.5, textTransform: "uppercase", paddingVertical: 6 }}>
+                  {CATEGORY_LABEL[cat]}
+                </Text>
                 {mods.map((m) => {
                   const n = countOf(m);
                   const on = activeModules.includes(m);
                   return (
-                    <OptionRow
-                      key={m}
-                      check
-                      selected={on}
-                      label={MODULE_CONFIG[m].label}
-                      sub={n ? `${n} waiting` : undefined}
-                      onPress={() => setActiveModules((prev) => (on ? prev.filter((x) => x !== m) : [...prev, m]))}
-                    />
+                    <Tap key={m} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={MODULE_CONFIG[m].label} onPress={() => setActiveModules((prev) => (on ? prev.filter((x) => x !== m) : [...prev, m]))}
+                      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: b.border, opacity: pressed ? 0.65 : 1 })}>
+                      <View style={{ width: 22, height: 22, borderRadius: 7, alignItems: "center", justifyContent: "center", backgroundColor: on ? b.accent : b.surfaceGlass }}>
+                        {on ? <Check size={13} color="#fff" /> : null}
+                      </View>
+                      <Text style={{ flex: 1, fontSize: 14.5, fontFamily: on ? fonts.heading.semibold : fonts.body.regular, color: b.textPrimary }}>{MODULE_CONFIG[m].label}</Text>
+                      {n > 0 ? <Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: b.textSecondary, fontVariant: ["tabular-nums"] }}>{n}</Text> : null}
+                    </Tap>
                   );
                 })}
               </View>
             );
           })}
-        </ScrollView>
-      </SheetPicker>
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 6 }}>
+            <ActionKey label="Clear" outline tone={b.textSecondary} onPress={() => setActiveModules([])} />
+            <ActionKey label="Done" onPress={() => setFilterOpen(false)} />
+          </View>
+        </View>
+      </BottomSheet>
 
       <ApprovalInboxDetailModal
         item={selected}

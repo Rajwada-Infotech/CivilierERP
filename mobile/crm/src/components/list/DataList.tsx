@@ -13,7 +13,8 @@ import {
   View,
 } from "react-native";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { colors } from "@/theme/colors";
+import { material } from "@/theme/colors";
+import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
 
 
@@ -124,15 +125,16 @@ export function Pill({ label, tone }: { label: string; tone?: string }) {
 
 export function Card({ children }: { children: React.ReactNode }) {
   return (
-    <View style={{ backgroundColor: colors.card, borderRadius: 12, borderWidth: 1, borderColor: colors.border, padding: 12, marginBottom: 8 }}>
+    <View style={{ ...material.card, borderRadius: 18, padding: 14, marginBottom: 10 }}>
       {children}
     </View>
   );
 }
 
 export function Line({ children }: { children: React.ReactNode }) {
+  const b = useBrand();
   return (
-    <Text numberOfLines={1} style={{ color: colors.mutedForeground, fontSize: 11, fontFamily: fonts.body.regular, marginTop: 3 }}>
+    <Text numberOfLines={1} style={{ color: b.textSecondary, fontSize: 12.5, fontFamily: fonts.body.regular, marginTop: 3 }}>
       {children}
     </Text>
   );
@@ -168,6 +170,7 @@ export function DataList<T>({
   footer,
   emptyText = "Nothing to show.",
 }: DataListProps<T>) {
+  const b = useBrand();
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = async () => {
     setRefreshing(true);
@@ -192,14 +195,14 @@ export function DataList<T>({
           paddingHorizontal: 14,
           paddingVertical: 7,
           borderRadius: 999,
-          backgroundColor: active ? `${colors.primary}26` : colors.card,
+          backgroundColor: active ? b.accentSoft : (b.isDark ? "rgba(255,255,255,0.05)" : b.surfaceCard),
           borderWidth: 1,
-          borderColor: active ? `${colors.primary}80` : colors.border,
+          borderColor: active ? b.accentBorder : b.border,
         }}
       >
-        <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: active ? colors.foreground : colors.mutedForeground }}>{f.label}</Text>
+        <Text style={{ fontSize: 12.5, fontFamily: active ? fonts.heading.semibold : fonts.body.medium, color: active ? b.accent : b.textSecondary }}>{f.label}</Text>
         {f.count != null ? (
-          <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: active ? colors.primary : colors.mutedForeground, fontVariant: ["tabular-nums"] }}>{f.count}</Text>
+          <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: active ? b.accent : b.textSecondary, fontVariant: ["tabular-nums"] }}>{f.count}</Text>
         ) : null}
       </Pressable>
     );
@@ -207,14 +210,14 @@ export function DataList<T>({
   const rows = query.isLoading || query.error ? [] : items ?? query.data ?? [];
 
   return (
-    <View className="flex-1" style={{ backgroundColor: colors.background }}>
+    <View className="flex-1">
       <FlatList
         data={rows}
         keyExtractor={keyOf}
         renderItem={({ item }) => <View style={{ paddingHorizontal: 16 }}>{renderCard(item)}</View>}
-        contentContainerStyle={{ paddingBottom: 112 }}
+        contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingBottom: 112 }}
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={b.accent} colors={[b.accent]} progressBackgroundColor={b.surfaceCard} />}
         // An element, not a component: a search box in the header keeps its focus while the list changes.
         ListHeaderComponent={
           <View style={{ paddingBottom: chips.length ? 8 : 16 }}>
@@ -229,14 +232,14 @@ export function DataList<T>({
         ListEmptyComponent={
           query.isLoading ? (
             <View style={{ paddingVertical: 60, alignItems: "center" }}>
-              <ActivityIndicator color={colors.mutedForeground} />
+              <ActivityIndicator color={b.accent} />
             </View>
           ) : query.error ? (
-            <Text style={{ color: colors.destructive, fontSize: 12, fontFamily: fonts.body.regular, padding: 16 }}>
+            <Text style={{ color: b.danger, fontSize: 13, fontFamily: fonts.body.regular, padding: 16 }}>
               {query.error.message}
             </Text>
           ) : (
-            <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: fonts.body.regular, textAlign: "center", paddingHorizontal: 16, paddingVertical: 40 }}>
+            <Text style={{ color: b.textSecondary, fontSize: 13, fontFamily: fonts.body.regular, textAlign: "center", paddingHorizontal: 16, paddingVertical: 40 }}>
               {emptyText}
             </Text>
           )
