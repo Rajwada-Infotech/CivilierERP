@@ -66,6 +66,10 @@ export interface AttendanceRecord {
   /** Not punched out: the server closed the day at 11:59 PM with the last time GPS saw the employee at work. */
   autoOut?: AutoPunchOut | null;
   live: { sessionSeconds: number; breakSeconds: number; netSeconds: number } | null;
+  shift?: { id: number | null; in: string; out: string; graceMinutes: number } | null;
+  lateMinutes?: number | null;
+  earlyOutMinutes?: number | null;
+  beyondShiftMinutes?: number | null;
 }
 
 export interface AutoPunchOut {
@@ -162,6 +166,11 @@ export interface EmployeeSummary {
   absentDays?: number;
   /** Days the server punched out because the employee didn't. */
   autoOutDays?: number;
+  lateDays?: number;
+  lateMinutes?: number;
+  earlyOutDays?: number;
+  earlyOutMinutes?: number;
+  beyondShiftMinutes?: number;
   breakCount: number;
   breakSeconds: number;
   officialSeconds?: number;

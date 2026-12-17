@@ -10,6 +10,9 @@ export interface ShiftRow {
   OutTime: string;
   WeekOff: string | null;
   IsActive: boolean;
+  GraceId?: number | null;
+  GraceName?: string | null;
+  GraceMinutes?: number | null;
   CreatedAt: string;
   UpdatedAt: string | null;
 }
@@ -21,6 +24,7 @@ export interface ShiftPayload {
   OutTime: string;
   WeekOff: string | null;
   IsActive?: boolean;
+  GraceId?: number | null;
 }
 
 async function handle<T = unknown>(res: Response): Promise<T> {
