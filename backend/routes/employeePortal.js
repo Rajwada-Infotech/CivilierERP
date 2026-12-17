@@ -273,6 +273,16 @@ router.get("/attendance", async (req, res) => {
       put(ymd(a.AttendanceDate), { Status: a.Status, CheckInText: a.CheckIn, CheckOutText: a.CheckOut, Note: a.Remarks || null });
     }
 
+    // Week off set by HR for a date (migration 773): an 'Off' day with no punch shows as Week Off; both kinds are sent
+    // so the calendars can follow them.
+    const weekOffOverrides = {};
+    if (await require("../services/weekOff").hasOverride(pool)) {
+      const o = await q().query("SELECT CONVERT(char(10), OffDate, 23) AS D, Kind FROM dbo.EmployeeWeekOffOverride WHERE EmployeeId = @E AND OffDate BETWEEN @From AND @To");
+      for (const x of o.recordset) {
+        weekOffOverrides[x.D] = x.Kind;
+        if (x.Kind === "Off" && !days.get(x.D)?.CheckIn) put(x.D, { Status: "Week Off", Note: "Week off set by HR" });
+      }
+    }
     const rows = [...days.values()].sort((a, b) => (a.Date < b.Date ? -1 : 1));
     const count = (s) => rows.filter((r) => r.Status === s).length;
     res.json({
@@ -282,6 +292,7 @@ router.get("/attendance", async (req, res) => {
         LateDays: rows.filter((r) => r.LateMinutes > 0).length, LateMinutes: rows.reduce((t, r) => t + (r.LateMinutes || 0), 0),
         EarlyOutDays: rows.filter((r) => r.EarlyOutMinutes > 0).length },
       Days: rows,
+      WeekOffOverrides: weekOffOverrides,
     });
   } catch (err) {
     console.error("[employee-portal] GET /attendance:", err.message);

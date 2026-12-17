@@ -159,6 +159,8 @@ export function CalendarCard() {
   const onLeave = (date: string) => (leavesQ.data ?? []).some((l) => l.Status === "Approved" && date >= l.FromDate.slice(0, 10) && date <= l.ToDate.slice(0, 10));
   // The employee's week off: the chosen day (flexible week off) or the fixed weekday(s).
   const isWeekOff = (date: string) => {
+    const hr = att.data?.WeekOffOverrides?.[date];
+    if (hr) return hr === "Off";
     const w = weekOff.data;
     if (!w) return false;
     if (w.flexible) return (w.weeks ?? []).some((x) => x.chosen === date);
