@@ -16,6 +16,8 @@ export interface InboxItem {
   SupplierName: string | null;
   Amount: number | null;
   CreatedBy: string | null;
+  /** Who made it, by their current name (CreatedBy can be an id, an email or, on a GRN, the PO number). */
+  CreatedByName?: string | null;
   ApprovedBy: string | null;
   ApprovedAt: string | null;
   RejectedBy: string | null;
@@ -108,3 +110,7 @@ export const confirmEngineerAssignment = async (id: number): Promise<{ success: 
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
   return data;
 };
+
+/** Who the document is with: the supplier or contractor, else who made it (CreatedBy as it is unless it is a user id). */
+export const inboxParty = (item: Pick<InboxItem, "SupplierName" | "ContractorName" | "CreatedBy" | "CreatedByName">): string =>
+  item.SupplierName || item.ContractorName || (/^\d+$/.test(String(item.CreatedBy ?? "").trim()) ? item.CreatedByName : item.CreatedBy) || "—";

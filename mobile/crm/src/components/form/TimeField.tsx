@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { Clock } from "lucide-react-native";
-import { colors } from "@/theme/colors";
+import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
 import { FieldError, FieldLabel } from "./Form";
 
@@ -41,6 +41,7 @@ export function TimeField({
   error?: string | null;
   disabled?: boolean;
 }) {
+  const b = useBrand();
   const [open, setOpen] = useState(false);
 
   const handleChange = (e: DateTimePickerEvent, picked?: Date) => {
@@ -55,15 +56,16 @@ export function TimeField({
         onPress={disabled ? undefined : () => setOpen(true)}
         style={{
           flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-          borderWidth: 1, borderColor: error ? colors.destructive : colors.border,
-          backgroundColor: `${colors.card}80`, borderRadius: 12, paddingHorizontal: 12,
-          minHeight: 44, opacity: disabled ? 0.5 : 1,
+          borderWidth: 1, borderColor: error ? b.danger : (b.isDark ? "rgba(255,255,255,0.10)" : b.border),
+          backgroundColor: b.isDark ? "rgba(255,255,255,0.045)" : b.surfaceCard,
+          borderRadius: 15, paddingHorizontal: 14,
+          minHeight: 48, opacity: disabled ? 0.5 : 1,
         }}
       >
-        <Text style={{ color: value ? colors.foreground : `${colors.mutedForeground}99`, fontSize: 13.5, fontFamily: fonts.body.regular }}>
+        <Text style={{ color: value ? b.textPrimary : b.textFaint, fontSize: 15, fontFamily: fonts.body.regular }}>
           {value ? toDisplay(value) : "Select time"}
         </Text>
-        <Clock size={15} color={colors.mutedForeground} />
+        <Clock size={16} color={b.textSecondary} />
       </Pressable>
       <FieldError error={error} />
       {open && (

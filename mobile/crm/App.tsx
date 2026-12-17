@@ -1,6 +1,8 @@
 import "./global.css";
+import { useRef } from "react";
 import { StatusBar } from "expo-status-bar";
 import { View, ActivityIndicator } from "react-native";
+import type { InitialState } from "@react-navigation/native";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { queryClient } from "@/services/queryClient";
@@ -24,13 +26,19 @@ function openFromNotification(data?: Record<string, unknown>) {
   openNotification(data);
 }
 
-/** The signed-in app, redrawn when the theme changes (light / dark, accent) so every screen picks it up. */
+/** The signed-in app, redrawn when the theme changes (light / dark) while keeping the active navigation stack. */
 function ThemedApp() {
   const { themeKey, mode } = useTheme();
+  const navStateRef = useRef<InitialState | undefined>(undefined);
   return (
     <>
       <View key={themeKey} style={{ flex: 1, backgroundColor: colors.background }}>
-        <RootNavigator />
+        <RootNavigator
+          initialState={navStateRef.current}
+          onStateChange={(state) => {
+            if (state) navStateRef.current = state as InitialState;
+          }}
+        />
       </View>
       <StatusBar style={mode === "dark" ? "light" : "dark"} />
     </>

@@ -79,7 +79,7 @@ export default function CrmLoanTrackingScreen() {
   const [editing, setEditing] = useState(false);
   const r = q.data;
   if (!r) return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
       {q.isLoading ? <ActivityIndicator color={b.accent} /> : <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>{(q.error as Error)?.message || "No home loan record for this booking."}</Text>}
     </View>
   );
@@ -88,7 +88,7 @@ export default function CrmLoanTrackingScreen() {
   const mismatch = r.LoanId != null && s === "Disbursed" && Number(r.LoanAmount) > 0 && Math.abs(Number(r.DisbursedAmount || 0) - Number(r.LoanAmount)) > 1;
   const amt = (v: unknown) => (Number(v) ? money(v) : "—");
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
       <Section title="Home Loan Details" right={<Pill label={loanStatus(s)} tone={s === "Disbursed" ? b.success : s === "Rejected" ? b.danger : b.warning} />}>
         <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{r.ApplicantName}</Text>
         <Muted>{joinDot(r.BookingNo, r.ProjectName, r.UnitNo, r.Mobile)}</Muted>

@@ -6,41 +6,25 @@
 // phone/unit/project meta, booking no + date, tap through to a profile.
 // The header block in the app's hero colours and accent, as every Maintenance page.
 import { useEffect, useMemo, useState } from "react";
-import { View, Text, TextInput, Pressable } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
+import { View, Text, Pressable } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { Search, Phone, Home, Building2, Users, MapPinned } from "lucide-react-native";
-import { HERO_GRADIENT } from "@/theme/ThemeContext";
-import { colors } from "@/theme/colors";
+import { ChevronRight, Phone, Home, Building2, Users } from "lucide-react-native";
+import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
 import { DataList } from "@/components/list/DataList";
 import { getMaintenanceDirectory, type MaintenanceDirectoryRow } from "@/api/maintenanceApi";
 import type { MainStackParamList } from "@/navigation/MainStack";
-
+import { AccentAvatar, DOMAIN_TONE, Figure, HeroSurface, ON_HERO, Pill, SearchField, useCardStyle } from "@/screens/crm/ui";
 
 function initialOf(name: string | null | undefined): string {
-  return (name || "?").trim().charAt(0).toUpperCase();
-}
-
-function StatTile({ label, value, icon: Icon }: {
-  label: string; value: string | number; icon: React.ComponentType<{ size?: number; color?: string }>;
-}) {
-  return (
-    <View style={{ flex: 1, backgroundColor: colors.card, borderRadius: 14, borderWidth: 1, borderColor: `${colors.primary}28`, padding: 12 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 6 }}>
-        <Icon size={12} color={colors.primary} />
-        <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: colors.mutedForeground }}>
-          {label}
-        </Text>
-      </View>
-      <Text style={{ fontSize: 18, fontFamily: fonts.heading.bold, color: colors.foreground, fontVariant: ["tabular-nums"] }}>{value}</Text>
-    </View>
-  );
+  return (name || "?").trim().split(/\s+/).map((p) => p[0]).join("").toUpperCase().slice(0, 2) || "?";
 }
 
 export default function DirectoryScreen() {
+  const b = useBrand();
+  const card = useCardStyle();
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -55,9 +39,6 @@ export default function DirectoryScreen() {
     queryFn: () => getMaintenanceDirectory(debounced || undefined),
   });
 
-  // Unfiltered fetch purely for the header stats — they should describe
-  // the whole directory, not whatever the search box currently narrows
-  // the list to.
   const allQuery = useQuery({
     queryKey: ["maint-directory-all"],
     queryFn: () => getMaintenanceDirectory(),
@@ -76,96 +57,61 @@ export default function DirectoryScreen() {
       keyOf={(c) => String(c.Id)}
       emptyText={debounced ? "No customers match your search." : "No customers on file yet."}
       header={
-        <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
-          <LinearGradient
-            colors={HERO_GRADIENT}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={{ borderRadius: 18, padding: 16, marginBottom: 10, overflow: "hidden", borderWidth: 1, borderColor: `${colors.primary}30` }}
-          >
-            <View style={{ position: "absolute", right: -12, top: -8, opacity: 0.09 }}>
-              <Users size={96} color={colors.primary} />
+        <View style={{ paddingHorizontal: 16, paddingTop: 14, gap: 12 }}>
+          <HeroSurface padding={18}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <View style={{ gap: 2 }}>
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: ON_HERO.secondary }}>Resident directory</Text>
+                <Text style={{ fontSize: 30, fontFamily: fonts.heading.semibold, color: ON_HERO.primary, letterSpacing: -0.6, fontVariant: ["tabular-nums"] }}>
+                  {stats.total}
+                </Text>
+                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: ON_HERO.secondary }}>
+                  Confirmed customers on file
+                </Text>
+              </View>
+              <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: ON_HERO.glass, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.18)" }}>
+                <Users size={22} color="#FFFFFF" />
+              </View>
             </View>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
-              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.primary }} />
-              <Text style={{ color: colors.primary, fontSize: 12.5, fontFamily: fonts.heading.semibold }}>Resident directory</Text>
-            </View>
-            <Text style={{ color: "#ede9fe", fontSize: 30, fontFamily: fonts.heading.bold, fontVariant: ["tabular-nums"] }}>
-              {stats.total}
-            </Text>
-            <Text style={{ color: "rgba(237,233,254,0.65)", fontSize: 11, fontFamily: fonts.body.regular, marginTop: 3 }}>
-              confirmed customers on file
-            </Text>
-          </LinearGradient>
+          </HeroSurface>
 
-          <View style={{ flexDirection: "row", gap: 10, marginBottom: 14 }}>
-            <StatTile label="Units Occupied" value={stats.units} icon={Home} />
-            <StatTile label="Projects" value={stats.projects} icon={MapPinned} />
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <Figure label="Units occupied" value={String(stats.units)} tone={DOMAIN_TONE.sales} />
+            <Figure label="Projects" value={String(stats.projects)} tone={DOMAIN_TONE.finance} />
           </View>
 
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
-            <Search size={13} color={colors.mutedForeground} />
-            <TextInput
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search name, mobile, unit…"
-              placeholderTextColor={`${colors.mutedForeground}99`}
-              style={{ flex: 1, color: colors.foreground, fontFamily: fonts.body.regular, fontSize: 12.5, paddingVertical: 10 }}
-            />
-          </View>
+          <SearchField
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search name, mobile, unit…"
+            onClear={search ? () => setSearch("") : undefined}
+          />
         </View>
       }
       renderCard={(c) => (
         <Pressable
           onPress={() => navigation.navigate("CustomerProfile", { bookingId: c.Id, customerName: c.CustomerName })}
-          style={({ pressed }) => ({
-            flexDirection: "row",
-            alignItems: "flex-start",
-            gap: 14,
-            backgroundColor: pressed ? colors.muted : colors.card,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: pressed ? `${colors.primary}40` : `${colors.primary}18`,
-            paddingVertical: 16,
-            paddingHorizontal: 16,
-            marginBottom: 10,
-          })}
+          style={({ pressed }) => [card, {
+            flexDirection: "row", alignItems: "center", gap: 14,
+            paddingVertical: 14, paddingHorizontal: 16, marginBottom: 10,
+            opacity: pressed ? 0.78 : 1,
+          }]}
         >
-          <View
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 22,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: `${colors.primary}18`,
-              borderWidth: 1.5,
-              borderColor: `${colors.primary}40`,
-            }}
-          >
-            <Text style={{ color: colors.primary, fontSize: 16, fontFamily: fonts.heading.bold }}>
-              {initialOf(c.CustomerName)}
-            </Text>
-          </View>
+          <AccentAvatar text={initialOf(c.CustomerName)} size={44} />
 
-          <View style={{ flex: 1, minWidth: 0, paddingTop: 2 }}>
-            <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: 14, fontFamily: fonts.heading.semibold }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <Text numberOfLines={1} style={{ color: b.textPrimary, fontSize: 15, fontFamily: fonts.heading.semibold }}>
               {c.CustomerName || "Unnamed Customer"}
             </Text>
 
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 8 }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
               {(c.UnitNo || c.BlockName) && (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: `${colors.primary}14`, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3.5 }}>
-                  <Home size={9} color={colors.primary} />
-                  <Text style={{ color: colors.primary, fontSize: 10, fontFamily: fonts.heading.semibold }}>
-                    {[c.BlockName, c.UnitNo].filter(Boolean).join(" / ")}
-                  </Text>
-                </View>
+                <Pill label={[c.BlockName, c.UnitNo].filter(Boolean).join(" / ")} tone={b.accent} />
               )}
               {c.ProjectName && (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                  <Building2 size={10} color={colors.mutedForeground} />
-                  <Text numberOfLines={1} style={{ color: colors.mutedForeground, fontSize: 10.5, fontFamily: fonts.body.regular, maxWidth: 130 }}>
+                  <Building2 size={11} color={b.textSecondary} />
+                  <Text numberOfLines={1} style={{ color: b.textSecondary, fontSize: 12, fontFamily: fonts.body.regular, maxWidth: 160 }}>
                     {c.ProjectName}
                   </Text>
                 </View>
@@ -173,14 +119,16 @@ export default function DirectoryScreen() {
             </View>
 
             {c.ContactNumber && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 8 }}>
-                <Phone size={10} color={colors.mutedForeground} />
-                <Text style={{ color: colors.mutedForeground, fontSize: 10.5, fontFamily: fonts.body.regular }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                <Phone size={11} color={b.textSecondary} />
+                <Text style={{ color: b.textSecondary, fontSize: 12, fontFamily: fonts.body.regular, fontVariant: ["tabular-nums"] }}>
                   {c.ContactNumber}
                 </Text>
               </View>
             )}
           </View>
+
+          <ChevronRight size={17} color={b.textFaint} />
         </Pressable>
       )}
     />

@@ -11,7 +11,7 @@ import {
 } from "lucide-react-native";
 import { formatCompactINR } from "@/utils/formatCurrency";
 import { legalJourney } from "./CrmLegalMilestoneScreen";
-import { fmtDate, joinDot, money, words } from "./ui";
+import { MONEY_TONE, fmtDate, joinDot, money, words, type MoneyPart, type Part } from "./ui";
 
 export type CrmGroup = "Buyers & Bookings" | "Units & Parking" | "Finance" | "Legal & Possession" | "Brokerage" | "After-Sales" | "Resale" | "Setup";
 /** The CRM tab's groups (the web's CRM menu). "Setup" is the header's drawer (the web's Setup menu), not listed here. */
@@ -297,6 +297,21 @@ export interface CrmRegister {
     /** The band's lead figure and, on money pages, its split bar (Demands: overdue / raised / not raised). */
     lead?: (body: any, rows: Row[], approver: boolean) => { value: string; note: string; bar?: { amount: number; tone: "danger" | "accent" | "muted" }[] };
   };
+  /** The premium list look (CrmRegisterScreen.tsx LedgerPage): the totals card, then one slim row each, by month. */
+  ledger?: {
+    /** How much of the row's amount is in, drawn round the initials. */
+    ring: (r: Row) => Part[];
+    amount: (r: Row) => string;
+    /** The unit and project, in a line. */
+    where: (r: Row) => string;
+    /** Only what waits or is held back. */
+    note?: (r: Row) => string;
+    /** Whether that line is a warning; without it, it always is. */
+    late?: (r: Row) => boolean;
+    /** What the card adds up, over the rows shown; null when none of them counts. */
+    total: (rows: Row[]) => { value: string; note: string; parts: MoneyPart[] } | null;
+    valueLabel: string;
+  };
   /** The lists one web page shows behind a switch, this one among them (Welcome Calls' five views, Invoices by booking or
    * as a register). Only this list is offered on the CRM page; the others open from its switch. */
   switcher?: { key: string; label: string }[];
@@ -497,6 +512,8 @@ const stepName = (s: any) => (s == null ? "" : typeof s === "string" ? s : s.lab
 
 // ── The lists' tabs and figures ───────────────────────────────────────────────
 const ALL = "All";
+/** Bookings that ended: nothing on them is due, though their unpaid milestones stay on record. */
+export const CLOSED_BOOKING = ["Cancelled", "Rejected", "Transferred", "UnitChanged"];
 const view = (key: string, label: string, test: (r: Row, body?: any) => boolean = () => true) => ({ key, label, test });
 const is = (s: string) => (r: Row) => r.Status === s;
 const anyOf = (...s: string[]) => (r: Row) => s.includes(r.Status);
@@ -589,6 +606,36 @@ export const CRM_REGISTERS: CrmRegister[] = [
       joinDot(r.InvoiceMode === "Invoice" ? "Invoice" : "Non-invoice", plural(r.ApplicationCount, "application"), `Registered ${fmtDate(r.CreatedAt)}`),
     ],
     searchIn: (r) => [r.CustomerName, r.Mobile, r.CustomerNo, r.Email, r.PanNo, r.ProjectNames, r.CurrentCity, r.PermanentCity],
+    ledger: {
+      valueLabel: "Customers",
+      ring: (r) => {
+        const hasApp = Number(r.ApplicationCount) > 0;
+        const kycOk = !!(r.PanNo && r.Email && (r.PermanentAddress || r.CurrentAddress));
+        return hasApp
+          ? [{ pct: kycOk ? 100 : 65, color: kycOk ? MONEY_TONE.received : "#FBBF24" }]
+          : kycOk ? [{ pct: 35, color: MONEY_TONE.held }] : [];
+      },
+      amount: (r) => (Number(r.ApplicationCount) > 0 ? plural(r.ApplicationCount, "app") : "No apps yet"),
+      where: (r) => joinDot(r.CustomerNo, r.CurrentCity || r.PermanentCity || r.Mobile),
+      note: (r) => joinDot(!r.PanNo && "Missing PAN", String(r.ProjectNames ?? "").split("|").filter(Boolean).join(", ")),
+      late: (r) => !r.PanNo,
+      total: (rows) => {
+        if (!rows.length) return null;
+        const buyers = rows.filter((r) => Number(r.ApplicationCount) > 0).length;
+        const kycMissing = rows.filter((r) => !r.PanNo || !r.Email || !(r.PermanentAddress || r.CurrentAddress)).length;
+        const invoice = rows.filter((r) => r.InvoiceMode === "Invoice").length;
+        return {
+          value: String(rows.length),
+          note: `${invoice} invoice billing`,
+          // The bar splits buyers from the rest; missing KYC cuts across both, so it is only a figure.
+          parts: [
+            { label: "Active buyers", value: String(buyers), share: buyers, tone: MONEY_TONE.received },
+            { label: "No apps yet", value: String(rows.length - buyers), share: rows.length - buyers, tone: MONEY_TONE.left },
+            { label: "Missing KYC", value: String(kycMissing), share: 0 },
+          ],
+        };
+      },
+    },
     open: (r) => ({ to: "customer", customerId: Number(r.Id), title: r.CustomerName }),
     dateOf: (r) => r.CreatedAt, projectOf: () => null,
     empty: "No customers yet.",
@@ -660,6 +707,26 @@ export const CRM_REGISTERS: CrmRegister[] = [
         bookingStageNote(r),
         r.IsFrozen && (r.FreezeReason ? `Frozen: ${r.FreezeReason}` : "Frozen"),
       ];
+    },
+    ledger: {
+      valueLabel: "Value",
+      ring: (r) => { const m = bookingMoney(r); const of = (v: number) => (m.grand > 0 ? Math.min(100, (v / m.grand) * 100) : 0);
+        const cleared = of(m.cleared); return [{ pct: cleared, color: MONEY_TONE.received }, { pct: Math.min(of(m.onAcc), 100 - cleared), color: MONEY_TONE.held }]; },
+      amount: (r) => `₹${formatCompactINR(bookingMoney(r).grand)}`,
+      where: (r) => joinDot(r.UnitNo, r.ProjectName),
+      note: (r) => joinDot(bookingStageNote(r), r.IsFrozen && (r.FreezeReason ? `Frozen: ${r.FreezeReason}` : "Frozen")),
+      // Only bookings that still stand: their money is real.
+      total: (rows) => {
+        const live = rows.filter((r) => !CLOSED_BOOKING.includes(r.Status));
+        if (!live.length) return null;
+        const s = live.map(bookingMoney).reduce((t, m) => ({ grand: t.grand + m.grand, cleared: t.cleared + m.cleared, onAcc: t.onAcc + m.onAcc, due: t.due + m.due }));
+        const inr = (v: number) => `₹${formatCompactINR(v, 2)}`;
+        return { value: inr(s.grand), note: `${live.length} booking${live.length === 1 ? "" : "s"}`, parts: [
+          { label: "Cleared", value: inr(s.cleared), share: s.cleared, tone: MONEY_TONE.received },
+          { label: "On account", value: inr(s.onAcc), share: s.onAcc, tone: MONEY_TONE.held },
+          { label: "Due", value: inr(s.due), share: s.due, tone: MONEY_TONE.left },
+        ] };
+      },
     },
     searchIn: (r) => [...buyerSearch(r), r.BlockName, r.Status],
     open: (r) => ({ to: "booking", bookingId: Number(r.Id), title: r.BookingNo }),
@@ -882,6 +949,34 @@ export const CRM_REGISTERS: CrmRegister[] = [
       r.AssignedToName && `Handled by ${r.AssignedToName}`,
     ],
     searchIn: buyerSearch, amountOf: (r) => Number(r.ToCollect),
+    ledger: {
+      valueLabel: "Total scheduled",
+      ring: (r) => {
+        const due = Number(r.TotalDue) || 0;
+        const of = (v: number) => (due > 0 ? Math.min(100, (v / due) * 100) : 0);
+        const settled = of(Number(r.Settled) || 0);
+        return [{ pct: settled, color: MONEY_TONE.received }, { pct: Math.min(of(Number(r.Held) || 0), 100 - settled), color: MONEY_TONE.held }];
+      },
+      amount: (r) => (r.Closed ? "Closed" : Number(r.ToCollect) > 0 ? `₹${formatCompactINR(Number(r.ToCollect))}` : "Paid"),
+      where: (r) => joinDot(r.BookingNo, r.UnitNo, r.ProjectName),
+      note: (r) => joinDot(Number(r.OverdueAmount) > 0 && `${money(r.OverdueAmount)} overdue · ${r.DaysLate}d late`, Number(r.WithFinance) > 0 && `${money(r.WithFinance)} with Finance`),
+      total: (rows) => {
+        const liveRows = rows.filter(live);
+        if (!liveRows.length) return null;
+        const t = (k: string) => sum(liveRows, (r) => r[k]);
+        const due = t("TotalDue"), settled = t("Settled"), held = t("Held"), left = t("ToCollect");
+        const inr = (v: number) => `₹${formatCompactINR(v, 2)}`;
+        return {
+          value: inr(due),
+          note: `${share(settled + held, due)}% received · ${liveRows.length} booking${liveRows.length === 1 ? "" : "s"}`,
+          parts: [
+            { label: "Cleared", value: inr(settled), share: settled, tone: MONEY_TONE.received },
+            { label: "On account", value: inr(held), share: held, tone: MONEY_TONE.held },
+            { label: "To collect", value: inr(left), share: left, tone: MONEY_TONE.left },
+          ],
+        };
+      },
+    },
     open: (r) => ({ to: "payment-plan" as const, bookingId: Number(r.BookingId), title: `Payments — ${r.BookingNo || r.ApplicantName || "Booking"}` }),
     mobile: (r) => r.Mobile,
     empty: "No bookings with a payment plan.",
@@ -901,6 +996,40 @@ export const CRM_REGISTERS: CrmRegister[] = [
       joinDot(`Balance ${Number(r.Missing) > 0 ? money(r.Missing) : "Nil"}`, demandHeld(r) > 0 && `${money(demandHeld(r))} on account`, demandLocked(r) && "Locked"),
     ],
     searchIn: (r) => [...buyerSearch(r), r.MilestoneName, r.DemandNo, demandState(r), r.ReceiptNos, r.InvoiceNo],
+    ledger: {
+      valueLabel: "Balance to collect",
+      ring: (r) => {
+        const due = Number(r.AmountDue) || 0;
+        const of = (v: number) => (due > 0 ? Math.min(100, (v / due) * 100) : 0);
+        const paid = of(Number(r.AmountPaid) || 0);
+        return [{ pct: paid, color: MONEY_TONE.received }, { pct: Math.min(of(demandHeld(r)), 100 - paid), color: MONEY_TONE.held }];
+      },
+      amount: (r) => `₹${formatCompactINR(Number(r.AmountDue) || 0)}`,
+      where: (r) => joinDot(`${r.MilestoneNo}. ${r.MilestoneName}`, r.UnitNo, r.ProjectName),
+      note: (r) => joinDot(r.DemandNo, r.IsOverdue && r.DaysOverdue != null ? `${r.DaysOverdue}d overdue` : r.DueDate ? `Due ${fmtDate(r.DueDate)}` : null, demandLocked(r) && "Locked"),
+      late: (r) => !!r.IsOverdue,
+      total: (rows) => {
+        if (!rows.length) return null;
+        const over = sum(rows.filter((r) => demandState(r) === "Overdue"), (r) => r.Missing);
+        const raised = sum(rows.filter((r) => demandState(r) === "Raised"), (r) => r.Missing);
+        const pending = sum(rows.filter((r) => demandState(r) === "Not raised"), (r) => r.Missing);
+        const paid = sum(rows, (r) => r.AmountPaid);
+        const openCount = rows.filter((r) => demandState(r) !== "Paid").length;
+        const inr = (v: number) => `₹${formatCompactINR(v, 2)}`;
+        return {
+          value: inr(over + raised + pending),
+          note: openCount && paid > 0 ? `${openCount} open · ${inr(paid)} paid` : `${openCount} open`,
+          // The parts of the balance, so they add up to the figure above; a paid-only list shows what was paid.
+          parts: openCount ? [
+            { label: "Overdue", value: inr(over), share: over, tone: "#F87171" },
+            { label: "Raised", value: inr(raised), share: raised, tone: MONEY_TONE.held },
+            { label: "Not raised", value: inr(pending), share: pending, tone: MONEY_TONE.left },
+          ] : [
+            { label: "Paid", value: inr(paid), share: paid, tone: MONEY_TONE.received },
+          ],
+        };
+      },
+    },
     open: (r) => ({ to: "demand-detail" as const, milestoneId: Number(r.Id), demand: r, title: r.DemandNo || r.MilestoneName || "Demand" }),
     dateOf: (r) => r.DueDate,
     amountOf: (r) => r.AmountDue,

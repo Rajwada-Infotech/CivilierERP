@@ -12,8 +12,9 @@ import {
   Zap, Gauge, Users, Clock3, Receipt, Wallet, Search, FileText,
   CheckCircle2, Ban, History as HistoryIcon, BarChart3, ShieldAlert,
 } from "lucide-react-native";
-import { HERO_GRADIENT } from "@/theme/ThemeContext";
+import { useBrand } from "@/theme/ThemeContext";
 import { colors } from "@/theme/colors";
+import { HeroSurface, ON_HERO } from "@/screens/crm/ui";
 import { fonts } from "@/theme/fonts";
 import { toast } from "@/components/Toast";
 import { Card, Line, Pill } from "@/components/list/DataList";
@@ -51,21 +52,40 @@ const TABS = ["Overview", "Meters", "Bills", "Reports", "Audit"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function ElectricityScreen() {
+  const b = useBrand();
   const rights = usePageRights("maintenance-electricity");
   const [tab, setTab] = useState<Tab>("Meters");
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-        {TABS.map((t) => (
-          <Pressable
-            key={t}
-            onPress={() => setTab(t)}
-            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: tab === t ? colors.primary : colors.card, borderWidth: 1, borderColor: tab === t ? colors.primary : colors.border }}
-          >
-            <Text style={{ fontSize: 11.5, fontFamily: fonts.heading.semibold, color: tab === t ? "#1a1206" : colors.mutedForeground }}>{t}</Text>
-          </Pressable>
-        ))}
+    <View style={{ flex: 1 }}>
+      <View style={{ borderBottomWidth: 1, borderBottomColor: b.border }}>
+        <View style={{ width: "100%", maxWidth: 680, alignSelf: "center", flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 }}>
+          {TABS.map((t) => {
+            const on = tab === t;
+            return (
+              <Pressable
+                key={t}
+                onPress={() => setTab(t)}
+                style={{
+                  borderRadius: 999, overflow: "hidden",
+                  borderWidth: 1, borderColor: on ? b.accentBorder : b.border,
+                  backgroundColor: on ? undefined : b.surfaceCard,
+                }}
+              >
+                {on ? (
+                  <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+                    style={{ paddingHorizontal: 14, paddingVertical: 7 }}>
+                    <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: "#FFFFFF" }}>{t}</Text>
+                  </LinearGradient>
+                ) : (
+                  <View style={{ paddingHorizontal: 14, paddingVertical: 7 }}>
+                    <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: b.textSecondary }}>{t}</Text>
+                  </View>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
       {tab === "Overview" && <OverviewTab />}
@@ -108,29 +128,26 @@ function OverviewTab() {
 
   return (
     <ScrollView
-      contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+      contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, paddingBottom: 40 }}
       refreshControl={<RefreshControl refreshing={isFetching && !isLoading} onRefresh={() => { void refetch(); }} tintColor={colors.primary} />}
     >
-      <LinearGradient
-        colors={HERO_GRADIENT}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={{ borderRadius: 20, padding: 18, marginBottom: 14, overflow: "hidden", borderWidth: 1, borderColor: `${colors.primary}30` }}
-      >
-        <View style={{ position: "absolute", right: -14, top: -10, opacity: 0.09 }}>
-          <Zap size={110} color={colors.primary} />
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.primary }} />
-          <Text style={{ color: colors.primary, fontSize: 12.5, fontFamily: fonts.heading.semibold }}>Live grid</Text>
-        </View>
-        <Text style={{ color: "#fef3c7", fontSize: 34, fontFamily: fonts.heading.bold, letterSpacing: 0.3, fontVariant: ["tabular-nums"] }}>
-          {formatINR(data?.currentAmount ?? 0)}
-        </Text>
-        <Text style={{ color: "rgba(254,243,199,0.65)", fontSize: 11, fontFamily: fonts.body.regular, marginTop: 4 }}>
-          pending across bills awaiting settlement
-        </Text>
-      </LinearGradient>
+      <View style={{ marginBottom: 14 }}>
+        <HeroSurface padding={18}>
+          <View style={{ position: "absolute", right: -10, top: -6, opacity: 0.1 }}>
+            <Zap size={96} color="#FFFFFF" />
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#10B981" }} />
+            <Text style={{ color: ON_HERO.secondary, fontSize: 12.5, fontFamily: fonts.heading.semibold }}>Live grid</Text>
+          </View>
+          <Text style={{ color: ON_HERO.primary, fontSize: 34, fontFamily: fonts.heading.semibold, letterSpacing: -0.4, fontVariant: ["tabular-nums"] }}>
+            {formatINR(data?.currentAmount ?? 0)}
+          </Text>
+          <Text style={{ color: ON_HERO.secondary, fontSize: 12, fontFamily: fonts.body.regular, marginTop: 4 }}>
+            Pending across bills awaiting settlement
+          </Text>
+        </HeroSurface>
+      </View>
 
       {isLoading ? (
         <ActivityIndicator color={colors.mutedForeground} style={{ marginTop: 30 }} />
@@ -213,7 +230,7 @@ function MetersTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, paddingBottom: 40 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, marginBottom: 8 }}>
           <Search size={13} color={colors.mutedForeground} />
           <TextInput
@@ -330,7 +347,7 @@ function MetersTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
       )}
       {auditFor && <AuditLogSheet title={`Audit Log — ${auditFor.MeterNumber}`} filters={{ meterId: auditFor.Id }} onClose={() => setAuditFor(null)} />}
 
-      <SuccessBurst visible={!!burstLabel} label={burstLabel ?? ""} color={colors.primary} ink={HERO_GRADIENT[0]} />
+      <SuccessBurst visible={!!burstLabel} label={burstLabel ?? ""} color={colors.primary} ink="#FFFFFF" />
     </View>
   );
 }
@@ -672,7 +689,7 @@ function BillsTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, paddingBottom: 40 }}>
         <View style={{ marginBottom: 14, gap: 8 }}>
           <PickerRow label="Status" value={billStatus} placeholder="All Status" onPress={() => setStatusPickerOpen(true)} />
           <View style={{ flexDirection: "row", gap: 8 }}>
@@ -750,7 +767,7 @@ function BillsTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
       )}
       {auditFor && <AuditLogSheet title={`Audit Log — Bill #${auditFor.Id}`} filters={{ billId: auditFor.Id }} onClose={() => setAuditFor(null)} />}
 
-      <SuccessBurst visible={!!burstLabel} label={burstLabel ?? ""} color={colors.primary} ink={HERO_GRADIENT[0]} />
+      <SuccessBurst visible={!!burstLabel} label={burstLabel ?? ""} color={colors.primary} ink="#FFFFFF" />
     </View>
   );
 }
@@ -853,7 +870,7 @@ function ReportsTab() {
   const { data: customerWise = [], isLoading: customerLoading } = useQuery({ queryKey: ["elec-report-customer", dateFrom, dateTo], queryFn: () => getCustomerWiseReport(dateFrom ?? undefined, dateTo ?? undefined) });
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+    <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, paddingBottom: 40 }}>
       <View style={{ flexDirection: "row", gap: 8, marginBottom: 18 }}>
         <View style={{ flex: 1 }}><DateField label="From" value={dateFrom} onChange={setDateFrom} /></View>
         <View style={{ flex: 1 }}><DateField label="To" value={dateTo} onChange={setDateTo} /></View>
@@ -951,7 +968,7 @@ function AuditLogList({ rows }: { rows: AuditLogRow[] }) {
 function AuditTab() {
   const { data = [], isLoading } = useQuery({ queryKey: ["elec-audit-log"], queryFn: () => getElectricityAuditLog() });
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+    <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, paddingBottom: 40 }}>
       {isLoading ? <ActivityIndicator color={colors.mutedForeground} style={{ marginTop: 30 }} /> : <AuditLogList rows={data} />}
     </ScrollView>
   );

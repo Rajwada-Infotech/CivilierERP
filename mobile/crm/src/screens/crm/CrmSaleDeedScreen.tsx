@@ -468,7 +468,7 @@ function DeedRecord({ detail, reload, openDeed }: { detail: Detail; reload: () =
   ];
 
   return (
-    <ScrollView ref={jump.ref} style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={jump.ref} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
       <Section title={`${d.DeedNo ?? "Sale Deed"}${d.VersionNo > 1 ? ` · version ${d.VersionNo}` : ""}`} right={<Pill label={bookingGoneText} tone={closed || d.Status === "Overdue" ? b.danger : registered ? b.success : b.warning} />}>
         <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{d.ApplicantName}</Text>
         <Text style={small}>{joinDot(d.ProjectName, d.UnitNo && `Unit ${d.UnitNo}`, d.BookingNo)}</Text>
@@ -674,7 +674,7 @@ export default function CrmSaleDeedScreen() {
       return deedId ? crmGet<Detail>(`${API}/${deedId}`) : null;
     } });
   const others = () => ["crm", "crm-sales-deed-eligible", "crm-sales-deed-context", "crm-booking", "crm-booking-life", "crm-legal-milestones", "crm-dashboard"].forEach((k) => void qc.invalidateQueries({ queryKey: [k] }));
-  const page = (children: ReactNode) => <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
+  const page = (children: ReactNode) => <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
   if (!sees) return page(<Empty text="You don't have a right on Sale Deeds." />);
   if (q.isLoading) return page(<ActivityIndicator color={b.accent} />);
   if (q.error) return page(<Text style={{ color: b.danger, fontFamily: fonts.body.medium }}>{(q.error as Error).message}</Text>);

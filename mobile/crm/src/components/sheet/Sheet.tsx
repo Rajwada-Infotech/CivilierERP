@@ -21,7 +21,8 @@ import {
   type ViewStyle,
 } from "react-native";
 import Svg, { Defs, Line, Path, Pattern, Rect } from "react-native-svg";
-import { sheet as S } from "@/theme/colors";
+import { material, sheet as S } from "@/theme/colors";
+import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
 
 // ── Motion (web: SHEET_BASE's crm-rise / crm-title / crm-rule / crm-grow / crm-draw) ─────────────────────────
@@ -157,8 +158,8 @@ export const Body: React.FC<{ children: React.ReactNode; size?: number; color?: 
  * Its parts rise into place one after another; `still` turns that off. */
 export const SheetFrame: React.FC<{ children: React.ReactNode; style?: StyleProp<ViewStyle>; still?: boolean }> = ({ children, style, still }) => {
   return (
-  <View style={[{ marginHorizontal: 12, marginVertical: 10 }, style]}>
-    <View style={{ backgroundColor: S.paper, borderRadius: 22, borderWidth: 1, borderColor: S.rule, overflow: "hidden" }}>
+  <View style={[{ width: "100%", maxWidth: 680, alignSelf: "center", paddingHorizontal: 16, marginVertical: 12 }, style]}>
+    <View style={{ ...material.card, borderRadius: 22, overflow: "hidden" }}>
       {still
         ? children
         : React.Children.toArray(children).map((child, i) => (
