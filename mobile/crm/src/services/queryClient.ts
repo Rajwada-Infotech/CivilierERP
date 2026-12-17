@@ -1,3 +1,4 @@
+// SHARED by the mobile apps: edit mobile/shared/src/services/queryClient.ts, then run `node mobile/shared/sync.mjs` (CI checks the copies).
 import { AppState, Platform } from "react-native";
 import { QueryClient, focusManager } from "@tanstack/react-query";
 

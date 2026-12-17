@@ -1,3 +1,4 @@
+// SHARED by the mobile apps: edit mobile/shared/src/theme/fonts.ts, then run `node mobile/shared/sync.mjs` (CI checks the copies).
 // Same two-font system as the web app (tailwind.config.ts fontFamily.heading
 // / .body, loaded via Google Fonts in src/index.css): Sora for headings,
 // DM Sans for body text. Bundled as real font files here via

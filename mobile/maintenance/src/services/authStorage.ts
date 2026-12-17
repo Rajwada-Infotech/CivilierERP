@@ -1,3 +1,4 @@
+// SHARED by the mobile apps: edit mobile/shared/src/services/authStorage.ts, then run `node mobile/shared/sync.mjs` (CI checks the copies).
 // Secure, on-device replacement for the web app's localStorage.getItem("token")
 // / localStorage.getItem("user") pattern (src/contexts/AuthContext.tsx).
 // expo-secure-store uses Keychain on iOS and EncryptedSharedPreferences on
@@ -57,3 +58,12 @@ export async function clearAuthStorage(): Promise<void> {
   await Promise.all([deleteItem(TOKEN_KEY), deleteItem(USER_KEY)]);
 }
 
+// Which sign-in this phone used last (customer or staff), so the login screen opens on it. Not a secret, and
+// kept after sign-out on purpose.
+const LOGIN_KIND_KEY = "login_kind";
+export async function getLastLoginKind(): Promise<string | null> {
+  return getItem(LOGIN_KIND_KEY);
+}
+export async function setLastLoginKind(kind: string): Promise<void> {
+  await setItem(LOGIN_KIND_KEY, kind);
+}

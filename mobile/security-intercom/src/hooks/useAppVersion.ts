@@ -1,3 +1,4 @@
+// SHARED by the mobile apps: edit mobile/shared/src/hooks/useAppVersion.ts, then run `node mobile/shared/sync.mjs` (CI checks the copies).
 // Direct port of src/hooks/useAppVersion.ts (web) — same endpoint, same
 // shape, only the fetchWithAuth import path changes.
 import { useQuery } from "@tanstack/react-query";

@@ -1,3 +1,4 @@
+// SHARED by the mobile apps: edit mobile/shared/src/services/authStorage.ts, then run `node mobile/shared/sync.mjs` (CI checks the copies).
 // Secure, on-device replacement for the web app's localStorage.getItem("token")
 // / localStorage.getItem("user") pattern (src/contexts/AuthContext.tsx).
 // expo-secure-store uses Keychain on iOS and EncryptedSharedPreferences on

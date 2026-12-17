@@ -1,3 +1,4 @@
+// SHARED by the mobile apps: edit mobile/shared/src/utils/apiBase.ts, then run `node mobile/shared/sync.mjs` (CI checks the copies).
 // Mirrors src/lib/apiBase.ts on the web app, but RN has no dev-server proxy
 // for "/api" — every request needs a fully-qualified backend URL.
 //
