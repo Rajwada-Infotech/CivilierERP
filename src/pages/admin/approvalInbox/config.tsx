@@ -184,7 +184,7 @@ export const MODULE_CONFIG: Record<
     icon: Undo2,
     color: "text-lime-500 bg-lime-500/10",
     navPath: "/material/issue-return",
-    apiEndpoint: "/api/material-issue-return",
+    apiEndpoint: "/api/material-issue-returns",
     label: "Material Issue Returns",
   },
   "sale-orders": {

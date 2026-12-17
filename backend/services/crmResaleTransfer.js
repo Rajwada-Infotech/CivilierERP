@@ -223,7 +223,7 @@ async function carvePlotsForResale(tx, resale, actorUserId, actorEmail = "system
     const m = ms[i];
     await copyRow(tx, "CrmPaymentMilestone", m.Id, {
       BookingId: newId, AmountDue: parts[i], AmountPaid: 0, PaidDate: null, PaymentMode: null, TransactionRef: null,
-      Status: m.Status === "Waived" ? "Waived" : "Pending", DemandRaisedAt: null, DemandStatus: "Pending", DemandNo: null,
+      Status: m.Status === "Waived" ? "Waived" : "Pending", DemandRaisedAt: null, DemandStatus: "Pending", DemandNo: null, DemandUndoneAt: null,
       DemandRaisedOn: null, DemandNotes: null, DepositBankId: null, DepositBankName: null,
       CreatedBy: actorUserId ?? null, CreatedAt: new Date(), UpdatedBy: null, UpdatedAt: null,
     });

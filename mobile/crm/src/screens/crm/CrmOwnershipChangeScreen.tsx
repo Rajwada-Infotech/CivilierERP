@@ -1,583 +1,220 @@
-// Ownership change detail — current owner → new owner, deed reference, approval.
-// Web counterpart: src/pages/CRM/CrmOwnershipChanges.tsx
-// Endpoints:
-//   GET /api/crm/ownership-changes/:id
-//   PUT /api/crm/ownership-changes/:id
-//   PUT /api/crm/ownership-changes/:id/submit
-//   PUT /api/crm/ownership-changes/:id/approve
-//   PUT /api/crm/ownership-changes/:id/reject
-//   PUT /api/crm/ownership-changes/:id/cancel
-//   PUT /api/crm/ownership-changes/:id/owner-application
-//   GET /api/crm/ownership-changes/:id/history
-import React, { useState, useEffect, type ReactNode } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-import { useRoute, useNavigation, type RouteProp } from "@react-navigation/native";
+// One ownership change, the web's workspace (src/pages/CRM/CrmOwnershipChanges.tsx): a conveyed property sold on by its
+// owner, recorded from the new owner's registered sale deed. What is needed, the deed and its copy, the new owner's
+// application, the approval. Opened without an id it starts a record: the property and its new owner.
+import { useEffect, useState } from "react";
+import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Check, CheckCircle2, History, Info, Users, XCircle } from "lucide-react-native";
-import { crmGet, crmSend, type Row } from "@/api/crmApi";
 import { useAuth } from "@/auth/AuthContext";
+import { crmGet, crmSend, type Row } from "@/api/crmApi";
 import { toast } from "@/components/Toast";
+import { DateField } from "@/components/form/DateField";
+import { FormScaffold, FormSection, NumberField, RemarksField, TextField } from "@/components/form/Form";
+import { OptionPickerModal, PickerRow } from "@/components/OptionPicker";
 import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
+import { openDocument } from "@/utils/documents";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { ActionKey, CRM, Kv, Pill, Section, fmtDate, money, words } from "./ui";
+import { DialogBox, KeyLine as Key, Timeline, pickAssets, sendFiles, todayKey, useCanAct, useRun } from "./CrmForms";
+import { OWNERSHIP_STATUS } from "./crmRegisters";
+import { Kv, Muted, Pill, Section, fmtDate, joinDot, money } from "./ui";
 
-const STATUS_COLOR: Record<string, string> = {
-  Draft: "#94a3b8",
-  Pending: "#f59e0b",
-  Approved: "#10b981",
-  Rejected: "#ef4444",
-  Cancelled: "#64748b",
-};
+const API = "/api/crm/ownership-changes";
+const day = (v: unknown) => (v ? String(v).slice(0, 10) : "");
+type Nav = NativeStackNavigationProp<MainStackParamList>;
 
-/** Bottom sheet modal */
-function Sheet({
-  open,
-  title,
-  sub,
-  children,
-  cancel,
-  confirm,
-  onConfirm,
-  onClose,
-  disabled,
-  danger,
-  busy,
-}: {
-  open: boolean;
-  title: string;
-  sub?: string;
-  children?: ReactNode;
-  cancel: string;
-  confirm: string;
-  onConfirm: () => void;
-  onClose: () => void;
-  disabled?: boolean;
-  danger?: boolean;
-  busy?: boolean;
-}) {
-  const b = useBrand();
-  const insets = useSafeAreaInsets();
+/** Everyone who could be the new owner, searchable. */
+function OwnerPicker({ value, exclude, onChange, required }: { value: string; exclude?: number; onChange: (v: string) => void; required?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const q = useQuery({ queryKey: ["crm-customers-dropdown"], staleTime: 60_000, queryFn: () => crmGet<Row[]>("/api/crm/customers").then((d) => (Array.isArray(d) ? d : [])) });
+  const label = (c: Row) => joinDot(c.CustomerName, c.Mobile, c.CustomerNo);
+  const list = (q.data ?? []).filter((c) => Number(c.Id) !== exclude), now = list.find((c) => String(c.Id) === value);
   return (
-    <Modal
-      visible={open}
-      transparent
-      animationType="slide"
-      onRequestClose={() => {
-        if (!busy) onClose();
-      }}
-    >
-      <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={onClose} />
-      <View
-        style={{
-          maxHeight: "88%",
-          backgroundColor: b.surface,
-          borderTopLeftRadius: 24,
-          borderTopRightRadius: 24,
-          paddingBottom: insets.bottom + 16,
-        }}
-      >
-        <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }} keyboardShouldPersistTaps="handled">
-          <Text style={{ fontSize: 18, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{title}</Text>
-          {sub ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>{sub}</Text> : null}
-          {children}
-        </ScrollView>
-        <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 20 }}>
-          <ActionKey outline label={cancel} onPress={onClose} />
-          <ActionKey
-            label={busy ? "…" : confirm}
-            tone={danger ? b.danger : undefined}
-            onPress={() => {
-              if (!disabled && !busy) onConfirm();
-            }}
-          />
-        </View>
-      </View>
-    </Modal>
+    <>
+      <PickerRow label="New owner" required={required} value={now ? label(now) : ""} placeholder={q.isLoading ? "Loading…" : "Choose the new owner"} onPress={() => setOpen(true)} />
+      <OptionPickerModal visible={open} title="New owner" searchable loading={q.isLoading} options={list.map((c) => ({ key: String(c.Id), label: label(c) }))} selectedKey={value}
+        onSelect={(k) => { onChange(k); setOpen(false); }} onClose={() => setOpen(false)} />
+    </>
   );
 }
 
-function Field({
-  label,
-  hint,
-  required,
-  value,
-  onChange,
-  multiline,
-  keyboardType,
-}: {
-  label: string;
-  hint?: string;
-  required?: boolean;
-  value: string;
-  onChange: (v: string) => void;
-  multiline?: boolean;
-  keyboardType?: "default" | "numeric";
-}) {
-  const b = useBrand();
+/** The web's Record a New Owner dialog: the conveyed property and its new owner. */
+function NewRecord({ bookingId: from }: { bookingId?: number }) {
+  const nav = useNavigation<Nav>();
+  const qc = useQueryClient();
+  const { canAccessPage } = useAuth();
+  const [bookingId, setBookingId] = useState(from ? String(from) : ""), [toId, setToId] = useState(""), [open, setOpen] = useState(false);
+  const q = useQuery({ queryKey: ["crm-ownership-eligible"], queryFn: () => crmGet<Row[]>(`${API}/eligible-bookings`).then((d) => (Array.isArray(d) ? d : [])) });
+  const { busy, run } = useRun(() => ["crm", "crm-ownership-eligible"].forEach((k) => void qc.invalidateQueries({ queryKey: [k] })));
+  const all = q.data ?? [], chosen = all.find((x) => String(x.BookingId) === bookingId);
+  const label = (x: Row) => joinDot(x.Property, x.BookingNo, x.CustomerName, x.ProjectName);
+  const create = () => {
+    if (!bookingId) { toast.error("Choose the property"); return; }
+    if (!toId) { toast.error("Choose the new owner"); return; }
+    void run(() => crmSend(API, "POST", { BookingId: Number(bookingId), ToCustomerId: Number(toId) }), "Record created")
+      .then((d) => { if (d?.Id) nav.replace("CrmOwnershipChange", { changeId: Number(d.Id), title: d.ChangeNo || "Ownership Change" }); });
+  };
   return (
-    <View style={{ gap: 5 }}>
-      <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: b.textSecondary }}>
-        {label}
-        {required ? " *" : ""}
-      </Text>
-      <TextInput
-        value={value}
-        onChangeText={onChange}
-        multiline={multiline}
-        keyboardType={keyboardType}
-        placeholderTextColor={b.textFaint}
-        style={{
-          minHeight: multiline ? 76 : 46,
-          textAlignVertical: multiline ? "top" : "center",
-          borderWidth: 1,
-          borderColor: b.border,
-          borderRadius: 12,
-          paddingHorizontal: 12,
-          paddingVertical: 10,
-          fontSize: 14.5,
-          fontFamily: fonts.body.regular,
-          color: b.textPrimary,
-          backgroundColor: b.surfaceCard,
-        }}
-      />
-      {hint ? <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.textFaint }}>{hint}</Text> : null}
+    <FormScaffold onSubmit={create} submitLabel="Create" submitting={busy} onCancel={() => nav.goBack()}>
+      <FormSection title="Record a New Owner">
+        <View style={{ marginBottom: 14 }}>
+          <Muted>Record post-conveyance ownership transfer from the new owner's registered sale deed. Only properties whose sale deed is registered are listed. Before that, a change of owner is a resale — open a case in Resale Cases.</Muted>
+        </View>
+        <PickerRow label="Property" required value={chosen ? label(chosen) : ""} placeholder={q.isLoading ? "Loading…" : "Choose the property"} onPress={() => setOpen(true)} />
+        {all.some((x) => x.OpenChangeNo) ? <View style={{ marginTop: -6, marginBottom: 12 }}><Muted>Properties with a record already open aren't listed.</Muted></View> : null}
+        {chosen ? <View style={{ marginBottom: 12 }}><Kv label="Current owner" value={joinDot(chosen.CustomerName, chosen.Mobile)} /></View> : null}
+        <OwnerPicker required value={toId} exclude={chosen ? Number(chosen.CustomerId) : undefined} onChange={setToId} />
+        <View style={{ marginTop: -6, gap: 8 }}>
+          <Muted>Not listed? Add them in Customers first.</Muted>
+          {canAccessPage("crm-customers") ? <Key outline label="Add Customer" onPress={() => nav.navigate("CrmCustomerForm")} /> : null}
+        </View>
+      </FormSection>
+      <OptionPickerModal visible={open} title="Property" searchable loading={q.isLoading} selectedKey={bookingId}
+        options={all.filter((x) => !x.OpenChangeNo).map((x) => ({ key: String(x.BookingId), label: label(x) }))}
+        onSelect={(k) => { setBookingId(k); setOpen(false); }} onClose={() => setOpen(false)} />
+    </FormScaffold>
+  );
+}
+
+const formOf = (o: Row) => ({ ToCustomerId: String(o.ToCustomerId || ""), DeedNo: o.DeedNo || "", DeedDate: day(o.DeedDate), RegOffice: o.RegOffice || "", ConsiderationValue: String(o.ConsiderationValue ?? ""), Notes: o.Notes || "" });
+
+function Record({ id }: { id: number }) {
+  const b = useBrand();
+  const qc = useQueryClient();
+  const nav = useNavigation<Nav>();
+  const { canDoAction, canAccessPage } = useAuth();
+  const canEdit = canDoAction("crm-ownership-changes", "edit");
+  const q = useQuery({ queryKey: ["crm-ownership-change", id], queryFn: () => crmGet<Row>(`${API}/${id}`) });
+  const logQ = useQuery({ queryKey: ["crm-ownership-change-log", id], queryFn: () => crmGet<Row[]>(`${API}/${id}/history`).then((d) => (Array.isArray(d) ? d : [])) });
+  const o = q.data;
+  const canApprove = useCanAct("crm-ownership-changes", o?.Status === "Pending" ? id : null);
+  const [f, setF] = useState<ReturnType<typeof formOf> | null>(null);
+  const [note, setNote] = useState(""), [asking, setAsking] = useState(false);
+  useEffect(() => { if (o) setF(formOf(o)); }, [o]);
+  const { busy, run } = useRun(() => { setNote(""); setAsking(false); ["crm", "crm-ownership-change", "crm-ownership-change-log", "crm-booking"].forEach((k) => void qc.invalidateQueries({ queryKey: [k] })); });
+  if (!o || !f) return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+      {q.isLoading || o ? <ActivityIndicator color={b.accent} /> : <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>{(q.error as Error)?.message || "Ownership change record not found"}</Text>}
     </View>
+  );
+
+  const editable = canEdit && ["Draft", "Rejected"].includes(o.Status), pending = o.Status === "Pending";
+  const base = `${API}/${id}`, dirty = JSON.stringify(f) !== JSON.stringify(formOf(o));
+  const pan = String(o.ToPan || "").toUpperCase();
+  const kyc = canAccessPage("crm-customers") && o.ToCustomerId ? () => nav.navigate("CrmCustomerForm", { customerId: Number(o.ToCustomerId) }) : undefined;
+  const checks: [string, boolean, (() => void)?][] = [
+    ["New owner chosen", !!o.ToCustomerId],
+    ["New owner's PAN on file", !!o.ToPan, kyc],
+    ...(!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan) || pan[3] === "P" ? [["New owner's Aadhaar on file", !!o.ToAadhaar, kyc] as [string, boolean, (() => void)?]] : []),
+    ["New owner's address on file", !!o.ToAddress, kyc],
+    ["New owner's application opened (co-owners go on it)", !!o.ToApplicationId],
+    ["Sale deed's registration number", !!o.DeedNo],
+    ["Sale deed's date", !!o.DeedDate],
+    ["Registration office", !!o.RegOffice],
+    ["Copy of the registered sale deed", !!o.FileName],
+  ];
+  const ready = checks.every(([, ok]) => ok);
+  const banner = o.Status === "Approved" ? `${o.ToName} is now the owner — since ${fmtDate(o.ApprovedAt)}. Maintenance, service tickets and the portal follow them.`
+    : pending ? "Waiting for approval — here or in the Approval Inbox."
+      : o.Status === "Cancelled" ? `Cancelled — ${o.RejectionNote || "No remarks"}`
+        : o.Status === "Rejected" ? `Sent back: ${o.RejectionNote || "—"}. Fix it and send it again.`
+          : ready ? "Everything is in — send it for approval."
+            : "Complete the checklist below — the new owner's KYC and application, the sale deed's details and its registered copy — then send it for approval.";
+  const tone = o.Status === "Approved" ? b.success : ["Rejected", "Cancelled"].includes(o.Status) ? b.danger : b.warning;
+  const text = { fontSize: 13, lineHeight: 19, fontFamily: fonts.body.regular, color: b.textPrimary } as const;
+  const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
+  const attach = async () => { const [a] = await pickAssets(false); if (a) void run(() => sendFiles(`${base}/deed`, "file", [a]), "Sale deed copy attached"); };
+  const saveFirst = () => { if (dirty) toast.error("Save your changes first"); return dirty; };
+
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
+      <Section title={o.ChangeNo || "Ownership Change"} right={<Pill label={OWNERSHIP_STATUS[o.Status] ?? o.Status} tone={tone} />}>
+        <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{joinDot(o.Property, o.ProjectName)}</Text>
+        <Muted>{o.BookingNo}</Muted>
+        <Text style={{ ...text, marginTop: 4 }}>{o.FromName} → {o.ToName || "—"}</Text>
+        <Text style={{ ...text, marginTop: 8, marginBottom: 8, color: tone }}>{banner}</Text>
+        {o.BookingId ? <Key outline label={`Booking ${o.BookingNo}`} onPress={() => nav.navigate("CrmBooking", { bookingId: Number(o.BookingId), title: o.BookingNo || "Booking" })} /> : null}
+      </Section>
+
+      <Section title="New Owner's Registered Sale Deed">
+        {editable && !o.ToApplicationId ? <OwnerPicker value={f.ToCustomerId} exclude={Number(o.FromCustomerId)} onChange={set("ToCustomerId")} /> : <Kv label="New owner" value={joinDot(o.ToName, o.ToMobile) || "—"} />}
+        {editable && o.ToApplicationId ? <Muted>Their application is open, so the new owner is fixed — cancel this record to name someone else.</Muted> : null}
+        <View style={{ gap: 8, marginVertical: 10 }}>
+          {o.ToApplicationId ? (
+            <>
+              <Text style={text}>Application {o.ToApplicationNo} · {o.CoOwnerCount ? `${o.CoOwnerCount} co-owner${o.CoOwnerCount > 1 ? "s" : ""}` : "no co-owners"}</Text>
+              <Key outline label="Add co-owners / KYC" onPress={() => nav.navigate("CrmApplicationForm", { applicationId: Number(o.ToApplicationId) })} />
+            </>
+          ) : (
+            <>
+              <Muted>The new owner's application takes the property when approved. Open it to add any co-owners named on the sale deed.</Muted>
+              {editable ? <Key label="Open application" off={busy} onPress={() => { if (!saveFirst()) void run(() => crmSend(`${base}/owner-application`, "PUT"), "Application opened"); }} /> : null}
+            </>
+          )}
+        </View>
+        {editable ? (
+          <>
+            <TextField label="Registration number" value={f.DeedNo} placeholder="e.g. I-1902-04567/2026" onChangeText={set("DeedNo")} />
+            <DateField label="Date registered" value={f.DeedDate} max={todayKey()} onChange={set("DeedDate")} />
+            <TextField label="Registration office" value={f.RegOffice} placeholder="Sub-Registrar's office" onChangeText={set("RegOffice")} />
+            <NumberField label="Sale value (as on the deed, optional)" value={f.ConsiderationValue} onChangeText={set("ConsiderationValue")} />
+            <RemarksField label="Notes" value={f.Notes} onChangeText={set("Notes")} />
+          </>
+        ) : (
+          <>
+            <Kv label="Registration number" value={o.DeedNo || "—"} />
+            <Kv label="Date registered" value={o.DeedDate ? fmtDate(o.DeedDate) : "—"} />
+            <Kv label="Registration office" value={o.RegOffice || "—"} />
+            <Kv label="Sale value" value={o.ConsiderationValue != null ? money(o.ConsiderationValue) : "—"} />
+            <Kv label="Notes" value={o.Notes || "—"} />
+          </>
+        )}
+        <View style={{ gap: 8, marginTop: 8 }}>
+          {o.FileName ? <Key outline label={o.FileName} onPress={() => openDocument(`${base}/deed`, o.FileName).catch(() => toast.error("Couldn't open the deed copy"))} /> : <Muted>No deed copy attached yet.</Muted>}
+          {editable ? <Key outline off={busy} label={o.FileName ? "Replace copy" : "Attach registered copy"} onPress={() => void attach()} /> : null}
+          {editable ? <Key off={!dirty || busy} label="Save changes" onPress={() => void run(() => crmSend(base, "PUT", { ...f, ToCustomerId: f.ToCustomerId ? Number(f.ToCustomerId) : null }), "Saved")} /> : null}
+        </View>
+      </Section>
+
+      <Section title="Readiness Checklist">
+        {checks.map(([label, ok, fix]) => (
+          <View key={label} style={{ flexDirection: "row", gap: 10, paddingVertical: 4 }}>
+            <Text style={{ ...text, color: ok ? b.success : b.textFaint }}>{ok ? "✓" : "○"}</Text>
+            <Text style={{ ...text, flex: 1, color: ok ? b.textPrimary : b.textSecondary }}>{label}</Text>
+            {!ok && fix ? <Text onPress={fix} accessibilityRole="link" style={{ ...text, color: b.accent }}>Fix</Text> : null}
+          </View>
+        ))}
+        {editable ? <View style={{ marginTop: 10 }}><Key off={!ready || busy} label={o.Status === "Rejected" ? "Send again" : "Send for approval"} onPress={() => { if (!saveFirst()) void run(() => crmSend(`${base}/submit`, "PUT"), "Sent for approval"); }} /></View> : null}
+      </Section>
+
+      {canEdit && ["Draft", "Rejected", "Pending"].includes(o.Status) ? (
+        <Section title={pending ? "Approve or Send Back" : "Cancel Record"}>
+          <RemarksField label="Remarks" value={note} placeholder={pending ? "Remarks (required to send back or cancel)" : "Why it is being cancelled"} onChangeText={setNote} />
+          <View style={{ gap: 8 }}>
+            {pending && canApprove ? <Key label="Approve" off={busy} onPress={() => void run(() => crmSend(`${base}/approve`, "PUT", { note }), "Approved")} /> : null}
+            {pending && canApprove ? <Key outline label="Send back" off={busy || !note.trim()} onPress={() => void run(() => crmSend(`${base}/reject`, "PUT", { note }), "Sent back")} /> : null}
+            <Key outline tone={b.danger} label="Cancel this record" off={busy || !note.trim()} onPress={() => setAsking(true)} />
+          </View>
+        </Section>
+      ) : null}
+
+      <Section title="Details">
+        <Kv label="Entered by" value={o.CreatedByName || "—"} />
+        <Kv label="Created on" value={fmtDate(o.CreatedAt)} />
+        {o.SubmittedAt ? <Kv label="Sent for approval" value={fmtDate(o.SubmittedAt)} /> : null}
+        {o.ApprovedAt ? <Kv label="Approved by" value={o.ApprovedByName || "—"} /> : null}
+      </Section>
+      <Section title="History">
+        <Timeline events={(logQ.data ?? []).map((l) => ({ at: l.CreatedAt, title: l.Action, detail: joinDot(l.Remarks, l.UserName) }))} />
+      </Section>
+
+      {asking ? <DialogBox title={`Cancel ${o.ChangeNo}?`} danger closeLabel="Keep it" label="Cancel record" busy={busy} busyLabel="Cancelling…" onClose={() => setAsking(false)} onOk={() => void run(() => crmSend(`${base}/cancel`, "PUT", { note }), "Cancelled")} /> : null}
+    </ScrollView>
   );
 }
 
 export default function CrmOwnershipChangeScreen() {
   const { params } = useRoute<RouteProp<MainStackParamList, "CrmOwnershipChange">>();
-  const { changeId } = params;
-  const b = useBrand();
-  const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
-  const qc = useQueryClient();
-  const { canDoAction, canAccessPage } = useAuth();
-  const canEdit = canDoAction("crm-ownership-changes", "edit");
-
-  const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<null | "approve" | "reject" | "editDeed" | "cancel">(null);
-  const [notes, setNotes] = useState("");
-
-  // Edit deed fields
-  const [editDeedNo, setEditDeedNo] = useState("");
-  const [editDeedDate, setEditDeedDate] = useState("");
-  const [editRegOffice, setEditRegOffice] = useState("");
-  const [editConsideration, setEditConsideration] = useState("");
-  const [editNotes, setEditNotes] = useState("");
-
-  const q = useQuery<Row>({
-    queryKey: ["crm-ownership-change", changeId],
-    queryFn: () => crmGet(`/api/crm/ownership-changes/${changeId}`),
-  });
-
-  const historyQ = useQuery<Row[]>({
-    queryKey: ["crm-ownership-change-history", changeId],
-    queryFn: () => crmGet(`/api/crm/ownership-changes/${changeId}/history`),
-  });
-
-  // Approver check
-  const approverQ = useQuery({
-    queryKey: ["can-act", "crm-ownership-change"],
-    staleTime: 5 * 60_000,
-    queryFn: () =>
-      crmGet<{ canAct: boolean }>(`/api/approval-workflows/can-act?module=crm-ownership-change`)
-        .then((d) => !!d.canAct)
-        .catch(() => false),
-  });
-  const isApprover = approverQ.data ?? false;
-
-  useEffect(() => {
-    if (q.data) {
-      setEditDeedNo(q.data.DeedNo || "");
-      setEditDeedDate(q.data.DeedDate ? String(q.data.DeedDate).slice(0, 10) : "");
-      setEditRegOffice(q.data.RegOffice || "");
-      setEditConsideration(q.data.ConsiderationValue != null ? String(q.data.ConsiderationValue) : "");
-      setEditNotes(q.data.Notes || "");
-    }
-  }, [q.data]);
-
-  const run = async (work: () => Promise<unknown>, done: string) => {
-    setBusy(true);
-    try {
-      await work();
-      toast.success(done);
-      void q.refetch();
-      void historyQ.refetch();
-      ["crm-ownership-change", "crm-ownership-changes", "crm"].forEach((k) =>
-        qc.invalidateQueries({ queryKey: [k] })
-      );
-      setSheet(null);
-    } catch (e: any) {
-      toast.error(e?.message || "Operation failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const openSheet = (s: "approve" | "reject" | "editDeed" | "cancel") => {
-    setNotes("");
-    if (s === "editDeed" && q.data) {
-      setEditDeedNo(q.data.DeedNo || "");
-      setEditDeedDate(q.data.DeedDate ? String(q.data.DeedDate).slice(0, 10) : "");
-      setEditRegOffice(q.data.RegOffice || "");
-      setEditConsideration(q.data.ConsiderationValue != null ? String(q.data.ConsiderationValue) : "");
-      setEditNotes(q.data.Notes || "");
-    }
-    setSheet(s);
-  };
-
-  if (q.isLoading) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface }}>
-        <ActivityIndicator color={b.accent} />
-      </View>
-    );
-  }
-  if (q.error || !q.data) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
-        <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>
-          {q.error ? (q.error as Error).message : "Not found"}
-        </Text>
-      </View>
-    );
-  }
-
-  const r = q.data;
-  const statusColor = STATUS_COLOR[r.Status as string] ?? b.textSecondary;
-  const isApproved = r.Status === "Approved";
-  const isRejected = r.Status === "Rejected";
-  const isPending = r.Status === "Pending";
-  const isDraftOrRejected = ["Draft", "Rejected"].includes(r.Status as string);
-  const canModify = canEdit && isDraftOrRejected;
-
-  // Prerequisites checklist
-  const checks: [string, boolean][] = [
-    ["New owner chosen", !!r.ToCustomerId],
-    ["New owner's PAN on file", !!r.ToPan],
-    ["New owner's address on file", !!r.ToAddress],
-    ["New owner's application opened", !!r.ToApplicationId],
-    ["Sale deed registration number", !!r.DeedNo],
-    ["Sale deed registration date", !!r.DeedDate],
-    ["Registration office", !!r.RegOffice],
-  ];
-  const readyToSubmit = checks.every(([, ok]) => ok);
-
-  const sub = `${r.ChangeNo as string || ""} · ${words(r.Status as string)}`;
-
-  return (
-    <>
-      <ScrollView
-        style={{ flex: 1, backgroundColor: b.surface }}
-        contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 64 }}
-      >
-        {/* Identity & Status */}
-        <Section title="Ownership Change">
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: b.textPrimary }}>
-                {r.Property || "Property"}{r.ProjectName ? ` · ${r.ProjectName}` : ""}
-              </Text>
-              <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textSecondary, marginTop: 3 }}>
-                {r.ChangeNo} · Booking {r.BookingNo}
-              </Text>
-            </View>
-            <Pill label={words(r.Status as string)} tone={statusColor} />
-          </View>
-          <View style={{ marginTop: 6 }}>
-            <Text style={{ fontSize: 13.5, fontFamily: fonts.body.medium, color: b.textPrimary }}>
-              {r.FromName} <Text style={{ color: b.textFaint }}>→</Text> {r.ToName || "—"}
-            </Text>
-          </View>
-          {r.CreatedAt ? <Kv label="Opened On" value={fmtDate(r.CreatedAt)} /> : null}
-        </Section>
-
-        {/* Action Buttons */}
-        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-          {/* Approver Actions */}
-          {isPending && isApprover && (
-            <>
-              <ActionKey label="Approve" tone={b.success} onPress={() => openSheet("approve")} />
-              <ActionKey outline tone={b.danger} label="Send Back" onPress={() => openSheet("reject")} />
-            </>
-          )}
-
-          {/* Edit / Submit Actions when Draft or Rejected */}
-          {canModify && (
-            <>
-              <ActionKey outline label="Edit Sale Deed" onPress={() => openSheet("editDeed")} />
-              {!r.ToApplicationId && (
-                <ActionKey
-                  label="Open Application"
-                  tone={b.accent}
-                  onPress={() =>
-                    void run(
-                      () => crmSend(`/api/crm/ownership-changes/${changeId}/owner-application`, "PUT"),
-                      "New owner application opened"
-                    )
-                  }
-                />
-              )}
-              <ActionKey
-                label={r.Status === "Rejected" ? "Resubmit" : "Send for Approval"}
-                tone={b.success}
-                onPress={() => {
-                  if (!readyToSubmit) {
-                    toast.error("Please complete all checklist items before submitting.");
-                    return;
-                  }
-                  void run(
-                    () => crmSend(`/api/crm/ownership-changes/${changeId}/submit`, "PUT"),
-                    "Sent for approval"
-                  );
-                }}
-              />
-            </>
-          )}
-
-          {/* Cancel Record */}
-          {canEdit && ["Draft", "Rejected", "Pending"].includes(r.Status as string) && (
-            <ActionKey outline tone={b.danger} label="Cancel Record" onPress={() => openSheet("cancel")} />
-          )}
-
-          {/* Link to Booking */}
-          {r.BookingId && (canAccessPage("crm-bookings") || canAccessPage("crm-payments")) && (
-            <ActionKey
-              outline
-              label="Open Booking"
-              onPress={() =>
-                nav.navigate("CrmBooking", {
-                  bookingId: Number(r.BookingId),
-                  title: r.BookingNo as string || "Booking",
-                })
-              }
-            />
-          )}
-        </View>
-
-        {/* Owners & KYC */}
-        <Section title="Owners & KYC">
-          <View style={{ gap: 10 }}>
-            <View>
-              <Text style={{ fontSize: 11.5, fontFamily: fonts.heading.semibold, color: b.textFaint, marginBottom: 4, textTransform: "uppercase" }}>
-                Current Owner
-              </Text>
-              <Kv label="Name" value={(r.FromName || "—") as string} />
-              {r.FromMobile ? <Kv label="Mobile" value={r.FromMobile as string} /> : null}
-            </View>
-            <View style={{ height: 1, backgroundColor: b.border }} />
-            <View>
-              <Text style={{ fontSize: 11.5, fontFamily: fonts.heading.semibold, color: b.textFaint, marginBottom: 4, textTransform: "uppercase" }}>
-                New Owner
-              </Text>
-              <Kv label="Name" value={(r.ToName || "—") as string} />
-              {r.ToMobile ? <Kv label="Mobile" value={r.ToMobile as string} /> : null}
-              {r.ToPan ? <Kv label="PAN" value={r.ToPan as string} /> : null}
-              {r.ToAddress ? <Kv label="Address" value={r.ToAddress as string} /> : null}
-              {r.ToApplicationNo ? (
-                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
-                  <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textFaint }}>Application</Text>
-                  <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: b.accent }}>
-                    #{r.ToApplicationNo}
-                  </Text>
-                </View>
-              ) : null}
-              {Number(r.CoOwnerCount) > 0 ? (
-                <Kv label="Co-owners" value={`${r.CoOwnerCount}`} />
-              ) : null}
-            </View>
-          </View>
-        </Section>
-
-        {/* Sale Deed Reference */}
-        <Section title="Registered Sale Deed">
-          {r.DeedNo ? <Kv label="Registration No" value={r.DeedNo as string} /> : null}
-          {r.DeedDate ? <Kv label="Registration Date" value={fmtDate(r.DeedDate)} /> : null}
-          {r.RegOffice ? <Kv label="Sub-Registrar Office" value={r.RegOffice as string} /> : null}
-          {r.ConsiderationValue ? <Kv label="Consideration / Sale Value" value={money(r.ConsiderationValue)} /> : null}
-          {!r.DeedNo && !r.DeedDate && (
-            <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textFaint, fontStyle: "italic" }}>
-              Sale deed details not recorded yet.
-            </Text>
-          )}
-        </Section>
-
-        {/* Approval Checklist */}
-        <Section title="Approval Prerequisites">
-          <View style={{ gap: 8 }}>
-            {checks.map(([label, ok]) => (
-              <View key={label} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                <View
-                  style={{
-                    width: 20,
-                    height: 20,
-                    borderRadius: 10,
-                    backgroundColor: ok ? b.success : b.border,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  {ok ? <Check size={12} color="#fff" /> : null}
-                </View>
-                <Text
-                  style={{
-                    fontSize: 13,
-                    fontFamily: fonts.body.medium,
-                    color: ok ? b.textPrimary : b.textFaint,
-                  }}
-                >
-                  {label}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </Section>
-
-        {/* History / Audit Log */}
-        {(historyQ.data?.length ?? 0) > 0 && (
-          <Section title="History">
-            <View style={{ gap: 10 }}>
-              {(historyQ.data ?? []).map((l: Row) => (
-                <View
-                  key={l.Id}
-                  style={{
-                    backgroundColor: b.surfaceCard,
-                    borderRadius: 10,
-                    padding: 10,
-                    borderWidth: 1,
-                    borderColor: b.border,
-                    gap: 4,
-                  }}
-                >
-                  <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                    <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>
-                      {l.Action}
-                    </Text>
-                    <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.textFaint }}>
-                      {fmtDate(l.CreatedAt)}
-                    </Text>
-                  </View>
-                  {l.Remarks ? (
-                    <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>
-                      {l.Remarks}
-                    </Text>
-                  ) : null}
-                  {l.UserName ? (
-                    <Text style={{ fontSize: 11, fontFamily: fonts.body.regular, color: b.textFaint }}>
-                      by {l.UserName}
-                    </Text>
-                  ) : null}
-                </View>
-              ))}
-            </View>
-          </Section>
-        )}
-      </ScrollView>
-
-      {/* Approve Modal */}
-      <Sheet
-        open={sheet === "approve"}
-        title="Approve Ownership Change"
-        sub={sub}
-        cancel="Cancel"
-        confirm="Approve"
-        busy={busy}
-        onClose={() => setSheet(null)}
-        onConfirm={() =>
-          void run(
-            () => crmSend(`/api/crm/ownership-changes/${changeId}/approve`, "PUT", { Notes: notes.trim() || undefined }),
-            "Ownership change approved"
-          )
-        }
-      >
-        <Kv label="Property" value={[r.Property, r.ProjectName].filter(Boolean).join(" · ")} />
-        <Kv label="Current owner" value={(r.FromName || "—") as string} />
-        <Kv label="New owner" value={(r.ToName || "—") as string} />
-        <Field label="Notes (optional)" value={notes} onChange={setNotes} multiline />
-      </Sheet>
-
-      {/* Reject Modal */}
-      <Sheet
-        open={sheet === "reject"}
-        title="Send Back Ownership Change"
-        sub={sub}
-        cancel="Cancel"
-        confirm="Send Back"
-        danger
-        busy={busy}
-        disabled={!notes.trim()}
-        onClose={() => setSheet(null)}
-        onConfirm={() =>
-          void run(
-            () => crmSend(`/api/crm/ownership-changes/${changeId}/reject`, "PUT", { Notes: notes.trim() }),
-            "Ownership change sent back"
-          )
-        }
-      >
-        <Field label="Reason / Remarks" required hint="Required to send back for corrections" value={notes} onChange={setNotes} multiline />
-      </Sheet>
-
-      {/* Cancel Record Modal */}
-      <Sheet
-        open={sheet === "cancel"}
-        title="Cancel Ownership Change"
-        sub={sub}
-        cancel="Keep Record"
-        confirm="Cancel Record"
-        danger
-        busy={busy}
-        disabled={!notes.trim()}
-        onClose={() => setSheet(null)}
-        onConfirm={() =>
-          void run(
-            () => crmSend(`/api/crm/ownership-changes/${changeId}/cancel`, "PUT", { note: notes.trim() }),
-            "Ownership change cancelled"
-          )
-        }
-      >
-        <Field label="Cancellation reason" required hint="Explain why this record is being cancelled" value={notes} onChange={setNotes} multiline />
-      </Sheet>
-
-      {/* Edit Deed Details Modal */}
-      <Sheet
-        open={sheet === "editDeed"}
-        title="Edit Registered Sale Deed"
-        sub={sub}
-        cancel="Cancel"
-        confirm="Save Deed Details"
-        busy={busy}
-        onClose={() => setSheet(null)}
-        onConfirm={() =>
-          void run(
-            () =>
-              crmSend(`/api/crm/ownership-changes/${changeId}`, "PUT", {
-                DeedNo: editDeedNo.trim() || null,
-                DeedDate: editDeedDate || null,
-                RegOffice: editRegOffice.trim() || null,
-                ConsiderationValue: editConsideration.trim() ? parseFloat(editConsideration) : null,
-                Notes: editNotes.trim() || null,
-              }),
-            "Deed details saved"
-          )
-        }
-      >
-        <Field label="Registration Number" value={editDeedNo} onChange={setEditDeedNo} hint="e.g. I-1902-04567/2026" />
-        <Field label="Registration Date (YYYY-MM-DD)" value={editDeedDate} onChange={setEditDeedDate} hint="Date registered at Sub-Registrar" />
-        <Field label="Registration Office" value={editRegOffice} onChange={setEditRegOffice} hint="Sub-Registrar's Office" />
-        <Field label="Sale Value (₹)" value={editConsideration} onChange={setEditConsideration} keyboardType="numeric" />
-        <Field label="Notes" value={editNotes} onChange={setEditNotes} multiline />
-      </Sheet>
-    </>
-  );
+  return params?.changeId ? <Record id={params.changeId} /> : <NewRecord bookingId={params?.bookingId} />;
 }

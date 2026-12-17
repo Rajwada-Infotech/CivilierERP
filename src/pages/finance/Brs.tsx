@@ -664,8 +664,10 @@ export default function Brs() {
   const EXPORT_COLUMNS: ExportColumn[] = useMemo(() => [
     { header: "Type",       accessor: (r) => TYPE_PILL_META[r.SourceType as BrsSourceType]?.label ?? String(r.SourceType) },
     { header: "Company",    accessor: "CompanyName" },
+    { header: "Party",      accessor: (r) => (r.PaymentName as string) || "—" },
     { header: "Bank", accessor: (r) => {
-      const bank = allBanks.find((b) => b.name === r.BankName);
+      // By account id: two accounts at the same bank share a name, so a name match can pick the other account.
+      const bank = allBanks.find((b) => String(b.id) === String(r.BankID));
       return bank?.accountNoLast4 ? `${r.BankName} •••${bank.accountNoLast4}` : String(r.BankName ?? "—");
     }},
     { header: "Date",       accessor: (r) => fmt(r.PayDate as string) },

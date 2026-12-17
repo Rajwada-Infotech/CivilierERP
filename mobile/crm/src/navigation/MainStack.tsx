@@ -89,12 +89,12 @@ export type MainStackParamList = {
   CrmBookingNew: { applicationId?: number } | undefined;
   CrmCustomer: { customerId: number; title?: string };
   CrmTicket: { ticketId: number };
-  CrmTicketNew: { bookingId: number; title?: string };
+  CrmTicketNew: { bookingId?: number; title?: string } | undefined;
   CrmBankDetails: { bookingId: number; row: Record<string, any> };
   CrmOnAccountAdjust: { deposit: Record<string, any> };
   CrmBookingCharges: { bookingId: number; title?: string };
   CrmRefundNew: undefined;
-  CrmCancellationNew: undefined;
+  CrmCancellationNew: { bookingId?: number } | undefined;
   CrmParkingAllotment: { allotment: Record<string, any> };
   CrmParkingSale: undefined;
   CrmResaleNew: undefined;
@@ -108,9 +108,9 @@ export type MainStackParamList = {
   CrmApplicationForm: { applicationId?: number; customer?: { Id: number; Name: string }; pick?: { ProjectId: number; UnitId?: number; PlotId?: number } } | undefined;
   CrmWelcomeCall: { bookingId: number; title?: string };
   CrmPayment: { bookingId: number; milestoneId?: number; title?: string };
-  CrmAgreement: { bookingId?: number; title?: string } | undefined;
+  CrmAgreement: { bookingId?: number; agreementId?: number; title?: string } | undefined;
   CrmNoc: { bookingId?: number; title?: string } | undefined;
-  CrmSaleDeed: { bookingId?: number; title?: string } | undefined;
+  CrmSaleDeed: { bookingId?: number; deedId?: number; title?: string } | undefined;
   CrmMutation: { bookingId?: number; title?: string } | undefined;
   CrmConstructionUpdates: { projectId: number; projectName?: string };
   CrmOcCcBoard: undefined;
@@ -119,10 +119,10 @@ export type MainStackParamList = {
   CrmInvoice: { invoiceId: number; title?: string };
   CrmResale: { resaleId: number; title?: string };
   CrmMoneyReceipt: { receiptId: number; title?: string };
-  CrmBrokerage: { brokerageId: number; title?: string };
+  CrmBrokerage: { brokerageId?: number; title?: string } | undefined;
   CrmTransferDeed: { deedId: number; title?: string };
-  CrmOwnershipChange: { changeId: number; title?: string };
-  CrmCreditNote: { creditNoteId: number; title?: string };
+  CrmOwnershipChange: { changeId?: number; bookingId?: number; title?: string } | undefined;
+  CrmCreditNote: { creditNoteId?: number; title?: string } | undefined;
   CrmUnitChange: { changeId: number; title?: string };
   CrmLegalMilestone: { bookingId: number; title?: string };
   CrmLoanTracking: { bookingId: number; title?: string };
@@ -231,7 +231,7 @@ export default function MainStack() {
         <Stack.Screen name="CrmBookingNew" component={CrmBookingNewScreen} options={{ title: "New Booking" }} />
         <Stack.Screen name="CrmCustomer" component={Customer360Screen} options={{ title: "Customer 360" }} />
         <Stack.Screen name="CrmTicket" component={TicketScreen} options={{ title: "Service Ticket" }} />
-        <Stack.Screen name="CrmTicketNew" component={NewTicketScreen} options={{ title: "New Service Ticket" }} />
+        <Stack.Screen name="CrmTicketNew" component={NewTicketScreen} options={{ title: "Raise Service Ticket" }} />
         <Stack.Screen name="CrmApplicationForm" component={ApplicationFormScreen} options={({ route }) => ({ title: route.params?.applicationId ? "Edit Application" : "New Application" })} />
         <Stack.Screen name="CrmPossession" component={PossessionScreen} options={{ title: "Possession & Handover" }} />
         <Stack.Screen name="CrmWelcomeChecklist" component={WelcomeChecklistScreen} options={{ title: "Welcome Checklist" }} />
@@ -245,7 +245,7 @@ export default function MainStack() {
         <Stack.Screen name="CrmResaleNew" component={NewResaleScreen} options={{ title: "New resale or buy-back" }} />
         <Stack.Screen name="CrmParkingSale" component={ParkingSaleScreen} options={{ title: "New standalone parking sale" }} />
         <Stack.Screen name="CrmRefundNew" component={NewRefundScreen} options={{ title: "New Refund" }} />
-        <Stack.Screen name="CrmCancellationNew" component={CrmCancellationNewScreen} options={{ title: "New Cancellation" }} />
+        <Stack.Screen name="CrmCancellationNew" component={CrmCancellationNewScreen} options={{ title: "Request Cancellation" }} />
         <Stack.Screen name="CrmBookingCharges" component={BookingChargesScreen} options={{ title: "Parking & Extra Charges" }} />
         <Stack.Screen name="CrmOnAccountAdjust" component={OnAccountAdjustScreen}
           options={({ route }) => ({ title: `Adjust ${route.params.deposit.ReceiptNo || `deposit #${route.params.deposit.Id}`}` })} />
@@ -263,10 +263,10 @@ export default function MainStack() {
         <Stack.Screen name="CrmInvoice" component={CrmInvoiceScreen} options={({ route }) => ({ title: route.params.title || "Invoice" })} />
         <Stack.Screen name="CrmResale" component={CrmResaleScreen} options={({ route }) => ({ title: route.params.title || "Resale" })} />
         <Stack.Screen name="CrmMoneyReceipt" component={CrmMoneyReceiptScreen} options={({ route }) => ({ title: route.params.title || "Money Receipt" })} />
-        <Stack.Screen name="CrmBrokerage" component={CrmBrokerageScreen} options={({ route }) => ({ title: route.params.title || "Brokerage" })} />
+        <Stack.Screen name="CrmBrokerage" component={CrmBrokerageScreen} options={({ route }) => ({ title: route.params?.title || (route.params?.brokerageId ? "Brokerage" : "Add Broker") })} />
         <Stack.Screen name="CrmTransferDeed" component={CrmTransferDeedScreen} options={({ route }) => ({ title: route.params.title || "Transfer Deed" })} />
-        <Stack.Screen name="CrmOwnershipChange" component={CrmOwnershipChangeScreen} options={({ route }) => ({ title: route.params.title || "Ownership Change" })} />
-        <Stack.Screen name="CrmCreditNote" component={CrmCreditNoteScreen} options={({ route }) => ({ title: route.params.title || "Credit Note" })} />
+        <Stack.Screen name="CrmOwnershipChange" component={CrmOwnershipChangeScreen} options={({ route }) => ({ title: route.params?.title || (route.params?.changeId ? "Ownership Change" : "Record a New Owner") })} />
+        <Stack.Screen name="CrmCreditNote" component={CrmCreditNoteScreen} options={({ route }) => ({ title: route.params?.title || "Credit Note" })} />
         <Stack.Screen name="CrmUnitChange" component={CrmUnitChangeScreen} options={({ route }) => ({ title: route.params.title || "Unit Change" })} />
         <Stack.Screen name="CrmLegalMilestone" component={CrmLegalMilestoneScreen} options={({ route }) => ({ title: route.params.title || "Legal Milestones" })} />
         <Stack.Screen name="CrmLoanTracking" component={CrmLoanTrackingScreen} options={({ route }) => ({ title: route.params.title || "Home Loan Tracking" })} />

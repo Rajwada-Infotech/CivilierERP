@@ -57,6 +57,20 @@ const CHECKS = {
     FROM dbo.CrmPaymentMilestone m JOIN dbo.CrmBooking b ON b.Id = m.BookingId
     WHERE ${LIVE} AND m.AmountDue > 0
       AND ((m.Status = 'Paid' AND ISNULL(m.AmountPaid,0) < m.AmountDue - 1) OR (m.Status = 'Pending' AND ISNULL(m.AmountPaid,0) >= m.AmountDue))`],
+  deleted: ["Money still counted from a payment that was deleted in Finance", `
+    SELECT b.Id, b.BookingNo, o.ReceiptNo, o.Amount, o.AppliedAmount, o.Status
+    FROM dbo.CrmOnAccountPayment o JOIN dbo.CrmBooking b ON b.Id = o.BookingId
+    WHERE ${LIVE} AND o.SourceReceivedPaymentId IS NOT NULL AND ISNULL(o.Status, '') NOT IN ('Bounced', 'Void', 'Cancelled', 'Refunded')
+      AND NOT EXISTS (SELECT 1 FROM dbo.ReceivedPayment r WHERE r.RPPaymentID = o.SourceReceivedPaymentId)`],
+  chain: ["A live milestone invoice whose milestone is gone or has no demand", `
+    SELECT b.Id, b.BookingNo, i.InvoiceNo, i.Amount, m.MilestoneName, m.DemandStatus
+    FROM dbo.CrmInvoice i JOIN dbo.CrmBooking b ON b.Id = i.BookingId LEFT JOIN dbo.CrmPaymentMilestone m ON m.Id = i.MilestoneId
+    WHERE ${LIVE} AND i.Status <> 'Void' AND i.InvoiceType = 'Milestone' AND (m.Id IS NULL OR m.DemandStatus = 'Pending')`],
+  twice: ["Invoiced twice: a Final invoice and milestone invoices together", `
+    SELECT b.Id, b.BookingNo, SUM(CASE WHEN i.InvoiceType = 'Final' THEN 1 ELSE 0 END) AS Final, SUM(CASE WHEN i.InvoiceType = 'Final' THEN 0 ELSE 1 END) AS Milestone
+    FROM dbo.CrmInvoice i JOIN dbo.CrmBooking b ON b.Id = i.BookingId
+    WHERE ${LIVE} AND i.Status <> 'Void' AND i.InvoiceType IN ('Final', 'Milestone', 'Booking')
+    GROUP BY b.Id, b.BookingNo HAVING SUM(CASE WHEN i.InvoiceType = 'Final' THEN 1 ELSE 0 END) > 0 AND COUNT(*) > 1`],
   overpaid: ["Paid more than the Grand Total (needs a decision: refund or move to account)", `
     SELECT b.Id, b.BookingNo, b.GrandTotal, p.Paid, p.Paid - b.GrandTotal AS PaidOver
     FROM dbo.CrmBooking b CROSS APPLY (SELECT ISNULL(SUM(AmountPaid),0) Paid FROM dbo.CrmPaymentMilestone m WHERE m.BookingId = b.Id) p

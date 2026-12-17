@@ -10,11 +10,94 @@ import {
   Receipt, ReceiptIndianRupee, Repeat2, Ruler, ScrollText, ShieldCheck, Ticket, Undo2, UserCog, UserRound, Users, Wallet, Wand2, type LucideIcon,
 } from "lucide-react-native";
 import { formatCompactINR } from "@/utils/formatCurrency";
-import { fmtDate, joinDot, money } from "./ui";
+import { legalJourney } from "./CrmLegalMilestoneScreen";
+import { fmtDate, joinDot, money, words } from "./ui";
 
 export type CrmGroup = "Buyers & Bookings" | "Units & Parking" | "Finance" | "Legal & Possession" | "Brokerage" | "After-Sales" | "Resale" | "Setup";
 /** The CRM tab's groups (the web's CRM menu). "Setup" is the header's drawer (the web's Setup menu), not listed here. */
-export const CRM_GROUPS: CrmGroup[] = ["Buyers & Bookings", "Units & Parking", "Finance", "Legal & Possession", "Brokerage", "After-Sales", "Resale"];
+export const CRM_GROUPS: CrmGroup[] = ["Buyers & Bookings", "Units & Parking", "Legal & Possession", "Finance", "Brokerage", "After-Sales", "Resale"];
+
+// ── Possession & Handover rules (the web's src/pages/CRM/CrmPossession.tsx): what holds a booking back, its next step ──
+const CERT_ONE = "Occupancy or Completion Certificate";
+export const POSS_STAGE_LABEL: Record<string, string> = { NotReady: "Not ready", Checklist: "Checklist", Notice: "Notice", Handover: "Handover", Completed: "Completed", Closed: "Closed" };
+export const POSS_CHECKS = [["DocumentationCheck", "Documentation complete", "Documentation"], ["QualityInspectionCheck", "Quality inspection passed", "Quality"], ["UtilityReadinessCheck", "Utilities ready", "Utilities"]] as const;
+/** Parking-only, plot and ready / completed bookings (the row's DirectHandover) go from the agreement straight to handover. */
+export const possAgreementOk = (r: Row) => !!(r.IsParkingOnly ? r.Gate0_AgreementExecuted : r.Gate1_AfsRegistered);
+export const possNeedsCertificate = (r: Row) => !r.IsParkingOnly && !r.IsPlotBooking;
+export const possUnit = (r: Row) => r.UnitNo && (r.IsParkingOnly || r.IsPlotBooking ? r.UnitNo : `Unit ${r.UnitNo}`);
+const liveHandover = (r: Row) => !!r.HandoverId && r.HandoverStatus !== "Cancelled";
+const checksLeft = (r: Row): string[] => [...(r.FullyFunded ? [] : ["Dues"]), ...POSS_CHECKS.filter(([k]) => !r[k]).map(([, , short]) => short)];
+const amountBlock = (r: Row): string | undefined => r.AgreementBlocks?.find((e: string) => e.includes("Milestone 1"));
+export type PossHold = { step: string; label: string; to: "booking" | "agreement" | "welcome" | "payments" | "certificates"; action: string };
+/** The first thing holding the booking back, and where to deal with it. */
+export function possHold(r: Row): PossHold | null {
+  if (r.BookingStatus !== "Approved") return { step: "approval", label: `Booking awaiting ${BOOKING_STAGE[r.WorkflowStage] ?? "approval"}`, to: "booking", action: "Open Booking" };
+  if (!possAgreementOk(r)) {
+    const agreement = { to: "agreement" as const, action: "Open Agreement" };
+    if (!r.AgreementId) {
+      if (!r.WelcomeDone) return { step: "welcome", label: "Welcome call not completed", to: "welcome", action: "Open Welcome Call" };
+      if (amountBlock(r)) return { step: "amount", label: "Booking amount not received", to: "payments", action: "Open Payments" };
+      if (r.AgreementBlocks?.length) return { step: "executed", label: r.AgreementBlocks[0], to: "booking", action: "Open Booking" };
+      return { step: "executed", label: "Agreement not created", to: "agreement", action: "Create Agreement" };
+    }
+    if (!r.Gate0_AgreementExecuted) return { step: "executed", label: `Agreement is ${r.AgreementStatus}`, ...agreement };
+    if (!r.Gate1a_AfsQueryPayment) return { step: "payment", label: "Agreement registration payment not confirmed", ...agreement };
+    if (!r.Gate1b_AfsRegistryCompleted) return { step: "registry", label: "Registry visit pending", ...agreement };
+    return { step: "registered", label: "Agreement not registered", ...agreement };
+  }
+  if (!r.Gate2_OcCcReceived) return { step: "certificate", label: `${CERT_ONE} not issued`, to: "certificates", action: "Open Certificates" };
+  return null;
+}
+/** Everything that must be true before possession can start, in the order it happens. */
+export const possEligibility = (r: Row): { key: string; label: string; ok: boolean }[] => [
+  { key: "approval", label: "Booking approved", ok: r.BookingStatus === "Approved" },
+  { key: "welcome", label: "Welcome call completed", ok: !!r.WelcomeDone || !!r.AgreementId },
+  { key: "amount", label: "Booking amount received", ok: !!r.AgreementId || (r.BookingStatus === "Approved" && !amountBlock(r)) },
+  { key: "executed", label: "Agreement executed", ok: !!r.Gate0_AgreementExecuted },
+  ...(r.IsParkingOnly ? [] : [
+    { key: "payment", label: "Registration payment confirmed", ok: !!r.Gate1a_AfsQueryPayment },
+    { key: "registry", label: "Registry visit completed", ok: !!r.Gate1b_AfsRegistryCompleted },
+    { key: "registered", label: "Agreement registered", ok: !!r.Gate1_AfsRegistered },
+  ]),
+  ...(possNeedsCertificate(r) ? [{ key: "certificate", label: `${CERT_ONE} issued`, ok: !!r.Gate2_OcCcReceived }] : []),
+];
+export const possHandoverHolds = (r: Row): string[] => [
+  !r.DirectHandover && r.NoticeStatus !== "Acknowledged" && "Possession notice not acknowledged",
+  !r.FullyFunded && `Balance due of ${money(r.Balance)}`,
+  r.NocPending && !r.IsParkingOnly && "NOC still to be issued",
+  !r.DirectHandover && r.CheckId && checksLeft(r).length > 0 && "Checklist not complete",
+].filter(Boolean) as string[];
+/** The booking has reached its handover: notice acknowledged or, with no notice step, its agreement and certificate in place. */
+export const possAtHandover = (r: Row): boolean => (r.DirectHandover ? r.Stage === "Handover" : r.NoticeStatus === "Acknowledged");
+export function possNextStep(r: Row): { text: string; late?: boolean } {
+  switch (r.Stage) {
+    case "Closed": return { text: `Booking ${r.BookingStatus}` };
+    case "Completed": return { text: "Keys handed over" };
+    case "NotReady": return { text: possHold(r)?.label ?? "Ready to start" };
+    case "Checklist":
+      if (!r.CheckId) return { text: "Start the checklist" };
+      if (r.CheckStatus === "Blocked") return { text: "Checklist blocked", late: true };
+      return { text: `Pending: ${checksLeft(r).join(", ")}` };
+    case "Notice":
+      if (!r.NoticeId) return { text: "Create the possession notice" };
+      if (r.NoticeStatus === "Draft") return { text: "Send the notice" };
+      if (r.NoticeStatus === "Disputed") return { text: "Customer objected to the notice", late: true };
+      return r.NoticeOverdue ? { text: "Customer response overdue", late: true } : { text: "Awaiting customer response" };
+    case "Handover": {
+      if (!liveHandover(r)) { const holds = possHandoverHolds(r); return holds.length ? { text: holds[0], late: !r.FullyFunded } : { text: "Schedule the handover" }; }
+      if (r.OpenSnags > 0) return { text: `${r.OpenSnags} snag${r.OpenSnags === 1 ? "" : "s"} to fix`, late: true };
+      return { text: r.HandoverStatus === "Scheduled" ? "Start the inspection" : "Complete the handover" };
+    }
+    default: return { text: "" };
+  }
+}
+type PossState = "done" | "active" | "stopped" | "off";
+export const possSteps = (r: Row): { label: string; state: PossState }[] => [
+  { label: "Eligibility", state: possAgreementOk(r) && r.Gate2_OcCcReceived ? "done" : r.Stage === "Closed" ? "off" : "active" },
+  ...(r.DirectHandover && !r.CheckId ? [] : [{ label: "Checklist", state: (r.CheckStatus === "Ready" ? "done" : r.CheckStatus === "Blocked" ? "stopped" : r.CheckId ? "active" : "off") as PossState }]),
+  ...(r.DirectHandover && !r.NoticeId ? [] : [{ label: "Notice", state: (r.NoticeStatus === "Acknowledged" ? "done" : r.NoticeStatus === "Disputed" ? "stopped" : r.NoticeId ? "active" : "off") as PossState }]),
+  { label: "Handover", state: r.HandoverStatus === "Completed" ? "done" : liveHandover(r) ? "active" : "off" },
+];
 
 /** Where a card goes when tapped. */
 export type CrmOpen =
@@ -37,8 +120,8 @@ export type CrmOpen =
   | { to: "brokerage"; brokerageId: number; title: string }
   | { to: "transfer-deed"; deedId: number; title: string }
   | { to: "ownership-change"; changeId: number; title: string }
-  | { to: "agreement"; bookingId: number; title: string }
-  | { to: "sale-deed"; bookingId: number; title: string }
+  | { to: "agreement"; bookingId: number; agreementId?: number; title: string }
+  | { to: "sale-deed"; bookingId: number; deedId?: number; title: string }
   | { to: "noc"; bookingId: number; title: string }
   | { to: "mutation"; bookingId: number; title: string }
   | { to: "bank-details"; bookingId: number; row: Row }
@@ -72,7 +155,7 @@ export interface CardAction {
   /** Instead of opening a screen: the web page's own confirm dialog, then its server call and message. */
   dialog?: (r: Row) => ActionDialog;
   /** A server call made at once, no dialog (the web key that just acts), then its message. */
-  call?: (r: Row) => { path: string; method: "POST" | "PUT" | "PATCH"; done: (res: any) => string };
+  call?: (r: Row) => { path: string; method: "POST" | "PUT" | "PATCH"; body?: object; done: (res: any) => string };
   to?: (r: Row) => { screen: "CrmWelcomeCall"; params: { bookingId: number; title?: string } } | { screen: "CrmApplicationForm"; params: { applicationId: number } }
     | { screen: "CrmOnAccountAdjust"; params: { deposit: Row } }
     | { screen: "CrmCustomerForm"; params: { lead: { Id: number; LeadUid?: string; CustomerName?: string; Mobile?: string; AltMobile?: string; Email?: string } } }
@@ -83,7 +166,9 @@ export interface CardAction {
 /** A web confirm dialog as a sheet: title, a line, label/value rows, a warning, an optional notes box, its two keys. */
 export interface ActionDialog {
   title: string; note?: string; rows?: [string, string][]; warn?: string | null; body?: string;
-  notes?: { label: string; placeholder: string; key: string; required?: boolean };
+  notes?: { label: string; placeholder: string; key: string; required?: boolean; hint?: string;
+    /** What the box opens with (Edit Notes); it may then be saved empty. */
+    value?: string };
   /** A plain information line (not a warning). */
   info?: string;
   /** A date picker sent as `key` (YYYY-MM-DD). */
@@ -106,7 +191,7 @@ export interface ListAction {
 }
 
 /** The list's "new" key (the web list's own New button), for those with the right. */
-export interface CreateAction { label: string; pages: string[]; screen: "CrmCustomerForm" | "CrmApplicationForm" | "CrmRefundNew" | "CrmParkingSale" | "CrmBookingNew" | "CrmCancellationNew" | "CrmNoc" | "CrmAgreement" | "CrmSaleDeed" | "CrmMutation" | "CrmOcCcCert" | "CrmResaleNew" | "CrmAfsStart"; params?: object }
+export interface CreateAction { label: string; pages: string[]; screen: "CrmCustomerForm" | "CrmApplicationForm" | "CrmRefundNew" | "CrmParkingSale" | "CrmBookingNew" | "CrmCancellationNew" | "CrmNoc" | "CrmAgreement" | "CrmSaleDeed" | "CrmMutation" | "CrmCreditNote" | "CrmBrokerage" | "CrmOwnershipChange" | "CrmTicketNew" | "CrmOcCcCert" | "CrmResaleNew" | "CrmAfsStart"; params?: object }
 
 /** A setup list's add / edit form (the web master's own dialog): POST `path` to add, PUT `path/:Id` to change. The server
  * checks every value, so the form sends what was typed and shows the server's message. */
@@ -114,8 +199,12 @@ export interface EditField {
   key: string; label: string; kind: "text" | "number" | "switch" | "date" | "choice"; hint?: string;
   /** For `choice`: the values and their words. */
   options?: { value: string; label: string }[];
+  /** For `choice`: more values read from the server, after the fixed ones. */
+  optionsFrom?: { path: string; pick: (body: any) => { value: string; label: string }[] };
 }
 export interface EditForm {
+  /** The web's own titles and Add key, when not "New <noun>" / "Edit <noun>"; and the right that adds, when not create. */
+  addLabel?: string; addRight?: "create" | "edit";
   pages: string[]; path: string; noun: string; fields: EditField[];
   /** Where a change is saved, when not `path/:Id` (PUT). */
   savePath?: (r: Row) => string;
@@ -207,13 +296,146 @@ const refundWaitingOn = (r: Row): string => {
     default: return r.Status;
   }
 };
-/** A booking amendment's change and its proposed fields (the web's changeLabel / proposedEntries). */
-const amendChange = (r: Row) => `${r.ChangeType === "ParkingAllotment" ? "Parking" : r.ChangeType === "ExtraCharge" ? "Extra charge" : r.ChangeType} · ${r.Action}`;
-const amendProposed = (r: Row): [string, unknown][] => {
-  try { return Object.entries(JSON.parse(r.ProposedChange || "{}") as Record<string, unknown>).filter(([k]) => k !== "Reason"); } catch { return []; }
+/** A booking amendment's change and its proposed fields, in the web's words (changeLabel / formatProposedEntries). */
+export const amendChange = (r: Row) => `${({ ParkingAllotment: "Parking", ExtraCharge: "Extra charge", CoApplicant: "Co-applicant" } as Record<string, string>)[r.ChangeType] ?? r.ChangeType} · ${r.Action}`;
+const AMEND_HIDDEN = ["Reason", "ParkingMasterId", "ParkingSlotId", "ExtraChargeMasterId", "Notes"];
+const AMEND_LABEL: Record<string, string> = {
+  Description: "Description", MasterChargeName: "Charge type", TargetDescription: "Charge item", Amount: "Base amount", TargetTotalAmount: "Current total", SlotNo: "Slot", TargetSlotNo: "Slot",
+  ParkingType: "Parking type", TargetParkingType: "Parking type", Quantity: "Quantity", RateOverride: "Agreed rate", Rate: "Master rate", Charge: "Rate", Name: "Name", TargetName: "Co-applicant",
+  Relation: "Relation", TargetRelation: "Relation", Mobile: "Mobile", TargetMobile: "Mobile", Email: "Email", PanNo: "PAN", AadhaarNo: "Aadhaar",
+};
+export const amendProposed = (r: Row): [string, string][] => {
+  let raw: Row = {};
+  try { raw = JSON.parse(r.ProposedChange || "{}") as Row; } catch { raw = {}; }
+  const out: [string, string][] = [];
+  const has = (v: unknown) => v != null && v !== "";
+  const add = (label: string, v: unknown) => { if (has(v) && !out.some(([l]) => l === label)) out.push([label, String(v)]); };
+  const total = (v: unknown) => { if (v != null && r.Action !== "Add") add("Current total", money(v)); };
+  if (r.ChangeType === "ExtraCharge") {
+    add("Charge type", raw.MasterChargeName);
+    add("Item", raw.Description || raw.TargetDescription || r.TargetExtraDescription);
+    if (has(raw.Amount)) add("Amount (excl. GST)", money(raw.Amount));
+    total(raw.TargetTotalAmount ?? r.TargetExtraTotalAmount);
+  } else if (r.ChangeType === "ParkingAllotment") {
+    add("Type", raw.ParkingType || raw.TargetParkingType || r.TargetParkingType);
+    add("Slot", raw.SlotNo || raw.TargetSlotNo || r.TargetParkingSlotNo);
+    add("Quantity", raw.Quantity);
+    const rate = raw.RateOverride ?? raw.Charge ?? raw.Rate;
+    if (has(rate)) add(raw.RateOverride != null ? "Agreed rate" : "Rate", money(rate));
+    total(raw.TargetTotalAmount ?? r.TargetParkingTotalAmount);
+  } else if (r.ChangeType === "CoApplicant") {
+    add("Co-applicant", raw.Name || raw.TargetName || r.TargetCoApplicantName);
+    add("Relation", raw.Relation || raw.TargetRelation || r.TargetCoApplicantRelation);
+    add("Mobile", raw.Mobile || raw.TargetMobile);
+  }
+  for (const [k, v] of Object.entries(raw)) if (!AMEND_HIDDEN.includes(k) && has(v)) add(AMEND_LABEL[k] || k, ["Amount", "TargetTotalAmount", "RateOverride", "Rate", "Charge"].includes(k) ? money(v) : v);
+  return out;
 };
 /** What a demand still asks for (the web's balanceOf): due less paid. */
-const demandBalance = (r: Row) => Math.max(0, Number(r.AmountDue || 0) - Number(r.AmountPaid || 0));
+export const demandBalance = (r: Row) => Math.max(0, Number(r.AmountDue || 0) - Number(r.AmountPaid || 0));
+/** The web Demands page's words (CrmDemands.tsx stateOf, isLocked): paid, or raised and covered by money already in, is locked. */
+export const demandState = (r: Row) => (r.DemandStatus === "Paid" ? "Paid" : r.IsOverdue ? "Overdue" : r.DemandStatus === "Demanded" ? "Raised" : "Not raised");
+export const demandLocked = (r: Row) => r.DemandStatus === "Paid" || (r.DemandStatus === "Demanded" && Number(r.Missing || 0) <= 0);
+export const demandHeld = (r: Row) => Math.max(0, demandBalance(r) - Number(r.Missing || 0));
+/** A request's steps as one line, the web's StepBar caption: "Step 3 of 9: Agreement Followup". */
+const stepLine = (names: string[], at: number, whole = "") => (at < 0 ? whole : `Step ${at + 1} of ${names.length}: ${names[at]}`);
+// The web's step names, in order, with the server's flag for each (agreement/config.tsx STEP_DEFS).
+export const AGREEMENT_STEPS: [string, string][] = [["Initialisation", "agrInit"], ["Legal Exec. Assigned", "agrLegal"], ["Agreement Followup", "agrPapers"],
+  ["Senior Approval", "agrSenior"], ["Sent to Customer", "agrSent"], ["Customer Approval", "agrCustomer"], ["Date Agreed", "agrDate"],
+  ["Execution Follow-ups", "agrExecuted"], ["Registered", "agrRegistered"]];
+export const AGREEMENT_STEP_NAMES = AGREEMENT_STEPS.map(([label]) => label);
+export const AGREEMENT_STATUS: Record<string, string> = { Draft: "In preparation", Executed: "Executed, to register", Registered: "Registered", Cancelled: "Cancelled" };
+const agreementStep = (r: Row): string => {
+  if (r.Status === "Registered" || r.Status === "Cancelled") return "";
+  const n = AGREEMENT_STEPS.length;
+  if (r.Status === "Executed") return `Step ${n} of ${n}: executed, to register`;
+  return stepLine(AGREEMENT_STEP_NAMES, AGREEMENT_STEPS.findIndex(([, k], i) => r[`D_${k}`] !== 1 && (i === 0 || r[`D_${AGREEMENT_STEPS[i - 1][1]}`] === 1)), "Complete");
+};
+/** What a sale deed still needs (salesDeed/config.tsx DEED_ALERTS, the server's A_ flags). */
+const DEED_ALERTS: [string, string][] = [["overdue", "Overdue"], ["recheck", "Customer asked for a recheck"], ["noLegal", "No legal executive"], ["director", "Waiting for the director"],
+  ["toSend", "Senior-approved, not sent"], ["stampDuty", "Stamp duty to confirm"], ["toRegister", "Executed, to register"]];
+const deedAlerts = (r: Row) => DEED_ALERTS.filter(([k]) => r[`A_${k}`] === 1).map(([, l]) => l).join(" · ");
+export const DEED_STEPS = ["Draft Setup", "Legal Assigned", "Draft Docs", "Senior Approve", "Customer Review", "Director Approve", "Stamp Duty", "Execution", "Registered"];
+/** The web's words for an agreement's open points (agreement/config.tsx AGREEMENT_ALERTS). */
+const agreementAlerts = (r: Row): string => {
+  const gone = r.BookingStatus === "Cancelled", draft = r.Status === "Draft";
+  const today = new Date(new Date().toDateString());
+  return [
+    gone && r.Status !== "Cancelled" && r.Status !== "Registered" && "Booking cancelled, agreement still open",
+    draft && r.CustomerApprovalStatus === "RecheckRequested" && "Customer asked for a recheck",
+    draft && r.AgreementDate && new Date(String(r.AgreementDate).slice(0, 10)) < today && "Signing date passed, not executed",
+    draft && r.LegalExecutiveId == null && !gone && "No legal executive",
+    draft && r.ProposedDateStatus === "PendingCompanyReview" && "Customer proposed a date: our reply",
+    draft && r.SeniorApprovalStatus === "Approved" && !r.SentToCustomerAt && !gone && "Senior-approved, not sent to customer",
+    r.Status === "Executed" && !gone && "Executed, to register",
+  ].filter(Boolean).join(" · ");
+};
+/** A credit note's kind and state (creditNotes/config.tsx kindOf, KIND, NoteMark). */
+export const CREDIT_NOTE_REQUEST: Record<string, string> = { Draft: "Being prepared", Pending: "Waiting for approval", Rejected: "Sent back" };
+export const creditNoteKind = (r: Row): string => (CREDIT_NOTE_REQUEST[r.Status] ? "Awaiting approval" : r.Status === "Cancelled" ? "Cancelled"
+  : r.Status === "TimeBarred" ? "Past deadline" : r.DocType === "CreditNote" ? "On invoice" : "On advance");
+export const creditNoteStatus = (r: Row): string => (r.Status === "TimeBarred" ? "Past deadline" : CREDIT_NOTE_REQUEST[r.Status] ?? r.Status);
+/** A receipt's state (CrmMoneyReceipts.tsx receiptState): receipts need no CRM approval, only Finance's. */
+export const receiptState = (r: Row): string => (r.Status === "Bounced" ? "Bounced" : r.Status === "Approved" ? "Approved by Finance"
+  : r.ReceivedPaymentId == null ? "Not sent to Finance" : "Pending with Finance");
+/** An invoice's type and state (invoices/config.tsx typeLabel, InvoiceMark). */
+export const invoiceType = (v: unknown) => String(v || "").replace(/([a-z])([A-Z])/g, (_m, a, c) => `${a} ${String(c).toLowerCase()}`);
+export const invoiceState = (r: Row) => (r.Status === "Void" ? "Void" : "Issued");
+/** A brokerage's state (CrmBrokerage.tsx BrokeragePill) and its Finance payment. */
+export const brokerageHandoffFailed = (r: Row) => r.Status === "Approved" && !r.FinancePaymentId;
+export const brokerageState = (r: Row): string => (r.IsLocked ? "Locked" : r.Status === "Approved" ? "With Finance" : r.Status);
+export const trancheText = (r: Row): string => (r.TrancheLabel === "Full" || (r.UnlockGate == null && r.MilestoneNo == null) ? "Full payout"
+  : r.UnlockGate === "Agreement" ? `${r.TrancheLabel || "Agreement"} — on agreement executed` : r.UnlockGate === "Booking" ? `${r.TrancheLabel || "Booking"} — on booking amount paid`
+  : `Milestone ${r.MilestoneNo}${r.MilestoneName ? ` — ${r.MilestoneName}` : ""}`);
+const brokerageFinance = (r: Row): string => (r.IsLocked ? "Unlocks at agreement" : r.Status === "Pending" ? "Awaiting approval" : r.Status === "Paid" ? `Paid ${money(r.TotalPaid)}`
+  : brokerageHandoffFailed(r) ? "Hand-off failed" : r.FinancePaymentId ? joinDot(r.FinancePaymentDocNo || `#${r.FinancePaymentId}`, r.FinancePaymentStatus) : "");
+/** Unit change, transfer deed, ownership change and cancellation states, in the web's words. */
+export const UNIT_CHANGE_STATUS: Record<string, string> = { Draft: "Application in progress", Pending: "Awaiting approval", Approved: "Being carried out",
+  MovingMoney: "Money on its way", Failed: "Stopped part-way" };
+export const DEED_STATUS: Record<string, string> = { Draft: "Papers", UnderReview: "Legal Head", LegalApproved: "To the parties", WithParties: "With the parties",
+  PartiesApproved: "Signing date", DateApproved: "Stamp duty", Executed: "Registry" };
+export const OWNERSHIP_STATUS: Record<string, string> = { Draft: "Being prepared", Pending: "Waiting for approval", Rejected: "Sent back", Approved: "Owner changed" };
+export const cancellationStatus = (s: string) => (s === "FinancePending" ? "With Finance" : s);
+export const loanStatus = (s: string) => (s === "NotApplied" ? "Not applied" : s === "Closed" ? "Closed (previous owner)" : s);
+/** A booking's money and where it waits (CrmBooking.tsx bookingMoney, stageNote). */
+const bookingMoney = (r: Row) => {
+  const grand = Number(r.GrandTotal) > 0 ? Number(r.GrandTotal) : [r.TotalValue, r.UnitGstAmount, r.ParkingTotal, r.ExtraChargesTotal].reduce((s, v) => s + (Number(v) || 0), 0);
+  const cleared = Number(r.TotalCleared) || 0, onAcc = Number(r.ApprovedOnAccount) || 0;
+  return { grand, cleared, onAcc, due: Math.max(0, Math.round((grand - cleared - onAcc) * 100) / 100) };
+};
+const BOOKING_STAGE: Record<string, string> = { Review: "Data Review", MarketingHeadApproval: "Marketing Head Approval", DirectorApproval: "Director Approval", Confirmed: "Confirmed" };
+const bookingStageNote = (r: Row) => (r.Status !== "Pending" ? null
+  : r.WorkflowStage && r.WorkflowStage !== "Review" ? `Waiting: ${BOOKING_STAGE[r.WorkflowStage] || "approval"}` : r.ReadyForApprovalAt ? "Ready for Marketing Head approval" : "In Data Review");
+/** A mutation's state and what it waits on (CrmMutation.tsx statusText, mutationNext). */
+export const MUTATION_STATUS: Record<string, string> = { Applied: "With the authority", QueryRaised: "Query raised" };
+export const mutationNext = (r: Row): string => {
+  const need = Number(r.DocsRequired) || 0, ok = Number(r.DocsVerified) || 0, ready = need > 0 && ok >= need;
+  if (r.Status === "Approved") return joinDot(`New khata ${r.NewKhataNo || ""} issued`.replace("  ", " "), r.ApprovedDate && fmtDate(r.ApprovedDate));
+  if (r.Status === "QueryRaised") return ready ? "Documents corrected: resubmit to the authority" : `Authority raised a query: correct the documents (${ok} of ${need} verified)`;
+  return !need ? "Request the mutation application form" : !ready ? `Verify the documents (${ok} of ${need} verified)` : "Waiting for the authority to issue the new khata";
+};
+/** A cancellation's deduction, taken only if the customer takes a refund (CrmCancellations.tsx deductionOf / netOf). */
+export const cancelMoney = (r: Row) => {
+  const paid = Number(r.AmountPaidTillDate || 0), charge = Math.round(paid * Number(r.DeductionPercent || 0)) / 100;
+  return { charge, net: Math.max(0, Math.round((paid - charge) * 100) / 100) };
+};
+/** An NOC's issuer and what it waits on (CrmNoc.tsx typeText, nocNext). */
+export const nocNext = (r: Row): string => (r.Status === "Issued" ? `Issued${r.IssuedDate ? ` on ${fmtDate(r.IssuedDate)}` : ""}: the handover can go ahead once the possession notice is acknowledged`
+  : r.Status === "Approved" ? (r.NocType === "Bank" ? `Hand the certificate over (${r.BankName || "the lender"} releases its charge), then mark it issued` : "Hand the certificate over, then mark it issued") : r.Status === "Rejected" ? "Rejected in approval: see why in Approval, then send it again"
+  : "Waiting for an approver (Approval Inbox, or Approval below)");
+export const nocType = (r: Row) => (r.NocType === "Bank" ? "Bank" : "Developer");
+/** An application's state, property and value (CrmApplication.tsx statusCell, appProperty, appValue): once it has a live
+ * booking it reads "Booked", or "In Approval" until the booking is approved. */
+const applicationStatus = (r: Row): string => (r.Stage === "Converted" ? (r.BookingStatus === "Approved" ? "Booked" : "In Approval")
+  : r.Stage === "NotConverted" && r.BookingNo ? r.BookingStatus || "Booking closed" : r.Status);
+const hasBookingRecord = (r: Row) => r.Stage === "Converted" || !!r.BookingNo;
+const applicationProperty = (r: Row) => (hasBookingRecord(r) ? { project: r.BookingProjectName, unit: r.BookingUnitNo }
+  : r.IsParkingOnly ? { project: r.InterestedProject || r.ProjectMasterName, unit: r.ParkingHoldSlots ? `Parking · ${r.ParkingHoldSlots}` : "Parking Only" }
+  : { project: r.InterestedProject || r.ProjectMasterName, unit: r.PlotNames || r.PreferredUnitName || joinDot(r.BhkPreference, r.PropertyType) || r.UnitTypeFromMaster });
+const applicationValue = (r: Row) => (hasBookingRecord(r) ? Number(r.BookingGrandTotal ?? r.BookingTotalValue) || 0 : 0);
+/** A lead's budget as the web writes it (CrmLeads.tsx lakh, formatBudget). */
+const lakh = (n: number) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : `₹${(n / 1e5).toFixed(1)} L`);
+const leadBudget = (r: Row) => [r.BudgetMin, r.BudgetMax].filter(Boolean).map((n) => lakh(Number(n))).join(" – ");
 const plural = (n: unknown, word: string) => `${Number(n) || 0} ${word}${Number(n) === 1 ? "" : "s"}`;
 // Reminder Setup's words, as the web page has them (CrmReminderSetup.tsx START_LABEL, CHANNEL_LABEL, describeWhen).
 const REMINDER_START: Record<string, string> = { BookingDate: "booking date", DueDate: "due date", DemandDate: "demand date" };
@@ -234,13 +456,14 @@ export const CRM_REGISTERS: CrmRegister[] = [
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.CustomerName || r.LeadUid, sub: (r) => joinDot(r.LeadUid, r.Mobile),
     lines: (r) => [
-      joinDot(r.PropertyType, r.BhkPreference, r.PreferredLocation),
-      r.SalespersonName && `Salesperson: ${r.SalespersonName}`,
-      r.CustomerNo && `Customer ${r.CustomerNo}`,
+      joinDot([r.BhkPreference, r.PropertyType].filter(Boolean).join(" "), r.PreferredLocation, leadBudget(r)),
+      joinDot(r.SourceType, r.ChannelPartnerName, r.SalespersonName),
+      r.CustomerId && (r.LatestApplicationNo || (Number(r.ApplicationCount) > 0 && `${r.ApplicationCount} Application(s)`)),
+      fmtDate(r.DateGenerated),
     ],
     searchIn: (r) => [r.CustomerName, r.Mobile, r.LeadUid, r.CustomerNo],
     open: (r) => (r.CustomerId ? { to: "customer", customerId: Number(r.CustomerId), title: r.CustomerName } : null),
-    status: (r) => (r.CustomerId ? "Converted" : "No customer yet"),
+    status: (r) => (r.CustomerId ? r.CustomerNo || "Customer" : "Waiting for Customer"),
     // A lead no customer carries yet: make the customer from it (the server refuses a lead already used).
     cardAction: {
       label: "Create customer", pages: ["crm-customers"], right: "create", when: (r) => !r.CustomerId,
@@ -255,11 +478,17 @@ export const CRM_REGISTERS: CrmRegister[] = [
     listAction: { label: "Import", pages: ["crm-customers"], right: "create", screen: "CrmCustomerImport" },
     key: "customers", about: "Everyone who has applied or booked", icon: Users, label: "Customers", group: "Buyers & Bookings", pages: ["crm-customers"], path: "/api/crm/customers",
     rows: list, id: (r) => String(r.Id),
-    title: (r) => r.CustomerName, sub: (r) => joinDot(r.CustomerNo, r.Mobile),
+    title: (r) => r.CustomerName, sub: (r) => joinDot(r.CustomerNo, r.Mobile, r.LeadUid && `from ${r.LeadUid}`),
     status: (r) => (r.IsActive === false ? "Inactive" : null),
     avatar: (r) => r.CustomerName,
     mobile: (r) => r.Mobile,
-    lines: (r) => [String(r.ProjectNames ?? "").split("|").filter(Boolean).join(", "), joinDot(r.PermanentCity, r.Email)],
+    // The web's columns: contact, KYC, place, projects, billing mode, applications, registered.
+    lines: (r) => [
+      joinDot(r.Email || "No email", [r.CurrentCity || r.PermanentCity, r.CurrentState || r.PermanentState].filter(Boolean).join(", ")),
+      joinDot(r.PanNo ? `PAN ${r.PanNo}` : "Missing PAN", r.AadhaarNo ? `UID ${r.AadhaarNo}` : "No Aadhaar"),
+      `Projects: ${String(r.ProjectNames ?? "").split("|").filter(Boolean).join(", ") || "None yet"}`,
+      joinDot(r.InvoiceMode === "Invoice" ? "Invoice" : "Non-invoice", plural(r.ApplicationCount, "application"), `Registered ${fmtDate(r.CreatedAt)}`),
+    ],
     searchIn: (r) => [r.CustomerName, r.Mobile, r.CustomerNo, r.Email, r.PanNo, r.ProjectNames],
     open: (r) => ({ to: "customer", customerId: Number(r.Id), title: r.CustomerName }),
     dateOf: (r) => r.CreatedAt, projectOf: () => null,
@@ -272,37 +501,55 @@ export const CRM_REGISTERS: CrmRegister[] = [
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.ApplicationNo, r.Mobile),
     avatar: (r) => r.ApplicantName,
     mobile: (r) => r.Mobile,
-    status: (r) => r.Status,
-    amount: (r) => (r.BookingAmount ? { label: "Booking amount", value: money(r.BookingAmount) } : null),
-    lines: (r) => [
-      joinDot(r.InterestedProject, r.InterestedUnit || r.PlotNames),
-      joinDot(r.PropertyType, r.BhkPreference, r.DateOfApply && `Applied ${fmtDate(r.DateOfApply)}`),
-    ],
-    searchIn: (r) => [r.ApplicantName, r.Mobile, r.ApplicationNo, r.InterestedProject, r.InterestedUnit, r.Status],
+    status: applicationStatus,
+    amount: (r) => (applicationValue(r) ? { label: "Value", value: money(applicationValue(r)) } : null),
+    lines: (r) => {
+      const p = applicationProperty(r), v = applicationValue(r), cleared = Number(r.BookingCleared) || 0;
+      return [
+        joinDot(p.project, p.unit || "Property not selected", !hasBookingRecord(r) && r.RatePerSqFt && `₹${Number(r.RatePerSqFt).toLocaleString("en-IN")}/sqft`),
+        joinDot(`Applied ${fmtDate(r.DateOfApply || r.CreatedAt)}`, r.AssigneeName || "Unassigned"),
+        r.BookingNo && joinDot(`Booking ${r.BookingNo}`, r.BookingDate && fmtDate(r.BookingDate)),
+        v > 0 && `${money(cleared)} cleared · ${Math.min(100, Math.round((cleared / v) * 100))}%`,
+        r.UnitChangeNo && `Unit change ${r.UnitChangeNo}`,
+        r.Status === "Pending" && r.Stage === "InProcess" && r.UnitUnavailableForBooking ? "Unit unavailable — re-pick a unit" : null,
+      ];
+    },
+    searchIn: (r) => [r.ApplicantName, r.Mobile, r.ApplicationNo, r.InterestedProject, r.InterestedUnit, r.BookingNo, applicationStatus(r)],
     // An application opens itself (its steps); once it has a booking, the booking.
     // The web opens the application itself, also once it became a booking (its booking is a key inside).
     open: (r) => ({ to: "application", applicationId: Number(r.Id) }),
-    dateOf: (r) => r.DateOfApply, amountOf: (r) => r.BookingAmount, projectOf: (r) => r.InterestedProject,
+    dateOf: (r) => r.DateOfApply || r.CreatedAt, amountOf: applicationValue, projectOf: (r) => applicationProperty(r).project,
     cardAction: [
       {
-        label: "Create Booking", pages: ["crm-bookings"], right: "create",
-        when: (r) => (r.Status === "Approved" || r.Stage === "Approved") && !r.BookingId,
-        to: (r) => ({ screen: "CrmBookingNew", params: { applicationId: Number(r.Id) } }),
+        // The web's retry key (CrmApplication.tsx canCreateBooking): a booking is normally made on submit.
+        label: "Create booking", pages: ["crm-applications"], right: "edit",
+        when: (r) => r.Status === "Pending" && r.Stage !== "Converted" && !r.UnitUnavailableForBooking && !r.UnitChangeNo
+          && !!(r.PreferredUnitId != null || r.PreferredUnitIdsCsv || r.PreferredPlotIdsCsv || r.IsParkingOnly),
+        call: (r) => ({ path: `/api/crm/applications/${r.Id}/create-booking`, method: "POST", done: (d) => `Booking ${d?.booking?.BookingNo || "created"} — payment milestones auto-generated` }),
       },
     ],
     empty: "No applications yet.",
   },
   {
     createAction: { label: "New booking", pages: ["crm-bookings"], screen: "CrmBookingNew" },
-    key: "bookings", about: "Booked units and plots", icon: ClipboardList, label: "Bookings", group: "Buyers & Bookings", pages: ["crm-bookings"], path: "/api/crm/bookings",
+    key: "bookings", about: "Booked units and plots", icon: ClipboardList, label: "Bookings", group: "Buyers & Bookings", pages: ["crm-bookings"], path: "/api/crm/bookings?includeCancelled=1",
     rows: list, id: (r) => String(r.Id),
-    title: (r) => r.BookingNo, sub: unitOf,
+    title: (r) => r.ApplicantName || r.BookingNo, sub: (r) => joinDot(r.BookingNo, fmtDate(r.BookingDate)),
+    avatar: (r) => r.ApplicantName,
     status: (r) => r.Status,
-    amount: (r) => ({ label: "Total", value: money(r.GrandTotal ?? r.TotalValue) }),
-    lines: (r) => [joinDot(r.UnitType, r.AreaSqFt && `${r.AreaSqFt} sq ft`, r.BookingDate && `Booked ${fmtDate(r.BookingDate)}`), r.IsFrozen && (r.FreezeReason ? `Frozen: ${r.FreezeReason}` : "Frozen")],
-    searchIn: (r) => [r.BookingNo, r.UnitNo, r.BlockName, r.ProjectName, r.Status],
+    amount: (r) => ({ label: "Value", value: money(bookingMoney(r).grand) }),
+    lines: (r) => {
+      const m = bookingMoney(r);
+      return [
+        joinDot(r.ProjectName, [r.UnitNo, r.BlockName, r.FloorName].filter(Boolean).join(" / "), r.AreaSqFt && `${r.AreaSqFt} sq ft`),
+        m.grand > 0 && joinDot(`${money(m.cleared)} cleared`, m.onAcc > 0 && `${money(m.onAcc)} on account`, m.due > 0 && `${money(m.due)} due`),
+        bookingStageNote(r),
+        r.IsFrozen && (r.FreezeReason ? `Frozen: ${r.FreezeReason}` : "Frozen"),
+      ];
+    },
+    searchIn: (r) => [...buyerSearch(r), r.BlockName, r.Status],
     open: (r) => ({ to: "booking", bookingId: Number(r.Id), title: r.BookingNo }),
-    dateOf: (r) => r.BookingDate, amountOf: (r) => r.GrandTotal ?? r.TotalValue,
+    dateOf: (r) => r.BookingDate, amountOf: (r) => bookingMoney(r).grand,
     empty: "No bookings yet.",
   },
   {
@@ -338,7 +585,6 @@ export const CRM_REGISTERS: CrmRegister[] = [
     searchIn: (r) => [r.ApplicantName, r.BookingNo, r.ProjectName, r.Mobile],
     open: (r) => (r.BookingId ? { to: "bank-details", bookingId: Number(r.BookingId), row: r } : null),
     mobile: (r) => r.Mobile,
-    dateOf: (r) => r.CreatedAt,
     empty: "No bank details on file.",
   },
   {
@@ -352,7 +598,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
       amendChange(r),
       amendProposed(r).map(([k, v]) => `${k}: ${v}`).join(" · "),
       r.Reason && `Reason: ${r.Reason}`,
-      joinDot(r.RequestedByName || "—", r.RequestedAt && fmtDate(r.RequestedAt)),
+      `Requested by ${joinDot(r.RequestedByName || "—", r.RequestedAt && fmtDate(r.RequestedAt))}`,
       r.ReviewedByName && `by ${r.ReviewedByName} · ${fmtDate(r.ReviewedAt)}`,
       r.ReviewNotes,
     ],
@@ -368,11 +614,11 @@ export const CRM_REGISTERS: CrmRegister[] = [
       label: action === "approve" ? "Approve" : "Reject", pages: ["crm-bookings"], right: "edit", approver: "crm-booking-amendment",
       outline: action === "reject", danger: action === "reject", when: (r) => r.Status === "Pending",
       dialog: (r) => ({
-        title: `${action === "approve" ? "Approve amendment" : "Reject amendment"} · ${r.BookingNo}`,
+        title: `${action === "approve" ? "Approve Amendment" : "Reject Amendment"} · ${r.BookingNo}`,
         rows: [["Change", amendChange(r)], ["Customer", r.ApplicantName], ["Unit", r.UnitNo || "—"],
-          ...(amendProposed(r).length ? amendProposed(r).map(([k, v]) => [k, String(v ?? "—")] as [string, string]) : [["Proposed change", "No field details recorded."] as [string, string]])],
+          ...(amendProposed(r).length ? amendProposed(r).map(([k, v]) => [k, String(v ?? "—")] as [string, string]) : [["Proposed change", "No extra field details recorded."] as [string, string]])],
         body: r.Reason ? `Reason: ${r.Reason}` : undefined,
-        info: action === "approve" ? "Approving applies the change to the booking at once; its payment milestones are recalculated." : undefined,
+        info: action === "approve" ? "Approving applies the change immediately and recalculates open booking payment milestones." : undefined,
         notes: { label: `Review notes ${action === "approve" ? "(optional)" : "(required)"}`, placeholder: "Notes for this decision", key: "Notes", required: action === "reject" },
         cancel: "Cancel", confirm: action === "approve" ? "Approve and apply" : "Reject", busy: "Working…", danger: action === "reject",
         path: `/api/crm/booking-amendments/${r.Id}/${action}`, method: "PUT",
@@ -382,14 +628,15 @@ export const CRM_REGISTERS: CrmRegister[] = [
     empty: "Nothing waiting for a decision.",
   },
   {
-    key: "unit-changes", about: "Requests to swap to a different unit", icon: ArrowRightLeft, label: "Unit Changes", group: "Buyers & Bookings", pages: ["crm-bookings"], path: "/api/crm/bookings/unit-changes",
-    rows: list, id: (r) => String(r.Id),
+    key: "unit-changes", about: "Requests to swap to a different unit", icon: ArrowRightLeft, label: "Unit Changes", group: "Buyers & Bookings", pages: ["crm-bookings"], path: "/api/crm/bookings/unit-changes?status=All&pageSize=200",
+    rows: (b) => (Array.isArray(b) ? b : list(b?.rows)), id: (r) => String(r.Id),
     title: (r) => r.CustomerName, sub: (r) => joinDot(r.RequestNo, r.Mobile),
-    status: (r) => r.Status,
+    status: (r) => UNIT_CHANGE_STATUS[r.Status] ?? r.Status,
+    amount: (r) => (r.TargetEstimateAtRequest != null ? { label: "New price", value: money(r.TargetEstimateAtRequest) } : null),
     lines: (r) => [
-      joinDot(r.SourceUnitName || r.SourceBookingNo, "→", r.TargetUnitName || r.TargetBookingNo),
-      r.Reason && `Reason: ${r.Reason}`,
-      joinDot(r.SourceProjectName, r.CreatedAt && `Requested ${fmtDate(r.CreatedAt)}`),
+      `From ${joinDot(r.SourceBookingNo, r.SourceProjectName, r.SourceUnitName)}`,
+      `To ${joinDot(r.TargetBookingNo || "New booking on approval", r.TargetProjectName, r.TargetUnitName)}`,
+      joinDot(r.ClearedAtRequest != null && `Received ${money(Number(r.ClearedAtRequest || 0) + Number(r.AvailableCreditAtRequest || 0))}`, r.CreatedAt && `Raised ${fmtDate(r.CreatedAt)}`),
     ],
     searchIn: (r) => [r.CustomerName, r.Mobile, r.RequestNo, r.SourceBookingNo, r.TargetBookingNo, r.Status],
     open: (r) => ({ to: "unit-change" as const, changeId: Number(r.Id), title: r.CustomerName || r.RequestNo || "Unit Change" }),
@@ -433,93 +680,19 @@ export const CRM_REGISTERS: CrmRegister[] = [
     empty: "No bookings with a payment plan.",
   },
   {
-    key: "invoices", about: "Tax invoices raised on bookings", icon: Receipt, label: "Invoices", group: "Finance", pages: ["crm-invoices"], path: "/api/crm/invoices",
-    rows: list, id: (r) => String(r.Id),
-    title: (r) => r.InvoiceNo, sub: (r) => joinDot(r.ApplicantName, r.BookingNo, r.UnitNo),
-    status: (r) => r.Status,
-    amount: (r) => ({ label: r.InvoiceType || "Amount", value: money(r.Amount) }),
-    lines: (r) => [
-      joinDot(r.InvoiceType, r.InvoiceDate && fmtDate(r.InvoiceDate)),
-      joinDot(r.ProjectName, r.BookingNo),
-    ],
-    searchIn: (r) => [r.InvoiceNo, r.ApplicantName, r.BookingNo, r.UnitNo, r.InvoiceType, r.Status],
-    open: (r) => ({ to: "invoice" as const, invoiceId: Number(r.Id), title: r.InvoiceNo || "Invoice" }),
-    mobile: (r) => r.Mobile,
-    dateOf: (r) => r.InvoiceDate, amountOf: (r) => r.Amount,
-    empty: "No invoices.",
-  },
-  {
-    key: "credit-notes", about: "GST credit notes issued to buyers", icon: FileMinus, label: "Credit Notes", group: "Finance", pages: ["crm-refunds"], path: "/api/crm/refunds/gst-notes",
-    rows: list, id: (r) => String(r.Id),
-    title: (r) => r.NoteNo || r.ApplicantName, sub: (r) => joinDot(r.ApplicantName, r.BookingNo, r.UnitNo),
-    status: (r) => r.Status,
-    amount: (r) => (r.Amount ? { label: "Amount", value: money(r.Amount) } : null),
-    lines: (r) => [
-      r.NoteDate && `Issued ${fmtDate(r.NoteDate)}`,
-      joinDot(r.ProjectName, r.BookingNo),
-    ],
-    searchIn: (r) => [r.NoteNo, r.ApplicantName, r.BookingNo, r.UnitNo, r.Status],
-    open: (r) => ({ to: "credit-note" as const, creditNoteId: Number(r.Id), title: r.NoteNo || r.ApplicantName || "Credit Note" }),
-    dateOf: (r) => r.NoteDate, amountOf: (r) => r.Amount,
-    empty: "No credit notes.",
-  },
-  {
-    key: "refunds", about: "Refund requests and payouts", icon: Undo2, label: "Refunds", group: "Finance", pages: ["crm-refunds"], path: "/api/crm/refunds",
-    // The web list's columns (CrmRefunds.tsx COLS): who it waits on, net payout, source, RERA due; New Refund for creators.
-    createAction: { label: "New Refund", pages: ["crm-refunds"], screen: "CrmRefundNew" },
-    rows: (b) => (Array.isArray(b) ? b : list(b?.rows)), id: (r) => String(r.Id),
-    title: (r) => r.CustomerName ?? r.ApplicantName, sub: (r) => joinDot(r.RefundNo, r.BookingNo, r.UnitNo, r.ProjectName),
-    status: (r) => refundWaitingOn(r),
-    amount: (r) => ({ label: "Net payout", value: money(r.NetAmount) }),
-    lines: (r) => [
-      Number(r.DeductionAmount) > 0 && `${money(r.GrossAmount)} less ${r.DeductionPercent}%`,
-      joinDot({ CancellationHeldCredit: "Cancelled booking", OverpaymentOnAccount: "Overpayment", Manual: "Manual" }[r.SourceType as string] ?? r.SourceType, r.CancellationNo),
-      r.RefundDueDate && r.Status !== "Paid" && `RERA due ${fmtDate(r.RefundDueDate)} · ${r.IsOverdue ? `${Math.abs(r.DaysRemaining)} days overdue` : `${r.DaysRemaining} days left`}`,
-    ],
-    searchIn: (r) => [r.RefundNo, r.CustomerName, r.ApplicantName, r.Mobile, r.BookingNo, r.UnitNo, r.Status],
-    open: (r) => ({ to: "refund" as const, refundId: Number(r.Id), title: r.RefundNo || r.BookingNo || "Refund" }),
-    mobile: (r) => r.Mobile,
-    dateOf: (r) => r.RequestedAt || r.CreatedAt, amountOf: (r) => r.NetAmount,
-    empty: "No refunds yet. Cancelling a booking makes a draft refund; one can also be raised for an overpayment.",
-  },
-  {
-    // The web Refunds page's "Re-booking credits" (RebookingCredits): held credit moved onto the customer's new booking.
-    key: "rebooking-credits", about: "Held credit moved onto a new booking", icon: ArrowRightLeft, label: "Re-booking Credits", group: "Finance",
-    pages: ["crm-refunds"], path: "/api/crm/refunds/rebooking-transfers", webPath: "/crm/refunds#rebooking",
-    rows: list, id: (r) => String(r.Id),
-    title: (r) => r.CustomerName, sub: (r) => joinDot(r.FromBookingNo, r.CancellationNo),
-    status: (r) => (r.Status === "Applied" ? "Applied to the booking" : r.Status === "Rejected" ? "Not applied"
-      : r.IsCrossCompany && r.FundTransferStatus === "Draft" ? "Fund transfer not sent" : r.IsCrossCompany ? `Fund transfer ${r.FundTransferStatus || "pending"}` : r.Status),
-    amount: (r) => ({ label: "Amount", value: money(r.Amount) }),
-    lines: (r) => [
-      `Moved to ${joinDot(r.ToBookingNo, r.ToProjectName, r.ToUnitNo)}${r.IsCrossCompany ? " · another company" : ""}`,
-      r.FundTransferNo,
-      joinDot(fmtDate(r.CreatedAt), r.CreatedByName),
-    ],
-    searchIn: (r) => [r.CustomerName, r.FromBookingNo, r.ToBookingNo, r.CancellationNo, r.FundTransferNo],
-    dateOf: (r) => r.CreatedAt, amountOf: (r) => r.Amount,
-    cardAction: [
-      { label: "Send Fund Transfer", pages: ["crm-refunds"], right: "edit",
-        when: (r) => !!r.IsCrossCompany && r.Status === "PendingTransfer" && r.FundTransferStatus === "Draft",
-        call: (r) => ({ path: `/api/crm/refunds/rebooking-transfer/${r.Id}/submit-fund-transfer`, method: "PUT", done: (d) => d?.message || "Fund transfer sent for approval" }) },
-      { label: "Check Ledger", outline: true, pages: ["crm-refunds"], right: "edit", when: (r) => r.Status === "Applied",
-        call: (r) => ({ path: `/api/crm/refunds/rebooking-transfer/${r.Id}/retry-ledger`, method: "PUT", done: (d) => d?.message || "Ledger entries are up to date" }) },
-    ],
-    empty: "None.",
-  },
-  {
-    key: "demands", about: "Milestones demanded from buyers", icon: ReceiptIndianRupee, label: "Demands", group: "Finance", pages: ["crm-payments"], path: "/api/crm/payments/demands",
+    key: "demands", about: "Milestones demanded from buyers", icon: ReceiptIndianRupee, label: "Demands", group: "Finance", pages: ["crm-payments"], path: "/api/crm/payments/demands?view=all",
     rows: (b) => list(b?.demands), id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.ProjectName, r.UnitNo),
-    status: (r) => (r.IsOverdue && r.DemandStatus !== "Paid" ? "Overdue" : r.DemandStatus),
-    amount: (r) => ({ label: "Demand", value: money(r.AmountDue) }),
+    status: demandState,
+    amount: (r) => ({ label: "Amount", value: money(r.AmountDue) }),
     lines: (r) => [
-      joinDot(`${r.MilestoneNo}. ${r.MilestoneName}`, r.Percent && `${r.Percent}%`),
-      joinDot(r.DueDate && `Due ${fmtDate(r.DueDate)}`, r.DemandNo, r.IsOverdue && r.DaysOverdue && `${r.DaysOverdue} days late`),
-      r.DemandStatus !== "Paid" && Number(r.Missing) > 0 && `Still to collect ${money(r.Missing)}`,
+      joinDot(`${r.MilestoneNo}. ${r.MilestoneName}`, r.DemandNo || "No demand yet"),
+      joinDot(r.DueDate ? `Due ${fmtDate(r.DueDate)}` : "No due date", r.IsOverdue ? r.DaysOverdue != null && `${r.DaysOverdue} days late` : r.DemandRaisedOn && `Raised ${fmtDate(r.DemandRaisedOn)}`),
+      (r.ReceiptNos || r.InvoiceNo || r.DemandStatus === "Paid") && joinDot(r.ReceiptNos, r.InvoiceNo || (r.NonInvoice ? "Final invoice only" : "Not invoiced")),
+      joinDot(`Balance ${Number(r.Missing) > 0 ? money(r.Missing) : "Nil"}`, demandHeld(r) > 0 && `${money(demandHeld(r))} on account`, demandLocked(r) && "Locked"),
     ],
-    searchIn: (r) => [...buyerSearch(r), r.MilestoneName, r.DemandNo, r.DemandStatus],
-    open: (r) => ({ to: "demand-detail" as const, milestoneId: Number(r.Id), demand: r, title: r.DemandNo ? `Demand #${r.DemandNo}` : r.MilestoneName || "Demand" }),
+    searchIn: (r) => [...buyerSearch(r), r.MilestoneName, r.DemandNo, demandState(r), r.ReceiptNos, r.InvoiceNo],
+    open: (r) => ({ to: "demand-detail" as const, milestoneId: Number(r.Id), demand: r, title: r.DemandNo || r.MilestoneName || "Demand" }),
     dateOf: (r) => r.DueDate,
     amountOf: (r) => r.AmountDue,
     mobile: (r) => r.Mobile,
@@ -551,7 +724,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
       label: "Raise all", pages: ["crm-payments"], right: "edit",
       dialog: (project) => ({
         title: "Raise all eligible demands",
-        note: `Raises a demand for every milestone not yet raised that still has a balance, in the project chosen on the list${project ? "" : " (none chosen: every project you can see)"}. Raised or paid milestones are skipped.`,
+        note: `Raises a demand for every milestone that is due, or has no due date, and still has a balance, in the project chosen on the list${project ? "" : " (none chosen: every project you can see)"}. Milestones not yet due, raised or paid are skipped.`,
         notes: { label: "Only this milestone (optional)", placeholder: "e.g. Slab completion", key: "milestoneName" },
         cancel: "Cancel", confirm: "Raise all", busy: "Raising…",
         path: "/api/crm/payments/demands/bulk", method: "POST", send: { projectName: project || undefined },
@@ -575,12 +748,12 @@ export const CRM_REGISTERS: CrmRegister[] = [
         }),
       },
       {
-        label: "Undo", pages: ["crm-payments"], right: "edit", outline: true, when: (r) => r.DemandStatus === "Demanded",
+        label: "Undo", pages: ["crm-payments"], right: "edit", outline: true, when: (r) => r.DemandStatus === "Demanded" && Number(r.Missing) > 0,
         dialog: (r) => ({
           title: `Undo demand ${r.DemandNo}?`,
           body: `It goes back to "Not raised" for ${r.ApplicantName} (${r.MilestoneName}) and its demand number is cleared.`,
           cancel: "Keep it", confirm: "Undo demand", busy: "Reverting…", danger: true,
-          path: `/api/crm/payments/${r.Id}/demand/undo`, method: "PATCH", done: () => "Demand reverted",
+          path: `/api/crm/payments/${r.Id}/demand/undo`, method: "PATCH", done: () => "Demand withdrawn — the milestone is back to not raised",
         }),
       },
     ],
@@ -589,12 +762,26 @@ export const CRM_REGISTERS: CrmRegister[] = [
   {
     key: "money-receipts", about: "Receipts for money received", icon: ListChecks, label: "Money Receipts", group: "Finance", pages: ["crm-money-receipts"], path: "/api/crm/money-receipts", serverSearch: true,
     rows: (b) => list(b?.rows), id: (r) => String(r.Id),
-    title: (r) => r.ReceiptNo, sub: (r) => joinDot(r.ApplicantName, r.BookingNo, r.UnitNo),
-    status: (r) => r.Status,
+    title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.UnitNo, r.ProjectName),
+    avatar: (r) => r.ApplicantName,
+    status: receiptState,
     amount: (r) => ({ label: "Amount", value: money(r.Amount) }),
     lines: (r) => [
-      joinDot(fmtDate(r.ReceivedDate), r.PaymentMode, r.ChequeNo || r.TransactionRef),
-      r.BouncedReason ? `Bounced: ${r.BouncedReason}` : r.RPRejectionNote && `Sent back: ${r.RPRejectionNote}`,
+      joinDot(r.ReceiptNo, fmtDate(r.ReceivedDate)),
+      joinDot(r.PaymentMode, r.ChequeNo || r.TransactionRef, r.RPDocNo),
+      r.Status === "Bounced" && r.BouncedReason,
+    ],
+    // The web's row keys: Bounce while the receipt is not with Finance yet; Put back once the payment came good.
+    cardAction: [
+      { label: "Bounce", outline: true, danger: true, pages: ["crm-money-receipts"], right: "edit", when: (r) => r.Status === "Pending" && r.ReceivedPaymentId == null,
+        dialog: (r) => ({
+          title: `Bounce ${r.ReceiptNo}?`, note: joinDot(money(r.Amount), r.PaymentMode, r.ChequeNo && `cheque ${r.ChequeNo}`),
+          notes: { label: "Reason *", placeholder: "Why this receipt bounced…", key: "reason", required: true },
+          cancel: "Cancel", confirm: "Bounce receipt", busy: "Bouncing…", danger: true,
+          path: `/api/crm/money-receipts/${r.Id}/bounce`, method: "PUT", done: () => `${r.ReceiptNo} marked as bounced`,
+        }) },
+      { label: "Put back", outline: true, pages: ["crm-money-receipts"], right: "edit", when: (r) => r.Status === "Bounced" && r.ReceivedPaymentId == null,
+        call: (r) => ({ path: `/api/crm/money-receipts/${r.Id}/resubmit`, method: "PUT", done: () => `${r.ReceiptNo} put back` }) },
     ],
     open: (r) => ({ to: "money-receipt" as const, receiptId: Number(r.Id), title: r.ReceiptNo || "Money Receipt" }),
     // The web band key (CrmMoneyReceipts.tsx sendStuck): receipts of approved bookings that never reached Finance.
@@ -604,7 +791,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
           : `Sent ${d.processed} receipt(s) to Finance.${d.failed ? ` ${d.failed} failed.` : ""}`) } },
     mobile: (r) => r.Mobile,
     dateOf: (r) => r.ReceivedDate, amountOf: (r) => r.Amount,
-    empty: "No money receipts.",
+    empty: "No money receipts yet. One is made automatically for every payment received.",
   },
   {
     key: "on-account", about: "Payments held before they are adjusted", icon: Wallet, label: "On Account", group: "Finance", pages: ["crm-payments"], path: "/api/crm/payments/on-account", serverSearch: true,
@@ -638,16 +825,122 @@ export const CRM_REGISTERS: CrmRegister[] = [
     mobile: (r) => r.Mobile,
     empty: "Nothing held on account.",
   },
+  {
+    key: "invoices", about: "Tax invoices raised on bookings", icon: Receipt, label: "Invoices", group: "Finance", pages: ["crm-invoices"], path: "/api/crm/invoices",
+    rows: list, id: (r) => String(r.Id),
+    title: (r) => r.InvoiceNo, sub: (r) => joinDot(r.ApplicantName, r.BookingNo, r.UnitNo),
+    status: invoiceState,
+    amount: (r) => ({ label: "Amount", value: money(r.Amount) }),
+    lines: (r) => [
+      joinDot(fmtDate(r.InvoiceDate), invoiceType(r.InvoiceType), r.ProjectName),
+      `Taxable value ${money(r.TaxableValue)} · GST ${money(r.GstAmount)}`,
+      joinDot(r.DemandNos && `Demand ${r.DemandNos}`, r.ReceiptNos && `Receipt ${r.ReceiptNos}`),
+      Number(r.CreditedAmount) > 0 && `−${money(r.CreditedAmount)} credited${r.CreditNoteNos ? ` · ${r.CreditNoteNos}` : ""}`,
+      r.Status === "Void" && r.VoidReason && `Void reason: ${r.VoidReason}`,
+    ],
+    searchIn: (r) => [r.InvoiceNo, r.ApplicantName, r.BookingNo, r.UnitNo, r.InvoiceType, r.Status],
+    open: (r) => ({ to: "invoice" as const, invoiceId: Number(r.Id), title: r.InvoiceNo || "Invoice" }),
+    mobile: (r) => r.Mobile,
+    dateOf: (r) => r.InvoiceDate, amountOf: (r) => r.Amount,
+    empty: "No invoices.",
+  },
+  {
+    key: "credit-notes", about: "GST credit notes issued to buyers", icon: FileMinus, label: "Credit Notes", group: "Finance", pages: ["crm-refunds"], path: "/api/crm/refunds/gst-notes",
+    createAction: { label: "New credit note", pages: ["crm-refunds"], screen: "CrmCreditNote" },
+    rows: list, id: (r) => String(r.Id),
+    title: (r) => r.CustomerName, sub: (r) => joinDot(r.BookingNo, r.Property, r.ProjectName),
+    status: creditNoteStatus,
+    amount: (r) => ({ label: "Amount", value: money(r.TotalAmount) }),
+    lines: (r) => [
+      joinDot(r.DocNo || CREDIT_NOTE_REQUEST[r.Status] || "Certificate", r.DocDate && fmtDate(r.DocDate), creditNoteKind(r)),
+      joinDot((r.AgainstRef || r.RefundNo) && `Against ${r.AgainstRef || r.RefundNo}`, r.AgainstDate && fmtDate(r.AgainstDate)),
+      `Taxable value ${money(r.TaxableValue)} · GST ${money(r.GstAmount)}${r.GstRate != null ? ` (${Number(r.GstRate)}%)` : ""}`,
+      r.DeadlineDate && creditNoteKind(r) === "On invoice" && `Declare by ${fmtDate(r.DeadlineDate)}`,
+      r.CancelApprovalStatus === "Pending" && "Cancellation asked",
+    ],
+    searchIn: (r) => [r.DocNo, r.CustomerName, r.BookingNo, r.Property, r.ProjectName, r.AgainstRef, r.RefundNo, creditNoteStatus(r)],
+    open: (r) => ({ to: "credit-note" as const, creditNoteId: Number(r.Id), title: r.DocNo || r.CustomerName || "Credit Note" }),
+    dateOf: (r) => r.DocDate || r.CreatedAt, amountOf: (r) => r.TotalAmount,
+    empty: "No credit notes.",
+  },
+  {
+    key: "refunds", about: "Refund requests and payouts", icon: Undo2, label: "Refunds", group: "Finance", pages: ["crm-refunds"], path: "/api/crm/refunds",
+    // The web list's columns (CrmRefunds.tsx COLS): who it waits on, net payout, source, RERA due; New Refund for creators.
+    createAction: { label: "New Refund", pages: ["crm-refunds"], screen: "CrmRefundNew" },
+    rows: (b) => (Array.isArray(b) ? b : list(b?.rows)), id: (r) => String(r.Id),
+    title: (r) => r.CustomerName ?? r.ApplicantName, sub: (r) => joinDot(r.RefundNo, r.BookingNo, r.UnitNo, r.ProjectName),
+    status: (r) => refundWaitingOn(r),
+    amount: (r) => ({ label: "Net payout", value: money(r.NetAmount) }),
+    lines: (r) => [
+      Number(r.DeductionAmount) > 0 && `${money(r.GrossAmount)} less ${r.DeductionPercent}%`,
+      joinDot({ CancellationHeldCredit: "Cancelled booking", OverpaymentOnAccount: "Overpayment", Manual: "Manual" }[r.SourceType as string] ?? r.SourceType, r.CancellationNo),
+      r.RefundDueDate && r.Status !== "Paid" && `RERA due ${fmtDate(r.RefundDueDate)} · ${r.IsOverdue ? `${Math.abs(r.DaysRemaining)} days overdue` : `${r.DaysRemaining} days left`}`,
+    ],
+    searchIn: (r) => [r.RefundNo, r.CustomerName, r.ApplicantName, r.Mobile, r.BookingNo, r.UnitNo, r.Status],
+    open: (r) => ({ to: "refund" as const, refundId: Number(r.Id), title: r.RefundNo || r.BookingNo || "Refund" }),
+    mobile: (r) => r.Mobile,
+    dateOf: (r) => r.RequestedAt || r.CreatedAt, amountOf: (r) => r.NetAmount,
+    empty: "No refunds yet. Cancelling a booking makes a draft refund; one can also be raised for an overpayment.",
+  },
+  {
+    key: "loan-tracking", webPath: "/crm/loan-details", about: "Home loan and bank co-ordination", icon: Wallet, label: "Home Loan Tracking", group: "Finance", pages: ["crm-loan-details"], path: "/api/crm/loan-summary",
+    rows: list, id: (r) => String(r.BookingId),
+    title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.UnitNo, r.ProjectName),
+    status: (r) => loanStatus(r.SanctionStatus),
+    amount: (r) => (r.LoanAmount ? { label: "Sanctioned", value: money(r.LoanAmount) } : null),
+    lines: (r) => [
+      `Booking value ${money(r.TotalValue)}`,
+      joinDot(r.BankName, r.BranchName),
+      (Number(r.DisbursedAmount) > 0 || r.SanctionStatus === "Disbursed") && `Disbursed (actual) ${money(r.DisbursedAmount)}`,
+      r.SanctionStatus === "Disbursed" && Number(r.LoanAmount) > 0 && Math.abs(Number(r.DisbursedAmount || 0) - Number(r.LoanAmount)) > 1 && "Sanctioned and disbursed amounts don't match — check with Accounts",
+      r.RmName && `Bank RM ${joinDot(r.RmName, r.RmContact)}`,
+    ],
+    searchIn: (r) => [r.ApplicantName, r.BookingNo, r.UnitNo, r.BankName, r.SanctionStatus, r.LoanAccountNo],
+    open: (r) => (r.BookingId ? { to: "loan-tracking" as const, bookingId: Number(r.BookingId), title: r.ApplicantName || r.BookingNo || "Loan Tracking" } : null),
+    mobile: (r) => r.Mobile,
+    amountOf: (r) => r.LoanAmount,
+    empty: "No home loan records.",
+  },
+  {
+    // The web Refunds page's "Re-booking credits" (RebookingCredits): held credit moved onto the customer's new booking.
+    key: "rebooking-credits", about: "Held credit moved onto a new booking", icon: ArrowRightLeft, label: "Re-booking Credits", group: "Finance",
+    pages: ["crm-refunds"], path: "/api/crm/refunds/rebooking-transfers", webPath: "/crm/refunds#rebooking",
+    rows: list, id: (r) => String(r.Id),
+    title: (r) => r.CustomerName, sub: (r) => joinDot(r.FromBookingNo, r.CancellationNo),
+    status: (r) => (r.Status === "Applied" ? "Applied to the booking" : r.Status === "Rejected" ? "Not applied"
+      : r.IsCrossCompany && r.FundTransferStatus === "Draft" ? "Fund transfer not sent" : r.IsCrossCompany ? `Fund transfer ${r.FundTransferStatus || "pending"}` : r.Status),
+    amount: (r) => ({ label: "Amount", value: money(r.Amount) }),
+    lines: (r) => [
+      `Moved to ${joinDot(r.ToBookingNo, r.ToProjectName, r.ToUnitNo)}${r.IsCrossCompany ? " · another company" : ""}`,
+      r.FundTransferNo,
+      joinDot(fmtDate(r.CreatedAt), r.CreatedByName),
+    ],
+    searchIn: (r) => [r.CustomerName, r.FromBookingNo, r.ToBookingNo, r.CancellationNo, r.FundTransferNo],
+    dateOf: (r) => r.CreatedAt, amountOf: (r) => r.Amount,
+    cardAction: [
+      { label: "Send Fund Transfer", pages: ["crm-refunds"], right: "edit",
+        when: (r) => !!r.IsCrossCompany && r.Status === "PendingTransfer" && r.FundTransferStatus === "Draft",
+        call: (r) => ({ path: `/api/crm/refunds/rebooking-transfer/${r.Id}/submit-fund-transfer`, method: "PUT", done: (d) => d?.message || "Fund transfer sent for approval" }) },
+      { label: "Check Ledger", outline: true, pages: ["crm-refunds"], right: "edit", when: (r) => r.Status === "Applied",
+        call: (r) => ({ path: `/api/crm/refunds/rebooking-transfer/${r.Id}/retry-ledger`, method: "PUT", done: (d) => d?.message || "Ledger entries are up to date" }) },
+    ],
+    empty: "None.",
+  },
   // ── Legal & Possession ─────────────────────────────────────────────────────
   {
     key: "legal-milestones", about: "Legal step tracker per booking", icon: ListChecks, label: "Legal Milestones", group: "Legal & Possession", pages: ["crm-legal-milestones"], path: "/api/crm/legal-milestones",
     rows: (b) => (Array.isArray(b) ? b : list(b?.rows)), id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.UnitNo, r.ProjectName),
-    status: (r) => r.AgreementStatus || r.Status,
-    lines: (r) => [
-      r.AgreementNo && `Agreement ${r.AgreementNo}`,
-      r.CurrentStep && `Step: ${r.CurrentStep}`,
-    ],
+    // The web's columns (CrmLegalMilestones.tsx COLS): track rule, the phases open now, what can be done now, how much is done.
+    status: (r) => { const j = legalJourney(r); return j.done ? "Complete" : j.now.length ? "Action Open" : "Blocked / Waiting"; },
+    amount: (r) => { const j = legalJourney(r); return { label: `${j.doneCount}/${j.totalCount} done`, value: `${j.pct}%` }; },
+    lines: (r) => {
+      const j = legalJourney(r);
+      return [
+        joinDot(r.NocResolvedType === "Bank" ? "Home loan" : "Self-funded", j.handoverFirst ? "Handover before Deed" : "Ready / Parallel", j.needsOcCc && r.OcCcReceived !== 1 && "No OC/CC"),
+        ...(j.now.length ? j.now : [j.text]),
+      ];
+    },
     searchIn: (r) => [r.ApplicantName, r.BookingNo, r.UnitNo, r.AgreementNo, r.ProjectName],
     open: (r) => (r.BookingId ? { to: "legal-milestone" as const, bookingId: Number(r.BookingId), title: r.ApplicantName || r.BookingNo || "Legal Milestones" } : null),
     dateOf: (r) => r.UpdatedAt || r.CreatedAt,
@@ -655,16 +948,20 @@ export const CRM_REGISTERS: CrmRegister[] = [
   },
   {
     createAction: { label: "Draft Agreement", pages: ["crm-agreements"], screen: "CrmAgreement" },
-    key: "agreements", about: "Agreement to sell records", icon: ScrollText, label: "Agreements", group: "Legal & Possession", pages: ["crm-agreements"], path: "/api/crm/agreements",
+    key: "agreements", about: "Agreement to sell records", icon: ScrollText, label: "Agreement", group: "Legal & Possession", pages: ["crm-agreements"], path: "/api/crm/agreements",
     rows: list, id: (r) => String(r.Id),
-    title: (r) => r.ApplicantName, sub: (r) => joinDot(r.AgreementNo, r.BookingNo, r.UnitNo),
-    status: (r) => r.Status,
-    amount: (r) => (r.GrandTotal ? { label: "Total", value: money(r.GrandTotal) } : null),
+    title: (r) => r.ApplicantName, sub: (r) => joinDot(`${r.AgreementNo}${r.VersionNo > 1 ? ` v${r.VersionNo}` : ""}`, r.BookingNo),
+    avatar: (r) => r.ApplicantName,
+    status: (r) => AGREEMENT_STATUS[r.Status] ?? r.Status,
+    amount: (r) => (r.GrandTotal ? { label: "Value", value: money(r.GrandTotal) } : null),
     lines: (r) => [
-      joinDot(r.AgreementDate && `Dated ${fmtDate(r.AgreementDate)}`, r.ProjectName),
+      joinDot(r.ProjectName, r.UnitNo),
+      r.LegalExecutiveName || "No legal executive",
+      agreementStep(r),
+      agreementAlerts(r),
     ],
     searchIn: (r) => [r.AgreementNo, r.ApplicantName, r.BookingNo, r.UnitNo, r.ProjectName, r.Status],
-    open: (r) => (r.BookingId ? { to: "agreement" as const, bookingId: Number(r.BookingId), title: r.AgreementNo || r.ApplicantName || "Agreement" } : null),
+    open: (r) => (r.BookingId ? { to: "agreement" as const, bookingId: Number(r.BookingId), agreementId: Number(r.Id), title: r.AgreementNo || r.ApplicantName || "Agreement" } : null),
     dateOf: (r) => r.AgreementDate, amountOf: (r) => r.GrandTotal,
     empty: "No agreements.",
   },
@@ -678,7 +975,6 @@ export const CRM_REGISTERS: CrmRegister[] = [
     status: (r) => r.Status === "InfoSent" ? "Info Sent" : r.Status,
     amount: (r) => (r.RequiredAmount ? { label: "Required", value: money(r.RequiredAmount) } : null),
     lines: (r) => [
-      joinDot(r.ProjectName, r.UnitNo),
       Number(r.StampDuty) > 0 && `Stamp ${money(r.StampDuty)} + Reg. fee ${money(r.RegistrationFee)}`,
       r.InfoSentAt && `Info sent ${fmtDate(r.InfoSentAt)}`,
       r.ConfirmedAt && `Confirmed ${fmtDate(r.ConfirmedAt)}`,
@@ -699,7 +995,6 @@ export const CRM_REGISTERS: CrmRegister[] = [
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.AfsRegNo, r.AgreementNo, r.BookingNo, r.UnitNo),
     status: (r) => r.Status,
     lines: (r) => [
-      joinDot(r.ProjectName, r.UnitNo),
       r.ScheduledDate && `Appointment ${fmtDate(r.ScheduledDate)}`,
       r.AfsRegistrationNo && `Reg. no. ${r.AfsRegistrationNo}`,
       r.CompletedDate && `Completed ${fmtDate(r.CompletedDate)}`,
@@ -733,64 +1028,98 @@ export const CRM_REGISTERS: CrmRegister[] = [
   },
   {
     createAction: { label: "Request NOC", pages: ["crm-noc"], screen: "CrmNoc" },
-    key: "noc", about: "No Objection Certificates", icon: ShieldCheck, label: "NOC", group: "Legal & Possession", pages: ["crm-noc"], path: "/api/crm/noc",
+    key: "noc", about: "No Objection Certificates", icon: ShieldCheck, label: "NOC (Org & Bank)", group: "Legal & Possession", pages: ["crm-noc"], path: "/api/crm/noc",
     rows: (b) => (Array.isArray(b) ? b : list(b?.rows)), id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.NocNo, r.BookingNo, r.UnitNo),
     status: (r) => r.Status,
     lines: (r) => [
-      joinDot(r.NocType, r.ProjectName),
+      joinDot(r.ProjectName, r.NocType === "Bank" ? `Bank${r.BankName ? `: ${r.BankName}` : ""}` : "Developer"),
+      nocNext(r),
     ],
+    amount: (r) => (r.NocType === "Bank" && r.LoanAmount ? { label: "Loan amount", value: money(r.LoanAmount) } : null),
     searchIn: (r) => [r.NocNo, r.ApplicantName, r.BookingNo, r.UnitNo, r.NocType, r.Status, r.ProjectName],
     open: (r) => (r.BookingId ? { to: "noc" as const, bookingId: Number(r.BookingId), title: r.NocNo || r.ApplicantName || "NOC" } : null),
     mobile: (r) => r.Mobile,
     dateOf: (r) => r.CreatedAt,
-    empty: "No NOC records.",
+    empty: "No NOC yet. Request one once a booking's Agreement for Sale is registered.",
+  },
+  {
+    key: "oc-cc", about: "Occupancy and completion certificates by project", icon: Award, label: "Occupancy & Completion", group: "Legal & Possession", pages: ["crm-oc-cc"], path: "/api/crm/oc-cc",
+    // The web page (CrmOcCc.tsx): each certificate's type, scope, status and what it means for possession; a row opens
+    // it (Edit / Mark as Issued), and File Application records a new one — the web's form, checks and messages.
+    createAction: { label: "File Application", pages: ["crm-oc-cc"], screen: "CrmOcCcCert" },
+    rows: list, id: (r) => String(r.Id),
+    title: (r) => CERT_TYPE_LABEL[r.CertType] ?? r.CertType, sub: (r) => joinDot(r.ProjectName, r.BlockName ? `Block ${r.BlockName}` : "Entire project"),
+    status: (r) => CERT_STATUS_LABEL[r.Status] ?? r.Status,
+    lines: (r) => [
+      r.Status === "Received" ? "Cleared for possession" : "Not cleared for possession",
+      joinDot(r.ApplicationDate && `Applied ${fmtDate(r.ApplicationDate)}`, r.Status === "Received" && r.ReceivedDate && `Issued ${fmtDate(r.ReceivedDate)}`, r.CertificateNo),
+      r.IssuedBy,
+      Number(r.BookingsAwaitingPossession) > 0 && (r.Status === "Received" ? `${r.BookingsAwaitingPossession} can go on to the Pre-Possession check` : `${r.BookingsAwaitingPossession} on hold at Pre-Possession until this is issued`),
+    ],
+    searchIn: (r) => [r.ProjectName, r.BlockName, r.CertType, r.Status, r.CertificateNo, r.IssuedBy],
+    mobile: () => null,
+    open: (r) => ({ to: "oc-cc-cert" as const, cert: r }),
+    dateOf: (r) => r.ApplicationDate,
+    cardAction: [
+      {
+        label: "View Board", pages: ["crm-oc-cc"], right: "edit", outline: true,
+        to: () => ({ screen: "CrmOcCcBoard", params: {} }),
+      },
+    ],
+    empty: "No OC/CC records.",
+  },
+  {
+    key: "possession", about: "Checklist, notice and handover", icon: KeyRound, label: "Possession & Handover", group: "Legal & Possession",
+    pages: ["crm-pre-possession", "crm-possession-notice", "crm-handover"], path: "/api/crm/pre-possession/board", serverSearch: true,
+    rows: (b) => list(b?.rows), id: (r) => String(r.BookingId),
+    title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.ProjectName, r.BlockName && `Block ${r.BlockName}`, possUnit(r)),
+    status: (r) => POSS_STAGE_LABEL[r.Stage] ?? r.Stage,
+    amount: (r) => (Number(r.Balance) > 0 ? { label: "Balance due", value: money(r.Balance) } : null),
+    lines: (r) => [
+      `Next step: ${possNextStep(r).text}`,
+    ],
+    open: (r) => (r.BookingId ? { to: "possession" as const, bookingId: Number(r.BookingId), title: r.ApplicantName || r.BookingNo || "Possession" } : null),
+    amountOf: (r) => r.Balance,
+    mobile: (r) => r.Mobile,
+    empty: "No bookings on the possession board.",
   },
   {
     createAction: { label: "New Sale Deed", pages: ["crm-sales-deed"], screen: "CrmSaleDeed" },
     key: "sales-deed", about: "Sale deed and registration records", icon: FileText, label: "Sale Deed", group: "Legal & Possession", pages: ["crm-sales-deed"], path: "/api/crm/sales-deed",
     rows: list, id: (r) => String(r.Id),
-    title: (r) => r.ApplicantName, sub: (r) => joinDot(r.DeedNo, r.BookingNo, r.UnitNo),
+    title: (r) => r.ApplicantName, sub: (r) => joinDot(r.DeedNo, r.BookingNo),
+    avatar: (r) => r.ApplicantName,
     status: (r) => r.Status,
+    amount: (r) => (r.DeedValue ? { label: "Deed value", value: money(r.DeedValue) } : null),
     lines: (r) => [
-      joinDot(r.ProjectName, r.CreatedAt && `Created ${fmtDate(r.CreatedAt)}`),
+      joinDot(r.ProjectName, r.UnitNo),
+      r.LegalExecutiveName || "No legal executive",
+      r.Status !== "Registered" && r.Status !== "Cancelled" && stepLine(DEED_STEPS, Number(r.StepIndex ?? 0) < DEED_STEPS.length ? Number(r.StepIndex ?? 0) : -1, "Complete"),
+      deedAlerts(r),
+      r.RegistrationDeadline && r.Status !== "Registered" && `Register by ${fmtDate(r.RegistrationDeadline)}`,
     ],
     searchIn: (r) => [r.DeedNo, r.ApplicantName, r.BookingNo, r.UnitNo, r.ProjectName, r.Status],
-    open: (r) => (r.BookingId ? { to: "sale-deed" as const, bookingId: Number(r.BookingId), title: r.DeedNo || r.ApplicantName || "Sale Deed" } : null),
+    open: (r) => (r.BookingId ? { to: "sale-deed" as const, bookingId: Number(r.BookingId), deedId: Number(r.Id), title: r.DeedNo || r.ApplicantName || "Sale Deed" } : null),
     dateOf: (r) => r.CreatedAt,
-    empty: "No sale deed records.",
+    empty: "No sale deeds yet. One is made once a booking's agreement is registered.",
   },
   {
     createAction: { label: "New Mutation", pages: ["crm-mutation"], screen: "CrmMutation" },
     key: "mutation", about: "Property mutation after sale deed", icon: UserCog, label: "Property Mutation", group: "Legal & Possession", pages: ["crm-mutation"], path: "/api/crm/mutation",
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.UnitNo, r.ProjectName),
-    status: (r) => r.Status,
+    status: (r) => MUTATION_STATUS[r.Status] ?? r.Status,
     lines: (r) => [
-      r.DeedNo && `Deed ${r.DeedNo}`,
-      joinDot(r.RegistrationNo && `Reg ${r.RegistrationNo}`, r.DocsRequired && `${r.DocsVerified ?? 0}/${r.DocsRequired} docs`),
+      mutationNext(r),
+      joinDot(r.MutationNo, r.DeedNo && `Sale deed ${r.DeedNo}`),
     ],
+    amount: (r) => (r.MutationFee ? { label: "Fee", value: money(r.MutationFee) } : null),
     searchIn: (r) => [r.ApplicantName, r.BookingNo, r.UnitNo, r.DeedNo, r.RegistrationNo, r.Status],
     open: (r) => (r.BookingId ? { to: "mutation" as const, bookingId: Number(r.BookingId), title: r.ApplicantName || r.BookingNo || "Mutation" } : null),
     mobile: (r) => r.Mobile,
     dateOf: (r) => r.CreatedAt,
     empty: "No mutation records.",
-  },
-  {
-    key: "possession", about: "Checklist, notice and handover", icon: KeyRound, label: "Possession & Handover", group: "Legal & Possession",
-    pages: ["crm-pre-possession", "crm-possession-notice", "crm-handover"], path: "/api/crm/pre-possession/board", serverSearch: true,
-    rows: (b) => list(b?.rows), id: (r) => String(r.BookingId),
-    title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.ProjectName, [r.BlockName, r.UnitNo].filter(Boolean).join(" / ")),
-    status: (r) => r.Stage,
-    amount: (r) => (Number(r.Balance) > 0 ? { label: "Balance due", value: money(r.Balance) } : null),
-    lines: (r) => [
-      joinDot(r.CheckStatus && `Checklist ${r.CheckStatus}`, r.NoticeStatus && `Notice ${r.NoticeStatus}`, r.HandoverStatus && `Handover ${r.HandoverStatus}`),
-      Number(r.OpenSnags) > 0 && `${plural(r.OpenSnags, "open snag")}`,
-    ],
-    open: (r) => (r.BookingId ? { to: "possession" as const, bookingId: Number(r.BookingId), title: r.ApplicantName || r.BookingNo || "Possession" } : null),
-    amountOf: (r) => r.Balance,
-    mobile: (r) => r.Mobile,
-    empty: "No bookings on the possession board.",
   },
   // ── Units & Parking ────────────────────────────────────────────────────────
   {
@@ -824,132 +1153,67 @@ export const CRM_REGISTERS: CrmRegister[] = [
   },
   {
     createAction: { label: "New Parking Sale", pages: ["crm-parking-booking"], screen: "CrmParkingSale" },
-    key: "parking-booking", about: "Parking allotted to bookings", icon: Car, label: "Parking Bookings", group: "Units & Parking", pages: ["crm-parking-booking"], path: "/api/crm/parking",
+    key: "parking-booking", about: "Parking allotted to bookings", icon: Car, label: "Parking Booking", group: "Units & Parking", pages: ["crm-parking-booking"], path: "/api/crm/parking",
     rows: list, id: (r) => String(r.Id),
-    title: (r) => r.ApplicantName, sub: (r) => joinDot(r.SlotNo, r.BookingNo, r.ProjectName),
-    status: (r) => r.PaymentStatus,
+    title: (r) => r.ApplicantName, sub: (r) => joinDot(r.ProjectName, r.BlockName ? `Block ${r.BlockName}` : "Any block"),
+    avatar: (r) => r.ApplicantName,
+    // The web's Stage & Collection (CrmParkingBooking.tsx allotmentStateLabel).
+    status: (r) => (r.BookingId == null ? (r.PaymentStatus === "Paid" ? "Paid" : "Payment Pending") : r.BookingStatus === "Approved" ? "Approved Booking"
+      : ({ Review: "Data Review", MarketingHeadApproval: "MH Approval", DirectorApproval: "Director Approval", Confirmed: "Confirmed" } as Record<string, string>)[r.BookingWorkflowStage || "Review"] || r.BookingStatus || "With Booking"),
+    amount: (r) => ({ label: "Amount", value: money(r.TotalAmount) }),
+    amountOf: (r) => r.TotalAmount, dateOf: (r) => r.CreatedAt,
     lines: (r) => [
-      joinDot(r.ParkingType || r.CurrentParkingType, r.BlockName),
+      joinDot(`${r.CurrentParkingType || "Parking"}${r.Quantity > 1 ? ` ×${r.Quantity}` : ""}`, r.SlotNo || r.ParkingSlotNo),
+      r.BookingNo ? joinDot(r.BookingNo, r.BookingIsParkingOnly ? "Parking Only" : "Unit-Linked") : joinDot(r.ApplicationNo, "Standalone"),
+      `Allotted ${fmtDate(r.CreatedAt)}`,
     ],
     searchIn: (r) => [r.ApplicantName, r.BookingNo, r.SlotNo, r.ProjectName, r.PaymentStatus],
     open: (r) => ({ to: "parking-allotment" as const, allotment: r }),
-    empty: "No parking allotments.",
-  },
-  {
-    key: "oc-cc", about: "Occupancy and completion certificates by project", icon: Award, label: "OC / CC", group: "Units & Parking", pages: ["crm-oc-cc"], path: "/api/crm/oc-cc",
-    // The web page (CrmOcCc.tsx): each certificate's type, scope, status and what it means for possession; a row opens
-    // it (Edit / Mark as Issued), and File Application records a new one — the web's form, checks and messages.
-    createAction: { label: "File Application", pages: ["crm-oc-cc"], screen: "CrmOcCcCert" },
-    rows: list, id: (r) => String(r.Id),
-    title: (r) => CERT_TYPE_LABEL[r.CertType] ?? r.CertType, sub: (r) => joinDot(r.ProjectName, r.BlockName ? `Block ${r.BlockName}` : "Entire project"),
-    status: (r) => CERT_STATUS_LABEL[r.Status] ?? r.Status,
-    lines: (r) => [
-      r.Status === "Received" ? "Cleared for possession" : "Not cleared for possession",
-      joinDot(r.ApplicationDate && `Applied ${fmtDate(r.ApplicationDate)}`, r.Status === "Received" && r.ReceivedDate && `Issued ${fmtDate(r.ReceivedDate)}`, r.CertificateNo),
-      r.IssuedBy,
-      Number(r.BookingsAwaitingPossession) > 0 && (r.Status === "Received" ? `${r.BookingsAwaitingPossession} can go on to the Pre-Possession check` : `${r.BookingsAwaitingPossession} on hold at Pre-Possession until this is issued`),
-    ],
-    searchIn: (r) => [r.ProjectName, r.BlockName, r.CertType, r.Status, r.CertificateNo, r.IssuedBy],
-    mobile: () => null,
-    open: (r) => ({ to: "oc-cc-cert" as const, cert: r }),
-    dateOf: (r) => r.ApplicationDate,
-    cardAction: [
-      {
-        label: "View Board", pages: ["crm-oc-cc"], right: "edit", outline: true,
-        to: () => ({ screen: "CrmOcCcBoard", params: {} }),
-      },
-    ],
-    empty: "No OC/CC records.",
+    empty: "No parking allotments recorded yet.",
   },
   // ── Finance (continued) ────────────────────────────────────────────────────
-  {
-    key: "loan-tracking", webPath: "/crm/loan-details", about: "Home loan and bank co-ordination", icon: Wallet, label: "Home Loan Tracking", group: "Finance", pages: ["crm-loan-details"], path: "/api/crm/loan-summary",
-    rows: list, id: (r) => String(r.BookingId),
-    title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.UnitNo, r.ProjectName),
-    status: (r) => r.SanctionStatus,
-    amount: (r) => (r.LoanAmount ? { label: "Loan amount", value: money(r.LoanAmount) } : null),
-    lines: (r) => [
-      joinDot(r.BankName, r.BranchName, r.RmName && `RM: ${r.RmName}`),
-      joinDot(r.SanctionDate && `Sanctioned ${fmtDate(r.SanctionDate)}`, r.LoanAccountNo),
-    ],
-    searchIn: (r) => [r.ApplicantName, r.BookingNo, r.UnitNo, r.BankName, r.SanctionStatus, r.LoanAccountNo],
-    open: (r) => (r.BookingId ? { to: "loan-tracking" as const, bookingId: Number(r.BookingId), title: r.ApplicantName || r.BookingNo || "Loan Tracking" } : null),
-    mobile: (r) => r.Mobile,
-    amountOf: (r) => r.LoanAmount,
-    // The web Loan Tracking dialog (CrmLoanTracking.tsx): PUT /api/crm/bookings/:id/loan with the same fields; tap a row.
-    editForm: { pages: ["crm-loan-details"], path: "/api/crm/bookings", noun: "loan details", noAdd: true,
-      savePath: (r) => `/api/crm/bookings/${r.BookingId}/loan`,
-      // The web dialog's own two checks, in its words.
-      check: (v) => (["Sanctioned", "Disbursed"].includes(String(v.SanctionStatus)) && !(Number(v.LoanAmount) > 0) ? "Enter the sanctioned amount"
-        : ["Applied", "Sanctioned", "Disbursed"].includes(String(v.SanctionStatus)) && !String(v.BankName ?? "").trim() ? "Enter the bank" : null),
-      fields: [
-        { key: "SanctionStatus", label: "Status", kind: "choice", options: [
-          { value: "NotApplied", label: "Not applied" }, { value: "Applied", label: "Applied" }, { value: "Sanctioned", label: "Sanctioned" },
-          { value: "Disbursed", label: "Disbursed" }, { value: "Rejected", label: "Rejected" },
-        ] },
-        { key: "BankName", label: "Bank", kind: "text" },
-        { key: "BranchName", label: "Branch", kind: "text" },
-        { key: "LoanAmount", label: "Loan amount (₹)", kind: "number" },
-        { key: "SanctionDate", label: "Sanction date", kind: "date" },
-        { key: "LoanAccountNo", label: "Loan account no.", kind: "text" },
-        { key: "RmName", label: "Bank RM", kind: "text" },
-        { key: "RmContact", label: "RM contact", kind: "text" },
-        { key: "Notes", label: "Notes", kind: "text" },
-      ] },
-    empty: "No home loan records.",
-  },
   // ── Brokerage ──────────────────────────────────────────────────────────────
   {
+    createAction: { label: "Add Broker to Booking", pages: ["crm-brokerage"], screen: "CrmBrokerage" },
     key: "brokerage", about: "Broker commissions on bookings", icon: Handshake, label: "Brokerage", group: "Brokerage", pages: ["crm-brokerage"], path: "/api/crm/brokerage",
     rows: list, id: (r) => String(r.Id),
-    title: (r) => r.BrokerName || r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.UnitNo, r.ProjectName),
-    status: (r) => r.Status,
-    amount: (r) => (r.ComputedAmount ? { label: "Commission", value: money(r.ComputedAmount) } : null),
+    title: (r) => r.ApplicantName || r.BookingNo, sub: (r) => joinDot(r.BookingNo, r.ProjectName, r.UnitNo),
+    status: brokerageState,
+    amount: (r) => ({ label: "Net Payable", value: money(r.NetPayable ?? r.ComputedAmount) }),
     lines: (r) => [
-      r.ApplicantName && `Buyer: ${r.ApplicantName}`,
-      joinDot(r.ProjectName, r.BookingNo),
+      `Broker ${joinDot(r.BrokerName, r.BrokerFirm, r.BrokerMasterPhone)}`,
+      joinDot(r.RateType === "Percentage" ? `${r.RateValue}%` : money(r.RateValue), trancheText(r), Number(r.TDSAmount) > 0 && `${money(r.ComputedAmount)} − TDS ${r.TDSPercentage}% (${money(r.TDSAmount)})`),
+      brokerageFinance(r) && `Finance Payment: ${brokerageFinance(r)}`,
     ],
+    mobile: () => null,
+    cardAction: {
+      label: "Retry", outline: true, danger: true, pages: ["crm-brokerage"], right: "edit", when: (r) => !r.IsLocked && brokerageHandoffFailed(r),
+      call: (r) => ({ path: `/api/crm/brokerage/${r.Id}/retry-finance-handoff`, method: "PUT", done: (d) => `Sent to Finance${d?.financePayment?.DocNo ? ` — ${d.financePayment.DocNo}` : ""}` }),
+    },
     searchIn: (r) => [r.BrokerName, r.ApplicantName, r.BookingNo, r.UnitNo, r.ProjectName, r.Status],
     open: (r) => ({ to: "brokerage" as const, brokerageId: Number(r.Id), title: r.BrokerName || r.BookingNo || "Brokerage" }),
-    amountOf: (r) => r.ComputedAmount,
-    empty: "No brokerage records.",
-  },
-  {
-    key: "broker-payments", about: "Payments made to brokers", icon: Handshake, label: "Broker Payments", group: "Brokerage", pages: ["crm-brokerage"], path: "/api/crm/brokerage/payments",
-    rows: list, id: (r) => String(r.Id),
-    title: (r) => r.BrokerName || r.BrokerFirm, sub: (r) => joinDot(r.BookingNo, r.UnitNo, r.ProjectName),
-    status: (r) => r.BrokerageStatus,
-    amount: (r) => ({ label: "Paid", value: money(r.Amount) }),
-    lines: (r) => [
-      joinDot(r.PaidDate && fmtDate(r.PaidDate), r.PaymentMode, r.TransactionRef),
-      joinDot(r.BrokerFirm, r.ComputedAmount && `Total commission ${money(r.ComputedAmount)}`),
-    ],
-    searchIn: (r) => [r.BrokerName, r.BrokerFirm, r.BookingNo, r.PaymentMode, r.TransactionRef],
-    open: (r) => (r.BrokerageId ? { to: "brokerage" as const, brokerageId: Number(r.BrokerageId), title: r.BrokerName || r.BookingNo || "Brokerage" } : null),
-    dateOf: (r) => r.PaidDate, amountOf: (r) => r.Amount,
-    // Web: retry the Finance hand-off when approval succeeded but Finance link failed
-    cardAction: {
-      label: "Retry Finance Handoff", pages: ["crm-brokerage"], right: "edit" as const,
-      when: (r) => r.BrokerageStatus === "Approved" && !r.FinancePaymentId,
-      call: (r) => ({ path: `/api/crm/brokerage/${r.BrokerageId}/retry-finance-handoff`, method: "PUT", done: () => "Finance handoff retried" }),
-    },
-    empty: "No broker payments.",
+    amountOf: (r) => r.NetPayable ?? r.ComputedAmount, dateOf: (r) => r.CreatedAt,
+    empty: "No brokerage recorded yet.",
   },
   // ── After-Sales ────────────────────────────────────────────────────────────
   {
-    createAction: { label: "New Cancellation", pages: ["crm-cancellations"], screen: "CrmCancellationNew" },
+    createAction: { label: "Request Cancellation", pages: ["crm-cancellations"], screen: "CrmCancellationNew" },
     key: "cancellations", about: "Booking cancellation requests", icon: Ban, label: "Cancellations", group: "After-Sales", pages: ["crm-cancellations"], path: "/api/crm/cancellations",
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.CancellationNo, r.BookingNo, r.UnitNo),
-    status: (r) => r.Status,
-    amount: (r) => (r.RefundAmount ? { label: "Refund amount", value: money(r.RefundAmount) } : null),
+    status: (r) => cancellationStatus(r.Status),
+    // The web's columns: paid till date, the charge if a refund is taken, the refund if taken.
+    amount: (r) => ({ label: "Refund if taken", value: money(cancelMoney(r).net) }),
     lines: (r) => [
       joinDot(r.ProjectName, r.RequestedDate && `Requested ${fmtDate(r.RequestedDate)}`),
+      `Paid till date ${money(r.AmountPaidTillDate)}`,
+      `Charge if refunded ${Number(r.DeductionPercent)}% · ${money(cancelMoney(r).charge)}`,
+      r.RefundNo && `Refund ${joinDot(r.RefundNo, r.SettlementStatus === "Settled" ? "Settled" : r.RefundStatus)}`,
     ],
     searchIn: (r) => [r.CancellationNo, r.ApplicantName, r.BookingNo, r.UnitNo, r.Status],
     open: (r) => ({ to: "cancellation" as const, cancellationId: Number(r.Id), title: r.CancellationNo || r.BookingNo || "Cancellation" }),
     mobile: (r) => r.Mobile,
-    dateOf: (r) => r.RequestedDate, amountOf: (r) => r.RefundAmount,
+    dateOf: (r) => r.RequestedDate, amountOf: (r) => cancelMoney(r).net,
     empty: "No cancellations.",
   },
   {
@@ -965,17 +1229,19 @@ export const CRM_REGISTERS: CrmRegister[] = [
     empty: "No customers yet.",
   },
   {
+    createAction: { label: "Raise ticket", pages: ["crm-service-tickets"], screen: "CrmTicketNew" },
     key: "service-tickets", about: "Buyers' service requests", icon: Ticket, label: "Service Tickets", group: "After-Sales", pages: ["crm-service-tickets"], path: "/api/crm/service-tickets",
     rows: list, id: (r) => String(r.Id),
-    title: (r) => r.Subject || r.TicketNo, sub: (r) => joinDot(r.TicketNo, r.ApplicantName, r.UnitNo),
+    title: (r) => r.Subject || r.TicketNo, sub: (r) => joinDot(r.TicketNo, r.ApplicantName, r.BookingNo, r.UnitNo),
     status: (r) => r.Status,
     lines: (r) => [
-      joinDot(r.Category, r.Priority && `${r.Priority} priority`, r.AssigneeName && `With ${r.AssigneeName}`),
-      joinDot(`Raised ${fmtDate(r.CreatedAt)}`, r.SlaDueDate && `Due ${fmtDate(r.SlaDueDate)}`, r.RaisedByCustomer && "By customer"),
+      joinDot(words(r.Category), r.Priority && `${r.Priority} priority`, r.AssigneeName ? `Assigned to ${r.AssigneeName}` : "Unassigned"),
+      joinDot(r.SlaDueDate && `SLA Due ${fmtDate(r.SlaDueDate)}`, r.SlaDueDate && !["Resolved", "Closed"].includes(r.Status) && new Date(r.SlaDueDate) < new Date() && "Past SLA"),
+      joinDot(`Raised ${fmtDate(r.CreatedAt)}`, r.RaisedByCustomer && "Customer portal", r.CustomerRating && `Rated ${r.CustomerRating}/5`),
     ],
     searchIn: (r) => [...buyerSearch(r), r.TicketNo, r.Subject, r.Category, r.Status],
     open: (r) => ({ to: "ticket", ticketId: Number(r.Id) }), dateOf: (r) => r.CreatedAt,
-    empty: "No service tickets.",
+    empty: "No service tickets yet.",
   },
   {
     key: "construction-updates", about: "Site progress by project", icon: HardHat, label: "Construction Updates", group: "After-Sales", pages: ["crm-construction-updates"], path: "/api/crm/construction-updates/progress",
@@ -994,7 +1260,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
   },
   // ── Resale ─────────────────────────────────────────────────────────────────
   {
-    key: "resales", about: "Property resale and buy-back cases", icon: Repeat2, label: "Resales", group: "Resale", pages: ["crm-resales"], path: "/api/crm/resales",
+    key: "resales", about: "Property resale and buy-back cases", icon: Repeat2, label: "Resale Cases", group: "Resale", pages: ["crm-resales"], path: "/api/crm/resales",
     // The web page (CrmResales.tsx): status words, the step it is on, Cancel (with a reason) and New resale or buy-back.
     createAction: { label: "New resale or buy-back", pages: ["crm-resales"], screen: "CrmResaleNew" },
     rows: list, id: (r) => String(r.Id),
@@ -1003,6 +1269,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
       : r.Status === "Approved" && r.Kind === "BuyBack" && r.PayoutNewPaymentId ? "With Finance" : r.Status),
     amount: (r) => (r.AgreedValue ? { label: r.Kind === "BuyBack" ? "Buy-back price" : "Agreed price", value: money(r.AgreedValue) } : null),
     lines: (r) => [
+      joinDot(r.Property, r.Property !== r.PlotName && r.PlotName),
       r.StageLabel && r.StageCount && `Step ${r.StageNo} of ${r.StageCount}: ${r.StageLabel}${r.StageTodo ? ` · ${r.StageTodo} thing${r.StageTodo === 1 ? "" : "s"} left` : ""}`,
       r.Status === "Rejected" && r.RejectionNote,
       r.ResaleDate && fmtDate(r.ResaleDate),
@@ -1020,37 +1287,41 @@ export const CRM_REGISTERS: CrmRegister[] = [
         path: `/api/crm/resales/${r.Id}/cancel`, method: "PUT", done: (d) => d?.message || "Cancelled",
       }),
     },
-    mobile: (r) => r.Mobile,
-    dateOf: (r) => r.CreatedAt, amountOf: (r) => r.DeveloperFeeAmount,
+    mobile: () => null,
+    dateOf: (r) => r.ResaleDate || r.CreatedAt, amountOf: (r) => r.AgreedValue,
     empty: "No resale cases.",
   },
   {
     key: "transfer-deeds", about: "Transfer deeds for resale cases", icon: ScrollText, label: "Transfer Deeds", group: "Resale", pages: ["crm-transfer-deeds"], path: "/api/crm/transfer-deeds",
     rows: list, id: (r) => String(r.Id),
-    title: (r) => r.ApplicantName || r.BookingNo, sub: (r) => joinDot(r.DeedNo, r.BookingNo),
-    status: (r) => r.Status,
+    title: (r) => `${r.SellerName || "—"} → ${r.DeedType === "Assignment" ? r.BuyerName || "—" : "Us (buy-back)"}`, sub: (r) => joinDot(r.DeedNo, r.Property, r.BookingNo),
+    status: (r) => DEED_STATUS[r.Status] ?? r.Status,
     lines: (r) => [
-      joinDot(r.ProjectName, r.UnitNo),
-      r.CreatedAt && fmtDate(r.CreatedAt),
+      joinDot(r.DeedType === "Assignment" ? "Deed of assignment" : "Cancellation deed", `Case #${r.ResaleId}`),
+      `Papers ${r.DocsVerified}/${r.DocsRequired} verified`,
+      `Legal Executive: ${r.LegalExecutiveName || "Unassigned"}`,
     ],
-    searchIn: (r) => [r.DeedNo, r.ApplicantName, r.BookingNo, r.Status],
+    searchIn: (r) => [r.DeedNo, r.Property, r.BookingNo, r.SellerName, r.BuyerName, r.LegalExecutiveName],
+    mobile: () => null, projectOf: () => null,
     open: (r) => ({ to: "transfer-deed" as const, deedId: Number(r.Id), title: r.DeedNo || r.BookingNo || "Transfer Deed" }),
     dateOf: (r) => r.CreatedAt,
     empty: "No transfer deeds.",
   },
   {
-    key: "ownership-changes", about: "Co-owner and nominee changes", icon: UserCog, label: "Ownership Changes", group: "Resale", pages: ["crm-ownership-changes"], path: "/api/crm/ownership-changes",
+    createAction: { label: "Record a new owner", pages: ["crm-ownership-changes"], screen: "CrmOwnershipChange" },
+    key: "ownership-changes", about: "A new owner recorded after the sale deed", icon: UserCog, label: "Ownership Changes", group: "Resale", pages: ["crm-ownership-changes"], path: "/api/crm/ownership-changes",
     rows: list, id: (r) => String(r.Id),
-    title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.UnitNo),
-    status: (r) => r.Status,
+    title: (r) => `${r.FromName || "—"} → ${r.ToName || "—"}`, sub: (r) => joinDot(r.ChangeNo, r.BookingNo),
+    status: (r) => OWNERSHIP_STATUS[r.Status] ?? r.Status,
     lines: (r) => [
-      joinDot(r.ProjectName, r.CreatedAt && fmtDate(r.CreatedAt)),
+      joinDot(r.Property, r.ProjectName),
+      `Sale Deed: ${r.DeedNo || "Not entered"}`,
     ],
-    searchIn: (r) => [r.ApplicantName, r.BookingNo, r.UnitNo, r.Status],
+    searchIn: (r) => [r.ChangeNo, r.Property, r.BookingNo, r.FromName, r.ToName, r.DeedNo, r.ProjectName],
     open: (r) => ({ to: "ownership-change" as const, changeId: Number(r.Id), title: r.ChangeNo || r.BookingNo || "Ownership Change" }),
-    mobile: (r) => r.Mobile,
+    mobile: (r) => r.ToMobile,
     dateOf: (r) => r.CreatedAt,
-    empty: "No ownership change records.",
+    empty: "No ownership changes yet.",
   },
 
   {
@@ -1213,6 +1484,46 @@ export const CRM_REGISTERS: CrmRegister[] = [
     ] },
   },
   {
+    // The web's Broker Master (CrmBrokerMaster.tsx): contact, RERA, TDS. Added and changed on the web (its certificate file
+    // and account-head fields); read here.
+    key: "brokers", webPath: "/masters/brokers", about: "Brokers with their contact and RERA number", icon: Handshake, label: "Broker Master", group: "Setup",
+    pages: ["broker-master"], path: "/api/account-head?type=BR",
+    rows: (b) => (Array.isArray(b) ? b : list(b?.data ?? b?.rows)), id: (r) => String(r.LHeadId), title: (r) => r.LHeadName,
+    sub: (r) => joinDot(r.LHeadContactPerson || r.LHeadEmail || "No contact listed", r.LHeadPhone),
+    status: (r) => (r.LHeadStatus ? "Active" : "Inactive"), mobile: (r) => r.LHeadPhone,
+    lines: (r) => [`RERA: ${r.LHeadRera || "—"}`, r.IsTdsApplicable && "TDS applies"],
+    searchIn: (r) => [r.LHeadName, r.LHeadContactPerson, r.LHeadPhone, r.LHeadEmail, r.LHeadRera], projectOf: () => null, empty: "No brokers.",
+  },
+  // The web's Cancellation Policy (CrmCancellations.tsx PolicyPanel): the charge and refund days by how long after booking.
+  {
+    key: "setup-cancellation-policy", webPath: "/crm/cancellations", about: "Charge and refund days on a cancellation", icon: Ban, label: "Cancellation Policy", group: "Setup",
+    pages: ["crm-cancellations"], path: "/api/crm/cancellations/policies",
+    rows: (b) => list(b?.rows).map((x) => ({ ...x, DefaultDue: b?.defaults?.refundDueDays })), id: (r) => String(r.Id), title: (r) => r.PolicyName, sub: (r) => r.ProjectName || "All projects",
+    status: (r) => (r.IsActive ? "Active" : "Off"),
+    lines: (r) => [
+      `Days since booking: ${r.DaysFromBookingMax != null ? `${r.DaysFromBookingMin ?? 0}–${r.DaysFromBookingMax}` : `${r.DaysFromBookingMin ?? 0} and more`}`,
+      `Charge ${Number(r.DeductionPercent)}%`,
+      `Refund due ${r.RefundDueDays != null ? `${r.RefundDueDays} days` : `${r.DefaultDue} days (default)`}`,
+      r.Notes,
+    ],
+    searchIn: (r) => [r.PolicyName, r.ProjectName, r.Notes], projectOf: () => null, empty: "No slabs yet: every request takes the default charge.",
+    cardAction: [true, false].map((on): CardAction => ({
+      label: on ? "Switch Off" : "Switch On", outline: true, pages: ["crm-cancellations"], right: "edit", when: (r) => !!r.IsActive === on,
+      call: (r) => ({ path: `/api/crm/cancellations/policies/${r.Id}`, method: "PUT", body: { IsActive: !on }, done: () => (on ? "Slab switched off" : "Slab switched on") }),
+    })),
+    editForm: { pages: ["crm-cancellations"], path: "/api/crm/cancellations/policies", noun: "Slab", addLabel: "Add Slab", addRight: "edit",
+      fields: [
+        { key: "PolicyName", label: "Name", kind: "text" },
+        { key: "ProjectId", label: "Project", kind: "choice", options: [{ value: "", label: "All projects" }],
+          optionsFrom: { path: "/api/business/dropdown", pick: (b) => list(b?.projects).map((p) => ({ value: String(p.id), label: String(p.name) })) } },
+        { key: "DaysFromBookingMin", label: "Days since booking: from", kind: "number" },
+        { key: "DaysFromBookingMax", label: "to", kind: "number", hint: "Blank = no end" },
+        { key: "DeductionPercent", label: "Charge (%)", kind: "number" },
+        { key: "RefundDueDays", label: "Refund due (days)", kind: "number", hint: "Blank = default" },
+        { key: "Notes", label: "Notes", kind: "text" },
+      ] },
+  },
+  {
     key: "setup-brokerage-tiers", about: "Commission rate by deal value", icon: Percent, label: "Brokerage Rate Tiers", group: "Setup",
     pages: ["crm-brokerage-rate-tiers"], path: "/api/crm/brokerage-rate-tiers",
     rows: list, id: (r) => String(r.Id), title: (r) => `${Number(r.RatePercent)}% commission`,
@@ -1339,7 +1650,7 @@ export const SETUP_SECTIONS: { title: string; items: ({ register: string } | { w
     { nav: "CrmAutoProjectSetup", label: "Auto Project Setup", about: "Create a project's blocks, units and plots", icon: Wand2, pages: ["crm-auto-project-setup"] },
     { register: "setup-project-types" }, { register: "setup-blocks" }, { register: "setup-units" }, { register: "setup-plots" },
   ] },
-  { title: "Payments & tax", items: [{ register: "setup-payment-plans" }, { register: "setup-milestones" }, { register: "setup-gst-rules" }, { register: "setup-extra-charges" }] },
+  { title: "Payments & tax", items: [{ register: "setup-payment-plans" }, { register: "setup-milestones" }, { register: "setup-gst-rules" }, { register: "setup-extra-charges" }, { register: "setup-cancellation-policy" }] },
   { title: "Parking", items: [{ register: "setup-parking-rates" }, { register: "setup-parking-slots" }] },
   { title: "Reminders", items: [{ register: "setup-reminders" }, { register: "setup-reminders-live" }] },
   { title: "Brokers", items: [

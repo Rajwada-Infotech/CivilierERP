@@ -859,6 +859,11 @@ router.delete("/:id", requirePageRight("received-payment", "delete"), async (req
     const { reversePostingBySource } = require("../services/generalLedger");
     await reversePostingBySource(tx, "ReceivedPayment", id);
 
+    // A CRM customer's payment: the booking stops counting it (its milestones reopen, its own ledger entry is reversed
+    // and its money receipt goes back to CRM), in this same transaction.
+    const crm = await require("../services/crmBouncedPayment")
+      .unwindBouncedCrmPayment(pool, id, "Payment deleted in Finance", actorId(req) ?? null, { deletedIn: tx });
+
     await new sql.Request(tx).input("id", sql.Int, id).query(`
       DELETE FROM dbo.BankReconciliation
       WHERE SourceType = 'RECEIVED' AND SourceID = @id
@@ -884,8 +889,10 @@ router.delete("/:id", requirePageRight("received-payment", "delete"), async (req
       await recalcInvoicePaymentStatus(pool, linkedSIId);
     }
 
+    if (crm.settleBookingId) await require("./crmPayments").autoApplyOnAccountIfFullyFunded(pool, crm.settleBookingId, null, "system");
+
     await invalidateReceivedPaymentWorkflowCaches();
-    res.json({ success: true, message: "Received payment deleted" });
+    res.json({ success: true, message: "Received payment deleted", ...(crm.crm ? { crm: { bookingId: crm.bookingId, reversed: crm.reversed, invoicesToReview: crm.invoices || [] } } : {}) });
   } catch (err) {
     try {
       if (!txDone) await tx.rollback();

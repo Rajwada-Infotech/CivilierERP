@@ -1,331 +1,188 @@
-// Cancellation detail — amounts, deductions, approval chain, and refund status.
-// Endpoint: GET /api/crm/cancellations/:id
-import { useState, type ReactNode } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { useRoute, useNavigation, type RouteProp } from "@react-navigation/native";
+// One cancellation request, the web's record (src/pages/CRM/CrmCancellations.tsx): the money first, its four steps and
+// the one next action, then its approval, money, refund and details. Before approval it can be corrected, or withdrawn
+// with a reason. The server decides every rule.
+import { useState } from "react";
+import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { useQuery } from "@tanstack/react-query";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { crmGet, crmSend, type Row } from "@/api/crmApi";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthContext";
+import { crmGet, crmSend, type Row } from "@/api/crmApi";
 import { toast } from "@/components/Toast";
+import { NumberField, RemarksField } from "@/components/form/Form";
 import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { ActionKey, Kv, Pill, Section, fmtDate, money, words } from "./ui";
+import { ApprovalKeys, ApprovalTrail, DialogBox, KeyLine as Key, StepLine, fmtDateTime, useJump, useRun, type StepState } from "./CrmForms";
+import { cancelMoney, cancellationStatus } from "./crmRegisters";
+import { Kv, Muted, Pill, Section, fmtDate, joinDot, money } from "./ui";
 
 const API = "/api/crm/cancellations";
+const approvedLike = (s: string) => ["Approved", "Cancelled", "FinancePending", "Refunded"].includes(s);
 
-const STATUS_COLOR: Record<string, string> = {
-  Pending:  "#f59e0b",
-  Approved: "#10b981",
-  Rejected: "#ef4444",
-};
-
-const REFUND_COLOR: Record<string, string> = {
-  Paid:      "#10b981",
-  Processed: "#10b981",
-  Pending:   "#f59e0b",
-  Overdue:   "#ef4444",
-};
-
-/** Bottom sheet — same pattern as CrmRefundScreen */
-function Sheet({ open, title, sub, children, cancel, confirm, onConfirm, onClose, disabled, danger, busy }: {
-  open: boolean; title: string; sub?: string; children?: ReactNode; cancel: string; confirm: string;
-  onConfirm: () => void; onClose: () => void; disabled?: boolean; danger?: boolean; busy?: boolean;
-}) {
+/** The policy slab for a booking, so any override of the charge is a deliberate choice. */
+export function useBookingPolicy(bookingId: string) {
+  return useQuery({ queryKey: ["crm-cancellation-policy", bookingId], enabled: !!bookingId, queryFn: () => crmGet<Row | null>(`${API}/policy?bookingId=${bookingId}`).catch(() => null) });
+}
+export function ChargeFields({ value, onChange, policy, loading }: { value: string; onChange: (v: string) => void; policy?: Row | null; loading: boolean }) {
   const b = useBrand();
-  const insets = useSafeAreaInsets();
+  const small = { fontSize: 12.5, lineHeight: 18, fontFamily: fonts.body.regular, color: b.textSecondary } as const;
+  const pct = Number(policy?.DeductionPercent), noCharge = policy?.source === "default" && pct === 0;
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={onClose} />
-      <View style={{ maxHeight: "88%", backgroundColor: b.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: insets.bottom + 16 }}>
-        <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }} keyboardShouldPersistTaps="handled">
-          <Text style={{ fontSize: 18, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{title}</Text>
-          {sub ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>{sub}</Text> : null}
-          {children}
-        </ScrollView>
-        <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 20 }}>
-          <ActionKey outline label={cancel} onPress={onClose} />
-          <ActionKey label={busy ? "…" : confirm} tone={danger ? b.danger : undefined} onPress={() => { if (!disabled && !busy) onConfirm(); }} />
-        </View>
+    <>
+      <NumberField label="Cancellation charge (%)" value={value} placeholder={loading ? "Loading…" : "Leave blank to apply the policy"} onChangeText={onChange} />
+      {policy && value !== "" && value !== String(pct) ? <Text style={{ ...small, color: b.danger, marginBottom: 10 }}>overriding the policy ({pct}%)</Text> : null}
+      <View style={{ borderWidth: 1, borderColor: b.border, borderRadius: 14, padding: 12, marginBottom: 14, gap: 3 }}>
+        <Text style={{ ...small, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>
+          {loading ? "Loading the cancellation policy…" : noCharge ? "No policy for this booking: no charge (0%)" : policy ? "Cancellation policy" : "No policy configured — the system default applies"}
+        </Text>
+        {!loading && policy && !noCharge ? (
+          <>
+            <Text style={small}>{policy.PolicyName || "Policy"} · {policy.daysSinceBooking} day{policy.daysSinceBooking !== 1 ? "s" : ""} since booking</Text>
+            <Text style={small}>Slab {policy.DaysFromBookingMin ?? 0}–{policy.DaysFromBookingMax != null ? policy.DaysFromBookingMax : "∞"} days → {pct}% deduction</Text>
+            {policy.Notes ? <Text style={small}>{policy.Notes}</Text> : null}
+            {policy.source === "default" ? <Text style={small}>The global default (no policy for this project).</Text> : null}
+          </>
+        ) : null}
       </View>
-    </Modal>
+    </>
   );
 }
 
-function Field({ label, hint, required, value, onChange, multiline }: {
-  label: string; hint?: string; required?: boolean; value: string; onChange: (v: string) => void; multiline?: boolean;
-}) {
+/** Correct a request before approval: the reason and the charge. After a rejection it is then sent again. */
+function EditDialog({ c, thenSubmit, onClose, onDone }: { c: Row; thenSubmit: boolean; onClose: () => void; onDone: () => void }) {
   const b = useBrand();
+  const [reason, setReason] = useState<string>(c.Reason || "");
+  const [pct, setPct] = useState(c.DeductionPercent != null ? String(Number(c.DeductionPercent)) : "");
+  const policyQ = useBookingPolicy(String(c.BookingId));
+  const { busy, run } = useRun(() => { onDone(); onClose(); });
+  const save = () => {
+    if (!reason.trim()) { toast.error("Give the reason for the cancellation"); return; }
+    const n = pct !== "" ? parseFloat(pct) : undefined;
+    if (n != null && (!(n >= 0) || n > 100)) { toast.error("The charge must be between 0 and 100%"); return; }
+    void run(async () => {
+      await crmSend(`${API}/${c.Id}`, "PUT", { Reason: reason.trim(), ...(n != null ? { DeductionPercent: n } : {}) });
+      if (thenSubmit) await crmSend(`${API}/${c.Id}/submit`, "PUT", {});
+    }, thenSubmit ? "Submitted for approval" : "Saved").then((d) => { if (!d) onDone(); });
+  };
   return (
-    <View style={{ gap: 5 }}>
-      <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: b.textSecondary }}>{label}{required ? " *" : ""}</Text>
-      <TextInput value={value} onChangeText={onChange} multiline={multiline} placeholderTextColor={b.textFaint}
-        style={{ minHeight: multiline ? 76 : 46, textAlignVertical: multiline ? "top" : "center", borderWidth: 1, borderColor: b.border,
-          borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14.5, fontFamily: fonts.body.regular,
-          color: b.textPrimary, backgroundColor: b.surfaceCard }} />
-      {hint ? <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.textFaint }}>{hint}</Text> : null}
-    </View>
+    <DialogBox title="Edit Cancellation Request" note={joinDot(c.CancellationNo, c.ApplicantName, c.BookingNo)} label={thenSubmit ? "Save and Send Again" : "Save Details"} busy={busy} onClose={onClose} onOk={save}>
+      {c.Status === "Rejected" && c.RejectionNote ? <Text style={{ fontSize: 13, color: b.danger, fontFamily: fonts.body.regular, marginBottom: 12 }}>Rejection reason: {c.RejectionNote}</Text> : null}
+      <RemarksField label="Reason" required value={reason} onChangeText={setReason} />
+      <ChargeFields value={pct} onChange={setPct} policy={policyQ.data} loading={policyQ.isLoading} />
+    </DialogBox>
   );
 }
 
 export default function CrmCancellationScreen() {
-  const { params } = useRoute<RouteProp<MainStackParamList, "CrmCancellation">>();
-  const { cancellationId } = params;
   const b = useBrand();
+  const qc = useQueryClient();
+  const jump = useJump();
   const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
-  const { canAccessPage, canDoAction } = useAuth();
-  const canEdit = canDoAction("crm-cancellations", "edit");
-
-  const q = useQuery<Row>({
-    queryKey: ["crm-cancellation", cancellationId],
-    queryFn: () => crmGet(`${API}/${cancellationId}`),
-  });
-
-  // Approver check
-  const approverQ = useQuery({
-    queryKey: ["can-act", "crm-cancellation"],
-    staleTime: 5 * 60_000,
-    queryFn: () =>
-      crmGet<{ canAct: boolean }>(`/api/approval-workflows/can-act?module=crm-cancellation`)
-        .then((d) => !!d.canAct)
-        .catch(() => false),
-  });
-  const isApprover = approverQ.data ?? false;
-
-  const [busy, setBusy] = useState(false);
-  const [sheet, setSheet] = useState<null | "approve" | "reject" | "withdraw" | "edit">(null);
-  const [notes, setNotes] = useState("");
-  const [deductPct, setDeductPct] = useState("");
-  const [reason, setReason] = useState("");
-
-  const run = async (work: () => Promise<Row>, done: string) => {
-    setBusy(true);
-    try {
-      await work();
-      toast.success(done);
-      void q.refetch();
-      setSheet(null);
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const put = (path: string, body?: object) =>
-    crmSend<Row>(`${API}/${cancellationId}${path}`, "PUT", body ?? {});
-
-  const openSheet = (s: "approve" | "reject" | "withdraw" | "edit") => {
-    setNotes(s === "edit" ? String(q.data?.Notes ?? "") : "");
-    setDeductPct(s === "edit" && q.data?.DeductionPercent != null ? String(q.data.DeductionPercent) : "");
-    setReason(s === "edit" ? String(q.data?.Reason ?? "") : "");
-    setSheet(s);
-  };
-
-  if (q.isLoading) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface }}>
-        <ActivityIndicator color={b.accent} />
-      </View>
-    );
-  }
-  if (q.error || !q.data) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
-        <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>
-          {q.error ? (q.error as Error).message : "Not found"}
-        </Text>
-      </View>
-    );
-  }
-
+  const { cancellationId: id } = useRoute<RouteProp<MainStackParamList, "CrmCancellation">>().params;
+  const canEdit = useAuth().canDoAction("crm-cancellations", "edit");
+  const q = useQuery({ queryKey: ["crm-cancellation", id], queryFn: () => crmGet<Row>(`${API}/${id}`) });
+  const reload = () => ["crm", "crm-cancellation", "crm-cancellation-bookings", "crm-booking", "crm-booking-life", "crm-dashboard"].forEach((k) => void qc.invalidateQueries({ queryKey: [k] }));
+  const [edit, setEdit] = useState<null | { thenSubmit: boolean }>(null);
+  const [why, setWhy] = useState<string | null>(null);
+  const { busy, run } = useRun(() => { setWhy(null); reload(); });
   const c = q.data;
-  const statusColor = STATUS_COLOR[c.Status as string] ?? b.textSecondary;
-  const refundColor = c.RefundStatus ? (REFUND_COLOR[c.RefundStatus as string] ?? b.textSecondary) : b.textFaint;
-  const daysLeft = c.RefundDaysRemaining != null ? Number(c.RefundDaysRemaining) : null;
-  const isOverdue = c.IsRefundOverdue === 1 || c.IsRefundOverdue === true;
-  const isPending = c.Status === "Pending";
-  const isRejected = c.Status === "Rejected";
+  if (!c) return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+      {q.isLoading ? <ActivityIndicator color={b.accent} /> : <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>{(q.error as Error)?.message || "Couldn't load this cancellation."}</Text>}
+    </View>
+  );
 
-  const showApprove = isPending && isApprover;
-  const showReject = isPending && isApprover;
-  const showWithdraw = isPending && canEdit;
-  const showEdit = (isPending || isRejected) && canEdit;
-  const showResubmit = isRejected && canEdit;
+  const { charge, net } = cancelMoney(c), pct = Number(c.DeductionPercent);
+  const held = c.HeldOnAccountId != null, left = held ? Math.max(0, Math.round((Number(c.HeldAmount || 0) - Number(c.HeldApplied || 0)) * 100) / 100) : null;
+  const approved = approvedLike(c.Status), pending = c.Status === "Pending", rejected = c.Status === "Rejected", withdrawn = c.Status === "Withdrawn";
+  const dropped = rejected || withdrawn, settled = c.SettlementStatus === "Settled", editable = canEdit && (pending || rejected);
+  const steps: StepState[] = ["done", approved ? "done" : dropped ? "stopped" : "active", held ? "done" : approved ? "active" : "off", settled ? "done" : held && !dropped ? "active" : "off"];
+  const names = ["Requested", "Approval", "Held credit", "Refund or re-booking"], at = steps.findIndex((s) => s === "active" || s === "stopped");
+  const openRefund = () => nav.navigate("CrmRefund", { refundId: Number(c.RefundId), title: c.RefundNo || "Refund" });
 
-  const sub = `${c.CancellationNo ?? ""} · ${c.ApplicantName ?? ""} · ${money(c.RefundAmount)}`;
+  // Where it stands, and the one action that moves it on.
+  let next = ""; let action: { label: string; run: () => void } | null = null;
+  if (pending) { next = "Waiting for approval (Approval Inbox). The booking stays active until it is approved."; action = { label: "Go to Approval", run: () => jump.go("approval") }; }
+  else if (rejected) { next = `Rejected${c.RejectionNote ? `: ${c.RejectionNote}` : ""}. Correct it, then send it again.`; if (editable) action = { label: "Correct and Send Again", run: () => setEdit({ thenSubmit: true }) }; }
+  else if (withdrawn) next = `Withdrawn${c.RejectionNote ? `: ${c.RejectionNote}` : ""}. The booking stays active; a new request can be raised.`;
+  else if (approved && c.RefundId != null) { next = `Approved: refund ${c.RefundNo} is ${c.RefundStatus}.`; action = { label: "Open Refund", run: openRefund }; }
+  else if (approved) { next = `Approved: ${money(left ?? c.AmountPaidTillDate)} is held as credit. Refund it or use it for a new booking in Refunds.`; action = { label: "Open Refunds", run: () => nav.navigate("CrmRegister", { register: "refunds" }) }; }
 
   return (
-    <>
-      <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
+    <ScrollView ref={jump.ref} style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
+      <Section title={c.CancellationNo} right={<Pill label={cancellationStatus(c.Status)} tone={approved ? b.success : dropped ? b.danger : b.warning} />}>
+        <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{c.ApplicantName}</Text>
+        <Muted>{joinDot(c.BookingNo, c.ProjectName, c.UnitNo)}</Muted>
+        <StepLine steps={steps} caption={at < 0 ? "Complete" : `Step ${at + 1} of 4: ${names[at]}`} />
+        <View style={{ marginTop: 10 }}>
+          <Kv label="Paid till date" value={money(c.AmountPaidTillDate)} strong />
+          <Kv label={`Deduction (${pct}%)`} value={`${money(charge)}\nonly if refunded`} />
+          <Kv label="Refund if taken" value={money(net)} />
+          <Kv label="Held credit" value={held ? `${money(c.HeldAmount)}\n${money(left)} left` : "—\nNot parked yet"} />
+          <Kv label="Refund" value={[c.RefundNo || "—", c.RefundId != null && (settled ? "Settled" : c.RefundStatus)].filter(Boolean).join("\n")} tone={c.IsRefundOverdue ? b.danger : undefined} />
+        </View>
+        <View style={{ gap: 8, marginTop: 8 }}>
+          <Key outline label="Open Booking" onPress={() => nav.navigate("CrmBooking", { bookingId: Number(c.BookingId), title: c.BookingNo })} />
+          {editable ? <Key outline label="Edit Details" onPress={() => setEdit({ thenSubmit: false })} /> : null}
+          {editable ? <Key outline tone={b.danger} label="Withdraw" onPress={() => setWhy("")} /> : null}
+        </View>
+      </Section>
 
-        {/* Identity */}
-        <Section title="Cancellation">
-          <Kv label="Booking" value={[c.BookingNo, c.UnitNo, c.ProjectName].filter(Boolean).join(" · ")} />
-          {c.BookingId && (canAccessPage("crm-bookings") || canAccessPage("crm-payments")) ? (
-            <View style={{ flexDirection: "row", marginBottom: 4 }}>
-              <ActionKey outline label="Open booking" onPress={() => nav.navigate("CrmBooking", { bookingId: Number(c.BookingId), title: c.BookingNo as string || "Booking" })} />
-            </View>
-          ) : null}
-          <Kv label="Applicant" value={c.ApplicantName as string} />
-          <Kv label="Number" value={c.CancellationNo as string} />
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 2 }}>
-            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textFaint }}>Status</Text>
-            <Pill label={c.Status as string} tone={statusColor} />
-          </View>
-          <Kv label="Requested" value={fmtDate(c.RequestedDate)} />
-          {c.RequestedByName ? <Kv label="Requested by" value={c.RequestedByName as string} /> : null}
-          <Kv label="Reason" value={c.Reason as string} />
-          {c.Notes ? <Kv label="Notes" value={c.Notes as string} /> : null}
+      <Section title={withdrawn || settled ? "Finished" : "Next"}>
+        <Text style={{ fontSize: 13.5, lineHeight: 20, fontFamily: fonts.body.regular, color: b.textPrimary, marginBottom: 8 }}>{next}</Text>
+        {action ? <Key label={action.label} onPress={action.run} /> : null}
+      </Section>
+
+      <View {...jump.at("approval")}>
+        <Section title="Approval history">
+          {pending || (rejected && canEdit) ? <View style={{ marginBottom: 10 }}><ApprovalKeys status={c.Status} base={`${API}/${id}`} module="crm-cancellations" recordId={id} submitOnly={rejected} onDone={reload} /></View> : null}
+          <ApprovalTrail table="CrmCancellation" recordId={id} refreshKey={`${c.Status}|${c.UpdatedAt}`} empty={pending ? "Waiting in the Approval Inbox. No level has acted yet." : "No approval steps recorded."} />
         </Section>
+      </View>
 
-        {/* Action buttons */}
-        {(showApprove || showReject || showWithdraw || showEdit || showResubmit) ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {showApprove ? (
-              <ActionKey half label="Approve" tone={b.success} onPress={() => openSheet("approve")} />
-            ) : null}
-            {showReject ? (
-              <ActionKey half outline tone={b.danger} label="Reject" onPress={() => openSheet("reject")} />
-            ) : null}
-            {showResubmit ? (
-              <ActionKey half label="Re-submit for approval" onPress={() => void run(() => put("/submit"), "Cancellation re-submitted for approval")} />
-            ) : null}
-            {showEdit ? (
-              <ActionKey half outline label="Edit details" onPress={() => openSheet("edit")} />
-            ) : null}
-            {showWithdraw ? (
-              <ActionKey half outline label="Withdraw" onPress={() => openSheet("withdraw")} />
-            ) : null}
-          </View>
-        ) : null}
+      <Section title="Money">
+        <Kv label="Paid till date" value={money(c.AmountPaidTillDate)} strong />
+        <Kv label="Booking value" value={money(c.TotalValue)} />
+        <Kv label={`Deduction (${pct}%)`} value={`${money(charge)} · only if refunded`} />
+        <Kv label="Refund if taken" value={money(net)} strong />
+        <Kv label="Held credit" value={held ? money(c.HeldAmount) : "Not parked yet"} />
+        <Kv label="Held credit left" value={held ? joinDot(money(left), Number(c.HeldApplied) > 0 && `${money(c.HeldApplied)} used`) : "—"} />
+      </Section>
 
-        {/* Approval */}
-        {(c.ApprovedAt || c.RejectionNote) ? (
-          <Section title="Approval">
-            {c.ApprovedAt ? (
-              <>
-                <Kv label="Approved on" value={fmtDate(c.ApprovedAt)} />
-                {c.ApprovedByName ? <Kv label="Approved by" value={c.ApprovedByName as string} /> : null}
-              </>
-            ) : null}
-            {c.RejectionNote ? (
-              <View style={{ backgroundColor: b.dangerSoft, borderRadius: 8, padding: 10, marginTop: 4 }}>
-                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.danger }}>{c.RejectionNote as string}</Text>
-                {c.RejectedAt ? (
-                  <Text style={{ fontSize: 11, fontFamily: fonts.body.regular, color: b.textFaint, marginTop: 2 }}>
-                    {fmtDate(c.RejectedAt)}
-                  </Text>
-                ) : null}
-              </View>
-            ) : null}
-          </Section>
-        ) : null}
+      <Section title="Refund">
+        {c.RefundId == null ? <Muted>{approved ? "No refund made yet. The credit can still be used for a new booking." : "A refund is made once the cancellation is approved."}</Muted> : (
+          <>
+            <Kv label="Refund" value={c.RefundNo} />
+            <Kv label="Status" value={settled ? "Settled" : c.RefundStatus} />
+            <Kv label="Net amount" value={money(c.RefundNetAmount)} />
+            <Kv label="Due" tone={c.IsRefundOverdue ? b.danger : undefined} value={c.RefundDueDate ? joinDot(fmtDate(c.RefundDueDate), c.RefundDaysRemaining != null && (c.IsRefundOverdue ? `${Math.abs(c.RefundDaysRemaining)} days overdue` : `${c.RefundDaysRemaining} days left`)) : "—"} />
+            <View style={{ marginTop: 8 }}><Key outline label="Open Refund" onPress={openRefund} /></View>
+          </>
+        )}
+      </Section>
 
-        {/* Money */}
-        <Section title="Amounts">
-          <Kv label="Unit price" value={money(c.TotalValue)} />
-          <Kv label="Paid to date" value={money(c.AmountPaidTillDate)} />
-          {Number(c.DeductionPercent) > 0 ? (
-            <Kv label={`Deduction (${Number(c.DeductionPercent).toFixed(1)}%)`} value={money(c.DeductionAmount)} />
-          ) : (
-            <Kv label="Deduction" value={money(c.DeductionAmount)} />
-          )}
-          <View style={{ height: 1, backgroundColor: b.border, marginVertical: 4 }} />
-          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-            <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>Refund amount</Text>
-            <Text style={{ fontSize: 14, fontFamily: fonts.heading.bold, color: b.accent }}>{money(c.RefundAmount)}</Text>
-          </View>
-        </Section>
+      <Section title="Details">
+        <Kv label="Reason" value={c.Reason || "—"} />
+        {rejected && c.RejectionNote ? <Kv label="Rejection reason" value={c.RejectionNote} /> : null}
+        {c.Notes ? <Kv label="Notes" value={c.Notes} /> : null}
+        <Kv label="Customer" value={c.ApplicantName} />
+        <Kv label="Mobile" value={c.Mobile} />
+        <Kv label="Booking" value={c.BookingNo} />
+        <Kv label="Requested by" value={c.RequestedByName} />
+        <Kv label={approved ? "Approved by" : "Approver"} value={c.ApprovedByName ? joinDot(c.ApprovedByName, c.ApprovedAt && fmtDate(c.ApprovedAt)) : "—"} />
+        <Kv label="Last updated" value={fmtDateTime(c.UpdatedAt)} />
+      </Section>
+      <Muted>On approval the whole paid amount is held as credit. The deduction is taken only if the customer takes a refund; a re-booking uses all of it.</Muted>
 
-        {/* Refund tracking */}
-        {c.RefundId || c.SettlementStatus ? (
-          <Section title="Refund">
-            {c.RefundId && canAccessPage("crm-refunds") ? (
-              <View style={{ flexDirection: "row", marginBottom: 8 }}>
-                <ActionKey outline label="Open refund" onPress={() => nav.navigate("CrmRefund", { refundId: Number(c.RefundId), title: c.RefundNo as string || "Refund" })} />
-              </View>
-            ) : null}
-            {c.RefundNo ? <Kv label="Refund no." value={c.RefundNo as string} /> : null}
-            {c.RefundStatus ? (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 2 }}>
-                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textFaint }}>Refund status</Text>
-                <Pill label={words(c.RefundStatus as string)} tone={refundColor} />
-              </View>
-            ) : null}
-            {Number(c.RefundNetAmount) > 0 ? <Kv label="Refund amount" value={money(c.RefundNetAmount)} /> : null}
-            {c.RefundDueDate ? (
-              <Kv
-                label="Due by"
-                value={
-                  isOverdue
-                    ? `${fmtDate(c.RefundDueDate)} (overdue)`
-                    : daysLeft != null && daysLeft >= 0
-                    ? `${fmtDate(c.RefundDueDate)} (${daysLeft}d left)`
-                    : fmtDate(c.RefundDueDate)
-                }
-              />
-            ) : null}
-            {c.SettlementStatus ? <Kv label="Settlement" value={words(c.SettlementStatus as string)} /> : null}
-            {c.HeldAmount ? <Kv label="Held on account" value={money(c.HeldAmount)} /> : null}
-          </Section>
-        ) : null}
-
-      </ScrollView>
-
-      {/* Approve dialog */}
-      <Sheet open={sheet === "approve"} title="Approve Cancellation" sub={sub}
-        cancel="Cancel" confirm="Approve" busy={busy} onClose={() => setSheet(null)}
-        onConfirm={() =>
-          void run(() => put("/approve", {
-            Notes: notes.trim() || undefined,
-            DeductionPercent: deductPct.trim() ? Number(deductPct) : undefined,
-          }), "Cancellation approved")
-        }>
-        <Kv label="Booking" value={[c.BookingNo, c.UnitNo, c.ProjectName].filter(Boolean).join(" · ")} />
-        <Kv label="Applicant" value={c.ApplicantName as string} />
-        <Kv label="Default deduction" value={`${Number(c.DeductionPercent).toFixed(1)}%`} />
-        <Kv label="Net refund" value={money(c.RefundAmount)} />
-        <Field label="Override deduction %" hint="Leave blank to use the default" value={deductPct} onChange={setDeductPct} />
-        <Field label="Notes" value={notes} onChange={setNotes} multiline />
-      </Sheet>
-
-      {/* Reject dialog */}
-      <Sheet open={sheet === "reject"} title="Reject Cancellation" sub={sub}
-        cancel="Cancel" confirm="Confirm Rejection" danger busy={busy} disabled={!notes.trim()}
-        onClose={() => setSheet(null)}
-        onConfirm={() => void run(() => put("/reject", { Notes: notes.trim() }), "Cancellation rejected")}>
-        <Field label="Reason for rejection" required hint="Required before rejecting" value={notes} onChange={setNotes} multiline />
-      </Sheet>
-
-      {/* Edit dialog */}
-      <Sheet open={sheet === "edit"} title="Edit Cancellation Details" sub={sub}
-        cancel="Cancel" confirm="Save Details" busy={busy} disabled={!reason.trim()}
-        onClose={() => setSheet(null)}
-        onConfirm={() =>
-          void run(() => put("", {
-            Reason: reason.trim(),
-            DeductionPercent: deductPct.trim() ? Number(deductPct) : null,
-            Notes: notes.trim() || undefined,
-          }), "Cancellation details saved")
-        }>
-        <Field label="Reason for cancellation" required hint="Required" value={reason} onChange={setReason} multiline />
-        <Field label="Cancellation charge %" hint="Override deduction %" value={deductPct} onChange={setDeductPct} />
-        <Field label="Internal notes (optional)" value={notes} onChange={setNotes} multiline />
-      </Sheet>
-
-      {/* Withdraw dialog */}
-      <Sheet open={sheet === "withdraw"} title="Withdraw this request?" sub={sub}
-        cancel="Keep It" confirm="Withdraw" danger busy={busy}
-        onClose={() => setSheet(null)}
-        onConfirm={() => void run(() => put("/withdraw", { Reason: notes.trim() || undefined }), "Cancellation request withdrawn")}>
-        <Text style={{ fontSize: 13, color: b.textSecondary }}>
-          Withdrawing removes the cancellation request. The booking remains active.
-        </Text>
-        <Field label="Reason (optional)" value={notes} onChange={setNotes} multiline />
-      </Sheet>
-    </>
+      {edit ? <EditDialog c={c} thenSubmit={edit.thenSubmit} onClose={() => setEdit(null)} onDone={reload} /> : null}
+      {why != null ? (
+        <DialogBox title="Withdraw Cancellation Request" danger closeLabel="Keep It" label="Withdraw Request" busy={busy} busyLabel="Withdrawing…" disabled={!why.trim()} onClose={() => setWhy(null)}
+          note={`${joinDot(c.CancellationNo, c.ApplicantName, c.BookingNo)}\nThe request stays on record as Withdrawn and can't be sent or approved again. The booking stays active.`}
+          onOk={() => void run(() => crmSend(`${API}/${id}/withdraw`, "PUT", { reason: why.trim() }), "Withdrawn")}>
+          <RemarksField label="Why it is withdrawn" required value={why} onChangeText={setWhy} />
+        </DialogBox>
+      ) : null}
+    </ScrollView>
   );
 }

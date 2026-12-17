@@ -6,7 +6,7 @@
 //   NewTicketScreen    raise a service ticket on a booking (crmServiceTickets.js POST /)
 // NotePrompt is the small "why / what was done" box the ticket screen uses.
 import { useEffect, useRef, useState, useCallback } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -17,6 +17,7 @@ import { crmGet, crmSend, getBookingPayments, type Row } from "@/api/crmApi";
 import { createServiceTicket, getAssignableStaff, TICKET_CATEGORIES, TICKET_PRIORITIES, type TicketCategory, type TicketPriority } from "@/api/serviceTicketApi";
 import { FormScaffold, FormSection, NumberField, RemarksField, TextField } from "@/components/form/Form";
 import { DateField } from "@/components/form/DateField";
+import { TimeField } from "@/components/form/TimeField";
 import { OptionPickerModal, PickerRow } from "@/components/OptionPicker";
 import { statusText } from "@/components/list/DataList";
 import { toast } from "@/components/Toast";
@@ -25,7 +26,10 @@ import type { MainStackParamList } from "@/navigation/MainStack";
 import { colors } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
-import { CERT_STATUS_LABEL, CERT_TYPE_LABEL, OUTCOME_LABEL, WELCOME_OUTCOMES } from "./crmRegisters";
+import {
+  CERT_STATUS_LABEL, CERT_TYPE_LABEL, OUTCOME_LABEL, POSS_CHECKS, POSS_STAGE_LABEL, WELCOME_OUTCOMES, possAtHandover, possEligibility, possHandoverHolds, possHold,
+  possNeedsCertificate, possNextStep, possSteps, possUnit, type PossHold,
+} from "./crmRegisters";
 import { ActionKey, CRM, Empty, Kv, LinkRow, Pill, Section, fmtDate, joinDot, money, words } from "./ui";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
@@ -101,129 +105,321 @@ export function NotePrompt({ open, title, hint, placeholder, submitLabel, busy, 
 }
 
 // ── Welcome call ─────────────────────────────────────────────────────────────
-// Outcomes that mean the customer wasn't reached: the web pre-fills the next call for tomorrow (IntakeDialog.tsx).
+// The web's welcome call window (src/pages/CRM/welcomeCalls/IntakeDialog.tsx): the buyer's money and financing, the call
+// being logged (or an earlier one being corrected), then its Documents, Co-Applicant, Bank Preference and Call Log tabs.
+// The Overview tab's verification is the checklist screen. Everything reads and saves on Welcome Calls' own routes.
 const NOT_REACHED = ["NotReachable", "Busy", "SwitchedOff", "VoiceMail"];
 type Outcome = (typeof WELCOME_OUTCOMES)[number];
-type PlanAnswer = "yes" | "no" | "skip";
-const PLAN_LABEL: Record<PlanAnswer, string> = { yes: "Agreed", no: "Not agreed", skip: "Not discussed" };
-
+const WC_TABS = ["Documents", "Co-Applicant", "Bank Preference", "Call Log"] as const;
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const callLength = (s?: number | null) => (!s ? "—" : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`);
+const NO_CO = { Name: "", Relation: "", Mobile: "", Email: "", PanNo: "", AadhaarNo: "", Reason: "" };
+const CO_INPUTS: [keyof typeof NO_CO, string][] = [["Name", "Name"], ["Relation", "Relation"], ["Mobile", "Mobile"], ["Email", "Email"], ["PanNo", "PAN (Permanent Account Number)"], ["AadhaarNo", "Aadhaar No."]];
+const newCall = (by: string) => ({
+  CalledBy: by, Date: localDay(), Time: new Date().toTimeString().slice(0, 5), Min: "", Sec: "", Outcome: null as Outcome | null,
+  NextCallDate: "", PreferredAgreementDate: "", Notes: "", plan: null as boolean | null, dispute: "", fields: [] as { key: string; value: string }[],
+});
 
 export function WelcomeCallScreen() {
   const nav = useNavigation<Nav>();
   const qc = useQueryClient();
   const { params } = useRoute<RouteProp<MainStackParamList, "CrmWelcomeCall">>();
-  const { canDoAction } = useAuth();
-  const queue = useQuery({ queryKey: ["crm", "welcome-calls", ""], queryFn: async () => (await (await fetchWithAuth("/api/crm/welcome-calls/queue")).json()) as Row[] });
-  const row = (queue.data ?? []).find((r) => Number(r.BookingId) === params.bookingId);
+  const { bookingId } = params;
+  const { canDoAction, canAccessPage, currentUser } = useAuth();
+  const can = (r: "create" | "edit" | "delete") => canDoAction("crm-welcome-calls", r);
+  const base = `/api/crm/welcome-calls/${bookingId}`;
+  const ctxQ = useQuery({ queryKey: ["crm-welcome-call", bookingId, "context"], queryFn: () => crmGet<Row>(`${base}/call-context`) });
+  const vcQ = useQuery({ queryKey: ["crm-welcome-checklist", bookingId], queryFn: () => crmGet<Row>(`/api/crm/welcome-checklist/${bookingId}`) });
+  const staffQ = useQuery({ queryKey: ["sa-users"], queryFn: getAssignableStaff, staleTime: 5 * 60_000 });
+  const ctx = ctxQ.data;
+  const bk: Row = ctx?.booking ?? {}, calls: Row[] = ctx?.recentCalls ?? [];
+  const locked = !!vcQ.data?.submission?.IsLocked;
+  const me = currentUser?.id != null ? String(currentUser.id) : "";
 
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [minutes, setMinutes] = useState("");
-  const [nextCall, setNextCall] = useState("");
-  const [agreementDate, setAgreementDate] = useState("");
-  const [plan, setPlan] = useState<PlanAnswer>("skip");
-  const [dispute, setDispute] = useState("");
-  const [notes, setNotes] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<(typeof WC_TABS)[number]>("Documents");
+  const docsQ = useQuery({ queryKey: ["crm-welcome-call", bookingId, "documents"], enabled: tab === "Documents",
+    queryFn: () => crmGet<{ documents: Row[]; standardTypes: string[] }>(`/api/crm/booking-documents/booking/${bookingId}`) });
+  const coQ = useQuery({ queryKey: ["crm-welcome-call", bookingId, "co"], enabled: tab === "Co-Applicant", queryFn: () => crmGet<Row[]>(`/api/crm/co-applicants/booking/${bookingId}`) });
+  const banksQ = useQuery({ queryKey: ["crm-welcome-call", bookingId, "banks"], enabled: tab === "Bank Preference", queryFn: () => crmGet<Row[]>(`${base}/bank-preferences`) });
 
-  // The call timer: Call opens the dialler and starts it; Stop fills the duration.
+  const [form, setForm] = useState(() => newCall(me));
+  const setF = (p: Partial<typeof form>) => setForm((f) => ({ ...f, ...p }));
+  const [editing, setEditing] = useState<Row | null>(null);
+  const [staffPick, setStaffPick] = useState(false);
+  const [docType, setDocType] = useState("");
+  const [docUrl, setDocUrl] = useState("");
+  const [typePick, setTypePick] = useState(false);
+  const [co, setCo] = useState<typeof NO_CO | null>(null);
+  const [removeCo, setRemoveCo] = useState<Row | null>(null);
+  const [bank, setBank] = useState({ BankName: "", Remarks: "" });
+  const scroll = useJump();
+  const { busy, run } = useRun(() => ["crm-welcome-call", "crm-welcome-checklist", "crm", "crm-booking", "crm-booking-life", "crm-dashboard"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })));
+
+  // The last agreement note carries over to the next call until it is changed.
+  const carried = ctx?.latestPreferredAgreementDate ? day(ctx.latestPreferredAgreementDate) : "";
+  useEffect(() => { if (carried && !editing) setForm((f) => (f.PreferredAgreementDate ? f : { ...f, PreferredAgreementDate: carried })); }, [carried, editing]);
+  const startNew = () => { setEditing(null); setForm({ ...newCall(me), PreferredAgreementDate: carried }); };
+  const startEdit = (c: Row) => {
+    let fields: { key: string; value: string }[] = [];
+    try { fields = c.CustomFields ? JSON.parse(c.CustomFields) : []; } catch { /* an old row without readable fields */ }
+    setRunning(false); setEditing(c);
+    setForm({ ...newCall(me), Outcome: c.Outcome ?? null, NextCallDate: day(c.NextCallDate), PreferredAgreementDate: day(c.PreferredAgreementDate), Notes: c.Notes ?? "", fields: Array.isArray(fields) ? fields : [] });
+    scroll.go("call");
+  };
+
+  // The call timer: Call opens the dialler and starts it.
   const [running, setRunning] = useState(false);
   const [seconds, setSeconds] = useState(0);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
-  const startCall = () => {
-    if (row?.Mobile) Linking.openURL(`tel:${String(row.Mobile).replace(/\s/g, "")}`).catch(() => {});
-    setSeconds(0);
-    setRunning(true);
-    timer.current = setInterval(() => setSeconds((s) => s + 1), 1000);
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [running]);
+  const mobile = ctx?.customer?.Mobile || bk.Mobile;
+  const typed = (Number(form.Min) || 0) * 60 + Math.min(59, Number(form.Sec) || 0);
+
+  const logCall = async () => {
+    if (!form.Outcome) return toast.error("Select an outcome before logging the call");
+    if (form.plan === false && !form.dispute.trim()) return toast.error("Describe the customer's objection before logging — required when payment plan is not confirmed");
+    const outcome = form.Outcome, missed = NOT_REACHED.includes(outcome);
+    const ok = await run(() => crmSend("/api/crm/welcome-calls", "POST", {
+      BookingId: bookingId, CalledBy: form.CalledBy || null, CallDate: form.Date ? `${form.Date}T${form.Time || "00:00"}` : null,
+      DurationSeconds: typed > 0 ? String(typed) : seconds > 0 ? String(seconds) : null, Outcome: outcome,
+      NextCallDate: form.NextCallDate || null, Notes: form.Notes || null, PreferredAgreementDate: form.PreferredAgreementDate || null, CustomFields: form.fields,
+      PaymentPlanConfirmed: form.plan, PaymentPlanDisputeReason: form.plan === false ? form.dispute.trim() : null,
+    }), outcome === "Welcomed" ? "Welcome call logged — complete the verification checklist to finish"
+      : missed ? "Call logged. Next call date pre-filled for tomorrow — update if needed." : "Welcome call logged");
+    if (!ok) return;
+    setRunning(false); setSeconds(0);
+    setForm({ ...newCall(me), NextCallDate: missed ? localDay(1) : "" });
   };
-  const stopCall = () => {
-    if (timer.current) clearInterval(timer.current);
-    setRunning(false);
-    setMinutes((seconds / 60).toFixed(1).replace(/\.0$/, ""));
+  const saveCall = async () => {
+    if (!form.Outcome) return toast.error("Select an outcome before saving");
+    if (await run(() => crmSend(`/api/crm/welcome-calls/${editing!.Id}`, "PUT", {
+      Outcome: form.Outcome, NextCallDate: form.NextCallDate || null, Notes: form.Notes || null, PreferredAgreementDate: form.PreferredAgreementDate || null, CustomFields: form.fields,
+    }), "Call updated")) startNew();
+  };
+  const deleteCall = () => Alert.alert("Delete Call", "Remove this call log?", [
+    { text: "Cancel", style: "cancel" },
+    { text: "Delete Call", style: "destructive", onPress: () => void run(() => crmSend(`/api/crm/welcome-calls/${editing!.Id}`, "DELETE"), "Call log removed").then((ok) => { if (ok) startNew(); }) },
+  ]);
+  const upload = async () => {
+    if (!docType) return toast.error("Select a document type first");
+    const files = await pickAssets(true);
+    if (files.length && await run(() => sendFiles(`/api/crm/booking-documents/booking/${bookingId}/upload`, "files", files, { DocumentType: docType }), (d) => `${d.count} file(s) uploaded`)) setDocType("");
+  };
+  const addLink = async () => {
+    if (!docType) return toast.error("Select a document type");
+    if (!docUrl.trim()) return toast.error("Enter a URL, or use the upload button to attach a file");
+    if (await run(() => crmSend(`/api/crm/booking-documents/booking/${bookingId}`, "POST", { DocumentType: docType, DocumentUrl: docUrl }), "Link added")) { setDocType(""); setDocUrl(""); }
+  };
+  const queued = "Amendment queued — legal documents are under verification. This needs sign-off before it applies.";
+  const addCo = async () => {
+    if (!co?.Name.trim()) return toast.error("Name is required");
+    if (await run(() => crmSend<Row>(`/api/crm/co-applicants/booking/${bookingId}`, "POST", co), (d) => (d?.pending ? queued : "Co-applicant added"))) setCo(null);
+  };
+  // Once legal documents exist the server asks for a reason; then it is asked for here and sent again.
+  const dropCo = (c: Row, Reason?: string) => run(async () => {
+    try { return await crmSend<Row>(`/api/crm/co-applicants/${c.Id}`, "DELETE", Reason ? { Reason } : undefined); }
+    catch (e) { if (!Reason && /reason is required/i.test((e as Error).message)) setRemoveCo(c); throw e; }
+  }, (d) => (d?.pending ? queued : "Co-applicant removed"));
+  const addBank = async () => {
+    const name = bank.BankName.trim();
+    if (!name) return toast.error("Enter a bank name before adding");
+    if (await run(() => crmSend(`${base}/bank-preferences`, "POST", { BankName: name, Remarks: bank.Remarks.trim() || null }), `Bank preference saved — ${name}`)) setBank({ BankName: "", Remarks: "" });
   };
 
-  const pickOutcome = (o: Outcome) => {
-    setOutcome(o);
-    setError(null);
-    if (NOT_REACHED.includes(o) && !nextCall) setNextCall(localDay(1));
-  };
+  const note = (text: string, danger = false) => <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: danger ? colors.destructive : colors.mutedForeground, marginVertical: 6 }}>{text}</Text>;
+  const keyRow = (children: React.ReactNode) => <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>{children}</View>;
 
-  const submit = async () => {
-    setError(null);
-    if (!outcome) return setError("Select an outcome before logging the call.");
-    if (plan === "no" && !dispute.trim()) return setError("Describe the customer's objection — required when the payment plan is not agreed.");
-    const durationSeconds = running ? seconds : minutes ? Math.round(Number(minutes) * 60) : null;
-    setBusy(true);
-    try {
-      await send("/api/crm/welcome-calls", "POST", {
-        BookingId: params.bookingId,
-        DurationSeconds: durationSeconds && durationSeconds > 0 ? String(durationSeconds) : null,
-        Outcome: outcome,
-        NextCallDate: nextCall || null,
-        Notes: notes.trim() || null,
-        PreferredAgreementDate: agreementDate || null,
-        PaymentPlanConfirmed: plan === "yes" ? true : plan === "no" ? false : null,
-        PaymentPlanDisputeReason: plan === "no" ? dispute.trim() : null,
-      });
-      if (timer.current) clearInterval(timer.current);
-      ["crm", "crm-booking", "crm-booking-life", "crm-dashboard"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-      toast.success(outcome === "Welcomed" ? "Welcome call logged. Finish the verification checklist on the web." : "Welcome call logged");
-      nav.goBack();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  if (ctxQ.isLoading) return <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
+  if (!ctx) return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Empty text={(ctxQ.error as Error)?.message || "Booking not found"} /></View>;
 
-  if (!canDoAction("crm-welcome-calls", "create")) {
-    return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Empty text="You don't have the right to log welcome calls." /></View>;
-  }
+  // The web's financialFigures (components/crm/FinancialStatusBar.tsx): money received but not settled counts as on
+  // account, up to the price.
+  const cleared = Number(ctx.outstanding?.totalPaid) || 0, approved = Number(ctx.onAccount?.availableBalance) || 0;
+  const grand = Number(bk.GrandTotal) || (Number(bk.TotalValue) || 0) + (Number(bk.ParkingTotal) || 0) + (Number(bk.ExtraChargesTotal) || 0);
+  const waiting = Math.max(0, (Number(ctx.mrReceived) || 0) - cleared - approved);
+  const excess = grand > 0 ? Math.min(waiting, Math.max(0, cleared + approved + waiting - grand)) : 0;
+  const onAccount = Math.round((waiting - excess + approved) * 100) / 100, left = Math.max(0, Math.round((grand - cleared - onAccount) * 100) / 100);
+  const readOnly = !!editing && locked;
+  const staffName = (id: string) => (staffQ.data ?? []).find((u) => String(u.Id) === id)?.Name;
+  const financing = ctx.financingType as string | null;
+  const docs = docsQ.data?.documents ?? [], cos = coQ.data ?? [], banks = banksQ.data ?? [];
 
   return (
-    <FormScaffold tone={CRM} toneInk="#fff" onSubmit={submit} submitLabel="Log call" onCancel={() => nav.goBack()} submitting={busy}>
-      <Section title="Customer">
-        <Kv label="Name" value={row?.ApplicantName ?? params.title} strong />
-        <Kv label="Booking" value={row ? [row.BookingNo, row.UnitNo].filter(Boolean).join(" · ") : null} />
-        <Kv label="Mobile" value={row?.Mobile} />
-        {row?.LastOutcome ? <Kv label="Last call" value={OUTCOME_LABEL[row.LastOutcome] ?? row.LastOutcome} /> : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 }}>
-          {running ? (
-            <Pressable onPress={stopCall} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.destructive }}>
-              <Square size={14} color="#fff" />
-              <Text style={{ color: "#fff", fontFamily: fonts.heading.semibold, fontSize: 13 }}>End call · {mmss(seconds)}</Text>
-            </Pressable>
-          ) : (
-            <Pressable onPress={startCall} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, backgroundColor: "#3b82f6" }}>
-              <Phone size={14} color="#fff" />
-              <Text style={{ color: "#fff", fontFamily: fonts.heading.semibold, fontSize: 13 }}>Call and time it</Text>
-            </Pressable>
-          )}
-        </View>
+    <ScrollView ref={scroll.ref} style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 96 }} keyboardShouldPersistTaps="handled">
+      <Section title={ctx.customer?.CustomerName || bk.ApplicantName || params.title || "Welcome Call"}>
+        {note(joinDot(bk.BookingNo, bk.ProjectName, bk.UnitNo && `${bk.IsPlotSale ? "Plot" : bk.IsParkingOnly ? "Parking" : "Unit"} ${bk.UnitNo}${bk.BlockName ? ` (${bk.BlockName})` : ""}`, bk.AssignedToName && `Owner: ${bk.AssignedToName}`,
+          [ctx.customer?.Address, ctx.customer?.City, ctx.customer?.State, ctx.customer?.Pincode].filter(Boolean).join(", ")))}
+        <Kv label="Mobile" value={mobile} />
+        <Kv label="Grand total" value={money(grand)} strong />
+        <Kv label="Cleared" value={money(cleared)} />
+        <Kv label="On account" value={onAccount > 0 ? money(onAccount) : "—"} />
+        <Kv label="Outstanding" value={left > 0 ? money(left) : "Settled"} />
+        <Kv label="Financing" value={financing === "SelfFunded" ? "Self-funded" : financing === "LoanFinanced" ? `Home Loan${ctx.loan?.BankName ? ` · ${ctx.loan.BankName}` : ""}` : "Not set"} />
+        <Kv label="Call attempts" value={`${calls.length} logged`} />
+        {Number(ctx.consecutiveNonReached) >= 3 ? note(`Unreachable for ${ctx.consecutiveNonReached} consecutive attempts. Consider escalating to a team lead or reaching out via SMS / WhatsApp before logging another call attempt.`, true) : null}
+        {vcQ.data ? <LinkRow icon={Check} title={locked ? "Verification checklist: submitted and locked" : "Verification checklist"} sub={`${vcQ.data.checkedCount} of ${vcQ.data.totalCount} verified${vcQ.data.openRecheckCount ? ` · ${vcQ.data.openRecheckCount} to recheck` : ""}`}
+          onPress={() => nav.navigate("CrmWelcomeChecklist", { bookingId, title: params.title })} /> : null}
       </Section>
 
-      <FormSection title="The call">
-        <Chips label="Outcome" required options={WELCOME_OUTCOMES} value={outcome} onChange={pickOutcome} labelOf={(o) => OUTCOME_LABEL[o] ?? o} />
-        <NumberField label="Duration (minutes)" value={running ? (seconds / 60).toFixed(1) : minutes} onChangeText={setMinutes} disabled={running} placeholder="e.g. 4.5" />
-        <DateField label="Next call" value={nextCall} onChange={setNextCall} />
-        {outcome === "Welcomed" ? <DateField label="Preferred agreement date" value={agreementDate} onChange={setAgreementDate} /> : null}
-      </FormSection>
+      <View {...scroll.at("call")}>
+        {editing || can("create") ? (
+          <Section title={editing ? (locked ? "View call log" : "Edit call log") : "Log this call"}>
+            {editing ? (
+              <>
+                <Kv label="Called by" value={editing.CalledByName || "—"} />
+                <Kv label="Call date & time" value={fmtDateTime(editing.CallDate)} />
+                <Kv label="Duration" value={callLength(editing.DurationSeconds)} />
+                {readOnly ? note("Verification locked — call log is read-only") : null}
+              </>
+            ) : (
+              <>
+                {keyRow(
+                  <>
+                    {mobile ? <ActionKey half outline label="Call" onPress={() => { Linking.openURL(`tel:${String(mobile).replace(/\s/g, "")}`).catch(() => {}); setRunning(true); }} /> : null}
+                    <ActionKey half outline={!running} tone={running ? colors.destructive : undefined} label={running ? `Stop · ${mmss(seconds)}` : seconds ? `Start Timer · ${mmss(seconds)}` : "Start Timer"} onPress={() => setRunning((r) => !r)} />
+                  </>,
+                )}
+                <View style={{ height: 12 }} />
+                <PickerRow label="Called by" value={form.CalledBy === me ? currentUser?.name || "Self" : staffName(form.CalledBy) || "— Self —"} onPress={() => setStaffPick(true)} />
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <View style={{ flex: 1.3 }}><DateField label="Call date" value={form.Date} onChange={(v: string) => setF({ Date: v })} /></View>
+                  <View style={{ flex: 1 }}><TimeField label="Time" value={form.Time} onChange={(v) => setF({ Time: v })} /></View>
+                </View>
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <View style={{ flex: 1 }}><NumberField label="Duration (min)" value={form.Min} onChangeText={(v) => setF({ Min: v.replace(/\D/g, "").slice(0, 3) })} placeholder={seconds ? String(Math.floor(seconds / 60)) : "MM"} /></View>
+                  <View style={{ flex: 1 }}><NumberField label="Duration (sec)" value={form.Sec} onChangeText={(v) => setF({ Sec: v.replace(/\D/g, "").slice(0, 2) })} placeholder={seconds ? String(seconds % 60).padStart(2, "0") : "SS"} /></View>
+                </View>
+              </>
+            )}
+            <Chips label="Outcome" required options={WELCOME_OUTCOMES} value={form.Outcome} onChange={(o) => { if (!readOnly) setF({ Outcome: o }); }} labelOf={(o) => OUTCOME_LABEL[o] ?? o} />
+            {!editing ? (
+              <>
+                <Chips label="Payment plan confirmed by customer?" options={["yes", "no"] as const} value={form.plan === null ? null : form.plan ? "yes" : "no"}
+                  onChange={(p) => setF({ plan: form.plan === (p === "yes") ? null : p === "yes", ...(p === "yes" ? { dispute: "" } : {}) })} labelOf={(p) => (p === "yes" ? "Yes — confirmed" : "No — disputed")} />
+                {form.plan === false ? <RemarksField label="Customer's objection" required value={form.dispute} onChangeText={(v) => setF({ dispute: v })} placeholder="What is the customer's objection to the payment plan? (required)" /> : null}
+              </>
+            ) : null}
+            <DateField label="Follow-up call" value={form.NextCallDate} disabled={readOnly} onChange={(v: string) => setF({ NextCallDate: v })} />
+            <DateField label="Agreement note" value={form.PreferredAgreementDate} disabled={readOnly} onChange={(v: string) => setF({ PreferredAgreementDate: v })} />
+            <RemarksField label="Notes" value={form.Notes} disabled={readOnly} onChangeText={(v) => setF({ Notes: v })} placeholder="Key discussion points from this call…" />
+            {form.fields.map((f, i) => (
+              <View key={i} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10 }}>
+                <TextField label="Field name" value={f.key} disabled={readOnly} onChangeText={(v) => setF({ fields: form.fields.map((x, j) => (j === i ? { ...x, key: v } : x)) })} />
+                <TextField label="Value" value={f.value} disabled={readOnly} onChangeText={(v) => setF({ fields: form.fields.map((x, j) => (j === i ? { ...x, value: v } : x)) })} />
+                {!readOnly ? keyRow(<ActionKey half outline tone={colors.destructive} label="Remove field" onPress={() => setF({ fields: form.fields.filter((_, j) => j !== i) })} />) : null}
+              </View>
+            ))}
+            {!readOnly ? keyRow(<ActionKey half outline label="Add field" onPress={() => setF({ fields: [...form.fields, { key: "", value: "" }] })} />) : null}
+            {keyRow(editing ? (
+              <>
+                <ActionKey half outline tone={colors.mutedForeground} label={readOnly ? "Close" : "Cancel"} onPress={startNew} />
+                {!readOnly && can("delete") ? <ActionKey half outline tone={colors.destructive} label="Delete Call" onPress={deleteCall} /> : null}
+                {!readOnly && can("edit") ? <ActionKey half label={busy ? "Saving…" : "Save Changes"} onPress={() => void saveCall()} /> : null}
+              </>
+            ) : <ActionKey label={busy ? "Logging call…" : "Log Call"} onPress={() => void logCall()} />)}
+          </Section>
+        ) : null}
+      </View>
 
-      {outcome === "Welcomed" ? (
-        <FormSection title="Payment plan">
-          <Chips label="Did the customer agree to the payment plan?" options={["yes", "no", "skip"] as const} value={plan} onChange={setPlan} labelOf={(p) => PLAN_LABEL[p]} />
-          {plan === "no" ? <RemarksField label="Customer's objection" required value={dispute} onChangeText={setDispute} placeholder="What the customer disagrees with…" /> : null}
-        </FormSection>
-      ) : null}
+      <Chips label="" options={WC_TABS} value={tab} onChange={setTab} labelOf={(t) => (t === "Bank Preference" && !financing ? `${t} •` : t)} />
 
-      <FormSection title="Notes">
-        <RemarksField label="Notes" value={notes} onChangeText={setNotes} placeholder="What was discussed…" />
-        <Hint>The verification checklist, documents and co-applicants are completed on the web (CRM → Welcome Calls).</Hint>
-      </FormSection>
-      {error ? <Text style={{ color: colors.destructive, fontSize: 12.5, fontFamily: fonts.body.medium, marginBottom: 12 }}>{error}</Text> : null}
-    </FormScaffold>
+      {tab === "Documents" ? (
+        <Section title={`Documents (${docs.length})`}>
+          {docsQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} /> : docs.length === 0 ? note("No documents yet.") : docs.map((d) => (
+            <View key={d.Id} style={{ paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+              <LinkRow icon={FileText} title={d.DocumentType} sub={joinDot(d.FileName, docBytes(d.FileSize), d.IsVerified ? "Verified" : null)}
+                onPress={() => (d.FilePath ? openDocument(`/api/crm/booking-documents/file/${d.Id}`, d.FileName || "Document").catch((e: Error) => toast.error(e.message)) : d.DocumentUrl && Linking.openURL(d.DocumentUrl).catch(() => toast.error("Couldn't open the link")))} />
+              {keyRow(
+                <>
+                  {can("edit") ? <ActionKey half outline={!d.IsVerified} label={d.IsVerified ? "Verified" : "Mark Verified"} onPress={() => void run(() => crmSend(`/api/crm/booking-documents/${d.Id}/verify`, "PUT", { IsVerified: !d.IsVerified }), d.IsVerified ? "Marked as not verified" : "Marked as verified")} /> : null}
+                  {can("delete") ? <ActionKey half outline tone={colors.destructive} label="Remove" onPress={() => void run(() => crmSend(`/api/crm/booking-documents/${d.Id}`, "DELETE"), "Document removed")} /> : null}
+                </>,
+              )}
+            </View>
+          ))}
+          {can("create") ? (
+            <View style={{ marginTop: 12 }}>
+              <PickerRow label="Document type" value={docType} placeholder="Select document type" onPress={() => setTypePick(true)} />
+              {keyRow(<ActionKey half label={busy ? "Uploading…" : "Upload File(s)"} onPress={() => void upload()} />)}
+              {note("PDF, images, Word, Excel · up to 10 files, 25 MB each")}
+              <TextField label="…or paste an external document URL instead" value={docUrl} autoCapitalize="none" onChangeText={setDocUrl} />
+              {keyRow(<ActionKey half outline label="+ Add Link" onPress={() => void addLink()} />)}
+            </View>
+          ) : null}
+        </Section>
+      ) : tab === "Co-Applicant" ? (
+        <Section title={`Co-Applicants (${cos.length})`}>
+          {coQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} /> : cos.length === 0 && !co ? note("No co-applicant on this booking yet.") : cos.map((c) => (
+            <View key={c.Id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+              <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{joinDot(c.ApplicantNo && `Applicant ${c.ApplicantNo}`, c.Name, c.Relation, c.CustomerNo)}</Text>
+              <Kv label="Mobile" value={c.Mobile || "—"} />
+              <Kv label="Email" value={c.Email || "—"} />
+              <Kv label="PAN" value={c.PanNo || "—"} />
+              <Kv label="Aadhaar" value={c.AadhaarNo || "—"} />
+              {can("delete") && !locked ? keyRow(<ActionKey half outline tone={colors.destructive} label="Remove" onPress={() => void dropCo(c)} />) : null}
+            </View>
+          ))}
+          {locked ? note("Reopen the verification checklist to add or remove a co-applicant.") : !can("create") ? null : !co ? keyRow(<ActionKey half outline label="Add Co-Applicant" onPress={() => setCo({ ...NO_CO })} />) : (
+            <View style={{ marginTop: 10 }}>
+              {CO_INPUTS.map(([k, label]) => <TextField key={k} label={label} required={k === "Name"} value={co[k]} onChangeText={(v) => setCo({ ...co, [k]: v })} />)}
+              <TextField label="Reason" placeholder="Only needed if legal documents already exist for this booking" value={co.Reason} onChangeText={(v) => setCo({ ...co, Reason: v })} />
+              {keyRow(<><ActionKey half outline tone={colors.mutedForeground} label="Cancel" onPress={() => setCo(null)} /><ActionKey half label={busy ? "Saving…" : "Save Co-Applicant"} onPress={() => void addCo()} /></>)}
+            </View>
+          )}
+        </Section>
+      ) : tab === "Bank Preference" ? (
+        <>
+          <Section title="How is this purchase being financed?">
+            {note("Ask the customer during the call — this unlocks the loan-tracking step and prefills Bank & KYC.")}
+            <Chips label="" options={["SelfFunded", "LoanFinanced"] as const} value={(financing as "SelfFunded" | "LoanFinanced" | null) ?? null} labelOf={(f) => (f === "SelfFunded" ? "Self-funded" : "Home Loan")}
+              onChange={(f) => { if (!busy) void run(() => crmSend(`${base}/financing-type`, "PUT", { FinancingType: f }), f === "SelfFunded" ? "Marked as self-funded" : "Marked as loan-financed"); }} />
+            {!financing ? note("Ask the customer and select above — required before agreement prep.", true) : null}
+            {canAccessPage("crm-loan-details") && financing === "LoanFinanced" ? keyRow(<ActionKey half outline label="Home Loan Tracking" onPress={() => nav.navigate("CrmLoanTracking", { bookingId, title: params.title })} />) : null}
+          </Section>
+          <Section title="Customer's Preferred Banks (Home Loan)">
+            {note(financing === "SelfFunded" ? "Customer is self-funded — bank preferences are optional but can still be recorded." : "Banks the customer prefers for their home loan — not the finalised/sanctioned loan. Multiple banks can be recorded.")}
+            {banksQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} /> : banks.length === 0 ? note("No bank preferences recorded yet.") : banks.map((b) => (
+              <View key={b.Id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{b.BankName}</Text>
+                {b.Remarks ? note(b.Remarks) : null}
+                {note(joinDot(`Added by ${b.CreatedByName || "—"}`, b.CreatedAt && fmtDateTime(b.CreatedAt)))}
+                {can("delete") ? keyRow(<ActionKey half outline tone={colors.destructive} label="Remove" onPress={() => void run(() => crmSend(`${base}/bank-preferences/${b.Id}`, "DELETE"), `Removed — ${b.BankName}`)} />) : null}
+              </View>
+            ))}
+            {can("create") ? (
+              <View style={{ marginTop: 12 }}>
+                <TextField label="Add a bank preference" placeholder="Bank name (e.g. SBI, HDFC, ICICI…)" value={bank.BankName} onChangeText={(v) => setBank({ ...bank, BankName: v })} />
+                <TextField label="Remarks (optional)" placeholder="e.g. customer already has an account here" value={bank.Remarks} onChangeText={(v) => setBank({ ...bank, Remarks: v })} />
+                {keyRow(<ActionKey half label={busy ? "Adding…" : "Add"} onPress={() => void addBank()} />)}
+              </View>
+            ) : null}
+          </Section>
+        </>
+      ) : (
+        <Section title={`Previous Calls (${calls.length})`}>
+          {calls.length === 0 ? note("No calls logged for this booking yet. Use the form above to record the first call.") : calls.map((c) => (
+            <View key={c.Id} style={{ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border, gap: 3 }}>
+              <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{joinDot(OUTCOME_LABEL[c.Outcome] || c.Outcome, c.PaymentPlanConfirmed === true && "Plan confirmed", c.PaymentPlanConfirmed === false && "Plan disputed")}</Text>
+              {note(joinDot(fmtDateTime(c.CallDate), c.DurationSeconds && callLength(c.DurationSeconds), `Called by ${c.CalledByName || "—"}`, c.NextCallDate && `Follow-up: ${fmtDate(c.NextCallDate)}`, c.PreferredAgreementDate && `Agreement note: ${fmtDate(c.PreferredAgreementDate)}`))}
+              {c.Notes ? <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: colors.foreground }}>{c.Notes}</Text> : null}
+              {c.PaymentPlanDisputeReason ? note(`Objection: ${c.PaymentPlanDisputeReason}`, true) : null}
+              {can("edit") && editing?.Id !== c.Id ? keyRow(<ActionKey half outline label="Edit" onPress={() => startEdit(c)} />) : null}
+            </View>
+          ))}
+          {editing ? keyRow(<ActionKey half outline label="+ Log new call instead" onPress={startNew} />) : null}
+        </Section>
+      )}
+
+      <OptionPickerModal visible={staffPick} title="Called by" searchable loading={staffQ.isLoading} options={(staffQ.data ?? []).map((u) => ({ key: String(u.Id), label: u.Name }))} selectedKey={form.CalledBy || null}
+        onSelect={(k) => { setF({ CalledBy: k ?? "" }); setStaffPick(false); }} onClose={() => setStaffPick(false)} />
+      <OptionPickerModal visible={typePick} title="Document type" options={(docsQ.data?.standardTypes ?? []).map((t) => ({ key: t, label: t }))} selectedKey={docType || null}
+        onSelect={(k) => { setDocType(k ?? ""); setTypePick(false); }} onClose={() => setTypePick(false)} />
+      <NotePrompt open={!!removeCo} danger title="Remove co-applicant" hint="Legal documents already exist for this booking — describe why this co-applicant should be removed." placeholder="Reason" submitLabel="Remove" busy={busy}
+        onSubmit={(reason) => removeCo && void dropCo(removeCo, reason).then((ok) => { if (ok) setRemoveCo(null); })} onClose={() => setRemoveCo(null)} />
+    </ScrollView>
   );
 }
 
@@ -403,15 +599,19 @@ export function NewTicketScreen() {
   const [description, setDescription] = useState("");
   const [assignee, setAssignee] = useState<{ Id: number; Name: string } | null>(null);
   const [picker, setPicker] = useState(false);
+  const [bookingId, setBookingId] = useState(params?.bookingId ? String(params.bookingId) : ""), [bookingPicker, setBookingPicker] = useState(false);
+  const bookingsQ = useQuery({ queryKey: ["crm-ticket-bookings"], enabled: allowed && !params?.bookingId, queryFn: () => crmGet<Row[]>("/api/crm/service-tickets/bookings").then((d) => (Array.isArray(d) ? d : [])) });
+  const bookingLabel = (x: Row) => `${x.BookingNo} — ${x.ApplicantName} (${x.UnitNo})`;
+  const chosen = bookingsQ.data?.find((x) => String(x.Id) === bookingId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async () => {
     setError(null);
-    if (!subject.trim()) return setError("Enter a subject.");
+    if (!bookingId || !subject.trim()) return setError("Booking and Subject are required");
     setBusy(true);
     try {
-      await createServiceTicket({ BookingId: params.bookingId, Category: category, Priority: priority, Subject: subject.trim(), Description: description.trim() || undefined, AssignedTo: assignee?.Id });
+      await createServiceTicket({ BookingId: Number(bookingId), Category: category, Priority: priority, Subject: subject.trim(), Description: description.trim() || undefined, AssignedTo: assignee?.Id });
       ["crm", "crm-booking-tickets", "maint-service-requests"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       toast.success("Service ticket raised");
       nav.goBack();
@@ -426,8 +626,9 @@ export function NewTicketScreen() {
 
   return (
     <FormScaffold tone={CRM} toneInk="#fff" onSubmit={submit} submitLabel="Raise ticket" onCancel={() => nav.goBack()} submitting={busy}>
-      <Section title="Booking"><Kv label="Booking" value={params.title} strong /></Section>
-      <FormSection title="Ticket">
+      {params?.bookingId ? <Section title="Booking"><Kv label="Booking" value={params.title} strong /></Section> : null}
+      <FormSection title="Raise Service Ticket">
+        {params?.bookingId ? null : <PickerRow label="Booking" required value={chosen ? bookingLabel(chosen) : ""} placeholder={bookingsQ.isLoading ? "Loading…" : "Select booking"} onPress={() => setBookingPicker(true)} />}
         <Chips label="Category" options={TICKET_CATEGORIES} value={category} onChange={setCategory} />
         <Chips label="Priority" options={TICKET_PRIORITIES} value={priority} onChange={setPriority} labelOf={(p) => p} />
         <TextField label="Subject" required value={subject} onChangeText={setSubject} />
@@ -440,6 +641,8 @@ export function NewTicketScreen() {
         selectedKey={assignee ? String(assignee.Id) : null}
         onSelect={(k) => { setAssignee(k ? (staffQ.data ?? []).find((u) => String(u.Id) === k) ?? null : null); setPicker(false); }}
         onClose={() => setPicker(false)} />
+      <OptionPickerModal visible={bookingPicker} title="Booking" searchable loading={bookingsQ.isLoading} options={(bookingsQ.data ?? []).map((x) => ({ key: String(x.Id), label: bookingLabel(x) }))}
+        selectedKey={bookingId} onSelect={(k) => { setBookingId(k ?? ""); setBookingPicker(false); }} onClose={() => setBookingPicker(false)} />
     </FormScaffold>
   );
 }
@@ -881,9 +1084,9 @@ export function CustomerImportScreen() {
 // Confirm Payment Received (amount, remarks, optional proof; POST /:id/confirm), the attachments; and its two Start
 // dialogs (Start Registration Fee Tracker / Start AFS Registry — POST with the booking).
 const AFS_FILE_MAX = 4 * 1024 * 1024;
-const AFS_TOTAL_MAX = 6 * 1024 * 1024;
-type StagedFile = { name: string; type: string; size: number; base64: string };
-async function stageFiles(multiple: boolean): Promise<StagedFile[]> {
+export const AFS_TOTAL_MAX = 6 * 1024 * 1024;
+export type StagedFile = { name: string; type: string; size: number; base64: string };
+export async function stageFiles(multiple: boolean): Promise<StagedFile[]> {
   const pick = await DocumentPicker.getDocumentAsync({ multiple, copyToCacheDirectory: true });
   if (pick.canceled || !pick.assets?.length) return [];
   const out: StagedFile[] = [];
@@ -1856,7 +2059,7 @@ export function OnAccountAdjustScreen() {
 
       {notFullyPaid ? (
         <View style={{ borderWidth: 1, borderColor: colors.border, borderLeftWidth: 3, borderLeftColor: colors.foreground, borderRadius: 10, padding: 12, gap: 8, marginBottom: 12 }}>
-          <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.foreground }}>Held on account — settles itself once the booking is fully funded</Text>
+          <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.foreground }}>Held on account — settles automatically once fully funded</Text>
           <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground, fontVariant: ["tabular-nums"] }}>{money(funded)} of {money(required)}</Text>
           <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: "hidden" }}>
             <View style={{ height: "100%", width: `${required > 0 ? Math.min(100, (funded / required) * 100) : 0}%`, backgroundColor: colors.foreground }} />
@@ -1866,7 +2069,7 @@ export function OnAccountAdjustScreen() {
           </Text>
         </View>
       ) : null}
-      {bounced ? note("This deposit bounced — it can't be applied.", true) : null}
+      {bounced ? note("This deposit bounced — it cannot be applied.", true) : null}
       {!notFullyPaid && !bounced && nextMilestone?.DemandStatus === "Pending" ? note(`Raise the Demand for ${nextMilestone.MilestoneName} before applying on-account money.`) : null}
 
       <FormSection title="Milestone to apply against (manual fallback)">
@@ -2723,10 +2926,10 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: Row; onClose: 
 // The web's Possession & Handover record (src/pages/crm/CrmPossession.tsx): the Pre-Possession checklist, the Possession
 // Notice and the Handover with its snags, each behind its own page right, each step the server's own (it refuses any
 // step whose conditions are not met, with the reason). The labels and order follow the web.
-const POSS_MANUAL = [["DocumentationCheck", "Documentation complete"], ["QualityInspectionCheck", "Quality inspection passed"], ["UtilityReadinessCheck", "Utilities ready"]] as const;
 const DELIVERY_MODES = ["Portal", "Email", "Post", "Courier", "InPerson"] as const;
 const MODE_LABEL: Record<string, string> = { Portal: "Civilier Home", Email: "Email", Post: "Post", Courier: "Courier", InPerson: "In person" };
 const PROXY_METHODS = ["Phone", "InPerson", "Email", "WhatsApp", "Other"] as const;
+const CHECK_LABEL: Record<string, string> = { Pending: "Pending", InProgress: "In progress", Ready: "Ready", Blocked: "Blocked" };
 const HANDOVER_NEXT: Record<string, string[]> = { Scheduled: ["SnagInspection"], SnagInspection: ["SnagPending", "Completed"], SnagPending: ["Completed"] };
 const HANDOVER_LABEL: Record<string, string> = { Scheduled: "Scheduled", SnagInspection: "Inspecting", SnagPending: "Snags to fix", Completed: "Completed", Cancelled: "Cancelled" };
 const HANDOVER_ACTION: Record<string, string> = { SnagInspection: "Start Inspection", SnagPending: "Inspection Done", Completed: "Complete Handover" };
@@ -2737,6 +2940,7 @@ const showDate = (d: unknown) => (d ? new Date(String(d)).toLocaleDateString("en
 
 export function PossessionScreen() {
   const qc = useQueryClient();
+  const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const { params } = useRoute<RouteProp<MainStackParamList, "CrmPossession">>();
   const { canDoAction, canAccessPage } = useAuth();
   const right = (page: string, r: "create" | "edit") => canDoAction(page, r);
@@ -2748,6 +2952,13 @@ export function PossessionScreen() {
   const noticeQ = useQuery({ queryKey: ["crm-possession", "notice", r?.NoticeId], enabled: !!r?.NoticeId && canAccessPage("crm-possession-notice"), queryFn: () => crmGet<Row>(`/api/crm/possession-notice/${r!.NoticeId}`) });
   const hoQ = useQuery({ queryKey: ["crm-possession", "handover", r?.HandoverId], enabled: !!r?.HandoverId && canAccessPage("crm-handover"), queryFn: () => crmGet<Row>(`/api/crm/handover/${r!.HandoverId}`) });
   const staffQ = useQuery({ queryKey: ["sa-users"], queryFn: getAssignableStaff, staleTime: 5 * 60_000 });
+  // A booking can have older notices and handovers; they stay on record here.
+  const oldNoticesQ = useQuery({ queryKey: ["crm-possession", "notices", params.bookingId], enabled: !!r?.NoticeId && canAccessPage("crm-possession-notice"),
+    queryFn: () => crmGet<{ rows?: Row[] }>(`/api/crm/possession-notice?page=1&pageSize=100&search=${encodeURIComponent(r!.BookingNo)}`).then((d) => d.rows ?? []) });
+  const oldHandoversQ = useQuery({ queryKey: ["crm-possession", "handovers", params.bookingId], enabled: !!r?.HandoverId && canAccessPage("crm-handover"),
+    queryFn: () => crmGet<Row[]>(`/api/crm/handover?bookingId=${params.bookingId}`).then((d) => (Array.isArray(d) ? d : [])) });
+  const earlierNotices = (oldNoticesQ.data ?? []).filter((x) => x.BookingId === r?.BookingId && x.Id !== r?.NoticeId);
+  const earlierHandovers = (oldHandoversQ.data ?? []).filter((x) => x.Id !== r?.HandoverId);
   const c = checkQ.data, n = noticeQ.data, h = hoQ.data?.handover, snags: Row[] = hoQ.data?.snags ?? [];
   const openSnags = snags.filter((s) => s.Status !== "Resolved").length;
 
@@ -2776,7 +2987,7 @@ export function PossessionScreen() {
     finally { setUploading(false); }
   };
   const [busy, setBusy] = useState(false);
-  const [dlg, setDlg] = useState<null | "start" | "notice" | "noticeEdit" | "sent" | "dispute" | "retract" | "proxyAck" | "proxyDispute" | "schedule" | "snag" | "complete" | "cancelHo" | "ack">(null);
+  const [dlg, setDlg] = useState<null | "start" | "notice" | "noticeEdit" | "sent" | "dispute" | "retract" | "proxyAck" | "proxyDispute" | "schedule" | "snag" | "complete" | "cancelHo" | "ack" | "deleteNotice">(null);
   const [form, setForm] = useState<Row>({});
   const setF = (k: string, v: unknown) => setForm((x) => ({ ...x, [k]: v }));
   const run = async (fn: () => Promise<any>, done: string) => {
@@ -2798,33 +3009,69 @@ export function PossessionScreen() {
   };
 
   if (boardQ.isLoading) return <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: "center" }}><ActivityIndicator color={colors.mutedForeground} /></View>;
-  if (!r) return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Empty text={(boardQ.error as Error)?.message || "This booking is not on the possession board."} /></View>;
+  if (!r) return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Empty text={(boardQ.error as Error)?.message || "Booking not found."} /></View>;
   const liveHo = !!r.HandoverId && r.HandoverStatus !== "Cancelled";
+  const notReady = r.Stage === "NotReady" && !r.CheckId && !r.NoticeId && !r.HandoverId;
+  const hold = notReady ? possHold(r) : null;
+  const eligible = possEligibility(r), steps = possSteps(r), next = possNextStep(r), holds = possHandoverHolds(r);
+  const here = { bookingId: r.BookingId, title: r.ApplicantName || r.BookingNo };
+  const canGo = (to: PossHold["to"]) => canAccessPage({ booking: "crm-bookings", agreement: "crm-agreements", welcome: "crm-welcome-calls", payments: "crm-payments", certificates: "crm-oc-cc" }[to]);
+  const goTo = (to: PossHold["to"]) => {
+    if (to === "agreement") nav.navigate("CrmAgreement", here);
+    else if (to === "welcome") nav.navigate("CrmWelcomeCall", here);
+    else if (to === "certificates") nav.navigate("CrmOcCcBoard");
+    else nav.navigate("CrmBooking", to === "payments" ? { ...here, focus: "money" } : here);
+  };
   const hoActive = h && !["Completed", "Cancelled"].includes(h.Status);
   const moves = h && right("crm-handover", "edit") && !closed ? (HANDOVER_NEXT[h.Status] ?? []) : [];
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 96 }}>
-      <Section title={params.title || r.BookingNo}>
-        <Kv label="Buyer" value={r.ApplicantName} strong />
-        <Kv label="Unit" value={joinDot(r.ProjectName, r.BlockName, r.UnitNo)} />
-        <Kv label="Stage" value={words(r.Stage)} />
-        <Kv label="Balance due" value={Number(r.Balance) > 0 ? money(r.Balance) : "Nil"} />
+      <Section title={`Possession & Handover · ${r.BookingNo}`}>
+        <Text style={{ fontSize: 17, fontFamily: fonts.heading.bold, color: colors.foreground }}>{r.ApplicantName}</Text>
+        <Text style={NOTE_LINE}>{joinDot(r.ProjectName, r.BlockName && `Block ${r.BlockName}`, possUnit(r), r.Mobile)}</Text>
+        <StepLine steps={steps.map((x) => x.state)} caption={steps.map((x) => x.label).join(" · ")} />
+        <Kv label="Stage" value={POSS_STAGE_LABEL[r.Stage] ?? r.Stage} strong />
+        <Kv label="Balance due" value={Number(r.Balance) > 0 ? money(r.Balance) : "Paid in full"} strong />
+        <Kv label="Booking value" value={money(r.RequiredAmount)} />
+        <Kv label="Collected" value={`${money(r.Collected)}${Number(r.Collected) > Number(r.RequiredAmount) + 0.009 ? ` (${money(Number(r.Collected) - Number(r.RequiredAmount))} above booking value)` : ""}`} />
+        {notReady ? <Kv label="Steps complete" value={`${eligible.filter((x) => x.ok).length} of ${eligible.length}`} /> : (
+          <>
+            <Kv label="Agreement" value={r.AgreementStatus || "Not started"} />
+            {possNeedsCertificate(r) ? <Kv label="Certificate" value={r.Gate2_OcCcReceived ? "Issued" : "Not issued"} /> : null}
+          </>
+        )}
+        <Text style={{ fontSize: 13, marginTop: 10, fontFamily: fonts.heading.semibold, color: next.late ? colors.destructive : colors.foreground }}>{["Completed", "Closed"].includes(r.Stage) ? next.text : `Next: ${next.text}`}</Text>
+        {keys([
+          hold && canGo(hold.to) && { label: hold.action, go: () => goTo(hold.to) },
+          hold?.to !== "booking" && canGo("booking") && { label: "Open Booking", outline: true, go: () => goTo("booking") },
+          hold?.to !== "payments" && canGo("payments") && { label: "Payments", outline: true, go: () => goTo("payments") },
+        ])}
       </Section>
 
-      <Section title="Pre-Possession Checklist">
+      {notReady ? (
+        <Section title={`Steps Before Possession (${eligible.filter((x) => x.ok).length} of ${eligible.length} complete)`}>
+          {eligible.map((x, i) => {
+            const current = hold?.step === x.key;
+            return <StepItem key={x.key} n={i + 1} title={x.label} done={x.ok} active={current} mark={x.ok ? "Done" : current ? hold!.label : "Pending"} />;
+          })}
+          <Text style={NOTE_LINE}>The checklist, possession notice and handover open here once these steps are complete.</Text>
+        </Section>
+      ) : null}
+
+      {!notReady && (!r.DirectHandover || r.CheckId) ? <Section title="Pre-Possession Checklist">
         {!r.CheckId ? (
           <>
             <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>
-              {closed ? "This booking is closed." : r.Stage === "NotReady" ? "Not ready yet: the booking must be approved, its agreement registered and the occupancy certificate issued." : "No checklist started yet."}
+              {closed ? "This booking is closed." : "All requirements are met. The checklist can be started."}
             </Text>
-            {keys([right("crm-pre-possession", "create") && !closed && r.Stage !== "NotReady" && { label: "Start Checklist", go: () => open("start", { date: "" }) }])}
+            {keys([right("crm-pre-possession", "create") && !closed && !possHold(r) && { label: "Start Checklist", go: () => open("start", { date: "" }) }])}
           </>
-        ) : !c ? <ActivityIndicator color={colors.mutedForeground} /> : (
+        ) : !canAccessPage("crm-pre-possession") ? <Text style={NOTE_LINE}>{NO_STEP}</Text> : !c ? <ActivityIndicator color={colors.mutedForeground} /> : (
           <>
-            <Kv label="Status" value={c.Status ?? r.CheckStatus} />
+            <Kv label="Status" value={CHECK_LABEL[r.CheckStatus] ?? r.CheckStatus} />
             <Kv label="Dues cleared" value={c.DuesClearedCheck ? "Automatic" : `${c.OutstandingDemandCount ?? 0} outstanding`} />
-            {POSS_MANUAL.map(([k, lbl]) => (
+            {POSS_CHECKS.map(([k, lbl]) => (
               <Pressable key={k} disabled={!right("crm-pre-possession", "edit") || closed || busy}
                 onPress={() => run(() => crmSend(`/api/crm/pre-possession/${c.Id}`, "PUT", { [k]: !c[k] }), `${lbl}: ${c[k] ? "unticked" : "ticked"}`)}
                 style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border }}>
@@ -2839,16 +3086,16 @@ export function PossessionScreen() {
               go: () => open("start", { edit: true, ScheduledInspectionDate: day(c.ScheduledInspectionDate), InspectionCompletedDate: day(c.InspectionCompletedDate), Notes: c.Notes ?? "" }) }])}
           </>
         )}
-      </Section>
+      </Section> : null}
 
-      <Section title="Possession Notice">
+      {!notReady && (!r.DirectHandover || r.NoticeId) ? <Section title="Possession Notice">
         {!r.NoticeId ? (
           <>
             <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{r.CheckStatus === "Ready" ? "No notice created yet." : "Available once the checklist is Ready."}</Text>
             {keys([right("crm-possession-notice", "create") && r.CheckStatus === "Ready" && !!r.Gate2_OcCcReceived && !closed && { label: "Create Notice",
               go: () => open("notice", { OfferedDate: dayAhead(), ResponseDeadline: dayAhead(15), DeliveryMode: "Courier", Notes: "" }) }])}
           </>
-        ) : !n ? <ActivityIndicator color={colors.mutedForeground} /> : (
+        ) : !canAccessPage("crm-possession-notice") ? <Text style={NOTE_LINE}>{NO_STEP}</Text> : !n ? <ActivityIndicator color={colors.mutedForeground} /> : (
           <>
             <Kv label="Notice number" value={n.NoticeNo} strong />
             <Kv label="Status" value={n.Status} />
@@ -2863,6 +3110,7 @@ export function PossessionScreen() {
             {right("crm-possession-notice", "edit") && !closed ? keys(n.Status === "Draft" ? [
               { label: "Mark as Sent", go: () => open("sent", { DeliveryMode: n.DeliveryMode || "" }) },
               { label: "Edit", outline: true, go: () => open("noticeEdit", { OfferedDate: day(n.OfferedDate), ResponseDeadline: day(n.ResponseDeadline), DeliveryMode: n.DeliveryMode || "", Notes: n.Notes || "" }) },
+              { label: "Delete", danger: true, go: () => open("deleteNotice") },
             ] : n.Status === "Sent" ? [
               { label: "Acknowledge", go: () => open("ack") },
               { label: "Mark as Disputed", danger: true, go: () => open("dispute", { reason: "" }) },
@@ -2871,17 +3119,19 @@ export function PossessionScreen() {
             ] : n.Status === "Disputed" ? [{ label: "Withdraw Dispute", go: () => open("retract", { reason: "" }) }] : []) : null}
           </>
         )}
-      </Section>
+        {earlierNotices.length > 0 ? <Text style={NOTE_LINE}>{`Earlier: ${earlierNotices.map((x) => `${x.NoticeNo} (${x.Status}, ${showDate(x.OfferedDate)})`).join(" · ")}`}</Text> : null}
+      </Section> : null}
 
-      <Section title="Handover">
+      {!notReady ? <Section title="Handover">
         {!r.HandoverId || (!liveHo && r.HandoverStatus === "Cancelled") ? (
           <>
             <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>
-              {r.NoticeStatus === "Acknowledged" ? (r.HandoverStatus === "Cancelled" ? "The last handover was cancelled. A new one can be scheduled." : "Ready to be scheduled.") : "Available once the customer acknowledges the notice."}
+              {possAtHandover(r) ? (holds.length ? `On hold: ${holds.join(", ")}.` : r.HandoverStatus === "Cancelled" ? "The last handover was cancelled. A new one can be scheduled." : "Ready to be scheduled.") : (r.DirectHandover && possHold(r)?.label) || "Available once the customer acknowledges the notice."}
             </Text>
-            {keys([right("crm-handover", "create") && !liveHo && r.NoticeStatus === "Acknowledged" && !closed && { label: "Schedule Handover", go: () => open("schedule", { ScheduledDate: dayAhead(7), Notes: "" }) }])}
+            {keys([right("crm-handover", "create") && !liveHo && possAtHandover(r) && !closed && { label: "Schedule Handover", outline: holds.length > 0,
+              go: () => (holds.length ? toast.error(`${holds.join(". ")}.`) : open("schedule", { ScheduledDate: dayAhead(7), Notes: "" })) }])}
           </>
-        ) : !h ? <ActivityIndicator color={colors.mutedForeground} /> : (
+        ) : !canAccessPage("crm-handover") ? <Text style={NOTE_LINE}>{NO_STEP}</Text> : !h ? <ActivityIndicator color={colors.mutedForeground} /> : (
           <>
             <Kv label="Status" value={HANDOVER_LABEL[h.Status] ?? h.Status} />
             <Kv label="Scheduled for" value={showDate(h.ScheduledDate)} />
@@ -2902,7 +3152,7 @@ export function PossessionScreen() {
               <View key={s.Id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border, gap: 4 }}>
                 <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{joinDot(s.Category, s.Status === "Resolved" ? "Resolved" : "Open")}</Text>
                 <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.foreground }}>{s.Description}</Text>
-                <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{joinDot(s.RaisedByName && `Raised by ${s.RaisedByName}`, s.ResolvedByName && `Resolved by ${s.ResolvedByName}`)}</Text>
+                <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{joinDot(`Raised by ${s.RaisedByName || "—"}`, s.CreatedAt && showDate(s.CreatedAt), s.ResolvedByName && `Resolved by ${s.ResolvedByName}`, s.ResolvedAt && showDate(s.ResolvedAt))}</Text>
                 {s.Status !== "Resolved" && right("crm-handover", "edit") ? (
                   <View style={{ flexDirection: "row" }}><ActionKey label="Mark Resolved" outline onPress={() => run(() => crmSend(`${hUrl}/snags/${s.Id}`, "PUT", { Status: "Resolved" }), "Snag resolved")} /></View>
                 ) : null}
@@ -2910,14 +3160,15 @@ export function PossessionScreen() {
             ))}
           </>
         )}
-      </Section>
+        {earlierHandovers.length > 0 ? <Text style={NOTE_LINE}>{`Earlier: ${earlierHandovers.map((x) => `${HANDOVER_LABEL[x.Status] ?? x.Status} (scheduled for ${showDate(x.ScheduledDate)})`).join(" · ")}`}</Text> : null}
+      </Section> : null}
 
-      <Section title={`Signed Documents (${(docsQ.data?.documents ?? []).length})`}>
+      {r.NoticeId ? <Section title={`Signed Documents (${(docsQ.data?.documents ?? []).length})`}>
         {(docsQ.data?.documents ?? []).length === 0 ? (
           <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>No signed copy uploaded yet.</Text>
         ) : (docsQ.data?.documents ?? []).map((d) => (
           <LinkRow key={d.Id} icon={FileText} title={d.DocumentType} sub={joinDot(d.FileName, d.UploadedByName || "—", fmtDate(d.CreatedAt))}
-            onPress={() => openDocument(`/api/crm/booking-documents/file/${d.Id}`, d.FileName || "Document").catch((e: Error) => toast.error(e.message))} />
+            onPress={() => openDocument(`/api/crm/booking-documents/possession-file/${d.Id}`, d.FileName || "Document").catch((e: Error) => toast.error(e.message))} />
         ))}
         {(right("crm-possession-notice", "edit") || right("crm-handover", "edit")) && !closed ? (
           <View style={{ marginTop: 10, gap: 8 }}>
@@ -2925,7 +3176,7 @@ export function PossessionScreen() {
             <View style={{ flexDirection: "row" }}><ActionKey outline label={uploading ? "Uploading…" : "Upload"} onPress={() => { if (!uploading) void uploadSigned(); }} /></View>
           </View>
         ) : null}
-      </Section>
+      </Section> : null}
       <OptionPickerModal visible={typePick} title="Document" options={(docsQ.data?.types ?? []).map((t) => ({ key: t, label: t }))} selectedKey={docType || (docsQ.data?.types ?? [])[0] || null}
         onSelect={(k) => { setDocType(k ?? ""); setTypePick(false); }} onClose={() => setTypePick(false)} />
 
@@ -2966,6 +3217,12 @@ export function PossessionScreen() {
                   <Text style={DLG_NOTE}>However it is delivered, the customer can read this letter and respond on their portal as soon as it is marked as sent.</Text>
                   <DlgKeys busy={busy} onClose={() => setDlg(null)} label="Mark as Sent" onOk={() => (form.DeliveryMode ? run(() => crmSend(`${nUrl}/mark-sent`, "PUT", { DeliveryMode: form.DeliveryMode }), "Notice marked as sent") : toast.error("Pick how it was sent."))} />
                 </>
+              ) : dlg === "deleteNotice" ? (
+                <>
+                  <Text style={DLG_TITLE}>Delete Draft Notice</Text>
+                  <Text style={DLG_NOTE}>Delete this draft for good? A new notice can then be created for the booking.</Text>
+                  <DlgKeys busy={busy} danger onClose={() => setDlg(null)} closeLabel="Keep" label="Delete" onOk={() => run(() => crmSend(nUrl, "DELETE"), "Notice deleted")} />
+                </>
               ) : dlg === "ack" ? (
                 <>
                   <Text style={DLG_TITLE}>Acknowledge Notice</Text>
@@ -2988,8 +3245,8 @@ export function PossessionScreen() {
                 <>
                   <Text style={DLG_TITLE}>{dlg === "proxyAck" ? "Record customer's acknowledgement" : "Record customer's dispute"}</Text>
                   <Text style={DLG_NOTE}>{dlg === "proxyAck" ? "The customer acknowledged the possession notice without using their portal." : "The customer disputed the possession notice without using their portal. Put their reason in the notes."}</Text>
-                  <Chips label="How did the customer communicate?" required options={PROXY_METHODS} value={form.ProxyMethod ?? null} onChange={(m) => setF("ProxyMethod", m)} labelOf={(m) => (m === "InPerson" ? "In person" : m)} />
-                  <TextField label="Notes for the record" required multiline value={String(form.ProxyRemarks ?? "")} onChangeText={(v) => setF("ProxyRemarks", v)} />
+                  <Chips label="How did the customer communicate?" required options={PROXY_METHODS} value={form.ProxyMethod ?? null} onChange={(m) => setF("ProxyMethod", m)} labelOf={(m) => PROXY_LABEL[m as keyof typeof PROXY_LABEL]} />
+                  <TextField label="Notes for the record" required multiline placeholder={(PROXY_PLACEHOLDER as Record<string, string>)[String(form.ProxyMethod ?? "")]} value={String(form.ProxyRemarks ?? "")} onChangeText={(v) => setF("ProxyRemarks", v)} />
                   <DlgKeys busy={busy} onClose={() => setDlg(null)} label={dlg === "proxyAck" ? "Record acknowledgement" : "Record dispute"} onOk={() => {
                     if (!String(form.ProxyRemarks ?? "").trim()) return toast.error("Write the notes for the record.");
                     run(() => crmSend(`${nUrl}/${dlg === "proxyAck" ? "proxy-acknowledge" : "proxy-dispute"}`, "PUT", { ProxyMethod: form.ProxyMethod, ProxyRemarks: String(form.ProxyRemarks).trim() }),
@@ -3036,7 +3293,10 @@ export function PossessionScreen() {
                     if (!form.KeyHandoverBy) return toast.error("Select who handed over the keys.");
                     if (!form.FinalDuesCleared) return toast.error("Confirm that every final due is cleared.");
                     if (!form.CustomerAcknowledged) return toast.error("Confirm that the customer took possession.");
-                    run(() => crmSend(hUrl, "PUT", { Status: "Completed", ActualHandoverDate: form.ActualHandoverDate, KeyHandoverBy: Number(form.KeyHandoverBy), FinalDuesCleared: true, CustomerAcknowledged: true }), "Handover completed");
+                    void run(() => crmSend(hUrl, "PUT", { Status: "Completed", ActualHandoverDate: form.ActualHandoverDate, KeyHandoverBy: Number(form.KeyHandoverBy), FinalDuesCleared: true, CustomerAcknowledged: true }), "Handover completed").then((ok) => {
+                      if (ok && canAccessPage("crm-service-tickets")) Alert.alert("Handover completed", "Raise after-sales service tickets for any warranty or follow-up issue.", [
+                        { text: "Close", style: "cancel" }, { text: "Go to Service Tickets", onPress: () => nav.navigate("CrmRegister", { register: "service-tickets" }) }]);
+                    });
                   }} />
                 </>
               ) : null}
@@ -3047,6 +3307,8 @@ export function PossessionScreen() {
     </ScrollView>
   );
 }
+const NO_STEP = "You don't have access to this step.";
+const NOTE_LINE = { fontSize: 12.5, marginTop: 6, fontFamily: fonts.body.regular, color: colors.mutedForeground } as const;
 const DLG_TITLE = { fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground } as const;
 const DLG_NOTE = { fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground } as const;
 function DlgKeys({ busy, danger, label, closeLabel = "Cancel", onOk, onClose }: { busy: boolean; danger?: boolean; label: string; closeLabel?: string; onOk: () => void; onClose: () => void }) {
@@ -3190,67 +3452,6 @@ export function GenerateInvoiceDialog({ bookingId, onClose }: { bookingId: numbe
                 </View>
               </>
             )}
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-// ── Ownership change dialog ───────────────────────────────────────────────────
-// Opens from the booking detail's After-sales section (crm-ownership-changes create right).
-// Only valid after the sale deed is registered; the server enforces this and returns a clear error.
-// Sends POST /api/crm/ownership-changes.
-export function OwnershipChangeDialog({ bookingId, fromCustomerId, onClose }: {
-  bookingId: number;
-  fromCustomerId?: number;
-  onClose: () => void;
-}) {
-  const [newOwner, setNewOwner] = useState<Row | null>(null);
-  const [deedNo, setDeedNo] = useState("");
-  const [deedDate, setDeedDate] = useState("");
-  const [regOffice, setRegOffice] = useState("");
-  const [considerationValue, setConsiderationValue] = useState("");
-  const [notes, setNotes] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const submit = async () => {
-    if (!newOwner) return toast.error("Choose the new owner");
-    setBusy(true);
-    try {
-      await crmSend("/api/crm/ownership-changes", "POST", {
-        BookingId: bookingId, ToCustomerId: newOwner.Id,
-        ...(deedNo.trim() ? { DeedNo: deedNo.trim() } : {}),
-        ...(deedDate.trim() ? { DeedDate: deedDate } : {}),
-        ...(regOffice.trim() ? { RegOffice: regOffice.trim() } : {}),
-        ...(considerationValue.trim() ? { ConsiderationValue: parseFloat(considerationValue) } : {}),
-        ...(notes.trim() ? { Notes: notes.trim() } : {}),
-      });
-      toast.success("Ownership change opened — submit it for approval when ready");
-      onClose();
-    } catch (e) { toast.error((e as Error).message); }
-    finally { setBusy(false); }
-  };
-
-  return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-        <View style={{ maxHeight: "92%", backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border }}>
-          <ScrollView contentContainerStyle={{ padding: 18, gap: 4 }} keyboardShouldPersistTaps="handled">
-            <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground, marginBottom: 4 }}>Ownership change</Text>
-            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginBottom: 10 }}>
-              Records the transfer of ownership after the sale deed is registered.
-            </Text>
-            <CustomerSearchPicker label="New owner *" value={newOwner} onChange={setNewOwner} excludeId={fromCustomerId} />
-            <TextField label="Registered deed no." value={deedNo} onChangeText={setDeedNo} />
-            <DateField label="Deed date" value={deedDate} onChange={setDeedDate} />
-            <TextField label="Registration office" value={regOffice} onChangeText={setRegOffice} />
-            <NumberField label="Consideration value (₹)" value={considerationValue} onChangeText={setConsiderationValue} />
-            <RemarksField label="Notes" value={notes} onChangeText={setNotes} />
-            <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
-              <ActionKey label="Close" outline tone={colors.mutedForeground} onPress={onClose} />
-              <ActionKey label={busy ? "Opening…" : "Open record"} onPress={submit} />
-            </View>
           </ScrollView>
         </View>
       </View>
@@ -3848,3 +4049,400 @@ export function SendReminderSheet({ bookingId, onClose }: { bookingId: number; o
     </Modal>
   );
 }
+
+// ── Legal records: the parts Agreement and Sale Deed share ───────────────────
+// The web's GridDialog, ProxyActionDialog (src/components/crm/ProxyActionDialog.tsx), DocumentCentre, StepBar and StepBox
+// (src/pages/CRM/salesDeed/parts.tsx), with the same words, checks and order.
+
+/** A key on its own line (the longer labels don't fit two to a line). */
+export const KeyLine = ({ off, label, onPress, outline, tone }: { label: string; onPress: () => void; outline?: boolean; tone?: string; off?: boolean }) => (
+  <View style={{ flexDirection: "row", opacity: off ? 0.5 : 1 }}><ActionKey label={label} outline={outline} tone={tone} onPress={() => { if (!off) onPress(); }} /></View>
+);
+
+/** A dialog: its title, a line, the fields, then its two keys. No `label`: a Close key only. */
+export function DialogBox({ title, note, children, busy, busyLabel = "Saving…", label, closeLabel = "Cancel", danger, disabled, onOk, onClose }: {
+  title: string; note?: string; children?: React.ReactNode; busy?: boolean; busyLabel?: string; label?: string; closeLabel?: string;
+  danger?: boolean; disabled?: boolean; onOk?: () => void; onClose: () => void;
+}) {
+  const off = !!busy || !!disabled;
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
+        <View style={{ maxHeight: "90%", backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border }}>
+          <ScrollView contentContainerStyle={{ padding: 18 }} keyboardShouldPersistTaps="handled">
+            <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>{title}</Text>
+            {note ? <Text style={{ fontSize: 12.5, lineHeight: 18, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginTop: 4 }}>{note}</Text> : null}
+            <View style={{ marginTop: 14 }}>{children}</View>
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+              <ActionKey label={closeLabel} outline tone={colors.mutedForeground} onPress={onClose} />
+              {label ? (
+                <View style={{ flex: 1, opacity: off ? 0.5 : 1 }}>
+                  <View style={{ flexDirection: "row" }}><ActionKey label={busy ? busyLabel : label} tone={danger ? colors.destructive : undefined} onPress={() => { if (!off) onOk?.(); }} /></View>
+                </View>
+              ) : null}
+            </View>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+const PROXY_LABEL: Record<(typeof PROXY_METHODS)[number], string> = { Phone: "Phone call", InPerson: "In-person visit", Email: "Email / document", WhatsApp: "WhatsApp / SMS", Other: "Other" };
+const PROXY_PLACEHOLDER: Record<(typeof PROXY_METHODS)[number], string> = {
+  Phone: "e.g. Customer called on 28 Aug, confirmed verbally", InPerson: "e.g. Customer visited office, signed physical copy",
+  Email: "e.g. Email received from customer at 10:30 AM", WhatsApp: "e.g. WhatsApp message confirming, screenshot saved",
+  Other: "e.g. Describe how the customer confirmed",
+};
+/** What the customer answered outside their portal, recorded for them by staff: how they said it, and a note. */
+export function ProxyDialog({ title, description, confirmLabel, busy, onConfirm, onClose }: {
+  title: string; description: string; confirmLabel: string; busy: boolean; onConfirm: (method: string, remarks: string) => void; onClose: () => void;
+}) {
+  const [method, setMethod] = useState<(typeof PROXY_METHODS)[number]>("Phone");
+  const [remarks, setRemarks] = useState("");
+  return (
+    <DialogBox title={title} note={`${description} Recorded permanently as a staff entry in the audit trail.`} label={confirmLabel} busy={busy} disabled={!remarks.trim()}
+      onOk={() => onConfirm(method, remarks.trim())} onClose={onClose}>
+      <Chips label="How did the customer communicate?" required options={PROXY_METHODS} value={method} onChange={setMethod} labelOf={(m) => PROXY_LABEL[m]} />
+      <RemarksField label="Notes for the record" required value={remarks} placeholder={PROXY_PLACEHOLDER[method]} onChangeText={setRemarks} />
+      <Hint>The customer's portal access remains active.</Hint>
+    </DialogBox>
+  );
+}
+
+/** The legal executive: who it is, Change, and the people who can be assigned (the web's SearchableSelect and keys). */
+export function LegalExecutive({ id, name, text, canChange, onAssign }: { id: number | null; name?: string | null; text: string; canChange: boolean; onAssign: (id: string) => Promise<void> }) {
+  const people = useLegalExecutives();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <View style={{ paddingBottom: 10 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: colors.foreground }}>Legal executive</Text>
+        <Pill label={id ? "Assigned" : "Unassigned"} tone={id ? "#10b981" : "#f59e0b"} />
+      </View>
+      <Text style={{ fontSize: 12.5, lineHeight: 18, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginVertical: 4 }}>{text}</Text>
+      {id || !canChange ? <Text style={{ fontSize: 14, fontFamily: fonts.body.medium, color: name ? colors.foreground : colors.mutedForeground }}>{name || "Unassigned"}</Text> : null}
+      {canChange ? (
+        <View style={{ flexDirection: "row", marginTop: 8 }}>
+          <ActionKey outline={!!id} label={busy ? "Assigning…" : id ? "Change" : "Assign"} onPress={() => { if (!busy) setOpen(true); }} />
+        </View>
+      ) : null}
+      <OptionPickerModal visible={open} title="Select legal executive" searchable searchPlaceholder="Search people…" options={people} selectedKey={id ? String(id) : null}
+        onClose={() => setOpen(false)} onSelect={async (k) => {
+          setOpen(false);
+          if (!k || k === String(id ?? "")) return;
+          setBusy(true);
+          try { await onAssign(k); toast.success("Legal executive assigned"); } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+        }} />
+    </View>
+  );
+}
+export function useLegalExecutives() {
+  const q = useQuery({ queryKey: ["crm-legal-executives"], staleTime: 5 * 60_000, queryFn: () => crmGet<Row[]>("/api/users/legal-executives").catch(() => [] as Row[]) });
+  return (q.data ?? []).map((u) => ({ key: String(u.id), label: String(u.name) }));
+}
+/** Named for the module in Approval Setup (the web's useCanApprove); with a record, able to act on it now. */
+export function useCanAct(module: string, recordId?: number | null) {
+  const q = useQuery({ queryKey: ["can-act", module, recordId ?? ""], staleTime: 30_000, enabled: recordId !== null,
+    queryFn: () => crmGet<{ canAct: boolean }>(`/api/approval-workflows/can-act?module=${module}${recordId ? `&recordId=${recordId}` : ""}`).then((d) => !!d.canAct).catch(() => false) });
+  return q.data ?? false;
+}
+
+export type StepState = "done" | "active" | "stopped" | "off";
+/** A record's steps as one bar, and a line naming where it stands. */
+export function StepLine({ steps, caption }: { steps: StepState[]; caption: string }) {
+  const fill: Record<StepState, string> = { done: "#10b981", active: "#f59e0b", stopped: "#e11d48", off: colors.border };
+  return (
+    <View style={{ gap: 6, marginTop: 10 }}>
+      <View style={{ flexDirection: "row", gap: 3 }}>{steps.map((s, i) => <View key={i} style={{ flex: 1, height: 5, borderRadius: 3, backgroundColor: fill[s] }} />)}</View>
+      <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{caption}</Text>
+    </View>
+  );
+}
+/** One numbered step of the approvals: its number (a tick when done), title, where it stands, and its own lines and keys. */
+export function StepItem({ n, title, text, mark, done, active, stopped, children }: {
+  n: number; title: string; text?: string; mark?: string | null; done?: boolean; active?: boolean; stopped?: boolean; children?: React.ReactNode;
+}) {
+  const tone = stopped ? "#e11d48" : done ? "#10b981" : "#f59e0b";
+  return (
+    <View style={{ flexDirection: "row", gap: 10, paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
+      <View style={{ width: 24, height: 24, borderRadius: 8, alignItems: "center", justifyContent: "center", borderWidth: 1.5,
+        borderColor: done || active || stopped ? tone : colors.border, backgroundColor: done ? tone : "transparent" }}>
+        {done ? <Check size={13} color="#fff" /> : <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: active || stopped ? tone : colors.mutedForeground }}>{n}</Text>}
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+          <Text style={{ flexShrink: 1, fontSize: 14, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{title}</Text>
+          {mark ? <Pill label={mark} tone={tone} /> : null}
+        </View>
+        {text ? <Text style={{ fontSize: 12.5, lineHeight: 18, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{text}</Text> : null}
+        {children}
+      </View>
+    </View>
+  );
+}
+/** What happened on a record, newest first (ten, then Show all). */
+export function Timeline({ events }: { events: { at: string; title: string; detail?: string | null; tone?: string }[] }) {
+  const [all, setAll] = useState(false);
+  const ev = [...events].sort((p, q) => new Date(q.at).getTime() - new Date(p.at).getTime());
+  if (!ev.length) return <Empty text="Nothing recorded yet." />;
+  return (
+    <View>
+      {(all ? ev : ev.slice(0, 10)).map((e, i) => (
+        <View key={i} style={{ flexDirection: "row", gap: 10, paddingVertical: 8 }}>
+          <View style={{ width: 9, height: 9, borderRadius: 5, marginTop: 5, backgroundColor: e.tone || CRM }} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+              <Text style={{ flex: 1, fontSize: 13.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{e.title}</Text>
+              <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{fmtDate(e.at)}</Text>
+            </View>
+            {e.detail ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{e.detail}</Text> : null}
+          </View>
+        </View>
+      ))}
+      {ev.length > 10 ? <View style={{ flexDirection: "row", marginTop: 6 }}><ActionKey outline label={all ? "Show fewer" : `Show all ${ev.length}`} onPress={() => setAll((v) => !v)} /></View> : null}
+    </View>
+  );
+}
+
+type Asset = DocumentPicker.DocumentPickerAsset;
+export async function pickAssets(multiple: boolean): Promise<Asset[]> {
+  const r = await DocumentPicker.getDocumentAsync({ multiple, copyToCacheDirectory: true });
+  return r.canceled ? [] : r.assets ?? [];
+}
+/** Sends picked files with their fields (a multipart POST), the server's message on failure. */
+export async function sendFiles(url: string, field: "file" | "files", files: Asset[], fields: Record<string, string | undefined> = {}): Promise<Row> {
+  const fd = new FormData();
+  for (const a of files) {
+    if (a.file) fd.append(field, a.file);
+    else fd.append(field, { uri: a.uri, name: a.name, type: a.mimeType || "application/octet-stream" } as any);
+  }
+  for (const [k, v] of Object.entries(fields)) if (v) fd.append(k, v);
+  const res = await fetchWithAuth(url, { method: "POST", body: fd });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d?.error || "Upload failed");
+  return d;
+}
+
+const docName = (d: Row) => d.Label || words(String(d.DocumentType || "Document"));
+const docBytes = (n?: number | null) => (!n ? "" : n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1024 * 1024)).toFixed(1)} MB`);
+const docWaits = (d: Row) => d.Status === "Uploaded" || d.Status === "Submitted";
+const docNext = (d: Row) => d.Status === "Verified" ? "Checked and accepted." : d.Status === "Rejected" ? "Rejected — attach a corrected file."
+  : d.Status === "Uploaded" ? "Uploaded — awaiting staff review." : d.IsMandatory ? "Required — attach a file to proceed." : "Requested — attach a file.";
+/** The record's papers: what is required and where each stands, the supporting ones, attaching, and the review. A paper is
+ * verified only after its file has been opened here, as on the web. */
+export function DocumentCentre({ documents, hasFile, fileUrl, base, review, attach, upload, canAttach, canReview, history, nextStep, tag, rowKeys, header, emptyRequired, requiredTitle = "Required papers", onChanged }: {
+  documents: Row[]; hasFile: (d: Row) => boolean; fileUrl: (d: Row) => string;
+  /** The record's documents address: a review is PUT `base/:docId`. */
+  base: string; review?: (d: Row, verify: boolean, remarks?: string) => Promise<unknown>;
+  attach: (d: Row, f: Asset) => Promise<unknown>;
+  upload: { types: { value: string; label: string }[]; withLabel?: boolean; run: (files: Asset[], type: string, label: string) => Promise<unknown> };
+  canAttach: { ok: boolean; reason: string }; canReview: { ok: boolean; reason: string };
+  history?: (d: Row) => string; nextStep?: (d: Row) => string | undefined; tag?: (d: Row) => string | undefined;
+  rowKeys?: (d: Row) => React.ReactNode; header?: React.ReactNode; emptyRequired?: React.ReactNode; requiredTitle?: string; onChanged: () => void;
+}) {
+  const required = documents.filter((d) => d.IsMandatory), supporting = documents.filter((d) => !d.IsMandatory);
+  const waiting = documents.filter((d) => hasFile(d) && docWaits(d));
+  const verified = required.filter((d) => d.Status === "Verified").length;
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [seen, setSeen] = useState(false);
+  const [why, setWhy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [type, setType] = useState(upload.types[0].value);
+  const [label, setLabel] = useState("");
+  const doc = documents.find((d) => d.Id === openId) ?? null;
+  const show = (d: Row | null) => { setOpenId(d?.Id ?? null); setSeen(false); setWhy(null); };
+  const histQ = useQuery({ queryKey: ["crm-doc-history", doc ? history?.(doc) : "", doc?.Status], enabled: !!doc && !!history, queryFn: () => crmGet<Row[]>(history!(doc!)).catch(() => [] as Row[]) });
+  const run = async (key: number, fn: () => Promise<unknown>, done: string) => {
+    setBusy(key);
+    try { await fn(); toast.success(done); onChanged(); return true; } catch (e) { toast.error((e as Error).message); return false; } finally { setBusy(null); }
+  };
+  const decide = (d: Row, ok: boolean, remarks?: string) => review ? review(d, ok, remarks) : crmSend(`${base}/${d.Id}`, "PUT", ok ? { Status: "Verified" } : { Status: "Rejected", Remarks: remarks });
+  const after = async (d: Row, ok: boolean, remarks?: string) => {
+    if (!(await run(d.Id, () => decide(d, ok, remarks), `${docName(d)} ${ok ? "verified" : "rejected"}`))) return;
+    show(waiting.find((w) => w.Id !== d.Id) ?? null);
+  };
+  const small = { fontSize: 12.5, lineHeight: 18, fontFamily: fonts.body.regular, color: colors.mutedForeground } as const;
+  const row = (d: Row) => {
+    const file = hasFile(d), needs = !file || d.Status === "Rejected";
+    return (
+      <View key={d.Id} style={{ paddingVertical: 11, borderTopWidth: 1, borderTopColor: colors.border, gap: 5 }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+          <Text style={{ flex: 1, fontSize: 14, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{docName(d)}{d.VersionNo > 1 ? `  v${d.VersionNo}` : ""}</Text>
+          <Pill label={d.Status} tone={d.Status === "Verified" ? "#10b981" : d.Status === "Rejected" ? "#e11d48" : "#f59e0b"} />
+        </View>
+        {tag?.(d) ? <Text style={{ ...small, color: CRM }}>{tag(d)}</Text> : null}
+        <Text style={small}>{nextStep?.(d) ?? docNext(d)}</Text>
+        {file && d.FileName ? <Text numberOfLines={1} style={small}>{joinDot(d.FileName, docBytes(d.FileSize))}</Text> : null}
+        {d.ReviewedByName && (d.Status === "Verified" || d.Status === "Rejected") ? <Text style={small}>{joinDot(`${d.Status} by ${d.ReviewedByName}`, d.ReviewedAt && fmtDate(d.ReviewedAt))}</Text> : null}
+        {d.Status === "Rejected" && d.Remarks ? <Text style={{ ...small, color: colors.destructive }}>"{d.Remarks}"</Text> : null}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {file ? <ActionKey half outline label={docWaits(d) && canReview.ok ? "Review & verify" : "Open"} onPress={() => show(d)} /> : null}
+          {needs && canAttach.ok ? <ActionKey half outline label={busy === d.Id ? "Uploading…" : d.Status === "Rejected" ? "Re-attach" : "Attach"}
+            onPress={async () => { if (busy) return; const [f] = await pickAssets(false); if (f) await run(d.Id, () => attach(d, f), `File attached to ${docName(d)}`); }} /> : null}
+          {rowKeys?.(d)}
+        </View>
+        {needs && !canAttach.ok ? <Text style={small}>{canAttach.reason}</Text> : null}
+      </View>
+    );
+  };
+  const head = (t: string, r: string) => (
+    <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 14, marginBottom: 6 }}>
+      <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{t}</Text><Text style={small}>{r}</Text>
+    </View>
+  );
+  const canAct = !!doc && docWaits(doc) && canReview.ok;
+  return (
+    <View>
+      <Text style={small}>{joinDot(`${required.filter(hasFile).length}/${required.length} uploaded`, `${verified}/${required.length} verified`, `${waiting.length} waiting for review`)}</Text>
+      {header || waiting.length ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+          {header}
+          {waiting.length ? <ActionKey half label={waiting.length > 1 ? `Review all waiting (${waiting.length})` : "Review waiting paper"} onPress={() => show(waiting[0])} /> : null}
+        </View>
+      ) : null}
+      {!canReview.ok && waiting.length ? <Text style={{ ...small, marginTop: 4 }}>{canReview.reason}</Text> : null}
+      {head(requiredTitle, `${verified}/${required.length} verified`)}
+      {required.length ? required.map(row) : emptyRequired ?? <Text style={small}>No required paper asked for yet.</Text>}
+      {head("Supporting papers", String(supporting.length))}
+      {supporting.map(row)}
+      {!canAttach.ok ? <Text style={small}>{canAttach.reason}</Text> : (
+        <View style={{ marginTop: 8 }}>
+          <Text style={{ ...small, marginBottom: 10 }}>Several at once. Reference only: what approval checks goes through the required list.</Text>
+          <Chips label="Type" options={upload.types.map((t) => t.value)} value={type} onChange={setType} labelOf={(v) => upload.types.find((t) => t.value === v)?.label ?? v} />
+          {upload.withLabel !== false ? <TextField label="Label (optional)" value={label} placeholder="e.g. Approved copy" onChangeText={setLabel} /> : null}
+          <View style={{ flexDirection: "row" }}>
+            <ActionKey outline label={busy === -1 ? "Uploading…" : "Add papers"} onPress={async () => {
+              if (busy) return;
+              const files = await pickAssets(true);
+              if (files.length && await run(-1, () => upload.run(files, type, label.trim()), `${files.length} file${files.length === 1 ? "" : "s"} uploaded`)) setLabel("");
+            }} />
+          </View>
+        </View>
+      )}
+
+      {doc ? (
+        <DialogBox title={docName(doc)} closeLabel="Close" onClose={() => show(null)}>
+          <Kv label="Status" value={doc.Status} />
+          <Kv label="File" value={joinDot(doc.FileName, docBytes(doc.FileSize))} />
+          {doc.ReviewedByName ? <Kv label={doc.Status === "Rejected" ? "Rejected" : "Verified"} value={joinDot(doc.ReviewedByName, doc.ReviewedAt && fmtDate(doc.ReviewedAt))} /> : null}
+          {doc.UploadedAt ? <Kv label="Uploaded" value={joinDot(fmtDate(doc.UploadedAt), doc.UploadedByType)} /> : null}
+          {doc.IssuedBy ? <Kv label="Issued by" value={doc.IssuedBy} /> : null}
+          {doc.Status === "Rejected" && doc.Remarks ? <Text style={{ ...small, color: colors.destructive }}>"{doc.Remarks}"</Text> : null}
+          <View style={{ flexDirection: "row", marginVertical: 10 }}>
+            <ActionKey outline={seen || !canAct} icon={FileText} label="Open" onPress={() => openDocument(fileUrl(doc), doc.FileName || "document").then(() => setSeen(true)).catch((e: Error) => toast.error(e.message))} />
+          </View>
+          {canAct ? (why != null ? (
+            <>
+              <RemarksField label="Reason for rejecting" required value={why} placeholder="What is wrong? The uploader sees this." onChangeText={setWhy} />
+              <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
+                <ActionKey outline label="Cancel" onPress={() => setWhy(null)} />
+                <ActionKey tone={colors.destructive} label={busy === doc.Id ? "Rejecting…" : "Reject"} onPress={() => {
+                  if (busy) return;
+                  if (!why.trim()) { toast.error("Say what is wrong, so the uploader can fix it."); return; }
+                  void after(doc, false, why.trim());
+                }} />
+              </View>
+            </>
+          ) : (
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 10 }}>
+              <ActionKey outline={!seen} label="Verify" onPress={() => { if (busy) return; if (!seen) { toast.info("Download the file and check it first"); return; } void after(doc, true); }} />
+              <ActionKey outline tone={colors.destructive} label="Reject" onPress={() => setWhy("")} />
+            </View>
+          )) : <Text style={{ ...small, marginBottom: 10 }}>{docWaits(doc) ? canReview.reason : doc.Status === "Verified" ? "Verified: nothing to do." : nextStep?.(doc) ?? docNext(doc)}</Text>}
+          {history ? (
+            <View style={{ marginBottom: 10 }}>
+              <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: colors.foreground, marginBottom: 4 }}>History of this paper</Text>
+              {histQ.isLoading ? <ActivityIndicator color={CRM} /> : !(histQ.data ?? []).length ? <Text style={small}>No changes recorded.</Text>
+                : (histQ.data ?? []).map((h, i) => <Text key={i} style={small}>{joinDot(`${h.Field === "Status" ? "" : `${h.Field}: `}${h.OldValue || "—"} → ${h.NewValue || "—"}`, fmtDate(h.ChangedAt), h.ChangedByName)}</Text>)}
+            </View>
+          ) : null}
+        </DialogBox>
+      ) : null}
+    </View>
+  );
+}
+
+/** A page whose sections can be jumped to ("Go to Documents"): `at(key)` on a section's View, `go(key)` on a key. */
+export function useJump() {
+  const ref = useRef<any>(null);
+  const y = useRef<Record<string, number>>({});
+  return {
+    ref,
+    at: (k: string) => ({ onLayout: (e: { nativeEvent: { layout: { y: number } } }) => { y.current[k] = e.nativeEvent.layout.y; } }),
+    go: (k: string) => ref.current?.scrollTo({ y: Math.max(0, (y.current[k] ?? 0) - 8), animated: true }),
+  };
+}
+
+/** One call at a time, its message, then what must be read again. */
+export function useRun(after: () => void) {
+  const [busy, setBusy] = useState(false);
+  const run = async (work: () => Promise<any>, done: string | ((d: any) => string)) => {
+    if (busy) return null;
+    setBusy(true);
+    try { const d = await work(); toast.success(typeof done === "function" ? done(d) : done); after(); return d ?? {}; }
+    catch (e) { toast.error((e as Error).message); return null; }
+    finally { setBusy(false); }
+  };
+  return { busy, run };
+}
+/** Today as yyyy-mm-dd, by the phone's clock. */
+export const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+/** The web's ApprovalActions: Submit on a rejected record, Approve and Reject (with a reason) for whoever Approval Setup
+ * lets act on it now. `base` is the record's address: PUT base/submit, base/approve, base/reject. */
+export function ApprovalKeys({ status, base, module, recordId, submitOnly, onDone }: { status?: string | null; base: string; module?: string; recordId: number; submitOnly?: boolean; onDone: () => void }) {
+  const canAct = useCanAct(module ?? "", !submitOnly && module && status === "Pending" ? recordId : null);
+  const [reason, setReason] = useState<string | null>(null);
+  const { busy, run } = useRun(() => { setReason(null); onDone(); });
+  const act = (action: "submit" | "approve" | "reject", body?: object) => void run(() => crmSend(`${base}/${action}`, "PUT", body), (d) =>
+    action === "approve" && d?.newStatus && d.newStatus !== "Approved" ? d.message || `Level ${d.level} of ${d.totalLevels} approved — awaiting further approval`
+      : action === "submit" ? "Submitted for approval" : action === "approve" ? "Record approved" : "Record rejected")
+    .then((d) => { const warn = action === "approve" && (d?.bookingError || d?.crmWarning || d?.brokerWarning || (d?.partialFailure && d.message)); if (warn) toast.info(String(warn)); });
+  return (
+    <>
+      {status === "Rejected" ? <KeyLine label="Submit" off={busy} onPress={() => act("submit")} /> : null}
+      {status === "Pending" && !submitOnly && canAct ? (
+        <View style={{ gap: 8 }}>
+          <KeyLine label="Approve" off={busy} onPress={() => act("approve")} />
+          <KeyLine outline tone="#e11d48" label="Reject" onPress={() => setReason("")} />
+        </View>
+      ) : null}
+      {reason != null ? (
+        <DialogBox title="Reject Record" danger label="Confirm Rejection" busy={busy} busyLabel="Rejecting…" onClose={() => setReason(null)} onOk={() => act("reject", { note: reason, Remarks: reason })}>
+          <RemarksField label="Reason" value={reason} placeholder="Reason for rejection (optional but recommended)" onChangeText={setReason} />
+        </DialogBox>
+      ) : null}
+    </>
+  );
+}
+
+/** A record's approval levels, who acted and when (the web's ApprovalTrailTimeline). */
+export function ApprovalTrail({ table, recordId, refreshKey, empty = "No approval steps recorded." }: { table: string; recordId: number; refreshKey?: unknown; empty?: string }) {
+  const q = useQuery({ queryKey: ["crm-approval-trail", table, recordId, refreshKey], queryFn: () => crmGet<Row | null>(`/api/approval-workflows/trail?module=${table}&id=${recordId}`).catch(() => null) });
+  const steps = ((q.data?.steps ?? []) as Row[]).filter((s) => s.level > 0);
+  const small = { fontSize: 12.5, lineHeight: 18, fontFamily: fonts.body.regular, color: colors.mutedForeground } as const;
+  if (q.isLoading) return <ActivityIndicator />;
+  if (!steps.length) return <Text style={small}>{empty}</Text>;
+  const tone = (s: string) => (s === "Approved" ? "#10b981" : s === "Rejected" ? "#e11d48" : "#f59e0b");
+  return (
+    <View style={{ gap: 10 }}>
+      {q.data?.workflowName ? <Text style={small}>{q.data.workflowName} · {steps.length} level{steps.length === 1 ? "" : "s"}</Text> : null}
+      {steps.map((s) => (
+        <View key={s.level}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+            <Text style={{ ...small, flex: 1, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{s.label}</Text>
+            <Text style={{ ...small, color: tone(s.status) }}>{s.status}</Text>
+          </View>
+          {((s.workflowType === "parallel" && s.approvers?.length ? s.approvers : [{ name: s.approverName, email: s.approverEmail, role: s.role, status: s.status, actionAt: s.actionAt }]) as Row[]).map((p, i) => (
+            <Text key={i} style={small}>{joinDot(p.name || p.email || (s.status === "Pending" ? "Waiting for an approver" : "—"), p.role, p.actionAt && fmtDateTime(p.actionAt), p.status !== s.status && p.status)}</Text>
+          ))}
+          {s.note ? <Text style={small}>{s.note}</Text> : null}
+        </View>
+      ))}
+    </View>
+  );
+}
+/** A date and time in the web's form: "14 Oct 2026, 3:05 pm". */
+export const fmtDateTime = (v: unknown) => (v ? new Date(String(v)).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "—");

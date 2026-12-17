@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { CrmStatus } from "@/constants/crmStatuses";
 import { translateError } from "@/lib/translateError";
-import { AlertTriangle, ArrowRight, CheckCircle2, Clock, Hourglass, MessageSquare, Percent, Send, Undo2, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Clock, Hourglass, Lock, MessageSquare, Percent, Send, Undo2, Wallet } from "lucide-react";
 import { CrmRowMenu, GRID_CARD, GRID_SHEET_KEYS, GridDialog, GridMiniTable, GridRelated, GridStatusPill, GridToneMark, type GridCol } from "@/components/crm/CrmDataTable";
 import { cn } from "@/lib/utils";
 import { daysLate, fmt, fmtDate, fmtShort, isOverdue, milestoneFill, nextOpenMilestone, pct, MONEY_STAGE, RIBBON, TRAIL_STAGE, type LedgerRow, type LedgerSummary } from "./config";
@@ -885,6 +885,8 @@ export function MilestoneTable({ milestones, canEdit, closed = false, onAccountD
                   <td className={td} title={stage?.hint}>{m.Status === "Waived" ? <GridStatusPill status="Waived" /> : <GridToneMark text={pendingWaivers?.has(m.Id) ? "Waiver awaiting approval" : status} tone={tone} />}</td>
                   <td className={cn(td, "whitespace-nowrap")}>
                     {canEdit && open && <div className="flex items-center justify-end gap-1.5">{renderActions(m, covered, f.missing, pmt)}</div>}
+                    {m.Status === CrmStatus.PAID && <span className="flex items-center justify-end gap-1 text-xs font-medium text-muted-foreground" title="Paid, so it can't be changed"><Lock size={12} /> Locked</span>}
+                    {m.Status !== CrmStatus.PAID && !(canEdit && open) && <span className="block text-right text-muted-foreground">—</span>}
                   </td>
                 </tr>
               </React.Fragment>
@@ -909,4 +911,15 @@ export function MilestoneTable({ milestones, canEdit, closed = false, onAccountD
     </div>
     </>
   );
+}
+
+/** Linked document numbers in a list cell: the first one, how many more, and all of them on hover. Opens `to` when given. */
+export function DocLinks({ nos, to, title }: { nos?: string | null; to?: string | null; title?: string | null }) {
+  const all = (nos || "").split(", ").filter(Boolean);
+  if (!all.length) return <span className="text-muted-foreground">—</span>;
+  const text = <>{all[0]}{all.length > 1 && <span className="ml-1 font-normal text-muted-foreground">+{all.length - 1}</span>}</>;
+  const hover = title || all.join("\n");
+  return to
+    ? <Link to={to} onClick={(e) => e.stopPropagation()} title={hover} className="tabular-nums font-medium text-primary hover:underline whitespace-nowrap">{text}</Link>
+    : <span title={hover} className="tabular-nums whitespace-nowrap">{text}</span>;
 }

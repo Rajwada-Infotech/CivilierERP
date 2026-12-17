@@ -1,193 +1,198 @@
-// NOC (No Objection Certificate) lifecycle screen.
-// Context: GET /api/crm/noc/booking/:bookingId/context → { booking, agreement, existingNocs, loanDetail }
-// Create: POST /api/crm/noc; submit/approve/reject/mark-issued via PUT /:id/<action>
-// Edit notes: PUT /api/crm/noc/:id
-import { useState } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from "react-native";
-import { useRoute, type RouteProp } from "@react-navigation/native";
-import { useQueryClient, useQuery } from "@tanstack/react-query";
-import { Building2, CheckCircle2, FileText, Landmark, PenLine, ShieldCheck, XCircle } from "lucide-react-native";
+// A booking's NOC, the web's record (src/pages/CRM/CrmNoc.tsx NocRecord) and its Request NOC dialog. Who issues it
+// follows how the booking is financed (Bank, or Developer when self-funded); the server decides and checks it.
+// Endpoints: GET /noc/booking/:bookingId/context (the NOCs on file and the lender), GET /noc/:id (the whole record),
+// POST /noc, PUT /noc/:id { Notes }, PUT /noc/:id/{submit,approve,reject,mark-issued}.
+import { useEffect, useState } from "react";
+import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthContext";
 import { crmGet, crmSend, type Row } from "@/api/crmApi";
 import { toast } from "@/components/Toast";
 import { TextField, RemarksField } from "@/components/form/Form";
-import { DateField } from "@/components/form/DateField";
 import { OptionPickerModal, PickerRow } from "@/components/OptionPicker";
 import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { ActionKey, Empty, Kv, Pill, Section, fmtDate, joinDot, money, words } from "./ui";
+import { ActionSheet } from "./CrmRegisterScreen";
+import { nocNext, nocType, type ActionDialog } from "./crmRegisters";
+import { ActionKey, Kv, Muted, Pill, Section, fmtDate, joinDot, money } from "./ui";
 
-type Ctx = {
-  booking: Row;
-  agreement: Row | null;
-  existingNocs: Row[];
-  loanDetail: Row | null;
+const API = "/api/crm/noc";
+type Ctx = { booking: Row; agreement: Row | null; existingNocs: Row[]; loanDetail: Row | null };
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const daysOpen = (n: Row): number | null => {
+  const start = n.NocDate || n.CreatedAt;
+  if (!start) return null;
+  const end = n.Status === "Issued" && n.IssuedDate ? new Date(n.IssuedDate) : new Date();
+  return Math.max(0, Math.floor((end.getTime() - new Date(start).getTime()) / 86_400_000));
 };
 
-interface EligibleBooking {
-  Id: number;
-  BookingNo: string;
-  UnitNo?: string | null;
-  ApplicantName: string;
-  NocType: string;
-  HasLoan: number;
-}
-
-const STATUS_COLOR: Record<string, string> = {
-  Pending: "#f59e0b",
-  Approved: "#10b981",
-  Issued: "#10b981",
-  Rejected: "#ef4444",
-};
-
-function NocCard({
-  noc,
-  canEdit,
-  onAction,
-  onEditNotes,
-  busy,
-}: {
-  noc: Row;
-  canEdit: boolean;
-  onAction: (action: "submit" | "approve" | "reject" | "mark-issued", note?: string) => Promise<void>;
-  onEditNotes: (notes: string) => Promise<void>;
-  busy: boolean;
-}) {
+/** One NOC: where it stands and what moves it on, the request, the lender, its approval. */
+function NocRecord({ id, onChanged }: { id: number; onChanged: () => void }) {
   const b = useBrand();
-  const [rejectNote, setRejectNote] = useState("");
-  const [showReject, setShowReject] = useState(false);
-  const [showEditNotes, setShowEditNotes] = useState(false);
-  const [editNotesText, setEditNotesText] = useState(String(noc.Notes ?? ""));
+  const { canDoAction } = useAuth();
+  const canEdit = canDoAction("crm-noc", "edit");
+  const [dialog, setDialog] = useState<ActionDialog | null>(null);
+  const [busy, setBusy] = useState(false);
+  const q = useQuery<Row>({ queryKey: ["crm-noc-record", id], queryFn: () => crmGet(`${API}/${id}`) });
+  const canActQ = useQuery({ queryKey: ["can-act", "crm-noc", id], staleTime: 60_000,
+    queryFn: () => crmGet<{ canAct: boolean }>(`/api/approval-workflows/can-act?module=crm-noc&recordId=${id}`).then((d) => !!d.canAct).catch(() => false) });
+  const trailQ = useQuery({ queryKey: ["crm-noc-trail", id, q.data?.Status, q.data?.UpdatedAt], enabled: !!q.data,
+    queryFn: () => crmGet<{ steps?: Row[] } | null>(`/api/approval-workflows/trail?module=CrmNoc&id=${id}`).catch(() => null) });
 
-  const tone = STATUS_COLOR[noc.Status] ?? b.textSecondary;
-  const isPending = noc.Status === "Pending";
-  const isApproved = noc.Status === "Approved";
-  const isIssued = noc.Status === "Issued";
+  if (q.isLoading) return <ActivityIndicator color={b.accent} />;
+  if (q.error || !q.data) return <Text style={{ color: b.danger, fontFamily: fonts.body.medium }}>{(q.error as Error | null)?.message || "NOC not found."}</Text>;
+
+  const n = q.data;
+  const bank = n.NocType === "Bank";
+  const issued = n.Status === "Issued";
+  const days = daysOpen(n);
+  const sub = joinDot(n.ApplicantName, n.NocNo);
+  const changed = () => { void q.refetch(); void canActQ.refetch(); onChanged(); };
+  const now = async (action: "approve" | "submit", done: string) => {
+    if (busy) return;
+    setBusy(true);
+    try { const d = await crmSend<any>(`${API}/${id}/${action}`, "PUT"); toast.success(d?.message || done); changed(); }
+    catch (e) { toast.error((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  const steps = (trailQ.data?.steps ?? []).filter((s) => s.actionAt || s.status !== "Pending");
 
   return (
-    <View style={{ backgroundColor: b.surfaceCard, borderRadius: 14, padding: 16, gap: 10, borderWidth: 1, borderColor: b.border }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{noc.NocNo || "NOC"}</Text>
-        <Pill label={noc.Status} />
-      </View>
-      <Kv label="Type" value={words(noc.NocType)} />
-      {noc.NocDate ? <Kv label="NOC date" value={fmtDate(noc.NocDate)} /> : null}
-      {noc.BankName ? <Kv label="Bank" value={joinDot(noc.BankName, noc.LoanAccountNo)} /> : null}
-      {noc.LoanAmount ? <Kv label="Loan amount" value={money(noc.LoanAmount)} /> : null}
-      {noc.ApprovalDate ? <Kv label="Approval date" value={fmtDate(noc.ApprovalDate)} /> : null}
-      {noc.IssuedDate ? <Kv label="Issued date" value={fmtDate(noc.IssuedDate)} /> : null}
-      {noc.Reason ? <Kv label="Reason" value={noc.Reason} /> : null}
-      {noc.Notes ? <Kv label="Notes" value={noc.Notes} /> : null}
-
-      {/* Action buttons */}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 }}>
-        {canEdit && isPending && !noc.SubmittedAt ? (
-          <ActionKey label={busy ? "Submitting…" : "Submit for approval"} onPress={() => onAction("submit")} />
+    <>
+      <Section title={`${nocType(n)} NOC · ${n.NocNo}`} right={<Pill label={n.Status} tone={issued ? b.success : n.Status === "Rejected" ? b.danger : b.warning} />}>
+        <Text style={{ fontSize: 14, lineHeight: 20, fontFamily: fonts.body.medium, color: n.Status === "Rejected" ? b.danger : b.textPrimary, marginBottom: 6 }}>{nocNext(n)}</Text>
+        <Kv label={issued ? "Taken to issue" : "Since requested"} value={days != null ? `${days} day${days === 1 ? "" : "s"}` : "—"} />
+        <Kv label="Agreement" value={joinDot(n.AgreementNo, n.AgreementStatus)} />
+        {canEdit && n.Status === "Approved" ? (
+          <View style={{ flexDirection: "row", marginTop: 8 }}>
+            <ActionKey label="Mark Issued" onPress={() => setDialog({
+              title: "Mark Issued", note: sub, cancel: "Cancel", confirm: "Mark Issued", busy: "Saving…",
+              body: `The certificate has been handed over${bank ? ` and ${n.BankName || "the lender"} releases its charge on the property` : ""}. It is recorded as issued today, and the handover can go ahead.`,
+              path: `${API}/${id}/mark-issued`, method: "PUT", done: () => "NOC issued",
+            })} />
+          </View>
         ) : null}
+      </Section>
 
-        {canEdit && isPending && noc.SubmittedAt ? (
+      <Section title="Request">
+        <Kv label="NOC no." value={n.NocNo} />
+        <Kv label="Requested on" value={fmtDate(n.NocDate)} />
+        <Kv label="Approved on" value={fmtDate(n.ApprovalDate)} />
+        <Kv label="Issued on" value={fmtDate(n.IssuedDate)} />
+        <Kv label="Reason" value={n.Reason} />
+        <Kv label="Notes" value={n.Notes} />
+        {canEdit && !issued ? (
+          <View style={{ flexDirection: "row", marginTop: 8 }}>
+            <ActionKey outline label="Edit Notes" onPress={() => setDialog({
+              title: "Edit Notes", note: sub, cancel: "Cancel", confirm: "Save Notes", busy: "Saving…",
+              notes: { label: "Notes", placeholder: "", key: "Notes", value: n.Notes || "", hint: "Only the notes change here. The lender's details come from Loan Tracking." },
+              path: `${API}/${id}`, method: "PUT", done: () => "Notes saved",
+            })} />
+          </View>
+        ) : null}
+      </Section>
+
+      {bank ? (
+        <Section title="Lender">
+          {n.BankName || n.LoanAccountNo || n.LoanAmount ? (
+            <>
+              <Kv label="Bank" value={n.BankName} />
+              <Kv label="Loan account no." value={n.LoanAccountNo} />
+              <Kv label="Loan amount" value={n.LoanAmount ? money(n.LoanAmount) : null} />
+            </>
+          ) : <Muted>No lender details were recorded with this request.</Muted>}
+          <Muted>Taken from Loan Tracking when the NOC was requested. Loan Tracking keeps the sanction and the disbursement.</Muted>
+        </Section>
+      ) : null}
+
+      <Section title="Approval" right={<Pill label={n.Status} tone={n.Status === "Rejected" ? b.danger : n.Status === "Pending" ? b.warning : b.success} />}>
+        {n.Status === "Pending" ? (
           <>
-            <ActionKey label={busy && !showReject ? "Approving…" : "Approve"} onPress={() => onAction("approve")} />
-            <ActionKey outline tone="#ef4444" label="Reject" onPress={() => setShowReject(true)} />
+            {canEdit && canActQ.data ? (
+              <View style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}>
+                <ActionKey label={busy ? "Approving…" : "Approve"} onPress={() => void now("approve", "Record approved")} />
+                <ActionKey outline tone={b.danger} label="Reject" onPress={() => setDialog({
+                  title: "Reject Record", note: sub, cancel: "Cancel", confirm: "Confirm Rejection", busy: "Rejecting…", danger: true,
+                  notes: { label: "Reason", placeholder: "Reason for rejection (optional but recommended)", key: "note" },
+                  path: `${API}/${id}/reject`, method: "PUT", done: () => "Record rejected",
+                })} />
+              </View>
+            ) : null}
+            <Muted>Who approves is set in Approval Setup (CRM NOC).</Muted>
           </>
         ) : null}
-
-        {canEdit && isApproved ? (
-          <ActionKey label={busy ? "Marking…" : "Mark as Issued"} onPress={() => onAction("mark-issued")} />
+        {n.Status === "Rejected" ? (
+          <>
+            {canEdit ? (
+              <View style={{ flexDirection: "row", marginBottom: 8 }}>
+                <ActionKey label={busy ? "Submitting…" : "Submit"} onPress={() => void now("submit", "Submitted for approval")} />
+              </View>
+            ) : null}
+            <Muted>The reason is in the history below. Correct it, then send it again.</Muted>
+          </>
         ) : null}
+        {steps.length ? steps.map((s, i) => (
+          <Kv key={i} label={String(s.label ?? "Approval")} value={[joinDot(s.status, s.approverName || s.approverEmail, s.actionAt && fmtDate(s.actionAt)), s.note].filter(Boolean).join("\n")} tone={s.status === "Rejected" ? b.danger : undefined} />
+        )) : trailQ.isLoading ? null : <Muted>{n.Status === "Pending" ? "Waiting for an approver. No level has acted yet." : "No approval steps recorded."}</Muted>}
+      </Section>
 
-        {canEdit && !isIssued ? (
-          <ActionKey
-            outline
-            label="Edit Notes"
-            onPress={() => {
-              setEditNotesText(String(noc.Notes ?? ""));
-              setShowEditNotes(true);
-            }}
-          />
-        ) : null}
-      </View>
-
-      {/* Reject sheet */}
-      {showReject ? (
-        <View style={{ gap: 8, marginTop: 6 }}>
-          <RemarksField label="Rejection note (optional)" value={rejectNote} onChangeText={setRejectNote} />
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            <ActionKey tone="#ef4444" label={busy ? "Rejecting…" : "Confirm reject"} onPress={() => { onAction("reject", rejectNote); setShowReject(false); }} />
-            <ActionKey outline label="Cancel" onPress={() => setShowReject(false)} />
-          </View>
-        </View>
-      ) : null}
-
-      {/* Edit Notes sheet */}
-      {showEditNotes ? (
-        <View style={{ gap: 8, marginTop: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: b.border }}>
-          <RemarksField label="Edit notes" value={editNotesText} onChangeText={setEditNotesText} />
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            <ActionKey
-              label={busy ? "Saving…" : "Save Notes"}
-              onPress={async () => {
-                await onEditNotes(editNotesText);
-                setShowEditNotes(false);
-              }}
-            />
-            <ActionKey outline label="Cancel" onPress={() => setShowEditNotes(false)} />
-          </View>
-        </View>
-      ) : null}
-    </View>
+      <ActionSheet d={dialog} onClose={() => setDialog(null)} onDone={changed} />
+    </>
   );
 }
 
-function CreateNocForm({ bookingId, ctx, onCreated }: { bookingId: number; ctx: Ctx; onCreated: () => void }) {
-  const loan = ctx.loanDetail;
-  const isBank = !!(loan && (loan.FinancingType === "Bank" || loan.BankName));
-  const [nocDate, setNocDate] = useState("");
-  const [reason, setReason] = useState("");
-  const [bankName, setBankName] = useState((loan?.BankName as string) || "");
-  const [loanAccNo, setLoanAccNo] = useState((loan?.LoanAccountNumber as string) || (loan?.LoanAccountNo as string) || "");
-  const [loanAmount, setLoanAmount] = useState(loan?.LoanAmount ? String(loan.LoanAmount) : "");
-  const [notes, setNotes] = useState("");
+/** The web's Request NOC: the issuer from the booking's financing, the lender from Loan Tracking (locked until asked). */
+function RequestNoc({ bookingId, ctx, type, onCreated }: { bookingId: number; ctx: Ctx; type: string; onCreated: () => void }) {
+  const b = useBrand();
+  const bank = type === "Bank";
+  const loan = bank ? ctx.loanDetail : null;
+  const registered = ctx.agreement?.Status === "Registered";
+  const [f, setF] = useState({ BankName: "", LoanAccountNo: "", LoanAmount: "", Reason: "" });
+  const [locked, setLocked] = useState(true);
   const [busy, setBusy] = useState(false);
-
+  useEffect(() => {
+    setF((c) => ({ ...c, BankName: loan?.BankName || "", LoanAccountNo: loan?.LoanAccountNo || "", LoanAmount: loan?.LoanAmount != null ? String(loan.LoanAmount) : "" }));
+    setLocked(true);
+  }, [bookingId, loan]);
+  const set = (k: keyof typeof f) => (v: string) => setF((c) => ({ ...c, [k]: v }));
   const submit = async () => {
-    if (isBank && !bankName.trim()) return toast.error("Enter the bank name");
+    if (busy) return;
     setBusy(true);
     try {
-      const payload: Record<string, unknown> = { BookingId: bookingId };
-      if (nocDate) payload.NocDate = nocDate;
-      if (reason.trim()) payload.Reason = reason.trim();
-      if (notes.trim()) payload.Notes = notes.trim();
-      if (isBank) {
-        if (bankName.trim()) payload.BankName = bankName.trim();
-        if (loanAccNo.trim()) payload.LoanAccountNo = loanAccNo.trim();
-        if (loanAmount.trim()) payload.LoanAmount = parseFloat(loanAmount);
-      }
-      await crmSend("/api/crm/noc", "POST", payload);
-      toast.success("NOC created");
+      const d = await crmSend<any>(API, "POST", { ...f, BookingId: bookingId, NocType: type, NocDate: today(), LoanAmount: f.LoanAmount || null });
+      toast.success(`NOC ${d.NocNo} requested`);
       onCreated();
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    } catch (e) { toast.error((e as Error).message); }
+    finally { setBusy(false); }
   };
-
   return (
-    <Section title={`New NOC${isBank ? " (Bank)" : " (Organisation)"}`}>
+    <Section title="Request NOC">
       <View style={{ gap: 12 }}>
-        {isBank ? (
+        <Muted>One NOC per booking: from the bank when it is loan-financed, from the developer when self-funded. How the booking is financed decides it.</Muted>
+        <View>
+          <Kv label="Issued by" value={bank ? "Bank" : "Developer"} />
+          <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: registered ? b.success : b.danger }}>
+            {ctx.agreement ? `Agreement ${joinDot(ctx.agreement.AgreementNo, ctx.agreement.Status)}${registered ? "" : " (must be Registered)"}` : "No agreement on file"}
+          </Text>
+        </View>
+        {registered ? (
           <>
-            <TextField label="Bank name" value={bankName} onChangeText={setBankName} placeholder="e.g. HDFC Bank" />
-            <TextField label="Loan account number" value={loanAccNo} onChangeText={setLoanAccNo} placeholder="e.g. 1234567890" />
-            <TextField label="Loan amount" value={loanAmount} onChangeText={setLoanAmount} keyboardType="numeric" placeholder="e.g. 5000000" />
+            {bank ? (
+              <>
+                <TextField label="Bank" value={f.BankName} onChangeText={set("BankName")} disabled={locked} />
+                <TextField label="Loan account no." value={f.LoanAccountNo} onChangeText={set("LoanAccountNo")} disabled={locked} />
+                <TextField label="Loan amount" value={f.LoanAmount} onChangeText={set("LoanAmount")} keyboardType="numeric" disabled={locked} />
+                <View style={{ flexDirection: "row" }}><ActionKey outline label={locked ? "Edit Lender" : "Lock Lender"} onPress={() => setLocked((l) => !l)} /></View>
+                <Muted>Filled from Loan Tracking. Change them only when the lender's papers differ.</Muted>
+              </>
+            ) : null}
+            <RemarksField label="Reason" placeholder="Purpose (optional)" value={f.Reason} onChangeText={set("Reason")} />
+            <View style={{ flexDirection: "row" }}><ActionKey label={busy ? "Requesting…" : "Request NOC"} onPress={() => void submit()} /></View>
           </>
         ) : null}
-        <DateField label="NOC date (optional)" value={nocDate} onChange={setNocDate} />
-        <RemarksField label="Reason (optional)" value={reason} onChangeText={setReason} />
-        <RemarksField label="Notes (optional)" value={notes} onChangeText={setNotes} />
-        <ActionKey label={busy ? "Creating…" : "Create NOC"} onPress={submit} />
       </View>
     </Section>
   );
@@ -195,190 +200,70 @@ function CreateNocForm({ bookingId, ctx, onCreated }: { bookingId: number; ctx: 
 
 export default function CrmNocScreen() {
   const { params } = useRoute<RouteProp<MainStackParamList, "CrmNoc">>();
-  const initialBookingId = params?.bookingId;
-  const [selectedBookingId, setSelectedBookingId] = useState<number | null>(initialBookingId ?? null);
-  const [showPicker, setShowPicker] = useState(false);
-
-  const { canDoAction } = useAuth();
+  const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
+  const [bookingId, setBookingId] = useState<number | null>(params?.bookingId ?? null);
+  const [picking, setPicking] = useState(false);
+  const { canDoAction, canAccessPage } = useAuth();
   const b = useBrand();
   const qc = useQueryClient();
-  const canEdit = canDoAction("crm-noc", "edit");
   const canCreate = canDoAction("crm-noc", "create");
 
-  // Eligible bookings for when bookingId is not passed directly
-  const eligibleQ = useQuery<EligibleBooking[]>({
-    queryKey: ["crm-noc-eligible-bookings"],
-    queryFn: () => crmGet<EligibleBooking[]>("/api/crm/noc/eligible-bookings").then((d) => (Array.isArray(d) ? d : [])),
-    enabled: selectedBookingId == null,
-  });
-
-  const activeBookingId = selectedBookingId;
-
-  const ctxQ = useQuery<Ctx>({
-    queryKey: ["crm-noc-ctx", activeBookingId],
-    queryFn: () => crmGet<Ctx>(`/api/crm/noc/booking/${activeBookingId!}/context`),
-    enabled: activeBookingId != null,
-  });
-
-  const [busy, setBusy] = useState(false);
-
-  const invalidate = () => {
-    if (!activeBookingId) return;
-    ["crm-noc-ctx", "crm-booking-legal-mil", "crm-booking", "crm-noc-eligible-bookings"].forEach((k) =>
-      qc.invalidateQueries({ queryKey: [k, activeBookingId] })
-    );
+  // The bookings that may request one, with the issuer the server resolved from their financing.
+  const eligibleQ = useQuery<Row[]>({ queryKey: ["crm-noc-eligible-bookings"], enabled: canCreate,
+    queryFn: () => crmGet<Row[]>(`${API}/eligible-bookings`).then((d) => (Array.isArray(d) ? d : [])) });
+  const ctxQ = useQuery<Ctx>({ queryKey: ["crm-noc-ctx", bookingId], queryFn: () => crmGet<Ctx>(`${API}/booking/${bookingId!}/context`), enabled: bookingId != null });
+  const eligible = eligibleQ.data ?? [];
+  const changed = () => {
+    for (const k of ["crm-noc-ctx", "crm-noc-eligible-bookings", "crm-booking-legal-mil", "crm-legal-milestone-booking", "crm"]) qc.invalidateQueries({ queryKey: [k] });
   };
 
-  const doAction = async (nocId: number, action: "submit" | "approve" | "reject" | "mark-issued", note?: string) => {
-    setBusy(true);
-    try {
-      const path = `/api/crm/noc/${nocId}/${action}`;
-      const body = action === "reject" && note ? { note } : undefined;
-      await crmSend(path, "PUT", body);
-      const labels: Record<string, string> = {
-        submit: "Submitted for approval",
-        approve: "NOC approved",
-        reject: "NOC rejected",
-        "mark-issued": "NOC marked as issued",
-      };
-      toast.success(labels[action] ?? "Done");
-      invalidate();
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const editNotes = async (nocId: number, newNotes: string) => {
-    setBusy(true);
-    try {
-      await crmSend(`/api/crm/noc/${nocId}`, "PUT", { Notes: newNotes.trim() || null });
-      toast.success("Notes saved");
-      invalidate();
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // If no booking is selected yet
-  if (!activeBookingId) {
-    const eligible = eligibleQ.data ?? [];
-    const options = eligible.map((e) => ({
-      key: String(e.Id),
-      label: `${e.ApplicantName} (${e.BookingNo})`,
-      sublabel: `${e.NocType === "Bank" ? "Bank NOC" : "Developer NOC"}${e.UnitNo ? ` · Unit ${e.UnitNo}` : ""}`,
-    }));
-
+  if (bookingId == null) {
     return (
       <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 16 }}>
         <Section title="Request NOC">
-          <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textSecondary }}>
-            Choose a booking whose Agreement for Sale is registered to view its status or request a NOC.
-          </Text>
-          <PickerRow
-            label="Eligible Booking"
-            required
-            value=""
-            placeholder={eligibleQ.isLoading ? "Loading eligible bookings…" : "Select a booking…"}
-            onPress={() => setShowPicker(true)}
-          />
+          <View style={{ gap: 12 }}>
+            <Muted>One NOC per booking: from the bank when it is loan-financed, from the developer when self-funded. How the booking is financed decides it.</Muted>
+            {!eligibleQ.isLoading && !eligible.length ? (
+              <Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: b.warning }}>No booking can request one yet: it needs the Agreement for Sale registered and no NOC already on file.</Text>
+            ) : (
+              <>
+                <PickerRow label="Booking" required value="" placeholder={eligibleQ.isLoading ? "Loading the bookings that may request one…" : "Select booking"} onPress={() => setPicking(true)} />
+                <Muted>Only bookings with the Agreement for Sale registered and no NOC on file are listed.</Muted>
+              </>
+            )}
+          </View>
         </Section>
-
-        <OptionPickerModal
-          visible={showPicker}
-          title="Select Booking for NOC"
-          options={options}
-          searchable
-          onSelect={(k) => {
-            setSelectedBookingId(Number(k));
-            setShowPicker(false);
-          }}
-          onClose={() => setShowPicker(false)}
-        />
+        <OptionPickerModal visible={picking} title="Select booking" searchable
+          options={eligible.map((e) => ({ key: String(e.Id), label: joinDot(e.BookingNo, e.ApplicantName), sublabel: joinDot(e.UnitNo, e.HasLoan ? "home loan" : null) }))}
+          onSelect={(k) => { setBookingId(Number(k)); setPicking(false); }} onClose={() => setPicking(false)} />
       </ScrollView>
     );
   }
-
-  if (ctxQ.isLoading) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface }}>
-        <ActivityIndicator color={b.accent} />
-      </View>
-    );
-  }
+  if (ctxQ.isLoading) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface }}><ActivityIndicator color={b.accent} /></View>;
   if (ctxQ.error || !ctxQ.data) {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
-        <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>
-          {(ctxQ.error as Error | null)?.message || "Couldn't load NOC details."}
-        </Text>
+        <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>{(ctxQ.error as Error | null)?.message || "Couldn't load the NOC."}</Text>
       </View>
     );
   }
-
   const ctx = ctxQ.data;
   const nocs = ctx.existingNocs ?? [];
-  const activeNoc = nocs.find((n) => n.Status !== "Rejected");
-  const canCreateHere = canCreate && !activeNoc;
-  const agreement = ctx.agreement;
-  const agrRegistered = agreement?.Status === "Registered";
+  const row = eligible.find((e) => Number(e.Id) === bookingId);
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 48 }}>
-      {/* Booking banner */}
-      <View style={{ backgroundColor: b.surfaceCard, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: b.border, gap: 4 }}>
-        <Text style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>
-          {ctx.booking.ApplicantName as string}
-        </Text>
-        <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>
-          {[ctx.booking.BookingNo, ctx.booking.UnitNo, ctx.booking.ProjectName].filter(Boolean).join(" · ")}
-        </Text>
-      </View>
-
-      {/* Pre-condition notice */}
-      {!agrRegistered ? (
-        <View style={{ backgroundColor: b.warningSoft, borderRadius: 12, padding: 14, flexDirection: "row", gap: 10, alignItems: "flex-start" }}>
-          <FileText size={16} color={b.warning} style={{ marginTop: 1 }} />
-          <Text style={{ flex: 1, fontSize: 13, fontFamily: fonts.body.regular, color: b.textPrimary }}>
-            {agreement
-              ? `Agreement is currently "${words(agreement.Status)}". A NOC can only be raised after the agreement is Registered.`
-              : "No agreement found for this booking. Register the agreement before raising a NOC."}
-          </Text>
-        </View>
-      ) : null}
-
-      {/* Existing NOCs */}
-      {nocs.length > 0 ? (
-        <Section title="NOC history">
-          <View style={{ gap: 12 }}>
-            {nocs.map((noc) => (
-              <NocCard
-                key={noc.Id}
-                noc={noc}
-                canEdit={canEdit}
-                busy={busy}
-                onAction={(action, note) => doAction(Number(noc.Id), action, note)}
-                onEditNotes={(newNotes) => editNotes(Number(noc.Id), newNotes)}
-              />
-            ))}
+    <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 4, paddingBottom: 48 }}>
+      <Section title={String(ctx.booking.ApplicantName || "Booking")}>
+        <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textSecondary }}>{joinDot(ctx.booking.ProjectName, ctx.booking.UnitNo, ctx.booking.BookingNo)}</Text>
+        {canAccessPage("crm-bookings") ? (
+          <View style={{ flexDirection: "row", marginTop: 10 }}>
+            <ActionKey outline label="Open Booking" onPress={() => nav.navigate("CrmBooking", { bookingId, title: ctx.booking.BookingNo || "Booking" })} />
           </View>
-        </Section>
-      ) : (
-        <Empty text="No NOC raised yet for this booking." />
-      )}
-
-      {/* Create form */}
-      {canCreateHere && agrRegistered ? <CreateNocForm bookingId={activeBookingId} ctx={ctx} onCreated={invalidate} /> : null}
-      {canCreateHere && !agrRegistered ? (
-        <View style={{ backgroundColor: b.surfaceCard, borderRadius: 12, padding: 14, borderWidth: 1, borderColor: b.border }}>
-          <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textSecondary }}>
-            Raise the NOC once the agreement is registered.
-          </Text>
-        </View>
-      ) : null}
+        ) : null}
+      </Section>
+      {nocs.map((n) => <NocRecord key={n.Id} id={Number(n.Id)} onChanged={changed} />)}
+      {!nocs.length && canCreate ? <RequestNoc bookingId={bookingId} ctx={ctx} type={row?.NocType || (row?.HasLoan || ctx.loanDetail ? "Bank" : "Organisation")} onCreated={changed} /> : null}
+      {!nocs.length && !canCreate ? <Muted>No NOC yet. Request one once a booking's Agreement for Sale is registered.</Muted> : null}
     </ScrollView>
   );
 }

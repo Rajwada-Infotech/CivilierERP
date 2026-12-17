@@ -1,5 +1,6 @@
 import { CrmStatus } from "@/constants/crmStatuses";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { translateError } from "@/lib/translateError";
@@ -7,7 +8,7 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
-import { Send, Undo2, AlertTriangle, Zap, RefreshCw, Download } from "lucide-react";
+import { Send, Undo2, AlertTriangle, Zap, RefreshCw, Download, Lock } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CrmCompanyProjectBlockFilter } from "@/components/crm/CrmCompanyProjectBlockFilter";
 import { ApplicantNames } from "@/components/crm/ApplicantNames";
@@ -18,7 +19,7 @@ import {
 import { useCrmListState, useSticky, listParams, type CrmSort } from "@/hooks/useCrmListState";
 import { useUrlParam } from "@/hooks/useUrlParam";
 import { fmtRupees } from "@/components/crm/FinancialStatusBar";
-import { BAND_DOT, BAND_KEY, BAND_KEY_MAIN, Initials, MoneyBand, asName } from "./payments/parts";
+import { BAND_DOT, BAND_KEY, BAND_KEY_MAIN, DocLinks, Initials, MoneyBand, asName } from "./payments/parts";
 import { fmtShort } from "./payments/config";
 import { INP, KEY_INK, KEY_LINE, LBL, RULE, RULE_SOFT, TEXTAREA } from "./customers/config";
 import { fmtDate, fmtRupees as fmt } from "@/lib/format";
@@ -37,6 +38,8 @@ interface DemandRow {
   Id: number; MilestoneNo: number; MilestoneName: string; AmountDue: number; AmountPaid: number; Percent: number | null; DueDate: string | null; Status: string;
   DemandStatus: DemandStatus; DemandNo: string | null; DemandRaisedOn: string | null; DemandNotes: string | null; BookingId: number; BookingNo: string;
   ProjectName: string | null; UnitNo: string; ApplicantName: string; Mobile: string | null; AssignedToName: string | null; IsOverdue: number; OverdueShort: number; Missing: number; DaysOverdue: number | null;
+  // The payment and invoice behind it: receipts adjusted against it, and its own invoice or the booking's Final one.
+  ReceiptNos: string | null; ReceiptDetail: string | null; InvoiceId: number | null; InvoiceNo: string | null; InvoiceType: string | null; InvoiceDate: string | null; NonInvoice: number;
 }
 type Tabs = Record<Exclude<TabKey, "all">, { count: number; amount: number }>;
 
@@ -45,6 +48,8 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "demanded", label: "Raised, awaiting payment" }, { key: "paid", label: "Paid" },
 ];
 const balanceOf = (m: DemandRow) => Math.max(0, Number(m.AmountDue || 0) - Number(m.AmountPaid || 0));
+// Paid, or raised and covered by money already in: the same test the server makes.
+const isLocked = (m: DemandRow) => m.DemandStatus === CrmStatus.PAID || (m.DemandStatus === CrmStatus.DEMANDED && Number(m.Missing || 0) <= 0);
 const stateOf = (m: DemandRow): { label: string; tone: "done" | "waiting" | "stopped" | "draft" } => (
   m.DemandStatus === CrmStatus.PAID ? { label: "Paid", tone: "done" }
     : m.IsOverdue ? { label: "Overdue", tone: "stopped" }
@@ -59,46 +64,59 @@ async function fetchDemands(params: URLSearchParams): Promise<{ demands: DemandR
   return data;
 }
 
-function demandCols(canEdit: boolean, onRaise: (m: DemandRow) => void, onUndo: (m: DemandRow) => void): GridCol<DemandRow>[] {
+function demandCols(canEdit: boolean, canViewInvoices: boolean, onRaise: (m: DemandRow) => void, onUndo: (m: DemandRow) => void): GridCol<DemandRow>[] {
+  // What a demand led to: the receipts that paid it, and its invoice.
+  const receiptOf = (m: DemandRow) => <DocLinks nos={m.ReceiptNos} title={m.ReceiptDetail} to={`/crm/payments?bookingId=${m.BookingId}`} />;
+  const invoiceOf = (m: DemandRow) => <DocLinks nos={m.InvoiceNo} title={m.InvoiceNo ? `${m.InvoiceType} · ${fmtDate(m.InvoiceDate)}` : null} to={canViewInvoices && m.InvoiceId ? `/crm/invoices?invoiceId=${m.InvoiceId}` : null} />;
   return [
     { id: "customer", label: "Customer", locked: true, sortKey: "ApplicantName", csv: (m) => m.ApplicantName, cell: (m) => (
       <span className="flex items-center gap-3 py-1.5 min-w-0">
         <Initials name={m.ApplicantName} />
-        <span className="min-w-0">
+        <span className="min-w-0 max-w-[11rem]" title={[m.BookingNo, m.UnitNo, m.ProjectName].filter(Boolean).join(" · ")}>
           <span className="block font-semibold text-foreground capitalize truncate" title={m.ApplicantName}>{asName(m.ApplicantName)}</span>
-          <span className="block text-xs text-muted-foreground tabular-nums truncate">{m.BookingNo} · {m.UnitNo}{m.ProjectName ? ` · ${m.ProjectName}` : ""}</span>
+          <span className="block text-xs text-muted-foreground tabular-nums truncate max-md:!whitespace-normal">{m.BookingNo} · {m.UnitNo}{m.ProjectName ? ` · ${m.ProjectName}` : ""}</span>
         </span>
       </span>
     ) },
     { id: "milestone", label: "Milestone", sortKey: "MilestoneName", csv: (m) => m.MilestoneName, cell: (m) => (
       <span className="inline-flex flex-col leading-tight">
         <span className="font-medium"><span className="text-muted-foreground tabular-nums mr-1.5">{m.MilestoneNo}</span>{m.MilestoneName}</span>
-        <span className="mt-0.5 text-xs text-muted-foreground tabular-nums">{m.DemandNo || "No demand yet"}{m.DemandRaisedOn ? ` · ${fmtDate(m.DemandRaisedOn)}` : ""}</span>
+        <span className="mt-0.5 text-xs text-muted-foreground tabular-nums max-md:!whitespace-normal max-md:break-all">{m.DemandNo || "No demand yet"}</span>
+        {(m.ReceiptNos || m.InvoiceNo || m.DemandStatus === CrmStatus.PAID) && (
+          <span className="mt-0.5 inline-flex flex-wrap md:flex-nowrap items-center gap-x-1.5 text-xs whitespace-nowrap">
+            {m.ReceiptNos && receiptOf(m)}
+            {m.ReceiptNos && <span className="text-muted-foreground">·</span>}
+            {m.InvoiceNo ? invoiceOf(m) : <span className="text-muted-foreground" title={m.NonInvoice ? "This customer receives a single final invoice upon completion" : undefined}>{m.NonInvoice ? "Final invoice only" : "Not invoiced"}</span>}
+          </span>
+        )}
       </span>
     ) },
-    { id: "due", label: "Due date", sortKey: "DueDate", csv: (m) => m.DueDate, cell: (m) => (
+    { id: "due", label: "Due date", sortKey: "DueDate", csv: (m) => fmtDate(m.DueDate, { fallback: "" }), cell: (m) => (
       <span className="inline-flex flex-col leading-tight">
         <span className="tabular-nums">{m.DueDate ? fmtDate(m.DueDate) : "No due date"}</span>
         {!!m.IsOverdue && m.DaysOverdue != null && <span className="mt-0.5 text-xs font-semibold text-destructive tabular-nums">{m.DaysOverdue} days late</span>}
+        {!m.IsOverdue && m.DemandRaisedOn && <span className="mt-0.5 text-xs text-muted-foreground tabular-nums whitespace-nowrap">Raised {fmtDate(m.DemandRaisedOn)}</span>}
       </span>
     ) },
     { id: "amount", label: "Amount", align: "right", sortKey: "AmountDue", csv: (m) => m.AmountDue, cell: (m) => <span className="tabular-nums" title={fmt(m.AmountDue)}>{fmtShort(m.AmountDue)}</span> },
     { id: "balance", label: "Balance", align: "right", sortKey: "Balance", csv: (m) => m.Missing, cell: (m) => {
       const held = Math.max(0, balanceOf(m) - Number(m.Missing || 0));
       return (
-        <span className="inline-flex flex-col items-end leading-tight" title={`Amount ${fmt(m.AmountDue)} · Adjusted ${fmt(m.AmountPaid)} · On account or entered ${fmt(held)} · Balance ${fmt(m.Missing)}`}>
+        <span className="inline-flex flex-col items-start md:items-end leading-tight" title={`Amount ${fmt(m.AmountDue)} · Adjusted ${fmt(m.AmountPaid)} · On account or entered ${fmt(held)} · Balance ${fmt(m.Missing)}`}>
           <span className={cn("tabular-nums font-semibold", m.IsOverdue ? "text-destructive" : Number(m.Missing) > 0 ? "text-foreground" : "text-muted-foreground")}>{Number(m.Missing) > 0 ? fmtShort(m.Missing) : "Nil"}</span>
           {held > 0 && <span className="mt-0.5 text-xs text-muted-foreground tabular-nums">{fmtShort(held)} on account</span>}
         </span>
       );
     } },
     { id: "status", label: "Status", csv: (m) => stateOf(m).label, cell: (m) => { const s = stateOf(m); return <GridToneMark text={s.label} tone={s.tone} />; } },
-    { id: "act", label: "Actions", locked: true, cell: (m) => (!canEdit ? null
+    { id: "act", label: "Actions", locked: true, cell: (m) => (isLocked(m)
+        ? <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground" title={m.DemandStatus === CrmStatus.PAID ? "Paid, so it can't be changed" : "The money for it is already in, so it can't be changed"}><Lock size={12} /> Locked</span>
+      : !canEdit ? <span className="text-muted-foreground">—</span>
       : m.DemandStatus === CrmStatus.PENDING && balanceOf(m) > 0
         ? <button type="button" onClick={(e) => { e.stopPropagation(); onRaise(m); }} className={cn(GRID_SHEET_KEYS.KEY_INK, SMALL)}><Send size={12} /> Raise</button>
       : m.DemandStatus === CrmStatus.DEMANDED
         ? <button type="button" onClick={(e) => { e.stopPropagation(); onUndo(m); }} className={cn(GRID_SHEET_KEYS.KEY_LINE, SMALL)}><Undo2 size={12} /> Undo</button>
-      : null) },
+      : <span className="text-muted-foreground">—</span>) },
     { id: "booking", label: "Booking", hiddenByDefault: true, sortKey: "BookingNo", csv: (m) => m.BookingNo, cell: (m) => <span className="tabular-nums">{m.BookingNo}</span> },
     { id: "project", label: "Project", hiddenByDefault: true, csv: (m) => m.ProjectName, cell: (m) => m.ProjectName || "—" },
     { id: "unit", label: "Unit", hiddenByDefault: true, csv: (m) => m.UnitNo, cell: (m) => m.UnitNo },
@@ -107,6 +125,8 @@ function demandCols(canEdit: boolean, onRaise: (m: DemandRow) => void, onUndo: (
     { id: "share", label: "Share of value", align: "right", hiddenByDefault: true, csv: (m) => m.Percent, cell: (m) => (m.Percent != null ? <span className="tabular-nums">{m.Percent}%</span> : "—") },
     { id: "adjusted", label: "Adjusted", align: "right", hiddenByDefault: true, csv: (m) => m.AmountPaid, cell: (m) => <span className="tabular-nums">{fmt(m.AmountPaid)}</span> },
     { id: "demandNo", label: "Demand no", hiddenByDefault: true, sortKey: "DemandNo", csv: (m) => m.DemandNo, cell: (m) => <span className="tabular-nums">{m.DemandNo || "—"}</span> },
+    { id: "receipt", label: "Receipt", hiddenByDefault: true, csv: (m) => m.ReceiptNos, cell: receiptOf },
+    { id: "invoice", label: "Invoice", hiddenByDefault: true, csv: (m) => m.InvoiceNo, cell: invoiceOf },
     { id: "notes", label: "Notes", hiddenByDefault: true, csv: (m) => m.DemandNotes, cell: (m) => m.DemandNotes || "—" },
   ];
 }
@@ -115,10 +135,19 @@ const CrmDemands: React.FC = () => {
   const qc = useQueryClient();
   const { canDoAction } = useAuth();
   const canEdit = canDoAction("crm-payments", "edit");
+  const canViewInvoices = canDoAction("crm-invoices", "view");
   const [pageSize, setPageSize] = useState<number>(GRID_PAGE_SIZES[0]);
   const list = useCrmListState({ pageSize, defaultSort: DEFAULT_SORT });
   // In the address, so a refresh or a shared link keeps it.
   const [tab, setTabRaw] = useUrlParam<TabKey>("tab", "all", TABS.map((t) => t.key));
+  // The Invoices page links here with ?search=<demand or booking no>.
+  const [sp, setSp] = useSearchParams();
+  const linked = sp.get("search");
+  useEffect(() => {
+    if (!linked) return;
+    list.apply({ search: linked, sort: DEFAULT_SORT });
+    setSp((p) => { p.delete("search"); return p; }, { replace: true });
+  }, [linked]); // eslint-disable-line react-hooks/exhaustive-deps
   const setTab = (t: TabKey) => { setTabRaw(t); list.setPage(1); };
   const [raiseRow, setRaiseRow] = useState<DemandRow | null>(null);
   const [raiseNotes, setRaiseNotes] = useState("");
@@ -146,7 +175,7 @@ const CrmDemands: React.FC = () => {
 
   const changed = () => { qc.invalidateQueries({ queryKey: ["crm-demands"] }); qc.invalidateQueries({ queryKey: ["crm-milestones"] }); };
   const openRaise = (row: DemandRow) => { setRaiseRow(row); setRaiseNotes(""); };
-  const cols = demandCols(canEdit, openRaise, setUndoRow);
+  const cols = demandCols(canEdit, canViewInvoices, openRaise, setUndoRow);
   const [prefs, setPrefs] = useGridPrefs(PREFS_KEY, cols);
 
   async function handleRaise() {
@@ -304,7 +333,7 @@ const CrmDemands: React.FC = () => {
             <DialogHeader>
               <DialogTitle className="font-heading flex items-center gap-2"><Zap size={16} /> Raise all eligible demands</DialogTitle>
               <DialogDescription className="text-xs">
-                Raises a demand for every milestone not yet raised that still has a balance, in the company / project / block chosen on the page{list.cpb.projectId || list.cpb.companyId ? "" : " (none chosen: every project you can see)"}. Raised or paid milestones are skipped.
+                Raises a demand for every milestone that is due, or has no due date, and still has a balance, in the company / project / block chosen on the page{list.cpb.projectId || list.cpb.companyId ? "" : " (none chosen: every project you can see)"}. Milestones not yet due, raised or paid are skipped.
               </DialogDescription>
             </DialogHeader>
             <div>

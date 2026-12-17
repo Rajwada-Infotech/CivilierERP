@@ -1306,7 +1306,7 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
               const paymentTotalsLoading = onAccountLoading || moneyReceiptsLoading;
               const paymentTotalsError = onAccountError || moneyReceiptsError;
               const paymentTotalsState = paymentTotalsError ? "Unavailable" : paymentTotalsLoading ? "Checking…" : null;
-              const overdueCount = closed ? 0 : milestoneList.filter((m: any) => m.Status === CrmStatus.PENDING && daysLate(m) > 0).length;
+              const overdueCount = closed ? 0 : milestoneList.filter((m: any) => !!m.IsOverdue).length;
               const canRequestCancel = !isBookingClosed(booking.Status) && booking.DeedStatus !== 'Registered' && canDoAction("crm-cancellations", "create");
               const canChangeUnit = !isBookingClosed(booking.Status) && booking.DeedStatus !== 'Registered' && canEdit && !isPlotSale && !isParkingOnly;
               return (
@@ -1804,7 +1804,8 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                         const mrForThis = isFirstUnpaid ? mrOnAccount : 0;
                         const effectivePaid = paid + mrForThis;
                         const bal = m.Status === "Waived" ? 0 : Math.max(0, due - effectivePaid);
-                        const isOverdue = m.Status === CrmStatus.PENDING && daysLate(m) > 0;
+                        const isOverdue = !!m.IsOverdue;
+                        const covered = m.Status === CrmStatus.PENDING && Number(m.Missing) <= 0; // its money is already in
                         return (
                         <tr key={m.Id} className={`border-t border-border/60 align-top ${isOverdue ? "bg-destructive/5" : ""}`}>
                           <td className="pl-4 sm:pl-5 pr-2 py-2.5 text-xs text-muted-foreground tabular-nums">{m.MilestoneNo}</td>
@@ -1860,11 +1861,14 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                                 on the dedicated CRM Invoices page — the
                                 "Invoice Pending" pointer says so. Applies to
                                 every milestone including #1 (Booking Amount). */}
-                            {m.Status !== CrmStatus.PAID && m.Status !== "Waived" && m.DemandStatus === CrmStatus.PENDING && bal > 0 && canRaiseDemand && (
+                            {m.Status !== CrmStatus.PAID && m.Status !== "Waived" && m.DemandStatus === CrmStatus.PENDING && due > paid && canRaiseDemand && (
                               <button onClick={() => raiseDemand(m.Id)} disabled={demandBusyId === m.Id}
                                 className="ml-1 text-[0.625rem] px-1.5 py-0.5 border font-medium text-primary border-primary/40 hover:bg-primary/10 disabled:opacity-40 rounded-full">
                                 {demandBusyId === m.Id ? "Raising…" : "Raise Demand"}
                               </button>
+                            )}
+                            {m.Status === CrmStatus.PAID && (
+                              <span className="ml-1 inline-flex items-center gap-1 align-middle text-[0.6875rem] text-muted-foreground" title="Paid, so it can't be changed"><Lock size={11} /> {m.DemandNo || "Locked"}</span>
                             )}
                             {m.DemandStatus === "Demanded" && m.Status !== CrmStatus.PAID && (
                               <>
@@ -1873,12 +1877,14 @@ export function CrmBookingDetail({ bookingId, onClose }: { bookingId: number; on
                                     {m.DemandNo}
                                   </span>
                                 )}
-                                {!invoicesError && !(invoices as any[]).some((inv: any) => inv.MilestoneId === m.Id && inv.Status !== "Void") && (
+                                {!invoicesError && !(invoices as any[]).some((inv: any) => (inv.MilestoneId === m.Id || inv.InvoiceType === "Final") && inv.Status !== "Void") && (
                                   <span className="ml-1 text-[0.625rem] px-1.5 py-0.5 border font-medium text-foreground bg-card border-foreground/30 rounded-full">
-                                    Invoice Pending
+                                    {data?.customer?.InvoiceMode === "NonInvoice" ? "Final invoice only" : "Invoice Pending"}
                                   </span>
                                 )}
-                                {canRaiseDemand && (
+                                {covered ? (
+                                  <span className="ml-1 inline-flex items-center gap-1 align-middle text-[0.6875rem] text-muted-foreground" title="The money for it is already in, so it can't be changed"><Lock size={11} /> Locked</span>
+                                ) : canRaiseDemand && (
                                   <button onClick={() => undoDemand(m.Id)} disabled={demandBusyId === m.Id}
                                     className="ml-1 text-[0.625rem] px-1.5 py-0.5 border font-medium text-muted-foreground border-border hover:bg-muted disabled:opacity-40 rounded-full">
                                     Undo

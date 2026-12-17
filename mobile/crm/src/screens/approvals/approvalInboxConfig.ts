@@ -30,7 +30,7 @@ export const MODULE_CONFIG: Record<string, ModuleCfg> = {
   boq: { icon: ClipboardCheck, apiEndpoint: "/api/boq", label: "BOQ" },
   "material-requests": { icon: ClipboardList, apiEndpoint: "/api/material-requests", label: "Material Requests" },
   "material-issues": { icon: PackageOpen, apiEndpoint: "/api/material-issues", label: "Material Issues" },
-  "material-issue-return": { icon: Undo2, apiEndpoint: "/api/material-issue-return", label: "Material Issue Returns" },
+  "material-issue-return": { icon: Undo2, apiEndpoint: "/api/material-issue-returns", label: "Material Issue Returns" },
   "sale-orders": { icon: ShoppingCart, apiEndpoint: "/api/sale-orders", label: "Sale Orders" },
   "vehicle-in-out": { icon: Car, apiEndpoint: "/api/vehicle-in-out", label: "Vehicle In/Out" },
   "stock-transfers": { icon: Warehouse, apiEndpoint: "/api/stock-transfers", label: "Stock Transfer" },
