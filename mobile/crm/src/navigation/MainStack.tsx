@@ -52,8 +52,8 @@ import CrmBookingAmendmentScreen from "@/screens/crm/CrmBookingAmendmentScreen";
 import CrmDemandDetailScreen from "@/screens/crm/CrmDemandDetailScreen";
 import Customer360Screen from "@/screens/crm/Customer360Screen";
 import TicketScreen from "@/screens/crm/TicketScreen";
-import { NewTicketScreen, CustomerFormScreen, ApplicationFormScreen, WelcomeChecklistScreen, PossessionScreen, PaymentScreen, WelcomeCallScreen, BankDetailsScreen, OnAccountAdjustScreen, BookingChargesScreen, ParkingAllotmentScreen, ParkingSaleScreen, OcCcCertificateScreen, AfsQueryPaymentScreen, AfsStartScreen, CustomerImportScreen, CrmAutoProjectSetupScreen } from "@/screens/crm/CrmForms";
-import { pairParent, registerByKey, useHasCrm } from "@/screens/crm/crmRegisters";
+import { NewTicketScreen, CustomerFormScreen, ApplicationFormScreen, WelcomeChecklistScreen, PossessionScreen, PaymentScreen, WelcomeCallScreen, BankDetailsScreen, OnAccountAdjustScreen, BookingChargesScreen, ParkingAllotmentScreen, ParkingSaleScreen, OcCcCertificateScreen, AfsQueryPaymentScreen, AfsStartScreen, CustomerImportScreen, CrmAutoProjectSetupScreen, BrokerScreen } from "@/screens/crm/CrmForms";
+import { switchParent, registerByKey, useHasCrm } from "@/screens/crm/crmRegisters";
 import { Tap } from "@/screens/crm/ui";
 import { ShellMenusProvider, TopHeader, useMenuCount, useShellMenus } from "./TopHeader";
 
@@ -105,7 +105,7 @@ export type MainStackParamList = {
   CrmCustomerForm: { customerId?: number; lead?: { Id: number; LeadUid?: string; CustomerName?: string; Mobile?: string; AltMobile?: string; Email?: string } } | undefined;
   CrmWelcomeChecklist: { bookingId: number; title?: string };
   CrmPossession: { bookingId: number; title?: string };
-  CrmApplicationForm: { applicationId?: number; customer?: { Id: number; Name: string }; pick?: { ProjectId: number; UnitId?: number; PlotId?: number } } | undefined;
+  CrmApplicationForm: { applicationId?: number; customer?: { Id: number; Name: string }; pick?: { ProjectId: number; UnitId?: number; PlotId?: number; CompanyId?: number } } | undefined;
   CrmWelcomeCall: { bookingId: number; title?: string };
   CrmPayment: { bookingId: number; milestoneId?: number; title?: string };
   CrmAgreement: { bookingId?: number; agreementId?: number; title?: string } | undefined;
@@ -128,6 +128,7 @@ export type MainStackParamList = {
   CrmLoanTracking: { bookingId: number; title?: string };
   CrmBookingAmendment: { amendmentId: number; title?: string; amendment?: Record<string, any> };
   CrmDemandDetail: { milestoneId: number; title?: string; demand?: Record<string, any> };
+  CrmBroker: { broker: Record<string, any> };
   CrmAutoProjectSetup: undefined;
 };
 
@@ -224,7 +225,7 @@ export default function MainStack() {
         <Stack.Screen name="ServiceRequests" component={ServiceRequestsScreen} options={{ title: "Service Requests" }} />
         <Stack.Screen name="Attendance" component={AttendanceScreen} options={{ title: "Security Attendance" }} />
         <Stack.Screen name="Electricity" component={ElectricityScreen} options={{ title: "Electricity Maintenance" }} />
-        <Stack.Screen name="CrmRegister" component={CrmRegisterScreen} options={({ route }) => ({ title: (pairParent(route.params.register) ?? registerByKey(route.params.register))?.label ?? "CRM" })} />
+        <Stack.Screen name="CrmRegister" component={CrmRegisterScreen} options={({ route }) => ({ title: (switchParent(route.params.register) ?? registerByKey(route.params.register))?.label ?? "CRM" })} />
         <Stack.Screen name="CrmUnitMatrix" component={UnitMatrixScreen} options={{ title: "Unit Matrix" }} />
         <Stack.Screen name="CrmParkingMatrix" component={ParkingMatrixScreen} options={{ title: "Parking Matrix" }} />
         <Stack.Screen name="CrmBooking" component={BookingDetailScreen} options={({ route }) => ({ title: route.params.title || "Booking" })} />
@@ -272,6 +273,7 @@ export default function MainStack() {
         <Stack.Screen name="CrmLoanTracking" component={CrmLoanTrackingScreen} options={({ route }) => ({ title: route.params.title || "Home Loan Tracking" })} />
         <Stack.Screen name="CrmBookingAmendment" component={CrmBookingAmendmentScreen} options={({ route }) => ({ title: route.params.title || "Booking Amendment" })} />
         <Stack.Screen name="CrmDemandDetail" component={CrmDemandDetailScreen} options={({ route }) => ({ title: route.params.title || "Milestone Demand" })} />
+        <Stack.Screen name="CrmBroker" component={BrokerScreen} options={({ route }) => ({ title: route.params.broker.LHeadName || "Broker" })} />
         <Stack.Screen name="CrmAutoProjectSetup" component={CrmAutoProjectSetupScreen} options={{ title: "Auto Project Setup" }} />
       </Stack.Navigator>
     </ShellMenusProvider>

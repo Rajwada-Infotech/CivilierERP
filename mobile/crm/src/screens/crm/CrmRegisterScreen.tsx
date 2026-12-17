@@ -7,17 +7,18 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ChevronRight, Plus, Search, SlidersHorizontal, X } from "lucide-react-native";
+import { ArrowDown, ArrowUp, ChevronRight, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react-native";
 import { colors } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
-import { DataList } from "@/components/list/DataList";
+import { DataList, statusText } from "@/components/list/DataList";
 import { crmGet, crmSend, type Row } from "@/api/crmApi";
 import { openDocument } from "@/utils/documents";
 import { toast } from "@/components/Toast";
 import { DateField } from "@/components/form/DateField";
 import { useAuth } from "@/auth/AuthContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { pairParent, registerByKey, type ActionDialog, type CardAction, type CrmOpen, type CrmRegister, type EditForm } from "./crmRegisters";
+import { planItemsTotal, registerByKey, switchParent, type ActionDialog, type CardAction, type CrmOpen, type CrmRegister, type EditField, type EditForm, type PlanItem } from "./crmRegisters";
+import { GenerateInvoiceDialog, VillaOffers } from "./CrmForms";
 import { AccentAvatar, ActionKey, CRM, ContactKeys, Figure, Pill, useCardStyle } from "./ui";
 
 const ALL = "All";
@@ -47,6 +48,7 @@ export function useCrmCanOpen() {
     : o.to === "mutation" ? canAccessPage("crm-mutation")
     : o.to === "bank-details" ? canAccessPage("crm-customer-bank-details")
     : o.to === "oc-cc-cert" ? canAccessPage("crm-oc-cc")
+    : o.to === "broker" ? canAccessPage("broker-master") || canAccessPage("crm-broker-master")
     : o.to === "afs-qp" ? canAccessPage("crm-afs-query-payment")
     : o.to === "possession" ? canAccessPage("crm-pre-possession") || canAccessPage("crm-possession-notice") || canAccessPage("crm-handover")
     : o.to === "parking-allotment" ? canAccessPage("crm-parking-booking")
@@ -88,6 +90,7 @@ export function useCrmOpen() {
     else if (o.to === "mutation") nav.navigate("CrmMutation", { bookingId: o.bookingId, title: o.title });
     else if (o.to === "bank-details") nav.navigate("CrmBankDetails", { bookingId: o.bookingId, row: o.row });
     else if (o.to === "oc-cc-cert") nav.navigate("CrmOcCcCert", { cert: o.cert });
+    else if (o.to === "broker") nav.navigate("CrmBroker", { broker: o.broker });
     else if (o.to === "afs-qp") nav.navigate("CrmAfsQueryPayment", { id: o.id, title: o.title });
     else if (o.to === "possession") nav.navigate("CrmPossession", { bookingId: o.bookingId, title: o.title });
     else if (o.to === "parking-allotment") nav.navigate("CrmParkingAllotment", { allotment: o.allotment });
@@ -176,6 +179,49 @@ function FilterSheet({ open, onClose, reg, projects, project, setProject, period
   );
 }
 
+/** A payment plan's milestones after Booking (the web's Schedule Milestones): each with its share, moved up or down or
+ * removed, the total that must reach 100%, and the Milestone Master names not used yet to add. */
+function PlanItemsField({ label, items, options, onChange }: { label: string; items: PlanItem[]; options: { value: string; label: string }[]; onChange: (v: PlanItem[]) => void }) {
+  const total = planItemsTotal(items);
+  const balanced = Math.round(total * 100) === 10000;
+  const left = Math.round((100 - total) * 100) / 100;
+  const unused = options.filter((o) => !items.some((i) => i.MilestoneMasterId === o.value));
+  const move = (i: number, by: number) => { const next = [...items]; [next[i], next[i + by]] = [next[i + by], next[i]]; onChange(next); };
+  const key = (Icon: typeof X, name: string, onPress: () => void, off = false) => (
+    <Pressable onPress={onPress} disabled={off} accessibilityLabel={name} hitSlop={4} style={{ padding: 7, opacity: off ? 0.3 : 1 }}><Icon size={15} color={colors.mutedForeground} /></Pressable>
+  );
+  const balanceLast = () => {
+    const last = Math.round(((parseFloat(items[items.length - 1].Percent) || 0) + left) * 100) / 100;
+    if (last <= 0 || last > 100) { toast.error("Adjust earlier milestone percentages so the final row stays between 0.01% and 100%."); return; }
+    onChange(items.map((x, i) => (i === items.length - 1 ? { ...x, Percent: String(last) } : x)));
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+        <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{label}</Text>
+        <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: balanced ? "#10b981" : colors.destructive, fontVariant: ["tabular-nums"] }}>{balanced ? "100% Balanced" : `${total}% / 100%`}</Text>
+      </View>
+      {items.map((it, i) => (
+        <View key={`${i}-${it.MilestoneMasterId}`} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <Text style={{ flex: 1, fontSize: 13.5, fontFamily: fonts.body.medium, color: colors.foreground }}>{`${i + 2}. ${it.MilestoneName}`}</Text>
+          <TextInput value={it.Percent} onChangeText={(t) => onChange(items.map((x, j) => (j === i ? { ...x, Percent: t } : x)))} keyboardType="decimal-pad" placeholder="0" accessibilityLabel={`Share % of ${it.MilestoneName}`}
+            placeholderTextColor={`${colors.mutedForeground}99`}
+            style={{ width: 68, textAlign: "right", borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, fontFamily: fonts.heading.semibold, color: colors.foreground, backgroundColor: colors.card }} />
+          <Text style={{ fontSize: 13, color: colors.mutedForeground }}>%</Text>
+          {key(ArrowUp, "Move up", () => move(i, -1), i === 0)}
+          {key(ArrowDown, "Move down", () => move(i, 1), i === items.length - 1)}
+          {key(Trash2, "Remove milestone", () => onChange(items.filter((_, j) => j !== i)))}
+        </View>
+      ))}
+      {!balanced && items.length ? <View style={{ flexDirection: "row" }}><Chip label={`Auto-balance last row (${left > 0 ? "+" : ""}${left}%)`} active={false} onPress={balanceLast} /></View> : null}
+      <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{unused.length ? "Add milestone" : "All active catalog milestones added."}</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {unused.map((o) => <Chip key={o.value} label={o.label} active={false} onPress={() => onChange([...items, { MilestoneMasterId: o.value, MilestoneName: o.label, Percent: "" }])} />)}
+      </View>
+    </View>
+  );
+}
+
 /** A setup list's add / edit form (crmRegisters.ts EditForm) as a bottom sheet: the fields, Save, and the server's
  * message when it refuses. Values go as typed; a blank number goes as null (the server's "not set"). */
 function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: EditForm; row: Row | "new" | null; onClose: () => void; onSaved: () => void; onOpen?: { label: string; go: () => void } | null; canDelete?: boolean }) {
@@ -184,33 +230,45 @@ function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: E
   const [vals, setVals] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const more = useQueries({ queries: form.fields.map((f) => ({ queryKey: ["crm-edit-options", f.optionsFrom?.path ?? ""], enabled: !!row && !!f.optionsFrom, staleTime: 5 * 60_000, queryFn: () => crmGet(f.optionsFrom!.path) })) });
+  const record = isNew || !row ? null : (row as Row);
+  // A record the list row does not hold whole (a payment plan's milestones) is read before it is changed.
+  const loadQ = useQuery({ queryKey: ["crm-edit-load", form.path, record?.Id], enabled: !!record && !!form.load, gcTime: 0, queryFn: () => crmGet(form.load!.path(record!)) });
+  const source = useMemo(() => (record ? (form.load ? (loadQ.data ? { ...record, ...form.load.pick(loadQ.data) } : null) : record) : null), [record, loadQ.data, form]);
+  const fields = form.fields.filter((f) => isNew || !f.newOnly);
+  const ctx = { ...(source ?? {}), ...vals };
+  const pathOf = (f: EditField) => (typeof f.optionsFrom?.path === "function" ? f.optionsFrom.path(ctx) : f.optionsFrom?.path ?? null);
+  const more = useQueries({ queries: fields.map((f) => { const p = pathOf(f); return { queryKey: ["crm-edit-options", p ?? ""], enabled: !!row && !!p, staleTime: 5 * 60_000, queryFn: () => crmGet(p!) }; }) });
   useEffect(() => {
-    if (!row) return;
+    if (!row || (!isNew && !source)) return;
     const v: Record<string, unknown> = {};
-    for (const f of form.fields) {
-      const cur = row === "new" ? undefined : row[f.key];
-      v[f.key] = f.kind === "switch" ? cur !== false && cur !== 0 : f.kind === "choice" && cur == null ? f.options?.[0]?.value ?? ""
-        : cur == null ? "" : f.kind === "date" ? String(cur).slice(0, 10) : String(cur);
+    for (const f of form.fields.filter((x) => isNew || !x.newOnly)) {
+      const cur = source?.[f.key];
+      v[f.key] = f.kind === "switch" ? (cur == null ? !f.off : !!cur)
+        : f.kind === "multi" ? (Array.isArray(cur) ? cur : String(cur ?? "").split(",")).map((x) => String(x).trim()).filter(Boolean)
+        : f.kind === "planItems" ? cur ?? []
+        : cur == null ? f.start ?? (f.kind === "choice" ? f.options?.[0]?.value ?? "" : "") : f.kind === "date" ? String(cur).slice(0, 10) : String(cur);
     }
     setVals(v); setErr(""); setBusy(false);
-  }, [row, form]);
+  }, [row, form, source, isNew]);
+  const set = (f: EditField, value: unknown) => setVals((s) => ({ ...s, [f.key]: value, ...Object.fromEntries((f.clears ?? []).map((k) => [k, Array.isArray(s[k]) ? [] : ""])) }));
+  const locked = record && form.locked ? form.locked(record) : null;
   const save = async () => {
     const body: Record<string, unknown> = {};
-    for (const f of form.fields) {
+    for (const f of fields) {
       const v = vals[f.key];
       body[f.key] = f.kind === "number" ? (String(v ?? "").trim() === "" ? null : Number(v)) : f.kind === "date" ? (String(v ?? "").trim() || null)
-        : f.kind === "text" ? String(v ?? "").trim() : v;
+        : f.kind === "text" ? String(v ?? "").trim() : f.kind === "multi" ? (v as string[]).map(Number)
+        // The server keeps the booking amount as the plan's first row.
+        : f.kind === "planItems" ? [{ MilestoneMasterId: "", MilestoneName: "Booking", Percent: "0" }, ...(v as PlanItem[])]
+        : f.asId ? (v ? Number(v) : null) : v;
     }
     const problem = form.check?.(vals);
     if (problem) { setErr(problem); return; }
     setBusy(true); setErr("");
     try {
-      const full = !isNew && form.extra ? { ...form.extra(row as Row), ...body } : body;
-      let res: unknown;
-      if (isNew) res = await crmSend(form.path, "POST", full);
-      else res = await crmSend(form.savePath ? form.savePath(row as Row) : `${form.path}/${(row as Row).Id}`, "PUT", full);
-      toast.success(form.saved ? form.saved(res) : "Saved");
+      const full = record && form.extra ? { ...form.extra(record), ...body } : body;
+      const res = record ? await crmSend(form.savePath ? form.savePath(record) : `${form.path}/${record.Id}`, "PUT", full) : await crmSend(form.path, "POST", full);
+      toast.success(form.saved ? form.saved(res, isNew) : "Saved");
       onSaved(); onClose();
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
@@ -241,33 +299,57 @@ function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: E
           </View>
         ) : null}
         <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
-        {form.fields.map((f, i) => f.kind === "choice" ? (
-          <View key={f.key} style={{ gap: 6 }}>
-            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{f.label}</Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              {[...(f.options ?? []), ...(f.optionsFrom && more[i].data ? f.optionsFrom.pick(more[i].data) : [])].map((o) => <Chip key={o.value} label={o.label} active={vals[f.key] === o.value} onPress={() => setVals((s) => ({ ...s, [f.key]: o.value }))} />)}
+        {record && form.load && !source ? (loadQ.error ? <Text style={{ fontSize: 13, color: colors.destructive }}>{loadQ.error.message}</Text> : <ActivityIndicator color={colors.mutedForeground} />) : fields.map((f, i) => {
+          const options = [...(f.options ?? []), ...(f.optionsFrom && more[i].data ? f.optionsFrom.pick(more[i].data, ctx) : [])];
+          const label = <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{f.label}</Text>;
+          const hint = f.hint ? <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{f.hint}</Text> : null;
+          if (f.kind === "planItems") return <PlanItemsField key={f.key} label={f.label} items={(vals[f.key] as PlanItem[]) ?? []} options={options} onChange={(v) => set(f, v)} />;
+          if (f.kind === "choice" || f.kind === "multi") {
+            const multi = f.kind === "multi";
+            const picked = multi ? ((vals[f.key] as string[]) ?? []) : [String(vals[f.key] ?? "")];
+            // A value saved before its choice was switched off stays visible.
+            const missing = multi || !picked[0] || more[i].isLoading || options.some((o) => o.value === picked[0]) ? [] : [{ value: picked[0], label: picked[0] }];
+            return (
+              <View key={f.key} style={{ gap: 6 }}>
+                {label}
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  {[...options, ...missing].map((o) => {
+                    const on = picked.includes(o.value);
+                    return <Chip key={o.value} label={o.label} active={on} onPress={() => set(f, multi ? (on ? picked.filter((x) => x !== o.value) : [...picked, o.value]) : o.value)} />;
+                  })}
+                </View>
+                {f.none && more[i].data && !options.length ? <Text style={{ fontSize: 13.5, fontFamily: fonts.body.medium, color: colors.foreground }}>{f.none}</Text> : null}
+                {more[i].error ? <Text style={{ fontSize: 12, color: colors.destructive }}>{more[i].error!.message}</Text> : null}
+                {hint}
+              </View>
+            );
+          }
+          return f.kind === "switch" ? (
+            <View key={f.key} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 4 }}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ fontSize: 14.5, fontFamily: fonts.body.medium, color: colors.foreground }}>{f.label}</Text>
+                {hint}
+              </View>
+              <Switch value={!!vals[f.key]} onValueChange={(on) => set(f, on)} trackColor={{ true: CRM }} />
             </View>
-          </View>
-        ) : f.kind === "switch" ? (
-          <View key={f.key} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 4 }}>
-            <Text style={{ fontSize: 14.5, fontFamily: fonts.body.medium, color: colors.foreground }}>{f.label}</Text>
-            <Switch value={!!vals[f.key]} onValueChange={(on) => setVals((s) => ({ ...s, [f.key]: on }))} trackColor={{ true: CRM }} />
-          </View>
-        ) : (
-          <View key={f.key} style={{ gap: 6 }}>
-            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{f.label}</Text>
-            <TextInput value={String(vals[f.key] ?? "")} onChangeText={(t) => setVals((s) => ({ ...s, [f.key]: t }))}
-              keyboardType={f.kind === "number" ? "decimal-pad" : "default"} placeholder={f.hint ?? (f.kind === "date" ? "YYYY-MM-DD" : undefined)} placeholderTextColor={`${colors.mutedForeground}99`}
-              style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, fontFamily: fonts.body.regular, color: colors.foreground, backgroundColor: colors.card }} />
-          </View>
-        ))}
+          ) : (
+            <View key={f.key} style={{ gap: 6 }}>
+              {label}
+              <TextInput value={String(vals[f.key] ?? "")} onChangeText={(t) => set(f, t)}
+                keyboardType={f.kind === "number" ? "decimal-pad" : "default"} placeholder={f.hint ?? (f.kind === "date" ? "YYYY-MM-DD" : undefined)} placeholderTextColor={`${colors.mutedForeground}99`}
+                style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, fontFamily: fonts.body.regular, color: colors.foreground, backgroundColor: colors.card }} />
+            </View>
+          );
+        })}
         </ScrollView>
         {err ? <Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: "#ef4444" }}>{err}</Text> : null}
-        <Pressable onPress={save} disabled={busy}
+        {locked ? null : (
+        <Pressable onPress={save} disabled={busy || (!!record && !source)}
           style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 14, borderRadius: 14, backgroundColor: CRM, opacity: busy ? 0.6 : pressed ? 0.85 : 1 })}>
           {busy ? <ActivityIndicator size="small" color="#fff" /> : null}
-          <Text style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: "#fff" }}>{isNew ? `Add ${form.noun}` : "Save"}</Text>
+          <Text style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: "#fff" }}>{isNew ? (form.addLabel && !form.addLabel.startsWith("New ") ? form.addLabel : `Add ${form.noun}`) : "Save"}</Text>
         </Pressable>
+        )}
         {canDelete && form.del && !isNew ? (
           delLock ? (
             <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground, textAlign: "center" }}>{delLock}</Text>
@@ -358,21 +440,22 @@ export default function CrmRegisterScreen() {
   const { params } = useRoute<RouteProp<MainStackParamList, "CrmRegister">>();
   const reg = registerByKey(params.register)!;
   const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
-  const { canDoAction } = useAuth();
+  const { canDoAction, currentUser } = useAuth();
   const open = useCrmOpen();
   const canOpen = useCrmCanOpen();
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
   const qc = useQueryClient();
-  const [status, setStatus] = useState(ALL);
+  const [status, setStatus] = useState(reg.views ? reg.defaultView ?? reg.views[0].key : ALL);
   const [project, setProject] = useState(ALL);
   const [period, setPeriod] = useState<Period>("all");
   const [sort, setSort] = useState<Sort>("default");
   const [sheet, setSheet] = useState(false);
   const [editing, setEditing] = useState<Row | "new" | null>(null);
-  // A paired list (Welcome Calls: To call / History) switches in place; filters start afresh on the other list.
-  const parent = reg.pair ? reg : pairParent(reg.key);
-  useEffect(() => { setStatus(ALL); setProject(ALL); setPeriod("all"); setSort("default"); }, [reg.key]);
+  // A page of several lists (Welcome Calls' views) switches in place; filters start afresh on the other list.
+  const parent = reg.switcher ? reg : switchParent(reg.key);
+  const firstView = reg.views ? reg.defaultView ?? reg.views[0].key : ALL;
+  useEffect(() => { setStatus(firstView); setProject(ALL); setPeriod("all"); setSort("default"); }, [reg.key, firstView]);
   const card = useCardStyle();
 
   useEffect(() => {
@@ -384,11 +467,20 @@ export default function CrmRegisterScreen() {
   const query = useQuery({
     queryKey: ["crm", reg.key, serverTerm],
     queryFn: async () => {
-      const qs = reg.serverSearch ? `?page=1&pageSize=200${serverTerm ? `&search=${encodeURIComponent(serverTerm)}` : ""}` : "";
-      const body = await crmGet(`${reg.path}${qs}`);
+      const page = (n: number) => crmGet(`${reg.path}${reg.serverSearch ? `${reg.path.includes("?") ? "&" : "?"}page=${n}&pageSize=200${serverTerm ? `&search=${encodeURIComponent(serverTerm)}` : ""}` : ""}`);
+      const body = await page(1);
       // Kept whole for the figures band, which reads the same response.
       qc.setQueryData(["crm-body", reg.key, serverTerm], body);
-      return reg.rows(body);
+      const all = reg.rows(body);
+      // A paged list is read to its end, so its tabs and counts hold every row (a row moved meanwhile is kept once).
+      const total = reg.serverSearch ? Number(body?.total) || 0 : 0;
+      const seen = new Set(all.map(reg.id));
+      for (let n = 2; all.length < total; n++) {
+        const next = reg.rows(await page(n));
+        if (!next.length) break;
+        for (const r of next) if (!seen.has(reg.id(r))) { seen.add(reg.id(r)); all.push(r); }
+      }
+      return all;
     },
   });
   // The web page's figures band: from a summary route, or from the list's own response (read from the cache, no fetch).
@@ -398,9 +490,8 @@ export default function CrmRegisterScreen() {
     enabled: !!reg.band?.path,
   });
   useEffect(() => { if (reg.band?.path && query.dataUpdatedAt) void bandQ.refetch(); }, [query.dataUpdatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
-  const figures = reg.band && bandQ.data ? reg.band.figures(bandQ.data) : [];
-  const lead = reg.band?.lead && bandQ.data ? reg.band.lead(bandQ.data) : null;
-  const leadTotal = lead ? lead.bar.reduce((s, x) => s + x.amount, 0) : 0;
+  const countsQ = useQuery({ queryKey: ["crm-switch", parent?.key ?? ""], enabled: !!parent?.switcherCounts, queryFn: () => crmGet(parent!.switcherCounts!.path) });
+  const switchCounts = parent?.switcherCounts && countsQ.data ? parent.switcherCounts.pick(countsQ.data) : null;
 
   const rows = query.data ?? [];
   const projectOf = (r: Row) => (reg.projectOf ? reg.projectOf(r) : r.ProjectName) || null;
@@ -411,13 +502,20 @@ export default function CrmRegisterScreen() {
   }, [rows, reg]);
   const projects = useMemo(() => [...new Set(rows.map(projectOf).filter((p): p is string => !!p))].sort(), [rows, reg]);
 
-  const items = useMemo(() => {
+  // The rows the search and the Filter sheet leave: the tabs count them and the figures add them up.
+  const scoped = useMemo(() => {
     const term = reg.serverSearch ? "" : debounced.toLowerCase();
-    const out = rows.filter((r) =>
-      (status === ALL || reg.status?.(r) === status) &&
+    return rows.filter((r) =>
       (project === ALL || projectOf(r) === project) &&
       (!reg.dateOf || inPeriod(reg.dateOf(r), period)) &&
       (!term || (reg.searchIn?.(r) ?? []).some((v) => v != null && String(v).toLowerCase().includes(term))));
+  }, [rows, project, period, debounced, reg]);
+  const filters = reg.views ? reg.views.map((v) => ({ key: v.key, label: v.label, count: query.data ? scoped.filter((r) => v.test(r, bandQ.data)).length : undefined }))
+    : statuses.map((s) => ({ key: s, label: statusText(s), count: s === ALL ? scoped.length : scoped.filter((r) => reg.status?.(r) === s).length }));
+
+  const items = useMemo(() => {
+    const view = reg.views?.find((v) => v.key === status);
+    const out = scoped.filter((r) => (reg.views ? !view || view.test(r, bandQ.data) : status === ALL || reg.status?.(r) === status));
     const time = (r: Row) => { const d = reg.dateOf?.(r); return d ? new Date(d).getTime() : 0; };
     const amt = (r: Row) => Number(reg.amountOf?.(r)) || 0;
     if (sort === "newest") out.sort((a, b) => time(b) - time(a));
@@ -426,7 +524,7 @@ export default function CrmRegisterScreen() {
     else if (sort === "amountLow") out.sort((a, b) => amt(a) - amt(b));
     else if (sort === "name") out.sort((a, b) => String(reg.title(a) ?? "").localeCompare(String(reg.title(b) ?? "")));
     return out;
-  }, [rows, status, project, period, sort, debounced, reg]);
+  }, [scoped, status, sort, reg, bandQ.data]);
 
   const activeFilters = (project !== ALL ? 1 : 0) + (period !== "all" ? 1 : 0) + (sort !== "default" ? 1 : 0);
   const create = reg.createAction && reg.createAction.pages.some((p) => canDoAction(p, "create")) ? reg.createAction : null;
@@ -437,15 +535,25 @@ export default function CrmRegisterScreen() {
   const approverQ = useQuery({ queryKey: ["can-act", ...approverModules], enabled: approverModules.length > 0, staleTime: 5 * 60_000,
     queryFn: async () => Object.fromEntries(await Promise.all(approverModules.map(async (m) =>
       [m, await crmGet<{ canAct: boolean }>(`/api/approval-workflows/can-act?module=${encodeURIComponent(m)}`).then((d) => !!d.canAct).catch(() => false)] as const))) });
-  const actions = actionsAll.filter((a) => a.pages.some((p) => canDoAction(p, a.right)) && (!a.approver || !!approverQ.data?.[a.approver]));
-  const actionsFor = (r: Row) => actions.filter((a) => !a.when || a.when(r));
+  const actions = actionsAll.filter((a) => (a.open || a.owner || a.pages.some((p) => canDoAction(p, a.right))) && (!a.approver || !!approverQ.data?.[a.approver]));
+  // A summary route this person may not read leaves its own figures blank; the rest still show.
+  const bandReady = !!reg.band && !!query.data && (!reg.band.path || bandQ.isFetched);
+  const figures = bandReady ? reg.band!.figures(bandQ.data, scoped) : [];
+  const lead = bandReady && reg.band!.lead ? reg.band!.lead(bandQ.data, scoped, Object.values(approverQ.data ?? {}).some(Boolean)) : null;
+  const leadBar = lead?.bar ?? [];
+  const leadTotal = leadBar.reduce((s, x) => s + x.amount, 0);
+  const actionsFor = (r: Row) => actions.filter((a) => (!a.when || a.when(r)) && (!a.open || canOpen(a.open(r)))
+    && (!a.owner || a.pages.some((p) => canDoAction(p, a.right)) || String(a.owner(r)) === String(currentUser?.id)));
   const actionFor = (r: Row) => actionsFor(r)[0] ?? null;
   const [dialog, setDialog] = useState<ActionDialog | null>(null);
   const listAction = reg.listAction && reg.listAction.pages.some((p) => canDoAction(p, reg.listAction!.right)) ? reg.listAction : null;
+  const [invoicing, setInvoicing] = useState<number | null>(null);
   const [listBusy, setListBusy] = useState(false);
   const runAction = (r: Row, chosen?: CardAction) => {
     const action = chosen ?? actionFor(r);
     if (!action) return;
+    if (action.open) { open(action.open(r)); return; }
+    if (action.invoice) { setInvoicing(Number(r.BookingId)); return; }
     if (action.dialog) { setDialog(action.dialog(r)); return; }
     if (action.call) {
       const c = action.call(r);
@@ -464,24 +572,25 @@ export default function CrmRegisterScreen() {
         query={query}
         items={items}
         keyOf={reg.id}
-        filters={statuses}
+        filters={filters}
         activeFilter={status}
         onFilter={setStatus}
-        emptyText={debounced || status !== ALL || activeFilters ? "Nothing matches." : reg.empty}
+        emptyText={debounced || status !== firstView || activeFilters ? "Nothing matches." : reg.empty}
         header={
           <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
-            {parent?.pair ? (
-              <View style={{ flexDirection: "row", padding: 4, borderRadius: 16, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, marginBottom: 10 }}>
-                {[parent.key, parent.pair.key].map((k, i) => {
-                  const on = reg.key === k;
+            {parent?.switcher ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginBottom: 10 }} contentContainerStyle={{ flexGrow: 1, padding: 4, borderRadius: 16, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>
+                {parent.switcher.map((s) => {
+                  const on = reg.key === s.key;
+                  const n = switchCounts?.[s.key];
                   return (
-                    <Pressable key={k} onPress={() => !on && nav.setParams({ register: k } as never)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-                      style={{ flex: 1, alignItems: "center", paddingVertical: 9, borderRadius: 12, backgroundColor: on ? CRM : "transparent" }}>
-                      <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: on ? "#fff" : colors.mutedForeground }}>{parent.pair!.labels[i]}</Text>
+                    <Pressable key={s.key} onPress={() => !on && nav.setParams({ register: s.key } as never)} accessibilityRole="tab" accessibilityState={{ selected: on }}
+                      style={{ flexGrow: 1, alignItems: "center", paddingVertical: 9, paddingHorizontal: 14, borderRadius: 12, backgroundColor: on ? CRM : "transparent" }}>
+                      <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: on ? "#fff" : colors.mutedForeground }}>{s.label}{n != null ? ` ${n}` : ""}</Text>
                     </Pressable>
                   );
                 })}
-              </View>
+              </ScrollView>
             ) : null}
             <View style={{ flexDirection: "row", gap: 8 }}>
               <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
@@ -489,7 +598,7 @@ export default function CrmRegisterScreen() {
                 <TextInput
                   value={search}
                   onChangeText={setSearch}
-                  placeholder="Search name, mobile, booking, unit…"
+                  placeholder={reg.searchHint ?? (reg.group === "Setup" ? "Search…" : "Search name, mobile, booking, unit…")}
                   placeholderTextColor={`${colors.mutedForeground}99`}
                   style={{ flex: 1, color: colors.foreground, fontFamily: fonts.body.regular, fontSize: 14, paddingVertical: 12 }}
                 />
@@ -504,6 +613,7 @@ export default function CrmRegisterScreen() {
                 ) : null}
               </Pressable>
             </View>
+            {reg.key === "bookings" ? <VillaOffers /> : null}
             {create ? (
               <View style={{ flexDirection: "row", marginTop: 10 }}>
                 <ActionKey label={create.label} icon={Plus} onPress={() => (nav.navigate as (s: string, p?: object) => void)(create.screen, create.params)} />
@@ -513,17 +623,19 @@ export default function CrmRegisterScreen() {
               <View style={{ marginTop: 10, gap: 6 }}>
                 <Text style={{ fontSize: 24, fontFamily: fonts.heading.bold, color: colors.foreground, fontVariant: ["tabular-nums"] }}>{lead.value}</Text>
                 <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{lead.note}</Text>
-                <View style={{ flexDirection: "row", height: 10, borderRadius: 5, overflow: "hidden", backgroundColor: colors.border }}>
-                  {lead.bar.filter((x) => x.amount > 0).map((x, i) => (
-                    <View key={i} style={{ width: `${leadTotal > 0 ? (x.amount / leadTotal) * 100 : 0}%`, minWidth: 3,
-                      backgroundColor: x.tone === "danger" ? colors.destructive : x.tone === "accent" ? CRM : colors.mutedForeground }} />
-                  ))}
-                </View>
+                {leadTotal > 0 ? (
+                  <View style={{ flexDirection: "row", height: 10, borderRadius: 5, overflow: "hidden", backgroundColor: colors.border }}>
+                    {leadBar.filter((x) => x.amount > 0).map((x, i) => (
+                      <View key={i} style={{ width: `${(x.amount / leadTotal) * 100}%`, minWidth: 3,
+                        backgroundColor: x.tone === "danger" ? colors.destructive : x.tone === "accent" ? CRM : colors.mutedForeground }} />
+                    ))}
+                  </View>
+                ) : null}
               </View>
             ) : null}
             {figures.length ? (
               <View style={{ gap: 10, marginTop: 10 }}>
-                {[0, 2].map((i) => (
+                {figures.map((_, i) => i).filter((i) => i % 2 === 0).map((i) => (
                   <View key={i} style={{ flexDirection: "row", gap: 10 }}>
                     {figures.slice(i, i + 2).map((f) => <Figure key={f.label} label={f.label} value={f.value} sub={f.note} tone={f.alert ? colors.destructive : undefined} />)}
                   </View>
@@ -598,8 +710,8 @@ export default function CrmRegisterScreen() {
                 </View>
               ) : null}
               {footer ? (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
-                  <View style={{ flex: 1, minWidth: 0 }}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 10, marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
+                  <View style={{ flexGrow: 1, flexShrink: 1 }}>
                     {amount ? (
                       <>
                         <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{amount.label}</Text>
@@ -627,6 +739,7 @@ export default function CrmRegisterScreen() {
         project={project} setProject={setProject} period={period} setPeriod={setPeriod} sort={sort} setSort={setSort}
         onReset={() => { setProject(ALL); setPeriod("all"); setSort("default"); }} />
       <ActionSheet d={dialog} onClose={() => setDialog(null)} onDone={() => { void query.refetch(); }} />
+      {invoicing ? <GenerateInvoiceDialog bookingId={invoicing} onClose={() => setInvoicing(null)} /> : null}
       {form ? <EditSheet form={form} row={editing} canDelete={form.pages.some((p) => canDoAction(p, "delete"))} onClose={() => setEditing(null)} onSaved={() => { void query.refetch(); }}
         onOpen={(() => { const t = editing && editing !== "new" ? reg.open?.(editing) : null; return t && canOpen(t) ? { label: t.to === "booking" ? "Open booking" : "Open", go: () => open(t) } : null; })()} /> : null}
     </>
