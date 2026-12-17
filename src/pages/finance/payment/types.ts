@@ -332,3 +332,14 @@ export type BookingFilters = {
   year: string;
   supplier: string;
 };
+
+/** A bounced cheque being re-issued: the payment it replaces, shown as a banner on the form. */
+export interface ReissueCtx {
+  replacesPaymentId: number;
+  replacesDocNo: string;
+  amount: number;
+  paymentName: string;
+  companyName: string;
+  expenseRef: string | null;
+  bounceReason: string | null;
+}
