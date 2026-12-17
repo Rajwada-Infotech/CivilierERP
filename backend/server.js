@@ -202,6 +202,7 @@ const ALL_ROUTES = [
   { path: "/api/grace-time-master", file: "./routes/graceTimeMaster" },
   { path: "/api/snap-type-master", file: "./routes/snapTypeMaster" },
   { path: "/api/employee-requests", file: "./routes/employeeRequests" },
+  { path: "/api/hr-policy-settings", file: "./routes/hrPolicySettings" },
   { path: "/api/work-location-master", file: "./routes/workLocationMaster" },
   { path: "/api/holiday-master", file: "./routes/holidayMaster" },
   { path: "/api/deduction-addition-master", file: "./routes/deductionAdditionMaster" },
@@ -827,6 +828,7 @@ async function startServer() {
       require("./services/attendanceMovement").startTrackingLostSweep();
       require("./services/autoPunchOut").startAutoPunchOutSweep();
       require("./services/attendanceRetention").startAttendanceRetention();
+      require("./services/probation").startProbationReminders();
       require("./services/candidateSheetSync").startSheetSync();
     });
 

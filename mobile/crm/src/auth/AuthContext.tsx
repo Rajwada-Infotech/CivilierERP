@@ -43,6 +43,7 @@ interface AuthContextValue {
     navHoldMs?: number,
   ) => Promise<void>;
   logout: () => Promise<void>;
+  updateUser: (patch: Partial<AppUser>) => void;
   canAccessPage: (page: PageKey) => boolean;
   canDoAction: (page: PageKey, action: PageAction) => boolean;
 }
@@ -123,6 +124,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setCurrentUser(null);
   }, []);
 
+  const updateUser = useCallback((patch: Partial<AppUser>) => {
+    setCurrentUser((prev) => {
+      if (!prev) return prev;
+      const next = {
+        ...prev,
+        ...patch,
+        initials: patch.name ? getInitials(patch.name) : prev.initials,
+      };
+      void setStoredUser(next);
+      return next;
+    });
+  }, []);
+
   const { canAccessPage: rawAccess, canDoAction: rawAction } = useMemo(
     () => createPermissionCheckers(currentUser),
     [currentUser],
@@ -133,6 +147,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     isLoading,
     login,
     logout,
+    updateUser,
     canAccessPage: rawAccess,
     canDoAction: rawAction,
   };

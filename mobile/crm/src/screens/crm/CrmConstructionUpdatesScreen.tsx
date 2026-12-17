@@ -113,14 +113,14 @@ export default function CrmConstructionUpdatesScreen() {
 
   if (progQ.isLoading) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface }}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
         <ActivityIndicator color={b.accent} />
       </View>
     );
   }
   if (progQ.error) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
         <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>
           {(progQ.error as Error).message}
         </Text>
@@ -134,7 +134,7 @@ export default function CrmConstructionUpdatesScreen() {
   const notes = notesQ.data ?? [];
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
       {/* Overall progress header */}
       <Section title={projectName ?? "Project"}>
         <View style={{ gap: 10 }}>

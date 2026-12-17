@@ -94,7 +94,7 @@ function Record({ id }: { id: number }) {
   useEffect(() => { if (o) setF(formOf(o)); }, [o]);
   const { busy, run } = useRun(() => { setNote(""); setAsking(false); ["crm", "crm-ownership-change", "crm-ownership-change-log", "crm-booking"].forEach((k) => void qc.invalidateQueries({ queryKey: [k] })); });
   if (!o || !f) return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
       {q.isLoading || o ? <ActivityIndicator color={b.accent} /> : <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>{(q.error as Error)?.message || "Ownership change record not found"}</Text>}
     </View>
   );
@@ -128,7 +128,7 @@ function Record({ id }: { id: number }) {
   const saveFirst = () => { if (dirty) toast.error("Save your changes first"); return dirty; };
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
       <Section title={o.ChangeNo || "Ownership Change"} right={<Pill label={OWNERSHIP_STATUS[o.Status] ?? o.Status} tone={tone} />}>
         <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{joinDot(o.Property, o.ProjectName)}</Text>
         <Muted>{o.BookingNo}</Muted>

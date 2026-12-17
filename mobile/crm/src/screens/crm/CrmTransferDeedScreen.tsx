@@ -17,6 +17,7 @@ import { OptionPickerModal, PickerRow } from "@/components/OptionPicker";
 import { toast } from "@/components/Toast";
 import { fetchWithAuth } from "@/services/fetchWithAuth";
 import { fonts } from "@/theme/fonts";
+import { material } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
 import { openDocument } from "@/utils/documents";
 import type { MainStackParamList } from "@/navigation/MainStack";
@@ -90,8 +91,8 @@ export default function CrmTransferDeedScreen() {
   const sendBack = (key: string, path: string, what: string) => ask({ title: "Send back", label: `${what} — say why (they see this).`, ok: "Send back", danger: true,
     go: (r) => { void call(key, path, { remarks: r, decision: "Rejected" }, "Sent back"); } });
 
-  if (q.isLoading) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface }}><ActivityIndicator color={b.accent} /></View>;
-  if (q.error || !st || !d) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}><Text style={{ color: b.danger }}>{(q.error as Error)?.message || "Not found"}</Text></View>;
+  if (q.isLoading) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={b.accent} /></View>;
+  if (q.error || !st || !d) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}><Text style={{ color: b.danger }}>{(q.error as Error)?.message || "Not found"}</Text></View>;
 
   const methods: string[] = st.proxyMethods || [];
   const docs: Row[] = st.documents || [];
@@ -152,7 +153,7 @@ export default function CrmTransferDeedScreen() {
 
   return (
     <>
-      <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 56 }} keyboardShouldPersistTaps="handled">
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 56 }} keyboardShouldPersistTaps="handled">
         {/* Stage strip and the next step */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
           {chips.map((s) => (
@@ -441,8 +442,8 @@ export default function CrmTransferDeedScreen() {
         onClose={() => setPick(null)} />
 
       {prompt ? (
-        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-          <View style={{ backgroundColor: b.surface, borderRadius: 18, padding: 18, gap: 10 }}>
+        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...material.scrim, justifyContent: "center", padding: 16 }}>
+          <View style={{ ...material.panel, borderRadius: 24, padding: 18, gap: 10 }}>
             <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{prompt.title}</Text>
             <Text style={{ fontSize: 13, color: b.textSecondary }}>{prompt.label}</Text>
             <TextInput value={promptText} onChangeText={setPromptText} multiline

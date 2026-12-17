@@ -12,8 +12,9 @@ import {
   LogIn, LogOut, Plus, Search, Pencil, CheckCircle2, XCircle, Ban,
   History as HistoryIcon, CalendarClock,
 } from "lucide-react-native";
-import { HERO_GRADIENT } from "@/theme/ThemeContext";
+import { useBrand } from "@/theme/ThemeContext";
 import { colors } from "@/theme/colors";
+import { HeroSurface, ON_HERO } from "@/screens/crm/ui";
 import { fonts } from "@/theme/fonts";
 import { toast } from "@/components/Toast";
 import { Card, Line, Pill } from "@/components/list/DataList";
@@ -66,21 +67,40 @@ const TABS = ["Overview", "Today", "Personnel", "History", "Shifts"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function AttendanceScreen() {
+  const b = useBrand();
   const rights = usePageRights("maintenance-security-attendance");
   const [tab, setTab] = useState<Tab>("Today");
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-        {TABS.map((t) => (
-          <Pressable
-            key={t}
-            onPress={() => setTab(t)}
-            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: tab === t ? colors.primary : colors.card, borderWidth: 1, borderColor: tab === t ? colors.primary : colors.border }}
-          >
-            <Text style={{ fontSize: 11.5, fontFamily: fonts.heading.semibold, color: tab === t ? "#1a1a1a" : colors.mutedForeground }}>{t}</Text>
-          </Pressable>
-        ))}
+    <View style={{ flex: 1 }}>
+      <View style={{ borderBottomWidth: 1, borderBottomColor: b.border }}>
+        <View style={{ width: "100%", maxWidth: 680, alignSelf: "center", flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 }}>
+          {TABS.map((t) => {
+            const on = tab === t;
+            return (
+              <Pressable
+                key={t}
+                onPress={() => setTab(t)}
+                style={{
+                  borderRadius: 999, overflow: "hidden",
+                  borderWidth: 1, borderColor: on ? b.accentBorder : b.border,
+                  backgroundColor: on ? undefined : b.surfaceCard,
+                }}
+              >
+                {on ? (
+                  <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+                    style={{ paddingHorizontal: 14, paddingVertical: 7 }}>
+                    <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: "#FFFFFF" }}>{t}</Text>
+                  </LinearGradient>
+                ) : (
+                  <View style={{ paddingHorizontal: 14, paddingVertical: 7 }}>
+                    <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: b.textSecondary }}>{t}</Text>
+                  </View>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
       {tab === "Overview" && <OverviewTab />}
@@ -107,32 +127,28 @@ function LiveClockBand() {
   }, []);
 
   return (
-    <LinearGradient
-      colors={HERO_GRADIENT}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
-      style={{ borderRadius: 20, padding: 18, marginBottom: 14, overflow: "hidden", borderWidth: 1, borderColor: `${colors.primary}30` }}
-    >
-      {/* Watermark icon — purely decorative, oversized and clipped */}
-      <View style={{ position: "absolute", right: -14, top: -10, opacity: 0.08 }}>
-        <ShieldCheck size={110} color={colors.primary} />
-      </View>
+    <View style={{ marginBottom: 14 }}>
+      <HeroSurface padding={18}>
+        <View style={{ position: "absolute", right: -10, top: -6, opacity: 0.1 }}>
+          <ShieldCheck size={96} color="#FFFFFF" />
+        </View>
 
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 }}>
-        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.primary }} />
-        <Text style={{ color: colors.primary, fontSize: 12.5, fontFamily: fonts.heading.semibold }}>Live</Text>
-      </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#10B981" }} />
+          <Text style={{ color: ON_HERO.secondary, fontSize: 12.5, fontFamily: fonts.heading.semibold }}>Live shift clock</Text>
+        </View>
 
-      <Text style={{ color: "#f1f5f9", fontSize: 40, fontFamily: fonts.heading.bold, letterSpacing: 0.5, fontVariant: ["tabular-nums"] }}>
-        {now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true })}
-      </Text>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 4 }}>
-        <CalendarClock size={11} color="rgba(226,232,240,0.6)" />
-        <Text style={{ color: "rgba(226,232,240,0.7)", fontSize: 11, fontFamily: fonts.body.regular }}>
-          {now.toLocaleDateString("en-IN", { weekday: "long", day: "2-digit", month: "long", year: "numeric" })}
+        <Text style={{ color: ON_HERO.primary, fontSize: 38, fontFamily: fonts.heading.semibold, letterSpacing: -0.4, fontVariant: ["tabular-nums"] }}>
+          {now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true })}
         </Text>
-      </View>
-    </LinearGradient>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 }}>
+          <CalendarClock size={12} color={ON_HERO.secondary} />
+          <Text style={{ color: ON_HERO.secondary, fontSize: 12, fontFamily: fonts.body.regular }}>
+            {now.toLocaleDateString("en-IN", { weekday: "long", day: "2-digit", month: "long", year: "numeric" })}
+          </Text>
+        </View>
+      </HeroSurface>
+    </View>
   );
 }
 
@@ -165,7 +181,7 @@ function OverviewTab() {
 
   return (
     <ScrollView
-      contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+      contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, paddingBottom: 40 }}
       refreshControl={<RefreshControl refreshing={isFetching && !isLoading} onRefresh={() => { void refetch(); }} tintColor={colors.primary} />}
     >
       <LiveClockBand />
@@ -347,7 +363,7 @@ function TodayTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
   return (
     <View style={{ flex: 1 }}>
       <ScrollView
-        contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+        contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, paddingBottom: 40 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
       >
         <SectionHeader label={`Not Yet Checked In — ${fmtDate(date)}`} icon={LogIn} />
@@ -494,7 +510,7 @@ function TodayTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
         onClose={() => setShiftPickerOpen(false)}
       />
 
-      <SuccessBurst visible={!!burstLabel} label={burstLabel ?? ""} color={colors.primary} ink={HERO_GRADIENT[0]} />
+      <SuccessBurst visible={!!burstLabel} label={burstLabel ?? ""} color={colors.primary} ink="#FFFFFF" />
     </View>
   );
 }
@@ -511,7 +527,7 @@ function PersonnelTab({ rights }: { rights: ReturnType<typeof usePageRights> }) 
 
   return (
     <>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, paddingBottom: 40 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, marginBottom: 14 }}>
           <Search size={13} color={colors.mutedForeground} />
           <TextInput
@@ -526,10 +542,10 @@ function PersonnelTab({ rights }: { rights: ReturnType<typeof usePageRights> }) 
         {rights.canCreate && (
           <Pressable
             onPress={() => setFormTarget("new")}
-            style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.primary, marginBottom: 14 }}
+            style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 11, borderRadius: 14, backgroundColor: colors.primary, marginBottom: 14 }}
           >
-            <Plus size={13} color="#1a1a1a" />
-            <Text style={{ color: "#1a1a1a", fontSize: 12.5, fontFamily: fonts.heading.bold }}>Add Personnel</Text>
+            <Plus size={14} color="#FFFFFF" />
+            <Text style={{ color: "#FFFFFF", fontSize: 13.5, fontFamily: fonts.heading.semibold }}>Add Personnel</Text>
           </Pressable>
         )}
 
@@ -814,7 +830,7 @@ function HistoryTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
 
   return (
     <>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, paddingBottom: 40 }}>
         <View style={{ marginBottom: 14, gap: 8 }}>
           <View style={{ flexDirection: "row", gap: 8 }}>
             <View style={{ flex: 1 }}><DateField label="From" value={dateFrom} onChange={setDateFrom} /></View>
@@ -964,14 +980,14 @@ function ShiftsTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
 
   return (
     <>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, paddingBottom: 40 }}>
         {rights.canCreate && (
           <Pressable
             onPress={() => setFormTarget("new")}
-            style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.primary, marginBottom: 14 }}
+            style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 11, borderRadius: 14, backgroundColor: colors.primary, marginBottom: 14 }}
           >
-            <Plus size={13} color="#1a1a1a" />
-            <Text style={{ color: "#1a1a1a", fontSize: 12.5, fontFamily: fonts.heading.bold }}>Add Shift</Text>
+            <Plus size={14} color="#FFFFFF" />
+            <Text style={{ color: "#FFFFFF", fontSize: 13.5, fontFamily: fonts.heading.semibold }}>Add Shift</Text>
           </Pressable>
         )}
 

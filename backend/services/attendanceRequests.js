@@ -106,6 +106,8 @@ async function createCorrection(pool, employee, { date, inTime, outTime, reason 
   }
   await tellApprovers(pool, "attendance_correction_request", "Attendance correction request",
     `${employee.EmployeeName}: ${kind === "MissedDay" ? "forgot to punch" : "wrong time"} on ${d} — In ${inTime}${outTime ? `, Out ${outTime}` : ""}. ${why.slice(0, 100)}`, null);
+  await require("./employeeNotify").notifyManager(pool, employee.EmployeeId, "attendance_correction_request", "Attendance correction request",
+    `${employee.EmployeeName}: ${kind === "MissedDay" ? "forgot to punch" : "wrong time"} on ${d}`);
   return myCorrections(pool, employee.EmployeeId);
 }
 
@@ -219,6 +221,7 @@ async function createCompOff(pool, employee, { date, days, reason }) {
     if (/UX_CompOff_Day|duplicate key/i.test(e.message)) throw new RequestError("Comp-off for that day is already asked or approved.", 409);
     throw e;
   }
+  await require("./employeeNotify").notifyManager(pool, employee.EmployeeId, "comp_off_request", "Comp-off request", `${employee.EmployeeName} worked on ${d} and asks for comp-off`);
   await tellApprovers(pool, "comp_off_request", "Comp-off request",
     `${employee.EmployeeName} worked on ${d} (${day.kind}, ${day.hours} h) and asks for ${n === 1 ? "1 day" : "half a day"} comp-off. ${why.slice(0, 100)}`, day.attendanceId);
   return myCompOff(pool, employee.EmployeeId);

@@ -101,6 +101,7 @@ router.get("/:id/profile", async (req, res) => {
       created_datetime: row.created_datetime,
       discontinue: !!row.discontinue,
       avatar_url: row.avatar_url || null,
+      showLoginReminders: !!row.ShowLoginReminders,
     };
     if (serializeStart) req.timing.mark("profile.serialize", serializeStart);
     if (routeStart) req.timing.mark("profile.total", routeStart);

@@ -2,14 +2,15 @@
 // Home, Bookings, CRM (every other CRM list), Maintenance, each shown only to staff with a right on it — and Menu,
 // which pops up the Approval Inbox (TopHeader.tsx NavMenuSheet). Every other
 // screen is pushed over the tabs with a round back key.
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { createBottomTabNavigator, type BottomTabBarProps } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator, type NativeStackHeaderProps } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Briefcase, ClipboardList, Home, LayoutGrid, Wrench } from "lucide-react-native";
 import { useAuth } from "@/auth/AuthContext";
 import { fonts } from "@/theme/fonts";
-import { useBrand } from "@/theme/ThemeContext";
+import { useBrand, useTheme } from "@/theme/ThemeContext";
 import HomeScreen from "@/screens/dashboard/DashboardScreen";
 import MaintenanceScreen, { KeyCustodianScreen, useHasMaintenance } from "@/screens/dashboard/MaintenanceScreen";
 import ProfileScreen, { SettingsScreen } from "@/screens/dashboard/ProfileScreen";
@@ -54,7 +55,8 @@ import Customer360Screen from "@/screens/crm/Customer360Screen";
 import TicketScreen from "@/screens/crm/TicketScreen";
 import { NewTicketScreen, CustomerFormScreen, ApplicationFormScreen, WelcomeChecklistScreen, PossessionScreen, PaymentScreen, WelcomeCallScreen, BankDetailsScreen, OnAccountAdjustScreen, BookingChargesScreen, ParkingAllotmentScreen, ParkingSaleScreen, OcCcCertificateScreen, AfsQueryPaymentScreen, AfsStartScreen, CustomerImportScreen, CrmAutoProjectSetupScreen, BrokerScreen } from "@/screens/crm/CrmForms";
 import { switchParent, registerByKey, useHasCrm } from "@/screens/crm/crmRegisters";
-import { Tap } from "@/screens/crm/ui";
+import { GlassScreen, Tap } from "@/screens/crm/ui";
+import { material } from "@/theme/colors";
 import { ShellMenusProvider, TopHeader, useMenuCount, useShellMenus } from "./TopHeader";
 
 export type TabParamList = {
@@ -142,38 +144,73 @@ const TABS = {
   Maintenance: { label: "Maintenance", icon: Wrench },
 } as const;
 
-/** A floating, rounded tab bar (Civilier Home's): the active tab in an accent pill; Menu pops up the other pages. */
+/** A floating capsule dock: active tab gets a crisp horizontal LinearGradient stadium pill around its icon (never square). */
 function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const b = useBrand();
   const menus = useShellMenus();
   // The Menu's badge: approvals waiting + unread notifications (what the Menu opens).
   const menuCount = useMenuCount();
-  const item = (key: string, label: string, Icon: typeof Home, focused: boolean, onPress: () => void, badge = 0) => (
-    <Tap key={key} onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: focused }} accessibilityLabel={label}
-      style={{ flex: 1, alignItems: "center", justifyContent: "center", height: 56 }}>
-      <View style={{ alignItems: "center", justifyContent: "center", gap: 3, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 18, backgroundColor: focused ? b.accentSoft : "transparent" }}>
-        <View>
-          <Icon size={21} color={focused ? b.accent : b.textFaint} strokeWidth={focused ? 2.3 : 1.9} />
-          {badge > 0 ? (
-            <View style={{ position: "absolute", top: -6, right: -12, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: b.danger, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: b.isDark ? "#1C1C25" : "#FFFFFF" }}>
-              <Text style={{ color: "#fff", fontSize: 9.5, fontFamily: fonts.heading.semibold }}>{badge > 99 ? "99+" : badge}</Text>
-            </View>
-          ) : null}
-        </View>
-        <Text numberOfLines={1} style={{ fontSize: 11, fontFamily: focused ? fonts.heading.semibold : fonts.body.medium, color: focused ? b.accent : b.textSecondary }}>{label}</Text>
-      </View>
-    </Tap>
-  );
-  return (
-    <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingBottom: Math.max(insets.bottom, 10) + 6, paddingHorizontal: 14 }}>
+  const dockBg = Platform.OS === "web"
+    ? (b.isDark ? "rgba(20,29,60,0.55)" : "rgba(255,255,255,0.62)")
+    : (b.isDark ? "rgba(13,20,44,0.94)" : "rgba(255,255,255,0.95)");
+  const webGlass = Platform.OS === "web"
+    ? ({ backdropFilter: "blur(28px) saturate(190%)", WebkitBackdropFilter: "blur(28px) saturate(190%)" } as Record<string, string>)
+    : undefined;
+  const item = (key: string, label: string, Icon: typeof Home, focused: boolean, onPress: () => void, badge = 0) => {
+    const iconBadge = badge > 0 ? (
       <View style={{
-        flexDirection: "row", alignItems: "center", height: 68, borderRadius: 26, paddingHorizontal: 6,
-        backgroundColor: b.isDark ? "#1C1C25" : "#FFFFFF", borderWidth: 1, borderColor: b.border,
-        shadowColor: "#000", shadowOpacity: b.isDark ? 0.5 : 0.12, shadowRadius: 22, shadowOffset: { width: 0, height: 10 }, elevation: 14,
+        position: "absolute", top: -5, right: -4, minWidth: 17, height: 17, borderRadius: 9,
+        paddingHorizontal: 4, backgroundColor: b.danger, alignItems: "center", justifyContent: "center",
+        borderWidth: 2, borderColor: b.isDark ? "#0A1024" : "#FFFFFF",
       }}>
+        <Text style={{ color: "#fff", fontSize: 9.5, fontFamily: fonts.heading.semibold }}>{badge > 99 ? "99+" : badge}</Text>
+      </View>
+    ) : null;
+    return (
+      <Tap key={key} onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: focused }} accessibilityLabel={label}
+        style={({ pressed }) => ({ flex: 1, alignItems: "center", justifyContent: "center", height: 56, opacity: pressed ? 0.72 : 1 })}>
+        {focused ? (
+          <View style={{ width: 52, height: 28 }}>
+            <LinearGradient
+              colors={b.accentGradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={{
+                width: 52, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center",
+                shadowColor: b.accent, shadowOpacity: 0.36, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4,
+              }}
+            >
+              <Icon size={17} color="#FFFFFF" strokeWidth={2.35} />
+            </LinearGradient>
+            {iconBadge}
+          </View>
+        ) : (
+          <View style={{ width: 52, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center" }}>
+            <Icon size={19} color={b.textFaint} strokeWidth={1.9} />
+            {iconBadge}
+          </View>
+        )}
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82} style={{
+          marginTop: 4, fontSize: 10.5, letterSpacing: -0.1,
+          fontFamily: focused ? fonts.heading.semibold : fonts.body.medium,
+          color: focused ? b.accent : b.textSecondary,
+        }}>
+          {label}
+        </Text>
+      </Tap>
+    );
+  };
+  return (
+    <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingBottom: Math.max(insets.bottom, 10) + 6, paddingHorizontal: 16 }}>
+      <View style={[{
+        width: "100%", maxWidth: 680, alignSelf: "center",
+        flexDirection: "row", alignItems: "center", height: 68, borderRadius: 34, paddingHorizontal: 8,
+        backgroundColor: dockBg,
+        borderWidth: 1, borderColor: material.panel.borderColor, boxShadow: material.panel.boxShadow,
+      }, webGlass as never]}>
         {state.routes.map((route, i) => {
-          const focused = state.index === i;
+          const focused = menus.active !== "nav" && state.index === i;
           const tab = TABS[route.name as keyof typeof TABS];
           const onPress = () => {
             const e = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
@@ -181,8 +218,8 @@ function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
           };
           return item(route.key, tab?.label ?? descriptors[route.key].options.title ?? route.name, tab?.icon ?? Home, focused, onPress);
         })}
-        {/* Menu: not a page of its own — it pops up the Approval Inbox. */}
-        {item("menu", "Menu", LayoutGrid, false, menus.nav, menuCount)}
+        {/* Menu: not a page of its own — it pops up the Quick Menu sheet. */}
+        {item("menu", "Menu", LayoutGrid, menus.active === "nav", menus.nav, menuCount)}
       </View>
     </View>
   );
@@ -192,15 +229,15 @@ function Tabs() {
   const { canAccessPage } = useAuth();
   const hasCrm = useHasCrm();
   const hasMaintenance = useHasMaintenance();
-  const b = useBrand();
+  const { startTab } = useTheme();
   const header = (p: unknown) => <TopHeader {...(p as NativeStackHeaderProps)} />;
   return (
-    <Tab.Navigator tabBar={(p) => <FloatingTabBar {...p} />} screenOptions={{ header, sceneStyle: { backgroundColor: b.surface } }}>
-      <Tab.Screen name="Home" component={HomeScreen} options={{ title: "Home" }} />
+    <Tab.Navigator initialRouteName={startTab} tabBar={(p) => <FloatingTabBar {...p} />} screenLayout={({ children }) => <GlassScreen>{children}</GlassScreen>} screenOptions={{ header }}>
+      <Tab.Screen name="Home" component={HomeScreen} options={{ title: "Home", headerShown: false }} />
       {canAccessPage("crm-bookings") ? (
-        <Tab.Screen name="Bookings" component={CrmRegisterScreen as never} initialParams={{ register: "bookings" }} options={{ title: "Bookings" }} />
+        <Tab.Screen name="Bookings" component={CrmRegisterScreen as never} initialParams={{ register: "bookings" }} options={{ title: "Bookings", headerShown: false }} />
       ) : null}
-      {hasCrm ? <Tab.Screen name="CRM" component={CrmHubScreen} options={{ title: "CRM" }} /> : null}
+      {hasCrm ? <Tab.Screen name="CRM" component={CrmHubScreen} options={{ title: "CRM", headerShown: false }} /> : null}
       {hasMaintenance ? <Tab.Screen name="Maintenance" component={MaintenanceScreen} options={{ title: "Maintenance" }} /> : null}
     </Tab.Navigator>
   );
@@ -210,12 +247,12 @@ export default function MainStack() {
   const b = useBrand();
   return (
     <ShellMenusProvider>
-      <Stack.Navigator screenOptions={{ header: (props) => <TopHeader {...props} />, contentStyle: { backgroundColor: b.surface } }}>
+      <Stack.Navigator screenLayout={({ children, route }) => (route.name === "Tabs" ? children : <GlassScreen>{children}</GlassScreen>)} screenOptions={{ header: (props) => <TopHeader {...props} />, contentStyle: { backgroundColor: b.surface } }}>
         <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
-        <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ title: "Notifications" }} />
-        <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: "My profile" }} />
-        <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: "Settings" }} />
-        <Stack.Screen name="Approvals" component={ApprovalInboxScreen} options={{ title: "Approval Inbox" }} />
+        <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ headerShown: false, title: "Notifications" }} />
+        <Stack.Screen name="Profile" component={ProfileScreen} options={{ headerShown: false, title: "My profile" }} />
+        <Stack.Screen name="Settings" component={SettingsScreen} options={{ headerShown: false, title: "Settings" }} />
+        <Stack.Screen name="Approvals" component={ApprovalInboxScreen} options={{ headerShown: false, title: "Approval Inbox" }} />
         <Stack.Screen name="Directory" component={DirectoryScreen} options={{ title: "Customer Directory" }} />
         <Stack.Screen name="KeyCustodian" component={KeyCustodianScreen} options={{ title: "Key Custodian" }} />
         <Stack.Screen name="CustomerProfile" component={CustomerProfileScreen} options={{ title: "Customer Profile" }} />
@@ -225,12 +262,12 @@ export default function MainStack() {
         <Stack.Screen name="ServiceRequests" component={ServiceRequestsScreen} options={{ title: "Service Requests" }} />
         <Stack.Screen name="Attendance" component={AttendanceScreen} options={{ title: "Security Attendance" }} />
         <Stack.Screen name="Electricity" component={ElectricityScreen} options={{ title: "Electricity Maintenance" }} />
-        <Stack.Screen name="CrmRegister" component={CrmRegisterScreen} options={({ route }) => ({ title: (switchParent(route.params.register) ?? registerByKey(route.params.register))?.label ?? "CRM" })} />
+        <Stack.Screen name="CrmRegister" component={CrmRegisterScreen} options={({ route }) => ({ headerShown: !registerByKey(route.params.register)?.ledger, title: (switchParent(route.params.register) ?? registerByKey(route.params.register))?.label ?? "CRM" })} />
         <Stack.Screen name="CrmUnitMatrix" component={UnitMatrixScreen} options={{ title: "Unit Matrix" }} />
         <Stack.Screen name="CrmParkingMatrix" component={ParkingMatrixScreen} options={{ title: "Parking Matrix" }} />
-        <Stack.Screen name="CrmBooking" component={BookingDetailScreen} options={({ route }) => ({ title: route.params.title || "Booking" })} />
+        <Stack.Screen name="CrmBooking" component={BookingDetailScreen} options={({ route }) => ({ headerShown: false, title: route.params.title || "Booking" })} />
         <Stack.Screen name="CrmBookingNew" component={CrmBookingNewScreen} options={{ title: "New Booking" }} />
-        <Stack.Screen name="CrmCustomer" component={Customer360Screen} options={{ title: "Customer 360" }} />
+        <Stack.Screen name="CrmCustomer" component={Customer360Screen} options={{ headerShown: false, title: "Customer 360" }} />
         <Stack.Screen name="CrmTicket" component={TicketScreen} options={{ title: "Service Ticket" }} />
         <Stack.Screen name="CrmTicketNew" component={NewTicketScreen} options={{ title: "Raise Service Ticket" }} />
         <Stack.Screen name="CrmApplicationForm" component={ApplicationFormScreen} options={({ route }) => ({ title: route.params?.applicationId ? "Edit Application" : "New Application" })} />
@@ -252,7 +289,7 @@ export default function MainStack() {
           options={({ route }) => ({ title: `Adjust ${route.params.deposit.ReceiptNo || `deposit #${route.params.deposit.Id}`}` })} />
         <Stack.Screen name="CrmCustomerForm" component={CustomerFormScreen} options={({ route }) => ({ title: route.params?.customerId ? "Edit Customer" : "New Customer" })} />
         <Stack.Screen name="CrmWelcomeCall" component={WelcomeCallScreen} options={{ title: "Log Welcome Call" }} />
-        <Stack.Screen name="CrmPayment" component={PaymentScreen} options={({ route }) => ({ title: route.params.milestoneId ? "Submit Payment" : "On-account Deposit" })} />
+        <Stack.Screen name="CrmPayment" component={PaymentScreen} options={({ route }) => ({ headerShown: false, title: route.params.milestoneId ? "Submit Payment" : "On-account Deposit" })} />
         <Stack.Screen name="CrmAgreement" component={CrmAgreementScreen} options={({ route }) => ({ title: route.params?.title || "Agreement" })} />
         <Stack.Screen name="CrmNoc" component={CrmNocScreen} options={({ route }) => ({ title: route.params?.title || "NOC" })} />
         <Stack.Screen name="CrmSaleDeed" component={CrmSaleDeedScreen} options={({ route }) => ({ title: route.params?.title || "Sale Deed" })} />
@@ -272,7 +309,7 @@ export default function MainStack() {
         <Stack.Screen name="CrmLegalMilestone" component={CrmLegalMilestoneScreen} options={({ route }) => ({ title: route.params.title || "Legal Milestones" })} />
         <Stack.Screen name="CrmLoanTracking" component={CrmLoanTrackingScreen} options={({ route }) => ({ title: route.params.title || "Home Loan Tracking" })} />
         <Stack.Screen name="CrmBookingAmendment" component={CrmBookingAmendmentScreen} options={({ route }) => ({ title: route.params.title || "Booking Amendment" })} />
-        <Stack.Screen name="CrmDemandDetail" component={CrmDemandDetailScreen} options={({ route }) => ({ title: route.params.title || "Milestone Demand" })} />
+        <Stack.Screen name="CrmDemandDetail" component={CrmDemandDetailScreen} options={({ route }) => ({ headerShown: false, title: route.params.title || "Milestone Demand" })} />
         <Stack.Screen name="CrmBroker" component={BrokerScreen} options={({ route }) => ({ title: route.params.broker.LHeadName || "Broker" })} />
         <Stack.Screen name="CrmAutoProjectSetup" component={CrmAutoProjectSetupScreen} options={{ title: "Auto Project Setup" }} />
       </Stack.Navigator>

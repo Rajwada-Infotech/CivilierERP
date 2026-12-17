@@ -25,7 +25,7 @@ const { haversine } = require("./face/geofence");
 const num = (k, d) => { const v = Number(process.env[k]); return Number.isFinite(v) && v >= 0 ? v : d; };
 const maxAccuracy = () => num("ATTENDANCE_GPS_MAX_ACCURACY_M", 100) || 100;
 // A reading rougher than this can't open a trip outside or a visit (Android "Approximate location" gives ±100–300 m).
-const tripAccuracy = () => num("ATTENDANCE_TRIP_MAX_ACCURACY_M", 50) || 50;
+const tripAccuracy = () => require("./hrSettings").get("tripMaxAccuracyM"); // HR Policy Settings
 // The app sends a reading only after the employee moves this far from the last one it sent (50–500 m, default 100).
 const moveMetres = () => Math.min(500, Math.max(50, num("ATTENDANCE_GPS_MOVE_M", 100) || 100));
 const cfg = () => ({
@@ -166,10 +166,11 @@ async function closeTrip(pool, trip, at, c) {
  */
 // ── Tracking stopped (app swiped away / killed by the phone) ──
 // Android sends a reading after each move of moveMetres(), and a "still here" reading every 20 min when standing still,
-// so silence means the app is not running. If none arrives for TRACKING_LOST_MIN, the day gets a
+// so silence means the app is not running. If none arrives for trackingLostMin() minutes (HR Policy Settings), the day gets a
 // "TrackingLost" entry (HR sees it, the employee is asked to open the app and give a reason). The next reading closes it.
 // iPhones only report when moving, so silence there is normal and is not flagged.
-const TRACKING_LOST_MIN = 30;
+// HR Policy Settings (services/hrSettings.js); read through a getter so a change applies without a restart.
+const trackingLostMin = () => require("./hrSettings").get("trackingGapMinutes");
 const seen = new Map(); // employeeId → { platform, at: Date, flagged }
 
 async function recordPoints(pool, employeeId, points, platform) {
@@ -215,7 +216,7 @@ async function recordPoints_(pool, employeeId, points, platform) {
     const from = prev ? new Date(prev) : inAt;
     const dup = from && (await pool.request().input("A", sql.Int, a.AttendanceId).input("F", sql.DateTime2(0), from).query(
       "SELECT TOP 1 1 AS x FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = N'TrackingLost' AND ISNULL(EndAt, '9999-12-31') > @F")).recordset[0];
-    if (from && !dup && list[0].at - from > TRACKING_LOST_MIN * 60_000) {
+    if (from && !dup && list[0].at - from > trackingLostMin() * 60_000) {
       try {
         await open_(pool, a, employeeId, "TrackingLost", from, null, null);
         const id = await newId(pool, a.AttendanceId, "TrackingLost");
@@ -506,13 +507,13 @@ async function hasPlatformCol(pool) {
 }
 
 /**
- * Every 10 min: Android employees on duty with no reading for TRACKING_LOST_MIN → an open TrackingLost gap + a push to
+ * Every 10 min: Android employees on duty with no reading for trackingLostMin() minutes → an open TrackingLost gap + a push to
  * open the app. Read from the database (saved readings and the phone type), so a server restart loses nothing; a day
  * with a gap already open is skipped, so a gap is never created twice.
  */
 async function sweepTrackingLost(pool) {
   if (!(await hasPlatformCol(pool)) || !(await hasAudit(pool))) return 0;
-  const rows = (await pool.request().input("M", sql.Int, TRACKING_LOST_MIN).query(`
+  const rows = (await pool.request().input("M", sql.Int, trackingLostMin()).query(`
     SELECT a.AttendanceId, a.EmployeeId, ISNULL(p.LastAt, a.InTime) AS LastAt
     FROM dbo.EmployeeAttendance a
     OUTER APPLY (SELECT MAX(PointAt) AS LastAt FROM dbo.EmployeeLocationPoint WHERE AttendanceId = a.AttendanceId) p
@@ -538,15 +539,15 @@ async function sweepTrackingLost(pool) {
 
 // ── Automatic decision on tracking interruptions (HR sees only the doubtful ones) ──
 // Settings: ATTENDANCE_AUTO_WORK_MIN (default 15) and ATTENDANCE_AUTO_OFFICE_MAX_MIN (default 120).
-const minSetting = (name, def) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : def; };
 const IN_OFFICE = new Set(["Inside", "Office"]);
 const READING = "Result IN (N'Inside', N'Outside', N'Office')";
 
 /** Decide one closed, unreviewed interruption: { decision: "Work" | "Break", rule } or null (left for HR). */
 async function autoDecision(pool, m) {
   const mins = (new Date(m.EndAt) - new Date(m.StartAt)) / 60_000;
-  const shortMin = minSetting("ATTENDANCE_AUTO_WORK_MIN", 15);
-  const officeMax = minSetting("ATTENDANCE_AUTO_OFFICE_MAX_MIN", 120);
+  const shortMin = require("./hrSettings").get("autoWorkMinutes");
+  const officeMax = require("./hrSettings").get("autoOfficeMaxMinutes");
+  const waitMs = require("./hrSettings").get("gapAnswerHours") * 3_600_000;
   const len = `${Math.round(mins)} min`;
   await loadReasons(pool);
   if (mins < shortMin) return { decision: "Work", rule: `under ${shortMin} min (${len})` };
@@ -554,14 +555,14 @@ async function autoDecision(pool, m) {
     // The employee's reason decides: a Work reason on the list → working time; anything else → snap.
     if (m.Reason) return isWorkReason(m.Reason) ? { decision: "Work", rule: `tracking gap, work reason: ${m.Reason} (${len})` }
       : { decision: "Break", rule: `tracking gap, reason: ${m.Reason} (${len})` };
-    if (!m.Skipped && Date.now() - new Date(m.EndAt) < 12 * 3_600_000) return null; // wait for the answer (up to 12 h)
+    if (!m.Skipped && Date.now() - new Date(m.EndAt) < waitMs) return null; // wait for the answer (up to 12 h)
     // No reason. A network gap is never made a snap automatically — HR decides it.
     if (m.Cause === "Network unavailable") return null;
     return { decision: "Break", rule: `tracking gap, no reason given (${len})` };
   }
   if (m.Kind === "LocationOff") {
     if (m.Reason && isWorkReason(m.Reason)) return { decision: "Work", rule: `location off, work reason given: ${m.Reason} (${len})` };
-    if (m.Reason || Date.now() - new Date(m.EndAt) > 12 * 3_600_000) return { decision: "Break", rule: `location switched off by the employee${m.Reason ? `, reason: ${m.Reason}` : ""} (${len})` };
+    if (m.Reason || Date.now() - new Date(m.EndAt) > waitMs) return { decision: "Break", rule: `location switched off by the employee${m.Reason ? `, reason: ${m.Reason}` : ""} (${len})` };
     return null; // wait for the employee's reason (up to 12 h)
   }
   const side = async (before) => (await pool.request().input("A", sql.Int, m.AttendanceId).input("T", sql.DateTime2(0), before ? m.StartAt : m.EndAt).query(

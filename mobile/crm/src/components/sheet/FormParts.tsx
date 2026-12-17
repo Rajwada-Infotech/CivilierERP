@@ -3,10 +3,13 @@
 // ink rule, with a search box and ruled options (a tick for one, a box for several).
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, ChevronDown, X } from "lucide-react-native";
-import { sheet as S } from "@/theme/colors";
+import { sheet as S, material } from "@/theme/colors";
+import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
-import { Body, Field, IconKey, Input, Press, SearchBox } from "./Sheet";
+import { Body, Field, Input, Press, SearchBox } from "./Sheet";
 
 type Width = `${number}%`;
 
@@ -59,26 +62,45 @@ export function PickerField({
   );
 }
 
-/** The list picker's frame: a paper panel up from the bottom under an ink rule, its title and a close key. */
+/** The list picker's frame: centered maxWidth 680 Apple frosted sheet over blurred backdrop. */
 export function SheetPicker({
   visible, title, note, onClose, children, footer,
 }: {
   visible: boolean; title: string; note?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode;
 }) {
+  const b = useBrand();
+  const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "flex-end" }} onPress={onClose}>
-        <Pressable onPress={() => {}} style={{ backgroundColor: S.paper, maxHeight: "78%", borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: "hidden" }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: S.ruleSoft }}>
-            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-              <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 16, color: S.ink }}>{title}</Text>
-              {!!note && <Body size={11.5} color={S.graphite}>{note}</Body>}
-            </View>
-            <IconKey onPress={onClose} size={32}>
-              <X size={14} color={S.ink} />
-            </IconKey>
+      <Pressable
+        style={{
+          flex: 1, justifyContent: "flex-end", alignItems: "center",
+          ...material.scrim,
+        }}
+        onPress={onClose}
+      >
+        <Pressable
+          onPress={() => {}}
+          style={{
+            width: "100%", maxWidth: 680, maxHeight: "80%",
+            ...material.panel, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomWidth: 0,
+            overflow: "hidden",
+          }}
+        >
+          <View style={{ alignItems: "center", paddingTop: 10 }}>
+            <View style={{ width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(15,23,42,0.14)" }} />
           </View>
-          <ScrollView bounces={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingHorizontal: 18, paddingTop: 10, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: b.border }}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text numberOfLines={1} style={{ fontFamily: fonts.heading.semibold, fontSize: 16.5, color: b.textPrimary, letterSpacing: -0.3 }}>{title}</Text>
+              {!!note && <Body size={12} color={b.textSecondary}>{note}</Body>}
+            </View>
+            <Press onPress={onClose}
+              style={() => ({ width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: b.surfaceGlass })}>
+              <X size={15} color={b.textSecondary} />
+            </Press>
+          </View>
+          <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 12) + 8 }}>{children}</ScrollView>
           {footer}
         </Pressable>
       </Pressable>
@@ -86,29 +108,38 @@ export function SheetPicker({
   );
 }
 
-/** One option: a ruled row, the chosen one marked — a tick, or (with `check`) a filled box for a choice of several. */
+/** One option: an inset row, the chosen one marked — a gradient checkmark badge, or (with `check`) a rounded checkbox. */
 export function OptionRow({
   label, sub, selected, onPress, check, disabled,
 }: {
   label: string; sub?: string; selected?: boolean; onPress: () => void; check?: boolean; disabled?: boolean;
 }) {
+  const b = useBrand();
   return (
     <Press
       onPress={onPress}
       disabled={disabled}
-      style={(pressed) => ({ flexDirection: "row", alignItems: "flex-start", gap: 10, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: S.ruleSoft, opacity: disabled ? 0.35 : 1, backgroundColor: pressed || selected ? S.blueWash : "transparent" })}
+      style={(pressed) => ({
+        flexDirection: "row", alignItems: "center", gap: 12, marginHorizontal: 12, marginTop: 4,
+        paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14,
+        opacity: disabled ? 0.35 : 1,
+        backgroundColor: pressed || selected ? (b.isDark ? "rgba(56,189,248,0.12)" : "rgba(14,165,233,0.08)") : "transparent",
+      })}
     >
-      {check ? (
-        <View style={{ width: 18, height: 18, marginTop: 1, borderRadius: 6, borderWidth: 1.5, borderColor: selected ? S.blue : S.rule, backgroundColor: selected ? S.blue : "transparent", alignItems: "center", justifyContent: "center" }}>
-          {selected && <Check size={10} color={S.paper} />}
-        </View>
-      ) : (
-        <Check size={13} color={selected ? S.ink : "transparent"} style={{ marginTop: 2 }} />
-      )}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text numberOfLines={1} style={{ color: S.ink, fontSize: 13, fontFamily: selected ? fonts.body.semibold : fonts.body.regular }}>{label}</Text>
-        {!!sub && <Text numberOfLines={1} style={{ color: S.graphite, fontSize: 11, fontFamily: fonts.body.regular, marginTop: 2 }}>{sub}</Text>}
+        <Text numberOfLines={1} style={{ color: b.textPrimary, fontSize: 14.5, fontFamily: selected ? fonts.heading.semibold : fonts.body.medium }}>{label}</Text>
+        {!!sub && <Text numberOfLines={1} style={{ color: b.textSecondary, fontSize: 12, fontFamily: fonts.body.regular, marginTop: 2 }}>{sub}</Text>}
       </View>
+      {check ? (
+        <View style={{ width: 20, height: 20, borderRadius: 7, borderWidth: 1.5, borderColor: selected ? b.accent : b.border, backgroundColor: selected ? b.accent : "transparent", alignItems: "center", justifyContent: "center" }}>
+          {selected && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
+        </View>
+      ) : selected ? (
+        <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+          style={{ width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center" }}>
+          <Check size={12} color="#FFFFFF" strokeWidth={3} />
+        </LinearGradient>
+      ) : null}
     </Press>
   );
 }

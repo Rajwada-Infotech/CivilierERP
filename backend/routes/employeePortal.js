@@ -53,7 +53,7 @@ async function resolveEmployee(req, res, next) {
     if (!email) return bad(res, "Your login has no e-mail address, so it can't be matched to an employee.", 403);
     const r = await getPool().request().input("Email", sql.NVarChar(150), email).input("ViewAs", sql.Int, viewAs).query(`
       SELECT e.EmployeeId, e.EmployeeCode, e.EmployeeName, e.Email, e.Mobile, e.Department, e.Designation, e.BranchLocation,
-             e.EmploymentType, e.JoiningDate, e.CompanyId, comp.name AS CompanyName,
+             e.EmploymentType, e.JoiningDate, e.ConfirmationDate, e.CompanyId, comp.name AS CompanyName,
              e.CTCAmount, e.CTCFrequency, e.SalaryStructureCode, e.PhotoBase64,
              e.BankName, e.BankAccountNumber
       FROM dbo.EmployeeMaster e
@@ -84,6 +84,7 @@ router.get("/me", (req, res) => {
     EmployeeId: e.EmployeeId, EmployeeCode: e.EmployeeCode, EmployeeName: e.EmployeeName, Email: e.Email, Mobile: e.Mobile,
     Department: e.Department, Designation: e.Designation, BranchLocation: e.BranchLocation, EmploymentType: e.EmploymentType,
     JoiningDate: e.JoiningDate, CompanyName: e.CompanyName, Photo: e.PhotoBase64 || null,
+    ...(() => { const p = require("../services/probation").status(e); return { OnProbation: p.onProbation, ProbationUntil: p.until, NoticeDays: p.noticeDays }; })(),
   });
 });
 
@@ -413,6 +414,14 @@ router.post("/week-off", async (req, res) => {
     // work today — Punch In asks for this); "Already passed" blocks moving it to an earlier day.
     // A worked chosen day (punched in) was not used and can move to a later free day ("Already passed" blocks earlier).
     if (week.locked) return bad(res, "This week's week off is already used and can't be changed.");
+    // HR already set this week's week off (or this day is set as a working day): one week off a week.
+    if (await weekOffSvc.hasOverride(pool)) {
+      const o = (await pool.request().input("E", sql.Int, req.employee.EmployeeId).input("F", sql.Date, week.weekStart).input("T", sql.Date, week.weekEnd)
+        .query("SELECT CONVERT(char(10), OffDate, 23) AS D, Kind FROM dbo.EmployeeWeekOffOverride WHERE EmployeeId = @E AND OffDate BETWEEN @F AND @T")).recordset;
+      const hrOff = o.find((x) => x.Kind === "Off");
+      if (hrOff) return bad(res, `HR has set your week off on ${hrOff.D} this week — ask HR to change it.`, 409);
+      if (o.some((x) => x.D === date && x.Kind === "Working")) return bad(res, `HR has set ${date} as a working day.`, 409);
+    }
     await pool.request().input("E", sql.Int, req.employee.EmployeeId).input("W", sql.Date, week.weekStart).input("D", sql.Date, date).query(`
       MERGE dbo.EmployeeWeekOffChoice WITH (HOLDLOCK) AS t
       USING (SELECT @E AS EmployeeId, @W AS WeekStart) AS s ON t.EmployeeId = s.EmployeeId AND t.WeekStart = s.WeekStart
@@ -434,6 +443,25 @@ function punchFail(res, err, where) {
   console.error(`[employee-portal] ${where}:`, err.message);
   return res.status(500).json({ error: err.message });
 }
+
+// ── My team (reporting manager): today and approvals ──
+const team = require("../services/managerTeam");
+const teamFail = (res, e, where) => { if (!e.status) console.error(`[employee-portal] ${where}:`, e.message); res.status(e.status || 500).json({ error: e.message }); };
+router.get("/team", async (req, res) => {
+  try { res.json({ isManager: (await team.members(getPool(), req.employee.EmployeeId)).length > 0 }); } catch (e) { teamFail(res, e, "GET /team"); }
+});
+router.get("/team/today", async (req, res) => {
+  try { res.json(await team.today(getPool(), req.employee.EmployeeId)); } catch (e) { teamFail(res, e, "GET /team/today"); }
+});
+router.get("/team/approvals", async (req, res) => {
+  try { res.json(await team.approvals(getPool(), req.employee.EmployeeId)); } catch (e) { teamFail(res, e, "GET /team/approvals"); }
+});
+router.post("/team/approvals/:kind/:id", async (req, res) => {
+  try {
+    await team.decide(getPool(), req.employee.EmployeeId, { ...req.user, name: req.employee.EmployeeName }, req.params.kind, req.params.id, req.body || {});
+    res.json(await team.approvals(getPool(), req.employee.EmployeeId));
+  } catch (e) { teamFail(res, e, "POST /team/approvals"); }
+});
 
 // ── My documents, profile change, expense claims and resignation (migration 772) ──
 const selfSvc = require("../services/employeeSelfService");
@@ -659,7 +687,16 @@ router.post("/leave", async (req, res) => {
     let note = null;
     if (LIMITED_TYPES.includes(LeaveType)) {
       const b = (await balancesFor(pool, e.EmployeeId, Number(FromDate.slice(0, 4)))).find((x) => x.LeaveType === LeaveType);
+      // Comp Off only from the comp-off earned (working a week off / holiday) — never unpaid.
+      if (LeaveType === "Comp Off" && (!b || days > b.Balance))
+        return bad(res, `You have ${Math.max(b?.Balance ?? 0, 0)} Comp Off day(s). Comp off is earned by working on a week off or holiday (Attendance → Comp-off).`, 409);
       if (b && days > b.Balance) note = `You have ${Math.max(b.Balance, 0)} ${LeaveType} day(s) left; if approved, ${days - Math.max(b.Balance, 0)} day(s) will be unpaid.`;
+    }
+    // On probation: paid leave isn't available yet — Casual / Sick / Earned on a probation day is unpaid.
+    if (["Casual", "Sick", "Earned"].includes(LeaveType)) {
+      const pr = require("../services/probation").status((await pool.request().input("E", sql.Int, e.EmployeeId)
+        .query("SELECT JoiningDate, ConfirmationDate FROM dbo.EmployeeMaster WHERE EmployeeId = @E")).recordset[0]);
+      if (pr.until && FromDate <= pr.until && !require("../services/probation").PAID_LEAVE_ON_PROBATION()) note = `You are on probation till ${pr.until} — paid leave isn't available yet, so leave on those days will be unpaid.`;
     }
 
     const userId = req.user?.userId ?? req.user?.id ?? null;
@@ -673,6 +710,8 @@ router.post("/leave", async (req, res) => {
         VALUES (@E, @Type, @From, @To, @Days, @Reason, N'Pending', 1, @By, SYSUTCDATETIME()${(await leaveLedger.hasRules(pool)) ? ", @Half" : ""})
       `);
     await bumpCacheVersion("leave-record");
+    require("../services/employeeNotify").notifyManager(pool, e.EmployeeId, "leave_request", "Leave request",
+      `${e.EmployeeName}: ${LeaveType} leave ${FromDate}${ToDate !== FromDate ? ` – ${ToDate}` : ""} (${days} day${days === 1 ? "" : "s"})`, ins.recordset[0].LeaveId, "leave").catch(() => {});
     res.status(201).json({ message: note ? `Leave application submitted. ${note}` : "Leave application submitted", LeaveId: ins.recordset[0].LeaveId, TotalDays: days, AppliedOn: today, Note: note });
   } catch (err) {
     console.error("[employee-portal] POST /leave:", err.message);

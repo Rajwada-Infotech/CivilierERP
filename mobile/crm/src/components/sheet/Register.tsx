@@ -7,7 +7,9 @@ import { View, Text, ScrollView, RefreshControl, Modal, KeyboardAvoidingView, Pl
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronDown, ChevronRight, Eye, Pencil, Plus, Trash2, X } from "lucide-react-native";
 import { colors, sheet as S } from "@/theme/colors";
+import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
+import { AmbientBackdrop, webGlassStyle } from "@/screens/crm/ui";
 import { Body, IconKey, Key, Label, Notice, Press, SheetShell, Skel } from "./Sheet";
 
 export function fmtDate(d?: string | null) {
@@ -20,23 +22,26 @@ export function fmtDate(d?: string | null) {
 export function SheetPage({
   children, refreshing, onRefresh, onEndReached,
 }: { children: React.ReactNode; refreshing?: boolean; onRefresh?: () => void; onEndReached?: () => void }) {
+  const b = useBrand();
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{ paddingBottom: 96 }}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={S.blue} /> : undefined}
-      scrollEventThrottle={200}
-      onScroll={
-        onEndReached
-          ? ({ nativeEvent: e }) => {
-              if (e.layoutMeasurement.height + e.contentOffset.y >= e.contentSize.height - 600) onEndReached();
-            }
-          : undefined
-      }
-    >
-      {children}
-    </ScrollView>
+    <View style={{ flex: 1 }}>
+      <ScrollView
+        style={{ flex: 1, backgroundColor: "transparent" }}
+        contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingBottom: 96 }}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={b.accent} /> : undefined}
+        scrollEventThrottle={200}
+        onScroll={
+          onEndReached
+            ? ({ nativeEvent: e }) => {
+                if (e.layoutMeasurement.height + e.contentOffset.y >= e.contentSize.height - 600) onEndReached();
+              }
+            : undefined
+        }
+      >
+        {children}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -261,6 +266,7 @@ export function DetailSheet({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} presentationStyle="pageSheet">
       <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
+        <AmbientBackdrop />
         <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
           <SheetShell
             eyebrow={eyebrow}
@@ -325,10 +331,12 @@ export function FormPage({
   asScreen?: boolean; visible?: boolean; onClose: () => void; eyebrow: string; title: string; subtitle?: string; loading?: boolean;
   saving?: boolean; onSave?: () => void; saveLabel: string; saveDisabled?: boolean; children: React.ReactNode; overlays?: React.ReactNode; footer?: React.ReactNode;
 }) {
+  const b = useBrand();
   const insets = useSafeAreaInsets();
   const content = (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background, paddingTop: asScreen ? 0 : insets.top }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: asScreen ? undefined : b.surface, paddingTop: asScreen ? 0 : insets.top }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      {asScreen ? null : <AmbientBackdrop />}
+      <ScrollView style={{ flex: 1, backgroundColor: "transparent" }} contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
         <SheetShell
           eyebrow={eyebrow}
           title={title}
@@ -347,11 +355,15 @@ export function FormPage({
         </SheetShell>
       </ScrollView>
       {footer !== undefined ? (
-        footer
+        <View style={[{ borderTopWidth: 1, borderTopColor: b.border, backgroundColor: b.chrome }, webGlassStyle(24)]}>
+          <View style={{ width: "100%", maxWidth: 680, alignSelf: "center" }}>{footer}</View>
+        </View>
       ) : onSave ? (
-        <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 16, paddingTop: 10, paddingBottom: insets.bottom + 12, borderTopWidth: 1, borderTopColor: S.rule, backgroundColor: S.paper }}>
-          <Key label="Cancel" onPress={onClose} disabled={saving} />
-          <Key tone="ink" label={saving ? "Saving…" : saveLabel} onPress={onSave} disabled={saving || saveDisabled || loading} style={{ flex: 1 }} />
+        <View style={[{ borderTopWidth: 1, borderTopColor: b.border, backgroundColor: b.chrome }, webGlassStyle(24)]}>
+          <View style={{ width: "100%", maxWidth: 680, alignSelf: "center", flexDirection: "row", gap: 10, paddingHorizontal: 16, paddingTop: 10, paddingBottom: insets.bottom + 12 }}>
+            <Key label="Cancel" onPress={onClose} disabled={saving} />
+            <Key tone="ink" label={saving ? "Saving…" : saveLabel} onPress={onSave} disabled={saving || saveDisabled || loading} style={{ flex: 1 }} />
+          </View>
         </View>
       ) : null}
       {overlays}

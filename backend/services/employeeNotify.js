@@ -21,4 +21,14 @@ async function notifyEmployee(pool, employeeId, type, title, body, refId = null,
   } catch (e) { console.warn("[employee-notify]", type, e.message); }
 }
 
-module.exports = { notifyEmployee, userIdOf };
+/** Tell the employee's reporting manager (Employee Master → Reporting To) about a request waiting for them. */
+async function notifyManager(pool, employeeId, type, title, body, refId = null, refType = null) {
+  try {
+    const m = (await pool.request().input("E", sql.Int, employeeId).query(`
+      SELECT mgr.EmployeeId FROM dbo.EmployeeMaster e JOIN dbo.EmployeeMaster mgr ON mgr.EmployeeId = e.ReportingManagerId AND mgr.IsActive = 1
+      WHERE e.EmployeeId = @E`)).recordset[0];
+    if (m) await notifyEmployee(pool, m.EmployeeId, type, title, `${body} — open My team to decide.`, refId, refType);
+  } catch (e) { console.warn("[employee-notify] manager", type, e.message); }
+}
+
+module.exports = { notifyEmployee, notifyManager, userIdOf };

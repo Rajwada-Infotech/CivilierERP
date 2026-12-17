@@ -81,7 +81,9 @@ router.get("/", cache("employee-master", 300), async (req, res) => {
       "LEFT JOIN dbo.CandidateMaster cand ON cand.CandidateId = e.CandidateId " +
       "ORDER BY e.EmployeeName"
     );
-    res.json(result.recordset);
+    // Probation (services/probation.js): till when, and whether it is still running today.
+    const pr = require("../services/probation");
+    res.json(result.recordset.map((r) => { const p = pr.status(r); return { ...r, ProbationUntil: p.until, OnProbation: p.onProbation }; }));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
