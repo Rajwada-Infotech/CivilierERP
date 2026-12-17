@@ -114,7 +114,7 @@ export const deletePayrollRun = async (id: number) => {
 };
 
 // ─── Attendance & leave deductions (employee-wise, chosen by HR) ─────────────
-export type DeductionCategory = "UnpaidLeave" | "Absent" | "HalfDay" | "Sandwich" | "ExcessBreak" | "AutoPunchOut" | "Other";
+export type DeductionCategory = "UnpaidLeave" | "Absent" | "HalfDay" | "Sandwich" | "ExcessBreak" | "AutoPunchOut" | "Late" | "Other";
 export interface DeductionItem {
   id: number; category: DeductionCategory; title: string; days: number; minutes: number; amount: number;
   overrideAmount: number | null; overrideReason: string | null; selected: boolean; effective: number;

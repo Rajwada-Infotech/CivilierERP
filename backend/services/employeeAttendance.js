@@ -995,7 +995,7 @@ async function hrReviewInterruption(pool, movementId, { decision, reason }, acto
 }
 
 module.exports = {
-  hrDeleteRecord, stampShift,
+  hrDeleteRecord, stampShift, shiftFigures,
   AttendanceError, STALE_HOURS, compute, istDate, resolveEmployee,
   getMyState, clockIn, clockOut, breakStart, breakStop, getPhoto, cleanEvidence, getBreakTypes, syncById,
   listRecords, getRecord, getAudit, summary, notMarked, hrFilterOptions,
