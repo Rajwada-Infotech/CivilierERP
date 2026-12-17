@@ -46,6 +46,9 @@ function rates(run, gross) {
   return { basisDays, daysInMonth, perDay: money(perDay), perMinute: Math.round(perMinute * 10000) / 10000, rawPerDay: perDay, rawPerMinute: perMinute };
 }
 
+// Late days that make half a day (ATTENDANCE_LATE_DAYS_PER_HALF_DAY, default 3).
+const LATE_DAYS = () => { const n = Number(process.env.ATTENDANCE_LATE_DAYS_PER_HALF_DAY); return Number.isInteger(n) && n > 0 ? n : 3; };
+
 /** Every possible deduction reason for one employee in the run's month. */
 async function detect(pool, run, employeeId, gross) {
   const from = `${run.PeriodYear}-${pad(run.PeriodMonth)}-01`;
@@ -172,6 +175,32 @@ async function detect(pool, run, employeeId, gross) {
           + "Tick to deduct, or override the amount (e.g. half a day) — check the hours and the employee's reason first.",
       });
     }
+  }
+
+  // H. Late In (migrations 769 / 770): every LATE_DAYS late days = half a day. Offered unticked — HR ticks it to deduct.
+  const hasShift = !!(await pool.request().query("SELECT COL_LENGTH('dbo.EmployeeAttendance', 'ShiftIn') AS c")).recordset[0]?.c;
+  const lateRows = hasShift ? (await q().query(`
+    SELECT AttendanceId, CONVERT(char(10), AttendanceDate, 23) AS AttendanceDate, InTime, OutTime, ShiftId, ShiftIn, ShiftOut, GraceMinutes
+    FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND ShiftIn IS NOT NULL AND AttendanceDate BETWEEN @F AND @T
+    ORDER BY AttendanceDate`)).recordset : [];
+  const { shiftFigures } = require("./employeeAttendance");
+  const late = lateRows.map((p) => ({ p, f: shiftFigures(p, new Date(p.InTime), p.OutTime ? new Date(p.OutTime) : null) }))
+    .filter((x) => x.f.lateMinutes > 0);
+  if (late.length) {
+    const per = LATE_DAYS();
+    const rows = late.map((x, i) => {
+      const nth = i + 1;
+      const charges = nth % per === 0; // the 3rd, 6th, ... late day carries the half day
+      return {
+        date: x.p.AttendanceDate, punchIn: istTime(x.p.InTime), shift: `${x.f.shift.in}–${x.f.shift.out}`, graceMinutes: x.f.shift.graceMinutes,
+        lateMinutes: x.f.lateMinutes, count: nth, days: charges ? claim(x.p.AttendanceDate, 0.5) : 0,
+      };
+    });
+    const days = rows.reduce((t, x) => t + x.days, 0);
+    push("Late", `Late In — ${late.length} late day(s)${days ? ` = ${days} day(s)` : ` (under ${per}, nothing to deduct)`}`, days, 0, days * r.rawPerDay, {
+      dates: rows, lateDays: late.length, perHalfDay: per,
+      note: `Every ${per} late days = half a day. Late = Punch In after the shift start + grace. Tick to deduct for this employee, or override the amount.`,
+    });
   }
 
   // E. Excess break time (finished breaks beyond the allowed minutes).

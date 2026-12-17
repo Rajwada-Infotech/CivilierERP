@@ -6,6 +6,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { SystemUpdateBanner } from "./components/SystemUpdateBanner";
 import { NewBuildWatcher } from "./components/NewBuildWatcher";
 import { MaintenanceWatcher } from "./components/MaintenanceWatcher";
+import { AccessDeniedPopup } from "./components/AccessDeniedPopup";
 import {
   BrowserRouter as Router,
   Routes,
@@ -176,6 +177,8 @@ const IncentiveMaster = lazy(() => import("./pages/hrpayroll/IncentiveMaster"));
 const Interview = lazy(() => import("./pages/hrpayroll/Interview"));
 const OfferLetterJoining = lazy(() => import("./pages/hrpayroll/OfferLetterJoining"));
 const AppointmentLetter = lazy(() => import("./pages/hrpayroll/AppointmentLetter"));
+const EmployeeRequests = lazy(() => import("./pages/hrpayroll/EmployeeRequests"));
+const AttendanceDayPage = lazy(() => import("./pages/hrpayroll/AttendanceDayPage"));
 const MaintenanceDirectory = lazy(() => import("./pages/maintenance/MaintenanceDirectory"));
 const CustomerMaintenanceProfile = lazy(() => import("./pages/maintenance/CustomerMaintenanceProfile"));
 const MaintenanceBills = lazy(() => import("./pages/maintenance/MaintenanceBills"));
@@ -332,6 +335,7 @@ const EmployeePayslips = lazy(() => import("./pages/employee/EmployeePayslips"))
 const EmployeePortalAttendance = lazy(() => import("./pages/employee/EmployeeAttendance"));
 const EmployeeLeave = lazy(() => import("./pages/employee/EmployeeLeave"));
 const EmployeeHolidays = lazy(() => import("./pages/employee/EmployeeHolidays"));
+const EmployeeSelfService = lazy(() => import("./pages/employee/EmployeeSelfService"));
 const EmployeeLoginHistory = lazy(() => import("./pages/employee/EmployeeLoginHistory"));
 const EmployeePortalAccess = lazy(() => import("./pages/hrpayroll/EmployeePortalAccess"));
 const NoticeBoardPage = lazy(() => import("./pages/hrpayroll/NoticeBoardPage"));
@@ -1357,6 +1361,22 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="appointment-letter">
             <AppointmentLetter />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hr-payroll/attendance-day/:id"
+        element={
+          <ProtectedRoute pageKey="attendance-leave-overtime">
+            <AttendanceDayPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hr-payroll/employee-requests"
+        element={
+          <ProtectedRoute pageKey="employee-requests">
+            <EmployeeRequests />
           </ProtectedRoute>
         }
       />
@@ -2851,6 +2871,7 @@ function AppRoutes() {
       <Route path="/employee/attendance" element={<EmployeePortalRoute><EmployeePortalAttendance /></EmployeePortalRoute>} />
       <Route path="/employee/leave" element={<EmployeePortalRoute><EmployeeLeave /></EmployeePortalRoute>} />
       <Route path="/employee/holidays" element={<EmployeePortalRoute><EmployeeHolidays /></EmployeePortalRoute>} />
+      <Route path="/employee/requests" element={<EmployeePortalRoute><EmployeeSelfService /></EmployeePortalRoute>} />
       <Route path="/employee/notices" element={<EmployeePortalRoute><EmployeeNotices /></EmployeePortalRoute>} />
       <Route path="/employee/login-history" element={<EmployeePortalRoute><EmployeeLoginHistory /></EmployeePortalRoute>} />
 
@@ -3039,6 +3060,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <Toaster position="top-right" closeButton />
+      <AccessDeniedPopup />
       <SystemUpdateBanner />
       <NewBuildWatcher />
       {/* ActivityBrowserProvider is always mounted so AuthSessionBridge is always inside it.

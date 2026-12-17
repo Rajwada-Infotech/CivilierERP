@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import {
-  getPortalAttendance, getPortalHolidays, getPortalWeekOff, getPortalLeaves, getPortalSalary,
+  getPortalAttendance, getPortalHolidays, getPortalWeekOff, getPortalProfile, getPortalLeaves, getPortalSalary,
   type AttendanceDay, type LeaveApplication, type LeaveBalance, type PayslipSummary, type PortalProfile,
 } from "@/api/employeePortalApi";
 import { MONTHS, fmtDate, inr } from "./employeeUi";
@@ -139,7 +139,7 @@ export function Summaries({ balances, latest, month }: { balances?: LeaveBalance
 }
 
 // ── Month calendar ───────────────────────────────────────────────────────────
-const DOT: Record<string, string> = { Present: "hsl(var(--ep-ink))", Holiday: "hsl(var(--ep-gold))", "On Leave": "#0ea5e9", Absent: "#dc2626", "Half Day": "#f59e0b", "Week Off": "hsl(var(--muted-foreground) / .35)" };
+const DOT: Record<string, string> = { Present: "#16a34a", Holiday: "hsl(var(--ep-gold))", "On Leave": "#0ea5e9", Absent: "#dc2626", "Half Day": "#f59e0b", "Week Off": "hsl(var(--muted-foreground) / .35)" };
 // Day box: filled background and readable text per status.
 const BOX: Record<string, string> = {
   Present: "text-white", Holiday: "text-white", "On Leave": "text-white", Absent: "text-white", "Half Day": "text-white", "Week Off": "text-foreground",
@@ -153,8 +153,14 @@ export function CalendarCard() {
   const status = new Map((att.data?.Days ?? []).map((d) => [d.Date, d.Status]));
   const weekOff = useQuery({ queryKey: ["ep-week-off"], queryFn: getPortalWeekOff, staleTime: 5 * 60_000 });
   const holidayDays = new Set((holidays.data ?? []).map((h) => h.HolidayDate.slice(0, 10)));
+  const profile = useQuery({ queryKey: ["ep-profile"], queryFn: getPortalProfile, staleTime: 5 * 60_000 });
+  const leavesQ = useQuery({ queryKey: ["ep-leaves"], queryFn: getPortalLeaves, staleTime: 60_000 });
+  const joined = profile.data?.JoiningDate?.slice(0, 10) ?? null;
+  const onLeave = (date: string) => (leavesQ.data ?? []).some((l) => l.Status === "Approved" && date >= l.FromDate.slice(0, 10) && date <= l.ToDate.slice(0, 10));
   // The employee's week off: the chosen day (flexible week off) or the fixed weekday(s).
   const isWeekOff = (date: string) => {
+    const hr = att.data?.WeekOffOverrides?.[date];
+    if (hr) return hr === "Off";
     const w = weekOff.data;
     if (!w) return false;
     if (w.flexible) return (w.weeks ?? []).some((x) => x.chosen === date);
@@ -179,7 +185,9 @@ export function CalendarCard() {
         {cells.map((n, i) => {
           if (!n) return <span key={i} />;
           const date = `${key}-${String(n).padStart(2, "0")}`;
-          const st = status.get(date) ?? (holidayDays.has(date) ? "Holiday" : isWeekOff(date) ? "Week Off" : undefined);
+          // No punch on a past working day (from joining) → Absent.
+          const st = status.get(date) ?? (holidayDays.has(date) ? "Holiday" : isWeekOff(date) ? "Week Off" : onLeave(date) ? "On Leave"
+            : date < today && (!joined || date >= joined) && att.isSuccess ? "Absent" : undefined);
           const isToday = date === today;
           return (
             <span key={i} className="flex flex-col items-center py-0.5" title={st ?? undefined}>

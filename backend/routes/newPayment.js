@@ -25,7 +25,8 @@ async function assertPaymentProjectAllowed(req, res, body) {
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const { transition } = require("../services/approvalService");
-const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
+const { snapshotRow } = require("../services/amendmentLog");
+const { afterEditSaved } = require("../services/editApproval");
 const { assertProjectVisibleToCompany } = require("../services/projectVisibility");
 const { normalizePaymentDimensions } = require("../services/paymentDimensions");
 const { requirePageRight } = require("../middleware/requirePageRight");
@@ -1638,41 +1639,22 @@ router.put("/:id", requirePageRight("new-payment", "edit"), validateBody(payment
       await bumpCacheVersion("pdc-due-count");
     }
 
-    if (wasApproved && beforeSnapshot) {
-      try {
-        const afterSnapshot = await snapshotRow(pool, "dbo.NewPayment", "PPaymentID", id);
-        await recordAmendment({
-          refDocType: "payment",
-          refDocId: parseInt(id, 10),
-          refDocNo: afterSnapshot?.DocNo || beforeSnapshot.DocNo,
-          projectName: afterSnapshot?.PProject || beforeSnapshot.PProject,
-          companyName: afterSnapshot?.PCompany || beforeSnapshot.PCompany,
-          changedBy: userEmail,
-          before: beforeSnapshot,
-          after: afterSnapshot,
-        });
-      } catch (logErr) {
-        console.error("Amendment log error (payment):", logErr.message);
-      }
-    }
-
-    // A corrected, previously-Rejected payment goes straight back into the
-    // approval queue on save — no separate "Submit" click. transition()'s
-    // Pending branch writes a fresh Level=0 marker, which restarts approval
-    // at level 1 regardless of what was approved before the rejection (see
-    // approvalService.js's currentCycleCutoffSql).
-    let resubmitted = false;
-    if (wasRejected) {
-      try {
-        await transition("payments", id, "Pending", userEmail, req.user?.role);
-        resubmitted = true;
-      } catch (resubmitErr) {
-        console.error("[payments] auto-resubmit after edit failed:", resubmitErr.message);
-        return res.status(207).json({
-          message: "Payment updated, but could not be re-submitted for approval — submit it manually.",
-          resubmitError: resubmitErr.message,
-        });
-      }
+    // Approved: the change is logged. Rejected: re-submitted on save.
+    const { resubmitted, resubmitError } = await afterEditSaved({
+      module: "payments", id, wasApproved, wasRejected, before: beforeSnapshot, actor: userEmail, req, pool, tag: "payments",
+      amendment: {
+        refDocType: "payment", table: "dbo.NewPayment", idCol: "PPaymentID", docNo: (s) => s?.DocNo, changedBy: userEmail,
+        names: (after, before) => ({
+          projectName: after?.PProject || before.PProject,
+          companyName: after?.PCompany || before.PCompany,
+        }),
+      },
+    });
+    if (resubmitError) {
+      return res.status(207).json({
+        message: "Payment updated, but could not be re-submitted for approval — submit it manually.",
+        resubmitError,
+      });
     }
 
     res.json({
@@ -2387,6 +2369,33 @@ router.put("/:id/reject", async (req, res) => {
   }
 });
 
+// ── TDS live preview for an invoice-linked payment (migration 304) ─────────
+// Called from the Payment form as soon as an invoice is picked, so the user
+// sees exactly what will be inherited/enforced before they save — reuses
+// resolveInvoiceLinkedTds directly (not a re-derived copy), so the preview
+// can never disagree with what POST/PUT actually do.
+router.get("/tds-preview", async (req, res) => {
+  const expenseRef = req.query.expenseRef ? String(req.query.expenseRef).trim() : "";
+  const companyId = parseInt(req.query.companyId, 10) || null;
+  if (!expenseRef) return res.status(400).json({ error: "Choose the expense booking this is for." });
+  try {
+    const pool = getPool();
+    const { resolveInvoiceLinkedTds } = require("../services/tds");
+    const finYearId = await resolveFinYearId(pool, req.query.date ? String(req.query.date) : new Date());
+    const result = await resolveInvoiceLinkedTds(pool, sql, { expenseRef, companyId, finYearId });
+    res.json({ blocked: false, ...result });
+  } catch (err) {
+    // resolveInvoiceLinkedTds throws (with .status=400) when TDS is due but
+    // the invoice was never tagged — surface that as a normal, non-fatal
+    // "blocked" preview result rather than an error toast.
+    if (err.status === 400) {
+      return res.json({ blocked: true, message: err.message, eligible: true, thresholdMet: true, tdsAmount: 0 });
+    }
+    console.error("TDS preview error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ── GET /:id — full detail for one payment (Trial Balance Level 3 drill-down) ──
 // Must be last so named routes like /cheque-lots aren't captured by this param.
 router.get("/:id", async (req, res) => {
@@ -2668,33 +2677,6 @@ router.get(/^\/chain\/(.+)$/, async (req, res) => {
     });
   } catch (err) {
     console.error("[payment-chain]", err.message);
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ── TDS live preview for an invoice-linked payment (migration 304) ─────────
-// Called from the Payment form as soon as an invoice is picked, so the user
-// sees exactly what will be inherited/enforced before they save — reuses
-// resolveInvoiceLinkedTds directly (not a re-derived copy), so the preview
-// can never disagree with what POST/PUT actually do.
-router.get("/tds-preview", async (req, res) => {
-  const expenseRef = req.query.expenseRef ? String(req.query.expenseRef).trim() : "";
-  const companyId = parseInt(req.query.companyId, 10) || null;
-  if (!expenseRef) return res.status(400).json({ error: "Choose the expense booking this is for." });
-  try {
-    const pool = getPool();
-    const { resolveInvoiceLinkedTds } = require("../services/tds");
-    const finYearId = await resolveFinYearId(pool, req.query.date ? String(req.query.date) : new Date());
-    const result = await resolveInvoiceLinkedTds(pool, sql, { expenseRef, companyId, finYearId });
-    res.json({ blocked: false, ...result });
-  } catch (err) {
-    // resolveInvoiceLinkedTds throws (with .status=400) when TDS is due but
-    // the invoice was never tagged — surface that as a normal, non-fatal
-    // "blocked" preview result rather than an error toast.
-    if (err.status === 400) {
-      return res.json({ blocked: true, message: err.message, eligible: true, thresholdMet: true, tdsAmount: 0 });
-    }
-    console.error("TDS preview error:", err.message);
     res.status(500).json({ error: err.message });
   }
 });

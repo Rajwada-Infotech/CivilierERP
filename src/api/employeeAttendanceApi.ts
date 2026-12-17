@@ -66,6 +66,10 @@ export interface AttendanceRecord {
   /** Not punched out: the server closed the day at 11:59 PM with the last time GPS saw the employee at work. */
   autoOut?: AutoPunchOut | null;
   live: { sessionSeconds: number; breakSeconds: number; netSeconds: number } | null;
+  shift?: { id: number | null; in: string; out: string; graceMinutes: number } | null;
+  lateMinutes?: number | null;
+  earlyOutMinutes?: number | null;
+  beyondShiftMinutes?: number | null;
 }
 
 export interface AutoPunchOut {
@@ -86,7 +90,7 @@ export interface LocationPointAudit {
 }
 export interface AttendanceMovement {
   movementId: number;
-  kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost";
+  kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost" | "Travel"; legLabel?: string | null; fromPlace?: string | null; toPlace?: string | null;
   locationId: number | null;
   locationName: string | null;
   start: string;
@@ -162,6 +166,11 @@ export interface EmployeeSummary {
   absentDays?: number;
   /** Days the server punched out because the employee didn't. */
   autoOutDays?: number;
+  lateDays?: number;
+  lateMinutes?: number;
+  earlyOutDays?: number;
+  earlyOutMinutes?: number;
+  beyondShiftMinutes?: number;
   breakCount: number;
   breakSeconds: number;
   officialSeconds?: number;
@@ -249,3 +258,21 @@ export interface CalendarOptions { companies: { id: number; label: string }[]; e
 export const getCalendarOptions = async () => parse<CalendarOptions>(await fetchWithAuth(`${BASE}/calendar/options`), "Couldn't load the employees.");
 export const getAttendanceCalendar = async (employeeId: number, from: string, to: string) =>
   parse<AttendanceCalendar>(await fetchWithAuth(`${BASE}/calendar/${employeeId}?from=${from}&to=${to}`), "Couldn't load the attendance.");
+
+// ── HR: manual week off (migration 773) and bulk attendance ──
+export interface WeekOffOverride { employeeId: number; employeeCode: string; employeeName: string; date: string; kind: "Off" | "Working"; reason: string | null; setBy: string | null; setAt: string }
+export interface BulkPlan {
+  inTime: string; outTime: string; from: string; to: string; total: number;
+  plan: { employeeId: number; employeeCode: string; employeeName: string; add: string[]; skip: { date: string; why: string }[] }[];
+}
+const jsonPost = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export const getWeekOffOverrides = async (q: { from?: string; to?: string } = {}) =>
+  parse<{ enabled: boolean; rows: WeekOffOverride[] }>(await fetchWithAuth(`${BASE}/hr/week-off?${new URLSearchParams(q as Record<string, string>).toString()}`), "Couldn't load week offs.");
+export const setWeekOffOverride = async (b: { employeeIds: number[]; dates?: string[]; from?: string; to?: string; weekdays?: number[]; kind: "Off" | "Working"; reason: string }) =>
+  parse<{ set: number; skipped: { employeeName: string | null; date: string; why: string }[] }>(await fetchWithAuth(`${BASE}/hr/week-off`, jsonPost(b)), "Couldn't save the week off.");
+export const removeWeekOffOverride = async (employeeId: number, date: string) =>
+  parse<{ ok: boolean }>(await fetchWithAuth(`${BASE}/hr/week-off/${employeeId}/${date}`, { method: "DELETE" }), "Couldn't remove it.");
+export const previewBulkAttendance = async (b: { employeeIds: number[]; from: string; to: string; inTime: string; outTime: string }) =>
+  parse<BulkPlan>(await fetchWithAuth(`${BASE}/hr/bulk/preview`, jsonPost(b)), "Couldn't prepare the preview.");
+export const applyBulkAttendance = async (b: { employeeIds: number[]; from: string; to: string; inTime: string; outTime: string; reason: string }) =>
+  parse<{ added: number; failed: { employeeName: string; date: string; why: string }[] }>(await fetchWithAuth(`${BASE}/hr/bulk/apply`, jsonPost(b)), "Couldn't add the attendance.");

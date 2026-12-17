@@ -14,9 +14,11 @@ const what = (m: DayMovement) =>
   m.kind === "TrackingLost" ? <span className="text-destructive font-semibold">Tracking stopped (app closed)</span>
   : m.kind === "LocationOff" ? <span className="text-destructive font-semibold">Location turned off</span>
   : m.kind === "Visit" ? <span><b>{m.locationName ?? "Other office"}</b> <span className="text-xs text-muted-foreground">visit</span></span>
+  : m.kind === "Travel" ? <span className="text-sky-700 dark:text-sky-400 font-semibold">{m.legLabel}</span>
   : <span className="text-amber-700 dark:text-amber-400 font-semibold">Outside office</span>;
 const reason = (m: DayMovement) =>
   m.kind === "Visit" ? <span className="text-muted-foreground">Office visit</span>
+  : m.kind === "Travel" ? <span className="text-muted-foreground">{m.reason ?? "Travel between offices"}</span>
   : m.reason ?? (m.hasVisit ? <span className="text-muted-foreground">Went to another office</span>
   : m.skipped ? <span className="text-destructive">Skipped — no reason given</span>
   : m.end || m.kind !== "Outside" ? <span className="text-destructive">Reason not given yet</span> : "—");

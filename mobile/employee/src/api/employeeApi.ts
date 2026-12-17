@@ -29,6 +29,9 @@ export interface AttendanceRec {
   inLocation: { lat: number; lng: number; accuracyM: number | null } | null;
   outLocation: { lat: number; lng: number; accuracyM: number | null } | null;
   live: { sessionSeconds: number; breakSeconds: number; netSeconds: number } | null;
+  shift?: { in: string; out: string; graceMinutes: number } | null;
+  lateMinutes?: number | null;
+  earlyOutMinutes?: number | null;
 }
 export type PunchState = "NOT_STARTED" | "WORKING" | "ON_BREAK" | "COMPLETED";
 export interface TodayState {
@@ -41,6 +44,10 @@ export interface TodayState {
   missedPunchOut?: MissedPunchOut | null;
   /** Today is the employee's chosen flexible week off: Punch In needs it moved to a later day or given up first. */
   weekOffToday?: { date: string; weekStart: string } | null;
+  /** The employee's shift (Employee Master) — shown before Punch In too. */
+  myShift?: { name: string; in: string; out: string; graceMinutes: number } | null;
+  /** When the server last received this day's location (tracking indicator). */
+  lastLocationAt?: string | null;
 }
 export interface MissedPunchOut { attendanceId: number; date: string; inTime: string; outTime: string | null; note: string | null }
 export interface BreakType { type: string; deduct: boolean; allowedMinutes: number | null; requiresNote: boolean }
@@ -49,16 +56,17 @@ export interface Evidence { photo: string; latitude: number; longitude: number; 
 export interface MonthDay {
   Date: string; Status: string | null; CheckIn: string | null; CheckOut: string | null; Hours: number | null; Note: string | null;
   CheckInText?: string | null; CheckOutText?: string | null; BreakMinutes?: number; OfficialMinutes?: number; ExtraMinutes?: number;
+  LateMinutes?: number; EarlyOutMinutes?: number;
 }
 export interface MonthAttendance {
   Month: string;
-  Summary: { Present: number; Absent: number; Incomplete?: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number };
+  Summary: { Present: number; Absent: number; Incomplete?: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number; LateDays?: number; LateMinutes?: number; EarlyOutDays?: number };
   Days: MonthDay[];
 }
 
 export interface OfficeVisit { date: string; office: string; start: string; end: string | null; minutes: number | null }
 
-export type LeaveType = "Casual" | "Sick" | "Earned" | "Unpaid";
+export type LeaveType = "Casual" | "Sick" | "Earned" | "Unpaid" | "Comp Off";
 export interface LeaveBalance { LeaveType: LeaveType; Entitled: number | null; Used: number; Pending: number; Balance: number | null; UnpaidOverBalance?: number }
 export interface LeaveRow {
   LeaveId: number; LeaveType: LeaveType; FromDate: string; ToDate: string; TotalDays: number; IsHalfDay?: boolean; Reason: string | null;
@@ -85,6 +93,20 @@ export interface FaceSelf { required: boolean; exempt: boolean; configured: bool
 export interface Notice { NoticeId: number; Title: string; Body: string; Priority: string; IsPinned: boolean; PublishFrom: string; ExpiresOn: string | null; PostedBy: string | null; ForWhom: string | null; IsRead: boolean }
 
 export interface MovementPending { movementId: number; kind: "Outside" | "LocationOff" | "TrackingLost"; leftAt: string; returnedAt: string | null }
+export interface CorrectionRequest {
+  requestId: number; date: string; kind: "MissedDay" | "WrongTime"; currentIn: string | null; currentOut: string | null;
+  requestedIn: string; requestedOut: string | null; reason: string; status: "Pending" | "Approved" | "Rejected"; decisionNote: string | null;
+}
+export interface CompOffDay { date: string; kind: string; inTime: string; outTime: string; hours: number }
+export interface CompOffRow { requestId: number; workDate: string; days: number; reason: string; status: "Pending" | "Approved" | "Rejected"; decisionNote: string | null }
+export interface ProfileChangeState {
+  enabled: boolean; current: Record<string, string | null>; fields: { field: string; label: string }[];
+  requests: { requestId: number; changes: { field: string; label: string; new: string }[]; status: string; requestedAt: string; decisionNote: string | null }[];
+}
+export interface ClaimRow { claimId: number; claimNo: string; expenseDate: string; category: string; amount: number; description: string; status: string; approvedAmount: number | null; decisionNote: string | null; paidRef: string | null }
+export interface ClaimsState { enabled: boolean; categories: string[]; claims: ClaimRow[] }
+export interface ResignationRow { resignationId: number; reason: string; requestedLastDay: string; status: string; submittedAt: string; acceptedLastDay: string | null; decisionNote: string | null }
+export interface ResignationState { enabled: boolean; current: ResignationRow | null; history: ResignationRow[] }
 export interface LocationPoint { lat: number; lng: number; acc: number | null; at: string }
 
 export const api = {
@@ -114,6 +136,20 @@ export const api = {
   breakStart: (type: string, note?: string) => call<TodayState>("/attendance/break-start", post({ type, note })),
   breakStop: () => call<TodayState>("/attendance/break-stop", post()),
   month: (month: string) => call<MonthAttendance>(`/attendance?month=${month}`),
+  corrections: () => call<{ enabled: boolean; requests: CorrectionRequest[] }>("/attendance/corrections"),
+  sendCorrection: (b: { date: string; inTime: string; outTime: string; reason: string }) => call<{ enabled: boolean; requests: CorrectionRequest[] }>("/attendance/corrections", post(b)),
+  compOff: () => call<{ enabled: boolean; eligible: CompOffDay[]; requests: CompOffRow[] }>("/attendance/comp-off"),
+  sendCompOff: (b: { date: string; days: number; reason: string }) => call<{ enabled: boolean; eligible: CompOffDay[]; requests: CompOffRow[] }>("/attendance/comp-off", post(b)),
+  documents: () => call<{ documents: { key: string; title: string; number: string; date: string }[] }>("/documents"),
+  appointmentLetter: () => call<{ letterNo: string; letterDate: string; html: string }>("/documents/appointment-letter"),
+  profileChange: () => call<ProfileChangeState>("/profile-change"),
+  sendProfileChange: (b: { changes: Record<string, string>; reason: string; proof?: string | null }) => call<ProfileChangeState>("/profile-change", post(b)),
+  claims: () => call<ClaimsState>("/expense-claims"),
+  sendClaim: (b: { date: string; category: string; amount: number; description: string; receipt: string }) => call<ClaimsState>("/expense-claims", post(b)),
+  withdrawClaim: (id: number) => call<ClaimsState>(`/expense-claims/${id}/withdraw`, post()),
+  resignation: () => call<ResignationState>("/resignation"),
+  sendResignation: (b: { reason: string; lastDay: string }) => call<ResignationState>("/resignation", post(b)),
+  withdrawResignation: () => call<ResignationState>("/resignation/withdraw", post()),
   missedPunchOuts: () => call<{ enabled: boolean; days: MissedPunchOutDay[] }>("/attendance/punch-out-requests"),
   requestPunchOut: (attendanceId: number, outTime: string, reason: string) =>
     call<{ enabled: boolean; days: MissedPunchOutDay[] }>("/attendance/punch-out-request", post({ attendanceId, outTime, reason })),
@@ -142,6 +178,6 @@ export interface MissedPunchOutDay {
 export interface WeekOffWeek { weekStart: string; weekEnd: string; chosen: string | null; days: string[]; locked?: boolean }
 export interface WeekOffState { flexible: boolean; defaultDays: number[]; today?: string; weeks: WeekOffWeek[]; blocked?: Record<string, string> }
 export interface DayMovement {
-  movementId: number; kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost"; locationName: string | null;
+  movementId: number; kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost" | "Travel"; legLabel?: string | null; fromPlace?: string | null; toPlace?: string | null; locationName: string | null;
   start: string; end: string | null; seconds: number | null; hasVisit: boolean; reason: string | null; skipped: boolean;
 }

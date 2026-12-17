@@ -1,3 +1,4 @@
+// SHARED by the mobile apps: edit mobile/shared/src/services/sessionEvents.ts, then run `node mobile/shared/sync.mjs` (CI checks the copies).
 // Tiny pub/sub so fetchWithAuth (a services-layer module with no business
 // logic of its own) can signal "session expired" without importing
 // navigation or a toast library directly — AuthContext subscribes and does

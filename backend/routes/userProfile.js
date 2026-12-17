@@ -32,7 +32,7 @@ router.get("/:id/profile", async (req, res) => {
   const accessStart = req.timing?.startStage();
   if (!isSelfOrAdmin(req)) {
     if (accessStart) req.timing.mark("profile.access_check", accessStart);
-    return res.status(403).json({ error: "Forbidden" });
+    return res.status(403).json({ error: "You can only see or change your own profile. Admins can open anyone's." });
   }
   if (accessStart) req.timing.mark("profile.access_check", accessStart);
 
@@ -123,7 +123,7 @@ router.get("/:id/profile", async (req, res) => {
 
 // ── PATCH profile (name only) ────────────────────────────────────────────────
 router.patch("/:id/profile", async (req, res) => {
-  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "Forbidden" });
+  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "You can only see or change your own profile. Admins can open anyone's." });
 
   const { name } = req.body;
   if (!name || !name.trim())
@@ -145,7 +145,7 @@ router.patch("/:id/profile", async (req, res) => {
 
 // ── PATCH preferences (login reminders popup toggle) ─────────────────────────
 router.patch("/:id/preferences", async (req, res) => {
-  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "Forbidden" });
+  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "You can only see or change your own profile. Admins can open anyone's." });
 
   const { showLoginReminders } = req.body;
   if (typeof showLoginReminders !== "boolean")
@@ -171,7 +171,7 @@ router.post("/:id/change-password", async (req, res) => {
   if (normalizeRole(req.user?.role) === "employee portal") {
     return res.status(403).json({ error: "Your password is managed by HR. Ask HR to reset it." });
   }
-  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "Forbidden" });
+  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "You can only see or change your own profile. Admins can open anyone's." });
 
   const { current_password, new_password } = req.body;
   if (!current_password || !new_password)
@@ -218,7 +218,7 @@ router.post("/:id/change-password", async (req, res) => {
 // FIX Bug #4: was querying non-existent dbo.user_page_permissions
 // Repointed to dbo.UserPageRightsJson which is the actual table (migration 014)
 router.get("/:id/permissions", async (req, res) => {
-  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "Forbidden" });
+  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "You can only see or change your own profile. Admins can open anyone's." });
 
   try {
     const pool = getPool();
@@ -248,7 +248,7 @@ router.get("/:id/permissions", async (req, res) => {
 // FIX Bug #5: was querying dbo.user_activity_log (wrong casing + wrong columns)
 // Corrected to dbo.UserActivityLog with actual column names from migration 003
 router.get("/:id/activity", async (req, res) => {
-  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "Forbidden" });
+  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "You can only see or change your own profile. Admins can open anyone's." });
 
   const limit = Math.min(parseInt(req.query.limit) || 50, 200);
   try {
@@ -277,7 +277,7 @@ const THUMB_RE = /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/;
 const validThumb = (t) => typeof t === "string" && t.length <= 60_000 && THUMB_RE.test(t);
 
 router.post("/:id/upload-avatar", async (req, res) => {
-  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "Forbidden" });
+  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "You can only see or change your own profile. Admins can open anyone's." });
 
   const { avatar, thumb } = req.body;
   if (!avatar)
@@ -314,7 +314,7 @@ router.post("/:id/upload-avatar", async (req, res) => {
 // ── PUT avatar thumbnail — for a picture uploaded before thumbnails existed
 // (migration 575): the Users page makes one in the browser and saves it here.
 router.put("/:id/avatar-thumb", async (req, res) => {
-  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "Forbidden" });
+  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "You can only see or change your own profile. Admins can open anyone's." });
   const { thumb } = req.body || {};
   if (!validThumb(thumb)) return res.status(400).json({ error: "Invalid thumbnail" });
   try {
@@ -329,7 +329,7 @@ router.put("/:id/avatar-thumb", async (req, res) => {
 
 // ── DELETE avatar ────────────────────────────────────────────────────────────
 router.delete("/:id/avatar", async (req, res) => {
-  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "Forbidden" });
+  if (!isSelfOrAdmin(req)) return res.status(403).json({ error: "You can only see or change your own profile. Admins can open anyone's." });
 
   try {
     const pool = getPool();

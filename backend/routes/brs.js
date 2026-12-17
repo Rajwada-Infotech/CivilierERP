@@ -220,7 +220,9 @@ router.get("/", cache("brs", 60), async (req, res) => {
           ISNULL(ent.name, np.PCompany) AS CompanyName,
           ent.id                   AS CompanyID,
           np.PBankID               AS BankID,
-          np.PBankName             AS BankName,
+          -- The selected bank account's own name: PBankName is text saved with the payment and can still name the
+          -- previous bank after the bank was changed on it.
+          COALESCE(pbk.LHeadName, np.PBankName) AS BankName,
           -- What actually left the bank. A payment with its own TDS (no invoice / JV line behind it) holds the GROSS
           -- amount in PAmount and posts Bank = PAmount - TDS, TDS head = TDS (postPaymentApproval). An invoice- or
           -- JV-linked payment is already net (TDS was withheld on the invoice / JV), so its TDSAmount is not subtracted.
@@ -279,6 +281,7 @@ router.get("/", cache("brs", 60), async (req, res) => {
           ON eb.ESourceType NOT IN ('GRN','PO') AND grn2.POID = po.PurchaseOrderID
         LEFT JOIN dbo.AccountHeadMaster grn2_sup ON grn2_sup.LHeadId = grn2.SupplierID
         LEFT JOIN dbo.AccountHeadMaster party_head ON party_head.LHeadId = np.PPartyId
+        LEFT JOIN dbo.AccountHeadMaster pbk ON pbk.LHeadId = np.PBankID
         LEFT JOIN dbo.enterprise ent
           ON  ent.business_type = 'C'
           AND (

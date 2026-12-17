@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Pencil } from "lucide-react";
 import { getApprovalRoles, saveApprovalRole, getLegalLookup, type ApprovalRole } from "@/api/legalMastersApi";
 import { useAuth } from "@/contexts/AuthContext";
+import { isPrivilegedRole } from "@/contexts/auth.utils";
 
 const ROLE_HELP: Record<string, string> = {
   Verifier: "Checks due diligence, does Final Verification, re-verifies changes",
@@ -93,7 +94,7 @@ function UserPicker({ options, value, onChange }: { options: { value: number; la
 export function ApprovalControlPanel() {
   const qc = useQueryClient();
   const { currentUser } = useAuth();
-  const isAdmin = ["super_admin", "admin", "dba"].includes(currentUser?.role ?? "");
+  const isAdmin = isPrivilegedRole(currentUser?.role);
   const { data: roles = [], isLoading, error } = useQuery({ queryKey: ["legal-approval-roles"], queryFn: getApprovalRoles });
   const { data: users = [] } = useQuery({ queryKey: ["legal-lookup", "user"], queryFn: () => getLegalLookup("user"), staleTime: 5 * 60_000 });
   const [editing, setEditing] = useState<{ stage: string; userIds: number[]; remarks: string } | null>(null);

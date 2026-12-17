@@ -5,7 +5,7 @@ router.use(apiRateLimit);
 const logger = require("../logger");
 const { getPool, sql } = require("../db");
 const { projectPredicate, ebResolvedProjectSql, paymentProjectSql } = require("../services/projectScope");
-const { enrichInboxRows } = require("../services/inboxEnrichment");
+const { enrichInboxRows, addCreatorNames } = require("../services/inboxEnrichment");
 const { requirePageRight, hasAnyPageAction } = require("../middleware/requirePageRight");
 const {
   MODULE_MAP,
@@ -1973,7 +1973,7 @@ router.get("/", requirePageRight("approval-inbox", "view"), async (req, res) => 
     const rows = await runInboxQueries(pool, queries);
 
     // Every row gets the common person / company / project, then keeps what is special to its own document type.
-    const out = await enrichInboxRows(pool, await filterVisibleToViewer(rows, req));
+    const out = await addCreatorNames(pool, await enrichInboxRows(pool, await filterVisibleToViewer(rows, req)));
     // A unit change carries its whole decision in one line (the row's summary, as a journal voucher's does).
     const uc = out.filter((r) => r.Module === "crm-unit-change");
     if (uc.length) {

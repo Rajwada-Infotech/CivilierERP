@@ -12,7 +12,7 @@ import { ArrowDownWideNarrow, ArrowUpWideNarrow, Check, ChevronDown, ChevronLeft
 import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
 import { formatINR } from "@/utils/formatCurrency";
-import { fetchInbox, type InboxItem } from "@/api/approvalInboxApi";
+import { inboxParty, fetchInbox, type InboxItem } from "@/api/approvalInboxApi";
 import { ActionKey, BottomSheet, Empty, ErrorText, HeroSurface, ON_HERO, PageTitle, RoundKey, SearchField, Tap, fmtDate, joinDot, statusTone } from "../crm/ui";
 import { ALL_MODULES, CATEGORY_LABEL, CATEGORY_ORDER, DISPLAY_GROUP, MODULE_CONFIG, categoryOf, moduleOrderOf, type CategoryId } from "./approvalInboxConfig";
 import { ApprovalInboxDetailModal } from "./ApprovalInboxDetailModal";
@@ -21,7 +21,7 @@ const statusText = (item: InboxItem) => (item._stage ? `${item.Status} · ${item
 
 function InboxRow({ item, onPress, last }: { item: InboxItem; onPress: () => void; last?: boolean }) {
   const b = useBrand();
-  const party = item.SupplierName || item.ContractorName || item.CreatedBy || "—";
+  const party = inboxParty(item);
   const activity = item.Module === "civilworkdpr-approval" ? item.ActivityName?.trim() || null : null;
   const transfer = item.Module === "goods-receipt" && item.SourceTransferDocNo;
   const st = statusText(item);

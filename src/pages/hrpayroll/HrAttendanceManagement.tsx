@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { AlertTriangle, CalendarCheck, Loader2, Pencil, Plus, Trash2, Save } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -16,6 +17,9 @@ import {
   hrAddBreak, hrCreateRecord, hrDeleteBreak, hrReviewInterruption, hrDeleteRecord, hrUpdateBreak, hrUpdateRecord,
   type AttendanceMovement, type AttendanceRecord, type HrFilters, type LocationPointAudit,
 } from "@/api/employeeAttendanceApi";
+import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
+import { DayTimeline } from "@/components/hrpayroll/DayTimeline";
+import { BulkAttendanceDialog, WeekOffDialog } from "@/components/hrpayroll/AttendanceBulkTools";
 import { getWorkLocations } from "@/api/workLocationMasterApi";
 import { fmtDateIst, fmtDateTimeIst, fmtDuration, fmtTimeIst, fromIstInput, toIstInput, todayIstDate } from "@/lib/attendanceFormat";
 
@@ -230,13 +234,14 @@ export function MovementLog({ items }: { items: AttendanceMovement[] }) {
           <tbody>
             {items.map((m) => (
               <tr key={m.movementId} className={`border-t border-foreground/10 align-top ${m.alert ? "bg-amber-500/10" : ""} ${m.autoDismissed ? "opacity-60" : ""}`}>
-                <td className="py-2 pr-3">{m.kind === "TrackingLost" ? <span className="text-destructive font-semibold">Tracking stopped (app closed)</span> : m.kind === "LocationOff" ? <span className="text-destructive font-semibold">Location turned off</span> : m.kind === "Visit" ? <span><b>{m.locationName ?? "Other office"}</b> <span className="text-xs text-muted-foreground">visit</span></span> : <span className="text-amber-700 dark:text-amber-400 font-semibold">Outside office</span>}
-                  {m.confirmNote && <span className="block max-w-[22rem] text-[0.6875rem] font-normal text-muted-foreground">Confirmed: {m.confirmNote}</span>}</td>
+                <td className="py-2 pr-3">{m.kind === "TrackingLost" ? <span className="text-destructive font-semibold">Tracking stopped (app closed)</span> : m.kind === "LocationOff" ? <span className="text-destructive font-semibold">Location turned off</span> : m.kind === "Visit" ? <span><b>{m.locationName ?? "Other office"}</b> <span className="text-xs text-muted-foreground">visit</span></span> : m.kind === "Travel" ? <span className="text-sky-700 dark:text-sky-400 font-semibold">{m.legLabel}{m.fromPlace ? <span className="block text-[0.6875rem] font-normal text-muted-foreground">from {m.fromPlace}</span> : null}</span> : <span className="text-amber-700 dark:text-amber-400 font-semibold">Outside office</span>}
+                  {m.confirmNote && m.kind !== "Travel" && <span className="block max-w-[22rem] text-[0.6875rem] font-normal text-muted-foreground">Confirmed: {m.confirmNote}</span>}</td>
                 <td className="py-2 pr-3 tabular-nums">{fmtTimeIst(m.start)}</td>
                 <td className="py-2 pr-3 tabular-nums">{m.end ? fmtTimeIst(m.end) : <span className="text-muted-foreground">{m.kind === "LocationOff" || m.kind === "TrackingLost" ? "still off" : "still there"}</span>}</td>
                 <td className="py-2 pr-3 tabular-nums">{m.seconds != null ? fmtDuration(m.seconds) : "—"}</td>
                 <td className="py-2">{m.autoDismissed ? <span className="text-muted-foreground">Ignored — {m.dismissNote ?? "GPS drift"}</span>
                   : m.kind === "Visit" ? <span className="text-muted-foreground">Office visit</span>
+                  : m.kind === "Travel" ? <span className="text-muted-foreground">{m.reason ?? "Travel between offices"}</span>
                   : m.reason ?? (m.hasVisit ? <span className="text-muted-foreground">Went to another office</span>
                   : m.skipped ? <span className="text-destructive font-semibold">Skipped — no reason given</span>
                   : m.end || m.kind === "LocationOff" || m.kind === "TrackingLost" ? <span className="text-destructive">Reason not given yet</span> : "—")}</td>
@@ -284,7 +289,8 @@ function LocationPointsLog({ points }: { points: LocationPointAudit[] }) {
   );
 }
 
-export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: boolean; onClose: () => void }) {
+/** The day in full: figures, timeline, punch evidence, movement, location points and HR correction. */
+export function RecordDetail({ id, canEdit }: { id: number; canEdit: boolean }) {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: ["hr-attendance-record", id], queryFn: () => getHrRecord(id) });
   const rec = data?.record;
@@ -342,11 +348,7 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
   });
 
   return (
-    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="sheet-frame max-w-3xl max-h-[90vh] overflow-y-auto" style={{ margin: 0 }}>
-        <DialogHeader>
-          <DialogTitle className={HR_HEAD}>{rec ? `${rec.employeeName} · ${rec.employeeCode} — ${fmtDateIst(rec.attendanceDate)}` : "Attendance"}</DialogTitle>
-        </DialogHeader>
+      <>
         {isLoading || !rec ? (
           <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Loading…</p>
         ) : (
@@ -375,6 +377,8 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
               <StatusBadge r={rec} />
               <span className="text-xs text-muted-foreground">{[rec.companyName, rec.department, rec.projectName].filter(Boolean).join(" · ") || "—"}</span>
             </div>
+
+            <DayTimeline rec={rec} movements={data?.movements ?? []} />
 
             <PunchEvidence rec={rec} />
 
@@ -464,6 +468,17 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
             </div>
           </div>
         )}
+      </>
+  );
+}
+
+/** The day in a dialog (used where a page isn't wanted). */
+export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: boolean; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="sheet-frame max-w-3xl max-h-[90vh] overflow-y-auto" style={{ margin: 0 }}>
+        <DialogHeader><DialogTitle className={HR_HEAD}>Attendance day</DialogTitle></DialogHeader>
+        <RecordDetail id={id} canEdit={canEdit} />
       </DialogContent>
     </Dialog>
   );
@@ -518,10 +533,10 @@ function AddRecordDialog({ initial, onClose, onAdded }: { initial: { date: strin
             <div><label className={labelCls}>Date *</label><DateInput value={date} max={today} onChange={(e) => { if (e.target.value) { setDate(e.target.value); setEmp(""); } }} className={`${inputCls} w-full`} /></div>
             <div>
               <label className={labelCls}>Employee *</label>
-              <select value={emp} onChange={(e) => setEmp(e.target.value)} className={`${inputCls} w-full`} disabled={isLoading}>
+              <SearchableNativeSelect value={emp} onChange={(e) => setEmp(e.target.value)} className={`${inputCls} w-full`} disabled={isLoading}>
                 <option value="">{isLoading ? "Loading…" : people.length ? "Choose…" : "Everyone has attendance this day"}</option>
                 {people.map((p) => <option key={p.EmployeeId} value={p.EmployeeId}>{p.EmployeeName} · {p.EmployeeCode}</option>)}
-              </select>
+              </SearchableNativeSelect>
             </div>
             <div><label className={labelCls}>In time *</label><input type="time" value={inT} onChange={(e) => setInT(e.target.value)} className={`${inputCls} w-full`} /></div>
             <div><label className={labelCls}>Out time (leave empty if still working)</label><input type="time" value={outT} onChange={(e) => setOutT(e.target.value)} className={`${inputCls} w-full`} /></div>
@@ -576,9 +591,12 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const [moreFilters, setMoreFilters] = useState(false);
   const [view, setView] = useState<View>("employees");
   const [missingDate, setMissingDate] = useState(today);
-  const [openId, setOpenId] = useState<number | null>(null);
+  // A day opens as its own page (timeline, movement, correction).
+  const navigate = useNavigate();
+  const openDay = (id: number) => navigate(`/hr-payroll/attendance-day/${id}`);
   const [deleting, setDeleting] = useState<AttendanceRecord | null>(null);
   const [adding, setAdding] = useState<{ date: string; employeeId?: number } | null>(null);
+  const [tool, setTool] = useState<"weekoff" | "bulk" | null>(null);
 
   const applyPreset = (p: Preset) => {
     setPreset(p);
@@ -650,6 +668,9 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
     { header: "Absent", accessor: (r: Record<string, unknown>) => String(r.absentDays ?? statusByEmp.get(String(r.employeeId))?.absent ?? 0) },
     { header: "Leave", accessor: (r: Record<string, unknown>) => String(r.leaveDays ?? statusByEmp.get(String(r.employeeId))?.leave ?? 0) },
     { header: "Week Off", accessor: (r: Record<string, unknown>) => String(r.weekOffDays ?? 0) },
+    { header: "Late Days", accessor: (r: Record<string, unknown>) => String(r.lateDays ?? 0) },
+    { header: "Late Minutes", accessor: (r: Record<string, unknown>) => String(r.lateMinutes ?? 0) },
+    { header: "Early Out Days", accessor: (r: Record<string, unknown>) => String(r.earlyOutDays ?? 0) },
     { header: "Holiday", accessor: (r: Record<string, unknown>) => String(r.holidayDays ?? 0) },
     { header: "No Punch Out", accessor: (r: Record<string, unknown>) => String(r.incompleteDays) },
     { header: "Snap Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.breakSeconds as number) },
@@ -708,7 +729,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
               <select value={department} onChange={(e) => setDepartment(e.target.value)} className={HR_FIELD} aria-label="Department"><option value="">All departments</option>{opts?.departments.map((d) => <option key={d} value={d}>{d}</option>)}</select>
               <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={HR_FIELD} aria-label="Project"><option value="">All projects</option>{opts?.projects.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
               <select value={status} onChange={(e) => setStatus(e.target.value)} className={HR_FIELD} aria-label="Status">
-                <option value="">Any status</option><option value="Flagged">Needs review (incomplete)</option><option value="Present">Present</option><option value="Working">Working</option><option value="On Break">On Snap</option><option value="Incomplete">Incomplete</option><option value="AutoOut">Not punched out (auto)</option><option value="PendingReview">Tracking gaps to review</option>
+                <option value="">Any status</option><option value="Flagged">Needs review (incomplete)</option><option value="Present">Present</option><option value="Working">Working</option><option value="On Break">On Snap</option><option value="Incomplete">Incomplete</option><option value="AutoOut">Not punched out (auto)</option><option value="PendingReview">Tracking gaps to review</option><option value="Late">Late In</option><option value="EarlyOut">Early Out</option>
               </select>
             </>
           )}
@@ -730,11 +751,17 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
         {view === "days" && autoOuts > 0 && <span className="text-xs text-rose-700 dark:text-rose-400 font-medium flex items-center gap-1"><AlertTriangle size={12} /> {autoOuts} not punched out (auto punch-out)</span>}
         {view === "days" && moveAlerts > 0 && <span className="text-xs text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1"><AlertTriangle size={12} /> {moveAlerts} location off / outside without reason</span>}
         {rights.canEdit && (
-          <button type="button" onClick={() => setAdding({ date: view === "missing" ? missingDate : today })}
-            className="ml-auto h-9 px-4 text-xs font-semibold bg-foreground text-card inline-flex items-center gap-1.5 hover:opacity-90">
-            <Plus size={14} /> Add attendance
-          </button>
+          <span className="ml-auto flex flex-wrap gap-2">
+            <button type="button" onClick={() => setTool("weekoff")} className="h-9 px-3 text-xs font-semibold border border-foreground inline-flex items-center gap-1.5">Week off</button>
+            <button type="button" onClick={() => setTool("bulk")} className="h-9 px-3 text-xs font-semibold border border-foreground inline-flex items-center gap-1.5">Bulk attendance</button>
+            <button type="button" onClick={() => setAdding({ date: view === "missing" ? missingDate : today })}
+              className="h-9 px-4 text-xs font-semibold bg-foreground text-card inline-flex items-center gap-1.5 hover:opacity-90">
+              <Plus size={14} /> Add attendance
+            </button>
+          </span>
         )}
+        {tool === "weekoff" && <WeekOffDialog onClose={() => setTool(null)} />}
+        {tool === "bulk" && <BulkAttendanceDialog onClose={() => setTool(null)} />}
       </div>
 
       {view === "days" && selectedEmp && (
@@ -749,11 +776,11 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
         <div className={`${hrCard} overflow-x-auto`}>
           <table className="w-full text-sm">
             <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}>
-              <tr><th className={`${th} text-left`}>Employee</th><th className={`${th} text-right`}>Days</th><th className={`${th} text-right`}>No punch out</th><th className={`${th} text-right`}>Absent</th><th className={`${th} text-right`}>Leave</th><th className={`${th} text-right`}>Week off</th>
+              <tr><th className={`${th} text-left`}>Employee</th><th className={`${th} text-right`}>Days</th><th className={`${th} text-right`}>No punch out</th><th className={`${th} text-right`}>Late</th><th className={`${th} text-right`}>Absent</th><th className={`${th} text-right`}>Leave</th><th className={`${th} text-right`}>Week off</th>
                 <th className={`${th} text-right hidden md:table-cell`}>Snap</th><th className={`${th} text-right hidden md:table-cell`}>Extra</th><th className={`${th} text-right`}>Net hours</th><th className="w-8" /></tr>
             </thead>
             <tbody className="divide-y divide-foreground/15">
-              {employees.length === 0 && <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">No attendance in this period.</td></tr>}
+              {employees.length === 0 && <tr><td colSpan={11} className="p-8 text-center text-muted-foreground">No attendance in this period.</td></tr>}
               {employees.map((e) => {
                 const st = statusByEmp.get(String(e.employeeId));
                 return (
@@ -762,6 +789,8 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
                     <td className={`${td} text-right ${NUM}`}>{e.days}</td>
                     <td className={`${td} text-right ${NUM} ${e.incompleteDays + (e.autoOutDays ?? 0) ? "text-destructive font-semibold" : "text-muted-foreground"}`}
                       title={e.autoOutDays ? `${e.incompleteDays} incomplete · ${e.autoOutDays} punched out automatically` : undefined}>{e.incompleteDays + (e.autoOutDays ?? 0)}</td>
+                    <td className={`${td} text-right ${NUM} ${e.lateDays ? "text-amber-700 dark:text-amber-400 font-semibold" : "text-muted-foreground"}`}
+                      title={e.lateDays ? `${e.lateDays} late · ${fmtDuration((e.lateMinutes ?? 0) * 60)} in all${e.earlyOutDays ? ` · ${e.earlyOutDays} early out` : ""}` : undefined}>{e.lateDays ?? 0}{e.earlyOutDays ? <span className="text-xs text-muted-foreground"> +{e.earlyOutDays}E</span> : null}</td>
                     <td className={`${td} text-right ${NUM} ${(e.absentDays ?? st?.absent) ? "text-destructive font-semibold" : "text-muted-foreground"}`}>{e.absentDays ?? st?.absent ?? 0}</td>
                     <td className={`${td} text-right ${NUM} ${(e.leaveDays ?? st?.leave) ? "" : "text-muted-foreground"}`}>{e.leaveDays ?? st?.leave ?? 0}</td>
                     <td className={`${td} text-right ${NUM} ${e.weekOffDays ? "" : "text-muted-foreground"}`} title={e.holidayDays ? `${e.holidayDays} holiday(s) too` : undefined}>{e.weekOffDays ?? 0}{e.holidayDays ? <span className="text-xs text-muted-foreground"> +{e.holidayDays}H</span> : null}</td>
@@ -792,13 +821,20 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
             <tbody className="divide-y divide-foreground/15">
               {days.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No punched days for these filters.</td></tr>}
               {days.map((r) => (
-                <tr key={r.attendanceId} onClick={() => setOpenId(r.attendanceId)} className={`cursor-pointer transition-colors hover:bg-primary/5 ${r.flags.length ? "bg-destructive/5" : r.autoOut ? "bg-rose-500/10" : (r.movementAlerts ?? 0) > 0 ? "bg-amber-500/10" : ""}`}
+                <tr key={r.attendanceId} onClick={() => openDay(r.attendanceId)} className={`cursor-pointer transition-colors hover:bg-primary/5 ${r.flags.length ? "bg-destructive/5" : r.autoOut ? "bg-rose-500/10" : (r.movementAlerts ?? 0) > 0 ? "bg-amber-500/10" : ""}`}
                   style={r.autoOut ? { boxShadow: "inset 4px 0 0 rgb(225 29 72)" } : (r.movementAlerts ?? 0) > 0 ? { boxShadow: "inset 4px 0 0 rgb(217 119 6)" } : undefined}>
                   {!selectedEmp && <td className={td}><p className="font-medium">{r.employeeName}</p><p className={`text-xs text-muted-foreground ${NUM}`}>{r.employeeCode}</p></td>}
                   <td className={`${td} whitespace-nowrap ${NUM}`}>{fmtDateIst(r.attendanceDate)}
                     {(r.movementAlerts ?? 0) > 0 && <span className="block text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400">Movement · {r.movementAlerts}</span>}</td>
                   <td className={`${td} whitespace-nowrap ${NUM}`}>{fmtTimeIst(r.inTime)} – {r.outTime ? fmtTimeIst(r.outTime) : <span className="text-destructive">no out</span>}
-                    {r.autoOut && <span className="block text-[0.6875rem] font-semibold text-rose-700 dark:text-rose-400" title={r.autoOut.note ?? undefined}>Auto out · last seen at work</span>}</td>
+                    {r.autoOut && <span className="block text-[0.6875rem] font-semibold text-rose-700 dark:text-rose-400" title={r.autoOut.note ?? undefined}>Auto out · last seen at work</span>}
+                    {r.shift && (r.lateMinutes || r.earlyOutMinutes || r.beyondShiftMinutes) ? (
+                      <span className="block text-[0.6875rem] font-body" title={`Shift ${r.shift.in}–${r.shift.out}, grace ${r.shift.graceMinutes} min`}>
+                        {r.lateMinutes ? <span className="font-semibold text-amber-700 dark:text-amber-400">Late {fmtDuration(r.lateMinutes * 60)} </span> : null}
+                        {r.earlyOutMinutes ? <span className="font-semibold text-amber-700 dark:text-amber-400">Early out {fmtDuration(r.earlyOutMinutes * 60)} </span> : null}
+                        {r.beyondShiftMinutes ? <span className="text-muted-foreground">+{fmtDuration(r.beyondShiftMinutes * 60)} after shift</span> : null}
+                      </span>
+                    ) : null}</td>
                   <td className={`${td} text-right ${NUM} hidden md:table-cell`}>{r.breakCount ? <>{fmtDuration(r.breakSeconds)}<span className="block text-[0.6875rem] font-body text-muted-foreground">{snapWhat(r)}</span></> : "—"}
                     {(r.unverifiedSeconds ?? 0) > 0 && <span className="block text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400">{fmtDuration(r.unverifiedSeconds ?? 0)} unverified</span>}</td>
                   <td className={`${td} text-right ${NUM} hidden lg:table-cell`}>{(r.officialSeconds ?? 0) > 0 ? fmtDuration(r.officialSeconds) : "—"}</td>
@@ -808,7 +844,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
                   {rights.canEdit && (
                     <td className={td}>
                       <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                        <button onClick={() => setOpenId(r.attendanceId)} className={`${KEY_LINE} h-8 px-2.5`} title="Open / edit" aria-label="Edit"><Pencil size={13} /></button>
+                        <button onClick={(e) => { e.stopPropagation(); openDay(r.attendanceId); }} className={`${KEY_LINE} h-8 px-2.5`} title="Open / edit" aria-label="Edit"><Pencil size={13} /></button>
                         <button onClick={() => setDeleting(r)} className={`${KEY_RED} h-8 px-2.5`} title="Delete record" aria-label="Delete"><Trash2 size={13} /></button>
                       </div>
                     </td>
@@ -859,8 +895,8 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
       )}
 
       {deleting && <DeleteRecordDialog rec={deleting} onClose={() => setDeleting(null)} />}
-      {adding && <AddRecordDialog initial={adding} onClose={() => setAdding(null)} onAdded={(id) => { setAdding(null); setOpenId(id); }} />}
-      {openId != null && <RecordDialog id={openId} canEdit={rights.canEdit} onClose={() => setOpenId(null)} />}
+      {adding && <AddRecordDialog initial={adding} onClose={() => setAdding(null)} onAdded={(id) => { setAdding(null); openDay(id); }} />}
+
     </>
   );
 }

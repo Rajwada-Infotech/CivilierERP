@@ -257,6 +257,10 @@ export const InboxRow: React.FC<{
           <span className="shrink-0">{fmtDate(item.RecordDate)}</span>
         </div>
 
+        {item.CreatedByName && (
+          <p className="text-[0.6875rem] text-muted-foreground -mt-1.5 truncate">Created by {item.CreatedByName}</p>
+        )}
+
         {/* Row 2b: project and company (only when this document has them) */}
         {(item.ProjectName || item.CompanyName) && (
           <div className="flex items-center gap-1 text-[0.6875rem] text-muted-foreground -mt-1.5">
@@ -323,7 +327,17 @@ export const InboxRow: React.FC<{
           <p className="text-xs font-medium text-foreground">{fmtDate(item.RecordDate)}</p>
         </div>
 
-        {/* Col 3 — Party / Transfer route */}
+        {/* Col 3 — Created by */}
+        <div className="ai-c-creator min-w-0">
+          <span className="ai-label block font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground mb-0.5">Created by</span>
+          {item.CreatedByName ? (
+            <p className="text-xs text-foreground truncate" title={item.CreatedByName}>{item.CreatedByName}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground italic">—</p>
+          )}
+        </div>
+
+        {/* Col 4 — Party / Transfer route */}
         <div className="ai-c-party min-w-0">
         <span className="ai-label block font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground mb-0.5">Party / Transfer</span>
         {item.Module === "goods-receipt" && item.SourceTransferDocNo ? (

@@ -190,8 +190,8 @@ const MetricsDashboard = () => {
                 ))}
                 {m.server && (
                   <>
-                    <Row label="Server up for" sub={`${m.server.environment} · Node ${m.server.nodeVersion}`}>
-                      <span className="figure" style={{ fontSize: 20 }}>{uptime(m.server.uptimeSeconds)}</span>
+                    <Row label="Server up for" sub={`${m.server.environment} · Node ${m.server.nodeVersion} · last deploy ${uptime(m.server.uptimeSeconds)} ago`}>
+                      <span className="figure" style={{ fontSize: 20 }}>{uptime(m.server.hostUptimeSeconds ?? m.server.uptimeSeconds)}</span>
                     </Row>
                     <Row label="Server memory" sub={`${fmtNum(m.server.heapUsedMB)} MB of it in use by the app`}>
                       <span className="figure" style={{ fontSize: 20 }}>{fmtNum(m.server.rssMemoryMB)} MB</span>

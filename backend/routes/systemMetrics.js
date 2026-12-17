@@ -181,6 +181,8 @@ router.get("/", metricsOnly, async (req, res) => {
       modules: dbMetrics.modules,
       server: {
         uptimeSeconds,
+        // The machine's own uptime; uptimeSeconds is the app's, which starts again with every deploy.
+        hostUptimeSeconds: Math.floor(require("os").uptime()),
         uptimeHours: Number((uptimeSeconds / 3600).toFixed(2)),
         nodeVersion: process.version,
         rssMemoryMB: Math.round(process.memoryUsage().rss / 1024 / 1024),

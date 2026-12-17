@@ -15,13 +15,28 @@ const uniqueViolationMessage = (err) =>
     : "A shift with this name already exists";
 
 // GET all shifts
+// Migration 769: the grace time allowed on the shift.
+let graceCol = null;
+async function hasGraceCol(pool) {
+  if (graceCol == null) graceCol = !!(await pool.request().query("SELECT COL_LENGTH('dbo.ShiftMaster', 'GraceId') AS c")).recordset[0].c;
+  return graceCol;
+}
+async function saveGrace(pool, shiftId, graceId) {
+  if (graceId === undefined || !(await hasGraceCol(pool))) return;
+  const g = graceId === null || graceId === "" ? null : Number(graceId);
+  await pool.request().input("Id", sql.Int, shiftId).input("G", sql.Int, Number.isInteger(g) ? g : null)
+    .query("UPDATE dbo.ShiftMaster SET GraceId = @G WHERE ShiftId = @Id");
+}
+
 router.get("/", cache("shift-master", 300), async (req, res) => {
   try {
     const pool = getPool();
+    const g = await hasGraceCol(pool);
     const result = await pool.request().query(`
-      SELECT ShiftId, ShiftName, ShiftCode, InTime, OutTime, WeekOff, IsActive, CreatedAt, UpdatedAt
-      FROM dbo.ShiftMaster
-      ORDER BY ShiftName
+      SELECT s.ShiftId, s.ShiftName, s.ShiftCode, s.InTime, s.OutTime, s.WeekOff, s.IsActive, s.CreatedAt, s.UpdatedAt
+             ${g ? ", s.GraceId, gt.GraceName, gt.TimeMinutes AS GraceMinutes" : ""}
+      FROM dbo.ShiftMaster s ${g ? "LEFT JOIN dbo.GraceTimeMaster gt ON gt.GraceId = s.GraceId" : ""}
+      ORDER BY s.ShiftName
     `);
     res.json(result.recordset);
   } catch (err) {
@@ -51,8 +66,9 @@ router.post("/", pageRightByMethod("shift-master"), async (req, res) => {
       .input("CreatedBy", sql.Int, createdBy)
       .query(`
         INSERT INTO dbo.ShiftMaster (ShiftName, ShiftCode, InTime, OutTime, WeekOff, IsActive, CreatedBy, CreatedAt)
+        OUTPUT INSERTED.ShiftId
         VALUES (@Name, @Code, @InTime, @OutTime, @WeekOff, @IsActive, @CreatedBy, SYSUTCDATETIME())
-      `);
+      `).then(async (r) => { await saveGrace(pool, r.recordset[0].ShiftId, req.body.GraceId); return r; });
     await bumpCacheVersion("shift-master");
     res.json({ message: "Shift added successfully" });
   } catch (err) {
@@ -91,6 +107,7 @@ router.put("/:id", pageRightByMethod("shift-master"), async (req, res) => {
           WeekOff = @WeekOff, IsActive = @IsActive, UpdatedBy = @UpdatedBy, UpdatedAt = SYSUTCDATETIME()
         WHERE ShiftId = @Id
       `);
+    await saveGrace(pool, parseInt(id), req.body.GraceId);
     await bumpCacheVersion("shift-master");
     res.json({ message: "Shift updated successfully" });
   } catch (err) {

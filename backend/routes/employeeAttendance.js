@@ -64,7 +64,7 @@ router.get("/calendar/options", requirePageRight(SELF, "view"), async (req, res)
 router.get("/calendar/:employeeId", requirePageRight(SELF, "view"), async (req, res) => {
   try {
     const employeeId = Number(req.params.employeeId);
-    if (!(await seesEveryone(req)) && (await svc.resolveEmployee(getPool(), req.user)).EmployeeId !== employeeId) return res.status(403).json({ error: "Access denied" });
+    if (!(await seesEveryone(req)) && (await svc.resolveEmployee(getPool(), req.user)).EmployeeId !== employeeId) return res.status(403).json({ error: "You can only see your own attendance. Seeing other employees' needs the \"View\" right on HR Attendance Management." });
     res.json(await calendarSvc.calendar(getPool(), employeeId, String(req.query.from || ""), String(req.query.to || "")));
   }
   catch (e) { if (e instanceof calendarSvc.CalendarError) return res.status(e.status).json({ error: e.message }); fail(res, e, "GET /calendar"); }
@@ -108,6 +108,25 @@ router.get("/hr/day-record/:employeeId/:date", requirePageRight(HR, "view"), asy
       .query("SELECT TOP 1 AttendanceId FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate = @D");
     res.json({ id: r.recordset[0]?.AttendanceId ?? null });
   } catch (e) { fail(res, e, "GET /hr/day-record"); }
+});
+
+// ── HR: manual week off per employee (migration 773) and bulk attendance over a date range ──
+const bulk = require("../services/hrAttendanceBulk");
+const bulkFail = (res, e, where) => { if (!e.status) console.error(`[employee-attendance] ${where}:`, e.message); res.status(e.status || 500).json({ error: e.message }); };
+router.get("/hr/week-off", requirePageRight(HR, "view"), async (req, res) => {
+  try { res.json(await bulk.listWeekOff(getPool(), { from: String(req.query.from || ""), to: String(req.query.to || "") })); } catch (e) { bulkFail(res, e, "GET /hr/week-off"); }
+});
+router.post("/hr/week-off", requirePageRight(HR, "edit"), async (req, res) => {
+  try { res.json(await bulk.setWeekOff(getPool(), req.user, req.body || {})); } catch (e) { bulkFail(res, e, "POST /hr/week-off"); }
+});
+router.delete("/hr/week-off/:employeeId/:date", requirePageRight(HR, "edit"), async (req, res) => {
+  try { res.json(await bulk.removeWeekOff(getPool(), req.params.employeeId, req.params.date)); } catch (e) { bulkFail(res, e, "DELETE /hr/week-off"); }
+});
+router.post("/hr/bulk/preview", requirePageRight(HR, "view"), async (req, res) => {
+  try { res.json(await bulk.bulkPlan(getPool(), req.body || {})); } catch (e) { bulkFail(res, e, "POST /hr/bulk/preview"); }
+});
+router.post("/hr/bulk/apply", requirePageRight(HR, "create"), async (req, res) => {
+  try { res.json(await bulk.bulkApply(getPool(), req.user, req.body || {})); } catch (e) { bulkFail(res, e, "POST /hr/bulk/apply"); }
 });
 
 router.get("/hr/records/:id", requirePageRight(HR, "view"), async (req, res) => {

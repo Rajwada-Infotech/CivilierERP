@@ -27,6 +27,16 @@ how they migrate.
 
 If it stops part-way, drop the database, create it again, and rerun `init`.
 
+Plain `npm run migrate` on an empty database does the same build (without creating a login), so running the usual
+command on a new database no longer fails at migration 001.
+
+## Renumbering a migration
+
+When two branches pick the same number, renumber the later file by changing only its number
+(`752-flexible-week-off.sql` -> `753-flexible-week-off.sql`). `migrate.js` sees a logged name whose file is gone and
+one unrun file with the same name after the number, and moves the history row to the new name, so databases that
+already ran it do not run it again. Any other rename still needs a pair in `RENAMED_MIGRATIONS` in `migrate.js`.
+
 ## Refresh the snapshot
 
 Every migration also runs on top of the snapshot through `init`, so the snapshot only needs refreshing when the

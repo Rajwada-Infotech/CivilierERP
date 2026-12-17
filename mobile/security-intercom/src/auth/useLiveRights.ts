@@ -1,3 +1,4 @@
+// SHARED by the mobile apps: edit mobile/shared/src/auth/useLiveRights.ts, then run `node mobile/shared/sync.mjs` (CI checks the copies).
 import { useEffect, type Dispatch, type SetStateAction } from "react";
 import { AppState } from "react-native";
 import { fetchWithAuth } from "@/services/fetchWithAuth";

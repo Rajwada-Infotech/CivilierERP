@@ -260,7 +260,7 @@ router.get("/:id", async (req, res) => {
       String(row.AssignedTo) !== String(userId) &&
       String(row.CreatedBy) !== String(userId)
     ) {
-      return res.status(403).json({ error: "Forbidden" });
+      return res.status(403).json({ error: "This task is not yours: only the person it is assigned to, the person who created it, or an admin can open or change it." });
     }
 
     const commentsResult = await pool.request().input("taskId", sql.Int, id)
@@ -371,7 +371,7 @@ router.put("/:id", async (req, res) => {
       String(row.AssignedTo) !== String(userId) &&
       String(row.CreatedBy) !== String(userId)
     ) {
-      return res.status(403).json({ error: "Forbidden" });
+      return res.status(403).json({ error: "This task is not yours: only the person it is assigned to, the person who created it, or an admin can open or change it." });
     }
 
     const {

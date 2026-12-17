@@ -127,7 +127,9 @@ module.exports = (...allowedRoles) => {
     const userRole = normalizeRole(req.user.role);
 
     if (!normalised.includes(userRole)) {
-      return res.status(403).json({ error: "Forbidden" });
+      const names = normalised.map((r) => r.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()));
+      const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0];
+      return res.status(403).json({ error: `Only ${list} users can do this. Your role is ${req.user.role || "not set"}.`, code: "ROLE_REQUIRED" });
     }
 
     next();

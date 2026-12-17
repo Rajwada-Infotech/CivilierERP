@@ -15,7 +15,7 @@ router.use(authMiddleware);
 let lastRun = null; // { timestamp, durationMs, summary }
 
 router.post("/run", async (req, res) => {
-  if (!isSaAdmin(req)) return res.status(403).json({ error: "Admin access required" });
+  if (!isSaAdmin(req)) return res.status(403).json({ error: "Only the marketing head or an admin can do this." });
   const start = Date.now();
   try {
     const summary = await runCrmSlaCheck();
@@ -28,7 +28,7 @@ router.post("/run", async (req, res) => {
 });
 
 router.get("/status", (req, res) => {
-  if (!isSaAdmin(req)) return res.status(403).json({ error: "Admin access required" });
+  if (!isSaAdmin(req)) return res.status(403).json({ error: "Only the marketing head or an admin can do this." });
   res.json({ lastRun });
 });
 

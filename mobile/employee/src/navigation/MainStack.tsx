@@ -15,6 +15,7 @@ import LeaveScreen from "@/screens/leave/LeaveScreen";
 import PayScreen from "@/screens/pay/PayScreen";
 import PayslipScreen from "@/screens/pay/PayslipScreen";
 import ProfileScreen from "@/screens/profile/ProfileScreen";
+import RequestsScreen from "@/screens/profile/RequestsScreen";
 import HolidaysScreen from "@/screens/profile/HolidaysScreen";
 import LoginHistoryScreen from "@/screens/profile/LoginHistoryScreen";
 import FaceRegistrationScreen from "@/screens/profile/FaceRegistrationScreen";
@@ -29,6 +30,7 @@ export type MainParamList = {
   LoginHistory: undefined;
   FaceRegistration: undefined;
   Notices: undefined;
+  Requests: undefined;
 };
 
 const Stack = createNativeStackNavigator<MainParamList>();
@@ -118,6 +120,7 @@ export default function MainStack() {
       <Stack.Screen name="Holidays" component={HolidaysScreen} options={{ title: "Holiday calendar" }} />
       <Stack.Screen name="LoginHistory" component={LoginHistoryScreen} options={{ title: "Login history" }} />
       <Stack.Screen name="Notices" component={NoticesScreen} options={{ title: "Notices" }} />
+      <Stack.Screen name="Requests" component={RequestsScreen} options={{ title: "Requests & documents" }} />
       <Stack.Screen name="FaceRegistration" component={FaceRegistrationScreen} options={{ title: "Face registration" }} />
     </Stack.Navigator>
   );

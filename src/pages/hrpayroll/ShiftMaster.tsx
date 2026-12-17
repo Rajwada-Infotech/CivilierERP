@@ -1,3 +1,4 @@
+import { getGraceTimes } from "@/api/graceTimeMasterApi";
 import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -51,6 +52,8 @@ const mapRow = (r: ShiftRow): RecordWithId => ({
   inTimeDisplay: to12Hour(r.InTime),
   outTimeDisplay: to12Hour(r.OutTime),
   weekOff: r.WeekOff || "",
+  graceId: r.GraceId != null ? String(r.GraceId) : "",
+  graceDisplay: r.GraceId != null ? `${r.GraceName ?? ""} (${r.GraceMinutes ?? 0} min)` : "—",
   isActive: Boolean(r.IsActive),
 });
 
@@ -60,6 +63,7 @@ const columns: ColumnDef[] = [
   { key: "inTimeDisplay", label: "In Time", sortable: false },
   { key: "outTimeDisplay", label: "Out Time", sortable: false },
   { key: "weekOff", label: "Week Off" },
+  { key: "graceDisplay", label: "Grace", sortable: false },
   { key: "isActive", label: "Status" },
 ];
 
@@ -103,6 +107,13 @@ const ShiftMaster: React.FC = () => {
       render: (p) => <TimeField value={p.value} onChange={p.onChange} error={p.error} />,
     },
     { name: "weekOff", label: "Week Off", type: "select", options: WEEK_DAYS },
+    {
+      // In up to this many minutes after the shift start (and Out this many before its end) is not late / early.
+      name: "graceId", label: "Grace Time (late In / early Out allowed)", type: "select",
+      asyncOptions: async () => [{ value: "", label: "No grace" },
+        ...(await queryClient.fetchQuery({ queryKey: ["grace-time-master"], queryFn: getGraceTimes, staleTime: 5 * 60 * 1000 }).catch(() => []))
+          .filter((g) => g.IsActive).map((g) => ({ value: String(g.GraceId), label: `${g.GraceName} (${g.TimeMinutes} min)` }))],
+    },
     { name: "isActive", label: "Status", type: "toggle", defaultValue: true },
   ];
 
@@ -112,6 +123,7 @@ const ShiftMaster: React.FC = () => {
     InTime: r.inTime || "",
     OutTime: r.outTime || "",
     WeekOff: r.weekOff || null,
+    GraceId: r.graceId ? Number(r.graceId) : null,
     IsActive: r.isActive !== false,
   });
 

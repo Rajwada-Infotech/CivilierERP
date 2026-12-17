@@ -1,7 +1,9 @@
 // Migration numbers are shared across modules, and umzug tracks files by name, so two files with the same number
 // both run — but in an order nobody chose, and two developers picking "the next number" for different modules
 // collide without noticing. 254 numbers up to 749 were already used twice before this check existed; from 750 on
-// every number must be unique. `npm run migrate:next` prints the next free one.
+// every number must be unique. `npm run migrate:next` prints the next free one. When two branches took the same
+// number, renumber the later one by changing only its number: migrate.js moves the history row of a renumbered file
+// (same name after the number) to the new name, so databases that already ran it do not run it again.
 const fs = require("fs");
 const path = require("path");
 

@@ -46,6 +46,10 @@ jobs:
             package-lock.json
             backend/package-lock.json
 
+      - name: Mobile shared files in step
+        # The apps' common foundation lives once in mobile/shared/src; each app's copy must match it.
+        run: node mobile/shared/sync.mjs --check
+
       - name: Install frontend dependencies
         run: npm ci
 

@@ -65,7 +65,7 @@ router.get("/lead/:leadId", requirePageRight("sa-lead-tasks", "view"), async (re
       `SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`
     );
     if (!check.recordset.length)
-      return res.status(403).json({ error: "Access denied or lead not found" });
+      return res.status(403).json({ error: "This lead was not found among your team's leads: it may have been deleted, or it belongs to another team." });
 
     const result = await pool.request()
       .input("lid", sql.Int, lid)
@@ -90,7 +90,7 @@ router.post("/lead/:leadId", requirePageRight("sa-lead-tasks", "create"), async 
       `SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`
     );
     if (!check.recordset.length)
-      return res.status(403).json({ error: "Access denied or lead not found" });
+      return res.status(403).json({ error: "This lead was not found among your team's leads: it may have been deleted, or it belongs to another team." });
 
     const b     = req.body;
     const actor = actorId(req);
@@ -140,7 +140,7 @@ router.put("/:id", requirePageRight("sa-lead-tasks", "edit"), async (req, res) =
     const owned = await scopeReq.query(
       `SELECT 1 AS ok FROM dbo.SaLeadTask t JOIN dbo.SaLead l ON l.Id = t.LeadId WHERE t.Id = @id AND l.IsActive = 1 AND ${scope}`
     );
-    if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
+    if (!owned.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
 
     await pool.request()
       .input("id",    sql.Int,           tid)
@@ -185,7 +185,7 @@ router.delete("/:id", requirePageRight("sa-lead-tasks", "delete"), async (req, r
     const owned = await scopeReq.query(
       `SELECT 1 AS ok FROM dbo.SaLeadTask t JOIN dbo.SaLead l ON l.Id = t.LeadId WHERE t.Id = @id AND l.IsActive = 1 AND ${scope}`
     );
-    if (!owned.recordset.length) return res.status(403).json({ error: "Access denied" });
+    if (!owned.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
 
     await pool.request()
       .input("id", sql.Int, tid)

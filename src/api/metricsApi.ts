@@ -19,7 +19,7 @@ export interface SystemMetrics {
   tenants?: { total: number; active: number; suspended: number };
   tables?: { name: string; rows: number; totalKB: number; usedKB: number }[];
   modules?: Record<"expenseBooking" | "purchaseOrders" | "workOrders", { status: string; count: number }[]>;
-  server?: { uptimeSeconds: number; uptimeHours: number; nodeVersion: string; rssMemoryMB: number; heapUsedMB: number; environment: string };
+  server?: { uptimeSeconds: number; hostUptimeSeconds?: number; uptimeHours: number; nodeVersion: string; rssMemoryMB: number; heapUsedMB: number; environment: string };
 }
 
 export const getSystemMetrics = async (): Promise<SystemMetrics> => {

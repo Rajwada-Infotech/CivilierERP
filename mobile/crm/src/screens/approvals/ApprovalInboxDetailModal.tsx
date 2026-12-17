@@ -18,7 +18,7 @@ import { sheet as S } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 import { formatINR } from "@/utils/formatCurrency";
 import { fetchWithAuth } from "@/services/fetchWithAuth";
-import { confirmEngineerAssignment, fetchRecordDetail, runApprovalAction, setReceivedPaymentDepositBank, type InboxItem } from "@/api/approvalInboxApi";
+import { inboxParty, confirmEngineerAssignment, fetchRecordDetail, runApprovalAction, setReceivedPaymentDepositBank, type InboxItem } from "@/api/approvalInboxApi";
 import { Body, Field, InfoGrid, Input, Key, Label, Notice, Panel, SheetMark, Skel, statusTone } from "@/components/sheet/Sheet";
 import { FormPage, LineList, fmtDate } from "@/components/sheet/Register";
 import { OptionRow, PickerField, SheetPicker } from "@/components/sheet/FormParts";
@@ -184,7 +184,7 @@ export function ApprovalInboxDetailModal({
 
   if (!item) return null;
 
-  const party = item.SupplierName || item.ContractorName || item.CreatedBy || "—";
+  const party = inboxParty(item);
   const lineItems = extractLineItems(detail);
   // A material request has no rate or amount yet (pricing comes with its PO): name and quantity only.
   const isMaterialRequest = item.Module === "material-requests";
@@ -199,7 +199,7 @@ export function ApprovalInboxDetailModal({
     { label: "Date", value: fmtDate(item.RecordDate) },
     { label: "Amount", value: item.Module === "civilworkdpr-approval" && item.Amount == null ? item.ActivityName || "—" : fmtAmount(item.Amount) },
     { label: "Party", value: party, wide: true },
-    { label: "Created by", value: item.CreatedBy || "—" },
+    { label: "Created by", value: item.CreatedByName || "—" },
     { label: "Approved by", value: item.ApprovedBy || "—" },
     ...(item.RejectedBy ? [{ label: "Rejected by", value: item.RejectedBy }] : []),
     ...(item.SourceTransferDocNo ? [{ label: "Transfer", value: `${item.SourceTransferDocNo}${item.FromGodownName && item.ToGodownName ? ` · ${item.FromGodownName} → ${item.ToGodownName}` : ""}`, wide: true }] : []),

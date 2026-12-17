@@ -1,3 +1,4 @@
+import { getShifts } from "@/api/shiftMasterApi";
 import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -96,6 +97,7 @@ const mapRow = (r: EmployeeRow): RecordWithId => ({
   employmentType: r.EmploymentType || "",
   flexibleWeekOff: !!r.FlexibleWeekOff,
   punchOutAtVisit: !!r.PunchOutAtVisit,
+  shiftId: r.ShiftId != null ? String(r.ShiftId) : "",
   weekOffDays: r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"],
   weekOffText: r.FlexibleWeekOff ? "Flexible" : (r.WeekOffDays === "-" ? [] : r.WeekOffDays ? r.WeekOffDays.split(",") : ["0"]).map((n) => WEEKDAYS[Number(n)]).filter(Boolean).join(", ") || "None",
   gradeLevel: r.GradeLevel || "",
@@ -146,6 +148,7 @@ const toPayload = (form: Record<string, unknown>): EmployeePayload => ({
   EmploymentType: (form.employmentType as string) || null,
   FlexibleWeekOff: !!form.flexibleWeekOff,
   PunchOutAtVisit: !!form.punchOutAtVisit,
+  ShiftId: form.shiftId ? Number(form.shiftId) : null,
   WeekOffDays: Array.isArray(form.weekOffDays) ? (form.weekOffDays as string[]).map(Number) : [0],
   GradeLevel: (form.gradeLevel as string) || null,
   CostCenterId: form.costCenterId ? Number(form.costCenterId) : null,
@@ -551,6 +554,13 @@ export default function EmployeeMaster() {
     {
       // On: Punch Out also allowed at any Visit Office above. Punch In stays at the Punch Office only.
       name: "punchOutAtVisit", label: "Allow Punch Out at Visit Offices (Punch In: own office only)", type: "toggle", defaultValue: false,
+    },
+    {
+      // Late In / early Out are marked against this shift and its grace time (Setup → Shift Master).
+      name: "shiftId", label: "Shift (late / early marking)", type: "select",
+      asyncOptions: async () => [{ value: "", label: "No shift — no late / early marking" },
+        ...(await queryClient.fetchQuery({ queryKey: ["shift-master"], queryFn: getShifts, staleTime: 5 * 60 * 1000 }).catch(() => []))
+          .filter((x) => x.IsActive).map((x) => ({ value: String(x.ShiftId), label: `${x.ShiftName} (${x.InTime}–${x.OutTime})` }))],
     },
     { name: "branchLocation", label: "Branch / Location", type: "text" },
     {

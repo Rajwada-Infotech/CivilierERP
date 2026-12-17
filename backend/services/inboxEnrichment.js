@@ -174,25 +174,48 @@ async function enrichInboxRows(pool, rows) {
     });
   }
   await runWithConcurrency(tasks, ENRICH_CONCURRENCY);
-  await nameCreators(pool, rows);
   return rows;
 }
 
-/** Many documents keep who made them as a user id: show that person's name. */
-async function nameCreators(pool, rows) {
-  const isId = (v) => /^[1-9]\d{0,8}$/.test(String(v ?? "").trim());
-  const ids = [...new Set(rows.filter((r) => isId(r.CreatedBy)).map((r) => Number(r.CreatedBy)))];
-  if (!ids.length) return;
+// ── Created by ──────────────────────────────────────────────────────────────────────────────────────
+// Each document records its creator its own way (an email, a user id, a name), and a GRN only in the activity log
+// (its CreatedBy column carries the PO number for the party fallback). CreatedByName is that person's current name;
+// a value that matches no user is shown as it is unless it is a bare number.
+async function addCreatorNames(pool, rows) {
+  if (!rows?.length) return rows;
+  const sql = require("mssql");
   try {
-    const names = new Map();
-    for (let i = 0; i < ids.length; i += ENRICH_BATCH_SIZE) {
-      const res = await pool.request().query(`SELECT id, name FROM dbo.users WHERE id IN (${ids.slice(i, i + ENRICH_BATCH_SIZE).join(",")})`);
-      for (const u of res.recordset || []) if (!blank(u.name)) names.set(Number(u.id), u.name);
+    const grnIds = [...new Set(rows.filter((r) => r.Module === "goods-receipt").map((r) => String(r.RecordId)))];
+    const grnCreator = new Map();
+    if (grnIds.length) {
+      const g = await pool.request().input("ids", sql.NVarChar(sql.MAX), JSON.stringify(grnIds)).query(`
+        SELECT x.id AS RecordId,
+          (SELECT TOP 1 l.UserEmail FROM dbo.UserActivityLog l
+            WHERE (l.Resource = '/api/grns' OR l.Resource LIKE '/api/grns/from-transfer/%') AND l.ActionType = 'create'
+              AND ISJSON(l.Details) = 1 AND JSON_VALUE(l.Details, '$.record.id') = x.id
+            ORDER BY l.CreatedAt) AS Creator
+        FROM OPENJSON(@ids) WITH (id NVARCHAR(20) '$') x`);
+      for (const r of g.recordset) if (r.Creator) grnCreator.set(String(r.RecordId), r.Creator);
     }
-    for (const r of rows) if (isId(r.CreatedBy)) r.CreatedBy = names.get(Number(r.CreatedBy)) ?? r.CreatedBy;
+    const raw = (r) => (r.Module === "goods-receipt" ? grnCreator.get(String(r.RecordId)) : r.CreatedBy);
+    const values = [...new Set(rows.map(raw).map((v) => String(v ?? "").trim()).filter(Boolean))];
+    const names = new Map();
+    if (values.length) {
+      const u = await pool.request().input("v", sql.NVarChar(sql.MAX), JSON.stringify(values)).query(`
+        SELECT v.val AS Val, NULLIF(LTRIM(RTRIM(u.name)), '') AS Name
+        FROM OPENJSON(@v) WITH (val NVARCHAR(255) '$') v
+        CROSS APPLY (SELECT TOP 1 us.name FROM dbo.users us
+                     WHERE us.email = v.val OR CAST(us.id AS NVARCHAR(20)) = v.val OR us.name = v.val) u`);
+      for (const r of u.recordset) if (r.Name) names.set(r.Val, r.Name);
+    }
+    for (const r of rows) {
+      const v = String(raw(r) ?? "").trim();
+      r.CreatedByName = names.get(v) || (v && !/^\d+$/.test(v) ? v : null);
+    }
   } catch (err) {
     logger.warn({ err: err.message }, "approval-inbox creator names skipped");
   }
+  return rows;
 }
 
-module.exports = { enrichInboxRows, enrichmentSql, SPECS };
+module.exports = { enrichInboxRows, enrichmentSql, SPECS, addCreatorNames };

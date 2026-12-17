@@ -31,7 +31,8 @@ router.use(routeLimiter);
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const { transition, writeAuditLog } = require("../services/approvalService");
-const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
+const { snapshotRow } = require("../services/amendmentLog");
+const { afterEditSaved } = require("../services/editApproval");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { makeColumnProbe } = require("../services/columnProbe");
 const {
@@ -917,11 +918,8 @@ router.put("/:id", authenticateToken, requirePageRight("material-issues", "edit"
     }
     const wasApproved = currentStatus === "Approved";
     const wasRejected = currentStatus === "Rejected";
-    // Editing a Pending issue (possibly already partially approved) must
-    // restart its approval cycle in place — see materialRequests.js's
-    // identical wasPending handling for the full reasoning; can't reuse
-    // transition("Pending") here either, since it only accepts Draft/
-    // Rejected as the FROM status.
+    // Editing a Pending issue (possibly already partially approved) restarts its approval cycle in place
+    // (afterEditSaved below), so a level approved against the old numbers no longer counts.
     const wasPending = currentStatus === "Pending";
     const beforeSnapshot = wasApproved
       ? await snapshotRow(pool, "dbo.MaterialIssues", "IssueId", id)
@@ -1028,49 +1026,16 @@ router.put("/:id", authenticateToken, requirePageRight("material-issues", "edit"
     await bumpCacheVersion("material-issues");
     await bumpCacheVersion("stock-ledger");
 
-    if (wasApproved && beforeSnapshot) {
-      try {
-        const afterSnapshot = await snapshotRow(pool, "dbo.MaterialIssues", "IssueId", id);
-        await recordAmendment({
-          refDocType: "material-issue",
-          refDocId: id,
-          refDocNo: afterSnapshot?.DocNo || beforeSnapshot.DocNo,
-          projectName: null,
-          companyName: null,
-          changedBy: req.user?.email || req.user?.name || null,
-          before: beforeSnapshot,
-          after: afterSnapshot,
-        });
-      } catch (logErr) {
-        console.error("Amendment log error (material-issue):", logErr.message);
-      }
-    }
-
-    // A corrected, previously-Rejected issue goes straight back into the
-    // approval queue on save — no separate "Submit" click. transition()'s
-    // Pending branch writes a fresh Level=0 marker, which restarts approval
-    // at level 1 regardless of what was approved before the rejection (see
-    // approvalService.js's currentCycleCutoffSql).
-    let resubmitted = false;
-    if (wasRejected) {
-      try {
-        await transition("material-issues", id, "Pending", req.user?.email || req.user?.name, req.user?.role);
-        resubmitted = true;
-      } catch (resubmitErr) {
-        console.error("[material-issues] auto-resubmit after edit failed:", resubmitErr.message);
-        return res.status(207).json({
-          message: "Issue updated, but could not be re-submitted for approval — submit it manually.",
-          resubmitError: resubmitErr.message,
-        });
-      }
-    }
-
-    if (wasPending) {
-      try {
-        await writeAuditLog("MaterialIssues", id, 0, req.user?.role, req.user?.email || req.user?.name, "Pending", null);
-      } catch (resetErr) {
-        console.error("[material-issues] approval-cycle reset after edit failed:", resetErr.message);
-      }
+    // Approved: the change is logged. Pending: approval restarts from level 1. Rejected: re-submitted on save.
+    const { resubmitted, resubmitError } = await afterEditSaved({
+      module: "material-issues", id: id, wasApproved, wasPending, wasRejected, before: beforeSnapshot, actor: req.user?.email || req.user?.name, req, pool, tag: "material-issues",
+      amendment: { refDocType: "material-issue", table: "dbo.MaterialIssues", idCol: "IssueId", docNo: (s) => s?.DocNo },
+    });
+    if (resubmitError) {
+      return res.status(207).json({
+        message: "Issue updated, but could not be re-submitted for approval — submit it manually.",
+        resubmitError,
+      });
     }
 
     res.json({
