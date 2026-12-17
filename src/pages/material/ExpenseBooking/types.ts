@@ -513,3 +513,9 @@ export interface DocSelectorProps {
    *  second way to link GRNs, alongside picking one at a time. */
   onSelectMultiGRN?: (grns: GRNItem[]) => void;
 }
+
+/** What the TDS master says about this invoice's party for the year (threshold met, advance already covered, base). */
+export type TdsEligibility = {
+  tdsApplicable: boolean; thresholdMet: boolean; cumulativeAmount: number; singleBillThreshold?: number; yearlyThreshold?: number;
+  advanceCovered?: number; tdsBase?: number; coveredByAdvance?: boolean;
+};
