@@ -178,6 +178,6 @@ export interface MissedPunchOutDay {
 export interface WeekOffWeek { weekStart: string; weekEnd: string; chosen: string | null; days: string[]; locked?: boolean }
 export interface WeekOffState { flexible: boolean; defaultDays: number[]; today?: string; weeks: WeekOffWeek[]; blocked?: Record<string, string> }
 export interface DayMovement {
-  movementId: number; kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost"; locationName: string | null;
+  movementId: number; kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost" | "Travel"; legLabel?: string | null; fromPlace?: string | null; toPlace?: string | null; locationName: string | null;
   start: string; end: string | null; seconds: number | null; hasVisit: boolean; reason: string | null; skipped: boolean;
 }

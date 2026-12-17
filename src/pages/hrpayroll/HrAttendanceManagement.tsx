@@ -232,13 +232,14 @@ export function MovementLog({ items }: { items: AttendanceMovement[] }) {
           <tbody>
             {items.map((m) => (
               <tr key={m.movementId} className={`border-t border-foreground/10 align-top ${m.alert ? "bg-amber-500/10" : ""} ${m.autoDismissed ? "opacity-60" : ""}`}>
-                <td className="py-2 pr-3">{m.kind === "TrackingLost" ? <span className="text-destructive font-semibold">Tracking stopped (app closed)</span> : m.kind === "LocationOff" ? <span className="text-destructive font-semibold">Location turned off</span> : m.kind === "Visit" ? <span><b>{m.locationName ?? "Other office"}</b> <span className="text-xs text-muted-foreground">visit</span></span> : <span className="text-amber-700 dark:text-amber-400 font-semibold">Outside office</span>}
-                  {m.confirmNote && <span className="block max-w-[22rem] text-[0.6875rem] font-normal text-muted-foreground">Confirmed: {m.confirmNote}</span>}</td>
+                <td className="py-2 pr-3">{m.kind === "TrackingLost" ? <span className="text-destructive font-semibold">Tracking stopped (app closed)</span> : m.kind === "LocationOff" ? <span className="text-destructive font-semibold">Location turned off</span> : m.kind === "Visit" ? <span><b>{m.locationName ?? "Other office"}</b> <span className="text-xs text-muted-foreground">visit</span></span> : m.kind === "Travel" ? <span className="text-sky-700 dark:text-sky-400 font-semibold">{m.legLabel}{m.fromPlace ? <span className="block text-[0.6875rem] font-normal text-muted-foreground">from {m.fromPlace}</span> : null}</span> : <span className="text-amber-700 dark:text-amber-400 font-semibold">Outside office</span>}
+                  {m.confirmNote && m.kind !== "Travel" && <span className="block max-w-[22rem] text-[0.6875rem] font-normal text-muted-foreground">Confirmed: {m.confirmNote}</span>}</td>
                 <td className="py-2 pr-3 tabular-nums">{fmtTimeIst(m.start)}</td>
                 <td className="py-2 pr-3 tabular-nums">{m.end ? fmtTimeIst(m.end) : <span className="text-muted-foreground">{m.kind === "LocationOff" || m.kind === "TrackingLost" ? "still off" : "still there"}</span>}</td>
                 <td className="py-2 pr-3 tabular-nums">{m.seconds != null ? fmtDuration(m.seconds) : "—"}</td>
                 <td className="py-2">{m.autoDismissed ? <span className="text-muted-foreground">Ignored — {m.dismissNote ?? "GPS drift"}</span>
                   : m.kind === "Visit" ? <span className="text-muted-foreground">Office visit</span>
+                  : m.kind === "Travel" ? <span className="text-muted-foreground">{m.reason ?? "Travel between offices"}</span>
                   : m.reason ?? (m.hasVisit ? <span className="text-muted-foreground">Went to another office</span>
                   : m.skipped ? <span className="text-destructive font-semibold">Skipped — no reason given</span>
                   : m.end || m.kind === "LocationOff" || m.kind === "TrackingLost" ? <span className="text-destructive">Reason not given yet</span> : "—")}</td>
