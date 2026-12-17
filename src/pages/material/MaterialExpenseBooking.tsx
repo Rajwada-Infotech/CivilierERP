@@ -8,19 +8,10 @@ import React, {
 } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
-import { SheetShell, SheetMark, statusTone } from "@/components/sheet/Sheet";
+import { SheetShell } from "@/components/sheet/Sheet";
 import { useFinYear } from "@/contexts/FinYearContext";
 import { useTds } from "@/contexts/TdsContext";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import {
   Dialog,
   DialogContent,
@@ -29,37 +20,17 @@ import {
   DialogFooter,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  SelectGroup,
-  SelectLabel,
-} from "@/components/ui/select";
+import { Card, CardContent } from "@/components/ui/card";
+import { Select } from "@/components/ui/select";
 import {
   Plus,
-  Trash2,
   ArrowLeft,
-  Receipt,
-  CalendarDays,
-  FileText,
-  CreditCard,
   Loader2,
-  User,
-  Eye,
-  Package,
   Save,
   Check,
   RotateCcw,
   Download,
   Upload,
-  Building2,
-  FolderKanban,
-  SlidersHorizontal,
-  ShoppingCart,
   AlertTriangle,
 } from "lucide-react";
 import { useAmendMode } from "@/components/amendment/useAmendMode";
@@ -67,14 +38,10 @@ import { toast } from "sonner";
 import { useDraftForm, preventEnterSubmit, wasPageReloaded } from "@/hooks/useDraftForm";
 import { exportToCsv, parseCsv, type ExportColumn } from "@/lib/export";
 import { ExportMenu } from "@/components/ExportMenu";
-import { ApprovalActions } from "@/components/ApprovalActions";
 import { Field } from "./ExpenseBooking/FormPrimitives";
 import { BillingAccordion } from "./ExpenseBooking/BillingAccordion";
-import { EmiSection } from "./ExpenseBooking/EmiSection";
 import { ApprovalTrailPanel } from "./ExpenseBooking/ApprovalTrailPanel";
-import { RecordCard } from "./ExpenseBooking/RecordCard";
 import { ExpenseBookingPreviewModal } from "./ExpenseBookingPreviewModal";
-import { ApprovalStatusChain } from "@/components/ApprovalStatusChain";
 import { useApprovalTrailsBulk } from "@/hooks/useApprovalTrailsBulk";
 import {
   blankForm,
@@ -86,36 +53,25 @@ import {
   generateEmiSchedule,
   recordToDb,
 } from "./ExpenseBooking/helpers";
-import type {
-  BookingStatus,
-  ExpenseRecord,
-  PageView,
-} from "./ExpenseBooking/types";
+import type { ExpenseRecord, PageView } from "./ExpenseBooking/types";
 import { usePageRights } from "@/hooks/usePageRights";
 
 
 import { API, apiFetch } from "./ExpenseBooking/apiFetch";
-import {
-  PAGE_SIZE,
-  INVOICE_TEMPLATE_COLUMNS,
-  selectTriggerCls,
-} from "./ExpenseBooking/constants";
-import {
-  DateField,
-  SectionHeader,
-  LinkedDocBadge,
-} from "./ExpenseBooking/PickerPrimitives";
+import { PAGE_SIZE, INVOICE_TEMPLATE_COLUMNS } from "./ExpenseBooking/constants";
+import { SectionHeader } from "./ExpenseBooking/PickerPrimitives";
 import { AmountGstSection } from "./ExpenseBooking/AmountGstSection";
 import { GRNItemsSummary } from "./ExpenseBooking/GRNItemsSummary";
 import { computeGrnBd } from "./ExpenseBooking/computeGrnBd";
+import { computeEffectiveNet } from "./ExpenseBooking/effectiveNet";
+import { BookingListView } from "./ExpenseBooking/BookingListView";
+import { EmiOptionsSection } from "./ExpenseBooking/EmiOptionsSection";
+import { DatesAccountingSection } from "./ExpenseBooking/DatesAccountingSection";
+import { DocumentSelectionSection } from "./ExpenseBooking/DocumentSelectionSection";
+import { PartyProjectSection } from "./ExpenseBooking/PartyProjectSection";
 import { DeleteBlockedDialog } from "./ExpenseBooking/DeleteBlockedDialog";
 import type { DeleteBlockInfo } from "./ExpenseBooking/DeleteBlockedDialog";
-import { ExpenseBookingStatCards } from "./ExpenseBooking/ExpenseBookingStatCards";
-import { BookingListToolbar } from "./ExpenseBooking/BookingListToolbar";
-import { BookingPagination } from "./ExpenseBooking/BookingPagination";
-import { DocSelectorPanel } from "./ExpenseBooking/DocSelectorPanel";
-import { PayablePartyCombobox, type PayablePartyGroup } from "./ExpenseBooking/PayablePartyCombobox";
-import { StatusBadge } from "@/components/StatusBadge";
+import { type PayablePartyGroup } from "./ExpenseBooking/PayablePartyCombobox";
 import { linkSupplierToInvoice } from "./ExpenseBooking/linkSupplierToInvoice";
 import { resolveGstRates, parseGRNItemsFromRaw, derivePOGst } from "./ExpenseBooking/helpers";
 import { aggregateGRNsForInvoice, mergedGrnReference } from "./ExpenseBooking/invoiceLinking";
@@ -124,7 +80,6 @@ import { ExpenseHeadAllocationEditor } from "./ExpenseBooking/ExpenseHeadAllocat
 import type {
   CompanyOption,
   ProjectOption,
-  GSTConfig,
   POItem,
   WOItem,
   WorkDoneItem,
@@ -135,44 +90,8 @@ import type {
   GRNItem,
   BillingTermOption,
   CostCenterOption,
-  DocSelectorProps,
+  TdsEligibility,
 } from "./ExpenseBooking/types";
-
-// Same effective-net logic the visible table uses (GRN-linked rows recompute
-// from grnTotalAmount + billing terms; everything else falls back to
-// computeBreakdown on the stored basicAmount) — kept in sync so the export
-// never shows a different number than what's on screen.
-// GST-inclusive net, before TDS — computeEffectiveNet() below is what the
-// list/export actually display, net of TDS too.
-function computeGrossNet(rec: any): number {
-  if (rec.eSourceType === "GRN" && rec.grnTotalAmount != null) {
-    const terms =
-      rec.billingTerms && rec.billingTerms.length > 0
-        ? rec.billingTerms
-        : rec.discount
-          ? [rec.discount]
-          : [];
-    return computeGrnNetWithTerms(rec.grnTotalAmount, terms, rec.basicAmount);
-  }
-  const rbd = computeBreakdown(
-    rec.basicAmount,
-    rec.cgstRate,
-    rec.sgstRate,
-    rec.billingTerms && rec.billingTerms.length > 0 ? rec.billingTerms : rec.discount,
-    rec.igstRate ?? 0,
-  );
-  return rec.netAmount ?? rbd.netAmount;
-}
-
-// What the supplier is actually owed in cash — gross net minus TDS withheld
-// at the invoice. Same "TDS is deducted once, everything downstream reads
-// that figure" principle already applied on the Payment page; this is the
-// list/export view's own copy of it.
-function computeEffectiveNet(rec: any): number {
-  const gross = computeGrossNet(rec);
-  const tds = rec.tdsAmount ?? 0;
-  return Math.max(0, gross - tds);
-}
 
 // Mirrors the visible table's column order exactly (Booking Ref → Vendor →
 // Company/Project → Basic Amt → GST → Net Amt → Doc → Status) so the
@@ -414,10 +333,7 @@ export default function MaterialExpenseBooking() {
   // backend re-validates everything server-side regardless.
   // advanceCovered / tdsBase: advances to this party that already had TDS deducted cover that much of the invoice, so
   // TDS is only due on tdsBase; coveredByAdvance = they cover all of it and no TDS can be deducted.
-  const [tdsEligibility, setTdsEligibility] = useState<{
-    tdsApplicable: boolean; thresholdMet: boolean; cumulativeAmount: number; singleBillThreshold?: number; yearlyThreshold?: number;
-    advanceCovered?: number; tdsBase?: number; coveredByAdvance?: boolean;
-  } | null>(null);
+  const [tdsEligibility, setTdsEligibility] = useState<TdsEligibility | null>(null);
 
   const isEditing = editingId !== null;
 
@@ -1871,546 +1787,73 @@ export default function MaterialExpenseBooking() {
               <div className="space-y-4">
                 <SectionHeader label="Booking Information" />
 
-                {/* ── Sub-section: Party & Project ── */}
-                <div className="rounded-xl border border-border bg-muted/10 p-4 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-md bg-muted/60 flex items-center justify-center shrink-0">
-                      <SlidersHorizontal size={12} className="text-foreground" />
-                    </div>
-                    <p className="font-heading text-[0.625rem] uppercase tracking-[0.12em] font-semibold text-foreground">
-                      Party &amp; Project
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <div className="space-y-1.5">
-                      <p className="flex items-center gap-1.5 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                        <Building2 size={11} className="shrink-0" />
-                        Company
-                        <span className="text-destructive">*</span>
-                      </p>
-                      <Select
-                        value={form.companyId ? String(form.companyId) : ""}
-                        onValueChange={(val) => {
-                          const nextCompanyId = val ? parseInt(val, 10) : null;
-                          // A project belongs to one company — switching
-                          // company to a different one leaves the previous
-                          // project selection pointing at the wrong company.
-                          if (nextCompanyId !== form.companyId) {
-                            setForm((prev) => ({
-                              ...prev,
-                              companyId: nextCompanyId,
-                              projectSite: "",
-                            }));
-                          } else {
-                            set("companyId", nextCompanyId);
-                          }
-                        }}
-                      >
-                        <SelectTrigger className={selectTriggerCls}>
-                          <SelectValue
-                            placeholder={
-                              companyOptions.length === 0
-                                ? "No companies found"
-                                : "All companies"
-                            }
-                          />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {companyOptions.map((c) => (
-                            <SelectItem key={c.id} value={String(c.id)}>
-                              {c.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <p className="flex items-center gap-1.5 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                        <FolderKanban size={11} className="shrink-0" />
-                        Project
-                      </p>
-                      <Select
-                        value={form.projectSite || ""}
-                        onValueChange={(val) => set("projectSite", val || "")}
-                      >
-                        <SelectTrigger className={selectTriggerCls}>
-                          <SelectValue
-                            placeholder={
-                              filteredProjectOptions.length === 0 &&
-                              !form.projectSite
-                                ? "No projects found"
-                                : "All projects"
-                            }
-                          />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {form.projectSite &&
-                            !filteredProjectOptions.some(
-                              (p) => String(p.id) === form.projectSite,
-                            ) && (
-                              <SelectItem
-                                key="__current__"
-                                value={form.projectSite}
-                              >
-                                {projectOptions.find(
-                                  (p) => String(p.id) === form.projectSite,
-                                )?.label ||
-                                  form.projectName ||
-                                  form.projectSite}
-                              </SelectItem>
-                            )}
-                          {filteredProjectOptions.map((p) => (
-                            <SelectItem key={p.id} value={String(p.id)}>
-                              {p.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {selectedDoc?.projectId && (
-                        <p className="text-[0.625rem] text-muted-foreground">
-                          Pre-filled from linked order
-                        </p>
-                      )}
-                    </div>
-                    <div className="space-y-1.5">
-                      <p className="flex items-center gap-1.5 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                        <CalendarDays size={11} className="shrink-0" />
-                        Year
-                      </p>
-                      <Select
-                        value={form.financialYear}
-                        onValueChange={(val) => set("financialYear", val)}
-                      >
-                        <SelectTrigger className={selectTriggerCls}>
-                          <SelectValue placeholder="All years" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {activeFinYears.map((fy) => (
-                            <SelectItem key={fy.id} value={fy.year}>
-                              {fy.year}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {selectedTod && (
-                        <p className="text-[0.625rem] text-muted-foreground">
-                          Changing year updates the booking reference number
-                        </p>
-                      )}
-                    </div>
-                    <div className="space-y-1.5">
-                      <p className="flex items-center gap-1.5 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                        <User size={11} className="shrink-0" />
-                        {vendorLabel}
-                      </p>
-                      {effectiveVendorLabel ? (
-                        <div className="relative">
-                          <User size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground shrink-0" />
-                          <Input
-                            value={form.supplier}
-                            readOnly
-                            title={form.supplier}
-                            placeholder="Auto-filled from linked order"
-                            className="pl-8 pr-3 bg-muted/30 cursor-not-allowed truncate"
-                          />
-                        </div>
-                      ) : (
-                        <PayablePartyCombobox
-                          groups={payablePartyGroups}
-                          value={supplierSelectValue}
-                          onChange={(key, head) => {
-                            const name = head?.label ?? "";
-                            set("supplier", name);
-                            set("supplierLHeadId", head?.id ?? null);
-                            // Other Expenses (TOD) bookings have no source-doc
-                            // label to name themselves after — keep the
-                            // booking name in sync with the chosen supplier.
-                            // Deliberately NOT stamping selectedDoc here —
-                            // DocSelectorPanel treats any non-null selectedDoc
-                            // as "a document is already picked" and collapses
-                            // into its locked summary view, which would hide
-                            // the PO/GRN/Work Done picker for a party chosen
-                            // before any document. isDirectPartyMode below
-                            // covers this case for TDS/Direct Items/Expense
-                            // Head Allocation without touching this state.
-                            if (name && (effectiveSourceKind === "TOD" || !effectiveSourceKind)) {
-                              set("bookingName", `Payment for ${name}`);
-                            }
-                            if (!name) return;
-                            if (head?.paymentTerms) {
-                              const termStr = head.paymentTerms.trim().toLowerCase();
-                              const match = paymentTermOptions.find(
-                                (t) => t.TermName.trim().toLowerCase() === termStr,
-                              );
-                              // Due Date is derived by the live effect above
-                              // (Vendor Invoice Date + Days) — just set the term here.
-                              if (match) set("paymentTermId", match.Id);
-                            }
-                            if (!form.vendorInvoiceDate) {
-                              set("vendorInvoiceDate", new Date().toISOString().split("T")[0]);
-                            }
-                          }}
-                        />
-                      )}
-                      {effectiveVendorLabel && (
-                        <p className="text-[0.625rem] text-muted-foreground">
-                          {`Auto-filled from ${effectiveSourceKind === "PO" ? "Purchase Order (supplier)" : effectiveSourceKind === "GRN" ? "GRN (supplier)" : "Work Done (contractor)"}`}
-                        </p>
-                      )}
-                    </div>
-                    <div className="space-y-1.5">
-                      <p className="flex items-center gap-1.5 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                        <ShoppingCart size={11} className="shrink-0" />
-                        Filter by PO
-                      </p>
-                      <Select
-                        value={filterPOId != null ? String(filterPOId) : "__none__"}
-                        onValueChange={(val) => {
-                          const id = val === "__none__" ? null : parseInt(val, 10);
-                          setFilterPOId(id);
-                          // Auto-fill company / project / finYear / supplier
-                          // from the selected PO when those fields are empty
-                          if (!id) return;
-                          const po = allPOList.find((p) => p.PurchaseOrderID === id);
-                          if (!po) return;
-                          setForm((prev) => {
-                            const updates: Partial<typeof prev> = {};
-                            // Company
-                            if (!prev.companyId && po.CompanyId) {
-                              updates.companyId = po.CompanyId;
-                              updates.projectSite = ""; // reset project when company changes
-                            }
-                            // Project — only set if company matches or wasn't set
-                            if (!prev.projectSite && po.ProjectId) {
-                              updates.projectSite = String(po.ProjectId);
-                            }
-                            // Financial year — derive from PO DocNo
-                            if (!prev.financialYear && po.DocNo) {
-                              const m = po.DocNo.match(/(\d{4})-(\d{2})/); // e.g. PO-2026-00014
-                              if (m) {
-                                const yr = parseInt(m[1], 10);
-                                // Indian FY: DocNo year = start year of FY
-                                const fyStr = `FY ${yr}-${String(yr + 1).slice(-2)}`;
-                                const found = activeFinYears.find((fy) =>
-                                  fy.year === fyStr || fy.year.includes(String(yr))
-                                );
-                                if (found) updates.financialYear = found.year;
-                              }
-                            }
-                            // Supplier — find by SupplierID (reliable) rather
-                            // than by name string (brittle across data sources)
-                            if (!prev.supplier && (po as any).SupplierID) {
-                              const head = supplierHeads.find(
-                                (s) => s.id === Number((po as any).SupplierID)
-                              );
-                              if (head) {
-                                updates.supplier = head.label;
-                                updates.supplierLHeadId = head.id;
-                              } else if (po.SupplierName) {
-                                // Fallback: set name so field isn't blank even
-                                // if supplierHeads hasn't loaded yet
-                                updates.supplier = po.SupplierName;
-                              }
-                            }
-                            return Object.keys(updates).length ? { ...prev, ...updates } : prev;
-                          });
-                        }}
-                      >
-                        <SelectTrigger className={selectTriggerCls}>
-                          <SelectValue placeholder={loadingAllPOs ? "Loading…" : "All POs"} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__none__">— All POs —</SelectItem>
-                          {filteredAllPOs.map((po: any) => (
-                            <SelectItem key={po.PurchaseOrderID} value={String(po.PurchaseOrderID)}>
-                              {po.DocNo || po.PurchaseOrderNo}
-                              {po.SupplierName ? ` — ${po.SupplierName}` : ""}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {filterPOId != null && (
-                        <p className="text-[0.625rem] text-muted-foreground">
-                          Showing this PO's GRNs in the GRN tab below
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>{/* end Party & Project */}
+                <PartyProjectSection
+                  form={form}
+                  set={set}
+                  setForm={setForm}
+                  activeFinYears={activeFinYears}
+                  allPOList={allPOList}
+                  companyOptions={companyOptions}
+                  effectiveSourceKind={effectiveSourceKind}
+                  effectiveVendorLabel={effectiveVendorLabel}
+                  filterPOId={filterPOId}
+                  setFilterPOId={setFilterPOId}
+                  filteredAllPOs={filteredAllPOs}
+                  filteredProjectOptions={filteredProjectOptions}
+                  loadingAllPOs={loadingAllPOs}
+                  payablePartyGroups={payablePartyGroups}
+                  paymentTermOptions={paymentTermOptions}
+                  projectOptions={projectOptions}
+                  selectedDoc={selectedDoc}
+                  selectedTod={selectedTod}
+                  supplierHeads={supplierHeads}
+                  supplierSelectValue={supplierSelectValue}
+                  vendorLabel={vendorLabel}
+                />
 
-              {/* ── 1. Document Selection ──────────────────────────────── */}
-              {showDocSection ? (
-                <>
-                  <div className="space-y-3">
-                    <SectionHeader label="Document Selection" />
-                    {isEditing ? (
-                      <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-border bg-muted/30 text-xs">
-                        <span className="text-muted-foreground shrink-0">Source Document</span>
-                        <span className="font-mono font-semibold text-foreground">
-                          {form.eSourceType && form.eSourceType !== "TOD"
-                            ? form.sourceDocNo || `${form.eSourceType}-${form.poId ?? ""}`
-                            : "Direct Entry"}
-                        </span>
-                        <span className="ml-auto text-[0.625rem] text-muted-foreground italic">
-                          Locked — the source document can't be changed once a booking exists.
-                        </span>
-                      </div>
-                    ) : (
-                      <>
-                    <p className="text-[0.6875rem] text-muted-foreground -mt-1">
-                      Pick a Purchase Order, confirmed Work Done entry, or GRN
-                      to auto-fill booking details, or choose a document type
-                      from Other Expenses for standalone expense entries.
-                    </p>
-                    <DocSelectorPanel
-                      poList={poList}
-                      woPOList={woPOList}
-                      workDoneList={workDoneList}
-                      todList={todList}
-                      grnList={grnList}
-                      loadingPO={loadingPO}
-                      loadingWorkDone={loadingWorkDone}
-                      loadingWOPO={loadingWOPO}
-                      loadingTOD={loadingTOD}
-                      loadingGRN={loadingGRN}
-                      companyOptions={companyOptions}
-                      projectOptions={projectOptions}
-                      suppliers={suppliers}
-                      selected={selectedDoc}
-                      finYear={form.financialYear || undefined}
-                      filterCompanyId={form.companyId ?? null}
-                      filterProjectId={
-                        form.projectSite ? parseInt(form.projectSite) : null
-                      }
-                      filterFinYear={form.financialYear || null}
-                      filterSupplier={form.supplier || null}
-                      filterPOId={filterPOId}
-                      bookedPOIds={bookedPOIds}
-                      bookedWorkDoneIds={bookedWorkDoneIds}
-                      bookedWOPOIds={bookedWOPOIds}
-                      bookedGRNIds={bookedGRNIds}
-                      onSelect={applyDoc}
-                      onClear={clearDoc}
-                      onTodSelected={setSelectedTod}
-                      onSelectMultiGRN={applyMultiGRNDoc}
-                    />
+              <DocumentSelectionSection
+                applyDoc={applyDoc}
+                applyMultiGRNDoc={applyMultiGRNDoc}
+                bookedGRNIds={bookedGRNIds}
+                bookedPOIds={bookedPOIds}
+                bookedWOPOIds={bookedWOPOIds}
+                bookedWorkDoneIds={bookedWorkDoneIds}
+                clearDoc={clearDoc}
+                companyOptions={companyOptions}
+                filterPOId={filterPOId}
+                form={form}
+                grnList={grnList}
+                isEditing={isEditing}
+                loadingGRN={loadingGRN}
+                loadingPO={loadingPO}
+                loadingTOD={loadingTOD}
+                loadingWOPO={loadingWOPO}
+                loadingWorkDone={loadingWorkDone}
+                poList={poList}
+                projectOptions={projectOptions}
+                selectedDoc={selectedDoc}
+                set={set}
+                setSelectedTod={setSelectedTod}
+                showDocSection={showDocSection}
+                suppliers={suppliers}
+                todList={todList}
+                vendorLabel={vendorLabel}
+                woPOList={woPOList}
+                workDoneList={workDoneList}
+              />
 
-                    {/* Source chain banner */}
-                    {selectedDoc &&
-                      (selectedDoc.kind === "WORK_DONE" ||
-                        selectedDoc.kind === "WO_PO" ||
-                        selectedDoc.kind === "PO" ||
-                        selectedDoc.kind === "GRN") && (
-                        <div
-                          className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-medium ${selectedDoc.kind === "GRN" ? "border-foreground/40 bg-primary/10 text-foreground" : "border-foreground/40 bg-primary/10 text-foreground"}`}
-                        >
-                          <span className="shrink-0">←</span>
-                          <span className="font-mono font-semibold">
-                            {selectedDoc.docNo}
-                          </span>
-                          {selectedDoc.vendorLabel && (
-                            <>
-                              <span className="text-muted-foreground">|</span>
-                              <span className="text-foreground">
-                                {selectedDoc.vendorLabel}
-                              </span>
-                            </>
-                          )}
-                          {selectedDoc.amount != null &&
-                            selectedDoc.amount > 0 && (
-                              <>
-                                <span className="text-muted-foreground">|</span>
-                                <span className="text-foreground font-semibold">
-                                  ₹{selectedDoc.amount.toLocaleString("en-IN")}
-                                </span>
-                              </>
-                            )}
-                          <span
-                            className={`ml-auto shrink-0 px-1.5 py-0.5 rounded text-[0.625rem] font-semibold ${selectedDoc.kind === "WORK_DONE" ? "bg-primary/10 text-foreground" : selectedDoc.kind === "GRN" ? "bg-primary/10 text-foreground" : "bg-primary/10 text-foreground"}`}
-                          >
-                            {selectedDoc.kind === "WORK_DONE"
-                              ? "Work Done"
-                              : selectedDoc.kind === "GRN"
-                                ? "GRN"
-                                : "Purchase Order"}
-                          </span>
-                        </div>
-                      )}
-                      </>
-                    )}
-
-                    <Field
-                      label="Booking Reference"
-                      required
-                      hint={
-                        selectedDoc
-                          ? `Auto-filled from the selected ${selectedDoc.kind === "PO" ? "Purchase Order" : selectedDoc.kind === "WORK_DONE" ? "Work Done" : selectedDoc.kind === "GRN" ? "GRN" : "document"}.`
-                          : "Will be populated once you select a document above."
-                      }
-                    >
-                      <Input
-                        value={form.bookingReference}
-                        readOnly
-                        placeholder="Auto-filled from selected document"
-                        className="font-mono bg-muted/30 cursor-not-allowed"
-                      />
-                    </Field>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Field
-                      label="Purpose of Expense Booking"
-                      hint={
-                        selectedDoc?.nameLabel
-                          ? "Auto-filled from selected document — editable"
-                          : undefined
-                      }
-                    >
-                      <Input
-                        value={form.bookingName}
-                        onChange={(e) => set("bookingName", e.target.value)}
-                        placeholder="e.g. Cement supply for Block A, Q1 contractor payment…"
-                      />
-                    </Field>
-                  </div>
-                </>
-              ) : (
-                <div className="flex items-center gap-2 px-4 py-3 rounded-xl border border-dashed border-border/60 text-xs text-muted-foreground">
-                  <FileText size={13} className="shrink-0 opacity-40" />
-                  Select a company above to see matching documents.
-                </div>
-              )}
-
-                {/* ── Sub-section: Dates & Payment ── */}
-                <div className="space-y-2">
-                  <p className="text-[0.625rem] uppercase tracking-widest font-semibold text-muted-foreground/60">Dates &amp; Payment</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <Field label="Booking Date" required>
-                      <DateField value={form.bookingDate} onChange={(val) => set("bookingDate", val)} />
-                    </Field>
-                    <Field label="Payment Term">
-                      <select
-                        className="w-full text-sm rounded-lg border border-border px-3 py-2.5 bg-background text-foreground focus:outline-none focus:border-foreground transition"
-                        value={form.paymentTermId ?? ""}
-                        onChange={(e) => {
-                          // Due Date is derived by the live effect above
-                          // (Vendor Invoice Date + Days) the moment this changes.
-                          const termId = e.target.value ? parseInt(e.target.value, 10) : null;
-                          set("paymentTermId", termId);
-                        }}
-                      >
-                        <option value="">— Select Payment Term —</option>
-                        {paymentTermOptions.map((t) => (
-                          <option key={t.Id} value={t.Id}>
-                            {t.TermName}{t.CreditDays != null ? ` (${t.CreditDays} days)` : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Due Date">
-                      <DateField
-                        value={form.dueDate}
-                        min={form.bookingDate || undefined}
-                        onChange={(val) => {
-                          if (form.bookingDate && val && val < form.bookingDate) {
-                            toast.warning("The due date can't be before the booking date.");
-                            return;
-                          }
-                          set("dueDate", val);
-                        }}
-                      />
-                    </Field>
-                  </div>
-                </div>
-
-                {/* ── Sub-section: Vendor Invoice ── */}
-                <div className="space-y-2">
-                  <p className="text-[0.625rem] uppercase tracking-widest font-semibold text-muted-foreground/60">Vendor Invoice</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Field label="Vendor Invoice No">
-                      <Input value={form.vendorInvoiceNo ?? ""} onChange={(e) => set("vendorInvoiceNo", e.target.value)} placeholder="Supplier invoice number" />
-                    </Field>
-                    <Field label="Vendor Invoice Date">
-                      <DateField value={form.vendorInvoiceDate ?? ""} onChange={(val) => set("vendorInvoiceDate", val)} placeholder="Select invoice date..." />
-                    </Field>
-                  </div>
-                </div>
-
-                {/* ── Sub-section: Accounting ── */}
-                <div className="space-y-2">
-                  <p className="text-[0.625rem] uppercase tracking-widest font-semibold text-muted-foreground/60">Accounting</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Field
-                      label="Cost Center"
-                      className={
-                        isDirectPartyMode
-                          ? undefined
-                          : "sm:col-span-2"
-                      }
-                      hint={selectedDoc?.projectId ? "Auto-filled from the selected document's project when a matching cost center exists" : "Select a cost center for expense allocation"}
-                    >
-                      <Select value={form.costCenter || "__none__"} onValueChange={(val) => set("costCenter", val === "__none__" ? "" : val)}>
-                        <SelectTrigger className={selectTriggerCls}>
-                          <SelectValue placeholder="Select cost center..." />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__none__">-- None --</SelectItem>
-                          {costCenterOptions.map((cc) => {
-                            const value = `${cc.code} - ${cc.label}`;
-                            return <SelectItem key={cc.id} value={value}>{value}</SelectItem>;
-                          })}
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    {/* TDS — only shown once the resolved supplier is
-                        actually TDS-eligible (Supplier/Contractor Master's
-                        TDS Applicable flag). Never mandatory here — the
-                        ₹30k single-bill / ₹1L yearly-cumulative threshold is
-                        only enforced later, at payment time. */}
-                    {isDirectPartyMode && tdsEligibility?.tdsApplicable && (
-                      <Field
-                        label="TDS"
-                        className="sm:col-span-2"
-                        hint={
-                          tdsEligibility.coveredByAdvance
-                            ? `TDS was already deducted on advance payments covering this whole invoice (₹${fmt(tdsEligibility.advanceCovered || 0)}) — no TDS can be deducted again`
-                            : (tdsEligibility.advanceCovered || 0) > 0
-                            ? `₹${fmt(tdsEligibility.advanceCovered || 0)} of this invoice was covered by advances that already had TDS — TDS applies only on the remaining ₹${fmt(tdsEligibility.tdsBase || 0)}`
-                            : tdsEligibility.thresholdMet
-                            ? "This supplier/contractor has crossed the TDS threshold — select the applicable TDS"
-                            : `Not yet required — ₹${tdsEligibility.cumulativeAmount.toLocaleString("en-IN")} booked this year so far; this party's limit is ₹${(tdsEligibility.singleBillThreshold ?? 30000).toLocaleString("en-IN")} per bill / ₹${(tdsEligibility.yearlyThreshold ?? 100000).toLocaleString("en-IN")} per year — optional`
-                        }
-                      >
-                        <div className="flex items-center gap-3">
-                          <select
-                            value={form.tdsId ?? ""}
-                            disabled={!!tdsEligibility.coveredByAdvance}
-                            onChange={(e) => {
-                              const id = e.target.value ? Number(e.target.value) : null;
-                              const rec = tdsRecords.find((t) => Number(t.id) === id);
-                              set("tdsId", id);
-                              set("tdsPercentage", rec?.percentage ?? null);
-                              set("tdsAmount", rec ? calculateTdsPreview(tdsBaseAmount, rec.percentage) : 0);
-                            }}
-                            className="flex-1 appearance-none pl-3 pr-7 py-2.5 rounded-lg border border-border bg-background text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-60"
-                          >
-                            <option value="">-- No TDS --</option>
-                            {tdsRecords.filter((t) => t.status).map((t) => (
-                              <option key={t.id} value={t.id}>
-                                {t.name || t.nature} — {t.percentage}%
-                              </option>
-                            ))}
-                          </select>
-                          {form.tdsId && (
-                            <span className="text-xs text-muted-foreground whitespace-nowrap">
-                              TDS ₹{fmt(form.tdsAmount || 0)} · Net ₹{fmt(Math.max(0, bd.netAmount - (form.tdsAmount || 0)))}
-                            </span>
-                          )}
-                        </div>
-                      </Field>
-                    )}
-                  </div>
-                </div>
+                <DatesAccountingSection
+                  bd={bd}
+                  costCenterOptions={costCenterOptions}
+                  form={form}
+                  isDirectPartyMode={isDirectPartyMode}
+                  paymentTermOptions={paymentTermOptions}
+                  selectedDoc={selectedDoc}
+                  set={set}
+                  tdsBaseAmount={tdsBaseAmount}
+                  tdsEligibility={tdsEligibility}
+                  tdsRecords={tdsRecords}
+                />
               </div>
 
               {/* ── Direct (Other Expenses) Items ──────────────────────── */}
@@ -2528,89 +1971,16 @@ export default function MaterialExpenseBooking() {
                 />
               </div>
 
-              {/* ── 4. EMI Options ─────────────────────────────────────── */}
-              {!isGRN && (
-                <div className="space-y-3">
-                  <SectionHeader label="EMI / Installment Options" />
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <Field label="Payment Type" required>
-                      <div className="grid grid-cols-2 gap-2">
-                        {(
-                          [
-                            { value: "full", label: "Full payment" },
-                            { value: "partial", label: "Partial payment (EMI)" },
-                          ] as const
-                        ).map((opt) => {
-                          const active = (form.paymentType || "full") === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              onClick={() => {
-                                set("paymentType", opt.value);
-                                if (opt.value === "full") set("partialAmount", 0);
-                              }}
-                              className={`px-3 py-2.5 rounded-lg border text-sm font-medium text-center transition-colors ${
-                                active
-                                  ? "border-foreground/40 bg-primary/10 text-foreground"
-                                  : "border-border text-muted-foreground hover:border-foreground hover:text-foreground"
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </Field>
-                    {form.paymentType === "partial" && (
-                      <Field
-                        label="Partial Payment Amount (₹)"
-                        hint="Paid now — EMI is generated for the remaining balance"
-                      >
-                        <div className="relative">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-xs font-semibold">
-                            ₹
-                          </span>
-                          <Input
-                            type="number"
-                            min={0}
-                            max={bd.netAmount}
-                            value={form.partialAmount || ""}
-                            onChange={(e) => {
-                              const val = Math.min(
-                                Math.max(parseFloat(e.target.value) || 0, 0),
-                                bd.netAmount,
-                              );
-                              set("partialAmount", val);
-                            }}
-                            className="pl-7 font-mono"
-                            placeholder="0.00"
-                          />
-                        </div>
-                      </Field>
-                    )}
-                  </div>
-                  {form.paymentType === "partial" &&
-                    (form.partialAmount ?? 0) > 0 && (
-                      <div className="flex items-center justify-between rounded-lg border border-amber-500/25 bg-amber-500/5 px-4 py-2.5 text-xs">
-                        <span className="text-muted-foreground">
-                          Remaining balance for EMI
-                        </span>
-                        <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">
-                          ₹{fmt(emiBaseAmount)}
-                        </span>
-                      </div>
-                    )}
-                  <EmiSection
-                    emi={form.emi}
-                    netAmount={emiBaseAmount}
-                    baseDocNo={form.bookingReference}
-                    onChange={(emi) => set("emi", emi)}
-                    liveSchedule={isEditing ? liveEmiSchedule : null}
-                    onDisableEmi={isEditing ? disableEmi : undefined}
-                  />
-                </div>
-              )}
+              <EmiOptionsSection
+                form={form}
+                set={set}
+                bd={bd}
+                disableEmi={disableEmi}
+                emiBaseAmount={emiBaseAmount}
+                isEditing={isEditing}
+                isGRN={isGRN}
+                liveEmiSchedule={liveEmiSchedule}
+              />
 
               {/* ── 5. Approval Trail ──────────────────────────────────── */}
               {isEditing && (
@@ -2697,255 +2067,49 @@ export default function MaterialExpenseBooking() {
         {/* List View */}
         {view === "list" && (
           <>
-            {!loading && records.length > 0 && (
-              <ExpenseBookingStatCards
-                totalNet={totalNet}
-                approvedCount={approvedCount}
-                pendingCount={pendingCount}
-                emiCount={emiCount}
-              />
-            )}
-            {loading && (
-              <div className="text-center py-16 text-muted-foreground text-sm">
-                <div className="w-6 h-6 border-2 border-foreground border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-                Loading invoices…
-              </div>
-            )}
-            {!loading && (
-              <>
-                <Card className="border-foreground bg-card shadow-none">
-                  <CardHeader className="pb-3 border-b border-foreground">
-                    <BookingListToolbar
-                      totalRecords={totalRecords}
-                      statusFilter={statusFilter}
-                      onStatusFilterChange={setStatusFilter}
-                      finYearOptions={finYears.map((fy) => fy.year)}
-                      finYearFilter={finYearFilter}
-                      onFinYearFilterChange={setFinYearFilter}
-                      dateFrom={dateFromFilter}
-                      dateTo={dateToFilter}
-                      onDateFromChange={setDateFromFilter}
-                      onDateToChange={setDateToFilter}
-                      companyOptions={companyOptions}
-                      companyFilter={companyFilter}
-                      onCompanyFilterChange={handleCompanyFilterChange}
-                      projectOptions={filterProjectOptions}
-                      projectFilter={projectFilter}
-                      onProjectFilterChange={setProjectFilter}
-                      docNoFilter={docNoFilter}
-                      onDocNoFilterChange={setDocNoFilter}
-                      vendorOptions={vendorOptions}
-                      vendorFilter={vendorFilter}
-                      onVendorFilterChange={setVendorFilter}
-                    />
-                  </CardHeader>
-                  <CardContent className="p-0">
-                    {/* Mobile cards */}
-                    <div className="flex flex-col gap-3 sm:hidden p-3">
-                      {filteredRecords.length === 0 && (
-                        <div className="text-center py-16 text-muted-foreground text-sm border rounded-xl border-dashed border-border">
-                          {statusFilter !== "All"
-                            ? `No bookings with status "${statusFilter}". Try a different filter.`
-                            : `No bookings yet. Click 'New Invoice' to get started.`}
-                        </div>
-                      )}
-                      {filteredRecords.map((rec, index) => (
-                        <RecordCard
-                          key={
-                            rec.id
-                              ? `booking-card-${rec.id}`
-                              : `booking-card-${index}`
-                          }
-                          rec={rec}
-                          onEdit={() => openEditForm(rec)}
-                          onAmend={() => { amend.start(rec.id); void openEditForm(rec); }}
-                          onPreview={() => openPreview(rec)}
-                          onDelete={() => requestDelete(rec.id)}
-                          onApprovalSuccess={fetchRecords}
-                          canEdit={rights.canEdit}
-                          canDelete={rights.canDelete}
-                          approvalTrail={expenseApprovalTrails.get(String(rec.id)) ?? null}
-                          approvalTrailLoading={expenseApprovalTrailsLoading}
-                        />
-                      ))}
-                    </div>
-
-                    {/* Records table */}
-                    <div className="hidden sm:block">
-                      {/* Table still scrolls horizontally on narrow
-                          viewports — just without the visible scrollbar
-                          track taking up a row of its own. */}
-                      <div className="rounded-md [&>div]:[scrollbar-width:none] [&>div]:[-ms-overflow-style:none] [&>div::-webkit-scrollbar]:hidden">
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead className="w-[4%]">No.</TableHead>
-                              <TableHead className="w-[18%]">Invoice</TableHead>
-                              <TableHead className="w-[16%]">Vendor</TableHead>
-                              <TableHead className="w-[12%] hidden xl:table-cell">Company / project</TableHead>
-                              <TableHead className="w-[10%] text-right">Basic</TableHead>
-                              {listRates.gst && <TableHead className="w-[7%] text-right hidden md:table-cell">GST</TableHead>}
-                              {listRates.tds && <TableHead className="w-[8%] text-right hidden md:table-cell">TDS</TableHead>}
-                              <TableHead className="w-[11%] text-right">Net</TableHead>
-                              <TableHead className="w-[11%] hidden lg:table-cell">Against</TableHead>
-                              <TableHead className="w-[9%]">Status</TableHead>
-                              <TableHead className="w-[8%]" />
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {filteredRecords.map((rec, index) => {
-                              // For GRN-linked records, recompute from grnTotalAmount + billing terms
-                              // with correct pre/post-GST split (avoids stale ENetAmount from DB).
-                              // For all others, use computeBreakdown on stored basicAmount.
-                              // Net of TDS too — matches the export column and the Payment
-                              // page's own "Amount Payable (After TDS)" figure, instead of
-                              // showing the pre-TDS gross like this row used to.
-                              const effectiveNet = computeEffectiveNet(rec);
-                              const isDraft = rec.status === "Draft";
-                              // For GRN records, derive original base from grnTotalAmount
-                              // since rec.basicAmount may be stale from old saves.
-                              const basic = (() => {
-                                if (rec.eSourceType === "GRN" && rec.grnTotalAmount != null) {
-                                  const gstRate = (rec.igstRate ?? 0) > 0 ? rec.igstRate ?? 0 : (rec.cgstRate ?? 0) + (rec.sgstRate ?? 0);
-                                  const base = gstRate > 0 ? rec.grnTotalAmount / (1 + gstRate / 100) : rec.grnTotalAmount;
-                                  return Math.round(base * 100) / 100;
-                                }
-                                return rec.basicAmount;
-                              })();
-                              return (
-                                <TableRow
-                                  key={rec.id ? `booking-row-${rec.id}` : `booking-row-${index}`}
-                                  className={`cursor-pointer align-top ${isDraft ? "opacity-75" : ""}`}
-                                  onClick={() => openPreview(rec)}
-                                >
-                                  <TableCell className="py-3 font-heading text-[0.625rem] font-semibold tabular-nums text-muted-foreground">
-                                    {String((page - 1) * PAGE_SIZE + index + 1).padStart(2, "0")}
-                                  </TableCell>
-                                  <TableCell className="py-3">
-                                    <p className="font-heading text-[0.6875rem] font-semibold tabular-nums text-foreground leading-tight max-w-[190px] truncate" title={rec.bookingReference || ""}>
-                                      {rec.bookingReference || "—"}
-                                    </p>
-                                    <p className="text-[0.6875rem] text-muted-foreground mt-1.5 truncate">
-                                      {[rec.bookingDate, rec.docTypeName].filter(Boolean).join(" · ") || "—"}
-                                    </p>
-                                    {rec.emi?.enabled ? (
-                                      <p className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground mt-1">
-                                        EMI · {rec.emi.installmentCount} installments
-                                      </p>
-                                    ) : null}
-                                  </TableCell>
-                                  <TableCell className="py-3 max-w-[150px]">
-                                    <p className="text-[0.8125rem] font-semibold text-foreground truncate">{rec.supplier || "—"}</p>
-                                    {rec.supplierGstRegistered !== undefined ? (
-                                      <p className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground mt-1.5">
-                                        {rec.supplierGstRegistered ? "GST bill" : "Non-GST bill"}
-                                      </p>
-                                    ) : null}
-                                  </TableCell>
-                                  <TableCell className="hidden xl:table-cell py-3">
-                                    <p className="text-[0.75rem] text-foreground truncate max-w-[130px]">{rec.companyName || "—"}</p>
-                                    <p className="text-[0.6875rem] text-muted-foreground mt-1 truncate max-w-[130px]">{rec.projectName || "—"}</p>
-                                  </TableCell>
-                                  <TableCell className="py-3 text-right whitespace-nowrap text-[0.75rem] tabular-nums text-muted-foreground">
-                                    {isDraft ? "—" : `₹${fmt(basic)}`}
-                                  </TableCell>
-                                  {listRates.gst && (
-                                  <TableCell className="py-3 text-right text-[0.75rem] tabular-nums text-muted-foreground hidden md:table-cell">
-                                    {isDraft ? "—" : (rec.igstRate ?? 0) > 0 ? <span title="IGST (interstate)">{rec.igstRate}%</span> : `${(rec.cgstRate ?? 0) + (rec.sgstRate ?? 0)}%`}
-                                  </TableCell>
-                                  )}
-                                  {listRates.tds && (
-                                  <TableCell className="py-3 text-right text-[0.75rem] tabular-nums text-muted-foreground hidden md:table-cell whitespace-nowrap">
-                                    {isDraft || !(rec.tdsAmount ?? 0) ? "—" : (
-                                      <span title={rec.tdsName || "TDS deducted"}>
-                                        {rec.tdsPercentage != null ? `${rec.tdsPercentage}%` : ""}
-                                        <span className="block text-[0.6875rem]">−₹{fmt(rec.tdsAmount ?? 0)}</span>
-                                      </span>
-                                    )}
-                                  </TableCell>
-                                  )}
-                                  <TableCell className="py-3 text-right whitespace-nowrap font-heading text-[0.8125rem] font-semibold tabular-nums text-foreground">
-                                    ₹{fmt(effectiveNet)}
-                                  </TableCell>
-                                  <TableCell className="hidden lg:table-cell py-3 min-w-[100px]">
-                                    <LinkedDocBadge
-                                      eSourceType={rec.eSourceType}
-                                      sourceDocNo={rec.sourceDocNo}
-                                      linkedPODocNo={rec.linkedPODocNo}
-                                      linkedGrnDocNos={rec.linkedGrnDocNos}
-                                    />
-                                  </TableCell>
-                                  <TableCell className="py-3">
-                                    {isDraft ? <div className="mb-1"><SheetMark text="Items pending" tone="waiting" /></div> : null}
-                                    <ApprovalStatusChain
-                                      table="ExpenseBooking"
-                                      recordId={rec.id}
-                                      fallback={<SheetMark text={rec.status || "—"} tone={statusTone(rec.status || "")} />}
-                                      preloaded={expenseApprovalTrails.get(String(rec.id)) ?? null}
-                                      preloadedLoading={expenseApprovalTrailsLoading}
-                                    />
-                                  </TableCell>
-                                  <TableCell className="py-3" onClick={(e) => e.stopPropagation()}>
-                                    <div className="flex gap-1 items-center justify-end">
-                                      <ApprovalActions
-                                        status={rec.status}
-                                        recordId={rec.id}
-                                        endpoint="/api/expense-booking"
-                                        submitOnly
-                                        onSuccess={() => fetchRecords(page)}
-                                      />
-                                      <button
-                                        data-row-view
-                                        type="button"
-                                        className="p-1.5 border border-border text-muted-foreground hover:text-foreground hover:border-foreground transition-colors"
-                                        onClick={() => openPreview(rec)}
-                                        title="Preview"
-                                      >
-                                        <Eye size={12} />
-                                      </button>
-                                      {rights.canDelete && (
-                                        <button
-                                          type="button"
-                                          className="p-1.5 border border-destructive/30 text-destructive/70 hover:text-destructive hover:border-destructive transition-colors"
-                                          onClick={() => requestDelete(rec.id)}
-                                          title="Delete"
-                                        >
-                                          <Trash2 size={12} />
-                                        </button>
-                                      )}
-                                    </div>
-                                  </TableCell>
-                                </TableRow>
-                              );
-                            })}
-                            {filteredRecords.length === 0 && (
-                              <TableRow>
-                                <TableCell
-                                  colSpan={8 + (listRates.gst ? 1 : 0) + (listRates.tds ? 1 : 0)}
-                                  className="text-center py-14 text-muted-foreground text-sm"
-                                >
-                                  {statusFilter !== "All"
-                                    ? `No bookings with status "${statusFilter}". Try a different filter.`
-                                    : `No bookings yet. Click "New Invoice" to get started.`}
-                                </TableCell>
-                              </TableRow>
-                            )}
-                          </TableBody>
-                        </Table>
-                      </div>
-                    </div>
-
-                    {/* Pagination */}
-                    <BookingPagination
-                      page={page}
-                      totalPages={totalPages}
-                      totalRecords={totalRecords}
-                      onPageChange={fetchRecords}
-                    />
-                  </CardContent>
-                </Card>
-              </>
-            )}
+            <BookingListView
+              records={records}
+              filteredRecords={filteredRecords}
+              loading={loading}
+              totalNet={totalNet}
+              pendingCount={pendingCount}
+              approvedCount={approvedCount}
+              emiCount={emiCount}
+              listRates={listRates}
+              page={page}
+              totalPages={totalPages}
+              totalRecords={totalRecords}
+              fetchRecords={fetchRecords}
+              statusFilter={statusFilter}
+              setStatusFilter={setStatusFilter}
+              companyFilter={companyFilter}
+              handleCompanyFilterChange={handleCompanyFilterChange}
+              projectFilter={projectFilter}
+              setProjectFilter={setProjectFilter}
+              vendorFilter={vendorFilter}
+              setVendorFilter={setVendorFilter}
+              finYearFilter={finYearFilter}
+              setFinYearFilter={setFinYearFilter}
+              docNoFilter={docNoFilter}
+              setDocNoFilter={setDocNoFilter}
+              dateFromFilter={dateFromFilter}
+              setDateFromFilter={setDateFromFilter}
+              dateToFilter={dateToFilter}
+              setDateToFilter={setDateToFilter}
+              companyOptions={companyOptions}
+              projectOptions={projectOptions}
+              filterProjectOptions={filterProjectOptions}
+              vendorOptions={vendorOptions}
+              finYears={finYears}
+              approvalTrail={approvalTrail}
+              expenseApprovalTrails={expenseApprovalTrails}
+              expenseApprovalTrailsLoading={expenseApprovalTrailsLoading}
+              openEditForm={openEditForm}
+              openPreview={openPreview}
+              requestDelete={requestDelete}
+              rights={rights}
+              amend={amend}
+            />
           </>
         )}
         <DeleteBlockedDialog
