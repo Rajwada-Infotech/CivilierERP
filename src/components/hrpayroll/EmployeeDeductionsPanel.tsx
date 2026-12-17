@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, CalendarX2, Coffee, History, Layers, LogOut, Pencil, Plus, RefreshCw, Sandwich, SquareSlash, Trash2, Wallet } from "lucide-react";
+import { AlertTriangle, CalendarX2, Coffee, History, Layers, LogOut, Pencil, Plus, RefreshCw, Sandwich, SquareSlash, Trash2, Wallet, Clock } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ const META: Record<DeductionCategory, { label: string; icon: React.ElementType; 
   Sandwich: { label: "D. Sandwich leave", icon: Sandwich, tone: "text-amber-600" },
   ExcessBreak: { label: "E. Excess break time", icon: Coffee, tone: "text-orange-600" },
   AutoPunchOut: { label: "F. Auto punch-out (did not punch out)", icon: LogOut, tone: "text-rose-600" },
+  Late: { label: "H. Late In (every 3 late days = half day)", icon: Clock, tone: "text-amber-600" },
   Other: { label: "G. Other deduction", icon: Layers, tone: "text-slate-600" },
 };
 
@@ -93,6 +94,14 @@ function Details({ item, perDay }: { item: DeductionItem; perDay: number }) {
           <Table head={["Date", "In / Out", "Hours", "How Out was set", "Employee's reason", "Days", "Amount"]}
             rows={dates.map((x) => [dt(x.date), <>{x.punch}{x.hrCorrected && <span className="block text-muted-foreground">HR corrected</span>}</>, `${x.hours} h`,
               x.howOutWasSet || "—", x.employeeReason || <span className="text-rose-600">Not given yet</span>, x.days, inr(x.days * perDay)])} />
+          {d.note && <p className="text-xs text-muted-foreground">{d.note}</p>}
+        </div>
+      );
+    case "Late":
+      return (
+        <div className="space-y-2">
+          <Table head={["#", "Date", "Punch In", "Shift", "Grace", "Late by", "Days", "Amount"]}
+            rows={dates.map((x) => [x.count, dt(x.date), x.punchIn, x.shift, `${x.graceMinutes} min`, `${x.lateMinutes} min`, x.days || "—", x.days ? inr(x.days * perDay) : "—"])} />
           {d.note && <p className="text-xs text-muted-foreground">{d.note}</p>}
         </div>
       );
