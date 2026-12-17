@@ -136,7 +136,7 @@ export default function CrmTransferDeedScreen() {
   const proxyFields = (pk: string, who: string) => (
     <View style={{ gap: 8 }}>
       <PickerRow label={`How the ${who} told you`} value={P(pk).ProxyMethod === "InPerson" ? "In person" : P(pk).ProxyMethod} placeholder="Choose" onPress={() => setPick({ kind: "method", key: pk })} />
-      {input("Note", P(pk).ProxyRemarks, (v) => setProxy({ ...proxy, [pk]: { ...P(pk), ProxyRemarks: v } }), { placeholder: "e.g. called on 98300…, confirmed" })}
+      {input("Reference / Note", P(pk).ProxyRemarks, (v) => setProxy({ ...proxy, [pk]: { ...P(pk), ProxyRemarks: v } }), { placeholder: "e.g. Confirmed via call / WhatsApp" })}
     </View>
   );
   const proxyOk = (pk: string) => !!P(pk).ProxyMethod && !!P(pk).ProxyRemarks.trim();
@@ -238,9 +238,9 @@ export default function CrmTransferDeedScreen() {
               );
             })}
             {papersEditable ? box(<>
-              {input("Need another paper?", f.newDoc, (v) => setF({ ...f, newDoc: v }), { placeholder: "e.g. Seller's possession letter" })}
+              {input("Request additional paper", f.newDoc, (v) => setF({ ...f, newDoc: v }), { placeholder: "e.g. Seller's possession letter" })}
               <PickerRow label="Whose" value={f.newDocParty === "Company" ? "Ours" : f.newDocParty} onPress={() => setPick({ kind: "newDocParty" })} />
-              {row(key("Request it", async () => { if (await call("req", "documents/request", { Label: f.newDoc, Party: f.newDocParty, DocumentType: "Other" }, "Requested", "POST")) setF({ ...f, newDoc: "" }); },
+              {row(key("Request paper", async () => { if (await call("req", "documents/request", { Label: f.newDoc, Party: f.newDocParty, DocumentType: "Other" }, "Requested", "POST")) setF({ ...f, newDoc: "" }); },
                 { kind: "ghost", disabled: !f.newDoc.trim() || !!busy }))}
             </>) : null}
           </>
