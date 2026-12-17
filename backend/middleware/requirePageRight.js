@@ -4,6 +4,37 @@ const { hasFullAccess } = require("./role");
 // Who may use a page is set in Role Rights (decided 2026-11-10): no role has pages written in code. Only the
 // full-access roles (role.js) pass without a right.
 
+// ── What a refusal says ────────────────────────────────────────────────────────────────────────────
+// A bare "Access denied" told people nothing; this names the page (its Role Rights label) and the right that is
+// missing, so they know what to ask their admin for. Labels are read once a few minutes.
+const ACTION_LABEL = { view: "View", create: "Create", edit: "Edit", delete: "Delete", print: "Print", export: "Export", approve: "Approve" };
+let labelCache = { at: 0, map: new Map() };
+async function pageLabels() {
+  if (Date.now() - labelCache.at < 5 * 60_000) return labelCache.map;
+  try {
+    const { getPool } = require("../db");
+    const r = await getPool().request().query("SELECT PageKey, Label, Module FROM dbo.PageDefinitions");
+    labelCache = { at: Date.now(), map: new Map(r.recordset.map((x) => [String(x.PageKey).toLowerCase(), x.Module ? `${x.Label} (${x.Module})` : x.Label])) };
+  } catch {
+    labelCache = { at: Date.now(), map: labelCache.map };
+  }
+  return labelCache.map;
+}
+const humanise = (key) => String(key).replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
+/** The 403 body for a missing page right: { error, code: "NO_PAGE_RIGHT", pages, actions }. */
+async function deniedBody(pageKeys, actions) {
+  const keys = [].concat(pageKeys).map((k) => String(k).toLowerCase());
+  const acts = [].concat(actions).map((a) => String(a).toLowerCase());
+  const labels = await pageLabels();
+  const pages = keys.map((k) => labels.get(k) || humanise(k));
+  const rights = acts.map((a) => `"${ACTION_LABEL[a] || humanise(a)}"`);
+  const error =
+    `You don't have the ${rights.join(" or ")} right on ${pages.join(" or ")}. ` +
+    "Ask your admin to give it to your role in Role Rights.";
+  return { error, code: "NO_PAGE_RIGHT", pages: keys, actions: acts };
+}
+
 /**
  * Authorization middleware keyed directly on the `page` slug stored in
  * dbo.UserPageRightsJson (e.g. "financial-year-master", "item-master") and,
@@ -52,7 +83,7 @@ function requirePageRight(pageKey, action) {
       });
 
       if (!allowed) {
-        return res.status(403).json({ error: "Access denied" });
+        return res.status(403).json(await deniedBody(pageKey, action));
       }
       return next();
     } catch (err) {
@@ -96,7 +127,7 @@ function requireAnyPageRight(pageKeys, action) {
       });
 
       if (!allowed) {
-        return res.status(403).json({ error: "Access denied" });
+        return res.status(403).json(await deniedBody(pageKeys, action));
       }
       return next();
     } catch (err) {
@@ -133,7 +164,7 @@ function requireAnyPageAction(pageKey, actions) {
     try {
       if (!req.user?.userId && !req.user?.id) return res.status(401).json({ error: "Invalid token - missing user id" });
       if (await hasAnyPageAction(req, pageKey, actions)) return next();
-      return res.status(403).json({ error: "Access denied" });
+      return res.status(403).json(await deniedBody(pageKey, actions));
     } catch (err) {
       console.error("requireAnyPageAction check failed:", err);
       return res.status(500).json({ error: "Permission check error" });
@@ -153,4 +184,4 @@ function pageRightByMethod(pageKey) {
   };
 }
 
-module.exports = { requirePageRight, requireAnyPageRight, requireAnyPageAction, hasAnyPageAction, pageRightByMethod };
+module.exports = { requirePageRight, requireAnyPageRight, requireAnyPageAction, hasAnyPageAction, pageRightByMethod, deniedBody };

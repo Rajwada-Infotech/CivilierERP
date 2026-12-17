@@ -110,7 +110,7 @@ router.get("/sales-summary", cache("home-sales-summary", 120, { dropOnAnyWrite: 
 // open. Add a new module by appending one SOURCES entry — no other change.
 //
 // Normalized shape (every branch must SELECT these columns in this order):
-//   Kind, Module, DocNo, Title, Subtitle, Actor, Amount, Status, At, Href
+//   Kind, Module, DocNo, Title, Subtitle, Actor, Amount, Status, At, Href, RecId (the record's id, for /activity-doc)
 
 const SOURCES = {
   // ── Finance ──────────────────────────────────────────────────────────────
@@ -126,7 +126,8 @@ const SOURCES = {
         CAST(p.PAmount AS DECIMAL(18,2)) AS Amount,
         p.Status AS Status,
         CAST(COALESCE(p.PCreatedAt, p.PDate, '2000-01-01') AS DATETIME2) AS At,
-        '/payments' AS Href
+        '/payments' AS Href,
+        p.PPaymentID AS RecId
       FROM dbo.NewPayment p
       ORDER BY p.PPaymentID DESC`,
   },
@@ -142,7 +143,8 @@ const SOURCES = {
         CAST(r.RPAmount AS DECIMAL(18,2)) AS Amount,
         r.RPStatus AS Status,
         CAST(COALESCE(r.RPCreatedAt, r.RPDocDate, '2000-01-01') AS DATETIME2) AS At,
-        '/received-payments' AS Href
+        '/received-payments' AS Href,
+        r.RPPaymentID AS RecId
       FROM dbo.ReceivedPayment r
       ORDER BY r.RPPaymentID DESC`,
   },
@@ -158,7 +160,8 @@ const SOURCES = {
         CAST((SELECT SUM(DebitAmount) FROM dbo.JournalVoucherLines WHERE JVID = jv.JVID) AS DECIMAL(18,2)) AS Amount,
         jv.Status AS Status,
         CAST(COALESCE(jv.CreatedAt, jv.JVDate, '2000-01-01') AS DATETIME2) AS At,
-        '/journal-voucher' AS Href
+        '/journal-voucher' AS Href,
+        jv.JVID AS RecId
       FROM dbo.JournalVoucher jv
       ORDER BY jv.JVID DESC`,
   },
@@ -179,7 +182,8 @@ const SOURCES = {
         CAST(grn.TotalAmount AS DECIMAL(18,2)) AS Amount,
         grn.Status AS Status,
         CAST(COALESCE(grn.CreatedDate, grn.GRNDate, '2000-01-01') AS DATETIME2) AS At,
-        CONCAT('/material/grn?view=', grn.GRNID) AS Href
+        CONCAT('/material/grn?view=', grn.GRNID) AS Href,
+        grn.GRNID AS RecId
       FROM dbo.GoodsReceiptNotes grn
       LEFT JOIN dbo.AccountHeadMaster s ON s.LHeadId = grn.SupplierID
       ORDER BY grn.GRNID DESC`,
@@ -196,7 +200,8 @@ const SOURCES = {
         CAST(po.TotalAmount AS DECIMAL(18,2)) AS Amount,
         po.Status AS Status,
         CAST(COALESCE(po.CreatedAt, po.PODate, '2000-01-01') AS DATETIME2) AS At,
-        CONCAT('/material/purchase-order?view=', po.PurchaseOrderID) AS Href
+        CONCAT('/material/purchase-order?view=', po.PurchaseOrderID) AS Href,
+        po.PurchaseOrderID AS RecId
       FROM dbo.PurchaseOrders po
       LEFT JOIN dbo.AccountHeadMaster ah ON ah.LHeadId = po.SupplierID
       ORDER BY po.PurchaseOrderID DESC`,
@@ -207,15 +212,18 @@ const SOURCES = {
       SELECT TOP (@perSource)
         'expense' AS Kind, 'material' AS Module,
         eb.EDocNo AS DocNo,
-        CONCAT('Expense : ', ISNULL(eb.EDocNo, CONCAT('#', eb.Eid))) AS Title,
-        ISNULL(ah.LHeadName, ISNULL(eb.EProjectName, '—')) AS Subtitle,
+        CONCAT('Invoice : ', ISNULL(eb.EDocNo, CONCAT('#', eb.Eid))) AS Title,
+        COALESCE(ah.LHeadName, ep.name, eb.EProjectName, '—') AS Subtitle,
         CAST(eb.ECreatedBy AS NVARCHAR(20)) AS Actor,
         CAST(eb.EAmount AS DECIMAL(18,2)) AS Amount,
         eb.EStatus AS Status,
         CAST(COALESCE(eb.ECreatedAt, eb.EDocDate, '2000-01-01') AS DATETIME2) AS At,
-        CONCAT('/material/expense-booking?view=', eb.Eid) AS Href
+        CONCAT('/material/expense-booking?view=', eb.Eid) AS Href,
+        eb.Eid AS RecId
       FROM dbo.ExpenseBooking eb
       LEFT JOIN dbo.AccountHeadMaster ah ON ah.LHeadId = eb.LHeadId
+      -- EProjectName holds the project's id on newer rows.
+      LEFT JOIN dbo.enterprise ep ON CAST(ep.id AS NVARCHAR(20)) = eb.EProjectName
       WHERE ISNULL(eb.EStatus, '') <> 'Draft'
       ORDER BY eb.Eid DESC`,
   },
@@ -231,7 +239,8 @@ const SOURCES = {
         CAST(h.TotalAmount AS DECIMAL(18,2)) AS Amount,
         h.Status AS Status,
         CAST(COALESCE(h.DocumentDate, '2000-01-01') AS DATETIME2) AS At,
-        CONCAT('/engineering/work-order?view=', h.Id) AS Href
+        CONCAT('/engineering/work-order?view=', h.Id) AS Href,
+        h.Id AS RecId
       FROM dbo.WorkOrderHeader h
       LEFT JOIN dbo.enterprise ep ON ep.id = h.ProjectId
       LEFT JOIN dbo.AccountHeadMaster con ON con.LHeadId = h.ContractorId
@@ -251,7 +260,8 @@ const SOURCES = {
         CAST(so.TotalAmount AS DECIMAL(18,2)) AS Amount,
         so.Status AS Status,
         CAST(COALESCE(so.CreatedAt, so.OrderDate, '2000-01-01') AS DATETIME2) AS At,
-        '/sales/sale-order' AS Href
+        '/sales/sale-order' AS Href,
+        so.SaleOrderID AS RecId
       FROM dbo.SaleOrders so
       LEFT JOIN dbo.enterprise tc ON tc.id = so.ToCompanyID
       LEFT JOIN dbo.AccountHeadMaster buyer ON buyer.LHeadId = so.BuyerLHeadId
@@ -269,7 +279,8 @@ const SOURCES = {
         CAST(si.Amount AS DECIMAL(18,2)) AS Amount,
         si.PaymentStatus AS Status,
         CAST(COALESCE(si.CreatedAt, si.InvoiceDate, '2000-01-01') AS DATETIME2) AS At,
-        '/sales/sale-invoice' AS Href
+        '/sales/sale-invoice' AS Href,
+        si.SaleInvoiceID AS RecId
       FROM dbo.SaleInvoices si
       LEFT JOIN dbo.AccountHeadMaster ah ON ah.LHeadId = si.CustomerID
       WHERE ISNULL(si.IsDeleted, 0) = 0
@@ -289,7 +300,8 @@ const SOURCES = {
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
         b.Status AS Status,
         CAST(COALESCE(b.CreatedAt, '2000-01-01') AS DATETIME2) AS At,
-        '/crm/dashboard' AS Href
+        '/crm/dashboard' AS Href,
+        b.Id AS RecId
       FROM dbo.CrmBooking b
       LEFT JOIN dbo.enterprise pr ON pr.id = b.ProjectId
       ORDER BY b.Id DESC`,
@@ -308,7 +320,8 @@ const SOURCES = {
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
         t.status AS Status,
         CAST(COALESCE(t.created_at, '2000-01-01') AS DATETIME2) AS At,
-        '/ticket' AS Href
+        '/ticket' AS Href,
+        t.id AS RecId
       FROM dbo.tickets t
       ORDER BY t.id DESC`,
   },
@@ -326,7 +339,8 @@ const SOURCES = {
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
         t.Status AS Status,
         CAST(COALESCE(t.CreatedAt, '2000-01-01') AS DATETIME2) AS At,
-        '/followup' AS Href
+        '/followup' AS Href,
+        t.Id AS RecId
       FROM dbo.TaskMaster t
       LEFT JOIN dbo.users au ON au.id = t.AssignedTo
       LEFT JOIN dbo.users cu ON cu.id = t.CreatedBy
@@ -347,7 +361,8 @@ const SOURCES = {
         CAST(fa.PurchaseCost AS DECIMAL(18,2)) AS Amount,
         fa.AssetStatus AS Status,
         CAST(COALESCE(fa.CreatedAt, '2000-01-01') AS DATETIME2) AS At,
-        '/fixed-asset/record' AS Href
+        '/fixed-asset/record' AS Href,
+        fa.AssetId AS RecId
       FROM dbo.FixedAssetRecord fa
       WHERE fa.AssetCode IS NOT NULL AND fa.Status <> 'Deleted'
       ORDER BY fa.AssetId DESC`,
@@ -364,7 +379,8 @@ const SOURCES = {
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
         a.Status AS Status,
         CAST(COALESCE(a.CreatedAt, a.DocDate, '2000-01-01') AS DATETIME2) AS At,
-        '/fixed-asset/assignment' AS Href
+        '/fixed-asset/assignment' AS Href,
+        a.AssignmentId AS RecId
       FROM dbo.FixedAssetAssignment a
       LEFT JOIN dbo.users u ON u.id = a.UserId
       LEFT JOIN dbo.FixedAssetRecord fa ON fa.AssetId = a.AssetId
@@ -383,7 +399,8 @@ const SOURCES = {
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
         h.Status AS Status,
         CAST(COALESCE(h.CreatedAt, h.TransferDate, '2000-01-01') AS DATETIME2) AS At,
-        '/fixed-asset/transfer' AS Href
+        '/fixed-asset/transfer' AS Href,
+        h.Id AS RecId
       FROM dbo.AssetTransferHistory h
       LEFT JOIN dbo.users fu ON fu.id = h.FromUserId
       LEFT JOIN dbo.users tu ON tu.id = h.ToUserId
@@ -402,7 +419,8 @@ const SOURCES = {
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
         q.FollowUpStatus AS Status,
         CAST(COALESCE(q.CreatedAt, q.DocDate, '2000-01-01') AS DATETIME2) AS At,
-        '/fixed-asset/quality-check' AS Href
+        '/fixed-asset/quality-check' AS Href,
+        q.QualityCheckId AS RecId
       FROM dbo.FixedAssetQualityCheck q
       WHERE q.Status <> 'Deleted'
       ORDER BY q.QualityCheckId DESC`,
@@ -421,7 +439,8 @@ const SOURCES = {
         CAST(NULL AS DECIMAL(18,2)) AS Amount,
         CASE WHEN ISNULL(u.discontinue, 0) = 1 THEN 'Inactive' ELSE 'Active' END AS Status,
         CAST(COALESCE(u.created_datetime, '2000-01-01') AS DATETIME2) AS At,
-        '/admin' AS Href
+        '/admin' AS Href,
+        u.id AS RecId
       FROM dbo.users u
       ORDER BY u.id DESC`,
   },
@@ -436,7 +455,7 @@ const sourceSql = (s, hasCreatedBy) =>
 // only in the activity log), so each is shown as that user's current name; anything else (a seed tag) as it is.
 const branchSql = (s, hasCreatedBy) => `
   SELECT x.Kind, x.Module, x.DocNo, x.Title, x.Subtitle, COALESCE(au.name, x.Actor) AS Actor,
-    x.Amount, x.Status, x.At, x.Href
+    x.Amount, x.Status, x.At, x.Href, x.RecId
   FROM (${sourceSql(s, hasCreatedBy)}) x
   OUTER APPLY (
     SELECT TOP 1 NULLIF(LTRIM(RTRIM(u.name)), '') AS name FROM dbo.users u
@@ -630,7 +649,7 @@ router.get("/activity-day", cache("home-activity-day", 60, { dropOnAnyWrite: tru
 // other live booking or hold = On hold). Money is included only for callers
 // who could see it on its own page: sales value with the unit matrix's right,
 // purchase value with Purchase Orders'. No customer names leave this endpoint.
-const { hasAnyPageAction } = require("../middleware/requirePageRight");
+const { hasAnyPageAction, deniedBody } = require("../middleware/requirePageRight");
 const { projectAllowed, projectPredicate } = require("../services/projectScope");
 const { DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
 const { sortNatural } = require("../utils/routeHelpers");
@@ -930,6 +949,156 @@ router.get("/network/company/:id", async (req, res) => {
   } catch (err) {
     console.error("[homeActivity] GET /network/company:", err.message);
     res.status(500).json({ error: "Failed to load the company" });
+  }
+});
+
+// ── One document, for the popup that opens from a row of the day breakdown ───────────────────────
+// GET /activity-doc?kind=po&id=123. Needs view on the document's page. Returns labelled fields (type: text | money |
+// date | num) and, for documents with items, a lines table. Kinds not listed here show only the row the day already has.
+const DOC_VIEWS = {
+  payment: {
+    page: "new-payment",
+    fields: [["Paid to", "p.PPaymentName"], ["Date", "p.PDate", "date"], ["Mode", "p.PMode"], ["Bank", "COALESCE(bk.LHeadName, p.PBankName)"],
+      ["Cheque / reference", "COALESCE(p.PChequeNo, p.PNeftNumber, p.PRtgsReference, p.PImpsReference, p.PUpiTransactionId, p.PCardReference)"],
+      ["Company", "COALESCE(pc.name, p.PCompany)"], ["Project", "COALESCE(pp.name, p.PProject)"], ["Amount", "p.PAmount", "money"], ["TDS", "NULLIF(p.TDSAmount, 0)", "money"],
+      ["Remarks", "p.PRemarks"], ["Approved by", "p.ApprovedBy"], ["Approved on", "p.ApprovedAt", "date"], ["Rejection note", "p.RejectionNote"]],
+    // PCompany / PProject hold a name on older rows and an enterprise id on newer ones.
+    from: `dbo.NewPayment p LEFT JOIN dbo.AccountHeadMaster bk ON bk.LHeadId = p.PBankID
+           LEFT JOIN dbo.enterprise pc ON CAST(pc.id AS NVARCHAR(20)) = p.PCompany
+           LEFT JOIN dbo.enterprise pp ON CAST(pp.id AS NVARCHAR(20)) = p.PProject WHERE p.PPaymentID = @id`,
+    lines: { title: "Against expense bookings",
+      cols: [["Expense booking", "l.EDocNo"], ["Allocated", "l.AllocatedAmount", "money"], ["TDS", "l.TDSAmount", "money"]],
+      from: "dbo.PaymentExpenseBookingLink l WHERE l.PPaymentID = @id ORDER BY l.LinkId" },
+  },
+  receipt: {
+    page: "received-payment",
+    fields: [["Received from", "COALESCE(r.RPReceivedFrom, r.RPCustomerName)"], ["Date", "r.RPDocDate", "date"], ["Mode", "r.RPMode"],
+      ["Deposited in", "COALESCE(r.RPDepositBankName, r.RPBankName)"], ["Cheque / reference", "COALESCE(r.RPCheckNumber, r.RPTransactionId)"],
+      ["Company", "r.RPCompanyName"], ["Project", "r.RPProjectName"], ["Amount", "r.RPAmount", "money"], ["Remarks", "r.RPRemarks"],
+      ["Approved by", "r.RPApprovedBy"], ["Approved on", "r.RPApprovedAt", "date"], ["Rejection note", "r.RPRejectionNote"]],
+    from: "dbo.ReceivedPayment r WHERE r.RPPaymentID = @id",
+  },
+  journal: {
+    page: "journal-voucher",
+    fields: [["Date", "jv.JVDate", "date"], ["Narration", "jv.Narration"], ["Status", "jv.Status"]],
+    from: "dbo.JournalVoucher jv WHERE jv.JVID = @id",
+    lines: { title: "Entries",
+      cols: [["Ledger", "ISNULL(ah.LHeadName, CONCAT('#', l.LHeadId))"], ["Debit", "NULLIF(l.DebitAmount, 0)", "money"],
+        ["Credit", "NULLIF(l.CreditAmount, 0)", "money"], ["Narration", "l.Narration"]],
+      from: "dbo.JournalVoucherLines l LEFT JOIN dbo.AccountHeadMaster ah ON ah.LHeadId = l.LHeadId WHERE l.JVID = @id ORDER BY l.SortOrder, l.LineID" },
+  },
+  grn: {
+    page: "grn-master",
+    fields: [["Supplier", "s.LHeadName"], ["Date", "COALESCE(g.GRNDate, g.DocDate)", "date"], ["Purchase order", "po.PurchaseOrderNo"],
+      ["Total", "g.TotalAmount", "money"], ["Remarks", "g.Remarks"], ["Approved by", "g.ApprovedBy"], ["Approved on", "g.ApprovedAt", "date"],
+      ["Rejection note", "g.RejectionNote"]],
+    from: `dbo.GoodsReceiptNotes g LEFT JOIN dbo.AccountHeadMaster s ON s.LHeadId = g.SupplierID
+           LEFT JOIN dbo.PurchaseOrders po ON po.PurchaseOrderID = g.POID WHERE g.GRNID = @id`,
+    lines: { title: "Items received",
+      cols: [["Item", "j.itemName"], ["Received", "j.receivedQty", "num"], ["Rate", "COALESCE(j.unitRate, j.rate)", "money"],
+        ["GST %", "j.gstPct", "num"], ["Amount", "j.totalAmount", "money"]],
+      from: `dbo.GoodsReceiptNotes g CROSS APPLY OPENJSON(CASE WHEN ISJSON(g.GRNItems) = 1 THEN g.GRNItems ELSE '[]' END)
+             WITH (itemName nvarchar(400), receivedQty decimal(18,3), rate decimal(18,2), unitRate decimal(18,2), gstPct decimal(9,2), totalAmount decimal(18,2)) j
+             WHERE g.GRNID = @id` },
+  },
+  po: {
+    page: "purchase-orders",
+    fields: [["Supplier", "s.LHeadName"], ["Date", "po.PODate", "date"], ["Expected delivery", "po.ExpectedDeliveryDate", "date"],
+      ["Company", "COALESCE(c.name, po.CompanyName)"], ["Project", "pr.name"], ["Payment terms", "po.PaymentTerms"],
+      ["Subtotal", "po.SubtotalAmount", "money"], ["Total", "po.TotalAmount", "money"], ["Remarks", "po.Remarks"],
+      ["Approved by", "po.ApprovedBy"], ["Approved on", "po.ApprovedAt", "date"], ["Rejection note", "po.RejectionNote"]],
+    from: `dbo.PurchaseOrders po LEFT JOIN dbo.AccountHeadMaster s ON s.LHeadId = po.SupplierID
+           LEFT JOIN dbo.enterprise c ON c.id = po.CompanyId LEFT JOIN dbo.enterprise pr ON pr.id = po.ProjectId
+           WHERE po.PurchaseOrderID = @id`,
+    lines: { title: "Items",
+      cols: [["Item", "i.ItemName"], ["Qty", "i.Quantity", "num"], ["Unit", "i.UomName"], ["Rate", "i.Rate", "money"],
+        ["Tax %", "i.TaxPct", "num"], ["Received", "i.ReceivedQty", "num"], ["Amount", "i.LineAmount", "money"]],
+      from: "dbo.PurchaseOrderItems i WHERE i.PurchaseOrderID = @id ORDER BY i.SortOrder, i.Id" },
+  },
+  expense: {
+    page: "expense-booking",
+    fields: [["Party", "COALESCE(ah.LHeadName, eb.EName)"], ["Date", "eb.EDocDate", "date"], ["Project", "COALESCE(ep.name, eb.EProjectName)"],
+      ["Document type", "eb.EDocumentType"], ["Vendor invoice", "eb.EVendorInvoiceNo"], ["Vendor invoice date", "eb.EVendorInvoiceDate", "date"],
+      ["Amount", "eb.EAmount", "money"], ["Net amount", "eb.ENetAmount", "money"], ["TDS", "NULLIF(eb.TDSAmount, 0)", "money"],
+      ["Paid", "eb.ETotalPaid", "money"], ["Remaining", "eb.ERemainingAmount", "money"], ["Remarks", "eb.ERemarks"],
+      ["Approved by", "eb.ApprovedBy"], ["Approved on", "eb.ApprovedAt", "date"], ["Rejection note", "eb.RejectionNote"]],
+    from: `dbo.ExpenseBooking eb LEFT JOIN dbo.AccountHeadMaster ah ON ah.LHeadId = eb.LHeadId
+           LEFT JOIN dbo.enterprise ep ON CAST(ep.id AS NVARCHAR(20)) = eb.EProjectName WHERE eb.EId = @id`,
+    lines: { title: "Expense heads",
+      cols: [["Ledger", "ISNULL(ah.LHeadName, CONCAT('#', a.LHeadId))"], ["Amount", "a.Amount", "money"]],
+      from: `dbo.ExpenseHeadAllocation a LEFT JOIN dbo.AccountHeadMaster ah ON ah.LHeadId = a.LHeadId
+             WHERE a.SourceType = 'ExpenseBooking' AND a.SourceId = @id ORDER BY a.AllocationId` },
+  },
+  workorder: {
+    page: "engineering-work-order",
+    fields: [["Contractor", "con.LHeadName"], ["Date", "h.DocumentDate", "date"], ["Company", "c.name"], ["Project", "pr.name"],
+      ["Total", "h.TotalAmount", "money"], ["Remarks", "h.Remarks"], ["Approved by", "h.ApprovedBy"], ["Approved on", "h.ApprovedAt", "date"],
+      ["Rejection note", "h.RejectionNote"]],
+    from: `dbo.WorkOrderHeader h LEFT JOIN dbo.AccountHeadMaster con ON con.LHeadId = h.ContractorId
+           LEFT JOIN dbo.enterprise c ON c.id = h.CompanyId LEFT JOIN dbo.enterprise pr ON pr.id = h.ProjectId WHERE h.Id = @id`,
+    lines: { title: "Activities",
+      cols: [["Group", "COALESCE(ag.activity_name, a.AGroupName)"], ["Activity", "COALESCE(act.activity_name, a.ActivityName)"],
+        ["Area", "a.Area", "num"], ["Unit", "uom.UOMName"], ["Rate", "a.Rate", "money"],
+        ["Labour", "a.LabourAmount", "money"], ["Material", "a.MaterialAmount", "money"], ["Total", "a.GrandTotal", "money"]],
+      from: `dbo.WorkOrderActivities a LEFT JOIN dbo.EngineeringActivityMaster ag ON ag.id = a.ActivityGroupId
+             LEFT JOIN dbo.EngineeringActivityMaster act ON act.id = a.ActivityId LEFT JOIN dbo.UOMMaster uom ON uom.Id = a.UOMId
+             WHERE a.WorkOrderHeaderId = @id ORDER BY a.Id` },
+  },
+  saleorder: {
+    page: "sale-order",
+    fields: [["Buyer", "COALESCE(buyer.LHeadName, tc.name)"], ["Date", "so.OrderDate", "date"], ["From", "fc.name"],
+      ["Basic", "so.BasicAmount", "money"], ["Tax", "so.TaxAmount", "money"], ["Total", "so.TotalAmount", "money"], ["Remarks", "so.Remarks"]],
+    from: `dbo.SaleOrders so LEFT JOIN dbo.AccountHeadMaster buyer ON buyer.LHeadId = so.BuyerLHeadId
+           LEFT JOIN dbo.enterprise tc ON tc.id = so.ToCompanyID LEFT JOIN dbo.enterprise fc ON fc.id = so.FromCompanyID
+           WHERE so.SaleOrderID = @id`,
+    lines: { title: "Items",
+      cols: [["Item", "j.itemName"], ["Qty", "j.qty", "num"], ["Unit", "j.uom"], ["Rate", "j.rate", "money"], ["GST %", "j.gstRate", "num"],
+        ["Tax", "j.taxAmount", "money"], ["Total", "j.total", "money"]],
+      from: `dbo.SaleOrders so CROSS APPLY OPENJSON(CASE WHEN ISJSON(so.SaleItems) = 1 THEN so.SaleItems ELSE '[]' END)
+             WITH (itemName nvarchar(400), qty decimal(18,3), uom nvarchar(50), rate decimal(18,2), gstRate decimal(9,2), taxAmount decimal(18,2), total decimal(18,2)) j
+             WHERE so.SaleOrderID = @id` },
+  },
+  saleinvoice: {
+    page: "sale-invoice",
+    fields: [["Customer", "ah.LHeadName"], ["Date", "si.InvoiceDate", "date"], ["Sale order", "so.DocNo"], ["Company", "c.name"],
+      ["Project", "pr.name"], ["Amount", "si.Amount", "money"], ["Received", "si.AmountReceived", "money"], ["Remarks", "si.Remarks"]],
+    from: `dbo.SaleInvoices si LEFT JOIN dbo.AccountHeadMaster ah ON ah.LHeadId = si.CustomerID
+           LEFT JOIN dbo.SaleOrders so ON so.SaleOrderID = si.SaleOrderID
+           LEFT JOIN dbo.enterprise c ON c.id = si.CompanyId LEFT JOIN dbo.enterprise pr ON pr.id = si.ProjectId
+           WHERE si.SaleInvoiceID = @id`,
+  },
+};
+
+router.get("/activity-doc", async (req, res) => {
+  try {
+    const view = DOC_VIEWS[String(req.query.kind || "")];
+    const id = parseInt(req.query.id, 10);
+    if (!view || !Number.isFinite(id)) return res.json({ fields: [], lines: null });
+    if (!(await hasAnyPageAction(req, view.page, ["view"]))) return res.status(403).json(await deniedBody(view.page, "view"));
+
+    const pool = getPool();
+    const head = await pool.request().input("id", sql.Int, id)
+      .query(`SELECT ${view.fields.map(([, expr], i) => `${expr} AS f${i}`).join(", ")} FROM ${view.from}`);
+    const row = head.recordset[0];
+    if (!row) return res.status(404).json({ error: "This document no longer exists" });
+    const fields = view.fields
+      .map(([label, , type = "text"], i) => ({ label, type, value: row[`f${i}`] }))
+      .filter((f) => f.value != null && String(f.value).trim() !== "");
+
+    let lines = null;
+    if (view.lines) {
+      const r = await pool.request().input("id", sql.Int, id)
+        .query(`SELECT ${view.lines.cols.map(([, expr], i) => `${expr} AS c${i}`).join(", ")} FROM ${view.lines.from}`);
+      lines = {
+        title: view.lines.title,
+        columns: view.lines.cols.map(([label, , type = "text"]) => ({ label, type })),
+        rows: r.recordset.map((x) => view.lines.cols.map((_, i) => x[`c${i}`] ?? null)),
+      };
+    }
+    res.json({ fields, lines });
+  } catch (err) {
+    console.error("[homeActivity] GET /activity-doc:", err.message);
+    res.status(500).json({ error: "Failed to load the document" });
   }
 });
 

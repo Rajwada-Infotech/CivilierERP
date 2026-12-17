@@ -2,6 +2,7 @@ import axios from "axios";
 import { getToken } from "../utils/tokenStorage";
 import { activityHeaders } from "@/lib/fetchWithAuth";
 import { freshHeader, refreshAfterWrite } from "@/lib/queryClient";
+import { forbiddenMessage, reportForbidden } from "@/lib/forbidden";
 
 // Use relative /api path — the Vite dev proxy forwards to localhost:5000
 // and production nginx rewrites /api → backend. Never rely on VITE_API_URL.
@@ -45,6 +46,7 @@ api.interceptors.response.use(
         }
       }
     }
+    if (error.response?.status === 403) reportForbidden(forbiddenMessage(error.response.data));
     return Promise.reject(error);
   },
 );

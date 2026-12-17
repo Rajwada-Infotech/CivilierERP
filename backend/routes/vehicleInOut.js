@@ -1337,7 +1337,7 @@ router.delete("/attachment/:attachId", requireAnyPageAction("vehicle-in-out", ["
       .query(`SELECT VehicleInOutID FROM dbo.VehicleInOutAttachments WHERE AttachmentId = @AttachmentId`);
     if (!meta.recordset.length) return res.status(404).json({ error: "Attachment not found" });
     if (meta.recordset[0].VehicleInOutID !== null && !(await hasAnyPageAction(req, "vehicle-in-out", ["delete"]))) {
-      return res.status(403).json({ error: "Access denied" });
+      return res.status(403).json({ error: "Removing a Vehicle In/Out attachment needs the \"Delete\" right on Vehicle In/Out. Ask your admin to give it to your role in Role Rights." });
     }
     const result = await pool
       .request()

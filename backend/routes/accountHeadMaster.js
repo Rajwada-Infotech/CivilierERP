@@ -1491,7 +1491,7 @@ router.get("/:id/certificate/file", headRight("view"), async (req, res) => {
     const doc = result.recordset[0];
 
     const resolvedPath = path.resolve(doc.LHeadCertificateUrl);
-    if (!resolvedPath.startsWith(path.resolve(BROKER_CERT_DIR) + path.sep)) return res.status(403).json({ error: "Access denied" });
+    if (!resolvedPath.startsWith(path.resolve(BROKER_CERT_DIR) + path.sep)) return res.status(403).json({ error: "That file is outside the folder it may be read from, so it was refused." });
     if (!fs.existsSync(resolvedPath)) return res.status(404).json({ error: "File not found on disk" });
 
     res.setHeader("Content-Disposition", `inline; filename="${doc.LHeadCertificateFileName || "certificate"}"`);

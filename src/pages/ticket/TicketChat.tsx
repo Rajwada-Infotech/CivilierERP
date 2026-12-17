@@ -348,10 +348,6 @@ function normalizeRole(role: string | null | undefined) {
   return String(role ?? "").trim().toLowerCase();
 }
 
-function isAdminRole(role: string | null | undefined) {
-  return isPrivilegedRole(role);
-}
-
 function formatMessageDate(dateString: string) {
   const date = new Date(dateString);
   const today = new Date();
@@ -461,7 +457,7 @@ export function TicketChat({
   const typingEmitTimerRef = useRef<number | null>(null);
   const autoScrollRef = useRef(true);
 
-  const canWriteInternal = isAdminRole(currentUser.role);
+  const canWriteInternal = isPrivilegedRole(currentUser.role);
   const isClosed = ticketStatus === "Closed";
 
   useEffect(() => {

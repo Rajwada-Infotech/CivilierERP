@@ -2,6 +2,7 @@
 import { toast } from "sonner";
 import { STABILISING_MESSAGE, isGatewayFailure } from "./gatewayFetch";
 import { freshHeader, refreshAfterWrite } from "./queryClient";
+import { QUIET_FORBIDDEN, forbiddenMessage } from "./forbidden";
 
 // Exported so callers can distinguish auth/permission errors from network errors.
 export class ApiError extends Error {
@@ -22,6 +23,9 @@ export interface FetchWithAuthOptions extends RequestInit {
   // When true, a successful write is not treated as a save: the lists on screen are not read again. For housekeeping
   // writes the user did not make (e.g. opening an activity's photos asks the server to carry photos forward).
   skipRefresh?: boolean;
+  // When true, a 403 still fails the call but raises no "Not allowed" popup: for background checks that may be
+  // refused and simply show nothing (see lib/forbidden.ts).
+  quietForbidden?: boolean;
 }
 
 // A 502 / 504 from the gateway during a deploy: the browser's fetch is already wrapped (see gatewayFetch.ts) so
@@ -103,7 +107,7 @@ export async function fetchWithAuth(
 ): Promise<Response> {
   // Pull out our custom flag before spreading into fetch() — fetch does not
   // accept unknown options and would silently drop it, so we strip it here.
-  const { skipActivityLog, skipRefresh, ...fetchOptions } = options;
+  const { skipActivityLog, skipRefresh, quietForbidden, ...fetchOptions } = options;
   const method = (fetchOptions.method || "GET").toUpperCase();
   const isRead = method === "GET" || method === "HEAD";
 
@@ -130,6 +134,7 @@ export async function fetchWithAuth(
   try {
     return await fetch(apiUrl(url), {
       ...fetchOptions,
+      ...(quietForbidden ? { [QUIET_FORBIDDEN]: true } : {}),
       headers: {
         ...(!isFormData ? { "Content-Type": "application/json" } : {}),
         ...(fetchOptions.headers || {}),
@@ -198,25 +203,15 @@ export async function fetchWithAuth(
   }
 
   if (response.status === 403) {
-    console.error("Forbidden");
-    // Most 403s name the reason ("You uploaded this document, so someone
-    // else has to verify it", "You don't have access to this project") —
-    // show it. A bare "Forbidden" / "Access denied" or no body keeps the
-    // generic message.
-    let reason = "";
+    // The server names the reason ("You don't have the \"Edit\" right on Purchase Order…"); the popup showing it
+    // is raised by the fetch wrapper (lib/forbidden.ts), this only fails the call with the same words.
+    let body: unknown = null;
     try {
-      const body = await response.clone().json();
-      if (typeof body?.error === "string") reason = body.error.trim();
-      else if (typeof body?.message === "string") reason = body.message.trim();
+      body = await response.clone().json();
     } catch {
-      // Non-JSON or empty body — fall back to the generic message.
+      // not JSON
     }
-    throw new ApiError(
-      reason && !/^(forbidden|access denied)\.?$/i.test(reason)
-        ? reason
-        : "You don't have permission for this. Ask your admin for access if you need it.",
-      response.status,
-    );
+    throw new ApiError(forbiddenMessage(body), response.status);
   }
 
   // A save: every list on screen reads again, so what was just created shows in every dropdown at once.

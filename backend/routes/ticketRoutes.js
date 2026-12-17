@@ -94,7 +94,7 @@ function sendTicketAccessError(res, access) {
     return res.status(404).json({ error: "Ticket not found" });
   }
   if (access.status === 403) {
-    return res.status(403).json({ error: "Access denied" });
+    return res.status(403).json({ error: "This ticket is not yours: only the person who raised it, the person it is assigned to, or a ticket admin can open it." });
   }
   return null;
 }
@@ -138,7 +138,7 @@ router.get("/", async (req, res) => {
     const actor = requireActor(req, res);
     if (!actor) return;
     if (!isTicketAdmin(actor.role)) {
-      return res.status(403).json({ error: "Forbidden" });
+      return res.status(403).json({ error: "Only ticket admins (Admin, Super Admin, DBA or Engineer) can see every ticket and its figures." });
     }
 
     const page = parsePositiveInt(req.query.page, 1, Number.MAX_SAFE_INTEGER);
@@ -287,7 +287,7 @@ router.get("/stats", async (req, res) => {
     const actor = requireActor(req, res);
     if (!actor) return;
     if (!isTicketAdmin(actor.role)) {
-      return res.status(403).json({ error: "Forbidden" });
+      return res.status(403).json({ error: "Only ticket admins (Admin, Super Admin, DBA or Engineer) can see every ticket and its figures." });
     }
 
     const pool = getPool();
@@ -817,7 +817,7 @@ router.put("/reopen/:id", requirePageRight("tickets", "edit"), async (req, res) 
     if (access.status === 404)
       return res.status(404).json({ error: "Ticket not found" });
     if (access.status === 403)
-      return res.status(403).json({ error: "Access denied" });
+      return res.status(403).json({ error: "This ticket is not yours: only the person who raised it, the person it is assigned to, or a ticket admin can open it." });
 
     await pool.request().input("id", sql.Int, id).query(`
         UPDATE dbo.tickets

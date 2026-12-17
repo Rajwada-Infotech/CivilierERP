@@ -72,7 +72,7 @@ router.get("/:id/items", requirePageRight("sa-lead-transfers", "view"), async (r
     const tr = reqCheck.recordset[0];
     const canSeeAll = isSaAdmin(req) || (await isApproverFor("sa-lead-transfers", actor, req.user?.role));
     if (!canSeeAll && tr.RequestedByUserId !== actor && tr.FromTeamLeadId !== actor && tr.ToTeamLeadId !== actor) {
-      return res.status(403).json({ error: "Access denied" });
+      return res.status(403).json({ error: "Only the people in this transfer (who asked, and both team leads), its approvers and admins can see it." });
     }
     const result = await pool.request().input("RequestId", sql.Int, id).query(`
         SELECT

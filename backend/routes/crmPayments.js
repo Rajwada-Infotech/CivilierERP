@@ -1419,7 +1419,7 @@ router.post("/:id/receipts", requirePageRight("crm-payments", "create"), async (
 // salesperson + marketing head once per milestone (admin/cron-triggered).
 router.post("/escalate-overdue", requirePageRight("crm-payments", "edit"), async (req, res) => {
   try {
-    if (!isSaAdmin(req)) return res.status(403).json({ error: "Admin access required" });
+    if (!isSaAdmin(req)) return res.status(403).json({ error: "Only the marketing head or an admin can do this." });
     const pool = getPool();
     // NOTE: matches GET /demands' filter — this previously had NO IsActive /
     // Cancelled / Rejected exclusion at all, so a booking that had been

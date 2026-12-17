@@ -1,20 +1,18 @@
 // The breakdown of one day of the home page's "Seven days of work" chart. Clicking a bar opens it: the day's
 // documents by module and by person (totals for the whole day, so they add up to the bar), then the documents
-// themselves, newest first, each opening its page. Data comes from /api/home/activity-day, scoped to the same
+// themselves, newest first; a row opens that document over the day (DocView), with a link on to its page. Data comes from /api/home/activity-day, scoped to the same
 // modules as the chart.
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { Skel, money, fmtInt, share } from "@/components/sheet/Sheet";
+import { DocView, type DocRow } from "./DocView";
 
 export type DayPick = { date: string; origin: { x: number; y: number } };
 
-type DayItem = {
-  Kind: string; Module: string; DocNo: string | null; Title: string; Subtitle: string | null;
-  Actor: string | null; Amount: number | null; Status: string | null; At: string; Href: string;
-};
+type DayItem = DocRow;
 type DayData = {
   date: string;
   total: number;
@@ -54,9 +52,19 @@ export function DayBreakdown({
     retry: 1,
   });
 
+  // The document opened from a row; Escape closes it before the day.
+  const [doc, setDoc] = useState<DayItem | null>(null);
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  useEffect(() => setDoc(null), [pick?.date]);
+
   useEffect(() => {
     if (!pick) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (docRef.current) setDoc(null);
+      else onClose();
+    };
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -156,7 +164,7 @@ export function DayBreakdown({
                           </thead>
                           <tbody>
                             {data.items.map((it, i) => (
-                              <tr key={`${it.Kind}-${it.DocNo ?? i}-${it.At}`} className="go" onClick={() => onOpen(it.Href)}>
+                              <tr key={`${it.Kind}-${it.DocNo ?? i}-${it.At}`} className="go" onClick={() => setDoc(it)}>
                                 <td style={{ whiteSpace: "nowrap", color: "var(--graphite)" }}>{istTime(it.At)}</td>
                                 <td className="label" style={{ whiteSpace: "nowrap", color: "var(--ink-2)" }}>{moduleLabel(it.Module)}</td>
                                 <td style={{ maxWidth: 340 }}>
@@ -177,6 +185,9 @@ export function DayBreakdown({
               </div>
             </div>
           </motion.div>
+          <AnimatePresence>
+            {doc && <DocView key={`${doc.Kind}-${doc.RecId}`} row={doc} moduleLabel={moduleLabel} onClose={() => setDoc(null)} onOpen={onOpen} />}
+          </AnimatePresence>
         </motion.div>
       )}
     </AnimatePresence>,
