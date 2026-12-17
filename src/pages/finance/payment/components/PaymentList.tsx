@@ -15,7 +15,7 @@ import { PaymentGRNBadges } from "../components/PaymentGRNBadges";
 import { DateInput } from "@/components/ui/date-input";
 import type { QueryClient } from "@tanstack/react-query";
 
-type SupplierOption = { id: number; label: string; type?: string; category?: string | null };
+import type { SupplierOption } from "../types";
 
 const formatINR = (value: unknown, options?: { decimals?: number }) => formatINRWhole(value, { decimals: 2, ...options });
 
