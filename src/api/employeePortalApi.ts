@@ -30,8 +30,8 @@ export interface Payslip {
 export interface SalaryDetails { CTCAmount: number | null; CTCFrequency: string | null; SalaryStructureName: string | null; Latest: Payslip | null; History: PayslipSummary[] }
 export interface LoginHistoryRow { LoginHistoryId: string; LoginAt: string; Success: boolean; FailureReason: string | null; IpAddress: string | null; UserAgent: string | null; Portal: string | null }
 export interface Holiday { HolidayId: number; HolidayName: string; HolidayDate: string }
-export interface AttendanceDay { BreakMinutes?: number; OfficialMinutes?: number; ExtraMinutes?: number; Date: string; Status: string | null; CheckIn: string | null; CheckOut: string | null; CheckInText?: string | null; CheckOutText?: string | null; Hours: number | null; Note: string | null }
-export interface AttendanceMonth { Month: string; Summary: { Present: number; Absent: number; Incomplete?: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number }; Days: AttendanceDay[] }
+export interface AttendanceDay { LateMinutes?: number; EarlyOutMinutes?: number; BreakMinutes?: number; OfficialMinutes?: number; ExtraMinutes?: number; Date: string; Status: string | null; CheckIn: string | null; CheckOut: string | null; CheckInText?: string | null; CheckOutText?: string | null; Hours: number | null; Note: string | null }
+export interface AttendanceMonth { Month: string; Summary: { Present: number; Absent: number; Incomplete?: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number; LateDays?: number; LateMinutes?: number; EarlyOutDays?: number }; Days: AttendanceDay[] }
 export interface LeaveBalance { LeaveType: string; Entitled: number | null; Used: number; Pending: number; Balance: number | null; UnpaidOverBalance?: number }
 export interface LeaveApplication { LeaveId: number; LeaveType: string; FromDate: string; ToDate: string; TotalDays: number; Reason: string | null; Status: string; HrRemarks: string | null; CreatedAt: string; IsHalfDay?: boolean }
 
@@ -56,7 +56,10 @@ export interface PunchState {
     inLocation: PunchLocation | null; outLocation: PunchLocation | null; hasInPhoto: boolean; hasOutPhoto: boolean;
     breaks: PunchBreak[]; breakSeconds: number; officialSeconds: number; extraSeconds: number; totalSeconds: number | null; netSeconds: number | null;
     live: { sessionSeconds: number; breakSeconds: number; netSeconds: number } | null;
+    shift?: { in: string; out: string; graceMinutes: number } | null; lateMinutes?: number | null; earlyOutMinutes?: number | null;
   } | null;
+  myShift?: { name: string; in: string; out: string; graceMinutes: number } | null;
+  lastLocationAt?: string | null;
   /** An earlier day the server punched out at 11:59 PM (not punched out): its reason is required before Punch In. */
   missedPunchOut?: MissedPunchOut | null;
   /** Today is the employee's chosen flexible week off: Punch In needs it moved to a later day or given up first. */

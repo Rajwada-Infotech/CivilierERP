@@ -131,6 +131,7 @@ export default function AttendanceScreen() {
                 { label: "Snaps", value: fmtMins(s?.BreakMinutes) },
                 { label: "Extra snap", value: fmtMins(s?.ExtraMinutes), tone: s?.ExtraMinutes ? "red" : "muted" },
                 { label: "Week off", value: String(s?.WeekOff ?? 0) },
+                { label: "Late", value: String(s?.LateDays ?? 0), tone: s?.LateDays ? "red" : "muted" },
               ]} />
               {flags.length > 0 && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{flags.map((f) => <Pill key={f.t} text={f.t} tone={f.tone} />)}</View>}
             </>
@@ -157,7 +158,8 @@ export default function AttendanceScreen() {
                 </View>}
                 sub={[d.Hours != null ? `${d.Hours} h worked` : null, d.BreakMinutes ? `${fmtMins(d.BreakMinutes)} snap` : null].filter(Boolean).join(" · ") || undefined}
                 extra={<>
-                  {!!d.ExtraMinutes && <Body size={12} color={S.red}>{fmtMins(d.ExtraMinutes)} extra break</Body>}
+                  {!!d.ExtraMinutes && <Body size={12} color={S.red}>{fmtMins(d.ExtraMinutes)} extra snap</Body>}
+                  {(!!d.LateMinutes || !!d.EarlyOutMinutes) && <Body size={12} color={S.red}>{[d.LateMinutes ? `Late ${fmtMins(d.LateMinutes)}` : null, d.EarlyOutMinutes ? `Early out ${fmtMins(d.EarlyOutMinutes)}` : null].filter(Boolean).join(" · ")}</Body>}
                   {visits.map((x, k) => (
                     <View key={k} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                       <MapPin size={11} color={S.graphite} />

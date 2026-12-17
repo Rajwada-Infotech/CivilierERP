@@ -264,6 +264,8 @@ router.get("/attendance", async (req, res) => {
     // Break time as HR sees it: breaks plus time away from the office (outside, location off) — see employeeAttendance.
     for (const r of await attendanceSvc.listRecords(pool, { employeeId: req.employee.EmployeeId, from, to }).catch(() => [])) {
       if (r.breakSeconds) put(r.attendanceDate, { BreakMinutes: Math.round(r.breakSeconds / 60) });
+      // Late In / early Out against the day's shift (migration 769).
+      if (r.lateMinutes || r.earlyOutMinutes) put(r.attendanceDate, { LateMinutes: r.lateMinutes || 0, EarlyOutMinutes: r.earlyOutMinutes || 0 });
     }
     for (const a of hr.recordset) {
       const cur = days.get(ymd(a.AttendanceDate));
@@ -276,7 +278,9 @@ router.get("/attendance", async (req, res) => {
     res.json({
       Month: `${year}-${String(month).padStart(2, "0")}`,
       Summary: { Present: count("Present"), Absent: count("Absent"), Incomplete: count("Incomplete"), HalfDay: count("Half Day"), OnLeave: count("On Leave"), Holiday: count("Holiday"), WeekOff: count("Week Off"),
-        BreakMinutes: rows.reduce((t, r) => t + (r.BreakMinutes || 0), 0), ExtraMinutes: rows.reduce((t, r) => t + (r.ExtraMinutes || 0), 0) },
+        BreakMinutes: rows.reduce((t, r) => t + (r.BreakMinutes || 0), 0), ExtraMinutes: rows.reduce((t, r) => t + (r.ExtraMinutes || 0), 0),
+        LateDays: rows.filter((r) => r.LateMinutes > 0).length, LateMinutes: rows.reduce((t, r) => t + (r.LateMinutes || 0), 0),
+        EarlyOutDays: rows.filter((r) => r.EarlyOutMinutes > 0).length },
       Days: rows,
     });
   } catch (err) {

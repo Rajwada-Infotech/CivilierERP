@@ -7,6 +7,7 @@ import { queryClient } from "@/services/queryClient";
 import { AuthProvider } from "@/auth/AuthContext";
 import RootNavigator from "@/navigation/RootNavigator";
 import { UpdatePrompt } from "@/components/UpdatePrompt";
+import { AppVersionGate } from "@/components/AppVersionGate";
 import { DialogHost } from "@/components/ui/Kit";
 import { useAppFonts } from "@/theme/fonts";
 import { ThemeProvider, ThemedTree, useTheme } from "@/theme/ThemeContext";
@@ -33,6 +34,7 @@ export default function App() {
             <ThemedTree>
               <RootNavigator />
               <UpdatePrompt />
+              <AppVersionGate />
               <DialogHost />
             </ThemedTree>
           </AuthProvider>
