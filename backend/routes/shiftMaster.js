@@ -15,7 +15,7 @@ const uniqueViolationMessage = (err) =>
     : "A shift with this name already exists";
 
 // GET all shifts
-// Migration 768: the grace time allowed on the shift.
+// Migration 769: the grace time allowed on the shift.
 let graceCol = null;
 async function hasGraceCol(pool) {
   if (graceCol == null) graceCol = !!(await pool.request().query("SELECT COL_LENGTH('dbo.ShiftMaster', 'GraceId') AS c")).recordset[0].c;

@@ -32,7 +32,7 @@ const weekOff = require("../services/weekOff");
 const weekOffCols = async (pool) => ((await weekOff.hasWeekOff(pool)) ? ", e.WeekOffDays" : "") + ((await weekOff.hasFlexible(pool)) ? ", e.FlexibleWeekOff" : "")
   + ((await hasPunchOutAtVisit(pool)) ? ", e.PunchOutAtVisit" : "")
   + ((await hasShiftCol(pool)) ? ", e.ShiftId" : "");
-// Migration 768: the employee's shift (late In / early Out marking). Left alone when absent / before the migration.
+// Migration 769: the employee's shift (late In / early Out marking). Left alone when absent / before the migration.
 let shiftCol = null;
 async function hasShiftCol(pool) {
   if (shiftCol == null) shiftCol = !!(await pool.request().query("SELECT COL_LENGTH('dbo.EmployeeMaster', 'ShiftId') AS c")).recordset[0].c;
