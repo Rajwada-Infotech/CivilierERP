@@ -17,7 +17,7 @@ const send = <T,>(url: string, method: string, body?: unknown) =>
 export interface PortalProfile {
   EmployeeId: number; EmployeeCode: string; EmployeeName: string; Email: string | null; Mobile: string | null;
   Department: string | null; Designation: string | null; BranchLocation: string | null; EmploymentType: string | null;
-  JoiningDate: string | null; CompanyName: string | null; Photo: string | null;
+  JoiningDate: string | null; CompanyName: string | null; Photo: string | null; OnProbation?: boolean; ProbationUntil?: string | null; NoticeDays?: number;
 }
 export interface PayslipLine { HeadName: string; HeadCode: string; ComponentType: string; Amount: number }
 export interface PayslipSummary { PayrollRunId: number; PeriodMonth: number; PeriodYear: number; GrossSalary: number; TotalEmployeeDeduction: number; NetSalary: number }
@@ -189,6 +189,20 @@ export const getPortalClaims = () => get<{ enabled: boolean; categories: string[
 export const sendPortalClaim = (b: { date: string; category: string; amount: number; description: string; receipt: string }) =>
   send<{ enabled: boolean; categories: string[]; claims: MyClaim[] }>(`${PORTAL}/expense-claims`, "POST", b);
 export const withdrawPortalClaim = (id: number) => send<{ enabled: boolean; categories: string[]; claims: MyClaim[] }>(`${PORTAL}/expense-claims/${id}/withdraw`, "POST");
-export const getPortalResignation = () => get<{ enabled: boolean; current: MyResignation | null; history: MyResignation[] }>(`${PORTAL}/resignation`);
+export const getPortalResignation = () => get<{ enabled: boolean; current: MyResignation | null; history: MyResignation[]; noticeDays?: number; onProbation?: boolean; probationUntil?: string | null }>(`${PORTAL}/resignation`);
 export const sendPortalResignation = (b: { reason: string; lastDay: string }) => send<{ enabled: boolean; current: MyResignation | null; history: MyResignation[] }>(`${PORTAL}/resignation`, "POST", b);
 export const withdrawPortalResignation = () => send<{ enabled: boolean; current: MyResignation | null; history: MyResignation[] }>(`${PORTAL}/resignation/withdraw`, "POST");
+
+// ── My team (reporting manager) ──
+export interface TeamMember {
+  employeeId: number; code: string; name: string; designation: string | null; department: string | null; hasPhoto: boolean;
+  state: "Working" | "On snap" | "Done" | "Not punched" | "On leave" | "Week off" | "Holiday"; note: string | null;
+  inTime: string | null; outTime: string | null; lateMinutes: number | null; netSeconds: number | null; inPlace: string | null; lastLocationAt: string | null;
+}
+export interface TeamToday { isManager: boolean; date: string; members: TeamMember[]; summary?: { total: number; working: number; done: number; notPunched: number; onLeave: number; off: number; late: number } }
+export interface TeamApproval { kind: "leave" | "correction" | "compoff" | "punchout"; id: number; employeeId: number; employeeName: string; title: string; detail: string; reason: string | null; at: string }
+export const getIsManager = () => get<{ isManager: boolean }>(`${PORTAL}/team`);
+export const getTeamToday = () => get<TeamToday>(`${PORTAL}/team/today`);
+export const getTeamApprovals = () => get<{ isManager: boolean; items: TeamApproval[] }>(`${PORTAL}/team/approvals`);
+export const decideTeamApproval = (kind: string, id: number, approve: boolean, note: string) =>
+  send<{ isManager: boolean; items: TeamApproval[] }>(`${PORTAL}/team/approvals/${kind}/${id}`, "POST", { approve, note });

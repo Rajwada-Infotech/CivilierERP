@@ -49,7 +49,7 @@ export function WeekOffDialog({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const today = todayIstDate();
   const [ids, setIds] = useState<number[]>([]);
-  const [kind, setKind] = useState<"Off" | "Working">("Off");
+  const [kind, setKind] = useState<"Off" | "Working" | "CompOff">("Off");
   const [date, setDate] = useState(today);
   const [reason, setReason] = useState("");
   const dayName = date ? new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { weekday: "long" }) : "";
@@ -58,7 +58,8 @@ export function WeekOffDialog({ onClose }: { onClose: () => void }) {
   const save = useMutation({
     mutationFn: () => setWeekOffOverride({ employeeIds: ids, dates: [date], kind, reason }),
     onSuccess: (r) => {
-      toast.success(`${r.set} day(s) saved.${r.skipped.length ? ` ${r.skipped.length} skipped (punched that day).` : ""}`);
+      if (r.set) toast.success(`${r.set} saved.`);
+      for (const k of r.skipped.slice(0, 4)) toast.error(`${k.employeeName ?? "Employee"} · ${k.date}: ${k.why}`, { duration: 8000 });
       setReason(""); done();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -69,14 +70,17 @@ export function WeekOffDialog({ onClose }: { onClose: () => void }) {
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="sheet-frame max-w-3xl max-h-[90vh] overflow-y-auto" style={{ margin: 0 }}>
         <DialogHeader><DialogTitle className={HR_HEAD}>Week off — set by HR</DialogTitle></DialogHeader>
-        <p className="text-xs text-muted-foreground">Wins over the employee's normal (fixed or chosen) week off for those dates. Calendar, absent counts, payroll and leave follow it.</p>
+        <p className="text-xs text-muted-foreground">
+          <b>Week off</b> moves the employee's week off to this date — one week has only their own number of week offs (flexible: 1), so first mark the
+          other day <b>Working day</b>. <b>Give Comp Off</b> gives an extra day off as approved Comp Off leave (uses their comp-off balance).
+        </p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
           <EmployeePicker value={ids} onChange={setIds} />
           <div className="space-y-3">
             <div className="flex gap-2">
-              {(["Off", "Working"] as const).map((k) => (
+              {(["Off", "Working", "CompOff"] as const).map((k) => (
                 <button key={k} type="button" onClick={() => setKind(k)} className={`flex-1 h-9 text-xs font-semibold border ${kind === k ? "bg-foreground text-card border-foreground" : "border-foreground/40"}`}>
-                  {k === "Off" ? "Mark as Week off" : "Mark as Working day"}
+                  {k === "Off" ? "Week off" : k === "Working" ? "Working day" : "Give Comp Off"}
                 </button>
               ))}
             </div>

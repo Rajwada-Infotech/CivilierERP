@@ -71,7 +71,7 @@ async function listWeekOff(pool, { from, to }) {
  */
 async function setWeekOff(pool, user, { employeeIds: list, dates, from, to, weekdays, kind, reason }) {
   if (!(await weekOff.hasOverride(pool))) throw new BulkError("Manual week off isn't set up on the server yet (migration 773).", 503);
-  if (!["Off", "Working"].includes(kind)) throw new BulkError("Choose Week off or Working day.");
+  if (!["Off", "Working", "CompOff"].includes(kind)) throw new BulkError("Choose Week off, Working day or Comp Off.");
   const why = String(reason || "").trim();
   if (why.length < 3) throw new BulkError("Write the reason.");
   const ids = employeeIds(list);
@@ -87,7 +87,25 @@ async function setWeekOff(pool, user, { employeeIds: list, dates, from, to, week
   const by = user?.email || user?.name || null;
   const done = [], skipped = [];
   for (const e of ids) for (const d of days) {
-    if (kind === "Off" && punched.has(`${e}:${d}`)) { skipped.push({ employeeId: e, date: d, why: "Punched that day" }); continue; }
+    if (kind !== "Working" && punched.has(`${e}:${d}`)) { skipped.push({ employeeId: e, date: d, why: "Punched that day" }); continue; }
+    if (kind === "CompOff") {
+      // An extra day off is Comp Off leave (uses the comp-off balance), not a second week off.
+      const why2 = await giveCompOff(pool, e, d, why, by);
+      if (why2) skipped.push({ employeeId: e, date: d, why: why2 }); else done.push({ employeeId: e, date: d });
+      continue;
+    }
+    if (kind === "Off") {
+      // One week has only the employee's own number of week offs (flexible: 1; fixed: their weekdays, e.g. Sat + Sun).
+      const ws = weekOff.weekStart(d), we = addDays(ws, 6);
+      const wk = await weekOff.forEmployee(pool, e, ws, we);
+      const allowed = wk.flexible ? 1 : Math.max(1, wk.days.length);
+      const offs = [];
+      for (let x = ws; x <= we; x = addDays(x, 1)) if (x !== d && wk.isOff(x)) offs.push(x);
+      if (offs.length >= allowed) {
+        skipped.push({ employeeId: e, date: d, why: `Week off already on ${offs.join(", ")} this week — mark that day Working first, or give Comp Off` });
+        continue;
+      }
+    }
     await pool.request().input("E", sql.Int, e).input("D", sql.Date, d).input("K", sql.NVarChar(10), kind).input("R", sql.NVarChar(300), why.slice(0, 300))
       .input("B", sql.NVarChar(150), by).query(`
         MERGE dbo.EmployeeWeekOffOverride WITH (HOLDLOCK) AS t USING (SELECT @E AS EmployeeId, @D AS OffDate) s
@@ -98,6 +116,24 @@ async function setWeekOff(pool, user, { employeeIds: list, dates, from, to, week
   }
   const emps = new Map((await employeesOf(pool, ids)).map((x) => [x.EmployeeId, x.EmployeeName]));
   return { set: done.length, skipped: skipped.map((s) => ({ ...s, employeeName: emps.get(s.employeeId) ?? null })) };
+}
+
+/** Approved Comp Off leave for one day (HR). Returns why it can't be given, or null. */
+async function giveCompOff(pool, employeeId, date, reason, by) {
+  const clash = (await pool.request().input("E", sql.Int, employeeId).input("D", sql.Date, date).query(`
+    SELECT TOP 1 LeaveType, Status FROM dbo.LeaveRecord WHERE EmployeeId = @E AND IsActive = 1 AND Status IN (N'Pending', N'Approved')
+      AND FromDate <= @D AND ToDate >= @D`)).recordset[0];
+  if (clash) return `${clash.LeaveType} leave already ${String(clash.Status).toLowerCase()} that day`;
+  if ((await weekOff.forEmployee(pool, employeeId, date, date)).isOff(date)) return "Already a week off — no comp off needed";
+  // Comp off only from the employee's earned comp-off balance (never unpaid).
+  const book = await require("./leaveLedger").ledger(pool, employeeId, Number(date.slice(0, 4)));
+  const bal = book?.balances?.find((b) => b.LeaveType === "Comp Off")?.Balance ?? 0;
+  if (bal < 1) return `No comp-off balance (${bal} day) — comp off is earned by working on a week off or holiday`;
+  await pool.request().input("E", sql.Int, employeeId).input("D", sql.Date, date).input("R", sql.NVarChar(500), reason.slice(0, 500))
+    .input("H", sql.NVarChar(500), `Comp off given by HR${by ? ` (${by})` : ""}`).query(`
+      INSERT INTO dbo.LeaveRecord (EmployeeId, LeaveType, FromDate, ToDate, TotalDays, Reason, Status, HrRemarks, IsActive, CreatedAt)
+      VALUES (@E, N'Comp Off', @D, @D, 1, @R, N'Approved', @H, 1, SYSUTCDATETIME())`);
+  return null;
 }
 
 async function removeWeekOff(pool, employeeId, date) {

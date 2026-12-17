@@ -10,7 +10,8 @@ const { getPool, sql } = require("../db");
 router.use(apiRateLimit);
 
 const PAGE = "appointment-letter";
-const MONTHS = 6;
+// HR Policy Settings → "Appointment letter after" (services/hrSettings.js).
+const monthsDone = () => require("../services/hrSettings").get("appointmentLetterMonths");
 // Until migration 759 runs the letter tables are missing: the list still works, generating says what is needed.
 let tablesKnown = false;
 const hasTables = async (pool) => tablesKnown || (tablesKnown = !!(await pool.request().query(
@@ -43,7 +44,7 @@ We wish you a long and successful career with us.`;
 router.get("/eligible", requirePageRight(PAGE, "view"), async (req, res) => {
   try {
     const ready = await hasTables(getPool());
-    const r = await getPool().request().input("M", sql.Int, MONTHS).query(`
+    const r = await getPool().request().input("M", sql.Int, monthsDone()).query(`
       SELECT e.EmployeeId, e.CompanyId, e.EmployeeCode, e.EmployeeName, e.Address, e.Designation, e.Department, e.JoiningDate, e.ConfirmationDate,
              e.EmploymentType, e.CTCAmount, e.CTCFrequency, comp.name AS CompanyName, mgr.EmployeeName AS ReportingManager,
              (SELECT STRING_AGG(w.LocationName, ', ') FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId
@@ -122,9 +123,9 @@ router.post("/:employeeId/generate", requirePageRight(PAGE, "create"), async (re
   const pool = getPool();
   try {
     if (!(await hasTables(pool))) return res.status(503).json({ error: NOT_READY });
-    const e = (await pool.request().input("E", sql.Int, id).input("M", sql.Int, MONTHS).query(`
+    const e = (await pool.request().input("E", sql.Int, id).input("M", sql.Int, monthsDone()).query(`
       SELECT EmployeeId FROM dbo.EmployeeMaster WHERE EmployeeId = @E AND IsActive = 1 AND JoiningDate <= DATEADD(MONTH, -@M, CAST(SYSDATETIME() AS DATE))`)).recordset[0];
-    if (!e) return res.status(400).json({ error: `Only active employees who have completed ${MONTHS} months can get an appointment letter.` });
+    if (!e) return res.status(400).json({ error: `Only active employees who have completed ${monthsDone()} months can get an appointment letter.` });
     for (let attempt = 0; attempt < 3; attempt++) {
       const have = (await pool.request().input("E", sql.Int, id).query("SELECT LetterNo, LetterDate FROM dbo.EmployeeAppointmentLetter WHERE EmployeeId = @E")).recordset[0];
       if (have) return res.json({ LetterNo: have.LetterNo, LetterDate: have.LetterDate, isNew: false });

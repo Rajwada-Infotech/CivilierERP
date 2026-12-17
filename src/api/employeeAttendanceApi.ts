@@ -268,7 +268,7 @@ export interface BulkPlan {
 const jsonPost = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 export const getWeekOffOverrides = async (q: { from?: string; to?: string } = {}) =>
   parse<{ enabled: boolean; rows: WeekOffOverride[] }>(await fetchWithAuth(`${BASE}/hr/week-off?${new URLSearchParams(q as Record<string, string>).toString()}`), "Couldn't load week offs.");
-export const setWeekOffOverride = async (b: { employeeIds: number[]; dates?: string[]; from?: string; to?: string; weekdays?: number[]; kind: "Off" | "Working"; reason: string }) =>
+export const setWeekOffOverride = async (b: { employeeIds: number[]; dates?: string[]; from?: string; to?: string; weekdays?: number[]; kind: "Off" | "Working" | "CompOff"; reason: string }) =>
   parse<{ set: number; skipped: { employeeName: string | null; date: string; why: string }[] }>(await fetchWithAuth(`${BASE}/hr/week-off`, jsonPost(b)), "Couldn't save the week off.");
 export const removeWeekOffOverride = async (employeeId: number, date: string) =>
   parse<{ ok: boolean }>(await fetchWithAuth(`${BASE}/hr/week-off/${employeeId}/${date}`, { method: "DELETE" }), "Couldn't remove it.");

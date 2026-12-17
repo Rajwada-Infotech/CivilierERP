@@ -26,6 +26,7 @@ export function ProfileCard({ profile, latest }: { profile?: PortalProfile; late
           <p className="font-heading font-bold text-lg leading-tight truncate">{profile?.EmployeeName ?? "…"}</p>
           <p className="text-xs text-white/80 truncate">{profile ? [profile.Designation, profile.Department].filter(Boolean).join(" · ") : ""}</p>
           <p className="text-[0.6875rem] text-white/65 truncate">{profile?.EmployeeCode}</p>
+          {profile?.OnProbation && profile.ProbationUntil && <span className="inline-block mt-1 rounded-full bg-amber-500/90 text-white px-2 py-0.5 text-[0.625rem] font-bold">On probation till {fmtDate(profile.ProbationUntil)}</span>}
         </div>
         {latest && <Link to="/employee/payslips" className="shrink-0 rounded-full border border-white/70 bg-white/15 backdrop-blur px-3 py-1.5 text-sm font-bold" title="Latest net pay">{inr(latest.NetSalary)}</Link>}
       </div>

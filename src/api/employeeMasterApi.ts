@@ -28,6 +28,8 @@ export interface EmployeeRow {
   WorkLocationNames: string | null;
   ReportingManagerId: number | null;
   ReportingManagerName: string | null;
+  OnProbation?: boolean;
+  ProbationUntil?: string | null;
   EmploymentType: string | null;
   WeekOffDays?: string | null;
   FlexibleWeekOff?: boolean | null;
