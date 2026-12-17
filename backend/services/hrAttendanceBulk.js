@@ -38,21 +38,25 @@ function dateRange(from, to) {
   for (let d = from; d <= to; d = addDays(d, 1)) { out.push(d); if (out.length > MAX_DAYS) throw new BulkError(`Up to ${MAX_DAYS} days at a time.`); }
   return out;
 }
+// Lists go to SQL as JSON parameters (OPENJSON), never as text in the query.
+const IDS = "(SELECT CAST([value] AS INT) FROM OPENJSON(@Ids))";
+const DAYS = "(SELECT CAST([value] AS DATE) FROM OPENJSON(@Days))";
 async function employeesOf(pool, ids) {
-  return (await pool.request().query(`SELECT EmployeeId, EmployeeCode, EmployeeName, JoiningDate FROM dbo.EmployeeMaster WHERE EmployeeId IN (${ids.join(",")})`)).recordset;
+  return (await pool.request().input("Ids", sql.NVarChar(sql.MAX), JSON.stringify(ids))
+    .query(`SELECT EmployeeId, EmployeeCode, EmployeeName, JoiningDate FROM dbo.EmployeeMaster WHERE EmployeeId IN ${IDS}`)).recordset;
 }
 
 // ─── Manual week off ─────────────────────────────────────────────────────────
 
 /** Overrides in a range (HR list). */
-async function listWeekOff(pool, { from, to, employeeId }) {
+async function listWeekOff(pool, { from, to }) {
   if (!(await weekOff.hasOverride(pool))) return { enabled: false, rows: [] };
   const f = DATE.test(String(from || "")) ? from : addDays(istToday(), -30);
   const t = DATE.test(String(to || "")) ? to : addDays(istToday(), 60);
-  const r = await pool.request().input("F", sql.Date, f).input("T", sql.Date, t).input("E", sql.Int, Number(employeeId) || null).query(`
+  const r = await pool.request().input("F", sql.Date, f).input("T", sql.Date, t).query(`
     SELECT o.EmployeeId, e.EmployeeCode, e.EmployeeName, CONVERT(char(10), o.OffDate, 23) AS OffDate, o.Kind, o.Reason, o.SetBy, o.SetAt
     FROM dbo.EmployeeWeekOffOverride o JOIN dbo.EmployeeMaster e ON e.EmployeeId = o.EmployeeId
-    WHERE o.OffDate BETWEEN @F AND @T AND (@E IS NULL OR o.EmployeeId = @E)
+    WHERE o.OffDate BETWEEN @F AND @T
     ORDER BY o.OffDate DESC, e.EmployeeName`);
   return {
     enabled: true,
@@ -77,9 +81,9 @@ async function setWeekOff(pool, user, { employeeIds: list, dates, from, to, week
   if (wd.length) days = days.filter((d) => wd.includes(new Date(`${d}T00:00:00Z`).getUTCDay()));
   if (!days.length) throw new BulkError("No dates match.");
   if (days.length > MAX_DAYS) throw new BulkError(`Up to ${MAX_DAYS} dates at a time.`);
-  const punched = new Set((await pool.request().query(`
+  const punched = new Set((await pool.request().input("Ids", sql.NVarChar(sql.MAX), JSON.stringify(ids)).input("Days", sql.NVarChar(sql.MAX), JSON.stringify(days)).query(`
     SELECT EmployeeId, CONVERT(char(10), AttendanceDate, 23) AS D FROM dbo.EmployeeAttendance
-    WHERE EmployeeId IN (${ids.join(",")}) AND AttendanceDate IN (${days.map((d) => `'${d}'`).join(",")})`)).recordset.map((x) => `${x.EmployeeId}:${x.D}`));
+    WHERE EmployeeId IN ${IDS} AND AttendanceDate IN ${DAYS}`)).recordset.map((x) => `${x.EmployeeId}:${x.D}`));
   const by = user?.email || user?.name || null;
   const done = [], skipped = [];
   for (const e of ids) for (const d of days) {
@@ -114,15 +118,14 @@ async function bulkPlan(pool, { employeeIds: list, from, to, inTime, outTime }) 
   if (outTime <= inTime) throw new BulkError("Out time must be after In time.");
   const today = istToday();
   const emps = await employeesOf(pool, ids);
-  const inList = days.map((d) => `'${d}'`).join(",");
-  const punched = new Set((await pool.request().query(`
+  const punched = new Set((await pool.request().input("Ids", sql.NVarChar(sql.MAX), JSON.stringify(ids)).input("F", sql.Date, from).input("T", sql.Date, to).query(`
     SELECT EmployeeId, CONVERT(char(10), AttendanceDate, 23) AS D FROM dbo.EmployeeAttendance
-    WHERE EmployeeId IN (${ids.join(",")}) AND AttendanceDate IN (${inList})`)).recordset.map((x) => `${x.EmployeeId}:${x.D}`));
+    WHERE EmployeeId IN ${IDS} AND AttendanceDate BETWEEN @F AND @T`)).recordset.map((x) => `${x.EmployeeId}:${x.D}`));
   const holidays = new Map((await pool.request().input("F", sql.Date, from).input("T", sql.Date, to)
     .query("SELECT CONVERT(char(10), HolidayDate, 23) AS D, HolidayName FROM dbo.HolidayMaster WHERE IsActive = 1 AND HolidayDate BETWEEN @F AND @T")).recordset.map((h) => [h.D, h.HolidayName]));
-  const leave = (await pool.request().input("F", sql.Date, from).input("T", sql.Date, to).query(`
+  const leave = (await pool.request().input("Ids", sql.NVarChar(sql.MAX), JSON.stringify(ids)).input("F", sql.Date, from).input("T", sql.Date, to).query(`
     SELECT EmployeeId, FromDate, ToDate, LeaveType, IsHalfDay FROM dbo.LeaveRecord
-    WHERE EmployeeId IN (${ids.join(",")}) AND IsActive = 1 AND Status = N'Approved' AND ToDate >= @F AND FromDate <= @T`).catch(() => ({ recordset: [] }))).recordset;
+    WHERE EmployeeId IN ${IDS} AND IsActive = 1 AND Status = N'Approved' AND ToDate >= @F AND FromDate <= @T`).catch(() => ({ recordset: [] }))).recordset;
   const plan = [];
   for (const e of emps) {
     const wk = await weekOff.forEmployee(pool, e.EmployeeId, from, to);

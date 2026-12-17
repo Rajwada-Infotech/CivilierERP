@@ -114,7 +114,7 @@ router.get("/hr/day-record/:employeeId/:date", requirePageRight(HR, "view"), asy
 const bulk = require("../services/hrAttendanceBulk");
 const bulkFail = (res, e, where) => { if (!e.status) console.error(`[employee-attendance] ${where}:`, e.message); res.status(e.status || 500).json({ error: e.message }); };
 router.get("/hr/week-off", requirePageRight(HR, "view"), async (req, res) => {
-  try { res.json(await bulk.listWeekOff(getPool(), req.query || {})); } catch (e) { bulkFail(res, e, "GET /hr/week-off"); }
+  try { res.json(await bulk.listWeekOff(getPool(), { from: String(req.query.from || ""), to: String(req.query.to || "") })); } catch (e) { bulkFail(res, e, "GET /hr/week-off"); }
 });
 router.post("/hr/week-off", requirePageRight(HR, "edit"), async (req, res) => {
   try { res.json(await bulk.setWeekOff(getPool(), req.user, req.body || {})); } catch (e) { bulkFail(res, e, "POST /hr/week-off"); }
