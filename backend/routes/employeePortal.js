@@ -220,8 +220,16 @@ router.get("/attendance", async (req, res) => {
   const year = m ? Number(m[1]) : now.getFullYear();
   const month = m ? Number(m[2]) : now.getMonth() + 1;
   if (month < 1 || month > 12) return bad(res, "Invalid month");
-  const from = `${year}-${String(month).padStart(2, "0")}-01`;
-  const to = ymd(new Date(Date.UTC(year, month, 0)));
+  let from = `${year}-${String(month).padStart(2, "0")}-01`;
+  let to = ymd(new Date(Date.UTC(year, month, 0)));
+  // Any range instead of a month (week / year / custom): ?from=YYYY-MM-DD&to=YYYY-MM-DD, up to 366 days.
+  const D = /^\d{4}-\d{2}-\d{2}$/;
+  if (D.test(String(req.query.from || "")) && D.test(String(req.query.to || ""))) {
+    const f = String(req.query.from), t = String(req.query.to);
+    if (t < f) return bad(res, "To date can't be before From date.");
+    if ((Date.parse(t) - Date.parse(f)) / 86400000 > 366) return bad(res, "Choose up to one year at a time.");
+    from = f; to = t;
+  }
   try {
     const pool = getPool();
     const q = (extra = (r) => r) => extra(pool.request().input("E", sql.Int, req.employee.EmployeeId).input("From", sql.Date, from).input("To", sql.Date, to));
@@ -281,6 +289,18 @@ router.get("/attendance", async (req, res) => {
       for (const x of o.recordset) {
         weekOffOverrides[x.D] = x.Kind;
         if (x.Kind === "Off" && !days.get(x.D)?.CheckIn) put(x.D, { Status: "Week Off", Note: "Week off set by HR" });
+      }
+    }
+    // Every day so far with nothing on it: the employee's week off (fixed / chosen / set by HR), or Absent on a past
+    // working day (from joining; today is not over yet).
+    {
+      const wk = await require("../services/weekOff").forEmployee(pool, req.employee.EmployeeId, from, to);
+      const j = (await q().query("SELECT CONVERT(char(10), JoiningDate, 23) AS J FROM dbo.EmployeeMaster WHERE EmployeeId = @E")).recordset[0]?.J || null;
+      const today = punchOut.istToday();
+      for (let d = from; d <= to && d <= today; d = ymd(new Date(Date.parse(`${d}T00:00:00Z`) + 86400000))) {
+        if (days.get(d)?.Status || (j && d < j)) continue;
+        if (wk.isOff(d)) put(d, { Status: "Week Off" });
+        else if (d < today) put(d, { Status: "Absent", Note: "No punch" });
       }
     }
     const rows = [...days.values()].sort((a, b) => (a.Date < b.Date ? -1 : 1));

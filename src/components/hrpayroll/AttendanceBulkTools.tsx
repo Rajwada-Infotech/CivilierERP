@@ -13,7 +13,6 @@ import {
 } from "@/api/employeeAttendanceApi";
 import { todayIstDate } from "@/lib/attendanceFormat";
 
-const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", weekday: "short" });
 const shift = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -51,14 +50,13 @@ export function WeekOffDialog({ onClose }: { onClose: () => void }) {
   const today = todayIstDate();
   const [ids, setIds] = useState<number[]>([]);
   const [kind, setKind] = useState<"Off" | "Working">("Off");
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(today);
-  const [wd, setWd] = useState<number[]>([]);
+  const [date, setDate] = useState(today);
   const [reason, setReason] = useState("");
+  const dayName = date ? new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { weekday: "long" }) : "";
   const list = useQuery({ queryKey: ["hr-attendance", "week-off"], queryFn: () => getWeekOffOverrides({ from: shift(today, -30), to: shift(today, 90) }) });
   const done = () => { qc.invalidateQueries({ queryKey: ["hr-attendance"] }); };
   const save = useMutation({
-    mutationFn: () => setWeekOffOverride({ employeeIds: ids, from, to, weekdays: wd, kind, reason }),
+    mutationFn: () => setWeekOffOverride({ employeeIds: ids, dates: [date], kind, reason }),
     onSuccess: (r) => {
       toast.success(`${r.set} day(s) saved.${r.skipped.length ? ` ${r.skipped.length} skipped (punched that day).` : ""}`);
       setReason(""); done();
@@ -66,7 +64,7 @@ export function WeekOffDialog({ onClose }: { onClose: () => void }) {
     onError: (e: Error) => toast.error(e.message),
   });
   const del = useMutation({ mutationFn: (x: { e: number; d: string }) => removeWeekOffOverride(x.e, x.d), onSuccess: () => { toast.success("Back to the normal week off."); done(); }, onError: (e: Error) => toast.error(e.message) });
-  const ok = ids.length > 0 && from && to && to >= from && reason.trim().length >= 3;
+  const ok = ids.length > 0 && !!date && reason.trim().length >= 3;
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="sheet-frame max-w-3xl max-h-[90vh] overflow-y-auto" style={{ margin: 0 }}>
@@ -82,18 +80,9 @@ export function WeekOffDialog({ onClose }: { onClose: () => void }) {
                 </button>
               ))}
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <label><span className={HR_LBL}>From</span><input type="date" className={`${HR_FIELD} mt-1`} value={from} onChange={(e) => { setFrom(e.target.value); if (to < e.target.value) setTo(e.target.value); }} /></label>
-              <label><span className={HR_LBL}>To</span><input type="date" className={`${HR_FIELD} mt-1`} value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
-            </div>
-            <div>
-              <span className={HR_LBL}>Only these weekdays (none ticked = every date)</span>
-              <div className="flex flex-wrap gap-1 mt-1">
-                {DOW.map((n, i) => (
-                  <button key={n} type="button" onClick={() => setWd(wd.includes(i) ? wd.filter((x) => x !== i) : [...wd, i])}
-                    className={`h-8 w-11 text-xs border ${wd.includes(i) ? "bg-foreground text-card border-foreground" : "border-foreground/30"}`}>{n}</button>
-                ))}
-              </div>
+            <div className="grid grid-cols-2 gap-2 items-end">
+              <label><span className={HR_LBL}>Date</span><input type="date" className={`${HR_FIELD} mt-1`} value={date} onChange={(e) => setDate(e.target.value)} /></label>
+              <div><span className={HR_LBL}>Day</span><p className="h-9 mt-1 flex items-center px-2.5 border border-foreground/20 bg-muted/40 text-sm font-semibold">{dayName || "—"}</p></div>
             </div>
             <label className="block"><span className={HR_LBL}>Reason</span>
               <input className={`${HR_FIELD} mt-1`} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Worked on Sunday — off moved to Tuesday" /></label>

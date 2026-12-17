@@ -42,6 +42,7 @@ export const getPortalPayslip = (runId: number) => get<Payslip>(`${PORTAL}/paysl
 export const getPortalLoginHistory = () => get<LoginHistoryRow[]>(`${PORTAL}/login-history`);
 export const getPortalHolidays = (year: number) => get<Holiday[]>(`${PORTAL}/holidays?year=${year}`);
 export const getPortalAttendance = (month: string) => get<AttendanceMonth>(`${PORTAL}/attendance?month=${month}`);
+export const getPortalAttendanceRange = (from: string, to: string) => get<AttendanceMonth>(`${PORTAL}/attendance?from=${from}&to=${to}`);
 export interface PunchLocation { lat: number; lng: number; accuracyM: number | null }
 export interface PunchBreak {
   breakId: number; no: number; start: string; end: string | null; seconds: number | null; open: boolean;
