@@ -32,6 +32,8 @@ export interface InboxItem {
   CompanyName?: string | null;
   Amount: number | null;
   CreatedBy: string | null;
+  /** Who created the document, as a name (resolved by the server from its email / id / the GRN activity log). */
+  CreatedByName?: string | null;
   ApprovedBy: string | null;
   ApprovedAt: string | null;
   RejectedBy: string | null;

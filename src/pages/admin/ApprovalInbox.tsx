@@ -427,6 +427,7 @@ const ApprovalInbox: React.FC = () => {
                 {[
                   "Module / Ref",
                   "Date",
+                  "Created by",
                   "Party / Transfer",
                   "Project",
                   "Amount",
