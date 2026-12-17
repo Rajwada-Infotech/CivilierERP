@@ -76,6 +76,24 @@ router.patch("/punch-out-requests/:id", requirePageRight("attendance-leave-overt
   } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
 });
 
+// ── Attendance correction and comp-off requests (migration 771): HR / Admin / Super Admin decide ──
+const attReq = require("../services/attendanceRequests");
+const reqFail = (res, e) => res.status(e.status || 500).json({ error: e.message });
+router.get("/correction-requests", requirePageRight("attendance-leave-overtime", "view"), async (req, res) => {
+  try { res.json(await attReq.listCorrections(getPool(), String(req.query.status || "Pending"))); } catch (e) { reqFail(res, e); }
+});
+router.patch("/correction-requests/:id", requirePageRight("attendance-leave-overtime", "edit"), async (req, res) => {
+  try { const out = await attReq.decideCorrection(getPool(), req.user, req.params.id, !!req.body?.approve, req.body?.note); await bumpCacheVersion("attendance-record"); res.json(out); }
+  catch (e) { reqFail(res, e); }
+});
+router.get("/comp-off-requests", requirePageRight("attendance-leave-overtime", "view"), async (req, res) => {
+  try { res.json(await attReq.listCompOff(getPool(), String(req.query.status || "Pending"))); } catch (e) { reqFail(res, e); }
+});
+router.patch("/comp-off-requests/:id", requirePageRight("attendance-leave-overtime", "edit"), async (req, res) => {
+  try { const out = await attReq.decideCompOff(getPool(), req.user, req.params.id, !!req.body?.approve, req.body?.note, req.body?.days); await bumpCacheVersion("leave-record"); res.json(out); }
+  catch (e) { reqFail(res, e); }
+});
+
 // Face score / review columns (migration 692) only when they exist.
 let faceColsSql = null;
 async function faceCols() {

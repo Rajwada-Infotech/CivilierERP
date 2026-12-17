@@ -2,6 +2,7 @@ import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CompanyFilter, useCompanyRows } from "@/components/hrpayroll/CompanyFilter";
 import { AttendanceByEmployee } from "@/components/hrpayroll/AttendanceByEmployee";
+import { CompOffRequestsPanel, CorrectionRequestsPanel } from "@/components/hrpayroll/EmployeeRequestsPanels";
 import { PunchOutRequestsPanel } from "@/components/hrpayroll/PunchOutRequestsPanel";
 import { TimeSelect } from "@/components/hrpayroll/TimeSelect";
 import HrAttendanceManagement, { DayMovement, type DayStatusRow } from "./HrAttendanceManagement";
@@ -46,7 +47,7 @@ import {
 } from "@/api/overtimeRecordApi";
 
 const ATTENDANCE_STATUSES: AttendanceStatus[] = ["Present", "Absent", "Half Day", "On Leave", "Holiday", "Week Off", "Incomplete"];
-const LEAVE_TYPES: LeaveType[] = ["Casual", "Sick", "Earned", "Unpaid"];
+const LEAVE_TYPES: LeaveType[] = ["Casual", "Sick", "Earned", "Unpaid", "Comp Off"];
 const APPROVAL_STATUSES: LeaveStatus[] | OvertimeStatus[] = ["Pending", "Approved", "Rejected"];
 
 const employeeSelectField = (name: string): FieldDef => ({
@@ -418,7 +419,7 @@ const AttendanceLeaveOvertime: React.FC = () => {
           <TabsContent value="attendance">
             {punchRights.canView ? (
               <HrAttendanceManagement embedded statusRows={attendanceRows as unknown as DayStatusRow[]}
-                alerts={<PunchOutRequestsPanel canEdit={rights.canEdit} />}
+                alerts={<><PunchOutRequestsPanel canEdit={rights.canEdit} /><CorrectionRequestsPanel canEdit={rights.canEdit} /><CompOffRequestsPanel canEdit={rights.canEdit} /></>}
                 markedByHr={
                   <>
                     <p className="text-xs text-muted-foreground mb-2">Days HR marked or corrected by hand (Absent, Leave, Holiday, Half Day …). Punched days are under "All days".</p>
@@ -441,7 +442,7 @@ const AttendanceLeaveOvertime: React.FC = () => {
               <HrSkeleton />
             ) : (
               <>
-              {!attEmp && <PunchOutRequestsPanel canEdit={rights.canEdit} />}
+              {!attEmp && <><PunchOutRequestsPanel canEdit={rights.canEdit} /><CorrectionRequestsPanel canEdit={rights.canEdit} /><CompOffRequestsPanel canEdit={rights.canEdit} /></>}
               {!attEmp && (
                 <div className="flex flex-wrap items-start gap-3 mb-3">
                   <div className="flex-1 min-w-0"><CompanyFilter rows={attendanceAll} get={(r) => r.companyName} value={attCompany} onChange={setAttCompany} /></div>

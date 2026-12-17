@@ -20,6 +20,13 @@ const { sql } = require("../db");
 const weekOff = require("./weekOff");
 
 const PAID_TYPES = ["Casual", "Sick", "Earned"];
+// Comp Off (migration 771): its balance is the comp-off HR approved for days worked on a week off / holiday that year.
+const COMP_OFF = "Comp Off";
+let compOffTable = null;
+async function hasCompOff(pool) {
+  if (compOffTable == null) compOffTable = !!(await pool.request().query("SELECT OBJECT_ID('dbo.CompOffRequest', 'U') AS t")).recordset[0]?.t;
+  return compOffTable;
+}
 const DAY = 86400000;
 const ymd = (d) => new Date(d).toISOString().slice(0, 10);
 const addDays = (s, n) => ymd(new Date(new Date(`${s}T00:00:00Z`).getTime() + n * DAY));
@@ -102,7 +109,11 @@ async function ledger(pool, employeeId, year, preset = null) {
   const days = [...entries.values()].filter((e) => e.date >= from && e.date <= to).sort((a, b) => a.date.localeCompare(b.date));
 
   // Entitlement and deduction (approved only, in date order).
+  const compOff = await hasCompOff(pool);
+  const types = compOff ? [...PAID_TYPES, COMP_OFF] : PAID_TYPES;
   const entitled = {};
+  if (compOff) entitled[COMP_OFF] = Number((await q().query(
+    "SELECT ISNULL(SUM(Days), 0) AS D FROM dbo.CompOffRequest WHERE EmployeeId = @E AND Status = N'Approved' AND YEAR(WorkDate) = @Y")).recordset[0]?.D ?? 0);
   for (const t of PAID_TYPES) {
     const o = overrides.find((x) => x.LeaveType === t);
     const p = policy.find((x) => x.LeaveType === t);
@@ -129,7 +140,7 @@ async function ledger(pool, employeeId, year, preset = null) {
   }
 
   const sum = (list, k) => half(list.reduce((t, e) => t + (e[k] ?? 0), 0));
-  const balances = PAID_TYPES.map((t) => {
+  const balances = types.map((t) => {
     const mine = days.filter((e) => e.type === t);
     const used = sum(mine.filter((e) => e.status === "Approved"), "paid");
     const pending = sum(mine.filter((e) => e.status === "Pending"), "units");
@@ -162,7 +173,7 @@ async function ledgers(pool, pairs) {
   return out;
 }
 
-module.exports = { ledger, ledgers, settings, saveSettings, hasRules, entitlementFor, PAID_TYPES };
+module.exports = { ledger, ledgers, settings, saveSettings, hasRules, entitlementFor, PAID_TYPES, COMP_OFF, hasCompOff };
 
 /** Working days an application covers (holidays / week offs excluded; half day = 0.5). Stored as LeaveRecord.TotalDays. */
 async function workingDays(pool, employeeId, from, to, halfDay) {

@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { applyPortalLeave, getPortalLeaveBalances, getPortalLeaves, withdrawPortalLeave } from "@/api/employeePortalApi";
 import { Card, Loading, Mark, Note, PageHeader, fieldCls, fmtDate, isViewOnly, keyInk, keyLine, labelCls } from "./employeeUi";
 
-const TYPES = ["Casual", "Sick", "Earned", "Unpaid"];
+const TYPES = ["Casual", "Sick", "Earned", "Comp Off", "Unpaid"];
 const daysBetween = (a: string, b: string) => Math.round((new Date(b).getTime() - new Date(a).getTime()) / 86400000) + 1;
 
 export default function EmployeeLeave() {
