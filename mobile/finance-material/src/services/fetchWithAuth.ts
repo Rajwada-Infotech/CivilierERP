@@ -1,3 +1,4 @@
+// SHARED by the mobile apps: edit mobile/shared/src/services/fetchWithAuth.ts, then run `node mobile/shared/sync.mjs` (CI checks the copies).
 // RN port of src/lib/fetchWithAuth.ts. Same contract (Bearer token, 401/403
 // handling, ApiError), adapted for two things the web version leans on that
 // don't exist here: localStorage/sessionStorage (-> expo-secure-store,
@@ -79,10 +80,12 @@ export async function fetchWithAuth(
     );
   }
 
-  // The login call's own 401 ("Invalid credentials") / 403 ("User inactive") are
-  // answers, not an expired session -- hand them back so AuthContext.login()
-  // can surface the server's real message.
-  if (/^\/?api\/users\/login(\?|$)/.test(url)) return response;
+  // A login call's own 401 (staff or customer) ("Invalid credentials") / 403 ("User inactive") are answers, not an
+  // expired session -- hand them back so AuthContext.login() can surface the server's real message. Changing one's
+  // password is the same: its 401 means "Current password is incorrect" (backend/routes/userProfile.js), 403
+  // "managed by HR"; it must not sign the person out.
+  if (/^\/?api\/(users|crm-portal)\/login(\?|$)/.test(url)) return response;
+  if (/^\/?api\/user-profile\/\d+\/change-password$/.test(url)) return response;
 
   if (response.status === 401) {
     if (!sessionExpiredFlow) {
@@ -100,10 +103,13 @@ export async function fetchWithAuth(
   }
 
   if (response.status === 403) {
-    throw new ApiError(
-      "You don't have permission for this. Ask your admin for access if you need it.",
-      response.status,
-    );
+    // The server's own reason when it gives one ("You don't have the "Edit" right on Purchase Order…", "Only the person
+    // called can answer."), so the person knows what was refused and why.
+    const body = await response
+      .clone()
+      .json()
+      .catch(() => ({}) as { error?: string });
+    throw new ApiError(body?.error || "You don't have permission for this. Ask your admin for access if you need it.", response.status);
   }
 
   return response;

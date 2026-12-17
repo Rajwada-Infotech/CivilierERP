@@ -1159,7 +1159,7 @@
   .ai-head { display: flex; }
   .ai-row {
     grid-template-columns:
-      minmax(0, 1.3fr) minmax(0, 0.7fr) minmax(0, 1fr) minmax(0, 0.9fr)
+      minmax(0, 1.3fr) minmax(0, 0.7fr) minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 0.9fr)
       minmax(0, 0.8fr) minmax(0, 1.25fr) minmax(0, 1.2fr) 18rem;
     grid-template-areas: none;
     gap: 1.25rem;

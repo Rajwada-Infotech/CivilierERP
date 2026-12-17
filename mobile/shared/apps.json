@@ -1,0 +1,9 @@
+{
+  "_comment": "Which apps receive the files in mobile/shared/src. Every file goes to every app in `apps`, except a file listed in `only`, which goes to those apps alone (the others have no such screen or session).",
+  "apps": ["admin", "crm", "cwd", "employee", "finance-material", "fixed-asset", "follow-up", "maintenance", "security-intercom", "supplier"],
+  "only": {
+    "auth/permissions.ts": ["admin", "crm", "cwd", "finance-material", "fixed-asset", "follow-up", "security-intercom", "supplier"],
+    "auth/useLiveRights.ts": ["admin", "crm", "cwd", "finance-material", "fixed-asset", "follow-up", "security-intercom", "supplier"],
+    "hooks/useAppVersion.ts": ["admin", "crm", "cwd", "finance-material", "fixed-asset", "follow-up", "maintenance", "security-intercom", "supplier"]
+  }
+}

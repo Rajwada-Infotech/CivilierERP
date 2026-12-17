@@ -1,3 +1,4 @@
+// SHARED by the mobile apps: edit mobile/shared/src/auth/permissions.ts, then run `node mobile/shared/sync.mjs` (CI checks the copies).
 // Ported from src/contexts/auth.utils.ts (web) — same RBAC rules, same
 // PRIVILEGED_ROLES/ADMIN_ONLY_PAGES bypass logic, so a permission check
 // behaves identically on mobile and web for the same user/role. The web
