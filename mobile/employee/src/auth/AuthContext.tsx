@@ -1,6 +1,7 @@
 // Sign-in for the Employee Portal App. Uses the existing CivilierERP login (POST /api/users/login) with
 // portal "employee": the backend refuses staff, supplier and customer accounts on this page, so only an
 // Employee Portal login gets a token. The token and the user are kept in SecureStore; a 401 anywhere signs out.
+import { registerPush, unregisterPush } from "@/services/push";
 import { createContext, useCallback, useContext, useEffect, useState, type PropsWithChildren } from "react";
 import { fetchWithAuth, ApiError } from "@/services/fetchWithAuth";
 import { endAppSession, startAppSession } from "@/services/appSession";
@@ -29,7 +30,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     (async () => {
       const [token, user] = await Promise.all([getToken(), getStoredUser<AppUser>()]);
-      if (token && user) setCurrentUser(user);
+      if (token && user) { setCurrentUser(user); void registerPush(); }
       setIsLoading(false);
     })();
   }, []);
@@ -60,10 +61,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
       skipActivityLog: true,
     }).catch(() => {});
     setCurrentUser(user);
+    void registerPush();
   }, []);
 
   const logout = useCallback(async () => {
     await stopMovementTracking();
+    await unregisterPush(); // while still signed in
     await clearAuthStorage();
     endAppSession();
     queryClient.clear();

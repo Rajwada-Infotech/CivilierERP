@@ -29,6 +29,9 @@ export interface AttendanceRec {
   inLocation: { lat: number; lng: number; accuracyM: number | null } | null;
   outLocation: { lat: number; lng: number; accuracyM: number | null } | null;
   live: { sessionSeconds: number; breakSeconds: number; netSeconds: number } | null;
+  shift?: { in: string; out: string; graceMinutes: number } | null;
+  lateMinutes?: number | null;
+  earlyOutMinutes?: number | null;
 }
 export type PunchState = "NOT_STARTED" | "WORKING" | "ON_BREAK" | "COMPLETED";
 export interface TodayState {
@@ -41,6 +44,10 @@ export interface TodayState {
   missedPunchOut?: MissedPunchOut | null;
   /** Today is the employee's chosen flexible week off: Punch In needs it moved to a later day or given up first. */
   weekOffToday?: { date: string; weekStart: string } | null;
+  /** The employee's shift (Employee Master) — shown before Punch In too. */
+  myShift?: { name: string; in: string; out: string; graceMinutes: number } | null;
+  /** When the server last received this day's location (tracking indicator). */
+  lastLocationAt?: string | null;
 }
 export interface MissedPunchOut { attendanceId: number; date: string; inTime: string; outTime: string | null; note: string | null }
 export interface BreakType { type: string; deduct: boolean; allowedMinutes: number | null; requiresNote: boolean }
@@ -49,10 +56,11 @@ export interface Evidence { photo: string; latitude: number; longitude: number; 
 export interface MonthDay {
   Date: string; Status: string | null; CheckIn: string | null; CheckOut: string | null; Hours: number | null; Note: string | null;
   CheckInText?: string | null; CheckOutText?: string | null; BreakMinutes?: number; OfficialMinutes?: number; ExtraMinutes?: number;
+  LateMinutes?: number; EarlyOutMinutes?: number;
 }
 export interface MonthAttendance {
   Month: string;
-  Summary: { Present: number; Absent: number; Incomplete?: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number };
+  Summary: { Present: number; Absent: number; Incomplete?: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number; LateDays?: number; LateMinutes?: number; EarlyOutDays?: number };
   Days: MonthDay[];
 }
 

@@ -101,7 +101,11 @@ export default function TimeTracker() {
           <div className="mt-auto pt-4 grid grid-cols-2 gap-3 text-sm">
             <div><p className="text-[0.6875rem] font-bold uppercase tracking-[0.1em] text-muted-foreground">In</p><p className="font-heading font-bold tabular-nums">{cur ? fmtTime(cur.inTime) : "—"}</p><p className="text-[0.6875rem]">{place(cur?.inLocation ?? null)}</p></div>
             <div><p className="text-[0.6875rem] font-bold uppercase tracking-[0.1em] text-muted-foreground">Out</p><p className="font-heading font-bold tabular-nums">{cur?.outTime ? fmtTime(cur.outTime) : "—"}</p><p className="text-[0.6875rem]">{place(cur?.outLocation ?? null)}</p></div>
-            {cur && <p className="col-span-2 text-xs text-muted-foreground">Break {fmtDur(cur.breakSeconds)} · Official out {fmtDur(cur.officialSeconds)} · Extra <span className={cur.extraSeconds > 0 ? "text-red-600 dark:text-red-400 font-semibold" : ""}>{fmtDur(cur.extraSeconds)}</span></p>}
+            {cur && <p className="col-span-2 text-xs text-muted-foreground">Snap {fmtDur(cur.breakSeconds)} · Official out {fmtDur(cur.officialSeconds)} · Extra <span className={cur.extraSeconds > 0 ? "text-red-600 dark:text-red-400 font-semibold" : ""}>{fmtDur(cur.extraSeconds)}</span></p>}
+            {(cur?.shift ?? data?.myShift) && (() => { const sh = (cur?.shift ?? data?.myShift)!; return (
+              <p className="col-span-2 text-xs text-muted-foreground">Shift {sh.in}–{sh.out}{sh.graceMinutes ? ` · grace ${sh.graceMinutes} min` : ""}
+                {cur?.lateMinutes ? <span className="text-red-600 dark:text-red-400 font-semibold"> · Late by {fmtDur(cur.lateMinutes * 60)}</span> : null}
+                {cur?.earlyOutMinutes ? <span className="text-red-600 dark:text-red-400 font-semibold"> · Early out {fmtDur(cur.earlyOutMinutes * 60)}</span> : null}</p>); })()}
           </div>
         </>
       )}

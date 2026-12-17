@@ -128,6 +128,7 @@ router.put("/:id", pageRightByMethod("attendance-leave-overtime"), async (req, r
     const pool = getPool();
     const d = await dates(pool, req.body);
     const rules = await leaveLedger.hasRules(pool);
+    const before = (await pool.request().input("Id", sql.Int, id).query("SELECT Status FROM dbo.LeaveRecord WHERE LeaveId = @Id")).recordset[0];
     await pool
       .request()
       .input("Id", sql.Int, id)
@@ -152,6 +153,12 @@ router.put("/:id", pageRightByMethod("attendance-leave-overtime"), async (req, r
         WHERE LeaveId = @Id
       `);
     await bumpCacheVersion("leave-record");
+    // The employee hears about HR's decision on their phone.
+    if (before && before.Status !== status && (status === "Approved" || status === "Rejected")) {
+      const fmt = (x) => new Date(x).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+      require("../services/employeeNotify").notifyEmployee(pool, Number(EmployeeId), "leave_decision", `Leave ${status.toLowerCase()}`,
+        `${LeaveType} leave ${fmt(d.from)}${d.to && String(d.to) !== String(d.from) ? ` – ${fmt(d.to)}` : ""} was ${status.toLowerCase()}${HrRemarks ? `: ${String(HrRemarks).slice(0, 120)}` : "."}`, id, "leave").catch(() => {});
+    }
     res.json({ message: "Leave updated successfully" });
   } catch (err) {
     if (err.status) return res.status(err.status).json({ error: err.message });

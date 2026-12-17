@@ -174,16 +174,29 @@ function compute(rec, breaks, now = new Date()) {
 
 // ─── Loading ─────────────────────────────────────────────────────────────────
 
+/** The employee's assigned shift with its grace: { name, in, out, graceMinutes } or null. */
+async function myShift(pool, employeeId) {
+  const r = await pool.request().input("E", sql.Int, employeeId).query(`
+    IF COL_LENGTH('dbo.EmployeeMaster', 'ShiftId') IS NOT NULL AND COL_LENGTH('dbo.ShiftMaster', 'GraceId') IS NOT NULL
+      EXEC sp_executesql N'SELECT s.ShiftName, s.InTime, s.OutTime, gt.TimeMinutes FROM dbo.EmployeeMaster e
+             JOIN dbo.ShiftMaster s ON s.ShiftId = e.ShiftId AND s.IsActive = 1
+             LEFT JOIN dbo.GraceTimeMaster gt ON gt.GraceId = s.GraceId AND gt.IsActive = 1
+             WHERE e.EmployeeId = @Emp', N'@Emp INT', @Emp = @E
+    ELSE SELECT TOP 0 1 AS x`).catch(() => ({ recordset: [] }));
+  const x = r.recordset[0];
+  return x && x.InTime ? { name: x.ShiftName, in: String(x.InTime).trim().slice(0, 5), out: String(x.OutTime).trim().slice(0, 5), graceMinutes: Number(x.TimeMinutes) || 0 } : null;
+}
+
 /** Copy the employee's current shift and its grace onto the day (migration 769). No shift → nothing copied. */
 async function stampShift(pool, attendanceId) {
   await pool.request().input("Id", sql.Int, attendanceId).query(`
     IF COL_LENGTH('dbo.EmployeeAttendance', 'ShiftIn') IS NOT NULL AND COL_LENGTH('dbo.ShiftMaster', 'GraceId') IS NOT NULL
-      EXEC(N'UPDATE a SET ShiftId = s.ShiftId, ShiftIn = LEFT(LTRIM(s.InTime), 5), ShiftOut = LEFT(LTRIM(s.OutTime), 5), GraceMinutes = gt.TimeMinutes
+      EXEC sp_executesql N'UPDATE a SET ShiftId = s.ShiftId, ShiftIn = LEFT(LTRIM(s.InTime), 5), ShiftOut = LEFT(LTRIM(s.OutTime), 5), GraceMinutes = gt.TimeMinutes
              FROM dbo.EmployeeAttendance a
              JOIN dbo.EmployeeMaster e ON e.EmployeeId = a.EmployeeId
              JOIN dbo.ShiftMaster s ON s.ShiftId = e.ShiftId
              LEFT JOIN dbo.GraceTimeMaster gt ON gt.GraceId = s.GraceId AND gt.IsActive = 1
-             WHERE a.AttendanceId = ' + CAST(@Id AS NVARCHAR(20)))`).catch((e) => console.warn("[employeeAttendance] shift stamp:", e.message));
+             WHERE a.AttendanceId = @Att', N'@Att INT', @Att = @Id`).catch((e) => console.warn("[employeeAttendance] shift stamp:", e.message));
 }
 
 const recordSelect = (auto) => `
@@ -451,6 +464,14 @@ async function getMyState(pool, user) {
     allowed,
     current,
     history,
+    // The employee's shift today (Employee Master → Shift Master, migration 769): shown before Punch In too.
+    myShift: await myShift(pool, employee.EmployeeId),
+    // When the server last received a location for the running day (the app's "tracking" indicator).
+    lastLocationAt: current && !current.outTime
+      ? toIso((await pool.request().input("A", sql.Int, current.attendanceId).query(
+          "IF OBJECT_ID('dbo.EmployeeLocationPoint', 'U') IS NOT NULL SELECT MAX(PointAt) AS At FROM dbo.EmployeeLocationPoint WHERE AttendanceId = @A ELSE SELECT CAST(NULL AS DATETIME2) AS At")
+          .catch(() => ({ recordset: [{}] }))).recordset[0]?.At ?? null)
+      : null,
     // An earlier day the server punched out (not punched out by the employee): its reason is asked before Punch In.
     missedPunchOut: await autoOut.pendingReason(pool, employee.EmployeeId),
     // Today is the employee's chosen (flexible) week off: Punch In needs the week off moved or given up first.
