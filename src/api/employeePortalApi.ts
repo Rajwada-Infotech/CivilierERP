@@ -31,7 +31,7 @@ export interface SalaryDetails { CTCAmount: number | null; CTCFrequency: string 
 export interface LoginHistoryRow { LoginHistoryId: string; LoginAt: string; Success: boolean; FailureReason: string | null; IpAddress: string | null; UserAgent: string | null; Portal: string | null }
 export interface Holiday { HolidayId: number; HolidayName: string; HolidayDate: string }
 export interface AttendanceDay { LateMinutes?: number; EarlyOutMinutes?: number; BreakMinutes?: number; OfficialMinutes?: number; ExtraMinutes?: number; Date: string; Status: string | null; CheckIn: string | null; CheckOut: string | null; CheckInText?: string | null; CheckOutText?: string | null; Hours: number | null; Note: string | null }
-export interface AttendanceMonth { Month: string; Summary: { Present: number; Absent: number; Incomplete?: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number; LateDays?: number; LateMinutes?: number; EarlyOutDays?: number }; Days: AttendanceDay[] }
+export interface AttendanceMonth { Month: string; Summary: { Present: number; Absent: number; Incomplete?: number; HalfDay: number; OnLeave: number; Holiday: number; WeekOff: number; BreakMinutes: number; ExtraMinutes: number; LateDays?: number; LateMinutes?: number; EarlyOutDays?: number }; Days: AttendanceDay[]; WeekOffOverrides?: Record<string, "Off" | "Working"> }
 export interface LeaveBalance { LeaveType: string; Entitled: number | null; Used: number; Pending: number; Balance: number | null; UnpaidOverBalance?: number }
 export interface LeaveApplication { LeaveId: number; LeaveType: string; FromDate: string; ToDate: string; TotalDays: number; Reason: string | null; Status: string; HrRemarks: string | null; CreatedAt: string; IsHalfDay?: boolean }
 
@@ -157,3 +157,37 @@ export interface GapReason { reason: string; category: "Work" | "Snap" }
 export const getPortalPendingGaps = () => get<{ pending: PendingGap[] }>(`${PORTAL}/attendance/movement/pending`);
 export const getPortalGapReasons = () => get<{ reasons: GapReason[] }>(`${PORTAL}/attendance/movement/reasons`);
 export const givePortalGapReason = (id: number, reason: string) => send<{ pending: PendingGap[] }>(`${PORTAL}/attendance/movement/${id}/reason`, "POST", { reason });
+
+// ── Attendance correction and comp-off requests (migration 771) ──
+export interface CorrectionRequest {
+  requestId: number; date: string; kind: "MissedDay" | "WrongTime"; currentIn: string | null; currentOut: string | null;
+  requestedIn: string; requestedOut: string | null; reason: string; status: "Pending" | "Approved" | "Rejected";
+  requestedAt: string; decidedByName: string | null; decisionNote: string | null;
+}
+export interface CompOffDay { date: string; kind: string; inTime: string; outTime: string; hours: number }
+export interface CompOffRequestRow { requestId: number; workDate: string; days: number; reason: string; status: "Pending" | "Approved" | "Rejected"; decisionNote: string | null; hours: number | null }
+export const getPortalCorrections = () => get<{ enabled: boolean; requests: CorrectionRequest[] }>(`${PORTAL}/attendance/corrections`);
+export const sendPortalCorrection = (b: { date: string; inTime: string; outTime: string; reason: string }) =>
+  send<{ enabled: boolean; requests: CorrectionRequest[] }>(`${PORTAL}/attendance/corrections`, "POST", b);
+export const getPortalCompOff = () => get<{ enabled: boolean; eligible: CompOffDay[]; requests: CompOffRequestRow[] }>(`${PORTAL}/attendance/comp-off`);
+export const sendPortalCompOff = (b: { date: string; days: number; reason: string }) =>
+  send<{ enabled: boolean; eligible: CompOffDay[]; requests: CompOffRequestRow[] }>(`${PORTAL}/attendance/comp-off`, "POST", b);
+
+// ── Self-service (migration 772): documents, profile change, expense claims, resignation ──
+export interface PortalDocument { key: string; title: string; number: string; date: string }
+export interface ProfileField { field: string; label: string }
+export interface MyProfileChange { requestId: number; changes: { field: string; label: string; old: string | null; new: string }[]; reason: string | null; status: string; requestedAt: string; decisionNote: string | null }
+export interface MyClaim { claimId: number; claimNo: string; expenseDate: string; category: string; amount: number; description: string; status: string; approvedAmount: number | null; decisionNote: string | null; paidRef: string | null; paidAt: string | null }
+export interface MyResignation { resignationId: number; reason: string; requestedLastDay: string; status: string; submittedAt: string; acceptedLastDay: string | null; decisionNote: string | null }
+export const getPortalDocuments = () => get<{ documents: PortalDocument[] }>(`${PORTAL}/documents`);
+export const getPortalAppointmentLetter = () => get<{ letterNo: string; letterDate: string; html: string }>(`${PORTAL}/documents/appointment-letter`);
+export const getPortalProfileChange = () => get<{ enabled: boolean; current: Record<string, string | null>; fields: ProfileField[]; requests: MyProfileChange[] }>(`${PORTAL}/profile-change`);
+export const sendPortalProfileChange = (b: { changes: Record<string, string>; reason: string; proof?: string | null }) =>
+  send<{ enabled: boolean; current: Record<string, string | null>; fields: ProfileField[]; requests: MyProfileChange[] }>(`${PORTAL}/profile-change`, "POST", b);
+export const getPortalClaims = () => get<{ enabled: boolean; categories: string[]; claims: MyClaim[] }>(`${PORTAL}/expense-claims`);
+export const sendPortalClaim = (b: { date: string; category: string; amount: number; description: string; receipt: string }) =>
+  send<{ enabled: boolean; categories: string[]; claims: MyClaim[] }>(`${PORTAL}/expense-claims`, "POST", b);
+export const withdrawPortalClaim = (id: number) => send<{ enabled: boolean; categories: string[]; claims: MyClaim[] }>(`${PORTAL}/expense-claims/${id}/withdraw`, "POST");
+export const getPortalResignation = () => get<{ enabled: boolean; current: MyResignation | null; history: MyResignation[] }>(`${PORTAL}/resignation`);
+export const sendPortalResignation = (b: { reason: string; lastDay: string }) => send<{ enabled: boolean; current: MyResignation | null; history: MyResignation[] }>(`${PORTAL}/resignation`, "POST", b);
+export const withdrawPortalResignation = () => send<{ enabled: boolean; current: MyResignation | null; history: MyResignation[] }>(`${PORTAL}/resignation/withdraw`, "POST");

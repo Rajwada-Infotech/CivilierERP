@@ -101,3 +101,31 @@ export const decidePunchOutRequest = async (id: number, approve: boolean, note: 
   if (!res.ok) throw new Error((data as { error?: string })?.error || "Couldn't save the decision.");
   return data;
 };
+
+// ── Attendance correction and comp-off requests (migration 771) ──
+export interface HrCorrectionRequest {
+  requestId: number; employeeId: number; employeeName: string | null; employeeCode: string | null; companyName: string | null;
+  date: string; kind: "MissedDay" | "WrongTime"; attendanceId: number | null; currentIn: string | null; currentOut: string | null;
+  requestedIn: string; requestedOut: string | null; reason: string; status: "Pending" | "Approved" | "Rejected";
+  requestedAt: string; decidedAt: string | null; decidedByName: string | null; decisionNote: string | null;
+}
+export interface HrCompOffRequest {
+  requestId: number; employeeId: number; employeeName: string | null; employeeCode: string | null; companyName: string | null;
+  workDate: string; days: number; reason: string; status: "Pending" | "Approved" | "Rejected"; inTime: string | null; outTime: string | null; hours: number | null;
+  requestedAt: string; decidedAt: string | null; decidedByName: string | null; decisionNote: string | null;
+}
+async function reqJson<T>(url: string, init?: RequestInit, fallback = "Request failed."): Promise<T> {
+  const res = await fetchWithAuth(url, init);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string })?.error || fallback);
+  return data as T;
+}
+const patch = (body: unknown): RequestInit => ({ method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export const getCorrectionRequests = (status = "Pending") =>
+  reqJson<{ enabled: boolean; requests: HrCorrectionRequest[] }>(`${BASE}/correction-requests?status=${encodeURIComponent(status)}`, undefined, "Couldn't load correction requests.");
+export const decideCorrectionRequest = (id: number, approve: boolean, note: string) =>
+  reqJson(`${BASE}/correction-requests/${id}`, patch({ approve, note }), "Couldn't save the decision.");
+export const getCompOffRequests = (status = "Pending") =>
+  reqJson<{ enabled: boolean; requests: HrCompOffRequest[] }>(`${BASE}/comp-off-requests?status=${encodeURIComponent(status)}`, undefined, "Couldn't load comp-off requests.");
+export const decideCompOffRequest = (id: number, approve: boolean, note: string, days?: number) =>
+  reqJson(`${BASE}/comp-off-requests/${id}`, patch({ approve, note, days }), "Couldn't save the decision.");

@@ -3,7 +3,7 @@
 // shared by every portal page.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { CalendarCheck, CalendarDays, CalendarRange, Eye, FileText, History, Home, Megaphone, UserRound, Wallet } from "lucide-react";
+import { ClipboardList, CalendarCheck, CalendarDays, CalendarRange, Eye, FileText, History, Home, Megaphone, UserRound, Wallet } from "lucide-react";
 import { Logout } from "iconsax-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useGracefulLogout } from "@/hooks/useGracefulLogout";
@@ -19,6 +19,7 @@ const NAV = [
   { label: "Payslips", short: "Payslips", to: "/employee/payslips", icon: FileText, mobile: true },
   { label: "Attendance", short: "Attendance", to: "/employee/attendance", icon: CalendarCheck, mobile: true },
   { label: "Leave", short: "Leave", to: "/employee/leave", icon: CalendarRange, mobile: true },
+  { label: "Requests", short: "Requests", to: "/employee/requests", icon: ClipboardList, mobile: false },
   { label: "Notices", short: "Notices", to: "/employee/notices", icon: Megaphone, mobile: false },
   { label: "Holidays", short: "Holidays", to: "/employee/holidays", icon: CalendarDays, mobile: false },
   { label: "History", short: "History", to: "/employee/login-history", icon: History, mobile: false },
@@ -85,6 +86,7 @@ function UserMenu({ onSignOut }: { onSignOut: () => void }) {
         </div>
         <div className="border-t border-border" />
         <Link to="/employee/holidays" onClick={() => setOpen(false)} className="flex items-center gap-2 px-3 py-2 mt-1 text-sm rounded-lg hover:bg-muted/60"><CalendarDays size={14} /> Holidays</Link>
+        <Link to="/employee/requests" onClick={() => setOpen(false)} className="flex items-center gap-2 px-3 py-2 text-sm rounded-lg hover:bg-muted/60"><ClipboardList size={14} /> Requests &amp; documents</Link>
         <Link to="/employee/salary" onClick={() => setOpen(false)} className="flex items-center gap-2 px-3 py-2 text-sm rounded-lg hover:bg-muted/60"><Wallet size={14} /> Salary details</Link>
         <Link to="/employee/login-history" onClick={() => setOpen(false)} className="flex items-center gap-2 px-3 py-2 text-sm rounded-lg hover:bg-muted/60"><History size={14} /> Login history</Link>
         <div className="border-t border-border mt-1" />

@@ -11,8 +11,10 @@ import { Body, Key } from "@/components/sheet/Sheet";
 import { sheet as S } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 
-export function CameraCapture({ open, title, hint, onClose, onPhoto }: {
+export function CameraCapture({ open, title, hint, onClose, onPhoto, facing = "front", width = 640 }: {
   open: boolean; title: string; hint?: string; onClose: () => void; onPhoto: (dataUrl: string) => void;
+  /** "back" for a document (bill, cheque); width of the saved photo. Defaults: front camera, 640 px (selfie). */
+  facing?: "front" | "back"; width?: number;
 }) {
   const insets = useSafeAreaInsets();
   const cam = useRef<CameraView>(null);
@@ -27,7 +29,7 @@ export function CameraCapture({ open, title, hint, onClose, onPhoto }: {
     try {
       const shot = await cam.current.takePictureAsync({ quality: 0.8, skipProcessing: false });
       if (!shot?.uri) throw new Error("No photo");
-      const small = await manipulateAsync(shot.uri, [{ resize: { width: 640 } }], { compress: 0.7, format: SaveFormat.JPEG, base64: true });
+      const small = await manipulateAsync(shot.uri, [{ resize: { width } }], { compress: 0.7, format: SaveFormat.JPEG, base64: true });
       if (!small.base64) throw new Error("Couldn't read the photo");
       onPhoto(`data:image/jpeg;base64,${small.base64}`);
     } catch (e) {
@@ -50,7 +52,7 @@ export function CameraCapture({ open, title, hint, onClose, onPhoto }: {
         ) : (
           <>
             <View style={{ flex: 1 }}>
-              <CameraView ref={cam} style={{ flex: 1 }} facing="front" mirror onCameraReady={() => setReady(true)} />
+              <CameraView ref={cam} style={{ flex: 1 }} facing={facing} mirror={facing === "front"} onCameraReady={() => setReady(true)} />
               {/* face guide */}
               <View pointerEvents="none" style={{ position: "absolute", left: "18%", right: "18%", top: "16%", bottom: "24%", borderWidth: 2, borderColor: "#ffffffb0", borderRadius: 999 }} />
             </View>

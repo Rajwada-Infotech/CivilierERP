@@ -8,6 +8,7 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
+  ScrollView,
   Text,
   View,
 } from "react-native";
@@ -137,6 +138,9 @@ export function Line({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** A filter chip: a plain value, or the web tab's key with its label and how many rows it holds. */
+export type ListFilter = string | { key: string; label: string; count?: number };
+
 interface DataListProps<T> {
   query: UseQueryResult<T[], Error>;
   // Rows to render — defaults to query.data. Pass a filtered slice when the
@@ -144,7 +148,7 @@ interface DataListProps<T> {
   items?: T[];
   keyOf: (item: T) => string;
   renderCard: (item: T) => ReactElement;
-  filters?: readonly string[];
+  filters?: readonly ListFilter[];
   activeFilter?: string;
   onFilter?: (f: string) => void;
   emptyText?: string;
@@ -171,57 +175,73 @@ export function DataList<T>({
     setRefreshing(false);
   };
 
+  const chips = (filters ?? []).map((f) => (typeof f === "string" ? { key: f, label: statusText(f), count: undefined } : f));
+  // Few chips wrap; a page with many tabs scrolls them sideways in one row.
+  const scrolls = chips.length > 5;
+  const chipRow = chips.map((f) => {
+    const active = f.key === activeFilter;
+    return (
+      <Pressable
+        key={f.key}
+        onPress={() => onFilter?.(f.key)}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: active }}
+        style={{
+          flexDirection: "row",
+          gap: 6,
+          paddingHorizontal: 14,
+          paddingVertical: 7,
+          borderRadius: 999,
+          backgroundColor: active ? `${colors.primary}26` : colors.card,
+          borderWidth: 1,
+          borderColor: active ? `${colors.primary}80` : colors.border,
+        }}
+      >
+        <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: active ? colors.foreground : colors.mutedForeground }}>{f.label}</Text>
+        {f.count != null ? (
+          <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: active ? colors.primary : colors.mutedForeground, fontVariant: ["tabular-nums"] }}>{f.count}</Text>
+        ) : null}
+      </Pressable>
+    );
+  });
+  const rows = query.isLoading || query.error ? [] : items ?? query.data ?? [];
+
   return (
     <View className="flex-1" style={{ backgroundColor: colors.background }}>
-      {header}
-      {filters && filters.length > 0 && (
-        <View className="flex-row flex-wrap gap-2" style={{ padding: 16, paddingBottom: 8 }}>
-          {filters.map((f) => {
-            const active = f === activeFilter;
-            return (
-              <Pressable
-                key={f}
-                onPress={() => onFilter?.(f)}
-                style={{
-                  paddingHorizontal: 14,
-                  paddingVertical: 7,
-                  borderRadius: 999,
-                  backgroundColor: active ? `${colors.primary}26` : colors.card,
-                  borderWidth: 1,
-                  borderColor: active ? `${colors.primary}80` : colors.border,
-                }}
-              >
-                <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: active ? colors.foreground : colors.mutedForeground }}>
-                  {statusText(f)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
-
-      {query.isLoading ? (
-        <View style={{ paddingVertical: 60, alignItems: "center" }}>
-          <ActivityIndicator color={colors.mutedForeground} />
-        </View>
-      ) : query.error ? (
-        <Text style={{ color: colors.destructive, fontSize: 12, fontFamily: fonts.body.regular, padding: 16 }}>
-          {query.error.message}
-        </Text>
-      ) : (
-        <FlatList
-          data={items ?? query.data ?? []}
-          keyExtractor={keyOf}
-          renderItem={({ item }) => renderCard(item)}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: filters ? 8 : 16, paddingBottom: 112 }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
-          ListEmptyComponent={
-            <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: fonts.body.regular, textAlign: "center", paddingVertical: 40 }}>
+      <FlatList
+        data={rows}
+        keyExtractor={keyOf}
+        renderItem={({ item }) => <View style={{ paddingHorizontal: 16 }}>{renderCard(item)}</View>}
+        contentContainerStyle={{ paddingBottom: 112 }}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+        // An element, not a component: a search box in the header keeps its focus while the list changes.
+        ListHeaderComponent={
+          <View style={{ paddingBottom: chips.length ? 8 : 16 }}>
+            {header}
+            {chips.length && scrolls ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, padding: 16, paddingBottom: 8 }}>{chipRow}</ScrollView>
+            ) : chips.length ? (
+              <View className="flex-row flex-wrap gap-2" style={{ padding: 16, paddingBottom: 8 }}>{chipRow}</View>
+            ) : null}
+          </View>
+        }
+        ListEmptyComponent={
+          query.isLoading ? (
+            <View style={{ paddingVertical: 60, alignItems: "center" }}>
+              <ActivityIndicator color={colors.mutedForeground} />
+            </View>
+          ) : query.error ? (
+            <Text style={{ color: colors.destructive, fontSize: 12, fontFamily: fonts.body.regular, padding: 16 }}>
+              {query.error.message}
+            </Text>
+          ) : (
+            <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: fonts.body.regular, textAlign: "center", paddingHorizontal: 16, paddingVertical: 40 }}>
               {emptyText}
             </Text>
-          }
-        />
-      )}
+          )
+        }
+      />
       {footer}
     </View>
   );

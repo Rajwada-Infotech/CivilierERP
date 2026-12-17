@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getPortalAttendance } from "@/api/employeePortalApi";
 import PunchCard from "./PunchCard";
+import { CompOffRequests, CorrectionRequests } from "./AttendanceRequests";
 import PendingGaps from "./PendingGaps";
 import MissedPunchOuts from "./MissedPunchOuts";
 import WeekOffPicker from "./WeekOffPicker";
@@ -35,6 +36,8 @@ export default function EmployeeAttendance() {
       <PunchCard />
       <PendingGaps />
       <MissedPunchOuts />
+      <CorrectionRequests />
+      <CompOffRequests />
       <WeekOffPicker />
 
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-6">

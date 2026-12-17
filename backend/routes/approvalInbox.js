@@ -855,6 +855,8 @@ function buildInboxQueries(module, projectScope = null) {
               + ISNULL(' · ' + (SELECT cm.MilestoneName FROM dbo.CrmPaymentMilestone cm WHERE cm.Id = CrmMilestoneId), ' · On Account'), '') AS SupplierName,
           RPAmount                                        AS Amount,
           ${NULL_EXTRA_RECEIVED_PAYMENT}
+          -- Tells a CRM customer's payment from any other receipt (the CRM app lists only the former).
+          CrmBookingId,
           CAST(RPCreatedBy AS NVARCHAR(255))              AS CreatedBy,
           ISNULL(CAST(RPApprovedBy AS NVARCHAR(255)), '') AS ApprovedBy,
           ISNULL(CAST(RPApprovedAt AS NVARCHAR), '')      AS ApprovedAt,

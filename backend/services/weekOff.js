@@ -20,6 +20,12 @@ async function hasFlexible(pool) {
   flexKnown = !!(await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeWeekOffChoice', 'U') AS t")).recordset[0].t;
   return flexKnown;
 }
+let overrideKnown = false;
+async function hasOverride(pool) {
+  if (overrideKnown) return true;
+  overrideKnown = !!(await pool.request().query("SELECT OBJECT_ID('dbo.EmployeeWeekOffOverride', 'U') AS t")).recordset[0]?.t;
+  return overrideKnown;
+}
 /** "0,6" / [0, 6] → "0,6" (sorted, unique, 0–6 only); an empty list → '-' (no week off); null / unset → null. */
 function clean(v) {
   if (v == null) return null;
@@ -53,8 +59,19 @@ async function forEmployee(pool, employeeId, from, to) {
     for (const c of r.recordset) choices.set(ymd(c.WeekStart), ymd(c.OffDate));
   }
   const fallback = flexible ? [] : base;
-  const isOff = (d) => (flexible ? choices.get(weekStart(d)) === d : fallback.includes(dow(d)));
-  return { days: fallback, flexible, choices, isOff, stored: e?.WeekOffDays ?? null };
+  // HR's week off for a date (migration 773) wins: 'Off' = week off that day, 'Working' = a working day.
+  const overrides = new Map();
+  if (await hasOverride(pool)) {
+    const r = await pool.request().input("E", sql.Int, employeeId).input("F", sql.Date, from).input("T", sql.Date, to)
+      .query("SELECT OffDate, Kind FROM dbo.EmployeeWeekOffOverride WHERE EmployeeId = @E AND OffDate BETWEEN @F AND @T");
+    for (const o of r.recordset) overrides.set(ymd(o.OffDate), o.Kind);
+  }
+  const isOff = (d) => {
+    const o = overrides.get(d);
+    if (o) return o === "Off";
+    return flexible ? choices.get(weekStart(d)) === d : fallback.includes(dow(d));
+  };
+  return { days: fallback, flexible, choices, overrides, isOff, stored: e?.WeekOffDays ?? null };
 }
 
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
@@ -70,4 +87,4 @@ async function chosenToday(pool, employeeId) {
   return wk.flexible && wk.isOff(today) ? { date: today, weekStart: weekStart(today) } : null;
 }
 
-module.exports = { hasWeekOff, hasFlexible, clean, days, forEmployee, weekStart, chosenToday };
+module.exports = { hasWeekOff, hasFlexible, hasOverride, clean, days, forEmployee, weekStart, chosenToday };

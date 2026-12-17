@@ -16,6 +16,8 @@ import {
   hrAddBreak, hrCreateRecord, hrDeleteBreak, hrReviewInterruption, hrDeleteRecord, hrUpdateBreak, hrUpdateRecord,
   type AttendanceMovement, type AttendanceRecord, type HrFilters, type LocationPointAudit,
 } from "@/api/employeeAttendanceApi";
+import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
+import { BulkAttendanceDialog, WeekOffDialog } from "@/components/hrpayroll/AttendanceBulkTools";
 import { getWorkLocations } from "@/api/workLocationMasterApi";
 import { fmtDateIst, fmtDateTimeIst, fmtDuration, fmtTimeIst, fromIstInput, toIstInput, todayIstDate } from "@/lib/attendanceFormat";
 
@@ -518,10 +520,10 @@ function AddRecordDialog({ initial, onClose, onAdded }: { initial: { date: strin
             <div><label className={labelCls}>Date *</label><DateInput value={date} max={today} onChange={(e) => { if (e.target.value) { setDate(e.target.value); setEmp(""); } }} className={`${inputCls} w-full`} /></div>
             <div>
               <label className={labelCls}>Employee *</label>
-              <select value={emp} onChange={(e) => setEmp(e.target.value)} className={`${inputCls} w-full`} disabled={isLoading}>
+              <SearchableNativeSelect value={emp} onChange={(e) => setEmp(e.target.value)} className={`${inputCls} w-full`} disabled={isLoading}>
                 <option value="">{isLoading ? "Loading…" : people.length ? "Choose…" : "Everyone has attendance this day"}</option>
                 {people.map((p) => <option key={p.EmployeeId} value={p.EmployeeId}>{p.EmployeeName} · {p.EmployeeCode}</option>)}
-              </select>
+              </SearchableNativeSelect>
             </div>
             <div><label className={labelCls}>In time *</label><input type="time" value={inT} onChange={(e) => setInT(e.target.value)} className={`${inputCls} w-full`} /></div>
             <div><label className={labelCls}>Out time (leave empty if still working)</label><input type="time" value={outT} onChange={(e) => setOutT(e.target.value)} className={`${inputCls} w-full`} /></div>
@@ -579,6 +581,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const [openId, setOpenId] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<AttendanceRecord | null>(null);
   const [adding, setAdding] = useState<{ date: string; employeeId?: number } | null>(null);
+  const [tool, setTool] = useState<"weekoff" | "bulk" | null>(null);
 
   const applyPreset = (p: Preset) => {
     setPreset(p);
@@ -733,11 +736,17 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
         {view === "days" && autoOuts > 0 && <span className="text-xs text-rose-700 dark:text-rose-400 font-medium flex items-center gap-1"><AlertTriangle size={12} /> {autoOuts} not punched out (auto punch-out)</span>}
         {view === "days" && moveAlerts > 0 && <span className="text-xs text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1"><AlertTriangle size={12} /> {moveAlerts} location off / outside without reason</span>}
         {rights.canEdit && (
-          <button type="button" onClick={() => setAdding({ date: view === "missing" ? missingDate : today })}
-            className="ml-auto h-9 px-4 text-xs font-semibold bg-foreground text-card inline-flex items-center gap-1.5 hover:opacity-90">
-            <Plus size={14} /> Add attendance
-          </button>
+          <span className="ml-auto flex flex-wrap gap-2">
+            <button type="button" onClick={() => setTool("weekoff")} className="h-9 px-3 text-xs font-semibold border border-foreground inline-flex items-center gap-1.5">Week off</button>
+            <button type="button" onClick={() => setTool("bulk")} className="h-9 px-3 text-xs font-semibold border border-foreground inline-flex items-center gap-1.5">Bulk attendance</button>
+            <button type="button" onClick={() => setAdding({ date: view === "missing" ? missingDate : today })}
+              className="h-9 px-4 text-xs font-semibold bg-foreground text-card inline-flex items-center gap-1.5 hover:opacity-90">
+              <Plus size={14} /> Add attendance
+            </button>
+          </span>
         )}
+        {tool === "weekoff" && <WeekOffDialog onClose={() => setTool(null)} />}
+        {tool === "bulk" && <BulkAttendanceDialog onClose={() => setTool(null)} />}
       </div>
 
       {view === "days" && selectedEmp && (

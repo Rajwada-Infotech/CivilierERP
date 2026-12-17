@@ -145,4 +145,45 @@ router.post("/:employeeId/generate", requirePageRight(PAGE, "create"), async (re
   } catch (err) { console.error("[appointment-letter] generate:", err.message); res.status(500).json({ error: err.message }); }
 });
 
+/**
+ * One employee's generated letter as a print-ready page (Employee Portal / app "My documents"), or null when HR hasn't
+ * generated it yet. Uses the saved design, text and the employee's company letterhead.
+ */
+async function letterFor(pool, employeeId) {
+  if (!(await hasTables(pool))) return null;
+  const e = (await pool.request().input("E", sql.Int, employeeId).query(`
+    SELECT e.EmployeeId, e.CompanyId, e.EmployeeCode, e.EmployeeName, e.Address, e.Designation, e.Department, e.JoiningDate, e.ConfirmationDate,
+           e.EmploymentType, e.CTCAmount, e.CTCFrequency, comp.name AS CompanyName, mgr.EmployeeName AS ReportingManager,
+           (SELECT STRING_AGG(w.LocationName, ', ') FROM dbo.EmployeeWorkLocation x JOIN dbo.WorkLocationMaster w ON w.LocationId = x.LocationId
+             WHERE x.EmployeeId = e.EmployeeId AND (COL_LENGTH('dbo.EmployeeWorkLocation', 'AccessType') IS NULL OR x.AccessType = N'Punch')) AS WorkLocation,
+           l.LetterNo, CONVERT(char(10), l.LetterDate, 23) AS LetterDate
+    FROM dbo.EmployeeMaster e
+    JOIN dbo.EmployeeAppointmentLetter l ON l.EmployeeId = e.EmployeeId
+    LEFT JOIN dbo.enterprise comp ON comp.id = e.CompanyId
+    LEFT JOIN dbo.EmployeeMaster mgr ON mgr.EmployeeId = e.ReportingManagerId
+    WHERE e.EmployeeId = @E`)).recordset[0];
+  if (!e) return null;
+  const t = (await pool.request().query(`SELECT TOP 1 Body${(await hasDesign(pool)) ? ", Design" : ", NULL AS Design"} FROM dbo.AppointmentLetterTemplate ORDER BY TemplateId`)).recordset[0];
+  let design = null;
+  try { design = t?.Design ? JSON.parse(t.Design) : null; } catch { design = null; }
+  let head = null;
+  if (e.CompanyId) {
+    const c = (await pool.request().input("I", sql.Int, e.CompanyId).query(`
+      SELECT name, logo, address, address_line2, address_line3, city, state, pincode, phone_number, phone, email, website, cin, gst_no
+      FROM dbo.enterprise WHERE id = @I`)).recordset[0];
+    if (c) {
+      const place = [c.city, c.state].filter(Boolean).join(", ") + (c.pincode ? ` - ${c.pincode}` : "");
+      head = { name: c.name, logo: typeof c.logo === "string" && c.logo.startsWith("data:image/") ? c.logo : null,
+        address: [c.address, c.address_line2, c.address_line3, place].filter((x) => x && String(x).trim()).join(", "),
+        phone: c.phone_number || c.phone || null, email: c.email || null, website: c.website || null, cin: c.cin || null, gst: c.gst_no || null };
+    }
+  }
+  const { letterHtml, DEFAULT_DESIGN } = require("../services/appointmentLetterHtml");
+  const iso = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
+  const emp = { ...e, JoiningDate: iso(e.JoiningDate), ConfirmationDate: iso(e.ConfirmationDate) };
+  const letter = { LetterNo: e.LetterNo, LetterDate: e.LetterDate };
+  return { letterNo: e.LetterNo, letterDate: e.LetterDate, html: letterHtml({ ...DEFAULT_DESIGN, ...(design || {}) }, head, emp, letter, t?.Body || DEFAULT_TEMPLATE) };
+}
+
+router.letterFor = letterFor;
 module.exports = router;
