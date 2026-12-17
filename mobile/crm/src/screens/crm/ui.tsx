@@ -148,7 +148,7 @@ export function Figure({ label, value, tone, sub, onPress }: { label: string; va
         <Text numberOfLines={1} style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: b.textSecondary }}>{label}</Text>
       </View>
       <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 19, fontFamily: fonts.heading.semibold, letterSpacing: -0.3, color: b.textPrimary, fontVariant: ["tabular-nums"] }}>{value}</Text>
-      {sub ? <Text numberOfLines={1} style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>{sub}</Text> : null}
+      {sub ? <Text numberOfLines={3} style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>{sub}</Text> : null}
     </Tap>
   );
 }

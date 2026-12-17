@@ -121,7 +121,7 @@ router.get("/broker-deals/:brokerId", requireAnyPageRight(["crm-brokerage", "bro
     const scopeSql = req.projectScope ? `AND ${projectPredicate(req.projectScope, "b.ProjectId", "").trim()}` : "";
     const result = await pool.request().input("bid", sql.Int, brokerId).query(`
       SELECT TOP 25
-        br.Id, br.BookingId, br.RatePercent, br.ComputedAmount, br.Status, br.CreatedAt,
+        br.Id, br.BookingId, CASE WHEN br.RateType = 'Percentage' THEN br.RateValue END AS RatePercent, br.ComputedAmount, br.Status, br.CreatedAt,
         b.BookingNo, COALESCE(bn.ProjectName, b.ProjectName) AS ProjectName,
         COALESCE(bn.UnitNo, b.UnitNo) AS UnitNo, COALESCE(NULLIF(b.GrandTotal, 0), b.TotalValue) AS DealValue,
         a.ApplicantName,

@@ -30,6 +30,8 @@ export interface InboxItem {
   // CRM payment still waiting for Accounts to assign the deposit bank on the
   // web Received Payment page — Approve is refused by the server until then.
   NeedsReview?: boolean | number | null;
+  /** Received payments only: the CRM booking it was paid for; null on any other receipt. */
+  CrmBookingId?: number | null;
   // Set by the backend's visibility filter (approvalInbox.js) only when the
   // viewer is named somewhere on this record's workflow but NOT on the
   // level it's currently sitting at — e.g. a Level-1 approver looking at a
@@ -45,13 +47,20 @@ export interface InboxItem {
   _totalLevels?: number;
 }
 
+/** The approval types this app lists: the CRM's own, and the received payments that carry customers' money. */
+export const isCrmModule = (mod: string) => mod.startsWith("crm-") || mod === "received-payment";
+// A server that doesn't send CrmBookingId yet leaves it undefined: the receipt stays listed rather than going missing.
+const isCrmItem = (i: InboxItem) => isCrmModule(i.Module) && !(i.Module === "received-payment" && i.CrmBookingId === null);
+
+/** The inbox and the header badge both read this, so they always show the same CRM approvals. */
 export const fetchInbox = async (): Promise<InboxItem[]> => {
   const res = await fetchWithAuth("/api/approval-inbox");
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body?.error ?? "Couldn't load the approval inbox.");
   }
-  return res.json().catch(() => []);
+  const rows: InboxItem[] = await res.json().catch(() => []);
+  return rows.filter(isCrmItem);
 };
 
 export const fetchRecordDetail = async (endpoint: string, recordId: string): Promise<Record<string, unknown> | null> => {

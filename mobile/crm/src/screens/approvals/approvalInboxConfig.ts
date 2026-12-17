@@ -8,7 +8,7 @@ import {
   ShoppingCart, Building2, Home, Car, FileText, Undo2, Warehouse, Landmark, UserCheck, XCircle, FileWarning, ShieldCheck,
   FilePenLine, ArrowRightLeft,
 } from "lucide-react-native";
-import type { InboxItem } from "@/api/approvalInboxApi";
+import { isCrmModule, type InboxItem } from "@/api/approvalInboxApi";
 
 export interface ModuleCfg {
   icon: React.ComponentType<{ size?: number; color?: string }>;
@@ -64,7 +64,8 @@ export const MODULE_CONFIG: Record<string, ModuleCfg> = {
   "civilworkdpr-approval": { icon: ShieldCheck, apiEndpoint: "/api/dependency-activity-assignment", label: "Activity Approvals" },
 };
 
-export const ALL_MODULES = Object.keys(MODULE_CONFIG);
+/** The types offered in the filter: only those this app lists. */
+export const ALL_MODULES = Object.keys(MODULE_CONFIG).filter(isCrmModule);
 
 /** Records with more than one independent approval gate: the gate's name goes into the action path. */
 export const SUB_GATE_SUFFIX: Record<string, string> = {

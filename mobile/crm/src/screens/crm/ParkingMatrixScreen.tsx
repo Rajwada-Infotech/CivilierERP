@@ -14,6 +14,11 @@ import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
 import { OptionSheet } from "@/components/sheet/FormParts";
+import { useAuth } from "@/auth/AuthContext";
+import { crmSend } from "@/api/crmApi";
+import { toast } from "@/components/Toast";
+import { PlaceHoldDialog, SellSlotDialog } from "./CrmForms";
+import { ActionKey, joinDot } from "./ui";
 
 // ── Status palette ──────────────────────────────────────────────────────────────
 const TILE_STYLE: Record<string, {
@@ -40,6 +45,7 @@ type SlotRow = {
   Quantity: number | null;
   ApplicationId: number | null; ApplicationNo: string | null;
   ApplicantName: string | null; Mobile: string | null; AssignedToName: string | null;
+  HoldApplicationId: number | null; HoldApplicationNo: string | null;
   HoldId: number | null; HoldUntil: string | null;
   HoldApplicantName: string | null; HoldMobile: string | null; HoldAssignedToName: string | null;
   IsActive: boolean; LockAllotmentId: number | null; LockBookingNo: string | null; LockHoldId: number | null;
@@ -92,8 +98,8 @@ function InfoRow({ label, value }: { label: string; value: string | null | undef
   );
 }
 
-function SlotInfoSheet({ slot, onClose, onOpenRecord }: {
-  slot: SlotRow; onClose: () => void; onOpenRecord: () => void;
+function SlotInfoSheet({ slot, onClose, onOpenRecord, onChanged }: {
+  slot: SlotRow; onClose: () => void; onOpenRecord: () => void; onChanged: () => void;
 }) {
   const b = useBrand();
   const insets = useSafeAreaInsets();
@@ -101,12 +107,22 @@ function SlotInfoSheet({ slot, onClose, onOpenRecord }: {
   const ts = tileStyle(status);
   const isHold = status === "OnHold" || status === "On Hold";
   const hasUnpaidSale = isHold && slot.AllotmentId != null;
-  const statLabel = isHold ? (hasUnpaidSale ? "Sold, charge pending" : "On Hold") : "Sold";
+  const statLabel = isHold ? (slot.BookingId != null ? "Booking Pending" : hasUnpaidSale ? "Payment Pending" : "On Hold") : "Sold";
   const person = isHold ? (slot.HoldApplicantName || slot.ApplicantName) : slot.ApplicantName;
   const mobile = isHold ? (slot.HoldMobile || slot.Mobile) : slot.Mobile;
   const salesperson = isHold ? (slot.HoldAssignedToName || slot.AssignedToName) : slot.AssignedToName;
-  const holdUntil = slot.HoldUntil ? String(slot.HoldUntil).slice(0, 10) : null;
-  const canOpen = slot.BookingId != null || slot.ApplicationId != null;
+  const appId = (isHold && slot.HoldApplicationId) || slot.ApplicationId;
+  const { canDoAction, canAccessPage } = useAuth();
+  // The record the web opens: the booking, the parking sale, or the customer's application.
+  const canOpen = slot.BookingId != null ? canAccessPage("crm-bookings") || canAccessPage("crm-payments") : slot.AllotmentId != null ? canAccessPage("crm-parking-booking") : appId != null && canDoAction("crm-applications", "edit");
+  const [busy, setBusy] = useState(false);
+  const release = async () => {
+    if (busy) return;
+    setBusy(true);
+    try { await crmSend(`/api/crm/holds/${slot.HoldId}/release`, "PUT"); toast.success(`Hold released; slot ${slot.SlotNo} is free again`); onChanged(); onClose(); }
+    catch (e) { toast.error((e as Error).message || "Couldn't release the hold."); }
+    finally { setBusy(false); }
+  };
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -158,6 +174,7 @@ function SlotInfoSheet({ slot, onClose, onOpenRecord }: {
             <Text style={{ fontSize: 10, fontFamily: fonts.heading.semibold, color: b.textSecondary, letterSpacing: 0.6, textTransform: "uppercase", marginBottom: 6 }}>Customer</Text>
             <InfoRow label="Applicant" value={person} />
             <InfoRow label="Mobile" value={mobile} />
+            <InfoRow label="Application" value={(isHold && slot.HoldApplicationNo) || slot.ApplicationNo} />
             <InfoRow label="Salesperson" value={salesperson} />
 
             {slot.AllotmentId != null && (
@@ -170,13 +187,19 @@ function SlotInfoSheet({ slot, onClose, onOpenRecord }: {
               </>
             )}
 
-            {isHold && holdUntil && (
-              <View style={{ marginTop: 14, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: b.border }}>
-                <Text style={{ fontSize: 12, color: b.textSecondary, fontFamily: fonts.body.regular }}>
-                  Held until {holdUntil}{hasUnpaidSale ? " · parking charge not yet paid." : " · for the customer while they decide."}
-                </Text>
+            {isHold ? (
+              <View style={{ marginTop: 14, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: b.border, gap: 4 }}>
+                <Text style={{ fontSize: 13, color: b.textPrimary, fontFamily: fonts.heading.semibold }}>{slot.BookingId != null ? "Unit-linked booking — awaiting Milestone 1 confirmation" : hasUnpaidSale ? "Standalone parking sale — payment pending" : "Active temporary parking hold"}</Text>
+                <Text style={{ fontSize: 12, color: b.textSecondary, fontFamily: fonts.body.regular }}>{slot.BookingId != null
+                  ? `Allotted under booking ${slot.BookingNo || "—"}. The slot turns Sold once Milestone 1 clears.${slot.HoldUntil ? ` Confirmation deadline: ${new Date(slot.HoldUntil).toLocaleString("en-IN")}.` : ""}`
+                  : hasUnpaidSale ? "The standalone allotment is created, but payment hasn't been recorded yet. Record receipt in Parking Booking to mark this slot Sold."
+                  : `Held for this customer before an allotment or booking is finalised.${slot.HoldUntil ? ` Hold expires ${new Date(slot.HoldUntil).toLocaleString("en-IN")}.` : ""}`}</Text>
               </View>
-            )}
+            ) : null}
+
+            {isHold && !hasUnpaidSale && slot.BookingId == null && slot.HoldId != null && canDoAction("crm-parking-matrix", "edit") ? (
+              <View style={{ flexDirection: "row", marginTop: 16 }}><ActionKey tone={b.danger} label={busy ? "Releasing…" : "Release hold"} onPress={release} /></View>
+            ) : null}
 
             {canOpen && (
               <Pressable
@@ -187,7 +210,7 @@ function SlotInfoSheet({ slot, onClose, onOpenRecord }: {
                 })}
               >
                 <Text style={{ color: "#fff", fontSize: 14, fontFamily: fonts.heading.semibold }}>
-                  {slot.BookingId != null ? "Open booking" : "Open application"}
+                  {slot.BookingId != null ? "Open booking" : slot.AllotmentId != null ? "Open parking booking" : "Open application"}
                 </Text>
               </Pressable>
             )}
@@ -209,6 +232,11 @@ export default function ParkingMatrixScreen() {
   const [projectOpen, setProjectOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
   const [infoSlot, setInfoSlot] = useState<SlotRow | null>(null);
+  // A free slot: sell it (edit right) or hold it (create right); both rights ask which (CrmParkingMatrix.tsx onTile).
+  const { canDoAction } = useAuth();
+  const canSell = canDoAction("crm-parking-matrix", "edit");
+  const canHold = canDoAction("crm-parking-matrix", "create");
+  const [job, setJob] = useState<{ do: "choose" | "sell" | "hold"; slot: SlotRow } | null>(null);
 
   const projectsQ = useQuery({ queryKey: ["parking-matrix-projects"], queryFn: fetchProjects });
   const blocksQ = useQuery({ queryKey: ["parking-matrix-blocks", projectId], queryFn: () => fetchBlocks(projectId!), enabled: !!projectId });
@@ -322,6 +350,10 @@ export default function ParkingMatrixScreen() {
                             onPress={() => {
                               const st = deriveStatus(s);
                               if (st === "Booked" || st === "OnHold" || st === "On Hold") setInfoSlot(s);
+                              else if (st === "Available") {
+                                if (canSell || canHold) setJob({ do: canSell && canHold ? "choose" : canSell ? "sell" : "hold", slot: s });
+                                else toast.info("You don't have permission to sell or hold slots.");
+                              }
                             }}
                           />
                         ))}
@@ -348,12 +380,24 @@ export default function ParkingMatrixScreen() {
         }}
         onClose={() => setBlockOpen(false)} />
 
+      {job && projectId ? (job.do === "choose" ? (
+        <OptionSheet visible title={`Slot ${job.slot.SlotNo}`} onClose={() => setJob(null)} onSelect={(k) => setJob({ do: k as "sell" | "hold", slot: job.slot })}
+          options={[{ id: "sell", label: "Sell slot now", sub: "Allot this slot directly to a customer as a standalone parking sale." },
+            { id: "hold", label: "Place hold", sub: "Reserve this slot for an applicant while they confirm." }]} />
+      ) : job.do === "sell" ? (
+        <SellSlotDialog slot={job.slot} projectId={projectId} onDone={() => { void slotsQ.refetch(); }} onClose={() => setJob(null)} />
+      ) : (
+        <PlaceHoldDialog entityType="Parking" entityId={job.slot.Id} label={`slot ${job.slot.SlotNo}`} subtitle={joinDot(job.slot.ParkingType, job.slot.BlockName)} projectId={projectId}
+          onDone={() => { void slotsQ.refetch(); }} onClose={() => setJob(null)} />
+      )) : null}
       {infoSlot && (
-        <SlotInfoSheet slot={infoSlot} onClose={() => setInfoSlot(null)}
+        <SlotInfoSheet slot={infoSlot} onClose={() => setInfoSlot(null)} onChanged={() => { void slotsQ.refetch(); }}
           onOpenRecord={() => {
             if (!infoSlot) return;
             setInfoSlot(null);
             if (infoSlot.BookingId) nav.navigate("CrmBooking", { bookingId: infoSlot.BookingId, title: infoSlot.BookingNo || infoSlot.SlotNo });
+            else if (infoSlot.AllotmentId) nav.navigate("CrmRegister", { register: "parking-booking" });
+            else { const a = infoSlot.HoldApplicationId ?? infoSlot.ApplicationId; if (a) nav.navigate("CrmApplicationForm", { applicationId: a }); }
           }} />
       )}
     </ScrollView>
@@ -366,7 +410,7 @@ function SlotTile({ name, line, status, onPress }: {
   name: string; line: string; status: string; onPress: () => void;
 }) {
   const ts = tileStyle(status);
-  const tappable = status === "Booked" || status === "OnHold" || status === "On Hold";
+  const tappable = status !== "Blocked";
   return (
     <Pressable
       onPress={tappable ? onPress : undefined}

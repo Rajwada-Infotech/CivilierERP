@@ -24,7 +24,7 @@ import { colors } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 import { ActionKey, CRM, ContactKeys, Empty, HeroSurface, Kv, LinkRow, ON_HERO, Section, Tap, fmtDate, joinDot, money, Pill, useCardStyle, words } from "./ui";
 import { useCrmOpen } from "./CrmRegisterScreen";
-import { ApplyOnAccountPrompt, BookingRemindersSection, ChangeUnitDialog, GenerateInvoiceDialog, Chips, NotePrompt, ResaleDealDialog, SendReminderSheet, milestoneMissing, nextOpenMilestone } from "./CrmForms";
+import { ApplyOnAccountPrompt, BookingRemindersSection, ChangeUnitDialog, GenerateInvoiceDialog, Chips, NotePrompt, PropertySection, StatementSection, UnitChangeHistorySection, ResaleDealDialog, SendReminderSheet, milestoneMissing, nextOpenMilestone } from "./CrmForms";
 
 // A booking that no longer takes money here (the web's "closed" plan).
 const CLOSED = ["Cancelled", "UnitChanged", "Rejected"];
@@ -749,6 +749,8 @@ export default function BookingDetailScreen() {
             </Section>
           ) : null}
 
+          {seesBooking && !moneyOnly ? <><PropertySection bookingId={id} /><StatementSection bookingId={id} /></> : null}
+
           {/* 5. Payment schedule: a timeline; the next one due (or the one tapped) shows its keys */}
           <Section title="Payment schedule" right={<Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{`${paidCount} of ${milestones.length} paid`}</Text>}>
             {needsResync ? (
@@ -875,6 +877,10 @@ export default function BookingDetailScreen() {
           {/* 7. Papers */}
           {seesReceipts || seesInvoices || seesBooking ? (
             <Section title="Papers">
+              {b?.ApplicationId ? (
+                <LinkRow icon={FileText} title="Application Form" sub={b.ApplicationNo || undefined}
+                  onPress={() => open({ to: "document", path: `/api/crm/applications/${b.ApplicationId}/pdf`, name: `${b.ApplicationNo || "Application"}-ApplicationForm.pdf` })} />
+              ) : null}
               {seesReceipts ? receipts.map((r) => (
                 <View key={`r${r.Id}`}>
                   <LinkRow icon={FileText} title={`Money receipt ${r.ReceiptNo}`} sub={joinDot(money(r.Amount), fmtDate(r.ReceivedDate), r.PaymentMode, r.Status)}
@@ -973,6 +979,8 @@ export default function BookingDetailScreen() {
               {b ? <Kv label="Booking amount" value={money(b.BookingAmount)} /> : null}
             </Section>
           ) : null}
+
+          {seesBooking ? <UnitChangeHistorySection bookingId={id} /> : null}
 
           {/* 9. After-sales: one list, each line its status; tap to open */}
           {afterRows.length ? (
