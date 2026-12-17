@@ -19,10 +19,12 @@ function what(m: DayMovement): [string, string] {
   if (m.kind === "TrackingLost") return ["Tracking stopped (app closed)", S.red];
   if (m.kind === "LocationOff") return ["Location turned off", S.red];
   if (m.kind === "Visit") return [`${m.locationName ?? "Other office"} · visit`, S.ink];
+  if (m.kind === "Travel") return [m.legLabel ?? "Travel", "#0369a1"];
   return ["Outside office", AMBER];
 }
 function reason(m: DayMovement): [string, string] {
   if (m.kind === "Visit") return ["Office visit", S.graphite];
+  if (m.kind === "Travel") return [m.reason ?? "Travel between offices", S.graphite];
   if (m.reason) return [m.reason, S.ink];
   if (m.hasVisit) return ["Went to another office", S.graphite];
   if (m.skipped) return ["Skipped — no reason given", S.red];

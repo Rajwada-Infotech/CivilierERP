@@ -90,7 +90,7 @@ export interface LocationPointAudit {
 }
 export interface AttendanceMovement {
   movementId: number;
-  kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost";
+  kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost" | "Travel"; legLabel?: string | null; fromPlace?: string | null; toPlace?: string | null;
   locationId: number | null;
   locationName: string | null;
   start: string;

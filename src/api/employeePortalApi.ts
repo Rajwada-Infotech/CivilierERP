@@ -42,6 +42,7 @@ export const getPortalPayslip = (runId: number) => get<Payslip>(`${PORTAL}/paysl
 export const getPortalLoginHistory = () => get<LoginHistoryRow[]>(`${PORTAL}/login-history`);
 export const getPortalHolidays = (year: number) => get<Holiday[]>(`${PORTAL}/holidays?year=${year}`);
 export const getPortalAttendance = (month: string) => get<AttendanceMonth>(`${PORTAL}/attendance?month=${month}`);
+export const getPortalAttendanceRange = (from: string, to: string) => get<AttendanceMonth>(`${PORTAL}/attendance?from=${from}&to=${to}`);
 export interface PunchLocation { lat: number; lng: number; accuracyM: number | null }
 export interface PunchBreak {
   breakId: number; no: number; start: string; end: string | null; seconds: number | null; open: boolean;
@@ -81,7 +82,7 @@ export const setPortalWeekOff = (date: string) => send<WeekOffState>(`${PORTAL}/
 /** Give up a week's week off (this week or next) that hasn't passed. */
 export const clearPortalWeekOff = (weekStart: string) => send<WeekOffState>(`${PORTAL}/week-off?weekStart=${weekStart}`, "DELETE");
 export interface DayMovement {
-  movementId: number; kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost"; locationName: string | null;
+  movementId: number; kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost" | "Travel"; legLabel?: string | null; fromPlace?: string | null; toPlace?: string | null; locationName: string | null;
   start: string; end: string | null; seconds: number | null; hasVisit: boolean; reason: string | null; skipped: boolean;
 }
 export const getPortalDayMovement = (date: string) => get<{ date: string; movements: DayMovement[] }>(`${PORTAL}/attendance/day?date=${date}`);

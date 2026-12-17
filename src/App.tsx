@@ -178,6 +178,7 @@ const Interview = lazy(() => import("./pages/hrpayroll/Interview"));
 const OfferLetterJoining = lazy(() => import("./pages/hrpayroll/OfferLetterJoining"));
 const AppointmentLetter = lazy(() => import("./pages/hrpayroll/AppointmentLetter"));
 const EmployeeRequests = lazy(() => import("./pages/hrpayroll/EmployeeRequests"));
+const AttendanceDayPage = lazy(() => import("./pages/hrpayroll/AttendanceDayPage"));
 const MaintenanceDirectory = lazy(() => import("./pages/maintenance/MaintenanceDirectory"));
 const CustomerMaintenanceProfile = lazy(() => import("./pages/maintenance/CustomerMaintenanceProfile"));
 const MaintenanceBills = lazy(() => import("./pages/maintenance/MaintenanceBills"));
@@ -1360,6 +1361,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="appointment-letter">
             <AppointmentLetter />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hr-payroll/attendance-day/:id"
+        element={
+          <ProtectedRoute pageKey="attendance-leave-overtime">
+            <AttendanceDayPage />
           </ProtectedRoute>
         }
       />

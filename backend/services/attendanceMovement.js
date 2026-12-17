@@ -420,7 +420,7 @@ async function list(pool, attendanceId) {
     LEFT JOIN dbo.WorkLocationMaster faw ON faw.LocationId = fa.LocationId` : ""}
     WHERE m.AttendanceId = @A ORDER BY m.StartAt, m.MovementId`);
   const at = (lat, lng, t, place) => (lat == null ? null : { lat: Number(lat), lng: Number(lng), at: new Date(t).toISOString(), place: place || null });
-  return r.recordset.map((x) => ({
+  return splitTrips(r.recordset.map((x) => ({
     movementId: x.MovementId, kind: x.Kind, locationId: x.LocationId, locationName: x.LocationName || null,
     start: new Date(x.StartAt).toISOString(), end: x.EndAt ? new Date(x.EndAt).toISOString() : null,
     seconds: x.EndAt ? Math.max(0, Math.round((new Date(x.EndAt) - new Date(x.StartAt)) / 1000)) : null,
@@ -434,7 +434,39 @@ async function list(pool, attendanceId) {
     firstAfter: at(x.AfterLat, x.AfterLng, x.AfterAt, x.AfterPlace),
     // Needs HR's eye: location switched off, or a trip outside without a reason (skipped or not given).
     alert: x.Kind === "LocationOff" || x.Kind === "TrackingLost" || (x.Kind === "Outside" && !x.HasVisit && !x.Reason && !!x.EndAt && !x.AutoDismissed),
-  }));
+  })));
+}
+
+/**
+ * A trip outside that took in other offices is shown as its legs, not one long "Outside office": travel to the first
+ * office, the visit, travel to the next, …, and travel back (or "outside — not at an office" while it goes on).
+ * Each leg is kind "Travel" with from / to places; the visits stay as they are. Display only — nothing is stored.
+ */
+function splitTrips(rows) {
+  const visits = rows.filter((m) => m.kind === "Visit");
+  const out = [];
+  for (const m of rows) {
+    if (m.kind !== "Outside") { out.push(m); continue; }
+    const end = m.end ? Date.parse(m.end) : Infinity;
+    const inside = visits.filter((v) => Date.parse(v.start) >= Date.parse(m.start) && Date.parse(v.start) <= end)
+      .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    if (!inside.length) { out.push(m); continue; }
+    const leg = (i, from, to, fromPlace, toPlace, label) => ({
+      ...m, kind: "Travel", movementId: m.movementId * 100 + i, tripId: m.movementId, start: from, end: to,
+      seconds: to ? Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000)) : null,
+      fromPlace, toPlace, legLabel: label, alert: false, hasVisit: true,
+    });
+    const home = m.lastBefore?.place || "office";
+    out.push(leg(0, m.start, inside[0].start, home, inside[0].locationName, `Travel to ${inside[0].locationName ?? "another office"}`));
+    inside.forEach((v, i) => {
+      const next = inside[i + 1];
+      if (!v.end) return; // still at this office
+      if (next) out.push(leg(i + 1, v.end, next.start, v.locationName, next.locationName, `Travel to ${next.locationName ?? "another office"}`));
+      else if (m.end) out.push(leg(i + 1, v.end, m.end, v.locationName, m.firstAfter?.place || home, `Travel back to ${m.firstAfter?.place || home}`));
+      else out.push(leg(i + 1, v.end, null, v.locationName, null, "Outside — not at an office"));
+    });
+  }
+  return out.sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || (a.kind === "Travel" ? -1 : 1));
 }
 
 /** The raw location points of one attendance day (audit), for HR. */
