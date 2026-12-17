@@ -15,6 +15,10 @@ import { useBrand } from "@/theme/ThemeContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
 import { OptionSheet } from "@/components/sheet/FormParts";
 import { useAuth } from "@/auth/AuthContext";
+import { crmSend } from "@/api/crmApi";
+import { toast } from "@/components/Toast";
+import { PlaceHoldDialog } from "./CrmForms";
+import { ActionKey, joinDot } from "./ui";
 
 // ── Status palette — vivid enough to pop on dark surfaces ─────────────────────
 type StatusKey = "Available" | "OnHold" | "On Hold" | "Booked" | "Blocked";
@@ -42,6 +46,7 @@ type UnitRow = {
   BookingDate: string | null; TotalValue: number | null; GrandTotal: number | null;
   BookingAmount: number | null;
   ApplicantName: string | null; Mobile: string | null; AssignedToName: string | null;
+  ApplicationId: number | null; ApplicationNo: string | null; HoldApplicationId: number | null; HoldApplicationNo: string | null;
   HoldId: number | null; HoldUntil: string | null;
   HoldApplicantName: string | null; HoldMobile: string | null; HoldAssignedToName: string | null;
   IsActive: boolean; LockBookingNo: string | null; LockHoldId: number | null;
@@ -96,8 +101,8 @@ function InfoRow({ label, value }: { label: string; value: string | null | undef
   );
 }
 
-function UnitInfoSheet({ unit, onClose, onOpenBooking }: {
-  unit: UnitRow; onClose: () => void; onOpenBooking: () => void;
+function UnitInfoSheet({ unit, onClose, onOpenBooking, onOpenApplication, onChanged }: {
+  unit: UnitRow; onClose: () => void; onOpenBooking: () => void; onOpenApplication: (id: number) => void; onChanged: () => void;
 }) {
   const b = useBrand();
   const insets = useSafeAreaInsets();
@@ -107,7 +112,18 @@ function UnitInfoSheet({ unit, onClose, onOpenBooking }: {
   const person = isHold ? (unit.HoldApplicantName || unit.ApplicantName) : unit.ApplicantName;
   const mobile = isHold ? (unit.HoldMobile || unit.Mobile) : unit.Mobile;
   const salesperson = isHold ? (unit.HoldAssignedToName || unit.AssignedToName) : unit.AssignedToName;
-  const holdUntil = unit.HoldUntil ? String(unit.HoldUntil).slice(0, 10) : null;
+  const unpaid = isHold && unit.BookingId != null;
+  const appId = (isHold && unit.HoldApplicationId) || unit.ApplicationId;
+  const { canDoAction } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [sure, setSure] = useState(false);
+  const act = async (call: () => Promise<unknown>, done: string) => {
+    if (busy) return;
+    setBusy(true);
+    try { await call(); toast.success(done); onChanged(); onClose(); }
+    catch (e) { toast.error((e as Error).message); }
+    finally { setBusy(false); }
+  };
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -156,10 +172,11 @@ function UnitInfoSheet({ unit, onClose, onOpenBooking }: {
             <Text style={{ fontSize: 10, fontFamily: fonts.heading.semibold, color: b.textSecondary, letterSpacing: 0.6, textTransform: "uppercase", marginBottom: 6 }}>Customer</Text>
             <InfoRow label="Applicant" value={person} />
             <InfoRow label="Mobile" value={mobile} />
+            <InfoRow label="Application" value={(isHold && unit.HoldApplicationNo) || unit.ApplicationNo} />
             <InfoRow label="Salesperson" value={salesperson} />
 
             {/* Booking facts */}
-            {!isHold && unit.BookingId != null && (
+            {unit.BookingId != null && (
               <>
                 <Text style={{ fontSize: 10, fontFamily: fonts.heading.semibold, color: b.textSecondary, letterSpacing: 0.6, textTransform: "uppercase", marginTop: 16, marginBottom: 6 }}>Booking</Text>
                 <InfoRow label="Booking No" value={unit.BookingNo} />
@@ -171,13 +188,29 @@ function UnitInfoSheet({ unit, onClose, onOpenBooking }: {
               </>
             )}
 
-            {isHold && holdUntil && (
-              <View style={{ marginTop: 14, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: b.border }}>
-                <Text style={{ fontSize: 12, color: b.textSecondary, fontFamily: fonts.body.regular }}>
-                  Held until {holdUntil}{unit.BookingId != null ? " · booking amount not yet paid." : " · for the application."}
-                </Text>
+            {isHold ? (
+              <View style={{ marginTop: 14, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: b.border, gap: 4 }}>
+                <Text style={{ fontSize: 13, color: b.textPrimary, fontFamily: fonts.heading.semibold }}>{unpaid ? "Booking created — awaiting booking amount" : "Active pre-booking inventory hold"}</Text>
+                <Text style={{ fontSize: 12, color: b.textSecondary, fontFamily: fonts.body.regular }}>{unpaid
+                  ? `Booking amount (${fmtMoney(unit.BookingAmount)}) has not cleared Milestone 1 yet.${unit.HoldUntil ? ` Confirmation deadline: ${new Date(unit.HoldUntil).toLocaleString("en-IN")}.` : ""}`
+                  : `Held at application stage before a booking is created.${unit.HoldUntil ? ` Hold expires ${new Date(unit.HoldUntil).toLocaleString("en-IN")}.` : ""}`}</Text>
               </View>
-            )}
+            ) : null}
+
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 16 }}>
+              {appId != null && canDoAction("crm-applications", "edit") ? <ActionKey half outline label="Application" onPress={() => onOpenApplication(Number(appId))} /> : null}
+              {unpaid && canDoAction("crm-bookings", "edit") && unit.BookingStatus === "Pending" ? (sure ? (
+                <>
+                  <ActionKey half outline label="Keep" onPress={() => setSure(false)} />
+                  <ActionKey half tone={b.danger} label={busy ? "Cancelling…" : `Confirm cancel ${unit.BookingNo}`}
+                    onPress={() => act(() => crmSend(`/api/crm/bookings/${unit.BookingId}/reject`, "PUT", { Remarks: "Cancelled from Unit Matrix: booking amount was never paid" }), `Booking cancelled; ${unit.UnitName} is free again`)} />
+                </>
+              ) : <ActionKey half outline tone={b.danger} label="Cancel booking" onPress={() => setSure(true)} />) : null}
+              {isHold && !unpaid && unit.HoldId != null && canDoAction("crm-unit-matrix", "edit") ? (
+                <ActionKey half tone={b.danger} label={busy ? "Releasing…" : "Release hold"}
+                  onPress={() => act(() => crmSend(`/api/crm/holds/${unit.HoldId}/release`, "PUT"), `Hold released; ${unit.UnitName} is free again`)} />
+              ) : null}
+            </View>
 
             {unit.BookingId != null && (
               <Pressable
@@ -200,8 +233,9 @@ function UnitInfoSheet({ unit, onClose, onOpenBooking }: {
 // ── Main screen ────────────────────────────────────────────────────────────────
 export default function UnitMatrixScreen() {
   const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
-  // A free unit or plot starts a new application on it, for staff who may add applications.
-  const canApply = useAuth().canDoAction("crm-applications", "create");
+  // A free unit is held for a customer (CrmUnitMatrix.tsx onTile); a plot is reserved through an application.
+  const canHold = useAuth().canDoAction("crm-unit-matrix", "create");
+  const [holdUnit, setHoldUnit] = useState<UnitRow | null>(null);
   const b = useBrand();
   const [projectId, setProjectId] = useState<number | null>(null);
   const [projectName, setProjectName] = useState("");
@@ -323,9 +357,8 @@ export default function UnitMatrixScreen() {
                             onPress={() => {
                               const s = deriveStatus(u);
                               if (s === "Booked" || s === "OnHold" || s === "On Hold") setInfoUnit(u);
-                              else if (s === "Available" && canApply && projectId) {
-                                nav.navigate("CrmApplicationForm", { pick: u.IsPlot ? { ProjectId: projectId, PlotId: u.Id } : { ProjectId: projectId, UnitId: u.Id } });
-                              }
+                              else if (s === "Available" && u.IsPlot) toast.info("Plots are reserved through an application, not placed on hold here.");
+                              else if (s === "Available") { if (canHold) setHoldUnit(u); else toast.info("You don't have permission to place holds."); }
                             }}
                           />
                         ))}
@@ -352,8 +385,14 @@ export default function UnitMatrixScreen() {
         }}
         onClose={() => setBlockOpen(false)} />
 
+      {holdUnit && projectId ? (
+        <PlaceHoldDialog entityType="Unit" entityId={holdUnit.Id} label={holdUnit.UnitName} projectId={projectId}
+          subtitle={joinDot(holdUnit.BlockName, holdUnit.IsVilla ? "Villa" : holdUnit.FloorNo != null && `Floor ${holdUnit.FloorNo}`)}
+          onDone={() => { void unitsQ.refetch(); }} onClose={() => setHoldUnit(null)} />
+      ) : null}
       {infoUnit && (
-        <UnitInfoSheet unit={infoUnit} onClose={() => setInfoUnit(null)}
+        <UnitInfoSheet unit={infoUnit} onClose={() => setInfoUnit(null)} onChanged={() => { void unitsQ.refetch(); }}
+          onOpenApplication={(applicationId) => { setInfoUnit(null); nav.navigate("CrmApplicationForm", { applicationId }); }}
           onOpenBooking={() => {
             if (infoUnit.BookingId) {
               setInfoUnit(null);
@@ -371,7 +410,7 @@ function UnitTile({ name, line, status, tag, onPress }: {
   name: string; line: string; status: string; tag?: string | null; onPress: () => void;
 }) {
   const ts = tileStyle(status);
-  const tappable = status === "Booked" || status === "OnHold" || status === "On Hold";
+  const tappable = status !== "Blocked";
   return (
     <Pressable
       onPress={tappable ? onPress : undefined}
@@ -381,7 +420,7 @@ function UnitTile({ name, line, status, tag, onPress }: {
         colors={[ts.grad[0] + "ee", ts.grad[1] + "ff"]}
         start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
         style={{
-          width: 82, minHeight: 64, borderRadius: 12, padding: 8,
+          width: 104, minHeight: 64, borderRadius: 12, padding: 8,
           borderWidth: 1, borderColor: ts.accent + "55",
           justifyContent: "space-between",
         }}
