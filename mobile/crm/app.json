@@ -3,7 +3,7 @@
     "name": "Civilier CRM",
     "slug": "mobile-crm",
     "scheme": "civiliercrm",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -56,6 +56,14 @@
       ]
     ],
     "owner": "rahuladhikari3105",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/22bf9c06-805e-4ba2-abea-6d9abeb7b8b4",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
     "extra": {
       "eas": {
         "projectId": "22bf9c06-805e-4ba2-abea-6d9abeb7b8b4"
