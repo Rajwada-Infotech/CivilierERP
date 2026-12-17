@@ -4,6 +4,7 @@
   "only": {
     "auth/permissions.ts": ["admin", "crm", "cwd", "finance-material", "fixed-asset", "follow-up", "security-intercom", "supplier"],
     "auth/useLiveRights.ts": ["admin", "crm", "cwd", "finance-material", "fixed-asset", "follow-up", "security-intercom", "supplier"],
-    "hooks/useAppVersion.ts": ["admin", "crm", "cwd", "finance-material", "fixed-asset", "follow-up", "maintenance", "security-intercom", "supplier"]
+    "hooks/useAppVersion.ts": ["admin", "crm", "cwd", "finance-material", "fixed-asset", "follow-up", "maintenance", "security-intercom", "supplier"],
+    "updater/OtaUpdateGate.tsx": ["admin", "crm", "finance-material", "security-intercom"]
   }
 }
