@@ -332,3 +332,54 @@ export type BookingFilters = {
   year: string;
   supplier: string;
 };
+
+/** A bounced cheque being re-issued: the payment it replaces, shown as a banner on the form. */
+export interface ReissueCtx {
+  replacesPaymentId: number;
+  replacesDocNo: string;
+  amount: number;
+  paymentName: string;
+  companyName: string;
+  expenseRef: string | null;
+  bounceReason: string | null;
+}
+
+/** GST split of the linked invoice's GRN lines, shown under Payment Details. */
+export type GrnGstBreakdown = {
+  items: {
+    itemName: string;
+    hsnCode: string;
+    gstPercent: number;
+    receivedQty: number;
+    totalAmountInclGST: number;
+    baseAmount: number;
+    cgstRate: number;
+    cgstAmount: number;
+    sgstRate: number;
+    sgstAmount: number;
+    gstAmount: number;
+  }[];
+  totals: {
+    totalBase: number;
+    totalCGST: number;
+    totalSGST: number;
+    totalGST: number;
+    totalInclGST: number;
+  };
+};
+
+/** Set when the form was opened to adjust an on-account balance against an invoice. */
+export type OaAdjustCtx = {
+  partyId: number; partyName: string; partyTypeCode: string; availableBalance: number; sourceDocNo: string;
+  invoiceDocNo?: string | null; invoiceRemaining?: number | null;
+};
+
+/** The TDS the server would deduct on the linked invoice (blocked = the party has no PAN on file). */
+export type InvoiceTdsPreview = {
+  blocked: boolean; message?: string; eligible: boolean; thresholdMet: boolean;
+  tdsAmount: number; tdsNature?: string | null; tdsName?: string | null; tdsPercentage?: number | null;
+};
+
+export type SupplierOption = { id: number; label: string; type?: string; category?: string | null };
+export type CompanyOption = { id: number; label: string };
+export type ProjectOption = { id: number; label: string; belongs_to?: number | null; company_id?: number | null; tagged_company_ids?: string | null };
