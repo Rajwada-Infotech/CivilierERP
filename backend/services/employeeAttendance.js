@@ -47,7 +47,7 @@ function istDate(d) {
 const istAt = (date, hhmm) => new Date(Date.parse(`${date}T${String(hhmm).trim().padStart(5, "0")}:00+05:30`));
 
 /**
- * Late In / early Out against the shift copied onto the day (migration 768). Late: In after shift start + grace
+ * Late In / early Out against the shift copied onto the day (migration 769). Late: In after shift start + grace
  * (counted from the shift start). Early Out: Out before shift end − grace. Beyond shift: Out after the shift end.
  * A night shift (end at or before start) ends the next day. No shift → all null.
  */
@@ -152,7 +152,7 @@ function compute(rec, breaks, now = new Date()) {
     netSeconds: netSec,
     status,
     flags,
-    // The day's shift (copied at Punch In, migration 768) and late In / early Out against it, beyond its grace.
+    // The day's shift (copied at Punch In, migration 769) and late In / early Out against it, beyond its grace.
     shift: shift.shift,
     lateMinutes: shift.lateMinutes,
     earlyOutMinutes: shift.earlyOutMinutes,
@@ -174,7 +174,7 @@ function compute(rec, breaks, now = new Date()) {
 
 // ─── Loading ─────────────────────────────────────────────────────────────────
 
-/** Copy the employee's current shift and its grace onto the day (migration 768). No shift → nothing copied. */
+/** Copy the employee's current shift and its grace onto the day (migration 769). No shift → nothing copied. */
 async function stampShift(pool, attendanceId) {
   await pool.request().input("Id", sql.Int, attendanceId).query(`
     IF COL_LENGTH('dbo.EmployeeAttendance', 'ShiftIn') IS NOT NULL AND COL_LENGTH('dbo.ShiftMaster', 'GraceId') IS NOT NULL

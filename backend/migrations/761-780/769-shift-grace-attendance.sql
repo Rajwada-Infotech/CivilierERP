@@ -1,4 +1,4 @@
--- Migration 768: Shift and Grace Time connected to attendance.
+-- Migration 769: Shift and Grace Time connected to attendance.
 --   ShiftMaster.GraceId          the grace allowed on this shift (Grace Time Master) — late In / early Out within it is fine
 --   EmployeeMaster.ShiftId       the employee's shift (none = no late / early marking)
 --   EmployeeAttendance.ShiftId / ShiftIn / ShiftOut / GraceMinutes
@@ -22,5 +22,5 @@ IF COL_LENGTH('dbo.EmployeeAttendance', 'ShiftId') IS NULL
     GraceMinutes INT          NULL;
 GO
 
-PRINT '768-shift-grace-attendance applied successfully.';
+PRINT '769-shift-grace-attendance applied successfully.';
 GO
