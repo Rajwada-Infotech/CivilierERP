@@ -1,17 +1,17 @@
 # ── Stage 1: Install production deps ──────────────────────────────────────────
-FROM node:22-alpine AS builder
+FROM node:26-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
 # Clean install — omit dev and optional deps for a lean production image
 RUN npm ci --omit=dev --omit=optional && npm cache clean --force
 
 # ── Stage 2: Runtime ───────────────────────────────────────────────────────────
-FROM node:22-alpine
+FROM node:26-alpine
 WORKDIR /app
 RUN apk add --no-cache dumb-init
 # Pinned so builds stay reproducible; also silences the "new major version of
 # npm available" notice printed on every `npm run migrate` during deploys.
-# npm 12 needs Node ^22.22.2, which node:22-alpine already satisfies.
+# npm 12 needs Node ^22.22.2 or later, which node:26-alpine satisfies.
 RUN npm install -g npm@12.1.0 && npm cache clean --force
 # Copy deps from builder
 COPY --from=builder /app/node_modules ./node_modules
