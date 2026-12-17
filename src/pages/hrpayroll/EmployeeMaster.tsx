@@ -82,6 +82,7 @@ const mapRow = (r: EmployeeRow): RecordWithId => ({
   emergencyContactName: r.EmergencyContactName || "",
   emergencyContactPhone: r.EmergencyContactPhone || "",
   joiningDate: r.JoiningDate ? r.JoiningDate.slice(0, 10) : "",
+  probation: r.OnProbation && r.ProbationUntil ? r.ProbationUntil : "",
   confirmationDate: r.ConfirmationDate ? r.ConfirmationDate.slice(0, 10) : "",
   companyId: r.CompanyId ? String(r.CompanyId) : "",
   companyName: r.CompanyName || "-",
@@ -647,6 +648,7 @@ export default function EmployeeMaster() {
     { key: "workLocationNames", label: "Punch Office", hideOnMobile: true, sortable: false },
     { key: "visitLocationNames", label: "Visit Offices", hideOnMobile: true, sortable: false },
     { key: "employmentType", label: "Type", hideOnMobile: true },
+    { key: "probation", label: "Probation", hideOnMobile: true },
     { key: "weekOffText", label: "Week Off", hideOnMobile: true, sortable: false },
     { key: "reportingManagerName", label: "Reporting To", hideOnMobile: true, sortable: false },
     { key: "faceStatus", label: "Face", hideOnMobile: true },
@@ -659,6 +661,8 @@ export default function EmployeeMaster() {
   const chip = "inline-flex items-center px-1.5 py-0.5 border border-foreground/30 font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] text-foreground";
 
   const columnRenderers: Record<string, (value: unknown, row: RecordWithId) => React.ReactNode> = {
+    probation: (v) => (v ? <span className={`${chip} border-amber-600 text-amber-700 dark:text-amber-400`}
+      title="No paid leave; comp off only from balance; 15 days notice. Ends earlier if HR sets the Confirmation Date.">Till {new Date(`${String(v)}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span> : <span className="text-muted-foreground">Confirmed</span>),
     // Visit offices: a wide column, so a long list wraps over 2–3 lines instead of one word a line.
     visitLocationNames: (v) => <div className="min-w-[260px] max-w-[360px] leading-snug">{String(v ?? "-")}</div>,
     // Face registration: "Approve" stands out — a self-registration from the app is waiting for HR.

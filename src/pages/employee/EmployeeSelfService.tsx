@@ -199,6 +199,7 @@ function Resignation() {
   const withdraw = useMutation({ mutationFn: withdrawPortalResignation, onSuccess: (r) => { done(r); toast.success("Resignation withdrawn."); }, onError: (e: Error) => toast.error(e.message) });
   if (!data?.enabled) return null;
   const cur = data.current;
+  const minLast = new Date(Date.now() + 330 * 60_000 + (data.noticeDays ?? 30) * 86_400_000).toISOString().slice(0, 10);
   return (
     <Card className="mb-6" title="Resignation" right={<LogOut size={16} className="text-muted-foreground" />}>
       <div className="px-4 py-3 space-y-3">
@@ -212,12 +213,13 @@ function Resignation() {
         ) : !open ? (
           <>
             <p className="text-sm text-muted-foreground">Leaving the company? Send your resignation to HR here.</p>
-            <button className={keyLine} disabled={isViewOnly()} onClick={() => setOpen(true)}>Resign</button>
+            <button className={keyLine} disabled={isViewOnly()} onClick={() => { setLastDay(minLast); setOpen(true); }}>Resign</button>
           </>
         ) : (
           <div className="p-4 border border-foreground/30 space-y-3">
+            <p className="text-xs text-muted-foreground">Notice period: <b>{data.noticeDays ?? 30} days</b>{data.onProbation ? ` (on probation till ${fmtDate(data.probationUntil)})` : ""} — the last working day can be {fmtDate(minLast)} or later.</p>
             <label className="block"><span className={labelCls}>Last working day you ask for</span>
-              <input type="date" min={today()} className={`${fieldCls} mt-1 w-48`} value={lastDay} onChange={(e) => setLastDay(e.target.value)} /></label>
+              <input type="date" min={minLast} className={`${fieldCls} mt-1 w-48`} value={lastDay} onChange={(e) => setLastDay(e.target.value)} /></label>
             <label className="block"><span className={labelCls}>Reason</span>
               <textarea className={`${fieldCls} mt-1 w-full min-h-[80px]`} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
             <div className="flex gap-2">

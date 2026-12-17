@@ -111,6 +111,7 @@ async function create(pool, employee, { attendanceId, outTime, reason }, byEmail
   for (const uid of await approvers(pool)) {
     await emitNotification(pool, uid, "attendance_punch_out_request", title, body, id, "attendance", { push: true }).catch(() => {});
   }
+  await require("./employeeNotify").notifyManager(pool, employee.EmployeeId, "attendance_punch_out_request", title, body, id, "attendance");
   return mine(pool, employee.EmployeeId);
 }
 
