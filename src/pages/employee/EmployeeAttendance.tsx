@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getPortalAttendance } from "@/api/employeePortalApi";
 import PunchCard from "./PunchCard";
+import { CompOffRequests, CorrectionRequests } from "./AttendanceRequests";
 import PendingGaps from "./PendingGaps";
 import MissedPunchOuts from "./MissedPunchOuts";
 import WeekOffPicker from "./WeekOffPicker";
@@ -35,15 +36,18 @@ export default function EmployeeAttendance() {
       <PunchCard />
       <PendingGaps />
       <MissedPunchOuts />
+      <CorrectionRequests />
+      <CompOffRequests />
       <WeekOffPicker />
 
-      <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 mb-6">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-6">
         <Stat label="Present" value={s?.Present ?? "—"} />
         <Stat label="Absent" value={s?.Absent ?? "—"} note={s?.Incomplete ? `${s.Incomplete} incomplete (no punch out)` : undefined} />
         <Stat label="Half day" value={s?.HalfDay ?? "—"} />
         <Stat label="On leave" value={s?.OnLeave ?? "—"} />
         <Stat label="Holidays" value={s?.Holiday ?? "—"} />
         <Stat label="Snap time" value={s ? `${s.BreakMinutes} min` : "—"} note={s && s.ExtraMinutes ? `${s.ExtraMinutes} min extra this month` : "no extra time"} />
+        <Stat label="Late" value={s?.LateDays ?? 0} note={s?.LateDays ? `${s.LateMinutes ?? 0} min in all${s.EarlyOutDays ? ` · ${s.EarlyOutDays} early out` : ""}` : "on time"} />
       </div>
 
       <Card>
@@ -66,7 +70,7 @@ export default function EmployeeAttendance() {
                   <td className="px-4 py-2 text-right tabular-nums">{d.Hours != null ? d.Hours.toFixed(2) : "—"}</td>
                   <td className="px-4 py-2 text-right tabular-nums">{d.BreakMinutes || d.OfficialMinutes ? `${d.BreakMinutes ?? 0} min${d.OfficialMinutes ? ` + ${d.OfficialMinutes} work` : ""}` : "—"}</td>
                   <td className={`px-4 py-2 text-right tabular-nums ${d.ExtraMinutes ? "text-red-600 dark:text-red-400 font-semibold" : ""}`}>{d.ExtraMinutes ? `${d.ExtraMinutes} min` : "—"}</td>
-                  <td className="px-4 py-2 text-muted-foreground">{d.Note || ""}</td>
+                  <td className="px-4 py-2 text-muted-foreground">{[d.LateMinutes ? `Late ${d.LateMinutes} min` : null, d.EarlyOutMinutes ? `Early out ${d.EarlyOutMinutes} min` : null, d.Note].filter(Boolean).join(" · ")}</td>
                 </tr>
               ))}
             </tbody>

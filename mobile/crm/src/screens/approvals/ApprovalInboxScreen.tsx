@@ -151,7 +151,7 @@ export default function ApprovalInboxScreen() {
       <SheetPage refreshing={isFetching && !isLoading} onRefresh={() => void refetch()}>
         {/* The header names the page (Approval Inbox), so the sheet doesn't repeat it. */}
         <SheetShell
-          subtitle="Every record waiting on your approval, across all modules, grouped by the kind of document."
+          subtitle="Every CRM record waiting on your approval, grouped by the kind of document."
           action={<Key label={isFetching ? "Reading…" : "Refresh"} icon={<RefreshCw size={13} color={S.ink} />} onPress={() => void refetch()} disabled={isFetching} style={{ alignSelf: "flex-start" }} />}
         >
           <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, paddingVertical: 4 }}>

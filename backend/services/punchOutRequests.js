@@ -199,4 +199,4 @@ function startIncompleteSweep() {
   timer.unref?.();
 }
 
-module.exports = { mine, create, list, decide, markIncomplete, startIncompleteSweep, PunchOutError, istToday };
+module.exports = { mine, create, list, decide, markIncomplete, startIncompleteSweep, PunchOutError, istToday, approvers };

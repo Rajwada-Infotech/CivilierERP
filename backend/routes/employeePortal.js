@@ -32,8 +32,8 @@ const movementSvc = require("../services/attendanceMovement");
 const faceSvc = require("../services/face/faceService");
 const leaveLedger = require("../services/leaveLedger");
 
-const LEAVE_TYPES = ["Casual", "Sick", "Earned", "Unpaid"];
-const LIMITED_TYPES = ["Casual", "Sick", "Earned"];
+const LEAVE_TYPES = ["Casual", "Sick", "Earned", "Unpaid", "Comp Off"];
+const LIMITED_TYPES = ["Casual", "Sick", "Earned", "Comp Off"];
 
 const toDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null);
 const ymd = (d) => new Date(d).toISOString().slice(0, 10);
@@ -264,6 +264,8 @@ router.get("/attendance", async (req, res) => {
     // Break time as HR sees it: breaks plus time away from the office (outside, location off) — see employeeAttendance.
     for (const r of await attendanceSvc.listRecords(pool, { employeeId: req.employee.EmployeeId, from, to }).catch(() => [])) {
       if (r.breakSeconds) put(r.attendanceDate, { BreakMinutes: Math.round(r.breakSeconds / 60) });
+      // Late In / early Out against the day's shift (migration 769).
+      if (r.lateMinutes || r.earlyOutMinutes) put(r.attendanceDate, { LateMinutes: r.lateMinutes || 0, EarlyOutMinutes: r.earlyOutMinutes || 0 });
     }
     for (const a of hr.recordset) {
       const cur = days.get(ymd(a.AttendanceDate));
@@ -276,7 +278,9 @@ router.get("/attendance", async (req, res) => {
     res.json({
       Month: `${year}-${String(month).padStart(2, "0")}`,
       Summary: { Present: count("Present"), Absent: count("Absent"), Incomplete: count("Incomplete"), HalfDay: count("Half Day"), OnLeave: count("On Leave"), Holiday: count("Holiday"), WeekOff: count("Week Off"),
-        BreakMinutes: rows.reduce((t, r) => t + (r.BreakMinutes || 0), 0), ExtraMinutes: rows.reduce((t, r) => t + (r.ExtraMinutes || 0), 0) },
+        BreakMinutes: rows.reduce((t, r) => t + (r.BreakMinutes || 0), 0), ExtraMinutes: rows.reduce((t, r) => t + (r.ExtraMinutes || 0), 0),
+        LateDays: rows.filter((r) => r.LateMinutes > 0).length, LateMinutes: rows.reduce((t, r) => t + (r.LateMinutes || 0), 0),
+        EarlyOutDays: rows.filter((r) => r.EarlyOutMinutes > 0).length },
       Days: rows,
     });
   } catch (err) {
@@ -399,6 +403,62 @@ function punchFail(res, err, where) {
   console.error(`[employee-portal] ${where}:`, err.message);
   return res.status(500).json({ error: err.message });
 }
+
+// ── My documents, profile change, expense claims and resignation (migration 772) ──
+const selfSvc = require("../services/employeeSelfService");
+const ssFail = (res, e, where) => { if (!e.status) console.error(`[employee-portal] ${where}:`, e.message); res.status(e.status || 500).json({ error: e.message }); };
+router.get("/documents", async (req, res) => {
+  try {
+    const letter = await require("./appointmentLetter").letterFor(getPool(), req.employee.EmployeeId).catch(() => null);
+    res.json({ documents: letter ? [{ key: "appointment-letter", title: "Appointment Letter", number: letter.letterNo, date: letter.letterDate }] : [] });
+  } catch (e) { ssFail(res, e, "GET /documents"); }
+});
+router.get("/documents/appointment-letter", async (req, res) => {
+  try {
+    const letter = await require("./appointmentLetter").letterFor(getPool(), req.employee.EmployeeId);
+    if (!letter) return res.status(404).json({ error: "Your appointment letter hasn't been issued yet." });
+    res.json(letter);
+  } catch (e) { ssFail(res, e, "GET /documents/appointment-letter"); }
+});
+router.get("/profile-change", async (req, res) => {
+  try { res.json(await selfSvc.myProfile(getPool(), req.employee.EmployeeId)); } catch (e) { ssFail(res, e, "GET /profile-change"); }
+});
+router.post("/profile-change", async (req, res) => {
+  try { res.json(await selfSvc.createProfile(getPool(), req.employee, req.body || {})); } catch (e) { ssFail(res, e, "POST /profile-change"); }
+});
+router.get("/expense-claims", async (req, res) => {
+  try { res.json(await selfSvc.myClaims(getPool(), req.employee.EmployeeId)); } catch (e) { ssFail(res, e, "GET /expense-claims"); }
+});
+router.post("/expense-claims", async (req, res) => {
+  try { res.json(await selfSvc.createClaim(getPool(), req.employee, req.body || {})); } catch (e) { ssFail(res, e, "POST /expense-claims"); }
+});
+router.post("/expense-claims/:id/withdraw", async (req, res) => {
+  try { res.json(await selfSvc.withdrawClaim(getPool(), req.employee, req.params.id)); } catch (e) { ssFail(res, e, "withdraw claim"); }
+});
+router.get("/resignation", async (req, res) => {
+  try { res.json(await selfSvc.myResignation(getPool(), req.employee.EmployeeId)); } catch (e) { ssFail(res, e, "GET /resignation"); }
+});
+router.post("/resignation", async (req, res) => {
+  try { res.json(await selfSvc.submitResignation(getPool(), req.employee, req.body || {})); } catch (e) { ssFail(res, e, "POST /resignation"); }
+});
+router.post("/resignation/withdraw", async (req, res) => {
+  try { res.json(await selfSvc.withdrawResignation(getPool(), req.employee)); } catch (e) { ssFail(res, e, "withdraw resignation"); }
+});
+
+// ── Attendance correction (forgot to punch / wrong time) and comp-off requests (migration 771) ──
+const attReq = require("../services/attendanceRequests");
+router.get("/attendance/corrections", async (req, res) => {
+  try { res.json(await attReq.myCorrections(getPool(), req.employee.EmployeeId)); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+router.post("/attendance/corrections", async (req, res) => {
+  try { res.json(await attReq.createCorrection(getPool(), req.employee, req.body || {}, req.user?.email)); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+router.get("/attendance/comp-off", async (req, res) => {
+  try { res.json(await attReq.myCompOff(getPool(), req.employee.EmployeeId)); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+router.post("/attendance/comp-off", async (req, res) => {
+  try { res.json(await attReq.createCompOff(getPool(), req.employee, req.body || {})); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
 
 // ── Missed punch-out: the employee's Incomplete days and their requests to HR ──
 router.get("/attendance/punch-out-requests", async (req, res) => {

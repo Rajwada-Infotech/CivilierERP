@@ -5,7 +5,7 @@
 //                      (POST /booking/:id/on-account) — both go to Finance, then the Directors, before they count
 //   NewTicketScreen    raise a service ticket on a booking (crmServiceTickets.js POST /)
 // NotePrompt is the small "why / what was done" box the ticket screen uses.
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
@@ -30,7 +30,7 @@ import {
   CERT_STATUS_LABEL, CERT_TYPE_LABEL, OUTCOME_LABEL, POSS_CHECKS, POSS_STAGE_LABEL, WELCOME_OUTCOMES, possAtHandover, possEligibility, possHandoverHolds, possHold,
   possNeedsCertificate, possNextStep, possSteps, possUnit, type PossHold,
 } from "./crmRegisters";
-import { ActionKey, CRM, Empty, Kv, LinkRow, Pill, Section, fmtDate, joinDot, money, words } from "./ui";
+import { ActionKey, CRM, ContactKeys, Empty, Kv, LinkRow, Pill, Section, fmtDate, joinDot, money, panDisplay, words } from "./ui";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 
@@ -2154,7 +2154,7 @@ export function ApplicationFormScreen() {
 
   // A unit or plot picked on the Unit Matrix starts a new application on it.
   const pick = params?.applicationId ? undefined : params?.pick;
-  const [f, setF] = useState({ CompanyId: "", ProjectId: pick ? String(pick.ProjectId) : "", BlockId: "", FloorNo: "",
+  const [f, setF] = useState({ CompanyId: pick?.CompanyId != null ? String(pick.CompanyId) : "", ProjectId: pick ? String(pick.ProjectId) : "", BlockId: "", FloorNo: "",
     UnitId: pick?.UnitId != null ? String(pick.UnitId) : "", PlotIds: pick?.PlotId != null ? [String(pick.PlotId)] : [] as string[], PaymentPlanId: "", RatePerSqFt: "", DateOfApply: new Date().toISOString().slice(0, 10),
     ViaBroker: false, BrokerId: "", BrokerageRatePercent: "", BrokeragePaymentPlan: "OneTime" });
   // The broker (the web's "Via Broker" block): Broker Master's own record, the deal's override % and payout plan.
@@ -4446,3 +4446,302 @@ export function ApprovalTrail({ table, recordId, refreshKey, empty = "No approva
 }
 /** A date and time in the web's form: "14 Oct 2026, 3:05 pm". */
 export const fmtDateTime = (v: unknown) => (v ? new Date(String(v)).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
+
+// ── Unit and Parking Matrix: hold and sell ───────────────────────────────────
+// The web matrices' dialogs (src/pages/CRM/matrix/shared.tsx ModernPlaceHoldDialog, CrmParkingMatrix.tsx SellDialog):
+// the customers are the project's live applications under the matrix rights (GET /api/unit-matrix/customers).
+function MatrixDialog({ over, title, sub, children, keys, onClose }: { over?: string; title: string; sub?: string; children: ReactNode; keys: ReactNode; onClose: () => void }) {
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
+        <View style={{ maxHeight: "90%", backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border }}>
+          <ScrollView contentContainerStyle={{ padding: 18, gap: 10 }} keyboardShouldPersistTaps="handled">
+            {over ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{over}</Text> : null}
+            <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{title}</Text>
+            {sub ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{sub}</Text> : null}
+            {children}
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+              <ActionKey label="Cancel" outline tone={colors.mutedForeground} onPress={onClose} />
+              {keys}
+            </View>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+function MatrixCustomerPick({ projectId, value, onChange, emptyHint }: { projectId: number; value: string; onChange: (id: string) => void; emptyHint?: string }) {
+  const [open, setOpen] = useState(false);
+  const q = useQuery({ queryKey: ["matrix-customers", projectId], staleTime: 60_000, queryFn: () => crmGet<Row[]>(`/api/unit-matrix/customers?projectId=${projectId}`) });
+  const rows = q.data ?? [];
+  const on = rows.find((a) => String(a.Id) === value);
+  return (
+    <View>
+      <PickerRow label="Customer / Live Application" required value={on ? joinDot(on.ApplicantName, on.ApplicationNo) : ""} placeholder={q.isLoading ? "Loading customers…" : "Select customer"} onPress={() => setOpen(true)} />
+      {q.isError ? <Hint>{(q.error as Error).message}</Hint> : !q.isLoading && !rows.length && emptyHint ? <Hint>{emptyHint}</Hint> : null}
+      <OptionPickerModal visible={open} searchable title="Customer / Live Application" loading={q.isLoading} selectedKey={value}
+        options={rows.map((a) => ({ key: String(a.Id), label: a.ApplicantName || "—", sublabel: joinDot(a.Mobile, a.ApplicationNo, a.BookingNo && `booked ${a.BookingNo}`) }))}
+        onSelect={(k) => { onChange(k ?? ""); setOpen(false); }} onClose={() => setOpen(false)} />
+    </View>
+  );
+}
+
+export function PlaceHoldDialog({ entityType, entityId, label, subtitle, projectId, onDone, onClose }: {
+  entityType: "Unit" | "Parking"; entityId: number; label: string; subtitle?: string; projectId: number; onDone: () => void; onClose: () => void;
+}) {
+  const [app, setApp] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const place = async () => {
+    if (busy) return;
+    if (!app) { toast.error("Select a customer."); return; }
+    setBusy(true);
+    try {
+      await crmSend("/api/crm/holds", "POST", { EntityType: entityType, EntityId: entityId, ApplicationId: parseInt(app, 10), Reason: reason || null });
+      toast.success(`${label} is on hold`);
+      onDone();
+      onClose();
+    } catch (e) { toast.error((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <MatrixDialog title={`Hold ${label}`} sub={subtitle} onClose={onClose} keys={<ActionKey label={busy ? "Placing hold…" : "Place hold"} onPress={place} />}>
+      <MatrixCustomerPick projectId={projectId} value={app} onChange={setApp}
+        emptyHint={`No live application in this project yet — only a customer of the same project can ${entityType === "Parking" ? "hold this parking slot" : "hold this unit"}.`} />
+      <Hint>Holds remain active until released here, converted into a booking, or when the application is closed.</Hint>
+      <TextField label="Reason / remarks (optional)" value={reason} onChangeText={setReason} placeholder="e.g. Token cheque expected tomorrow…" multiline />
+    </MatrixDialog>
+  );
+}
+
+export function SellSlotDialog({ slot, projectId, onDone, onClose }: { slot: { Id: number; SlotNo: string; ParkingType: string | null; BlockId: number | null; BlockName: string | null }; projectId: number; onDone: () => void; onClose: () => void }) {
+  const [app, setApp] = useState("");
+  const [qty, setQty] = useState("1");
+  const [override, setOverride] = useState("");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const rateQ = useQuery({ queryKey: ["parking-rate", projectId, slot.BlockId, slot.ParkingType],
+    queryFn: () => crmGet<Row | null>(`/api/parking-master/rate?projectId=${projectId}&parkingType=${encodeURIComponent(slot.ParkingType ?? "")}${slot.BlockId ? `&blockId=${slot.BlockId}` : ""}`).catch(() => null) });
+  const rate = rateQ.data;
+  const n = Math.max(1, parseInt(qty, 10) || 1);
+  const over = override.trim() !== "" ? Number(override) : null;
+  const each = over != null && Number.isFinite(over) && over > 0 ? over : rate?.Charge ?? null;
+  const base = each != null ? Number(each) * n : null;
+  const total = base != null ? Math.round((base + Math.round(base * Number(rate?.GstRate ?? 0) * 100) / 10000) * 100) / 100 : null;
+  const sell = async () => {
+    if (busy || rateQ.isLoading) return;
+    if (!app) { toast.error("Select a customer."); return; }
+    if (!rate?.Id) { toast.error(`No ${slot.ParkingType} parking rate is set for this project or block.`); return; }
+    if (over != null && (!Number.isFinite(over) || over <= 0)) { toast.error("Rate override must be a positive amount."); return; }
+    setBusy(true);
+    try {
+      const d = await crmSend<Row>("/api/crm/parking/standalone", "POST", { ApplicationId: parseInt(app, 10), ParkingMasterId: rate.Id, ParkingSlotId: slot.Id, Quantity: n,
+        Notes: notes.trim() || null, Immediate: true, ...(over != null ? { RateOverride: over } : {}) });
+      toast.success(`Slot ${slot.SlotNo} sold for ${money(d.TotalAmount)}`);
+      onDone();
+      onClose();
+    } catch (e) { toast.error((e as Error).message || "Couldn't sell the slot."); }
+    finally { setBusy(false); }
+  };
+  return (
+    <MatrixDialog over="Standalone Parking Sale" title={`Sell slot ${slot.SlotNo}`} onClose={onClose}
+      sub={`${joinDot(slot.ParkingType, slot.BlockName || "Project-wide")} · Allots a standalone parking record billed separately from any unit booking.`}
+      keys={<ActionKey label={busy ? "Selling…" : "Sell slot"} onPress={sell} />}>
+      <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 4 }}>
+        <Kv label="Base rate" value={rateQ.isLoading ? "Loading…" : rate ? money(rate.Charge) : "Not configured"} tone={!rateQ.isLoading && !rate ? colors.destructive : undefined} />
+        <Kv label="GST" value={rate ? `${Number(rate.GstRate ?? 0)}%` : "—"} />
+        <Kv label="Total" value={total != null ? money(total) : "—"} strong />
+      </View>
+      {!rateQ.isLoading && !rate ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.destructive }}>No active rate configured for {slot.ParkingType} in this selection.</Text> : null}
+      <MatrixCustomerPick projectId={projectId} value={app} onChange={setApp} emptyHint="No live customer in this project" />
+      <NumberField label="Quantity" value={qty} onChangeText={setQty} />
+      <NumberField label="Rate override (optional)" value={override} onChangeText={setOverride} placeholder={rate?.Charge != null ? String(rate.Charge) : "Master rate"} />
+      <TextField label="Notes (optional)" value={notes} onChangeText={setNotes} placeholder="Optional remarks…" multiline />
+    </MatrixDialog>
+  );
+}
+
+// ── Booking: one property, statement, unit change history ────────────────────
+const muted = (s: string) => <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{s}</Text>;
+
+/** A plot and the villa on it held by the same buyer: one schedule, one price (the web's PropertyCard.tsx). */
+export function PropertySection({ bookingId }: { bookingId: number }) {
+  const { data: p } = useQuery({ queryKey: ["crm-booking", bookingId, "property"], queryFn: () => crmGet<Row>(`/api/crm/bookings/${bookingId}/property`) });
+  if (!p?.combined) return null;
+  return (
+    <Section title="One property · plot + villa">
+      {muted((p.bookings as Row[]).map((b) => `${b.UnitNo || b.BookingNo} (${b.BookingNo})`).join(" + "))}
+      <Kv label="Price" value={money(p.totals.price)} />
+      <Kv label="Paid" value={money(p.totals.paid)} />
+      <Kv label="Due" value={money(p.totals.due)} strong />
+      {(p.schedule as Row[]).map((m) => <LinkRow key={m.Id} title={`${m.Part}: ${m.Label}`} sub={joinDot(`Due ${money(m.AmountDue)}`, `Paid ${money(m.AmountPaid)}`)} right={<Pill label={m.Status} />} />)}
+      {muted("The plot's balance is settled first; payments against it are land (no GST), the rest is the villa.")}
+    </Section>
+  );
+}
+
+// The web's words and columns for each kind of entry (BookingStatement.tsx).
+const ENTRY_KIND: Record<string, string> = { demand: "Demand", payment: "Payment", applied: "Applied", deposit: "On account", awaiting: "Awaiting approval", refund: "Refund", void: "Not counted" };
+const ENTRY_SIDE: Record<string, string> = { demand: "Due", payment: "Received", deposit: "Received" };
+
+export function StatementSection({ bookingId }: { bookingId: number }) {
+  const q = useQuery({ queryKey: ["crm-booking-pay", bookingId, "statement"], queryFn: () => crmGet<Row>(`/api/crm/booking-statement/${bookingId}`) });
+  const [all, setAll] = useState(false);
+  const d = q.data;
+  const entries: Row[] = d?.entries ?? [];
+  // Newest entries matter most on a small screen: the last six, then every one.
+  const shown = all ? entries : entries.slice(-6);
+  return (
+    <Section title="Statement">
+      {q.isLoading ? muted("Loading…") : !d ? <Text style={{ fontSize: 12.5, color: colors.destructive }}>{(q.error as Error)?.message || "Couldn't load the statement"}</Text> : (
+        <>
+          <Kv label="On account (unused)" value={money(d.totals.onAccount)} />
+          <Kv label="Balance to pay" value={money(d.totals.balance)} strong />
+          <Kv label="Demanded, unpaid" value={money(d.totals.demandedOpen)} tone={d.totals.demandedOpen > 0 ? colors.destructive : undefined} />
+          <Kv label="Awaiting approval" value={money(d.totals.awaitingApproval)} />
+          {!entries.length ? <Empty text="No demand or payment recorded yet." /> : null}
+          {shown.length < entries.length ? <View style={{ flexDirection: "row", marginVertical: 8 }}><ActionKey outline label={`Show all ${entries.length}`} onPress={() => setAll(true)} /></View> : null}
+          {shown.map((e, i) => {
+            const off = e.kind === "void";
+            const ink = off ? colors.mutedForeground : colors.foreground;
+            return (
+              <View key={i} style={{ flexDirection: "row", gap: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.border }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: ink }}>{ENTRY_KIND[e.kind] ?? e.kind} — {e.text}</Text>
+                  {muted(joinDot(e.date || "—", e.ref, e.status))}
+                  {e.detail ? muted(e.detail) : null}
+                </View>
+                <View style={{ alignItems: "flex-end", gap: 2 }}>
+                  <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: ink, fontVariant: ["tabular-nums"], textDecorationLine: off ? "line-through" : "none" }}>{money(e.amount)}</Text>
+                  {muted(ENTRY_SIDE[e.kind] ?? "Other")}
+                </View>
+              </View>
+            );
+          })}
+          {d.upcoming?.length ? (
+            <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10, marginTop: 4, gap: 4 }}>
+              {muted("Not yet demanded")}
+              {(d.upcoming as Row[]).map((u, i) => <Kv key={i} label={joinDot(u.text, u.dueDate && `due ${u.dueDate}`)} value={`${money(u.amount)}${u.paid > 0 ? ` (${money(u.paid)} paid)` : ""}`} />)}
+            </View>
+          ) : null}
+          {muted("\"Applied\" moves money already received on account to a demand, so it is not counted again. Totals use the same figures as On Account.")}
+        </>
+      )}
+    </Section>
+  );
+}
+
+export function UnitChangeHistorySection({ bookingId }: { bookingId: number }) {
+  const { data = [] } = useQuery({ queryKey: ["crm-booking", bookingId, "unit-change-log"], queryFn: () => crmGet<Row[]>(`/api/crm/bookings/${bookingId}/unit-change-log`) });
+  if (!data.length) return null;
+  const to = (a: unknown, b: unknown) => `${money(a)} → ${money(b)}`;
+  const area = (v: unknown) => (v != null ? Number(v).toLocaleString("en-IN") : "—");
+  return (
+    <Section title="Unit change history" right={muted(`${data.length} change${data.length === 1 ? "" : "s"}`)}>
+      {data.map((e) => (
+        <View key={e.Id} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 10 }}>
+          <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{e.OldUnitName || "Previous unit"} → {e.NewUnitName || "New unit"}</Text>
+          {muted(joinDot(fmtDate(e.ChangedAt), e.ChangedByName || "User"))}
+          {e.Reason ? muted(e.Reason) : null}
+          {e.OldTotalValue != null ? (
+            <>
+              <Kv label="Booking value" value={to(e.OldTotalValue, e.NewTotalValue)} />
+              <Kv label="Grand total" value={to(e.OldGrandTotal, e.NewGrandTotal)} />
+              <Kv label="Area (sq ft)" value={`${area(e.OldAreaSqFt)} → ${area(e.NewAreaSqFt)}`} />
+              <Kv label="Rate/sq ft" value={to(e.OldRatePerSqFt, e.NewRatePerSqFt)} />
+              <Kv label="Booking amount" value={to(e.OldBookingAmount, e.NewBookingAmount)} />
+              <Kv label="Milestone-cleared at change" value={money(e.ClearedAtChange)} />
+              <Kv label="Available credit" value={money(e.AvailableCreditAtChange)} />
+              <Kv label="Held credit" value={money(e.HeldCreditAtChange)} />
+              <Kv label="Pending Finance" value={money(e.PendingFinanceAtChange)} />
+              <Kv label="Pending CRM receipts" value={money(e.PendingCrmReceiptAtChange)} />
+              <Kv label="Contractual due" value={money(e.ContractualDueAtChange)} />
+            </>
+          ) : null}
+        </View>
+      ))}
+    </Section>
+  );
+}
+
+// ── Bookings list: villas to offer their plot's owner ────────────────────────
+/** The web's VillaOffersPanel.tsx; nothing shows when there are none. */
+export function VillaOffers() {
+  const nav = useNavigation<Nav>();
+  const { canDoAction } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [deal, setDeal] = useState<Row | null>(null);
+  const { data = [] } = useQuery({ queryKey: ["crm", "villa-offers"], queryFn: () => crmGet<Row[]>("/api/crm/bookings/villa-offers") });
+  if (!data.length) return null;
+  return (
+    <View style={{ marginTop: 12, marginBottom: -12 }}>
+      <Section title="Villa ready — offer to plot owner" right={<Pill label={String(data.length)} tone="#f59e0b" />}>
+        {muted("The owner can buy the villa (new application for this customer at its extended price — any plot balance is settled first), sell the plot back to us, or resell it.")}
+        {open ? data.map((o) => (
+          <View key={`${o.UnitId}-${o.LandBookingId}`} style={{ borderTopWidth: 1, borderTopColor: colors.border, marginTop: 10, paddingTop: 10, gap: 2 }}>
+            <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{joinDot(o.UnitName, o.ProjectName)}</Text>
+            {muted(joinDot(o.PlotName && `${String(o.PlotName).includes(",") ? "Plots" : "Plot"}: ${o.PlotName}`, o.VillaTypeCode, o.VillaTypeName))}
+            <LinkRow title={o.CustomerName || "—"} sub={joinDot(o.Mobile, o.LandBookingNo)} 
+              onPress={() => nav.navigate("CrmBooking", { bookingId: Number(o.LandBookingId), title: o.LandBookingNo })} />
+            {o.LandDue > 0 ? <Kv label="Plot balance due" value={money(o.LandDue)} tone="#f59e0b" /> : <Kv label="Plot balance" value="Plot paid" tone="#10b981" />}
+            <View style={{ gap: 8 }}>
+              {canDoAction("crm-applications", "create") ? <View style={{ flexDirection: "row" }}><ActionKey label="Start villa application" onPress={() => nav.navigate("CrmApplicationForm", {
+                customer: { Id: Number(o.CustomerId), Name: o.CustomerName || "" }, pick: { ProjectId: Number(o.ProjectId), UnitId: Number(o.UnitId), CompanyId: o.CompanyId ?? undefined } })} /></View> : null}
+              {canDoAction("crm-resales", "create") ? <View style={{ flexDirection: "row" }}><ActionKey outline label="Resale / Buy-back" onPress={() => setDeal(o)} /></View> : null}
+            </View>
+          </View>
+        )) : null}
+        <View style={{ flexDirection: "row", marginTop: 10 }}><ActionKey outline label={open ? "Collapse" : "Expand"} onPress={() => setOpen(!open)} /></View>
+      </Section>
+      {deal ? <ResaleDealDialog bookingId={Number(deal.LandBookingId)} sellerId={Number(deal.CustomerId)} onClose={() => setDeal(null)} /> : null}
+    </View>
+  );
+}
+
+// ── Broker Master: one broker ────────────────────────────────────────────────
+/** The web's broker window (CrmBrokerMaster.tsx): deals and commission, the profile, the linked deals. */
+export function BrokerScreen() {
+  const nav = useNavigation<Nav>();
+  const { canAccessPage } = useAuth();
+  const { broker: b } = useRoute<RouteProp<MainStackParamList, "CrmBroker">>().params;
+  const sumQ = useQuery({ queryKey: ["crm-band", "brokers"], queryFn: () => crmGet<Row[]>("/api/crm/brokerage/broker-summary") });
+  const dealsQ = useQuery({ queryKey: ["crm-brokerage-deals", b.LHeadId], queryFn: () => crmGet<Row[]>(`/api/crm/brokerage/broker-deals/${b.LHeadId}`) });
+  const sum = sumQ.data?.find((s) => Number(s.BrokerId) === Number(b.LHeadId));
+  const deals = dealsQ.data ?? [];
+  const inr = (v: unknown, or: number) => `₹${Number(v ?? or).toLocaleString("en-IN")}`;
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 96 }}>
+      <Section title={b.LHeadName} right={<Pill label={b.LHeadStatus ? "Active" : "Inactive"} />}>
+        <Kv label="Linked Deals" value={String(sum?.DealCount ?? deals.length)} />
+        <Kv label="Commission Earned" value={money(sum?.TotalCommission ?? 0)} strong />
+        <Kv label="Total Paid" value={money(sum?.TotalPaid ?? 0)} />
+        <ContactKeys mobile={b.LHeadPhone} />
+      </Section>
+      <Section title="Profile">
+        <Kv label="Contact Person" value={b.LHeadContactPerson} />
+        <Kv label="Phone" value={b.LHeadPhone} />
+        <Kv label="Email" value={b.LHeadEmail} />
+        <Kv label="RERA Number" value={b.LHeadRera} />
+        <Kv label="PAN" value={panDisplay(b.LHeadPan)} />
+        <Kv label="GSTIN" value={b.LGST} />
+        <Kv label="Payment Terms" value={b.LHeadPaymentTerms} />
+        <Kv label="TDS (Sec. 194H)" value={b.IsTdsApplicable ? "Applicable" : "No"} />
+        <Kv label="TDS Threshold" value={!b.IsTdsApplicable ? "—" : b.TdsLimitApplicable == null || b.TdsLimitApplicable ? `${inr(b.TdsSingleBillLimit, 30000)}/bill · ${inr(b.TdsYearlyLimit, 100000)}/yr` : "Every bill"} />
+        <Kv label="Address" value={b.LHeadAddress} />
+        {b.LHeadCertificateFileName ? (
+          <LinkRow icon={FileText} title="RERA Certificate" sub={b.LHeadCertificateFileName}
+            onPress={() => openDocument(`/api/account-head/${b.LHeadId}/certificate/file`, b.LHeadCertificateFileName).catch((e: Error) => toast.error(e.message))} />
+        ) : <Kv label="RERA Certificate" value="Not uploaded" />}
+      </Section>
+      <Section title={`Linked Deals & Commissions (${deals.length})`}>
+        {dealsQ.isLoading ? muted("Loading deals…") : dealsQ.isError ? muted((dealsQ.error as Error).message) : !deals.length ? <Empty text="No bookings linked to this broker yet." /> : deals.map((d) => (
+          <LinkRow key={d.Id} title={joinDot(d.BookingNo, d.ApplicantName)} right={<Pill label={d.Status} />}
+            sub={joinDot(d.ProjectName, d.UnitNo, d.RatePercent != null && `${d.RatePercent}%`, `Commission ${money(d.ComputedAmount)}`, `Paid ${money(d.TotalPaid)}`)}
+            onPress={canAccessPage("crm-bookings") ? () => nav.navigate("CrmBooking", { bookingId: Number(d.BookingId), title: d.BookingNo }) : undefined} />
+        ))}
+        {canAccessPage("crm-brokerage") ? <View style={{ flexDirection: "row", marginTop: 8 }}><ActionKey outline label="Open Brokerage Payouts" onPress={() => nav.navigate("CrmRegister", { register: "brokerage" })} /></View> : null}
+      </Section>
+    </ScrollView>
+  );
+}
