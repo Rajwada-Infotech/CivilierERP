@@ -24,7 +24,7 @@ import { colors } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 import { ActionKey, CRM, ContactKeys, Empty, HeroSurface, Kv, LinkRow, ON_HERO, Section, Tap, fmtDate, joinDot, money, Pill, useCardStyle, words } from "./ui";
 import { useCrmOpen } from "./CrmRegisterScreen";
-import { ApplyOnAccountPrompt, BookingRemindersSection, ChangeUnitDialog, GenerateInvoiceDialog, Chips, NotePrompt, OwnershipChangeDialog, ResaleDealDialog, SendReminderSheet, milestoneMissing, nextOpenMilestone } from "./CrmForms";
+import { ApplyOnAccountPrompt, BookingRemindersSection, ChangeUnitDialog, GenerateInvoiceDialog, Chips, NotePrompt, ResaleDealDialog, SendReminderSheet, milestoneMissing, nextOpenMilestone } from "./CrmForms";
 
 // A booking that no longer takes money here (the web's "closed" plan).
 const CLOSED = ["Cancelled", "UnitChanged", "Rejected"];
@@ -85,6 +85,22 @@ export default function BookingDetailScreen() {
   // Milestone actions, as the web's booking page (CrmBookingDetail.tsx) and Payment Milestones page offer them.
   const qc = useQueryClient();
   const [busyMs, setBusyMs] = useState<number | null>(null);
+  // The web's Payment Milestones check: milestone 1 must equal the booking amount; Resync schedule puts it right.
+  const planRows: Row[] = payQ.data?.milestones ?? [];
+  const bookingAmount = Number(payQ.data?.booking?.BookingAmount) || 0;
+  const milestone1 = planRows.find((m) => Number(m.MilestoneNo) === 1 && !m.ParkingAllotmentId && !m.ExtraChargeId);
+  const needsResync = live && !!payQ.data && bookingAmount > 0 && (!milestone1 || Math.abs(Number(milestone1.AmountDue) - bookingAmount) >= 1);
+  const [resyncing, setResyncing] = useState(false);
+  const resync = async () => {
+    if (resyncing) return;
+    setResyncing(true);
+    try {
+      const d = await crmSend<Row>(`/api/crm/bookings/${id}/resync-schedule`, "POST");
+      toast.success(d?.changed ? "Payment schedule resynced to the booking amount" : "Already up to date");
+      ["crm-booking", "crm-booking-pay", "crm"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    } catch (e) { toast.error((e as Error).message); }
+    finally { setResyncing(false); }
+  };
   const [reversing, setReversing] = useState<Row | null>(null);
   const [reverseText, setReverseText] = useState("");
   const [reverseBusy, setReverseBusy] = useState(false);
@@ -175,7 +191,6 @@ export default function BookingDetailScreen() {
   const [resaleDialog, setResaleDialog] = useState(false);
   // Ownership change: transfer ownership after registered deed (crm-ownership-changes create right).
   const canOwnership = canDoAction("crm-ownership-changes", "create");
-  const [ownershipDialog, setOwnershipDialog] = useState(false);
   // Cancellation: raise a cancellation request on this booking (crm-cancellations create right).
   const canCancelBooking = live && canDoAction("crm-cancellations", "create");
   const [cancelDialog, setCancelDialog] = useState(false);
@@ -483,7 +498,7 @@ export default function BookingDetailScreen() {
     canSendReminder && { key: "remind", label: "Send reminder", icon: BellRing, go: () => setSendReminder(true) },
     canEditBooking && b && !b.IsPlotSale && { key: "unit", label: "Change unit", icon: ArrowLeftRight, go: () => setChangeUnit(true) },
     canResale && { key: "resale", label: "Resale / Buy-back", icon: RefreshCw, go: () => setResaleDialog(true) },
-    canOwnership && { key: "ownership", label: "Ownership change", icon: UserCheck, go: () => setOwnershipDialog(true) },
+    canOwnership && { key: "ownership", label: "Ownership change", icon: UserCheck, go: () => nav.navigate("CrmOwnershipChange", { bookingId: id }) },
     canCancelBooking && { key: "cancel", label: "Cancel booking", icon: XCircle, tone: colors.destructive, go: () => setCancelDialog(true) },
   ].filter(Boolean) as never;
   if (!seesBooking && !seesMoney) {
@@ -736,6 +751,16 @@ export default function BookingDetailScreen() {
 
           {/* 5. Payment schedule: a timeline; the next one due (or the one tapped) shows its keys */}
           <Section title="Payment schedule" right={<Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{`${paidCount} of ${milestones.length} paid`}</Text>}>
+            {needsResync ? (
+              <View style={{ marginBottom: 10, gap: 6 }}>
+                <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: colors.destructive }}>{!milestone1 ? "No Booking Amount milestone" : "Milestone 1 doesn't match the booking amount"}</Text>
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>
+                  {!milestone1 ? "Resync the schedule to generate it; schedule rows that already exist are kept for review."
+                    : `Milestone 1 (${money(milestone1.AmountDue)}) doesn't match this booking's booking amount (${money(bookingAmount)}). Resync the schedule to fix it and redistribute the remaining milestones.`}
+                </Text>
+                {canPay ? <View style={{ flexDirection: "row" }}><ActionKey label={resyncing ? "Resyncing…" : "Resync schedule"} onPress={() => void resync()} /></View> : null}
+              </View>
+            ) : null}
             {milestones.length === 0 ? <Empty text="No milestones." /> : (
               <View style={{ paddingLeft: 18 }}>
                 <View style={{ position: "absolute", left: 5, top: 10, bottom: 10, width: 1, backgroundColor: colors.border }} />
@@ -971,7 +996,6 @@ export default function BookingDetailScreen() {
           {sendReminder ? <SendReminderSheet bookingId={id} onClose={() => setSendReminder(false)} /> : null}
           {changeUnit && b ? <ChangeUnitDialog booking={{ ...pb, ...b }} onClose={() => setChangeUnit(false)} /> : null}
       {resaleDialog ? <ResaleDealDialog bookingId={id} sellerId={customer ? Number(customer.Id) : undefined} onClose={() => setResaleDialog(false)} /> : null}
-      {ownershipDialog ? <OwnershipChangeDialog bookingId={id} fromCustomerId={customer ? Number(customer.Id) : undefined} onClose={() => setOwnershipDialog(false)} /> : null}
       {cancelDialog ? (
         <Modal visible transparent animationType="fade" onRequestClose={() => setCancelDialog(false)}>
           <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>

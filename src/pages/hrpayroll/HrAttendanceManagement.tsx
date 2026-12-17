@@ -650,6 +650,9 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
     { header: "Absent", accessor: (r: Record<string, unknown>) => String(r.absentDays ?? statusByEmp.get(String(r.employeeId))?.absent ?? 0) },
     { header: "Leave", accessor: (r: Record<string, unknown>) => String(r.leaveDays ?? statusByEmp.get(String(r.employeeId))?.leave ?? 0) },
     { header: "Week Off", accessor: (r: Record<string, unknown>) => String(r.weekOffDays ?? 0) },
+    { header: "Late Days", accessor: (r: Record<string, unknown>) => String(r.lateDays ?? 0) },
+    { header: "Late Minutes", accessor: (r: Record<string, unknown>) => String(r.lateMinutes ?? 0) },
+    { header: "Early Out Days", accessor: (r: Record<string, unknown>) => String(r.earlyOutDays ?? 0) },
     { header: "Holiday", accessor: (r: Record<string, unknown>) => String(r.holidayDays ?? 0) },
     { header: "No Punch Out", accessor: (r: Record<string, unknown>) => String(r.incompleteDays) },
     { header: "Snap Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.breakSeconds as number) },
@@ -708,7 +711,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
               <select value={department} onChange={(e) => setDepartment(e.target.value)} className={HR_FIELD} aria-label="Department"><option value="">All departments</option>{opts?.departments.map((d) => <option key={d} value={d}>{d}</option>)}</select>
               <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={HR_FIELD} aria-label="Project"><option value="">All projects</option>{opts?.projects.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select>
               <select value={status} onChange={(e) => setStatus(e.target.value)} className={HR_FIELD} aria-label="Status">
-                <option value="">Any status</option><option value="Flagged">Needs review (incomplete)</option><option value="Present">Present</option><option value="Working">Working</option><option value="On Break">On Snap</option><option value="Incomplete">Incomplete</option><option value="AutoOut">Not punched out (auto)</option><option value="PendingReview">Tracking gaps to review</option>
+                <option value="">Any status</option><option value="Flagged">Needs review (incomplete)</option><option value="Present">Present</option><option value="Working">Working</option><option value="On Break">On Snap</option><option value="Incomplete">Incomplete</option><option value="AutoOut">Not punched out (auto)</option><option value="PendingReview">Tracking gaps to review</option><option value="Late">Late In</option><option value="EarlyOut">Early Out</option>
               </select>
             </>
           )}
@@ -749,11 +752,11 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
         <div className={`${hrCard} overflow-x-auto`}>
           <table className="w-full text-sm">
             <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}>
-              <tr><th className={`${th} text-left`}>Employee</th><th className={`${th} text-right`}>Days</th><th className={`${th} text-right`}>No punch out</th><th className={`${th} text-right`}>Absent</th><th className={`${th} text-right`}>Leave</th><th className={`${th} text-right`}>Week off</th>
+              <tr><th className={`${th} text-left`}>Employee</th><th className={`${th} text-right`}>Days</th><th className={`${th} text-right`}>No punch out</th><th className={`${th} text-right`}>Late</th><th className={`${th} text-right`}>Absent</th><th className={`${th} text-right`}>Leave</th><th className={`${th} text-right`}>Week off</th>
                 <th className={`${th} text-right hidden md:table-cell`}>Snap</th><th className={`${th} text-right hidden md:table-cell`}>Extra</th><th className={`${th} text-right`}>Net hours</th><th className="w-8" /></tr>
             </thead>
             <tbody className="divide-y divide-foreground/15">
-              {employees.length === 0 && <tr><td colSpan={10} className="p-8 text-center text-muted-foreground">No attendance in this period.</td></tr>}
+              {employees.length === 0 && <tr><td colSpan={11} className="p-8 text-center text-muted-foreground">No attendance in this period.</td></tr>}
               {employees.map((e) => {
                 const st = statusByEmp.get(String(e.employeeId));
                 return (
@@ -762,6 +765,8 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
                     <td className={`${td} text-right ${NUM}`}>{e.days}</td>
                     <td className={`${td} text-right ${NUM} ${e.incompleteDays + (e.autoOutDays ?? 0) ? "text-destructive font-semibold" : "text-muted-foreground"}`}
                       title={e.autoOutDays ? `${e.incompleteDays} incomplete · ${e.autoOutDays} punched out automatically` : undefined}>{e.incompleteDays + (e.autoOutDays ?? 0)}</td>
+                    <td className={`${td} text-right ${NUM} ${e.lateDays ? "text-amber-700 dark:text-amber-400 font-semibold" : "text-muted-foreground"}`}
+                      title={e.lateDays ? `${e.lateDays} late · ${fmtDuration((e.lateMinutes ?? 0) * 60)} in all${e.earlyOutDays ? ` · ${e.earlyOutDays} early out` : ""}` : undefined}>{e.lateDays ?? 0}{e.earlyOutDays ? <span className="text-xs text-muted-foreground"> +{e.earlyOutDays}E</span> : null}</td>
                     <td className={`${td} text-right ${NUM} ${(e.absentDays ?? st?.absent) ? "text-destructive font-semibold" : "text-muted-foreground"}`}>{e.absentDays ?? st?.absent ?? 0}</td>
                     <td className={`${td} text-right ${NUM} ${(e.leaveDays ?? st?.leave) ? "" : "text-muted-foreground"}`}>{e.leaveDays ?? st?.leave ?? 0}</td>
                     <td className={`${td} text-right ${NUM} ${e.weekOffDays ? "" : "text-muted-foreground"}`} title={e.holidayDays ? `${e.holidayDays} holiday(s) too` : undefined}>{e.weekOffDays ?? 0}{e.holidayDays ? <span className="text-xs text-muted-foreground"> +{e.holidayDays}H</span> : null}</td>
@@ -798,7 +803,14 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
                   <td className={`${td} whitespace-nowrap ${NUM}`}>{fmtDateIst(r.attendanceDate)}
                     {(r.movementAlerts ?? 0) > 0 && <span className="block text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400">Movement · {r.movementAlerts}</span>}</td>
                   <td className={`${td} whitespace-nowrap ${NUM}`}>{fmtTimeIst(r.inTime)} – {r.outTime ? fmtTimeIst(r.outTime) : <span className="text-destructive">no out</span>}
-                    {r.autoOut && <span className="block text-[0.6875rem] font-semibold text-rose-700 dark:text-rose-400" title={r.autoOut.note ?? undefined}>Auto out · last seen at work</span>}</td>
+                    {r.autoOut && <span className="block text-[0.6875rem] font-semibold text-rose-700 dark:text-rose-400" title={r.autoOut.note ?? undefined}>Auto out · last seen at work</span>}
+                    {r.shift && (r.lateMinutes || r.earlyOutMinutes || r.beyondShiftMinutes) ? (
+                      <span className="block text-[0.6875rem] font-body" title={`Shift ${r.shift.in}–${r.shift.out}, grace ${r.shift.graceMinutes} min`}>
+                        {r.lateMinutes ? <span className="font-semibold text-amber-700 dark:text-amber-400">Late {fmtDuration(r.lateMinutes * 60)} </span> : null}
+                        {r.earlyOutMinutes ? <span className="font-semibold text-amber-700 dark:text-amber-400">Early out {fmtDuration(r.earlyOutMinutes * 60)} </span> : null}
+                        {r.beyondShiftMinutes ? <span className="text-muted-foreground">+{fmtDuration(r.beyondShiftMinutes * 60)} after shift</span> : null}
+                      </span>
+                    ) : null}</td>
                   <td className={`${td} text-right ${NUM} hidden md:table-cell`}>{r.breakCount ? <>{fmtDuration(r.breakSeconds)}<span className="block text-[0.6875rem] font-body text-muted-foreground">{snapWhat(r)}</span></> : "—"}
                     {(r.unverifiedSeconds ?? 0) > 0 && <span className="block text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-400">{fmtDuration(r.unverifiedSeconds ?? 0)} unverified</span>}</td>
                   <td className={`${td} text-right ${NUM} hidden lg:table-cell`}>{(r.officialSeconds ?? 0) > 0 ? fmtDuration(r.officialSeconds) : "—"}</td>

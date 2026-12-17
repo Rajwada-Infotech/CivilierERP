@@ -30,7 +30,20 @@ const faceCols = async (pool) => {
 };
 const weekOff = require("../services/weekOff");
 const weekOffCols = async (pool) => ((await weekOff.hasWeekOff(pool)) ? ", e.WeekOffDays" : "") + ((await weekOff.hasFlexible(pool)) ? ", e.FlexibleWeekOff" : "")
-  + ((await hasPunchOutAtVisit(pool)) ? ", e.PunchOutAtVisit" : "");
+  + ((await hasPunchOutAtVisit(pool)) ? ", e.PunchOutAtVisit" : "")
+  + ((await hasShiftCol(pool)) ? ", e.ShiftId" : "");
+// Migration 769: the employee's shift (late In / early Out marking). Left alone when absent / before the migration.
+let shiftCol = null;
+async function hasShiftCol(pool) {
+  if (shiftCol == null) shiftCol = !!(await pool.request().query("SELECT COL_LENGTH('dbo.EmployeeMaster', 'ShiftId') AS c")).recordset[0].c;
+  return shiftCol;
+}
+async function saveShift(tx, employeeId, value) {
+  if (value === undefined || !(await hasShiftCol(tx))) return;
+  const id = value === null || value === "" ? null : Number(value);
+  await tx.request().input("Id", sql.Int, employeeId).input("S", sql.Int, Number.isInteger(id) ? id : null)
+    .query("UPDATE dbo.EmployeeMaster SET ShiftId = @S WHERE EmployeeId = @Id");
+}
 // Migration 757: HR lets the employee Punch Out at a Visit Office. Left alone when absent / before the migration.
 async function savePunchOutAtVisit(tx, employeeId, value) {
   if (value === undefined || !(await hasPunchOutAtVisit(tx))) return;
@@ -201,6 +214,7 @@ router.post("/", requirePageRight("employee-master", "create"), async (req, res)
     await saveWorkLocations(tx, newId, req.body.WorkLocationIds, req.body.VisitLocationIds);
     await saveWeekOff(tx, newId, req.body.WeekOffDays, req.body.FlexibleWeekOff);
     await savePunchOutAtVisit(tx, newId, req.body.PunchOutAtVisit);
+    await saveShift(tx, newId, req.body.ShiftId);
     await createEmployeeAccountHead(tx, newId, headFields(req.body), actor);
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }
@@ -257,6 +271,7 @@ router.put("/:id", requirePageRight("employee-master", "edit"), async (req, res)
       await saveWorkLocations(tx, id, req.body.WorkLocationIds, req.body.VisitLocationIds);
       await saveWeekOff(tx, id, req.body.WeekOffDays, req.body.FlexibleWeekOff);
       await savePunchOutAtVisit(tx, id, req.body.PunchOutAtVisit);
+      await saveShift(tx, id, req.body.ShiftId);
     }
     await tx.commit();
     } catch (e) { await safeRollback(tx); throw e; }

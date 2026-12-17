@@ -24,7 +24,7 @@ function parseYmd(s: string | null | undefined): Date {
 }
 
 export function DateField({
-  label, value, onChange, required, error, disabled,
+  label, value, onChange, required, error, disabled, max,
 }: {
   label: string;
   value: string | null | undefined;
@@ -32,6 +32,8 @@ export function DateField({
   required?: boolean;
   error?: string | null;
   disabled?: boolean;
+  /** The latest day that can be picked (YYYY-MM-DD). */
+  max?: string;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -67,6 +69,7 @@ export function DateField({
           mode="date"
           value={parseYmd(value)}
           onChange={handleChange}
+          maximumDate={max ? parseYmd(max) : undefined}
           display={Platform.OS === "ios" ? "spinner" : "default"}
         />
       )}

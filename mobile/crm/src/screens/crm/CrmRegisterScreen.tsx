@@ -3,7 +3,7 @@
 // (Log call). Tap a card for the booking, customer, ticket or document. The same rows the web page shows.
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -82,8 +82,8 @@ export function useCrmOpen() {
     else if (o.to === "brokerage") nav.navigate("CrmBrokerage", { brokerageId: o.brokerageId, title: o.title });
     else if (o.to === "transfer-deed") nav.navigate("CrmTransferDeed", { deedId: o.deedId, title: o.title });
     else if (o.to === "ownership-change") nav.navigate("CrmOwnershipChange", { changeId: o.changeId, title: o.title });
-    else if (o.to === "agreement") nav.navigate("CrmAgreement", { bookingId: o.bookingId, title: o.title });
-    else if (o.to === "sale-deed") nav.navigate("CrmSaleDeed", { bookingId: o.bookingId, title: o.title });
+    else if (o.to === "agreement") nav.navigate("CrmAgreement", { bookingId: o.bookingId, agreementId: o.agreementId, title: o.title });
+    else if (o.to === "sale-deed") nav.navigate("CrmSaleDeed", { bookingId: o.bookingId, deedId: o.deedId, title: o.title });
     else if (o.to === "noc") nav.navigate("CrmNoc", { bookingId: o.bookingId, title: o.title });
     else if (o.to === "mutation") nav.navigate("CrmMutation", { bookingId: o.bookingId, title: o.title });
     else if (o.to === "bank-details") nav.navigate("CrmBankDetails", { bookingId: o.bookingId, row: o.row });
@@ -184,6 +184,7 @@ function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: E
   const [vals, setVals] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const more = useQueries({ queries: form.fields.map((f) => ({ queryKey: ["crm-edit-options", f.optionsFrom?.path ?? ""], enabled: !!row && !!f.optionsFrom, staleTime: 5 * 60_000, queryFn: () => crmGet(f.optionsFrom!.path) })) });
   useEffect(() => {
     if (!row) return;
     const v: Record<string, unknown> = {};
@@ -231,7 +232,7 @@ function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: E
       <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={onClose} />
       <View style={{ backgroundColor: colors.background, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: insets.bottom + 20, gap: 14 }}>
         <View style={{ flexDirection: "row", alignItems: "center" }}>
-          <Text style={{ flex: 1, fontSize: 18, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{isNew ? `New ${form.noun}` : `Edit ${form.noun}`}</Text>
+          <Text style={{ flex: 1, fontSize: 18, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{isNew ? form.addLabel ?? `New ${form.noun}` : `Edit ${form.noun}`}</Text>
           <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close"><X size={18} color={colors.mutedForeground} /></Pressable>
         </View>
         {onOpen ? (
@@ -240,11 +241,11 @@ function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: E
           </View>
         ) : null}
         <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
-        {form.fields.map((f) => f.kind === "choice" ? (
+        {form.fields.map((f, i) => f.kind === "choice" ? (
           <View key={f.key} style={{ gap: 6 }}>
             <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{f.label}</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              {(f.options ?? []).map((o) => <Chip key={o.value} label={o.label} active={vals[f.key] === o.value} onPress={() => setVals((s) => ({ ...s, [f.key]: o.value }))} />)}
+              {[...(f.options ?? []), ...(f.optionsFrom && more[i].data ? f.optionsFrom.pick(more[i].data) : [])].map((o) => <Chip key={o.value} label={o.label} active={vals[f.key] === o.value} onPress={() => setVals((s) => ({ ...s, [f.key]: o.value }))} />)}
             </View>
           </View>
         ) : f.kind === "switch" ? (
@@ -284,17 +285,17 @@ function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: E
 
 /** A web page's confirm dialog (crmRegisters.ts ActionDialog) as a bottom sheet: its title and line, the rows, the
  * warning, the notes box, its two keys; then its server call and its message. */
-function ActionSheet({ d, onClose, onDone }: { d: ActionDialog | null; onClose: () => void; onDone: () => void }) {
+export function ActionSheet({ d, onClose, onDone }: { d: ActionDialog | null; onClose: () => void; onDone: () => void }) {
   const insets = useSafeAreaInsets();
   const [notes, setNotes] = useState("");
   const [dateVal, setDateVal] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (d) { setNotes(""); setDateVal(""); setBusy(false); } }, [d]);
+  useEffect(() => { if (d) { setNotes(d.notes?.value ?? ""); setDateVal(""); setBusy(false); } }, [d]);
   if (!d) return null;
   const go = async () => {
     setBusy(true);
     try {
-      const body = d.notes || d.send || d.date ? { ...(d.send ?? {}), ...(d.notes ? { [d.notes.key]: notes.trim() || undefined } : {}), ...(d.date ? { [d.date.key]: dateVal || undefined } : {}) } : undefined;
+      const body = d.notes || d.send || d.date ? { ...(d.send ?? {}), ...(d.notes ? { [d.notes.key]: notes.trim() || (d.notes.value !== undefined ? null : undefined) } : {}), ...(d.date ? { [d.date.key]: dateVal || undefined } : {}) } : undefined;
       const res = await crmSend(d.path, d.method, body);
       toast.success(d.done(res)); onDone(); onClose();
     } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); setBusy(false); }
@@ -335,6 +336,7 @@ function ActionSheet({ d, onClose, onDone }: { d: ActionDialog | null; onClose: 
             <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{d.notes.label}</Text>
             <TextInput value={notes} onChangeText={setNotes} multiline placeholder={d.notes.placeholder} placeholderTextColor={`${colors.mutedForeground}99`}
               style={{ minHeight: 64, textAlignVertical: "top", borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14.5, fontFamily: fonts.body.regular, color: colors.foreground, backgroundColor: colors.card }} />
+            {d.notes.hint ? <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{d.notes.hint}</Text> : null}
           </View>
         ) : null}
         <View style={{ flexDirection: "row", gap: 10 }}>
@@ -447,13 +449,13 @@ export default function CrmRegisterScreen() {
     if (action.dialog) { setDialog(action.dialog(r)); return; }
     if (action.call) {
       const c = action.call(r);
-      crmSend(c.path, c.method).then((d) => { toast.success(c.done(d)); void query.refetch(); }).catch((e: Error) => toast.error(e.message));
+      crmSend(c.path, c.method, c.body).then((d) => { toast.success(c.done(d)); void query.refetch(); }).catch((e: Error) => toast.error(e.message));
       return;
     }
     if (action.to) { const to = action.to(r); (nav.navigate as (s: string, p?: object) => void)(to.screen, to.params); }
   };
   const form = reg.editForm;
-  const canAdd = !!form && !form.noAdd && form.pages.some((p) => canDoAction(p, "create"));
+  const canAdd = !!form && !form.noAdd && form.pages.some((p) => canDoAction(p, form.addRight ?? "create"));
   const canEdit = !!form && form.pages.some((p) => canDoAction(p, "edit"));
 
   return (
@@ -543,7 +545,7 @@ export default function CrmRegisterScreen() {
             ) : null}
             {canAdd ? (
               <View style={{ flexDirection: "row", marginTop: 10 }}>
-                <ActionKey label={`New ${form!.noun}`} icon={Plus} onPress={() => setEditing("new")} />
+                <ActionKey label={form!.addLabel ?? `New ${form!.noun}`} icon={Plus} onPress={() => setEditing("new")} />
               </View>
             ) : null}
             {query.data ? (

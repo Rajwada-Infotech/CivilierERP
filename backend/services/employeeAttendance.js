@@ -43,6 +43,33 @@ function istDate(d) {
 
 // ─── Calculation ─────────────────────────────────────────────────────────────
 
+/** "HH:MM" (IST) on an IST date → the instant. */
+const istAt = (date, hhmm) => new Date(Date.parse(`${date}T${String(hhmm).trim().padStart(5, "0")}:00+05:30`));
+
+/**
+ * Late In / early Out against the shift copied onto the day (migration 769). Late: In after shift start + grace
+ * (counted from the shift start). Early Out: Out before shift end − grace. Beyond shift: Out after the shift end.
+ * A night shift (end at or before start) ends the next day. No shift → all null.
+ */
+function shiftFigures(rec, inT, outT) {
+  const none = { shift: null, lateMinutes: null, earlyOutMinutes: null, beyondShiftMinutes: null };
+  if (!rec.ShiftIn || !rec.ShiftOut || !/^\d{1,2}:\d{2}$/.test(String(rec.ShiftIn).trim()) || !/^\d{1,2}:\d{2}$/.test(String(rec.ShiftOut).trim())) return none;
+  const date = typeof rec.AttendanceDate === "string" ? rec.AttendanceDate.slice(0, 10) : istDate(rec.AttendanceDate);
+  const start = istAt(date, rec.ShiftIn);
+  let end = istAt(date, rec.ShiftOut);
+  if (end <= start) end = new Date(end.getTime() + 86_400_000);
+  const grace = Math.max(0, Number(rec.GraceMinutes) || 0);
+  const mins = (ms) => Math.round(ms / 60_000);
+  const lateMs = inT - start;
+  const earlyMs = outT ? end - outT : 0;
+  return {
+    shift: { id: rec.ShiftId ?? null, in: String(rec.ShiftIn).trim(), out: String(rec.ShiftOut).trim(), graceMinutes: grace },
+    lateMinutes: lateMs > grace * 60_000 ? mins(lateMs) : 0,
+    earlyOutMinutes: outT && earlyMs > grace * 60_000 ? mins(earlyMs) : outT ? 0 : null,
+    beyondShiftMinutes: outT ? Math.max(0, mins(outT - end)) : null,
+  };
+}
+
 /**
  * Derived figures for one attendance record + its breaks.
  *   totalSec = Out − In            (null until Out is recorded)
@@ -96,6 +123,8 @@ function compute(rec, breaks, now = new Date()) {
   else if (outT) status = "Present";
   else status = openBreak ? "On Break" : "Working";
 
+  const shift = shiftFigures(rec, inT, outT);
+
   // Live figures for a running session (shown ticking on the employee's screen).
   const sessionSoFar = !outT ? secs(inT, now) : null;
   const liveBreakSec = breakSec + (openBreak && openBreak.deduct && !outT ? secs(openBreak.start, now) : 0);
@@ -123,6 +152,11 @@ function compute(rec, breaks, now = new Date()) {
     netSeconds: netSec,
     status,
     flags,
+    // The day's shift (copied at Punch In, migration 769) and late In / early Out against it, beyond its grace.
+    shift: shift.shift,
+    lateMinutes: shift.lateMinutes,
+    earlyOutMinutes: shift.earlyOutMinutes,
+    beyondShiftMinutes: shift.beyondShiftMinutes,
     hrEdited: !!rec.IsHrEdited,
     // Evidence captured at the punch on the Employee Portal (photos are fetched separately, see getPhoto).
     inLocation: rec.InLatitude != null ? { lat: Number(rec.InLatitude), lng: Number(rec.InLongitude), accuracyM: rec.InAccuracyM ?? null } : null,
@@ -140,6 +174,18 @@ function compute(rec, breaks, now = new Date()) {
 
 // ─── Loading ─────────────────────────────────────────────────────────────────
 
+/** Copy the employee's current shift and its grace onto the day (migration 769). No shift → nothing copied. */
+async function stampShift(pool, attendanceId) {
+  await pool.request().input("Id", sql.Int, attendanceId).query(`
+    IF COL_LENGTH('dbo.EmployeeAttendance', 'ShiftIn') IS NOT NULL AND COL_LENGTH('dbo.ShiftMaster', 'GraceId') IS NOT NULL
+      EXEC(N'UPDATE a SET ShiftId = s.ShiftId, ShiftIn = LEFT(LTRIM(s.InTime), 5), ShiftOut = LEFT(LTRIM(s.OutTime), 5), GraceMinutes = gt.TimeMinutes
+             FROM dbo.EmployeeAttendance a
+             JOIN dbo.EmployeeMaster e ON e.EmployeeId = a.EmployeeId
+             JOIN dbo.ShiftMaster s ON s.ShiftId = e.ShiftId
+             LEFT JOIN dbo.GraceTimeMaster gt ON gt.GraceId = s.GraceId AND gt.IsActive = 1
+             WHERE a.AttendanceId = ' + CAST(@Id AS NVARCHAR(20)))`).catch((e) => console.warn("[employeeAttendance] shift stamp:", e.message));
+}
+
 const recordSelect = (auto) => `
   SELECT a.AttendanceId, a.EmployeeId, e.EmployeeCode, e.EmployeeName, e.CompanyId, comp.name AS CompanyName,
          e.Department, a.ProjectId, pr.name AS ProjectName, CONVERT(NVARCHAR(10), a.AttendanceDate, 23) AS AttendanceDate,
@@ -150,6 +196,7 @@ const recordSelect = (auto) => `
             ${auto.dismissed ? "AND ISNULL(m.AutoDismissed, 0) = 0" : ""}) AS MovementAlerts,
          ${auto.out ? "a.AutoOutAt, a.AutoOutNote, a.MissedOutReason, a.MissedOutReasonAt," : ""}
          a.InLocationId, inl.LocationName AS InLocationName, a.InDistanceM, a.OutLocationId, outl.LocationName AS OutLocationName, a.OutDistanceM,
+         ${auto.shift ? "a.ShiftId, a.ShiftIn, a.ShiftOut, a.GraceMinutes," : ""}
          CASE WHEN a.InPhoto IS NULL THEN 0 ELSE 1 END AS HasInPhoto, CASE WHEN a.OutPhoto IS NULL THEN 0 ELSE 1 END AS HasOutPhoto
   FROM dbo.EmployeeAttendance a
   JOIN dbo.EmployeeMaster e ON e.EmployeeId = a.EmployeeId
@@ -161,9 +208,9 @@ const recordSelect = (auto) => `
 // Optional columns: auto punch-out (754) and dismissed drift trips (721). Cached once found.
 let selectCols = null;
 async function selectFor(pool) {
-  if (selectCols?.out && selectCols?.dismissed) return recordSelect(selectCols);
-  const c = (await pool.request().query("SELECT COL_LENGTH('dbo.EmployeeAttendance', 'AutoOutAt') AS o, COL_LENGTH('dbo.EmployeeAttendanceMovement', 'AutoDismissed') AS d")).recordset[0];
-  selectCols = { out: !!c.o, dismissed: !!c.d };
+  if (selectCols?.out && selectCols?.dismissed && selectCols?.shift) return recordSelect(selectCols);
+  const c = (await pool.request().query("SELECT COL_LENGTH('dbo.EmployeeAttendance', 'AutoOutAt') AS o, COL_LENGTH('dbo.EmployeeAttendanceMovement', 'AutoDismissed') AS d, COL_LENGTH('dbo.EmployeeAttendance', 'ShiftIn') AS s")).recordset[0];
+  selectCols = { out: !!c.o, dismissed: !!c.d, shift: !!c.s };
   return recordSelect(selectCols);
 }
 
@@ -259,6 +306,8 @@ async function listRecords(pool, filters = {}, now = new Date()) {
   if (filters.status === "Flagged") rows = rows.filter((x) => x.flags.length > 0);
   else if (filters.status === "AutoOut") rows = rows.filter((x) => !!x.autoOut);
   else if (filters.status === "PendingReview") rows = rows.filter((x) => x.unverifiedSeconds > 0);
+  else if (filters.status === "Late") rows = rows.filter((x) => x.lateMinutes > 0);
+  else if (filters.status === "EarlyOut") rows = rows.filter((x) => x.earlyOutMinutes > 0);
   else if (filters.status) rows = rows.filter((x) => x.status === filters.status);
   return rows;
 }
@@ -494,6 +543,7 @@ async function clockIn(pool, user, { projectId, evidence, requireEvidence, verif
       .query("SELECT CONVERT(char(10), AttendanceDate, 23) AS D FROM dbo.EmployeeAttendance WHERE AttendanceId = @Id")
       .then((x) => punchPhotos.purgeEarlier(pool, employee.EmployeeId, x.recordset[0].D))
       .catch((e) => console.warn("[employeeAttendance] photo cleanup:", e.message));
+    await stampShift(pool, r.recordset[0].AttendanceId);
     await audit(pool, { attendanceId: r.recordset[0].AttendanceId, employeeId: employee.EmployeeId, action: "IN", by: user.email });
     await syncById(pool, r.recordset[0].AttendanceId);
   } catch (e) {
@@ -599,6 +649,9 @@ async function summary(pool, filters = {}, now = new Date()) {
     }
     s.days++;
     if (r.autoOut) s.autoOutDays++;
+    if (r.lateMinutes) { s.lateDays = (s.lateDays || 0) + 1; s.lateMinutes = (s.lateMinutes || 0) + r.lateMinutes; }
+    if (r.earlyOutMinutes) { s.earlyOutDays = (s.earlyOutDays || 0) + 1; s.earlyOutMinutes = (s.earlyOutMinutes || 0) + r.earlyOutMinutes; }
+    if (r.beyondShiftMinutes) s.beyondShiftMinutes = (s.beyondShiftMinutes || 0) + r.beyondShiftMinutes;
     s.breakCount += r.breakCount;
     s.breakSeconds += r.breakSeconds;
     s.officialSeconds += r.officialSeconds || 0;
@@ -916,6 +969,7 @@ async function hrCreateRecord(pool, { employeeId, inTime, outTime, inLocationId,
     throw err;
   }
   const detail = [`Added by HR: In ${fmtIst(inAt)}`, `Out ${fmtIst(outAt)}`, names.In && `In location ${names.In}`, names.Out && `Out location ${names.Out}`].filter(Boolean).join("; ");
+  await stampShift(pool, attendanceId);
   await audit(pool, { attendanceId, employeeId: emp, action: "HR_ADD", detail, reason: why, by: actor });
   await syncById(pool, attendanceId);
   return getRecord(pool, attendanceId);
@@ -941,7 +995,7 @@ async function hrReviewInterruption(pool, movementId, { decision, reason }, acto
 }
 
 module.exports = {
-  hrDeleteRecord,
+  hrDeleteRecord, stampShift,
   AttendanceError, STALE_HOURS, compute, istDate, resolveEmployee,
   getMyState, clockIn, clockOut, breakStart, breakStop, getPhoto, cleanEvidence, getBreakTypes, syncById,
   listRecords, getRecord, getAudit, summary, notMarked, hrFilterOptions,

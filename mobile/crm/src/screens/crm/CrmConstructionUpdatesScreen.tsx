@@ -9,12 +9,14 @@ import { useRoute, type RouteProp } from "@react-navigation/native";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
 import { crmGet, crmSend, type Row } from "@/api/crmApi";
 import { toast } from "@/components/Toast";
-import { RemarksField } from "@/components/form/Form";
+import { NumberField, RemarksField, TextField } from "@/components/form/Form";
 import { DateField } from "@/components/form/DateField";
+import { useAuth } from "@/auth/AuthContext";
 import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { ActionKey, Kv, Section, fmtDate } from "./ui";
+import { todayKey } from "./CrmForms";
+import { ActionKey, Kv, Muted, Section, fmtDate } from "./ui";
 
 type ProgressRow = {
   projectId: number; hasDpr: boolean; pct: number | null;
@@ -65,6 +67,7 @@ export default function CrmConstructionUpdatesScreen() {
   const { projectId, projectName } = params;
   const b = useBrand();
   const qc = useQueryClient();
+  const canCreate = useAuth().canDoAction("crm-construction-updates", "create");
 
   const progQ = useQuery<ProgressRow>({
     queryKey: ["crm-cu-progress", projectId],
@@ -76,7 +79,8 @@ export default function CrmConstructionUpdatesScreen() {
   });
 
   const [summary, setSummary] = useState("");
-  const [updateDate, setUpdateDate] = useState("");
+  const [updateDate, setUpdateDate] = useState(todayKey());
+  const [percent, setPercent] = useState(""), [stage, setStage] = useState("");
   const [busy, setBusy] = useState(false);
 
   const invalidate = () => {
@@ -86,17 +90,22 @@ export default function CrmConstructionUpdatesScreen() {
   };
 
   const postUpdate = async () => {
-    if (!summary.trim()) return toast.error("Write the update for buyers");
+    if (!summary.trim()) return toast.error("Write the update summary for buyers");
     setBusy(true);
     try {
       await crmSend("/api/crm/construction-updates", "POST", {
         ProjectId: projectId,
         Summary: summary.trim(),
         UpdateDate: updateDate || undefined,
+        // A project with a live DPR has its percent and stage stamped by the server (the web's rule).
+        PercentComplete: !progQ.data?.hasDpr && percent !== "" ? Number(percent) : undefined,
+        Stage: !progQ.data?.hasDpr && stage.trim() ? stage.trim() : undefined,
       });
-      toast.success("Update posted");
+      toast.success("Buyer construction update published");
       setSummary("");
-      setUpdateDate("");
+      setUpdateDate(todayKey());
+      setPercent("");
+      setStage("");
       invalidate();
     } catch (e) { toast.error((e as Error).message); }
     finally { setBusy(false); }
@@ -240,13 +249,24 @@ export default function CrmConstructionUpdatesScreen() {
       ) : null}
 
       {/* Post update */}
-      <Section title="Post buyer update">
-        <View style={{ gap: 12 }}>
-          <RemarksField label="Update for buyers (required)" value={summary} onChangeText={setSummary} placeholder="e.g. Plastering work completed on floors 3–5. Flooring work starting next week." />
-          <DateField label="Date (optional, defaults to today)" value={updateDate} onChange={setUpdateDate} />
-          <ActionKey label={busy ? "Posting…" : "Post update"} onPress={postUpdate} />
-        </View>
-      </Section>
+      {canCreate ? (
+        <Section title="Post buyer construction update">
+          <Muted>Published notes appear alongside live construction progress in the customer portal.</Muted>
+          <View style={{ marginTop: 12 }}>
+            <DateField label="Update date" value={updateDate} onChange={setUpdateDate} />
+            {g?.hasDpr ? (
+              <View style={{ marginBottom: 14 }}><Muted>{`Live DPR completion (${overallPct ?? 0}%${g.now?.[0]?.name ? ` · ${g.now[0].name}` : ""}) will be stamped automatically when saved.`}</Muted></View>
+            ) : (
+              <>
+                <NumberField label="Percent complete" value={percent} placeholder="0 – 100" onChangeText={setPercent} />
+                <TextField label="Current stage" value={stage} placeholder="e.g. Superstructure Slab 4" onChangeText={setStage} />
+              </>
+            )}
+            <RemarksField label="Summary for buyers" required value={summary} onChangeText={setSummary} placeholder="Share milestone highlights, site readiness, or completion forecasts for buyers…" />
+            <ActionKey label={busy ? "Publishing…" : "Publish update"} onPress={postUpdate} />
+          </View>
+        </Section>
+      ) : null}
     </ScrollView>
   );
 }
