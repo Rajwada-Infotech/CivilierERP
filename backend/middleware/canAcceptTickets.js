@@ -18,7 +18,7 @@ module.exports = async function canAcceptTickets(req, res, next) {
   try {
     const userId = actor.userId ?? actor.id;
     if (!userId) {
-      return res.status(403).json({ error: "Not permitted to accept tickets" });
+      return res.status(403).json({ error: "You can't accept tickets: it is not turned on for your user. Ask your admin to turn on \"Can Accept Tickets\" for you on the Users page." });
     }
 
     const result = await getPool()
@@ -37,5 +37,5 @@ module.exports = async function canAcceptTickets(req, res, next) {
     console.error("[canAcceptTickets] Failed to check user flag:", err.message);
   }
 
-  return res.status(403).json({ error: "Not permitted to accept tickets" });
+  return res.status(403).json({ error: "You can't accept tickets: it is not turned on for your user. Ask your admin to turn on \"Can Accept Tickets\" for you on the Users page." });
 };

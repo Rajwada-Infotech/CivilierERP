@@ -21,7 +21,9 @@ const batches = (file) =>
     .split(/\r?\nGO\r?\n/)
     .filter((b) => b.split(/\r?\n/).some((l) => l.trim() && !l.trim().startsWith("--")));
 
-async function assertEmpty(pool) {
+// Counts what the database already holds: tables (other than the migration history), views/functions/procedures,
+// and migration history rows.
+async function contents(pool) {
   const r = await pool.request().query(`
     SELECT
       (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped = 0 AND name <> '__Migrations') AS tables,
@@ -30,6 +32,11 @@ async function assertEmpty(pool) {
   const { tables, modules, hasHistory } = r.recordset[0];
   let history = 0;
   if (hasHistory) history = (await pool.request().query("SELECT COUNT(*) AS n FROM dbo.__Migrations")).recordset[0].n;
+  return { tables, modules, history };
+}
+
+async function assertEmpty(pool) {
+  const { tables, modules, history } = await contents(pool);
   if (tables || modules || history) {
     throw new Error(`init only builds an empty database; this one has ${tables} table(s), ${modules} view/function/procedure(s) and ${history} migration row(s). Use "node migrate.js up" for an existing database.`);
   }
@@ -119,4 +126,10 @@ async function applyBaseline(dbConfig, log = console.log) {
   }
 }
 
-module.exports = { applyBaseline, batches };
+/** True when the database has no tables, views, functions, procedures or migration history. */
+async function isEmptyDatabase(pool) {
+  const { tables, modules, history } = await contents(pool);
+  return !tables && !modules && !history;
+}
+
+module.exports = { applyBaseline, batches, isEmptyDatabase };

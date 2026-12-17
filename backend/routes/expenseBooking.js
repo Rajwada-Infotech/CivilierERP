@@ -14,7 +14,8 @@ router.param("id", projectParamGuard(`SELECT ${ebResolvedProject("eb")} AS Proje
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const { transition, getRecordStatus } = require("../services/approvalService");
-const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
+const { snapshotRow } = require("../services/amendmentLog");
+const { afterEditSaved } = require("../services/editApproval");
 const { assertProjectVisibleToCompany } = require("../services/projectVisibility");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { resolveAllowPostApproval } = require("../middleware/permissions");
@@ -3904,54 +3905,26 @@ router.put(
       await bumpCacheVersion("expense-booking-options");
       await bumpCacheVersion("expense-booking-source-ids");
 
-      if (wasApproved && beforeSnapshot) {
-        try {
-          const afterSnapshot = await snapshotRow(pool, "dbo.ExpenseBooking", "Eid", numericId);
-          // EProjectName is a misnomer — it actually stores the enterprise
-          // ID as text (see ExpenseBooking/helpers.ts), resolved to a real
-          // name via a JOIN everywhere else this booking is displayed. The
-          // Amendment log's "Project" field needs the same resolution,
-          // otherwise it shows the raw id (e.g. "1023") instead of the
-          // project's actual name.
-          const rawProjectId = afterSnapshot?.EProjectName || beforeSnapshot.EProjectName;
-          let projectName = rawProjectId;
-          if (rawProjectId) {
-            const projRes = await pool.request().input("pid", sql.NVarChar(50), rawProjectId)
+      // Approved: the change is logged. Pending: approval restarts from level 1. Rejected: re-submitted on save.
+      const { resubmitted, resubmitError } = await afterEditSaved({
+        module: "expense-booking", id: numericId, wasApproved, wasRejected, before: beforeSnapshot, actor: req.user?.email || req.user?.name, req, pool, tag: "expense-booking",
+        amendment: {
+          refDocType: "expense-booking", table: "dbo.ExpenseBooking", idCol: "Eid", docNo: (s) => s?.EDocNo,
+          // EProjectName holds the project's enterprise id as text; the log shows its name.
+          names: async (after, before) => {
+            const raw = after?.EProjectName || before.EProjectName;
+            if (!raw) return { projectName: raw };
+            const r = await pool.request().input("pid", sql.NVarChar(50), raw)
               .query("SELECT name FROM dbo.enterprise WHERE id = TRY_CAST(@pid AS INT)");
-            if (projRes.recordset.length) projectName = projRes.recordset[0].name;
-          }
-          await recordAmendment({
-            refDocType: "expense-booking",
-            refDocId: numericId,
-            refDocNo: afterSnapshot?.EDocNo || beforeSnapshot.EDocNo,
-            projectName,
-            companyName: null,
-            changedBy: req.user?.email || req.user?.name || null,
-            before: beforeSnapshot,
-            after: afterSnapshot,
-          });
-        } catch (logErr) {
-          console.error("Amendment log error (expense-booking):", logErr.message);
-        }
-      }
-
-      // A corrected, previously-Rejected booking goes straight back into
-      // the approval queue on save — no separate "Submit" click.
-      // transition()'s Pending branch writes a fresh Level=0 marker, which
-      // restarts approval at level 1 regardless of what was approved before
-      // the rejection (see approvalService.js's currentCycleCutoffSql).
-      let resubmitted = false;
-      if (wasRejected) {
-        try {
-          await transition("expense-booking", numericId, "Pending", req.user?.email || req.user?.name, req.user?.role);
-          resubmitted = true;
-        } catch (resubmitErr) {
-          console.error("[expense-booking] auto-resubmit after edit failed:", resubmitErr.message);
-          return res.status(207).json({
-            message: "Expense updated, but could not be re-submitted for approval — submit it manually.",
-            resubmitError: resubmitErr.message,
-          });
-        }
+            return { projectName: r.recordset.length ? r.recordset[0].name : raw };
+          },
+        },
+      });
+      if (resubmitError) {
+        return res.status(207).json({
+          message: "Expense updated, but could not be re-submitted for approval — submit it manually.",
+          resubmitError,
+        });
       }
 
       res.json({

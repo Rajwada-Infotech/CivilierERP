@@ -185,7 +185,7 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
       const scope = applyLeadScope(scopeReq, req, "l");
       const scopeCheck = await scopeReq.input("lid", sql.Int, leadId)
         .query(`SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`);
-      if (!scopeCheck.recordset.length) return res.status(403).json({ error: "Access denied" });
+      if (!scopeCheck.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
     }
 
     // Validate status transition
@@ -371,7 +371,7 @@ router.get("/:id/audit", requirePageRight("sa-leads", "view"), async (req, res) 
       const scope = applyLeadScope(scopeReq, req, "l");
       const check = await scopeReq.input("lid", sql.Int, leadId)
         .query(`SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`);
-      if (!check.recordset.length) return res.status(403).json({ error: "Access denied" });
+      if (!check.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
     }
     const result = await pool.request()
       .input("id", sql.Int, leadId)

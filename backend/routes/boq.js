@@ -11,8 +11,9 @@ router.param("id", projectParamGuard("SELECT ProjectId FROM dbo.BOQ WHERE BoqID 
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
-const { transition, guardEditAnyStage, restartApprovalCycle, getRecordStatus } = require("../services/approvalService");
-const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
+const { transition, guardEditAnyStage, getRecordStatus } = require("../services/approvalService");
+const { snapshotRow } = require("../services/amendmentLog");
+const { afterEditSaved } = require("../services/editApproval");
 const { floorsForBlock } = require("../services/projectFloors");
 const { resolveAllowPostApproval } = require("../middleware/permissions");
 const { requirePageRight } = require("../middleware/requirePageRight");
@@ -737,16 +738,6 @@ router.put("/:id", requirePageRight("boq", "edit"), async (req, res) => {
     await transaction.commit();
     await bumpCacheVersion("boq");
 
-    // Edited while Pending: it stays Pending, but earlier sign-offs were given to the old figures, so the
-    // approval starts again from level 1 (same as Journal Voucher and Fund Transfer).
-    if (wasPending) {
-      try {
-        await restartApprovalCycle("boq", id, userEmail, req.user?.role, null, null, req.user?.userId ?? req.user?.id ?? null);
-      } catch (cycleErr) {
-        console.error("[boq] could not restart approval cycle after pending edit:", cycleErr.message);
-      }
-    }
-
     // Re-submit to Pending if record was reverted to Draft (e.g. after edit).
     // For a genuinely Rejected record, transition()'s Pending branch writes a
     // fresh Level=0 marker, which restarts approval at level 1 regardless of
@@ -771,23 +762,11 @@ router.put("/:id", requirePageRight("boq", "edit"), async (req, res) => {
       console.warn("[BOQ auto-submit on update]", e.message);
     }
 
-    if (wasApproved && beforeSnapshot) {
-      try {
-        const afterSnapshot = await snapshotRow(pool, "dbo.BOQ", "BoqID", id);
-        await recordAmendment({
-          refDocType: "boq",
-          refDocId: id,
-          refDocNo: afterSnapshot?.DocNo || afterSnapshot?.BoqNo || beforeSnapshot.DocNo || beforeSnapshot.BoqNo,
-          projectName: null,
-          companyName: null,
-          changedBy: userEmail,
-          before: beforeSnapshot,
-          after: afterSnapshot,
-        });
-      } catch (logErr) {
-        console.error("Amendment log error (boq):", logErr.message);
-      }
-    }
+    // Approved: the change is logged. Pending: approval restarts from level 1. (Re-submitting is done above.)
+    await afterEditSaved({
+      module: "boq", id, wasApproved, wasPending, before: beforeSnapshot, actor: userEmail, req, pool, tag: "boq",
+      amendment: { refDocType: "boq", table: "dbo.BOQ", idCol: "BoqID", docNo: (x) => x?.DocNo || x?.BoqNo, changedBy: userEmail },
+    });
 
     res.json({
       message: wasApproved

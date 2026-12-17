@@ -11,7 +11,8 @@ const returnGuard = projectParamGuard("SELECT ProjectId FROM dbo.MaterialIssueRe
 router.param("id", (req, res, next, id) => (req.path.startsWith("/issues/") ? projectParamGuard("SELECT ProjectId FROM dbo.MaterialIssues WHERE IssueId = @id")(req, res, next, id) : returnGuard(req, res, next, id)));
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
-const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
+const { snapshotRow } = require("../services/amendmentLog");
+const { afterEditSaved } = require("../services/editApproval");
 const { transition } = require("../services/approvalService");
 router.use(authMiddleware);
 
@@ -355,41 +356,16 @@ router.put("/:id", requirePageRight("material-issue-return", "edit"), async (req
 
       await tx.commit();
 
-      if (wasApproved && beforeSnapshot) {
-        try {
-          const afterSnapshot = await snapshotRow(pool, "dbo.MaterialIssueReturn", "ReturnId", id);
-          await recordAmendment({
-            refDocType: "material-issue-return",
-            refDocId: id,
-            refDocNo: afterSnapshot?.DocNo || beforeSnapshot.DocNo,
-            projectName: null,
-            companyName: null,
-            changedBy: req.user?.email || req.user?.name || null,
-            before: beforeSnapshot,
-            after: afterSnapshot,
-          });
-        } catch (logErr) {
-          console.error("Amendment log error (material-issue-return):", logErr.message);
-        }
-      }
-
-      // A corrected, previously-Rejected return goes straight back into the
-      // approval queue on save — no separate "Submit" click. transition()'s
-      // Pending branch writes a fresh Level=0 marker, which restarts
-      // approval at level 1 regardless of what was approved before the
-      // rejection (see approvalService.js's currentCycleCutoffSql).
-      let resubmitted = false;
-      if (wasRejected) {
-        try {
-          await transition("material-issue-return", id, "Pending", req.user?.email, req.user?.role);
-          resubmitted = true;
-        } catch (resubmitErr) {
-          console.error("[issueReturn] auto-resubmit after edit failed:", resubmitErr.message);
-          return res.status(207).json({
-            message: "Issue return updated, but could not be re-submitted for approval — submit it manually.",
-            resubmitError: resubmitErr.message,
-          });
-        }
+      // Approved: the change is logged. Pending: approval restarts from level 1. Rejected: re-submitted on save.
+      const { resubmitted, resubmitError } = await afterEditSaved({
+        module: "material-issue-return", id: id, wasApproved, wasRejected, before: beforeSnapshot, actor: req.user?.email, req, pool, tag: "issueReturn",
+        amendment: { refDocType: "material-issue-return", table: "dbo.MaterialIssueReturn", idCol: "ReturnId", docNo: (s) => s?.DocNo },
+      });
+      if (resubmitError) {
+        return res.status(207).json({
+          message: "Issue return updated, but could not be re-submitted for approval — submit it manually.",
+          resubmitError,
+        });
       }
 
       res.json({

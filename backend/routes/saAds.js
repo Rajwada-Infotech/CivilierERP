@@ -730,7 +730,7 @@ router.get("/:id/creatives/file/:creativeId", requirePageRight("sa-ads", "view")
     if (!result.recordset.length) return res.status(404).json({ error: "Creative not found" });
     const row = result.recordset[0];
     const resolvedPath = path.resolve(UPLOAD_DIR, row.StoredName);
-    if (!resolvedPath.startsWith(path.resolve(UPLOAD_DIR) + path.sep)) return res.status(403).json({ error: "Access denied" });
+    if (!resolvedPath.startsWith(path.resolve(UPLOAD_DIR) + path.sep)) return res.status(403).json({ error: "That file is outside the folder it may be read from, so it was refused." });
     if (!fs.existsSync(resolvedPath)) return res.status(404).json({ error: "File not found on disk" });
     res.setHeader("Content-Type", row.MimeType || "application/octet-stream");
     res.setHeader("Content-Disposition", `inline; filename="${row.FileName.replace(/"/g, "")}"`);

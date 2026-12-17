@@ -12,6 +12,7 @@ const { requirePageRight } = require("../middleware/requirePageRight");
 const { bumpCacheVersion } = require("../redis");
 const { lockNextDocNumber, backPatchRecordId } = require("../utils/docNumberLock");
 const { transition, guardEdit, getRecordStatus } = require("../services/approvalService");
+const { afterEditSaved } = require("../services/editApproval");
 
 function requireUser(req, res) {
   const email = req.user?.email || req.user?.name;
@@ -405,24 +406,14 @@ router.put("/:id", authenticateToken, requirePageRight("finance-contracts", "edi
 
     await bumpCacheVersion("contracts");
 
-    // A corrected, previously-Rejected contract goes straight back into the
-    // approval queue on save — no separate "Submit" click. transition()'s
-    // Pending branch writes a fresh Level=0 marker, which restarts approval
-    // at level 1 regardless of what was approved before the rejection (see
-    // approvalService.js's currentCycleCutoffSql).
-    let resubmitted = false;
-    if (wasRejected) {
-      try {
-        await transition("contracts", id, "Pending", email, req.user?.role);
-        resubmitted = true;
-      } catch (resubmitErr) {
-        console.error("[contract] auto-resubmit after edit failed:", resubmitErr.message);
-        return res.status(207).json({
-          ok: true,
-          message: "Contract updated, but could not be re-submitted for approval — submit it manually.",
-          resubmitError: resubmitErr.message,
-        });
-      }
+    // A corrected, previously-Rejected contract goes back into the approval queue on save.
+    const { resubmitted, resubmitError } = await afterEditSaved({ module: "contracts", id, wasRejected, actor: email, req, tag: "contract" });
+    if (resubmitError) {
+      return res.status(207).json({
+        ok: true,
+        message: "Contract updated, but could not be re-submitted for approval — submit it manually.",
+        resubmitError,
+      });
     }
 
     res.json({ ok: true, resubmitted });

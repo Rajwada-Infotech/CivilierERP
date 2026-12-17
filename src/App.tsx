@@ -6,6 +6,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { SystemUpdateBanner } from "./components/SystemUpdateBanner";
 import { NewBuildWatcher } from "./components/NewBuildWatcher";
 import { MaintenanceWatcher } from "./components/MaintenanceWatcher";
+import { AccessDeniedPopup } from "./components/AccessDeniedPopup";
 import {
   BrowserRouter as Router,
   Routes,
@@ -3039,6 +3040,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <Toaster position="top-right" closeButton />
+      <AccessDeniedPopup />
       <SystemUpdateBanner />
       <NewBuildWatcher />
       {/* ActivityBrowserProvider is always mounted so AuthSessionBridge is always inside it.
