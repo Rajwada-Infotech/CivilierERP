@@ -11,11 +11,12 @@ const {
   lockNextDocNumber,
   backPatchRecordId,
 } = require("../utils/docNumberLock");
-const { transition, guardEdit, guardEditAnyStage, restartApprovalCycle, getRecordStatus } = require("../services/approvalService");
+const { transition, guardEdit, guardEditAnyStage, getRecordStatus } = require("../services/approvalService");
 const { resolveAllowPostApproval } = require("../middleware/permissions");
 const { postJournalVoucherApproval, hasPosting, reversePostingBySource } = require("../services/generalLedger");
 const { projectPredicate, projectParamGuard, assertProjectRawAllowed } = require("../services/projectScope");
-const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
+const { snapshotRow } = require("../services/amendmentLog");
+const { afterEditSaved } = require("../services/editApproval");
 const { ledgerOptionGroup } = require("../utils/ledgerOptionGroup");
 const { validateSettlementMode, normalizeSettlementMode, assertChequeLeafFree } = require("../utils/settlementMode");
 const { assertProjectVisibleToCompany } = require("../services/projectVisibility");
@@ -684,51 +685,17 @@ router.put("/:id", authenticateToken, requirePageRight("journal-voucher", "edit"
     await bumpCacheVersion("journal-voucher");
     await bumpCacheVersion("general-ledger");
 
-    if (wasApproved && beforeSnapshot) {
-      try {
-        const afterSnapshot = await snapshotRow(pool, "dbo.JournalVoucher", "JVID", id);
-        await recordAmendment({
-          refDocType: "journal-voucher",
-          refDocId: id,
-          refDocNo: afterSnapshot?.JVNo || beforeSnapshot.JVNo,
-          projectName: null,
-          companyName: null,
-          changedBy: req.user?.email || req.user?.name || null,
-          before: beforeSnapshot,
-          after: afterSnapshot,
-        });
-      } catch (logErr) {
-        console.error("Amendment log error (journal-voucher):", logErr.message);
-      }
-    }
-
-    // Edited while Pending: it stays Pending, but earlier sign-offs were given to the old
-    // numbers — start a fresh approval cycle so the edited voucher is reviewed from level 1.
-    if (wasPending) {
-      try {
-        await restartApprovalCycle("journal-voucher", id, user, req.user?.role, null, null, req.user?.userId ?? req.user?.id ?? null);
-      } catch (cycleErr) {
-        console.error("[journal-voucher] could not restart approval cycle after pending edit:", cycleErr.message);
-      }
-    }
-
-    // A corrected, previously-Rejected voucher goes straight back into the
-    // approval queue on save — no separate "Submit" click. transition()'s
-    // Pending branch writes a fresh Level=0 marker, which restarts approval
-    // at level 1 regardless of what was approved before the rejection (see
-    // approvalService.js's currentCycleCutoffSql).
-    let resubmitted = false;
-    if (wasRejected) {
-      try {
-        await transition("journal-voucher", id, "Pending", user, req.user?.role);
-        resubmitted = true;
-      } catch (resubmitErr) {
-        console.error("[journal-voucher] auto-resubmit after edit failed:", resubmitErr.message);
-        return res.status(207).json({
-          message: "Journal Voucher updated, but could not be re-submitted for approval — submit it manually.",
-          resubmitError: resubmitErr.message,
-        });
-      }
+    // Approved: the change is logged. Pending: approval restarts from level 1. Rejected: re-submitted on save.
+    const { resubmitted, resubmitError } = await afterEditSaved({
+      module: "journal-voucher", id, wasApproved, wasPending, wasRejected, before: beforeSnapshot, actor: user, req, pool,
+      tag: "journal-voucher",
+      amendment: { refDocType: "journal-voucher", table: "dbo.JournalVoucher", idCol: "JVID", docNo: (s) => s?.JVNo },
+    });
+    if (resubmitError) {
+      return res.status(207).json({
+        message: "Journal Voucher updated, but could not be re-submitted for approval — submit it manually.",
+        resubmitError,
+      });
     }
 
     res.json({

@@ -10,8 +10,9 @@ const { getPool, sql } = require("../db");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
-const { transition, guardEditAnyStage, restartApprovalCycle, getRecordStatus } = require("../services/approvalService");
-const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
+const { transition, guardEditAnyStage, getRecordStatus } = require("../services/approvalService");
+const { snapshotRow } = require("../services/amendmentLog");
+const { afterEditSaved } = require("../services/editApproval");
 const { resolveAllowPostApproval } = require("../middleware/permissions");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const {
@@ -854,33 +855,12 @@ router.put("/work-done/:id", requirePageRight("work-done", "edit"), async (req, 
       console.warn("[Work Done auto-submit on update]", e.message);
     }
 
-    // Edited while Pending: it stays Pending, but earlier sign-offs were given to the old figures, so the
-    // approval starts again from level 1 (same as Journal Voucher and Fund Transfer).
-    if (wasPending) {
-      try {
-        await restartApprovalCycle("work-done", req.params.id, userEmail, req.user?.role, null, null, req.user?.userId ?? req.user?.id ?? null);
-      } catch (cycleErr) {
-        console.error("[work-done] could not restart approval cycle after pending edit:", cycleErr.message);
-      }
-    }
-
-    if (wasApproved && beforeSnapshot) {
-      try {
-        const afterSnapshot = await snapshotRow(pool, "dbo.WorkDone", "ID", req.params.id);
-        await recordAmendment({
-          refDocType: "work-done",
-          refDocId: parseInt(req.params.id, 10),
-          refDocNo: afterSnapshot?.DocNo || beforeSnapshot.DocNo,
-          projectName: null,
-          companyName: null,
-          changedBy: userEmail,
-          before: beforeSnapshot,
-          after: afterSnapshot,
-        });
-      } catch (logErr) {
-        console.error("Amendment log error (work-done):", logErr.message);
-      }
-    }
+    // Approved: the change is logged. Pending: approval restarts from level 1. (Re-submitting is done above.)
+    await afterEditSaved({
+      module: "work-done", id: parseInt(req.params.id, 10), wasApproved, wasPending, before: beforeSnapshot, actor: userEmail,
+      req, pool, tag: "work-done",
+      amendment: { refDocType: "work-done", table: "dbo.WorkDone", idCol: "ID", docNo: (x) => x?.DocNo, changedBy: userEmail },
+    });
 
     res.json({
       message: wasApproved

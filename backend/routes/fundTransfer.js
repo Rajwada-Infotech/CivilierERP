@@ -7,11 +7,12 @@ const authenticateToken = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { bumpCacheVersion } = require("../redis");
 const { resolveDocTypeId, lockNextDocNumber, backPatchRecordId } = require("../utils/docNumberLock");
-const { transition, guardEdit, guardEditAnyStage, restartApprovalCycle, getRecordStatus, getWorkflow, userMatchesLevel } = require("../services/approvalService");
+const { transition, guardEdit, guardEditAnyStage, getRecordStatus, getWorkflow, userMatchesLevel } = require("../services/approvalService");
 const { approvesEveryStep } = require("../middleware/role");
 const { resolveAllowPostApproval } = require("../middleware/permissions");
 const { postFundTransferApproval, hasCompleteFundTransferPosting, reversePostingBySource } = require("../services/generalLedger");
 const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
+const { afterEditSaved } = require("../services/editApproval");
 
 function requireUser(req, res) {
   const email = req.user?.email || req.user?.name;
@@ -529,49 +530,23 @@ router.put("/:id", authenticateToken, requirePageRight("fund-transfer", "edit"),
     await bumpCacheVersion("fund-transfer");
     if (wasApproved) await bumpCacheVersion("general-ledger");
 
-    if (wasApproved && beforeSnapshot) {
-      try {
-        const afterSnapshot = await snapshotRow(pool, "dbo.FundTransfer", "FTId", id);
-        const company = await pool.request().input("c", sql.Int, beforeSnapshot.SourceCompanyId)
-          .query("SELECT name FROM dbo.enterprise WHERE id = @c");
-        await recordAmendment({
-          refDocType: "fund-transfer",
-          refDocId: id,
-          refDocNo: afterSnapshot?.DocNo || beforeSnapshot.DocNo,
-          projectName: null,
-          companyName: company.recordset[0]?.name || null,
-          changedBy: user,
-          before: beforeSnapshot,
-          after: afterSnapshot,
-        });
-      } catch (logErr) {
-        console.error("Amendment log error (fund-transfer):", logErr.message);
-      }
-    }
-
-    if (wasPending) {
-      try {
-        await restartApprovalCycle("fund-transfer", id, user, req.user?.role, null, null, req.user?.userId ?? req.user?.id ?? null);
-      } catch (cycleErr) {
-        console.error("[fund-transfer] could not restart approval cycle after pending edit:", cycleErr.message);
-      }
-    }
-
-    // A corrected, previously-Rejected transfer goes straight back into the approval queue on
-    // save — no separate "Submit" click. transition()'s Pending branch writes a fresh Level=0
-    // marker, which restarts approval at level 1 (see approvalService.js's currentCycleCutoffSql).
-    let resubmitted = false;
-    if (wasRejected) {
-      try {
-        await transition("fund-transfer", id, "Pending", user, req.user?.role);
-        resubmitted = true;
-      } catch (resubmitErr) {
-        console.error("[fund-transfer] auto-resubmit after edit failed:", resubmitErr.message);
-        return res.status(207).json({
-          message: "Fund Transfer updated, but could not be re-submitted for approval — submit it manually.",
-          resubmitError: resubmitErr.message,
-        });
-      }
+    // Approved: the change is logged. Pending: approval restarts from level 1. Rejected: re-submitted on save.
+    const { resubmitted, resubmitError } = await afterEditSaved({
+      module: "fund-transfer", id: id, wasApproved, wasPending, wasRejected, before: beforeSnapshot, actor: user, req, pool, tag: "fund-transfer",
+      amendment: {
+        refDocType: "fund-transfer", table: "dbo.FundTransfer", idCol: "FTId", docNo: (s) => s?.DocNo, changedBy: user,
+        names: async (_after, before) => {
+          const company = await pool.request().input("c", sql.Int, before.SourceCompanyId)
+            .query("SELECT name FROM dbo.enterprise WHERE id = @c");
+          return { companyName: company.recordset[0]?.name || null };
+        },
+      },
+    });
+    if (resubmitError) {
+      return res.status(207).json({
+        message: "Fund Transfer updated, but could not be re-submitted for approval — submit it manually.",
+        resubmitError,
+      });
     }
 
     res.json({

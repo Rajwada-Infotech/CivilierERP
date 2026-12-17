@@ -6,8 +6,9 @@ const express = require("express");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
-const { transition, guardEditAnyStage, restartApprovalCycle, getRecordStatus } = require("../services/approvalService");
-const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
+const { transition, guardEditAnyStage, getRecordStatus } = require("../services/approvalService");
+const { snapshotRow } = require("../services/amendmentLog");
+const { afterEditSaved } = require("../services/editApproval");
 const { resolveAllowPostApproval } = require("../middleware/permissions");
 const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
@@ -705,51 +706,16 @@ router.put("/:id", requirePageRight("engineering-work-order", "edit"), async (re
     if (!checkRowsAffected(result, res, "Work order")) return;
     await bumpCacheVersion("work-orders");
 
-    if (wasApproved && beforeSnapshot) {
-      try {
-        const afterSnapshot = await snapshotRow(pool, "dbo.WorkOrderHeader", "Id", id);
-        await recordAmendment({
-          refDocType: "work-order",
-          refDocId: id,
-          refDocNo: afterSnapshot?.DocumentNumber || beforeSnapshot.DocumentNumber,
-          projectName: null,
-          companyName: null,
-          changedBy: req.user?.email || req.user?.name || null,
-          before: beforeSnapshot,
-          after: afterSnapshot,
-        });
-      } catch (logErr) {
-        console.error("Amendment log error (work-order):", logErr.message);
-      }
-    }
-
-    // Edited while Pending: it stays Pending, but earlier sign-offs were given to the old figures, so the
-    // approval starts again from level 1 (same as Journal Voucher and Fund Transfer).
-    if (wasPending) {
-      try {
-        await restartApprovalCycle("work-orders", id, req.user?.email, req.user?.role, null, null, req.user?.userId ?? req.user?.id ?? null);
-      } catch (cycleErr) {
-        console.error("[work-orders] could not restart approval cycle after pending edit:", cycleErr.message);
-      }
-    }
-
-    // A corrected, previously-Rejected work order goes straight back into
-    // the approval queue on save — no separate "Submit" click. transition()'s
-    // Pending branch writes a fresh Level=0 marker, which restarts approval
-    // at level 1 regardless of what was approved before the rejection (see
-    // approvalService.js's currentCycleCutoffSql).
-    let resubmitted = false;
-    if (wasRejected) {
-      try {
-        await transition("work-orders", id, "Pending", req.user?.email, req.user?.role);
-        resubmitted = true;
-      } catch (resubmitErr) {
-        console.error("[work-orders] auto-resubmit after edit failed:", resubmitErr.message);
-        return res.status(207).json({
-          message: "Work order updated, but could not be re-submitted for approval — submit it manually.",
-          resubmitError: resubmitErr.message,
-        });
-      }
+    // Approved: the change is logged. Pending: approval restarts from level 1. Rejected: re-submitted on save.
+    const { resubmitted, resubmitError } = await afterEditSaved({
+      module: "work-orders", id: id, wasApproved, wasPending, wasRejected, before: beforeSnapshot, actor: req.user?.email, req, pool, tag: "work-orders",
+      amendment: { refDocType: "work-order", table: "dbo.WorkOrderHeader", idCol: "Id", docNo: (s) => s?.DocumentNumber },
+    });
+    if (resubmitError) {
+      return res.status(207).json({
+        message: "Work order updated, but could not be re-submitted for approval — submit it manually.",
+        resubmitError,
+      });
     }
 
     res.json({

@@ -17,6 +17,7 @@ const { resolveDocTypeId, lockNextDocNumber, backPatchRecordId } = require("../u
 const { syncBillStatus } = require("../utils/syncBillStatus");
 const { reverseDebitNotePosting } = require("../services/generalLedger");
 const { transition, guardEdit, getRecordStatus } = require("../services/approvalService");
+const { afterEditSaved } = require("../services/editApproval");
 const { buildGrnGstData } = require("../utils/buildGrnGstData");
 const { applyBillingTermsToAmount } = require("../utils/billingTerms");
 
@@ -501,23 +502,13 @@ router.put("/:id", requirePageRight("debit-note", "edit"), async (req, res) => {
 
     await bumpCacheVersion("debit-note");
 
-    // A corrected, previously-Rejected debit note goes straight back into
-    // the approval queue on save — no separate "Submit" click. transition()'s
-    // Pending branch writes a fresh Level=0 marker, which restarts approval
-    // at level 1 regardless of what was approved before the rejection (see
-    // approvalService.js's currentCycleCutoffSql).
-    let resubmitted = false;
-    if (wasRejected) {
-      try {
-        await transition("debit-note", id, "Pending", userEmail(req), req.user?.role);
-        resubmitted = true;
-      } catch (resubmitErr) {
-        console.error("[debitNote] auto-resubmit after edit failed:", resubmitErr.message);
-        return res.status(207).json({
-          message: "Debit note updated, but could not be re-submitted for approval — submit it manually.",
-          resubmitError: resubmitErr.message,
-        });
-      }
+    // A corrected, previously-Rejected debit note goes back into the approval queue on save.
+    const { resubmitted, resubmitError } = await afterEditSaved({ module: "debit-note", id, wasRejected, actor: userEmail(req), req, tag: "debitNote" });
+    if (resubmitError) {
+      return res.status(207).json({
+        message: "Debit note updated, but could not be re-submitted for approval — submit it manually.",
+        resubmitError,
+      });
     }
 
     res.json({

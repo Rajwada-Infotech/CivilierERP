@@ -30,8 +30,9 @@ const {
   resolveDocTypeId,
   previewNextDocNumber,
 } = require("../utils/docNumberLock");
-const { transition, writeAuditLog } = require("../services/approvalService");
-const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
+const { transition } = require("../services/approvalService");
+const { snapshotRow } = require("../services/amendmentLog");
+const { afterEditSaved } = require("../services/editApproval");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { makeColumnProbe } = require("../services/columnProbe");
 const { ledgerQtyInBaseSql } = require("../services/uomConversion");
@@ -1454,16 +1455,9 @@ router.put("/:id", requirePageRight("material-request", "edit"), async (req, res
       });
     const wasApproved = currentMRStatus === "Approved";
     const wasRejected = currentMRStatus === "Rejected";
-    // Editing a Pending request (possibly already partially approved) must
-    // restart its approval cycle the same way wasRejected's resubmit does —
-    // otherwise a level approved against the OLD numbers would still count
-    // toward the edited ones. Can't reuse transition("Pending") for this
-    // like the Rejected case does: it only accepts Draft/Rejected as the
-    // FROM status and throws on an already-Pending record. Instead this
-    // writes the same fresh Level=0/'Pending' audit marker transition()'s
-    // own Pending branch writes — currentCycleCutoffSql (approvalService.js)
-    // only counts approvals whose ActionAt is after the latest such marker,
-    // so this alone is what makes "approved so far" reset to zero.
+    // Editing a Pending request (possibly already partially approved) restarts its approval cycle in place
+    // (afterEditSaved below): transition("Pending") only accepts Draft/Rejected, so it writes the same fresh
+    // Level=0 'Pending' marker; currentCycleCutoffSql then stops counting levels approved against the old numbers.
     const wasPending = currentMRStatus === "Pending";
     const beforeSnapshot = wasApproved
       ? await snapshotRow(pool, "dbo.MaterialRequests", "MRId", id)
@@ -1563,54 +1557,16 @@ router.put("/:id", requirePageRight("material-request", "edit"), async (req, res
 
     await bumpCacheVersion("material-requests");
 
-    if (wasApproved && beforeSnapshot) {
-      try {
-        const afterSnapshot = await snapshotRow(pool, "dbo.MaterialRequests", "MRId", id);
-        await recordAmendment({
-          refDocType: "material-request",
-          refDocId: id,
-          refDocNo: afterSnapshot?.DocNo || beforeSnapshot.DocNo,
-          projectName: null,
-          companyName: null,
-          changedBy: user,
-          before: beforeSnapshot,
-          after: afterSnapshot,
-        });
-      } catch (logErr) {
-        console.error("Amendment log error (material-request):", logErr.message);
-      }
-    }
-
-    // A corrected, previously-Rejected MR goes straight back into the
-    // approval queue on save — no separate "Submit" click. transition()'s
-    // Pending branch writes a fresh Level=0 marker, which (via
-    // approvalService.js's currentCycleCutoffSql) makes any levels approved
-    // BEFORE the rejection stop counting: the edited request is genuinely
-    // re-reviewed starting at level 1, not resumed from wherever it was
-    // rejected.
-    let resubmitted = false;
-    if (wasRejected) {
-      try {
-        await transition("material-requests", id, "Pending", user, req.user?.role);
-        resubmitted = true;
-      } catch (resubmitErr) {
-        console.error("[material-requests] auto-resubmit after edit failed:", resubmitErr.message);
-        return res.status(207).json({
-          message: "Material request updated, but could not be re-submitted for approval — submit it manually.",
-          resubmitError: resubmitErr.message,
-        });
-      }
-    }
-
-    // Already Pending (not via the Rejected resubmit above) — restart the
-    // approval cycle in place, same reasoning as wasRejected's comment
-    // above, just without a Status change since it's Pending already.
-    if (wasPending) {
-      try {
-        await writeAuditLog("MaterialRequests", id, 0, req.user?.role, user, "Pending", null);
-      } catch (resetErr) {
-        console.error("[material-requests] approval-cycle reset after edit failed:", resetErr.message);
-      }
+    // Approved: the change is logged. Pending: approval restarts from level 1. Rejected: re-submitted on save.
+    const { resubmitted, resubmitError } = await afterEditSaved({
+      module: "material-requests", id: id, wasApproved, wasPending, wasRejected, before: beforeSnapshot, actor: user, req, pool, tag: "material-requests",
+      amendment: { refDocType: "material-request", table: "dbo.MaterialRequests", idCol: "MRId", docNo: (s) => s?.DocNo, changedBy: user },
+    });
+    if (resubmitError) {
+      return res.status(207).json({
+        message: "Material request updated, but could not be re-submitted for approval — submit it manually.",
+        resubmitError,
+      });
     }
 
     res.json({

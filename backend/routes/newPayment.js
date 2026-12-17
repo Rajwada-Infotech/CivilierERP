@@ -25,7 +25,8 @@ async function assertPaymentProjectAllowed(req, res, body) {
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const { transition } = require("../services/approvalService");
-const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
+const { snapshotRow } = require("../services/amendmentLog");
+const { afterEditSaved } = require("../services/editApproval");
 const { assertProjectVisibleToCompany } = require("../services/projectVisibility");
 const { normalizePaymentDimensions } = require("../services/paymentDimensions");
 const { requirePageRight } = require("../middleware/requirePageRight");
@@ -1638,41 +1639,22 @@ router.put("/:id", requirePageRight("new-payment", "edit"), validateBody(payment
       await bumpCacheVersion("pdc-due-count");
     }
 
-    if (wasApproved && beforeSnapshot) {
-      try {
-        const afterSnapshot = await snapshotRow(pool, "dbo.NewPayment", "PPaymentID", id);
-        await recordAmendment({
-          refDocType: "payment",
-          refDocId: parseInt(id, 10),
-          refDocNo: afterSnapshot?.DocNo || beforeSnapshot.DocNo,
-          projectName: afterSnapshot?.PProject || beforeSnapshot.PProject,
-          companyName: afterSnapshot?.PCompany || beforeSnapshot.PCompany,
-          changedBy: userEmail,
-          before: beforeSnapshot,
-          after: afterSnapshot,
-        });
-      } catch (logErr) {
-        console.error("Amendment log error (payment):", logErr.message);
-      }
-    }
-
-    // A corrected, previously-Rejected payment goes straight back into the
-    // approval queue on save — no separate "Submit" click. transition()'s
-    // Pending branch writes a fresh Level=0 marker, which restarts approval
-    // at level 1 regardless of what was approved before the rejection (see
-    // approvalService.js's currentCycleCutoffSql).
-    let resubmitted = false;
-    if (wasRejected) {
-      try {
-        await transition("payments", id, "Pending", userEmail, req.user?.role);
-        resubmitted = true;
-      } catch (resubmitErr) {
-        console.error("[payments] auto-resubmit after edit failed:", resubmitErr.message);
-        return res.status(207).json({
-          message: "Payment updated, but could not be re-submitted for approval — submit it manually.",
-          resubmitError: resubmitErr.message,
-        });
-      }
+    // Approved: the change is logged. Rejected: re-submitted on save.
+    const { resubmitted, resubmitError } = await afterEditSaved({
+      module: "payments", id, wasApproved, wasRejected, before: beforeSnapshot, actor: userEmail, req, pool, tag: "payments",
+      amendment: {
+        refDocType: "payment", table: "dbo.NewPayment", idCol: "PPaymentID", docNo: (s) => s?.DocNo, changedBy: userEmail,
+        names: (after, before) => ({
+          projectName: after?.PProject || before.PProject,
+          companyName: after?.PCompany || before.PCompany,
+        }),
+      },
+    });
+    if (resubmitError) {
+      return res.status(207).json({
+        message: "Payment updated, but could not be re-submitted for approval — submit it manually.",
+        resubmitError,
+      });
     }
 
     res.json({

@@ -37,7 +37,8 @@ const { projectPredicate, projectAllowed, assertProjectAllowed } = require("../s
 const { bumpCacheVersion } = require("../redis");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
 const { transition } = require("../services/approvalService");
-const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
+const { snapshotRow } = require("../services/amendmentLog");
+const { afterEditSaved } = require("../services/editApproval");
 const { requirePageRight, requireAnyPageAction, hasAnyPageAction } = require("../middleware/requirePageRight");
 const {
   resolveDocTypeId,
@@ -1043,42 +1044,17 @@ router.put("/:id", requirePageRight("vehicle-in-out", "edit"), async (req, res) 
 
     await bumpCacheVersion(CACHE_KEY);
 
-    if (wasApproved && beforeSnapshot) {
-      try {
-        const afterSnapshot = await snapshotRow(pool, "dbo.VehicleInOut", "VehicleInOutID", id);
-        await recordAmendment({
-          refDocType: "vehicle-in-out",
-          refDocId: id,
-          refDocNo: afterSnapshot?.ChallanNo || beforeSnapshot.ChallanNo,
-          projectName: null,
-          companyName: null,
-          changedBy: email,
-          before: beforeSnapshot,
-          after: afterSnapshot,
-        });
-      } catch (logErr) {
-        console.error("Amendment log error (vehicle-in-out):", logErr.message);
-      }
-    }
-
-    // A corrected, previously-Rejected record goes straight back into the
-    // approval queue on save — no separate "Submit" click. transition()'s
-    // Pending branch writes a fresh Level=0 marker, which restarts approval
-    // at level 1 regardless of what was approved before the rejection (see
-    // approvalService.js's currentCycleCutoffSql).
-    let resubmitted = false;
-    if (wasRejected) {
-      try {
-        await transition("vehicle-in-out", id, "Pending", email, req.user?.role);
-        resubmitted = true;
-      } catch (resubmitErr) {
-        console.error("[vehicle-in-out] auto-resubmit after edit failed:", resubmitErr.message);
-        return res.status(207).json({
-          success: true,
-          message: "Updated, but could not be re-submitted for approval — submit it manually.",
-          resubmitError: resubmitErr.message,
-        });
-      }
+    // Approved: the change is logged. Rejected: re-submitted on save.
+    const { resubmitted, resubmitError } = await afterEditSaved({
+      module: "vehicle-in-out", id, wasApproved, wasRejected, before: beforeSnapshot, actor: email, req, pool, tag: "vehicle-in-out",
+      amendment: { refDocType: "vehicle-in-out", table: "dbo.VehicleInOut", idCol: "VehicleInOutID", docNo: (s) => s?.ChallanNo, changedBy: email },
+    });
+    if (resubmitError) {
+      return res.status(207).json({
+        success: true,
+        message: "Updated, but could not be re-submitted for approval — submit it manually.",
+        resubmitError,
+      });
     }
 
     res.json({

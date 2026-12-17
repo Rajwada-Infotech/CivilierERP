@@ -2,8 +2,9 @@ const express = require("express");
 const { parseId } = require("../middleware/validateRequest");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
-const { transition, restartApprovalCycle, getRecordStatus } = require("../services/approvalService");
-const { snapshotRow, recordAmendment } = require("../services/amendmentLog");
+const { transition, getRecordStatus } = require("../services/approvalService");
+const { snapshotRow } = require("../services/amendmentLog");
+const { afterEditSaved } = require("../services/editApproval");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
 const { validateBody } = require("../middleware/validateRequest");
@@ -1616,51 +1617,17 @@ router.put(
       await bumpCacheVersion("expense-booking-options");
       await bumpCacheVersion("stock-ledger");
 
-      if (wasApproved && beforeSnapshot) {
-        try {
-          const afterSnapshot = await snapshotRow(pool, "dbo.GoodsReceiptNotes", "GRNID", grnId);
-          await recordAmendment({
-            refDocType: "grn",
-            refDocId: grnId,
-            refDocNo: afterSnapshot?.GRNNo || beforeSnapshot.GRNNo,
-            projectName: null,
-            companyName: null,
-            changedBy: req.user?.email || req.user?.name || null,
-            before: beforeSnapshot,
-            after: afterSnapshot,
-          });
-        } catch (logErr) {
-          console.error("Amendment log error (grn):", logErr.message);
-        }
-      }
-
-      // Edited while Pending: it stays Pending, but earlier sign-offs were given to the old figures, so the
-      // approval starts again from level 1 (same as Journal Voucher and Fund Transfer).
-      if (wasPending) {
-        try {
-          await restartApprovalCycle("goods-receipt", grnId, req.user?.email, req.user?.role, null, null, req.user?.userId ?? req.user?.id ?? null);
-        } catch (cycleErr) {
-          console.error("[grns] could not restart approval cycle after pending edit:", cycleErr.message);
-        }
-      }
-
-      // A corrected, previously-Rejected GRN goes straight back into the
-      // approval queue on save — no separate "Submit" click. transition()'s
-      // Pending branch writes a fresh Level=0 marker, which restarts
-      // approval at level 1 regardless of what was approved before the
-      // rejection (see approvalService.js's currentCycleCutoffSql).
-      let resubmitted = false;
-      if (wasRejected) {
-        try {
-          await transition("goods-receipt", grnId, "Pending", req.user?.email, req.user?.role);
-          resubmitted = true;
-        } catch (resubmitErr) {
-          console.error("[grns] auto-resubmit after edit failed:", resubmitErr.message);
-          return res.status(207).json({
-            message: "GRN updated, but could not be re-submitted for approval — submit it manually.",
-            resubmitError: resubmitErr.message,
-          });
-        }
+      // Approved: the change is logged. Pending: approval restarts from level 1. Rejected: re-submitted on save.
+      const { resubmitted, resubmitError } = await afterEditSaved({
+        module: "goods-receipt", id: grnId, wasApproved, wasPending, wasRejected, before: beforeSnapshot,
+        actor: req.user?.email, req, pool, tag: "grns",
+        amendment: { refDocType: "grn", table: "dbo.GoodsReceiptNotes", idCol: "GRNID", docNo: (s) => s?.GRNNo },
+      });
+      if (resubmitError) {
+        return res.status(207).json({
+          message: "GRN updated, but could not be re-submitted for approval — submit it manually.",
+          resubmitError,
+        });
       }
 
       res.json({
