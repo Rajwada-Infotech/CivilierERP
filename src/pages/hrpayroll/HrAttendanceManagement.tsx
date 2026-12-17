@@ -16,6 +16,7 @@ import {
   hrAddBreak, hrCreateRecord, hrDeleteBreak, hrReviewInterruption, hrDeleteRecord, hrUpdateBreak, hrUpdateRecord,
   type AttendanceMovement, type AttendanceRecord, type HrFilters, type LocationPointAudit,
 } from "@/api/employeeAttendanceApi";
+import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { BulkAttendanceDialog, WeekOffDialog } from "@/components/hrpayroll/AttendanceBulkTools";
 import { getWorkLocations } from "@/api/workLocationMasterApi";
 import { fmtDateIst, fmtDateTimeIst, fmtDuration, fmtTimeIst, fromIstInput, toIstInput, todayIstDate } from "@/lib/attendanceFormat";
@@ -519,10 +520,10 @@ function AddRecordDialog({ initial, onClose, onAdded }: { initial: { date: strin
             <div><label className={labelCls}>Date *</label><DateInput value={date} max={today} onChange={(e) => { if (e.target.value) { setDate(e.target.value); setEmp(""); } }} className={`${inputCls} w-full`} /></div>
             <div>
               <label className={labelCls}>Employee *</label>
-              <select value={emp} onChange={(e) => setEmp(e.target.value)} className={`${inputCls} w-full`} disabled={isLoading}>
+              <SearchableNativeSelect value={emp} onChange={(e) => setEmp(e.target.value)} className={`${inputCls} w-full`} disabled={isLoading}>
                 <option value="">{isLoading ? "Loading…" : people.length ? "Choose…" : "Everyone has attendance this day"}</option>
                 {people.map((p) => <option key={p.EmployeeId} value={p.EmployeeId}>{p.EmployeeName} · {p.EmployeeCode}</option>)}
-              </select>
+              </SearchableNativeSelect>
             </div>
             <div><label className={labelCls}>In time *</label><input type="time" value={inT} onChange={(e) => setInT(e.target.value)} className={`${inputCls} w-full`} /></div>
             <div><label className={labelCls}>Out time (leave empty if still working)</label><input type="time" value={outT} onChange={(e) => setOutT(e.target.value)} className={`${inputCls} w-full`} /></div>
