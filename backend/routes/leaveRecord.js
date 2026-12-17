@@ -9,7 +9,7 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const leaveLedger = require("../services/leaveLedger");
 
-const LEAVE_TYPES = ["Casual", "Sick", "Earned", "Unpaid"];
+const LEAVE_TYPES = ["Casual", "Sick", "Earned", "Unpaid", "Comp Off"];
 const STATUSES = ["Pending", "Approved", "Rejected"];
 
 const SELECT_COLUMNS = `

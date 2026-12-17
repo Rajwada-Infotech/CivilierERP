@@ -2,7 +2,7 @@ import { fetchWithAuth } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/leave-record";
 
-export type LeaveType = "Casual" | "Sick" | "Earned" | "Unpaid";
+export type LeaveType = "Casual" | "Sick" | "Earned" | "Unpaid" | "Comp Off";
 export type LeaveStatus = "Pending" | "Approved" | "Rejected";
 
 export interface LeaveRow {

@@ -177,6 +177,7 @@ const IncentiveMaster = lazy(() => import("./pages/hrpayroll/IncentiveMaster"));
 const Interview = lazy(() => import("./pages/hrpayroll/Interview"));
 const OfferLetterJoining = lazy(() => import("./pages/hrpayroll/OfferLetterJoining"));
 const AppointmentLetter = lazy(() => import("./pages/hrpayroll/AppointmentLetter"));
+const EmployeeRequests = lazy(() => import("./pages/hrpayroll/EmployeeRequests"));
 const MaintenanceDirectory = lazy(() => import("./pages/maintenance/MaintenanceDirectory"));
 const CustomerMaintenanceProfile = lazy(() => import("./pages/maintenance/CustomerMaintenanceProfile"));
 const MaintenanceBills = lazy(() => import("./pages/maintenance/MaintenanceBills"));
@@ -333,6 +334,7 @@ const EmployeePayslips = lazy(() => import("./pages/employee/EmployeePayslips"))
 const EmployeePortalAttendance = lazy(() => import("./pages/employee/EmployeeAttendance"));
 const EmployeeLeave = lazy(() => import("./pages/employee/EmployeeLeave"));
 const EmployeeHolidays = lazy(() => import("./pages/employee/EmployeeHolidays"));
+const EmployeeSelfService = lazy(() => import("./pages/employee/EmployeeSelfService"));
 const EmployeeLoginHistory = lazy(() => import("./pages/employee/EmployeeLoginHistory"));
 const EmployeePortalAccess = lazy(() => import("./pages/hrpayroll/EmployeePortalAccess"));
 const NoticeBoardPage = lazy(() => import("./pages/hrpayroll/NoticeBoardPage"));
@@ -1358,6 +1360,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="appointment-letter">
             <AppointmentLetter />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hr-payroll/employee-requests"
+        element={
+          <ProtectedRoute pageKey="employee-requests">
+            <EmployeeRequests />
           </ProtectedRoute>
         }
       />
@@ -2852,6 +2862,7 @@ function AppRoutes() {
       <Route path="/employee/attendance" element={<EmployeePortalRoute><EmployeePortalAttendance /></EmployeePortalRoute>} />
       <Route path="/employee/leave" element={<EmployeePortalRoute><EmployeeLeave /></EmployeePortalRoute>} />
       <Route path="/employee/holidays" element={<EmployeePortalRoute><EmployeeHolidays /></EmployeePortalRoute>} />
+      <Route path="/employee/requests" element={<EmployeePortalRoute><EmployeeSelfService /></EmployeePortalRoute>} />
       <Route path="/employee/notices" element={<EmployeePortalRoute><EmployeeNotices /></EmployeePortalRoute>} />
       <Route path="/employee/login-history" element={<EmployeePortalRoute><EmployeeLoginHistory /></EmployeePortalRoute>} />
 

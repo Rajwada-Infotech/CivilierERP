@@ -6,6 +6,7 @@ import { CalendarX2, ChevronLeft, ChevronRight, Coffee, MapPin } from "lucide-re
 import { api, type MonthDay } from "@/api/employeeApi";
 import { Screen } from "@/components/Screen";
 import { MissedPunchOuts } from "./MissedPunchOuts";
+import { CompOffPanel, CorrectionPanel } from "./AttendanceRequests";
 import { WeekOffPanel } from "./WeekOffPanel";
 import { DayMovementSheet } from "./DayMovementSheet";
 import { Chip } from "@/components/Chip";
@@ -140,6 +141,8 @@ export default function AttendanceScreen() {
       </View>
 
       <MissedPunchOuts />
+      <CorrectionPanel />
+      <CompOffPanel />
       <WeekOffPanel />
 
       <Panel title="Calendar">{q.isLoading ? <Skel h={220} /> : <Calendar month={month} days={q.data?.Days ?? []} chosenOff={chosenOff} />}</Panel>

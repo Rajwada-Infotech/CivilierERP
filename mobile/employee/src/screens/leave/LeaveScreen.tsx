@@ -14,7 +14,7 @@ import { Body, Field, Input, Key, Notice, Panel, Seg, Skel, TitleText } from "@/
 import { sheet as S } from "@/theme/colors";
 import { fmtDate, todayIst } from "@/utils/format";
 
-const TYPES: LeaveType[] = ["Casual", "Sick", "Earned", "Unpaid"];
+const TYPES: LeaveType[] = ["Casual", "Sick", "Earned", "Comp Off", "Unpaid"];
 const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000) + 1;
 
 export default function LeaveScreen() {
