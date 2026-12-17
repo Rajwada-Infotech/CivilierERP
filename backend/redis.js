@@ -339,29 +339,21 @@ const cleanupInactiveUsers = (inactiveAfterMs = 30 * 24 * 60 * 60 * 1000) =>
 // ─────────────────────────────
 // GLOBAL METRICS COUNTERS
 // ─────────────────────────────
-const incrGlobalRequests = () =>
+// One counter per clock minute ("global:requests:<minute>"). A single key with its expiry pushed back on every
+// request never expired while traffic kept coming, so "this minute" grew into a total since the last quiet minute.
+const minuteKey = (name, at = Date.now()) => `global:${name}:${Math.floor(at / 60000)}`;
+const incrMinute = (name) =>
   safeExec(async (r) => {
+    const key = minuteKey(name);
     const pipe = r.pipeline();
-    pipe.incr("global:requests");
-    pipe.expire("global:requests", 60);
+    pipe.incr(key);
+    pipe.expire(key, 120);
     await pipe.exec();
   });
 
-const incrGlobalCacheHit = () =>
-  safeExec(async (r) => {
-    const pipe = r.pipeline();
-    pipe.incr("global:cache_hits");
-    pipe.expire("global:cache_hits", 60);
-    await pipe.exec();
-  });
-
-const incrGlobalCacheMiss = () =>
-  safeExec(async (r) => {
-    const pipe = r.pipeline();
-    pipe.incr("global:cache_misses");
-    pipe.expire("global:cache_misses", 60);
-    await pipe.exec();
-  });
+const incrGlobalRequests = () => incrMinute("requests");
+const incrGlobalCacheHit = () => incrMinute("cache_hits");
+const incrGlobalCacheMiss = () => incrMinute("cache_misses");
 
 // ─────────────────────────────
 // USER TRACKING
@@ -408,11 +400,11 @@ async function getSystemMetrics() {
     const currentHour = new Date().getHours();
 
     const pipelineCommands = [
-      ["get", "global:requests"],
+      ["get", minuteKey("requests", now)],
       ["pfcount", `active:users:${getDateKey()}`],
       ["info", "memory"],
-      ["get", "global:cache_hits"],
-      ["get", "global:cache_misses"],
+      ["get", minuteKey("cache_hits", now)],
+      ["get", minuteKey("cache_misses", now)],
       ["ping"],
     ];
 
