@@ -313,15 +313,31 @@ export default function CivilWorkDprDashboard() {
                   </div>
                 </div>
 
-                {/* the same, as a schedule */}
-                <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", columnGap: 22 }}>
-                  {STATUS_ORDER.map((s) => (
-                    <div key={s.key} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 0", borderBottom: "1px solid var(--rule-soft)", opacity: counts[s.key] ? 1 : 0.5 }}>
-                      <i className={s.fill === "hatch" ? "hatch" : ""} style={{ width: 10, height: 10, flexShrink: 0, border: `1px solid ${s.fill === "red" ? "var(--red)" : "var(--ink)"}`, ...fillStyle(s.fill) }} />
-                      <span className="label" style={{ color: s.fill === "red" && counts[s.key] ? "var(--red)" : "var(--ink)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{statusLabel(s.key)}</span>
-                      <span className="figure" style={{ fontSize: 15, color: s.fill === "red" && counts[s.key] ? "var(--red)" : undefined }}>{fmtNum(counts[s.key])}</span>
-                    </div>
-                  ))}
+                {/* the same, as a set of status cards */}
+                <div style={{ marginTop: 20, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 12 }}>
+                  {STATUS_ORDER.map((s) => {
+                    const n = counts[s.key];
+                    const red = s.fill === "red" && n > 0;
+                    return (
+                      <div
+                        key={s.key}
+                        style={{
+                          display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
+                          padding: "14px 16px", minHeight: 64,
+                          border: `1px solid ${red ? "var(--red)" : "var(--rule-soft)"}`,
+                          borderLeft: `4px solid ${red ? "var(--red)" : "var(--ink)"}`,
+                          background: red ? "color-mix(in srgb, var(--red) 7%, var(--sheet))" : "color-mix(in srgb, var(--ink) 3%, var(--sheet))",
+                          opacity: n ? 1 : 0.55,
+                        }}
+                      >
+                        <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                          <i className={s.fill === "hatch" ? "hatch" : ""} style={{ width: 14, height: 14, flexShrink: 0, border: `1px solid ${s.fill === "red" ? "var(--red)" : "var(--ink)"}`, ...fillStyle(s.fill) }} />
+                          <span className="label" style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.08em", color: red ? "var(--red)" : "var(--ink)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{statusLabel(s.key)}</span>
+                        </span>
+                        <span className="figure" style={{ fontSize: 28, fontWeight: 800, lineHeight: 1, color: red ? "var(--red)" : undefined }}>{fmtNum(n)}</span>
+                      </div>
+                    );
+                  })}
                 </div>
               </>
             )}
