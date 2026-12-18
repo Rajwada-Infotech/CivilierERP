@@ -32,7 +32,7 @@ export function HistoryTab({ rungId }: { rungId: number }) {
               <Text style={{ fontFamily: fonts.body.regular, color: S.graphite }}>  ·  {STATUS_LABEL[a.status] ?? a.status}</Text>
             </Text>
             <Text style={{ fontSize: 11.5, color: S.graphite, fontFamily: fonts.body.regular, marginTop: 2 }}>
-              {a.engineerNames || "Unassigned"}{a.startDate ? ` · Started ${new Date(a.startDate).toLocaleDateString("en-IN")}` : ""}
+              {a.engineerNames || "No engineer"}{a.startDate ? ` · Started ${new Date(a.startDate).toLocaleDateString("en-IN")}` : ""}
             </Text>
             {!!a.reworkReason && (
               <View style={{ flexDirection: "row", gap: 6, marginTop: 6 }}>

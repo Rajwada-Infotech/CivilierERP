@@ -37,7 +37,7 @@ function ChainRungs({ chainId }: { chainId: number }) {
             <StatusPill status={displayStatus(a.status, a.resumedAt)} />
           </View>
           <Text numberOfLines={1} style={{ fontSize: 11.5, color: S.graphite, fontFamily: fonts.body.regular }}>
-            {a.engineerNames || "Not assigned yet"}{a.progressPercent ? ` · ${a.progressPercent}%` : ""}
+            {a.engineerNames || "No engineer yet"}{a.progressPercent ? ` · ${a.progressPercent}%` : ""}
           </Text>
         </Press>
       ))}

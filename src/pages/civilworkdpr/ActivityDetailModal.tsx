@@ -588,7 +588,7 @@ function AttendanceTab({ rungId }: { rungId: number }) {
       ) : attendanceRows.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground">
           <Users2 size={22} className="mx-auto opacity-30 mb-2" />
-          <p className="text-sm">No workers assigned to this activity yet.</p>
+          <p className="text-sm">No workers on this activity yet.</p>
         </div>
       ) : (
         <div className="rounded-xl border border-border divide-y divide-border/60 overflow-hidden">
@@ -897,7 +897,7 @@ function OverviewTab({ row }: { row: ReportedAssignment }) {
         <Field label="Engineer">
           <span className="flex items-center gap-1.5">
             <UserRound size={13} className="text-muted-foreground" />
-            {row.engineerNames || <span className="italic text-muted-foreground">Unassigned</span>}
+            {row.engineerNames || <span className="italic text-muted-foreground">No engineer</span>}
           </span>
         </Field>
         <Field label="Start Date">
@@ -1233,7 +1233,7 @@ function HistoryTab({ rungId }: { rungId: number }) {
               </span>
             </span>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {a.engineerNames || "Unassigned"}
+              {a.engineerNames || "No engineer"}
               {a.startDate ? ` · Started ${new Date(a.startDate).toLocaleDateString("en-IN")}` : ""}
             </p>
             {a.reworkReason && (

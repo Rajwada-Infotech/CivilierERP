@@ -98,6 +98,9 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 
 const PHOTO_MIME_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif"]);
 const PHOTO_PHASES = new Set(["before", "after"]);
 
+// Same definitions as the Civil Work DPR dashboard's counts (civilworkdprDashboard.js).
+const OVERDUE_COND = "daa.Status IN ('ALLOCATED','IN_PROGRESS','HOLD','REWORK') AND daa.EndDate BETWEEN '2000-01-01' AND DATEADD(DAY, -1, CAST(GETDATE() AS DATE))";
+const AWAITING_APPROVAL_COND = "daa.Status = 'COMPLETED' AND EXISTS (SELECT 1 FROM dbo.DependencyActivityQc qca WHERE qca.AssignmentId = daa.Id AND qca.Decision = 'APPROVED')";
 const STATUS_VALUES = new Set(["PENDING", "ALLOCATED", "IN_PROGRESS", "HOLD", "CANCELLED", "APPROVED", "REWORK", "COMPLETED"]);
 const SOURCE_VALUES = new Set(["CONTRACTOR", "DEVELOPER"]);
 
@@ -302,6 +305,8 @@ router.get(
   const byProject = req.query.sort === "project";
   const overdueOnly = req.query.overdue === "1";
   const dueSoonOnly = req.query.dueSoon === "1";
+  // Completed and passed by Quality Check, waiting for an approver.
+  const awaitingApprovalOnly = req.query.awaitingApproval === "1";
   // Quality Check's queue: Completed work that hasn't already passed QC (a passed one is waiting on approval).
   const qcPending = req.query.qcPending === "1";
   const rungIdFilter = req.query.rungId ? parseInt(req.query.rungId, 10) : null;
@@ -354,8 +359,9 @@ router.get(
     if (qcPending) {
       conds.push("ISNULL((SELECT TOP 1 qcp.Decision FROM dbo.DependencyActivityQc qcp WHERE qcp.AssignmentId = daa.Id ORDER BY qcp.QcAt DESC, qcp.Id DESC), '') <> 'APPROVED'");
     }
+    if (awaitingApprovalOnly) conds.push(AWAITING_APPROVAL_COND);
     if (overdueOnly) {
-      conds.push("daa.Status IN ('ALLOCATED','IN_PROGRESS','HOLD','REWORK') AND daa.EndDate BETWEEN '2000-01-01' AND DATEADD(DAY, -1, CAST(GETDATE() AS DATE))");
+      conds.push(OVERDUE_COND);
     } else if (dueSoonOnly) {
       conds.push("daa.Status IN ('ALLOCATED','IN_PROGRESS','HOLD') AND daa.EndDate >= CAST(GETDATE() AS DATE) AND daa.EndDate <= DATEADD(DAY, 2, CAST(GETDATE() AS DATE))");
     }
@@ -504,7 +510,9 @@ router.get(
 //   - rooms: one row per (project, tower, floor, unit, room), with
 //     activityCount — exactly the granularity ScopeLocationTree needs to
 //     build every level above it (a room's count rolls up into its unit's,
-//     floor's, tower's, project's). Respects both `status` and `search`.
+//     floor's, tower's, project's). Respects both `status` and `search`,
+//     and `overdue=1` / `awaitingApproval=1` (the dashboard's two counts
+//     that aren't a status of their own).
 // Actual per-activity detail (engineer, dates, materials, QC/approval
 // state) is fetched separately, on demand, by GET /?roomId=... the moment
 // a room node is actually expanded — never for a room nobody opened.
@@ -519,6 +527,9 @@ router.get(
     const statusFilter = req.query.status ? String(req.query.status).toUpperCase() : null;
     const search = req.query.search ? String(req.query.search).trim() : null;
     const projectFilterId = req.query.projectId ? parseInt(req.query.projectId, 10) : null;
+    const extraCond =
+      (req.query.overdue === "1" ? ` AND ${OVERDUE_COND}` : "") +
+      (req.query.awaitingApproval === "1" ? ` AND ${AWAITING_APPROVAL_COND}` : "");
     try {
       const pool = await getPool();
 
@@ -533,8 +544,11 @@ router.get(
       // independent aggregates over the same tables, so they run in parallel
       // instead of one after the other (the search made this the slow call).
       const countsPromise = countsReq.query(`
-        SELECT daa.Status AS status, COUNT(*) AS count
+        SELECT daa.Status AS status, COUNT(*) AS count,
+          COUNT(CASE WHEN ${OVERDUE_COND} THEN 1 END) AS overdue,
+          COUNT(CASE WHEN daa.Status = 'COMPLETED' AND qca.AssignmentId IS NOT NULL THEN 1 END) AS awaitingApproval
         FROM dbo.DependencyActivityAssignment daa
+        LEFT JOIN (SELECT DISTINCT AssignmentId FROM dbo.DependencyActivityQc WHERE Decision = 'APPROVED') qca ON qca.AssignmentId = daa.Id
         JOIN dbo.DependencyMasterActivity dma ON dma.Id = daa.DependencyMasterActivityId
         JOIN dbo.DependencyMaster dm ON dm.Id = dma.DependencyMasterId
         JOIN dbo.ActivityMaster am ON am.id = dma.ActivityId
@@ -566,19 +580,23 @@ router.get(
         LEFT JOIN dbo.UnitMaster  um ON um.Id = dm.FlatId
         LEFT JOIN dbo.RoomMaster  rm ON rm.Id = dm.RoomId
         WHERE daa.IsCurrent = 1 AND dm.IsActive = 1${searchCond}${projectCond}${projectPredicate(req.projectScope, "dm.ProjectId")}
-          ${statusFilter && STATUS_VALUES.has(statusFilter) ? "AND daa.Status = @statusFilter" : ""}
+          ${statusFilter && STATUS_VALUES.has(statusFilter) ? "AND daa.Status = @statusFilter" : ""}${extraCond}
         GROUP BY dm.ProjectId, ep.name, dm.TowerId, bm.BlockName, dm.Floor, dm.FlatId, um.UnitName, dm.RoomId, rm.RoomName, rm.Storey
       `);
 
       const [countsRes, roomsRes] = await Promise.all([countsPromise, roomsPromise]);
       const statusCounts = {};
       let total = 0;
+      let overdue = 0;
+      let awaitingApproval = 0;
       for (const row of countsRes.recordset) {
         statusCounts[row.status] = row.count;
         total += row.count;
+        overdue += row.overdue;
+        awaitingApproval += row.awaitingApproval;
       }
 
-      res.json({ statusCounts, total, rooms: roomsRes.recordset });
+      res.json({ statusCounts, overdue, awaitingApproval, total, rooms: roomsRes.recordset });
     } catch (err) {
       console.error("[dependency-activity-assignment] GET /scope-summary error:", err.message);
       res.status(500).json({ error: err.message });

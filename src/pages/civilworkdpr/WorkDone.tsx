@@ -743,7 +743,7 @@ export default function WorkDone() {
                                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
                                       <span className="flex items-center gap-1.5">
                                         <UserRound size={11} className="shrink-0" />
-                                        {assignment.engineerNames || <span className="italic">Unassigned</span>}
+                                        {assignment.engineerNames || <span className="italic">No engineer</span>}
                                       </span>
                                       <span className="flex items-center gap-1.5">
                                         <CalendarDays size={11} className="shrink-0" />
@@ -766,7 +766,7 @@ export default function WorkDone() {
                                     )}
                                   </>
                                 ) : (
-                                  <span className="text-xs text-muted-foreground italic">Not assigned yet</span>
+                                  <span className="text-xs text-muted-foreground italic">No engineer yet</span>
                                 )}
                               </div>
                             );
@@ -806,7 +806,7 @@ export default function WorkDone() {
                                           <span className="flex items-center gap-1.5 text-xs text-foreground">
                                             <UserRound size={11} className="text-muted-foreground shrink-0" />
                                             {assignment.engineerNames || (
-                                              <span className="text-muted-foreground italic">Unassigned</span>
+                                              <span className="text-muted-foreground italic">No engineer</span>
                                             )}
                                           </span>
                                         </td>
@@ -841,7 +841,7 @@ export default function WorkDone() {
                                       </>
                                     ) : (
                                       <td colSpan={4} className="px-3 py-3">
-                                        <span className="text-xs text-muted-foreground italic">Not assigned yet</span>
+                                        <span className="text-xs text-muted-foreground italic">No engineer yet</span>
                                       </td>
                                     )}
                                   </tr>
