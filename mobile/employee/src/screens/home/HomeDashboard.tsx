@@ -28,11 +28,10 @@ function WeekHours() {
   const byDate = new Map<string, number>();
   res.forEach((r) => r.data?.Days.forEach((d) => byDate.set(d.Date, Number(d.Hours) || 0)));
   const hours = days.map((d) => byDate.get(ymd(d)) ?? 0);
-  const total = hours.reduce((a, b) => a + b, 0);
   const max = Math.max(...hours, 0.01);
   const today = todayIst();
   return (
-    <Panel title={`Hours this week · ${fmtDur(Math.round(total * 3600))}`} icon={<Timer size={14} color={S.ink} />}>
+    <Panel title="Work time each day" icon={<Timer size={14} color={S.ink} />}>
       {res.some((r) => r.isLoading) ? <Skel h={110} /> : (
         <View style={{ flexDirection: "row", alignItems: "flex-end", height: 110, gap: 8 }}>
           {days.map((d, i) => {
@@ -85,10 +84,9 @@ export default function HomeDashboard() {
 
   return (
     <>
-      <StatGrid cols={3} size={18} loading={att.isLoading || bal.isLoading} items={[
+      <StatGrid cols={2} size={18} loading={att.isLoading || bal.isLoading} items={[
         { label: "Present days", value: s?.Present ?? "–", onPress: () => nav.navigate("Attendance") },
         { label: "Leave left", value: bal.data ? left : "–", onPress: () => nav.navigate("Leave") },
-        { label: "Snap time", value: s ? fmtMins(s.BreakMinutes) : "–", red: !!s?.ExtraMinutes },
       ]} />
 
       <WeekHours />

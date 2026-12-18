@@ -1,6 +1,7 @@
 // Profile → Quick sign-in: turn on with a 4–6 digit PIN (entered twice) and, where the phone and app build support it,
 // fingerprint / face. Turn off any time. See services/quickLogin.ts.
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { reportError } from "@/services/errorReport";
 import { Pressable, View } from "react-native";
 import { KeyRound } from "lucide-react-native";
 import { useAuth } from "@/auth/AuthContext";
@@ -9,7 +10,16 @@ import { BottomSheet, dialog } from "@/components/ui/Kit";
 import { sheet as S } from "@/theme/colors";
 import { biometricAvailable, disableQuick, enrollQuick, getQuick, type Quick } from "@/services/quickLogin";
 
-export function QuickSignInPanel() {
+/** If this panel ever fails, hide just the panel (and report it) instead of the whole Profile screen. */
+class PanelGuard extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error: Error) { void reportError(error, { screen: "Profile/QuickSignIn" }); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+export function QuickSignInPanel() { return <PanelGuard><QuickSignInInner /></PanelGuard>; }
+
+function QuickSignInInner() {
   const { currentUser } = useAuth();
   const [q, setQ] = useState<Quick | null>(null);
   const [bioOk, setBioOk] = useState(false);
@@ -36,7 +46,8 @@ export function QuickSignInPanel() {
       {q ? <Key label="Turn off" onPress={() => dialog.show("Turn off quick sign-in?", "You'll need your password to sign in.",
           [{ text: "Keep it", style: "cancel" }, { text: "Turn off", style: "destructive", onPress: () => { void disableQuick().then(reload); } }])} />
         : <Key tone="ink" label="Turn on" onPress={() => setOpen(true)} />}
-      <BottomSheet open={open} onClose={() => setOpen(false)}>
+      {/* Mounted only while open: a closed full-screen Modal kept on the page could leave a grey cover on some phones. */}
+      {open && <BottomSheet open onClose={() => setOpen(false)}>
         <Body size={16} weight="semibold">Set a PIN</Body>
         <Field label="PIN (4–6 digits)"><Input value={pin} onChangeText={(t) => setPin(t.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" secureTextEntry maxLength={6} /></Field>
         <Field label="PIN again"><Input value={pin2} onChangeText={(t) => setPin2(t.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" secureTextEntry maxLength={6} /></Field>
@@ -51,7 +62,7 @@ export function QuickSignInPanel() {
           <Key label="Cancel" onPress={() => setOpen(false)} style={{ flex: 1 }} />
           <Key tone="ink" label={busy ? "Turning on…" : "Turn on"} disabled={!valid || busy} onPress={() => void turnOn()} style={{ flex: 2 }} />
         </View>
-      </BottomSheet>
+      </BottomSheet>}
     </Panel>
   );
 }
