@@ -154,8 +154,10 @@ export function EmptyState({ icon, title, hint }: { icon: React.ReactNode; title
 /** A sheet from the bottom that rises above the keyboard and clears the phone's navigation bar; scrolls when tall. */
 export function BottomSheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
+  // Not kept on the page while closed: a hidden full-screen Modal could leave a grey cover on some Android phones.
+  if (!open) return null;
   return (
-    <Modal visible={open} transparent animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+    <Modal visible transparent animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
         <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "#000000a6", justifyContent: "flex-end" }}>
           <Pressable onPress={() => {}} style={{ backgroundColor: S.paper, borderTopLeftRadius: 26, borderTopRightRadius: 26, maxHeight: "88%" }}>
