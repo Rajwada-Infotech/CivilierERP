@@ -212,7 +212,10 @@ async function myResignation(pool, employeeId) {
   if (!(await ready(pool))) return { enabled: false, current: null, history: [] };
   const r = (await pool.request().input("E", sql.Int, employeeId)
     .query("SELECT TOP 10 * FROM dbo.EmployeeResignation WHERE EmployeeId = @E ORDER BY SubmittedAt DESC")).recordset.map(shapeResignation);
-  return { enabled: true, current: r.find((x) => x.status === "Pending" || x.status === "Accepted") ?? null, history: r };
+  const pr = require("./probation").status((await pool.request().input("E", sql.Int, employeeId)
+    .query("SELECT JoiningDate, ConfirmationDate FROM dbo.EmployeeMaster WHERE EmployeeId = @E")).recordset[0]);
+  return { enabled: true, current: r.find((x) => x.status === "Pending" || x.status === "Accepted") ?? null, history: r,
+    noticeDays: pr.noticeDays, onProbation: pr.onProbation, probationUntil: pr.until };
 }
 
 async function submitResignation(pool, employee, { reason, lastDay }) {
@@ -221,6 +224,11 @@ async function submitResignation(pool, employee, { reason, lastDay }) {
   const d = String(lastDay || "");
   if (why.length < 10) throw new SelfServiceError("Write the reason (at least 10 characters).");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < istToday()) throw new SelfServiceError("Pick your last working day (today or later).");
+  // Notice period: 15 days on probation, 30 after (services/probation.js).
+  const pr = require("./probation").status((await pool.request().input("E", sql.Int, employee.EmployeeId)
+    .query("SELECT JoiningDate, ConfirmationDate FROM dbo.EmployeeMaster WHERE EmployeeId = @E")).recordset[0]);
+  const earliest = new Date(Date.parse(`${istToday()}T00:00:00Z`) + pr.noticeDays * 86_400_000).toISOString().slice(0, 10);
+  if (d < earliest) throw new SelfServiceError(`Your notice period is ${pr.noticeDays} days${pr.onProbation ? " (on probation)" : ""} — the last working day can be ${earliest} or later. Talk to HR for an earlier release.`);
   try {
     await pool.request().input("E", sql.Int, employee.EmployeeId).input("R", sql.NVarChar(1000), why.slice(0, 1000)).input("D", sql.Date, d)
       .query("INSERT INTO dbo.EmployeeResignation (EmployeeId, Reason, RequestedLastDay) VALUES (@E, @R, @D)");

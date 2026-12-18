@@ -88,7 +88,7 @@ export default function CrmCancellationScreen() {
   const { busy, run } = useRun(() => { setWhy(null); reload(); });
   const c = q.data;
   if (!c) return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
       {q.isLoading ? <ActivityIndicator color={b.accent} /> : <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>{(q.error as Error)?.message || "Couldn't load this cancellation."}</Text>}
     </View>
   );
@@ -110,7 +110,7 @@ export default function CrmCancellationScreen() {
   else if (approved) { next = `Approved: ${money(left ?? c.AmountPaidTillDate)} is held as credit. Refund it or use it for a new booking in Refunds.`; action = { label: "Open Refunds", run: () => nav.navigate("CrmRegister", { register: "refunds" }) }; }
 
   return (
-    <ScrollView ref={jump.ref} style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={jump.ref} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
       <Section title={c.CancellationNo} right={<Pill label={cancellationStatus(c.Status)} tone={approved ? b.success : dropped ? b.danger : b.warning} />}>
         <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{c.ApplicantName}</Text>
         <Muted>{joinDot(c.BookingNo, c.ProjectName, c.UnitNo)}</Muted>

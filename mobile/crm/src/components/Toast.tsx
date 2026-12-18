@@ -2,10 +2,10 @@
 // `toast.success(msg)` / `toast.error(msg)` from anywhere; renders a single
 // stacked notice near the top, auto-dismissing after 3.5s.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react";
-import { View, Text, Pressable, Animated } from "react-native";
+import { View, Text, Pressable, Animated, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { CheckCircle2, AlertCircle, X } from "lucide-react-native";
-import { colors } from "@/theme/colors";
+import { CheckCircle2, AlertCircle, Info, X } from "lucide-react-native";
+import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
 
 type ToastKind = "success" | "error" | "info";
@@ -28,12 +28,13 @@ export const toast: ToastApi = {
 };
 
 const TONE: Record<ToastKind, { color: string; Icon: typeof CheckCircle2 }> = {
-  success: { color: "#10b981", Icon: CheckCircle2 },
-  error: { color: colors.destructive, Icon: AlertCircle },
-  info: { color: colors.primary, Icon: AlertCircle },
+  success: { color: "#10B981", Icon: CheckCircle2 },
+  error: { color: "#EF4444", Icon: AlertCircle },
+  info: { color: "#38BDF8", Icon: Info },
 };
 
 export function ToastProvider({ children }: PropsWithChildren) {
+  const b = useBrand();
   const [items, setItems] = useState<ToastItem[]>([]);
   const seq = useRef(0);
 
@@ -54,6 +55,13 @@ export function ToastProvider({ children }: PropsWithChildren) {
   };
   external = api;
 
+  const hudBg = Platform.OS === "web"
+    ? (b.isDark ? "rgba(12,18,36,0.92)" : "rgba(255,255,255,0.95)")
+    : (b.isDark ? "#0D142C" : "#FFFFFF");
+  const webBlur = Platform.OS === "web"
+    ? ({ backdropFilter: "blur(22px) saturate(170%)", WebkitBackdropFilter: "blur(22px) saturate(170%)" } as Record<string, string>)
+    : undefined;
+
   return (
     <ToastContext.Provider value={api}>
       {children}
@@ -62,26 +70,29 @@ export function ToastProvider({ children }: PropsWithChildren) {
         pointerEvents="box-none"
         style={{ position: "absolute", left: 0, right: 0, top: 0, alignItems: "center" }}
       >
-        <View style={{ width: "100%", paddingHorizontal: 14, paddingTop: 6, gap: 8 }}>
+        <View pointerEvents="box-none" style={{ width: "100%", maxWidth: 460, paddingHorizontal: 14, paddingTop: 8, gap: 8 }}>
           {items.map((t) => {
             const { color, Icon } = TONE[t.kind];
             return (
               <Row key={t.id}>
                 <View
-                  style={{
-                    flexDirection: "row", alignItems: "flex-start", gap: 9,
-                    backgroundColor: colors.card, borderRadius: 12,
-                    borderWidth: 1, borderColor: `${color}55`,
+                  style={[{
+                    flexDirection: "row", alignItems: "center", gap: 10,
+                    backgroundColor: hudBg, borderRadius: 20,
+                    borderWidth: 1, borderColor: b.isDark ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.08)",
                     paddingVertical: 10, paddingHorizontal: 12,
-                    shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 8,
-                  }}
+                    shadowColor: "#000", shadowOpacity: b.isDark ? 0.5 : 0.14, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 12,
+                  }, webBlur as never]}
                 >
-                  <Icon size={16} color={color} style={{ marginTop: 1 }} />
-                  <Text style={{ flex: 1, color: colors.foreground, fontSize: 12.5, fontFamily: fonts.body.medium, lineHeight: 17 }}>
+                  <View style={{ width: 28, height: 28, borderRadius: 10, backgroundColor: `${color}22`, alignItems: "center", justifyContent: "center" }}>
+                    <Icon size={15} color={color} />
+                  </View>
+                  <Text style={{ flex: 1, color: b.textPrimary, fontSize: 13, fontFamily: fonts.body.medium, lineHeight: 18 }}>
                     {t.message}
                   </Text>
-                  <Pressable onPress={() => remove(t.id)} hitSlop={8}>
-                    <X size={13} color={colors.mutedForeground} />
+                  <Pressable onPress={() => remove(t.id)} hitSlop={8}
+                    style={{ width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: b.surfaceGlass }}>
+                    <X size={12} color={b.textSecondary} />
                   </Pressable>
                 </View>
               </Row>

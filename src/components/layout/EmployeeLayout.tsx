@@ -3,10 +3,12 @@
 // shared by every portal page.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ClipboardList, CalendarCheck, CalendarDays, CalendarRange, Eye, FileText, History, Home, Megaphone, UserRound, Wallet } from "lucide-react";
+import { Users, ClipboardList, CalendarCheck, CalendarDays, CalendarRange, Eye, FileText, History, Home, Megaphone, UserRound, Wallet } from "lucide-react";
 import { Logout } from "iconsax-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useGracefulLogout } from "@/hooks/useGracefulLogout";
+import { useQuery } from "@tanstack/react-query";
+import { getIsManager } from "@/api/employeePortalApi";
 import { LogoFull } from "@/components/Logo";
 import { ThemeSwitcher } from "@/components/navbar/ThemeSwitcher";
 import { EmployeeAvatar } from "@/pages/employee/EmployeeAvatar";
@@ -20,6 +22,7 @@ const NAV = [
   { label: "Attendance", short: "Attendance", to: "/employee/attendance", icon: CalendarCheck, mobile: true },
   { label: "Leave", short: "Leave", to: "/employee/leave", icon: CalendarRange, mobile: true },
   { label: "Requests", short: "Requests", to: "/employee/requests", icon: ClipboardList, mobile: false },
+  { label: "My team", short: "Team", to: "/employee/team", icon: Users, mobile: false, managerOnly: true },
   { label: "Notices", short: "Notices", to: "/employee/notices", icon: Megaphone, mobile: false },
   { label: "Holidays", short: "Holidays", to: "/employee/holidays", icon: CalendarDays, mobile: false },
   { label: "History", short: "History", to: "/employee/login-history", icon: History, mobile: false },
@@ -99,6 +102,9 @@ function UserMenu({ onSignOut }: { onSignOut: () => void }) {
 }
 
 export function EmployeeLayout({ children }: { children: React.ReactNode }) {
+  // "My team" only for reporting managers (someone reports to them in Employee Master).
+  const mgr = useQuery({ queryKey: ["ep-is-manager"], queryFn: getIsManager, staleTime: 10 * 60_000, retry: false });
+  const nav = NAV.filter((n) => !("managerOnly" in n) || mgr.data?.isManager);
   const { handleLogout, overlay } = useGracefulLogout();
   const location = useLocation();
   const [themeOpen, setThemeOpen] = useState(false);
@@ -120,7 +126,7 @@ export function EmployeeLayout({ children }: { children: React.ReactNode }) {
         <div className="h-16 flex items-center gap-3 px-3 sm:px-6">
           <Link to="/employee" className="flex items-center hover:opacity-80 shrink-0"><LogoFull /></Link>
           <nav className="hidden lg:flex items-center gap-1 ep-pill-nav mx-auto" aria-label="Employee Portal">
-            {NAV.map((n) => (
+            {nav.map((n) => (
               <Link key={n.to} to={n.to} aria-current={active(n) ? "page" : undefined}
                 className={`inline-flex items-center px-4 h-9 rounded-full text-[0.8125rem] font-semibold transition-colors ${active(n) ? "ep-ink shadow" : "text-foreground/70 hover:text-foreground hover:bg-muted/60"}`}>
                 {n.label}

@@ -47,7 +47,7 @@ function rates(run, gross) {
 }
 
 // Late days that make half a day (ATTENDANCE_LATE_DAYS_PER_HALF_DAY, default 3).
-const LATE_DAYS = () => { const n = Number(process.env.ATTENDANCE_LATE_DAYS_PER_HALF_DAY); return Number.isInteger(n) && n > 0 ? n : 3; };
+const LATE_DAYS = () => require("./hrSettings").get("lateDaysPerHalfDay"); // HR Policy Settings
 
 /** Every possible deduction reason for one employee in the run's month. */
 async function detect(pool, run, employeeId, gross) {

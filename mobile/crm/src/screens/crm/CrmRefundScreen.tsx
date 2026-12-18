@@ -14,6 +14,7 @@ import { useAuth } from "@/auth/AuthContext";
 import { OptionPickerModal, PickerRow } from "@/components/OptionPicker";
 import { toast } from "@/components/Toast";
 import { fonts } from "@/theme/fonts";
+import { material } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
 import { ActionKey, Kv, Pill, Section, fmtDate, money } from "./ui";
@@ -37,8 +38,8 @@ function Sheet({ open, title, sub, children, cancel, confirm, onConfirm, onClose
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={onClose} />
-      <View style={{ maxHeight: "88%", backgroundColor: b.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: insets.bottom + 16 }}>
+      <Pressable style={{ flex: 1, ...material.scrim }} onPress={onClose} />
+      <View style={{ maxHeight: "88%", ...material.panel, borderBottomWidth: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingBottom: insets.bottom + 16 }}>
         <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }} keyboardShouldPersistTaps="handled">
           <Text style={{ fontSize: 18, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{title}</Text>
           {sub ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>{sub}</Text> : null}
@@ -143,7 +144,7 @@ export function NewRefundScreen() {
   const sourceLabel = (x: Row) => `${SOURCE_LABEL[x.SourceType]} · ${x.CustomerName} · ${x.BookingNo}${x.CancellationNo ? ` (${x.CancellationNo})` : ""} · ${money(x.Remaining)} left`;
 
   return (
-    <View style={{ flex: 1, backgroundColor: b.surface }}>
+    <View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
         <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textSecondary }}>Pays back a cancelled booking's held credit or an overpayment, or moves held credit onto the customer's new booking.</Text>
         {head("Source of funds")}
@@ -268,10 +269,10 @@ export default function CrmRefundScreen() {
   };
   const put = (path: string, body?: object) => crmSend<Row>(`${API}/${refundId}${path}`, "PUT", body ?? {});
 
-  if (q.isLoading) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface }}><ActivityIndicator color={b.accent} /></View>;
+  if (q.isLoading) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={b.accent} /></View>;
   if (q.error || !r) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
         <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>{q.error ? (q.error as Error).message : "Refund not found"}</Text>
       </View>
     );
@@ -336,7 +337,7 @@ export default function CrmRefundScreen() {
 
   return (
     <>
-      <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
         {/* Band */}
         <View style={{ gap: 6 }}>
           <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: b.textSecondary }}>Refund · {r.RefundNo}</Text>
@@ -378,6 +379,7 @@ export default function CrmRefundScreen() {
         </View>
 
         {/* Approval */}
+        {["Draft", "Pending", "Withdrawn"].includes(r.Status) || (r.Status === "Rejected" && canEdit) || (VOUCHER_NOT_RAISED.includes(r.Status) && financeCan) ? (
         <Section title="Approval">
           {["Draft", "Rejected"].includes(r.Status) && canEdit ? (
             <View style={{ gap: 6, marginBottom: 8 }}>
@@ -407,6 +409,7 @@ export default function CrmRefundScreen() {
           {r.Status === "Withdrawn" ? <Kv label="Withdrawn" value={note || "No reason recorded"} /> : null}
           {r.Status === "Draft" ? <Text style={{ fontSize: 12, color: b.textSecondary }}>Not sent for approval yet.</Text> : null}
         </Section>
+        ) : null}
 
         <Section title="Amount and source">
           <Kv label="Comes from" value={SOURCE_LABEL[r.SourceType] || r.SourceType} />

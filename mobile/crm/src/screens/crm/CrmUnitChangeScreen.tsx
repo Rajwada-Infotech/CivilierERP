@@ -33,7 +33,7 @@ export default function CrmUnitChangeScreen() {
   const { busy, run } = useRun(() => { setWhy(null); reload(); });
   const r = q.data;
   if (!r) return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
       {q.isLoading ? <ActivityIndicator color={b.accent} /> : <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>{(q.error as Error)?.message || "Couldn't load this unit change."}</Text>}
     </View>
   );
@@ -65,7 +65,7 @@ export default function CrmUnitChangeScreen() {
   else if (dropped) next = `${label}${r.Note ? `: ${r.Note}` : ""}. The booking carries on as it was; a new request can be raised.`;
 
   return (
-    <ScrollView ref={jump.ref} style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
+    <ScrollView ref={jump.ref} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
       <Section title={`Unit change · ${r.RequestNo}`} right={<Pill label={label} tone={s === "Completed" ? b.success : dropped || failed ? b.danger : b.warning} />}>
         <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{r.CustomerName}</Text>
         <Muted>{joinDot(r.SourceProjectName, r.SourceUnitName)} → {joinDot(r.TargetProjectName, r.TargetUnitName)}</Muted>

@@ -9,8 +9,8 @@ import { ChevronDown, X } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchWithAuth } from "@/services/fetchWithAuth";
-import { sheet as S } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
+import { material } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
 import { OptionSheet } from "@/components/sheet/FormParts";
@@ -126,20 +126,25 @@ function UnitInfoSheet({ unit, onClose, onOpenBooking, onOpenApplication, onChan
   };
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={onClose}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable
+        style={{
+          flex: 1, justifyContent: "flex-end", alignItems: "center",
+          ...material.scrim,
+        }}
+        onPress={onClose}
+      >
         <Pressable
           onPress={() => {}}
           style={{
-            position: "absolute", left: 0, right: 0, bottom: 0,
-            backgroundColor: b.surfaceCard, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-            borderTopWidth: 1, borderColor: b.border,
-            paddingBottom: insets.bottom + 16, maxHeight: "82%",
+            width: "100%", maxWidth: 680, maxHeight: "84%",
+            ...material.panel, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomWidth: 0,
+            paddingBottom: insets.bottom + 16,
           }}
         >
           {/* Drag handle */}
-          <View style={{ alignItems: "center", paddingTop: 12, paddingBottom: 4 }}>
-            <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: b.border }} />
+          <View style={{ alignItems: "center", paddingTop: 10, paddingBottom: 8 }}>
+            <View style={{ width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(15,23,42,0.14)" }} />
           </View>
 
           {/* Coloured header strip */}
@@ -216,11 +221,13 @@ function UnitInfoSheet({ unit, onClose, onOpenBooking, onOpenApplication, onChan
               <Pressable
                 onPress={onOpenBooking}
                 style={({ pressed }) => ({
-                  marginTop: 20, height: 46, borderRadius: 12, alignItems: "center", justifyContent: "center",
-                  backgroundColor: pressed ? b.accent + "cc" : b.accent,
+                  marginTop: 20, height: 48, borderRadius: 15, overflow: "hidden", opacity: pressed ? 0.85 : 1,
                 })}
               >
-                <Text style={{ color: "#fff", fontSize: 14, fontFamily: fonts.heading.semibold }}>Open booking</Text>
+                <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+                  style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                  <Text style={{ color: "#fff", fontSize: 14.5, fontFamily: fonts.heading.semibold }}>Open booking</Text>
+                </LinearGradient>
               </Pressable>
             )}
           </ScrollView>
@@ -301,7 +308,10 @@ export default function UnitMatrixScreen() {
   };
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ paddingBottom: 100 }}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingBottom: 100 }}
+    >
 
       {/* ── Filter bar ──────────────────────────────────── */}
       <View style={{ margin: 14, gap: 10 }}>
@@ -457,8 +467,8 @@ function PickerCard({ label, value, placeholder, onPress, loading, b }: {
         onPress={onPress}
         style={({ pressed }) => ({
           flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-          paddingHorizontal: 14, paddingVertical: 13, borderRadius: 12, borderWidth: 1,
-          borderColor: b.border, backgroundColor: pressed ? S.blueWash : b.surfaceCard,
+          paddingHorizontal: 14, paddingVertical: 13, borderRadius: 15, borderWidth: 1,
+          borderColor: b.border, backgroundColor: pressed ? b.surfaceGlass : b.surfaceCard,
         })}
       >
         <Text style={{ color: value ? b.textPrimary : b.textSecondary, fontSize: 14, fontFamily: fonts.body.regular, flex: 1 }}>
@@ -475,7 +485,7 @@ function StatCard({ label, value, note, accent, b }: {
 }) {
   return (
     <View style={{
-      flex: 1, backgroundColor: b.surfaceCard, borderRadius: 12,
+      flex: 1, backgroundColor: b.surfaceCard, borderRadius: 16,
       borderWidth: 1, borderColor: b.border, overflow: "hidden",
     }}>
       {/* coloured top strip */}

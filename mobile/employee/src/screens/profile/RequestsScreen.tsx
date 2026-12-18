@@ -174,6 +174,7 @@ function Resignation() {
   const withdraw = useMutation({ mutationFn: api.withdrawResignation, onSuccess: done, onError: (e: Error) => dialog.show("Couldn't withdraw", e.message) });
   if (!q.data?.enabled) return null;
   const cur = q.data.current;
+  const notice = q.data.noticeDays ?? 30;
   return (
     <Panel title="Resignation" icon={<LogOut size={14} color={S.ink} />}>
       {cur ? (
@@ -188,12 +189,13 @@ function Resignation() {
       ) : (
         <>
           <Body size={12.5} color={S.ink2}>Leaving the company? Send your resignation to HR here.</Body>
-          <Key label="Resign" onPress={() => setOpen(true)} />
+          <Key label="Resign" onPress={() => { setLastDay(istDay(notice)); setOpen(true); }} />
         </>
       )}
       <BottomSheet open={open} onClose={() => setOpen(false)}>
         <Body size={16} weight="semibold">Resignation</Body>
-        <DateField label="Last working day you ask for" value={lastDay} min={istDay()} onChange={setLastDay} />
+        <Body size={12} color={S.graphite}>Notice period: {notice} days{q.data.onProbation && q.data.probationUntil ? ` (on probation till ${fmtDate(q.data.probationUntil)})` : ""} — last working day {fmtDate(istDay(notice))} or later.</Body>
+        <DateField label="Last working day you ask for" value={lastDay} min={istDay(notice)} onChange={setLastDay} />
         <Field label="Reason" required><Input value={reason} onChangeText={setReason} multiline maxLength={1000} placeholder="Why are you leaving?" /></Field>
         <View style={{ flexDirection: "row", gap: 10 }}>
           <Key label="Cancel" onPress={() => setOpen(false)} style={{ flex: 1 }} />
