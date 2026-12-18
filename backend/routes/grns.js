@@ -1,4 +1,5 @@
 const express = require("express");
+const { stateKey } = require("../services/gstin");
 const { parseId } = require("../middleware/validateRequest");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
@@ -341,8 +342,8 @@ router.get("/grn-gst-data", async (req, res) => {
       });
 
     // ── 2. Determine tax mode (intra vs inter state) ─────────────────────────
-    const vendorState = (hdr.VendorState || "").trim().toLowerCase();
-    const companyState = (hdr.CompanyState || "").trim().toLowerCase();
+    const vendorState = stateKey(hdr.VendorState);
+    const companyState = stateKey(hdr.CompanyState);
     const taxMode =
       vendorState && companyState && vendorState === companyState
         ? "cgst_sgst"
@@ -917,9 +918,9 @@ router.get("/register", cache("grns", 300), async (req, res) => {
           CASE WHEN GrandTotalAmt - TaxableAmt > 0
                THEN ROUND(GrandTotalAmt - TaxableAmt, 2) ELSE 0 END AS TotalTaxAmt,
           CASE
-            WHEN LTRIM(RTRIM(LOWER(COALESCE(SupplierState, '')))) <> ''
-             AND LTRIM(RTRIM(LOWER(COALESCE(SupplierState, '')))) =
-                 LTRIM(RTRIM(LOWER(COALESCE(CompanyState, ''))))
+            WHEN REPLACE(REPLACE(REPLACE(REPLACE(LOWER(COALESCE(SupplierState, '')), '&', 'and'), ' ', ''), '-', ''), '.', '') <> ''
+             AND REPLACE(REPLACE(REPLACE(REPLACE(LOWER(COALESCE(SupplierState, '')), '&', 'and'), ' ', ''), '-', ''), '.', '') =
+                 REPLACE(REPLACE(REPLACE(REPLACE(LOWER(COALESCE(CompanyState, '')), '&', 'and'), ' ', ''), '-', ''), '.', '')
             THEN 1 ELSE 0
           END AS IsIntraState
         FROM grn_calc

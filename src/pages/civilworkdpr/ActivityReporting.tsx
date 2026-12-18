@@ -67,16 +67,18 @@ const writeStored = (key: string, value: unknown | null) => {
 };
 import { AssignmentPrioritySelect } from "@/components/civilworkdpr/AssignmentPrioritySelect";
 
-// A status, or one of the two lists that cut across statuses (the dashboard's Pending for approval and Overdue).
-type ReportFilter = AssignmentStatus | "ALL" | "AWAITING_APPROVAL" | "OVERDUE";
+// A status, or one of the lists that aren't a status of their own (the dashboard's Overdue and Quality check figures).
+type ReportFilter = AssignmentStatus | "ALL" | "AWAITING_QC" | "QC_OVERDUE" | "AWAITING_APPROVAL" | "OVERDUE";
 const FILTER_OPTIONS: Array<{ value: ReportFilter; label: string }> = [
   { value: "ALL", label: "All" },
   ...ASSIGNMENT_STATUSES.map((s) => ({ value: s, label: STATUS_META[s].label })),
+  { value: "AWAITING_QC", label: "In QC" },
+  { value: "QC_OVERDUE", label: "QC overdue" },
   { value: "AWAITING_APPROVAL", label: "Pending for approval" },
   { value: "OVERDUE", label: "Overdue" },
 ];
 const filterParams = (f: ReportFilter) =>
-  f === "ALL" ? {} : f === "OVERDUE" ? { overdue: true } : f === "AWAITING_APPROVAL" ? { awaitingApproval: true } : { status: f };
+  f === "ALL" ? {} : f === "OVERDUE" ? { overdue: true } : f === "AWAITING_APPROVAL" ? { awaitingApproval: true } : f === "AWAITING_QC" ? { awaitingQc: true } : f === "QC_OVERDUE" ? { qcOverdue: true } : { status: f };
 
 // Status filter key — the label and how many assigned activities currently
 // sit in that status. The chosen one is inked; Cancelled keeps the one red.
@@ -804,13 +806,15 @@ export default function ActivityReporting() {
                 const count =
                   opt.value === "ALL" ? total
                   : opt.value === "OVERDUE" ? (summary?.overdue ?? 0)
+                  : opt.value === "AWAITING_QC" ? (summary?.awaitingQc ?? 0)
+                  : opt.value === "QC_OVERDUE" ? (summary?.qcOverdue ?? 0)
                   : opt.value === "AWAITING_APPROVAL" ? (summary?.awaitingApproval ?? 0)
                   : (statusCounts[opt.value] ?? 0);
                 return (
                   <StatusTile
                     key={opt.value}
                     label={opt.label}
-                    stopped={opt.value === "CANCELLED" || opt.value === "OVERDUE"}
+                    stopped={opt.value === "CANCELLED" || opt.value === "OVERDUE" || opt.value === "QC_OVERDUE"}
                     active={statusFilter === opt.value}
                     count={count}
                     onClick={() => setStatusFilter(opt.value)}

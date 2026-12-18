@@ -18,7 +18,7 @@ jest.mock("../db", () => ({
         mockQueries.push(text);
         if (/GROUP BY Status/.test(text) && /IsCurrent = 1/.test(text)) return { recordset: [{ Status: "IN_PROGRESS", Cnt: 6 }, { Status: "COMPLETED", Cnt: 3 }, { Status: "APPROVED", Cnt: 1 }, { Status: "CANCELLED", Cnt: 10 }] };
         if (/AS Overdue,/.test(text) && /AS DoneLastWeek/.test(text)) return { recordset: [{ Overdue: 4, DueSoon: 2, AvgProgress: 41.6, DoneThisWeek: 5, DoneLastWeek: 3 }] };
-        if (/AS AwaitingQc/.test(text)) return { recordset: [{ Completed: 3, AwaitingQc: 2 }] };
+        if (/AS AwaitingQc/.test(text)) return { recordset: [{ Completed: 3, AwaitingQc: 2, QcOverdue: 1 }] };
         if (/SELECT TOP 6/.test(text)) return { recordset: [{ ProjectName: "Alpha", Total: 9, Done: 3, InProgress: 4, Overdue: 1, AvgProgress: 55.4 }, { ProjectName: null, Total: 2, Done: 0, InProgress: 0, Overdue: 0, AvgProgress: 0 }] };
         if (/DaysOverdue/.test(text)) return { recordset: [{ RungId: 7, ActivityName: "Plastering", ProjectName: "Alpha", ScopePath: "B1 > Floor 1", Status: "IN_PROGRESS", EndDate: "2026-10-01", DaysOverdue: 5, ProgressPercent: 30, EngineerNames: "Asha" }] };
         if (/SELECT TOP 5\s+u\.name AS Name/.test(text)) return { recordset: [{ Name: "Asha", Active: 4, Overdue: 2 }] };
@@ -45,7 +45,7 @@ describe("GET /api/civilworkdpr-dashboard — live picture", () => {
       completionRate: 40, // (3 + 1) of the 10 that aren't cancelled
     });
     expect(res.body.insights).toEqual({
-      overdue: 4, dueSoon: 2, avgProgress: 42, doneThisWeek: 5, doneLastWeek: 3, awaitingQc: 2, awaitingApproval: 1,
+      overdue: 4, dueSoon: 2, avgProgress: 42, doneThisWeek: 5, doneLastWeek: 3, awaitingQc: 2, qcOverdue: 1, awaitingApproval: 1,
     });
   });
 
@@ -53,7 +53,7 @@ describe("GET /api/civilworkdpr-dashboard — live picture", () => {
     const res = await request(app()).get("/api/civilworkdpr-dashboard");
     expect(res.body.projects).toEqual([
       { name: "Alpha", total: 9, done: 3, inProgress: 4, overdue: 1, avgProgress: 55 },
-      { name: "Unassigned", total: 2, done: 0, inProgress: 0, overdue: 0, avgProgress: 0 },
+      { name: "No project", total: 2, done: 0, inProgress: 0, overdue: 0, avgProgress: 0 },
     ]);
     expect(res.body.overdueList[0]).toMatchObject({ rungId: 7, activityName: "Plastering", daysOverdue: 5, engineerNames: "Asha" });
     expect(res.body.engineerLoad).toEqual([{ name: "Asha", active: 4, overdue: 2 }]);

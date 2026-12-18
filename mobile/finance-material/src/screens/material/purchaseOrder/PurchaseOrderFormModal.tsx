@@ -80,7 +80,8 @@ function blankForm(): FormState {
   };
 }
 
-function normState(v?: string | null) { return String(v || "").trim().toLowerCase(); }
+// Same rule as stateKey in backend/services/gstin.js.
+function normState(v?: string | null) { return String(v || "").toLowerCase().replace(/&/g, "and").replace(/[^a-z]/g, ""); }
 
 export function PurchaseOrderFormModal({
   visible, editingId, qtPrefill, onClose, asScreen,
