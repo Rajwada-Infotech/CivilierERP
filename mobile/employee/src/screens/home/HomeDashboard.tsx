@@ -10,7 +10,7 @@ import { Chip } from "@/components/Chip";
 import { toneOf } from "@/components/Screen";
 import { Body, Key, Label, Panel, Skel, StatGrid } from "@/components/sheet/Sheet";
 import { sheet as S } from "@/theme/colors";
-import { fmtDate, MONTHS, rupee, todayIst } from "@/utils/format";
+import { fmtDate, fmtDur, MONTHS, rupee, todayIst } from "@/utils/format";
 
 const ymd = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
 
@@ -32,7 +32,7 @@ function WeekHours() {
   const max = Math.max(...hours, 0.01);
   const today = todayIst();
   return (
-    <Panel title={`Hours this week · ${total.toFixed(1)} h`} icon={<Timer size={14} color={S.ink} />}>
+    <Panel title={`Hours this week · ${fmtDur(Math.round(total * 3600))}`} icon={<Timer size={14} color={S.ink} />}>
       {res.some((r) => r.isLoading) ? <Skel h={110} /> : (
         <View style={{ flexDirection: "row", alignItems: "flex-end", height: 110, gap: 8 }}>
           {days.map((d, i) => {
@@ -40,7 +40,7 @@ function WeekHours() {
             const isToday = ymd(d) === today;
             return (
               <View key={i} style={{ flex: 1, alignItems: "center", justifyContent: "flex-end", height: "100%", gap: 4 }}>
-                {h > 0 && <Body size={9.5} color={S.graphite}>{h.toFixed(1)}</Body>}
+                {h > 0 && <Body size={9.5} color={S.graphite}>{fmtDur(Math.round(h * 3600)).replace(/ \d+s$/, "")}</Body>}
                 <View style={{ width: 10, height: `${Math.max(4, (h / max) * 70)}%`, backgroundColor: S.ink, opacity: h ? 1 : 0.2 }} />
                 <Body size={10.5} weight={isToday ? "semibold" : "regular"} color={isToday ? S.ink : S.graphite}>{"MTWTFSS"[i]}</Body>
               </View>

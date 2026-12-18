@@ -1,6 +1,6 @@
 // The Employee Portal dashboard's cards: profile photo, weekly hours chart, leave usage, expandable summaries, a month
 // calendar (attendance, holidays, leave) and the dark leave-applications checklist.
-import { fmtMinutes } from "@/lib/attendanceFormat";
+import { fmtDuration, fmtMinutes } from "@/lib/attendanceFormat";
 import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -56,7 +56,7 @@ export function WeekHours() {
     <section className="ep-card p-5 h-full flex flex-col" aria-label="Hours this week">
       <div className="flex items-center justify-between"><h2 className="font-heading text-base font-bold">Progress</h2>
         <Link to="/employee/attendance" className="w-8 h-8 rounded-full bg-card/80 border border-border flex items-center justify-center" aria-label="Open attendance"><ArrowUpRight size={15} /></Link></div>
-      <div className="flex items-end gap-2 mt-2"><span className="font-heading text-3xl font-bold tabular-nums">{total.toFixed(1)} h</span><span className="text-xs text-muted-foreground pb-1">Work time<br />this week</span></div>
+      <div className="flex items-end gap-2 mt-2"><span className="font-heading text-3xl font-bold tabular-nums">{fmtDuration(Math.round(total * 3600))}</span><span className="text-xs text-muted-foreground pb-1">Work time<br />this week</span></div>
       <div className="flex-1 flex items-end justify-between gap-2 mt-4 min-h-[8rem]">
         {days.map((d, i) => {
           const h = hours[i];
@@ -64,7 +64,7 @@ export function WeekHours() {
           return (
             <div key={i} className="flex-1 flex flex-col items-center justify-end gap-1.5 h-full">
               <div className="relative w-full flex-1 flex items-end justify-center">
-                {isBest && <span className="absolute -top-1 -translate-y-full text-[0.625rem] font-bold px-1.5 py-0.5 rounded-md ep-gold whitespace-nowrap">{Math.floor(h)}h {String(Math.round((h % 1) * 60)).padStart(2, "0")}m</span>}
+                {isBest && <span className="absolute -top-1 -translate-y-full text-[0.625rem] font-bold px-1.5 py-0.5 rounded-md ep-gold whitespace-nowrap">{fmtDuration(Math.round(h * 3600))}</span>}
                 <div className={`w-1.5 rounded-full ${isBest ? "" : "bg-foreground/80"}`} style={{ height: `${Math.max(6, (h / max) * 100)}%`, ...(isBest ? { background: "hsl(var(--ep-gold))" } : {}), opacity: h ? 1 : 0.25 }} />
               </div>
               <span className={`text-[0.6875rem] ${i === todayIdx ? "font-bold text-foreground" : "text-muted-foreground"}`}>{"MTWTFSS"[i]}</span>
