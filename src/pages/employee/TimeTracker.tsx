@@ -53,6 +53,8 @@ export default function TimeTracker() {
       workSec = Math.max(0, total - cur.breakSeconds - runningDeduct);
     }
   }
+  // An In time later than now (e.g. PM saved for AM) can't be counted — say so instead of a silent 00:00:00.
+  const inFuture = !!cur && !cur.outTime && new Date(cur.inTime).getTime() > now + skewMs + 60_000;
   const progress = Math.min(1, workSec / TARGET_SEC);
   const label = !cur ? "Not in yet" : cur.outTime ? "Day complete" : data?.state === "ON_BREAK" ? (over > 0 ? "Snap over time" : "On snap") : "Working";
 
@@ -77,6 +79,11 @@ export default function TimeTracker() {
               <p className="text-xs text-muted-foreground mt-1">Work time</p>
             </div>
           </div>
+          {inFuture && (
+            <p role="alert" className="mt-2 text-xs text-center text-red-700 dark:text-red-300 bg-red-500/10 rounded-md px-2 py-1.5">
+              Punch-in time is later than now, so work time can't be counted. Ask HR to correct the In time (check AM / PM).
+            </p>
+          )}
 
           {/* play / pause / stop */}
           <div className="grid gap-2 mt-3">
