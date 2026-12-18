@@ -1,13 +1,19 @@
-// Every 403 from our API opens one popup with the server's reason (AccessDeniedPopup). The browser's fetch
-// (gatewayFetch) and axios both report here, so no page has to. The same reason again within a short while is not
+// A refused action (a save, an approval, a delete: any request that is not a read) opens one popup with the server's
+// reason (AccessDeniedPopup). A refused read never does: pages, the reminders bell and the home cards load lists the
+// person did not ask for, so the popup came up at random about modules they have nothing to do with. The read still
+// fails with the server's reason for its own screen to show. The browser's fetch (gatewayFetch) and axios both
+// report here, so no page has to. The same reason again within a short while is not
 // shown twice: a screen that asks for several refused things at once raises one popup.
 
 /**
- * Put on a fetch's init (`{ ...init, [QUIET_FORBIDDEN]: true }`) for a background check that is allowed to be
- * refused and handles it itself (a home card that just stays empty): no popup for that request.
+ * Put on a fetch's init (`{ ...init, [QUIET_FORBIDDEN]: true }`) for a background write the person did not make:
+ * no popup for that request. Reads need nothing.
  */
 export const QUIET_FORBIDDEN = Symbol("quietForbidden");
 export const isQuietForbidden = (init: unknown) => !!(init as Record<symbol, unknown> | undefined)?.[QUIET_FORBIDDEN];
+
+/** Only a refused action is worth a popup; a refused read is not (see above). */
+export const isRead = (method: string | undefined) => /^(get|head)$/i.test(method || "GET");
 
 export type Forbidden = { message: string; at: number };
 type Listener = (f: Forbidden) => void;
