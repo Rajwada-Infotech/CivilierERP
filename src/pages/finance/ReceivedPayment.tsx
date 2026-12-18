@@ -2,62 +2,29 @@ import React from "react";
 import { DM_SANS_FACE_CSS, printWhenFontsReady } from "@/utils/documentFont";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
-import { SheetShell, SheetMark, statusTone } from "@/components/sheet/Sheet";
-import { BankNamePicker } from "@/components/finance/BankNamePicker";
-import { StatusBadge } from "@/components/StatusBadge";
+import { SheetShell } from "@/components/sheet/Sheet";
 import { useTheme, isLightTheme } from "@/contexts/ThemeContext";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { useDraftForm, preventEnterSubmit, wasPageReloaded } from "@/hooks/useDraftForm";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-  DialogDescription,
-} from "@/components/ui/dialog";
-import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
 import {
   Plus,
-  AlertCircle,
   ArrowLeft,
   RotateCcw,
   ArrowDownCircle,
   CheckCircle2,
   Clock,
   IndianRupee,
-  Building2,
-  Banknote,
-  CreditCard,
-  Smartphone,
-  FileText,
-  Trash2,
-  Hash,
-  Pencil,
-  Loader2,
-  ChevronLeft,
-  ChevronRight,
   RefreshCw,
-  Landmark,
-  ChevronsUpDown,
   Check,
-  X,
-  Eye,
-  Printer,
-  BookOpen,
-  FilePenLine,
 } from "lucide-react";
 import { useAmendMode } from "@/components/amendment/useAmendMode";
 import {
@@ -71,6 +38,22 @@ import {
   type ReceivedPaymentPosting,
 } from "@/api/receivedPaymentApi";
 import { useSearchParams } from "react-router-dom";
+import {
+  type PaymentMode,
+  type ReceivedPayment,
+  fmt,
+  EMPTY_FORM,
+  FieldLabel,
+  type CustomerOption,
+} from "./receivedPayment/shared";
+import { ReceivedPaymentList } from "./receivedPayment/ReceivedPaymentList";
+import { LoanPaymentDetailsDialog } from "./receivedPayment/LoanPaymentDetailsDialog";
+import { ReceiptViewModal } from "./receivedPayment/ReceiptViewModal";
+import { LoanLinkSection } from "./receivedPayment/LoanLinkSection";
+import { ReceiptPartySection } from "./receivedPayment/ReceiptPartySection";
+import { ReceiptAmountSection } from "./receivedPayment/ReceiptAmountSection";
+
+export type { PaymentMode, ReceivedPayment };
 import {
   getPayableEmis,
   payLoan,
@@ -87,15 +70,10 @@ import {
   fetchDocTypes,
   fetchNextDocNumber,
 } from "@/pages/material/ExpenseBooking/DocNumberPreview";
-import { formatINR } from "@/utils/formatCurrency";
 import { printStatusLabel } from "@/utils/printStatus";
 import { ExportMenu } from "@/components/ExportMenu";
 import type { ExportColumn } from "@/lib/export";
 import { usePageRights } from "@/hooks/usePageRights";
-import { DepositBankAssignPanel } from "./DepositBankAssignPanel";
-import { DateInput } from "@/components/ui/date-input";
-import { BodyPortal } from "@/components/ui/body-portal";
-import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 // ─── Export ───────────────────────────────────────────────────────────────────
 
@@ -117,52 +95,6 @@ const EXPORT_COLUMNS: ExportColumn[] = [
 ];
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-
-export type PaymentMode =
-  | "Cash"
-  | "Cheque"
-  | "Demand Draft"
-  | "UPI"
-  | "IMPS"
-  | "NEFT"
-  | "RTGS"
-  | "Card"
-  | "EMI";
-
-export type ReceivedPayment = {
-  id: string;
-  docNo: string;
-  createdByName?: string;
-  companyId?: number;
-  companyName: string;
-  projectId?: number;
-  projectName: string;
-  finYear?: string;
-  docTypeId?: number;
-  receivedFrom: string;
-  customerName?: string;
-  depositBankId?: number;
-  depositBankName?: string;
-  docDate: string;
-  mode: PaymentMode;
-  amount: number;
-  bankName?: string;
-  transactionId?: string;
-  checkNumber?: string;
-  chequeDate?: string;
-  isPostDated?: boolean;
-  remarks?: string;
-  status: "Draft" | "Pending" | "Approved" | "Rejected";
-  createdAt: string;
-  // set when this payment came from CRM (milestone / on-account / token) —
-  // Accounts assigns its deposit bank here before approval
-  crmBookingId?: number;
-};
-
-interface CustomerOption {
-  id: number;
-  label: string;
-}
 
 // Shared between the paginated list load and the single-record deep-link
 // fetch (Trial Balance's ledger drill-down navigates here as
@@ -198,199 +130,13 @@ function mapReceivedPaymentRow(r: ReceivedPaymentRecord): ReceivedPayment {
   };
 }
 
-const PAYMENT_MODES: PaymentMode[] = [
-  "Cash",
-  "Cheque",
-  "Demand Draft",
-  "UPI",
-  "IMPS",
-  "NEFT",
-  "RTGS",
-  "Card",
-  "EMI",
-];
-
-const fmt = (n: number) => fmtAmountWith(n, { currency: true, decimals: 2, emptyAsZero: true });
-
 const normalizeCompanyName = (value: string | null | undefined) =>
   String(value || "")
     .trim()
     .replace(/\s+/g, " ")
     .toLowerCase();
 
-const modeIcon = (mode: string) => {
-  if (mode === "Cash")
-    return <Banknote size={13} className="text-foreground" />;
-  if (mode === "Cheque") return <FileText size={13} className="text-foreground" />;
-  if (mode === "Demand Draft") return <FileText size={13} className="text-foreground" />;
-  if (mode === "UPI")
-    return <Smartphone size={13} className="text-foreground" />;
-  if (mode === "Card")
-    return <CreditCard size={13} className="text-orange-500" />;
-  if (mode === "EMI") return <IndianRupee size={13} className="text-primary" />;
-  return <Building2 size={13} className="text-foreground" />;
-};
-
-const modeColor: Record<string, string> = {
-  Cash: "bg-primary/10 text-foreground",
-  Cheque: "bg-primary/10 text-foreground",
-  "Demand Draft": "bg-primary/10 text-foreground",
-  UPI: "bg-primary/10 text-foreground",
-  IMPS: "bg-primary/10 text-foreground",
-  NEFT: "bg-primary/10 text-foreground",
-  RTGS: "bg-primary/10 text-foreground",
-  Card: "bg-orange-500/10 text-orange-600",
-  EMI: "bg-primary/10 text-primary",
-};
-
-// Short label for compact single-line badges (list rows); full name is used elsewhere.
-const modeShortLabel = (mode: string) => (mode === "Demand Draft" ? "DD" : mode);
-
-const EMPTY_FORM = {
-  companyId: "" as string,
-  companyName: "",
-  projectId: "" as string,
-  projectName: "",
-  finYear: "",
-  docNo: "",
-  customerName: "",
-  depositBankId: "" as string,
-  depositBankName: "",
-  mode: "NEFT" as PaymentMode,
-  amount: "",
-  bankName: "",
-  transactionId: "",
-  checkNumber: "",
-  chequeDate: "" as string,
-  isPostDated: false,
-  remarks: "",
-  // Optional: tags this payment as an on-account advance against a
-  // Contract when no invoice exists yet (backend/services/contractLedger.js).
-  contractId: "" as string,
-};
-
-// ─── Form Field Label ──────────────────────────────────────────────────────────
-
-function FieldLabel({
-  children,
-  required,
-}: {
-  children: React.ReactNode;
-  required?: boolean;
-}) {
-  return (
-    <label className="block text-[0.6875rem] uppercase tracking-widest font-heading font-semibold text-muted-foreground mb-1.5">
-      {children}
-      {required && <span className="text-destructive ml-0.5">*</span>}
-    </label>
-  );
-}
-
-// ─── Customer Combobox ────────────────────────────────────────────────────────
-
-function CustomerCombobox({
-  value,
-  onChange,
-  customers,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  customers: CustomerOption[];
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const ref = React.useRef<HTMLDivElement>(null);
-
-  const filtered = useMemo(() => {
-    if (!query.trim()) return customers.slice(0, 80);
-    const q = query.toLowerCase();
-    return customers
-      .filter((c) => c.label.toLowerCase().includes(q))
-      .slice(0, 80);
-  }, [customers, query]);
-
-  useEffect(() => {
-    const h = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node))
-        setOpen(false);
-    };
-    document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
-  }, []);
-
-  return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => {
-          setOpen((o) => !o);
-          setQuery("");
-        }}
-        className={cn(
-          "w-full h-9 px-3 text-sm text-left flex items-center justify-between gap-2 rounded-md border border-input bg-background hover:bg-muted/40 transition-colors",
-          !value && "text-muted-foreground",
-        )}
-      >
-        <span className="truncate">{value || "Select customer…"}</span>
-        <ChevronsUpDown size={13} className="text-muted-foreground shrink-0" />
-      </button>
-
-      {open && (
-        <div className="absolute z-50 top-full mt-1 left-0 right-0 rounded-md border border-border bg-popover shadow-lg overflow-hidden">
-          <div className="p-1.5 border-b border-border">
-            <input
-              autoFocus
-              className="w-full px-2 py-1.5 text-xs rounded border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
-              placeholder="Search account head…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-          <div className="max-h-48 overflow-y-auto">
-            {filtered.length === 0 ? (
-              <div className="px-3 py-4 text-xs text-muted-foreground text-center">
-                No customers found
-              </div>
-            ) : (
-              filtered.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => {
-                    onChange(c.label);
-                    setOpen(false);
-                  }}
-                  className={cn(
-                    "w-full flex items-center gap-2 px-3 py-2 text-xs text-left hover:bg-muted transition-colors",
-                    value === c.label &&
-                      "bg-primary/5 text-primary font-medium",
-                  )}
-                >
-                  <Check
-                    size={11}
-                    className={value === c.label ? "opacity-100" : "opacity-0"}
-                  />
-                  {c.label}
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 // ─── Empty State ──────────────────────────────────────────────────────────────
-
-function EmptyState() {
-  return (
-    <div className="text-center py-14 text-muted-foreground text-sm">
-      <AlertCircle size={18} className="mx-auto mb-2 opacity-30" />
-      No received payments yet. Click "Add Received Payment" to get started.
-    </div>
-  );
-}
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
@@ -989,7 +735,6 @@ export default function ReceivedPaymentPage() {
     }
   };
 
-
   const deletePayment = async (id: string) => {
     try {
       await deleteReceivedPayment(Number(id));
@@ -1020,7 +765,6 @@ export default function ReceivedPaymentPage() {
   const totalReceived = summary.totalAmount;
   const approved = summary.approvedCount;
   const submitted = summary.pendingCount;
-
 
   const stats = [
     {
@@ -1205,255 +949,28 @@ export default function ReceivedPaymentPage() {
       >
 
         {view === "list" && <>
-        {/* ── Stats ── */}
-        <div className={stats.length === 4 ? "statrow four" : "statrow"}>
-          {stats.map((s) => (
-            <div key={s.label}>
-              <p className="label">{s.label}</p>
-              <p className="figure" style={{ fontSize: "clamp(20px, 2.2vw, 30px)", marginTop: 9, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.value}</p>
-              <p style={{ fontSize: 11.5, color: "var(--graphite)", marginTop: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.sub}</p>
-            </div>
-          ))}
-        </div>
-
-        {/* Filters */}
-        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2">
-          <Input
-            placeholder="Search by customer, company, project, doc no…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-9 text-xs w-full sm:max-w-96 sm:flex-1 sm:min-w-0 border-foreground/40 bg-card"
-          />
-          <div className="flex gap-2">
-            <Select value={filterMode} onValueChange={setFilterMode}>
-              <SelectTrigger className="h-9 text-xs flex-1 sm:w-36 border-foreground/40 bg-card">
-                <SelectValue placeholder="Mode" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="All">All Modes</SelectItem>
-                {PAYMENT_MODES.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {m}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={filterStatus} onValueChange={setFilterStatus}>
-              <SelectTrigger className="h-9 text-xs flex-1 sm:w-36 border-foreground/40 bg-card">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="All">All Statuses</SelectItem>
-                <SelectItem value="Draft">Draft</SelectItem>
-                <SelectItem value="Pending">Pending Approval</SelectItem>
-                <SelectItem value="Approved">Approved</SelectItem>
-                <SelectItem value="Rejected">Rejected</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        {/* Table */}
-        <div className="bg-card overflow-hidden" style={{ border: "1px solid hsl(var(--foreground))" }}>
-          <div className="px-3 py-3 flex items-baseline justify-between gap-3" style={{ borderBottom: "1px solid hsl(var(--foreground))" }}>
-            <h2 className="font-heading text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-foreground">Receipt register</h2>
-            <span className="text-xs text-muted-foreground">{filtered.length} entries</span>
-          </div>
-
-          {apiLoading ? (
-            <div className="flex items-center justify-center py-20 gap-2 text-muted-foreground text-sm">
-              <Loader2 size={18} className="animate-spin" />
-              Loading payments…
-            </div>
-          ) : payments.length === 0 ? (
-            <EmptyState />
-          ) : filtered.length === 0 ? (
-            <div className="p-10 text-center text-muted-foreground text-sm">
-              No results match your filters.
-            </div>
-          ) : (
-            <>
-              {/* Desktop */}
-              <div className="hidden sm:block overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr>
-                      {[
-                        { h: "No.", right: false },
-                        { h: "Receipt", right: false },
-                        { h: "Date", right: false },
-                        { h: "Received from", right: false },
-                        { h: "Company / project", right: false },
-                        { h: "Into", right: false },
-                        { h: "Amount", right: true },
-                        { h: "Status", right: false },
-                        { h: "", right: true },
-                      ].map((c, i) => (
-                        <th key={i} className={`px-3 py-3 whitespace-nowrap ${c.right ? "text-right" : "text-left"}`}>{c.h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.map((p, i) => (
-                      <tr key={p.id} className="align-top">
-                        <td className="px-3 py-3 font-heading text-[0.625rem] font-semibold tabular-nums text-muted-foreground">
-                          {String((currentPage - 1) * PAGE_SIZE + i + 1).padStart(2, "0")}
-                        </td>
-                        <td className="px-3 py-3 whitespace-nowrap">
-                          <p className="font-heading text-[0.6875rem] font-semibold tabular-nums text-foreground">{p.docNo}</p>
-                          <p className="text-[0.6875rem] text-muted-foreground mt-1.5">{p.finYear || "—"}</p>
-                        </td>
-                        <td className="px-3 py-3 text-[0.75rem] text-foreground tabular-nums whitespace-nowrap">
-                          {p.docDate ? format(new Date(p.docDate), "dd MMM yyyy") : "—"}
-                        </td>
-                        <td className="px-3 py-3 max-w-[180px]">
-                          <p className="text-[0.8125rem] font-semibold text-foreground truncate">{p.customerName || p.receivedFrom || "—"}</p>
-                        </td>
-                        <td className="px-3 py-3 max-w-[160px]">
-                          <p className="text-[0.75rem] text-foreground truncate">{p.companyName || "—"}</p>
-                          {p.projectName && <p className="text-[0.6875rem] text-muted-foreground mt-1 truncate">{p.projectName}</p>}
-                        </td>
-                        {/* How it arrived, and the account it went into */}
-                        <td className="px-3 py-3 max-w-[160px]">
-                          <p className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{modeShortLabel(p.mode)}</p>
-                          <p className="text-[0.75rem] text-foreground mt-1.5 truncate">{p.depositBankName || "—"}</p>
-                        </td>
-                        <td className="px-3 py-3 text-right whitespace-nowrap font-heading text-[0.8125rem] font-semibold tabular-nums text-foreground">
-                          {fmt(p.amount)}
-                        </td>
-                        <td className="px-3 py-3">
-                          <SheetMark text={p.status || "—"} tone={statusTone(p.status || "")} />
-                          {p.status === "Pending" && p.crmBookingId != null && !p.depositBankId && (
-                            <p
-                              className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] text-amber-600 mt-1.5"
-                              title="CRM payment — Accounts must assign the deposit bank before approval"
-                            >
-                              Bank pending
-                            </p>
-                          )}
-                        </td>
-                        <td className="px-3 py-3">
-                          <div className="flex items-center gap-1 justify-end">
-                            <button
-                              data-row-view
-                              onClick={() => setViewingPayment(p)}
-                              title="View (print & edit are here too)"
-                              className="p-1.5 border border-border text-muted-foreground hover:text-foreground hover:border-foreground transition-colors"
-                            >
-                              <Eye size={12} />
-                            </button>
-                            {canEditReceipt(p) && (
-                              <button
-                                onClick={() => openEdit(p)}
-                                title="Edit"
-                                className="p-1.5 border border-border text-muted-foreground hover:text-foreground hover:border-foreground transition-colors"
-                              >
-                                <Pencil size={12} />
-                              </button>
-                            )}
-                            {rights.canDelete && (
-                              <button
-                                onClick={() => deletePayment(p.id)}
-                                title="Delete"
-                                className="p-1.5 border border-destructive/30 text-destructive/70 hover:text-destructive hover:border-destructive transition-colors"
-                              >
-                                <Trash2 size={12} />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Mobile */}
-              <div className="sm:hidden divide-y divide-border">
-                {filtered.map((p) => (
-                  <div key={p.id} className="p-4 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-xs text-primary font-heading font-medium">
-                          {p.docNo}
-                        </p>
-                        <p className="text-[0.625rem] text-muted-foreground">
-                          {p.companyName} · {p.finYear}
-                        </p>
-                        <p className="text-sm font-semibold text-foreground">
-                          {p.customerName || p.receivedFrom}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {p.projectName} ·{" "}
-                          {p.docDate ? format(new Date(p.docDate), "dd/MM/yyyy") : "—"}
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <p className="text-base font-heading font-bold tabular-nums text-foreground">
-                          {fmt(p.amount)}
-                        </p>
-                        <SheetMark text={p.status || "—"} tone={statusTone(p.status || "")} />
-                        {p.status === "Pending" && p.crmBookingId != null && !p.depositBankId && (
-                          <p className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] text-amber-600 mt-1" title="CRM payment — Accounts must assign the deposit bank before approval">Bank pending</p>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{modeShortLabel(p.mode)}</span>
-                      <div className="flex items-center gap-1">
-                        <button data-row-view
-                          onClick={() => setViewingPayment(p)}
-                          className="p-1.5 text-muted-foreground hover:text-foreground"
-                          title="View (print & edit are here too)"
-                        >
-                          <Eye size={13} />
-                        </button>
-                        {canEditReceipt(p) && (
-                          <button onClick={() => openEdit(p)} className="p-1.5 text-muted-foreground hover:text-foreground" title="Edit">
-                            <Pencil size={13} />
-                          </button>
-                        )}
-                        {p.status === "Pending" && (
-                          <span
-                            title="Awaiting admin approval"
-                            className="p-1.5 text-amber-500/60 cursor-default inline-flex"
-                          >
-                            <Clock size={13} />
-                          </span>
-                        )}
-                        {rights.canDelete && (
-                          <button
-                            onClick={() => deletePayment(p.id)}
-                            className="p-1.5 text-muted-foreground/50 hover:text-destructive"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <span className="label">
-              Page {currentPage} of {totalPages} · {totalCount} in all
-            </span>
-            <div className="seg">
-              <button onClick={() => loadPayments(currentPage - 1)} disabled={currentPage <= 1 || apiLoading} className="disabled:opacity-40" aria-label="Previous page">
-                <ChevronLeft size={13} />
-              </button>
-              <button onClick={() => loadPayments(currentPage + 1)} disabled={currentPage >= totalPages || apiLoading} className="disabled:opacity-40" aria-label="Next page">
-                <ChevronRight size={13} />
-              </button>
-            </div>
-          </div>
-        )}
+        <ReceivedPaymentList
+          payments={payments}
+          filtered={filtered}
+          stats={stats}
+          apiLoading={apiLoading}
+          search={search}
+          setSearch={setSearch}
+          filterMode={filterMode}
+          setFilterMode={setFilterMode}
+          filterStatus={filterStatus}
+          setFilterStatus={setFilterStatus}
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalCount={totalCount}
+          PAGE_SIZE={PAGE_SIZE}
+          loadPayments={loadPayments}
+          canEditReceipt={canEditReceipt}
+          openEdit={openEdit}
+          deletePayment={deletePayment}
+          setViewingPayment={setViewingPayment}
+          rights={rights}
+        />
         </>}
 
         {/* ── Inline Add / Edit Form ──────────────────────────────────────────── */}
@@ -1537,440 +1054,52 @@ export default function ReceivedPaymentPage() {
                   </div>
                 </div>
 
-                {/* Loan EMIs — any loan repayment this company is due to
-                    settle (Customer Loan/Inter-Company as lender, Bank
-                    Loan as borrower). Only shows once a company with
-                    outstanding EMIs is picked. */}
-                {form.companyId && !editingId && (loanEmisLoading || loanEmiOptions.length > 0) && (
-                  <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-2">
-                    <p className="text-[0.6875rem] uppercase tracking-widest font-heading font-semibold text-muted-foreground">
-                      Settle a Loan Repayment
-                    </p>
-                    {loanEmisLoading ? (
-                      <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-                        <Loader2 size={12} className="animate-spin" /> Checking for outstanding loan EMIs…
-                      </p>
-                    ) : (
-                      <div className="flex flex-wrap gap-2">
-                        {Array.from(new Map(loanEmiOptions.map((e) => [e.LoanId, e])).values()).map((emi) => (
-                          <button
-                            key={emi.LoanId}
-                            type="button"
-                            onClick={() => handleLoanEmiSelect(emi)}
-                            className={cn(
-                              "flex items-center gap-1.5 px-2.5 py-1.5 rounded-none text-xs font-medium border transition-colors",
-                              selectedLoanEmi?.LoanId === emi.LoanId
-                                ? "border-foreground/40 bg-primary/10 text-foreground"
-                                : "border-border bg-background text-muted-foreground hover:border-foreground",
-                            )}
-                          >
-                            <Landmark size={11} />
-                            {emi.LoanNo} — {emi.LoanType === "Bank Loan" || (emi.LoanType === "Customer Loan" && !!emi.BorrowerCompanyName) ? emi.LenderName : emi.BorrowerName}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {selectedLoanEmi && (
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <p className="text-[0.6875rem] text-muted-foreground">
-                          {loanPayMode === "lumpsum"
-                            ? "Lump sum"
-                            : `${selectedLoanEmiIds.length} EMI${selectedLoanEmiIds.length === 1 ? "" : "s"} selected`}
-                          {" · "}
-                          <span className="font-heading tabular-nums font-medium text-foreground/80">{formatINR(Number(form.amount) || 0)}</span>
-                        </p>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setLoanPaymentDetailsOpen(true)}
-                            className="text-[0.6875rem] font-medium text-primary hover:underline"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={clearLoanEmiLink}
-                            className="text-[0.6875rem] font-medium text-muted-foreground hover:text-destructive"
-                          >
-                            Clear
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
+                <LoanLinkSection
+                  form={form}
+                  editingId={editingId}
+                  loanEmiOptions={loanEmiOptions}
+                  loanEmisLoading={loanEmisLoading}
+                  selectedLoanEmi={selectedLoanEmi}
+                  selectedLoanEmiIds={selectedLoanEmiIds}
+                  handleLoanEmiSelect={handleLoanEmiSelect}
+                  clearLoanEmiLink={clearLoanEmiLink}
+                  loanPayMode={loanPayMode}
+                  setLoanPaymentDetailsOpen={setLoanPaymentDetailsOpen}
+                  undisbursedBankLoans={undisbursedBankLoans}
+                  undisbursedBankLoansLoading={undisbursedBankLoansLoading}
+                  disbursingBankLoan={disbursingBankLoan}
+                  setDisbursingBankLoan={setDisbursingBankLoan}
+                  handleSelectBankLoanDisbursement={handleSelectBankLoanDisbursement}
+                />
 
-                {/* Bank Loans / Customer-to-Company Customer Loans not yet
-                    disbursed — "we are the BORROWER, money comes IN from an
-                    external party" (a bank, or now a customer — migration
-                    402). Selecting one pre-fills counterparty + amount;
-                    POST /:id/disburse links it once this Received Payment
-                    is saved. */}
-                {form.companyId && !editingId && (undisbursedBankLoansLoading || undisbursedBankLoans.length > 0) && (
-                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-2">
-                    <p className="text-[0.6875rem] uppercase tracking-widest font-heading font-semibold text-amber-600 dark:text-amber-400">
-                      Disburse a Loan
-                    </p>
-                    {undisbursedBankLoansLoading ? (
-                      <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-                        <Loader2 size={12} className="animate-spin" /> Checking for undisbursed loans…
-                      </p>
-                    ) : (
-                      <div className="flex flex-wrap gap-2">
-                        {undisbursedBankLoans.map((loan) => (
-                          <button
-                            key={loan.LoanId}
-                            type="button"
-                            onClick={() => handleSelectBankLoanDisbursement(loan)}
-                            className={cn(
-                              "flex items-center gap-1.5 px-2.5 py-1.5 rounded-none text-xs font-medium border transition-colors",
-                              disbursingBankLoan?.LoanId === loan.LoanId
-                                ? "border-amber-500/50 bg-[#ffe2021a] text-amber-700 dark:text-amber-400"
-                                : "border-border bg-background text-muted-foreground hover:border-amber-500/40",
-                            )}
-                          >
-                            <Landmark size={11} />
-                            {loan.LoanNo} — {formatINR(loan.Amount)}{loan.LenderName ? ` from ${loan.LenderName}` : ""}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {disbursingBankLoan && (
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <p className="text-[0.6875rem] text-amber-700 dark:text-amber-400">
-                          Disbursing <span className="font-semibold">{disbursingBankLoan.LoanNo}</span> — fill in the deposit bank/mode below, then Save.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setDisbursingBankLoan(null)}
-                          className="text-[0.6875rem] font-medium text-muted-foreground hover:text-destructive shrink-0"
-                        >
-                          Clear
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
+                <ReceiptPartySection
+                  form={form}
+                  setForm={setForm}
+                  setField={setField}
+                  date={date}
+                  setDate={setDate}
+                  banks={banks}
+                  depositBanks={depositBanks}
+                  contracts={contracts}
+                  customers={customers}
+                  finYearOptions={finYearOptions}
+                />
 
-                {/* Date of Receipt */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <FieldLabel required>Date of Receipt</FieldLabel>
-                    <DateInput
-                      value={date ? format(date, "yyyy-MM-dd") : ""}
-                      onChange={(e) =>
-                        setDate(
-                          e.target.value ? new Date(e.target.value) : undefined,
-                        )
-                      }
-                      className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring transition [&::-webkit-calendar-picker-indicator]:opacity-60 [&::-webkit-calendar-picker-indicator]:invert [&::-webkit-calendar-picker-indicator]:cursor-pointer"
-                    />
-                  </div>
-                </div>
-
-                {/* Row 2: Fin Year + Payment Mode */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <FieldLabel required>Financial Year</FieldLabel>
-                    <Select
-                      value={form.finYear}
-                      onValueChange={(v) => setField("finYear", v)}
-                    >
-                      <SelectTrigger className="h-9 text-sm">
-                        <SelectValue placeholder="Select fin year…" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {finYearOptions.map((fy) => (
-                          <SelectItem key={fy.id} value={fy.year}>
-                            {fy.year}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <FieldLabel required>Payment Type</FieldLabel>
-                    <Select
-                      value={form.mode}
-                      onValueChange={(v) => {
-                        // Cash never has a depositing bank -- clear any bank
-                        // picked while a different mode was selected instead
-                        // of silently submitting it alongside a cash receipt.
-                        if (v === "Cash") {
-                          setForm((f) => ({ ...f, mode: v as PaymentMode, depositBankId: "", depositBankName: "" }));
-                        } else {
-                          setField("mode", v as PaymentMode);
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="h-9 text-sm">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {PAYMENT_MODES.map((m) => (
-                          <SelectItem key={m} value={m}>{m}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                {/* Row 3: Customer + Deposit Bank */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <FieldLabel required>Customer Name</FieldLabel>
-                    <CustomerCombobox
-                      value={form.customerName}
-                      onChange={(v) => setField("customerName", v)}
-                      customers={customers}
-                    />
-                  </div>
-                  <div>
-                    <FieldLabel required={form.mode !== "Cash"}>Deposit Bank</FieldLabel>
-                    <Select
-                      value={form.depositBankId}
-                      disabled={!form.companyId || form.mode === "Cash"}
-                      onValueChange={(v) => {
-                        const bank = depositBanks.find(
-                          (b) => String(b.BId) === v,
-                        );
-                        setForm((f) => ({
-                          ...f,
-                          depositBankId: v,
-                          depositBankName: bank
-                            ? `${bank.BName}${bank.BBranch ? ` – ${bank.BBranch}` : ""}`
-                            : "",
-                        }));
-                      }}
-                    >
-                      <SelectTrigger className="h-9 text-sm">
-                        <SelectValue
-                          placeholder={
-                            form.mode === "Cash"
-                              ? "Not applicable for cash"
-                              : form.companyId
-                              ? "Select deposit bank…"
-                              : "Select company first"
-                          }
-                        />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {/* Two accounts can share a brand name ("Axis Bank"
-                            at two branches), so every identifying detail is
-                            on the row — branch, masked A/C and IFSC. */}
-                        {depositBanks.map((b) => (
-                          <SelectItem key={b.BId} value={String(b.BId)}>
-                            <span className="flex items-start gap-2">
-                              <Landmark
-                                size={13}
-                                className="text-muted-foreground mt-0.5 shrink-0"
-                              />
-                              <span className="flex flex-col leading-tight">
-                                <span className="font-medium">
-                                  {b.BName}
-                                  {b.BBranch ? (
-                                    <span className="text-muted-foreground font-normal">
-                                      {" "}– {b.BBranch}
-                                    </span>
-                                  ) : null}
-                                </span>
-                                {(b.BAccountNumber || b.BIfscCode) && (
-                                  <span className="text-muted-foreground text-[0.625rem] font-heading tabular-nums">
-                                    {b.BAccountNumber
-                                      ? `A/C ••${b.BAccountNumber.slice(-4)}`
-                                      : ""}
-                                    {b.BAccountNumber && b.BIfscCode ? "  ·  " : ""}
-                                    {b.BIfscCode ?? ""}
-                                  </span>
-                                )}
-                              </span>
-                            </span>
-                          </SelectItem>
-                        ))}
-                        {depositBanks.length === 0 && (
-                          <div className="px-3 py-2 text-xs text-muted-foreground">
-                            No active banks found for this company
-                          </div>
-                        )}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                {/* Row 3b: Contract (optional) — tags this payment as an
-                    on-account advance when no invoice exists yet. */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <FieldLabel>Contract (optional)</FieldLabel>
-                    <Select
-                      value={form.contractId}
-                      onValueChange={(v) => setField("contractId", v)}
-                    >
-                      <SelectTrigger className="h-9 text-sm">
-                        <SelectValue placeholder="Not linked to a contract" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {contracts.map((c) => (
-                          <SelectItem key={c.id} value={String(c.id)}>
-                            {c.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                {/* Row 4: Amount + Doc No */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <FieldLabel required>Amount (₹)</FieldLabel>
-                    <div className="relative">
-                      <IndianRupee
-                        size={14}
-                        className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-                      />
-                      <Input
-                        type="number"
-                        className="pl-8 h-9 text-sm font-heading tabular-nums"
-                        placeholder="0.00"
-                        value={form.amount}
-                        onChange={(e) => setField("amount", e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <FieldLabel>Document Number</FieldLabel>
-                    {docNoLoading ? (
-                      <div className="h-9 flex items-center gap-2 px-3 text-sm text-muted-foreground border border-input rounded-md bg-muted/30">
-                        <Loader2 size={13} className="animate-spin shrink-0" />
-                        Generating…
-                      </div>
-                    ) : (
-                      <div
-                        className={cn(
-                          "h-9 flex items-center justify-between gap-2 px-3 rounded-md border font-heading font-semibold text-sm",
-                          docNoPreview || form.docNo
-                            ? "border-foreground/40 bg-primary/10 text-foreground"
-                            : "border-input bg-muted/30 text-muted-foreground font-normal",
-                        )}
-                      >
-                        <span className="flex items-center gap-2 truncate">
-                          <Hash size={13} className="shrink-0 opacity-60" />
-                          <span className="truncate">
-                            {docNoPreview ||
-                              form.docNo ||
-                              (recDocTypeId ? "Auto-assigned" : "Resolving…")}
-                          </span>
-                        </span>
-                        {(docNoPreview || form.docNo) && !editingId && (
-                          <button
-                            onClick={() =>
-                              refreshDocNo(
-                                recDocTypeId,
-                                form.finYear || activeFinYear,
-                              )
-                            }
-                            className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
-                            title="Refresh"
-                          >
-                            <RefreshCw size={12} />
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    <p className="text-[0.625rem] text-muted-foreground mt-1 font-heading tabular-nums">
-                      REC / 000001 / {form.finYear || activeFinYear} — locked on
-                      save
-                    </p>
-                  </div>
-                </div>
-
-                {/* Row 5: Bank ref (conditional) */}
-                {needsBankRef && (
-                  <div className="grid grid-cols-2 gap-4">
-                    {isInstrument ? (
-                      <div>
-                        <FieldLabel>{instrumentLabel} Number</FieldLabel>
-                        <Input
-                          className="h-9 text-sm"
-                          placeholder={`${instrumentLabel} No.`}
-                          value={form.checkNumber}
-                          onChange={(e) =>
-                            setField("checkNumber", e.target.value)
-                          }
-                        />
-                        <div className="flex items-end gap-2 mt-2">
-                          <div className="flex-1">
-                            <FieldLabel>{instrumentLabel} Date</FieldLabel>
-                            <DateInput
-                              className="h-9 text-sm"
-                              value={form.chequeDate ?? ""}
-                              onChange={(e) => {
-                                const date = e.target.value;
-                                setField("chequeDate", date);
-                                // Auto-flag as post-dated when the cheque date
-                                // is in the future — same convention the
-                                // outgoing Payment page already uses for
-                                // PIsPostDated, applied here for parity. A
-                                // Demand Draft is prepaid, so it's never
-                                // treated as post-dated.
-                                if (form.mode === "Demand Draft") {
-                                  setField("isPostDated", false);
-                                  return;
-                                }
-                                const today = new Date().toISOString().slice(0, 10);
-                                setField("isPostDated", !!date && date > today);
-                              }}
-                            />
-                          </div>
-                          {form.mode === "Cheque" && (
-                            <label className="flex items-center gap-1.5 h-9 text-xs text-muted-foreground select-none">
-                              <input
-                                type="checkbox"
-                                checked={form.isPostDated}
-                                onChange={(e) => setField("isPostDated", e.target.checked)}
-                              />
-                              Post-dated
-                            </label>
-                          )}
-                        </div>
-                      </div>
-                    ) : (
-                      <div>
-                        <FieldLabel>Transaction / UTR Ref</FieldLabel>
-                        <Input
-                          className="h-9 text-sm"
-                          placeholder="Transaction ID / UTR"
-                          value={form.transactionId}
-                          onChange={(e) =>
-                            setField("transactionId", e.target.value)
-                          }
-                        />
-                      </div>
-                    )}
-                    <div>
-                      <FieldLabel>Customer Bank Name</FieldLabel>
-                      <BankNamePicker
-                        key={bankPickerKey}
-                        value={form.bankName}
-                        onChange={(v) => setField("bankName", v)}
-                        placeholder="Select customer's bank…"
-                        otherPlaceholder="Bank of customer"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Row 6: Remarks */}
-                <div>
-                  <FieldLabel>Remarks</FieldLabel>
-                  <textarea
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-none focus:outline-none focus:ring-1 focus:ring-ring min-h-[80px]"
-                    placeholder="Optional remarks or notes…"
-                    value={form.remarks}
-                    onChange={(e) => setField("remarks", e.target.value)}
-                  />
-                </div>
+                <ReceiptAmountSection
+                  form={form}
+                  setField={setField}
+                  date={date}
+                  editingId={editingId}
+                  activeFinYear={activeFinYear}
+                  bankPickerKey={bankPickerKey}
+                  docNoLoading={docNoLoading}
+                  docNoPreview={docNoPreview}
+                  instrumentLabel={instrumentLabel}
+                  isInstrument={isInstrument}
+                  needsBankRef={needsBankRef}
+                  recDocTypeId={recDocTypeId}
+                  refreshDocNo={refreshDocNo}
+                />
               </div>
             </div>
           </div>
@@ -2010,415 +1139,42 @@ export default function ReceivedPaymentPage() {
         )}
       </SheetShell>
 
-      {/* ── Loan Repayment details — EMIs / lump sum, late fee, notes ──────── */}
-      <Dialog
-        open={loanPaymentDetailsOpen}
-        onOpenChange={(o) => {
-          if (!o) setLoanPaymentDetailsOpen(false);
-        }}
-      >
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="font-heading text-base flex items-center gap-2">
-              <Landmark size={16} className="text-primary" />
-              Loan Repayment — {selectedLoanEmi?.LoanNo}
-            </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              {selectedLoanEmi?.BorrowerName}
-            </DialogDescription>
-          </DialogHeader>
-          {selectedLoanEmi && (
-            <div className="space-y-4 py-1">
-              <div className="flex rounded-lg border border-border p-0.5 bg-muted/30 w-fit">
-                <button
-                  type="button"
-                  onClick={() => setLoanPayMode("emis")}
-                  className={cn(
-                    "px-3 py-1 rounded-md text-xs font-medium transition-colors",
-                    loanPayMode === "emis" ? "bg-card shadow-sm text-primary border border-border" : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  Select EMIs
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLoanPayMode("lumpsum");
-                    if (!loanLumpSumAmount) {
-                      setLoanLumpSumAmount(String(loanOutstandingTotal));
-                      setForm((f) => ({ ...f, amount: String(loanOutstandingTotal) }));
-                    }
-                  }}
-                  className={cn(
-                    "px-3 py-1 rounded-md text-xs font-medium transition-colors",
-                    loanPayMode === "lumpsum" ? "bg-card shadow-sm text-primary border border-border" : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  Lump Sum
-                </button>
-              </div>
-
-              {loanPayMode === "emis" ? (
-                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                  {loanSiblingEmis.map((e) => {
-                    const checked = selectedLoanEmiIds.includes(e.EMIId);
-                    return (
-                      <label
-                        key={e.EMIId}
-                        className={cn(
-                          "flex items-center justify-between gap-3 px-3 py-2 rounded-lg border cursor-pointer transition-colors",
-                          checked ? "border-foreground/40 bg-primary/10" : "border-border hover:bg-muted/30",
-                        )}
-                      >
-                        <span className="flex items-center gap-2 text-xs">
-                          <input type="checkbox" checked={checked} onChange={() => toggleLoanEmiSelected(e.EMIId)} className="accent-foreground" />
-                          Installment #{e.InstallmentNo}
-                          {e.IsOverdue && <span className="text-[0.625rem] font-semibold text-destructive">OVERDUE</span>}
-                        </span>
-                        <span className="font-heading tabular-nums text-xs font-medium">{formatINR(Number(e.EMIAmount))}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div>
-                  <FieldLabel>Lump Sum Amount</FieldLabel>
-                  <Input
-                    type="number"
-                    value={loanLumpSumAmount}
-                    onChange={(e) => {
-                      setLoanLumpSumAmount(e.target.value);
-                      setForm((f) => ({ ...f, amount: e.target.value }));
-                    }}
-                    className="h-9 text-sm"
-                  />
-                  <p className="text-[0.6875rem] text-muted-foreground mt-1">
-                    Outstanding on this loan: <span className="font-heading tabular-nums font-medium text-foreground/80">{formatINR(loanOutstandingTotal)}</span>
-                  </p>
-                </div>
-              )}
-
-              <div>
-                <FieldLabel>Late Fee (optional)</FieldLabel>
-                <Input
-                  type="number"
-                  value={loanLateFee}
-                  onChange={(e) => setLoanLateFee(e.target.value)}
-                  placeholder="0.00"
-                  className="h-9 text-sm"
-                />
-              </div>
-              <div>
-                <FieldLabel>Notes (optional)</FieldLabel>
-                <Input
-                  value={loanPaymentNotes}
-                  onChange={(e) => setLoanPaymentNotes(e.target.value)}
-                  className="h-9 text-sm"
-                />
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button size="sm" onClick={() => setLoanPaymentDetailsOpen(false)}>
-              Done
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <LoanPaymentDetailsDialog
+        loanPaymentDetailsOpen={loanPaymentDetailsOpen}
+        setLoanPaymentDetailsOpen={setLoanPaymentDetailsOpen}
+        selectedLoanEmi={selectedLoanEmi}
+        loanSiblingEmis={loanSiblingEmis}
+        selectedLoanEmiIds={selectedLoanEmiIds}
+        toggleLoanEmiSelected={toggleLoanEmiSelected}
+        loanPayMode={loanPayMode}
+        setLoanPayMode={setLoanPayMode}
+        loanLumpSumAmount={loanLumpSumAmount}
+        setLoanLumpSumAmount={setLoanLumpSumAmount}
+        loanLateFee={loanLateFee}
+        setLoanLateFee={setLoanLateFee}
+        loanPaymentNotes={loanPaymentNotes}
+        setLoanPaymentNotes={setLoanPaymentNotes}
+        loanOutstandingTotal={loanOutstandingTotal}
+        setForm={setForm}
+      />
 
       {/* ── View Receipt Modal ───────────────────────────────────────────────── */}
-      {viewingPayment && (
-        <BodyPortal><div
-          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm bw-modal-topmost"
-          onClick={() => setViewingPayment(null)}
-        >
-          <div
-            className="sheet-frame w-full max-w-lg overflow-hidden" style={{ margin: 0 }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: "1px solid hsl(var(--foreground))" }}>
-              <div className="min-w-0">
-                <p className="font-heading text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Receipt · {viewingPayment.companyName || "Received payment"}</p>
-                <h3 className="font-heading font-bold text-foreground text-base sm:text-lg tabular-nums tracking-tight mt-1 truncate">{viewingPayment.docNo || "—"}</h3>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {rights.canPrint && (
-                  <button
-                    onClick={() => handlePrintPayment(viewingPayment)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-heading font-medium border border-border text-foreground hover:bg-muted transition-colors"
-                    title="Print"
-                  >
-                    <Printer size={12} /> Print
-                  </button>
-                )}
-                <button
-                  onClick={() => setViewingPayment(null)}
-                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            </div>
-
-            {/* Tabs */}
-            <div className="flex items-center px-5" style={{ borderBottom: "1px solid hsl(var(--border))" }}>
-              {(["details", "posting"] as const).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setDetailTab(t)}
-                  className={`px-4 py-2.5 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.12em] border-b-2 -mb-px transition-colors ${
-                    detailTab === t ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {t === "details" ? "Details" : "Posting"}
-                </button>
-              ))}
-            </div>
-
-            {detailTab === "details" && (
-              <>
-            {/* Amount highlight */}
-            <div className="px-5 pt-4 pb-2">
-              <div className="px-5 py-4 flex items-center justify-between" style={{ border: "1.5px solid hsl(var(--foreground))" }}>
-                <div>
-                  <p className="font-heading text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground mb-1.5">
-                    Amount received
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-heading font-semibold tabular-nums tracking-tight leading-none text-foreground">
-                    {fmt(viewingPayment.amount)}
-                  </p>
-                </div>
-                <div className="text-right space-y-1">
-                  <p className="text-[0.6875rem] text-muted-foreground">
-                    {viewingPayment.docDate
-                      ? new Date(viewingPayment.docDate).toLocaleDateString(
-                          "en-IN",
-                          {
-                            day: "2-digit",
-                            month: "short",
-                            year: "numeric",
-                          },
-                        )
-                      : "—"}
-                  </p>
-                  <SheetMark text={viewingPayment.status || "—"} tone={statusTone(viewingPayment.status || "")} />
-                  <span className="ml-2 font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{viewingPayment.mode}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Fields grid */}
-            <div className="px-5 py-3 grid grid-cols-2 gap-x-6 gap-y-3">
-              {[
-                {
-                  label: "Received From",
-                  value:
-                    viewingPayment.customerName || viewingPayment.receivedFrom,
-                },
-                {
-                  label: "Financial Year",
-                  value: viewingPayment.finYear || "—",
-                },
-                { label: "Company", value: viewingPayment.companyName },
-                { label: "Project", value: viewingPayment.projectName },
-                { label: "Created By", value: viewingPayment.createdByName || "—" },
-                {
-                  label: "Deposit Bank",
-                  value: viewingPayment.depositBankName || "—",
-                },
-                {
-                  label: "Customer Bank",
-                  value: viewingPayment.bankName || "—",
-                },
-                ...(viewingPayment.checkNumber
-                  ? [{ label: viewingPayment.mode === "Demand Draft" ? "DD No." : "Cheque No.", value: viewingPayment.checkNumber }]
-                  : []),
-                ...(viewingPayment.transactionId
-                  ? [
-                      {
-                        label: "Transaction ID",
-                        value: viewingPayment.transactionId,
-                      },
-                    ]
-                  : []),
-              ].map(({ label, value }) => (
-                <div key={label} className="space-y-0.5">
-                  <p className="text-[0.625rem] font-heading uppercase tracking-wider text-muted-foreground">
-                    {label}
-                  </p>
-                  <p className="text-xs font-medium text-foreground truncate">
-                    {value || "—"}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            {/* CRM payment: Accounts assigns the deposit bank, then final approval */}
-            {viewingPayment.status === "Pending" && viewingPayment.crmBookingId != null && (
-              <DepositBankAssignPanel
-                paymentId={Number(viewingPayment.id)}
-                currentBankId={viewingPayment.depositBankId}
-                currentBankName={viewingPayment.depositBankName}
-                banks={
-                  // Project-scoped list from the shared CRM endpoint. Only if the
-                  // payment carries no project at all do we fall back to this
-                  // page's own active bank list.
-                  (crmProjectBanks.length > 0
-                    ? crmProjectBanks
-                    : banks.filter((b) => b.BStatus !== false)) as any
-                }
-                canEdit={rights.canEdit}
-                onUpdated={(bank) => {
-                  setViewingPayment((v) => v ? { ...v, depositBankId: bank.id, depositBankName: bank.name } : v);
-                  loadPayments(currentPage);
-                }}
-                onDecided={() => { setViewingPayment(null); loadPayments(currentPage); }}
-              />
-            )}
-
-            {/* Remarks */}
-            {viewingPayment.remarks && (
-              <div className="px-5 pb-3">
-                <p className="text-[0.625rem] font-heading uppercase tracking-wider text-muted-foreground mb-1">
-                  Remarks
-                </p>
-                <div className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs text-foreground">
-                  {viewingPayment.remarks}
-                </div>
-              </div>
-            )}
-              </>
-            )}
-
-            {detailTab === "posting" && (
-              <div className="px-5 py-4 space-y-3">
-                <div className="flex items-center gap-2">
-                  <BookOpen size={13} className="text-primary" />
-                  <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-                    GL Posting
-                  </span>
-                </div>
-
-                {postingLoading ? (
-                  <div className="rounded-xl border border-border py-8 text-center text-xs text-muted-foreground">
-                    Loading posting details…
-                  </div>
-                ) : !postingData ? (
-                  <div className="rounded-xl border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
-                    Could not load posting data.
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-border overflow-hidden">
-                    <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-muted/40">
-                      <span className="text-[0.625rem] font-semibold uppercase tracking-widest text-muted-foreground">
-                        {postingData.entries[0]?.docNo}
-                      </span>
-                      {postingData.isPosted ? (
-                        <span className="text-[0.625rem] px-2 py-0.5 rounded-none bg-primary/10 text-foreground border border-foreground/40 font-medium whitespace-nowrap">
-                          ✓ {postingData.jvNo}
-                        </span>
-                      ) : (
-                        <span className="text-[0.625rem] px-2 py-0.5 rounded-none bg-[#ffe2021a] text-amber-600 border border-amber-500/20 font-medium whitespace-nowrap">
-                          Not yet posted
-                        </span>
-                      )}
-                    </div>
-                    <div className="divide-y divide-border/50">
-                      <div className="grid grid-cols-[minmax(0,2.5fr)_minmax(0,0.9fr)_minmax(0,0.9fr)] px-4 py-1.5 text-[0.5625rem] uppercase tracking-widest text-muted-foreground font-semibold gap-2">
-                        <span>Account</span>
-                        <span className="text-right">Debit (₹)</span>
-                        <span className="text-right">Credit (₹)</span>
-                      </div>
-                      {[
-                        { label: postingData.accounts.bank?.label ?? "Bank A/c", side: "debit" as const },
-                        { label: postingData.accounts.customer?.label ?? "Customer A/c", side: "credit" as const },
-                      ].map((row, i) => (
-                        <div key={i} className="grid grid-cols-[minmax(0,2.5fr)_minmax(0,0.9fr)_minmax(0,0.9fr)] px-4 py-2.5 items-center gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className={`inline-block w-1.5 h-1.5 rounded-full flex-shrink-0 ${row.side === "debit" ? "bg-foreground" : "bg-destructive"}`} />
-                            <span className="text-xs text-foreground truncate">{row.label}</span>
-                          </div>
-                          <span className="text-xs text-right font-heading tabular-nums text-foreground">
-                            {row.side === "debit" ? fmt(postingData.amount) : ""}
-                          </span>
-                          <span className="text-xs text-right font-heading tabular-nums text-destructive">
-                            {row.side === "credit" ? fmt(postingData.amount) : ""}
-                          </span>
-                        </div>
-                      ))}
-                      <div className="grid grid-cols-[minmax(0,2.5fr)_minmax(0,0.9fr)_minmax(0,0.9fr)] px-4 py-2 bg-muted/30 text-xs font-bold gap-2">
-                        <span className="uppercase tracking-widest text-muted-foreground text-[0.625rem]">Total</span>
-                        <span className="text-right text-foreground font-heading tabular-nums">{fmt(postingData.amount)}</span>
-                        <span className="text-right text-destructive font-heading tabular-nums">{fmt(postingData.amount)}</span>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Footer */}
-            <div className="px-5 py-3 border-t border-border bg-muted/10 flex items-center justify-between">
-              <p className="text-[0.625rem] text-muted-foreground">
-                Created{" "}
-                {viewingPayment.createdAt
-                  ? new Date(viewingPayment.createdAt).toLocaleString("en-IN", {
-                      day: "2-digit",
-                      month: "short",
-                      year: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })
-                  : "—"}
-              </p>
-              {viewingPayment.status === "Pending" && (
-                <span className="inline-flex items-center gap-1.5 text-[0.6875rem] text-amber-600 font-heading font-medium">
-                  <Clock size={12} className="text-amber-500 animate-pulse" />
-                  {viewingPayment.crmBookingId != null && !viewingPayment.depositBankId ? "Awaiting deposit bank (Accounts)" : "Awaiting admin approval"}
-                </span>
-              )}
-              {(viewingPayment.status === "Draft" || viewingPayment.status === "Pending") && rights.canEdit && (
-                <button
-                  onClick={() => {
-                    setViewingPayment(null);
-                    openEdit(viewingPayment);
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-heading font-medium border border-border text-foreground hover:bg-muted transition-colors"
-                >
-                  <Pencil size={12} /> Edit
-                </button>
-              )}
-              {viewingPayment.status === "Approved" && rights.canEdit && (
-                <button
-                  onClick={() => {
-                    const p = viewingPayment;
-                    setViewingPayment(null);
-                    openEdit(p);
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-heading font-medium border border-primary/30 text-primary hover:bg-primary/5 dark:hover:bg-primary/10 transition-colors"
-                >
-                  <Pencil size={12} /> Edit
-                </button>
-              )}
-              {viewingPayment.status === "Approved" && rights.canEdit && viewingPayment.crmBookingId == null && (
-                <button
-                  onClick={() => {
-                    const p = viewingPayment;
-                    setViewingPayment(null);
-                    amend.start(p.id);
-                    openEdit(p);
-                  }}
-                  title="Amend — change it with a reason; applies once approved"
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-heading font-medium border border-border text-foreground hover:bg-muted transition-colors"
-                >
-                  <FilePenLine size={12} /> Amend
-                </button>
-              )}
-            </div>
-          </div>
-        </div></BodyPortal>
-      )}
+      <ReceiptViewModal
+        viewingPayment={viewingPayment}
+        setViewingPayment={setViewingPayment}
+        detailTab={detailTab}
+        setDetailTab={setDetailTab}
+        postingData={postingData}
+        postingLoading={postingLoading}
+        banks={banks}
+        crmProjectBanks={crmProjectBanks}
+        currentPage={currentPage}
+        loadPayments={loadPayments}
+        openEdit={openEdit}
+        handlePrintPayment={handlePrintPayment}
+        rights={rights}
+        amend={amend}
+      />
       {amend.dialog}
     </>
   );
