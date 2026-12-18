@@ -16,7 +16,7 @@ const fail = (res, e, where) => {
   res.status(e.status || 500).json({ error: e.message });
 };
 
-router.get("/", requirePageRight(PAGE, "view"), async (req, res) => {
+router.get("/", requirePageRight(PAGE, "view"), require("../lib/paging").pageable({ arrays: ["profile", "claims", "resignations"] }), async (req, res) => {
   try { res.json(await svc.hrList(getPool(), String(req.query.status || "Pending"))); } catch (e) { fail(res, e, "list"); }
 });
 router.get("/image/:kind/:id", requirePageRight(PAGE, "view"), async (req, res) => {

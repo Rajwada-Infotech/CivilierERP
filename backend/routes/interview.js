@@ -43,7 +43,7 @@ async function nextDocNo(pool, sql) {
 }
 
 // GET all interviews
-router.get("/", cache("interview", 60), async (req, res) => {
+router.get("/", require("../lib/paging").pageable(), cache("interview", 60), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`${SELECT_COLUMNS} ORDER BY i.InterviewDate DESC, i.InterviewId DESC`);

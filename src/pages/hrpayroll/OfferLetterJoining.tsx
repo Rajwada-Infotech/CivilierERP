@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { useServerTable } from "@/hooks/useServerTable";
+import { ServerPager } from "@/components/ServerPager";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { DocumentText1, Printer } from "iconsax-react";
@@ -276,11 +278,10 @@ const OfferLetterJoining: React.FC = () => {
   const [form, setForm] = useState<FormState>(emptyForm);
   const [editingId, setEditingId] = useState<number | null>(null);
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["offer-letter"],
-    queryFn: getOfferLetters,
-    staleTime: 30 * 1000,
-  });
+  // One page of offers from the server (both tabs list the same page); the stats count every offer.
+  const list = useServerTable<OfferLetterRow>(["offer-letter"], "/api/offer-letter", { facet: "JoiningConfirmed" });
+  const { isLoading, error } = list;
+  const data = list.rows;
 
   const { data: candidateData } = useQuery({
     queryKey: ["candidate-master"],
@@ -384,7 +385,7 @@ const OfferLetterJoining: React.FC = () => {
     }
   };
 
-  const offerExportData = rows.map((r) => ({
+  const toExport = (all: OfferLetterRow[]) => all.map((r) => ({
     docNo: r.DocNo,
     candidateName: r.CandidateName,
     companyName: r.CompanyName || "-",
@@ -396,7 +397,9 @@ const OfferLetterJoining: React.FC = () => {
     remarks: r.Remarks || "",
   }));
 
-  const joinedCount = rows.filter((r) => r.JoiningConfirmed).length;
+  const totalOffers = list.page?.all ?? 0;
+  const joinedCount = (list.page?.facets?.["true"] ?? 0) + (list.page?.facets?.["1"] ?? 0);
+  const pager = list.page && <ServerPager page={list.page.page} pageSize={list.page.pageSize} total={list.page.total} onPageChange={list.setPage} onPageSizeChange={list.setPageSize} />;
 
   return (
     <>
@@ -410,9 +413,9 @@ const OfferLetterJoining: React.FC = () => {
         <>
         <div className="mb-5">
           <HrStatStrip items={[
-            { label: "Offer letters", value: rows.length },
+            { label: "Offer letters", value: totalOffers },
             { label: "Joined", value: joinedCount, tone: TONE.blue },
-            { label: "Awaiting joining", value: rows.length - joinedCount },
+            { label: "Awaiting joining", value: totalOffers - joinedCount },
           ]} />
         </div>
         <Tabs defaultValue="offer">
@@ -548,9 +551,9 @@ const OfferLetterJoining: React.FC = () => {
                 <div className="flex items-center justify-between gap-3 px-5 py-3.5" style={{ borderBottom: HR_RULE }}>
                   <div className="flex items-baseline gap-2.5">
                     <h3 className={HR_HEAD}>Offer letter records</h3>
-                    <span className={`${HR_NUM} text-[0.6875rem] text-muted-foreground`}>{rows.length}</span>
+                    <span className={`${HR_NUM} text-[0.6875rem] text-muted-foreground`}>{list.page?.total ?? 0}</span>
                   </div>
-                  <ExportMenu data={offerExportData} columns={offerExportColumns} title="Offer Letter" filename="offer-letter" disabled={rows.length === 0} />
+                  <ExportMenu data={toExport(rows)} fetchData={async () => toExport(await getOfferLetters()) as unknown as Record<string, unknown>[]} columns={offerExportColumns} title="Offer Letter" filename="offer-letter" disabled={rows.length === 0} />
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
@@ -602,6 +605,7 @@ const OfferLetterJoining: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
+                {pager}
               </div>
             </div>
           </TabsContent>
@@ -639,6 +643,7 @@ const OfferLetterJoining: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+                {pager}
             </div>
           </TabsContent>
 

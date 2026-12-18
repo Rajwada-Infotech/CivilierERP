@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { useServerTable } from "@/hooks/useServerTable";
+import { ServerPager } from "@/components/ServerPager";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { UserTick } from "iconsax-react";
@@ -65,11 +67,12 @@ const InterviewPage: React.FC = () => {
   const [form, setForm] = useState<FormState>(emptyForm);
   const [editingId, setEditingId] = useState<number | null>(null);
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["interview"],
-    queryFn: getInterviews,
-    staleTime: 30 * 1000,
-  });
+  // Pipeline filter: the server sends one page of the chosen stage, and the count of every stage.
+  const [stageFilter, setStageFilter] = useState<InterviewStatus | "ALL">("ALL");
+  const list = useServerTable<InterviewRow>(["interview"], "/api/interviews", { facet: "Status", ...(stageFilter !== "ALL" ? { "f.Status": stageFilter } : {}) });
+  const { isLoading, error } = list;
+  const data = list.rows;
+  const stageCount = (k: string) => (k === "ALL" ? list.page?.all ?? 0 : list.page?.facets?.[k] ?? 0);
 
   const { data: candidateData } = useQuery({
     queryKey: ["candidate-master"],
@@ -84,9 +87,7 @@ const InterviewPage: React.FC = () => {
   });
 
   const rows: InterviewRow[] = Array.isArray(data) ? data : [];
-  // Pipeline filter (display only — the export still covers every row).
-  const [stageFilter, setStageFilter] = useState<InterviewStatus | "ALL">("ALL");
-  const shownRows = stageFilter === "ALL" ? rows : rows.filter((r) => r.Status === stageFilter);
+  const shownRows = rows;
   const candidates: CandidateRow[] = Array.isArray(candidateData) ? candidateData : [];
   const companies: EmployeeCompanyOption[] = Array.isArray(companyData) ? companyData : [];
 
@@ -162,7 +163,7 @@ const InterviewPage: React.FC = () => {
     }
   };
 
-  const exportData = rows.map((r) => ({
+  const toExport = (all: InterviewRow[]) => all.map((r) => ({
     docNo: r.DocNo,
     candidateName: r.CandidateName,
     companyName: r.CompanyName || "-",
@@ -184,7 +185,7 @@ const InterviewPage: React.FC = () => {
           {/* ── Hiring pipeline: ruled cells, open one to filter the list below ── */}
           <div className="grid grid-cols-2 sm:grid-cols-5 bg-card" style={{ border: HR_RULE }}>
             {([["ALL", "All interviews", TONE.ink] as const, ...(["PENDING", "HOLD", "SELECTED", "REJECTED"] as InterviewStatus[]).map((st) => [st, STATUS_META[st].label, STATUS_META[st].color] as const)]).map(([key, label, color], i) => {
-              const n = key === "ALL" ? rows.length : rows.filter((r) => r.Status === key).length;
+              const n = stageCount(key);
               const on = stageFilter === key;
               return (
                 <button key={key} type="button" onClick={() => setStageFilter(key as InterviewStatus | "ALL")} aria-pressed={on}
@@ -300,9 +301,9 @@ const InterviewPage: React.FC = () => {
             <div className="flex items-center justify-between gap-3 px-5 py-3.5" style={{ borderBottom: HR_RULE }}>
               <div className="flex items-baseline gap-2.5">
                 <h3 className={HR_HEAD}>Interview records</h3>
-                <span className={`${HR_NUM} text-[0.6875rem] text-muted-foreground`}>{shownRows.length}{stageFilter !== "ALL" ? ` of ${rows.length}` : ""}</span>
+                <span className={`${HR_NUM} text-[0.6875rem] text-muted-foreground`}>{list.page?.total ?? 0}{stageFilter !== "ALL" ? ` of ${stageCount("ALL")}` : ""}</span>
               </div>
-              <ExportMenu data={exportData} columns={exportColumns} title="Interview" filename="interview" disabled={rows.length === 0} />
+              <ExportMenu data={toExport(rows)} fetchData={async () => toExport(await getInterviews()) as unknown as Record<string, unknown>[]} columns={exportColumns} title="Interview" filename="interview" disabled={rows.length === 0} />
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -367,6 +368,7 @@ const InterviewPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            {list.page && <ServerPager page={list.page.page} pageSize={list.page.pageSize} total={list.page.total} onPageChange={list.setPage} onPageSizeChange={list.setPageSize} />}
           </div>
         </div>
         )}

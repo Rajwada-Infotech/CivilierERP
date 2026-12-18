@@ -50,7 +50,12 @@
     },
     "plugins": [
       "expo-secure-store",
-      ["expo-notifications", { "color": "#1a1a1a" }],
+      [
+        "expo-notifications",
+        {
+          "color": "#1a1a1a"
+        }
+      ],
       "expo-font",
       [
         "expo-audio",
@@ -86,6 +91,12 @@
           "android": {
             "usesCleartextTraffic": true
           }
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Civilier uses Face ID for quick sign-in."
         }
       ]
     ],

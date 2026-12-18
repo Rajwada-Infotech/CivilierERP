@@ -53,16 +53,16 @@ const LOCK_TIP: Record<Maker, string> = {
   other: "If your phone lets you lock apps in Recent Apps, lock Civilier there.",
 };
 
-const appSettings = () => IntentLauncher.startActivityAsync(IntentLauncher.ActivityAction.APPLICATION_DETAILS_SETTINGS, { data: `package:${PKG}` })
+export const appSettings = () => IntentLauncher.startActivityAsync(IntentLauncher.ActivityAction.APPLICATION_DETAILS_SETTINGS, { data: `package:${PKG}` })
   .catch(() => Linking.openSettings());
 
-async function openAutostart(m: Maker) {
+export async function openAutostart(m: Maker) {
   for (const c of AUTOSTART[m]) {
     try { await IntentLauncher.startActivityAsync("android.intent.action.MAIN", c); return; } catch { /* not on this model */ }
   }
   await appSettings();
 }
-const openBattery = () => IntentLauncher.startActivityAsync(IntentLauncher.ActivityAction.IGNORE_BATTERY_OPTIMIZATION_SETTINGS).catch(appSettings);
+export const openBattery = () => IntentLauncher.startActivityAsync(IntentLauncher.ActivityAction.IGNORE_BATTERY_OPTIMIZATION_SETTINGS).catch(appSettings);
 
 export interface SetupNeeds { battery: boolean; location: boolean; firstTime: boolean }
 

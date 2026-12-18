@@ -243,6 +243,8 @@ interface MasterPageProps {
     filename?: string;
     subtitle?: string;
     columns: ExportColumn[];
+    /** Server paging: load every matching row for the export (the table only holds one page). */
+    fetchAll?: () => Promise<Record<string, unknown>[]>;
   };
   /** When true, hides the records table and shows only the form card */
   hideTable?: boolean;
@@ -1211,6 +1213,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                   title={exportConfig.title}
                   filename={exportConfig.filename}
                   subtitle={exportConfig.subtitle}
+                  fetchData={exportConfig.fetchAll}
                   disabled={filtered.length === 0}
                 />
               )}

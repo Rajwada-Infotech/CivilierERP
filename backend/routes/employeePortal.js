@@ -444,6 +444,39 @@ function punchFail(res, err, where) {
   return res.status(500).json({ error: err.message });
 }
 
+// ── This phone's settings (migration 777): the app reports them; the app and portal show them ──
+router.post("/device-status", async (req, res) => {
+  try {
+    if (req.user?.viewAs) return res.json(await require("../services/deviceStatus").mine(getPool(), req.employee.EmployeeId));
+    await require("../services/deviceStatus").save(getPool(), req.employee.EmployeeId, req.body || {});
+    res.json(await require("../services/deviceStatus").mine(getPool(), req.employee.EmployeeId));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+router.get("/device-status", async (req, res) => {
+  try { res.json(await require("../services/deviceStatus").mine(getPool(), req.employee.EmployeeId)); } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Quick sign-in on this phone (migration 776): turn on / off ──
+router.post("/device-login/enroll", async (req, res) => {
+  try {
+    if (req.user?.viewAs) return bad(res, "Not available in view-only mode.", 403);
+    res.json(await require("../services/deviceLogin").enroll(getPool(), { userId: req.user?.userId ?? req.user?.id, employeeId: req.employee.EmployeeId,
+      deviceName: req.body?.deviceName, platform: req.body?.platform }));
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+router.post("/device-login/revoke", async (req, res) => {
+  try { res.json({ revoked: await require("../services/deviceLogin").revoke(getPool(), { id: req.body?.id, userId: req.user?.userId ?? req.user?.id, all: !!req.body?.all }) }); }
+  catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+// ── An error in the app (crash or unexpected error), for Admin → App Error Log (migration 775) ──
+router.post("/client-error", async (req, res) => {
+  try {
+    await require("../services/clientErrors").report(getPool(), req.body || {}, { userId: req.user?.userId ?? req.user?.id, employeeId: req.employee.EmployeeId });
+  } catch (e) { console.warn("[employee-portal] client-error:", e.message); }
+  res.json({ ok: true });
+});
+
 // ── My team (reporting manager): today and approvals ──
 const team = require("../services/managerTeam");
 const teamFail = (res, e, where) => { if (!e.status) console.error(`[employee-portal] ${where}:`, e.message); res.status(e.status || 500).json({ error: e.message }); };

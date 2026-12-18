@@ -126,6 +126,16 @@ async function handle<T = unknown>(res: Response): Promise<T> {
   return data as T;
 }
 
+/** One page of employees (server-side search / company / Active-Inactive / sort) with the stats strip and company counts. */
+export interface EmployeePage {
+  rows: EmployeeRow[]; total: number; page: number; pageSize: number; counts: { active: number; inactive: number; all: number };
+  stats: { total: number; active: number; inactive: number; departments: number; withCtc: number }; companies: [string, number][];
+}
+export const getEmployeesPage = async (p: { page: number; search: string; status: string; sortKey: string | null; sortDir: string }, company: string): Promise<EmployeePage> => {
+  const q = new URLSearchParams({ page: String(p.page), pageSize: "20", status: p.status, ...(p.search ? { q: p.search } : {}),
+    ...(p.sortKey ? { sort: p.sortKey, dir: p.sortDir } : {}), ...(company ? { company } : {}) });
+  return handle(await fetchWithAuth(`${BASE}?${q.toString()}`));
+};
 export const getEmployees = async (): Promise<EmployeeRow[]> => {
   const res = await fetchWithAuth(BASE);
   return handle(res);

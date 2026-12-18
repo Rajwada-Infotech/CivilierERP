@@ -1,10 +1,12 @@
 // Attendance: a period (this week / month / last month / a month / this year / custom range) — a summary and a row for every day.
+import { fmtMinutes } from "@/lib/attendanceFormat";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getPortalAttendanceRange } from "@/api/employeePortalApi";
 import PunchCard from "./PunchCard";
 import { CompOffRequests, CorrectionRequests } from "./AttendanceRequests";
+import MyPhoneCard from "./MyPhoneCard";
 import PendingGaps from "./PendingGaps";
 import MissedPunchOuts from "./MissedPunchOuts";
 import WeekOffPicker from "./WeekOffPicker";
@@ -68,6 +70,7 @@ export default function EmployeeAttendance() {
         } />
 
       <PunchCard />
+      <MyPhoneCard />
       <PendingGaps />
       <MissedPunchOuts />
       <CorrectionRequests />
@@ -80,8 +83,8 @@ export default function EmployeeAttendance() {
         <Stat label="Half day" value={s?.HalfDay ?? "—"} />
         <Stat label="On leave" value={s?.OnLeave ?? "—"} />
         <Stat label="Holidays" value={s?.Holiday ?? "—"} />
-        <Stat label="Snap time" value={s ? `${s.BreakMinutes} min` : "—"} note={s && s.ExtraMinutes ? `${s.ExtraMinutes} min extra in this period` : "no extra time"} />
-        <Stat label="Late" value={s?.LateDays ?? 0} note={s?.LateDays ? `${s.LateMinutes ?? 0} min in all${s.EarlyOutDays ? ` · ${s.EarlyOutDays} early out` : ""}` : "on time"} />
+        <Stat label="Snap time" value={s ? fmtMinutes(s.BreakMinutes) : "—"} note={s && s.ExtraMinutes ? `${fmtMinutes(s.ExtraMinutes)} extra in this period` : "no extra time"} />
+        <Stat label="Late" value={s?.LateDays ?? 0} note={s?.LateDays ? `${fmtMinutes(s.LateMinutes ?? 0)} in all${s.EarlyOutDays ? ` · ${s.EarlyOutDays} early out` : ""}` : "on time"} />
       </div>
 
       <Card>
@@ -102,9 +105,9 @@ export default function EmployeeAttendance() {
                   <td className="px-4 py-2 tabular-nums">{d.CheckIn ? fmtTime(d.CheckIn) : d.CheckInText || "—"}</td>
                   <td className="px-4 py-2 tabular-nums">{d.CheckOut ? fmtTime(d.CheckOut) : d.CheckOutText || "—"}</td>
                   <td className="px-4 py-2 text-right tabular-nums">{d.Hours != null ? d.Hours.toFixed(2) : "—"}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{d.BreakMinutes || d.OfficialMinutes ? `${d.BreakMinutes ?? 0} min${d.OfficialMinutes ? ` + ${d.OfficialMinutes} work` : ""}` : "—"}</td>
-                  <td className={`px-4 py-2 text-right tabular-nums ${d.ExtraMinutes ? "text-red-600 dark:text-red-400 font-semibold" : ""}`}>{d.ExtraMinutes ? `${d.ExtraMinutes} min` : "—"}</td>
-                  <td className="px-4 py-2 text-muted-foreground">{[d.LateMinutes ? `Late ${d.LateMinutes} min` : null, d.EarlyOutMinutes ? `Early out ${d.EarlyOutMinutes} min` : null, d.Note].filter(Boolean).join(" · ")}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{d.BreakMinutes || d.OfficialMinutes ? `${fmtMinutes(d.BreakMinutes ?? 0)}${d.OfficialMinutes ? ` + ${fmtMinutes(d.OfficialMinutes)} work` : ""}` : "—"}</td>
+                  <td className={`px-4 py-2 text-right tabular-nums ${d.ExtraMinutes ? "text-red-600 dark:text-red-400 font-semibold" : ""}`}>{d.ExtraMinutes ? fmtMinutes(d.ExtraMinutes) : "—"}</td>
+                  <td className="px-4 py-2 text-muted-foreground">{[d.LateMinutes ? `Late ${fmtMinutes(d.LateMinutes)}` : null, d.EarlyOutMinutes ? `Early out ${fmtMinutes(d.EarlyOutMinutes)}` : null, d.Note].filter(Boolean).join(" · ")}</td>
                 </tr>
               ))}
             </tbody>

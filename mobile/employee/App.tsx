@@ -9,6 +9,10 @@ import RootNavigator from "@/navigation/RootNavigator";
 import { UpdatePrompt } from "@/components/UpdatePrompt";
 import { AppVersionGate } from "@/components/AppVersionGate";
 import { DialogHost } from "@/components/ui/Kit";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { installErrorReporting } from "@/services/errorReport";
+
+installErrorReporting();
 import { useAppFonts } from "@/theme/fonts";
 import { ThemeProvider, ThemedTree, useTheme } from "@/theme/ThemeContext";
 
@@ -32,7 +36,7 @@ export default function App() {
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
             <ThemedTree>
-              <RootNavigator />
+              <ErrorBoundary><RootNavigator /></ErrorBoundary>
               <UpdatePrompt />
               <AppVersionGate />
               <DialogHost />

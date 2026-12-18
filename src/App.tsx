@@ -419,6 +419,7 @@ const ApprovalInbox = lazy(() => import("./pages/admin/ApprovalInbox"));
 const ApiIntegrationPage = lazy(() => import("./pages/admin/ApiIntegration"));
 const SignaturePage = lazy(() => import("./pages/admin/Signature"));
 const ApkManagerPage = lazy(() => import("./pages/admin/ApkManager"));
+const AppErrorLog = lazy(() => import("./pages/admin/appErrors/AppErrorLog"));
 const SystemMaintenancePage = lazy(() => import("./pages/admin/SystemMaintenance"));
 const ScriptConsolePage = lazy(() => import("./pages/admin/ScriptConsole"));
 const SuperAdminProfile = lazy(() => import("./pages/admin/SuperAdminProfile"));
@@ -2623,6 +2624,14 @@ function AppRoutes() {
         element={
           <AdminRoute>
             <ApkManagerPage />
+          </AdminRoute>
+        }
+      />
+      <Route
+        path="/admin/app-error-log"
+        element={
+          <AdminRoute>
+            <AppErrorLog />
           </AdminRoute>
         }
       />

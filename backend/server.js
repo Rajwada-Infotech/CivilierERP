@@ -203,6 +203,7 @@ const ALL_ROUTES = [
   { path: "/api/snap-type-master", file: "./routes/snapTypeMaster" },
   { path: "/api/employee-requests", file: "./routes/employeeRequests" },
   { path: "/api/hr-policy-settings", file: "./routes/hrPolicySettings" },
+  { path: "/api/app-error-log", file: "./routes/clientErrorLog" },
   { path: "/api/work-location-master", file: "./routes/workLocationMaster" },
   { path: "/api/holiday-master", file: "./routes/holidayMaster" },
   { path: "/api/deduction-addition-master", file: "./routes/deductionAdditionMaster" },
@@ -620,6 +621,7 @@ async function createApp() {
     });
 
     app.use("/api/users/login", loginIpLimiter, loginLimiter);
+    app.use("/api/users/device-login", loginIpLimiter, loginLimiter);
     app.use("/api", attachRateLimitUser);
     app.use("/api", apiLimiter);
   }

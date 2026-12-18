@@ -1,5 +1,6 @@
 // Inside the Attendance Record "View" dialog: the live photo and the device location captured when the day was punched
 // (Employee Portal / staff Attendance), for In and Out. A day entered by hand has none.
+import { fmtDuration } from "@/lib/attendanceFormat";
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { MapPin } from "lucide-react";
@@ -24,7 +25,7 @@ export const AttendancePunchEvidence: React.FC<{ attendanceId: number }> = ({ at
     { label: "In", time: data.inTime, photo: data.inPhoto, loc: data.inLocation, score: data.inFaceScore },
     { label: "Out", time: data.outTime, photo: data.outPhoto, loc: data.outLocation, score: data.outFaceScore },
   ];
-  const dur = (sec: number | null) => { const m = Math.round((sec ?? 0) / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m} min`; };
+  const dur = (sec: number | null) => fmtDuration(sec ?? 0);
   return (
     <div className="space-y-4">
     {(data.breaks.length > 0) && (

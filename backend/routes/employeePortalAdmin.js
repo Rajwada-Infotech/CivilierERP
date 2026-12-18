@@ -62,6 +62,35 @@ router.post("/employees/:id/view-session", requirePageRight("employee-portal-acc
 
 router.use(pageRightByMethod("employee-portal-access"));
 
+// ── Sign-in attempts to the Employee Portal / app: who tried, with which e-mail, and why it failed ──
+// Includes attempts with an e-mail no account has (typos), which belong to no employee.
+router.get("/sign-in-attempts", require("../lib/paging").pageable(), async (req, res) => {
+  const days = Math.min(Math.max(parseInt(req.query.days, 10) || 7, 1), 90);
+  const failedOnly = req.query.all !== "1";
+  const q = String(req.query.q || "").trim().toLowerCase().slice(0, 100);
+  try {
+    const r = await getPool().request().input("D", sql.Int, days).input("Q", sql.NVarChar(110), q ? `%${q}%` : null).input("F", sql.Bit, failedOnly ? 1 : 0).query(`
+      SELECT TOP 5000 h.LoginHistoryId, h.LoginAt, h.Email, h.Portal, h.Success, h.FailureReason, h.IpAddress, h.UserAgent,
+             e.EmployeeId, e.EmployeeCode, e.EmployeeName
+      FROM dbo.UserLoginHistory h
+      LEFT JOIN dbo.EmployeePortalLogin l ON l.UserId = h.UserId
+      LEFT JOIN dbo.EmployeeMaster e ON e.EmployeeId = l.EmployeeId
+      WHERE h.LoginAt >= DATEADD(DAY, -@D, SYSUTCDATETIME())
+        AND (h.Portal = N'employee' OR l.EmployeeId IS NOT NULL)
+        AND (@F = 0 OR h.Success = 0)
+        AND (@Q IS NULL OR LOWER(h.Email) LIKE @Q OR LOWER(e.EmployeeName) LIKE @Q OR LOWER(e.EmployeeCode) LIKE @Q)
+      ORDER BY h.LoginAt DESC`);
+    res.json(r.recordset.map((x) => ({
+      id: x.LoginHistoryId, at: new Date(x.LoginAt).toISOString(), email: x.Email, portal: x.Portal, success: !!x.Success,
+      reason: x.FailureReason, ip: x.IpAddress, device: /okhttp|Expo|Dalvik/i.test(x.UserAgent || "") ? "App" : x.UserAgent ? "Browser" : null,
+      employeeId: x.EmployeeId, employeeCode: x.EmployeeCode, employeeName: x.EmployeeName,
+    })));
+  } catch (err) {
+    console.error("[employee-portal-admin] GET /sign-in-attempts:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 const SALT_ROUNDS = 12;
 const LIMITED_TYPES = ["Casual", "Sick", "Earned"];
 const bad = (res, msg, status = 400) => res.status(status).json({ error: msg });
@@ -191,6 +220,7 @@ router.post("/employees/:id/reset-password", async (req, res) => {
     if (l.error) return bad(res, l.error, l.status);
     await pool.request().input("Id", sql.Int, l.userId).input("Pw", sql.NVarChar, await bcrypt.hash(String(req.body.password), SALT_ROUNDS))
       .query("UPDATE dbo.users SET password = @Pw WHERE id = @Id");
+    await require("../services/deviceLogin").revoke(pool, { userId: l.userId, all: true }).catch(() => {}); // quick sign-in on phones ends
     res.json({ message: "Password reset" });
   } catch (err) {
     console.error("[employee-portal-admin] POST reset-password:", err.message);
@@ -206,6 +236,7 @@ router.post("/employees/:id/disable", async (req, res) => {
     const l = await employeeLogin(pool, id);
     if (l.error) return bad(res, l.error, l.status);
     await pool.request().input("Id", sql.Int, l.userId).query("UPDATE dbo.users SET discontinue = 1 WHERE id = @Id");
+    await require("../services/deviceLogin").revoke(pool, { userId: l.userId, all: true }).catch(() => {});
     res.json({ message: "Employee Portal access disabled" });
   } catch (err) {
     console.error("[employee-portal-admin] POST disable:", err.message);

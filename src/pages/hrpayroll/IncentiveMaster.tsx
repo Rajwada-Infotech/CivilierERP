@@ -1,4 +1,5 @@
 import React from "react";
+import { useServerTable } from "@/hooks/useServerTable";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { MoneyRecive } from "iconsax-react";
@@ -9,7 +10,6 @@ import { HrError, HrSkeleton, HR_NUM } from "@/components/hrpayroll/HrUi";
 import { MasterPage, type FieldDef, type ColumnDef, type DataChangeEvent, type RecordWithId } from "@/components/MasterPage";
 import { getEmployeeOptions } from "@/api/employeeMasterApi";
 import {
-  getIncentiveRecords,
   addIncentiveRecord,
   updateIncentiveRecord,
   deleteIncentiveRecord,
@@ -101,11 +101,10 @@ const IncentiveMaster: React.FC = () => {
   const rights = usePageRights("incentive");
   const queryClient = useQueryClient();
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["incentive-record"],
-    queryFn: getIncentiveRecords,
-    staleTime: 60 * 1000,
-  });
+  // One page at a time from the server (search / sort / Active–Inactive there).
+  const list = useServerTable<Parameters<typeof mapRow>[0]>(["incentive-record"], "/api/incentive-record");
+  const { isLoading, error } = list;
+  const data = list.rows;
 
   const rows = Array.isArray(data) ? data.map(mapRow) : [];
 
@@ -148,6 +147,7 @@ const IncentiveMaster: React.FC = () => {
           fields={fields}
           columns={columns}
           initialData={rows}
+          server={list.server}
           onDataEvent={handleDataEvent}
           columnRenderers={columnRenderers}
           collapsibleAddForm

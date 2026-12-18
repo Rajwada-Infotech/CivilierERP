@@ -206,3 +206,20 @@ export const getTeamToday = () => get<TeamToday>(`${PORTAL}/team/today`);
 export const getTeamApprovals = () => get<{ isManager: boolean; items: TeamApproval[] }>(`${PORTAL}/team/approvals`);
 export const decideTeamApproval = (kind: string, id: number, approve: boolean, note: string) =>
   send<{ isManager: boolean; items: TeamApproval[] }>(`${PORTAL}/team/approvals/${kind}/${id}`, "POST", { approve, note });
+
+// ── This phone's settings, as the app reported them (migration 777) ──
+export interface PhoneStatusView {
+  platform: string | null; manufacturer: string | null; model: string | null; appVersion: string | null; batteryOptimized: boolean | null;
+  backgroundLocation: boolean | null; preciseLocation: boolean | null; notifications: boolean | null; locationServices: boolean | null; updatedAt: string | null;
+}
+export interface MyPhone { enabled: boolean; status: PhoneStatusView | null; problems: string[]; gaps: { gaps: number; minutes: number; lastAt: string | null }; days: number }
+export const getMyPhone = () => get<MyPhone>(`${PORTAL}/device-status`);
+
+// ── HR: sign-in attempts to the Employee Portal / app (wrong e-mail, wrong password, access off …) ──
+export interface SignInAttempt {
+  id: number; at: string; email: string | null; portal: string | null; success: boolean; reason: string | null; ip: string | null;
+  device: string | null; employeeId: number | null; employeeCode: string | null; employeeName: string | null;
+}
+export const getSignInAttempts = (days = 7, all = false, q = "", page = 1, pageSize = 20) =>
+  get<{ rows: SignInAttempt[]; total: number; page: number; pageSize: number }>(
+    `${ADMIN}/sign-in-attempts?days=${days}${all ? "&all=1" : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}&page=${page}&pageSize=${pageSize}`);

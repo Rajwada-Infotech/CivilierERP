@@ -82,6 +82,7 @@ export const buildAdminNavItems = (pendingCount: number, superAdmin = false): Na
   { label: "Live Metrics", icon: TrendUp, path: "/admin/metrics" },
   { label: "Signature", icon: DocumentText, path: "/admin/signature" },
   { label: "APK Manager", icon: Mobile, path: "/admin/apk-manager" },
+  { label: "App Error Log", icon: Mobile, path: "/admin/app-error-log" },
   { label: "System Maintenance", icon: Setting2, path: "/admin/system-maintenance" },
   // Runs code on the server: only a super admin sees it (the page and every API call check the role again).
   ...(superAdmin ? [{ label: "Script Console", icon: ShieldTick, path: "/admin/script-console" }] : []),

@@ -73,13 +73,43 @@ async function safeRollback(tx) {
 router.get("/", cache("employee-master", 300), async (req, res) => {
   try {
     const pool = getPool();
-    const result = await pool.request().query(
-      "SELECT " + (await selectColumns(pool)) + (await faceCols(pool)) + (await weekOffCols(pool)) + " FROM dbo.EmployeeMaster e " +
+    const FROM = " FROM dbo.EmployeeMaster e " +
       "LEFT JOIN dbo.EmployeeMaster mgr ON mgr.EmployeeId = e.ReportingManagerId " +
       "LEFT JOIN dbo.CostCenter cc ON cc.CostCenterId = e.CostCenterId " +
       "LEFT JOIN dbo.enterprise comp ON comp.id = e.CompanyId " +
-      "LEFT JOIN dbo.CandidateMaster cand ON cand.CandidateId = e.CandidateId " +
-      "ORDER BY e.EmployeeName"
+      "LEFT JOIN dbo.CandidateMaster cand ON cand.CandidateId = e.CandidateId ";
+    const paging = require("../lib/paging");
+    const p = paging.pageOf(req.query);
+    if (p) {
+      // One page (server-side search / company / Active–Inactive / sort), plus the stats strip and company counts.
+      const status = ["active", "inactive", "all"].includes(String(req.query.status)) ? String(req.query.status) : "all";
+      const company = String(req.query.company || "");
+      const where = `WHERE (@Q IS NULL OR LOWER(e.EmployeeCode) LIKE @Q OR LOWER(e.EmployeeName) LIKE @Q OR LOWER(ISNULL(e.Email, '')) LIKE @Q
+          OR LOWER(ISNULL(e.Mobile, '')) LIKE @Q OR LOWER(ISNULL(e.Department, '')) LIKE @Q OR LOWER(ISNULL(e.Designation, '')) LIKE @Q)
+        AND (@Co = '' OR (@Co = N'No company' AND comp.name IS NULL) OR comp.name = @Co)`;
+      const act = status === "active" ? " AND e.IsActive = 1" : status === "inactive" ? " AND e.IsActive = 0" : "";
+      const pg = paging.sqlPage(p, { employeeCode: "e.EmployeeCode", employeeName: "e.EmployeeName", designation: "e.Designation",
+        department: "e.Department", employmentType: "e.EmploymentType", isActive: "e.IsActive" }, "e.EmployeeName");
+      const rq = () => pool.request().input("Q", sql.NVarChar(110), p.q ? `%${p.q}%` : null).input("Co", sql.NVarChar(200), company)
+        .input("O", sql.Int, pg.offset).input("F", sql.Int, pg.fetch);
+      const rows = (await rq().query("SELECT " + (await selectColumns(pool)) + (await faceCols(pool)) + (await weekOffCols(pool)) + FROM + where + act +
+        ` ORDER BY ${pg.order}, e.EmployeeId OFFSET @O ROWS FETCH NEXT @F ROWS ONLY`)).recordset;
+      const st = (await rq().query(`SELECT COUNT(*) AS allN, SUM(CASE WHEN e.IsActive = 1 THEN 1 ELSE 0 END) AS act,
+          COUNT(DISTINCT NULLIF(LTRIM(RTRIM(e.Department)), '')) AS depts,
+          SUM(CASE WHEN e.CTCAmount IS NOT NULL AND e.SalaryStructureCode IS NOT NULL THEN 1 ELSE 0 END) AS withCtc ${FROM} ${where}`)).recordset[0];
+      const companies = (await pool.request().input("Q", sql.NVarChar(110), p.q ? `%${p.q}%` : null).input("Co", sql.NVarChar(200), "").query(
+        `SELECT ISNULL(comp.name, N'No company') AS name, COUNT(*) AS n ${FROM} ${where} GROUP BY ISNULL(comp.name, N'No company')`)).recordset;
+      const pr = require("../services/probation");
+      const counts = { all: st.allN || 0, active: st.act || 0, inactive: (st.allN || 0) - (st.act || 0) };
+      return res.json({
+        rows: rows.map((r) => { const x = pr.status(r); return { ...r, ProbationUntil: x.until, OnProbation: x.onProbation }; }),
+        total: status === "active" ? counts.active : status === "inactive" ? counts.inactive : counts.all, page: p.page, pageSize: p.pageSize, counts,
+        stats: { total: counts.all, active: counts.active, inactive: counts.inactive, departments: st.depts || 0, withCtc: st.withCtc || 0 },
+        companies: companies.map((c) => [c.name, c.n]),
+      });
+    }
+    const result = await pool.request().query(
+      "SELECT " + (await selectColumns(pool)) + (await faceCols(pool)) + (await weekOffCols(pool)) + FROM + "ORDER BY e.EmployeeName"
     );
     // Probation (services/probation.js): till when, and whether it is still running today.
     const pr = require("../services/probation");

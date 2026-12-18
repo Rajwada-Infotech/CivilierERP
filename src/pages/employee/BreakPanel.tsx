@@ -1,6 +1,7 @@
 // Breaks on the Employee Portal's Today card: start a break for a reason (Break / Meeting at other office / Other reason
 // with a note), a live timer with the allowed time, a reminder when the allowance runs out, and the day's breaks with
 // their totals. A meeting at another office is official work, so it isn't taken off working time; the other reasons are.
+import { fmtDuration } from "@/lib/attendanceFormat";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlarmClock, Coffee, Pause, Play } from "lucide-react";
@@ -9,12 +10,7 @@ import { getPortalBreakTypes, portalBreakStart, portalBreakStop, type BreakType,
 import { BodyPortal } from "@/components/ui/body-portal";
 import { fieldCls, fmtTime, isViewOnly, keyInk, keyLine, labelCls } from "./employeeUi";
 
-export const fmtDur = (sec: number | null | undefined) => {
-  const s = Math.max(0, Math.round(sec ?? 0));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m} min`;
-};
+export const fmtDur = (sec: number | null | undefined) => fmtDuration(sec ?? 0);
 const clock = (sec: number) => {
   const s = Math.max(0, Math.floor(sec));
   return `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;

@@ -219,6 +219,15 @@ export const stopBreak = async () => parse<MyAttendance>(await post("/me/break-s
 // ── HR ──
 export const getHrFilterOptions = async () => parse<HrFilterOptions>(await fetchWithAuth(`${BASE}/hr/filters`), "Couldn't load the filters.");
 export const getHrRecords = async (f: HrFilters) => parse<AttendanceRecord[]>(await fetchWithAuth(`${BASE}/hr/records?${qs(f)}`), "Couldn't load the attendance.");
+export interface PageQ { page: number; pageSize: number; q?: string; sort?: string | null; dir?: "asc" | "desc" }
+const pq = (p: PageQ) => `&page=${p.page}&pageSize=${p.pageSize}${p.q ? `&q=${encodeURIComponent(p.q)}` : ""}${p.sort ? `&sort=${p.sort}&dir=${p.dir ?? "asc"}` : ""}`;
+/** One page of attendance days (server-side), with the day flags counted over the whole range. */
+export const getHrRecordsPage = async (f: HrFilters, p: PageQ) =>
+  parse<{ rows: AttendanceRecord[]; total: number; page: number; pageSize: number; counts: { flagged: number; autoOut: number; movementAlerts: number } }>(
+    await fetchWithAuth(`${BASE}/hr/records?${qs(f)}${pq(p)}`), "Couldn't load the attendance.");
+/** The employee summary with one page of employees (server-side); totals cover the whole range. */
+export const getHrSummaryPage = async (f: HrFilters, p: PageQ) =>
+  parse<AttendanceSummary & { total: number; page: number; pageSize: number }>(await fetchWithAuth(`${BASE}/hr/summary?${qs(f)}${pq(p)}`), "Couldn't load the summary.");
 export const getHrSummary = async (f: HrFilters) => parse<AttendanceSummary>(await fetchWithAuth(`${BASE}/hr/summary?${qs(f)}`), "Couldn't load the summary.");
 export const getNotMarked = async (f: HrFilters & { date: string }) => parse<NotMarkedEmployee[]>(await fetchWithAuth(`${BASE}/hr/not-marked?${qs(f)}`), "Couldn't load the employees.");
 export const getHrRecord = async (id: number) =>
@@ -276,3 +285,18 @@ export const previewBulkAttendance = async (b: { employeeIds: number[]; from: st
   parse<BulkPlan>(await fetchWithAuth(`${BASE}/hr/bulk/preview`, jsonPost(b)), "Couldn't prepare the preview.");
 export const applyBulkAttendance = async (b: { employeeIds: number[]; from: string; to: string; inTime: string; outTime: string; reason: string }) =>
   parse<{ added: number; failed: { employeeName: string; date: string; why: string }[] }>(await fetchWithAuth(`${BASE}/hr/bulk/apply`, jsonPost(b)), "Couldn't add the attendance.");
+
+export interface EmployeeOffDay { date: string; status: "Week off" | "Holiday" | "Leave" | "Absent"; note: string | null; setByHr?: boolean }
+export const getEmployeeOffDays = async (employeeId: number, from: string, to: string) =>
+  parse<{ days: EmployeeOffDay[] }>(await fetchWithAuth(`${BASE}/hr/employee-days?employeeId=${employeeId}&from=${from}&to=${to}`), "Couldn't load the days.");
+
+// ── Phone health (migration 777): tracking gaps and phone settings per employee ──
+export interface PhoneHealthRow {
+  employeeId: number; code: string; name: string; department: string | null; gaps: number; minutes: number; lastAt: string | null;
+  status: { platform: string | null; manufacturer: string | null; model: string | null; appVersion: string | null; batteryOptimized: boolean | null;
+    backgroundLocation: boolean | null; preciseLocation: boolean | null; notifications: boolean | null; locationServices: boolean | null; updatedAt: string | null } | null;
+  problems: string[];
+}
+export const getPhoneHealth = async (days = 30, page = 1, pageSize = 20) =>
+  parse<{ enabled: boolean; days: number; rows: PhoneHealthRow[]; total: number; page: number; pageSize: number; summary: { bad: number } }>(
+    await fetchWithAuth(`${BASE}/hr/phone-health?days=${days}&page=${page}&pageSize=${pageSize}`), "Couldn't load phone health.");

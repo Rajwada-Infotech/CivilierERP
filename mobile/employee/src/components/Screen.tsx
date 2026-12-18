@@ -6,15 +6,19 @@ export const FloatingBellSpace = createContext(false);
 import { RefreshControl, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "@/theme/colors";
+import { refreshApp } from "@/services/refreshBus";
 
 export function Screen({ children, refreshing, onRefresh }: { children: React.ReactNode; refreshing?: boolean; onRefresh?: () => void }) {
   const insets = useSafeAreaInsets();
+  // Every screen can be pulled down: the screen's own refresh, plus a reload of all data and a fresh phone check.
+  const [pulling, setPulling] = React.useState(false);
+  const pull = () => { setPulling(true); onRefresh?.(); refreshApp(); setTimeout(() => setPulling(false), 900); };
   const bell = useContext(FloatingBellSpace);
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: colors.background }}
       contentContainerStyle={{ padding: 16, paddingTop: insets.top + (bell ? 66 : 14), paddingBottom: insets.bottom + 110, gap: 14 }}
-      refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={colors.primary} colors={[colors.primary]} /> : undefined}
+      refreshControl={<RefreshControl refreshing={!!refreshing || pulling} onRefresh={pull} tintColor={colors.primary} colors={[colors.primary]} />}
       keyboardShouldPersistTaps="handled"
     >
       <View style={{ gap: 14 }}>{children}</View>

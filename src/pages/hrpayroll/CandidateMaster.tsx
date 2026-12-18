@@ -1,4 +1,5 @@
 import React from "react";
+import { useServerTable } from "@/hooks/useServerTable";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ProfileAdd, DocumentText } from "iconsax-react";
@@ -360,11 +361,10 @@ const CandidateMaster: React.FC = () => {
   const queryClient = useQueryClient();
   const [importOpen, setImportOpen] = React.useState(false);
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["candidate-master"],
-    queryFn: getCandidates,
-    staleTime: 60 * 1000,
-  });
+  // One page at a time from the server (search / sort / Active–Inactive there). Pickers elsewhere still load the full list.
+  const list = useServerTable<CandidateRow>(["candidate-master"], "/api/candidate-master");
+  const { isLoading, error } = list;
+  const data = list.rows;
 
   const rows: CandidateRow[] = Array.isArray(data) ? data : [];
   const mappedData: RecordWithId[] = rows.map(mapRow);
@@ -420,11 +420,13 @@ const CandidateMaster: React.FC = () => {
           columns={columns}
           columnRenderers={columnRenderers}
           initialData={mappedData}
+          server={list.server}
           onDataEvent={handleDataEvent}
           exportConfig={{
             title: "Candidate Master",
             filename: "candidate-master",
             columns: exportColumns,
+            fetchAll: async () => (await getCandidates()).map(mapRow) as unknown as Record<string, unknown>[],
           }}
           viewConfig={{
             title: "Candidate Details",

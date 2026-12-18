@@ -204,4 +204,36 @@ async function bulkApply(pool, user, body) {
   return { added, failed };
 }
 
-module.exports = { BulkError, listWeekOff, setWeekOff, removeWeekOff, bulkPlan, bulkApply };
+/**
+ * One employee's days with no punch in a range (up to yesterday, from joining): Week off (and whose: HR / fixed /
+ * chosen), Holiday, Leave (approved) or Absent — for the Attendance Records day list next to the punched days.
+ */
+async function employeeOffDays(pool, { employeeId, from, to }) {
+  const e = Number(employeeId);
+  if (!Number.isInteger(e) || e <= 0) throw new BulkError("Choose the employee.");
+  const days = dateRange(String(from || ""), String(to || "")).filter((d) => d <= istToday());
+  if (!days.length) return { days: [] };
+  const emp = (await pool.request().input("E", sql.Int, e).query("SELECT JoiningDate FROM dbo.EmployeeMaster WHERE EmployeeId = @E")).recordset[0];
+  const joined = emp?.JoiningDate ? ymd(emp.JoiningDate) : null;
+  const f = days[0], t = days[days.length - 1];
+  const punched = new Set((await pool.request().input("E", sql.Int, e).input("F", sql.Date, f).input("T", sql.Date, t)
+    .query("SELECT CONVERT(char(10), AttendanceDate, 23) AS D FROM dbo.EmployeeAttendance WHERE EmployeeId = @E AND AttendanceDate BETWEEN @F AND @T")).recordset.map((x) => x.D));
+  const hol = new Map((await pool.request().input("F", sql.Date, f).input("T", sql.Date, t)
+    .query("SELECT CONVERT(char(10), HolidayDate, 23) AS D, HolidayName FROM dbo.HolidayMaster WHERE IsActive = 1 AND HolidayDate BETWEEN @F AND @T")).recordset.map((h) => [h.D, h.HolidayName]));
+  const leave = (await pool.request().input("E", sql.Int, e).input("F", sql.Date, f).input("T", sql.Date, t).query(`
+    SELECT FromDate, ToDate, LeaveType FROM dbo.LeaveRecord WHERE EmployeeId = @E AND IsActive = 1 AND Status = N'Approved' AND ToDate >= @F AND FromDate <= @T`)).recordset;
+  const wk = await weekOff.forEmployee(pool, e, f, t);
+  const out = [];
+  for (const d of days) {
+    if (punched.has(d) || (joined && d < joined)) continue;
+    const lv = leave.find((l) => ymd(l.FromDate) <= d && ymd(l.ToDate) >= d);
+    const hr = wk.overrides?.get(d);
+    if (hol.has(d)) out.push({ date: d, status: "Holiday", note: hol.get(d) });
+    else if (wk.isOff(d)) out.push({ date: d, status: "Week off", note: hr === "Off" ? "Set by HR" : wk.flexible ? "Chosen by the employee" : "Fixed week off", setByHr: hr === "Off" });
+    else if (lv) out.push({ date: d, status: "Leave", note: `${lv.LeaveType} leave` });
+    else if (d < istToday()) out.push({ date: d, status: "Absent", note: hr === "Working" ? "Working day set by HR — no punch" : "No punch" });
+  }
+  return { days: out };
+}
+
+module.exports = { employeeOffDays, BulkError, listWeekOff, setWeekOff, removeWeekOff, bulkPlan, bulkApply };

@@ -1,6 +1,6 @@
 import { getShifts } from "@/api/shiftMasterApi";
 import React, { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Profile2User, Camera } from "iconsax-react";
 import { Eye, FileText, MapPin, X } from "lucide-react";
@@ -17,6 +17,7 @@ import { MasterPage, type FieldDef, type ColumnDef, type DataChangeEvent, type R
 import { EmployeeDocumentsModal } from "@/components/hrpayroll/EmployeeDocumentsModal";
 import {
   getEmployees,
+  getEmployeesPage,
   addEmployee,
   updateEmployee,
   deleteEmployee,
@@ -37,7 +38,7 @@ import { getDesignations } from "@/api/designationMasterApi";
 import { Wallet3 } from "iconsax-react";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
-import { CompanyFilter, useCompanyRows } from "@/components/hrpayroll/CompanyFilter";
+import { CompanyFilter, companyOf } from "@/components/hrpayroll/CompanyFilter";
 
 // Employment types offered on the form (stored as plain text, up to 30 characters).
 const EMPLOYMENT_TYPES = ["Permanent", "Probation", "Part-time", "Contract", "Fixed-term", "Temporary", "Daily Wage", "Consultant", "Retainer", "Trainee", "Apprentice", "Intern"];
@@ -354,11 +355,16 @@ export default function EmployeeMaster() {
   const [docsFor, setDocsFor] = useState<{ id: number; name: string } | null>(null);
   const [breakupFor, setBreakupFor] = useState<{ id: number; name: string } | null>(null);
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["employee-master"],
-    queryFn: getEmployees,
-    staleTime: 60 * 1000,
+  // One page at a time from the server (search / company / Active–Inactive / sort there).
+  const [pg, setPg] = useState<{ page: number; search: string; status: "active" | "inactive" | "all"; sortKey: string | null; sortDir: "asc" | "desc" }>(
+    { page: 1, search: "", status: "all", sortKey: null, sortDir: "asc" });
+  const [company, setCompany] = useState("");
+  const { data: empPage, isLoading, error, isFetching } = useQuery({
+    queryKey: ["employee-master", "page", pg, company],
+    queryFn: () => getEmployeesPage(pg, company),
+    placeholderData: keepPreviousData,
   });
+  const data = empPage?.rows;
 
   // Department and Designation come from their masters (Department Master / Designation Master).
   const { data: departmentData } = useQuery({ queryKey: ["department-master-options"], queryFn: getDepartmentOptions, staleTime: 5 * 60 * 1000 });
@@ -374,8 +380,7 @@ export default function EmployeeMaster() {
 
   // Mapped once per fetch (a fresh [] each render made the whole list re-map and re-render every time).
   const allMapped: RecordWithId[] = React.useMemo(() => (Array.isArray(data) ? (data as EmployeeRow[]) : []).map(mapRow), [data]);
-  const [company, setCompany] = useState("");
-  const mappedData = useCompanyRows(allMapped, (r) => r.companyName, company);
+  const mappedData = allMapped;
   const unlinkedCandidates: UnlinkedEmployeeCandidate[] = Array.isArray(unlinkedData) ? unlinkedData : [];
 
   const refresh = () => {
@@ -722,19 +727,12 @@ export default function EmployeeMaster() {
       ),
   };
 
-  // Display-only summary from the rows already loaded.
-  const summary = (() => {
-    const active = mappedData.filter((r) => r.isActive).length;
-    const depts = new Set(mappedData.map((r) => String(r.department || "")).filter(Boolean)).size;
-    const withCtc = mappedData.filter((r) => r.ctcAmount && r.salaryStructureCode).length;
-    return [
-      ["Total", mappedData.length],
-      ["Active", active],
-      ["Inactive", mappedData.length - active],
-      ["Departments", depts],
-      ["With salary / CTC", withCtc],
-    ] as const;
-  })();
+  // Stats over every matching employee (from the server), not just the page on screen.
+  const st = empPage?.stats;
+  const summary = [
+    ["Total", st?.total ?? 0], ["Active", st?.active ?? 0], ["Inactive", st?.inactive ?? 0],
+    ["Departments", st?.departments ?? 0], ["With salary / CTC", st?.withCtc ?? 0],
+  ] as const;;
 
   return (
     <>
@@ -749,7 +747,7 @@ export default function EmployeeMaster() {
         <div className="mb-4">
           <HrStatStrip items={summary.map(([label, n], i) => ({ label, value: n, tone: i === 1 ? TONE.blue : i === 2 && n ? TONE.red : undefined }))} />
         </div>
-        <CompanyFilter rows={allMapped} get={(r) => r.companyName} value={company} onChange={setCompany} />
+        <CompanyFilter counts={empPage?.companies} value={company} onChange={(c) => { setCompany(c); setPg((p) => ({ ...p, page: 1 })); }} />
         <MasterPage
           canCreate={rights.canCreate}
           canEdit={rights.canEdit}
@@ -780,6 +778,11 @@ export default function EmployeeMaster() {
           columns={columns}
           columnRenderers={columnRenderers}
           initialData={mappedData}
+          server={empPage ? {
+            total: empPage.total, page: empPage.page, pageSize: empPage.pageSize, counts: empPage.counts,
+            search: pg.search, status: pg.status, sortKey: pg.sortKey, sortDir: pg.sortDir, loading: isFetching,
+            onChange: (c) => setPg((p) => ({ ...p, ...c, page: c.page ?? 1 })),
+          } : undefined}
           onDataEvent={handleDataEvent}
           onFieldChange={(next, fieldName) => {
             if (fieldName !== "department") return next;
@@ -795,6 +798,7 @@ export default function EmployeeMaster() {
           exportConfig={rights.canExport ? {
             title: "Employees",
             filename: "employee-master",
+            fetchAll: async () => (await getEmployees()).map(mapRow).filter((r) => !company || companyOf(r.companyName) === company) as unknown as Record<string, unknown>[],
             columns: [
               { header: "Employee Code", accessor: "employeeCode" },
               { header: "Employee Name", accessor: "employeeName" },
