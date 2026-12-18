@@ -76,7 +76,6 @@ export default function EmployeeDashboard() {
         <div className="flex items-end gap-6 sm:gap-8">
           <BigNumber value={summary?.Present ?? "–"} label="Present days" />
           <BigNumber value={bal ? left : "–"} label="Leave left" />
-          <BigNumber value={summary ? fmtMinutes(summary.BreakMinutes) : "–"} label="Snap time" />
         </div>
       </div>
 
