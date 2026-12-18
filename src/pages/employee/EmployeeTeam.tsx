@@ -1,5 +1,6 @@
 // My team (for reporting managers): who is in / out / late today, and the team's requests waiting for me —
 // leave, attendance corrections, comp-off and missed punch-outs. Approve or reject (a reason to reject).
+import { fmtDuration, fmtMinutes } from "@/lib/attendanceFormat"; // eslint-disable-line @typescript-eslint/no-unused-vars
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -11,7 +12,7 @@ const TONE: Record<TeamMember["state"], string> = {
   Working: "bg-emerald-600 text-white", "On snap": "bg-amber-500 text-white", Done: "bg-foreground/70 text-background",
   "Not punched": "bg-red-600 text-white", "On leave": "bg-sky-600 text-white", "Week off": "bg-foreground/15", Holiday: "bg-amber-600/80 text-white",
 };
-const dur = (s?: number | null) => (s == null ? "—" : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} m`);
+const dur = (s?: number | null) => (s == null ? "—" : fmtDuration(s));
 const ago = (iso: string | null) => { if (!iso) return null; const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago`; };
 const KIND: Record<TeamApproval["kind"], string> = { leave: "Leave", correction: "Attendance correction", compoff: "Comp-off", punchout: "Missed punch-out" };
 

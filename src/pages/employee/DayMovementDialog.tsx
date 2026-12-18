@@ -1,4 +1,5 @@
 // One day's movement while on duty (from the app's location): trips outside the office, office visits, location off.
+import { fmtDuration, fmtMinutes } from "@/lib/attendanceFormat"; // eslint-disable-line @typescript-eslint/no-unused-vars
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getPortalDayMovement, type DayMovement } from "@/api/employeePortalApi";
@@ -6,9 +7,7 @@ import { fmtDate, fmtTime, fmtWeekday } from "./employeeUi";
 
 const dur = (s: number | null) => {
   if (s == null) return "—";
-  if (s < 60) return `${s} s`;
-  const m = Math.round(s / 60);
-  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m} m`;
+  return fmtDuration(s);
 };
 const what = (m: DayMovement) =>
   m.kind === "TrackingLost" ? <span className="text-destructive font-semibold">Tracking stopped (app closed)</span>

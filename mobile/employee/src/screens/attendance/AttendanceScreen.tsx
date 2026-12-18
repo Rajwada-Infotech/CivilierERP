@@ -14,7 +14,7 @@ import { Body, IconKey, Label, Notice, Panel, Skel, TitleText } from "@/componen
 import { DateBadge, EmptyState, fmtMins, ListRow, MetricStrip, Pill, Progress } from "@/components/ui/Kit";
 import { sheet as S } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
-import { fmtDate, fmtTime, MONTHS, todayIst } from "@/utils/format";
+import { fmtDate, fmtDur, fmtTime, MONTHS, todayIst } from "@/utils/format";
 
 const DOT: Record<string, string> = { Incomplete: "#c2410c", Present: "#1f8a4c", Absent: "#d64545", "Half Day": "#b7791f", "On Leave": "#3b6fd6", Holiday: "#8b5cf6", "Week Off": "#6b7280" };
 
@@ -188,7 +188,7 @@ export default function AttendanceScreen() {
                 title={<View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <Body size={14} weight="semibold">{d.CheckIn || d.CheckInText ? `${d.CheckIn ? fmtTime(d.CheckIn) : d.CheckInText} – ${d.CheckOut ? fmtTime(d.CheckOut) : d.CheckOutText || "…"}` : fmtDate(d.Date)}</Body>
                 </View>}
-                sub={[d.Hours != null ? `${d.Hours} h worked` : null, d.BreakMinutes ? `${fmtMins(d.BreakMinutes)} snap` : null].filter(Boolean).join(" · ") || undefined}
+                sub={[d.Hours != null ? `${fmtDur(Math.round(d.Hours * 3600))} worked` : null, d.BreakMinutes ? `${fmtMins(d.BreakMinutes)} snap` : null].filter(Boolean).join(" · ") || undefined}
                 extra={<>
                   {!!d.ExtraMinutes && <Body size={12} color={S.red}>{fmtMins(d.ExtraMinutes)} extra snap</Body>}
                   {(!!d.LateMinutes || !!d.EarlyOutMinutes) && <Body size={12} color={S.red}>{[d.LateMinutes ? `Late ${fmtMins(d.LateMinutes)}` : null, d.EarlyOutMinutes ? `Early out ${fmtMins(d.EarlyOutMinutes)}` : null].filter(Boolean).join(" · ")}</Body>}
