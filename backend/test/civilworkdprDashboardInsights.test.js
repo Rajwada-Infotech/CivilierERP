@@ -53,7 +53,7 @@ describe("GET /api/civilworkdpr-dashboard — live picture", () => {
     const res = await request(app()).get("/api/civilworkdpr-dashboard");
     expect(res.body.projects).toEqual([
       { name: "Alpha", total: 9, done: 3, inProgress: 4, overdue: 1, avgProgress: 55 },
-      { name: "Unassigned", total: 2, done: 0, inProgress: 0, overdue: 0, avgProgress: 0 },
+      { name: "No project", total: 2, done: 0, inProgress: 0, overdue: 0, avgProgress: 0 },
     ]);
     expect(res.body.overdueList[0]).toMatchObject({ rungId: 7, activityName: "Plastering", daysOverdue: 5, engineerNames: "Asha" });
     expect(res.body.engineerLoad).toEqual([{ name: "Asha", active: 4, overdue: 2 }]);
