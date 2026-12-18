@@ -36,7 +36,7 @@ const STATUS: Record<Status, { label: string; cell: string; dot: string; soft: s
   Absent: { label: "Absent (no leave)", cell: "bg-red-600 text-white hover:bg-red-700", dot: "bg-red-600", soft: "bg-red-500/10 text-red-700 dark:text-red-300" },
   Leave: { label: "Leave (approved)", cell: "bg-yellow-400 text-yellow-950 hover:bg-yellow-500", dot: "bg-yellow-400", soft: "bg-yellow-400/15 text-yellow-800 dark:text-yellow-300" },
   Holiday: { label: "Holiday", cell: "bg-slate-500 text-white hover:bg-slate-600", dot: "bg-slate-500", soft: "bg-slate-500/10 text-slate-700 dark:text-slate-300" },
-  "Week Off": { label: "Week off", cell: "bg-slate-200 text-slate-700 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-200", dot: "bg-slate-300", soft: "bg-slate-400/10 text-slate-600 dark:text-slate-300" },
+  "Week Off": { label: "Week off", cell: "bg-[#FF9933] text-white hover:bg-[#f08a1f]", dot: "bg-[#FF9933]", soft: "bg-[#FF9933]/15 text-[#b85c00] dark:text-[#ffb366]" }, // saffron
 };
 const STATUSES = Object.keys(STATUS) as Status[];
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

@@ -851,7 +851,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
             <tbody className="divide-y divide-foreground/15">
               {dayRows.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No punched days for these filters.</td></tr>}
               {dayRows.map((row) => row.kind === "off" ? (
-                <tr key={`off-${row.date}`} className={row.d.status === "Absent" ? "bg-destructive/5" : "bg-muted/40"}>
+                <tr key={`off-${row.date}`} className={row.d.status === "Absent" ? "bg-destructive/5" : row.d.status === "Week off" ? "bg-[#FF9933]/15" : "bg-muted/40"}>
                   <td className={`${td} whitespace-nowrap ${NUM}`}>{fmtDateIst(row.date)}</td>
                   <td className={`${td} text-muted-foreground`} colSpan={5}>{row.d.note}</td>
                   <td className={td}><SheetMark text={row.d.status} tone={row.d.status === "Absent" ? "stopped" : row.d.status === "Leave" ? "waiting" : "draft"} /></td>

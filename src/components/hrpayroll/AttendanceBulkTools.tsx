@@ -115,7 +115,7 @@ export function WeekOffDialog({ onClose, initial }: { onClose: () => void; initi
                   <tr key={`${r.employeeId}:${r.date}`}>
                     <td className="py-1.5 pr-3 whitespace-nowrap">{fmtDay(r.date)}</td>
                     <td className="py-1.5 pr-3">{r.employeeName} <span className="text-xs text-muted-foreground">{r.employeeCode}</span></td>
-                    <td className={`py-1.5 pr-3 font-semibold ${r.kind === "Off" ? "text-sky-700 dark:text-sky-400" : "text-emerald-700 dark:text-emerald-400"}`}>{r.kind === "Off" ? "Week off" : "Working day"}</td>
+                    <td className={`py-1.5 pr-3 font-semibold ${r.kind === "Off" ? "text-[#d9730d] dark:text-[#ffb366]" : "text-emerald-700 dark:text-emerald-400"}`}>{r.kind === "Off" ? "Week off" : "Working day"}</td>
                     <td className="py-1.5 pr-3 text-xs text-muted-foreground">{r.reason}{r.setBy ? ` — ${r.setBy}` : ""}</td>
                     <td className="py-1.5 text-right whitespace-nowrap">
                       <button type="button" title="Edit" onClick={() => { setEditing({ employeeId: r.employeeId, date: r.date }); setIds([r.employeeId]); setDate(r.date); setKind(r.kind); setReason(r.reason ?? ""); }}
