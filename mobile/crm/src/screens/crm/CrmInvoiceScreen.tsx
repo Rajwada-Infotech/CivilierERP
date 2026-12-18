@@ -40,14 +40,14 @@ export default function CrmInvoiceScreen() {
 
   if (q.isLoading) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface }}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
         <ActivityIndicator color={b.accent} />
       </View>
     );
   }
   if (q.error || !q.data) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
         <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>
           {q.error ? (q.error as Error).message : "Not found"}
         </Text>
@@ -68,7 +68,7 @@ export default function CrmInvoiceScreen() {
 
   return (
     <>
-      <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
 
         <Section title={String(inv.InvoiceNo || "Invoice")} right={<Pill label={invoiceState(inv)} tone={isVoid ? b.danger : b.success} />}>
           <Kv label="Invoice total" value={money(inv.Amount)} strong />

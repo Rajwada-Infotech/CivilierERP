@@ -37,7 +37,7 @@ export default function CrmBookingAmendmentScreen() {
   const { busy, run } = useRun(() => { setAct(null); ["crm", "crm-booking-amendment", "crm-booking"].forEach((k) => void qc.invalidateQueries({ queryKey: [k] })); });
   const r = q.data ?? amendment;
   if (!r) return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
       {q.isLoading ? <ActivityIndicator color={b.accent} /> : <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>{(q.error as Error)?.message || "Couldn't load amendment"}</Text>}
     </View>
   );
@@ -46,7 +46,7 @@ export default function CrmBookingAmendmentScreen() {
   const open = (a: Act) => { setNotes(""); setAct(a); };
   const entries = amendProposed(r), w = act ? WORDS[act] : null;
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
       <Section title="Amendment Request" right={<Pill label={r.Status} tone={pending ? b.warning : r.Status === "Approved" ? b.success : b.danger} />}>
         <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary, marginBottom: 8 }}>{joinDot(r.BookingNo, amendChange(r))}</Text>
         <Kv label="Customer" value={r.ApplicantName} />

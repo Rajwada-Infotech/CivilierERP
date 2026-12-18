@@ -625,7 +625,7 @@ export default function CrmLegalMilestoneScreen() {
 
   if (q.isLoading || q.isError || !t) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, backgroundColor: b.surface }}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
         {q.isLoading ? <ActivityIndicator size="large" color={b.accent} />
           : <Text style={{ fontSize: 15, fontFamily: fonts.body.medium, color: b.danger, textAlign: "center" }}>{(q.error as Error | null)?.message || "Couldn't load the legal journey."}</Text>}
       </View>

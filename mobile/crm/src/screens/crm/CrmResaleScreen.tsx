@@ -18,6 +18,7 @@ import { OptionPickerModal, PickerRow } from "@/components/OptionPicker";
 import { toast } from "@/components/Toast";
 import { fetchWithAuth } from "@/services/fetchWithAuth";
 import { fonts } from "@/theme/fonts";
+import { material } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
 import { openDocument } from "@/utils/documents";
 import type { MainStackParamList } from "@/navigation/MainStack";
@@ -96,7 +97,7 @@ export function NewResaleScreen() {
 
   const offered = holdings.filter((h) => (!h.OpenDeal || h.Plots?.some((p: Row) => !p.OpenDeal)) && !h.Conveyed);
   return (
-    <View style={{ flex: 1, backgroundColor: b.surface }}>
+    <View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
         <Text style={{ fontSize: 18, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{form.Kind === "BuyBack" ? "Buy back a property" : "Resell a property"}</Text>
         <View style={{ flexDirection: "row", gap: 8 }}>
@@ -237,9 +238,9 @@ export default function CrmResaleScreen() {
     finally { setBusy(null); }
   };
 
-  if (q.isLoading) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface }}><ActivityIndicator color={b.accent} /></View>;
+  if (q.isLoading) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={b.accent} /></View>;
   if (q.error || !st || !c) {
-    return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+    return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
       <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>{(q.error as Error)?.message || "Case not found"}</Text>
     </View>;
   }
@@ -376,7 +377,7 @@ export default function CrmResaleScreen() {
 
   return (
     <>
-      <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 56 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 56 }}>
         <View style={{ gap: 2 }}>
           <Text style={{ fontSize: 12, color: b.textSecondary }}>Case #{c.Id} · Booking {c.BookingNo}</Text>
           <Text style={{ fontSize: 20, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{isResale ? "Resale" : "Buy-back"} · {c.Property}</Text>
@@ -480,8 +481,8 @@ export default function CrmResaleScreen() {
         onClose={() => setPick(null)} />
 
       {rejectDoc ? (
-        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-          <View style={{ backgroundColor: b.surface, borderRadius: 18, padding: 18, gap: 10 }}>
+        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...material.scrim, justifyContent: "center", padding: 16 }}>
+          <View style={{ ...material.panel, borderRadius: 24, padding: 18, gap: 10 }}>
             <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>Reject document</Text>
             <Text style={{ fontSize: 13, color: b.textSecondary }}>Why is it rejected? The uploader sees this.</Text>
             <TextInput value={rejectText} onChangeText={setRejectText} multiline

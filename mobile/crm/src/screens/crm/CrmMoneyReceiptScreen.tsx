@@ -47,14 +47,14 @@ export default function CrmMoneyReceiptScreen() {
 
   if (q.isLoading) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface }}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
         <ActivityIndicator color={b.accent} />
       </View>
     );
   }
   if (q.error || !q.data) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
         <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>
           {q.error ? (q.error as Error).message : "Not found"}
         </Text>
@@ -70,7 +70,7 @@ export default function CrmMoneyReceiptScreen() {
 
   return (
     <>
-      <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
 
         {/* Identity */}
         <Section title="Receipt">
@@ -81,17 +81,17 @@ export default function CrmMoneyReceiptScreen() {
           </View>
           <Kv label="Received" value={fmtDate(r.ReceivedDate)} />
           <Kv label="Booking" value={joinDot(r.BookingNo, r.UnitNo, r.ProjectName)} />
-          {r.BookingId && (canAccessPage("crm-bookings") || canAccessPage("crm-payments")) ? (
-            <View style={{ flexDirection: "row", marginBottom: 4 }}>
-              <ActionKey outline label="Open booking" onPress={() => nav.navigate("CrmBooking", { bookingId: Number(r.BookingId), title: r.BookingNo as string || "Booking" })} />
-            </View>
-          ) : null}
           <Kv label="Applicant" value={r.ApplicantName as string} />
           {r.Status === "Approved" && r.ApprovedAt ? <Kv label="Approved" value={fmtDate(r.ApprovedAt)} /> : null}
           {r.Status === "Bounced" && r.BouncedReason ? (
             <View style={{ backgroundColor: b.dangerSoft, borderRadius: 8, padding: 10, marginTop: 4 }}>
               <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.danger, marginBottom: 2 }}>Bounce reason</Text>
               <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textPrimary }}>{r.BouncedReason as string}</Text>
+            </View>
+          ) : null}
+          {r.BookingId && (canAccessPage("crm-bookings") || canAccessPage("crm-payments")) ? (
+            <View style={{ flexDirection: "row", marginTop: 8, marginBottom: 4 }}>
+              <ActionKey outline label="Open booking" onPress={() => nav.navigate("CrmBooking", { bookingId: Number(r.BookingId), title: r.BookingNo as string || "Booking" })} />
             </View>
           ) : null}
         </Section>

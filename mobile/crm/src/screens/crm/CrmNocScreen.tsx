@@ -219,7 +219,7 @@ export default function CrmNocScreen() {
 
   if (bookingId == null) {
     return (
-      <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 16 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 16 }}>
         <Section title="Request NOC">
           <View style={{ gap: 12 }}>
             <Muted>One NOC per booking: from the bank when it is loan-financed, from the developer when self-funded. How the booking is financed decides it.</Muted>
@@ -239,10 +239,10 @@ export default function CrmNocScreen() {
       </ScrollView>
     );
   }
-  if (ctxQ.isLoading) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface }}><ActivityIndicator color={b.accent} /></View>;
+  if (ctxQ.isLoading) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={b.accent} /></View>;
   if (ctxQ.error || !ctxQ.data) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: b.surface, padding: 24 }}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
         <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>{(ctxQ.error as Error | null)?.message || "Couldn't load the NOC."}</Text>
       </View>
     );
@@ -252,7 +252,7 @@ export default function CrmNocScreen() {
   const row = eligible.find((e) => Number(e.Id) === bookingId);
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, gap: 4, paddingBottom: 48 }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 4, paddingBottom: 48 }}>
       <Section title={String(ctx.booking.ApplicantName || "Booking")}>
         <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textSecondary }}>{joinDot(ctx.booking.ProjectName, ctx.booking.UnitNo, ctx.booking.BookingNo)}</Text>
         {canAccessPage("crm-bookings") ? (

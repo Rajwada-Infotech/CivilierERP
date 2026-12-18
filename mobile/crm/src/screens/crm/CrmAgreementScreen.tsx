@@ -305,7 +305,7 @@ function AgreementRecord({ detail, reload }: { detail: Detail; reload: () => voi
   const trailSteps = (trail?.steps ?? []).filter((s) => s.actionAt || s.status !== "Pending");
 
   return (
-    <ScrollView ref={jump.ref} style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={jump.ref} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
       <Section title={`${a.AgreementNo ?? "Agreement"}${a.VersionNo > 1 ? ` v${a.VersionNo}` : ""}`}
         right={<Pill label={gone ? "Booking cancelled" : AGREEMENT_STATUS[a.Status] ?? a.Status} tone={gone || cancelled ? b.danger : registered ? b.success : b.warning} />}>
         <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{a.ApplicantName}</Text>
@@ -590,7 +590,7 @@ export default function CrmAgreementScreen() {
   const q = useQuery<Detail | null>({ queryKey: ["crm-agreement-detail", id ?? "booking", id ?? bookingId], enabled: sees && (id != null || bookingId != null),
     queryFn: () => crmGet<Detail | null>(id != null ? `${API}/${id}` : `${API}/booking/${bookingId}`) });
   const reload = () => { void q.refetch(); ["crm", "crm-agreements", "crm-agreement-eligible-bookings", "crm-booking", "crm-booking-life", "crm-legal-milestones", "crm-dashboard"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); };
-  const page = (children: ReactNode) => <ScrollView style={{ flex: 1, backgroundColor: b.surface }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
+  const page = (children: ReactNode) => <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
   if (!sees) return page(<Empty text="You don't have a right on Agreements." />);
   if (q.isLoading) return page(<ActivityIndicator color={b.accent} />);
   if (q.error) return page(<Text style={{ color: b.danger, fontFamily: fonts.body.medium }}>{(q.error as Error).message}</Text>);

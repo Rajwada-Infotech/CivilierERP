@@ -1,10 +1,10 @@
-// One booking on the phone: the buyer (Call / WhatsApp), the money first (price, paid, balance, overdue, on account),
-// what can be done here (log a welcome call, take a payment, raise a ticket), the journey from booking to mutation,
-// the payment milestones (Pay on the open ones), the booking's papers (money receipts, invoices, documents), its
-// service tickets, the buyer and the agreement. Each part comes from the route the web page uses and shows only to
+// One booking on the phone, in four tabs under the buyer's name and their Call / WhatsApp keys: Overview (the money, the
+// journey and its next step, the approval while it waits, buyer and unit), Payments (the schedule with its actions, the
+// statement, waivers, reminders), Papers (receipts, invoices, documents) and After-sales (legal, loan, tickets, changes).
+// The open tab's main key stays at the bottom. Each part comes from the route the web page uses and shows only to
 // staff with that page's right.
 import { useState } from "react";
-import { ActivityIndicator, Modal, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
 import { RemarksField, TextField } from "@/components/form/Form";
 import { DateField } from "@/components/form/DateField";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,17 +13,20 @@ import { fetchWithAuth } from "@/services/fetchWithAuth";
 import { useRoute, type RouteProp } from "@react-navigation/native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { ArrowLeftRight, Banknote, BellRing, Car, Check, CheckCircle2, ChevronRight, FileText, Handshake, KeyRound, Landmark, Lock, PhoneCall, RefreshCw, Scale, Smartphone, Ticket, UserCheck, Wallet, XCircle } from "lucide-react-native";
+import { ArrowLeftRight, BellRing, Car, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, FileText, Handshake, KeyRound, Landmark, Lock, PhoneCall, RefreshCw, Scale, ScrollText, Smartphone, Ticket, Upload, UserCheck, Wallet, XCircle } from "lucide-react-native";
 import { useAuth } from "@/auth/AuthContext";
 import { crmGet, crmSend, getBooking, getBookingLifecycle, getBookingPayments, type Row } from "@/api/crmApi";
 import { toast } from "@/components/Toast";
 import { formatCompactINR } from "@/utils/formatCurrency";
 import { getTicketsForBooking } from "@/api/serviceTicketApi";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { colors } from "@/theme/colors";
+import { OptionPickerModal } from "@/components/OptionPicker";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
-import { ActionKey, CRM, ContactKeys, Empty, HeroSurface, Kv, LinkRow, ON_HERO, Section, Tap, fmtDate, joinDot, money, Pill, useCardStyle, words } from "./ui";
+import { AccentAvatar, ActionBanner, ActionKey, Bar, BottomSheet, ContactKeys, Empty, ErrorText, Figure, FlatSections, Kv, LinkRow, MONEY_TONE, MoneyHero, RoundKey, Section, Tabs, Tap, panDisplay, fmtDate, joinDot, money, Pill, webGlassStyle, words } from "./ui";
 import { useCrmOpen } from "./CrmRegisterScreen";
+import { CLOSED_BOOKING } from "./crmRegisters";
 import { ApplyOnAccountPrompt, BookingRemindersSection, ChangeUnitDialog, GenerateInvoiceDialog, Chips, NotePrompt, PropertySection, StatementSection, UnitChangeHistorySection, ResaleDealDialog, SendReminderSheet, milestoneMissing, nextOpenMilestone } from "./CrmForms";
 
 // A booking that no longer takes money here (the web's "closed" plan).
@@ -32,11 +35,17 @@ const kb = (n: unknown) => { const b = Number(n) || 0; return b >= 1048576 ? `${
 
 
 const APPROVAL_PATH = ["Review", "MarketingHeadApproval", "DirectorApproval"] as const;
-const initials = (n?: string | null) => (n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+/** The After-sales tab's groups, and which of its rows (by key) go in each. */
+const AFTER_GROUPS: [string, string[]][] = [
+  ["Legal", ["welcome", "legal", "noc", "sale-deed", "mutation", "possession"]],
+  ["Customer", ["loan", "brokerage", "tickets", "home"]],
+  ["Changes", ["charges", "unit", "resale", "ownership", "cancel"]],
+];
 
 export default function BookingDetailScreen() {
   const { params } = useRoute<RouteProp<MainStackParamList, "CrmBooking">>();
-  const card = useCardStyle();
+  const br = useBrand();
+  const insets = useSafeAreaInsets();
   const id = params.bookingId;
   // "money": the web's Payment Milestones record — the money at a glance, the account, the plan and its waivers only.
   const moneyOnly = params.focus === "money";
@@ -46,6 +55,13 @@ export default function BookingDetailScreen() {
   const seesBooking = canAccessPage("crm-bookings");
   const seesMoney = canAccessPage("crm-payments");
   const [refreshing, setRefreshing] = useState(false);
+  const [tab, setTab] = useState("overview");
+  const [statement, setStatement] = useState(false);
+  const [allSteps, setAllSteps] = useState(false);
+  // The milestone whose quieter actions (undo demand, waive) are being picked from.
+  const [moreFor, setMoreFor] = useState<Row | null>(null);
+  const [openCheck, setOpenCheck] = useState<string | null>(null);
+  const [paperMore, setPaperMore] = useState<{ title: string; options: { key: string; label: string }[]; onSelect: (k: string) => void } | null>(null);
 
   const bookingQ = useQuery({ queryKey: ["crm-booking", id], queryFn: () => getBooking(id), enabled: seesBooking });
   const lifeQ = useQuery({ queryKey: ["crm-booking-life", id], queryFn: () => getBookingLifecycle(id), enabled: seesBooking });
@@ -233,20 +249,20 @@ export default function BookingDetailScreen() {
   const [voidFor, setVoidFor] = useState<Row | null>(null);
   const [applyTo, setApplyTo] = useState<Row | null>(null);
   const refreshMoney = () => ["crm-booking-oa", "crm-booking", "crm-booking-pay", "crm-booking-life", "crm", "crm-dashboard"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-  // On-account deposits still holding money, and the web's gate for applying them by hand: the booking funded in
-  // full, and only the next outstanding milestone, once its demand is raised (CrmPaymentMilestones.tsx canManuallyApplyOnAccount).
+  // On-account deposits still holding money, and the web's rule for settling from them (CrmPaymentMilestones.tsx): the
+  // booking funded in full, and only the next outstanding milestone — its demand is raised, then the money applied.
   const oaQ = useQuery({ queryKey: ["crm-booking-oa", id], queryFn: () => crmGet<{ payments: Row[]; availableBalance: number }>(`/api/crm/payments/booking/${id}/on-account`), enabled: canPay });
   const seesLegalMil = canAccessPage("crm-legal-milestones");
   const legalMilQ = useQuery({ queryKey: ["crm-booking-legal-mil", id], enabled: seesLegalMil,
     queryFn: () => crmGet<Row | null>(`/api/crm/legal-milestones/booking/${id}`) });
   const deposits = (oaQ.data?.payments ?? []).filter((d) => Number(d.AvailableBalance) > 0.005);
-  const applyTarget = (() => {
+  const settleNext = (() => {
     const ms = payQ.data?.milestones ?? [];
     const required = ms.length > 0 ? Number(payQ.data?.summary?.totalDue || 0) : Number(pb?.GrandTotal ?? pb?.TotalValue ?? 0);
     const onHand = Number(payQ.data?.summary?.totalPaid || 0) + Number(oaQ.data?.availableBalance || 0);
     if (required > 0 && onHand + 0.005 < required) return null;
     const next = [...ms].sort((a, b) => Number(a.MilestoneNo) - Number(b.MilestoneNo)).find((m) => m.Status !== "Paid" && m.Status !== "Waived");
-    if (!next || Number(next.AmountDue) - Number(next.AmountPaid || 0) <= 0 || next.DemandStatus === "Pending") return null;
+    if (!next || Number(next.AmountDue) - Number(next.AmountPaid || 0) <= 0 || !deposits.length) return null;
     return next;
   })();
   const msAction = async (m: Row, fn: () => Promise<any>, done: (r: any) => string) => {
@@ -261,7 +277,9 @@ export default function BookingDetailScreen() {
   const nextOpenId = nextOpenMilestone(milestones)?.Id;
   // The milestone showing its keys: the one tapped, else the next one due (-1 = none open).
   const [openMs, setOpenMs] = useState<number | null>(null);
-  const shownMs = openMs ?? nextOpenId;
+  const leadId = nextOpenId ?? settleNext?.Id;
+  const shownMs = openMs ?? leadId;
+  const waiverAsked = (m: Row) => (payQ.data?.waivers ?? []).some((w: Row) => w.Status === "Pending" && Number(w.MilestoneId) === Number(m.Id));
   const receipts = receiptsQ.data ?? [];
   const invoices = invoicesQ.data ?? [];
   const docs = docsQ.data ?? [];
@@ -289,26 +307,46 @@ export default function BookingDetailScreen() {
   };
   // ── The page's parts ──
   const steps = lifeQ.data?.steps ?? [];
-  const stepIndex = Math.max(0, steps.findIndex((s) => s.status === "active"));
   const nextStep = steps.find((s) => s.status === "active") ?? null;
   const doneCount = steps.filter((s) => s.status === "done").length;
   const nextKeys = [
     nextStep?.key === "welcome_call" && canCall && { label: "Log welcome call", go: () => nav.navigate("CrmWelcomeCall", { bookingId: id, title }) },
     nextStep?.key === "welcome_call" && canAccessPage("crm-welcome-calls") && { label: "Checklist", go: () => nav.navigate("CrmWelcomeChecklist", { bookingId: id, title }) },
     nextStep?.key === "handover" && ["crm-pre-possession", "crm-possession-notice", "crm-handover"].some((pg) => canAccessPage(pg)) && { label: "Possession & Handover", go: () => nav.navigate("CrmPossession", { bookingId: id, title }) },
+    nextStep?.key === "agreement" && (bookingQ.data?.agreement ? canAccessPage("crm-agreements") : canDoAction("crm-agreements", "create")) && { label: bookingQ.data?.agreement ? "Open agreement" : "Draft agreement", go: () => nav.navigate("CrmAgreement", { bookingId: id, title }) },
+    nextStep?.key === "noc" && canAccessPage("crm-noc") && { label: "NOC", go: () => nav.navigate("CrmNoc", { bookingId: id, title: `NOC — ${title}` }) },
+    ["sales_deed", "registry"].includes(nextStep?.key ?? "") && canAccessPage("crm-sales-deed") && { label: "Sale Deed", go: () => nav.navigate("CrmSaleDeed", { bookingId: id, title: `Sale Deed — ${title}` }) },
+    nextStep?.key === "mutation" && canAccessPage("crm-mutation") && { label: "Mutation", go: () => nav.navigate("CrmMutation", { bookingId: id, title: `Mutation — ${title}` }) },
   ].filter((k): k is { label: string; go: () => void } => !!k);
-  const quick = [
-    canPay && nextOpenId != null && { key: "pay", label: "Payment", icon: Banknote, go: () => nav.navigate("CrmPayment", { bookingId: id, milestoneId: nextOpenId, title }) },
-    canDeposit && { key: "deposit", label: "On account", icon: Wallet, go: () => nav.navigate("CrmPayment", { bookingId: id, title }) },
-    canInvoice && { key: "invoice", label: "Invoice", icon: FileText, go: () => setGenInvoice(true) },
-    canTicket && { key: "ticket", label: "Ticket", icon: Ticket, go: () => nav.navigate("CrmTicketNew", { bookingId: id, title }) },
-  ].filter((a): a is { key: string; label: string; icon: typeof Ticket; go: () => void } => !!a);
-  const pct = (n: unknown) => `${price ? Math.min(100, (Number(n) || 0) / price * 100) : 0}%` as `${number}%`;
   const demanded = milestones.filter((m) => m.DemandStatus && m.DemandStatus !== "Pending").reduce((t, m) => t + (Number(m.AmountDue) || 0), 0);
   const paidCount = milestones.filter((m) => m.Status === "Paid").length;
   // The schedule shows what is done, the next one due and two after it; the rest fold into "+ n more" until asked for.
   const [allMs, setAllMs] = useState(false);
-  const nextIdx = Math.max(0, milestones.findIndex((m) => m.Id === nextOpenId));
+  const [allTrail, setAllTrail] = useState(false);
+  const [addMs, setAddMs] = useState(false);
+  const [addMsForm, setAddMsForm] = useState({ MilestoneName: "", DueDate: "", AmountDue: "", ResponsibleDepartment: "", RequiredDocuments: "" });
+  const [busyAddMs, setBusyAddMs] = useState(false);
+  const submitAddMs = async () => {
+    const amt = Number(addMsForm.AmountDue);
+    if (!addMsForm.MilestoneName.trim()) return toast.error("Enter the milestone name");
+    if (!Number.isFinite(amt) || amt <= 0) return toast.error("Enter an amount greater than zero");
+    setBusyAddMs(true);
+    try {
+      await crmSend(`/api/crm/payments/booking/${id}`, "POST", {
+        MilestoneName: addMsForm.MilestoneName.trim(),
+        DueDate: addMsForm.DueDate || null,
+        AmountDue: amt,
+        ResponsibleDepartment: addMsForm.ResponsibleDepartment.trim() || null,
+        RequiredDocuments: addMsForm.RequiredDocuments.trim() || null,
+      });
+      toast.success("Milestone added");
+      setAddMs(false);
+      setAddMsForm({ MilestoneName: "", DueDate: "", AmountDue: "", ResponsibleDepartment: "", RequiredDocuments: "" });
+      refreshMoney();
+    } catch (e) { toast.error((e as Error).message); }
+    finally { setBusyAddMs(false); }
+  };
+  const nextIdx = Math.max(0, milestones.findIndex((m) => m.Id === leadId));
   const shownList = allMs ? milestones : milestones.filter((m, i) => i <= nextIdx + 2 || shownMs === m.Id);
   const hiddenCount = milestones.length - shownList.length;
   const hiddenTotal = milestones.filter((m) => !shownList.includes(m)).reduce((t, m) => t + (Number(m.AmountDue) || 0), 0);
@@ -316,7 +354,7 @@ export default function BookingDetailScreen() {
   const call = bookingQ.data?.welcomeCalls?.[0];
   const openTickets = tickets.filter((t) => !["Closed", "Resolved"].includes(t.Status)).length;
   const afterRows: { key: string; label: string; icon: typeof Ticket; badge?: string; tone?: string; go?: () => void; body?: React.ReactNode }[] = [
-    bookingQ.data && { key: "welcome", label: "Welcome call and agreement", icon: PhoneCall, badge: call ? words(call.Outcome) : "Not done", tone: call?.Outcome === "Welcomed" ? "#10b981" : undefined,
+    bookingQ.data && { key: "welcome", label: "Welcome call and agreement", icon: PhoneCall, badge: call ? words(call.Outcome) : "Not done", tone: call?.Outcome === "Welcomed" ? br.success : undefined,
       body: <>
               {bookingQ.data.welcomeCalls?.[0] ? (
                 <Kv label="Welcome call" value={joinDot(bookingQ.data.welcomeCalls[0].Outcome, fmtDate(bookingQ.data.welcomeCalls[0].CallDate))} />
@@ -350,12 +388,12 @@ export default function BookingDetailScreen() {
       const lm = legalMilQ.data;
       const agr = bookingQ.data?.agreement;
       // Colour and label for the dot next to a legal step status
-      const dotColor = (status: string | null | undefined) => {
-        if (!status) return colors.border;
-        const s = status.toLowerCase();
-        if (["executed","completed","issued","received","registered","confirmed","approved","done"].some((x) => s.includes(x))) return "#10b981";
-        if (["rejected","cancelled"].some((x) => s.includes(x))) return colors.destructive;
-        return "#f59e0b";
+      const dotColor = (st: string | null | undefined) => {
+        if (!st) return br.border;
+        const s = st.toLowerCase();
+        if (["executed","completed","issued","received","registered","confirmed","approved","done"].some((x) => s.includes(x))) return br.success;
+        if (["rejected","cancelled"].some((x) => s.includes(x))) return br.danger;
+        return br.warning;
       };
       type LStep = { key: string; label: string; status: string | null | undefined; note?: string | null; show: boolean };
       const steps: LStep[] = lm ? [
@@ -385,9 +423,9 @@ export default function BookingDetailScreen() {
       })();
       const badgeTone = (() => {
         const s = badge?.toLowerCase() ?? "";
-        if (["registered","done","executed","received"].some((x) => s.includes(x))) return "#10b981";
+        if (["registered","done","executed","received"].some((x) => s.includes(x))) return br.success;
         if (!badge || badge === "Not started") return undefined;
-        return "#f59e0b";
+        return br.warning;
       })();
       return steps.length ? {
         key: "legal",
@@ -396,16 +434,25 @@ export default function BookingDetailScreen() {
         badge,
         tone: badgeTone,
         body: (
-          <View style={{ gap: 0 }}>
-            {steps.map((s, i) => (
-              <View key={s.key} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: colors.border }}>
-                <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: dotColor(s.status), borderWidth: s.status ? 0 : 1, borderColor: colors.mutedForeground }} />
-                <Text style={{ flex: 1, fontSize: 13, fontFamily: fonts.body.medium, color: colors.foreground }}>{s.label}</Text>
-                <Text numberOfLines={1} style={{ maxWidth: 140, fontSize: 12, fontFamily: fonts.body.regular, color: s.status ? (dotColor(s.status) === "#10b981" ? "#10b981" : dotColor(s.status) === colors.destructive ? colors.destructive : "#f59e0b") : colors.mutedForeground, textAlign: "right" }}>
-                  {s.status ? joinDot(words(s.status), s.note) : "—"}
-                </Text>
-              </View>
-            ))}
+          <View style={{ paddingTop: 4 }}>
+            {steps.map((s, i) => {
+              const c = dotColor(s.status);
+              const done = c === br.success;
+              return (
+                <View key={s.key} style={{ flexDirection: "row", gap: 10 }}>
+                  <View style={{ alignItems: "center", width: 16 }}>
+                    <View style={{ width: 10, height: 10, borderRadius: 5, marginTop: 4, backgroundColor: s.status ? c : "transparent", borderWidth: s.status ? 0 : 1.5, borderColor: br.textFaint }} />
+                    {i < steps.length - 1 ? <View style={{ width: 1.5, flex: 1, minHeight: 14, backgroundColor: done ? br.success : br.border, marginVertical: 2 }} /> : null}
+                  </View>
+                  <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingBottom: i < steps.length - 1 ? 11 : 2 }}>
+                    <Text style={{ flex: 1, fontSize: 13.5, fontFamily: fonts.body.medium, color: br.textPrimary }}>{s.label}</Text>
+                    <Text numberOfLines={1} style={{ maxWidth: 145, fontSize: 12.5, fontFamily: fonts.body.regular, color: s.status ? c : br.textSecondary, textAlign: "right" }}>
+                      {s.status ? joinDot(words(s.status), s.note) : "—"}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
           </View>
         ),
       } : null;
@@ -417,7 +464,7 @@ export default function BookingDetailScreen() {
     canAccessPage("crm-mutation") && { key: "mutation", label: "Mutation", icon: FileText,
       go: () => nav.navigate("CrmMutation", { bookingId: id, title: `Mutation — ${title}` }) },
     seesLoan && loanQ.data && { key: "loan", label: "Home loan", icon: Landmark, badge: !loan?.SanctionStatus || loan.SanctionStatus === "NotApplied" ? "Not applied" : loan.SanctionStatus,
-      tone: loan?.SanctionStatus === "Sanctioned" || loan?.SanctionStatus === "Disbursed" ? "#10b981" : loan?.SanctionStatus === "Applied" ? "#f59e0b" : undefined,
+      tone: loan?.SanctionStatus === "Sanctioned" || loan?.SanctionStatus === "Disbursed" ? br.success : loan?.SanctionStatus === "Applied" ? br.warning : undefined,
       body: <>
               <Kv label="Status" value={!loan?.SanctionStatus || loan.SanctionStatus === "NotApplied" ? "Not applied" : loan.SanctionStatus} />
               {loan?.BankName ? <Kv label="Bank" value={joinDot(loan.BankName, loan.BranchName)} /> : null}
@@ -446,15 +493,16 @@ export default function BookingDetailScreen() {
       </> },
     ["crm-pre-possession", "crm-possession-notice", "crm-handover"].some((pg) => canAccessPage(pg)) && status === "Approved" &&
       { key: "possession", label: "Possession and handover", icon: KeyRound, go: () => nav.navigate("CrmPossession", { bookingId: id, title }) },
-    seesTickets && { key: "tickets", label: "Service tickets", icon: Ticket, badge: `${openTickets} open`, tone: openTickets ? "#f59e0b" : undefined,
+    seesTickets && { key: "tickets", label: "Service tickets", icon: Ticket, badge: `${openTickets} open`, tone: openTickets ? br.warning : undefined,
       body: <>
               {tickets.length === 0 ? <Empty text="No service tickets." /> : tickets.map((t) => (
                 <LinkRow key={t.Id} title={t.Subject || t.TicketNo} sub={joinDot(t.TicketNo, t.Category, fmtDate(t.CreatedAt), t.AssigneeName)}
                   right={<Pill label={t.Status} />} onPress={() => open({ to: "ticket", ticketId: t.Id })} />
               ))}
+              {canTicket ? <View style={{ flexDirection: "row", marginTop: 8 }}><ActionKey outline label="Raise ticket" onPress={() => nav.navigate("CrmTicketNew", { bookingId: id, title })} /></View> : null}
       </> },
     portal && { key: "home", label: "Civilier Home", icon: Smartphone, badge: portal.hasPortal ? (portal.isActive ? "Active" : "Deactivated") : "Not set up",
-      tone: portal.hasPortal && portal.isActive ? "#10b981" : undefined,
+      tone: portal.hasPortal && portal.isActive ? br.success : undefined,
       body: <>
               {portal.hasPortal ? (
                 <>
@@ -465,12 +513,12 @@ export default function BookingDetailScreen() {
                   {portal.firstPassword ? <Kv label="First password" value={`${portal.firstPassword} (${portal.passwordRule})`} /> : null}
                   {canEditBooking ? (
                     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-                      <ActionKey half outline tone={portal.isActive ? colors.destructive : undefined}
+                      <ActionKey half outline tone={portal.isActive ? br.danger : undefined}
                         label={busyPortal && !confirmReset ? "Updating\u2026" : portal.isActive ? "Deactivate Access" : "Reactivate Access"}
                         onPress={() => portalAction(() => crmSend(`/api/crm/bookings/${id}/portal/${portal.isActive ? "deactivate" : "reactivate"}`, "PUT"),
                           () => (portal.isActive ? "Portal access deactivated" : "Portal access reactivated"))} />
                       {portal.isActive ? (
-                        <ActionKey half outline tone={confirmReset ? colors.destructive : undefined}
+                        <ActionKey half outline tone={confirmReset ? br.danger : undefined}
                           label={confirmReset ? (busyPortal ? "Resetting\u2026" : "Confirm reset") : "Reset password"}
                           onPress={() => confirmReset
                             ? portalAction(() => crmSend("/api/crm-portal/admin/reset-password", "POST", { customerId: portal.customerId }), (r) => r?.message || "Password reset")
@@ -481,7 +529,7 @@ export default function BookingDetailScreen() {
                 </>
               ) : (
                 <>
-                  <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>
+                  <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: br.textSecondary }}>
                     {portal.workflowStage !== "Confirmed"
                       ? "Civilier Home access is set up automatically once this booking reaches Confirmed status."
                       : "This booking is Confirmed but has no Civilier Home account yet. Set it up below."}
@@ -495,106 +543,112 @@ export default function BookingDetailScreen() {
                 </>
               )}
       </> },
-    canSendReminder && { key: "remind", label: "Send reminder", icon: BellRing, go: () => setSendReminder(true) },
     canEditBooking && b && !b.IsPlotSale && { key: "unit", label: "Change unit", icon: ArrowLeftRight, go: () => setChangeUnit(true) },
     canResale && { key: "resale", label: "Resale / Buy-back", icon: RefreshCw, go: () => setResaleDialog(true) },
     canOwnership && { key: "ownership", label: "Ownership change", icon: UserCheck, go: () => nav.navigate("CrmOwnershipChange", { bookingId: id }) },
-    canCancelBooking && { key: "cancel", label: "Cancel booking", icon: XCircle, tone: colors.destructive, go: () => setCancelDialog(true) },
+    canCancelBooking && { key: "cancel", label: "Cancel booking", icon: XCircle, tone: br.danger, go: () => setCancelDialog(true) },
   ].filter(Boolean) as never;
   if (!seesBooking && !seesMoney) {
-    return <View style={{ flex: 1, backgroundColor: colors.background, padding: 16 }}><Empty text="You don't have a right on Bookings or Payment Milestones." /></View>;
+    return <View style={{ flex: 1, padding: 16 }}><Empty text="You don't have a right on Bookings or Payment Milestones." /></View>;
   }
 
-  return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: 16, paddingBottom: 96 }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={CRM} />}
-    >
-      {loading ? (
-        <ActivityIndicator color={colors.mutedForeground} style={{ paddingVertical: 60 }} />
-      ) : error && !b && !pb ? (
-        <Text style={{ color: colors.destructive, fontSize: 12, fontFamily: fonts.body.regular }}>{error.message}</Text>
-      ) : (
-        <>
-          {/* 1. Who and the money at a glance */}
-          <View style={{ marginBottom: 12 }}>
-            <HeroSurface padding={18}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                <View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: ON_HERO.glass, alignItems: "center", justifyContent: "center" }}>
-                  <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: ON_HERO.primary }}>{initials(customer?.CustomerName || head.ApplicantName)}</Text>
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 18, fontFamily: fonts.heading.semibold, color: ON_HERO.primary }}>{customer?.CustomerName || head.ApplicantName || "—"}</Text>
-                  <Text numberOfLines={2} style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: ON_HERO.secondary, marginTop: 2 }}>
-                    {joinDot([head.BlockName, head.UnitNo].filter(Boolean).join(" / "), head.UnitType, head.ProjectName)}
-                  </Text>
-                </View>
+  // ── What the page is made of ──
+  const closed = CLOSED_BOOKING.includes(status);
+  const name = customer?.CustomerName || head.ApplicantName || title;
+  const unit = [head.BlockName, head.UnitNo].filter(Boolean).join(" / ");
+  const cleared = Number(sum?.totalPaid) || 0;
+  const held = Number(moneyInfo?.held) || 0;
+  const withFinance = (Number(moneyInfo?.inVerification) || 0) + (Number(moneyInfo?.recorded) || 0);
+  const due = closed ? 0 : Number(moneyInfo?.toCollect ?? sum?.balance) || 0;
+  // Full figures while they fit side by side, short ones once there are four of them or a crore.
+  const tight = withFinance > 0 || price >= 1e7;
+  const fig = (n: number) => (tight ? `₹${formatCompactINR(n, 2)}` : money(n));
+  const hero = (
+    <MoneyHero label="Sale value (incl. GST)" value={money(price)} note={status && words(status)} parts={sum ? [
+      { label: "Cleared", value: fig(cleared), share: cleared, tone: MONEY_TONE.received },
+      ...(moneyInfo ? [{ label: "On account", value: fig(held), share: held, tone: MONEY_TONE.held }] : []),
+      ...(withFinance > 0 ? [{ label: "With Finance", value: fig(withFinance), share: withFinance, tone: br.warning }] : []),
+      ...(closed ? [] : [{ label: "Due", value: fig(due), share: due, tone: MONEY_TONE.left }]),
+    ] : []} />
+  );
+  const account = moneyInfo && sum ? (
+    <Section title="Account">
+              <Kv label="Sale value (incl. GST)" value={money(price)} />
+              <Kv label="Demanded so far" value={money(demanded)} />
+              <Kv label="Received and cleared" value={money(sum.totalPaid)} />
+              <Kv label="With Finance for approval" value={Number(moneyInfo.inVerification) > 0 ? `${money(moneyInfo.inVerification)} (${moneyInfo.inVerificationCount})` : money(0)} tone={Number(moneyInfo.inVerification) > 0 ? br.warning : undefined} />
+              <Kv label="On account, unapplied" value={money(pb?.OnAccountAvailable)} />
+              {Number(payQ.data?.summary?.waivedDue) > 0 ? <Kv label={`Waived (${payQ.data?.summary?.waivedCount})`} value={money(payQ.data?.summary?.waivedDue)} /> : null}
+              {Number(moneyInfo.excess) > 0 ? <Kv label="Paid over the price" value={money(moneyInfo.excess)} tone={br.warning} /> : null}
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderTopWidth: 1, borderTopColor: br.border, marginTop: 6, paddingTop: 10 }}>
+                <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: br.textPrimary }}>Balance receivable</Text>
+                <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: br.textPrimary, fontVariant: ["tabular-nums"] }}>{money(due)}</Text>
               </View>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 12 }}>
-                {[status && words(status), head.BookingDate && `Booked ${fmtDate(head.BookingDate)}`, customer?.InvoiceMode && (customer.InvoiceMode === "NonInvoice" ? "Non-invoice customer" : "Invoice customer"),
-                  overdue > 0 ? `${overdue} overdue` : "No overdue"].filter(Boolean).map((t) => (
-                  <View key={String(t)} style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: String(t).includes(" overdue") && overdue > 0 ? "rgba(248,113,113,0.28)" : ON_HERO.glass }}>
-                    <Text style={{ fontSize: 11.5, fontFamily: fonts.heading.semibold, color: ON_HERO.primary }}>{t}</Text>
-                  </View>
-                ))}
-              </View>
-              {sum ? (
-                <View style={{ flexDirection: "row", gap: 8, marginTop: 14 }}>
-                  {[
-                    { label: "Price", value: `₹${formatCompactINR(price)}` },
-                    { label: "Collected", value: `₹${formatCompactINR(sum.totalPaid)}`, sub: `${price ? Math.round((Number(sum.totalPaid) / price) * 100) : 0}%` },
-                    { label: "Balance", value: `₹${formatCompactINR(moneyInfo?.toCollect ?? sum.balance)}`, strong: true },
-                  ].map((f) => (
-                    <View key={f.label} style={{ flex: 1, borderRadius: 12, padding: 10, backgroundColor: f.strong ? "rgba(255,255,255,0.18)" : ON_HERO.glass }}>
-                      <Text style={{ fontSize: 11, fontFamily: fonts.body.medium, color: ON_HERO.secondary }}>{f.label}</Text>
-                      <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: ON_HERO.primary, marginTop: 2 }}>{f.value}</Text>
-                      {f.sub ? <Text style={{ fontSize: 11, fontFamily: fonts.body.regular, color: ON_HERO.secondary }}>{f.sub}</Text> : null}
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-              <View style={{ marginTop: 14 }}><ContactKeys mobile={customer?.Mobile || head.Mobile} /></View>
-            </HeroSurface>
-          </View>
+    </Section>
+  ) : null;
+  const line = { borderBottomWidth: 1, borderBottomColor: br.border } as const;
+  const small = { fontSize: 13, lineHeight: 18, fontFamily: fonts.body.regular, color: br.textSecondary } as const;
+  const ink = { fontSize: 14.5, lineHeight: 20, fontFamily: fonts.body.medium, color: br.textPrimary } as const;
+  const fact = (label: string, value: string) => (
+    <View key={label} style={{ ...line, flexDirection: "row", justifyContent: "space-between", gap: 16, paddingVertical: 12 }}>
+      <Text style={{ ...small, fontSize: 14 }}>{label}</Text>
+      <Text style={{ ...ink, flexShrink: 1, fontSize: 14, textAlign: "right", fontVariant: ["tabular-nums"] }}>{value || "—"}</Text>
+    </View>
+  );
+  const quick = [
+    canDeposit && { label: "On account", icon: Wallet, go: () => nav.navigate("CrmPayment", { bookingId: id, title }) },
+    canInvoice && { label: "Invoice", icon: FileText, go: () => setGenInvoice(true) },
+    canSendReminder && { label: "Send reminder", icon: BellRing, go: () => setSendReminder(true) },
+    seesBooking && { label: "Statement", icon: ScrollText, go: () => setStatement(true) },
+  ].filter((k): k is { label: string; icon: typeof Ticket; go: () => void } => !!k);
+  // A milestone's quieter actions, on the web's conditions (payments/parts.tsx renderActions).
+  const moreOf = (m: Row) => [
+    m.DemandStatus === "Demanded" && m.MoneyStage !== "Verified" && !(Number(m.AmountPaid) > 0) && { key: "undo", label: "Undo demand" },
+    milestoneMissing(m) > 0 && !waiverAsked(m) && { key: "waive", label: "Waive" },
+  ].filter((k): k is { key: string; label: string } => !!k);
+  const onMore = (key: string) => {
+    const m = moreFor;
+    setMoreFor(null);
+    if (!m) return;
+    if (key === "waive") setWaiveFor(m);
+    else void msAction(m, () => crmSend(`/api/crm/payments/${m.Id}/demand/undo`, "PATCH"), () => "Demand reverted to Not Raised");
+  };
 
+  const initials = (name || "B").trim().split(/\s+/).slice(0, 2).map((w: string) => w[0]?.toUpperCase() || "").join("") || "B";
+  const overview = (
+    <>
+      {hero}
+      {milestones.length > 0 || steps.length > 0 ? (
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          {milestones.length > 0 ? (
+            <Figure label="Milestones" value={`${paidCount} / ${milestones.length}`} tone={paidCount === milestones.length ? br.success : br.accent}
+              sub={nextOpenMilestone(milestones)?.DueDate ? `Next due ${fmtDate(nextOpenMilestone(milestones)!.DueDate)}` : paidCount === milestones.length ? "All paid" : "Tap to pay"}
+              onPress={() => setTab("payments")} />
+          ) : null}
+          {steps.length > 0 ? (
+            <Figure label="Journey" value={`${doneCount} / ${steps.length}`} tone={doneCount === steps.length ? br.success : br.textPrimary}
+              sub={nextStep?.label || (doneCount === steps.length ? "Completed" : "In progress")}
+              onPress={() => setAllSteps(!allSteps)} />
+          ) : null}
+        </View>
+      ) : null}
           {head.IsFrozen ? (
-            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, borderRadius: 12, borderWidth: 1, borderColor: `${colors.destructive}4d`, backgroundColor: `${colors.destructive}0d`, padding: 14, marginBottom: 12 }}>
-              <Lock size={14} color={colors.destructive} style={{ marginTop: 1 }} />
+            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, borderRadius: 18, backgroundColor: br.dangerSoft, padding: 16 }}>
+              <Lock size={16} color={br.danger} style={{ marginTop: 2 }} />
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: colors.destructive }}>{"Booking Frozen"}{head.FreezeReason ? ` — ${head.FreezeReason}` : ""}</Text>
-                {head.FreezeExpiresAt ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.destructive, marginTop: 2 }}>{`Freeze expires ${fmtDate(head.FreezeExpiresAt)}`}</Text> : null}
-                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginTop: 2 }}>{"All changes are blocked — contact an admin to unfreeze."}</Text>
+                <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: br.danger }}>{"Booking Frozen"}{head.FreezeReason ? ` — ${head.FreezeReason}` : ""}</Text>
+                {head.FreezeExpiresAt ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: br.danger, marginTop: 2 }}>{`Freeze expires ${fmtDate(head.FreezeExpiresAt)}`}</Text> : null}
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: br.textSecondary, marginTop: 2 }}>{"All changes are blocked — contact an admin to unfreeze."}</Text>
               </View>
             </View>
           ) : null}
+      {overdue > 0 && !closed ? <ActionBanner tone="red" title={`${overdue} overdue`} onPress={() => setTab("payments")} cta="Payments ›" /> : null}
 
-          {!moneyOnly ? <>
-          {/* 2. Where it stands: the journey's current step, in the server's own words, with its key */}
-          {nextStep && live && !inApproval ? (
-            <View style={{ ...card, padding: 14, marginBottom: 12, borderColor: `${CRM}66`, backgroundColor: `${CRM}14` }}>
-              <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                <Text style={{ fontSize: 11.5, fontFamily: fonts.heading.semibold, color: CRM }}>Next step</Text>
-                <Text style={{ fontSize: 11.5, fontFamily: fonts.body.medium, color: CRM }}>{`Step ${stepIndex + 1} of ${steps.length}`}</Text>
-              </View>
-              <Text style={{ fontSize: 16.5, fontFamily: fonts.heading.semibold, color: colors.foreground, marginTop: 3 }}>{nextStep.label}</Text>
-              {nextStep.todo || nextStep.blockedBy ? (
-                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginTop: 3 }}>{nextStep.todo || nextStep.blockedBy}</Text>
-              ) : null}
-              {nextKeys.length ? (
-                <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
-                  {nextKeys.map((k, i) => <ActionKey key={k.label} label={k.label} outline={i > 0} onPress={k.go} />)}
-                </View>
-              ) : null}
-            </View>
-          ) : null}
-
-          {/* Booking approval: the path (Data review → Marketing Head → Director), and at Data review each item with the
-              facts it asks to check, so the verifier compares them with the papers right here. */}
+      {/* The path (Data review → Marketing Head → Director), and at Data review each item expands cleanly to show
+          the facts it asks to check, so the verifier compares them with the papers right here. */}
           {inApproval && live ? (
-            <View style={{ ...card, padding: 14, marginBottom: 12 }}>
-              <Text style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: colors.foreground }}>Booking approval</Text>
-              <View style={{ flexDirection: "row", alignItems: "center", marginTop: 12, marginBottom: 4 }}>
+            <Section title="Booking approval" right={stage === "Review" ? <Text style={small}>{`${checkedN} of ${checkItems.length} verified`}</Text> : undefined}>
+              <View style={{ flexDirection: "row", alignItems: "center", marginTop: 8, marginBottom: 8 }}>
                 {APPROVAL_PATH.map((st, i) => {
                   const at = APPROVAL_PATH.indexOf(stage as (typeof APPROVAL_PATH)[number]);
                   const done = i < at;
@@ -602,222 +656,340 @@ export default function BookingDetailScreen() {
                   return (
                     <View key={st} style={{ flex: 1, alignItems: "center" }}>
                       <View style={{ flexDirection: "row", alignItems: "center", width: "100%" }}>
-                        <View style={{ flex: 1, height: 2, backgroundColor: i === 0 ? "transparent" : done || now ? CRM : colors.border }} />
-                        <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: done ? CRM : now ? `${CRM}26` : colors.background, borderWidth: now ? 1.5 : 0, borderColor: CRM }}>
-                          {done ? <Check size={13} color="#fff" /> : <Text style={{ fontSize: 11.5, fontFamily: fonts.heading.semibold, color: now ? CRM : colors.mutedForeground }}>{i + 1}</Text>}
+                        <View style={{ flex: 1, height: 2, backgroundColor: i === 0 ? "transparent" : done || now ? br.accent : br.border }} />
+                        <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: done ? br.accent : now ? br.accentSoft : br.surfaceGlass, borderWidth: now ? 1.5 : 0, borderColor: br.accent }}>
+                          {done ? <Check size={13} color="#fff" /> : <Text style={{ fontSize: 11.5, fontFamily: fonts.heading.semibold, color: now ? br.accent : br.textSecondary }}>{i + 1}</Text>}
                         </View>
-                        <View style={{ flex: 1, height: 2, backgroundColor: i === APPROVAL_PATH.length - 1 ? "transparent" : done ? CRM : colors.border }} />
+                        <View style={{ flex: 1, height: 2, backgroundColor: i === APPROVAL_PATH.length - 1 ? "transparent" : done ? br.accent : br.border }} />
                       </View>
-                      <Text style={{ fontSize: 11.5, fontFamily: now ? fonts.heading.semibold : fonts.body.medium, color: now ? colors.foreground : colors.mutedForeground, marginTop: 5, textAlign: "center" }}>{st === "Review" ? "Data review" : words(st).replace(/ Approval$/, "")}</Text>
+                      <Text style={{ fontSize: 11.5, fontFamily: now ? fonts.heading.semibold : fonts.body.medium, color: now ? br.textPrimary : br.textSecondary, marginTop: 5, textAlign: "center" }}>{st === "Review" ? "Data review" : words(st).replace(/ Approval$/, "")}</Text>
                     </View>
                   );
                 })}
               </View>
               {stageState?.StageRemarks && stageState?.RejectedFromStage ? (
-                <View style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: `${colors.destructive}14` }}>
-                  <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: colors.destructive }}>{`Sent back by the ${words(stageState.RejectedFromStage).replace(/ Approval$/, "")}`}</Text>
-                  <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.foreground, marginTop: 2 }}>{stageState.StageRemarks}</Text>
+                <View style={{ marginTop: 6, marginBottom: 6, padding: 12, borderRadius: 14, backgroundColor: br.dangerSoft }}>
+                  <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: br.danger }}>{`Sent back by the ${words(stageState.RejectedFromStage).replace(/ Approval$/, "")}`}</Text>
+                  <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: br.textPrimary, marginTop: 2 }}>{stageState.StageRemarks}</Text>
                 </View>
               ) : null}
 
               {stage === "Review" ? (
                 <>
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 14 }}>
-                    <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>Check each item against the papers</Text>
-                    <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{`${checkedN} of ${checkItems.length} verified`}</Text>
-                  </View>
-                  <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: "hidden", marginTop: 6, marginBottom: 6 }}>
-                    <View style={{ width: `${checkItems.length ? (checkedN / checkItems.length) * 100 : 0}%`, height: 6, backgroundColor: "#10b981" }} />
+                  <View style={{ marginTop: 4, marginBottom: 6 }}>
+                    <Bar pct={checkItems.length ? (checkedN / checkItems.length) * 100 : 0} color={br.success} />
                   </View>
                   {checkItems.map((it, n) => {
                     const st = it.CheckStatus;
                     const ok = st === "Checked";
                     const flagged = st === "NeedsRecheck";
                     const facts = reviewFacts(it.ItemKey);
+                    const defaultKey = checkItems.find((x) => x.CheckStatus === "NeedsRecheck" || x.CheckStatus !== "Checked")?.ItemKey ?? null;
+                    const isOpen = (openCheck ?? defaultKey) === it.ItemKey;
                     return (
-                      <View key={it.ItemKey} style={{ marginTop: 10, borderRadius: 12, borderWidth: 1, borderColor: flagged ? `${colors.destructive}66` : ok ? "#10b98155" : colors.border, padding: 12,
-                        backgroundColor: flagged ? `${colors.destructive}0d` : ok ? "#10b9810d" : "transparent" }}>
-                        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
-                          <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: ok ? "#10b981" : flagged ? colors.destructive : colors.background, marginTop: 1 }}>
-                            {ok ? <Check size={13} color="#fff" /> : <Text style={{ fontSize: 11, fontFamily: fonts.heading.semibold, color: flagged ? "#fff" : colors.mutedForeground }}>{flagged ? "!" : n + 1}</Text>}
+                      <View key={it.ItemKey} style={isOpen ? { marginHorizontal: -8, marginVertical: 6, paddingHorizontal: 14, paddingBottom: 14, borderRadius: 18, backgroundColor: br.surfaceCard, borderWidth: 1, borderColor: flagged ? br.danger : br.border } : line}>
+                        <Tap onPress={() => setOpenCheck(isOpen ? "" : it.ItemKey)} accessibilityRole="button" accessibilityState={{ expanded: isOpen }}
+                          style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12, opacity: pressed ? 0.65 : 1 })}>
+                          <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: ok ? br.success : flagged ? br.danger : br.surfaceGlass }}>
+                            {ok ? <Check size={13} color="#fff" /> : <Text style={{ fontSize: 11, fontFamily: fonts.heading.semibold, color: flagged ? "#fff" : br.textSecondary }}>{flagged ? "!" : n + 1}</Text>}
                           </View>
-                          <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 19, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{it.ItemLabel}</Text>
-                        </View>
-                        {facts.length ? (
-                          <View style={{ marginTop: 8, marginLeft: 32, padding: 10, borderRadius: 10, backgroundColor: colors.background, gap: 4 }}>
+                          <Text numberOfLines={isOpen ? 2 : 1} style={{ flex: 1, fontSize: 14, lineHeight: 19, fontFamily: isOpen ? fonts.heading.semibold : fonts.body.medium, color: ok && !isOpen ? br.textSecondary : br.textPrimary }}>{it.ItemLabel}</Text>
+                          {!isOpen ? <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: flagged ? br.danger : ok ? br.success : br.textSecondary }}>{flagged ? "Recheck" : ok ? "Verified" : "Pending"}</Text> : null}
+                          {isOpen ? <ChevronUp size={16} color={br.textSecondary} /> : <ChevronDown size={16} color={br.textFaint} />}
+                        </Tap>
+                        {isOpen ? (
+                          <View style={{ gap: 8 }}>
                             {facts.map(([k, v]) => (
                               <View key={k} style={{ flexDirection: "row", gap: 10 }}>
-                                <Text style={{ width: 92, fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{k}</Text>
-                                <Text style={{ flex: 1, fontSize: 12.5, fontFamily: fonts.body.medium, color: v ? colors.foreground : colors.destructive }}>{v || "Not on file"}</Text>
+                                <Text style={{ width: 96, fontSize: 12.5, fontFamily: fonts.body.regular, color: br.textSecondary }}>{k}</Text>
+                                <Text style={{ flex: 1, fontSize: 13, fontFamily: fonts.body.medium, color: v ? br.textPrimary : br.danger, textAlign: "right" }}>{v || "Not on file"}</Text>
                               </View>
                             ))}
-                          </View>
-                        ) : null}
-                        {it.Remarks ? <Text style={{ marginTop: 8, marginLeft: 32, fontSize: 12, fontFamily: fonts.body.regular, color: flagged ? colors.destructive : colors.mutedForeground }}>{flagged ? "Flagged: " : "Remark: "}{it.Remarks}</Text> : null}
-                        {canVerify && !flagged ? (
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 14, marginTop: 10, marginLeft: 32 }}>
-                            <View style={{ flex: 1, flexDirection: "row" }}>
-                              <ActionKey label={busyStage === it.ItemKey ? "Saving\u2026" : ok ? "Untick" : "Verify"} outline={ok} onPress={() => checkItem(it, ok ? "uncheck" : "check")} />
-                            </View>
-                            {!ok ? (
-                              <Tap onPress={() => setFlagItem(it)} accessibilityRole="button" style={{ paddingVertical: 6 }}>
-                                <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: colors.destructive, textDecorationLine: "underline" }}>Flag for Recheck</Text>
-                              </Tap>
+                            {it.Remarks ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: flagged ? br.danger : br.textSecondary }}>{flagged ? "Flagged: " : "Remark: "}{it.Remarks}</Text> : null}
+                            {canVerify && !flagged ? (
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: 14, marginTop: 4 }}>
+                                <ActionKey label={busyStage === it.ItemKey ? "Saving\u2026" : ok ? "Untick" : "Verify"} outline={ok} onPress={() => checkItem(it, ok ? "uncheck" : "check")} />
+                                {!ok ? (
+                                  <Tap onPress={() => setFlagItem(it)} accessibilityRole="button" style={{ paddingVertical: 8, paddingHorizontal: 4 }}>
+                                    <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: br.danger }}>Flag for Recheck</Text>
+                                  </Tap>
+                                ) : null}
+                              </View>
                             ) : null}
-                          </View>
-                        ) : null}
-                        {canEditBooking && flagged ? (
-                          <View style={{ flexDirection: "row", marginTop: 10, marginLeft: 32 }}>
-                            <ActionKey label={busyStage === it.ItemKey ? "Sending\u2026" : "I\u2019ve revised this \u2014 resend for recheck"} outline onPress={() => checkItem(it, "resubmit")} />
+                            {canEditBooking && flagged ? (
+                              <View style={{ flexDirection: "row", marginTop: 4 }}>
+                                <ActionKey label={busyStage === it.ItemKey ? "Sending\u2026" : "I\u2019ve revised this \u2014 resend for recheck"} outline onPress={() => checkItem(it, "resubmit")} />
+                              </View>
+                            ) : null}
                           </View>
                         ) : null}
                       </View>
                     );
                   })}
-                  {canVerify ? (
-                    <View style={{ flexDirection: "row", marginTop: 14 }}>
-                      <ActionKey label={busyStage === "verify" ? "Submitting\u2026" : "Verify & Send for Approval"} outline={checkedN < checkItems.length}
-                        onPress={() => stageAction("verify", () => crmSend(`/api/crm/bookings/${id}/ready-for-approval`, "PUT"), (r) => `Data review complete — sent to ${r?.label || "Marketing Head Approval"}`)} />
-                    </View>
-                  ) : canEditBooking ? (
-                    <Text style={{ marginTop: 12, fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>Waiting for data verification</Text>
+                  {!canVerify && canEditBooking ? (
+                    <Text style={{ marginTop: 10, fontSize: 12.5, fontFamily: fonts.body.medium, color: br.textSecondary }}>Waiting for data verification</Text>
                   ) : null}
                 </>
               ) : (
                 <>
-                  <Text style={{ marginTop: 12, fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>
+                  <Text style={{ marginTop: 6, fontSize: 13, fontFamily: fonts.body.regular, color: br.textSecondary }}>
                     {canActOnStage ? `Data review is complete. Approve, or send it back with what needs correcting.` : `Waiting for the ${words(stage).replace(/ Approval$/, "")}`}
                   </Text>
                   {canActOnStage && sendBackChoices.length > 1 ? (
                     <Chips label="If sent back, it goes" options={sendBackChoices} value={sendBackTo ?? sendBackChoices[0]} onChange={setSendBackTo}
                       labelOf={(c) => (c === "Review" ? "To Data Review" : `To the ${words(c).replace(/ Approval$/, "")}`)} />
                   ) : null}
-                  {canActOnStage ? (
-                    <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-                      <ActionKey label="Reject" outline tone={colors.destructive} onPress={() => { if (!sendBackTo) setSendBackTo(sendBackChoices[0] ?? null); setSendBack(true); }} />
-                      <ActionKey label={busyStage === "approve" ? "Approving\u2026" : stage === "DirectorApproval" ? "Final Approve" : "Approve"}
-                        onPress={() => stageAction("approve", () => crmSend(`/api/crm/bookings/${id}/approve`, "PUT"), (r) => r?.confirmed ? "Booking confirmed" : `Approved - moved to ${r?.label || "next stage"}`)} />
-                    </View>
-                  ) : null}
                 </>
               )}
-            </View>
-          ) : null}
-
-          {/* 3. Quick actions */}
-          {quick.length ? (
-            <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
-              {quick.map((a) => (
-                <Tap key={a.key} onPress={a.go} accessibilityRole="button" accessibilityLabel={a.label} style={({ pressed }) => ({ flex: 1, alignItems: "center", gap: 5, opacity: pressed ? 0.7 : 1 })}>
-                  <View style={{ ...card, width: "100%", height: 48, alignItems: "center", justifyContent: "center", padding: 0 }}>
-                    <a.icon size={20} color={CRM} />
-                  </View>
-                  <Text numberOfLines={1} style={{ fontSize: 11.5, fontFamily: fonts.body.medium, color: colors.foreground }}>{a.label}</Text>
-                </Tap>
-              ))}
-            </View>
-          ) : null}
-
-          </> : null}
-
-          {/* 4. Account, in accounting terms */}
-          {moneyInfo && sum ? (
-            <Section title="Account">
-              <View style={{ flexDirection: "row", height: 10, borderRadius: 5, overflow: "hidden", backgroundColor: colors.border, marginBottom: 6 }}>
-                <View style={{ width: pct(moneyInfo.collected ?? sum.totalPaid), backgroundColor: "#10b981" }} />
-                <View style={{ width: pct(moneyInfo.inVerification), backgroundColor: "#f59e0b" }} />
-              </View>
-              <View style={{ flexDirection: "row", gap: 12, marginBottom: 8 }}>
-                {[["#10b981", "Cleared"], ["#f59e0b", "With Finance"], [colors.border, "To collect"]].map(([c, t]) => (
-                  <View key={t} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                    <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: c }} />
-                    <Text style={{ fontSize: 11, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{t}</Text>
-                  </View>
-                ))}
-              </View>
-              <Kv label="Sale value (incl. GST)" value={money(price)} />
-              <Kv label="Demanded so far" value={money(demanded)} />
-              <Kv label="Received and cleared" value={money(sum.totalPaid)} />
-              <Kv label="With Finance for approval" value={Number(moneyInfo.inVerification) > 0 ? `${money(moneyInfo.inVerification)} (${moneyInfo.inVerificationCount})` : money(0)} tone={Number(moneyInfo.inVerification) > 0 ? "#f59e0b" : undefined} />
-              <Kv label="On account, unapplied" value={money(pb?.OnAccountAvailable)} />
-              {Number(payQ.data?.summary?.waivedDue) > 0 ? <Kv label={`Waived (${payQ.data?.summary?.waivedCount})`} value={money(payQ.data?.summary?.waivedDue)} /> : null}
-              {Number(moneyInfo.excess) > 0 ? <Kv label="Paid over the price" value={money(moneyInfo.excess)} tone="#f59e0b" /> : null}
-              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderTopWidth: 1, borderTopColor: colors.border, marginTop: 6, paddingTop: 10 }}>
-                <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: colors.foreground }}>Balance receivable</Text>
-                <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: colors.foreground, fontVariant: ["tabular-nums"] }}>{money(moneyInfo.toCollect)}</Text>
-              </View>
             </Section>
           ) : null}
+      {/* Where it stands: the journey's current step in the server's own words; tap for every step and its date. */}
+      {steps.length ? (
+        <View>
+          <Tap onPress={() => setAllSteps(!allSteps)} accessibilityRole="button" accessibilityLabel={`Journey, ${doneCount} of ${steps.length} done`} accessibilityState={{ expanded: allSteps }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <Text style={{ flex: 1, fontFamily: fonts.heading.semibold, fontSize: 15.5, letterSpacing: -0.3, color: br.textPrimary }}>Journey</Text>
+              <Text style={small}>{`${doneCount} of ${steps.length} done`}</Text>
+              {allSteps ? <ChevronUp size={17} color={br.textSecondary} /> : <ChevronDown size={17} color={br.textFaint} />}
+            </View>
+            <View style={{ flexDirection: "row", gap: 4, marginTop: 11 }}>
+              {steps.map((s) => <View key={s.key} style={{ flex: 1, height: 5, borderRadius: 3, backgroundColor: s.status === "done" ? MONEY_TONE.received : s === nextStep && live ? br.accent : br.border }} />)}
+            </View>
+          </Tap>
+          {allSteps ? (
+            <View style={{ marginTop: 12, paddingLeft: 2 }}>
+              {steps.map((s, i) => {
+                const isDone = s.status === "done";
+                const isNow = s === nextStep && live;
+                return (
+                  <View key={s.key} style={{ flexDirection: "row", gap: 12 }}>
+                    <View style={{ alignItems: "center", width: 20 }}>
+                      <View style={{ width: 18, height: 18, borderRadius: 9, alignItems: "center", justifyContent: "center",
+                        backgroundColor: isDone ? MONEY_TONE.received : isNow ? br.accentSoft : br.surfaceGlass, borderWidth: isNow ? 1.5 : 0, borderColor: br.accent }}>
+                        {isDone ? <Check size={11} color="#fff" /> : isNow ? <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: br.accent }} /> : null}
+                      </View>
+                      {i < steps.length - 1 ? <View style={{ width: 2, flex: 1, minHeight: 16, backgroundColor: isDone ? MONEY_TONE.received : br.border, marginVertical: 2 }} /> : null}
+                    </View>
+                    <View style={{ flex: 1, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", paddingBottom: i < steps.length - 1 ? 12 : 2, gap: 8 }}>
+                      <Text style={{ flex: 1, fontSize: 13.5, fontFamily: isNow ? fonts.heading.semibold : fonts.body.medium, color: isDone || isNow ? br.textPrimary : br.textSecondary }}>{s.label}</Text>
+                      <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: isDone ? br.success : isNow ? br.accent : br.textFaint }}>{isDone ? s.date || "Done" : isNow ? "Current" : "Pending"}</Text>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
+          {nextStep && live && !inApproval ? (
+            <View style={{ marginTop: 14, padding: 14, borderRadius: 18, backgroundColor: br.surfaceCard, borderWidth: 1, borderColor: br.border, gap: 3 }}>
+              <Text style={{ fontSize: 11.5, fontFamily: fonts.heading.semibold, letterSpacing: 0.4, textTransform: "uppercase", color: br.accent }}>Next step</Text>
+              <Text style={{ fontSize: 17, lineHeight: 23, fontFamily: fonts.heading.semibold, letterSpacing: -0.3, color: br.textPrimary }}>{nextStep.label}</Text>
+              {nextStep.todo || nextStep.blockedBy ? <Text style={small}>{nextStep.todo || nextStep.blockedBy}</Text> : null}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
 
-          {seesBooking && !moneyOnly ? <><PropertySection bookingId={id} /><StatementSection bookingId={id} /></> : null}
+      <Section title="Buyer">
+        {customer ? (
+          <Tap disabled={!canAccessPage("crm-customer-360")}
+            onPress={() => open({ to: "customer", customerId: Number(customer.Id), title: customer.CustomerName || customer.CustomerNo })}
+            style={({ pressed }) => ({ ...line, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, opacity: pressed ? 0.65 : 1 })}>
+            <AccentAvatar text={initials} size={42} />
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text numberOfLines={1} style={{ fontSize: 15.5, fontFamily: fonts.heading.semibold, color: br.textPrimary }}>{customer.CustomerName || customer.CustomerNo}</Text>
+              <Text numberOfLines={1} style={small}>{joinDot(customer.CustomerNo, customer.Mobile, customer.Email)}</Text>
+            </View>
+            {canAccessPage("crm-customer-360") ? <ChevronRight size={18} color={br.textFaint} /> : null}
+          </Tap>
+        ) : null}
+        {customer?.InvoiceMode ? fact("Customer", customer.InvoiceMode === "NonInvoice" ? "Non-invoice customer" : "Invoice customer") : null}
+        {customer?.PanNo ? fact("PAN", panDisplay(customer.PanNo)) : null}
+        {customer ? fact("Co-applicant", customer.CoApplicantName ? joinDot(customer.CoApplicantName, customer.CoApplicantRelation) : coApps.length ? coApps.map((x) => x.Name).join(", ") : "None") : null}
+        {customer ? fact("Address", joinDot(customer.Address, customer.City, customer.State, customer.Pincode)) : null}
+      </Section>
 
-          {/* 5. Payment schedule: a timeline; the next one due (or the one tapped) shows its keys */}
-          <Section title="Payment schedule" right={<Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{`${paidCount} of ${milestones.length} paid`}</Text>}>
+      <Section title="Unit & pricing">
+        {b ? (
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 6, marginBottom: 8 }}>
+            <View style={{ flex: 1, borderRadius: 16, padding: 13, backgroundColor: br.surfaceCard, borderWidth: 1, borderColor: br.border, gap: 2 }}>
+              <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: br.textSecondary }}>Unit value</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: br.textPrimary, fontVariant: ["tabular-nums"] }}>{money(b.TotalValue)}</Text>
+              {b.AreaSqFt ? <Text numberOfLines={1} style={{ fontSize: 12, fontFamily: fonts.body.regular, color: br.textSecondary }}>{`${b.AreaSqFt} sq ft${b.RatePerSqFt ? ` · ${money(b.RatePerSqFt)}` : ""}`}</Text> : null}
+            </View>
+            <View style={{ flex: 1, borderRadius: 16, padding: 13, backgroundColor: br.surfaceCard, borderWidth: 1, borderColor: br.border, gap: 2 }}>
+              <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: br.textSecondary }}>Booking amount</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: br.textPrimary, fontVariant: ["tabular-nums"] }}>{money(b.BookingAmount)}</Text>
+              {pb ? <Text numberOfLines={1} style={{ fontSize: 12, fontFamily: fonts.body.regular, color: br.textSecondary }}>{`Extras ${money((Number(pb.ParkingTotal) || 0) + (Number(pb.ExtraChargesTotal) || 0))}`}</Text> : null}
+            </View>
+          </View>
+        ) : null}
+        {fact("Booking", head.BookingNo)}
+        {head.BookingDate ? fact("Booked", fmtDate(head.BookingDate)) : null}
+        {fact("Unit", joinDot(unit, head.UnitType))}
+        {b?.CarpetAreaSqFt ? fact("Carpet area", `${b.CarpetAreaSqFt} sq ft`) : null}
+        {pb && (Number(pb.ParkingTotal) > 0 || Number(pb.ExtraChargesTotal) > 0) ? fact("Parking · extras", `${money(pb.ParkingTotal)} · ${money(pb.ExtraChargesTotal)}`) : null}
+      </Section>
+      {seesBooking ? <PropertySection bookingId={id} /> : null}
+      {seesBooking ? <UnitChangeHistorySection bookingId={id} /> : null}
+    </>
+  );
+
+  const payments = (
+    <>
+      {moneyOnly ? hero : null}
+      {quick.length ? (
+        <View style={{ flexDirection: "row" }}>
+          {quick.map((k) => (
+            <Tap key={k.label} onPress={k.go} accessibilityRole="button" accessibilityLabel={k.label} style={({ pressed }) => ({ flex: 1, alignItems: "center", gap: 7, opacity: pressed ? 0.6 : 1 })}>
+              <View style={{ width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: br.surfaceCard, borderWidth: 1, borderColor: br.border }}><k.icon size={21} color={br.accent} /></View>
+              <Text numberOfLines={1} style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: br.textPrimary }}>{k.label}</Text>
+            </Tap>
+          ))}
+        </View>
+      ) : null}
+
+      {/* The schedule: the next milestone due (or the one tapped) opens with its keys. */}
+      <Section title="Payment schedule" right={
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Text style={small}>{`${paidCount} of ${milestones.length} paid`}</Text>
+          {canDeposit ? (
+            <Tap onPress={() => setAddMs(true)} hitSlop={8} accessibilityRole="button">
+              <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: br.accent }}>+ Add</Text>
+            </Tap>
+          ) : null}
+        </View>
+      }>
             {needsResync ? (
-              <View style={{ marginBottom: 10, gap: 6 }}>
-                <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: colors.destructive }}>{!milestone1 ? "No Booking Amount milestone" : "Milestone 1 doesn't match the booking amount"}</Text>
-                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>
+              <View style={{ marginBottom: 10, gap: 6, padding: 14, borderRadius: 16, backgroundColor: br.dangerSoft }}>
+                <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: br.danger }}>{!milestone1 ? "No Booking Amount milestone" : "Milestone 1 doesn't match the booking amount"}</Text>
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: br.textSecondary }}>
                   {!milestone1 ? "Resync the schedule to generate it; schedule rows that already exist are kept for review."
                     : `Milestone 1 (${money(milestone1.AmountDue)}) doesn't match this booking's booking amount (${money(bookingAmount)}). Resync the schedule to fix it and redistribute the remaining milestones.`}
                 </Text>
                 {canPay ? <View style={{ flexDirection: "row" }}><ActionKey label={resyncing ? "Resyncing…" : "Resync schedule"} onPress={() => void resync()} /></View> : null}
               </View>
             ) : null}
-            {milestones.length === 0 ? <Empty text="No milestones." /> : (
-              <View style={{ paddingLeft: 18 }}>
-                <View style={{ position: "absolute", left: 5, top: 10, bottom: 10, width: 1, backgroundColor: colors.border }} />
-                {shownList.map((m) => {
-                  const isOpen = shownMs === m.Id;
-                  const paid = m.Status === "Paid" || m.Status === "Waived";
-                  const dot = paid ? "#10b981" : Number(m.PendingVerificationAmount) > 0 ? "#f59e0b" : m.IsOverdue ? colors.destructive : m.Id === nextOpenId ? CRM : null;
-                  const state = m.Status === "Waived" ? "Waived" : m.Status === "Paid" ? "Paid" : m.IsOverdue ? "Overdue"
-                    : Number(m.PendingVerificationAmount) > 0 ? `${money(m.PendingVerificationAmount)} with Finance`
-                    : m.DemandStatus === "Demanded" ? `Demanded${m.DemandNo ? ` · ${m.DemandNo}` : ""}` : "Demand not raised";
-                  return (
-                    <View key={m.Id} style={{ marginBottom: 6, marginLeft: isOpen ? -8 : 0, padding: isOpen ? 10 : 0, paddingVertical: isOpen ? 10 : 6, borderRadius: 12, backgroundColor: isOpen ? colors.background : "transparent" }}>
-                      <View style={{ position: "absolute", left: isOpen ? -12 : -18 + 0, top: isOpen ? 15 : 11, width: 11, height: 11, borderRadius: 6, backgroundColor: dot ?? colors.card, borderWidth: dot ? 0 : 1, borderColor: colors.mutedForeground }} />
-                      <Tap onPress={() => setOpenMs(isOpen ? -1 : m.Id)} accessibilityRole="button" accessibilityLabel={`${m.MilestoneName}, actions`}>
-                        <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                          <Text numberOfLines={1} style={{ flex: 1, fontSize: 13, fontFamily: isOpen || m.Id === nextOpenId ? fonts.heading.semibold : fonts.body.medium, color: paid ? colors.mutedForeground : colors.foreground }}>
-                            {`${m.MilestoneNo}. ${m.MilestoneName}${m.Percent ? ` · ${m.Percent}%` : ""}`}
-                          </Text>
-                          <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: paid ? colors.mutedForeground : colors.foreground, fontVariant: ["tabular-nums"] }}>{money(m.AmountDue)}</Text>
-                        </View>
-                        <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: m.IsOverdue && !paid ? colors.destructive : colors.mutedForeground, marginTop: 2 }}>
-                          {joinDot(m.DueDate && `Due ${fmtDate(m.DueDate)}`, state, Number(m.AmountPaid) > 0 && !paid && `${money(m.AmountPaid)} paid`)}
-                        </Text>
-                      </Tap>
-                      {isOpen && canPay && payQ.data && !paid && milestoneMissing(m) > 0 ? (
-                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-                          {m.DemandStatus === "Pending" ? (
-                            <ActionKey half label={busyMs === m.Id ? "Raising\u2026" : "Raise demand"}
-                              onPress={() => msAction(m, () => crmSend(`/api/crm/payments/${m.Id}/demand`, "POST", {}), (r) => `Demand ${r?.DemandNo ?? ""} raised`)} />
-                          ) : null}
-                          <ActionKey half label="Record payment" outline={m.DemandStatus === "Pending"} onPress={() => nav.navigate("CrmPayment", { bookingId: id, milestoneId: m.Id, title })} />
-                          {applyTarget?.Id === m.Id && deposits.length > 0 ? <ActionKey half label="Apply on account" outline onPress={() => setApplyTo(m)} /> : null}
-                          {m.DemandStatus === "Demanded" ? (
-                            <ActionKey half label={busyMs === m.Id ? "Undoing\u2026" : "Undo demand"} outline tone={colors.mutedForeground}
-                              onPress={() => msAction(m, () => crmSend(`/api/crm/payments/${m.Id}/demand/undo`, "PATCH"), () => "Demand reverted to Not Raised")} />
-                          ) : null}
-                          <ActionKey half label="Waive" outline tone={colors.mutedForeground} onPress={() => setWaiveFor(m)} />
-                        </View>
-                      ) : null}
+        {milestones.length === 0 ? <Empty text="No milestones." /> : shownList.map((m) => {
+          const isOpen = !closed && shownMs === m.Id;
+          const paid = m.Status === "Paid" || m.Status === "Waived";
+          const pending = Number(m.PendingVerificationAmount) > 0;
+          const late = !paid && !closed && m.MoneyStage == null && Number(m.DaysLate) > 0; // the server's own overdue rule
+          const settles = settleNext?.Id === m.Id;
+          const missing = milestoneMissing(m) > 0;
+          const state = paid ? m.Status : closed ? "Closed" : waiverAsked(m) ? "Waiver awaiting approval" : late ? "Overdue" : pending ? `${money(m.PendingVerificationAmount)} with Finance`
+            : m.DemandStatus === "Demanded" ? "Demanded" : m.MoneyStage === "Verified" ? "Covered" : "Demand not raised";
+          const tone = m.Status === "Paid" || state === "Covered" ? br.success : closed ? br.textSecondary : late ? br.danger : pending || waiverAsked(m) || m.DemandStatus === "Demanded" ? br.warning : br.textSecondary;
+          const dueLeft = Math.max(0, (Number(m.AmountDue) || 0) - (Number(m.AmountPaid) || 0));
+          return (
+            <View key={m.Id} style={isOpen ? { marginHorizontal: -8, marginVertical: 8, paddingHorizontal: 14, paddingBottom: 14, borderRadius: 18, backgroundColor: br.surfaceCard, borderWidth: 1, borderColor: br.border } : line}>
+              <Tap onPress={() => setOpenMs(isOpen ? -1 : m.Id)} disabled={closed} accessibilityRole="button" accessibilityLabel={`${m.MilestoneName}, actions`}
+                style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, opacity: pressed ? 0.6 : 1 })}>
+                <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center",
+                  backgroundColor: paid ? br.successSoft : late ? br.dangerSoft : isOpen ? br.accentSoft : br.surfaceGlass }}>
+                  {paid ? <Check size={14} color={br.success} />
+                    : <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: late ? br.danger : isOpen ? br.accent : br.textSecondary }}>{m.MilestoneNo}</Text>}
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text numberOfLines={isOpen ? 2 : 1} style={{ ...ink, ...(isOpen ? { fontFamily: fonts.heading.semibold } : null), color: paid || closed ? br.textSecondary : br.textPrimary }}>{m.MilestoneName}</Text>
+                  <Text style={small}>{joinDot(m.DueDate && `Due ${fmtDate(m.DueDate)}`, m.Percent && `${m.Percent}%`, !paid && m.DemandNo)}</Text>
+                </View>
+                <View style={{ alignItems: "flex-end", gap: 2 }}>
+                  <Text style={{ ...ink, fontFamily: fonts.heading.semibold, color: paid || closed ? br.textSecondary : br.textPrimary, fontVariant: ["tabular-nums"] }}>{money(m.AmountDue)}</Text>
+                  {state ? <Text style={{ fontSize: 12, lineHeight: 16, fontFamily: fonts.body.medium, color: tone }}>{state}</Text> : null}
+                </View>
+              </Tap>
+              {isOpen && !paid ? (
+                <View style={{ flexDirection: "row", gap: 8, paddingVertical: 10, marginBottom: canPay && payQ.data && (missing || settles || moreOf(m).length > 0) ? 10 : 0, borderTopWidth: 1, borderTopColor: br.border }}>
+                  {[["Due", money(m.AmountDue), br.textPrimary], ["Paid", money(m.AmountPaid), br.success], ["Balance", money(dueLeft), dueLeft > 0 ? tone : br.textSecondary]].map(([lbl, val, c]) => (
+                    <View key={lbl} style={{ flex: 1, gap: 1 }}>
+                      <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: br.textSecondary }}>{lbl}</Text>
+                      <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: c, fontVariant: ["tabular-nums"] }}>{val}</Text>
                     </View>
-                  );
-                })}
-                {hiddenCount > 0 ? (
-                  <Tap onPress={() => setAllMs(true)} accessibilityRole="button" style={{ paddingVertical: 8 }}>
-                    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                      <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: CRM }}>{`+ ${hiddenCount} more`}</Text>
-                      <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{money(hiddenTotal)}</Text>
-                    </View>
-                  </Tap>
-                ) : null}
-              </View>
-            )}
-          </Section>
+                  ))}
+                </View>
+              ) : null}
+              {isOpen && m.Remarks ? (
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: br.textSecondary, marginBottom: 8 }}>{m.Remarks}</Text>
+              ) : null}
+              {isOpen && canPay && payQ.data && !paid && (missing || settles || moreOf(m).length > 0) ? (
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  {m.DemandStatus === "Pending" && (missing || settles) ? (
+                    <ActionKey label={busyMs === m.Id ? "Raising…" : "Raise demand"}
+                      onPress={() => msAction(m, () => crmSend(`/api/crm/payments/${m.Id}/demand`, "POST", {}), (r) => `Demand ${r?.DemandNo ?? ""} raised`)} />
+                  ) : null}
+                  {settles && m.DemandStatus !== "Pending" ? <ActionKey label="Apply on account" onPress={() => setApplyTo(m)} /> : null}
+                  {missing ? <ActionKey label={busyMs === m.Id && m.DemandStatus === "Demanded" ? "Undoing…" : "Record payment"} outline={m.DemandStatus === "Pending"}
+                    onPress={() => nav.navigate("CrmPayment", { bookingId: id, milestoneId: m.Id, title })} /> : null}
+                  {moreOf(m).length ? <Tap onPress={() => setMoreFor(m)} accessibilityRole="button" accessibilityLabel="More actions"
+                    style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: br.surfaceGlass, opacity: pressed ? 0.6 : 1 })}>
+                    <Ellipsis size={20} color={br.textPrimary} />
+                  </Tap> : null}
+                </View>
+              ) : null}
+            </View>
+          );
+        })}
+        {hiddenCount > 0 ? (
+          <Tap onPress={() => setAllMs(true)} accessibilityRole="button" style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 14 }}>
+            <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: br.accent }}>{`+ ${hiddenCount} more`}</Text>
+            <Text style={{ ...small, fontVariant: ["tabular-nums"] }}>{money(hiddenTotal)}</Text>
+          </Tap>
+        ) : null}
+      </Section>
+      {moneyOnly ? account : null}
 
-          {/* Waivers — the web's WaiverSection (payments/parts.tsx): who asked, who decided, why; Reverse an approved one. */}
+      {deposits.length > 0 ? (
+        <Section title={`On-account wallet (${deposits.length})`} right={settleNext && canPay ? (
+          <Tap onPress={() => setApplyTo(settleNext)} hitSlop={8} accessibilityRole="button">
+            <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: br.accent }}>Apply</Text>
+          </Tap>
+        ) : undefined}>
+          {deposits.map((d) => (
+            <View key={d.Id} style={{ ...line, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 11 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text numberOfLines={1} style={ink}>{d.ReceiptNo || `Deposit #${d.Id}`}</Text>
+                <Text numberOfLines={1} style={small}>{joinDot(fmtDate(d.ReceivedDate), d.PaymentMode, d.Amount ? `Total ${money(d.Amount)}` : null)}</Text>
+              </View>
+              <View style={{ alignItems: "flex-end", gap: 2 }}>
+                <Text style={{ ...ink, fontFamily: fonts.heading.semibold, color: MONEY_TONE.held, fontVariant: ["tabular-nums"] }}>{money(d.AvailableBalance)}</Text>
+                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: br.textSecondary }}>Available</Text>
+              </View>
+            </View>
+          ))}
+        </Section>
+      ) : null}
+
+      {(moneyInfo?.trail?.rows ?? []).length > 0 ? (() => {
+        const trailRows: Row[] = moneyInfo?.trail?.rows ?? [];
+        const shownTrail = allTrail ? trailRows : trailRows.slice(0, 5);
+        return (
+          <Section title={`Collection trail (${trailRows.length})`}>
+            {shownTrail.map((r) => {
+              const dead = r.stage === "returned" || r.stage === "bounced";
+              const stLabel = r.stage === "out" ? (Number(r.refunded) > 0 ? "Refunded" : "Reserved") : words(String(r.stage || ""));
+              const stTone = dead ? br.danger : r.stage === "settled" ? br.success : r.stage === "held" || r.stage === "split" ? MONEY_TONE.held : br.warning;
+              return (
+                <View key={r.id} style={{ ...line, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 11 }}>
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text numberOfLines={1} style={{ ...ink, color: dead ? br.textSecondary : br.textPrimary }}>{r.docs?.length ? r.docs.join(" → ") : r.note || "Receipt"}</Text>
+                    <Text numberOfLines={1} style={small}>{joinDot(fmtDate(r.date), r.mode, r.ref, r.milestone)}</Text>
+                  </View>
+                  <View style={{ alignItems: "flex-end", gap: 2 }}>
+                    <Text style={{ ...ink, fontFamily: fonts.heading.semibold, color: dead ? br.textSecondary : br.textPrimary, textDecorationLine: dead ? "line-through" : "none", fontVariant: ["tabular-nums"] }}>{money(r.amount)}</Text>
+                    <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: stTone }}>{stLabel}</Text>
+                  </View>
+                </View>
+              );
+            })}
+            {!allTrail && trailRows.length > 5 ? (
+              <Tap onPress={() => setAllTrail(true)} accessibilityRole="button" style={{ paddingVertical: 12 }}>
+                <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: br.accent }}>{`+ ${trailRows.length - 5} more entries`}</Text>
+              </Tap>
+            ) : null}
+          </Section>
+        );
+      })() : null}
+
           {(payQ.data?.waivers ?? []).length ? (
             <Section title={`Waivers (${payQ.data!.waivers!.length})`}>
               {payQ.data!.waivers!.map((w: Row) => {
@@ -825,18 +997,18 @@ export default function BookingDetailScreen() {
                   : w.ReversalStatus === "Approved" ? { label: "Reversed", rev: false } : w.ReversalStatus === "Pending" ? { label: "Reversal awaiting approval", rev: false }
                   : { label: "Waived", rev: true };
                 return (
-                  <View key={w.Id} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.border, gap: 3 }}>
+                  <View key={w.Id} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: br.border, gap: 3 }}>
                     <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                      <Text style={{ flex: 1, fontSize: 14, fontFamily: fonts.body.medium, color: colors.foreground }}>{w.MilestoneNo} {w.MilestoneName}</Text>
+                      <Text style={{ flex: 1, fontSize: 14, fontFamily: fonts.body.medium, color: br.textPrimary }}>{w.MilestoneNo} {w.MilestoneName}</Text>
                       <Pill label={st.label} />
                     </View>
-                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Taxable value {money(w.TaxableValue)} · GST {money(w.GstAmount)} · Amount {money(w.Amount)}</Text>
-                    {w.Reason ? <Text style={{ fontSize: 12.5, color: colors.foreground }}>{w.Reason}</Text> : null}
-                    {w.RejectionNote ? <Text style={{ fontSize: 12, color: colors.destructive }}>Rejected: {w.RejectionNote}</Text> : null}
-                    {w.ReversalReason ? <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Reversal: {w.ReversalReason}{w.ReversalRejectionNote ? ` (rejected: ${w.ReversalRejectionNote})` : ""}</Text> : null}
-                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Asked by {w.RequestedByName || "—"} · {fmtDate(w.RequestedAt)}{w.DecidedAt ? ` · Decided by ${w.DecidedByName || "—"} · ${fmtDate(w.DecidedAt)}` : ""}</Text>
+                    <Text style={{ fontSize: 12, color: br.textSecondary }}>Taxable value {money(w.TaxableValue)} · GST {money(w.GstAmount)} · Amount {money(w.Amount)}</Text>
+                    {w.Reason ? <Text style={{ fontSize: 12.5, color: br.textPrimary }}>{w.Reason}</Text> : null}
+                    {w.RejectionNote ? <Text style={{ fontSize: 12, color: br.danger }}>Rejected: {w.RejectionNote}</Text> : null}
+                    {w.ReversalReason ? <Text style={{ fontSize: 12, color: br.textSecondary }}>Reversal: {w.ReversalReason}{w.ReversalRejectionNote ? ` (rejected: ${w.ReversalRejectionNote})` : ""}</Text> : null}
+                    <Text style={{ fontSize: 12, color: br.textSecondary }}>Asked by {w.RequestedByName || "—"} · {fmtDate(w.RequestedAt)}{w.DecidedAt ? ` · Decided by ${w.DecidedByName || "—"} · ${fmtDate(w.DecidedAt)}` : ""}</Text>
                     {canDoAction("crm-payments", "edit") && st.rev ? (
-                      w.ReversalBlock ? <Text style={{ fontSize: 12, color: colors.mutedForeground }}>{w.ReversalBlock}</Text> : (
+                      w.ReversalBlock ? <Text style={{ fontSize: 12, color: br.textSecondary }}>{w.ReversalBlock}</Text> : (
                         <View style={{ flexDirection: "row", marginTop: 4 }}>
                           <ActionKey outline label="Reverse" onPress={() => { setReverseText(""); setReversing(w); }} />
                         </View>
@@ -848,60 +1020,51 @@ export default function BookingDetailScreen() {
             </Section>
           ) : null}
 
-          {/* 6. Reminders for this booking (Reminder Setup or Payment Milestones right) */}
-          {(canAccessPage("crm-reminder-setup") || seesMoney) ? (
-            <BookingRemindersSection bookingId={id} bookingNo={head.BookingNo as string | undefined} canEdit={canDoAction("crm-payments", "edit") || canDoAction("crm-reminder-setup", "edit")} />
-          ) : null}
+      {canAccessPage("crm-reminder-setup") || seesMoney ? (
+        <BookingRemindersSection bookingId={id} canEdit={!closed && (canDoAction("crm-payments", "edit") || canDoAction("crm-reminder-setup", "edit"))} noSendKey={!moneyOnly && canSendReminder} />
+      ) : null}
+    </>
+  );
 
-          {!moneyOnly ? <>
-          {/* 7. Journey: steps as chips — done, now, then the rest */}
-          {steps.length ? (
-            <Section title="Journey" right={<Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{`${doneCount} of ${steps.length} done`}</Text>}>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                {steps.map((s) => {
-                  const done = s.status === "done";
-                  const now = s.status === "active";
-                  return (
-                    <View key={s.key} style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999,
-                      backgroundColor: done ? "#10b98122" : now ? `${CRM}22` : colors.background, borderWidth: now ? 1 : 0, borderColor: CRM }}>
-                      {done ? <Check size={12} color="#10b981" /> : null}
-                      <Text style={{ fontSize: 12, fontFamily: now ? fonts.heading.semibold : fonts.body.medium, color: done ? "#10b981" : now ? CRM : colors.mutedForeground }}>{s.label}</Text>
-                      {done && s.date ? <Text style={{ fontSize: 11, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{s.date}</Text> : null}
-                    </View>
-                  );
-                })}
-              </View>
-            </Section>
-          ) : null}
-
-          {/* 7. Papers */}
-          {seesReceipts || seesInvoices || seesBooking ? (
-            <Section title="Papers">
-              {b?.ApplicationId ? (
-                <LinkRow icon={FileText} title="Application Form" sub={b.ApplicationNo || undefined}
-                  onPress={() => open({ to: "document", path: `/api/crm/applications/${b.ApplicationId}/pdf`, name: `${b.ApplicationNo || "Application"}-ApplicationForm.pdf` })} />
-              ) : null}
-              {seesReceipts ? receipts.map((r) => (
-                <View key={`r${r.Id}`}>
-                  <LinkRow icon={FileText} title={`Money receipt ${r.ReceiptNo}`} sub={joinDot(money(r.Amount), fmtDate(r.ReceivedDate), r.PaymentMode, r.Status)}
-                    onPress={() => nav.navigate("CrmMoneyReceipt", { receiptId: Number(r.Id), title: r.ReceiptNo || "Money Receipt" })} />
-                  {/* The web's Money Receipts actions: bounce a pending one, put a bounced one back (CrmMoneyReceipts.tsx). */}
-                  {canEditReceipts && r.ReceivedPaymentId == null && (r.Status === "Pending" || r.Status === "Bounced") ? (
-                    <View style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}>
-                      {r.Status === "Pending" ? (
-                        <ActionKey label="Bounce" outline tone={colors.destructive} onPress={() => setBounceFor(r)} />
-                      ) : (
-                        <ActionKey label={busyRc === r.Id ? "Putting back…" : "Put back"} outline
-                          onPress={() => receiptAction(r, "resubmit", undefined, `${r.ReceiptNo} put back`)} />
-                      )}
-                    </View>
+  const papers = (
+    <>
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        {seesReceipts ? <Figure label="Receipts" value={String(receipts.length)} tone={br.success} /> : null}
+        {seesInvoices ? <Figure label="Invoices" value={String(invoices.length)} tone={br.accent} /> : null}
+        {seesBooking ? <Figure label="Documents" value={String(docs.length + (b?.ApplicationId ? 1 : 0))} tone={br.textPrimary} /> : null}
+      </View>
+      {seesReceipts ? (
+        <Section title="Money receipts">
+          {receipts.map((r) => {
+            const rcAction = canEditReceipts && r.ReceivedPaymentId == null && (r.Status === "Pending" || r.Status === "Bounced");
+            return (
+              <View key={r.Id} style={line}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <LinkRow icon={Wallet} tone={br.success} title={money(r.Amount)} sub={joinDot(r.ReceiptNo, fmtDate(r.ReceivedDate), r.PaymentMode)} right={r.Status ? <Pill label={r.Status} /> : null}
+                      onPress={() => nav.navigate("CrmMoneyReceipt", { receiptId: Number(r.Id), title: r.ReceiptNo || "Money Receipt" })} />
+                  </View>
+                  {rcAction ? (
+                    <Tap onPress={() => setPaperMore({
+                      title: r.ReceiptNo || "Money Receipt",
+                      options: [{ key: r.Status === "Pending" ? "bounce" : "resubmit", label: r.Status === "Pending" ? "Bounce receipt" : "Put back" }],
+                      onSelect: (k) => {
+                        if (k === "bounce") setBounceFor(r);
+                        else void receiptAction(r, "resubmit", undefined, `${r.ReceiptNo} put back`);
+                      },
+                    })} accessibilityRole="button" accessibilityLabel="More receipt actions"
+                      style={({ pressed }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: br.surfaceGlass, opacity: pressed ? 0.6 : 1 })}>
+                      <Ellipsis size={17} color={br.textPrimary} />
+                    </Tap>
                   ) : null}
                 </View>
-              )) : null}
+              </View>
+            );
+          })}
               {/* The web Payment & Invoice tab's Money Receipt card when none exists yet. */}
               {seesReceipts && !receiptsQ.isLoading && receipts.length === 0 ? (
-                <View style={{ gap: 6, marginBottom: 8 }}>
-                  <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>
+                <View style={{ gap: 8, marginBottom: 8 }}>
+                  <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: br.textSecondary }}>
                     {stage === "Review" ? "Auto-generated when this booking is submitted for approval (Verify & Send for Approval)."
                       : "No money receipt yet — it is auto-created on submission. If it's missing, use the payment form above or click Retry."}
                   </Text>
@@ -918,165 +1081,226 @@ export default function BookingDetailScreen() {
                   ) : null}
                 </View>
               ) : null}
-              {seesInvoices ? invoices.map((v) => (
-                <View key={`i${v.Id}`}>
-                  <LinkRow icon={FileText} tone="#3b82f6" title={`Invoice ${v.InvoiceNo ?? v.Id}`}
-                    sub={joinDot(v.InvoiceType, money(v.TotalAmount ?? v.GrandTotal ?? v.Amount), fmtDate(v.InvoiceDate ?? v.CreatedAt), v.Status)}
+          {receiptsQ.isLoading ? <ActivityIndicator color={br.accent} style={{ paddingVertical: 12 }} /> : null}
+        </Section>
+      ) : null}
+      {seesInvoices ? (
+        <Section title="Invoices" right={canInvoice ? (
+          <Tap onPress={() => setGenInvoice(true)} hitSlop={10} accessibilityRole="button"><Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: br.accent }}>Generate invoice</Text></Tap>
+        ) : null}>
+          {invoices.map((v) => (
+            <View key={v.Id} style={line}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <LinkRow icon={FileText} tone={br.accent} title={money(v.TotalAmount ?? v.GrandTotal ?? v.Amount)} sub={joinDot(v.InvoiceNo, v.InvoiceType, fmtDate(v.InvoiceDate ?? v.CreatedAt))} right={v.Status ? <Pill label={v.Status} /> : null}
                     onPress={() => nav.navigate("CrmInvoice", { invoiceId: Number(v.Id), title: v.InvoiceNo || "Invoice" })} />
-                  {canInvoice && v.Status !== "Void" ? (
-                    <View style={{ flexDirection: "row", marginBottom: 8 }}>
-                      <ActionKey label="Void" outline tone={colors.destructive} onPress={() => setVoidFor(v)} />
-                    </View>
-                  ) : null}
                 </View>
-              )) : null}
-              {canInvoice ? (
-                <View style={{ flexDirection: "row", marginTop: 8 }}>
-                  <ActionKey outline label="Generate invoice" onPress={() => setGenInvoice(true)} />
-                </View>
-              ) : null}
-              {seesBooking ? docs.map((d) => (
-                <View key={`${d.Source}${d.Id}`}>
-                  <LinkRow icon={FileText} tone="#8b5cf6" title={d.Label || d.FileName}
-                    sub={joinDot(d.FileName !== d.Label && d.FileName, kb(d.FileSize), fmtDate(d.CreatedAt), d.UploaderName, d.Source === "application" && "From Application")}
-                    onPress={() => open({ to: "document", name: d.FileName || "Document",
-                      path: d.Source === "booking" ? `/api/crm/bookings/${id}/attachments/file/${d.Id}` : `/api/crm/booking-documents/file/${d.Id}` })} />
-                  {/* The web Attachments tab's Delete: the booking's own files, while the booking isn't Approved. */}
-                  {canEditBooking && status !== "Approved" && d.Source !== "application" ? (
-                    <View style={{ flexDirection: "row", marginBottom: 8 }}>
-                      <ActionKey outline tone={colors.destructive} label="Delete" onPress={async () => {
+                {canInvoice && v.Status !== "Void" ? (
+                  <Tap onPress={() => setPaperMore({
+                    title: v.InvoiceNo || "Invoice",
+                    options: [{ key: "void", label: "Void invoice" }],
+                    onSelect: () => setVoidFor(v),
+                  })} accessibilityRole="button" accessibilityLabel="More invoice actions"
+                    style={({ pressed }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: br.surfaceGlass, opacity: pressed ? 0.6 : 1 })}>
+                    <Ellipsis size={17} color={br.textPrimary} />
+                  </Tap>
+                ) : null}
+              </View>
+            </View>
+          ))}
+          {invoicesQ.isLoading ? <ActivityIndicator color={br.accent} style={{ paddingVertical: 12 }} /> : invoices.length ? null : <Empty text="No invoices yet." />}
+        </Section>
+      ) : null}
+      {seesBooking ? (
+        <Section title="Documents">
+          {b?.ApplicationId ? (
+            <View style={line}>
+              <LinkRow icon={ScrollText} tone={br.textSecondary} title="Application Form" sub={b.ApplicationNo || undefined}
+                onPress={() => open({ to: "document", path: `/api/crm/applications/${b.ApplicationId}/pdf`, name: `${b.ApplicationNo || "Application"}.pdf` })} />
+            </View>
+          ) : null}
+          {docs.map((d) => {
+            const canDel = canEditBooking && status !== "Approved" && d.Source !== "application";
+            return (
+              <View key={`${d.Source}${d.Id}`} style={line}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <LinkRow icon={ScrollText} tone={br.textSecondary} title={d.Label || d.FileName}
+                      sub={joinDot(d.FileName !== d.Label && d.FileName, kb(d.FileSize), fmtDate(d.CreatedAt), d.UploaderName, d.Source === "application" && "From Application")}
+                      onPress={() => open({ to: "document", name: d.FileName || "Document",
+                        path: d.Source === "booking" ? `/api/crm/bookings/${id}/attachments/file/${d.Id}` : `/api/crm/booking-documents/file/${d.Id}` })} />
+                  </View>
+                  {canDel ? (
+                    <Tap onPress={() => setPaperMore({
+                      title: d.Label || d.FileName || "Document",
+                      options: [{ key: "delete", label: "Delete" }],
+                      onSelect: async () => {
                         try { await crmSend(`/api/crm/bookings/${id}/attachments/${d.Id}`, "DELETE"); toast.success("Attachment removed"); qc.invalidateQueries({ queryKey: ["crm-booking-docs", id] }); }
                         catch (e) { toast.error((e as Error).message); }
-                      }} />
-                    </View>
+                      },
+                    })} accessibilityRole="button" accessibilityLabel="More document actions"
+                      style={({ pressed }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: br.surfaceGlass, opacity: pressed ? 0.6 : 1 })}>
+                      <Ellipsis size={17} color={br.textPrimary} />
+                    </Tap>
                   ) : null}
                 </View>
-              )) : null}
-              {canEditBooking ? (
-                <View style={{ flexDirection: "row", marginTop: 8 }}>
-                  <ActionKey outline label={uploading ? "Uploading\u2026" : "Upload files"} onPress={uploadDocs} />
+              </View>
+            );
+          })}
+          {docsQ.isLoading ? <ActivityIndicator color={br.accent} style={{ paddingVertical: 12 }} /> : null}
+        </Section>
+      ) : null}
+    </>
+  );
+
+  const after = AFTER_GROUPS.map(([group, keys]) => {
+    const rows = afterRows.filter((r) => keys.includes(r.key));
+    return rows.length ? (
+      <Section key={group} title={group}>
+        {rows.map((r) => {
+          const isOpen = !r.go && afterOpen === r.key;
+          const red = r.key === "cancel";
+          return (
+            <View key={r.key} style={line}>
+              <Tap onPress={r.go ?? (() => setAfterOpen(isOpen ? null : r.key))} accessibilityRole="button" accessibilityLabel={r.label} accessibilityState={r.go ? undefined : { expanded: isOpen }}
+                style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 13, minHeight: 58, opacity: pressed ? 0.6 : 1 })}>
+                <View style={{ width: 36, height: 36, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: red ? br.dangerSoft : r.tone ? `${r.tone}20` : br.surfaceGlass }}>
+                  <r.icon size={18} color={red ? br.danger : r.tone ?? br.accent} />
                 </View>
-              ) : null}
-              {receiptsQ.isLoading || invoicesQ.isLoading || docsQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} style={{ paddingVertical: 10 }} />
-                : !receipts.length && !invoices.length && !docs.length ? <Empty text="No receipts, invoices or documents yet." /> : null}
-            </Section>
-          ) : null}
+                <Text style={{ ...ink, flex: 1, color: red ? br.danger : br.textPrimary }}>{r.label}</Text>
+                {r.badge ? <Text numberOfLines={1} style={{ ...small, maxWidth: 130, color: r.tone ?? br.textSecondary }}>{r.badge}</Text> : null}
+                {isOpen ? <ChevronDown size={17} color={br.textFaint} /> : <ChevronRight size={17} color={br.textFaint} />}
+              </Tap>
+              {isOpen ? <View style={{ paddingLeft: 49, paddingBottom: 14 }}>{r.body}</View> : null}
+            </View>
+          );
+        })}
+      </Section>
+    ) : null;
+  });
 
-          {/* 8. Buyer and unit */}
-          {customer || b ? (
-            <Section title="Buyer and unit">
-              {customer ? (
-                <LinkRow title={customer.CustomerName || customer.CustomerNo} sub={joinDot(customer.CustomerNo, customer.Mobile, customer.Email)}
-                  onPress={canAccessPage("crm-customer-360") ? () => open({ to: "customer", customerId: Number(customer.Id), title: customer.CustomerName }) : undefined} />
-              ) : null}
-              {customer?.PanNo ? <Kv label="PAN" value={customer.PanNo} /> : null}
-              {customer ? <Kv label="Address" value={joinDot(customer.Address, customer.City, customer.State, customer.Pincode)} /> : null}
-              {customer ? <Kv label="Co-applicant" value={customer.CoApplicantName ? joinDot(customer.CoApplicantName, customer.CoApplicantRelation) : "None"} /> : null}
-              {b ? <Kv label="Area · rate" value={joinDot(b.AreaSqFt && `${b.AreaSqFt} sq ft`, b.RatePerSqFt && `${money(b.RatePerSqFt)}/sq ft`)} /> : null}
-              {b?.CarpetAreaSqFt ? <Kv label="Carpet area" value={`${b.CarpetAreaSqFt} sq ft`} /> : null}
-              {b ? <Kv label="Unit value" value={money(b.TotalValue)} /> : null}
-              {pb ? <Kv label="Parking · extras" value={`${money(pb.ParkingTotal)} · ${money(pb.ExtraChargesTotal)}`} /> : null}
-              {b ? <Kv label="Booking amount" value={money(b.BookingAmount)} /> : null}
-            </Section>
-          ) : null}
+  const tabs = [
+    { key: "overview", label: "Overview" },
+    { key: "payments", label: "Payments" },
+    (seesReceipts || seesInvoices) && { key: "papers", label: "Papers" },
+    afterRows.length > 0 && { key: "after", label: "After-sales" },
+  ].filter((t): t is { key: string; label: string } => !!t);
+  // The open tab's main key, held at the bottom of the screen.
+  const verifyKey = canVerify && stage === "Review" ? (
+                      <ActionKey label={busyStage === "verify" ? "Submitting\u2026" : "Verify & Send for Approval"} outline={checkedN < checkItems.length}
+                        onPress={() => stageAction("verify", () => crmSend(`/api/crm/bookings/${id}/ready-for-approval`, "PUT"), (r) => `Data review complete — sent to ${r?.label || "Marketing Head Approval"}`)} />
+  ) : null;
+  const approveKeys = canActOnStage && stage !== "Review" ? (
+    <>
+                      <ActionKey label="Reject" outline tone={br.danger} onPress={() => { if (!sendBackTo) setSendBackTo(sendBackChoices[0] ?? null); setSendBack(true); }} />
+                      <ActionKey label={busyStage === "approve" ? "Approving\u2026" : stage === "DirectorApproval" ? "Final Approve" : "Approve"}
+                        onPress={() => stageAction("approve", () => crmSend(`/api/crm/bookings/${id}/approve`, "PUT"), (r) => r?.confirmed ? "Booking confirmed" : `Approved - moved to ${r?.label || "next stage"}`)} />
+    </>
+  ) : null;
+  const bar = loading || moneyOnly || !live ? null
+    : tab === "overview" ? (inApproval ? verifyKey ?? approveKeys
+      : nextKeys.length ? nextKeys.map((k, i) => <ActionKey key={k.label} label={k.label} outline={i > 0} onPress={k.go} />) : null)
+    : tab === "papers" && canEditBooking ? <ActionKey icon={Upload} label={uploading ? "Uploading…" : "Upload files"} onPress={uploadDocs} />
+    : null;
 
-          {seesBooking ? <UnitChangeHistorySection bookingId={id} /> : null}
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={[{ paddingTop: insets.top + 8, borderBottomWidth: 1, borderBottomColor: br.border, backgroundColor: br.chrome }, webGlassStyle(24)]}>
+        <View style={{ width: "100%", maxWidth: 680, alignSelf: "center" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingBottom: moneyOnly ? 10 : 2, minHeight: 50 }}>
+            <RoundKey icon={ChevronLeft} label="Back" onPress={() => nav.goBack()} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} accessibilityRole="header" style={{ fontSize: 17, lineHeight: 23, fontFamily: fonts.heading.semibold, letterSpacing: -0.4, color: br.textPrimary }}>{name}</Text>
+              <Text numberOfLines={1} style={small}>{joinDot(unit, head.ProjectName) || title}</Text>
+            </View>
+            <ContactKeys mobile={customer?.Mobile || head.Mobile} compact />
+          </View>
+          {moneyOnly ? null : <Tabs tabs={tabs} value={tab} onChange={setTab} />}
+        </View>
+      </View>
+      <ScrollView key={tab} style={{ flex: 1, backgroundColor: "transparent" }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingHorizontal: 16, paddingTop: 16, paddingBottom: bar ? 24 : insets.bottom + 36, gap: 22 }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={br.accent} colors={[br.accent]} progressBackgroundColor={br.surfaceCard} />}>
+        {loading ? (
+          <>
+            <MoneyHero label="Sale value (incl. GST)" />
+            <ActivityIndicator color={br.accent} style={{ paddingVertical: 24 }} />
+          </>
+        ) : error && !b && !pb ? <ErrorText error={error} /> : (
+          <FlatSections.Provider value>{moneyOnly || tab === "payments" ? payments : tab === "papers" ? papers : tab === "after" ? after : overview}</FlatSections.Provider>
+        )}
+      </ScrollView>
+      {bar ? (
+        <View style={[{ borderTopWidth: 1, borderTopColor: br.border, backgroundColor: br.chrome }, webGlassStyle(24)]}>
+          <View style={{ width: "100%", maxWidth: 680, alignSelf: "center", flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingTop: 12, paddingBottom: insets.bottom + 12 }}>{bar}</View>
+        </View>
+      ) : null}
 
-          {/* 9. After-sales: one list, each line its status; tap to open */}
-          {afterRows.length ? (
-            <Section title="After-sales">
-              {afterRows.map((r) => (
-                <View key={r.key} style={{ borderTopWidth: 1, borderTopColor: colors.border }}>
-                  <Tap onPress={r.go ?? (() => setAfterOpen(afterOpen === r.key ? null : r.key))} accessibilityRole="button" accessibilityLabel={r.label}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12 }}>
-                      <r.icon size={17} color={colors.mutedForeground} />
-                      <Text style={{ flex: 1, fontSize: 13.5, fontFamily: fonts.body.medium, color: colors.foreground }}>{r.label}</Text>
-                      {r.badge ? <Pill label={r.badge} tone={r.tone} /> : null}
-                      <ChevronRight size={16} color={colors.mutedForeground} style={{ transform: [{ rotate: !r.go && afterOpen === r.key ? "90deg" : "0deg" }] }} />
-                    </View>
-                  </Tap>
-                  {!r.go && afterOpen === r.key ? <View style={{ paddingBottom: 12 }}>{r.body}</View> : null}
-                </View>
-              ))}
-            </Section>
-          ) : null}
-          </> : null}
+      <BottomSheet open={statement} title={name} onClose={() => setStatement(false)}>
+        <FlatSections.Provider value><View style={{ gap: 22, marginTop: 10 }}>{account}<StatementSection bookingId={id} closed={closed} /></View></FlatSections.Provider>
+      </BottomSheet>
+      <OptionPickerModal visible={!!moreFor} title={moreFor ? `${moreFor.MilestoneNo}. ${moreFor.MilestoneName}` : ""} options={moreFor ? moreOf(moreFor) : []} onSelect={onMore} onClose={() => setMoreFor(null)} />
+      <OptionPickerModal visible={!!paperMore} title={paperMore?.title ?? ""} options={paperMore?.options ?? []}
+        onSelect={(k) => { const fn = paperMore?.onSelect; setPaperMore(null); fn?.(k); }} onClose={() => setPaperMore(null)} />
           {sendReminder ? <SendReminderSheet bookingId={id} onClose={() => setSendReminder(false)} /> : null}
           {changeUnit && b ? <ChangeUnitDialog booking={{ ...pb, ...b }} onClose={() => setChangeUnit(false)} /> : null}
       {resaleDialog ? <ResaleDealDialog bookingId={id} sellerId={customer ? Number(customer.Id) : undefined} onClose={() => setResaleDialog(false)} /> : null}
-      {cancelDialog ? (
-        <Modal visible transparent animationType="fade" onRequestClose={() => setCancelDialog(false)}>
-          <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-            <View style={{ backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border }}>
-              <ScrollView contentContainerStyle={{ padding: 18, gap: 10 }} keyboardShouldPersistTaps="handled">
-                <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.destructive }}>Cancel booking</Text>
-                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginBottom: 4 }}>
-                  A cancellation request is raised and goes for approval. The booking is not cancelled until it is approved.
-                </Text>
-                <RemarksField label="Reason (required)" value={cancelReason} onChangeText={setCancelReason} />
-                <TextField label="Cancellation charge %" value={cancelPct} keyboardType="numeric"
-                  placeholder="Leave blank for default from policy" onChangeText={setCancelPct} />
-                <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
-                  <ActionKey label="Close" outline tone={colors.mutedForeground} onPress={() => setCancelDialog(false)} />
-                  <ActionKey label={busyCancel ? "Raising…" : "Raise request"} tone={colors.destructive} onPress={submitCancel} />
-                </View>
-              </ScrollView>
-            </View>
-          </View>
-        </Modal>
-      ) : null}
-        </>
-      )}
-      <Modal visible={!!reversing} transparent animationType="fade" onRequestClose={() => { if (!reverseBusy) setReversing(null); }}>
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-          <View style={{ backgroundColor: colors.card, borderRadius: 18, padding: 18, gap: 10 }}>
-            <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: colors.foreground }}>Reverse this waiver?</Text>
-            <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>{reversing?.MilestoneName}: {money(reversing?.Amount)} becomes due again once the reversal is approved.</Text>
-            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>Reason</Text>
-            <TextInput value={reverseText} onChangeText={setReverseText} multiline
-              style={{ minHeight: 72, textAlignVertical: "top", borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.foreground, fontFamily: fonts.body.regular }} />
-            {reverseText.trim().length < 10 ? <Text style={{ fontSize: 11.5, color: colors.mutedForeground }}>Say why: at least 10 characters</Text> : null}
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <ActionKey outline label="Cancel" onPress={() => { if (!reverseBusy) setReversing(null); }} />
-              <ActionKey label={reverseBusy ? "Sending…" : "Send for approval"} onPress={async () => {
-                if (reverseBusy || !reversing || reverseText.trim().length < 10) return;
-                setReverseBusy(true);
-                try {
-                  await crmSend(`/api/crm/payments/waivers/${reversing.Id}/reverse`, "PUT", { Reason: reverseText.trim() });
-                  toast.success("Reversal sent for approval"); setReversing(null); void payQ.refetch();
-                } catch (e) { toast.error((e as Error).message || "Couldn't send the reversal"); }
-                finally { setReverseBusy(false); }
-              }} />
-            </View>
+      <BottomSheet open={cancelDialog} title="Cancel booking" onClose={() => setCancelDialog(false)}>
+        <View style={{ gap: 10 }}>
+          <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: br.textSecondary }}>
+            A cancellation request is raised and goes for approval. The booking is not cancelled until it is approved.
+          </Text>
+          <RemarksField label="Reason (required)" value={cancelReason} onChangeText={setCancelReason} />
+          <TextField label="Cancellation charge %" value={cancelPct} keyboardType="numeric"
+            placeholder="Leave blank for default from policy" onChangeText={setCancelPct} />
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+            <ActionKey label="Close" outline tone={br.textSecondary} onPress={() => setCancelDialog(false)} />
+            <ActionKey label={busyCancel ? "Raising…" : "Raise request"} tone={br.danger} onPress={submitCancel} />
           </View>
         </View>
-      </Modal>
+      </BottomSheet>
+      <BottomSheet open={!!reversing} title="Reverse this waiver?" onClose={() => { if (!reverseBusy) setReversing(null); }}>
+        <View style={{ gap: 10 }}>
+          <Text style={{ fontSize: 13, color: br.textSecondary }}>{reversing?.MilestoneName}: {money(reversing?.Amount)} becomes due again once the reversal is approved.</Text>
+          <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: br.textSecondary }}>Reason</Text>
+          <TextInput value={reverseText} onChangeText={setReverseText} multiline placeholderTextColor={br.textFaint}
+            style={{ minHeight: 76, textAlignVertical: "top", borderWidth: 1, borderColor: br.border, borderRadius: 14, padding: 12, color: br.textPrimary, backgroundColor: br.surface, fontFamily: fonts.body.regular }} />
+          {reverseText.trim().length < 10 ? <Text style={{ fontSize: 12, color: br.textSecondary }}>Say why: at least 10 characters</Text> : null}
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+            <ActionKey outline label="Cancel" onPress={() => { if (!reverseBusy) setReversing(null); }} />
+            <ActionKey label={reverseBusy ? "Sending…" : "Send for approval"} onPress={async () => {
+              if (reverseBusy || !reversing || reverseText.trim().length < 10) return;
+              setReverseBusy(true);
+              try {
+                await crmSend(`/api/crm/payments/waivers/${reversing.Id}/reverse`, "PUT", { Reason: reverseText.trim() });
+                toast.success("Reversal sent for approval"); setReversing(null); void payQ.refetch();
+              } catch (e) { toast.error((e as Error).message || "Couldn't send the reversal"); }
+              finally { setReverseBusy(false); }
+            }} />
+          </View>
+        </View>
+      </BottomSheet>
       <ApplyOnAccountPrompt milestone={applyTo} deposits={deposits} busy={busyMs != null} onClose={() => setApplyTo(null)}
         onApply={(d, amount) => applyTo && msAction(applyTo, () => crmSend(`/api/crm/payments/on-account/${d.Id}/apply`, "PUT", { MilestoneId: applyTo.Id, Amount: amount }), () => `${money(amount)} applied from ${d.ReceiptNo}`)} />
-      {loanForm ? (
-        <Modal visible transparent animationType="fade" onRequestClose={() => setLoanForm(null)}>
-          <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", justifyContent: "center", padding: 16 }}>
-            <View style={{ maxHeight: "90%", backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border }}>
-              <ScrollView contentContainerStyle={{ padding: 18, gap: 6 }} keyboardShouldPersistTaps="handled">
-                <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>Loan details</Text>
-                <Chips label="Sanction status" options={["NotApplied", "Applied", "Sanctioned", "Disbursed", "Rejected"] as const}
-                  value={loanForm.SanctionStatus as "NotApplied"} onChange={(v) => setLoanForm((x) => x && { ...x, SanctionStatus: v })}
-                  labelOf={(v) => (v === "NotApplied" ? "Not applied" : v)} />
-                {([["BankName", "Bank"], ["BranchName", "Branch"], ["LoanAmount", "Sanctioned amount (₹)"], ["LoanAccountNo", "Loan account no."], ["RmName", "Bank RM"], ["RmContact", "RM contact"]] as const).map(([k, lbl]) => (
-                  <TextField key={k} label={lbl} value={loanForm[k]} keyboardType={k === "LoanAmount" || k === "RmContact" ? "numeric" : "default"}
-                    onChangeText={(v) => setLoanForm((x) => x && { ...x, [k]: v })} />
-                ))}
-                <DateField label="Sanction date" value={loanForm.SanctionDate} onChange={(v: string) => setLoanForm((x) => x && { ...x, SanctionDate: v })} />
-                <RemarksField label="Notes" value={loanForm.Notes} onChangeText={(v) => setLoanForm((x) => x && { ...x, Notes: v })} />
-                <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
-                  <ActionKey label="Cancel" outline tone={colors.mutedForeground} onPress={() => setLoanForm(null)} />
-                  <ActionKey label="Save" onPress={saveLoan} />
-                </View>
-              </ScrollView>
+      <BottomSheet open={!!loanForm} title="Loan details" onClose={() => setLoanForm(null)}>
+        {loanForm ? (
+          <View style={{ gap: 6 }}>
+            <Chips label="Sanction status" options={["NotApplied", "Applied", "Sanctioned", "Disbursed", "Rejected"] as const}
+              value={loanForm.SanctionStatus as "NotApplied"} onChange={(v) => setLoanForm((x) => x && { ...x, SanctionStatus: v })}
+              labelOf={(v) => (v === "NotApplied" ? "Not applied" : v)} />
+            {([["BankName", "Bank"], ["BranchName", "Branch"], ["LoanAmount", "Sanctioned amount (₹)"], ["LoanAccountNo", "Loan account no."], ["RmName", "Bank RM"], ["RmContact", "RM contact"]] as const).map(([k, lbl]) => (
+              <TextField key={k} label={lbl} value={loanForm[k]} keyboardType={k === "LoanAmount" || k === "RmContact" ? "numeric" : "default"}
+                onChangeText={(v) => setLoanForm((x) => x && { ...x, [k]: v })} />
+            ))}
+            <DateField label="Sanction date" value={loanForm.SanctionDate} onChange={(v: string) => setLoanForm((x) => x && { ...x, SanctionDate: v })} />
+            <RemarksField label="Notes" value={loanForm.Notes} onChangeText={(v) => setLoanForm((x) => x && { ...x, Notes: v })} />
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+              <ActionKey label="Cancel" outline tone={br.textSecondary} onPress={() => setLoanForm(null)} />
+              <ActionKey label="Save" onPress={saveLoan} />
             </View>
           </View>
-        </Modal>
-      ) : null}
+        ) : null}
+      </BottomSheet>
       {genInvoice ? <GenerateInvoiceDialog bookingId={id} onClose={() => setGenInvoice(false)} /> : null}
       <NotePrompt open={!!voidFor} danger title={`Void ${voidFor?.InvoiceNo ?? "invoice"}?`} hint="The invoice stays on record as Void; its milestone can then be invoiced again."
         placeholder="Reason for voiding (required)" submitLabel="Void invoice" busy={busyRc != null}
@@ -1108,6 +1332,23 @@ export default function BookingDetailScreen() {
           if (waiveFor) msAction(waiveFor, () => crmSend(`/api/crm/payments/${waiveFor.Id}/waive`, "PUT", { Reason: text }), () => "Waiver sent for approval. The milestone stays due until it is approved.");
         }}
         onClose={() => setWaiveFor(null)} />
-    </ScrollView>
+      <BottomSheet open={addMs} title="Add milestone" onClose={() => { if (!busyAddMs) setAddMs(false); }}>
+        <View style={{ gap: 8 }}>
+          <TextField label="Milestone name *" value={addMsForm.MilestoneName} placeholder="e.g. Custom finishing stage"
+            onChangeText={(v) => setAddMsForm((f) => ({ ...f, MilestoneName: v }))} />
+          <TextField label="Amount due (₹) *" value={addMsForm.AmountDue} keyboardType="numeric" placeholder="0.00"
+            onChangeText={(v) => setAddMsForm((f) => ({ ...f, AmountDue: v }))} />
+          <DateField label="Due date" value={addMsForm.DueDate} onChange={(v: string) => setAddMsForm((f) => ({ ...f, DueDate: v }))} />
+          <TextField label="Responsible department" value={addMsForm.ResponsibleDepartment} placeholder="Optional"
+            onChangeText={(v) => setAddMsForm((f) => ({ ...f, ResponsibleDepartment: v }))} />
+          <TextField label="Required documents" value={addMsForm.RequiredDocuments} placeholder="Optional"
+            onChangeText={(v) => setAddMsForm((f) => ({ ...f, RequiredDocuments: v }))} />
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+            <ActionKey label="Cancel" outline tone={br.textSecondary} onPress={() => { if (!busyAddMs) setAddMs(false); }} />
+            <ActionKey label={busyAddMs ? "Adding…" : "Add milestone"} onPress={submitAddMs} />
+          </View>
+        </View>
+      </BottomSheet>
+    </View>
   );
 }

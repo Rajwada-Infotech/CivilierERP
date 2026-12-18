@@ -4,9 +4,11 @@
 // Mirrors mobile/'s finance/payment/OptionPicker.tsx.
 import { useMemo, useState } from "react";
 import { View, Text, Modal, Pressable, ScrollView, TextInput } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Check, Search, X } from "lucide-react-native";
-import { colors } from "@/theme/colors";
+import { Check, ChevronRight, Search, X } from "lucide-react-native";
+import { material } from "@/theme/colors";
+import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
 
 export interface PickerOption {
@@ -19,29 +21,30 @@ export interface PickerOption {
 export function PickerRow({
   label, value, sublabel, placeholder = "— Select —", onPress, disabled, required,
 }: { label: string; value: string; sublabel?: string; placeholder?: string; onPress: () => void; disabled?: boolean; required?: boolean }) {
+  const b = useBrand();
   return (
     <Pressable
       onPress={disabled ? undefined : onPress}
       style={{
         flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-        paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14, marginBottom: 14,
-        borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, opacity: disabled ? 0.5 : 1,
+        paddingHorizontal: 14, paddingVertical: 12, borderRadius: 16, marginBottom: 14,
+        borderWidth: 1, borderColor: b.border, backgroundColor: b.surfaceCard, opacity: disabled ? 0.5 : 1,
       }}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={{ color: colors.mutedForeground, fontSize: 13, fontFamily: fonts.body.medium }}>
+        <Text style={{ color: b.textSecondary, fontSize: 12.5, fontFamily: fonts.body.medium }}>
           {label}{required ? " *" : ""}
         </Text>
-        <Text numberOfLines={1} style={{ color: value ? colors.foreground : `${colors.mutedForeground}99`, fontSize: 15, fontFamily: fonts.body.medium, marginTop: 3 }}>
+        <Text numberOfLines={1} style={{ color: value ? b.textPrimary : b.textFaint, fontSize: 15, fontFamily: fonts.body.medium, marginTop: 3 }}>
           {value || placeholder}
         </Text>
       </View>
       {sublabel && (
-        <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: `${colors.primary}1a`, marginRight: 8 }}>
-          <Text style={{ color: colors.primary, fontSize: 9.5, fontFamily: fonts.heading.semibold }}>{sublabel}</Text>
+        <View style={{ paddingHorizontal: 9, paddingVertical: 3.5, borderRadius: 999, backgroundColor: b.accentSoft, marginRight: 8 }}>
+          <Text style={{ color: b.accent, fontSize: 10.5, fontFamily: fonts.heading.semibold }}>{sublabel}</Text>
         </View>
       )}
-      <Text style={{ color: colors.mutedForeground, fontSize: 16 }}>›</Text>
+      <ChevronRight size={17} color={b.textFaint} />
     </Pressable>
   );
 }
@@ -59,15 +62,11 @@ export function OptionPickerModal({
   searchable?: boolean;
   clearable?: boolean;
   loading?: boolean;
-  // Server-driven search (e.g. a typeahead API capped to top-N matches,
-  // which can't be filtered client-side the way a small static list can):
-  // pass both to hand search control to the parent — `options` is then
-  // used as-is (no local filtering), and the parent debounces/fetches on
-  // `onQueryChange`. Omit both for the default self-contained local filter.
   query?: string;
   onQueryChange?: (q: string) => void;
   searchPlaceholder?: string;
 }) {
+  const b = useBrand();
   const insets = useSafeAreaInsets();
   const serverDriven = onQueryChange !== undefined;
   const [localSearch, setLocalSearch] = useState("");
@@ -81,66 +80,110 @@ export function OptionPickerModal({
     return options.filter((o) => o.label.toLowerCase().includes(q) || o.sublabel?.toLowerCase().includes(q));
   }, [options, search, serverDriven]);
 
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)" }} onPress={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable
+        style={{
+          flex: 1, justifyContent: "flex-end", alignItems: "center",
+          ...material.scrim,
+        }}
+        onPress={onClose}
+      >
         <Pressable
           onPress={() => {}}
           style={{
-            position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "75%",
-            backgroundColor: colors.card, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-            borderWidth: 1, borderColor: colors.border, overflow: "hidden",
+            width: "100%", maxWidth: 680, maxHeight: "78%",
+            ...material.panel, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomWidth: 0,
+            overflow: "hidden",
           }}
         >
-          <View style={{ alignItems: "center", paddingTop: 8, paddingBottom: 4 }}>
-            <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: `${colors.mutedForeground}4d` }} />
+          <View style={{ alignItems: "center", paddingTop: 10 }}>
+            <View style={{ width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(15,23,42,0.14)" }} />
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 10 }}>
-            <Text style={{ color: colors.foreground, fontSize: 13.5, fontFamily: fonts.heading.semibold }}>{title}</Text>
-            <Pressable onPress={onClose} style={{ width: 28, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.border }}>
-              <X size={13} color={colors.mutedForeground} />
+          <View style={{
+            flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+            paddingHorizontal: 18, paddingTop: 10, paddingBottom: 12,
+            borderBottomWidth: 1, borderBottomColor: b.border,
+          }}>
+            <Text numberOfLines={1} style={{ flex: 1, color: b.textPrimary, fontSize: 16.5, fontFamily: fonts.heading.semibold, letterSpacing: -0.3 }}>{title}</Text>
+            <Pressable
+              onPress={onClose}
+              hitSlop={8}
+              style={{ width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: b.surfaceGlass }}
+            >
+              <X size={15} color={b.textSecondary} />
             </Pressable>
           </View>
 
           {searchable && (
-            <View style={{ marginHorizontal: 16, marginBottom: 8, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
-              <Search size={13} color={colors.mutedForeground} />
+            <View style={{
+              marginHorizontal: 16, marginTop: 12, marginBottom: 4, flexDirection: "row", alignItems: "center", gap: 9,
+              paddingHorizontal: 13, height: 42, borderRadius: 14, borderWidth: 1, borderColor: b.border,
+              backgroundColor: b.isDark ? "rgba(255,255,255,0.05)" : "#F8FAFC",
+            }}>
+              <Search size={15} color={b.textSecondary} />
               <TextInput
                 value={search}
                 onChangeText={setSearch}
                 placeholder={searchPlaceholder || "Search…"}
-                placeholderTextColor={`${colors.mutedForeground}99`}
-                style={{ flex: 1, color: colors.foreground, fontFamily: fonts.body.regular, fontSize: 12.5, paddingVertical: 8 }}
+                placeholderTextColor={b.textFaint}
+                style={{ flex: 1, color: b.textPrimary, fontFamily: fonts.body.regular, fontSize: 14, paddingVertical: 0 }}
               />
+              {search ? (
+                <Pressable onPress={() => setSearch("")} hitSlop={8}>
+                  <X size={14} color={b.textSecondary} />
+                </Pressable>
+              ) : null}
             </View>
           )}
 
-          <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: insets.bottom + 18, gap: 4 }}>
             {clearable && (
-              <Pressable onPress={() => onSelect("")} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 12 }}>
-                <Text style={{ color: colors.mutedForeground, fontSize: 13, fontFamily: fonts.body.medium }}>None</Text>
-                {!selectedKey && <Check size={15} color={colors.primary} />}
+              <Pressable
+                onPress={() => onSelect("")}
+                style={{
+                  flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+                  paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14,
+                  backgroundColor: !selectedKey ? b.surfaceGlass : "transparent",
+                }}
+              >
+                <Text style={{ color: b.textSecondary, fontSize: 14, fontFamily: fonts.body.medium }}>None</Text>
+                {!selectedKey && <Check size={16} color={b.accent} />}
               </Pressable>
             )}
             {loading ? (
-              <Text style={{ color: colors.mutedForeground, fontSize: 12, textAlign: "center", paddingVertical: 20 }}>Loading…</Text>
+              <Text style={{ color: b.textSecondary, fontSize: 13, textAlign: "center", paddingVertical: 24 }}>Loading…</Text>
             ) : filtered.length === 0 ? (
-              <Text style={{ color: colors.mutedForeground, fontSize: 12, textAlign: "center", paddingVertical: 20 }}>No matches.</Text>
+              <Text style={{ color: b.textSecondary, fontSize: 13, textAlign: "center", paddingVertical: 24 }}>No matches.</Text>
             ) : (
-              filtered.map((o) => (
-                <Pressable
-                  key={o.key}
-                  onPress={() => !o.disabled && onSelect(o.key)}
-                  disabled={o.disabled}
-                  style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 12, opacity: o.disabled ? 0.4 : 1 }}
-                >
-                  <View style={{ flex: 1, marginRight: 8 }}>
-                    <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: 13, fontFamily: fonts.body.regular }}>{o.label}</Text>
-                    {!!o.sublabel && <Text numberOfLines={1} style={{ color: colors.mutedForeground, fontSize: 10.5, marginTop: 1 }}>{o.sublabel}</Text>}
-                  </View>
-                  {selectedKey === o.key && <Check size={15} color={colors.primary} />}
-                </Pressable>
-              ))
+              filtered.map((o) => {
+                const selected = selectedKey === o.key;
+                return (
+                  <Pressable
+                    key={o.key}
+                    onPress={() => !o.disabled && onSelect(o.key)}
+                    disabled={o.disabled}
+                    style={{
+                      flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+                      paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14,
+                      backgroundColor: selected ? (b.isDark ? "rgba(56,189,248,0.12)" : "rgba(14,165,233,0.08)") : "transparent",
+                      opacity: o.disabled ? 0.4 : 1,
+                    }}
+                  >
+                    <View style={{ flex: 1, marginRight: 10 }}>
+                      <Text numberOfLines={1} style={{ color: b.textPrimary, fontSize: 15, fontFamily: selected ? fonts.heading.semibold : fonts.body.medium }}>{o.label}</Text>
+                      {!!o.sublabel && <Text numberOfLines={1} style={{ color: b.textSecondary, fontSize: 12.5, marginTop: 2 }}>{o.sublabel}</Text>}
+                    </View>
+                    {selected ? (
+                      <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+                        style={{ width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center" }}>
+                        <Check size={12} color="#FFFFFF" strokeWidth={3} />
+                      </LinearGradient>
+                    ) : null}
+                  </Pressable>
+                );
+              })
             )}
           </ScrollView>
         </Pressable>
