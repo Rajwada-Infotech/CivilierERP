@@ -26,6 +26,14 @@ export interface ReceiptPartySectionProps {
 }
 
 export function ReceiptPartySection({ form, setForm, setField, date, setDate, banks, depositBanks, contracts, customers, finYearOptions }: ReceiptPartySectionProps) {
+  // The saved deposit bank stays an option even when it isn't one of this company's banks (a CRM receipt takes the
+  // project's bank, which can sit under another company) — without it the picker shows blank for a bank that is set.
+  const savedBank =
+    form.depositBankId && !depositBanks.some((b) => String(b.BId) === form.depositBankId)
+      ? banks.find((b) => String(b.BId) === form.depositBankId)
+      : undefined;
+  const bankOptions = savedBank ? [...depositBanks, savedBank] : depositBanks;
+  const savedBankMissing = !!form.depositBankId && !bankOptions.some((b) => String(b.BId) === form.depositBankId);
   return (
     <>
     {/* Date of Receipt */}
@@ -107,7 +115,7 @@ export function ReceiptPartySection({ form, setForm, setField, date, setDate, ba
           value={form.depositBankId}
           disabled={!form.companyId || form.mode === "Cash"}
           onValueChange={(v) => {
-            const bank = depositBanks.find(
+            const bank = bankOptions.find(
               (b) => String(b.BId) === v,
             );
             setForm((f) => ({
@@ -134,7 +142,7 @@ export function ReceiptPartySection({ form, setForm, setField, date, setDate, ba
             {/* Two accounts can share a brand name ("Axis Bank"
                 at two branches), so every identifying detail is
                 on the row — branch, masked A/C and IFSC. */}
-            {depositBanks.map((b) => (
+            {bankOptions.map((b) => (
               <SelectItem key={b.BId} value={String(b.BId)}>
                 <span className="flex items-start gap-2">
                   <Landmark
@@ -163,7 +171,10 @@ export function ReceiptPartySection({ form, setForm, setField, date, setDate, ba
                 </span>
               </SelectItem>
             ))}
-            {depositBanks.length === 0 && (
+            {savedBankMissing && (
+              <SelectItem value={form.depositBankId}>{form.depositBankName || `Bank #${form.depositBankId}`}</SelectItem>
+            )}
+            {bankOptions.length === 0 && !savedBankMissing && (
               <div className="px-3 py-2 text-xs text-muted-foreground">
                 No active banks found for this company
               </div>
