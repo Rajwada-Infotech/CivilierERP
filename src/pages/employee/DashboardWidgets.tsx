@@ -141,10 +141,10 @@ export function Summaries({ balances, latest, month }: { balances?: LeaveBalance
 }
 
 // ── Month calendar ───────────────────────────────────────────────────────────
-const DOT: Record<string, string> = { Present: "#16a34a", Holiday: "hsl(var(--ep-gold))", "On Leave": "#0ea5e9", Absent: "#dc2626", "Half Day": "#f59e0b", "Week Off": "hsl(var(--muted-foreground) / .35)" };
+const DOT: Record<string, string> = { Present: "#16a34a", Holiday: "hsl(var(--ep-gold))", "On Leave": "#0ea5e9", Absent: "#dc2626", "Half Day": "#f59e0b", "Week Off": "#FF9933" }; // week off = saffron
 // Day box: filled background and readable text per status.
 const BOX: Record<string, string> = {
-  Present: "text-white", Holiday: "text-white", "On Leave": "text-white", Absent: "text-white", "Half Day": "text-white", "Week Off": "text-foreground",
+  Present: "text-white", Holiday: "text-white", "On Leave": "text-white", Absent: "text-white", "Half Day": "text-white", "Week Off": "text-white",
 };
 
 export function CalendarCard() {

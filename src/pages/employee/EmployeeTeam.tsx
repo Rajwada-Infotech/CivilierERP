@@ -10,7 +10,7 @@ import { Card, Loading, Note, PageHeader, Stat, fieldCls, fmtTime, isViewOnly, k
 
 const TONE: Record<TeamMember["state"], string> = {
   Working: "bg-emerald-600 text-white", "On snap": "bg-amber-500 text-white", Done: "bg-foreground/70 text-background",
-  "Not punched": "bg-red-600 text-white", "On leave": "bg-sky-600 text-white", "Week off": "bg-foreground/15", Holiday: "bg-amber-600/80 text-white",
+  "Not punched": "bg-red-600 text-white", "On leave": "bg-sky-600 text-white", "Week off": "bg-[#FF9933] text-white", Holiday: "bg-amber-600/80 text-white",
 };
 const dur = (s?: number | null) => (s == null ? "—" : fmtDuration(s));
 const ago = (iso: string | null) => { if (!iso) return null; const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago`; };
