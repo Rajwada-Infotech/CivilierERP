@@ -69,8 +69,25 @@ router.put("/settings", pageRightByMethod("attendance-leave-overtime"), async (r
 router.get("/", cache("leave-record", 300), async (req, res) => {
   try {
     const pool = getPool();
-    const result = await pool.request().query(`${SELECT_COLUMNS.replace("l.IsActive,", "l.IsActive" + (await halfCol(pool)) + ",")} ORDER BY l.FromDate DESC, e.EmployeeName`);
-    res.json(await withLedger(pool, result.recordset));
+    const cols = SELECT_COLUMNS.replace("l.IsActive,", "l.IsActive" + (await halfCol(pool)) + ",");
+    const p = require("../lib/paging").pageOf(req.query);
+    if (!p) {
+      const result = await pool.request().query(`${cols} ORDER BY l.FromDate DESC, e.EmployeeName`);
+      return res.json(await withLedger(pool, result.recordset));
+    }
+    // One page, searched / filtered / sorted in SQL; the leave rules are worked out for that page only.
+    const status = ["active", "inactive", "all"].includes(String(req.query.status)) ? String(req.query.status) : "all";
+    const where = `WHERE (@Q IS NULL OR LOWER(e.EmployeeName) LIKE @Q OR LOWER(e.EmployeeCode) LIKE @Q OR LOWER(l.LeaveType) LIKE @Q
+                     OR LOWER(l.Status) LIKE @Q OR LOWER(ISNULL(l.Reason, N'')) LIKE @Q)`;
+    const act = status === "active" ? " AND l.IsActive = 1" : status === "inactive" ? " AND l.IsActive = 0" : "";
+    const { sqlPage } = require("../lib/paging");
+    const pg = sqlPage(p, { employeeName: "e.EmployeeName", leaveType: "l.LeaveType", fromDate: "l.FromDate", toDate: "l.ToDate", status: "l.Status" }, "l.FromDate DESC, e.EmployeeName");
+    const q = () => pool.request().input("Q", sql.NVarChar(110), p.q ? `%${p.q}%` : null).input("O", sql.Int, pg.offset).input("F", sql.Int, pg.fetch);
+    const rows = (await q().query(`${cols} ${where}${act} ORDER BY ${pg.order}, l.LeaveId DESC OFFSET @O ROWS FETCH NEXT @F ROWS ONLY`)).recordset;
+    const c = (await q().query(`SELECT COUNT(*) AS allN, SUM(CASE WHEN l.IsActive = 1 THEN 1 ELSE 0 END) AS act
+      FROM dbo.LeaveRecord l JOIN dbo.EmployeeMaster e ON e.EmployeeId = l.EmployeeId ${where}`)).recordset[0];
+    const counts = { all: c.allN || 0, active: c.act || 0, inactive: (c.allN || 0) - (c.act || 0) };
+    res.json({ rows: await withLedger(pool, rows), total: status === "active" ? counts.active : status === "inactive" ? counts.inactive : counts.all, page: p.page, pageSize: p.pageSize, counts });
   } catch (err) {
     console.error("[leave-record] GET error:", err.message);
     res.status(500).json({ error: err.message });

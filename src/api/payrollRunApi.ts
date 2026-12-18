@@ -79,6 +79,10 @@ export const getPayrollRuns = async (): Promise<PayrollRunRow[]> => {
   return handle(res);
 };
 
+/** The run with one page of its employees (search by name / code) and totals over all of them. */
+export const getPayrollRunPage = async (id: number, page: number, pageSize: number, q: string): Promise<PayrollRunDetail & {
+  EmployeeTotal: number; EmployeeCount: number; Page: number; PageSize: number; Totals: { gross: number; ded: number; net: number; ctc: number } }> =>
+  handle(await fetchWithAuth(`${BASE}/${id}?page=${page}&pageSize=${pageSize}${q ? `&q=${encodeURIComponent(q)}` : ""}`));
 export const getPayrollRun = async (id: number): Promise<PayrollRunDetail> => {
   const res = await fetchWithAuth(`${BASE}/${id}`);
   return handle(res);

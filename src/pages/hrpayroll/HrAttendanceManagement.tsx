@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { AlertTriangle, CalendarCheck, Loader2, Pencil, Plus, Trash2, Save } from "lucide-react";
@@ -13,12 +13,13 @@ import { ExportMenu } from "@/components/ExportMenu";
 import { DateInput, DateTimeInput } from "@/components/ui/date-input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  getEmployeeOffDays, type EmployeeOffDay, getHrDayRecordId, getHrFilterOptions, getHrPunchPhoto, getHrRecord, getHrRecords, getHrSummary, getNotMarked,
+  getEmployeeOffDays, type EmployeeOffDay, getHrRecordsPage, getHrSummaryPage, getHrDayRecordId, getHrFilterOptions, getHrPunchPhoto, getHrRecord, getHrRecords, getHrSummary, getNotMarked,
   hrAddBreak, hrCreateRecord, hrDeleteBreak, hrReviewInterruption, hrDeleteRecord, hrUpdateBreak, hrUpdateRecord,
   type AttendanceMovement, type AttendanceRecord, type HrFilters, type LocationPointAudit,
 } from "@/api/employeeAttendanceApi";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { PhoneHealth } from "@/components/hrpayroll/PhoneHealth";
+import { ServerPager } from "@/components/ServerPager";
 import { DayTimeline } from "@/components/hrpayroll/DayTimeline";
 import { BulkAttendanceDialog, WeekOffDialog, type WeekOffStart } from "@/components/hrpayroll/AttendanceBulkTools";
 import { getWorkLocations } from "@/api/workLocationMasterApi";
@@ -614,9 +615,22 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   }), [from, to, employeeId, companyId, department, projectId, status]);
 
   const { data: opts } = useQuery({ queryKey: ["hr-attendance-filters"], queryFn: getHrFilterOptions });
-  const { data: records = [], isFetching } = useQuery({ queryKey: ["hr-attendance", "records", filters], queryFn: () => getHrRecords(filters) });
+  // Server-side paging (one page at a time). One employee's days stay a single list (≤ ~31 a month) so their
+  // week-off / holiday / absent rows can be merged in.
+  const [pgDays, setPgDays] = useState(1);
+  const [pgEmp, setPgEmp] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  useEffect(() => { setPgDays(1); setPgEmp(1); }, [filters, search]);
+  const searchQ = search.trim();
+  const daysPaged = !employeeId;
+  const { data: recPage, isFetching: f1 } = useQuery({ queryKey: ["hr-attendance", "records-page", filters, pgDays, pageSize, searchQ], placeholderData: keepPreviousData,
+    queryFn: () => getHrRecordsPage(filters, { page: pgDays, pageSize, q: searchQ }), enabled: daysPaged });
+  const { data: recAll = [], isFetching: f2 } = useQuery({ queryKey: ["hr-attendance", "records", filters], queryFn: () => getHrRecords(filters), enabled: !daysPaged });
+  const records = daysPaged ? (recPage?.rows ?? []) : recAll;
+  const isFetching = f1 || f2;
   const summaryFilters: HrFilters = { ...filters, status: undefined };
-  const { data: summary } = useQuery({ queryKey: ["hr-attendance", "summary", summaryFilters], queryFn: () => getHrSummary(summaryFilters) });
+  const { data: summary } = useQuery({ queryKey: ["hr-attendance", "summary-page", summaryFilters, pgEmp, pageSize, searchQ], placeholderData: keepPreviousData,
+    queryFn: () => getHrSummaryPage(summaryFilters, { page: pgEmp, pageSize, q: searchQ }) });
   const missingFilters = { ...filters, status: undefined, date: missingDate };
   const { data: missing = [] } = useQuery({ queryKey: ["hr-attendance", "missing", missingFilters], queryFn: () => getNotMarked(missingFilters), enabled: view === "missing" });
 
@@ -633,11 +647,11 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   }, [statusRows, from, to]);
   const q = search.trim().toLowerCase();
   const matches = (name?: string | null, code?: string | null) => !q || `${name ?? ""} ${code ?? ""}`.toLowerCase().includes(q);
-  const employees = useMemo(() => (summary?.employees ?? []).filter((e) => matches(e.employeeName, e.employeeCode)), [summary, q]); // eslint-disable-line react-hooks/exhaustive-deps
-  const days = useMemo(() => records.filter((r) => matches(r.employeeName, r.employeeCode)), [records, q]); // eslint-disable-line react-hooks/exhaustive-deps
-  const flagged = days.filter((r) => r.flags.length > 0).length;
-  const moveAlerts = days.filter((r) => (r.movementAlerts ?? 0) > 0).length;
-  const autoOuts = days.filter((r) => r.autoOut).length;
+  const employees = summary?.employees ?? []; // searched on the server
+  const days = useMemo(() => (daysPaged ? records : records.filter((r) => matches(r.employeeName, r.employeeCode))), [records, q, daysPaged]); // eslint-disable-line react-hooks/exhaustive-deps
+  const flagged = daysPaged ? (recPage?.counts.flagged ?? 0) : days.filter((r) => r.flags.length > 0).length;
+  const moveAlerts = daysPaged ? (recPage?.counts.movementAlerts ?? 0) : days.filter((r) => (r.movementAlerts ?? 0) > 0).length;
+  const autoOuts = daysPaged ? (recPage?.counts.autoOut ?? 0) : days.filter((r) => r.autoOut).length;
   const selectedEmp = employeeId ? opts?.employees.find((e) => String(e.id) === employeeId) : undefined;
   // One employee: their days with no punch too (week off / holiday / leave / absent), up to 62 days.
   const spanDays = (Date.parse(to) - Date.parse(from)) / 86_400_000;
@@ -692,6 +706,8 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const exportMenu = rights.canExport && (view === "employees" || view === "days") ? (
     <ExportMenu
       data={(view === "employees" ? employees : days) as unknown as Record<string, unknown>[]}
+      // Export everything in the range, not only the page on screen.
+      fetchData={async () => (view === "employees" ? (await getHrSummary(summaryFilters)).employees : await getHrRecords(filters)) as unknown as Record<string, unknown>[]}
       columns={view === "employees" ? summaryColumns : recordColumns}
       title={`${view === "employees" ? "Attendance by employee" : "Attendance days"} (${from} to ${to})`}
       filename={`attendance-${view}-${from}_${to}`}
@@ -699,8 +715,8 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   ) : undefined;
 
   const views: [View, string, React.ReactNode][] = [
-    ["employees", "Employees", employees.length],
-    ["days", "All days", days.length],
+    ["employees", "Employees", summary && "total" in summary ? summary.total : employees.length],
+    ["days", "All days", daysPaged ? (recPage?.total ?? 0) : days.length],
     ["missing", "Not marked", null],
     ...(markedByHr ? [["marked", "Marked by HR", null] as [View, string, React.ReactNode]] : []),
     ["phones", "Phone health", null],
@@ -816,6 +832,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
               })}
             </tbody>
           </table>
+          {summary && "total" in summary && <ServerPager page={summary.page} pageSize={summary.pageSize} total={summary.total} onPageChange={setPgEmp} onPageSizeChange={(n) => { setPageSize(n); setPgEmp(1); }} />}
         </div>
       )}
 
@@ -884,6 +901,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
               ))(row.r))}
             </tbody>
           </table>
+          {daysPaged && recPage && <ServerPager page={recPage.page} pageSize={recPage.pageSize} total={recPage.total} onPageChange={setPgDays} onPageSizeChange={(n) => { setPageSize(n); setPgDays(1); }} />}
         </div>
       )}
 

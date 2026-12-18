@@ -9,10 +9,11 @@ import { fonts } from "@/theme/fonts";
 import { Body } from "@/components/sheet/Sheet";
 
 /** Minutes as people say them: 143 → "2h 23m", 45 → "45m", 0 → "0m". */
+/** Minutes (a whole number from the server) as hours · minutes · seconds, like fmtDur. */
 export const fmtMins = (m?: number | null) => {
   const v = Math.max(0, Math.round(Number(m) || 0));
   const h = Math.floor(v / 60), r = v % 60;
-  return h ? (r ? `${h}h ${r}m` : `${h}h`) : `${r}m`;
+  return h ? `${h}h ${String(r).padStart(2, "0")}m 00s` : `${r}m 00s`;
 };
 
 // ── Dialog ───────────────────────────────────────────────────────────────────

@@ -1,7 +1,8 @@
 // HR → Employee Requests: profile changes, expense claims and resignations sent from the Employee Portal / app.
 // Approve / reject with a note; expense claims can be approved for a lower amount and then marked paid.
-import React, { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ServerPager } from "@/components/ServerPager";
+import React, { useEffect, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { People } from "iconsax-react";
 import { Check, Image as ImageIcon, Wallet, X } from "lucide-react";
@@ -176,12 +177,19 @@ export default function EmployeeRequests() {
   const rights = usePageRights("employee-requests");
   const qc = useQueryClient();
   const [status, setStatus] = useState("Pending");
-  const { data, isLoading, error } = useQuery({ queryKey: ["employee-requests", status], queryFn: () => getEmployeeRequests(status), staleTime: 30_000 });
+  // One page of the open tab's list from the server; every tab's count comes with it.
+  const [tab, setTab] = useState<"profile" | "claims" | "resignations">("profile");
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(20);
+  useEffect(() => setPage(1), [status, tab]);
+  const { data, isLoading, error } = useQuery({ queryKey: ["employee-requests", status, tab, page, size], placeholderData: keepPreviousData,
+    queryFn: () => getEmployeeRequests(status, tab, page, size), staleTime: 30_000 });
+  const pager = data && <ServerPager page={data.page} pageSize={data.pageSize} total={data.total} onPageChange={setPage} onPageSizeChange={(n) => { setSize(n); setPage(1); }} />;
   const refresh = () => qc.invalidateQueries({ queryKey: ["employee-requests"] });
   const tabs: [string, string, number][] = [
-    ["profile", "Profile changes", data?.profile.length ?? 0],
-    ["claims", "Expense claims", data?.claims.length ?? 0],
-    ["resignations", "Resignations", data?.resignations.length ?? 0],
+    ["profile", "Profile changes", data?.totals?.profile ?? 0],
+    ["claims", "Expense claims", data?.totals?.claims ?? 0],
+    ["resignations", "Resignations", data?.totals?.resignations ?? 0],
   ];
   return (
     <>
@@ -196,7 +204,7 @@ export default function EmployeeRequests() {
         {isLoading ? <HrSkeleton /> : error ? <HrError text="Couldn't load the requests." /> : !data?.enabled ? (
           <HrError text="Employee requests aren't set up on the server yet (migration 772)." />
         ) : (
-          <Tabs defaultValue="profile">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
             <TabsList className="!h-auto !bg-transparent !p-0 !rounded-none grid w-full grid-cols-3 gap-0 mb-5 bg-card" style={{ border: HR_RULE }}>
               {tabs.map(([v, label, n], i) => (
                 <TabsTrigger key={v} value={v} className={`!justify-start !rounded-none !shadow-none bg-card px-4 py-3 text-left data-[state=active]:!bg-primary/5 ${i ? "border-l border-foreground/20" : ""}`}>
@@ -207,14 +215,17 @@ export default function EmployeeRequests() {
             <TabsContent value="profile" className="space-y-3">
               {data.profile.length ? data.profile.map((r) => <ProfileCard key={r.requestId} r={r} canEdit={rights.canEdit} refresh={refresh} />)
                 : <HrEmpty icon={People} title="No profile change requests" />}
+              {pager}
             </TabsContent>
             <TabsContent value="claims" className="space-y-3">
               {data.claims.length ? data.claims.map((c) => <ClaimCard key={c.claimId} c={c} canEdit={rights.canEdit} refresh={refresh} />)
                 : <HrEmpty icon={Wallet} title="No expense claims" />}
+              {pager}
             </TabsContent>
             <TabsContent value="resignations" className="space-y-3">
               {data.resignations.length ? data.resignations.map((x) => <ResignationCard key={x.resignationId} x={x} canEdit={rights.canEdit} refresh={refresh} />)
                 : <HrEmpty icon={People} title="No resignations" />}
+              {pager}
             </TabsContent>
           </Tabs>
         )}

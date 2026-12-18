@@ -26,7 +26,7 @@ async function nextCandidateCode(pool, sql) {
 }
 
 // GET all candidates
-router.get("/", cache("candidate-master", 300), async (req, res) => {
+router.get("/", require("../lib/paging").pageable(), cache("candidate-master", 300), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`

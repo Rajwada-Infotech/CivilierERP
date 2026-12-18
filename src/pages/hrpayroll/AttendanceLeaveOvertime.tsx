@@ -1,5 +1,6 @@
 import React from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerTable } from "@/hooks/useServerTable";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CompanyFilter, useCompanyRows } from "@/components/hrpayroll/CompanyFilter";
 import { AttendanceByEmployee } from "@/components/hrpayroll/AttendanceByEmployee";
 import { CompOffRequestsPanel, CorrectionRequestsPanel } from "@/components/hrpayroll/EmployeeRequestsPanels";
@@ -27,7 +28,7 @@ import {
   type AttendanceStatus,
 } from "@/api/attendanceRecordApi";
 import {
-  getLeaveRecords,
+  getLeavePage,
   addLeaveRecord,
   updateLeaveRecord,
   deleteLeaveRecord,
@@ -38,7 +39,6 @@ import {
   saveLeaveSettings,
 } from "@/api/leaveRecordApi";
 import {
-  getOvertimeRecords,
   addOvertimeRecord,
   updateOvertimeRecord,
   deleteOvertimeRecord,
@@ -304,16 +304,20 @@ const AttendanceLeaveOvertime: React.FC = () => {
     queryFn: getAttendanceRecords,
     staleTime: 60 * 1000,
   });
-  const { data: leaveData, isLoading: leaveLoading } = useQuery({
-    queryKey: ["leave-record"],
-    queryFn: getLeaveRecords,
+  // Leave: one page at a time from the server (searched / sorted / Active–Inactive there).
+  const [leavePg, setLeavePg] = React.useState<{ page: number; search: string; status: "active" | "inactive" | "all"; sortKey: string | null; sortDir: "asc" | "desc" }>(
+    { page: 1, search: "", status: "all", sortKey: null, sortDir: "asc" });
+  const { data: leavePage, isLoading: leaveLoading, isFetching: leaveFetching } = useQuery({
+    queryKey: ["leave-record", "page", leavePg],
+    queryFn: () => getLeavePage(leavePg),
     staleTime: 60 * 1000,
+    placeholderData: keepPreviousData,
   });
-  const { data: overtimeData, isLoading: overtimeLoading } = useQuery({
-    queryKey: ["overtime-record"],
-    queryFn: getOvertimeRecords,
-    staleTime: 60 * 1000,
-  });
+  const leaveData = leavePage?.rows;
+  // Overtime: one page at a time from the server.
+  const otList = useServerTable<Parameters<typeof mapOvertime>[0]>(["overtime-record"], "/api/overtime-record");
+  const overtimeData = otList.rows;
+  const overtimeLoading = otList.isLoading;
 
   const attendanceAll = React.useMemo(() => (Array.isArray(attendanceData) ? attendanceData.map(mapAttendance) : []), [attendanceData]);
   const [attCompany, setAttCompany] = React.useState("");
@@ -513,6 +517,11 @@ const AttendanceLeaveOvertime: React.FC = () => {
                 rowClassName={(row) => (Number(row.overLimitDays) > 0 ? "bg-orange-500/10" : undefined)}
                 initialData={leaveRows}
                 onDataEvent={handleLeaveEvent}
+                server={leavePage ? {
+                  total: leavePage.total, page: leavePage.page, pageSize: leavePage.pageSize, counts: leavePage.counts,
+                  search: leavePg.search, status: leavePg.status, sortKey: leavePg.sortKey, sortDir: leavePg.sortDir, loading: leaveFetching,
+                  onChange: (c) => setLeavePg((p) => ({ ...p, ...c, page: c.page ?? (("search" in c || "status" in c || "sortKey" in c || "sortDir" in c) ? 1 : p.page) })),
+                } : undefined}
                 collapsibleAddForm
               />
               </>
@@ -532,6 +541,7 @@ const AttendanceLeaveOvertime: React.FC = () => {
                 fields={overtimeFields}
                 columns={overtimeColumns}
                 initialData={overtimeRows}
+                server={otList.server}
                 onDataEvent={handleOvertimeEvent}
                 collapsibleAddForm
               />

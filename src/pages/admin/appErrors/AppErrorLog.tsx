@@ -1,7 +1,8 @@
 // Admin → App Error Log: errors the Employee Portal App reported from employees' phones (crashes and unexpected
 // errors), one row per distinct error with how many times it happened (migration 775).
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { ServerPager } from "@/components/ServerPager";
+import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 
@@ -11,9 +12,14 @@ interface Row { ErrorId: number; App: string; AppVersion: string | null; Platfor
 export default function AppErrorLog() {
   const [days, setDays] = useState(7);
   const [open, setOpen] = useState<number | null>(null);
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(20);
+  useEffect(() => setPage(1), [days]);
   const { data, isLoading, error } = useQuery({
-    queryKey: ["app-error-log", days],
-    queryFn: async () => { const r = await fetchWithAuth(`/api/app-error-log?days=${days}`); const d = await r.json(); if (!r.ok) throw new Error(d.error); return d as { enabled: boolean; rows: Row[] }; },
+    queryKey: ["app-error-log", days, page, size],
+    placeholderData: keepPreviousData,
+    queryFn: async () => { const r = await fetchWithAuth(`/api/app-error-log?days=${days}&page=${page}&pageSize=${size}`); const d = await r.json(); if (!r.ok) throw new Error(d.error);
+      return d as { enabled: boolean; rows: Row[]; total: number; page: number; pageSize: number }; },
   });
   const when = (s: string) => new Date(s).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
   return (
@@ -31,6 +37,7 @@ export default function AppErrorLog() {
       {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : error ? <p className="text-sm text-destructive">{(error as Error).message}</p>
         : !data?.enabled ? <p className="text-sm text-muted-foreground">Not set up on the server yet (migration 775).</p>
         : !data.rows.length ? <p className="text-sm text-muted-foreground">No errors in this period. 🎉</p> : (
+          <div>
           <div className="overflow-x-auto border border-foreground/20"><table className="w-full text-sm min-w-[760px]">
             <thead><tr className="text-left text-xs uppercase tracking-wide text-muted-foreground border-b border-foreground/20">
               <th className="p-2">Last seen</th><th className="p-2">Error</th><th className="p-2 text-right">Times</th><th className="p-2">Version</th><th className="p-2">Last employee</th>
@@ -51,6 +58,8 @@ export default function AppErrorLog() {
               ))}
             </tbody>
           </table></div>
+          {data && <ServerPager page={data.page} pageSize={data.pageSize} total={data.total} onPageChange={setPage} onPageSizeChange={(n) => { setSize(n); setPage(1); }} />}
+          </div>
         )}
     </div>
   );

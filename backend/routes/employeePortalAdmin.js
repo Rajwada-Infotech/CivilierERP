@@ -64,13 +64,13 @@ router.use(pageRightByMethod("employee-portal-access"));
 
 // ── Sign-in attempts to the Employee Portal / app: who tried, with which e-mail, and why it failed ──
 // Includes attempts with an e-mail no account has (typos), which belong to no employee.
-router.get("/sign-in-attempts", async (req, res) => {
+router.get("/sign-in-attempts", require("../lib/paging").pageable(), async (req, res) => {
   const days = Math.min(Math.max(parseInt(req.query.days, 10) || 7, 1), 90);
   const failedOnly = req.query.all !== "1";
   const q = String(req.query.q || "").trim().toLowerCase().slice(0, 100);
   try {
     const r = await getPool().request().input("D", sql.Int, days).input("Q", sql.NVarChar(110), q ? `%${q}%` : null).input("F", sql.Bit, failedOnly ? 1 : 0).query(`
-      SELECT TOP 500 h.LoginHistoryId, h.LoginAt, h.Email, h.Portal, h.Success, h.FailureReason, h.IpAddress, h.UserAgent,
+      SELECT TOP 5000 h.LoginHistoryId, h.LoginAt, h.Email, h.Portal, h.Success, h.FailureReason, h.IpAddress, h.UserAgent,
              e.EmployeeId, e.EmployeeCode, e.EmployeeName
       FROM dbo.UserLoginHistory h
       LEFT JOIN dbo.EmployeePortalLogin l ON l.UserId = h.UserId

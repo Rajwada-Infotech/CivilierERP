@@ -1,8 +1,10 @@
 // Attendance Records → "Phone health": whose phones stop on-duty tracking and why — tracking gaps in the period and the
 // phone settings each employee's app last reported (battery saver, "Allow all the time", precise location, GPS,
 // notifications, app version). Worst first, so HR knows whose phone settings to fix.
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { fmtMinutes } from "@/lib/attendanceFormat";
+import { ServerPager } from "@/components/ServerPager";
+import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { getPhoneHealth } from "@/api/employeeAttendanceApi";
 import { HR_FIELD, HR_LBL } from "@/components/hrpayroll/HrUi";
 
@@ -15,14 +17,17 @@ const Mark = ({ ok, label }: { ok: boolean | null | undefined; label: string }) 
 
 export function PhoneHealth() {
   const [days, setDays] = useState(30);
-  const { data, isLoading } = useQuery({ queryKey: ["hr-attendance", "phone-health", days], queryFn: () => getPhoneHealth(days) });
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(20);
+  useEffect(() => setPage(1), [days]);
+  const { data, isLoading } = useQuery({ queryKey: ["hr-attendance", "phone-health", days, page, size], placeholderData: keepPreviousData, queryFn: () => getPhoneHealth(days, page, size) });
   const rows = data?.rows ?? [];
-  const bad = rows.filter((r) => r.gaps || r.problems.length).length;
+  const bad = data?.summary?.bad ?? 0;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          {isLoading ? "Loading…" : `${bad} of ${rows.length} employees need attention. Tracking gaps happen when the phone stops the app — fixing these settings stops them.`}
+          {isLoading ? "Loading…" : `${bad} of ${data?.total ?? 0} employees need attention. Tracking gaps happen when the phone stops the app — fixing these settings stops them.`}
         </p>
         <select className={`${HR_FIELD} !w-auto`} value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Period">
           <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option>
@@ -37,7 +42,7 @@ export function PhoneHealth() {
           {rows.map((r) => (
             <tr key={r.employeeId} className={r.gaps >= 3 ? "bg-destructive/5" : r.problems.length ? "bg-amber-500/5" : ""}>
               <td className="px-3 py-2"><b>{r.name}</b><span className="block text-xs text-muted-foreground">{r.code}{r.department ? ` · ${r.department}` : ""}</span></td>
-              <td className="px-3 py-2 tabular-nums">{r.gaps ? <><b className={r.gaps >= 3 ? "text-destructive" : ""}>{r.gaps}</b> · {Math.round(r.minutes / 6) / 10} h<span className="block text-xs text-muted-foreground">last {when(r.lastAt)}</span></> : <span className="text-muted-foreground">none</span>}</td>
+              <td className="px-3 py-2 tabular-nums">{r.gaps ? <><b className={r.gaps >= 3 ? "text-destructive" : ""}>{r.gaps}</b> · {fmtMinutes(r.minutes)}<span className="block text-xs text-muted-foreground">last {when(r.lastAt)}</span></> : <span className="text-muted-foreground">none</span>}</td>
               <td className="px-3 py-2">
                 {r.status ? <>
                   <Mark ok={r.status.batteryOptimized == null ? null : !r.status.batteryOptimized} label="Battery" />
@@ -54,6 +59,7 @@ export function PhoneHealth() {
           ))}
         </tbody>
       </table></div>
+      {data && "total" in data && <ServerPager page={data.page} pageSize={data.pageSize} total={data.total} onPageChange={setPage} onPageSizeChange={(n) => { setSize(n); setPage(1); }} />}
     </div>
   );
 }

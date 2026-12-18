@@ -1,8 +1,9 @@
 // HR → Employee Portal → "Sign-in attempts": every attempt to sign in to the Employee Portal / app — failed ones by
 // default — with the e-mail typed and why it failed. An e-mail that matches no employee is shown too (a typo is the
 // usual reason someone "can't sign in").
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { ServerPager } from "@/components/ServerPager";
+import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { getSignInAttempts } from "@/api/employeePortalApi";
 import { HR_FIELD, HR_LBL, HR_RULE } from "@/components/hrpayroll/HrUi";
 
@@ -18,7 +19,12 @@ export function SignInAttempts() {
   const [days, setDays] = useState(7);
   const [all, setAll] = useState(false);
   const [q, setQ] = useState("");
-  const { data = [], isLoading } = useQuery({ queryKey: ["portal-sign-in-attempts", days, all, q], queryFn: () => getSignInAttempts(days, all, q.trim()) });
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(20);
+  useEffect(() => setPage(1), [days, all, q]);
+  const { data: pg, isLoading } = useQuery({ queryKey: ["portal-sign-in-attempts", days, all, q, page, size], placeholderData: keepPreviousData,
+    queryFn: () => getSignInAttempts(days, all, q.trim(), page, size) });
+  const data = pg?.rows ?? [];
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -44,6 +50,7 @@ export function SignInAttempts() {
           ))}
         </tbody>
       </table></div>
+      {pg && <ServerPager page={pg.page} pageSize={pg.pageSize} total={pg.total} onPageChange={setPage} onPageSizeChange={(n) => { setSize(n); setPage(1); }} />}
     </div>
   );
 }

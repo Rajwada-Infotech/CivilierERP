@@ -99,7 +99,7 @@ router.put("/template", pageRightByMethod("offer-letter-joining"), async (req, r
 });
 
 // GET all offer letters
-router.get("/", cache("offer-letter", 60), async (req, res) => {
+router.get("/", require("../lib/paging").pageable(), cache("offer-letter", 60), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`${SELECT_COLUMNS} ORDER BY o.CreatedAt DESC`);

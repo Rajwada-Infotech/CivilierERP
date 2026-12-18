@@ -1,5 +1,6 @@
 // The rest of the web Employee Portal dashboard, under today's punch card: this month's figures, hours this week,
 // leave usage, salary and latest payslip, upcoming holidays and the latest leave applications. Same API as the web.
+import { fmtMins } from "@/components/ui/Kit";
 import { Pressable, View } from "react-native";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
@@ -87,7 +88,7 @@ export default function HomeDashboard() {
       <StatGrid cols={3} size={18} loading={att.isLoading || bal.isLoading} items={[
         { label: "Present days", value: s?.Present ?? "–", onPress: () => nav.navigate("Attendance") },
         { label: "Leave left", value: bal.data ? left : "–", onPress: () => nav.navigate("Leave") },
-        { label: "Snap time", value: s ? `${s.BreakMinutes}m` : "–", red: !!s?.ExtraMinutes },
+        { label: "Snap time", value: s ? fmtMins(s.BreakMinutes) : "–", red: !!s?.ExtraMinutes },
       ]} />
 
       <WeekHours />

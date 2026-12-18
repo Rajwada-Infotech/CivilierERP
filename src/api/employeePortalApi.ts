@@ -220,5 +220,6 @@ export interface SignInAttempt {
   id: number; at: string; email: string | null; portal: string | null; success: boolean; reason: string | null; ip: string | null;
   device: string | null; employeeId: number | null; employeeCode: string | null; employeeName: string | null;
 }
-export const getSignInAttempts = (days = 7, all = false, q = "") =>
-  get<SignInAttempt[]>(`${ADMIN}/sign-in-attempts?days=${days}${all ? "&all=1" : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}`);
+export const getSignInAttempts = (days = 7, all = false, q = "", page = 1, pageSize = 20) =>
+  get<{ rows: SignInAttempt[]; total: number; page: number; pageSize: number }>(
+    `${ADMIN}/sign-in-attempts?days=${days}${all ? "&all=1" : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}&page=${page}&pageSize=${pageSize}`);

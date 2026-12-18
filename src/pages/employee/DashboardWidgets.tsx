@@ -1,5 +1,6 @@
 // The Employee Portal dashboard's cards: profile photo, weekly hours chart, leave usage, expandable summaries, a month
 // calendar (attendance, holidays, leave) and the dark leave-applications checklist.
+import { fmtMinutes } from "@/lib/attendanceFormat";
 import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -133,7 +134,7 @@ export function Summaries({ balances, latest, month }: { balances?: LeaveBalance
         {(balances ?? []).filter((b) => b.LeaveType !== "Unpaid").map((b) => <React.Fragment key={b.LeaveType}>{kv(b.LeaveType, `${b.Balance} of ${b.Entitled} left`)}</React.Fragment>)}
       </Row>
       <Row title="Attendance this month" to="/employee/attendance">
-        {month ? <>{kv("Present days", month.Present)}{kv("Absent", month.Absent)}{kv("Snap time", `${month.BreakMinutes} min`)}{kv("Extra time", `${month.ExtraMinutes} min`)}</> : <p className="text-muted-foreground">Loading…</p>}
+        {month ? <>{kv("Present days", month.Present)}{kv("Absent", month.Absent)}{kv("Snap time", fmtMinutes(month.BreakMinutes))}{kv("Extra time", `${month.ExtraMinutes} min`)}</> : <p className="text-muted-foreground">Loading…</p>}
       </Row>
     </section>
   );
