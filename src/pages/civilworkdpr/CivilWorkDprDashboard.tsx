@@ -314,7 +314,7 @@ export default function CivilWorkDprDashboard() {
                 </div>
 
                 {/* the same, as a set of status cards */}
-                <div style={{ marginTop: 20, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 12 }}>
+                <div style={{ marginTop: 20, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 170px), 1fr))", gap: 12 }}>
                   {STATUS_ORDER.map((s) => {
                     const n = counts[s.key];
                     const red = s.fill === "red" && n > 0;
@@ -322,19 +322,19 @@ export default function CivilWorkDprDashboard() {
                       <div
                         key={s.key}
                         style={{
-                          display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12,
-                          padding: "14px 16px", minHeight: 64,
+                          display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 10,
+                          padding: "14px 16px", minHeight: 92,
                           border: `1px solid ${red ? "var(--red)" : "var(--rule-soft)"}`,
                           borderLeft: `4px solid ${red ? "var(--red)" : "var(--ink)"}`,
                           background: red ? "color-mix(in srgb, var(--red) 7%, var(--sheet))" : "color-mix(in srgb, var(--ink) 3%, var(--sheet))",
                           opacity: n ? 1 : 0.55,
                         }}
                       >
-                        <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                        <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }} title={statusLabel(s.key)}>
                           <i className={s.fill === "hatch" ? "hatch" : ""} style={{ width: 14, height: 14, flexShrink: 0, border: `1px solid ${s.fill === "red" ? "var(--red)" : "var(--ink)"}`, ...fillStyle(s.fill) }} />
-                          <span className="label" style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.08em", color: red ? "var(--red)" : "var(--ink)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{statusLabel(s.key)}</span>
+                          <span className="label" style={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.08em", color: red ? "var(--red)" : "var(--ink)", minWidth: 0, overflowWrap: "anywhere" }}>{statusLabel(s.key)}</span>
                         </span>
-                        <span className="figure" style={{ fontSize: 28, fontWeight: 800, lineHeight: 1, color: red ? "var(--red)" : undefined }}>{fmtNum(n)}</span>
+                        <span className="figure" style={{ fontSize: "clamp(24px, 2.4vw, 32px)", fontWeight: 800, lineHeight: 1, whiteSpace: "nowrap", color: red ? "var(--red)" : undefined }}>{fmtNum(n)}</span>
                       </div>
                     );
                   })}
