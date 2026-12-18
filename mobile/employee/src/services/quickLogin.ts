@@ -4,6 +4,7 @@
 // 5 wrong PINs remove it from the phone. Signing out turns it off on the server too.
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
+import { requireOptionalNativeModule } from "expo";
 import { fetchWithAuth } from "@/services/fetchWithAuth";
 
 const KEY = "civ.quickLogin";
@@ -18,6 +19,9 @@ export const clearQuick = () => SecureStore.deleteItemAsync(KEY).catch(() => {})
 /** Fingerprint / face unlock — only on app builds that include it (new APK); otherwise null. */
 type LA = { hasHardwareAsync: () => Promise<boolean>; isEnrolledAsync: () => Promise<boolean>; authenticateAsync: (o: object) => Promise<{ success: boolean }> };
 function la(): LA | null {
+  // Older installed builds (runtime 1.2.0) lack the native part: check for it first, so nothing ever calls into a
+  // module that isn't there (on some phones that left Profile as a blank grey screen).
+  try { if (!requireOptionalNativeModule("ExpoLocalAuthentication")) return null; } catch { return null; }
   try { return require("expo-local-authentication") as LA; } catch { return null; }
 }
 export async function biometricAvailable(): Promise<boolean> {

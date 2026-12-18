@@ -7,12 +7,14 @@ import { RefreshControl, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "@/theme/colors";
 import { refreshApp } from "@/services/refreshBus";
+import { updateOnPull } from "@/services/updateOnPull";
 
 export function Screen({ children, refreshing, onRefresh }: { children: React.ReactNode; refreshing?: boolean; onRefresh?: () => void }) {
   const insets = useSafeAreaInsets();
-  // Every screen can be pulled down: the screen's own refresh, plus a reload of all data and a fresh phone check.
+  // Every screen can be pulled down: the screen's own refresh, a reload of all data, a fresh phone check, and a
+  // check for a new app update (downloaded and the app restarted on it).
   const [pulling, setPulling] = React.useState(false);
-  const pull = () => { setPulling(true); onRefresh?.(); refreshApp(); setTimeout(() => setPulling(false), 900); };
+  const pull = () => { setPulling(true); onRefresh?.(); refreshApp(); updateOnPull(); setTimeout(() => setPulling(false), 900); };
   const bell = useContext(FloatingBellSpace);
   return (
     <ScrollView
