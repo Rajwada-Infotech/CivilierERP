@@ -6,16 +6,25 @@ const { bumpCacheVersion } = require("../redis");
 const { transition, getRecordStatus } = require("../services/approvalService");
 const { snapshotRow } = require("../services/amendmentLog");
 const { afterEditSaved } = require("../services/editApproval");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requirePageRight, requireAnyPageAction } = require("../middleware/requirePageRight");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
 const { validateBody } = require("../middleware/validateRequest");
 const { grnBodySchema } = require("../validation/financialRouteSchemas");
 const multer = require("multer");
 
+// Lab reports: photos and PDFs only, since they open inside the app.
+const UPLOAD_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 100 * 1024 * 1024 }, // 100 MB per file
+  limits: { fileSize: 20 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) =>
+    UPLOAD_TYPES.has(file.mimetype) ? cb(null, true) : cb(new Error("Only images (JPG, PNG, WebP) and PDF files can be added.")),
 });
+const uploadFiles = (req, res, next) =>
+  upload.array("file", 20)(req, res, (err) => {
+    if (!err) return next();
+    res.status(400).json({ error: err.code === "LIMIT_FILE_SIZE" ? "A file is larger than the 20 MB limit." : err.message || "Upload failed" });
+  });
 const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
@@ -2921,11 +2930,11 @@ function parseIdList(raw) {
 }
 
 // ── POST /upload — GRN attachments (stored in DB, not disk) ──────────────────
-// Accepts multiple files at once (images, videos, documents, etc).
+// The lab reports of a GRN line. Part of creating a GRN as much as of editing one, so either right will do.
 router.post(
   "/upload",
-  requirePageRight("grn-master", "edit"),
-  upload.array("file", 20),
+  requireAnyPageAction("grn-master", ["create", "edit"]),
+  uploadFiles,
   async (req, res) => {
     const userEmail = req.user?.email;
     if (!userEmail)
@@ -2994,15 +3003,19 @@ router.get("/attachment/:attachId", async (req, res) => {
       return res.status(404).json({ error: "Attachment not found" });
     const result = await pool.request().input("AttachmentId", sql.Int, attachId)
       .query(`
-        SELECT AttachmentId, FileName, MimeType, FileData
-        FROM dbo.GRNAttachments
-        WHERE AttachmentId = @AttachmentId
+        SELECT a.AttachmentId, a.GRNID, a.FileName, a.MimeType, a.FileData, p.ProjectId
+        FROM dbo.GRNAttachments a
+        LEFT JOIN dbo.GoodsReceiptNotes g ON g.GRNID = a.GRNID
+        LEFT JOIN dbo.PurchaseOrders p ON p.PurchaseOrderID = g.POID
+        WHERE a.AttachmentId = @AttachmentId
       `);
 
     if (!result.recordset.length)
       return res.status(404).json({ error: "Attachment not found" });
 
     const attachment = result.recordset[0];
+    if (attachment.GRNID && req.projectScope && !projectAllowed(req.projectScope, attachment.ProjectId))
+      return res.status(403).json({ error: "You don't have access to this project." });
     res.setHeader("Content-Type", attachment.MimeType);
     res.setHeader(
       "Content-Disposition",
