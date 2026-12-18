@@ -30,6 +30,8 @@ const DEFS = {
     help: "A gap with the employee in the office before and after, up to this long, counts as work." },
   tripMaxAccuracyM:       { group: "Tracking", label: "GPS accuracy needed to count as outside", unit: "metres", min: 10, max: 300, def: 50, env: "ATTENDANCE_TRIP_MAX_ACCURACY_M",
     help: "Readings rougher than this never open a trip outside or an office visit." },
+  employeeSessionDays:    { group: "Employee app", label: "Stay signed in for", unit: "days", min: 1, max: 90, def: 30,
+    help: "How long an Employee Portal / app sign-in lasts before the password (or quick-sign-in PIN) is needed again." },
   appointmentLetterMonths:{ group: "Letters", label: "Appointment letter after", unit: "months", min: 0, max: 24, def: 6,
     help: "Employees appear on Appointment Letters once they have completed this many months." },
 };

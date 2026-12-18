@@ -68,7 +68,8 @@ router.post("/device-login", async (req, res) => {
     }
     const email = String(d.employeeEmail || user.email).trim().toLowerCase();
     recordLogin(req, { userId: user.id, email, portal: "employee", success: true });
-    const token = jwt.sign({ userId: user.id, roleId: user.RoleId, role, email, name: user.name }, process.env.JWT_SECRET, { expiresIn: "7d" });
+    const token = jwt.sign({ userId: user.id, roleId: user.RoleId, role, email, name: user.name }, process.env.JWT_SECRET,
+      { expiresIn: `${require("../services/hrSettings").get("employeeSessionDays")}d` });
     res.json({ success: true, token, user: { id: user.id, name: user.name, email, role, roleId: user.RoleId, can_accept_tickets: !!user.can_accept_tickets,
       showLoginReminders: !!user.ShowLoginReminders, pagePermissions: null } });
   } catch (err) {
@@ -253,7 +254,8 @@ router.post("/login", async (req, res) => {
         name: user.name,
       },
       process.env.JWT_SECRET,
-      { expiresIn: "7d" },
+      // Employee Portal / app sign-ins last longer (HR Policy Settings → "Stay signed in for", default 30 days).
+      { expiresIn: normalizedRole === "employee portal" ? `${require("../services/hrSettings").get("employeeSessionDays")}d` : "7d" },
     );
 
     res.json({
