@@ -67,10 +67,16 @@ const writeStored = (key: string, value: unknown | null) => {
 };
 import { AssignmentPrioritySelect } from "@/components/civilworkdpr/AssignmentPrioritySelect";
 
-const FILTER_OPTIONS: Array<{ value: AssignmentStatus | "ALL"; label: string }> = [
+// A status, or one of the two lists that cut across statuses (the dashboard's Pending for approval and Overdue).
+type ReportFilter = AssignmentStatus | "ALL" | "AWAITING_APPROVAL" | "OVERDUE";
+const FILTER_OPTIONS: Array<{ value: ReportFilter; label: string }> = [
   { value: "ALL", label: "All" },
   ...ASSIGNMENT_STATUSES.map((s) => ({ value: s, label: STATUS_META[s].label })),
+  { value: "AWAITING_APPROVAL", label: "Pending for approval" },
+  { value: "OVERDUE", label: "Overdue" },
 ];
+const filterParams = (f: ReportFilter) =>
+  f === "ALL" ? {} : f === "OVERDUE" ? { overdue: true } : f === "AWAITING_APPROVAL" ? { awaitingApproval: true } : { status: f };
 
 // Status filter key — the label and how many assigned activities currently
 // sit in that status. The chosen one is inked; Cancelled keeps the one red.
@@ -229,7 +235,7 @@ function ChainGroupList({
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
                           <span className="flex items-center gap-1.5">
                             <UserRound size={12} className="shrink-0" />
-                            {row.engineerNames || <span className="italic">Unassigned</span>}
+                            {row.engineerNames || <span className="italic">No engineer</span>}
                           </span>
                           <span className="flex items-center gap-1.5">
                             <CalendarDays size={12} className="shrink-0" />
@@ -312,7 +318,7 @@ function ChainGroupList({
                           </td>
                           <td className="px-3 py-3">
                             <span className="flex items-center gap-1.5 text-xs text-foreground">
-                              {row.engineerNames || <span className="text-muted-foreground italic">Unassigned</span>}
+                              {row.engineerNames || <span className="text-muted-foreground italic">No engineer</span>}
                             </span>
                           </td>
                           <td className="px-3 py-3">
@@ -396,7 +402,7 @@ function RoomActivities({
   openDetail,
 }: {
   room: ScopeSummaryRoom;
-  statusFilter: AssignmentStatus | "ALL";
+  statusFilter: ReportFilter;
   openDetail: (row: ReportedAssignment, tab?: "overview" | "blueprint" | "photos") => void;
 }) {
   const { data: items = [], isLoading } = useQuery({
@@ -410,7 +416,7 @@ function RoomActivities({
     queryFn: () =>
       getReportedAssignments({
         roomId: room.roomId,
-        status: statusFilter !== "ALL" ? statusFilter : undefined,
+        ...filterParams(statusFilter),
       }),
   });
 
@@ -558,10 +564,27 @@ export default function ActivityReporting() {
     [VIEW_KEY, OPEN_KEY, ROOMS_KEY].forEach((k) => writeStored(k, null));
     return "manual-refresh";
   });
-  const [stored] = useState(() => readStored<{ status: AssignmentStatus | "ALL"; search: string; projectId: string }>(VIEW_KEY));
-  const [statusFilter, setStatusFilter] = useState<AssignmentStatus | "ALL">(stored.status ?? "ALL");
-  const [search, setSearch] = useState(stored.search ?? "");
-  const [projectId, setProjectId] = useState(stored.projectId ?? "");
+  const [stored] = useState(() => readStored<{ status: ReportFilter; search: string; projectId: string }>(VIEW_KEY));
+  const [searchParams, setSearchParams] = useSearchParams();
+  // ?status= (a status card on the Civil Work DPR dashboard): that status across all projects, with no search left
+  // over from an earlier visit, so the list is the one the card counted.
+  const [linkedStatus] = useState(() => FILTER_OPTIONS.find((o) => o.value === searchParams.get("status"))?.value);
+  const [statusFilter, setStatusFilter] = useState<ReportFilter>(linkedStatus ?? stored.status ?? "ALL");
+  const [search, setSearch] = useState(linkedStatus ? "" : stored.search ?? "");
+  const [projectId, setProjectId] = useState(linkedStatus ? "" : stored.projectId ?? "");
+  // Then drop it from the address: the tiles take over from here.
+  useEffect(() => {
+    if (!searchParams.has("status")) return;
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("status");
+        return next;
+      },
+      { replace: true },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => writeStored(VIEW_KEY, { status: statusFilter, search, projectId }), [statusFilter, search, projectId]);
   const [detailRow, setDetailRow] = useState<ReportedAssignment | null>(null);
   const [detailTab, setDetailTab] = useState<DetailTabId>("overview");
@@ -597,7 +620,6 @@ export default function ActivityReporting() {
       window.addEventListener("popstate", go);
     }
   };
-  const [searchParams, setSearchParams] = useSearchParams();
   const linkedRung = readChainLink(searchParams).rungId;
   useEffect(() => {
     if (!linkedRung || !rights.canView) return;
@@ -686,7 +708,7 @@ export default function ActivityReporting() {
     queryKey: ["civilworkdpr-activity-reporting", "summary", statusFilter, debouncedSearch, projectId],
     queryFn: () =>
       getActivityScopeSummary({
-        status: statusFilter !== "ALL" ? statusFilter : undefined,
+        ...filterParams(statusFilter),
         search: debouncedSearch || undefined,
         projectId: projectId ? Number(projectId) : undefined,
       }),
@@ -735,7 +757,7 @@ export default function ActivityReporting() {
           <div className="bg-card overflow-hidden" style={{ border: "1px solid hsl(var(--foreground))" }}>
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 px-4 py-3" style={{ borderBottom: "1px solid hsl(var(--foreground))" }}>
               <p className="flex items-baseline gap-2.5">
-                <span className="font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em] text-foreground">Assigned activities</span>
+                <span className="font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em] text-foreground">Activities</span>
                 <span className="font-heading text-[0.6875rem] tabular-nums text-muted-foreground">{total.toLocaleString("en-IN")}</span>
               </p>
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
@@ -779,12 +801,16 @@ export default function ActivityReporting() {
                 the original wrapping layout — there's room for it there. */}
             <div className="flex sm:flex-wrap items-center gap-1.5 px-4 py-3 overflow-x-auto sm:overflow-visible thin-scroll" style={{ borderBottom: "1px solid hsl(var(--foreground))" }}>
               {FILTER_OPTIONS.map((opt) => {
-                const count = opt.value === "ALL" ? total : (statusCounts[opt.value] ?? 0);
+                const count =
+                  opt.value === "ALL" ? total
+                  : opt.value === "OVERDUE" ? (summary?.overdue ?? 0)
+                  : opt.value === "AWAITING_APPROVAL" ? (summary?.awaitingApproval ?? 0)
+                  : (statusCounts[opt.value] ?? 0);
                 return (
                   <StatusTile
                     key={opt.value}
                     label={opt.label}
-                    stopped={opt.value === "CANCELLED"}
+                    stopped={opt.value === "CANCELLED" || opt.value === "OVERDUE"}
                     active={statusFilter === opt.value}
                     count={count}
                     onClick={() => setStatusFilter(opt.value)}
@@ -800,7 +826,7 @@ export default function ActivityReporting() {
             ) : rooms.length === 0 ? (
               <div className="p-8 text-center text-sm text-muted-foreground">
                 {total === 0
-                  ? "No activities have been assigned yet — click an activity chip in Work Allocation's Link Dependency chain to assign one."
+                  ? "No activities yet — click an activity chip in Work Allocation's Link Dependency chain to give it an engineer or material."
                   : debouncedSearch
                     ? `No activities match "${debouncedSearch}".`
                     : "No activities match these filters."}

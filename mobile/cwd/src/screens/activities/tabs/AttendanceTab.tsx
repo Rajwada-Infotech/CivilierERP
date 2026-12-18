@@ -191,7 +191,7 @@ export function AttendanceTab({
       </View>
 
       {q.isLoading ? <Loading /> : q.error ? <ErrorText error={q.error} /> : rows.length === 0 ? (
-        <Empty text="No workers assigned to this activity yet." />
+        <Empty text="No workers on this activity yet." />
       ) : (
         <View style={{ ...card, padding: 0, overflow: "hidden" }}>
           {/* Live tally of what Save would record. */}

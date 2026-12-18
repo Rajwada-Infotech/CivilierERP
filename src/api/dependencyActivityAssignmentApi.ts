@@ -363,8 +363,10 @@ export const getReportedAssignments = async (params?: {
   search?: string;
   /** Page size (server default applies when omitted). */
   limit?: number;
-}): Promise<ReportedAssignment[]> => {
+} & ActivityListFlags): Promise<ReportedAssignment[]> => {
   const qs = new URLSearchParams();
+  if (params?.overdue) qs.set("overdue", "1");
+  if (params?.awaitingApproval) qs.set("awaitingApproval", "1");
   if (params?.search) qs.set("search", params.search);
   if (params?.limit) qs.set("limit", String(params.limit));
   if (params?.rungId) qs.set("rungId", String(params.rungId));
@@ -397,8 +399,17 @@ export interface ScopeSummaryRoom {
   storey?: string | null;
   activityCount: number;
 }
+/** The two lists that aren't a status of their own — also what the dashboard's Overdue and Pending for approval count. */
+export interface ActivityListFlags {
+  overdue?: boolean;
+  awaitingApproval?: boolean;
+}
 export interface ActivityScopeSummary {
   statusCounts: Partial<Record<AssignmentStatus, number>>;
+  /** Live work past its end date (across statuses). */
+  overdue: number;
+  /** Completed and passed by Quality Check, waiting for an approver. */
+  awaitingApproval: number;
   total: number;
   rooms: ScopeSummaryRoom[];
 }
@@ -406,8 +417,10 @@ export const getActivityScopeSummary = async (params?: {
   status?: AssignmentStatus;
   search?: string;
   projectId?: number;
-}): Promise<ActivityScopeSummary> => {
+} & ActivityListFlags): Promise<ActivityScopeSummary> => {
   const qs = new URLSearchParams();
+  if (params?.overdue) qs.set("overdue", "1");
+  if (params?.awaitingApproval) qs.set("awaitingApproval", "1");
   if (params?.projectId) qs.set("projectId", String(params.projectId));
   if (params?.status) qs.set("status", params.status);
   if (params?.search) qs.set("search", params.search);

@@ -83,7 +83,7 @@ function ChainCard({ c, canInspect }: { c: ChainGroup; canInspect: boolean }) {
               {!!a.tagName && <Label color={S.blue}>#{a.tagName}</Label>}
               <QcBadge qc={a.qcStatus} />
               {(a.attemptNo ?? 1) > 1 && <Label color={S.red}>Attempt {a.attemptNo}</Label>}
-              <Text numberOfLines={1} style={{ flex: 1, fontSize: 11.5, color: S.graphite, fontFamily: fonts.body.regular }}>{a.engineerNames || "Not assigned yet"}</Text>
+              <Text numberOfLines={1} style={{ flex: 1, fontSize: 11.5, color: S.graphite, fontFamily: fonts.body.regular }}>{a.engineerNames || "No engineer yet"}</Text>
             </View>
             {inspect && (
               <Key tone="ink" label="Inspect" icon={<ShieldCheck size={13} color={S.paper} />} onPress={() => navigation.navigate("QcInspect", { rungId: a.rungId })} style={{ minHeight: 38, marginTop: 2 }} />

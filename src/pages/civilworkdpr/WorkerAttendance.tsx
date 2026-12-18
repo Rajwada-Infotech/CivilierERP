@@ -789,7 +789,7 @@ const WorkerAttendance: React.FC = () => {
               </div>
             ) : attendanceRows.length === 0 ? (
               <div className="p-10 text-center text-muted-foreground">
-                <p className="text-sm">No workers are assigned to this activity yet.</p>
+                <p className="text-sm">No workers on this activity yet.</p>
               </div>
             ) : (
               <div className="divide-y divide-border/70">

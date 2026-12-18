@@ -343,7 +343,7 @@ router.get("/", cache("civilworkdpr-dashboard", 30, { shared: true, fixedTtl: tr
         awaitingApproval: Math.max(0, qcs.Completed - qcs.AwaitingQc),
       },
       projects: projectRows.recordset.map((r) => ({
-        name: r.ProjectName || "Unassigned",
+        name: r.ProjectName || "No project",
         total: r.Total,
         done: r.Done,
         inProgress: r.InProgress,
