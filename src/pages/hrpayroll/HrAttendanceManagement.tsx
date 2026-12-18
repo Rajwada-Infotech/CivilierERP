@@ -13,13 +13,14 @@ import { ExportMenu } from "@/components/ExportMenu";
 import { DateInput, DateTimeInput } from "@/components/ui/date-input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  getHrDayRecordId, getHrFilterOptions, getHrPunchPhoto, getHrRecord, getHrRecords, getHrSummary, getNotMarked,
+  getEmployeeOffDays, type EmployeeOffDay, getHrDayRecordId, getHrFilterOptions, getHrPunchPhoto, getHrRecord, getHrRecords, getHrSummary, getNotMarked,
   hrAddBreak, hrCreateRecord, hrDeleteBreak, hrReviewInterruption, hrDeleteRecord, hrUpdateBreak, hrUpdateRecord,
   type AttendanceMovement, type AttendanceRecord, type HrFilters, type LocationPointAudit,
 } from "@/api/employeeAttendanceApi";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
+import { PhoneHealth } from "@/components/hrpayroll/PhoneHealth";
 import { DayTimeline } from "@/components/hrpayroll/DayTimeline";
-import { BulkAttendanceDialog, WeekOffDialog } from "@/components/hrpayroll/AttendanceBulkTools";
+import { BulkAttendanceDialog, WeekOffDialog, type WeekOffStart } from "@/components/hrpayroll/AttendanceBulkTools";
 import { getWorkLocations } from "@/api/workLocationMasterApi";
 import { fmtDateIst, fmtDateTimeIst, fmtDuration, fmtTimeIst, fromIstInput, toIstInput, todayIstDate } from "@/lib/attendanceFormat";
 
@@ -184,7 +185,7 @@ function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMov
   return (
     <div className="bg-card p-4 space-y-3" style={{ border: HR_RULE }}>
       <p className={HR_HEAD}>Tracking gaps and trips outside{" "}
-        <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— clear cases are decided automatically (under 15 min, network, in office before and after up to 2 h, outside); the rest wait for HR{pending ? ` · ${pending} to review` : ""}</span></p>
+        <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— decided automatically, no question to the employee: in an office before and after → work; network delay → work; outside or unknown → waits for HR{pending ? ` · ${pending} to review` : ""}</span></p>
       {list.map((m) => {
         const r = reason[m.movementId] ?? "";
         return (
@@ -491,7 +492,7 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
 /** A day status HR keeps (Attendance Record): punched days and days HR marked by hand (Absent, Leave, Holiday …). */
 export interface DayStatusRow { employeeId: string; attendanceDate: string; status: string; source?: string | null }
 
-type View = "employees" | "days" | "missing" | "marked";
+type View = "employees" | "days" | "missing" | "marked" | "phones";
 type Preset = "today" | "week" | "month" | "lastMonth" | "custom";
 
 /**
@@ -638,6 +639,16 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const moveAlerts = days.filter((r) => (r.movementAlerts ?? 0) > 0).length;
   const autoOuts = days.filter((r) => r.autoOut).length;
   const selectedEmp = employeeId ? opts?.employees.find((e) => String(e.id) === employeeId) : undefined;
+  // One employee: their days with no punch too (week off / holiday / leave / absent), up to 62 days.
+  const spanDays = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+  const { data: offDays } = useQuery({ queryKey: ["hr-attendance", "off-days", employeeId, from, to], queryFn: () => getEmployeeOffDays(Number(employeeId), from, to),
+    enabled: !!employeeId && spanDays >= 0 && spanDays <= 61 });
+  const dayRows = useMemo(() => {
+    const list: ({ kind: "rec"; date: string; r: (typeof days)[number] } | { kind: "off"; date: string; d: EmployeeOffDay })[] = days.map((r) => ({ kind: "rec" as const, date: r.attendanceDate, r }));
+    if (selectedEmp && !status) for (const d of offDays?.days ?? []) list.push({ kind: "off", date: d.date, d });
+    return list.sort((a, b) => b.date.localeCompare(a.date));
+  }, [days, offDays, selectedEmp, status]);
+  const [weekOffFor, setWeekOffFor] = useState<WeekOffStart | null>(null);
 
   const openEmployee = (id: number) => { setEmployeeId(String(id)); setView("days"); };
   const clearEmployee = () => { setEmployeeId(""); setView("employees"); };
@@ -692,6 +703,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
     ["days", "All days", days.length],
     ["missing", "Not marked", null],
     ...(markedByHr ? [["marked", "Marked by HR", null] as [View, string, React.ReactNode]] : []),
+    ["phones", "Phone health", null],
   ];
   const th = "font-semibold px-4 py-2.5";
   const td = "px-4 py-3";
@@ -761,6 +773,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
           </span>
         )}
         {tool === "weekoff" && <WeekOffDialog onClose={() => setTool(null)} />}
+        {weekOffFor && <WeekOffDialog initial={weekOffFor} onClose={() => setWeekOffFor(null)} />}
         {tool === "bulk" && <BulkAttendanceDialog onClose={() => setTool(null)} />}
       </div>
 
@@ -819,8 +832,26 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
               </tr>
             </thead>
             <tbody className="divide-y divide-foreground/15">
-              {days.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No punched days for these filters.</td></tr>}
-              {days.map((r) => (
+              {dayRows.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-muted-foreground">No punched days for these filters.</td></tr>}
+              {dayRows.map((row) => row.kind === "off" ? (
+                <tr key={`off-${row.date}`} className={row.d.status === "Absent" ? "bg-destructive/5" : "bg-muted/40"}>
+                  <td className={`${td} whitespace-nowrap ${NUM}`}>{fmtDateIst(row.date)}</td>
+                  <td className={`${td} text-muted-foreground`} colSpan={5}>{row.d.note}</td>
+                  <td className={td}><SheetMark text={row.d.status} tone={row.d.status === "Absent" ? "stopped" : row.d.status === "Leave" ? "waiting" : "draft"} /></td>
+                  {rights.canEdit && (
+                    <td className={td}>
+                      <div className="flex justify-end gap-1.5">
+                        {row.d.status === "Absent" && <button onClick={() => setAdding({ date: row.date, employeeId: Number(employeeId) })} className={`${KEY_LINE} h-8 px-2.5 text-xs`} title="Add attendance for this day"><Plus size={13} /></button>}
+                        {(row.d.status === "Week off" || row.d.status === "Absent") && (
+                          <button onClick={() => setWeekOffFor({ employeeId: Number(employeeId), date: row.date, kind: row.d.status === "Week off" ? "Working" : "Off",
+                            reason: "", editingDate: row.d.setByHr ? row.date : undefined })}
+                            className={`${KEY_LINE} h-8 px-2.5`} title={row.d.status === "Week off" ? "Change this week off" : "Make this a week off"} aria-label="Edit week off"><Pencil size={13} /></button>
+                        )}
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              ) : ((r) => (
                 <tr key={r.attendanceId} onClick={() => openDay(r.attendanceId)} className={`cursor-pointer transition-colors hover:bg-primary/5 ${r.flags.length ? "bg-destructive/5" : r.autoOut ? "bg-rose-500/10" : (r.movementAlerts ?? 0) > 0 ? "bg-amber-500/10" : ""}`}
                   style={r.autoOut ? { boxShadow: "inset 4px 0 0 rgb(225 29 72)" } : (r.movementAlerts ?? 0) > 0 ? { boxShadow: "inset 4px 0 0 rgb(217 119 6)" } : undefined}>
                   {!selectedEmp && <td className={td}><p className="font-medium">{r.employeeName}</p><p className={`text-xs text-muted-foreground ${NUM}`}>{r.employeeCode}</p></td>}
@@ -850,7 +881,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
                     </td>
                   )}
                 </tr>
-              ))}
+              ))(row.r))}
             </tbody>
           </table>
         </div>
@@ -882,6 +913,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
       )}
 
       {view === "marked" && markedByHr}
+      {view === "phones" && <PhoneHealth />}
     </div>
   );
 

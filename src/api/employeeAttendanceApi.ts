@@ -276,3 +276,17 @@ export const previewBulkAttendance = async (b: { employeeIds: number[]; from: st
   parse<BulkPlan>(await fetchWithAuth(`${BASE}/hr/bulk/preview`, jsonPost(b)), "Couldn't prepare the preview.");
 export const applyBulkAttendance = async (b: { employeeIds: number[]; from: string; to: string; inTime: string; outTime: string; reason: string }) =>
   parse<{ added: number; failed: { employeeName: string; date: string; why: string }[] }>(await fetchWithAuth(`${BASE}/hr/bulk/apply`, jsonPost(b)), "Couldn't add the attendance.");
+
+export interface EmployeeOffDay { date: string; status: "Week off" | "Holiday" | "Leave" | "Absent"; note: string | null; setByHr?: boolean }
+export const getEmployeeOffDays = async (employeeId: number, from: string, to: string) =>
+  parse<{ days: EmployeeOffDay[] }>(await fetchWithAuth(`${BASE}/hr/employee-days?employeeId=${employeeId}&from=${from}&to=${to}`), "Couldn't load the days.");
+
+// ── Phone health (migration 777): tracking gaps and phone settings per employee ──
+export interface PhoneHealthRow {
+  employeeId: number; code: string; name: string; department: string | null; gaps: number; minutes: number; lastAt: string | null;
+  status: { platform: string | null; manufacturer: string | null; model: string | null; appVersion: string | null; batteryOptimized: boolean | null;
+    backgroundLocation: boolean | null; preciseLocation: boolean | null; notifications: boolean | null; locationServices: boolean | null; updatedAt: string | null } | null;
+  problems: string[];
+}
+export const getPhoneHealth = async (days = 30) =>
+  parse<{ enabled: boolean; days: number; rows: PhoneHealthRow[] }>(await fetchWithAuth(`${BASE}/hr/phone-health?days=${days}`), "Couldn't load phone health.");

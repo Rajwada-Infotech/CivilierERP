@@ -22,6 +22,8 @@ const DEFS = {
     help: "A phone silent this long while punched in is recorded as a tracking gap and the employee is asked why." },
   gapAnswerHours:         { group: "Tracking", label: "Wait for the employee's reason", unit: "hours", min: 1, max: 72, def: 12,
     help: "A gap with no answer after this long counts as snap (a network gap goes to HR instead)." },
+  askGapReason:           { group: "Tracking", label: "Ask the employee why tracking stopped", unit: "yes/no", min: 0, max: 1, def: 0,
+    help: "No = the system decides each gap itself (from where the employee was before and after, and the phone's settings); HR can change it." },
   autoWorkMinutes:        { group: "Tracking", label: "Short gap counted as work", unit: "minutes", min: 0, max: 120, def: 15, env: "ATTENDANCE_AUTO_WORK_MIN",
     help: "A location-off / tracking gap shorter than this is counted as work automatically." },
   autoOfficeMaxMinutes:   { group: "Tracking", label: "In office before & after — count as work up to", unit: "minutes", min: 0, max: 600, def: 120, env: "ATTENDANCE_AUTO_OFFICE_MAX_MIN",

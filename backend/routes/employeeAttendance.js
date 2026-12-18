@@ -122,6 +122,13 @@ router.post("/hr/week-off", requirePageRight(HR, "edit"), async (req, res) => {
 router.delete("/hr/week-off/:employeeId/:date", requirePageRight(HR, "edit"), async (req, res) => {
   try { res.json(await bulk.removeWeekOff(getPool(), req.params.employeeId, req.params.date)); } catch (e) { bulkFail(res, e, "DELETE /hr/week-off"); }
 });
+router.get("/hr/phone-health", requirePageRight(HR, "view"), async (req, res) => {
+  try { res.json(await require("../services/deviceStatus").hrList(getPool(), req.query.days)); } catch (e) { bulkFail(res, e, "GET /hr/phone-health"); }
+});
+router.get("/hr/employee-days", requirePageRight(HR, "view"), async (req, res) => {
+  try { res.json(await bulk.employeeOffDays(getPool(), { employeeId: req.query.employeeId, from: String(req.query.from || ""), to: String(req.query.to || "") })); }
+  catch (e) { bulkFail(res, e, "GET /hr/employee-days"); }
+});
 router.post("/hr/bulk/preview", requirePageRight(HR, "view"), async (req, res) => {
   try { res.json(await bulk.bulkPlan(getPool(), req.body || {})); } catch (e) { bulkFail(res, e, "POST /hr/bulk/preview"); }
 });

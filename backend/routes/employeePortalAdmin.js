@@ -191,6 +191,7 @@ router.post("/employees/:id/reset-password", async (req, res) => {
     if (l.error) return bad(res, l.error, l.status);
     await pool.request().input("Id", sql.Int, l.userId).input("Pw", sql.NVarChar, await bcrypt.hash(String(req.body.password), SALT_ROUNDS))
       .query("UPDATE dbo.users SET password = @Pw WHERE id = @Id");
+    await require("../services/deviceLogin").revoke(pool, { userId: l.userId, all: true }).catch(() => {}); // quick sign-in on phones ends
     res.json({ message: "Password reset" });
   } catch (err) {
     console.error("[employee-portal-admin] POST reset-password:", err.message);
@@ -206,6 +207,7 @@ router.post("/employees/:id/disable", async (req, res) => {
     const l = await employeeLogin(pool, id);
     if (l.error) return bad(res, l.error, l.status);
     await pool.request().input("Id", sql.Int, l.userId).query("UPDATE dbo.users SET discontinue = 1 WHERE id = @Id");
+    await require("../services/deviceLogin").revoke(pool, { userId: l.userId, all: true }).catch(() => {});
     res.json({ message: "Employee Portal access disabled" });
   } catch (err) {
     console.error("[employee-portal-admin] POST disable:", err.message);

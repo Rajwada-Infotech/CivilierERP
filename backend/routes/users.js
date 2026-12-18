@@ -50,6 +50,34 @@ const dummyHashPromise = bcrypt.hash(
 const normalizeRole = normalizeRoleFromRoleMiddleware;
 
 // ======================
+// QUICK SIGN-IN (Employee Portal App, migration 776): a device secret unlocked by PIN / fingerprint on the phone.
+// ======================
+router.post("/device-login", async (req, res) => {
+  try {
+    const pool = getPool();
+    const d = await require("../services/deviceLogin").verify(pool, req.body?.id, req.body?.secret);
+    if (!d) return res.status(401).json({ error: "Quick sign-in has ended on this phone — sign in with your password." });
+    const user = (await pool.request().input("Id", sql.Int, d.userId).query(`
+      SELECT u.id, u.name, u.email, u.RoleId, u.discontinue, ISNULL(u.can_accept_tickets, 0) AS can_accept_tickets,
+             ISNULL(u.ShowLoginReminders, 1) AS ShowLoginReminders, r.RName AS roleName
+      FROM dbo.users u LEFT JOIN dbo.Role r ON u.RoleId = r.RId WHERE u.id = @Id`)).recordset[0];
+    const role = user ? normalizeRole(user.roleName) : null;
+    if (!user || user.discontinue || role !== "employee portal") {
+      await require("../services/deviceLogin").revoke(pool, { id: req.body?.id, userId: d.userId }).catch(() => {});
+      return res.status(403).json({ error: "Your Employee Portal access is off — contact HR." });
+    }
+    const email = String(d.employeeEmail || user.email).trim().toLowerCase();
+    recordLogin(req, { userId: user.id, email, portal: "employee", success: true });
+    const token = jwt.sign({ userId: user.id, roleId: user.RoleId, role, email, name: user.name }, process.env.JWT_SECRET, { expiresIn: "7d" });
+    res.json({ success: true, token, user: { id: user.id, name: user.name, email, role, roleId: user.RoleId, can_accept_tickets: !!user.can_accept_tickets,
+      showLoginReminders: !!user.ShowLoginReminders, pagePermissions: null } });
+  } catch (err) {
+    console.error("[users] device-login:", err.message);
+    res.status(500).json({ error: "Sign-in is temporarily unavailable. Please try again." });
+  }
+});
+
+// ======================
 // LOGIN
 // ======================
 router.post("/login", async (req, res) => {
@@ -865,6 +893,7 @@ router.patch(
         .input("id", sql.Int, id)
         .input("password", sql.NVarChar, hashed)
         .query("UPDATE dbo.users SET password = @password WHERE id = @id");
+      await require("../services/deviceLogin").revoke(pool, { userId: Number(id), all: true }).catch(() => {}); // quick sign-in ends
 
       res.json({ message: "Password reset successfully" });
     } catch (err) {

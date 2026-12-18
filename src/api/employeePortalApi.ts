@@ -206,3 +206,11 @@ export const getTeamToday = () => get<TeamToday>(`${PORTAL}/team/today`);
 export const getTeamApprovals = () => get<{ isManager: boolean; items: TeamApproval[] }>(`${PORTAL}/team/approvals`);
 export const decideTeamApproval = (kind: string, id: number, approve: boolean, note: string) =>
   send<{ isManager: boolean; items: TeamApproval[] }>(`${PORTAL}/team/approvals/${kind}/${id}`, "POST", { approve, note });
+
+// ── This phone's settings, as the app reported them (migration 777) ──
+export interface PhoneStatusView {
+  platform: string | null; manufacturer: string | null; model: string | null; appVersion: string | null; batteryOptimized: boolean | null;
+  backgroundLocation: boolean | null; preciseLocation: boolean | null; notifications: boolean | null; locationServices: boolean | null; updatedAt: string | null;
+}
+export interface MyPhone { enabled: boolean; status: PhoneStatusView | null; problems: string[]; gaps: { gaps: number; minutes: number; lastAt: string | null }; days: number }
+export const getMyPhone = () => get<MyPhone>(`${PORTAL}/device-status`);

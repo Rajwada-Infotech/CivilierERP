@@ -1,4 +1,5 @@
 // Profile: the employee's own record, theme, holidays, login history, sign out.
+import { QuickSignInPanel } from "./QuickSignInPanel";
 import { Pressable, View } from "react-native";
 import { dialog } from "@/components/ui/Kit";
 import { useQuery } from "@tanstack/react-query";
@@ -65,6 +66,7 @@ export default function ProfileScreen() {
         <Link icon={<History size={16} color={S.ink} />} label="My login history" onPress={() => nav.navigate("LoginHistory")} />
       </Panel>
 
+      <QuickSignInPanel />
       <Panel title="Theme" icon={<Palette size={14} color={S.ink} />}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {THEMES.map((t) => (

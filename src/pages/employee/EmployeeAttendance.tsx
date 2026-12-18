@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getPortalAttendanceRange } from "@/api/employeePortalApi";
 import PunchCard from "./PunchCard";
 import { CompOffRequests, CorrectionRequests } from "./AttendanceRequests";
+import MyPhoneCard from "./MyPhoneCard";
 import PendingGaps from "./PendingGaps";
 import MissedPunchOuts from "./MissedPunchOuts";
 import WeekOffPicker from "./WeekOffPicker";
@@ -68,6 +69,7 @@ export default function EmployeeAttendance() {
         } />
 
       <PunchCard />
+      <MyPhoneCard />
       <PendingGaps />
       <MissedPunchOuts />
       <CorrectionRequests />
