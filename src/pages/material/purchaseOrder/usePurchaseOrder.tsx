@@ -266,7 +266,7 @@ export function usePurchaseOrder() {
   // GRN/invoice never disagree on tax mode. Defaults to intrastate when
   // either state is unknown, rather than silently charging IGST.
   const normalizeState = (v: string | null | undefined) =>
-    String(v || "").trim().toLowerCase();
+    String(v || "").toLowerCase().replace(/&/g, "and").replace(/[^a-z]/g, ""); // same rule as stateKey in backend/services/gstin.js
   const isIntraState = useMemo(() => {
     const supState = normalizeState(supplierDetails?.LGSTState);
     const compState = normalizeState(companyDetails?.state);

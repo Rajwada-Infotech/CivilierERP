@@ -101,6 +101,9 @@ const PHOTO_PHASES = new Set(["before", "after"]);
 // Same definitions as the Civil Work DPR dashboard's counts (civilworkdprDashboard.js).
 const OVERDUE_COND = "daa.Status IN ('ALLOCATED','IN_PROGRESS','HOLD','REWORK') AND daa.EndDate BETWEEN '2000-01-01' AND DATEADD(DAY, -1, CAST(GETDATE() AS DATE))";
 const AWAITING_APPROVAL_COND = "daa.Status = 'COMPLETED' AND EXISTS (SELECT 1 FROM dbo.DependencyActivityQc qca WHERE qca.AssignmentId = daa.Id AND qca.Decision = 'APPROVED')";
+const AWAITING_QC_COND = "daa.Status = 'COMPLETED' AND NOT EXISTS (SELECT 1 FROM dbo.DependencyActivityQc qca WHERE qca.AssignmentId = daa.Id AND qca.Decision = 'APPROVED')";
+// Not checked yet though the activity's own end date has passed (QC has no due date of its own).
+const QC_OVERDUE_COND = `${AWAITING_QC_COND} AND daa.EndDate BETWEEN '2000-01-01' AND DATEADD(DAY, -1, CAST(GETDATE() AS DATE))`;
 const STATUS_VALUES = new Set(["PENDING", "ALLOCATED", "IN_PROGRESS", "HOLD", "CANCELLED", "APPROVED", "REWORK", "COMPLETED"]);
 const SOURCE_VALUES = new Set(["CONTRACTOR", "DEVELOPER"]);
 
@@ -307,6 +310,9 @@ router.get(
   const dueSoonOnly = req.query.dueSoon === "1";
   // Completed and passed by Quality Check, waiting for an approver.
   const awaitingApprovalOnly = req.query.awaitingApproval === "1";
+  // Completed, not yet passed by Quality Check — all of it, or only what is past its end date.
+  const awaitingQcOnly = req.query.awaitingQc === "1";
+  const qcOverdueOnly = req.query.qcOverdue === "1";
   // Quality Check's queue: Completed work that hasn't already passed QC (a passed one is waiting on approval).
   const qcPending = req.query.qcPending === "1";
   const rungIdFilter = req.query.rungId ? parseInt(req.query.rungId, 10) : null;
@@ -360,6 +366,8 @@ router.get(
       conds.push("ISNULL((SELECT TOP 1 qcp.Decision FROM dbo.DependencyActivityQc qcp WHERE qcp.AssignmentId = daa.Id ORDER BY qcp.QcAt DESC, qcp.Id DESC), '') <> 'APPROVED'");
     }
     if (awaitingApprovalOnly) conds.push(AWAITING_APPROVAL_COND);
+    if (awaitingQcOnly) conds.push(AWAITING_QC_COND);
+    if (qcOverdueOnly) conds.push(QC_OVERDUE_COND);
     if (overdueOnly) {
       conds.push(OVERDUE_COND);
     } else if (dueSoonOnly) {
@@ -511,8 +519,8 @@ router.get(
 //     activityCount — exactly the granularity ScopeLocationTree needs to
 //     build every level above it (a room's count rolls up into its unit's,
 //     floor's, tower's, project's). Respects both `status` and `search`,
-//     and `overdue=1` / `awaitingApproval=1` (the dashboard's two counts
-//     that aren't a status of their own).
+//     and `overdue=1` / `awaitingApproval=1` / `awaitingQc=1` / `qcOverdue=1`
+//     (the dashboard's counts that aren't a status of their own).
 // Actual per-activity detail (engineer, dates, materials, QC/approval
 // state) is fetched separately, on demand, by GET /?roomId=... the moment
 // a room node is actually expanded — never for a room nobody opened.
@@ -529,7 +537,9 @@ router.get(
     const projectFilterId = req.query.projectId ? parseInt(req.query.projectId, 10) : null;
     const extraCond =
       (req.query.overdue === "1" ? ` AND ${OVERDUE_COND}` : "") +
-      (req.query.awaitingApproval === "1" ? ` AND ${AWAITING_APPROVAL_COND}` : "");
+      (req.query.awaitingApproval === "1" ? ` AND ${AWAITING_APPROVAL_COND}` : "") +
+      (req.query.awaitingQc === "1" ? ` AND ${AWAITING_QC_COND}` : "") +
+      (req.query.qcOverdue === "1" ? ` AND ${QC_OVERDUE_COND}` : "");
     try {
       const pool = await getPool();
 
@@ -546,7 +556,9 @@ router.get(
       const countsPromise = countsReq.query(`
         SELECT daa.Status AS status, COUNT(*) AS count,
           COUNT(CASE WHEN ${OVERDUE_COND} THEN 1 END) AS overdue,
-          COUNT(CASE WHEN daa.Status = 'COMPLETED' AND qca.AssignmentId IS NOT NULL THEN 1 END) AS awaitingApproval
+          COUNT(CASE WHEN daa.Status = 'COMPLETED' AND qca.AssignmentId IS NOT NULL THEN 1 END) AS awaitingApproval,
+          COUNT(CASE WHEN daa.Status = 'COMPLETED' AND qca.AssignmentId IS NULL THEN 1 END) AS awaitingQc,
+          COUNT(CASE WHEN daa.Status = 'COMPLETED' AND qca.AssignmentId IS NULL AND daa.EndDate BETWEEN '2000-01-01' AND DATEADD(DAY, -1, CAST(GETDATE() AS DATE)) THEN 1 END) AS qcOverdue
         FROM dbo.DependencyActivityAssignment daa
         LEFT JOIN (SELECT DISTINCT AssignmentId FROM dbo.DependencyActivityQc WHERE Decision = 'APPROVED') qca ON qca.AssignmentId = daa.Id
         JOIN dbo.DependencyMasterActivity dma ON dma.Id = daa.DependencyMasterActivityId
@@ -589,14 +601,18 @@ router.get(
       let total = 0;
       let overdue = 0;
       let awaitingApproval = 0;
+      let awaitingQc = 0;
+      let qcOverdue = 0;
       for (const row of countsRes.recordset) {
         statusCounts[row.status] = row.count;
         total += row.count;
         overdue += row.overdue;
         awaitingApproval += row.awaitingApproval;
+        awaitingQc += row.awaitingQc;
+        qcOverdue += row.qcOverdue;
       }
 
-      res.json({ statusCounts, overdue, awaitingApproval, total, rooms: roomsRes.recordset });
+      res.json({ statusCounts, overdue, awaitingApproval, awaitingQc, qcOverdue, total, rooms: roomsRes.recordset });
     } catch (err) {
       console.error("[dependency-activity-assignment] GET /scope-summary error:", err.message);
       res.status(500).json({ error: err.message });

@@ -25,6 +25,7 @@ export async function recordModuleVisit(module: string): Promise<void> {
   await fetchWithAuth("/api/home/usage", {
     method: "POST",
     skipActivityLog: true,
+    quietForbidden: true,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ module }),
   });

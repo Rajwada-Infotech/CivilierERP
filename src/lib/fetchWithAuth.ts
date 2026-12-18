@@ -23,8 +23,8 @@ export interface FetchWithAuthOptions extends RequestInit {
   // When true, a successful write is not treated as a save: the lists on screen are not read again. For housekeeping
   // writes the user did not make (e.g. opening an activity's photos asks the server to carry photos forward).
   skipRefresh?: boolean;
-  // When true, a 403 still fails the call but raises no "Not allowed" popup: for background checks that may be
-  // refused and simply show nothing (see lib/forbidden.ts).
+  // When true, a 403 still fails the call but raises no "Not allowed" popup: for background writes the person did
+  // not make. Reads never raise it (see lib/forbidden.ts).
   quietForbidden?: boolean;
 }
 

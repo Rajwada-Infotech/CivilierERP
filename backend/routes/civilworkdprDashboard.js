@@ -112,6 +112,15 @@ router.get("/", cache("civilworkdpr-dashboard", 30, { shared: true, fixedTtl: tr
             JOIN dbo.users u ON u.id = dae.EngineerId
             WHERE dae.AssignmentId = daa.Id
           )                  AS EngineerNames,
+          -- Who actually reported the work (moved its progress), whether or not it was allocated to them.
+          (
+            SELECT STRING_AGG(d.Name, ', ') WITHIN GROUP (ORDER BY d.Name)
+            FROM (
+              SELECT DISTINCT COALESCE((SELECT TOP 1 du.name FROM dbo.users du WHERE du.email = pl.LoggedBy), pl.LoggedBy) AS Name
+              FROM dbo.DependencyActivityProgressLog pl
+              WHERE pl.AssignmentId = daa.Id AND pl.ToProgressPercent IS NOT NULL AND pl.LoggedBy IS NOT NULL
+            ) d
+          )                  AS DoneByNames,
           dm.Alias           AS ChainAlias,
           ep.name            AS ProjectName,
           daa.Status         AS Status,
@@ -176,7 +185,9 @@ router.get("/", cache("civilworkdpr-dashboard", 30, { shared: true, fixedTtl: tr
       pool.request().query(`
         SELECT
           COUNT(*)                                                    AS Completed,
-          COUNT(CASE WHEN qc.AssignmentId IS NULL THEN 1 END)          AS AwaitingQc
+          COUNT(CASE WHEN qc.AssignmentId IS NULL THEN 1 END)          AS AwaitingQc,
+          -- Not checked yet though the activity's own end date has passed (QC has no due date of its own).
+          COUNT(CASE WHEN qc.AssignmentId IS NULL AND daa.EndDate BETWEEN '2000-01-01' AND DATEADD(DAY, -1, CAST(GETDATE() AS DATE)) THEN 1 END) AS QcOverdue
         FROM dbo.DependencyActivityAssignment daa
         LEFT JOIN (SELECT DISTINCT AssignmentId FROM dbo.DependencyActivityQc WHERE Decision = 'APPROVED') qc
                ON qc.AssignmentId = daa.Id
@@ -340,6 +351,7 @@ router.get("/", cache("civilworkdpr-dashboard", 30, { shared: true, fixedTtl: tr
         doneThisWeek: pc.DoneThisWeek,
         doneLastWeek: pc.DoneLastWeek,
         awaitingQc: qcs.AwaitingQc,
+        qcOverdue: qcs.QcOverdue,
         awaitingApproval: Math.max(0, qcs.Completed - qcs.AwaitingQc),
       },
       projects: projectRows.recordset.map((r) => ({

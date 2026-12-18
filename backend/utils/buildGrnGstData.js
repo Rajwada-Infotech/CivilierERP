@@ -13,9 +13,7 @@ function parseJsonArray(value) {
   return [];
 }
 
-function normalizeState(value) {
-  return String(value || "").trim().toLowerCase();
-}
+const { stateKey: normalizeState } = require("../services/gstin");
 
 function roundMoney(value) {
   return Math.round((Number(value) || 0) * 100) / 100;

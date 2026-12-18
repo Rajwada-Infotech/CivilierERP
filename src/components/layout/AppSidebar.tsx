@@ -302,8 +302,14 @@ export const AppSidebar = () => {
   );
   // CRM entries sent back / resubmitted, per menu path (badges below).
   const crmSentBack = usePolledData(activeModule === "crm" ? "/api/crm/dashboard/sent-back" : null, "approval-action");
-  // Civil Work DPR's own per-assignment approvals (dependencyActivityAssignmentApi.ts).
-  const civilWorkDprApprovalCount = usePolledCount("/api/dependency-activity-assignment/approvals/pending-count", "civilworkdpr-approval-action");
+  // Civil Work DPR's own per-assignment approvals (dependencyActivityAssignmentApi.ts): only for who the server lets
+  // read them, the Reporting page's users.
+  const civilWorkDprApprovalCount = usePolledCount(
+    isAdminTier || canAccessPage("civilworkdpr-activity-reporting") || canAccessPage("civilworkdpr-work-done")
+      ? "/api/dependency-activity-assignment/approvals/pending-count"
+      : null,
+    "civilworkdpr-approval-action",
+  );
 
   // Filter nav items by user's page rights.
   // Privileged roles always see everything.
