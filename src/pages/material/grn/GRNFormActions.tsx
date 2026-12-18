@@ -9,7 +9,7 @@ export function GRNFormActions({ m }: { m: GRNState }) {
       {/* ── Actions ── */}
       {(() => {
         const isSaving =
-          createMutation.isPending || updateMutation.isPending;
+          createMutation.isPending || updateMutation.isPending || m.labUploadingIndex !== null;
         const canSave =
           !!formData.poId &&
           !!formData.supplierId &&
