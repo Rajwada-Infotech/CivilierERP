@@ -16,9 +16,9 @@ import { sheet as S } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 import { fmtDate, fmtDur, fmtTime, MONTHS, todayIst } from "@/utils/format";
 
-const DOT: Record<string, string> = { Incomplete: "#c2410c", Present: "#1f8a4c", Absent: "#d64545", "Half Day": "#b7791f", "On Leave": "#3b6fd6", Holiday: "#8b5cf6", "Week Off": "#6b7280" };
+const DOT: Record<string, string> = { Incomplete: "#c2410c", Present: "#1f8a4c", Absent: "#d64545", "Half Day": "#b7791f", "On Leave": "#3b6fd6", Holiday: "#8b5cf6", "Week Off": "#FF9933" }; // week off = saffron
 
-const CHOSEN_OFF = "#9c7a4e"; // the week off the employee picked (sand / caramel)
+const CHOSEN_OFF = "#FF9933"; // week off = saffron (picked or default)
 
 function Calendar({ month, days, chosenOff }: { month: string; days: MonthDay[]; chosenOff: Set<string> }) {
   const [y, m] = month.split("-").map(Number);

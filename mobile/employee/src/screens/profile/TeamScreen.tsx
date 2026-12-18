@@ -12,7 +12,7 @@ import { sheet as S } from "@/theme/colors";
 import { fmtTime } from "@/utils/format";
 
 const KIND: Record<TeamApproval["kind"], string> = { leave: "Leave", correction: "Attendance correction", compoff: "Comp-off", punchout: "Missed punch-out" };
-const COLOR: Record<string, string> = { Working: "#16a34a", "On snap": "#f59e0b", Done: S.graphite, "Not punched": S.red, "On leave": "#0284c7", "Week off": S.graphite, Holiday: "#b45309" };
+const COLOR: Record<string, string> = { Working: "#16a34a", "On snap": "#f59e0b", Done: S.graphite, "Not punched": S.red, "On leave": "#0284c7", "Week off": "#FF9933", Holiday: "#b45309" };
 const dur = (s?: number | null) => (s == null ? "" : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} m`);
 
 function Approval({ a }: { a: TeamApproval }) {
