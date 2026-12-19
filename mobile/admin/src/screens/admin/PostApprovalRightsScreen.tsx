@@ -64,7 +64,7 @@ export default function PostApprovalRightsScreen() {
   }, []);
 
   useEffect(() => {
-    getUsersForRights()
+    getUsersForRights(true)
       .then(setUsers)
       .catch(() => Alert.alert("Couldn't load", "The users could not be loaded."))
       .finally(() => setLoadingUsers(false));
@@ -112,20 +112,30 @@ export default function PostApprovalRightsScreen() {
     if (subject !== "user" || !selectedUserId) return;
     setLoadingPerms(true);
     setDirty(false);
+    let stale = false;
     Promise.all([getUserEffectivePermissions(selectedUserId), getUserPermissions(selectedUserId)])
-      .then(([effective, raw]) => { setPermissions(effective.rightsJson); setRoleBaseline(effective.roleRightsJson); setRawOverrides(raw); })
-      .catch(() => { Alert.alert("Couldn't load", "This person's rights could not be loaded."); setPermissions([]); })
-      .finally(() => setLoadingPerms(false));
+      .then(([effective, raw]) => {
+        if (stale) return;
+        setPermissions(effective.rightsJson);
+        setRoleBaseline(effective.roleRightsJson);
+        setRawOverrides(raw);
+      })
+      // Nobody stays selected after a failed load: saving then would store "no rights".
+      .catch(() => { if (!stale) { Alert.alert("Couldn't load", "This person's rights could not be loaded."); setSelectedUserId(null); } })
+      .finally(() => { if (!stale) setLoadingPerms(false); });
+    return () => { stale = true; };
   }, [subject, selectedUserId]);
 
   useEffect(() => {
     if (subject !== "role" || !selectedRoleId) return;
     setLoadingPerms(true);
     setDirty(false);
+    let stale = false;
     getRolePermissions(selectedRoleId)
-      .then(setPermissions)
-      .catch(() => { Alert.alert("Couldn't load", "This role's rights could not be loaded."); setPermissions([]); })
-      .finally(() => setLoadingPerms(false));
+      .then((list) => { if (!stale) setPermissions(list); })
+      .catch(() => { if (!stale) { Alert.alert("Couldn't load", "This role's rights could not be loaded."); setSelectedRoleId(null); } })
+      .finally(() => { if (!stale) setLoadingPerms(false); });
+    return () => { stale = true; };
   }, [subject, selectedRoleId]);
 
   const isGranted = (pageKey: string) =>

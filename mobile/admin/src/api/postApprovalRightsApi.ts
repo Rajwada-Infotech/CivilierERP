@@ -26,8 +26,9 @@ export const fetchPageDefinitions = async (): Promise<PageDef[]> => {
   return json.data ?? [];
 };
 
-export const getUsersForRights = async (): Promise<{ id: number; name: string; role: string }[]> => {
-  const res = await fetchWithAuth("/api/user-rights/users?admins=1"); // admins and DBAs need this right given too
+/** withAdmins: include admins and DBAs, who need the post-approval right given too but no menu rights. */
+export const getUsersForRights = async (withAdmins = false): Promise<{ id: number; name: string; role: string }[]> => {
+  const res = await fetchWithAuth(`/api/user-rights/users${withAdmins ? "?admins=1" : ""}`);
   if (!res.ok) throw new Error("Couldn't load the users for the rights screen.");
   return res.json().catch(() => []);
 };

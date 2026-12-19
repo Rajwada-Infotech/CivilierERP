@@ -40,7 +40,7 @@ export function PurchaseOrderDetailModal({ recordId, onClose, onEdit }: { record
       eyebrow="CivilierERP · Material · Purchase order"
       title={po?.PurchaseOrderNo || "Purchase order"}
       subtitle={po ? [fmtDate(po.PODate), po.SupplierName, po.ProjectName].filter(Boolean).join(" · ") : undefined}
-      actions={po && onEdit && rights.canEditStatus(po.Status) ? <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(po.PurchaseOrderID)} /> : null}
+      actions={po && onEdit && ["Draft", "Pending", "Rejected", "Approved"].includes(po.Status || "Draft") && rights.canEditStatus(po.Status) ? <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(po.PurchaseOrderID)} /> : null}
       loading={isLoading || !po}
       error={isError ? (error as Error)?.message || "Couldn't load this purchase order." : null}
       onRetry={() => refetch()}
