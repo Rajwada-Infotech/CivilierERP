@@ -112,6 +112,7 @@ router.get(
           a.CreatedAt, a.UpdatedAt,
           -- External platform sync
           a.ExternalAdId, a.ExternalAdSetId, a.LastSyncedAt, a.SyncStatus,
+          a.AdSetId, (SELECT s.Name FROM dbo.SaAdSet s WHERE s.Id = a.AdSetId) AS AdSetName,
           ISNULL(ls.TotalLeadsGenerated, 0) AS TotalLeadsGenerated,
           CASE
             WHEN ISNULL(ls.TotalLeadsGenerated, 0) > 0
@@ -203,6 +204,14 @@ router.get(
 );
 
 // POST /
+// An ad's ad set must belong to the ad's own campaign.
+async function adSetMismatch(pool, campaignId, adSetId) {
+  if (!adSetId) return null;
+  const r = await pool.request().input("s", sql.Int, parseInt(adSetId, 10)).input("c", sql.Int, parseInt(campaignId, 10))
+    .query("SELECT 1 AS ok FROM dbo.SaAdSet WHERE Id = @s AND CampaignId = @c AND IsActive = 1");
+  return r.recordset.length ? null : "That ad set doesn't belong to the ad's campaign.";
+}
+
 router.post(
   "/",
   requirePageRight("sa-ads", "create"),
@@ -219,6 +228,8 @@ router.post(
 
     try {
       const pool = getPool();
+      const adSetErr = await adSetMismatch(pool, b.CampaignId, b.AdSetId);
+      if (adSetErr) return res.status(400).json({ error: adSetErr });
       const adCode = await getNextDocNumber(pool, "AD", "AD");
       await pool.request()
         .input("AdCode",              sql.NVarChar(30),   adCode)
@@ -262,6 +273,7 @@ router.post(
         // External
         .input("ExternalAdId",        sql.NVarChar(200),  b.ExternalAdId || null)
         .input("ExternalAdSetId",     sql.NVarChar(200),  b.ExternalAdSetId || null)
+        .input("AdSetId",             sql.Int,            b.AdSetId ? parseInt(b.AdSetId, 10) : null)
         .input("SyncStatus",          sql.NVarChar(30),   b.SyncStatus || null)
         .input("CreatedBy",           sql.Int,            createdBy)
         .query(`
@@ -273,7 +285,7 @@ router.post(
              ScheduledStartAt, ScheduledEndAt, PlatformPlacement, Objective,
              OptimizationGoal, BidStrategy, DestinationUrl, UtmParameters,
              Budget, DailySpend, Spent, Status, RunningSince, IsActive,
-             ExternalAdId, ExternalAdSetId, SyncStatus,
+             ExternalAdId, ExternalAdSetId, AdSetId, SyncStatus,
              CreatedBy, CreatedAt)
           VALUES
             (@AdCode, @CampaignId, @Name, @CreativeRef, @AdType,
@@ -283,7 +295,7 @@ router.post(
              @ScheduledStartAt, @ScheduledEndAt, @PlatformPlacement, @Objective,
              @OptimizationGoal, @BidStrategy, @DestinationUrl, @UtmParameters,
              @Budget, @DailySpend, @Spent, @Status, @RunningSince, @IsActive,
-             @ExternalAdId, @ExternalAdSetId, @SyncStatus,
+             @ExternalAdId, @ExternalAdSetId, @AdSetId, @SyncStatus,
              @CreatedBy, SYSDATETIME())
         `);
       await bumpCacheVersion("sa-ads");
@@ -541,6 +553,11 @@ router.put("/:id", requirePageRight("sa-ads", "edit"), async (req, res) => {
 
   try {
     const pool = getPool();
+    if (b.AdSetId) {
+      const cur = b.CampaignId || (await pool.request().input("i", sql.Int, id).query("SELECT CampaignId FROM dbo.SaAd WHERE Id = @i")).recordset[0]?.CampaignId;
+      const adSetErr = await adSetMismatch(pool, cur, b.AdSetId);
+      if (adSetErr) return res.status(400).json({ error: adSetErr });
+    }
     await pool.request()
       .input("Id",                   sql.Int,            id)
       .input("CampaignId",           sql.Int,            b.CampaignId ? parseInt(b.CampaignId) : null)
@@ -576,6 +593,8 @@ router.put("/:id", requirePageRight("sa-ads", "edit"), async (req, res) => {
       .input("Status",               sql.NVarChar(20),   b.Status || null)
       .input("ExternalAdId",         sql.NVarChar(200),  b.ExternalAdId || null)
       .input("ExternalAdSetId",      sql.NVarChar(200),  b.ExternalAdSetId || null)
+      .input("AdSetId",              sql.Int,            b.AdSetId ? parseInt(b.AdSetId, 10) : null)
+      .input("AdSetIdGiven",         sql.Bit,            Object.prototype.hasOwnProperty.call(b, "AdSetId") ? 1 : 0)
       .input("SyncStatus",           sql.NVarChar(30),   b.SyncStatus || null)
       .input("UpdatedBy",            sql.Int,            updatedBy)
       .query(`
@@ -613,6 +632,7 @@ router.put("/:id", requirePageRight("sa-ads", "edit"), async (req, res) => {
           Status            = ISNULL(@Status,            Status),
           ExternalAdId      = ISNULL(@ExternalAdId,      ExternalAdId),
           ExternalAdSetId   = ISNULL(@ExternalAdSetId,   ExternalAdSetId),
+          AdSetId           = CASE WHEN @AdSetIdGiven = 1 THEN @AdSetId ELSE AdSetId END,
           SyncStatus        = ISNULL(@SyncStatus,        SyncStatus),
           UpdatedBy         = @UpdatedBy,
           UpdatedAt         = SYSDATETIME()
