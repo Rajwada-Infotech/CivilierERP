@@ -34,6 +34,11 @@ const { transition } = require("../services/approvalService");
 const { snapshotRow } = require("../services/amendmentLog");
 const { afterEditSaved } = require("../services/editApproval");
 const { requirePageRight } = require("../middleware/requirePageRight");
+const { superAdminOnly } = require("../middleware/role");
+const { INTERNAL_CALL } = require("../middleware/auth");
+// Editing a Material Request is the super admin's alone, whatever Role Rights says (decided 2026-12-19). An approved
+// amendment applies itself through the same route in-process, as whoever raised it, so that call passes.
+const superAdminEdits = (req, res, next) => (req[INTERNAL_CALL] ? next() : superAdminOnly(req, res, next));
 const { makeColumnProbe } = require("../services/columnProbe");
 const { ledgerQtyInBaseSql } = require("../services/uomConversion");
 const { poExistsForMR } = require("../utils/materialChainGuard");
@@ -1392,7 +1397,7 @@ router.get("/source-options/:kind", authenticateToken, requirePageRight("materia
 // ── PUT /:id ───────────────────────────────────────────────────────────────────
 // No route-level authenticateToken: /api is already behind it (server.js), and an approved amendment applies its
 // change by running this route in-process (services/docAmendment.js), where there is no bearer token.
-router.put("/:id", requirePageRight("material-request", "edit"), async (req, res) => {
+router.put("/:id", superAdminEdits, requirePageRight("material-request", "edit"), async (req, res) => {
   const user = requireUser(req, res);
   if (!user) return;
 

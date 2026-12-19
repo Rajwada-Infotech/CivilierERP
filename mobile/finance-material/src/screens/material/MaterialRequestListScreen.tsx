@@ -10,6 +10,7 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RefreshCw } from "lucide-react-native";
 import { sheet as S } from "@/theme/colors";
 import type { MainStackParamList } from "@/navigation/MainStack";
+import { useAuth } from "@/auth/AuthContext";
 import { usePageRights } from "@/hooks/usePageRights";
 import { getMaterialRequests, deleteMaterialRequest, type MaterialRequest } from "@/api/materialRequestApi";
 import { ApprovalStatusChain } from "@/components/ApprovalStatusChain";
@@ -25,7 +26,9 @@ const STATUS = ["", "Pending", "Approved", "Overdue"] as const;
 export default function MaterialRequestListScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const queryClient = useQueryClient();
-  const rights = usePageRights("material-request");
+  const { currentUser } = useAuth();
+  // Only the super admin edits a request; the server refuses everyone else.
+  const rights = { ...usePageRights("material-request"), canEdit: currentUser?.role === "super_admin" };
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<(typeof STATUS)[number]>("");
   const [refreshing, setRefreshing] = useState(false);

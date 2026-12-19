@@ -16,7 +16,7 @@ import { Save, Eye, Trash2, Edit3, FilePenLine } from "lucide-react";
 import { useAmendMode } from "@/components/amendment/useAmendMode";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
 import { useAuth } from "@/contexts/AuthContext";
-import { isPrivilegedRole } from "@/contexts/auth.utils";
+import { isPrivilegedRole, isSuperAdminRole } from "@/contexts/auth.utils";
 import { fetchNextDocNumber, fetchDocTypes, type DocType } from "@/pages/material/ExpenseBooking/DocNumberPreview";
 import { useFinYear } from "@/contexts/FinYearContext";
 import { toShortFinYear } from "@/utils/finYear";
@@ -35,8 +35,9 @@ const isEditableStatus = (s: string | null | undefined) => ["Draft", "Pending", 
 export { isEditableStatus };
 
 export function useMaterialRequest() {
-  const rights = usePageRights("material-request");
   const { currentUser } = useAuth();
+  // Only the super admin edits or amends a request; the server refuses everyone else.
+  const rights = { ...usePageRights("material-request"), canEdit: isSuperAdminRole(currentUser?.role) };
   const isAdmin = !!currentUser && isPrivilegedRole(currentUser.role);
   const queryClient = useQueryClient();
   const importFileInputRef = useRef<HTMLInputElement>(null);

@@ -20,6 +20,7 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const authenticateToken = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
+const { superAdminOnly } = require("../middleware/role");
 const { attachProjectScope, assertProjectAllowed } = require("../services/projectScope");
 const { getPool, sql } = require("../db");
 const { transition } = require("../services/approvalService");
@@ -31,13 +32,17 @@ const userName = (req) => req.user?.name || req.user?.email || null;
 const userId = (req) => req.user?.userId ?? req.user?.id ?? null;
 const ADMIN_ROLES = new Set(["super_admin", "admin"]);
 
-/** The document's own page right ("edit") — answered with a 403 by requirePageRight itself when missing. */
+/** The document's own page right ("edit"), or the super admin alone where the document says so. A 403 is already sent when refused. */
 const canEditDoc = (docType, req, res) =>
   new Promise((resolve) => {
     const a = am.ADAPTERS[docType];
     if (!a) {
       res.status(400).json({ error: `Documents of type "${docType}" can't be amended yet.` });
       return resolve(false);
+    }
+    if (a.superAdminOnly) {
+      superAdminOnly(req, res, () => resolve(true));
+      return resolve(false); // no effect once allowed
     }
     requirePageRight(a.pageKey, "edit")(req, res, () => resolve(true)).then(() => resolve(false), () => resolve(false));
   });
