@@ -6,7 +6,7 @@ import { type ColumnDef } from "@/components/ui/DataTable";
 import { getPurchaseOrderById } from "@/api/purchaseOrdersApi";
 import { ApprovalStatusChain } from "@/components/ApprovalStatusChain";
 import { useApprovalTrailsBulk } from "@/hooks/useApprovalTrailsBulk";
-import { Trash2, Eye, FileDown, FilePenLine } from "lucide-react";
+import { Trash2, Eye, FileDown, FilePenLine, Pencil } from "lucide-react";
 import { fmt, fmtDate, StatusChip } from "./config";
 import type React from "react";
 import type { usePageRights } from "@/hooks/usePageRights";
@@ -16,6 +16,7 @@ export interface POListViewInput {
   listData: POListItem[];
   searchQuery: string;
   rights: ReturnType<typeof usePageRights>;
+  goToEdit: (item: POListItem) => unknown;
   goToAmend: (item: POListItem) => unknown;
   handleDelete: (id: string) => unknown;
   handleApprovalSuccess: (recordId?: string, action?: "submit" | "approve" | "reject") => unknown;
@@ -24,7 +25,7 @@ export interface POListViewInput {
   setViewingTab: React.Dispatch<React.SetStateAction<"details" | "supplier">>;
 }
 
-export function usePOListView({ listData, searchQuery, rights, goToAmend, handleDelete, handleApprovalSuccess, handleGeneratePdf, setViewingPO, setViewingTab }: POListViewInput) {
+export function usePOListView({ listData, searchQuery, rights, goToEdit, goToAmend, handleDelete, handleApprovalSuccess, handleGeneratePdf, setViewingPO, setViewingTab }: POListViewInput) {
   const filteredList = useMemo(() => {
     if (!searchQuery.trim()) return listData;
     const q = searchQuery.toLowerCase();
@@ -212,6 +213,16 @@ export function usePOListView({ listData, searchQuery, rights, goToAmend, handle
             >
               <FileDown size={15} />
             </button>
+            {["Draft", "Pending", "Rejected", "Approved"].includes(item.status || "Draft") && rights.canEditStatus(item.status) && (
+              <button
+                onClick={() => void goToEdit(item)}
+                className="p-1 text-foreground hover:bg-primary/5 transition-colors"
+                title={item.status === "Approved" ? "Edit (goes back for approval)" : "Edit this order"}
+                aria-label="Edit this order"
+              >
+                <Pencil size={15} />
+              </button>
+            )}
             {rights.canEdit && item.status === "Approved" && (
               <button
                 onClick={() => void goToAmend(item)}

@@ -26,8 +26,9 @@ export const fetchPageDefinitions = async (): Promise<PageDef[]> => {
   return json.data ?? [];
 };
 
-export const getUsersForRights = async (): Promise<{ id: number; name: string; role: string }[]> => {
-  const res = await fetchWithAuth("/api/user-rights/users");
+/** withAdmins: include admins and DBAs, who need the post-approval right given too but no menu rights. */
+export const getUsersForRights = async (withAdmins = false): Promise<{ id: number; name: string; role: string }[]> => {
+  const res = await fetchWithAuth(`/api/user-rights/users${withAdmins ? "?admins=1" : ""}`);
   if (!res.ok) throw new Error("Couldn't load the users for the rights screen.");
   return res.json().catch(() => []);
 };
@@ -38,6 +39,37 @@ export const getUserPermissions = async (userId: number): Promise<PagePermission
   const data = await res.json().catch(() => ({}));
   return data.rightsJson || [];
 };
+
+/** What the person ends up with (role plus their own), and the role's part of it. */
+export const getUserEffectivePermissions = async (userId: number): Promise<{ rightsJson: PagePermission[]; roleRightsJson: PagePermission[] }> => {
+  const res = await fetchWithAuth(`/api/user-rights/${userId}/effective`);
+  if (!res.ok) throw new Error("Couldn't load the person's rights.");
+  const data = await res.json().catch(() => ({}));
+  return {
+    rightsJson: Array.isArray(data.rightsJson) ? data.rightsJson : [],
+    roleRightsJson: Array.isArray(data.roleRightsJson) ? data.roleRightsJson : [],
+  };
+};
+
+/**
+ * Port of the web's buildUserOverridePayload (src/pages/admin/menuRights/useMenuRights.ts). An entry saved for a person
+ * replaces everything their role gives on that page, so it must carry the page's full list of actions.
+ */
+export function buildUserOverridePayload(pageDefs: PageDef[], effective: PagePermission[], role: PagePermission[], raw: PagePermission[]): PagePermission[] {
+  const toMap = (list: PagePermission[]) => new Map(list.map((p) => [p.page.toLowerCase(), p.actions ?? []]));
+  const effectiveMap = toMap(effective);
+  const roleMap = toMap(role);
+  const rawMap = toMap(raw);
+  const same = (a: string[], b: string[]) => new Set(a).size === new Set(b).size && a.every((x) => b.includes(x));
+  const payload: PagePermission[] = [];
+  for (const def of pageDefs) {
+    const key = def.key.toLowerCase();
+    const actions = effectiveMap.get(key) ?? [];
+    if (!same(actions, roleMap.get(key) ?? []) || (rawMap.has(key) && actions.length > 0)) payload.push({ page: def.key, actions: [...actions] });
+  }
+  const known = new Set(pageDefs.map((p) => p.key.toLowerCase()));
+  return [...payload, ...raw.filter((p) => !known.has(p.page.toLowerCase()))];
+}
 
 export const saveUserPermissions = async (userId: number, permissions: PagePermission[]) => {
   const res = await fetchWithAuth(`/api/user-rights/${userId}`, {

@@ -701,6 +701,13 @@ const DebitNoteMaster: React.FC = () => {
       <MasterPage
         canCreate={rights.canCreate}
         canEdit={rights.canEdit}
+        isEditLocked={(row) =>
+          row.approvalStatus === "Pending"
+            ? "Waiting for approval: reject it first to edit it"
+            : rights.canEditStatus(row.approvalStatus as string)
+              ? null
+              : "Approved: editing it needs the post-approval right"
+        }
         canDelete={rights.canDelete}
         title="Debit Note"
         gridCols={2}

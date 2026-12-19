@@ -23,6 +23,7 @@ import { VEH_TEMPLATE_COLUMNS, toUtcDateTimeInput, buildEmpty, bridge } from "./
 export function useVehicleInOut() {
   const rights = usePageRights("vehicle-in-out");
   bridge.canEdit = rights.canEdit;
+  bridge.canPostApprove = rights.canPostApprove;
   bridge.canDelete = rights.canDelete;
   const qc = useQueryClient();
   const { finYears } = useFinYear();

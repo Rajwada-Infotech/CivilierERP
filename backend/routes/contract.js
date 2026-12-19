@@ -9,6 +9,8 @@ const { projectPredicate, projectParamGuard, assertProjectAllowed } = require(".
 router.param("id", projectParamGuard("SELECT ProjectId FROM dbo.Contract WHERE ContractId = @id"));
 const authenticateToken = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
+const { resolveAllowPostApproval } = require("../middleware/permissions");
+const { snapshotRow } = require("../services/amendmentLog");
 const { bumpCacheVersion } = require("../redis");
 const { lockNextDocNumber, backPatchRecordId } = require("../utils/docNumberLock");
 const { transition, guardEdit, getRecordStatus } = require("../services/approvalService");
@@ -346,9 +348,15 @@ router.put("/:id", authenticateToken, requirePageRight("finance-contracts", "edi
   if (!email) return;
   if (!assertProjectAllowed(req, res, req.body?.projectId)) return;
   let wasRejected = false;
+  let wasApproved = false;
+  let before = null;
   try {
-    await guardEdit("contracts", id);
-    wasRejected = (await getRecordStatus("contracts", id)) === "Rejected";
+    // Approved: needs the post-approval right, and the contract goes back for approval.
+    await guardEdit("contracts", id, { allowPostApproval: await resolveAllowPostApproval(req, "finance-contracts") });
+    const was = await getRecordStatus("contracts", id);
+    wasRejected = was === "Rejected";
+    wasApproved = was === "Approved";
+    if (wasApproved) before = await snapshotRow(getPool(), "dbo.Contract", "ContractId", id);
   } catch (err) {
     return res.status(409).json({ error: err.message });
   }
@@ -378,7 +386,7 @@ router.put("/:id", authenticateToken, requirePageRight("finance-contracts", "edi
       .input("TermsAndConditions",sql.NVarChar(sql.MAX), termsAndConditions || null)
       .input("Remarks",           sql.NVarChar(sql.MAX), remarks || null)
       .input("Parties",           sql.NVarChar(sql.MAX), parties ? JSON.stringify(parties) : null)
-      .input("Status",            sql.NVarChar(30),  status || "Draft")
+      .input("Status",            sql.NVarChar(30),  wasApproved ? "Pending" : status || "Draft")
       .input("UpdatedBy",         sql.NVarChar(200), email)
       .query(`
         UPDATE dbo.Contract SET
@@ -407,7 +415,10 @@ router.put("/:id", authenticateToken, requirePageRight("finance-contracts", "edi
     await bumpCacheVersion("contracts");
 
     // A corrected, previously-Rejected contract goes back into the approval queue on save.
-    const { resubmitted, resubmitError } = await afterEditSaved({ module: "contracts", id, wasRejected, actor: email, req, tag: "contract" });
+    const { resubmitted, resubmitError } = await afterEditSaved({
+      module: "contracts", id, wasRejected, wasApproved, before, actor: email, req, tag: "contract",
+      amendment: { refDocType: "contract", table: "dbo.Contract", idCol: "ContractId", docNo: (s) => s?.DocNo },
+    });
     if (resubmitError) {
       return res.status(207).json({
         ok: true,
@@ -416,7 +427,7 @@ router.put("/:id", authenticateToken, requirePageRight("finance-contracts", "edi
       });
     }
 
-    res.json({ ok: true, resubmitted });
+    res.json({ ok: true, resubmitted, reopenedForApproval: wasApproved });
   } catch (err) {
     console.error("[contract] PUT /:id:", err.message);
     res.status(500).json({ error: err.message });

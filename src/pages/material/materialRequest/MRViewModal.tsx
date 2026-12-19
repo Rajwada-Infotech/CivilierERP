@@ -93,7 +93,7 @@ export function MRViewModal({ m }: { m: MRState }) {
                 </button>
               )}
               {canAmend && (
-                <button onClick={() => { closeOverlay(); void handleAmend(viewingRecord); }} className={`${KEY_INK} h-8 px-2.5`}>
+                <button onClick={() => { closeOverlay(); void handleAmend(viewingRecord); }} className={`${KEY_LINE} h-8 px-2.5`}>
                   <FilePenLine size={12} /><span className="hidden sm:inline">Amend</span>
                 </button>
               )}

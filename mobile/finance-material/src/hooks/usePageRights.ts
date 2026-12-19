@@ -13,10 +13,19 @@ export function usePageRights(pageKey: string) {
     return canDoAction(pageKey, action as never);
   };
 
+  const canEdit = check("edit");
+  // Only the super admin has this without it being given (Admin > Post-approval rights); admins and DBAs do not.
+  const canPostApprove =
+    currentUser?.role === "super_admin" ||
+    (currentUser?.pagePermissions ?? []).some((p) => p.page === pageKey && p.actions.includes("post-approval" as never));
+
   return {
     canView: check("view"),
     canCreate: check("create"),
-    canEdit: check("edit"),
+    canEdit,
+    /** May edit a record of this page after it has been approved. */
+    canPostApprove,
+    canEditStatus: (status: string | null | undefined) => canEdit && (status !== "Approved" || canPostApprove),
     canDelete: check("delete"),
     canPrint: check("print"),
     canExport: check("export"),

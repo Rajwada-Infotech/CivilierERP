@@ -10,6 +10,8 @@ router.param("id", projectParamGuard("SELECT project_id AS ProjectId FROM dbo.De
 // /for-invoice/:billId — the invoice's own project.
 router.param("billId", projectParamGuard(`SELECT ${ebProjectIdSql("eb")} AS ProjectId FROM dbo.ExpenseBooking eb WHERE eb.Eid = @id`));
 const { requirePageRight } = require("../middleware/requirePageRight");
+const { resolveAllowPostApproval } = require("../middleware/permissions");
+const { snapshotRow } = require("../services/amendmentLog");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const authMiddleware = require("../middleware/auth");
@@ -453,12 +455,13 @@ router.put("/:id", requirePageRight("debit-note", "edit"), async (req, res) => {
     );
     if (!existingRes.recordset.length) return res.status(404).json({ error: "Not found" });
 
-    // Pending/Approved records can't be silently rewritten out from under
-    // the approval workflow (or an already-posted GL voucher) — a Pending
-    // one must be rejected first, an Approved one has no amendment path
-    // yet for Debit Note. Only Draft/Rejected records reach the UPDATE below.
-    await guardEdit("debit-note", id);
-    const wasRejected = (await getRecordStatus("debit-note", id)) === "Rejected";
+    // A Pending one must be rejected first. An Approved one needs the post-approval right: its ledger entry is
+    // reversed below and it goes back for approval, which posts it again at the new figures.
+    await guardEdit("debit-note", id, { allowPostApproval: await resolveAllowPostApproval(req, "debit-note") });
+    const was = await getRecordStatus("debit-note", id);
+    const wasRejected = was === "Rejected";
+    const wasApproved = was === "Approved";
+    const before = wasApproved ? await snapshotRow(pool, "dbo.DebitNote", "id", id) : null;
 
     const check = await validatePartyAndInvoice(pool, { party_id: party_id_val, party_type: partyType, bill_id: bill_id_val });
     if (check.error) return res.status(400).json({ error: check.error });
@@ -495,15 +498,25 @@ router.put("/:id", requirePageRight("debit-note", "edit"), async (req, res) => {
           company_id = @company_id, project_id = @project_id,
           supplier_id = @supplier_id, party_type = @party_type, bill_id = @bill_id,
           updated_by = @updated_by, updated_at = @updated_at,
-          DebitDate = @DebitDate, Reason = @Reason, TotalAmount = @TotalAmount
+          DebitDate = @DebitDate, Reason = @Reason, TotalAmount = @TotalAmount${wasApproved ? ", Status = 'Pending'" : ""}
         WHERE id = @id
       `);
     await replaceItems(pool, id, okItems);
+    if (wasApproved) {
+      await reverseDebitNotePosting(pool, id);
+      // The invoice it stood against is no longer raised by it until it is approved again.
+      const old = (await pool.request().input("BillId", sql.Int, before?.bill_id ?? bill_id_val)
+        .query("SELECT EDocNo FROM dbo.ExpenseBooking WHERE Eid = @BillId")).recordset[0];
+      if (old?.EDocNo) await syncBillStatus(pool, sql, old.EDocNo);
+    }
 
     await bumpCacheVersion("debit-note");
 
     // A corrected, previously-Rejected debit note goes back into the approval queue on save.
-    const { resubmitted, resubmitError } = await afterEditSaved({ module: "debit-note", id, wasRejected, actor: userEmail(req), req, tag: "debitNote" });
+    const { resubmitted, resubmitError } = await afterEditSaved({
+      module: "debit-note", id, wasRejected, wasApproved, before, actor: userEmail(req), req, tag: "debitNote",
+      amendment: { refDocType: "debit-note", table: "dbo.DebitNote", idCol: "id", docNo: (s) => s?.DocNo },
+    });
     if (resubmitError) {
       return res.status(207).json({
         message: "Debit note updated, but could not be re-submitted for approval — submit it manually.",
@@ -512,8 +525,11 @@ router.put("/:id", requirePageRight("debit-note", "edit"), async (req, res) => {
     }
 
     res.json({
-      message: resubmitted ? "Debit note updated and re-submitted for approval" : "Debit note updated",
+      message: wasApproved
+        ? "Debit note updated and sent back for approval"
+        : resubmitted ? "Debit note updated and re-submitted for approval" : "Debit note updated",
       resubmitted,
+      reopenedForApproval: wasApproved,
     });
   } catch (err) {
     console.error("[debitNote] PUT /:id:", err.message);

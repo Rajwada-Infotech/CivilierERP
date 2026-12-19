@@ -10,6 +10,7 @@ const { transition, getRecordStatus } = require("../services/approvalService");
 const { snapshotRow } = require("../services/amendmentLog");
 const { afterEditSaved } = require("../services/editApproval");
 const { requirePageRight } = require("../middleware/requirePageRight");
+const { postApprovalRefusal } = require("../middleware/permissions");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
 const { validateBody } = require("../middleware/validateRequest");
 const { requireValidId, checkRowsAffected, toJsonText: parseJson, parseJsonOrNull: safeJson } = require("../utils/routeHelpers");
@@ -1423,10 +1424,11 @@ router.put(
       }
 
       const currentStatus = await getRecordStatus("purchase-orders", id);
-      // Only a Draft, Pending or Rejected PO is edited. Once approved it changes only through Amend (an approved
-      // amendment request, services/docAmendment.js), for every role.
-      if (currentStatus && !["Draft", "Pending", "Rejected"].includes(currentStatus))
+      // An approved PO is edited only with the post-approval right, and goes back for approval; anyone else uses Amend.
+      if (currentStatus && !["Draft", "Pending", "Rejected", "Approved"].includes(currentStatus))
         return res.status(409).json({ error: `This Purchase Order is ${currentStatus}, so it can't be edited. Use Amend to change it.` });
+      const refusal = currentStatus === "Approved" ? await postApprovalRefusal(req, "purchase-orders", "Purchase Order") : null;
+      if (refusal) return res.status(403).json({ error: refusal });
       const wasApproved = currentStatus === "Approved";
       const wasRejected = currentStatus === "Rejected";
       const wasPending = currentStatus === "Pending";

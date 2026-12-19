@@ -1,5 +1,5 @@
 const { getPool, sql } = require("../db");
-const { normalizeRole, hasFullAccess } = require("./role");
+const { normalizeRole, hasFullAccess, isSuperAdmin } = require("./role");
 
 // ─── IN-PROCESS PERMISSION CACHE ─────────────────────────────────────────────
 const PERMISSION_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -449,14 +449,13 @@ const checkPermission = (module, subModule, action = "CanView") => {
 
 /**
  * Convenience wrapper for the 7 guardEdit()-gated routes: "can this request's
- * user edit an already-Approved record on pageKey?" Full-access roles always
- * can (consistent with them bypassing requirePageRight entirely); everyone
- * else needs the "post-approval" action granted via Menu Rights / Post
- * Approval Rights (role baseline merged with their own overrides).
+ * user edit an already-Approved record on pageKey?" The super admin always
+ * can; everyone else, admins and DBAs included, needs the "post-approval"
+ * action granted via Menu Rights / Post-approval rights (role baseline merged
+ * with their own overrides).
  */
 async function resolveAllowPostApproval(req, pageKey) {
-  const role = (req.user?.role || "").toLowerCase();
-  if (hasFullAccess(role)) return true;
+  if (isSuperAdmin(req.user?.role)) return true;
   const userId = req.user?.userId ?? req.user?.id;
   const keys = Array.isArray(pageKey) ? pageKey : [pageKey];
   for (const key of keys) {
@@ -465,6 +464,15 @@ async function resolveAllowPostApproval(req, pageKey) {
     }
   }
   return false;
+}
+
+/**
+ * For an edit route whose record is Approved: null when this person may edit it (the post-approval right on the
+ * document's page), else the reason to answer (403). Admin > Post-approval rights is where the right is given.
+ */
+async function postApprovalRefusal(req, pageKey, label) {
+  if (await resolveAllowPostApproval(req, pageKey)) return null;
+  return `This ${label} is approved. To edit it you need the post-approval right on it: ask your admin to turn it on in Post-approval rights.`;
 }
 
 module.exports = {
@@ -477,6 +485,7 @@ module.exports = {
   userHasPermissionByPage,
   userHasEffectivePageRight,
   resolveAllowPostApproval,
+  postApprovalRefusal,
   hasFullAccess,
   sanitizeUserRights,
 };

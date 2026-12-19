@@ -5,6 +5,7 @@
 // amount highlight + fields grid + remarks. Edit/Delete/Approve/Reject are
 // supported, following the same confirm-before-destructive-action pattern
 // used for outbound Payment.
+import { usePageRights } from "@/hooks/usePageRights";
 import { View, Modal, ScrollView, Alert } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -25,6 +26,7 @@ export function ReceivedPaymentDetailModal({
   onDeleted?: () => void;
   canDelete?: boolean;
 }) {
+  const rights = usePageRights("received-payment");
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
 
@@ -67,7 +69,7 @@ export function ReceivedPaymentDetailModal({
             action={
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 <Key label="Close" icon={<X size={13} color={S.ink} />} onPress={onClose} />
-                {onEdit && <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(record)} />}
+                {onEdit && rights.canEditStatus(record.status) && <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(record)} />}
                 {record.status === "Pending" && (
                   <>
                     <Key tone="ink" label={approveMutation.isPending ? "Approving…" : "Approve"} icon={<Check size={13} color={S.paper} />} onPress={() => approveMutation.mutate()} disabled={approveMutation.isPending} />

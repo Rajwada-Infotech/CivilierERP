@@ -135,6 +135,7 @@ export function BookingListView({ records, filteredRecords, loading, totalNet, p
                   onDelete={() => requestDelete(rec.id)}
                   onApprovalSuccess={fetchRecords}
                   canEdit={rights.canEdit}
+                  canPostApprove={rights.canPostApprove}
                   canDelete={rights.canDelete}
                   approvalTrail={expenseApprovalTrails.get(String(rec.id)) ?? null}
                   approvalTrailLoading={expenseApprovalTrailsLoading}

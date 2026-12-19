@@ -613,7 +613,7 @@ export default function JournalVoucher() {
                       <GLBadge status={v.Status} postedToGL={v.PostedToGL} />
                     </div>
                     <div className="flex gap-1">
-                      {rights.canEdit && (
+                      {rights.canEditStatus(v.Status) && (
                         <button
                           disabled={editLoading}
                           onClick={() => startEdit(v)}
@@ -734,7 +734,7 @@ export default function JournalVoucher() {
                     </td>
                     <td className="px-3 py-3 text-right">
                       <div className="flex justify-end gap-1">
-                        {rights.canEdit && (
+                        {rights.canEditStatus(v.Status) && (
                           <button
                             disabled={editLoading}
                             onClick={(e) => { e.stopPropagation(); startEdit(v); }}

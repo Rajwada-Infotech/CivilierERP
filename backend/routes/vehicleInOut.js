@@ -40,6 +40,7 @@ const { transition } = require("../services/approvalService");
 const { snapshotRow } = require("../services/amendmentLog");
 const { afterEditSaved } = require("../services/editApproval");
 const { requirePageRight, requireAnyPageAction, hasAnyPageAction } = require("../middleware/requirePageRight");
+const { postApprovalRefusal } = require("../middleware/permissions");
 const {
   resolveDocTypeId,
   lockNextDocNumber,
@@ -975,11 +976,18 @@ router.put("/:id", requirePageRight("vehicle-in-out", "edit"), async (req, res) 
   try {
     const pool = getPool();
     const beforeSnapshot = await snapshotRow(pool, "dbo.VehicleInOut", "VehicleInOutID", id);
-    // Only a Draft, Pending or Rejected entry is edited. Once approved it changes only through Amend (an approved
-    // amendment request, services/docAmendment.js), for every role.
-    if (beforeSnapshot?.Status && !["Draft", "Pending", "Rejected"].includes(beforeSnapshot.Status))
+    // An approved entry is edited only with the post-approval right, and goes back for approval; anyone else uses Amend.
+    if (beforeSnapshot?.Status && !["Draft", "Pending", "Rejected", "Approved"].includes(beforeSnapshot.Status))
       return res.status(409).json({ error: `This Vehicle In/Out entry is ${beforeSnapshot.Status}, so it can't be edited. Use Amend to change it.` });
     const wasApproved = beforeSnapshot?.Status === "Approved";
+    if (wasApproved) {
+      const refusal = await postApprovalRefusal(req, "vehicle-in-out", "Vehicle In/Out entry");
+      if (refusal) return res.status(403).json({ error: refusal });
+      // The GRN took its quantities from this entry (same rule as amending it, services/docAmendment.js).
+      const grn = (await pool.request().input("id", sql.Int, id)
+        .query("SELECT TOP 1 GRNID, DocNo FROM dbo.GoodsReceiptNotes WHERE VehicleInOutID = @id AND ISNULL(Status, '') <> 'Rejected'")).recordset[0];
+      if (grn) return res.status(409).json({ error: `Cannot edit: GRN ${grn.DocNo || `#${grn.GRNID}`} is raised on this entry. Change the GRN instead.` });
+    }
     const wasRejected = beforeSnapshot?.Status === "Rejected";
 
     // Validate before writing anything — excludeVehicleInOutId=id so this

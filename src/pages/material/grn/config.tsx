@@ -450,6 +450,7 @@ export const bridge = {
   handleDeleteGrn: (() => {}) as (id: string) => void,
   canDelete: true,
   canEdit: true,
+  canPostApprove: false,
   grnApprovalTrails: new Map<string, import("@/components/ApprovalStatusChain").TrailData | null>(),
   grnApprovalTrailsLoading: false,
 };
@@ -660,7 +661,7 @@ export const GRN_LIST_COLUMNS: ColumnDef<any, unknown>[] = [
           >
             <Eye size={15} />
           </button>
-          {bridge.canEdit && !isTransferGRN(grn) && isEditableStatus(grn.Status) && (
+          {bridge.canEdit && !isTransferGRN(grn) && (isEditableStatus(grn.Status) || (grn.Status === "Approved" && bridge.canPostApprove)) && (
             <button
               onClick={(e) => { e.stopPropagation(); bridge.onEdit(grn); }}
               className="p-1 text-primary hover:bg-primary/10 transition-colors"

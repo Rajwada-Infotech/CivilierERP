@@ -176,7 +176,7 @@ export default function ContractListScreen() {
                   item={c}
                   last={i === filtered.length - 1}
                   onView={() => navigation.navigate("ContractDetail", { id: c.ContractId })}
-                  onEdit={rights.canEdit ? () => navigation.navigate("NewContract", { id: c.ContractId }) : undefined}
+                  onEdit={c.Status !== "Pending" && rights.canEditStatus(c.Status) ? () => navigation.navigate("NewContract", { id: c.ContractId }) : undefined}
                   onDelete={rights.canDelete ? () => confirmDelete(c) : undefined}
                 />
               ))}

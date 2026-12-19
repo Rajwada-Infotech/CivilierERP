@@ -103,7 +103,7 @@ describe("PUT /api/expense-booking/:id — Post Approval enforcement", () => {
   it("blocks editing an Approved Expense Booking with 403 and does not reverse GL when post-approval is denied", async () => {
     const res = await request(app).put("/api/expense-booking/1").send(validBody);
     expect(res.status).toBe(403);
-    expect(res.body.error).toMatch(/post approval/i);
+    expect(res.body.error).toMatch(/post-approval/i);
     expect(mockState.reverseCalled).toBe(false);
   });
 

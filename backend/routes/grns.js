@@ -7,6 +7,7 @@ const { transition, getRecordStatus } = require("../services/approvalService");
 const { snapshotRow } = require("../services/amendmentLog");
 const { afterEditSaved } = require("../services/editApproval");
 const { requirePageRight, requireAnyPageAction } = require("../middleware/requirePageRight");
+const { postApprovalRefusal } = require("../middleware/permissions");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
 const { validateBody } = require("../middleware/validateRequest");
 const { grnBodySchema } = require("../validation/financialRouteSchemas");
@@ -1424,10 +1425,11 @@ router.put(
     let beforeSnapshot = null;
     try {
       const currentStatus = await getRecordStatus("goods-receipt", req.params.id);
-      // Only a Draft, Pending or Rejected GRN is edited. Once approved it changes only through Amend (an approved
-      // amendment request, services/docAmendment.js, which re-posts its stock and ledger entry), for every role.
-      if (currentStatus && !["Draft", "Pending", "Rejected"].includes(currentStatus))
+      // An approved GRN is edited only with the post-approval right, and goes back for approval; anyone else uses Amend.
+      if (currentStatus && !["Draft", "Pending", "Rejected", "Approved"].includes(currentStatus))
         return res.status(409).json({ error: `This GRN is ${currentStatus}, so it can't be edited. Use Amend to change it.` });
+      const refusal = currentStatus === "Approved" ? await postApprovalRefusal(req, "grn-master", "GRN") : null;
+      if (refusal) return res.status(403).json({ error: refusal });
 
       // Chain guard: an Expense Booking already raised against this GRN
       // (directly, or as one of a multi-GRN combined invoice) must be

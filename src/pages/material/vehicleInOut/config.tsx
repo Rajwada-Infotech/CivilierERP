@@ -403,7 +403,7 @@ export function VehicleCard({
         >
           <FileDown size={15} />
         </button>
-        {canEdit && isEditableStatus(rec.Status) && (
+        {canEdit && canEditEntry(rec.Status) && (
           <button
             onClick={() => onEdit(rec)}
             className="text-muted-foreground hover:bg-primary/5 p-2 transition-colors"
@@ -493,6 +493,8 @@ export const buildEmpty = (activeFinYear?: string) => ({
 // this instead of firing its own per-row GET /trail.
 // Only a Draft, Pending or Rejected entry is edited; an approved one changes through Amend.
 export const isEditableStatus = (s: string | null | undefined) => ["Draft", "Pending", "Rejected"].includes(s || "Draft");
+/** Editable, or approved and this person has the post-approval right (it then goes back for approval). */
+export const canEditEntry = (s: string | null | undefined) => isEditableStatus(s) || (s === "Approved" && bridge.canPostApprove);
 
 export const bridge = {
   onView: (() => {}) as (r: any) => void,
@@ -501,6 +503,7 @@ export const bridge = {
   onDelete: (() => {}) as (id: number) => void,
   onGeneratePdf: (() => {}) as (r: any) => void,
   canEdit: true,
+  canPostApprove: false,
   canDelete: true,
   vehicleApprovalTrails: new Map<string, TrailData | null>(),
   vehicleApprovalTrailsLoading: false,
@@ -636,7 +639,7 @@ export const COLUMNS: ColumnDef<any, unknown>[] = [
             >
               <FileDown size={15} />
             </button>
-            {bridge.canEdit && isEditableStatus(rec.Status) && (
+            {bridge.canEdit && canEditEntry(rec.Status) && (
               <button
                 onClick={() => bridge.onEdit(rec)}
                 className="p-1 text-foreground hover:bg-primary/5 transition-colors"

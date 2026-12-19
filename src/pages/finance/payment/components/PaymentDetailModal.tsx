@@ -983,7 +983,7 @@ export function PaymentDetailModal({ viewingRec, setViewingRec, viewingChain, se
                 <FileDown size={12} /> Generate PDF
               </button>
             )}
-            {rights.canEdit && (
+            {rights.canEditStatus(viewingRec.status) && (
               <button
                 onClick={() => {
                   setViewingRec(null);

@@ -114,9 +114,9 @@ export default function MaterialDashboard() {
     },
   ];
 
-  const requestRows = d
+  const requestRows: { label: string; status?: string; count: number; fill: React.CSSProperties }[] = d
     ? [
-        { label: "Pending", count: d.materialRequests.pending, fill: {} as React.CSSProperties },
+        { label: "Awaiting approval", status: "Pending", count: d.materialRequests.pending, fill: {} as React.CSSProperties },
         { label: "Approved", count: d.materialRequests.approved, fill: { background: "var(--blue)" } },
         { label: "Ordered", count: d.materialRequests.ordered, fill: { background: "var(--blue)" } },
         { label: "Partially Ordered", count: d.materialRequests.partiallyOrdered, fill: { backgroundColor: "var(--sheet)", backgroundImage: "linear-gradient(var(--blue-mid), var(--blue-mid))" } },
@@ -252,7 +252,7 @@ export default function MaterialDashboard() {
             ) : (
               <div>
                 {requestRows.map((r) => (
-                  <button key={r.label} onClick={() => navigate(`/material/material-request?status=${encodeURIComponent(r.label)}`)}
+                  <button key={r.label} onClick={() => navigate(`/material/material-request?status=${encodeURIComponent(r.status ?? r.label)}`)}
                     style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 0", borderBottom: "1px solid var(--rule-soft)", opacity: r.count ? 1 : 0.5 }}>
                     <span style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
                       <span className="label link" style={{ color: "var(--ink)" }}>{r.label}</span>

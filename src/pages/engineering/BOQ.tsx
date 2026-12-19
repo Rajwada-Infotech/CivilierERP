@@ -489,7 +489,7 @@ export default function BOQ() {
               <Printer size={14} />
             </Button>
           )}
-          {rights.canEdit && canOpenBoqEdit(row.original.Status) && (
+          {rights.canEditStatus(row.original.Status) && canOpenBoqEdit(row.original.Status) && (
             <Button
               variant="ghost"
               size="sm"
@@ -633,6 +633,7 @@ export default function BOQ() {
             canDelete={rights.canDelete}
             canPrint={rights.canPrint}
             canEdit={rights.canEdit}
+            canPostApprove={rights.canPostApprove}
           />
         )}
 

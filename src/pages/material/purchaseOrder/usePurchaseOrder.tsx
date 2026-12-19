@@ -1408,6 +1408,7 @@ export function usePurchaseOrder() {
     listData,
     searchQuery,
     rights,
+    goToEdit,
     goToAmend,
     handleDelete,
     handleApprovalSuccess,

@@ -293,7 +293,7 @@ export function ReceiptViewModal({ viewingPayment, setViewingPayment, detailTab,
                 <Pencil size={12} /> Edit
               </button>
             )}
-            {viewingPayment.status === "Approved" && rights.canEdit && (
+            {viewingPayment.status === "Approved" && rights.canEditStatus("Approved") && viewingPayment.crmBookingId == null && (
               <button
                 onClick={() => {
                   const p = viewingPayment;

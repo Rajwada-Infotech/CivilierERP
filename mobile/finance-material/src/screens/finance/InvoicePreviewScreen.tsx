@@ -176,7 +176,7 @@ export default function InvoicePreviewScreen() {
         action={
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             <Key label="Back" icon={<ArrowLeft size={13} color={S.ink} />} onPress={() => navigation.goBack()} />
-            {rights.canEdit && <Key tone="ink" label="Edit invoice" onPress={() => navigation.navigate("NewInvoice", { id: rec.id })} />}
+            {rights.canEditStatus(rec.status) && <Key tone="ink" label="Edit invoice" onPress={() => navigation.navigate("NewInvoice", { id: rec.id })} />}
             <Key label="Print" icon={<Printer size={13} color={S.ink} />} onPress={handlePrint} />
           </View>
         }

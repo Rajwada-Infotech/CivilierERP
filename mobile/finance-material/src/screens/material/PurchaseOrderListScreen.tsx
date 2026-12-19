@@ -153,7 +153,7 @@ export default function PurchaseOrderListScreen() {
                       actions={
                         <RowKeys
                           onView={() => setViewingId(po.PurchaseOrderID)}
-                          onEdit={rights.canEdit ? () => navigation.navigate("PurchaseOrderForm", { id: po.PurchaseOrderID }) : undefined}
+                          onEdit={["Draft", "Pending", "Rejected", "Approved"].includes(po.Status || "Draft") && rights.canEditStatus(po.Status) ? () => navigation.navigate("PurchaseOrderForm", { id: po.PurchaseOrderID }) : undefined}
                           onDelete={rights.canDelete ? () => handleDelete(po) : undefined}
                         />
                       }

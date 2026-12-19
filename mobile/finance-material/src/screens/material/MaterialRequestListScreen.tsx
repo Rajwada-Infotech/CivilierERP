@@ -25,7 +25,9 @@ const STATUS = ["", "Pending", "Approved", "Overdue"] as const;
 export default function MaterialRequestListScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const queryClient = useQueryClient();
-  const rights = usePageRights("material-request");
+  // Editing a request, at any status, takes the post-approval right on it (the super admin always has it).
+  const pageRights = usePageRights("material-request");
+  const rights = { ...pageRights, canEdit: pageRights.canEdit && pageRights.canPostApprove };
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<(typeof STATUS)[number]>("");
   const [refreshing, setRefreshing] = useState(false);
