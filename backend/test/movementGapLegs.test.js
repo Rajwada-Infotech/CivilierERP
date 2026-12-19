@@ -1,4 +1,5 @@
 // Travel legs that touch a tracking gap have an unknown time (not 0 s); legs with readings keep their duration.
+jest.mock("../db", () => ({ sql: {}, getPool: () => null }));
 const { splitTrips } = require("../services/attendanceMovement");
 
 const T = (hm) => `2026-12-18T${hm}:00.000Z`;
