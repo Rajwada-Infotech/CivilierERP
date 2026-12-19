@@ -104,7 +104,7 @@ function classify(locs, lat, lng, acc, c) {
 
 async function openRows(pool, attendanceId) {
   const r = await pool.request().input("A", sql.Int, attendanceId).query(
-    "SELECT MovementId, Kind, LocationId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND EndAt IS NULL AND Kind NOT IN (N'LocationOff', N'TrackingLost')",
+    "SELECT MovementId, Kind, LocationId, StartAt FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND EndAt IS NULL AND Kind NOT IN (N'LocationOff', N'TrackingLost')",
   );
   return { trip: r.recordset.find((x) => x.Kind === "Outside") || null, visit: r.recordset.find((x) => x.Kind === "Visit") || null };
 }
@@ -150,6 +150,24 @@ const newId = async (pool, attendanceId, kind) => (await pool.request().input("A
   .query("SELECT TOP 1 MovementId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = @K ORDER BY MovementId DESC")).recordset[0]?.MovementId ?? null;
 
 /** Close a trip; a very short one with no office visit is GPS drift — dismissed, not asked. */
+/**
+ * A visit ends between its last reading inside the office and the first reading after it. When those are close
+ * together (≤ ATTENDANCE_VISIT_END_SPLIT_MIN, default 10 min) the end is their midpoint; further apart, the departure
+ * time isn't known well enough to estimate, so the visit ends at the last reading inside (never stretched over a gap).
+ */
+async function closeVisit(pool, attendanceId, visit, at) {
+  let end = at;
+  if (await hasAudit(pool)) {
+    const lastIn = (await pool.request().input("A", sql.Int, attendanceId).input("L", sql.Int, visit.LocationId).input("S", sql.DateTime2(0), visit.StartAt)
+      .query(`SELECT MAX(PointAt) AS At FROM dbo.EmployeeLocationPoint WHERE AttendanceId = @A AND Result = N'Office' AND LocationId = @L AND PointAt >= @S`)).recordset[0]?.At;
+    if (lastIn) {
+      const li = new Date(lastIn).getTime(), fo = new Date(at).getTime();
+      if (fo > li) end = new Date(fo - li <= num("ATTENDANCE_VISIT_END_SPLIT_MIN", 10) * 60_000 ? Math.round((li + fo) / 2) : li);
+    }
+  }
+  await close(pool, visit.MovementId, end);
+}
+
 async function closeTrip(pool, trip, at, c) {
   await close(pool, trip.MovementId, at);
   if (!(await hasAudit(pool))) return;
@@ -243,7 +261,9 @@ async function recordPoints_(pool, employeeId, points, platform) {
       if (last) {
         const secs = (p.at - new Date(last.PointAt)) / 1000;
         const metres = haversine(p.lat, p.lng, last.Lat, last.Lng);
-        if (secs <= 0 && metres > 0) { await audit(pool, a, employeeId, p, k, "Ignored", "Older than the last reading"); continue; }
+        // Same time or older than the last saved reading: a re-sent copy (the app resends its queue when a reply is lost) or a
+        // late straggler. Skipped without a row, so a resend never duplicates a reading, a visit or a trip.
+        if (secs <= 0) { if (metres > 0) await audit(pool, a, employeeId, p, k, "Ignored", "Older than the last reading"); continue; }
         const kmh = secs > 0 ? (metres / secs) * 3.6 : 0;
         if (kmh > c.maxSpeed && metres > (p.acc ?? 0) + 50) {
           await audit(pool, a, employeeId, p, k, "Jump", `${Math.round(metres)} m in ${Math.round(secs)} s = ${Math.round(kmh)} km/h (limit ${c.maxSpeed})`); needFix = true; continue;
@@ -258,7 +278,7 @@ async function recordPoints_(pool, employeeId, points, platform) {
       needFix = true; continue;
     }
     if (k.result === "Inside") {
-      if (visit) await close(pool, visit.MovementId, p.at);
+      if (visit) await closeVisit(pool, a.AttendanceId, visit, p.at);
       if (trip) await closeTrip(pool, trip, p.at, c);
       await audit(pool, a, employeeId, p, k, "Inside", trip ? "Back inside — trip closed" : null, trip?.MovementId ?? null);
       continue;
@@ -284,16 +304,23 @@ async function recordPoints_(pool, employeeId, points, platform) {
       // Visit: the last ATTENDANCE_VISIT_CONFIRM_POINTS reliable readings are all inside this same office.
       const recent = auditOn ? run.slice(0, c.visitConfirm) : [{ Result: "Office", LocationId: k.office.LocationId }];
       const sameOffice = recent.length >= (auditOn ? c.visitConfirm : 1) && recent.every((r) => r.Result === "Office" && r.LocationId === k.office.LocationId);
-      if (visit && visit.LocationId !== k.office.LocationId) await close(pool, visit.MovementId, p.at);
+      if (visit && visit.LocationId !== k.office.LocationId) await closeVisit(pool, a.AttendanceId, visit, p.at);
       if ((!visit || visit.LocationId !== k.office.LocationId) && sameOffice) {
-        await open_(pool, a, employeeId, "Visit", p.at, p.lat, p.lng, k.office.LocationId);
+        // Starts at the first reading of the run inside this office, not the reading that confirmed it.
+        let firstIn = recent[recent.length - 1] || null;
+        for (const r of run) { if (r.Result === "Office" && r.LocationId === k.office.LocationId) firstIn = r; else break; }
+        const visitAt = auditOn && firstIn?.PointAt ? new Date(firstIn.PointAt) : p.at;
+        await open_(pool, a, employeeId, "Visit", visitAt, firstIn ? Number(firstIn.Lat) : p.lat, firstIn ? Number(firstIn.Lng) : p.lng, k.office.LocationId);
         if (tripId) await pool.request().input("Id", sql.Int, tripId).query("UPDATE dbo.EmployeeAttendanceMovement SET HasVisit = 1 WHERE MovementId = @Id");
       } else if (!sameOffice) needFix = true;
-    } else if (visit) await close(pool, visit.MovementId, p.at);
+    } else if (visit) await closeVisit(pool, a.AttendanceId, visit, p.at);
   }
   // needFix: the app should take another reading soon (poor accuracy, a jump, an uncertain point or an unconfirmed exit).
   // A gap just closed: decide it now that the reading after it is stored.
-  return { tracking: true, needFix, moveM: moveMetres(), pending: await pending(pool, employeeId), ...(lostClosed ? { __lostAttendance: a.AttendanceId } : {}) };
+  // fences: this employee's offices (own and visit), so the app can send at once when it enters or leaves one,
+  // whatever the move threshold.
+  const fences = locs.map((l) => ({ id: l.LocationId, lat: l.Lat, lng: l.Lng, r: Number(l.RadiusMeters) || 100 }));
+  return { tracking: true, needFix, moveM: moveMetres(), fences, pending: await pending(pool, employeeId), ...(lostClosed ? { __lostAttendance: a.AttendanceId } : {}) };
 }
 
 /**
@@ -444,8 +471,10 @@ async function list(pool, attendanceId) {
  * office, the visit, travel to the next, …, and travel back (or "outside — not at an office" while it goes on).
  * Each leg is kind "Travel" with from / to places; the visits stay as they are. Display only — nothing is stored.
  */
+const GAP_TOUCH_MS = 2 * 60_000;
 function splitTrips(rows) {
   const visits = rows.filter((m) => m.kind === "Visit");
+  const gaps = rows.filter((m) => m.kind === "TrackingLost" || m.kind === "LocationOff");
   const out = [];
   for (const m of rows) {
     if (m.kind !== "Outside") { out.push(m); continue; }
@@ -453,11 +482,17 @@ function splitTrips(rows) {
     const inside = visits.filter((v) => Date.parse(v.start) >= Date.parse(m.start) && Date.parse(v.start) <= end)
       .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
     if (!inside.length) { out.push(m); continue; }
-    const leg = (i, from, to, fromPlace, toPlace, label) => ({
-      ...m, kind: "Travel", movementId: m.movementId * 100 + i, tripId: m.movementId, start: from, end: to,
-      seconds: to ? Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000)) : null,
-      fromPlace, toPlace, legLabel: label, alert: false, hasVisit: true,
-    });
+    // A leg that touches a tracking gap (no location / location off) has no readings to time it: its duration is
+    // unknown, not 0 s. Shown as "time unknown", never as a made-up travel time.
+    const leg = (i, from, to, fromPlace, toPlace, label) => {
+      const f = Date.parse(from), t = to ? Date.parse(to) : Infinity;
+      const unknown = gaps.some((g) => Date.parse(g.start) <= t + 60_000 && (g.end ? Date.parse(g.end) : Infinity) >= f - GAP_TOUCH_MS);
+      return {
+        ...m, kind: "Travel", movementId: m.movementId * 100 + i, tripId: m.movementId, start: from, end: to,
+        seconds: to && !unknown ? Math.max(0, Math.round((t - f) / 1000)) : null, timeUnknown: unknown,
+        fromPlace, toPlace, legLabel: unknown ? `${label} (time unknown — tracking gap)` : label, alert: false, hasVisit: true,
+      };
+    };
     const home = m.lastBefore?.place || "office";
     out.push(leg(0, m.start, inside[0].start, home, inside[0].locationName, `Travel to ${inside[0].locationName ?? "another office"}`));
     inside.forEach((v, i) => {
