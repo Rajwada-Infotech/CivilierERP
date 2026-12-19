@@ -34,6 +34,7 @@ const { transition, writeAuditLog } = require("../services/approvalService");
 const { snapshotRow } = require("../services/amendmentLog");
 const { afterEditSaved } = require("../services/editApproval");
 const { requirePageRight } = require("../middleware/requirePageRight");
+const { postApprovalRefusal } = require("../middleware/permissions");
 const { makeColumnProbe } = require("../services/columnProbe");
 const {
   lockNextDocNumber,
@@ -917,6 +918,8 @@ router.put("/:id", authenticateToken, requirePageRight("material-issues", "edit"
       });
     }
     const wasApproved = currentStatus === "Approved";
+    const refusal = wasApproved ? await postApprovalRefusal(req, "material-issues", "Material Issue") : null;
+    if (refusal) return res.status(403).json({ error: refusal });
     const wasRejected = currentStatus === "Rejected";
     // Editing a Pending issue (possibly already partially approved) restarts its approval cycle in place
     // (afterEditSaved below), so a level approved against the old numbers no longer counts.

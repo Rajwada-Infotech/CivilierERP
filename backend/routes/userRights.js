@@ -15,7 +15,7 @@ const {
 
 const adminOnly = fullAccessOnly;
 
-// GET non-admin users for dropdown
+// GET non-admin users for dropdown. ?admins=1 adds admins and DBAs (Post-approval rights: they need that right given too).
 // NOTE: role column was dropped in migration 006; now derived via RoleId → dbo.Role join
 router.get("/users", authMiddleware, adminOnly, async (req, res) => {
   try {
@@ -25,7 +25,7 @@ router.get("/users", authMiddleware, adminOnly, async (req, res) => {
       FROM dbo.users u
       LEFT JOIN dbo.Role r ON u.RoleId = r.RId
       WHERE ISNULL(u.discontinue, 0) = 0
-        AND LOWER(REPLACE(REPLACE(ISNULL(r.RName, ''), ' ', '_'), '-', '_')) NOT IN ('super_admin', 'admin', 'dba', 'sa', 'superadmin')
+        AND LOWER(REPLACE(REPLACE(ISNULL(r.RName, ''), ' ', '_'), '-', '_')) NOT IN ('super_admin', 'sa', 'superadmin'${req.query.admins === "1" ? "" : ", 'admin', 'dba'"})
       ORDER BY u.name
     `);
     res.json(result.recordset);

@@ -126,7 +126,7 @@ export default function DebitNoteListScreen() {
                       actions={
                         <RowKeys
                           onView={() => setViewingId(note.id)}
-                          onEdit={rights.canEdit ? () => navigation.navigate("DebitNoteForm", { id: note.id }) : undefined}
+                          onEdit={note.Status !== "Pending" && rights.canEditStatus(note.Status) ? () => navigation.navigate("DebitNoteForm", { id: note.id }) : undefined}
                           onDelete={rights.canDelete ? () => handleDelete(note) : undefined}
                         />
                       }

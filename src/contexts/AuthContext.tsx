@@ -274,8 +274,7 @@ export const AuthProvider = ({
     };
     socket?.on("project-access:updated", onProjectAccessUpdated);
 
-    const isPriv = AuthUtils.isPrivilegedRole(currentUser.role);
-    const interval = isPriv ? null : setInterval(fetchRights, 5 * 60 * 1000);
+    const interval = AuthUtils.isSuperAdminRole(currentUser.role) ? null : setInterval(fetchRights, 5 * 60 * 1000);
     return () => {
       if (interval) clearInterval(interval);
       socket?.off("permissions:updated", fetchRights);
@@ -329,9 +328,10 @@ export const AuthProvider = ({
       // subscribeToActivityStream (which would use the token from mount time).
       connectSocket();
 
-      // Fetch fresh permissions from DB for non-privileged roles.
+      // Fetch fresh permissions from DB for everyone but the super admin (admins and DBAs need theirs for
+      // the post-approval right, which they do not have by default).
       // Awaited so the user session has correct rights before the redirect.
-      if (!AuthUtils.isPrivilegedRole(data.user.role)) {
+      if (!AuthUtils.isSuperAdminRole(data.user.role)) {
         try {
           const rightsRes = await fetch("/api/user-rights/my", {
             headers: { Authorization: `Bearer ${data.token}` },

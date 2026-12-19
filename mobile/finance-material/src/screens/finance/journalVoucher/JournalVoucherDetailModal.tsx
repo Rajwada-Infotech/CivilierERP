@@ -5,6 +5,7 @@
 import { View, Text, Modal, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
+import { usePageRights } from "@/hooks/usePageRights";
 import { BookOpen, Check, Pencil, Trash2, X } from "lucide-react-native";
 import { getJournalVoucher, type JournalVoucherDetail } from "@/api/journalVoucherApi";
 import { colors, sheet as S } from "@/theme/colors";
@@ -30,6 +31,7 @@ export function JournalVoucherDetailModal({
   onDelete?: (jv: JournalVoucherDetail) => void;
   acting?: "approve" | "reject" | null;
 }) {
+  const rights = usePageRights("journal-voucher");
   const insets = useSafeAreaInsets();
   const { data: jv, isLoading, isError } = useQuery({ queryKey: ["journal-voucher", id], queryFn: () => getJournalVoucher(id!), enabled: id != null });
   const extra = (jv ?? {}) as JournalVoucherDetail & {
@@ -61,7 +63,7 @@ export function JournalVoucherDetailModal({
                   <Key tone="ink" label={acting === "approve" ? "Approving…" : "Approve"} icon={<Check size={13} color={S.paper} />} onPress={() => onApprove(jv.JVID)} disabled={!!acting} />
                 )}
                 {jv && status === "Pending" && onReject && <Key tone="red" label={acting === "reject" ? "Rejecting…" : "Reject"} onPress={() => onReject(jv.JVID)} disabled={!!acting} />}
-                {jv && status !== "Pending" && onEdit && <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(jv.JVID)} />}
+                {jv && status !== "Pending" && onEdit && rights.canEditStatus(status) && <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(jv.JVID)} />}
                 {jv && onDelete && <Key tone="red" label="Delete" icon={<Trash2 size={13} color="#ffffff" />} onPress={() => onDelete(jv)} />}
               </View>
             }

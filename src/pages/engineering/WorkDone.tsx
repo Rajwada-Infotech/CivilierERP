@@ -215,7 +215,7 @@ export default function WorkDone() {
                 <Printer size={13} />
               </button>
             )}
-            {rights.canEdit && canEditWorkDone(r.Status) && (
+            {rights.canEditStatus(r.Status) && canEditWorkDone(r.Status) && (
               <button onClick={() => openEdit(r)} title="Edit" className="p-1.5 text-muted-foreground hover:text-foreground">
                 <PenSquare size={13} />
               </button>
@@ -319,6 +319,7 @@ export default function WorkDone() {
             <WorkDoneDetail
               record={opened}
               canEdit={rights.canEdit}
+              canPostApprove={rights.canPostApprove}
               canPrint={rights.canPrint}
               onBack={toList}
               onEdit={() => openEdit(opened)}

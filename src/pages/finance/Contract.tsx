@@ -513,12 +513,14 @@ export default function Contract() {
               title="View">
               <Eye size={15} />
             </button>
-            <button
-              onClick={(e) => { e.stopPropagation(); goToEdit(item); }}
-              className="p-1 rounded text-muted-foreground hover:bg-muted transition-colors"
-              title="Edit">
-              <FileText size={15} />
-            </button>
+            {item.Status !== "Pending" && rights.canEditStatus(item.Status) && (
+              <button
+                onClick={(e) => { e.stopPropagation(); goToEdit(item); }}
+                className="p-1 rounded text-muted-foreground hover:bg-muted transition-colors"
+                title={item.Status === "Approved" ? "Edit (goes back for approval)" : "Edit"}>
+                <FileText size={15} />
+              </button>
+            )}
             <button
               onClick={(e) => { e.stopPropagation(); setDeleteConfirmId(item.ContractId); }}
               className="p-1 rounded text-destructive hover:bg-destructive/10 transition-colors"
@@ -1067,7 +1069,7 @@ export default function Contract() {
                 className="inline-flex items-center gap-1.5 h-9 px-4 border border-foreground font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-foreground hover:bg-primary/10 transition-colors">
                 <ArrowLeft size={14} /> Back
               </button>
-              {c.Status !== "Pending" && c.Status !== "Approved" && (
+              {c.Status !== "Pending" && rights.canEditStatus(c.Status) && (
                 <button onClick={() => goToEdit(c)}
                   className="inline-flex items-center gap-1.5 h-9 px-4 bg-foreground text-card hover:bg-foreground/85 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] transition-colors">
                   Edit

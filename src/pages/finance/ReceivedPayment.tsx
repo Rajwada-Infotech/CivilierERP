@@ -576,7 +576,7 @@ export default function ReceivedPaymentPage() {
   // ── Open edit dialog ──────────────────────────────────────────────────────────
   // Editable from the list: Draft / Pending, or Approved when not CRM-linked (the server refuses that case and re-queues approval otherwise).
   const canEditReceipt = (p: ReceivedPayment) =>
-    rights.canEdit && (p.status === "Draft" || p.status === "Pending" || (p.status === "Approved" && p.crmBookingId == null));
+    rights.canEdit && (p.status === "Draft" || p.status === "Pending" || (p.status === "Approved" && rights.canPostApprove && p.crmBookingId == null));
   const openEdit = (p: ReceivedPayment) => {
     setEditingId(p.id);
     setForm({

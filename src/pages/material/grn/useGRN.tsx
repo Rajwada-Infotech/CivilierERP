@@ -27,6 +27,7 @@ export function useGRN() {
   const today = new Date().toISOString().slice(0, 10);
   bridge.canDelete = rights.canDelete;
   bridge.canEdit = rights.canEdit;
+  bridge.canPostApprove = rights.canPostApprove;
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 

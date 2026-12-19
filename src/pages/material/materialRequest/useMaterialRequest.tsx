@@ -16,7 +16,7 @@ import { Save, Eye, Trash2, Edit3, FilePenLine } from "lucide-react";
 import { useAmendMode } from "@/components/amendment/useAmendMode";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
 import { useAuth } from "@/contexts/AuthContext";
-import { isPrivilegedRole, isSuperAdminRole } from "@/contexts/auth.utils";
+import { isPrivilegedRole } from "@/contexts/auth.utils";
 import { fetchNextDocNumber, fetchDocTypes, type DocType } from "@/pages/material/ExpenseBooking/DocNumberPreview";
 import { useFinYear } from "@/contexts/FinYearContext";
 import { toShortFinYear } from "@/utils/finYear";
@@ -36,8 +36,9 @@ export { isEditableStatus };
 
 export function useMaterialRequest() {
   const { currentUser } = useAuth();
-  // Only the super admin edits or amends a request; the server refuses everyone else.
-  const rights = { ...usePageRights("material-request"), canEdit: isSuperAdminRole(currentUser?.role) };
+  // Editing or amending a request, at any status, takes the post-approval right on it (the super admin always has it).
+  const pageRights = usePageRights("material-request");
+  const rights = { ...pageRights, canEdit: pageRights.canEdit && pageRights.canPostApprove };
   const isAdmin = !!currentUser && isPrivilegedRole(currentUser.role);
   const queryClient = useQueryClient();
   const importFileInputRef = useRef<HTMLInputElement>(null);

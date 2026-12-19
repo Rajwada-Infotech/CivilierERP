@@ -7,6 +7,7 @@
 // Posting tab opens — a background side-effecting write; here it's an
 // explicit button with a confirm, so nothing gets posted to the ledger
 // without the user actually choosing to).
+import { usePageRights } from "@/hooks/usePageRights";
 import { fmtIstStamp } from "@/utils/istTime";
 import { useEffect, useState } from "react";
 import { View, Text, Modal, ScrollView, Alert } from "react-native";
@@ -110,6 +111,7 @@ export function PaymentDetailModal({
   onDeleted?: () => void;
   canDelete?: boolean;
 }) {
+  const rights = usePageRights("new-payment");
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>("details");
@@ -249,7 +251,7 @@ export function PaymentDetailModal({
             action={
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 <Key label="Close" icon={<X size={13} color={S.ink} />} onPress={onClose} />
-                {onEdit && <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(record)} />}
+                {onEdit && rights.canEditStatus(record.status) && <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(record)} />}
                 {record.status === "Pending" && (
                   <>
                     <Key tone="ink" label={approveMutation.isPending ? "Approving…" : "Approve"} icon={<Check size={13} color={S.paper} />} onPress={() => approveMutation.mutate()} disabled={approveMutation.isPending} />

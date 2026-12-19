@@ -51,11 +51,9 @@ import { formatINR } from "@/utils/formatCurrency";
 import { usePageRights } from "@/hooks/usePageRights";
 import { ExportMenu } from "@/components/ExportMenu";
 import type { ExportColumn } from "@/lib/export";
-import { useAuth } from "@/contexts/AuthContext";
 import { DateInput } from "@/components/ui/date-input";
 import { chequeLotRange } from "./payment/chequeLotRange";
 
-import { isPrivilegedRole } from "@/contexts/auth.utils";
 import { fmtDate, fmtDate as fmtDateWith } from "@/lib/format";
 const PAYMENT_MODES: FundTransferMode[] = ["Cash", "Cheque", "Post-Dated Cheque", "NEFT", "UPI", "RTGS", "IMPS", "Card"];
 const CHEQUE_MODES: FundTransferMode[] = ["Cheque", "Post-Dated Cheque"];
@@ -243,10 +241,8 @@ function TransferDetailDialog({
   const [remarksDraft, setRemarksDraft] = useState("");
   const [savingRemarks, setSavingRemarks] = useState(false);
   // Approved transfers additionally need the post-approval right (same rule the
-  // server enforces); admin-tier roles always have it.
-  const { canDoAction, currentUser } = useAuth();
-  const hasPostApproval =
-    isPrivilegedRole(currentUser?.role) || canDoAction("fund-transfer", "post-approval");
+  // server enforces); the super admin always has it.
+  const hasPostApproval = rights.canPostApprove;
   // Full edit: any field, any stage (an Approved one needs the post-approval right). A legacy
   // Inter-company transfer isn't editable here — that kind now lives in Loan Sanction.
   const canEditAll = (d: { Status: string; TransferType: string }) =>
@@ -591,11 +587,8 @@ export default function FundTransfer() {
   const [editingId, setEditingId] = useState<number | null>(null);
   // The cheque this transfer already holds — its own leaf must stay selectable while editing.
   const [heldCheque, setHeldCheque] = useState<{ lotId: number | null; no: string } | null>(null);
-  const { canDoAction: pageCanDoAction, currentUser: pageUser } = useAuth();
-  const pageHasPostApproval =
-    isPrivilegedRole(pageUser?.role) || pageCanDoAction("fund-transfer", "post-approval");
   const canEditRow = (t: { Status: string; TransferType: string }) =>
-    rights.canEdit && t.TransferType === "Intra" && (t.Status !== "Approved" || pageHasPostApproval);
+    rights.canEdit && t.TransferType === "Intra" && (t.Status !== "Approved" || rights.canPostApprove);
   const startEditById = async (id: number) => {
     try {
       startEdit(await getFundTransfer(id));

@@ -219,7 +219,7 @@ export default function InvoiceScreen() {
                   rec={rec}
                   last={i === filtered.length - 1}
                   onPreview={() => navigation.navigate("InvoicePreview", { id: rec.id })}
-                  onEdit={rights.canEdit ? () => navigation.navigate("NewInvoice", { id: rec.id }) : undefined}
+                  onEdit={rights.canEditStatus(rec.status) ? () => navigation.navigate("NewInvoice", { id: rec.id }) : undefined}
                   onDelete={rights.canDelete ? () => requestDelete(rec) : undefined}
                 />
               ))}

@@ -90,7 +90,7 @@ export function IssueViewOverlay({ m }: { m: IssuesState }) {
               >
                 <Printer size={13} /><span className="hidden sm:inline">Print</span>
               </button>
-              {rights.canEdit && isEditableStatus(viewingRecord.Status) && (
+              {rights.canEditStatus(viewingRecord.Status) && isEditableStatus(viewingRecord.Status) && (
                 <button
                   onClick={() => { close(); handleEdit(viewingRecord); }}
                   className={`${KEY_INK} h-8 px-2 sm:px-3`}

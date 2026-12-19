@@ -34,11 +34,19 @@ const { transition } = require("../services/approvalService");
 const { snapshotRow } = require("../services/amendmentLog");
 const { afterEditSaved } = require("../services/editApproval");
 const { requirePageRight } = require("../middleware/requirePageRight");
-const { superAdminOnly } = require("../middleware/role");
 const { INTERNAL_CALL } = require("../middleware/auth");
-// Editing a Material Request is the super admin's alone, whatever Role Rights says (decided 2026-12-19). An approved
-// amendment applies itself through the same route in-process, as whoever raised it, so that call passes.
-const superAdminEdits = (req, res, next) => (req[INTERNAL_CALL] ? next() : superAdminOnly(req, res, next));
+const { resolveAllowPostApproval } = require("../middleware/permissions");
+// Editing a Material Request, at any status, is for the super admin and whoever has the post-approval right on it
+// (decided 2026-12-19); Edit in Menu Rights alone is not enough. An approved amendment applies itself through the same
+// route in-process, as whoever raised it, so that call passes.
+const mayEditRequest = async (req, res, next) => {
+  try {
+    if (req[INTERNAL_CALL] || (await resolveAllowPostApproval(req, "material-request"))) return next();
+    res.status(403).json({ error: "To edit a Material Request you need the post-approval right on it: ask your admin to turn it on in Post-approval rights." });
+  } catch (err) {
+    next(err);
+  }
+};
 const { makeColumnProbe } = require("../services/columnProbe");
 const { ledgerQtyInBaseSql } = require("../services/uomConversion");
 const { poExistsForMR } = require("../utils/materialChainGuard");
@@ -1397,7 +1405,7 @@ router.get("/source-options/:kind", authenticateToken, requirePageRight("materia
 // ── PUT /:id ───────────────────────────────────────────────────────────────────
 // No route-level authenticateToken: /api is already behind it (server.js), and an approved amendment applies its
 // change by running this route in-process (services/docAmendment.js), where there is no bearer token.
-router.put("/:id", superAdminEdits, requirePageRight("material-request", "edit"), async (req, res) => {
+router.put("/:id", mayEditRequest, requirePageRight("material-request", "edit"), async (req, res) => {
   const user = requireUser(req, res);
   if (!user) return;
 

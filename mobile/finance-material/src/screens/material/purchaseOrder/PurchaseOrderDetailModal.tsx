@@ -2,6 +2,7 @@
 // supplier and project; its approval mark and source (MR / WO / WD); the particulars; the supplier and billing company;
 // the order's items line by line (quantity × rate, GST, received); terms and remarks. Edit sits in the title block.
 // Deferred vs. web as before: the Supplier tab (OrderChat), the purchase-flow chain panel and print.
+import { usePageRights } from "@/hooks/usePageRights";
 import { useQuery } from "@tanstack/react-query";
 import { View } from "react-native";
 import { Building2, Pencil, ShoppingCart, Truck } from "lucide-react-native";
@@ -13,6 +14,7 @@ import { Body, InfoGrid, Key, Panel, SheetMark, statusTone } from "@/components/
 import { DetailSheet, LineList, fmtDate } from "@/components/sheet/Register";
 
 export function PurchaseOrderDetailModal({ recordId, onClose, onEdit }: { recordId: number | null; onClose: () => void; onEdit?: (id: number) => void }) {
+  const rights = usePageRights("purchase-orders");
   const { data: po, isLoading, isError, error, refetch } = useQuery<PurchaseOrder>({
     queryKey: ["po-detail", recordId],
     queryFn: () => getPurchaseOrderById(recordId!),
@@ -38,7 +40,7 @@ export function PurchaseOrderDetailModal({ recordId, onClose, onEdit }: { record
       eyebrow="CivilierERP · Material · Purchase order"
       title={po?.PurchaseOrderNo || "Purchase order"}
       subtitle={po ? [fmtDate(po.PODate), po.SupplierName, po.ProjectName].filter(Boolean).join(" · ") : undefined}
-      actions={po && onEdit ? <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(po.PurchaseOrderID)} /> : null}
+      actions={po && onEdit && rights.canEditStatus(po.Status) ? <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(po.PurchaseOrderID)} /> : null}
       loading={isLoading || !po}
       error={isError ? (error as Error)?.message || "Couldn't load this purchase order." : null}
       onRetry={() => refetch()}

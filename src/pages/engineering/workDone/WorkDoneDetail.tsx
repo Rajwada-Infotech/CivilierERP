@@ -16,6 +16,8 @@ const Row: React.FC<{ label: string; value?: React.ReactNode }> = ({ label, valu
 export const WorkDoneDetail: React.FC<{
   record: WorkDoneEntry;
   canEdit: boolean;
+  /** May edit it after approval (Post-approval rights). */
+  canPostApprove: boolean;
   canPrint: boolean;
   onBack: () => void;
   onEdit: () => void;
@@ -23,7 +25,7 @@ export const WorkDoneDetail: React.FC<{
   onAmend?: () => void;
   onPrint: () => void;
   onRefresh: () => void;
-}> = ({ record: r, canEdit, canPrint, onBack, onEdit, onAmend, onPrint, onRefresh }) => (
+}> = ({ record: r, canEdit, canPostApprove, canPrint, onBack, onEdit, onAmend, onPrint, onRefresh }) => (
   <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <button onClick={onBack} className={`${KEY_LINE} h-9 px-3`}>
@@ -40,7 +42,7 @@ export const WorkDoneDetail: React.FC<{
             <FilePenLine size={13} /> Amend
           </button>
         )}
-        {canEdit && canEditWorkDone(r.Status) && (
+        {canEdit && canEditWorkDone(r.Status) && (r.Status !== "Approved" || canPostApprove) && (
           <button onClick={onEdit} className={`${KEY_INK} h-9 px-4`}>
             <PenSquare size={13} /> Edit
           </button>

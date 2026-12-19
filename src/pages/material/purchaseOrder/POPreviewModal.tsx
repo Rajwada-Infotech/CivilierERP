@@ -1,5 +1,5 @@
 import { DocumentChainPanel } from "@/components/material/DocumentChainPanel";
-import { FileText, ShoppingCart, X, CheckCircle2, Truck, Link2, Printer, FileDown, FilePenLine, Package, Phone, Mail, MapPin, Building2, MessageCircle } from "lucide-react";
+import { FileText, ShoppingCart, X, CheckCircle2, Truck, Link2, Printer, FileDown, FilePenLine, Pencil, Package, Phone, Mail, MapPin, Building2, MessageCircle } from "lucide-react";
 import { OrderChat } from "@/components/orders/OrderChat";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { StatusChip } from "./config";
@@ -8,6 +8,11 @@ import type { POState } from "./usePurchaseOrder";
 // One PO opened from the register: the document preview with its actions.
 export function POPreviewModal({ m }: { m: POState }) {
   const { rights, viewingPO, setViewingPO, viewingPOSupplier, viewingPOCompany, viewingPOProject, viewingTab, setViewingTab, currentUser, lineItems, items, listData, handlePrintFromPreview, handleGeneratePdf, goToEdit, goToAmend } = m;
+  const openItem = (open: typeof goToEdit) => {
+    const item = listData.find((r) => r._id === String(viewingPO.PurchaseOrderID ?? viewingPO._id));
+    setViewingPO(null);
+    if (item) void open(item);
+  };
   return (
     <>
       {/* ── PO Preview Modal ─────────────────────────────────────────────── */}
@@ -46,21 +51,21 @@ export function POPreviewModal({ m }: { m: POState }) {
                 >
                   <FileDown size={13} /><span className="hidden sm:inline">Generate PDF</span>
                 </button>
-                {rights.canEdit && (["Draft", "Pending", "Rejected"].includes(viewingPO.Status || "Draft") || viewingPO.Status === "Approved") && (
+                {rights.canEdit && viewingPO.Status === "Approved" && (
                   <button
-                    onClick={() => {
-                      const item = listData.find(
-                        (r) =>
-                          r._id ===
-                          String(viewingPO.PurchaseOrderID ?? viewingPO._id),
-                      );
-                      setViewingPO(null);
-                      // Draft / Pending / Rejected are edited; an approved PO changes only through Amend.
-                      if (item) void (viewingPO.Status === "Approved" ? goToAmend(item) : goToEdit(item));
-                    }}
+                    onClick={() => openItem(goToAmend)}
+                    className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 text-xs font-semibold text-foreground border border-foreground hover:bg-primary/5 transition-colors"
+                  >
+                    <FilePenLine size={13} /><span className="hidden sm:inline">Amend</span>
+                  </button>
+                )}
+                {["Draft", "Pending", "Rejected", "Approved"].includes(viewingPO.Status || "Draft") && rights.canEditStatus(viewingPO.Status) && (
+                  <button
+                    onClick={() => openItem(goToEdit)}
+                    title={viewingPO.Status === "Approved" ? "Edit (goes back for approval)" : undefined}
                     className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 text-xs font-semibold bg-foreground text-card border border-foreground transition"
                   >
-                    <FilePenLine size={13} /><span className="hidden sm:inline">{viewingPO.Status === "Approved" ? "Amend" : "Edit"}</span>
+                    <Pencil size={13} /><span className="hidden sm:inline">Edit</span>
                   </button>
                 )}
                 <button
