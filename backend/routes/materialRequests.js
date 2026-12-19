@@ -1451,12 +1451,10 @@ router.put("/:id", superAdminEdits, requirePageRight("material-request", "edit")
         error: `Cannot edit: this Material Request is ${currentMRStatus.toLowerCase()} — it has already been ordered on a Purchase Order. Delete that Purchase Order first, then edit the request.`,
       });
 
-    // Once approved it changes only through Amend (an approved amendment request), for every role.
-    if (currentMRStatus === "Approved")
-      return res.status(409).json({ error: "This Material Request is approved, so it can't be edited. Use Amend to change it." });
-    if (!["Draft", "Pending", "Rejected"].includes(currentMRStatus))
+    // An approved one goes back for approval (only the super admin reaches this route).
+    if (!["Draft", "Pending", "Rejected", "Approved"].includes(currentMRStatus))
       return res.status(409).json({
-        error: `Cannot edit a Material Request with status "${currentMRStatus}". Only Draft, Pending or Rejected requests can be edited.`,
+        error: `Cannot edit a Material Request with status "${currentMRStatus}". Only Draft, Pending, Approved or Rejected requests can be edited.`,
       });
     const wasApproved = currentMRStatus === "Approved";
     const wasRejected = currentMRStatus === "Rejected";

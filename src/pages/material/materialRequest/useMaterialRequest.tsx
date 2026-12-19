@@ -30,8 +30,8 @@ import { getAllItemUomAlternates } from "@/api/itemUomAlternatesApi";
 import { MR_TEMPLATE_COLUMNS, CartItem, FormHeader, defaultHeader, blankCartItem, PRIORITY_COLOR, fmtDate, TAG, ACT } from "./config";
 import { SheetMark, statusTone } from "@/components/sheet/Sheet";
 
-// Only these are edited; an approved request changes through Amend.
-const isEditableStatus = (s: string | null | undefined) => ["Draft", "Pending", "Rejected"].includes(s || "Draft");
+// Editing an approved request sends it back for approval; Amend leaves it as it is until the change is approved.
+const isEditableStatus = (s: string | null | undefined) => ["Draft", "Pending", "Rejected", "Approved"].includes(s || "Draft");
 export { isEditableStatus };
 
 export function useMaterialRequest() {
@@ -778,15 +778,14 @@ export function useMaterialRequest() {
               <Eye size={14} />
             </button>
 
-            {/* Edit — Draft, Pending (approval restarts) or Rejected (saving re-submits it from level 1). An approved
-                request is changed only through Amend. */}
+            {/* Edit — approval starts again from level 1 (an approved request goes back to Pending). */}
             {rights.canEdit && isEditableStatus(status) && (
               <button
                 type="button"
                 onClick={() => handleEdit(row.original)}
                 className={`${ACT} hover:text-foreground hover:border-foreground`}
                 aria-label="Edit"
-                title={status === "Rejected" ? "Edit and re-submit for approval" : "Edit this request"}
+                title={status === "Rejected" ? "Edit and re-submit for approval" : status === "Approved" ? "Edit (goes back for approval)" : "Edit this request"}
               >
                 <Edit3 size={14} />
               </button>
