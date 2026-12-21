@@ -3189,7 +3189,7 @@ const personName = (v: unknown) => String(v || "").toLowerCase().replace(/(^|[\s
 const dayOf = (v: unknown) => (v ? String(v).slice(0, 10) : "");
 const shortDate = (v: unknown) => (v ? new Date(String(v)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const istDateTime = (v: unknown) => (v ? new Date(String(v)).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "—");
-const pctText = (v: unknown) => `${Math.round(Number(v) || 0)}%`;
+export const pctText = (v: unknown) => `${Math.min(100, Math.max(0, Number(v) || 0))}%`;
 const unitPair = (r: Row) => [r.ProjectName, r.UnitNo].filter(Boolean).join(" / ");
 const asLower = (v: unknown) => String(v || "").toLowerCase();
 const fileOf = (base: string) => (view: string) => `${base}-${asLower(view)}`;
@@ -3253,7 +3253,7 @@ const EXPORTS: Record<string, CrmRegister["exportCsv"]> = {
   // CrmConstructionUpdates.tsx projectCols / noteCols
   "construction-updates": { file: (v) => `construction-progress-${v === "late" ? "late" : "projects"}`, cols: () => [
     ["Project", (r) => r.projectName], ["Stage progression", (r) => pctText(r.pct)], ["Tasks", (r) => `${r.done ?? 0} of ${r.steps ?? 0}`],
-    ["Active work", (r) => (r.now?.length ? r.now.map((w: Row) => `${w.name} ${Math.round(Number(w.pct) || 0)}%`).join(", ") : r.allDone ? "All complete" : "—")],
+    ["Active work", (r) => (r.now?.length ? r.now.map((w: Row) => `${w.name} ${w.pct}%`).join(", ") : r.allDone ? "All complete" : "—")],
     ["Next stage", (r) => (r.allDone ? "Finished" : r.next || "—")], ["Schedule", (r) => (Number(r.late || 0) > 0 ? `${r.late} behind` : r.allDone ? "Complete" : "On track")],
   ] },
   "buyer-updates": { file: () => "buyer-construction-updates", cols: () => [

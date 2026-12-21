@@ -9,6 +9,9 @@ import { useRoute, type RouteProp } from "@react-navigation/native";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
 import { crmGet, crmSend, type Row } from "@/api/crmApi";
 import { toast } from "@/components/Toast";
+import { shareCsv, type CsvColumn } from "@/utils/documents";
+import { Download } from "lucide-react-native";
+import { pctText } from "./crmRegisters";
 import { NumberField, RemarksField, TextField } from "@/components/form/Form";
 import { DateField } from "@/components/form/DateField";
 import { useAuth } from "@/auth/AuthContext";
@@ -252,7 +255,7 @@ export default function CrmConstructionUpdatesScreen() {
       {/* Recent site feed */}
       {/* The web's Unit breakdown. */}
       {g?.hasDpr ? (
-        <Section title={`Unit breakdown (${units.length})`}>
+        <Section title={`Unit breakdown (${units.length})`} right={shownUnits.length ? <ExportLink onPress={() => exportCsv(shownUnits, UNIT_CSV, `${slugOf(projectName)}-units`)} /> : undefined}>
           <TextInput value={unitSearch} onChangeText={setUnitSearch} placeholder="Search unit or active work…" placeholderTextColor={b.textFaint}
             style={{ borderWidth: 1, borderColor: b.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, fontSize: 13.5, fontFamily: fonts.body.regular, color: b.textPrimary }} />
           <View style={{ marginTop: 10 }}>
@@ -287,7 +290,7 @@ export default function CrmConstructionUpdatesScreen() {
 
       {/* Buyer notes */}
       {notesQ.data ? (
-        <Section title="Posted updates">
+        <Section title="Posted updates" right={notes.length ? <ExportLink onPress={() => exportCsv(notes, NOTE_CSV, `${slugOf(projectName)}-buyer-updates`)} /> : undefined}>
           <View style={{ gap: 10 }}>
             {!notes.length ? <Muted>No buyer-facing updates published for this project yet.</Muted> : null}
             {notes.map((n) => (
@@ -328,4 +331,21 @@ export default function CrmConstructionUpdatesScreen() {
       ) : null}
     </ScrollView>
   );
+}
+
+// The web's project exports (CrmConstructionUpdates.tsx unitCols / noteCols, file named after the project).
+const slugOf = (name?: string) => (name || "project").toLowerCase().replace(/\s+/g, "-");
+const UNIT_CSV: CsvColumn<Row>[] = [
+  ["Unit", (u) => u.unitName], ["Progress", (u) => pctText(u.pct)], ["Tasks", (u) => `${u.done ?? 0} of ${u.steps ?? 0}`],
+  ["Schedule", (u) => (Number(u.late || 0) > 0 ? `${u.late} behind` : Number(u.pct) >= 100 ? "Complete" : "On track")],
+  ["Current / Next work", (u) => (u.now?.length ? u.now.map((w: Row) => `${w.name} ${w.pct}%`).join(", ") : u.next ? `Next: ${u.next}` : "No active work")],
+];
+const NOTE_CSV: CsvColumn<Row>[] = [
+  ["Date", (n) => fmtDate(n.UpdateDate)], ["Project", (n) => n.ProjectName || "—"], ["Completion", (n) => (n.PercentComplete != null ? pctText(n.PercentComplete) : "—")],
+  ["Stage", (n) => n.Stage || "—"], ["Summary for buyers", (n) => n.Summary], ["Posted by", (n) => n.CreatedByName || "—"],
+];
+const exportCsv = (rows: Row[], cols: CsvColumn<Row>[], file: string) => { void shareCsv(rows, cols, file).catch((e: Error) => toast.error(e.message || "Couldn't export.")); };
+function ExportLink({ onPress }: { onPress: () => void }) {
+  const b = useBrand();
+  return <Tap onPress={onPress} hitSlop={8} accessibilityRole="button" accessibilityLabel="Export to Excel"><Download size={16} color={b.accent} /></Tap>;
 }

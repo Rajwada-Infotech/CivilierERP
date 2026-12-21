@@ -14,11 +14,12 @@ import { fetchWithAuth } from "@/services/fetchWithAuth";
 import { useRoute, type RouteProp } from "@react-navigation/native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { ArrowLeftRight, BellRing, Car, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Ellipsis, FileText, Handshake, KeyRound, Landmark, Lock, PhoneCall, RefreshCw, Scale, ScrollText, Smartphone, Ticket, Upload, UserCheck, Wallet, XCircle } from "lucide-react-native";
+import { ArrowLeftRight, BellRing, Download, Car, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Ellipsis, FileText, Handshake, KeyRound, Landmark, Lock, PhoneCall, RefreshCw, Scale, ScrollText, Smartphone, Ticket, Upload, UserCheck, Wallet, XCircle } from "lucide-react-native";
 import { CommonHeader } from "@/navigation/TopHeader";
 import { useAuth } from "@/auth/AuthContext";
 import { crmGet, crmSend, getBooking, getBookingLifecycle, getBookingPayments, type Row } from "@/api/crmApi";
 import { toast } from "@/components/Toast";
+import { shareCsv, type CsvColumn } from "@/utils/documents";
 import { formatCompactINR } from "@/utils/formatCurrency";
 import { getTicketsForBooking } from "@/api/serviceTicketApi";
 import type { MainStackParamList } from "@/navigation/MainStack";
@@ -1248,6 +1249,7 @@ export default function BookingDetailScreen() {
       <Section title="Payment schedule" right={
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <Text style={small}>{`${paidCount} of ${milestones.length} paid`}</Text>
+          {milestones.length ? <ExportKey onPress={() => exportRows(milestones, SCHEDULE_CSV, `${head.BookingNo || id}-payment-schedule`)} /> : null}
           {canDeposit ? (
             <Tap onPress={() => setAddMs(true)} hitSlop={8} accessibilityRole="button">
               <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: br.accent }}>+ Add</Text>
@@ -1347,7 +1349,7 @@ export default function BookingDetailScreen() {
         const trailRows: Row[] = moneyInfo?.trail?.rows ?? [];
         const shownTrail = allTrail ? trailRows : trailRows.slice(0, 5);
         return (
-          <Section title={`Collection trail (${trailRows.length})`}>
+          <Section title={`Collection trail (${trailRows.length})`} right={<ExportKey onPress={() => exportRows(trailRows, TRAIL_CSV, `${head.BookingNo || id}-collection-trail`)} />}>
             {shownTrail.map((r) => {
               const dead = r.stage === "returned" || r.stage === "bounced";
               const stLabel = r.stage === "out" ? (Number(r.refunded) > 0 ? "Refunded" : "Reserved") : TRAIL_STAGE[String(r.stage)] ?? words(String(r.stage || ""));
@@ -1830,5 +1832,26 @@ function BookingBankPart({ applicationId, bookingId, approved, canEdit }: { appl
         </View>
       )}
     </>
+  );
+}
+
+// The web's booking exports on Payment Milestones (CrmPaymentMilestones.tsx exportBookingSchedule / exportMoneyTrail).
+const SCHEDULE_CSV: CsvColumn<Row>[] = [
+  ["#", (m) => m.MilestoneNo], ["Milestone", (m) => m.MilestoneName], ["Due Date", (m) => (m.DueDate ? String(m.DueDate).slice(0, 10) : "")],
+  ["Amount Due", (m) => m.AmountDue], ["Adjusted", (m) => m.AmountPaid || 0], ["On Account", (m) => m.HeldOnAccount || 0], ["With Finance", (m) => m.WithFinanceCover || 0],
+  ["Balance", (m) => milestoneMissing(m)], ["Demand", (m) => (m.DemandNo ? `${m.DemandStatus} (${m.DemandNo})` : m.DemandStatus || "")], ["Status", (m) => m.Status],
+];
+const TRAIL_CSV: CsvColumn<Row>[] = [
+  ["Date", (r) => (r.date ? String(r.date).slice(0, 10) : "")], ["Documents", (r) => (r.docs?.length ? r.docs.join(" -> ") : r.note || "")],
+  ["Milestone", (r) => r.milestone || ""], ["Mode", (r) => r.mode || ""], ["Reference", (r) => r.ref || ""], ["Gross Amount", (r) => r.amount || 0],
+  ["Adjusted", (r) => r.settled || 0], ["On Account", (r) => r.held || 0], ["Refunded", (r) => r.refunded || 0], ["Stage", (r) => r.stage || ""],
+];
+const exportRows = (rows: Row[], cols: CsvColumn<Row>[], file: string) => { void shareCsv(rows, cols, file).catch((e: Error) => toast.error(e.message || "Couldn't export.")); };
+function ExportKey({ onPress }: { onPress: () => void }) {
+  const br = useBrand();
+  return (
+    <Tap onPress={onPress} hitSlop={8} accessibilityRole="button" accessibilityLabel="Export to Excel">
+      <Download size={16} color={br.accent} />
+    </Tap>
   );
 }

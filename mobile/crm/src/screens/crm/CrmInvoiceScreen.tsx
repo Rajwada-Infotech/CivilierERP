@@ -12,7 +12,7 @@ import { toast } from "@/components/Toast";
 import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { openDocument } from "@/utils/documents";
+import { openDocument, shareCsv, type CsvColumn } from "@/utils/documents";
 import { ActionSheet } from "./CrmRegisterScreen";
 import { GenerateInvoiceDialog } from "./CrmForms";
 import { invoiceState, invoiceType, type ActionDialog } from "./crmRegisters";
@@ -239,6 +239,24 @@ export function InvoiceBillingScreen() {
           { key: "invoices", label: "Issued invoices", count: invoices.length },
           { key: "credits", label: "Credit notes & waivers", count: notes.length + waivers.length },
         ]} />
+        {(() => {
+          // The web's export of the open record tab (CrmInvoices.tsx exportRecordTab).
+          const [rows, cols, file]: [Row[], CsvColumn<Row>[], string] = tab === "schedule" ? [milestones, [
+            ["No.", (m) => m.MilestoneNo], ["Milestone", (m) => m.MilestoneName], ["Amount Due", (m) => m.AmountDue], ["Demand", (m) => m.DemandNo || m.DemandStatus],
+            ["Invoice No", (m) => (invoices.find((i) => i.MilestoneId === m.Id && i.Status !== "Void") || (m.Status !== "Waived" ? finalInvoice : undefined))?.InvoiceNo || ""],
+            ["Received", (m) => m.AmountPaid || 0], ["Billing status", (m) => BILLING_MARK[pendingWaiver.has(m.Id) ? "waiverPending" : billingStateOf(m, invoices, nonInv, !!bk.FinalDue)]],
+          ], `${bk.BookingNo}-billing-schedule`] : tab === "invoices" ? [invoices, [
+            ["Invoice", (i) => i.InvoiceNo], ["Date", (i) => i.InvoiceDate], ["Type", (i) => invoiceType(i.InvoiceType)], ["Taxable value", (i) => i.TaxableValue],
+            ["GST", (i) => i.GstAmount], ["Amount", (i) => i.Amount], ["Received", (i) => i.Received ?? ""], ["Balance", (i) => i.Balance ?? ""], ["Status", (i) => i.Status],
+          ], `${bk.BookingNo}-invoices`] : [notes, [
+            ["Credit note", (c) => c.DocNo || "Awaiting approval"], ["Date", (c) => c.DocDate], ["Against invoice", (c) => c.InvoiceNo], ["Taxable value", (c) => c.TaxableValue],
+            ["GST", (c) => c.GstAmount], ["Amount", (c) => c.TotalAmount], ["Status", (c) => c.Status],
+          ], `${bk.BookingNo}-credit-notes`];
+          return rows.length ? (
+            <Text accessibilityRole="button" onPress={() => { void shareCsv(rows, cols, file).catch((e: Error) => toast.error(e.message || "Couldn't export.")); }}
+              style={{ alignSelf: "flex-end", marginBottom: 10, color: br.accent, fontFamily: fonts.heading.semibold, fontSize: 13 }}>Export to Excel</Text>
+          ) : null;
+        })()}
 
         {tab === "schedule" ? (
           <Section title="Billing schedule">
