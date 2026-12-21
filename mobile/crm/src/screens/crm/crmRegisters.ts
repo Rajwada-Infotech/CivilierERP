@@ -3,6 +3,7 @@
 // checks), the route the web page reads, and how one row reads on a card. CrmRegisterScreen draws any of them;
 // CrmHubScreen lists the ones the signed-in person may open. Add a list here and it appears in both.
 import type { Row } from "@/api/crmApi";
+import type { CsvColumn } from "@/utils/documents";
 import { useAuth } from "@/auth/AuthContext";
 import {
   ArrowRightLeft, Award, Ban, BellRing, Building2, CalendarClock, Car, ClipboardList, FileCheck2, FileMinus, FilePenLine, FileText,
@@ -288,6 +289,9 @@ export interface EditForm {
 }
 
 export interface CrmRegister {
+  /** The web page's "Export to Excel": its file name (by the open tab) and its columns, copied from the page's grid
+   *  (each column's csv). Exports the rows on the list now — the tab, search and filters applied. */
+  exportCsv?: { file: (view: string) => string; cols: (band?: any) => CsvColumn<Row>[] };
   createAction?: CreateAction;
   editForm?: EditForm;
   key: string;
@@ -379,6 +383,8 @@ export interface CrmRegister {
   empty: string;
   /** The line when the search or filters leave nothing (NOC: "No NOC matches these filters."). Default: "Nothing matches." */
   noMatch?: string;
+  /** The web page's words when its list can't load and the server sent none. */
+  loadError?: (status: number) => string;
   /** The empty-list line when it needs the response (Cancellation Policy: the default charge and days). */
   emptyOf?: (body: any) => string;
 }
@@ -3175,6 +3181,215 @@ export const CRM_REGISTERS: CrmRegister[] = [
     },
   },
 ];
+
+// ── Export to Excel ─────────────────────────────────────────────────────────────────────────────────────────────
+// Each web page's export columns (its grid's csv, the columns a viewer sees by default), copied: the app can't load web
+// code. Keep in step with the web page named on each.
+const personName = (v: unknown) => String(v || "").toLowerCase().replace(/(^|[\s.&-])([a-z])/g, (_m, a, b) => a + b.toUpperCase());
+const dayOf = (v: unknown) => (v ? String(v).slice(0, 10) : "");
+const shortDate = (v: unknown) => (v ? new Date(String(v)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
+const istDateTime = (v: unknown) => (v ? new Date(String(v)).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "—");
+const pctText = (v: unknown) => `${Math.round(Number(v) || 0)}%`;
+const unitPair = (r: Row) => [r.ProjectName, r.UnitNo].filter(Boolean).join(" / ");
+const asLower = (v: unknown) => String(v || "").toLowerCase();
+const fileOf = (base: string) => (view: string) => `${base}-${asLower(view)}`;
+const WELCOME_FINANCING = (ft: unknown) => (ft === "SelfFunded" ? "Self-funded" : ft === "LoanFinanced" ? "Home loan" : "Not set");
+const welcomeBoardCols = (tab: string): CsvColumn<Row>[] => {
+  const lastCall: CsvColumn<Row> = ["Last call", (r) => (r.LastOutcome ? `${OUTCOME_LABEL[r.LastOutcome] || r.LastOutcome}${r.LastCallDate ? ` (${fmtDate(r.LastCallDate)})` : ""}` : "Never called")];
+  const followUp: CsvColumn<Row> = ["Follow-up due", (r) => dayOf(r.NextCallDate)];
+  const checklist: CsvColumn<Row> = ["Checklist", (r) => `${r.CheckedCount}/${r.ChecklistTotal}${r.OpenRecheckCount ? ` (${r.OpenRecheckCount} flagged)` : ""}`];
+  const financing: CsvColumn<Row> = ["Financing & plan", (r) => [WELCOME_FINANCING(r.FinancingType), r.BankPrefNames, r.PaymentPlanConfirmed === false ? "Plan disputed" : r.PaymentPlanConfirmed === true ? "Plan confirmed" : ""].filter(Boolean).join(" · ")];
+  const owner: CsvColumn<Row> = ["Owner", (r) => r.AssignedToName || "Unassigned"];
+  const flags: CsvColumn<Row> = ["Open flags", (r) => `${r.OpenRecheckCount} open${r.FlaggedReason ? ` — ${r.FlaggedReason}` : ""}`];
+  const flaggedSince: CsvColumn<Row> = ["Flagged since", (r) => dayOf(r.OldestFlaggedAt)];
+  const verified: CsvColumn<Row> = ["Verified", (r) => dayOf(r.SubmittedAt)];
+  const agreement: CsvColumn<Row> = ["Agreement", (r) => (r.AgreementNo ? `${r.AgreementNo} (${r.AgreementStatus || ""})` : "")];
+  return [
+    ["Customer", (r) => personName(r.ApplicantName)], ["Booking", (r) => r.BookingNo], ["Property", (r) => [r.ProjectName, r.UnitNo, r.BlockName].filter(Boolean).join(" / ")],
+    ...(tab === "queue" ? [lastCall, followUp, owner, checklist, financing] : tab === "checklist" ? [checklist, financing, owner, lastCall]
+      : tab === "recheck" ? [flags, flaggedSince, owner, checklist, lastCall] : [financing, verified, agreement, owner, lastCall]),
+    ["Last caller", (r) => r.LastCalledByName || ""], ["Attempts", (r) => r.AttemptCount ?? 0], ["Booking value", (r) => r.GrandTotal ?? r.TotalValue ?? ""],
+    ["Discussed agr. date", (r) => dayOf(r.PreferredAgreementDate)], ["Mobile", (r) => r.Mobile || ""], ["Email", (r) => r.Email || ""],
+  ];
+};
+const REFUND_STATUS: Record<string, string> = { Draft: "Not sent yet", Pending: "Awaiting CRM approval", Approved: "Voucher not raised", FinancePending: "Voucher not raised", FinanceApproved: "With Finance" };
+const REFUND_SOURCE: Record<string, string> = { CancellationHeldCredit: "Cancelled booking", OverpaymentOnAccount: "Overpayment", Manual: "Manual" };
+const NOC_STATUS_TEXT: Record<string, string> = { Pending: "Awaiting approval", Approved: "To be issued", Issued: "Issued", Rejected: "Rejected" };
+const EXPORTS: Record<string, CrmRegister["exportCsv"]> = {
+  // CrmAgreement.tsx COLS
+  agreements: { file: fileOf("agreements"), cols: () => [
+    ["Customer", (r) => personName(r.ApplicantName)], ["Unit and legal executive", unitPair],
+    ["Progress", (r) => (r.Status === "Registered" ? "Registered" : r.Status === "Cancelled" ? "Cancelled" : agreementStep(r))],
+    ["Needs action", (r) => agreementAlerts(r).split(" · ").filter(Boolean).join("; ")], ["Days at step", (r) => agreementDaysAtStep(r)],
+    ["Value", (r) => r.GrandTotal], ["Stage", (r) => r.Status], ["Signing date", (r) => fmtDate(r.AgreementDate)], ["AFS Reg. No.", (r) => r.AfsRegistrationNo || ""],
+    ["Mandatory papers", (r) => `${Number(r.MandatoryUploadedCount) || 0}/${Number(r.MandatoryDocCount) || 0}`], ["Senior approval", (r) => r.SeniorApprovalStatus],
+    ["Customer approval", (r) => r.CustomerApprovalStatus], ["Sent to customer", (r) => fmtDate(r.SentToCustomerAt)], ["Registration no.", (r) => r.AfsRegistrationNo],
+    ["Registered on", (r) => fmtDate(r.AfsRegistrationDate)],
+  ] },
+  // CrmApplication.tsx COLS (the columns shown by default)
+  applications: { file: () => "applications", cols: () => [
+    ["Application", (r) => r.ApplicationNo], ["Applicant", (r) => r.ApplicantName],
+    ["Property", (r) => { const p = applicationProperty(r); return [p.project, p.unit].filter(Boolean).join(" / "); }],
+    ["Booking", (r) => r.BookingNo || ""], ["Value", (r) => applicationValue(r) || ""], ["Assigned to", (r) => r.AssigneeName || ""], ["Status", (r) => r.Status],
+  ] },
+  // CrmBooking.tsx COLS (the columns shown by default)
+  bookings: { file: () => "bookings", cols: () => [
+    ["Booking", (r) => r.BookingNo], ["Booking date", (r) => dayOf(r.BookingDate)], ["Customer", (r) => r.ApplicantName],
+    ["Property", (r) => [r.ProjectName, r.UnitNo, r.BlockName, r.FloorName].filter(Boolean).join(" / ")], ["Value / received", (r) => bookingMoney(r).grand],
+    ["Status", (r) => [String(r.Status || "").replace(/([a-z])([A-Z])/g, "$1 $2"), bookingStageNote(r)].filter(Boolean).join(" · ")],
+  ] },
+  // CrmBookingAmendments.tsx COLS
+  "booking-amendments": { file: () => "booking-amendments", cols: () => [
+    ["Booking", (r) => `${r.BookingNo} — ${r.ApplicantName}${r.UnitNo ? ` (${r.UnitNo})` : ""}`],
+    ["Change", (r) => { const sm = amendProposed(r).slice(0, 3).map(([l, v]) => `${l}: ${v}`).join(" · "); return `${amendChange(r)}${sm ? ` — ${sm}` : ""}${r.Reason ? ` (Reason: ${r.Reason})` : ""}`; }],
+    ["Requested", (r) => `${r.RequestedByName || ""} ${istDateTime(r.RequestedAt)}`.trim()], ["Status", (r) => r.Status],
+  ] },
+  // CrmCancellations.tsx COLS
+  cancellations: { file: fileOf("cancellations"), cols: () => [
+    ["Customer", (r) => r.ApplicantName], ["Project · unit", (r) => [r.ProjectName, r.UnitNo].filter(Boolean).join(" · ")],
+    ["Progress", (r) => cancellationStatus(r.Status)], ["Status", (r) => cancellationStatus(r.Status)], ["Paid till date", (r) => r.AmountPaidTillDate],
+    ["Charge if refunded", (r) => cancelMoney(r).charge], ["Refund if taken", (r) => cancelMoney(r).net], ["Requested", (r) => shortDate(r.RequestedDate)],
+  ] },
+  // CrmConstructionUpdates.tsx projectCols / noteCols
+  "construction-updates": { file: (v) => `construction-progress-${v === "late" ? "late" : "projects"}`, cols: () => [
+    ["Project", (r) => r.projectName], ["Stage progression", (r) => pctText(r.pct)], ["Tasks", (r) => `${r.done ?? 0} of ${r.steps ?? 0}`],
+    ["Active work", (r) => (r.now?.length ? r.now.map((w: Row) => `${w.name} ${Math.round(Number(w.pct) || 0)}%`).join(", ") : r.allDone ? "All complete" : "—")],
+    ["Next stage", (r) => (r.allDone ? "Finished" : r.next || "—")], ["Schedule", (r) => (Number(r.late || 0) > 0 ? `${r.late} behind` : r.allDone ? "Complete" : "On track")],
+  ] },
+  "buyer-updates": { file: () => "buyer-construction-updates", cols: () => [
+    ["Date", (r) => fmtDate(r.UpdateDate)], ["Project", (r) => r.ProjectName || "—"], ["Completion", (r) => (r.PercentComplete != null ? pctText(r.PercentComplete) : "—")],
+    ["Stage", (r) => r.Stage || "—"], ["Summary for buyers", (r) => r.Summary], ["Posted by", (r) => r.CreatedByName || "—"],
+  ] },
+  // CrmCustomer360.tsx GRID_COLS (the columns shown by default)
+  "customer-360": { file: (v) => `customers-${v}`, cols: () => [
+    ["Customer", (r) => r.CustomerName], ["Customer no.", (r) => r.CustomerNo], ["Mobile", (r) => r.Mobile], ["City", (r) => [r.City, r.State].filter(Boolean).join(", ")],
+    ["Units", (r) => list(r.Units).map((u) => [u.ProjectName, u.UnitNo].filter(Boolean).join(" · ") || "—").join("; ")],
+    ["Applications", (r) => r.ApplicationCount], ["Live bookings", (r) => r.ActiveBookingCount], ["Received", (r) => r.TotalPaid], ["Outstanding", (r) => r.TotalOutstanding],
+  ] },
+  // CrmDemands.tsx cols
+  demands: { file: (v) => `demands-${v === ALL ? "all" : v}`, cols: () => [
+    ["Customer", (r) => r.ApplicantName], ["Milestone", (r) => r.MilestoneName], ["Due date", (r) => (r.DueDate ? fmtDate(r.DueDate) : "")], ["Amount", (r) => r.AmountDue],
+    ["Balance", (r) => r.Missing], ["Status", (r) => demandState(r)], ["Booking", (r) => r.BookingNo], ["Project", (r) => r.ProjectName], ["Unit", (r) => r.UnitNo],
+    ["Mobile", (r) => r.Mobile], ["Owner", (r) => r.AssignedToName], ["Share of value", (r) => r.Percent], ["Adjusted", (r) => r.AmountPaid], ["Demand no", (r) => r.DemandNo],
+    ["Receipt", (r) => r.ReceiptNos], ["Invoice", (r) => r.InvoiceNo], ["Notes", (r) => r.DemandNotes],
+  ] },
+  // CrmInvoices.tsx bookingCols / allInvoiceCols
+  invoices: { file: (v) => `invoicing-${v === ALL ? "everything" : v}`, cols: () => [
+    ["Customer", (r) => r.ApplicantName], ["Billing progress", (r) => r.PlanInvoiced], ["Milestones", (r) => `${r.MilestoneInvoiced} of ${r.MilestoneTotal}`],
+    ["Due for invoicing", (r) => r.ReadyAmount], ["Advance received", (r) => r.ReceivedNotInvoiced], ["Credit notes", (r) => r.Credited], ["Net invoiced", (r) => r.NetInvoiced],
+    ["Owner", (r) => r.AssignedToName], ["Booking", (r) => r.BookingNo], ["Unit", (r) => r.UnitNo], ["Project", (r) => r.ProjectName], ["Payment plan", (r) => r.PlanDue],
+    ["Not invoiced", (r) => r.NotInvoiced], ["Additional charges", (r) => r.OtherInvoiced], ["Last invoice", (r) => r.LastInvoiceDate], ["Mobile", (r) => r.Mobile],
+  ] },
+  "invoice-register": { file: (v) => (v === "Issued" ? "invoices-invoices" : v === "Void" ? "invoices-void" : `invoicing-${v === ALL ? "everything" : v}`), cols: () => [
+    ["Invoice", (r) => r.InvoiceNo], ["Date", (r) => r.InvoiceDate], ["Customer", (r) => r.ApplicantName], ["Booking", (r) => r.BookingNo], ["Unit", (r) => r.UnitNo],
+    ["Type", (r) => r.InvoiceType], ["Taxable value", (r) => r.TaxableValue], ["GST", (r) => r.GstAmount], ["Amount", (r) => r.Amount], ["Credit note", (r) => r.CreditedAmount],
+    ["Demand", (r) => r.DemandNos], ["Receipt", (r) => r.ReceiptNos], ["Status", (r) => r.Status], ["Generated by", (r) => r.CreatedByName], ["Project", (r) => r.ProjectName],
+    ["Mobile", (r) => r.Mobile], ["Void reason", (r) => r.VoidReason],
+  ] },
+  // CrmCustomers.tsx COLS
+  customers: { file: () => "crm-customers", cols: () => [
+    ["Customer", (r) => `${r.CustomerName || ""} (${r.CustomerNo || ""})`], ["Contact", (r) => [r.Mobile, r.Email].filter(Boolean).join(" / ")],
+    ["KYC", (r) => r.PanNo || "Missing PAN"],
+    ["City / State", (r) => [r.PermanentCity || r.CurrentCity, r.PermanentState || r.CurrentState, r.PermanentPincode || r.CurrentPincode].filter(Boolean).join(", ")],
+    ["Projects", (r) => String(r.ProjectNames || "").split("|").filter(Boolean).join(", ")], ["Billing Mode", (r) => (r.InvoiceMode === "Invoice" ? "Invoice (GST)" : "Non-invoice")],
+    ["Applications", (r) => Number(r.ApplicationCount || 0)], ["Registered", (r) => dayOf(r.CreatedAt)],
+  ] },
+  // CrmLegalMilestones.tsx COLS (the columns shown by default)
+  "legal-milestones": { file: () => "legal-journeys", cols: () => [
+    ["Customer", (r) => personName(r.ApplicantName)], ["Project & Track Rule", unitPair],
+    ["Legal Phases (7)", (r) => legalJourney(r).caption], ["Actionable Now", (r) => legalJourney(r).now.join("; ")],
+  ] },
+  // CrmMoneyReceipts.tsx cols
+  "money-receipts": { file: (v) => `money-receipts-${v}`, cols: () => [
+    ["Customer", (r) => r.ApplicantName], ["Receipt", (r) => r.ReceiptNo], ["Mode · Ref. no.", (r) => r.PaymentMode], ["Amount", (r) => r.Amount], ["Status", (r) => receiptState(r)],
+    ["Booking", (r) => r.BookingNo], ["Unit", (r) => r.UnitNo], ["Project", (r) => r.ProjectName], ["Mobile", (r) => r.Mobile], ["Taxable value", (r) => r.BaseAmount],
+    ["GST", (r) => r.GSTAmount], ["Cheque date", (r) => r.ChequeDate], ["Finance doc", (r) => r.RPDocNo],
+  ] },
+  // CrmMutation.tsx COLS
+  mutation: { file: fileOf("property-mutations"), cols: () => [
+    ["Customer", (r) => personName(r.ApplicantName)], ["Project and unit", unitPair], ["Progress", (r) => ({ ...MUTATION_STATUS, Approved: "Approved" } as Record<string, string>)[r.Status] || r.Status],
+    ["Next step", (r) => mutationNext(r)], ["Days", (r) => mutationDays(r)], ["Fee", (r) => r.MutationFee], ["Applied on", (r) => fmtDate(r.ApplicationDate)],
+    ["Old khata", (r) => r.OldKhataNo], ["New khata", (r) => r.NewKhataNo], ["Authority's mutation no.", (r) => r.ApprovedNo], ["Approved on", (r) => fmtDate(r.ApprovedDate)],
+    ["Sale deed", (r) => r.DeedNo], ["Documents verified", (r) => `${r.DocsVerified ?? 0}/${r.DocsRequired ?? 0}`],
+  ] },
+  // CrmNoc.tsx COLS
+  noc: { file: fileOf("nocs"), cols: () => [
+    ["Customer", (r) => personName(r.ApplicantName)], ["Project, unit and issuer", unitPair], ["Progress", (r) => NOC_STATUS_TEXT[r.Status] || r.Status],
+    ["Next step", (r) => nocNext(r)], ["Days", (r) => nocDays(r)], ["Loan amount", (r) => (r.NocType === "Bank" ? r.LoanAmount : "")], ["NOC no.", (r) => r.NocNo],
+    ["Booking", (r) => r.BookingNo], ["Issued by", (r) => nocType(r)], ["Lender", (r) => (r.NocType === "Bank" ? r.BankName : "")], ["Loan account", (r) => r.LoanAccountNo],
+    ["Requested on", (r) => fmtDate(r.NocDate)], ["Approved on", (r) => fmtDate(r.ApprovalDate)], ["Issued on", (r) => fmtDate(r.IssuedDate)], ["Agreement", (r) => r.AgreementNo],
+    ["Reason", (r) => r.Reason], ["Notes", (r) => r.Notes],
+  ] },
+  // CrmOcCc.tsx projectExportCols
+  "oc-cc": { file: () => "certificates-by-project", cols: (b) => [
+    ["Project", (r) => r.ProjectName], ["Blocks certified", (r) => `${r.CoveredBlocks} of ${r.ActiveBlocks}`], ["Applications filed", (r) => list(b?.applications ?? (Array.isArray(b) ? b[0] : null)).filter((c) => c.ProjectId === r.ProjectId).length || occcApps(r, b).length],
+    ["Bookings on hold", (r) => r.WaitingBookings], ["Booking value on hold", (r) => sum(r._held, (x) => x.RequiredAmount)], ["Collected", (r) => sum(r._held, (x) => x.Collected)],
+    ["Balance due", (r) => sum(r._held, (x) => x.Balance)],
+  ] },
+  // payments/parts.tsx LEDGER_COLS (every column: the web exports them all)
+  "payment-milestones": { file: (v) => `payment-milestones-${v === ALL ? "everything" : v}`, cols: () => [
+    ["Customer", (r) => r.ApplicantName], ["Received", (r) => Number(r.Collected) + Number(r.WithFinance) + Number(r.Recorded)], ["Approved by Finance", (r) => r.Collected],
+    ["Not yet approved", (r) => Number(r.WithFinance) + Number(r.Recorded)], ["Balance", (r) => r.ToCollect], ["Overdue", (r) => r.OverdueAmount], ["Owner", (r) => r.AssignedToName],
+    ["Booking", (r) => r.BookingNo], ["Unit", (r) => r.UnitNo], ["Project", (r) => r.ProjectName], ["Total due", (r) => r.TotalDue], ["Pending with Finance", (r) => r.WithFinance],
+    ["On account", (r) => r.Held], ["Not yet due", (r) => Math.max(0, Math.round((Number(r.ToCollect) - Number(r.OverdueAmount)) * 100) / 100)],
+    ...LEDGER_AGES.map(([k, l]): CsvColumn<Row> => [l.replace(" late", ""), (r) => r[`A_${k}`]]),
+    ["Oldest (days)", (r) => r.DaysLate], ["Mobile", (r) => r.Mobile],
+  ] },
+  // CrmPossession.tsx COLS
+  possession: { file: (v) => `possession-${v}`, cols: () => [
+    ["Customer", (r) => asLower(r.ApplicantName)], ["Project and unit", (r) => [r.ProjectName, r.BlockName, r.UnitNo].filter(Boolean).join(" / ")],
+    ["Progress", (r) => POSS_STAGE_LABEL[r.Stage]], ["Next step", (r) => possNextStep(r).text], ["Balance due", (r) => r.Balance],
+  ] },
+  // CrmRefunds.tsx COLS
+  refunds: { file: (v) => `refunds-${v}`, cols: () => [
+    ["Customer", (r) => personName(r.CustomerName)], ["Progress", (r) => REFUND_STATUS[r.Status] || r.Status], ["Waiting on", (r) => refundWaitingOn(r)],
+    ["Net payout", (r) => r.NetAmount], ["Source of funds", (r) => REFUND_SOURCE[r.SourceType] || r.SourceType], ["RERA due", (r) => r.RefundDueDate],
+  ] },
+  // CrmSalesDeed.tsx COLS
+  "sales-deed": { file: fileOf("sale-deeds"), cols: () => [
+    ["Customer", (r) => personName(r.ApplicantName)], ["Unit and legal executive", unitPair],
+    ["Progress", (r) => (r.Status === "Registered" ? "Registered" : r.Status === "Cancelled" ? "Cancelled" : stepLine(DEED_STEPS, Number(r.StepIndex ?? 0) < DEED_STEPS.length ? Number(r.StepIndex ?? 0) : -1, "Complete"))],
+    ["Needs action", (r) => deedAlerts(r).split(" · ").filter(Boolean).join("; ")], ["Register by", (r) => fmtDate(r.RegistrationDeadline)], ["Deed value", (r) => r.DeedValue],
+    ["Status", (r) => r.Status], ["Deed date", (r) => fmtDate(r.DeedDate)], ["Papers uploaded", (r) => `${Number(r.MandatoryUploadedCount) || 0}/${Number(r.MandatoryDocCount) || 0}`],
+    ["Stamp duty", (r) => r.StampDuty], ["Stamp duty payment", (r) => r.ListQpStatus], ["Registry", (r) => r.ListRegistryStatus], ["Registration no.", (r) => r.RegistrationNo],
+    ["Registered on", (r) => fmtDate(r.RegistrationDate)],
+  ] },
+  // CrmUnitChanges.tsx COLS
+  "unit-changes": { file: () => "unit-changes", cols: () => [
+    ["Customer", (r) => `${asLower(r.CustomerName)}${r.RequestNo ? ` (${r.RequestNo})` : ""}`],
+    ["From", (r) => [r.SourceBookingNo, r.SourceProjectName, r.SourceUnitName].filter(Boolean).join(" · ")],
+    ["To", (r) => [r.TargetBookingNo || "New booking on approval", r.TargetProjectName, r.TargetUnitName].filter(Boolean).join(" · ")],
+    ["Status", (r) => ({ Open: "Open", ...UNIT_CHANGE_STATUS } as Record<string, string>)[r.Status] ?? r.Status],
+    ["Received", (r) => (r.ClearedAtRequest == null ? "" : Number(r.ClearedAtRequest || 0) + Number(r.AvailableCreditAtRequest || 0))],
+    ["New price", (r) => r.TargetEstimateAtRequest ?? ""], ["Raised", (r) => shortDate(r.CreatedAt)],
+  ] },
+  // CrmWelcomeCall.tsx buildBoardCols (each tab) / buildHistoryCols
+  ...Object.fromEntries([["welcome-calls", "queue"], ["welcome-checklist", "checklist"], ["welcome-recheck", "recheck"], ["welcome-verified", "verified"]]
+    .map(([k, tab]) => [k, { file: () => `welcome-calls-${tab}`, cols: () => welcomeBoardCols(tab) }])),
+  "call-history": { file: () => "welcome-calls-history", cols: () => [
+    ["Customer", (r) => personName(r.ApplicantName)], ["Booking & property", (r) => [r.BookingNo, r.ProjectName, r.UnitNo].filter(Boolean).join(" / ")],
+    ["Called on", (r) => istDateTime(r.CallDate || r.CreatedAt)], ["Outcome", (r) => OUTCOME_LABEL[r.Outcome] || r.Outcome || ""], ["Called by", (r) => r.CalledByName || ""],
+    ["Follow-up", (r) => dayOf(r.NextCallDate)], ["Notes", (r) => r.Notes || ""], ["Duration (s)", (r) => r.DurationSeconds ?? ""], ["Booking owner", (r) => r.AssignedToName || ""],
+    ["Discussed agr. date", (r) => dayOf(r.PreferredAgreementDate)], ["Plan dispute reason", (r) => r.PaymentPlanDisputeReason || ""], ["Mobile", (r) => r.Mobile || ""],
+  ] },
+};
+for (const r of CRM_REGISTERS) if (EXPORTS[r.key]) r.exportCsv = EXPORTS[r.key];
+// Each web page's words when its list can't load and the server sent none (the page's fetch fallback).
+const s = (t: string) => (code: number) => `${t} (${code}).`, plain = (t: string) => () => t;
+const LOAD_ERRORS: Record<string, (status: number) => string> = {
+  agreements: s("Couldn't load the agreements"), applications: s("Couldn't load the applications"), bookings: s("Couldn't load the bookings"),
+  "booking-amendments": plain("Couldn't load booking amendments."), cancellations: s("Couldn't load the cancellations"),
+  "construction-updates": plain("Couldn't load construction progress."), "customer-360": s("Couldn't load the customers"), customers: s("Couldn't load the customers"),
+  demands: plain("Couldn't load demands."), invoices: plain("Couldn't load the bookings."), "invoice-register": plain("Couldn't load invoices."),
+  "legal-milestones": s("Couldn't load the legal journeys"), "money-receipts": s("Couldn't load money receipts"), "oc-cc": s("Couldn't load the projects"),
+  "payment-milestones": s("Couldn't load the bookings"), refunds: plain("Couldn't load the refunds."), "sales-deed": s("Couldn't load the sale deeds"),
+  "service-tickets": s("Couldn't load the tickets"), "loan-tracking": s("Couldn't load the loans"), leads: s("Couldn't load the leads"),
+  "ownership-changes": plain("Couldn't load ownership changes."), resales: plain("Couldn't load resale cases."), "transfer-deeds": plain("Couldn't load transfer deeds."),
+  "on-account": s("Couldn't load on-account deposits"), brokerage: plain("Couldn't load the brokerage records."), brokers: plain("Couldn't load brokers."),
+  "call-history": plain("Couldn't load call history."), "afs-registry": plain("Couldn't load the registry."), "afs-query-payment": plain("Couldn't load the registration fees."),
+  ...Object.fromEntries(["welcome-calls", "welcome-checklist", "welcome-recheck", "welcome-verified"].map((k) => [k, plain("Couldn't load records.")])),
+};
+for (const r of CRM_REGISTERS) if (LOAD_ERRORS[r.key]) r.loadError = LOAD_ERRORS[r.key];
 
 export const registerByKey = (key: string) => CRM_REGISTERS.find((r) => r.key === key);
 /** The web page a list mirrors (its path in the web CRM menu). */

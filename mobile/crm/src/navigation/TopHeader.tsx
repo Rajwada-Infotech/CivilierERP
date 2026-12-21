@@ -146,12 +146,12 @@ const roundKey = (b: ReturnType<typeof useBrand>) => [
 ] as const;
 
 /** Standard 36px circular action button for the common top navbar. */
-export function HeaderKey({ icon: Icon, label, onPress, count = 0 }: {
-  icon: LucideIcon; label: string; onPress: () => void; count?: number;
+export function HeaderKey({ icon: Icon, label, onPress, count = 0, disabled = false }: {
+  icon: LucideIcon; label: string; onPress: () => void; count?: number; disabled?: boolean;
 }) {
   const b = useBrand();
   return (
-    <Tap onPress={onPress} accessibilityRole="button" accessibilityLabel={count ? `${label}, ${count} on` : label} hitSlop={6}
+    <Tap onPress={onPress} disabled={disabled} accessibilityState={{ disabled }} accessibilityRole="button" accessibilityLabel={count ? `${label}, ${count} on` : label} hitSlop={6}
       style={({ pressed }) => [{
         width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center",
         backgroundColor: count ? b.accentSoft : b.surfaceCard,
@@ -162,7 +162,7 @@ export function HeaderKey({ icon: Icon, label, onPress, count = 0 }: {
             ? "0px 4px 12px rgba(0,0,0,0.34), inset 0px 1.5px 0px rgba(255,255,255,0.22)"
             : "0px 4px 12px rgba(15,23,42,0.06), inset 0px 1.5px 0px rgba(255,255,255,0.96)",
         } : {}),
-        opacity: pressed ? 0.72 : 1,
+        opacity: disabled ? 0.4 : pressed ? 0.72 : 1,
         transform: [{ scale: pressed ? 0.93 : 1 }],
       }, b.glass ? webGlassStyle(22, 210) : undefined]}>
       <Icon size={17} color={count ? b.accent : b.textPrimary} />

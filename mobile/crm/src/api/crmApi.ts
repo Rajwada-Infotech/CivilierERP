@@ -5,11 +5,11 @@ import { fetchWithAuth } from "@/services/fetchWithAuth";
 /** A row as the server sends it: the screens read the same column names the web pages read. */
 export type Row = Record<string, any>;
 
-export async function crmGet<T = any>(path: string): Promise<T> {
+export async function crmGet<T = any>(path: string, fallback?: (status: number) => string): Promise<T> {
   const res = await fetchWithAuth(path);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as { error?: string }).error || "Couldn't load this page.");
+    throw new Error((err as { error?: string }).error || fallback?.(res.status) || "Couldn't load this page.");
   }
   return res.json();
 }

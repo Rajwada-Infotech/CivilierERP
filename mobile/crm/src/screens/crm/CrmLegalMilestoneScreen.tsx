@@ -527,6 +527,8 @@ export const legalJourney = (t: Row) => {
     done: m.journeyLabel.done, text: m.journeyLabel.text, pct: pctOf(m), doneCount: m.doneCount, totalCount: m.totalCount,
     handoverFirst: m.requiresHandoverBeforeDeed, needsOcCc: m.needsOcCc,
     now: workableNow(m).map((x) => `${x.n.label} (${phaseName(x.sec)})`),
+    // The web's journeyBar caption (CrmLegalMilestones.tsx).
+    caption: m.journeyLabel.done ? "Journey complete" : (() => { const at = m.sections.filter((s) => s.isApplicable && phaseState(s) === "open").map(phaseName); return at.length ? `Active: ${at.join(" · ")}` : "Waiting on prerequisite"; })(),
   };
 };
 

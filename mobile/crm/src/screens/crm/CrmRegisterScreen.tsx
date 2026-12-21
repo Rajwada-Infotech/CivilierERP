@@ -11,12 +11,12 @@ import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tans
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ListFilter, Plus, Search, Trash2, X } from "lucide-react-native";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, ListFilter, Plus, Search, Trash2, X } from "lucide-react-native";
 import { colors, material } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 import { DataList, statusText } from "@/components/list/DataList";
 import { crmGet, crmSend, type Row } from "@/api/crmApi";
-import { openDocument } from "@/utils/documents";
+import { openDocument, shareCsv } from "@/utils/documents";
 import { toast } from "@/components/Toast";
 import { KeyboardAvoid, KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { DateField } from "@/components/form/DateField";
@@ -593,10 +593,10 @@ function LedgerRow({ reg, r, onOpen }: { reg: CrmRegister; r: Row; onOpen?: () =
 
 /** The page: a title bar with search, filter and the bell; the tabs, always in reach; the totals; the rows by month;
  * the new key by the thumb. */
-function LedgerPage({ reg, query, items, tabs, tab, onTab, search, onSearch, filters, filterNote, onFilter, emptyText, byMonth, create, extra, onOpen }: {
+function LedgerPage({ reg, query, items, tabs, tab, onTab, search, onSearch, filters, filterNote, onFilter, emptyText, byMonth, create, extra, onOpen, onExport }: {
   reg: CrmRegister; query: UseQueryResult<Row[], Error>; items: Row[]; tabs: Tab[]; tab: string; onTab: (k: string) => void;
   search: string; onSearch: (v: string) => void; filters: number; filterNote: string; onFilter: () => void; emptyText: string; byMonth: boolean;
-  create?: { label: string; go: () => void } | null; extra?: React.ReactNode; onOpen: (r: Row) => (() => void) | undefined;
+  create?: { label: string; go: () => void } | null; extra?: React.ReactNode; onOpen: (r: Row) => (() => void) | undefined; onExport?: () => void;
 }) {
   const b = useBrand();
   const insets = useSafeAreaInsets();
@@ -629,6 +629,7 @@ function LedgerPage({ reg, query, items, tabs, tab, onTab, search, onSearch, fil
           <>
             <HeaderKey icon={Search} label="Search" count={finding || !!search ? 1 : 0} onPress={() => { if (finding) onSearch(""); setFinding((v) => !v); }} />
             <HeaderKey icon={ListFilter} label="Filter and sort" count={filters} onPress={onFilter} />
+            {onExport ? <HeaderKey icon={Download} label="Export to Excel" onPress={onExport} disabled={!items.length} /> : null}
           </>
         }
         searchBar={finding ? (
@@ -739,7 +740,7 @@ export default function CrmRegisterScreen() {
   const query = useQuery({
     queryKey: ["crm", reg.key, serverTerm, pickQs],
     queryFn: async () => {
-      const page = (n: number) => crmGet(withPicks(`${reg.path}${reg.serverSearch ? `${reg.path.includes("?") ? "&" : "?"}page=${n}&pageSize=200${serverTerm ? `&search=${encodeURIComponent(serverTerm)}` : ""}` : ""}`));
+      const page = (n: number) => crmGet(withPicks(`${reg.path}${reg.serverSearch ? `${reg.path.includes("?") ? "&" : "?"}page=${n}&pageSize=200${serverTerm ? `&search=${encodeURIComponent(serverTerm)}` : ""}` : ""}`), reg.loadError);
       const body = await page(1);
       // Kept whole for the figures band, which reads the same response.
       qc.setQueryData(["crm-body", reg.key, serverTerm, pickQs], body);
@@ -847,6 +848,11 @@ export default function CrmRegisterScreen() {
   const viewEmpty = reg.views?.find((v) => v.key === status)?.empty;
   const emptyText = viewEmpty && !debounced && !activeFilters ? viewEmpty : debounced || status !== firstView || activeFilters ? (reg.noMatch ?? "Nothing matches.") : (reg.emptyOf && bandQ.data ? reg.emptyOf(bandQ.data) : reg.empty);
   const goNew = () => create && (nav.navigate as (s: string, p?: object) => void)(create.screen, create.params);
+  // The web's Export to Excel: the rows on the list now, in the page's columns; nothing to export → the key does nothing.
+  const exportList = reg.exportCsv ? () => {
+    if (!items.length) return;
+    void shareCsv(items, reg.exportCsv!.cols(bandQ.data), reg.exportCsv!.file(status)).catch((e: Error) => toast.error(e.message || "Couldn't export."));
+  } : undefined;
   const goListAction = () => {
     if (!listAction) return;
     if (listAction.screen) { nav.navigate(listAction.screen as never); return; }
@@ -880,7 +886,7 @@ export default function CrmRegisterScreen() {
   return (
     <>
       {reg.ledger ? (
-        <LedgerPage reg={reg} query={query} items={items} tabs={filters} tab={status} onTab={setStatus}
+        <LedgerPage reg={reg} query={query} items={items} tabs={filters} tab={status} onTab={setStatus} onExport={exportList}
           search={search} onSearch={setSearch} filters={activeFilters} onFilter={() => setSheet(true)} emptyText={emptyText}
           filterNote={[project !== ALL && project, period !== "all" && PERIODS.find((p) => p.value === period)?.label, sort !== "default" && sortsOf(reg).find((s) => s.value === sort)?.label].filter(Boolean).join(" · ")}
           byMonth={sort === "default" || sort === "newest" || sort === "oldest"}
@@ -899,6 +905,7 @@ export default function CrmRegisterScreen() {
             <>
               <HeaderKey icon={Search} label="Search" count={finding || !!search ? 1 : 0} onPress={() => { if (finding) setSearch(""); setFinding((v) => !v); }} />
               <HeaderKey icon={ListFilter} label="Filter and sort" count={activeFilters} onPress={() => setSheet(true)} />
+              {exportList ? <HeaderKey icon={Download} label="Export to Excel" onPress={exportList} disabled={!items.length} /> : null}
             </>
           }
           searchBar={finding ? (
