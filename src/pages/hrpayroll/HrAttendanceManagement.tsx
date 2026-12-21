@@ -182,21 +182,23 @@ function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMov
     onError: (e: Error) => toast.error(e.message),
   });
   if (!list.length) return null;
-  const pending = list.filter((m) => !m.review && m.end).length;
+  // "Auto (check)": counted as work by default but HR should look (outside / unknown on a side, or a long gap).
+  const toCheck = (m: (typeof list)[number]) => (!m.review && !!m.end) || (m.review?.by === "Auto" && !!m.review.reason?.startsWith("Auto (check)"));
+  const pending = list.filter(toCheck).length;
   return (
     <div className="bg-card p-4 space-y-3" style={{ border: HR_RULE }}>
       <p className={HR_HEAD}>Tracking gaps and trips outside{" "}
-        <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— decided automatically, no question to the employee: in an office before and after → work; network delay → work; outside or unknown → waits for HR{pending ? ` · ${pending} to review` : ""}</span></p>
+        <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— decided automatically, no question to the employee: in an office before and after → work; network delay → work; otherwise the employee's reason → counted as work, highlighted for HR to check (switch to snap if needed); no reason → held for HR{pending ? ` · ${pending} to check` : ""}</span></p>
       {list.map((m) => {
         const r = reason[m.movementId] ?? "";
         return (
-        <div key={m.movementId} className={`p-3 text-sm space-y-2 ${!m.review && m.end ? "bg-amber-500/10" : ""}`} style={{ border: "1px solid hsl(var(--foreground) / 0.15)" }}>
+        <div key={m.movementId} className={`p-3 text-sm space-y-2 ${toCheck(m) ? "bg-amber-500/10" : ""}`} style={{ border: "1px solid hsl(var(--foreground) / 0.15)" }}>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <b className="text-destructive">{STATUS_TEXT(m)}</b>
             <span className="tabular-nums">{fmtTimeIst(m.start)} – {m.end ? fmtTimeIst(m.end) : "still going on"}</span>
             <span className="tabular-nums font-semibold">{m.seconds != null ? fmtDuration(m.seconds) : "—"}</span>
             {m.review
-              ? <span className={`text-xs font-semibold ${m.review.decision === "Work" ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>{m.review.by === "Auto" ? "Auto" : "HR"}: {m.review.decision === "Work" ? "counted as work" : "counted as snap"}</span>
+              ? <span className={`text-xs font-semibold ${m.review.decision === "Work" ? "text-emerald-700 dark:text-emerald-400" : "text-destructive"}`}>{m.review.by === "Auto" ? "Auto" : "HR"}: {m.review.decision === "Work" ? "counted as work" : "counted as snap"}{toCheck(m) ? <span className="text-amber-700 dark:text-amber-400"> — HR to check</span> : null}</span>
               : m.kind === "Outside" ? <span className="text-xs font-semibold text-muted-foreground">{m.reason ? "by the employee's reason" : "counted as snap (no work reason)"}</span>
               : m.end ? <span className="text-xs font-semibold text-amber-700 dark:text-amber-400">Unverified — needs review</span> : null}
           </div>

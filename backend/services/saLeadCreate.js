@@ -72,6 +72,10 @@ async function createLead(pool, input, actor, { welcome = true, dryRun = false, 
       .input("pid", sql.Int, b.PlatformId || null)
       .input("cid", sql.Int, b.CampaignId || null)
       .input("aid", sql.Int, b.AdId || null)
+      .input("adsetId", sql.Int, b.AdSetId || null)
+      .input("extCampaignId", sql.NVarChar(100), b.ExternalCampaignId ? String(b.ExternalCampaignId).slice(0, 100) : null)
+      .input("extAdSetId", sql.NVarChar(100), b.ExternalAdSetId ? String(b.ExternalAdSetId).slice(0, 100) : null)
+      .input("extAdId", sql.NVarChar(100), b.ExternalAdId ? String(b.ExternalAdId).slice(0, 100) : null)
       .input("dg", sql.Date, b.DateGenerated || null)
       .input("rem", sql.NVarChar(sql.MAX), b.CustomerRemarks || null)
       .input("st", sql.NVarChar(30), b.Status || "New")
@@ -103,6 +107,7 @@ async function createLead(pool, input, actor, { welcome = true, dryRun = false, 
       .query(`
         INSERT INTO dbo.SaLead
           (LeadUid, CustomerName, Mobile, AltMobile, Email, PlatformId, CampaignId, AdId,
+           AdSetId, ExternalCampaignId, ExternalAdSetId, ExternalAdId,
            DateGenerated, CustomerRemarks, Status, Classification,
            AssignedTeamLeadId, AssignedSalespersonId,
            SourceType, ChannelPartnerId, BudgetMin, BudgetMax, PropertyType,
@@ -114,6 +119,7 @@ async function createLead(pool, input, actor, { welcome = true, dryRun = false, 
         OUTPUT INSERTED.Id
         VALUES
           (@uid, @cn, @mob, @alt, @em, @pid, @cid, @aid,
+           @adsetId, @extCampaignId, @extAdSetId, @extAdId,
            ISNULL(@dg, CAST(SYSDATETIME() AS DATE)), @rem, @st, @cl,
            @tl, @sp, @srcType, @cpid, @bmin, @bmax, @ptype, @bhk, @loc, @timeline,
            @externalLeadId, @leadFormName, @sourceCampaignName, @sourceAdName,

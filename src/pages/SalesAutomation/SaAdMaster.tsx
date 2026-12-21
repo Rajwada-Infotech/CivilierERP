@@ -37,6 +37,15 @@ async function fetchCampaignOptions(): Promise<{ value: string; label: string }[
   } catch { return []; }
 }
 
+async function fetchAdSetOptions(): Promise<{ value: string; label: string }[]> {
+  try {
+    const res = await fetchWithAuth("/api/sa/ad-sets");
+    if (!res.ok) return [];
+    const data: { Id: number; Name: string; CampaignName: string }[] = await res.json();
+    return data.map((s) => ({ value: String(s.Id), label: `${s.CampaignName} › ${s.Name}` }));
+  } catch { return []; }
+}
+
 // Grouped into sections so MasterPage shows the form as tabs (one concern
 // per tab) instead of one long scroll.
 const fields: FieldDef[] = [
@@ -48,6 +57,7 @@ const fields: FieldDef[] = [
     required: true,
     asyncOptions: fetchCampaignOptions,
   },
+  { name: "adSetId", label: "Ad Set", type: "select", asyncOptions: fetchAdSetOptions },
   { name: "name", label: "Ad Name", type: "text", required: true, placeholder: "e.g. Diwali 3BHK – Carousel" },
   {
     name: "adType",
@@ -111,6 +121,7 @@ const columns = [
   { key: "adCode", label: "Code" },
   { key: "name", label: "Ad" },
   { key: "campaignName", label: "Campaign", hideOnMobile: true },
+  { key: "adSetName", label: "Ad Set", hideOnMobile: true },
   { key: "adType", label: "Type", hideOnMobile: true },
   { key: "budget", label: "Budget", hideOnMobile: true },
   { key: "costSpent", label: "Spent", hideOnMobile: true },
@@ -281,6 +292,8 @@ const SaAdMaster: React.FC = () => {
       _id: String(item.Id),
       adCode: item.AdCode ?? "",
       campaignId: String(item.CampaignId ?? ""),
+      adSetId: item.AdSetId != null ? String(item.AdSetId) : "",
+      adSetName: item.AdSetName ?? "",
       campaignName: item.CampaignName ?? "",
       platformId: String(item.PlatformId ?? ""),
       name: item.Name ?? "",
@@ -339,6 +352,7 @@ const SaAdMaster: React.FC = () => {
 
   const toPayload = (r: Record<string, any>) => ({
     CampaignId: r.campaignId ? parseInt(r.campaignId) : null,
+    AdSetId: r.adSetId ? parseInt(r.adSetId) : null,
     Name: r.name?.trim() || null,
     AdType: r.adType || null,
     CreativeRef: r.creativeRef || null,
@@ -574,6 +588,7 @@ const SaAdMaster: React.FC = () => {
             fields: [
               { key: "name", label: "Ad Name" },
               { key: "campaignName", label: "Campaign" },
+              { key: "adSetName", label: "Ad Set" },
               { key: "adType", label: "Ad Type" },
               { key: "creativeRef", label: "Creative Reference" },
               { key: "headline", label: "Headline" },

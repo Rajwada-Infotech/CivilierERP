@@ -66,7 +66,8 @@ router.get("/", requirePageRight("sa-leads", "view"), async (req, res) => {
         l.DateGenerated, l.Status, l.Classification, l.CustomerRemarks,
         l.AssignedTeamLeadId, l.AssignedSalespersonId,
         l.FollowupCustomerId, l.BookingId, l.CrmApplicationId, l.CrmBookingId, l.IsActive, l.CreatedAt,
-        l.PlatformId, l.CampaignId, l.AdId,
+        l.PlatformId, l.CampaignId, l.AdId, l.AdSetId,
+        l.ExternalCampaignId, l.ExternalAdSetId, l.ExternalAdId,
         l.ExternalLeadId, l.LeadFormName, l.SourceCampaignName, l.SourceAdName,
         l.SourcePlacement, l.LeadCaptureUrl, l.UtmSource, l.UtmMedium,
         l.UtmCampaign, l.UtmContent, l.UtmTerm, l.CapturedAt, l.SourcePayload,
@@ -78,6 +79,7 @@ router.get("/", requirePageRight("sa-leads", "view"), async (req, res) => {
         p.Name AS PlatformName,
         c.Name AS CampaignName,
         a.Name AS AdName,
+        ads.Name AS AdSetName,
         tl.name AS TeamLeadName,
         sp.name AS SalespersonName,
         -- Computed lead score (0–100)
@@ -95,6 +97,7 @@ router.get("/", requirePageRight("sa-leads", "view"), async (req, res) => {
       LEFT JOIN dbo.SaSocialMediaPlatform p  ON l.PlatformId      = p.Id
       LEFT JOIN dbo.SaCampaign c             ON l.CampaignId      = c.Id
       LEFT JOIN dbo.SaAd a                   ON l.AdId            = a.Id
+      LEFT JOIN dbo.SaAdSet ads              ON l.AdSetId         = ads.Id
       LEFT JOIN dbo.Users tl                 ON l.AssignedTeamLeadId   = tl.id
       LEFT JOIN dbo.Users sp                 ON l.AssignedSalespersonId = sp.id
       LEFT JOIN dbo.SaChannelPartner cp      ON l.ChannelPartnerId = cp.Id
