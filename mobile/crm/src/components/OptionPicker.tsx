@@ -2,7 +2,7 @@
 // web's positioned dropdown (getBoundingClientRect + document click-outside),
 // so every "choose one from a list" field in this app uses this instead.
 // Mirrors mobile/'s finance/payment/OptionPicker.tsx.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { View, Text, Modal, Pressable, ScrollView, TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, ChevronRight, Search, X } from "lucide-react-native";
@@ -70,6 +70,9 @@ export function OptionPickerModal({
   const insets = useSafeAreaInsets();
   const serverDriven = onQueryChange !== undefined;
   const [localSearch, setLocalSearch] = useState("");
+  // One picker often serves several fields (project, unit, plan…): start each opening with an empty search,
+  // so text typed for one field never hides the next field's options.
+  useEffect(() => { if (visible) setLocalSearch(""); }, [visible, title]);
   const search = serverDriven ? controlledQuery ?? "" : localSearch;
   const setSearch = serverDriven ? onQueryChange! : setLocalSearch;
 
