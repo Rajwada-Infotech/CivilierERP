@@ -125,7 +125,6 @@ function TileInfoDialog({ unit, onClose }: { unit: MatrixUnit; onClose: () => vo
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
-  const [confirmCancel, setConfirmCancel] = useState(false);
 
   const isHold = unit.Status === "OnHold";
   const hasUnpaidBooking = isHold && unit.BookingId != null;
@@ -137,26 +136,6 @@ function TileInfoDialog({ unit, onClose }: { unit: MatrixUnit; onClose: () => vo
       await holdCall(`${HOLDS_API}/${unit.HoldId}/release`, "PUT");
       toast.success(`Hold released; ${unit.UnitName} is free again`);
       refresh();
-      onClose();
-    } catch (e: any) {
-      toast.error(translateError(e.message));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const cancelBooking = async () => {
-    setBusy(true);
-    try {
-      const res = await fetchWithAuth(`/api/crm/bookings/${unit.BookingId}/reject`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ Remarks: "Cancelled from Unit Matrix: booking amount was never paid" }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Couldn't cancel the booking.");
-      toast.success(`Booking cancelled; ${unit.UnitName} is free again`);
-      ["unit-matrix", "crm-bookings"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onClose();
     } catch (e: any) {
       toast.error(translateError(e.message));
@@ -290,25 +269,15 @@ function TileInfoDialog({ unit, onClose }: { unit: MatrixUnit; onClose: () => vo
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border">
             <div className="flex flex-wrap items-center gap-2">
-              {hasUnpaidBooking && canDoAction("crm-bookings", "edit") && unit.BookingStatus === CrmStatus.PENDING && (
-                confirmCancel ? (
-                  <>
-                    <button type="button" onClick={cancelBooking} disabled={busy} className={MATRIX_BTN_DANGER}>
-                      {busy ? "Cancelling…" : `Confirm cancel ${unit.BookingNo}`}
-                    </button>
-                    <button type="button" onClick={() => setConfirmCancel(false)} className={`${MATRIX_BTN} text-foreground`}>
-                      Keep
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmCancel(true)}
-                    className={`${MATRIX_BTN} !text-destructive !border-destructive/40`}
-                  >
-                    Cancel booking
-                  </button>
-                )
+              {/* A booking is cancelled only through a Cancellation request and its approval. */}
+              {hasUnpaidBooking && canDoAction("crm-cancellations", "create") && unit.BookingStatus === CrmStatus.PENDING && (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/crm/cancellations?bookingId=${unit.BookingId}`)}
+                  className={`${MATRIX_BTN} !text-destructive !border-destructive/40`}
+                >
+                  Request cancellation
+                </button>
               )}
               {isHold && !hasUnpaidBooking && rights.canEdit && unit.HoldId != null && (
                 <button type="button" onClick={release} disabled={busy} className={MATRIX_BTN_DANGER}>

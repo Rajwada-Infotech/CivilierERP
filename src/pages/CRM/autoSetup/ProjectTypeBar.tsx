@@ -58,7 +58,7 @@ export function ProjectTypeBar({ projectId, status, canEdit, onChanged }: Props)
     const r = await fetchWithAuth(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) return toast.error(data.error || "Couldn't change the type");
-    toast.success("Project type changed");
+    toast.success(url.includes("/blocks/") ? "Block layout changed" : "Project type changed");
     // Every screen that shows a project's / block's type picks it up straight away.
     ["project-master", "project-type-master", "block-master", "enterprises-list"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
     onChanged();
