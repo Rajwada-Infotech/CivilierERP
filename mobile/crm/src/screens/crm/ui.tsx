@@ -293,7 +293,7 @@ export function Tabs({ tabs, value, onChange }: { tabs: { key: string; label: st
   const lefts = useRef<Record<string, number>>({});
   useEffect(() => { if (lefts.current[value] != null) strip.current?.scrollTo({ x: Math.max(0, lefts.current[value] - 60), animated: true }); }, [value]);
   return (
-    <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 18, gap: 22 }}>
+    <KeyboardScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 18, gap: 22 }}>
       {tabs.map((t) => {
         const on = t.key === value;
         return (
@@ -304,7 +304,7 @@ export function Tabs({ tabs, value, onChange }: { tabs: { key: string; label: st
           </Tap>
         );
       })}
-    </ScrollView>
+    </KeyboardScrollView>
   );
 }
 

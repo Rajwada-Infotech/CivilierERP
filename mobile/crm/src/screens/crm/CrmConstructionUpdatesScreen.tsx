@@ -4,6 +4,7 @@
 //   GET /api/crm/construction-updates?projectId=N          → buyer notes list
 //   POST /api/crm/construction-updates                     → post a buyer note
 import { useState } from "react";
+import { KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { ActivityIndicator, ScrollView, Text, TextInput, View } from "react-native";
 import { useRoute, type RouteProp } from "@react-navigation/native";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
@@ -163,7 +164,7 @@ export default function CrmConstructionUpdatesScreen() {
   const isNow = (name: string) => (g?.now ?? []).some((c) => c.name === name);
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
+    <KeyboardScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
       {/* Overall progress header */}
       <Section title={unitName ? `${projectName ?? "Project"} · ${unitName}` : projectName ?? "Project"}>
         <View style={{ gap: 10 }}>
@@ -329,7 +330,7 @@ export default function CrmConstructionUpdatesScreen() {
           </View>
         </Section>
       ) : null}
-    </ScrollView>
+    </KeyboardScrollView>
   );
 }
 

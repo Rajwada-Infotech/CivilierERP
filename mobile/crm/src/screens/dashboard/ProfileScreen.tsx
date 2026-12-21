@@ -1448,7 +1448,7 @@ export function SettingsScreen() {
         onBack={() => nav.goBack()}
       />
 
-      <ScrollView
+      <KeyboardScrollView
         style={{ flex: 1 }}
         scrollEnabled={!slidingOpacity}
         showsVerticalScrollIndicator={false}
@@ -1655,7 +1655,7 @@ export function SettingsScreen() {
                   </Text>
                 </View>
 
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 9 }}>
+                <KeyboardScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 9 }}>
                   {GLASS_PATTERNS.map((pat) => {
                     const selected = glassPattern === pat.key;
                     const secondary = b.isGradient ? b.accentSecondary : "#5E5CE6";
@@ -1725,7 +1725,7 @@ export function SettingsScreen() {
                     </Tap>
                   );
                 })}
-              </ScrollView>
+              </KeyboardScrollView>
 
               <View style={{ gap: 6, paddingTop: 2 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -1897,7 +1897,7 @@ export function SettingsScreen() {
             last
           />
         </Section>
-      </ScrollView>
+      </KeyboardScrollView>
 
       <ColorPickerSheet
         open={pickerOpen}

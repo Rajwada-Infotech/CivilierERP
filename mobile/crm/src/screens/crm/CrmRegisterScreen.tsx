@@ -202,12 +202,12 @@ function FilterSheet({ open, onClose, reg, projects, project, setProject, period
           <Text style={{ fontSize: 18, fontFamily: fonts.heading.semibold, letterSpacing: -0.3, color: b.textPrimary }}>Filter & sort</Text>
           <Pressable onPress={onClose} hitSlop={10}><X size={19} color={b.textSecondary} /></Pressable>
         </View>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 20 }}>
+        <KeyboardScrollView contentContainerStyle={{ paddingHorizontal: 20 }}>
           {projects.length > 1 ? group("Project", [ALL, ...projects].map((p) => <Chip key={p} label={p === ALL ? "All projects" : p} active={project === p} onPress={() => setProject(p)} />)) : null}
           {people.map((p) => <Fragment key={p.param}>{group(p.title, p.options.map((o) => <Chip key={o.value || "all"} label={o.label} active={(picks[p.param] ?? "") === o.value} onPress={() => setPick(p.param, o.value)} />))}</Fragment>)}
           {reg.dateOf ? group("Period", PERIODS.map((p) => <Chip key={p.value} label={p.label} active={period === p.value} onPress={() => setPeriod(p.value)} />)) : null}
           {group("Sort", sorts.map((s) => <Chip key={s.value} label={s.label} active={sort === s.value} onPress={() => setSort(s.value)} />))}
-        </ScrollView>
+        </KeyboardScrollView>
         <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingTop: 10 }}>
           <Pressable onPress={onReset} style={{ flex: 1, alignItems: "center", paddingVertical: 13, borderRadius: 14, backgroundColor: b.surfaceGlass }}>
             <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>Reset</Text>
@@ -926,7 +926,7 @@ export default function CrmRegisterScreen() {
           header={
             <View style={{ paddingHorizontal: 16, paddingTop: 14, gap: 12 }}>
               {parent?.switcher ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+                <KeyboardScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
                   contentContainerStyle={{ flexGrow: 1, padding: 3, borderRadius: 14, backgroundColor: b.surfaceCard, borderWidth: 1, borderColor: b.border }}>
                   {parent.switcher.map((s) => {
                     const on = reg.key === s.key;
@@ -940,7 +940,7 @@ export default function CrmRegisterScreen() {
                       </Tap>
                     );
                   })}
-                </ScrollView>
+                </KeyboardScrollView>
               ) : null}
               {lead ? (
                 <HeroSurface padding={16}>

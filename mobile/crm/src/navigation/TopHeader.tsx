@@ -26,7 +26,7 @@ import { fonts } from "@/theme/fonts";
 import { material } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
 import { AccentAvatar, Tap, webGlassStyle } from "@/screens/crm/ui";
-import { KeyboardAvoid } from "@/components/KeyboardAvoid";
+import { KeyboardAvoid, KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { fmtRelative, useBellCount, useCrmNotifications, useNotificationActions } from "@/screens/notifications/NotificationsScreen";
 import { navigate } from "./navigationRef";
 
@@ -894,7 +894,7 @@ function SetupDrawer({ open, onClose, target }: { open: boolean; onClose: () => 
             </View>
 
             {/* Native Apple iOS Inset Grouped Sections */}
-            <ScrollView
+            <KeyboardScrollView
               contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: insets.bottom + 28, gap: 20 }}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
@@ -996,7 +996,7 @@ function SetupDrawer({ open, onClose, target }: { open: boolean; onClose: () => 
               <Text style={{ fontSize: 12, lineHeight: 16.5, fontFamily: fonts.body.regular, color: b.textSecondary, paddingHorizontal: 14 }}>
                 Tap any master to edit records inline. Tools marked WEB open in your browser.
               </Text>
-            </ScrollView>
+            </KeyboardScrollView>
           </KeyboardAvoid>
         </View>
       </Animated.View>

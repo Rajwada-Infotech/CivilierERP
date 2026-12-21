@@ -5811,7 +5811,7 @@ let askSource: ((multiple: boolean) => Promise<Asset[]>) | null = null;
 export async function pickAssets(multiple: boolean): Promise<Asset[]> {
   return askSource ? askSource(multiple) : fromDevice(multiple);
 }
-const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/\D/g, "");
 async function camera(): Promise<ImagePicker.ImagePickerAsset | null> {
   const perm = await ImagePicker.requestCameraPermissionsAsync();
   if (!perm.granted) { toast.error("The camera is blocked. Allow it in the browser's site settings, or choose a file instead."); return null; }

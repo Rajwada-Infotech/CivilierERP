@@ -17,6 +17,10 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import {
+  KeyboardAvoidingView as NativeKeyboardAvoidingView,
+  KeyboardAwareScrollView as NativeKeyboardAwareScrollView,
+} from "react-native-keyboard-controller";
 
 /**
  * Tracks whether an ancestor screen container already shrinks above the soft keyboard so nested
@@ -119,7 +123,7 @@ function scrollFocusedWebInput() {
  * when `adjustResize` already shrank the window), and mobile Web (`window.visualViewport`),
  * applying exact `paddingBottom` clearance and keeping focused scrollable inputs visible above it.
  */
-export function KeyboardAvoid({
+function WebKeyboardAvoid({
   children,
   style,
   modal = false,
@@ -377,8 +381,8 @@ export function KeyboardAvoid({
  * Drop-in `ScrollView` that registers with the nearest `KeyboardAvoid` container and automatically
  * scrolls any newly focused `TextInput` above the keyboard once viewport shrinkage settles.
  */
-export const KeyboardScrollView = forwardRef<ComponentRef<typeof ScrollView>, ScrollViewProps>(
-  function KeyboardScrollView({ onScroll, onLayout, keyboardShouldPersistTaps = "handled", automaticallyAdjustKeyboardInsets, ...rest }, ref) {
+const WebKeyboardScrollView = forwardRef<ComponentRef<typeof ScrollView>, ScrollViewProps>(
+  function WebKeyboardScrollView({ onScroll, onLayout, keyboardShouldPersistTaps = "handled", automaticallyAdjustKeyboardInsets, ...rest }, ref) {
     const innerRef = useRef<ComponentRef<typeof ScrollView>>(null);
     const scrollYRef = useRef(0);
     const reg = useContext(ScrollRegistryContext);
@@ -412,6 +416,53 @@ export const KeyboardScrollView = forwardRef<ComponentRef<typeof ScrollView>, Sc
           scrollYRef.current = e.nativeEvent.contentOffset.y;
           onScroll?.(e);
         }}
+        {...rest}
+      />
+    );
+  },
+);
+
+// ── Phones: react-native-keyboard-controller ─────────────────────────────────────────────────────────────────
+// The app is edge-to-edge, so Android no longer shrinks the window for the keyboard. The library reads the
+// keyboard's real position from the phone (also inside a <Modal>), so a container pads exactly what the keyboard
+// covers and a scroll view brings the field being typed in above it. The web keeps the visualViewport handling above.
+type KeyboardAvoidProps = {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  /** Set true inside any `<Modal>`: it is its own window, so it pads even inside a padded page. */
+  modal?: boolean;
+  /** Extra room (dp) between the keyboard and the container's bottom. */
+  extraOffset?: number;
+  enabled?: boolean;
+};
+
+function NativeKeyboardAvoid({ children, style, modal = false, extraOffset = 0, enabled = true }: KeyboardAvoidProps) {
+  const ancestorHandled = useContext(KeyboardAvoidContext);
+  const active = enabled && (modal || !ancestorHandled);
+  return (
+    <KeyboardAvoidContext.Provider value={ancestorHandled || active}>
+      <NativeKeyboardAvoidingView behavior="padding" automaticOffset keyboardVerticalOffset={extraOffset} enabled={active} style={style}>
+        {children}
+      </NativeKeyboardAvoidingView>
+    </KeyboardAvoidContext.Provider>
+  );
+}
+
+/** Pads a page or pop-up by what the keyboard covers (one per page: nested ones pass through; a Modal's pads again). */
+export function KeyboardAvoid(props: KeyboardAvoidProps) {
+  return Platform.OS === "web" ? <WebKeyboardAvoid {...props} /> : <NativeKeyboardAvoid {...props} />;
+}
+
+/** A ScrollView that keeps the field being typed in above the keyboard. Horizontal ones stay plain. */
+export const KeyboardScrollView = forwardRef<ComponentRef<typeof ScrollView>, ScrollViewProps>(
+  function KeyboardScrollView({ keyboardShouldPersistTaps = "handled", ...rest }, ref) {
+    if (Platform.OS === "web") return <WebKeyboardScrollView ref={ref} keyboardShouldPersistTaps={keyboardShouldPersistTaps} {...rest} />;
+    if (rest.horizontal) return <ScrollView ref={ref} keyboardShouldPersistTaps={keyboardShouldPersistTaps} {...rest} />;
+    return (
+      <NativeKeyboardAwareScrollView
+        ref={ref as never}
+        bottomOffset={24}
+        keyboardShouldPersistTaps={keyboardShouldPersistTaps}
         {...rest}
       />
     );

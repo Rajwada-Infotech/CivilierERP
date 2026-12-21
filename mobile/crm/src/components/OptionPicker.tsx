@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, ChevronRight, Search, X } from "lucide-react-native";
 import { material } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
-import { KeyboardAvoid } from "@/components/KeyboardAvoid";
+import { KeyboardAvoid, KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { fonts } from "@/theme/fonts";
 
 export interface PickerOption {
@@ -138,7 +138,7 @@ export function OptionPickerModal({
             </View>
           )}
 
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: insets.bottom + 18, gap: 4 }}>
+          <KeyboardScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: insets.bottom + 18, gap: 4 }}>
             {clearable && (
               <Pressable
                 onPress={() => onSelect("")}
@@ -184,7 +184,7 @@ export function OptionPickerModal({
                 );
               })
             )}
-          </ScrollView>
+          </KeyboardScrollView>
         </View>
       </KeyboardAvoid>
     </Modal>

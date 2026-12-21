@@ -23,7 +23,7 @@ import {
 import Svg, { Defs, Line, Path, Pattern, Rect } from "react-native-svg";
 import { material, sheet as S } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
-import { useKeyboardNudge } from "@/components/KeyboardAvoid";
+import { useKeyboardNudge, KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { fonts } from "@/theme/fonts";
 
 // ── Motion (web: SHEET_BASE's crm-rise / crm-title / crm-rule / crm-grow / crm-draw) ─────────────────────────
@@ -506,7 +506,7 @@ export function SheetTable<T>({ rows, cols, keyOf, onRowPress }: { rows: T[]; co
   const w = (c: Col<T>) => Math.floor(c.width * k);
   return (
     <View onLayout={(e) => setAvail(e.nativeEvent.layout.width)}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <KeyboardScrollView horizontal showsHorizontalScrollIndicator={false}>
         <View>
           <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: S.rule, paddingBottom: 8 }}>
             {cols.map((c, ci) => (
@@ -533,7 +533,7 @@ export function SheetTable<T>({ rows, cols, keyOf, onRowPress }: { rows: T[]; co
             );
           })}
         </View>
-      </ScrollView>
+      </KeyboardScrollView>
     </View>
   );
 }

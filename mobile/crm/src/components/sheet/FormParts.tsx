@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, ChevronDown, X } from "lucide-react-native";
 import { sheet as S, material } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
-import { KeyboardAvoid } from "@/components/KeyboardAvoid";
+import { KeyboardAvoid, KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { fonts } from "@/theme/fonts";
 import { Body, Field, Input, Press, SearchBox } from "./Sheet";
 
@@ -97,7 +97,7 @@ export function SheetPicker({
               <X size={15} color={b.textSecondary} />
             </Press>
           </View>
-          <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 12) + 8 }}>{children}</ScrollView>
+          <KeyboardScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 12) + 8 }}>{children}</KeyboardScrollView>
           {footer}
         </View>
       </KeyboardAvoid>
@@ -153,13 +153,13 @@ export function OptionSheet({
       <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6 }}>
         <SearchBox value={q} onChange={setQ} placeholder="Search…" />
       </View>
-      <ScrollView contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+      <KeyboardScrollView contentContainerStyle={{ paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
         {filtered.length === 0 ? (
           <Body color={S.graphite} style={{ textAlign: "center", paddingVertical: 28 }}>No matches found</Body>
         ) : (
           filtered.map((o, i) => <OptionRow key={`${o.id}-${i}`} label={o.label} sub={o.sub} onPress={() => onSelect(String(o.id))} />)
         )}
-      </ScrollView>
+      </KeyboardScrollView>
     </SheetPicker>
   );
 }

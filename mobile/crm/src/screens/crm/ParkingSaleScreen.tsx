@@ -1,6 +1,7 @@
 // Standalone Parking Sale / Parking-Only Application Wizard + Existing App/Booking Attach.
 // Mirrors web src/pages/CRM/CrmParkingBooking.tsx cleanly across all 5 steps and Existing mode.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -793,7 +794,7 @@ export function ParkingSaleScreen() {
             </View>
           ) : null}
 
-          <ScrollView ref={stripRef as never} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingTop: 10 }}>
+          <KeyboardScrollView ref={stripRef as never} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 16, paddingTop: 10 }}>
             {STEPS.map((lbl, i) => {
               const n = i + 1;
               const on = n === step;
@@ -837,7 +838,7 @@ export function ParkingSaleScreen() {
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </KeyboardScrollView>
 
           <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10, gap: 6 }}>
             <View style={{ height: 4, borderRadius: 2, backgroundColor: b.border, overflow: "hidden" }}>

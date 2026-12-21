@@ -4,6 +4,7 @@
 //   - Native iOS Inset Grouped cards per CRM module with solid 30×30 system-color icons, indented hairlines,
 //     actionable stage badges, tabular amounts, and sleek native Filter by type sheet
 import { useEffect, useMemo, useRef, useState } from "react";
+import { KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
@@ -278,7 +279,7 @@ export default function ApprovalInboxScreen() {
         tabsBar={<Tabs tabs={tabs} value={scopeTab} onChange={(k) => setScopeTab(k as "all" | "actionable")} />}
       />
 
-      <ScrollView
+      <KeyboardScrollView
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -566,7 +567,7 @@ export default function ApprovalInboxScreen() {
             ))}
           </View>
         )}
-      </ScrollView>
+      </KeyboardScrollView>
 
       {/* Native Apple iOS Inset Grouped Filter Sheet */}
       <BottomSheet open={filterOpen} title="Filter by type" onClose={() => setFilterOpen(false)}>

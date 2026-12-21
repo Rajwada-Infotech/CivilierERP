@@ -2,6 +2,7 @@
 // Lists handed-over residents' CRM service tickets (handedOverOnly=true), with live SLA metrics,
 // instant status/SLA filter pills, inline quick Start action, and direct Ticket Detail + Raise Ticket navigation.
 import { useMemo, useState, useCallback } from "react";
+import { KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { View, Text, ScrollView, Pressable, RefreshControl } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
@@ -119,7 +120,7 @@ export default function ServiceRequestsScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView
+      <KeyboardScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingHorizontal: 16, paddingTop: 14, paddingBottom: TAB_BAR_CLEARANCE }}
         keyboardShouldPersistTaps="handled"
@@ -182,7 +183,7 @@ export default function ServiceRequestsScreen() {
         </View>
 
         {/* Status Pills */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16, marginBottom: 14 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 7 }}>
+        <KeyboardScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16, marginBottom: 14 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 7 }}>
           {STATUS_TABS.map((tab) => {
             const active = statusTab === tab.value;
             const n = counts[tab.value] ?? 0;
@@ -227,7 +228,7 @@ export default function ServiceRequestsScreen() {
               </Pressable>
             );
           })}
-        </ScrollView>
+        </KeyboardScrollView>
 
         {isLoading ? (
           <Loading />
@@ -351,7 +352,7 @@ export default function ServiceRequestsScreen() {
             })}
           </View>
         )}
-      </ScrollView>
+      </KeyboardScrollView>
     </View>
   );
 }

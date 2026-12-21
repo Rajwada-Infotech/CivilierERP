@@ -4,6 +4,7 @@
 //      separators aligned to text at marginLeft 58, native row highlight press feedback, tabular badges & disclosures)
 //   3. Live cross-CRM search, category-filter tabs, Setup drawer & sheet, and a safe Create sheet.
 import { useMemo, useState, type ReactNode } from "react";
+import { KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
@@ -454,7 +455,7 @@ export default function CrmHubScreen() {
         tabsBar={searching || groups.length < 2 ? undefined : <Tabs tabs={tabs} value={activeGroup} onChange={setSelectedGroup} />}
       />
 
-      <ScrollView
+      <KeyboardScrollView
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -608,7 +609,7 @@ export default function CrmHubScreen() {
             {!lists.length ? <Empty text="You don't have a right on any CRM page. Ask your admin for Menu Rights." /> : null}
           </>
         )}
-      </ScrollView>
+      </KeyboardScrollView>
 
       {newKeys.length && !searching ? <FloatingKey label="New" small={small} onPress={() => setAdding(true)} bottom={Math.max(insets.bottom, 10) + 6 + 66 + 14} /> : null}
       <BottomSheet open={adding} title="Create new" onClose={() => setAdding(false)}>

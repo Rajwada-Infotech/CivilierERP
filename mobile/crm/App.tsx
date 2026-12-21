@@ -1,10 +1,11 @@
 import "./global.css";
 import { useRef } from "react";
 import { StatusBar } from "expo-status-bar";
-import { View, ActivityIndicator } from "react-native";
+import { View, ActivityIndicator, Platform } from "react-native";
 import type { InitialState } from "@react-navigation/native";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { KeyboardProvider, KeyboardToolbar } from "react-native-keyboard-controller";
 import { queryClient } from "@/services/queryClient";
 import { AuthProvider } from "@/auth/AuthContext";
 import { ToastProvider } from "@/components/Toast";
@@ -60,11 +61,16 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
+      {/* The keyboard's real position, frame by frame, for every page and pop-up (KeyboardAvoid.tsx). The app is
+          edge-to-edge, so the library must not pad for the status or navigation bar itself. */}
+      <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
       <ThemeProvider>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
             <ToastProvider>
               <ThemedApp />
+              {/* Previous / next / done above the keyboard, between a form's fields. */}
+              {Platform.OS !== "web" ? <KeyboardToolbar /> : null}
               <PushNotificationsGate appKey={APP_KEY} onOpen={openFromNotification} />
               {/* The paper picker: device, photo, or scan to PDF (CrmForms.tsx pickAssets). */}
               <PaperSourceHost />
@@ -74,6 +80,7 @@ export default function App() {
         <OtaUpdateGate />
         <UpdateGate appKey={APP_KEY} />
       </ThemeProvider>
+      </KeyboardProvider>
     </SafeAreaProvider>
   );
 }
