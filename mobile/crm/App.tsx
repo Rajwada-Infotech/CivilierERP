@@ -5,7 +5,8 @@ import { View, ActivityIndicator, Platform } from "react-native";
 import type { InitialState } from "@react-navigation/native";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { KeyboardProvider, KeyboardToolbar } from "react-native-keyboard-controller";
+import { KeyboardProvider } from "react-native-keyboard-controller";
+import { KeyboardRoot } from "@/components/KeyboardAvoid";
 import { queryClient } from "@/services/queryClient";
 import { AuthProvider } from "@/auth/AuthContext";
 import { ToastProvider } from "@/components/Toast";
@@ -68,9 +69,9 @@ export default function App() {
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
             <ToastProvider>
-              <ThemedApp />
-              {/* Previous / next / done above the keyboard, between a form's fields. */}
-              {Platform.OS !== "web" ? <KeyboardToolbar /> : null}
+              <KeyboardRoot>
+                <ThemedApp />
+              </KeyboardRoot>
               <PushNotificationsGate appKey={APP_KEY} onOpen={openFromNotification} />
               {/* The paper picker: device, photo, or scan to PDF (CrmForms.tsx pickAssets). */}
               <PaperSourceHost />

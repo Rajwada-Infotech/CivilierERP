@@ -17,10 +17,9 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import {
-  KeyboardAvoidingView as NativeKeyboardAvoidingView,
-  KeyboardAwareScrollView as NativeKeyboardAwareScrollView,
-} from "react-native-keyboard-controller";
+import Animated, { runOnJS, useAnimatedReaction, useAnimatedStyle } from "react-native-reanimated";
+import { useKeyboardHandler, useReanimatedFocusedInput, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import { findNodeHandle } from "react-native";
 
 /**
  * Tracks whether an ancestor screen container already shrinks above the soft keyboard so nested
@@ -436,16 +435,28 @@ type KeyboardAvoidProps = {
   enabled?: boolean;
 };
 
-function NativeKeyboardAvoid({ children, style, modal = false, extraOffset = 0, enabled = true }: KeyboardAvoidProps) {
-  const ancestorHandled = useContext(KeyboardAvoidContext);
-  const active = enabled && (modal || !ancestorHandled);
-  return (
-    <KeyboardAvoidContext.Provider value={ancestorHandled || active}>
-      <NativeKeyboardAvoidingView behavior="padding" automaticOffset keyboardVerticalOffset={extraOffset} enabled={active} style={style}>
-        {children}
-      </NativeKeyboardAvoidingView>
-    </KeyboardAvoidContext.Provider>
-  );
+/**
+ * What a native app gets from the system: the window shrinks by exactly the keyboard's height (Android
+ * "adjustResize"), frame by frame with the keyboard, and the scroll views inside bring the focused field into view.
+ * Used once at the app's root (App.tsx) and once at the root of each pop-up, which is its own window.
+ */
+function KeyboardShrink({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const { height } = useReanimatedKeyboardAnimation();
+  // `height` runs from 0 down to minus the keyboard's height as it opens.
+  const shrink = useAnimatedStyle(() => ({ paddingBottom: Math.max(0, -height.value) }), [height]);
+  return <Animated.View style={[{ flex: 1 }, style, shrink]}>{children}</Animated.View>;
+}
+
+/** The whole app, shrunk above the keyboard (App.tsx). The web keeps the browser's own behaviour. */
+export function KeyboardRoot({ children }: { children: ReactNode }) {
+  if (Platform.OS === "web") return <>{children}</>;
+  return <KeyboardShrink>{children}</KeyboardShrink>;
+}
+
+function NativeKeyboardAvoid({ children, style, modal = false, enabled = true }: KeyboardAvoidProps) {
+  // A page already sits in the shrunk app (KeyboardRoot): it only lays out. A pop-up is its own window, so it shrinks.
+  if (!modal || !enabled) return <View style={style}>{children}</View>;
+  return <KeyboardShrink style={style}>{children}</KeyboardShrink>;
 }
 
 /** Pads a page or pop-up by what the keyboard covers (one per page: nested ones pass through; a Modal's pads again). */
@@ -453,18 +464,72 @@ export function KeyboardAvoid(props: KeyboardAvoidProps) {
   return Platform.OS === "web" ? <WebKeyboardAvoid {...props} /> : <NativeKeyboardAvoid {...props} />;
 }
 
+/**
+ * A phone's scroll view, as native apps have it: the app has already shrunk above the keyboard (KeyboardShrink), so
+ * this only brings the field being typed in just into view: when the keyboard finishes opening, and when focus moves
+ * to another field while it is open. No blank space is added under the content. Horizontal ones stay plain.
+ */
+const NativeKeyboardScrollView = forwardRef<ComponentRef<typeof ScrollView>, ScrollViewProps>(
+  function NativeKeyboardScrollView({ onScroll, onLayout, ...rest }, ref) {
+    const innerRef = useRef<ComponentRef<typeof ScrollView>>(null);
+    const scrollY = useRef(0);
+    const open = useRef(false);
+    const setRefs = useCallback((node: ComponentRef<typeof ScrollView> | null) => {
+      innerRef.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) (ref as { current: ComponentRef<typeof ScrollView> | null }).current = node;
+    }, [ref]);
+
+    /** Scroll just enough that the focused field sits inside this scroll view, with a little room around it. */
+    const reveal = useCallback((parentTag: number) => {
+      const sv = innerRef.current;
+      if (!sv || !open.current) return;
+      const tag = findNodeHandle(sv);
+      if (tag == null || parentTag !== tag) return;
+      const focused = (TextInput as unknown as { State?: { currentlyFocusedInput?: () => MeasurableNode | null } }).State?.currentlyFocusedInput?.();
+      const svNode = sv as unknown as MeasurableNode;
+      if (!focused?.measureInWindow || !svNode.measureInWindow) return;
+      svNode.measureInWindow((_sx, sy, _sw, sh) => {
+        focused.measureInWindow?.((_fx, fy, _fw, fh) => {
+          if (sh <= 0 || fh <= 0) return;
+          const room = 16, top = sy + room, bottom = sy + sh - room;
+          const delta = fy + fh > bottom ? Math.min(fy - top, fy + fh - bottom) : fy < top ? fy - top : 0;
+          if (delta !== 0) sv.scrollTo({ y: Math.max(0, scrollY.current + delta), animated: true });
+        });
+      });
+    }, []);
+
+    const { input } = useReanimatedFocusedInput();
+    const revealFocused = useCallback(() => { const t = input.value?.parentScrollViewTarget; if (t != null) reveal(t); }, [input, reveal]);
+    useKeyboardHandler({
+      onStart: (e) => { "worklet"; if (e.height <= 0) runOnJS(setClosed)(); },
+      onEnd: (e) => { "worklet"; if (e.height > 0) runOnJS(openAndReveal)(); },
+    }, []);
+    function setClosed() { open.current = false; }
+    function openAndReveal() { open.current = true; revealFocused(); }
+    // Focus moved to another field while the keyboard stays open.
+    useAnimatedReaction(() => input.value?.target ?? -1, (cur, prev) => {
+      if (cur !== -1 && cur !== prev) runOnJS(revealFocused)();
+    }, [revealFocused]);
+
+    return (
+      <ScrollView
+        ref={setRefs}
+        scrollEventThrottle={16}
+        onScroll={(e: NativeSyntheticEvent<NativeScrollEvent>) => { scrollY.current = e.nativeEvent.contentOffset.y; onScroll?.(e); }}
+        // The app shrinking under it changes its size: keep the field in view once the new size settles.
+        onLayout={(e) => { onLayout?.(e); if (open.current) requestAnimationFrame(revealFocused); }}
+        {...rest}
+      />
+    );
+  },
+);
+
 /** A ScrollView that keeps the field being typed in above the keyboard. Horizontal ones stay plain. */
 export const KeyboardScrollView = forwardRef<ComponentRef<typeof ScrollView>, ScrollViewProps>(
   function KeyboardScrollView({ keyboardShouldPersistTaps = "handled", ...rest }, ref) {
     if (Platform.OS === "web") return <WebKeyboardScrollView ref={ref} keyboardShouldPersistTaps={keyboardShouldPersistTaps} {...rest} />;
     if (rest.horizontal) return <ScrollView ref={ref} keyboardShouldPersistTaps={keyboardShouldPersistTaps} {...rest} />;
-    return (
-      <NativeKeyboardAwareScrollView
-        ref={ref as never}
-        bottomOffset={24}
-        keyboardShouldPersistTaps={keyboardShouldPersistTaps}
-        {...rest}
-      />
-    );
+    return <NativeKeyboardScrollView ref={ref} keyboardShouldPersistTaps={keyboardShouldPersistTaps} {...rest} />;
   },
 );
