@@ -8,6 +8,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { queryClient } from "@/services/queryClient";
 import { AuthProvider } from "@/auth/AuthContext";
 import { ToastProvider } from "@/components/Toast";
+import { PaperSourceHost } from "@/screens/crm/CrmForms";
 import RootNavigator from "@/navigation/RootNavigator";
 import { OtaUpdateGate } from "@/updater/OtaUpdateGate";
 import { UpdateGate } from "@/updater/UpdateGate";
@@ -65,6 +66,8 @@ export default function App() {
             <ToastProvider>
               <ThemedApp />
               <PushNotificationsGate appKey={APP_KEY} onOpen={openFromNotification} />
+              {/* The paper picker: device, photo, or scan to PDF (CrmForms.tsx pickAssets). */}
+              <PaperSourceHost />
             </ToastProvider>
           </AuthProvider>
         </QueryClientProvider>

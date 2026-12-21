@@ -14,8 +14,9 @@ import { useBrand } from "@/theme/ThemeContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
 import { openDocument } from "@/utils/documents";
 import { ActionSheet } from "./CrmRegisterScreen";
+import { GenerateInvoiceDialog } from "./CrmForms";
 import { invoiceState, invoiceType, type ActionDialog } from "./crmRegisters";
-import { ActionKey, Kv, Pill, Section, fmtDate, joinDot, money } from "./ui";
+import { ActionKey, Kv, Pill, Section, Tabs, fmtDate, joinDot, money } from "./ui";
 
 export default function CrmInvoiceScreen() {
   const { params } = useRoute<RouteProp<MainStackParamList, "CrmInvoice">>();
@@ -61,7 +62,7 @@ export default function CrmInvoiceScreen() {
   const askVoid = () => setDialog({
     title: `Void ${inv.InvoiceNo}?`, note: joinDot(invoiceType(inv.InvoiceType), money(inv.Amount), inv.BookingNo),
     info: "Voided invoices stay in the audit trail. Once voided, you can issue a replacement invoice.",
-    notes: { label: "Reason for voiding *", placeholder: "Why is this invoice being voided?", key: "reason", required: true },
+    notes: { label: "Reason for voiding *", placeholder: "Why is this invoice being voided?", key: "reason", required: true, missing: "A reason is required to void an invoice" },
     cancel: "Cancel", confirm: "Void invoice", busy: "Voiding…", danger: true,
     path: `/api/crm/bookings/${inv.BookingId}/invoices/${invoiceId}/void`, method: "PUT", done: () => `${inv.InvoiceNo} voided`,
   });
@@ -112,6 +113,213 @@ export default function CrmInvoiceScreen() {
         void q.refetch();
         for (const k of ["crm", "crm-booking-invoices", "crm-booking-pay"]) qc.invalidateQueries({ queryKey: [k] });
       }} />
+    </>
+  );
+}
+
+// The web Invoices page's booking record (CrmInvoices.tsx): billing & invoices for one booking, from GET /api/crm/invoices/booking/:id.
+const BILLING_MARK: Record<string, string> = {
+  invoiced: "Invoiced", final: "Included in final invoice", ready: "Due for invoicing", demand: "Awaiting demand",
+  later: "Final invoice at completion", finalDue: "Final invoice ready", waived: "Waived", waiverPending: "Waiver pending approval",
+};
+function billingStateOf(m: Row, invoices: Row[], nonInvoice: boolean, finalDue = false) {
+  const hasFinal = invoices.some((i) => i.InvoiceType === "Final" && i.Status !== "Void");
+  if (m.Status === "Waived") return "waived";
+  if (finalDue) return "finalDue";
+  if (nonInvoice && !hasFinal) return "later";
+  if (invoices.some((i) => i.MilestoneId === m.Id && i.Status !== "Void")) return "invoiced";
+  if (hasFinal) return "final";
+  return m.DemandStatus === "Pending" ? "demand" : "ready";
+}
+
+export function InvoiceBillingScreen() {
+  const { params } = useRoute<RouteProp<MainStackParamList, "CrmInvoiceBilling">>();
+  const { bookingId } = params;
+  const br = useBrand();
+  const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
+  const { canDoAction, canAccessPage } = useAuth();
+  const qc = useQueryClient();
+  const [tab, setTab] = useState("schedule");
+  const [dialog, setDialog] = useState<ActionDialog | null>(null);
+  const [gen, setGen] = useState(false);
+  const q = useQuery<Row>({ queryKey: ["crm-invoice-billing", bookingId], queryFn: () => crmGet(`/api/crm/invoices/booking/${bookingId}`) });
+  const canCreate = canDoAction("crm-invoices", "create");
+  const canDemand = canDoAction("crm-payments", "edit");
+  if (q.isLoading) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={br.accent} /></View>;
+  if (q.error || !q.data?.booking) {
+    return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <Text style={{ color: q.error ? br.danger : br.textSecondary, fontFamily: fonts.body.medium, textAlign: "center" }}>{q.error ? `Could not load booking billing: ${(q.error as Error).message}` : "This booking was not found."}</Text></View>;
+  }
+  const bk: Row = q.data.booking;
+  const milestones: Row[] = q.data.milestones ?? [];
+  const invoices: Row[] = q.data.invoices ?? [];
+  const notes: Row[] = q.data.creditNotes ?? [];
+  const waivers: Row[] = q.data.waivers ?? [];
+  const nonInv = !!bk.NonInvoice;
+  const finalInvoice = invoices.find((i) => i.InvoiceType === "Final" && i.Status !== "Void");
+  const ready = milestones.filter((m) => billingStateOf(m, invoices, nonInv) === "ready");
+  const pendingWaiver = new Set(waivers.filter((w) => w.Status === "Pending").map((w) => w.MilestoneId));
+  const n = (v: unknown) => Number(v) || 0;
+  const pctInv = n(bk.PlanDue) > 0 ? Math.round((n(bk.PlanInvoiced) / n(bk.PlanDue)) * 100) : 0;
+  const notYetDue = Math.max(0, Math.round((n(bk.PlanDue) - n(bk.PlanInvoiced) - n(bk.ReadyAmount)) * 100) / 100);
+  const next = bk.Closed ? `This booking is ${String(bk.BookingStatus).toLowerCase()}. Existing invoices remain on record.`
+    : finalInvoice ? `Final invoice ${finalInvoice.InvoiceNo} covers the entire payment plan.`
+    : bk.FinalDue ? `All milestones are settled. The final invoice for ${money(bk.PlanDue)} is ready to generate.`
+    : nonInv ? "This customer receives a single final invoice once all milestones are paid. Individual milestone invoices are disabled."
+    : bk.StatementDue ? "Every milestone is invoiced and paid. You can download a consolidated Final Statement summarizing these invoices (summary only, not a GST tax invoice)."
+    : n(bk.ReadyAmount) > 0 ? `${bk.ReadyCount} demanded milestone${bk.ReadyCount === 1 ? "" : "s"} amounting to ${money(bk.ReadyAmount)} ${bk.ReadyCount === 1 ? "is" : "are"} ready to invoice.`
+    : n(bk.NotInvoiced) > 0 ? `${money(bk.NotInvoiced)} remaining to be invoiced. Raise a milestone demand first to enable invoicing.`
+    : "All milestones on the payment plan have been invoiced.";
+  const refresh = () => { void q.refetch(); for (const k of ["crm", "crm-booking-invoices", "crm-booking-pay"]) qc.invalidateQueries({ queryKey: [k] }); };
+  const askMilestones = (ms: Row[]) => setDialog({
+    title: `Generate ${ms.length} invoice${ms.length === 1 ? "" : "s"}?`, rows: [["Invoice amount", money(ms.reduce((t, m) => t + n(m.AmountDue), 0))]],
+    body: `Milestones selected: ${ms.map((m) => m.MilestoneName).join(", ")}. Each receives the next sequence number and appears in the customer portal.`,
+    info: "An invoice cannot be deleted once generated — it can only be voided with a reason.",
+    cancel: "Cancel", confirm: "Generate", busy: "Generating…", path: "/api/crm/bookings/invoices/bulk-generate", method: "POST",
+    send: { items: ms.map((m) => ({ bookingId, milestoneId: m.Id })) },
+    done: (d) => [d?.succeeded?.length ? `${d.succeeded.length} invoice${d.succeeded.length === 1 ? "" : "s"} generated` : null, d?.skipped?.length ? `${d.skipped.length} not generated: ${d.skipped.map((x: Row) => x.reason).join("; ")}` : null].filter(Boolean).join(" · "),
+  });
+  const askFinal = () => setDialog({
+    title: "Generate final invoice?", rows: [["Invoice amount", money(bk.PlanDue)]],
+    body: `Issues the final tax invoice for ${bk.ApplicantName} (${bk.BookingNo}). It will receive the next sequence number and appear in the customer portal.`,
+    info: "An invoice cannot be deleted once generated — it can only be voided with a reason.",
+    cancel: "Cancel", confirm: "Generate", busy: "Generating…", path: `/api/crm/bookings/${bookingId}/invoices/final`, method: "POST", done: (d) => d?.message || "Final invoice generated",
+  });
+  const askDemand = (m: Row) => setDialog({
+    title: "Raise payment demand", rows: [["Milestone", `#${m.MilestoneNo} ${m.MilestoneName}`], ["Due amount", money(n(m.AmountDue) - n(m.AmountPaid))]],
+    cancel: "Cancel", confirm: "Raise demand", busy: "Raising…", path: `/api/crm/payments/${m.Id}/demand`, method: "POST", send: {}, done: () => `Demand raised on ${m.MilestoneName}`,
+  });
+  const small = { fontSize: 12, fontFamily: fonts.body.regular, color: br.textSecondary } as const;
+  const ink = { fontSize: 14, fontFamily: fonts.body.medium, color: br.textPrimary } as const;
+  const line = { borderBottomWidth: 1, borderBottomColor: br.border, paddingVertical: 10, gap: 3 } as const;
+  const fig = (label: string, value: string, sub: string, tone?: string) => (
+    <View style={{ width: "48%", flexGrow: 1, borderRadius: 12, borderWidth: 1, borderColor: br.border, backgroundColor: br.surfaceCard, padding: 10, gap: 1 }}>
+      <Text style={small}>{label}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: tone ?? br.textPrimary, fontVariant: ["tabular-nums"] }}>{value}</Text>
+      <Text style={{ ...small, fontSize: 11.5 }}>{sub}</Text>
+    </View>
+  );
+  const moneyWords = (m: Row) => {
+    if (m.Status === "Waived") return "Waived";
+    const settled = Math.min(n(m.AmountDue), n(m.AmountPaid));
+    return [settled > 0 && `${money(settled)} adjusted`, n(m.HeldOnAccount) > 0 && `${money(m.HeldOnAccount)} on account`,
+      n(m.WithFinanceCover) > 0 && `${money(m.WithFinanceCover)} pending with Finance`, n(m.RecordedCover) > 0 && `${money(m.RecordedCover)} token (booking approval)`].filter(Boolean).join(" · ") || "—";
+  };
+  const open = (i: Row) => nav.navigate("CrmInvoice", { invoiceId: Number(i.Id), title: i.InvoiceNo });
+
+  return (
+    <>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 56 }}>
+        <Section title={String(bk.ApplicantName || bk.BookingNo)} right={nonInv ? <Pill label="Final invoice only" tone="amber" /> : bk.BookingStatus ? <Pill label={String(bk.BookingStatus)} /> : undefined}>
+          <Text style={small}>{joinDot(bk.BookingNo, "Billing & invoices", bk.UnitNo, bk.ProjectName, bk.Mobile)}</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+            {fig("Due for invoicing", money(bk.ReadyAmount), bk.FinalDue ? "Final invoice ready" : n(bk.ReadyCount) > 0 ? `${bk.ReadyCount} demanded milestone${bk.ReadyCount === 1 ? "" : "s"}` : "Awaiting demand", n(bk.ReadyAmount) > 0 ? br.warning : undefined)}
+            {fig("Milestones invoiced", `${bk.MilestoneInvoiced} of ${bk.MilestoneTotal}`, bk.HasFinal ? "Covered by final invoice" : nonInv ? "Billed at completion" : `${money(bk.PlanInvoiced)} of ${money(bk.PlanDue)} (${pctInv}%)`, br.success)}
+            {fig("Advance received", money(bk.ReceivedNotInvoiced), n(bk.ExcessOnAccount) > 0 ? `Not yet invoiced (${money(bk.ExcessOnAccount)} excess held)` : n(bk.ReceivedNotInvoiced) > 0 ? `Not yet invoiced (${money(bk.Approved)} approved)` : `${money(bk.Approved)} approved receipts covered`, n(bk.ReceivedNotInvoiced) > 0 ? br.danger : undefined)}
+            {fig("Net invoiced", money(bk.NetInvoiced), `${money(bk.Credited)} in credit notes · ${bk.LiveCount} issued${bk.VoidCount ? ` · ${bk.VoidCount} void` : ""}`)}
+          </View>
+          <Text style={{ ...small, marginTop: 10 }}>{`Invoiced (${money(bk.PlanInvoiced)}) · Due for invoicing (${money(bk.ReadyAmount)}) · Awaiting demand (${money(notYetDue)})`}</Text>
+          <Text style={{ ...small, color: br.textPrimary }}>{`${money(bk.PlanDue)} payment plan · ${pctInv}% invoiced`}</Text>
+          <Text style={{ ...ink, fontSize: 13, marginTop: 8 }}>{next}</Text>
+          {n(bk.Waived) > 0 ? <Text style={{ ...small, marginTop: 4 }}>{`Agreed price ${money(bk.GrandTotal)}, less ${money(bk.Waived)} waived: ${money(bk.PlanDue)} net billable. `}
+            {waivers.length ? <Text onPress={() => setTab("credits")} style={{ color: br.accent, fontFamily: fonts.heading.semibold }}>View waivers</Text> : null}</Text> : null}
+          {n(bk.ExcessOnAccount) > 0 ? <Text style={{ ...small, marginTop: 4, color: br.warning }}>{`${money(bk.ExcessOnAccount)} on account exceeds remaining billable dues. `}
+            {canAccessPage("crm-refunds") ? <Text onPress={() => nav.navigate("CrmRefundNew")} style={{ color: br.accent, fontFamily: fonts.heading.semibold }}>Refund or adjust it</Text> : null}</Text> : null}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+            {bk.StatementDue ? <ActionKey half label="Final statement" onPress={() => openDocument(`/api/crm/invoices/booking/${bookingId}/statement`, `${bk.BookingNo}-final-statement.pdf`).catch((e: Error) => toast.error(e.message || "Couldn't download the final statement."))} /> : null}
+            {canCreate && bk.FinalDue ? <ActionKey half label="Generate final invoice" onPress={askFinal} /> : null}
+            {canCreate && !bk.Closed && !bk.HasFinal && !nonInv && ready.length > 1 ? <ActionKey half outline label={`Invoice all due (${ready.length})`} onPress={() => askMilestones(ready)} /> : null}
+            {canCreate && !bk.Closed && !bk.HasFinal && !nonInv ? <ActionKey half label="Generate invoice" onPress={() => setGen(true)} /> : null}
+            <ActionKey half outline label="Payment plan" onPress={() => nav.navigate("CrmBooking", { bookingId, title: bk.BookingNo, focus: "money" })} />
+          </View>
+        </Section>
+
+        <Tabs value={tab} onChange={setTab} tabs={[
+          { key: "schedule", label: "Billing schedule", count: milestones.length },
+          { key: "invoices", label: "Issued invoices", count: invoices.length },
+          { key: "credits", label: "Credit notes & waivers", count: notes.length + waivers.length },
+        ]} />
+
+        {tab === "schedule" ? (
+          <Section title="Billing schedule">
+            {!milestones.length ? <Text style={small}>No payment plan on this booking.</Text> : milestones.map((m) => {
+              const inv = invoices.find((i) => i.MilestoneId === m.Id && i.Status !== "Void") || (m.Status !== "Waived" ? finalInvoice : undefined);
+              const mark = pendingWaiver.has(m.Id) ? "waiverPending" : billingStateOf(m, invoices, nonInv, !!bk.FinalDue);
+              const st = billingStateOf(m, invoices, nonInv);
+              const demandable = m.DemandStatus === "Pending" && m.Status !== "Paid" && m.Status !== "Waived" && n(m.AmountDue) > n(m.AmountPaid);
+              return (
+                <View key={m.Id} style={line}>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
+                    <Text style={{ ...ink, flex: 1 }}>{`${m.MilestoneNo}. ${m.MilestoneName}`}</Text>
+                    <Text style={{ ...ink, fontFamily: fonts.heading.semibold, fontVariant: ["tabular-nums"] }}>{money(m.AmountDue)}</Text>
+                  </View>
+                  <Text style={small}>{joinDot(m.DemandStatus === "Pending" ? "Demand not raised" : `${m.DemandNo || m.DemandStatus}${m.DemandRaisedOn ? ` · ${fmtDate(m.DemandRaisedOn)}` : ""}`, inv && `Invoice ${inv.InvoiceNo}`)}</Text>
+                  <Text style={small}>{`Payments received: ${moneyWords(m)}`}</Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, marginTop: 2 }}>
+                    <Pill label={BILLING_MARK[mark]} tone={mark === "invoiced" || mark === "final" ? "green" : mark === "ready" || mark === "finalDue" || mark === "waiverPending" ? "amber" : undefined} />
+                    {!bk.Closed && st === "ready" && canCreate ? <ActionKey half label="Invoice" onPress={() => askMilestones([m])} />
+                      : !bk.Closed && demandable && canDemand ? <ActionKey half outline label="Raise demand" onPress={() => askDemand(m)} /> : null}
+                    {inv ? <Text onPress={() => open(inv)} style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: br.accent }}>{inv.InvoiceNo}</Text> : null}
+                  </View>
+                </View>
+              );
+            })}
+          </Section>
+        ) : tab === "invoices" ? (
+          <Section title="Issued invoices">
+            {!invoices.length ? <Text style={small}>No invoices generated yet for this booking.</Text> : invoices.map((i) => {
+              const dead = i.Status === "Void";
+              const forWhat = milestones.find((m) => m.Id === i.MilestoneId)?.MilestoneName || (i.InvoiceType === "Final" ? "Full payment plan" : i.Description || "—");
+              return (
+                <View key={i.Id} style={line}>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
+                    <Text onPress={() => open(i)} style={{ ...ink, flex: 1, color: dead ? br.textSecondary : br.accent, textDecorationLine: dead ? "line-through" : "none" }}>{i.InvoiceNo}</Text>
+                    <Text style={{ ...ink, fontFamily: fonts.heading.semibold, color: dead ? br.textSecondary : br.textPrimary, textDecorationLine: dead ? "line-through" : "none" }}>{money(i.Amount)}</Text>
+                  </View>
+                  <Text style={small}>{joinDot(fmtDate(i.InvoiceDate), invoiceType(i.InvoiceType), forWhat)}</Text>
+                  <Text style={small}>{joinDot(`Taxable value ${money(i.TaxableValue)}`, `GST ${money(i.GstAmount)}`)}</Text>
+                  {i.Received != null ? <Text style={small}>{joinDot(`Received ${money(i.Received)}`, `Balance ${n(i.Balance) > 0 ? money(i.Balance) : "Nil"}`)}</Text> : null}
+                  {n(i.CreditedAmount) > 0 ? <Text style={{ ...small, color: br.accent }}>{`−${money(i.CreditedAmount)} credited${i.CreditNoteNos ? ` · ${i.CreditNoteNos}` : ""}`}</Text> : null}
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <Pill label={dead ? "Void" : "Issued"} tone={dead ? "red" : "green"} />
+                    {dead && i.VoidReason ? <Text style={small}>{i.VoidReason}</Text> : null}
+                  </View>
+                </View>
+              );
+            })}
+          </Section>
+        ) : (
+          <>
+            <Section title="Credit notes">
+              {notes.length ? notes.map((c) => (
+                <View key={c.Id} style={line}>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
+                    <Text style={{ ...ink, flex: 1 }}>{c.DocNo || "Awaiting approval"}</Text>
+                    <Text style={{ ...ink, fontFamily: fonts.heading.semibold }}>{money(c.TotalAmount)}</Text>
+                  </View>
+                  <Text style={small}>{joinDot(fmtDate(c.DocDate), `Against invoice ${c.InvoiceNo}`, `Taxable value ${money(c.TaxableValue)}`, `GST ${money(c.GstAmount)}`)}</Text>
+                  <Text style={{ ...small, textDecorationLine: c.Status === "Cancelled" ? "line-through" : "none" }}>{c.Status}</Text>
+                </View>
+              )) : <Text style={small}>{waivers.length ? "No GST credit notes have been issued for invoices on this booking." : "No credit notes or milestone waivers have been recorded for this booking."}</Text>}
+            </Section>
+            {waivers.length ? (
+              <Section title="Waivers">
+                {waivers.map((w) => (
+                  <View key={w.Id} style={line}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
+                      <Text style={{ ...ink, flex: 1 }}>{w.MilestoneName || `Milestone ${w.MilestoneNo ?? ""}`}</Text>
+                      <Text style={{ ...ink, fontFamily: fonts.heading.semibold }}>{money(w.Amount ?? w.AmountDue)}</Text>
+                    </View>
+                    <Text style={small}>{joinDot(w.Status === "Pending" ? "Awaiting approval" : w.Status, w.Reason)}</Text>
+                  </View>
+                ))}
+              </Section>
+            ) : null}
+          </>
+        )}
+      </ScrollView>
+      <ActionSheet d={dialog} onClose={() => setDialog(null)} onDone={refresh} />
+      {gen ? <GenerateInvoiceDialog bookingId={bookingId} onClose={() => { setGen(false); refresh(); }} /> : null}
     </>
   );
 }

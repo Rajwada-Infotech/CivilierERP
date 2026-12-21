@@ -52,11 +52,11 @@ export function ShimmerButton({
           borderRadius: 12,
           overflow: "hidden",
           opacity: disabled ? 0.6 : 1,
-          shadowColor: b.accent,
-          shadowOpacity: 0.35,
-          shadowRadius: 16,
-          shadowOffset: { width: 0, height: 6 },
-          elevation: 6,
+          shadowColor: "#000000",
+          shadowOpacity: 0.25,
+          shadowRadius: 8,
+          shadowOffset: { width: 0, height: 4 },
+          elevation: 4,
         }}
       >
         <LinearGradient

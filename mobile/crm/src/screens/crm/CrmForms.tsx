@@ -5,17 +5,20 @@
 //                      (POST /booking/:id/on-account) — both go to Finance, then the Directors, before they count
 //   NewTicketScreen    raise a service ticket on a booking (crmServiceTickets.js POST /)
 // NotePrompt is the small "why / what was done" box the ticket screen uses.
-import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Fragment, useEffect, useRef, useState, useCallback, type ReactNode } from "react";
+import { ActivityIndicator, Alert, RefreshControl, Linking, Modal, Platform, Pressable, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { KeyboardAvoid, KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { BellRing, Check, ChevronLeft, ChevronRight, FileText, House, Pause, Phone, Play, Search, Square, User } from "lucide-react-native";
+import { BellRing, Building2, Car, Check, ChevronLeft, ChevronRight, FileText, House, Layers, LayoutGrid, Pause, Phone, Play, Search, Square, Tag, User, Wand2, type LucideIcon } from "lucide-react-native";
+import { ConfirmSheet } from "@/components/ConfirmSheet";
+import { CommonHeader } from "@/navigation/TopHeader";
 import { useAuth } from "@/auth/AuthContext";
 import { fetchWithAuth } from "@/services/fetchWithAuth";
 import { crmGet, crmSend, getBookingPayments, type Row } from "@/api/crmApi";
-import { createServiceTicket, getAssignableStaff, TICKET_CATEGORIES, TICKET_PRIORITIES, type TicketCategory, type TicketPriority } from "@/api/serviceTicketApi";
+import { createServiceTicket, getAssignableStaff, SLA_HOURS, TICKET_CATEGORIES, TICKET_PRIORITIES, type TicketCategory, type TicketPriority } from "@/api/serviceTicketApi";
 import { FormScaffold, FormSection, NumberField, RemarksField, TextField } from "@/components/form/Form";
 import { DateField } from "@/components/form/DateField";
 import { TimeField } from "@/components/form/TimeField";
@@ -29,10 +32,15 @@ import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
 import {
   CERT_STATUS_LABEL, CERT_TYPE_LABEL, OUTCOME_LABEL, POSS_CHECKS, POSS_STAGE_LABEL, WELCOME_OUTCOMES, possAtHandover, possEligibility, possHandoverHolds, possHold,
-  possNeedsCertificate, possNextStep, possSteps, possUnit, type PossHold,
+  possNeedsCertificate, possNextStep, possSteps, possUnit, type PossHold, blockFacts, blockPlans, blockSpecMark, registerByKey, unitFacts, unitLock, unitPlans, plotStatusOf, plotValue, planFacts, planSchedule,
+  GST_APPLIES_TO, gstAppliesLabel, gstWinner, tierCoverage, tierFor, TIER_FALLBACK_RATE, parkingTotal, parkingScope, parkingSlotStatus, parkingSlotLock, appSentBack, checklistStep,
 } from "./crmRegisters";
-import { ActionBanner, ActionKey, BottomSheet, Button, CRM, ContactKeys, Empty, FlatSections, Kv, LinkRow, MONEY_TONE, MoneyHero, Pill, RoundKey, Section, Tap, fmtDate, joinDot, money, panDisplay, words } from "./ui";
+import { EditSheet } from "./CrmRegisterScreen";
+import { ActionBanner, ActionKey, BottomSheet, Button, CRM, ContactKeys, Empty, ErrorText, FlatSections, HeroSurface, Kv, Muted, ON_ACCENT, ON_HERO, Ring, SearchField, Tabs, Bar, useCardStyle, LinkRow, MONEY_TONE, MoneyHero, Pill, RoundKey, Section, Tap, fmtDate, isMoneyAmount, joinDot, money, panDisplay, words } from "./ui";
 import * as DocumentPicker from "expo-document-picker";
+import * as ImagePicker from "expo-image-picker";
+import * as Print from "expo-print";
+import { Image } from "react-native";
 import { File } from "expo-file-system";
 
 type Nav = NativeStackNavigationProp<MainStackParamList>;
@@ -75,16 +83,42 @@ const Hint = ({ children }: { children: string }) => (
 );
 
 /** A short required note (resolution notes, reopen reason) in a sheet. */
-export function NotePrompt({ open, title, hint, placeholder, submitLabel, busy, danger, onSubmit, onClose }: {
-  open: boolean; title: string; hint: string; placeholder: string; submitLabel: string; busy?: boolean; danger?: boolean;
+// The web payment form's "Bank on file (KYC)" box: the buyer's bank, for reference only.
+function KycBankBox({ bookingId }: { bookingId: number }) {
+  const q = useQuery({ queryKey: ["crm-customer-bank", bookingId], staleTime: 30_000,
+    queryFn: () => crmGet<Row | null>(`/api/crm/customer-bank-details/booking/${bookingId}`) });
+  const k = q.data;
+  const row = (l: string, v: unknown) => (
+    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
+      <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>{l}</Text>
+      <Text numberOfLines={1} style={{ fontSize: 12.5, color: colors.foreground, flexShrink: 1, textAlign: "right" }}>{v ? String(v) : "—"}</Text>
+    </View>
+  );
+  return (
+    <View style={{ marginTop: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, gap: 4 }}>
+      <Text style={{ fontSize: 11.5, letterSpacing: 0.4, textTransform: "uppercase", color: colors.mutedForeground }}>Bank on file (KYC) — reference only</Text>
+      {q.isLoading ? <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>Loading bank details…</Text>
+        : q.isError ? <Text onPress={() => void q.refetch()} style={{ fontSize: 12.5, color: colors.destructive }}>Could not load KYC bank details. Retry</Text>
+        : k?.BankName || k?.AccountNo ? <>{row("Bank", k.BankName)}{row("A/C no.", k.AccountNo)}{row("IFSC", k.IfscCode)}</>
+        : <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>No KYC bank details on file.</Text>}
+    </View>
+  );
+}
+
+export function NotePrompt({ open, title, hint, placeholder, submitLabel, busy, danger, missing, optional, cancelLabel = "Cancel", onSubmit, onClose }: {
+  open: boolean; title: string; hint: string; placeholder: string; submitLabel: string; busy?: boolean; danger?: boolean; cancelLabel?: string;
+  /** The web's message when the note is left empty; the key then stays pressable. */
+  missing?: string;
+  /** The note may be left empty (the web's "Notes (optional)"). */
+  optional?: boolean;
   onSubmit: (text: string) => void; onClose: () => void;
 }) {
   const [text, setText] = useState("");
   useEffect(() => { if (open) setText(""); }, [open]);
   const tone = danger ? colors.destructive : CRM;
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 20 }}>
+    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal enabled={open} extraOffset={12} style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 20 }}>
         <View style={{ ...material.panel, borderRadius: 24, padding: 18 }}>
           <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>{title}</Text>
           <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginTop: 4, marginBottom: 12 }}>{hint}</Text>
@@ -92,15 +126,15 @@ export function NotePrompt({ open, title, hint, placeholder, submitLabel, busy, 
             style={{ minHeight: 96, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.foreground, fontFamily: fonts.body.regular, fontSize: 13.5, textAlignVertical: "top" }} />
           <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
             <Pressable onPress={onClose} style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
-              <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: colors.foreground }}>Cancel</Text>
+              <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{cancelLabel}</Text>
             </Pressable>
-            <Pressable disabled={busy || !text.trim()} onPress={() => onSubmit(text.trim())}
-              style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderRadius: 12, backgroundColor: tone, opacity: busy || !text.trim() ? 0.5 : 1 }}>
+            <Pressable disabled={busy || (!missing && !optional && !text.trim())} onPress={() => (!text.trim() && missing ? toast.error(missing) : onSubmit(text.trim()))}
+              style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderRadius: 12, backgroundColor: tone, opacity: busy || (!missing && !optional && !text.trim()) ? 0.5 : 1 }}>
               {busy ? <ActivityIndicator color="#fff" /> : <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: "#fff" }}>{submitLabel}</Text>}
             </Pressable>
           </View>
         </View>
-      </View>
+      </KeyboardAvoid>
     </Modal>
   );
 }
@@ -180,7 +214,7 @@ export function WelcomeCallScreen() {
   const typed = (Number(form.Min) || 0) * 60 + Math.min(59, Number(form.Sec) || 0);
 
   const logCall = async () => {
-    if (!form.Outcome) return toast.error("Select an outcome before logging the call");
+    if (!form.Outcome) return toast.error("Select an outcome above first");
     if (form.plan === false && !form.dispute.trim()) return toast.error("Describe the customer's objection before logging — required when payment plan is not confirmed");
     const outcome = form.Outcome, missed = NOT_REACHED.includes(outcome);
     const ok = await run(() => crmSend("/api/crm/welcome-calls", "POST", {
@@ -195,7 +229,7 @@ export function WelcomeCallScreen() {
     setForm({ ...newCall(me), NextCallDate: missed ? localDay(1) : "" });
   };
   const saveCall = async () => {
-    if (!form.Outcome) return toast.error("Select an outcome before saving");
+    if (!form.Outcome) return toast.error("Select an outcome above first");
     if (await run(() => crmSend(`/api/crm/welcome-calls/${editing!.Id}`, "PUT", {
       Outcome: form.Outcome, NextCallDate: form.NextCallDate || null, Notes: form.Notes || null, PreferredAgreementDate: form.PreferredAgreementDate || null, CustomFields: form.fields,
     }), "Call updated")) startNew();
@@ -216,7 +250,8 @@ export function WelcomeCallScreen() {
   };
   const queued = "Amendment queued — legal documents are under verification. This needs sign-off before it applies.";
   const addCo = async () => {
-    if (!co?.Name.trim()) return toast.error("Name is required");
+    const coBad = co ? coApplicantProblem(co) : "Name is required";
+    if (coBad || !co) return toast.error(coBad ?? "Name is required");
     if (await run(() => crmSend<Row>(`/api/crm/co-applicants/booking/${bookingId}`, "POST", co), (d) => (d?.pending ? queued : "Co-applicant added"))) setCo(null);
   };
   // Once legal documents exist the server asks for a reason; then it is asked for here and sent again.
@@ -305,6 +340,7 @@ export function WelcomeCallScreen() {
             ) : null}
             <DateField label="Follow-up call" value={form.NextCallDate} disabled={readOnly} onChange={(v: string) => setF({ NextCallDate: v })} />
             <DateField label="Agreement note" value={form.PreferredAgreementDate} disabled={readOnly} onChange={(v: string) => setF({ PreferredAgreementDate: v })} />
+            {note("Informal note only — the formal agreement date is proposed later on the Agreement page")}
             <RemarksField label="Notes" value={form.Notes} disabled={readOnly} onChangeText={(v) => setF({ Notes: v })} placeholder="Key discussion points from this call…" />
             {form.fields.map((f, i) => (
               <View key={i} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10 }}>
@@ -329,7 +365,7 @@ export function WelcomeCallScreen() {
 
       {tab === "Documents" ? (
         <Section title={`Documents (${docs.length})`}>
-          {docsQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} /> : docs.length === 0 ? note("No documents yet.") : docs.map((d) => (
+          {docsQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} /> : docs.length === 0 ? note("No documents attached yet.") : docs.map((d) => (
             <View key={d.Id} style={{ paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
               <LinkRow icon={FileText} title={d.DocumentType} sub={joinDot(d.FileName, docBytes(d.FileSize), d.IsVerified ? "Verified" : null)}
                 onPress={() => (d.FilePath ? openDocument(`/api/crm/booking-documents/file/${d.Id}`, d.FileName || "Document").catch((e: Error) => toast.error(e.message)) : d.DocumentUrl && Linking.openURL(d.DocumentUrl).catch(() => toast.error("Couldn't open the link")))} />
@@ -426,9 +462,9 @@ export function WelcomeCallScreen() {
 
 // ── Payment ──────────────────────────────────────────────────────────────────
 // The web's payment modes, and the ones that came out of a bank account (src/pages/CRM/payments/config.tsx).
-const PAY_MODES = ["Cash", "Cheque", "NEFT", "RTGS", "UPI", "Home Loan", "Other"] as const;
+export const PAY_MODES = ["Cash", "Cheque", "NEFT", "RTGS", "UPI", "Home Loan", "Other"] as const;
 const MODES_WITH_BANK = ["Cheque", "NEFT", "RTGS", "UPI", "Home Loan"];
-type PayMode = (typeof PAY_MODES)[number];
+export type PayMode = (typeof PAY_MODES)[number];
 
 /** What a milestone still misses: its due less what is settled, held on account, with Finance or recorded — the web's
  * milestoneFill (src/pages/CRM/payments/config.tsx), on the server's own figures. */
@@ -450,11 +486,18 @@ export function ApplyOnAccountPrompt({ milestone, deposits, busy, onApply, onClo
   const choose = (d: Row) => { setPick(d); setAmount(String(Math.min(Number(d.AvailableBalance) || 0, balance))); };
   useEffect(() => { if (milestone) { setPick(null); setAmount(""); if (deposits.length === 1) choose(deposits[0]); } }, [milestone]); // eslint-disable-line react-hooks/exhaustive-deps
   const n = parseFloat(amount);
-  const ok = !!pick && n > 0;
+  const ok = !!pick;
+  const tryApply = () => {
+    if (!pick) return;
+    if (!isMoneyAmount(n) || !(n > 0)) { toast.error("Enter a valid amount in rupees and paise"); return; }
+    if (n > Math.round((Number(pick.AvailableBalance) || 0) * 100) / 100 || n > Math.round(balance * 100) / 100) { toast.error("The amount must fit both the available deposit and milestone balance"); return; }
+    onApply(pick, n);
+  };
   return (
-    <Modal visible={!!milestone} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 20 }}>
-        <View style={{ ...material.panel, borderRadius: 24, padding: 18, gap: 10 }}>
+    <Modal visible={!!milestone} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal enabled={!!milestone} extraOffset={12} style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 20 }}>
+        <View style={{ maxHeight: "90%", ...material.panel, borderRadius: 24 }}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 18, gap: 10 }}>
           <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>Apply on-account to a milestone</Text>
           <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>
             {milestone ? `${milestone.MilestoneName} · ${money(balance)} outstanding` : ""}
@@ -478,13 +521,14 @@ export function ApplyOnAccountPrompt({ milestone, deposits, busy, onApply, onClo
             <Pressable onPress={onClose} style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
               <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: colors.foreground }}>Cancel</Text>
             </Pressable>
-            <Pressable disabled={busy || !ok} onPress={() => pick && onApply(pick, n)}
+            <Pressable disabled={busy || !ok} onPress={tryApply}
               style={{ flex: 1, alignItems: "center", paddingVertical: 12, borderRadius: 12, backgroundColor: CRM, opacity: busy || !ok ? 0.5 : 1 }}>
               {busy ? <ActivityIndicator color="#fff" /> : <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: "#fff" }}>Apply</Text>}
             </Pressable>
           </View>
+          </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoid>
     </Modal>
   );
 }
@@ -519,7 +563,7 @@ export function PaymentScreen() {
   const submit = async () => {
     setError(null);
     const value = Number(amount);
-    if (!(value > 0)) return setError("Enter the amount received.");
+    if (!(String(amount).trim() !== "" && isMoneyAmount(value) && value > 0)) return setError("Enter a valid amount received in rupees and paise");
     if (date > localDay()) return setError("The received date can't be in the future.");
     const bankName = mode && MODES_WITH_BANK.includes(mode) ? bank.trim() || null : null;
     setBusy(true);
@@ -544,19 +588,11 @@ export function PaymentScreen() {
 
   const b = payQ.data?.booking;
   const header = (
-    <View style={{ paddingTop: insets.top + 8, borderBottomWidth: 1, borderBottomColor: br.border }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingBottom: 12, minHeight: 52 }}>
-        <RoundKey icon={ChevronLeft} label="Back" onPress={() => nav.goBack()} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={1} accessibilityRole="header" style={{ fontSize: 17, lineHeight: 23, fontFamily: fonts.heading.semibold, letterSpacing: -0.4, color: br.textPrimary }}>
-            {toMilestone ? "Submit Payment" : "On-account Deposit"}
-          </Text>
-          <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, fontFamily: fonts.body.regular, color: br.textSecondary }}>
-            {b ? joinDot(b.BookingNo, b.UnitNo, b.ApplicantName) : params.title || "Booking"}
-          </Text>
-        </View>
-      </View>
-    </View>
+    <CommonHeader
+      title={toMilestone ? "Submit Payment" : "On-account Deposit"}
+      subtitle={b ? joinDot(b.BookingNo, b.UnitNo, b.ApplicantName) : params.title || "Booking"}
+      onBack={() => nav.goBack()}
+    />
   );
 
   if (!allowed) {
@@ -583,7 +619,7 @@ export function PaymentScreen() {
   return (
     <View style={{ flex: 1 }}>
       {header}
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoid style={{ flex: 1 }}>
         <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 16, paddingBottom: 24, gap: 18 }}>
           {milestone ? (
@@ -621,6 +657,7 @@ export function PaymentScreen() {
         {mode && MODES_WITH_BANK.includes(mode) ? <TextField label="Customer's bank" value={bank} onChangeText={setBank} placeholder="Bank of customer" /> : null}
         <TextField label="Transaction ref" value={ref} onChangeText={setRef} placeholder="UTR / cheque / reference no." autoCapitalize="characters" />
         <RemarksField label="Notes" value={notes} onChangeText={setNotes} placeholder="Optional note for Finance…" />
+        {mode && MODES_WITH_BANK.includes(mode) ? <KycBankBox bookingId={Number(params.bookingId)} /> : null}
               <Text style={{ fontSize: 12.5, lineHeight: 18, fontFamily: fonts.body.regular, color: br.textSecondary, marginTop: 4 }}>
                 {toMilestone
                   ? "Goes to Finance's Received Payment queue, then to the Directors. Counts as paid once approved. Accounts assigns the deposit bank."
@@ -635,7 +672,7 @@ export function PaymentScreen() {
             </View>
           ) : null}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
       <View style={{ paddingHorizontal: 18, paddingTop: 12, paddingBottom: insets.bottom + 12, borderTopWidth: 1, borderTopColor: br.border, backgroundColor: br.chrome }}>
         <Button label="Submit for approval" onPress={submit} busy={busy} />
       </View>
@@ -670,9 +707,9 @@ export function NewTicketScreen() {
     if (!bookingId || !subject.trim()) return setError("Booking and Subject are required");
     setBusy(true);
     try {
-      await createServiceTicket({ BookingId: Number(bookingId), Category: category, Priority: priority, Subject: subject.trim(), Description: description.trim() || undefined, AssignedTo: assignee?.Id });
+      const made = await createServiceTicket({ BookingId: Number(bookingId), Category: category, Priority: priority, Subject: subject.trim(), Description: description.trim() || undefined, AssignedTo: assignee?.Id });
       ["crm", "crm-booking-tickets", "maint-service-requests"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-      toast.success("Service ticket raised");
+      toast.success(made?.TicketNo ? `Ticket ${made.TicketNo} raised` : "Service ticket raised");
       nav.goBack();
     } catch (e) {
       setError((e as Error).message);
@@ -690,6 +727,7 @@ export function NewTicketScreen() {
         {params?.bookingId ? null : <PickerRow label="Booking" required value={chosen ? bookingLabel(chosen) : ""} placeholder={bookingsQ.isLoading ? "Loading…" : "Select booking"} onPress={() => setBookingPicker(true)} />}
         <Chips label="Category" options={TICKET_CATEGORIES} value={category} onChange={setCategory} />
         <Chips label="Priority" options={TICKET_PRIORITIES} value={priority} onChange={setPriority} labelOf={(p) => p} />
+        <Hint>{`${priority} priority sets an automatic ${SLA_HOURS[priority]}h SLA deadline from creation.`}</Hint>
         <TextField label="Subject" required value={subject} onChangeText={setSubject} />
         <RemarksField label="Description" value={description} onChangeText={setDescription} />
         <PickerRow label="Assign to" value={assignee?.Name ?? ""} placeholder="— Unassigned —" onPress={() => setPicker(true)} />
@@ -700,7 +738,8 @@ export function NewTicketScreen() {
         selectedKey={assignee ? String(assignee.Id) : null}
         onSelect={(k) => { setAssignee(k ? (staffQ.data ?? []).find((u) => String(u.Id) === k) ?? null : null); setPicker(false); }}
         onClose={() => setPicker(false)} />
-      <OptionPickerModal visible={bookingPicker} title="Booking" searchable loading={bookingsQ.isLoading} options={(bookingsQ.data ?? []).map((x) => ({ key: String(x.Id), label: bookingLabel(x) }))}
+      <OptionPickerModal visible={bookingPicker} title="Booking" searchable loading={bookingsQ.isLoading}
+        options={(bookingsQ.data ?? []).map((x) => ({ key: String(x.Id), label: bookingLabel(x), sublabel: joinDot(x.ProjectName, x.Mobile) }))}
         selectedKey={bookingId} onSelect={(k) => { setBookingId(k ?? ""); setBookingPicker(false); }} onClose={() => setBookingPicker(false)} />
     </FormScaffold>
   );
@@ -811,18 +850,20 @@ export function CustomerFormScreen() {
 // welcome call / agreement line and the "no loan on file" note are the web's.
 const BANK_EMPTY = {
   BankName: "", BranchName: "", AccountNo: "", IfscCode: "", AccountHolderName: "",
-  PanNo: "", AadhaarNo: "", Occupation: "", AnnualIncome: "", Notes: "",
+  PanNo: "", AadhaarNo: "", Occupation: "", AnnualIncome: "", ChequeNo: "", ChequeDate: "", TransactionRef: "", Notes: "",
   FinancingType: "",
 };
 type BankForm = typeof BANK_EMPTY;
-const BANK_REQUIRED: (keyof BankForm)[] = ["BankName", "AccountNo", "IfscCode", "AccountHolderName", "PanNo", "AadhaarNo", "Occupation", "FinancingType"];
+// The web's REQUIRED_KEYS: the mandatory KYC and bank fields counted in "x of y".
+const BANK_REQUIRED: (keyof BankForm)[] = ["AccountHolderName", "BankName", "BranchName", "AccountNo", "IfscCode", "PanNo", "AadhaarNo", "Occupation", "AnnualIncome"];
 const BANK_UPPER: (keyof BankForm)[] = ["PanNo", "IfscCode"];
 function bankErrors(form: BankForm) {
   const e: Partial<Record<keyof BankForm, string>> = {};
-  if (form.IfscCode && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(form.IfscCode.toUpperCase())) e.IfscCode = "IFSC looks like HDFC0001234.";
-  if (form.PanNo && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(form.PanNo.toUpperCase())) e.PanNo = "PAN looks like ABCDE1234F.";
-  if (form.AadhaarNo && !/^\d{12}$/.test(form.AadhaarNo.replace(/\s+/g, ""))) e.AadhaarNo = "Aadhaar is exactly 12 digits.";
-  if (form.AccountNo && !/^\d{6,20}$/.test(form.AccountNo)) e.AccountNo = "Account number is 6 to 20 digits.";
+  if (form.PanNo && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(form.PanNo.toUpperCase())) e.PanNo = "Format: ABCDE1234F";
+  if (form.AadhaarNo && !/^\d{12}$/.test(form.AadhaarNo.replace(/\s+/g, ""))) e.AadhaarNo = "Must be 12 digits";
+  if (form.IfscCode && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(form.IfscCode.toUpperCase())) e.IfscCode = "Format: ABCD0123456";
+  if (form.AccountNo && !/^\d{6,20}$/.test(form.AccountNo)) e.AccountNo = "6–20 digits";
+  if (form.AnnualIncome && (Number.isNaN(Number(form.AnnualIncome)) || Number(form.AnnualIncome) < 0)) e.AnnualIncome = "Enter a non-negative amount";
   return e;
 }
 const toBankForm = (d: Row | null | undefined): BankForm => (d ? {
@@ -830,6 +871,7 @@ const toBankForm = (d: Row | null | undefined): BankForm => (d ? {
   IfscCode: d.IfscCode || "", AccountHolderName: d.AccountHolderName || "",
   PanNo: d.PanNo || "", AadhaarNo: d.AadhaarNo || "",
   Occupation: d.Occupation || "", AnnualIncome: d.AnnualIncome != null ? String(d.AnnualIncome) : "",
+  ChequeNo: d.ChequeNo || "", ChequeDate: d.ChequeDate ? String(d.ChequeDate).slice(0, 10) : "", TransactionRef: d.TransactionRef || "",
   Notes: d.Notes || "", FinancingType: d.FinancingType || "",
 } : { ...BANK_EMPTY });
 const orNull = (url: string) => crmGet<Row>(url).catch(() => null);
@@ -855,9 +897,14 @@ export function BankDetailsScreen() {
   const savedQ = useQuery({ queryKey: ["crm-bank-detail", bookingId], queryFn: () => orNull(`/api/crm/customer-bank-details/booking/${bookingId}`) });
   useEffect(() => { if (uiLocked) setForm(toBankForm(savedQ.data)); }, [savedQ.data, uiLocked]);
   const checklistQ = useQuery({ queryKey: ["crm-welcome-checklist", bookingId], queryFn: () => orNull(`/api/crm/welcome-calls/${bookingId}/checklist`) });
-  const loanQ = useQuery({ queryKey: ["crm-loan-detail", bookingId], enabled: form.FinancingType === "LoanFinanced",
+  const loanQ = useQuery({ queryKey: ["crm-loan-detail", bookingId],
     queryFn: () => orNull(`/api/crm/bookings/${bookingId}/loan`) });
 
+  // The web's lock: once an agreement is drafted or a loan application is on file, only Financing Mode can change.
+  // (A live agreement on the booking, or a loan past Not applied: the web's same rule.)
+  const legalStarted = !!(checklistQ.data?.agreement && checklistQ.data.agreement.Status !== "Cancelled")
+    || !!(loanQ.data?.HasLoanRecord && loanQ.data.SanctionStatus && loanQ.data.SanctionStatus !== "NotApplied");
+  const fieldsLocked = locked || legalStarted;
   const errors = bankErrors(form);
   const hasErrors = Object.keys(errors).length > 0;
   const filled = BANK_REQUIRED.filter((k) => String(form[k]).trim()).length;
@@ -869,11 +916,12 @@ export function BankDetailsScreen() {
   const save = async () => {
     if (locked) return;
     setTouched(true);
-    if (hasErrors) { toast.error("Fix the marked fields first."); return; }
+    if (hasErrors) { toast.error(Object.values(errors).filter(Boolean).join(" · ")); return; }
     setSaving(true);
     try {
-      await crmSend(`/api/crm/customer-bank-details/booking/${bookingId}`, "PUT", { ...form, AadhaarNo: form.AadhaarNo.replace(/\s+/g, "") });
-      toast.success(isComplete ? (welcomed ? "KYC complete; agreement prep will go ahead" : "KYC complete; waiting on the welcome call") : "Bank details saved");
+      await crmSend(`/api/crm/customer-bank-details/booking/${bookingId}`, "PUT", { ...form, AadhaarNo: form.AadhaarNo.replace(/\s+/g, ""),
+        AnnualIncome: form.AnnualIncome ? Number(form.AnnualIncome) : null, ChequeDate: form.ChequeDate || null });
+      toast.success(`Bank & KYC saved for ${row.BookingNo} (${filled}/${BANK_REQUIRED.length} fields filled).`);
       ["crm-bank-detail", "crm-welcome-checklist"].forEach((k) => qc.invalidateQueries({ queryKey: [k, bookingId] }));
       qc.invalidateQueries({ queryKey: ["crm", "customer-bank-details"] });
       setUiLocked(true);
@@ -881,8 +929,8 @@ export function BankDetailsScreen() {
     finally { setSaving(false); }
   };
 
-  const field = (key: keyof BankForm, label: string, numeric = false) => (
-    <TextField key={key} label={label} value={form[key]} disabled={locked}
+  const field = (key: keyof BankForm, label: string, numeric = false, placeholder?: string) => (
+    <TextField key={key} label={label} value={form[key]} disabled={fieldsLocked} placeholder={placeholder}
       onChangeText={(v) => setForm((f) => ({ ...f, [key]: BANK_UPPER.includes(key) ? v.toUpperCase() : v }))} onBlur={() => setTouched(true)}
       keyboardType={numeric ? "decimal-pad" : "default"} autoCapitalize={BANK_UPPER.includes(key) ? "characters" : "words"}
       error={touched ? errors[key] ?? null : null} />
@@ -914,8 +962,19 @@ export function BankDetailsScreen() {
         </Text>
       ) : null}
 
+      {legalStarted ? (
+        <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: "#b45309", marginBottom: 12, paddingHorizontal: 4 }}>
+          <Text style={{ fontFamily: fonts.heading.semibold }}>Agreement / Loan workflow started.</Text> Bank & KYC fields are locked to protect legal documentation. You can still switch Financing Mode below
+        </Text>
+      ) : null}
+
       <Section title={isComplete ? "KYC complete" : `KYC ${pct}%`}>
-        <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{filled} of {BANK_REQUIRED.length} captured · none needed to save</Text>
+        <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{filled} of {BANK_REQUIRED.length} mandatory KYC & bank fields filled</Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14, alignItems: "center", marginTop: 8 }}>
+          {mark("Bank account", ["AccountHolderName", "BankName", "BranchName", "AccountNo", "IfscCode"].every((k) => String(form[k as keyof BankForm]).trim()))}
+          {mark("PAN & Aadhaar", !!form.PanNo.trim() && !!form.AadhaarNo.trim())}
+          {mark("Agreement ready", filled === BANK_REQUIRED.length)}
+        </View>
         <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.border, overflow: "hidden", marginVertical: 10 }}>
           <View style={{ height: "100%", width: `${pct}%`, backgroundColor: isComplete ? "#10b981" : CRM }} />
         </View>
@@ -933,22 +992,28 @@ export function BankDetailsScreen() {
       {savedQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} style={{ paddingVertical: 24 }} /> : (
         <>
           <FormSection title="Bank">
-            {field("BankName", "Bank")}
-            {field("BranchName", "Branch")}
-            {field("AccountNo", "Account number", true)}
-            {field("IfscCode", "IFSC")}
-            {field("AccountHolderName", "Account holder")}
+            {field("BankName", "Bank", false, "e.g. HDFC Bank")}
+            {field("BranchName", "Branch", false, "e.g. Salt Lake Sector V")}
+            {field("AccountNo", "Account number", true, "Numeric account number")}
+            {field("IfscCode", "IFSC", false, "e.g. HDFC0001234")}
+            {field("AccountHolderName", "Account holder", false, "Full name as on bank passbook")}
           </FormSection>
           <FormSection title="Identity">
-            {field("PanNo", "PAN")}
-            {field("AadhaarNo", "Aadhaar number", true)}
+            {field("PanNo", "PAN", false, "ABCDE1234F")}
+            {field("AadhaarNo", "Aadhaar number", true, "12-digit Aadhaar")}
           </FormSection>
           <FormSection title="Occupation and income">
-            {field("Occupation", "Occupation")}
-            {field("AnnualIncome", "Annual income (₹)", true)}
+            {field("Occupation", "Occupation", false, "e.g. Salaried / Business / Self-Employed")}
+            {field("AnnualIncome", "Annual income (₹)", true, "e.g. 1800000")}
           </FormSection>
-          <FormSection title="Financing">
-            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginBottom: 8 }}>How is this purchase paid for?</Text>
+          <FormSection title="Initial Instrument & Notes">
+            {field("ChequeNo", "Cheque / DD No.", false, "Optional")}
+            <DateField label="Cheque Date" value={form.ChequeDate} disabled={fieldsLocked} onChange={(v) => setForm((f) => ({ ...f, ChequeDate: v ?? "" }))} />
+            {field("TransactionRef", "UTR / Transaction Ref", false, "NEFT / RTGS / UPI ref")}
+            {field("Notes", "Internal Notes", false, "Any bank verification notes or co-applicant KYC remarks…")}
+          </FormSection>
+          <FormSection title="Financing Mode">
+            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginBottom: 8 }}>Determines whether Home Loan sanction tracking applies before Agreement.</Text>
             <View style={{ flexDirection: "row", gap: 8 }}>
               {(["SelfFunded", "LoanFinanced"] as const).map((opt) => {
                 const on = form.FinancingType === opt;
@@ -1222,7 +1287,7 @@ export function AfsQueryPaymentScreen() {
             <View style={{ flexDirection: "row", gap: 8 }}>
               <ActionKey outline label="Cancel" onPress={() => setEditing(false)} />
               <ActionKey label={busy ? "Saving…" : "Save"} onPress={() => run(() => crmSend(`/api/crm/afs-query-payment/${id}`, "PUT", {
-                StampDuty: amt.stamp !== "" ? amt.stamp : undefined, RegistrationFee: amt.fee !== "" ? amt.fee : undefined, Remarks: amt.remarks }), "Amounts updated", () => setEditing(false))} />
+                StampDuty: amt.stamp !== "" ? amt.stamp : undefined, RegistrationFee: amt.fee !== "" ? amt.fee : undefined, Remarks: amt.remarks }), "Stamp duty and registration fee updated", () => setEditing(false))} />
             </View>
           </View>
         ) : null}
@@ -1279,7 +1344,7 @@ export function AfsQueryPaymentScreen() {
               {canEdit ? <ActionKey label={busy ? "Confirming…" : "Confirm Payment Received"} onPress={() => run(() => crmSend(`/api/crm/afs-query-payment/${id}/confirm`, "POST", {
                 ConfirmedAmount: confirmAmount || undefined, Remarks: confirmRemarks || undefined,
                 proof: proof ? { fileName: proof.name, mimeType: proof.type, base64: proof.base64 } : undefined,
-              }), "Registration fees confirmed. Next: start the registry (both parties at the Sub-Registrar's office).", () => { setConfirmAmount(""); setConfirmRemarks(""); setProof(null); })} /> : null}
+              }), "Registration fees confirmed: now start the registry below.", () => { setConfirmAmount(""); setConfirmRemarks(""); setProof(null); })} /> : null}
             </Section>
           )}
         </>
@@ -1303,7 +1368,7 @@ export function AfsStartScreen() {
   const [saving, setSaving] = useState(false);
   const bk = list.find((x) => String(x.Id) === bookingId);
   const start = async () => {
-    if (!bookingId) { toast.error("Select the booking."); return; }
+    if (!bookingId) { toast.error("Booking is required"); return; }
     setSaving(true);
     try {
       const d = await crmSend<Row>(base, "POST", qp ? { BookingId: parseInt(bookingId), StampDuty: fees.StampDuty || undefined, RegistrationFee: fees.RegistrationFee || undefined } : { BookingId: parseInt(bookingId) });
@@ -1376,8 +1441,9 @@ export function OcCcCertificateScreen() {
     CertType: r.CertType, Status: r.Status, ApplicationDate: r.ApplicationDate ? String(r.ApplicationDate).slice(0, 10) : "",
     ReceivedDate: r.ReceivedDate ? String(r.ReceivedDate).slice(0, 10) : "", CertificateNo: r.CertificateNo || "", IssuedBy: r.IssuedBy || "", Remarks: r.Remarks || "",
   });
-  const [mode, setMode] = useState<"view" | "edit" | "issue" | "create">(cert ? "view" : "create");
-  const [form, setForm] = useState<Row>(cert ? formOf(cert) : { ProjectId: "", BlockId: "", Scope: "project", CertType: "OC", Status: params?.status ?? "Applied", ApplicationDate: "", ReceivedDate: "", CertificateNo: "", IssuedBy: "", Remarks: "" });
+  // Opened from a project's "Mark as Issued", it starts on the issue form; from its "File Application", on that project.
+  const [mode, setMode] = useState<"view" | "edit" | "issue" | "create">(cert ? (params?.issue && cert.Status === "Applied" ? "issue" : "view") : "create");
+  const [form, setForm] = useState<Row>(cert ? (params?.issue && cert.Status === "Applied" ? { ...formOf(cert), Status: "Received", ReceivedDate: "" } : formOf(cert)) : { ProjectId: params?.projectId ? String(params.projectId) : "", BlockId: params?.blockId ? String(params.blockId) : "", Scope: params?.blockId ? "block" : "project", CertType: "OC", Status: params?.status ?? "Applied", ApplicationDate: "", ReceivedDate: "", CertificateNo: "", IssuedBy: "", Remarks: "" });
   const [busy, setBusy] = useState(false);
   const [pick, setPick] = useState<null | "project" | "block" | "type" | "status">(null);
   const projects = useQuery({ queryKey: ["unit-master-projects"], staleTime: 5 * 60_000, enabled: mode === "create", queryFn: () => crmGet<Row[]>("/api/unit-master/projects").catch(() => []) }).data ?? [];
@@ -1609,9 +1675,10 @@ export function ParkingAllotmentScreen() {
 
       <OptionPickerModal visible={modePick} title="Payment mode" options={PARKING_PAY_MODES.map((m) => ({ key: m, label: m }))} selectedKey={mode}
         onSelect={(k) => { setMode(k ?? ""); setModePick(false); }} onClose={() => setModePick(false)} />
-      <Modal visible={releasing} transparent animationType="fade" onRequestClose={() => setReleasing(false)}>
-        <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
-          <View style={{ ...material.panel, borderRadius: 24, padding: 18, gap: 10 }}>
+      <Modal visible={releasing} transparent animationType="fade" onRequestClose={() => setReleasing(false)} statusBarTranslucent>
+        <KeyboardAvoid modal enabled={releasing} extraOffset={12} style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+          <View style={{ maxHeight: "90%", ...material.panel, borderRadius: 24 }}>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 18, gap: 10 }}>
             <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: colors.foreground }}>Release slot {a.SlotNo || a.ParkingSlotNo || "—"}?</Text>
             <Text style={{ fontSize: 12.5, color: colors.mutedForeground }}>
               {a.CurrentParkingType} allotted to {a.ApplicantName}.{linked ? " The booking's grand total and milestones are recalculated." : ""} It can't be undone without allotting again.
@@ -1623,100 +1690,11 @@ export function ParkingAllotmentScreen() {
               <ActionKey tone={colors.destructive} label={busy ? "Releasing…" : "Release"}
                 onPress={() => { if (!busy && reason.trim() && confirm.toUpperCase() === "RELEASE") void release(); }} />
             </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoid>
       </Modal>
     </ScrollView>
-  );
-}
-
-export function ParkingSaleScreen() {
-  const nav = useNavigation<Nav>();
-  const qc = useQueryClient();
-  const [form, setForm] = useState({ ApplicationId: "", BlockId: "", ParkingMasterId: "", ParkingSlotId: "", Notes: "", RateOverride: "" });
-  const [saving, setSaving] = useState(false);
-  const [pick, setPick] = useState<null | "app" | "block" | "type" | "slot">(null);
-  const appsQ = useQuery({ queryKey: ["crm-applications-dropdown"], staleTime: 60_000, queryFn: () => crmGet<Row[]>("/api/crm/applications?includeConverted=1") });
-  const blocks = useQuery({ queryKey: ["block-master"], staleTime: 5 * 60_000, queryFn: () => crmGet<Row[]>("/api/block-master").catch(() => []) }).data ?? [];
-  const app = (appsQ.data ?? []).find((x) => String(x.Id) === form.ApplicationId);
-  const projectId: number | null = app?.ProjectId ?? null;
-  const ratesQ = useQuery({ queryKey: ["crm-parking-available", projectId, form.BlockId], enabled: projectId != null,
-    queryFn: () => crmGet<Row[] | { rates: Row[] }>(`/api/crm/parking/available?projectId=${projectId}${form.BlockId ? `&blockId=${form.BlockId}` : ""}`).then((d) => (Array.isArray(d) ? d : d.rates ?? [])) });
-  const sellable = (ratesQ.data ?? []).filter((r) => r.ParkingMasterId != null);
-  const rate = sellable.find((r) => String(r.ParkingMasterId) === form.ParkingMasterId);
-  const blocksFor = blocks.filter((x) => projectId != null && String(x.ProjectId) === String(projectId));
-  const effRate = rate ? (form.RateOverride !== "" ? Number(form.RateOverride) || 0 : Number(rate.Charge || 0)) : 0;
-  const gst = rate ? Math.round(effRate * rate.GstRate) / 100 : 0;
-
-  const create = async () => {
-    if (!form.ApplicationId) { toast.error("Select the customer's application"); return; }
-    if (!form.ParkingMasterId) { toast.error("Select a parking type"); return; }
-    if (!form.ParkingSlotId) { toast.error("Select a slot"); return; }
-    if (form.RateOverride !== "" && !(Number(form.RateOverride) >= 0)) { toast.error("Enter a valid rate"); return; }
-    setSaving(true);
-    try {
-      const d = await crmSend<Row>("/api/crm/parking/standalone", "POST", { ApplicationId: form.ApplicationId, ParkingMasterId: form.ParkingMasterId, ParkingSlotId: parseInt(form.ParkingSlotId, 10),
-        Quantity: 1, Notes: form.Notes || null, Immediate: true, ...(form.RateOverride ? { RateOverride: form.RateOverride } : {}) });
-      toast.success(`Parking allotted — ${money(d.TotalAmount)}`);
-      ["crm", "crm-parking-available"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-      nav.goBack();
-    } catch (e) { toast.error((e as Error).message); }
-    finally { setSaving(false); }
-  };
-
-  return (
-    <FormScaffold tone={CRM} toneInk="#fff" onCancel={() => nav.goBack()} submitting={saving} submitLabel={saving ? "Allotting…" : "Allot parking"}
-      disabled={!form.ApplicationId || !form.ParkingMasterId || !form.ParkingSlotId} onSubmit={create}>
-      <Text style={{ fontSize: 12.5, color: colors.mutedForeground, marginBottom: 12 }}>Sells parking to a customer with no unit booking. To add parking to a unit booking, open that booking's Details tab.</Text>
-      <PickerRow label="Customer's application" required value={app ? `${app.ApplicantName || "—"} — ${app.Mobile || "—"} (${app.ApplicationNo})` : ""} placeholder="Select application" onPress={() => setPick("app")} />
-      {appsQ.isError ? <Text style={{ fontSize: 12, color: colors.destructive }}>{(appsQ.error as Error).message}</Text> : null}
-      {app ? (
-        <>
-          <Kv label="Project" value={app.ProjectMasterName || (projectId != null ? `Project #${projectId}` : "— (the application has no project)")} />
-          <PickerRow label="Block" value={blocksFor.find((x) => String(x.Id) === form.BlockId)?.Name || blocksFor.find((x) => String(x.Id) === form.BlockId)?.BlockName || ""} placeholder="Any block" onPress={() => setPick("block")} disabled={projectId == null} />
-        </>
-      ) : null}
-      {projectId != null ? (
-        ratesQ.isError ? <Text style={{ fontSize: 12, color: colors.destructive }}>{(ratesQ.error as Error).message}</Text>
-          : ratesQ.isLoading ? <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Loading parking types…</Text>
-          : sellable.length === 0 ? <Text style={{ fontSize: 12.5, color: colors.foreground, marginBottom: 12 }}>No parking rate is set for this project{form.BlockId ? " / block" : ""}. Set one up in Parking Master before selling.</Text>
-          : (
-            <>
-              <PickerRow label="Parking type" required value={rate ? rate.ParkingType : ""} placeholder="Select type" onPress={() => setPick("type")} />
-              <PickerRow label="Slot" required value={(rate?.AvailableSlots ?? []).find((s: Row) => String(s.Id) === form.ParkingSlotId)?.SlotNo ?? ""} placeholder={rate ? "Select slot" : "Pick a type first"} onPress={() => setPick("slot")} disabled={!rate} />
-            </>
-          )
-      ) : null}
-      {rate ? (
-        <>
-          <NumberField label="Rate (₹)" value={form.RateOverride} onChangeText={(v) => setForm((f) => ({ ...f, RateOverride: v }))} placeholder={String(rate.Charge ?? "")} />
-          <Text style={{ fontSize: 11.5, color: colors.mutedForeground, marginTop: -10, marginBottom: 12 }}>The master rate is {money(rate.Charge)}; change it only for a price agreed with this customer.</Text>
-          <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 10, marginBottom: 14 }}>
-            <Kv label="Base amount" value={money(effRate)} />
-            <Kv label={`GST (${rate.GstRate}%)`} value={money(gst)} />
-            <Kv label="Total payable" value={money(effRate + gst)} strong />
-          </View>
-        </>
-      ) : null}
-      <RemarksField label="Notes" value={form.Notes} onChangeText={(v) => setForm((f) => ({ ...f, Notes: v }))} />
-
-      <OptionPickerModal visible={!!pick} searchable={pick === "app"} title={pick === "app" ? "Customer's application" : pick === "block" ? "Block" : pick === "type" ? "Parking type" : "Slot"}
-        options={pick === "app" ? (appsQ.data ?? []).filter((x) => !x.IsPlotSale).map((x) => ({ key: String(x.Id), label: `${x.ApplicantName || "—"} — ${x.Mobile || "—"}`, sublabel: x.ApplicationNo }))
-          : pick === "block" ? [{ key: "", label: "Any block" }, ...blocksFor.map((x) => ({ key: String(x.Id), label: x.Name || x.BlockName }))]
-          : pick === "type" ? sellable.map((r) => ({ key: String(r.ParkingMasterId), label: r.ParkingType, disabled: !r.AvailableSlots?.length,
-              sublabel: `${money(r.Charge)} + ${r.GstRate}% GST ${r.AvailableSlots?.length ? `(${r.AvailableSlots.length} free)` : "— full"}` }))
-          : (rate?.AvailableSlots ?? []).map((s: Row) => ({ key: String(s.Id), label: s.SlotNo }))}
-        selectedKey={pick === "app" ? form.ApplicationId : pick === "block" ? form.BlockId : pick === "type" ? form.ParkingMasterId : form.ParkingSlotId}
-        onSelect={(k) => {
-          if (pick === "app") setForm((f) => ({ ApplicationId: k ?? "", BlockId: "", ParkingMasterId: "", ParkingSlotId: "", RateOverride: "", Notes: f.Notes }));
-          else if (pick === "block") setForm((f) => ({ ...f, BlockId: k ?? "", ParkingMasterId: "", ParkingSlotId: "", RateOverride: "" }));
-          else if (pick === "type") { const r = sellable.find((x) => String(x.ParkingMasterId) === k); if (!r?.AvailableSlots?.length) return;
-            setForm((f) => ({ ...f, ParkingMasterId: k ?? "", ParkingSlotId: "", RateOverride: r?.Charge != null ? String(r.Charge) : "" })); }
-          else setForm((f) => ({ ...f, ParkingSlotId: k ?? "" }));
-          setPick(null);
-        }}
-        onClose={() => setPick(null)} />
-    </FormScaffold>
   );
 }
 
@@ -1732,8 +1710,11 @@ export function BookingChargesScreen() {
   const bookingId = params.bookingId;
   const { canDoAction } = useAuth();
   const canEdit = canDoAction("crm-bookings", "edit");
-  const bkQ = useQuery({ queryKey: ["crm-booking", bookingId], queryFn: () => crmGet<{ booking: Row; agreement: Row | null }>(`/api/crm/bookings/${bookingId}`) });
+  const bkQ = useQuery({ queryKey: ["crm-booking", bookingId], queryFn: () => crmGet<{ booking: Row; agreement: Row | null; paymentSummary?: Row | null }>(`/api/crm/bookings/${bookingId}`) });
   const booking = bkQ.data?.booking;
+  // The web's rule: a slot that is paid (or, on a parking-only booking, the whole booking paid) can't be edited or released.
+  const isParkingOnly = !!booking?.IsParkingOnly;
+  const fullyPaid = Number(booking?.GrandTotal) > 0 && Math.round((Number(booking?.GrandTotal) - Number(bkQ.data?.paymentSummary?.totalPaid || 0)) * 100) / 100 < 1;
   const legalWorkStarted = !!(bkQ.data?.agreement && ["Executed", "Registered"].includes(bkQ.data.agreement.Status));
   const isPlotSale = !!booking?.IsPlotSale;
   const approved = booking?.Status === "Approved";
@@ -1946,12 +1927,14 @@ export function BookingChargesScreen() {
                       <Kv label="Rate" value={money(p.RateSnapshot)} />
                       <Kv label="GST" value={p.GstRateSnapshot != null ? `${p.GstRateSnapshot}% (${money(p.GstAmount)})` : "—"} />
                       <Kv label="Total" value={money(p.TotalAmount)} strong />
-                      <Kv label="Receipt" value={p.ReceiptNo || "—"} />
+                      <Kv label="Receipt" value={p.ReceiptNo || (p.BookingId ? "Via booking" : "—")} />
                     </View>
-                    {canEdit ? (
-                      <View style={{ flexDirection: "row", gap: 8 }}>
+                    {canEdit && !(p.PaymentStatus === "Paid" || (isParkingOnly && fullyPaid)) ? (
+                      <View style={{ flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                         <ActionKey outline label="Edit" onPress={() => { setEditP(p.Id); setPForm({ Quantity: String(p.Quantity), RateOverride: String(p.RateSnapshot ?? "") }); }} />
-                        <ActionKey outline tone={colors.destructive} label="Release" onPress={() => releaseParking(p.Id)} />
+                        {isParkingOnly && parking.length <= 1
+                          ? <Text style={{ fontSize: 12, color: colors.mutedForeground }}>A parking-only booking must keep at least one slot</Text>
+                          : <ActionKey outline tone={colors.destructive} label="Release" onPress={() => releaseParking(p.Id)} />}
                       </View>
                     ) : null}
                   </>
@@ -2026,9 +2009,9 @@ export function BookingChargesScreen() {
         }}
         onClose={() => setTypePick(null)} />
 
-      <Modal visible={!!reasonFor} transparent animationType="fade" onRequestClose={() => setReasonFor(null)}>
-        <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
-          <View style={{ ...material.panel, borderRadius: 24, padding: 18, gap: 12 }}>
+      <Modal visible={!!reasonFor} transparent animationType="fade" onRequestClose={() => setReasonFor(null)} statusBarTranslucent>
+        <KeyboardAvoid modal enabled={!!reasonFor} extraOffset={12} style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+          <View style={{ maxHeight: "90%", ...material.panel, borderRadius: 24, padding: 18, gap: 12 }}>
             <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{reasonFor?.title}</Text>
             <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{reasonFor?.label}</Text>
             <TextInput value={reasonText} onChangeText={setReasonText} multiline
@@ -2041,7 +2024,7 @@ export function BookingChargesScreen() {
               }} />
             </View>
           </View>
-        </View>
+        </KeyboardAvoid>
       </Modal>
     </ScrollView>
   );
@@ -2090,7 +2073,7 @@ export function OnAccountAdjustScreen() {
       toast.success(`${money(data.applied)} applied · ${money(data.remaining)} left`);
       for (const k of ["crm", "bk-milestones", "crm-booking-on-account", "crm-booking-detail"]) qc.invalidateQueries({ queryKey: [k] });
       nav.goBack();
-    } catch (e) { toast.error((e as Error).message || "Apply failed"); }
+    } catch (e) { toast.error((e as Error).message || "Couldn't apply this payment to the milestone."); }
     finally { setBusy(false); }
   };
 
@@ -2161,6 +2144,31 @@ export function OnAccountAdjustScreen() {
       {selId !== null && !notFullyPaid && !bounced ? (
         <NumberField label={`Amount to apply (blank = ${money(maxAmt)})`} value={amt} onChangeText={setAmt} />
       ) : null}
+
+      {/* The web's View schedule: the booking's whole payment schedule, each milestone's paid of due, balance and state. */}
+      <FormSection title="Payment schedule">
+        {bkQ.isLoading || bkQ.isError ? null : !bk?.milestones?.length ? (
+          <Text style={{ textAlign: "center", paddingVertical: 16, fontSize: 13, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>No milestones generated for this booking yet.</Text>
+        ) : [...bk.milestones].sort((a, b) => Number(a.MilestoneNo) - Number(b.MilestoneNo)).map((m) => {
+          const bal = Number(m.AmountDue) - Number(m.AmountPaid);
+          const late = m.Status !== "Paid" && m.Status !== "Waived" && Number(m.DaysLate) > 0;
+          const st = m.Status === "Paid" ? "Paid" : m.Status === "Waived" ? "Waived" : m.VirtuallyCovered ? "Covered on account" : late ? "Overdue" : "Pending";
+          const tone = st === "Paid" || st === "Covered on account" ? "#16a34a" : st === "Overdue" ? colors.destructive : colors.mutedForeground;
+          return (
+            <View key={m.Id} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+              <Text style={{ width: 22, fontSize: 12, fontFamily: fonts.heading.semibold, color: colors.mutedForeground }}>{m.MilestoneNo}</Text>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={{ fontSize: 13.5, fontFamily: fonts.body.medium, color: colors.foreground }}>{m.MilestoneName}</Text>
+                <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{`${m.DueDate ? fmtDate(m.DueDate) : "—"} · ${money(m.AmountPaid)} of ${money(m.AmountDue)}`}</Text>
+              </View>
+              <View style={{ alignItems: "flex-end" }}>
+                <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: colors.foreground, fontVariant: ["tabular-nums"] }}>{bal > 0 ? money(bal) : "—"}</Text>
+                <Text style={{ fontSize: 11.5, fontFamily: fonts.body.medium, color: tone }}>{st}</Text>
+              </View>
+            </View>
+          );
+        })}
+      </FormSection>
     </FormScaffold>
   );
 }
@@ -2172,16 +2180,31 @@ export function OnAccountAdjustScreen() {
 // POST /api/crm/applications (new) or PUT /:id (an existing draft), exactly the fields the web's step 1 sends.
 type Pick = { key: string; label: string; sublabel?: string };
 /** The web's Bank/KYC and co-applicant fields, in its order and with its labels (BankDetailsStep / CoApplicantStep). */
-const BANK_FIELDS: [string, string][] = [
+export const BANK_FIELDS: [string, string][] = [
   ["BankName", "Bank Name"], ["BranchName", "Branch"], ["AccountNo", "Account No"], ["IfscCode", "IFSC Code"],
   ["AccountHolderName", "Account Holder Name"], ["PanNo", "PAN (Permanent Account Number)"], ["AadhaarNo", "Aadhaar No"],
   ["Occupation", "Occupation"], ["AnnualIncome", "Annual Income"],
 ];
-const CO_FIELDS: [string, string][] = [
+/** The web's relation list (CoApplicantStep.tsx). */
+export const CO_RELATIONS = ["Spouse", "Son", "Daughter", "Father", "Mother", "Brother", "Sister", "Friend", "Business Partner", "Other"] as const;
+export const CO_FIELDS: [string, string][] = [
   ["Name", "Name"], ["Relation", "Relation"], ["Mobile", "Mobile"], ["Email", "Email"], ["PanNo", "PAN"], ["AadhaarNo", "Aadhaar"],
   ["DateOfBirth", "Date of birth"], ["Gender", "Gender"], ["Occupation", "Occupation"], ["AnnualIncome", "Annual income"],
   ["Address", "Address"], ["City", "City"], ["State", "State"], ["Pincode", "Pincode"], ["Notes", "Notes"],
 ];
+/** The web's co-applicant checks (CoApplicantStep.tsx saveDraft), shared by the application form and the Welcome Call. */
+export function coApplicantProblem(c: Row): string | null {
+  const s = (k: string) => String(c[k] ?? "").trim();
+  if (!s("Name")) return "Name is required";
+  if (s("PanNo") && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(s("PanNo").toUpperCase())) return "Co-applicant PAN must be in format ABCDE1234F";
+  if (s("AadhaarNo") && !/^\d{12}$/.test(s("AadhaarNo"))) return "Co-applicant Aadhaar must be exactly 12 digits";
+  if (s("Pincode") && !/^\d{6}$/.test(s("Pincode"))) return "Co-applicant Pincode must be exactly 6 digits";
+  if (s("Email") && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s("Email"))) return "Enter a valid email address for the co-applicant";
+  return null;
+}
+/** Unsaved application and co-applicant entries, kept in memory only (they hold PAN and Aadhaar), as the web keeps them
+ * for its tab; reopened with "Unsaved entry restored" and cleared on save or Discard. */
+const APP_DRAFTS = new Map<string, any>();
 const ids = (csv: unknown) => String(csv ?? "").split(",").filter(Boolean);
 
 export function ApplicationFormScreen() {
@@ -2189,7 +2212,7 @@ export function ApplicationFormScreen() {
   const qc = useQueryClient();
   const { params } = useRoute<RouteProp<MainStackParamList, "CrmApplicationForm">>();
   const [editId, setEditId] = useState<number | undefined>(params?.applicationId);
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(params?.step ?? 1);
   const scrollRef = useRef<{ scrollTo: (o: { y: number; animated?: boolean }) => void } | null>(null);
   // The step strip keeps the step in view.
   const stripRef = useRef<{ scrollTo: (o: { x: number; animated?: boolean }) => void } | null>(null);
@@ -2197,7 +2220,31 @@ export function ApplicationFormScreen() {
   const { canDoAction } = useAuth();
   const allowed = canDoAction("crm-applications", editId ? "edit" : "create");
 
-  const existing = useQuery({ queryKey: ["crm-application", editId], enabled: allowed && !!editId, queryFn: () => crmGet<{ application: Row }>(`/api/crm/applications/${editId}`).then((d) => d.application) });
+  // The application, with its unit change (the web locks one whose unit change is sent for approval).
+  const existing = useQuery({ queryKey: ["crm-application", editId], enabled: allowed && !!editId,
+    queryFn: () => crmGet<{ application: Row; unitChange?: Row | null }>(`/api/crm/applications/${editId}`).then((d): Row => ({ ...d.application, _unitChange: d.unitChange ?? null })) });
+  const ucLock = existing.data?._unitChange && !["Draft", "Completed", "Rejected", "Withdrawn"].includes(String(existing.data._unitChange.Status ?? "")) ? existing.data._unitChange : null;
+  useEffect(() => {
+    if (ucLock) { toast.info(`Unit change ${ucLock.RequestNo} is awaiting approval; its application is locked.`); nav.goBack(); }
+  }, [!!ucLock]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What Data Review / booking approval sent back to this application (the web's CorrectionBanner).
+  const sentBackQ = useQuery({ queryKey: ["crm-sent-back"], enabled: allowed && !!editId, queryFn: () => crmGet<{ rows: Row[] }>("/api/crm/dashboard/sent-back") });
+  const turns = appSentBack(sentBackQ.data, editId);
+  const flags = turns.filter((x) => x.Kind === "review" && x.State === "SentBack");
+  const bounce = turns.find((x) => x.Kind === "booking" && x.State === "SentBack") ?? null;
+  const resent = turns.filter((x) => x.State === "Resubmitted");
+  const flaggedSteps = new Set(flags.map((x) => checklistStep(x.ItemKey)));
+  const [resending, setResending] = useState<string | null>(null);
+  const resend = async (fl: Row) => {
+    setResending(String(fl.ItemKey));
+    try {
+      await crmSend(`/api/crm/bookings/${fl.BookingId}/checklist/${fl.ItemKey}/resubmit`, "PUT");
+      toast.success(`${fl.Item} sent back to the verifier for a recheck`);
+      qc.invalidateQueries({ queryKey: ["crm-sent-back"] });
+      qc.invalidateQueries({ queryKey: ["crm-band"] }); // the registers' sent-back keys (Correct) read it too
+    } catch (e) { toast.error((e as Error).message || "Couldn't send it for recheck"); }
+    finally { setResending(null); }
+  };
   const companiesQ = useQuery({ queryKey: ["business-dropdown"], enabled: allowed, staleTime: 5 * 60_000, queryFn: () => crmGet<{ companies: { id: number; name: string }[] }>("/api/business/dropdown") });
   const projectsQ = useQuery({ queryKey: ["unit-projects"], enabled: allowed, staleTime: 5 * 60_000, queryFn: () => crmGet<Row[]>("/api/unit-master/projects") });
   const unitsQ = useQuery({ queryKey: ["unit-master"], enabled: allowed, staleTime: 60_000, queryFn: () => crmGet<Row[]>("/api/unit-master?isActive=1") });
@@ -2237,6 +2284,24 @@ export function ApplicationFormScreen() {
       BrokerageRatePercent: a.BrokerageRatePercent != null ? String(a.BrokerageRatePercent) : "", BrokeragePaymentPlan: a.BrokeragePaymentPlan || "OneTime",
     });
   }, [existing.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The web's "Unsaved entry restored": an entry left unsaved is put back when the form is opened again.
+  const draftKey = `app:${editId ?? "new"}`;
+  const [restored, setRestored] = useState(false);
+  const baseline = useRef<string | null>(null);
+  useEffect(() => {
+    if ((editId && !existing.data) || baseline.current != null) return;
+    const d = pick ? null : APP_DRAFTS.get(draftKey);
+    if (d) { setF(d.f); setCustomer(d.customer); setRestored(true); toast.info("Unsaved entry restored"); }
+    setTimeout(() => { baseline.current = d ? "" : JSON.stringify({ f, customer }); }, 0);
+  }, [existing.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (baseline.current == null) return;
+    const now = JSON.stringify({ f, customer });
+    if (now === baseline.current) APP_DRAFTS.delete(draftKey); else APP_DRAFTS.set(draftKey, { f, customer });
+  }, [f, customer]); // eslint-disable-line react-hooks/exhaustive-deps
+  const discardDraft = () => { APP_DRAFTS.delete(draftKey); baseline.current = null; setRestored(false);
+    nav.replace("CrmApplicationForm", params ?? {}); };
 
   // A unit picked on the matrix takes its rate, as picking it here does.
   useEffect(() => {
@@ -2324,10 +2389,16 @@ export function ApplicationFormScreen() {
   const [bank, setBank] = useState<Row>({});
   const bankLoaded = useRef(false);
   useEffect(() => { if (bankQ.data && !bankLoaded.current) { bankLoaded.current = true; setBank(bankQ.data); } }, [bankQ.data]);
-  const [co, setCo] = useState<Row | null>(null); // the co-applicant being added (Id "new") or edited
+  const [co, setCo] = useState<Row | null>(() => {
+    const d = editId ? APP_DRAFTS.get(`co:${editId}`) : null;
+    if (d) setTimeout(() => toast.info("Unsaved co-applicant entry restored"), 0);
+    return d ?? null;
+  }); // the co-applicant being added (Id "new") or edited
+  useEffect(() => { if (!editId) return; if (co) APP_DRAFTS.set(`co:${editId}`, co); else APP_DRAFTS.delete(`co:${editId}`); }, [co, editId]);
   const saveCo = () => {
     if (!co) return;
-    if (!String(co.Name ?? "").trim()) return toast.error("Enter the name.");
+    const coBad = coApplicantProblem(co);
+    if (coBad) return toast.error(coBad);
     const isNew = co.Id === "new";
     const { Id, ...body } = co;
     stepRun(() => crmSend(isNew ? `/api/crm/co-applicants/application/${editId}` : `/api/crm/co-applicants/${Id}`, isNew ? "POST" : "PUT", body),
@@ -2410,11 +2481,12 @@ export function ApplicationFormScreen() {
   const submit = async (): Promise<number | false> => {
     setError(null);
     const stop = (m: string): false => { setError(m); toast.error(m); return false; };
-    if (!customer) return stop("Select the customer.");
+    if (!customer) return stop("Select a customer");
     if (!f.CompanyId || !f.ProjectId) return stop("Select a company and project");
-    if (!f.UnitId && !f.PlotIds.length) return stop("Select a unit or plots.");
+    if (!f.UnitId && !f.PlotIds.length) return stop("Select a unit or plot");
+    if (f.RatePerSqFt === "" || Number(f.RatePerSqFt) <= 0) return stop("Enter a valid Rate (₹/sqft)");
     // Once a unit is on the application a plan must be picked (the web's rule; a plot sale has none).
-    if (f.UnitId && !f.PaymentPlanId) return stop("Select the payment plan.");
+    if (!f.PlotIds.length && !f.PaymentPlanId) return stop("Select a Payment Plan for this unit");
     let newId: number | undefined;
     setBusy(true);
     try {
@@ -2428,7 +2500,7 @@ export function ApplicationFormScreen() {
       };
       if (editId) {
         const r = await crmSend<Row>(`/api/crm/applications/${editId}`, "PUT", body);
-        toast.success("Project/Unit selection updated");
+        toast.success("Property selection updated");
         if (r?.parkingWarning) toast.error(r.parkingWarning);
         newId = editId;
       } else {
@@ -2436,6 +2508,7 @@ export function ApplicationFormScreen() {
         toast.success(`Application ${r?.ApplicationNo ?? ""} created`);
         if (r?.id) { newId = Number(r.id); setEditId(newId); nav.setParams({ applicationId: newId }); }
       }
+      APP_DRAFTS.delete(`app:${editId ?? "new"}`); baseline.current = null; setRestored(false);
       ["crm", "crm-application", "unit-master", "plot-master", "crm-dashboard"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       return newId || false;
     } catch (e) { const m = (e as Error).message; setError(m); toast.error(m); return false; }
@@ -2543,6 +2616,8 @@ export function ApplicationFormScreen() {
                 {done ? <Check size={11} color="#fff" /> : <Text style={{ fontSize: 10.5, fontFamily: fonts.heading.bold, color: on ? "#fff" : colors.mutedForeground }}>{i + 1}</Text>}
               </View>
               <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: on ? "#fff" : colors.foreground }}>{lbl}</Text>
+              {/* Flagged in Data Review — correct it here */}
+              {flaggedSteps.has(n) ? <View accessibilityLabel="Flagged in Data Review — correct it here" style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.destructive }} /> : null}
             </Pressable>
           );
         })}
@@ -2552,6 +2627,12 @@ export function ApplicationFormScreen() {
           <View style={{ width: `${((pos + 1) / shownSteps.length) * 100}%`, height: 4, backgroundColor: CRM }} />
         </View>
         <Text style={{ fontSize: 11.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{`Step ${pos + 1} of ${shownSteps.length} · ${STEPS[step - 1]}`}</Text>
+        <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>Complete this section, then select Next.</Text>
+        {editId && existing.data?.Stage === "Converted" ? (
+          <Pressable onPress={() => openDocument(`/api/crm/applications/${editId}/pdf`, `${existing.data?.ApplicationNo || "Application"}.pdf`).catch((e: Error) => toast.error(e.message))} hitSlop={6}>
+            <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: CRM }}>Application form (PDF)</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -2559,6 +2640,38 @@ export function ApplicationFormScreen() {
   return (
     <FormScaffold tone={CRM} toneInk="#fff" header={head} scrollRef={scrollRef} onSubmit={next} submitLabel={nextLabel}
       cancelLabel={step === 1 ? "Cancel" : "Back"} onCancel={() => (step === 1 ? nav.goBack() : goStep(step - 1))} submitting={busy || stepBusy}>
+      {flags.length || bounce ? (() => {
+        const here = flags.filter((x) => checklistStep(x.ItemKey) === step), elsewhere = flags.filter((x) => checklistStep(x.ItemKey) !== step);
+        const by = (x: Row) => `“${x.Reason || "no reason given"}” — ${x.ByName || "—"}, ${fmtDate(x.At)}`;
+        return (
+          <Section title="Sent back for correction">
+            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginBottom: 8 }}>
+              {`${flags.length ? `${flags.length} item${flags.length === 1 ? "" : "s"} flagged in Data Review` : "Booking approval"} — fix it here, then send it for recheck.`}
+            </Text>
+            {bounce ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.foreground, marginBottom: 8 }}>{`Booking approval · ${by(bounce)}. Correct the application, then Submit Edits.`}</Text> : null}
+            {here.map((x) => (
+              <View key={String(x.ItemKey)} style={{ paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.border, gap: 6 }}>
+                <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{x.Item}</Text>
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{by(x)}</Text>
+                <View style={{ flexDirection: "row" }}><ActionKey outline label={resending === String(x.ItemKey) ? "Sending…" : "Corrected — send for recheck"} onPress={() => resend(x)} /></View>
+              </View>
+            ))}
+            {elsewhere.length ? (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 6, alignItems: "center" }}>
+                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{here.length ? "Also flagged:" : "Flagged on:"}</Text>
+                {elsewhere.map((x) => (
+                  <Pressable key={String(x.ItemKey)} onPress={() => goStep(checklistStep(x.ItemKey))} hitSlop={4}>
+                    <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: colors.destructive }}>{`${STEPS[checklistStep(x.ItemKey) - 1] || `Step ${checklistStep(x.ItemKey)}`} — ${String(x.Item).split(/[(,]/)[0].trim()} ›`}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </Section>
+        );
+      })() : resent.length ? (
+        <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground, marginBottom: 12 }}>{`${resent.length} correction${resent.length === 1 ? "" : "s"} sent for recheck — waiting for the verifier.`}</Text>
+      ) : null}
+      {restored && step === 1 ? <ActionBanner tone="amber" title="Unsaved entry restored" sub="What you typed last time was put back." cta="Discard" onPress={discardDraft} /> : null}
       {step === 1 ? (
         <>
       <FormSection title="Customer">
@@ -2654,7 +2767,12 @@ export function ApplicationFormScreen() {
           {(freeParkingQ.data?.rates ?? []).length ? <View style={{ marginTop: 10, gap: 4 }}>
             <PickerRow label="Parking type" value={parkType?.ParkingType ?? ""} onPress={() => setPicker("parkType")} />
             {parkType?.HasSlots ? <PickerRow label="Slot" value={slotId ? `Slot ${(parkType.AvailableSlots ?? []).find((s: Row) => String(s.Id) === slotId)?.SlotNo ?? ""}` : ""} onPress={() => setPicker("slot")} /> : null}
-            {parkType ? <NumberField label={parkType.NeedsRate ? "Price (required)" : "Price before GST"} value={parkRate} onChangeText={setParkRate} /> : null}
+            {parkType ? <NumberField label={parkType.NeedsRate ? "Price (required)" : "Price before GST — override rate for this customer"} value={parkRate} onChangeText={setParkRate} /> : null}
+            {parkType && !parkType.NeedsRate && parkRate !== String(parkType.Charge ?? "") ? (
+              <Pressable onPress={() => setParkRate(parkType.Charge != null ? String(parkType.Charge) : "")} hitSlop={6} style={{ marginBottom: 8 }}>
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: CRM }}>Reset to master rate</Text>
+              </Pressable>
+            ) : null}
             {parkType ? <View style={{ flexDirection: "row" }}><ActionKey label={stepBusy ? "Adding…" : "Add parking"} onPress={addParking} /></View> : null}
           </View> : null}
         </Section>
@@ -2702,13 +2820,17 @@ export function ApplicationFormScreen() {
               {/* The web's two helpers: an existing customer filled in and linked (never duplicated; the server refuses the
                   main applicant or someone already on it), and the applicant's address copied in. */}
               <PickerRow label="Existing customer (optional)" value={co.CustomerId ? String(co.Name ?? "") : ""} placeholder="— Type the details below —" onPress={() => setPicker("coCustomer")} />
+              <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginBottom: 8 }}>Pick an existing customer, or fill in a new person below</Text>
               {existing.data?.CustomerAddress ? (
                 <Chips label="Address" options={["Own", "Same"] as const} value={co.Address === existing.data.CustomerAddress ? "Same" : "Own"}
                   labelOf={(v) => (v === "Same" ? "Same as applicant's address" : "Own address")}
                   onChange={(v) => setCo((x) => (v === "Same" ? { ...x, Address: existing.data?.CustomerAddress ?? "", City: existing.data?.CustomerCity ?? "", State: existing.data?.CustomerState ?? "", Pincode: existing.data?.CustomerPincode ?? "" }
                     : { ...x, Address: "", City: "", State: "", Pincode: "" }))} />
               ) : null}
-              {CO_FIELDS.map(([k, lbl]) => k === "DateOfBirth"
+              {CO_FIELDS.map(([k, lbl]) => k === "Relation" || k === "Gender"
+                ? <Chips key={k} label={lbl} options={k === "Relation" ? CO_RELATIONS : (["Male", "Female", "Other"] as const)} value={(String(co[k] ?? "") || null) as string | null}
+                    onChange={(v: string) => setCo((x) => ({ ...x, [k]: v }))} labelOf={(v: string) => v} />
+                : k === "DateOfBirth"
                 ? <DateField key={k} label={lbl} value={String(co.DateOfBirth ?? "")} onChange={(v: string) => setCo((x) => ({ ...x, DateOfBirth: v }))} />
                 : <TextField key={k} label={lbl} required={k === "Name"} value={String(co[k] ?? "")} multiline={k === "Address" || k === "Notes"}
                     autoCapitalize={k === "PanNo" ? "characters" : k === "Email" ? "none" : "sentences"}
@@ -2759,8 +2881,9 @@ export function ApplicationFormScreen() {
           ) : null}
         </Section>
       ) : null}
-      <NotePrompt open={cancelOpen} danger title={`Cancel ${existing.data?.ApplicationNo ?? "application"}?`}
-        hint="Any unit or parking hold is released. This cannot be undone." placeholder="Remarks" submitLabel="Cancel application" busy={stepBusy}
+      <NotePrompt open={cancelOpen} danger optional title="Cancel Application?" cancelLabel="Keep Application"
+        hint={`${existing.data?.ApplicationNo ?? ""} for ${customer?.Name ?? existing.data?.ApplicantName ?? ""} will be moved to Cancelled.${existing.data?.PreferredUnitName || existing.data?.InterestedUnit || f.UnitId ? " Any hold on the picked unit — and any parking slot tied to it — is released immediately, so it's available for another application right away." : ""} This can't be undone; file a new application to reapply.`}
+        placeholder="e.g. Applied by mistake, customer changed their mind…" submitLabel={stepBusy ? "Cancelling…" : "Cancel Application"} busy={stepBusy}
         onSubmit={(text) => stepRun(() => crmSend(`/api/crm/applications/${editId}/cancel`, "PUT", { Remarks: text || null }), () => "Application cancelled — any unit/parking hold has been released")
           .then(() => { setCancelOpen(false); afterApp(); nav.goBack(); })}
         onClose={() => setCancelOpen(false)} />
@@ -2809,6 +2932,9 @@ export function WelcomeChecklistScreen() {
         <Kv label="Verified" value={`${vc.checkedCount} of ${vc.totalCount}`} strong />
         {vc.openRecheckCount ? <Kv label="Open rechecks" value={String(vc.openRecheckCount)} /> : null}
         <Kv label="Status" value={locked ? `Submitted and locked${vc.submission?.SubmittedAt ? ` · ${fmtDateShort(vc.submission.SubmittedAt)}` : ""}` : "Open"} />
+        {/* The web's View PDF: the signed-off verification checklist (GET /api/crm/welcome-checklist/:id/pdf). */}
+        {locked ? <View style={{ flexDirection: "row", marginTop: 8 }}><ActionKey outline label="View PDF"
+          onPress={() => openDocument(`${base}/pdf`, `WelcomeCall_Verification_${vc.bookingNo || params.title || params.bookingId}.pdf`).catch((e: Error) => toast.error(e.message))} /></View> : null}
         {!vc.hasWelcomedCall && !locked ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginTop: 6 }}>Log a welcome call with the outcome Welcomed before submitting.</Text> : null}
       </Section>
       {(vc.sections ?? []).map((sec: Row) => (
@@ -2831,7 +2957,7 @@ export function WelcomeChecklistScreen() {
                       style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, color: colors.foreground, fontFamily: fonts.body.regular, fontSize: 13 }} />
                     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                       {open ? (
-                        <ActionKey half label={busy === it.ItemKey ? "Saving…" : "Resolve"} onPress={() => run(it.ItemKey, () => crmSend(`${base}/items/${it.ItemKey}/resolve`, "POST"), "Recheck resolved — please re-verify and tick the item")} />
+                        <ActionKey half label={busy === it.ItemKey ? "Saving…" : "Mark resolved (issue fixed)"} onPress={() => run(it.ItemKey, () => crmSend(`${base}/items/${it.ItemKey}/resolve`, "POST"), "Recheck resolved — please re-verify and tick the item")} />
                       ) : (
                         <ActionKey half outline={!!it.IsChecked} label={busy === it.ItemKey ? "Saving…" : it.IsChecked ? "Untick" : "Verify"}
                           onPress={() => run(it.ItemKey, () => crmSend(`${base}/items/${it.ItemKey}`, "PUT", { IsChecked: !it.IsChecked, Remarks: remarkOf(it) }))} />
@@ -2839,7 +2965,7 @@ export function WelcomeChecklistScreen() {
                       {remarks[it.ItemKey] != null && remarks[it.ItemKey] !== (it.Remarks ?? "") ? (
                         <ActionKey half outline label="Save remarks" onPress={() => run(it.ItemKey, () => crmSend(`${base}/items/${it.ItemKey}`, "PUT", { IsChecked: !!it.IsChecked, Remarks: remarkOf(it) }), "Remarks saved")} />
                       ) : null}
-                      {!open ? <ActionKey half outline tone={colors.destructive} label="Send for recheck" onPress={() => setRecheckFor(it)} /> : null}
+                      {!open ? <ActionKey half outline tone={colors.destructive} label="Flag mismatch" onPress={() => setRecheckFor(it)} /> : null}
                     </View>
                   </>
                 ) : it.Remarks ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>Remark: {it.Remarks}</Text> : null}
@@ -2853,13 +2979,15 @@ export function WelcomeChecklistScreen() {
           {locked ? (
             <ActionKey outline label={busy === "reopen" ? "Reopening…" : "Reopen checklist"} onPress={() => run("reopen", () => crmSend(`${base}/reopen`, "POST"), "Checklist reopened for edits")} />
           ) : (
-            <ActionKey label={busy === "submit" ? "Submitting…" : "Submit & lock"}
+            <ActionKey label={busy === "submit" ? "Submitting…" : "Submit Verification"}
               onPress={() => run("submit", () => crmSend(`${base}/submit`, "POST"), "Welcome call verification submitted and locked")} />
           )}
         </View>
       ) : null}
+      {canEdit && !locked ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginTop: 6 }}>Every item must be checked, with no open rechecks, before this can be submitted.</Text> : null}
       <NotePrompt open={!!recheckFor} danger title={`Recheck: ${recheckFor?.Label ?? ""}`} hint="The assigned salesperson is notified to correct it."
         placeholder="Describe the mismatch or conflict" submitLabel="Send for recheck" busy={busy != null}
+        missing="Describe the mismatch or conflict before sending for recheck"
         onSubmit={(reason) => recheckFor && run(recheckFor.ItemKey, () => crmSend(`${base}/items/${recheckFor.ItemKey}/recheck`, "POST", { Reason: reason }), "Sent for recheck — assigned salesperson notified")}
         onClose={() => setRecheckFor(null)} />
     </ScrollView>
@@ -2874,6 +3002,7 @@ const fmtDateShort = (d: string) => new Date(d).toLocaleDateString("en-IN", { da
 // application. A unit change already open is continued there, or withdrawn with a reason.
 export function ChangeUnitDialog({ booking, onClose }: { booking: Row; onClose: () => void }) {
   const nav = useNavigation<Nav>();
+  const cb = useBrand();
   const qc = useQueryClient();
   const id = Number(booking.Id);
   const [projectId, setProjectId] = useState(String(booking.ProjectId ?? ""));
@@ -2882,6 +3011,10 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: Row; onClose: 
   const [picker, setPicker] = useState<null | "project" | "unit">(null);
   const [busy, setBusy] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
+  // The web's two steps: choose the new unit, then review old against new.
+  const [cuStep, setCuStep] = useState<"unit" | "review">("unit");
+  const [blockFilter, setBlockFilter] = useState("");
+  const [unitSearch, setUnitSearch] = useState("");
   const projectsQ = useQuery({ queryKey: ["unit-projects"], staleTime: 5 * 60_000, queryFn: () => crmGet<Row[]>("/api/unit-master/projects") });
   const freeQ = useQuery({ queryKey: ["crm-unit-change-units", id, projectId], enabled: !!projectId, staleTime: 60_000,
     queryFn: () => crmGet<{ units: Row[]; currentUnitValue: number | null }>(`/api/crm/bookings/${id}/unit-change-units?projectId=${projectId}`) });
@@ -2892,8 +3025,33 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: Row; onClose: 
   const next = unitId && o?.next?.unitId === Number(unitId) ? o.next : null;
   const open = o?.open as { id: number; requestNo: string; status: string; applicationId: number } | null | undefined;
   const blockers: string[] = open ? [] : (o?.blockers ?? []).filter((b: string) => unitId || !/new unit|own unit|booking amount of plan|tag a company bank|no rate/i.test(b));
-  const missing = open ? "" : !next ? "Pick the new unit." : blockers.length ? blockers[0] : !reason.trim() ? "Enter the reason." : "";
+  const missing = open ? "" : !next ? "Pick the new unit from the board." : blockers.length ? blockers[0] : !reason.trim() ? "Enter the reason." : "";
   const free = freeQ.data?.units ?? [];
+  const nowValue = freeQ.data?.currentUnitValue ?? null;
+  const blocksFree = Array.from(new Set(free.map((u) => String(u.blockName ?? "")).filter(Boolean))).sort();
+  const shownFree = free.filter((u) => (!blockFilter || u.blockName === blockFilter) && (!unitSearch.trim()
+    || [u.unitNo, u.blockName, u.unitType, String(u.floorNo ?? "")].some((x) => String(x || "").toLowerCase().includes(unitSearch.trim().toLowerCase()))));
+  const borrowsRate = free.some((u) => !u.ownRate);
+  const items: Row[] = o?.items ?? [];
+  const invoices: Row[] = o?.invoices ?? [];
+  const received = Number(o?.money?.Received || 0);
+  const balance = next?.balance != null ? Number(next.balance) : null;
+  const creditSide = balance != null && balance < 0;
+  const travels = o?.travels;
+  const delta = (a: unknown, b: unknown) => (a == null || b == null ? null : Number(b) - Number(a));
+  const deltaText = (d: number | null) => (d == null ? "" : Math.abs(d) < 0.5 ? "Same price" : `${d > 0 ? "+" : "−"}${money(Math.abs(d))}`);
+  const onApproval = [
+    `${cur?.bookingNo || booking.BookingNo} closes as Unit Changed; its unit goes back on sale.`,
+    `A new booking opens on ${next ? joinDot(next.projectName, next.blockName && `Block ${next.blockName}`, next.unitNo) : "the new unit"} for the same buyer, starting at Data Review for booking approval.`,
+    `${money(received)} received moves to it in full; there is no separate unit-change fee${next?.isCrossCompany ? ", and the cross-company Fund Transfer needs Finance approval" : ""}.`,
+    Number(o?.money?.WithFinance) > 0 ? `${money(o?.money?.WithFinance)} with Finance follows once verified.` : null,
+    invoices.length ? `${invoices.map((i) => i.invoiceNo).join(", ")} ${invoices.length > 1 ? "are" : "is"} cancelled with a credit note.` : null,
+    travels && (travels.CoApplicants || travels.Documents || travels.BankDetails || travels.LoanBank)
+      ? `${[travels.CoApplicants ? "Co-applicants" : null, travels.Documents ? "KYC documents" : null, travels.BankDetails ? "bank details" : null, travels.LoanBank ? "home loan" : null].filter(Boolean).join(", ")} come across.`
+      : travels?.BrokerName ? `Brokerage of ${travels.BrokerName} moves as it stands${Number(travels.BrokeragePaid) > 0 ? "; what is paid stays paid" : ""}.` : null,
+  ].filter(Boolean) as string[];
+  const head = (t: string) => <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: colors.mutedForeground, letterSpacing: 0.4, textTransform: "uppercase", marginTop: 6 }}>{t}</Text>;
+  const note = (t: string) => <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{t}</Text>;
   const refresh = () => ["crm-booking", "crm", "crm-unit-change-options", "crm-unit-change-units", "unit-master"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
 
   const start = async () => {
@@ -2902,66 +3060,126 @@ export function ChangeUnitDialog({ booking, onClose }: { booking: Row; onClose: 
       const d = await crmSend<Row>(`/api/crm/bookings/${id}/unit-change`, "POST", { TargetUnitId: Number(unitId), Reason: reason.trim() });
       toast.success(d?.message || "Unit change started");
       refresh(); onClose();
-      if (d?.applicationId) nav.navigate("CrmApplicationForm", { applicationId: Number(d.applicationId) });
+      if (d?.applicationId) nav.navigate("CrmApplicationForm", { applicationId: Number(d.applicationId), step: 1 });
     } catch (e) { toast.error((e as Error).message); }
     finally { setBusy(false); }
   };
-  const row = (label: string, now: unknown, nx: unknown) => (
-    <View key={label} style={{ flexDirection: "row", gap: 8, paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-      <Text style={{ flex: 1.1, fontSize: 12, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{label}</Text>
+  const row = (label: string, now: unknown, nx: unknown, d?: number | null, total?: boolean) => (
+    <View key={label} style={{ flexDirection: "row", gap: 6, paddingVertical: 5, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+      <Text style={{ flex: 1.1, fontSize: 12, fontFamily: total ? fonts.heading.semibold : fonts.body.medium, color: total ? colors.foreground : colors.mutedForeground }}>{label}</Text>
       <Text style={{ flex: 1, fontSize: 12, fontFamily: fonts.body.regular, color: colors.foreground }}>{String(now ?? "—")}</Text>
       <Text style={{ flex: 1, fontSize: 12, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{String(nx ?? "—")}</Text>
+      <Text style={{ flex: 0.9, fontSize: 11.5, fontFamily: fonts.heading.semibold, textAlign: "right", color: d == null ? colors.mutedForeground : d < 0 ? cb.success : d > 0.5 ? cb.warning : colors.mutedForeground }}>{d === undefined ? "" : deltaText(d)}</Text>
     </View>
   );
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
         <View style={{ maxHeight: "92%", ...material.panel, borderRadius: 24 }}>
           <ScrollView contentContainerStyle={{ padding: 18, gap: 10 }} keyboardShouldPersistTaps="handled">
-            <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>Change unit</Text>
+            <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>Change Unit</Text>
+            {note(`${booking.BookingNo} · move the buyer to another unit, here or in another project`)}
+            {/* The web's money band: the buyer, price now, the new price, what is left to pay, what is with Finance. */}
+            {cur ? (
+              <View style={{ borderRadius: 16, padding: 12, backgroundColor: `${CRM}12`, gap: 4 }}>
+                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{`${cur.bookingNo || booking.BookingNo} · booked ${fmtDate(cur.bookingDate)}`}</Text>
+                <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{cur.customerName || booking.ApplicantName}</Text>
+                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{joinDot(cur.projectName, cur.blockName && `Block ${cur.blockName}`, cur.unitNo, cur.unitType, cur.areaSqFt && `${cur.areaSqFt} sq ft`)}</Text>
+                <Kv label="Received · moves in full" value={money(received)} strong />
+                <Kv label="Price now" value={`${money(cur.grandTotal)} incl. GST`} />
+                <Kv label="New price" value={next ? money(next.grandTotal) : "pick a unit"} />
+                <Kv label={creditSide ? "Buyer's credit" : "Left to pay"} value={balance != null ? `${money(Math.abs(balance))} · ${creditSide ? "stays on account" : balance === 0 ? "fully paid" : "on the new booking"}` : "after the change"} />
+                <Kv label="With Finance" value={`${money(o?.money?.WithFinance || 0)} · ${Number(o?.money?.NotSentToFinance) > 0 ? `${money(o?.money?.NotSentToFinance)} not sent yet` : "follows once verified"}`} />
+                {note(open ? (open.status === "Draft" ? `Unit change ${open.requestNo} is started: finish its application and submit it for approval.` : `Unit change ${open.requestNo} is ${open.status}.`) : missing || "Continue in the application.")}
+              </View>
+            ) : null}
+            {blockers.map((b) => <Text key={b} style={{ fontSize: 12, fontFamily: fonts.body.medium, color: colors.destructive }}>{b}</Text>)}
             {open ? (
               <>
+                {head(`Unit change ${open.requestNo}`)}
                 <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: colors.foreground }}>
-                  {`Unit change ${open.requestNo} is ${open.status}.`}{open.status === "Draft" ? " Carry on in its application, then submit it for approval." : " It is with the approvers."}
+                  {open.status === "Draft"
+                    ? "This unit change is started. Its application is where you agree the new unit's rate and set the payment plan, parking and extra charges. The unit rate is prefilled and can be changed. Submitting the application sends the unit change for approval."
+                    : `This unit change is ${open.status}: it is with the approvers. Nothing else can be started on this booking until it ends.`}
                 </Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                  {open.status === "Draft" ? <ActionKey half label="Continue application" onPress={() => { onClose(); nav.navigate("CrmApplicationForm", { applicationId: open.applicationId }); }} /> : null}
+                  {open.status === "Draft" ? <ActionKey half label="Continue in application" onPress={() => { onClose(); nav.navigate("CrmApplicationForm", { applicationId: open.applicationId, step: 1 }); }} /> : null}
                   <ActionKey half outline tone={colors.destructive} label="Withdraw" onPress={() => setWithdrawOpen(true)} />
                 </View>
               </>
-            ) : (
+            ) : cuStep === "unit" ? (
               <>
-                <PickerRow label="Project" value={(projectsQ.data ?? []).find((p) => String(p.Id) === projectId)?.Name ?? booking.ProjectName ?? ""} onPress={() => setPicker("project")} />
-                <PickerRow label="New unit" value={(() => { const u = free.find((x) => String(x.id) === unitId); return u ? joinDot(u.blockName, u.unitNo) : ""; })()}
-                  placeholder={freeQ.isLoading ? "Loading…" : free.length ? "— Select —" : "No free unit in this project"} onPress={() => setPicker("unit")} />
-                {cur && next ? (
-                  <View>
-                    {row("", "Now", "New")}
-                    {row("Unit", joinDot(cur.blockName, cur.unitNo), joinDot(next.blockName, next.unitNo))}
-                    {row("Project", cur.projectName, next.projectName)}
-                    {row("Saleable area", cur.areaSqFt && `${cur.areaSqFt} sq ft`, next.areaSqFt && `${next.areaSqFt} sq ft`)}
-                    {row("Rate per sq ft", money(cur.ratePerSqFt), money(next.ratePerSqFt))}
-                    {row("Unit value", money(cur.totalValue), money(next.unitPrice))}
-                    {row("Parking", money(cur.parkingTotal), money(next.parkingTotal))}
-                    {row("Extra charges", money(cur.extraChargesTotal), money(next.extraChargesTotal))}
-                    {row("GST", money(cur.gstAmount), money(next.gstAmount))}
-                    {row("Price (incl. GST)", money(cur.grandTotal), money(next.grandTotal))}
-                    {o?.money ? row("Received", money(o.money.Received), "moves in full") : null}
-                  </View>
-                ) : null}
-                {blockers.map((b) => <Text key={b} style={{ fontSize: 12, fontFamily: fonts.body.medium, color: colors.destructive }}>{b}</Text>)}
-                <TextField label="Reason" required value={reason} onChangeText={setReason} multiline />
-                {missing ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{missing}</Text> : null}
+                {head(`Choose the new unit (${shownFree.length})`)}
+                {note(`${free.length} free in this project`)}
+                <PickerRow label="Project" value={(() => { const nm = (projectsQ.data ?? []).find((p) => String(p.Id) === projectId)?.Name ?? booking.ProjectName ?? ""; return projectId === String(booking.ProjectId ?? "") ? `${nm} (this project)` : nm; })()} onPress={() => setPicker("project")} />
+                {blocksFree.length > 1 ? <Chips label="Block" options={["", ...blocksFree]} value={blockFilter} onChange={setBlockFilter} labelOf={(v) => (v ? `Block ${v}` : "All blocks")} /> : null}
+                <TextField label="Search unit or floor" value={unitSearch} onChangeText={setUnitSearch} />
+                {freeQ.isLoading ? note("Loading units…") : !shownFree.length ? note("No free unit matches. Try another block, type or project.") : shownFree.slice(0, 60).map((u) => {
+                  const on = String(u.id) === unitId;
+                  const d = u.unitValue != null && nowValue != null ? Number(u.unitValue) - Number(nowValue) : null;
+                  return (
+                    <Pressable key={u.id} onPress={() => setUnitId(String(u.id))}
+                      style={{ padding: 10, borderRadius: 12, borderWidth: on ? 2 : 1, borderColor: on ? CRM : colors.border, gap: 2 }}>
+                      <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{joinDot(u.blockName && `Block ${u.blockName}`, u.floorNo != null && `Floor ${u.floorNo}`, u.unitNo, u.unitType)}</Text>
+                      <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{`${u.areaSqFt ?? "—"} sq ft · ${money(u.ratePerSqFt)}${u.ownRate ? "" : "*"} · ${u.unitValue != null ? money(u.unitValue) : "—"}${d != null ? ` · ${deltaText(d)}` : ""}`}</Text>
+                    </Pressable>
+                  );
+                })}
+                {note(`Value is area × rate, before parking, charges and GST; the review prices it in full. The tag shows the difference against the current unit's value (${money(nowValue)}).${borrowsRate ? ` * No rate of its own: this booking's rate (${money(cur?.ratePerSqFt)} per sq ft) is used; it can be changed in the application.` : ""}`)}
               </>
-            )}
-            <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
-              <ActionKey label="Close" outline tone={colors.mutedForeground} onPress={onClose} />
-              {open ? null : <ActionKey label={busy ? "Starting…" : "Start unit change"} onPress={() => (missing ? toast.error(missing) : start())} />}
+            ) : cur && next ? (
+              <>
+                {head("Old and new")}
+                {note(next.isCrossCompany ? "Another company · money moves by Fund Transfer" : next.isCrossProject ? "Another project" : "Same project")}
+                <View>
+                  {row("", "Now", "New", undefined)}
+                  {row("Unit", joinDot(cur.blockName && `Block ${cur.blockName}`, cur.unitNo), joinDot(next.blockName && `Block ${next.blockName}`, next.unitNo))}
+                  {row("Project", cur.projectName, next.projectName)}
+                  {row("Type · floor", cur.unitType || "—", joinDot(next.unitType, next.floorNo != null && `Floor ${next.floorNo}`) || "—")}
+                  {row("Saleable area", cur.areaSqFt && `${cur.areaSqFt} sq ft`, next.areaSqFt && `${next.areaSqFt} sq ft`)}
+                  {row("Rate per sq ft", money(cur.ratePerSqFt), money(next.ratePerSqFt), delta(cur.ratePerSqFt, next.ratePerSqFt))}
+                  {row("Unit value", money(cur.totalValue), money(next.unitPrice), delta(cur.totalValue, next.unitPrice))}
+                  {row("Parking", money(cur.parkingTotal), money(next.parkingTotal), delta(cur.parkingTotal, next.parkingTotal))}
+                  {row("Extra charges", money(cur.extraChargesTotal), money(next.extraChargesTotal), delta(cur.extraChargesTotal, next.extraChargesTotal))}
+                  {row("GST", money(cur.gstAmount), money(next.gstAmount), delta(cur.gstAmount, next.gstAmount))}
+                  {row("Price (incl. GST)", money(cur.grandTotal), money(next.grandTotal), delta(cur.grandTotal, next.grandTotal), true)}
+                </View>
+                {note(`${next.unitRate == null ? "This unit has no rate of its own: the booking's rate is used. " : ""}Priced at the unit's current rate, using the unit's GST rule. The application opens with that rate filled in so you can agree the final rate, payment plan, parking and extra charges before sending the change for approval.`)}
+                {head(`Parking and extra charges (${items.length})`)}
+                {note("The application starts with these; change them there")}
+                {!items.length ? note("The booking has no parking or extra charges. Add any in the application.") : items.map((a, i) => (
+                  <View key={`${a.kind}-${i}`} style={{ paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+                    <Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: colors.foreground }}>{`${a.kind === "Parking" ? "Parking" : "Extra charge"} · ${a.label}`}</Text>
+                    <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: a.change === "kept" ? cb.success : colors.mutedForeground }}>{`${money(a.amount)} before GST · ${a.change === "kept" ? "Comes across" : "Stays behind: in the old project"}`}</Text>
+                  </View>
+                ))}
+                {head("Money after the change")}
+                <Kv label="Received, moves in full" value={money(received)} />
+                <Kv label="New price (incl. GST)" value={money(next.grandTotal)} />
+                {Number(o?.money?.WithFinance) > 0 ? <Kv label="With Finance, follows once verified" value={money(o?.money?.WithFinance)} /> : null}
+                <Kv label={creditSide ? "Extra, stays as the buyer's credit" : balance === 0 ? "Nothing left to pay" : "Left to pay on the new booking"} value={balance != null ? money(Math.abs(balance)) : "—"} strong />
+                {head("On approval")}
+                {onApproval.map((t) => <Text key={t} style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.foreground }}>{`• ${t}`}</Text>)}
+                {invoices.map((i) => <Kv key={i.invoiceNo} label={joinDot(i.invoiceNo, i.type, fmtDate(i.invoiceDate)) + (i.timeBarred ? ` · Past the credit note deadline (${i.deadline})` : "")} value={money(i.amount)} />)}
+                {head("Reason")}
+                <TextField label="Reason" required value={reason} onChangeText={setReason} multiline placeholder="Why the buyer is changing the unit" />
+              </>
+            ) : null}
+            {!open ? <Text style={{ fontSize: 12, fontFamily: missing ? fonts.body.regular : fonts.body.medium, color: missing ? colors.mutedForeground : cb.success }}>
+              {missing || "Next: the application for the new unit, to settle rate, plan, parking and charges, then send it for approval."}</Text> : null}
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
+              <ActionKey label="Cancel" outline tone={colors.mutedForeground} onPress={onClose} />
+              {open ? null : cuStep === "unit"
+                ? <ActionKey label="Review" onPress={() => (next && !oQ.isFetching ? setCuStep("review") : toast.error("Pick the new unit from the board."))} />
+                : <>
+                    <ActionKey label="Change the unit" outline onPress={() => setCuStep("unit")} />
+                    <ActionKey label={busy ? "Starting…" : "Continue in application"} onPress={() => (missing ? toast.error(missing) : start())} />
+                  </>}
             </View>
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoid>
       <OptionPickerModal visible={!!picker} title={picker === "project" ? "Project" : "New unit"} searchable loading={picker === "unit" && freeQ.isLoading}
         options={picker === "project" ? (projectsQ.data ?? []).map((p) => ({ key: String(p.Id), label: p.Name }))
           : free.map((u) => ({ key: String(u.id), label: joinDot(u.blockName, u.unitNo), sublabel: joinDot(u.unitType, u.floorNo != null && `Floor ${u.floorNo}`, u.unitValue != null && money(u.unitValue)) }))}
@@ -3058,11 +3276,18 @@ export function PossessionScreen() {
   const open = (d: NonNullable<typeof dlg>, f: Row = {}) => { setForm(f); setDlg(d); };
   const nUrl = r?.NoticeId ? `/api/crm/possession-notice/${r.NoticeId}` : "";
   const hUrl = r?.HandoverId ? `/api/crm/handover/${r.HandoverId}` : "";
-  const keys = (list: (false | null | undefined | { label: string; go: () => void; danger?: boolean; outline?: boolean })[]) => {
-    const l = list.filter(Boolean) as { label: string; go: () => void; danger?: boolean; outline?: boolean }[];
+  type PKey = { label: string; go: () => void; danger?: boolean; outline?: boolean; heading?: string };
+  const keys = (list: (false | null | undefined | PKey)[]) => {
+    const l = list.filter(Boolean) as PKey[];
     return l.length ? (
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-        {l.map((k) => <ActionKey key={k.label} half label={k.label} outline={k.outline || k.danger} tone={k.danger ? colors.destructive : undefined} onPress={k.go} />)}
+        {l.map((k) => (
+          <Fragment key={k.label}>
+            {/* The web menu's group heading above the keys that follow (e.g. "Customer replied off the portal"). */}
+            {k.heading ? <Text style={{ width: "100%", fontSize: 11.5, fontFamily: fonts.body.medium, color: colors.mutedForeground, marginTop: 4 }}>{k.heading}</Text> : null}
+            <ActionKey half label={k.label} outline={k.outline || k.danger} tone={k.danger ? colors.destructive : undefined} onPress={k.go} />
+          </Fragment>
+        ))}
       </View>
     ) : null;
   };
@@ -3078,7 +3303,7 @@ export function PossessionScreen() {
   const goTo = (to: PossHold["to"]) => {
     if (to === "agreement") nav.navigate("CrmAgreement", here);
     else if (to === "welcome") nav.navigate("CrmWelcomeCall", here);
-    else if (to === "certificates") nav.navigate("CrmOcCcBoard");
+    else if (to === "certificates") nav.navigate("CrmRegister", { register: "oc-cc" });
     else nav.navigate("CrmBooking", to === "payments" ? { ...here, focus: "money" } : here);
   };
   const hoActive = h && !["Completed", "Cancelled"].includes(h.Status);
@@ -3092,8 +3317,8 @@ export function PossessionScreen() {
         <StepLine steps={steps.map((x) => x.state)} caption={steps.map((x) => x.label).join(" · ")} />
         <Kv label="Stage" value={POSS_STAGE_LABEL[r.Stage] ?? r.Stage} strong />
         <Kv label="Balance due" value={Number(r.Balance) > 0 ? money(r.Balance) : "Paid in full"} strong />
-        <Kv label="Booking value" value={money(r.RequiredAmount)} />
-        <Kv label="Collected" value={`${money(r.Collected)}${Number(r.Collected) > Number(r.RequiredAmount) + 0.009 ? ` (${money(Number(r.Collected) - Number(r.RequiredAmount))} above booking value)` : ""}`} />
+        <Kv label="Booking value" value={money(r.RequiredAmount)} note="Payable on this booking" />
+        <Kv label="Collected" value={`${money(r.Collected)}${Number(r.Collected) > Number(r.RequiredAmount) + 0.009 ? ` (${money(Number(r.Collected) - Number(r.RequiredAmount))} above booking value)` : ""}`} note={Number(r.Collected) > Number(r.RequiredAmount) + 0.009 ? undefined : "Received so far"} />
         {notReady ? <Kv label="Steps complete" value={`${eligible.filter((x) => x.ok).length} of ${eligible.length}`} /> : (
           <>
             <Kv label="Agreement" value={r.AgreementStatus || "Not started"} />
@@ -3173,7 +3398,7 @@ export function PossessionScreen() {
             ] : n.Status === "Sent" ? [
               { label: "Acknowledge", go: () => open("ack") },
               { label: "Mark as Disputed", danger: true, go: () => open("dispute", { reason: "" }) },
-              { label: "Record acknowledgement", outline: true, go: () => open("proxyAck", { ProxyMethod: "Phone", ProxyRemarks: "" }) },
+              { label: "Record acknowledgement", outline: true, heading: "Customer replied off the portal", go: () => open("proxyAck", { ProxyMethod: "Phone", ProxyRemarks: "" }) },
               { label: "Record dispute", outline: true, go: () => open("proxyDispute", { ProxyMethod: "Phone", ProxyRemarks: "" }) },
             ] : n.Status === "Disputed" ? [{ label: "Withdraw Dispute", go: () => open("retract", { reason: "" }) }] : []) : null}
           </>
@@ -3233,14 +3458,15 @@ export function PossessionScreen() {
           <View style={{ marginTop: 10, gap: 8 }}>
             <PickerRow label="Document" value={docType || (docsQ.data?.types ?? [])[0] || ""} placeholder="Select the document" onPress={() => setTypePick(true)} />
             <View style={{ flexDirection: "row" }}><ActionKey outline label={uploading ? "Uploading…" : "Upload"} onPress={() => { if (!uploading) void uploadSigned(); }} /></View>
+            <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>PDF or image, up to 25 MB.</Text>
           </View>
         ) : null}
       </Section> : null}
       <OptionPickerModal visible={typePick} title="Document" options={(docsQ.data?.types ?? []).map((t) => ({ key: t, label: t }))} selectedKey={docType || (docsQ.data?.types ?? [])[0] || null}
         onSelect={(k) => { setDocType(k ?? ""); setTypePick(false); }} onClose={() => setTypePick(false)} />
 
-      <Modal visible={!!dlg} transparent animationType="fade" onRequestClose={() => setDlg(null)}>
-        <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+      <Modal visible={!!dlg} transparent animationType="fade" onRequestClose={() => setDlg(null)} statusBarTranslucent>
+        <KeyboardAvoid modal enabled={!!dlg} extraOffset={12} style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
           <View style={{ maxHeight: "90%", ...material.panel, borderRadius: 24 }}>
             <ScrollView contentContainerStyle={{ padding: 18, gap: 8 }} keyboardShouldPersistTaps="handled">
               {dlg === "start" ? (
@@ -3338,6 +3564,7 @@ export function PossessionScreen() {
                   <Text style={DLG_TITLE}>Complete Handover</Text>
                   <Text style={DLG_NOTE}>The permanent record of the key handover. Every item is required.</Text>
                   <DateField label="Handed over on" required value={String(form.ActualHandoverDate ?? "")} onChange={(v: string) => setF("ActualHandoverDate", v)} />
+                  {staffQ.isSuccess && !(staffQ.data ?? []).length ? <Text style={DLG_NOTE}>Keys handed by: No staff listed</Text> : null}
                   <Chips label="Keys handed by" required options={(staffQ.data ?? []).map((u) => String(u.Id))} value={form.KeyHandoverBy || null}
                     onChange={(v) => setF("KeyHandoverBy", v)} labelOf={(v) => (staffQ.data ?? []).find((u) => String(u.Id) === v)?.Name ?? v} />
                   {([["FinalDuesCleared", "Every final due is cleared: no payment demand remains on this booking."], ["CustomerAcknowledged", "The customer took possession and received the keys."]] as const).map(([k, text]) => (
@@ -3361,7 +3588,7 @@ export function PossessionScreen() {
               ) : null}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoid>
       </Modal>
     </ScrollView>
   );
@@ -3444,67 +3671,117 @@ export function GenerateInvoiceDialog({ bookingId, onClose }: { bookingId: numbe
     finally { setBusy(false); }
   };
   const kinds: InvKind[] = ["Milestone", ...(deposits.length ? ["OnAccount" as const] : []), "Maintenance", "Other"];
+  // The web dialog's Invoice summary: one line per invoice it will generate.
+  const chosen = deposits.find((x) => String(x.Id) === deposit);
+  const lines = kind === "Milestone" ? milestones.filter((m) => ticked.includes(m.Id)).map((m) => ({ label: String(m.MilestoneName), amount: Number(m.AmountDue) }))
+    : kind === "OnAccount" ? (chosen ? [{ label: String(chosen.ReceiptNo), amount: Number(chosen.Amount) }] : [])
+    : Number(amount) > 0 ? [{ label: kind, amount: Number(amount) }] : [];
+  // Why a milestone can or can't be invoiced (the web's getMilestoneInsight).
+  const insight = (m: Row) => {
+    const inv = invoices.find((i) => i.MilestoneId === m.Id && live(i));
+    return m.Status === "Waived" ? "Waived" : inv ? `Invoiced (${inv.InvoiceNo})` : m.DemandStatus === "Pending" ? "Demand required first" : "Due for invoicing";
+  };
+  const year = new Date().getFullYear();
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
         <View style={{ maxHeight: "92%", ...material.panel, borderRadius: 24 }}>
           <ScrollView contentContainerStyle={{ padding: 18, gap: 10 }} keyboardShouldPersistTaps="handled">
             <Text style={DLG_TITLE}>Generate invoice</Text>
             {detailQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} /> : nonInvoice ? (
               <>
-                <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>This customer takes one final invoice</Text>
-                <Text style={DLG_NOTE}>{finalInv ? `Final invoice ${finalInv.InvoiceNo} is generated.` : finalDue ? "Everything is paid: the final invoice can be generated." : "One final invoice for what is due is generated once everything is paid."}</Text>
+                <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>Final-invoice customer</Text>
+                <Text style={DLG_NOTE}>This customer receives a single final tax invoice once all milestones are settled. Milestone, on-account, maintenance, and other invoices are disabled. To switch to milestone billing, update the customer's invoice mode first.</Text>
+                <Text style={{ ...DLG_NOTE, color: colors.foreground }}>{finalInv ? `Final invoice ${finalInv.InvoiceNo} has been issued.` : finalDue ? `Final invoice ${money(detailQ.data?.booking?.GrandTotal)}`
+                  : `${money(outstanding.reduce((t, m) => t + Number(m.AmountDue || 0) - Number(m.AmountPaid || 0), 0))} remains outstanding. The final invoice can be issued once all milestones are settled.`}</Text>
+                {finalDue && !finalInv ? <Text style={DLG_NOTE}>Assigned the next invoice number and published to the customer portal. Generated invoices cannot be deleted, only voided with a reason.</Text> : null}
                 <View style={{ flexDirection: "row", gap: 8 }}>
-                  <ActionKey label="Close" outline tone={colors.mutedForeground} onPress={onClose} />
-                  {finalDue ? <ActionKey label={busy ? "Generating…" : "Generate final invoice"} onPress={generateFinal} /> : null}
+                  <ActionKey label={finalDue && !finalInv ? "Cancel" : "Close"} outline tone={colors.mutedForeground} onPress={onClose} />
+                  {finalDue && !finalInv ? <ActionKey label={busy ? "Generating…" : "Generate"} onPress={generateFinal} /> : null}
                 </View>
               </>
             ) : finalInv ? (
               <>
-                <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{`This booking is invoiced by final invoice ${finalInv.InvoiceNo}`}</Text>
-                <Text style={DLG_NOTE}>Void it first if milestone invoices are needed, so nothing is invoiced twice.</Text>
+                <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{`Covered by final invoice ${finalInv.InvoiceNo}`}</Text>
+                <Text style={DLG_NOTE}>Void the final invoice first if you need to issue separate milestone invoices.</Text>
                 <View style={{ flexDirection: "row" }}><ActionKey label="Close" outline tone={colors.mutedForeground} onPress={onClose} /></View>
               </>
             ) : (
               <>
-                <Chips label="What to invoice" options={kinds} value={kind} onChange={setKind}
+                <Chips label="Invoice category" options={kinds} value={kind} onChange={(k) => { setKind(k); setAck(false); }}
                   labelOf={(k) => (k === "Milestone" ? `Milestones (${ready.length})` : k === "OnAccount" ? `On-account deposit (${deposits.length})` : k)} />
-                {kind === "Milestone" ? (ready.length === 0 ? <Text style={DLG_NOTE}>No milestone is due for invoicing. Raise its demand first.</Text> : ready.map((m) => {
-                  const on = ticked.includes(m.Id);
-                  return (
-                    <Pressable key={m.Id} onPress={() => setTicked((t) => (on ? t.filter((x) => x !== m.Id) : [...t, m.Id]))}
-                      style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: on ? CRM : colors.border }}>
-                      <Square size={16} color={on ? CRM : colors.mutedForeground} fill={on ? CRM : "transparent"} />
-                      <Text style={{ flex: 1, fontSize: 13, fontFamily: fonts.body.medium, color: colors.foreground }}>{`${m.MilestoneNo}. ${m.MilestoneName}`}</Text>
-                      <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{money(m.AmountDue)}</Text>
+                {kind === "Milestone" ? (milestones.length === 0 ? <Text style={DLG_NOTE}>No payment plan on this booking.</Text> : (
+                  <>
+                    <Pressable disabled={!ready.length} onPress={() => setTicked(ticked.length === ready.length ? [] : ready.map((m) => m.Id))}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 10, opacity: ready.length ? 1 : 0.5 }}>
+                      <Square size={16} color={ready.length && ticked.length === ready.length ? CRM : colors.mutedForeground} fill={ready.length && ticked.length === ready.length ? CRM : "transparent"} />
+                      <Text style={{ flex: 1, fontSize: 13, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{`All due for invoicing (${ready.length})`}</Text>
                     </Pressable>
-                  );
-                })) : kind === "OnAccount" ? (
-                  <Chips label="Deposit" options={deposits.map((p) => String(p.Id))} value={deposit} onChange={setDeposit}
-                    labelOf={(v) => { const p = deposits.find((x) => String(x.Id) === v); return p ? `${p.ReceiptNo} · ${money(p.Amount)}` : v; }} />
+                    <Text style={DLG_NOTE}>Each selected milestone generates its own invoice</Text>
+                    {milestones.map((m) => {
+                      const on = ticked.includes(m.Id);
+                      const can = ready.some((x) => x.Id === m.Id);
+                      return (
+                        <Pressable key={m.Id} disabled={!can} onPress={() => setTicked((t) => (on ? t.filter((x) => x !== m.Id) : [...t, m.Id]))}
+                          style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: on ? CRM : colors.border }}>
+                          <Square size={16} color={on ? CRM : colors.mutedForeground} fill={on ? CRM : "transparent"} style={{ opacity: can ? 1 : 0.3 }} />
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text numberOfLines={1} style={{ fontSize: 13, fontFamily: fonts.body.medium, color: can ? colors.foreground : colors.mutedForeground }}>{`${m.MilestoneNo}. ${m.MilestoneName}`}</Text>
+                            <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: can ? "#d97706" : colors.mutedForeground }}>{insight(m)}</Text>
+                          </View>
+                          <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{money(m.AmountDue)}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </>
+                )) : kind === "OnAccount" ? (
+                  <>
+                    <Chips label="Deposit to invoice" options={deposits.map((p) => String(p.Id))} value={deposit} onChange={setDeposit}
+                      labelOf={(v) => { const p = deposits.find((x) => String(x.Id) === v); return p ? `${p.ReceiptNo} · ${money(p.Amount)}` : v; }} />
+                    {!deposit ? <Text style={DLG_NOTE}>Select an on-account deposit</Text> : null}
+                    <Text style={DLG_NOTE}>{`On account: ${money((oaQ.data as { availableBalance?: number } | undefined)?.availableBalance ?? 0)}`}</Text>
+                  </>
                 ) : (
                   <>
-                    <NumberField label="Amount" required value={amount} onChangeText={setAmount} />
+                    <NumberField label="Invoice amount" required value={amount} onChangeText={setAmount} />
                     <DateField label="Invoice date" value={date} onChange={(v: string) => setDate(v)} />
                   </>
                 )}
                 {kind !== "Milestone" ? (
                   <>
-                    <TextField label="Description" value={desc} onChangeText={setDesc} />
-                    <Chips label="Invoice number" options={["auto", "prefix", "custom"] as const} value={numMode} onChange={setNumMode}
-                      labelOf={(m) => (m === "auto" ? "Automatic" : m === "prefix" ? "With a prefix" : "Exact number")} />
-                    {numMode !== "auto" ? <TextField label={numMode === "prefix" ? "Prefix" : "Invoice number"} value={numText} onChangeText={setNumText} autoCapitalize="characters" /> : null}
+                    <TextField label="Description (optional)" value={desc} onChangeText={setDesc} />
+                    <Chips label="Numbering series" options={["auto", "prefix", "custom"] as const} value={numMode} onChange={setNumMode}
+                      labelOf={(m) => (m === "auto" ? "Standard series" : m === "prefix" ? "Custom prefix" : "Exact number")} />
+                    {numMode !== "auto" ? <TextField label={numMode === "prefix" ? "Invoice number prefix" : "Exact invoice number"} value={numText} placeholder={numMode === "prefix" ? "TSTRSD" : undefined}
+                      onChangeText={(v) => setNumText(numMode === "prefix" ? v.toUpperCase().slice(0, 10) : v.slice(0, 30))} autoCapitalize="characters" /> : null}
+                    <Text style={DLG_NOTE}>{numMode === "auto" ? `Assigned automatically from the standard INV-${year}-NNNNN sequence.` : numMode === "prefix" ? `Generated as ${numText.trim() || "PREFIX"}-${year}-NNNNN in its own series.` : "Must be unique across all existing invoices."}</Text>
                   </>
                 ) : null}
                 {unlinked ? (
-                  <Pressable onPress={() => setAck(!ack)} style={{ flexDirection: "row", gap: 10, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: "#f59e0b80" }}>
-                    <Square size={16} color={ack ? CRM : colors.mutedForeground} fill={ack ? CRM : "transparent"} />
-                    <Text style={{ flex: 1, fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.foreground }}>
-                      {`This invoice is not linked to the payment plan, which still has ${money(outstanding.reduce((s, m) => s + Number(m.AmountDue || 0) - Number(m.AmountPaid || 0), 0))} outstanding. It does not settle that.`}
+                  <View style={{ gap: 8, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: "#f59e0b80" }}>
+                    <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.foreground }}>
+                      {`This booking has ${money(outstanding.reduce((t, m) => t + Number(m.AmountDue || 0) - Number(m.AmountPaid || 0), 0))} outstanding on its payment plan. This invoice is outside the payment schedule and does not adjust any milestone.`}
                     </Text>
-                  </Pressable>
+                    <Pressable onPress={() => setAck(!ack)} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <Square size={16} color={ack ? CRM : colors.mutedForeground} fill={ack ? CRM : "transparent"} />
+                      <Text style={{ flex: 1, fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.foreground }}>Confirm this invoice is separate from the payment plan balance</Text>
+                    </Pressable>
+                  </View>
                 ) : null}
+                <View style={{ gap: 4, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border }}>
+                  <Text style={{ fontSize: 11.5, letterSpacing: 0.4, textTransform: "uppercase", color: colors.mutedForeground }}>Invoice summary</Text>
+                  {!lines.length ? <Text style={DLG_NOTE}>Select items above to preview.</Text> : lines.map((l) => (
+                    <View key={l.label} style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
+                      <Text numberOfLines={1} style={{ flex: 1, fontSize: 13, color: colors.foreground }}>{l.label}</Text>
+                      <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{money(l.amount)}</Text>
+                    </View>
+                  ))}
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
+                    <Text style={DLG_NOTE}>{`${lines.length} invoice${lines.length === 1 ? "" : "s"}`}</Text>
+                    <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{money(lines.reduce((t, l) => t + l.amount, 0))}</Text>
+                  </View>
+                </View>
                 <View style={{ flexDirection: "row", gap: 8 }}>
                   <ActionKey label="Cancel" outline tone={colors.mutedForeground} onPress={onClose} />
                   <ActionKey label={busy ? "Generating…" : "Generate"} onPress={generate} />
@@ -3513,7 +3790,7 @@ export function GenerateInvoiceDialog({ bookingId, onClose }: { bookingId: numbe
             )}
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoid>
     </Modal>
   );
 }
@@ -3571,9 +3848,10 @@ export function CustomerSearchPicker({ label, value, onChange, excludeId }: {
           <Text style={{ flex: 1, fontSize: 13.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>Search by name or mobile…</Text>
         </TouchableOpacity>
       )}
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={{ flex: 1, ...material.scrim }} onPress={() => setOpen(false)}>
-          <Pressable onPress={() => {}} style={{ margin: 24, marginTop: 80, ...material.panel, borderRadius: 24, maxHeight: "70%" }}>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)} statusBarTranslucent>
+        <KeyboardAvoid modal enabled={open} extraOffset={12} style={{ flex: 1, ...material.scrim }}>
+          <Pressable style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} onPress={() => setOpen(false)} />
+          <View style={{ margin: 24, marginTop: 64, ...material.panel, borderRadius: 24, maxHeight: "76%" }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
               <Search size={16} color={colors.mutedForeground} />
               <TextInput autoFocus value={query} onChangeText={onType} placeholder="Name or mobile number…"
@@ -3595,8 +3873,8 @@ export function CustomerSearchPicker({ label, value, onChange, excludeId }: {
                 </TouchableOpacity>
               ))}
             </ScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
+        </KeyboardAvoid>
       </Modal>
     </View>
   );
@@ -3644,8 +3922,8 @@ export function ResaleDealDialog({ bookingId, sellerId, onClose }: {
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
         <View style={{ maxHeight: "92%", ...material.panel, borderRadius: 24 }}>
           <ScrollView contentContainerStyle={{ padding: 18, gap: 4 }} keyboardShouldPersistTaps="handled">
             <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground, marginBottom: 10 }}>Resale / Buy-back</Text>
@@ -3672,92 +3950,1349 @@ export function ResaleDealDialog({ bookingId, sellerId, onClose }: {
             </View>
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoid>
     </Modal>
   );
 }
 
 // ── Auto Project Setup ────────────────────────────────────────────────────────
-// The web's Auto Project Setup page: company picker, project picker, then the status of blocks/units/plots.
-// Navigation buttons go into the relevant setup registers so the user can create or fix items in-app.
-// GET /api/business/dropdown, GET /api/crm/project-auto-setup/status?projectId=X.
-export function CrmAutoProjectSetupScreen() {
-  const nav = useNavigation<Nav>();
-  const { canAccessPage } = useAuth();
-  const bizQ = useQuery({ queryKey: ["business-dropdown"], staleTime: 5 * 60_000,
-    queryFn: () => crmGet<{ companies: { id: number; name: string }[]; projects: { id: number; name: string; companyId: number }[] }>("/api/business/dropdown") });
-  const companies: { id: number; name: string }[] = bizQ.data?.companies ?? [];
-  const allProjects: { id: number; name: string; companyId: number }[] = bizQ.data?.projects ?? [];
-  const [companyId, setCompanyId] = useState<string>("");
-  const [projectId, setProjectId] = useState<string>("");
-  const [compPick, setCompPick] = useState(false);
-  const [projPick, setProjPick] = useState(false);
-  const projects = allProjects.filter((p) => !companyId || String(p.companyId) === companyId);
-  const statusQ = useQuery({ queryKey: ["auto-setup-status", projectId], enabled: !!projectId,
-    queryFn: () => crmGet<{ blocks: number; units: number; plots: number; blocksSetUp: number; unitsSetUp: number; plotsSetUp: number }>(`/api/crm/project-auto-setup/status?projectId=${projectId}`) });
-  const st = statusQ.data;
-  const goSetup = (register: string) => () => nav.navigate("CrmRegister", { register });
-  const canManage = canAccessPage("crm-auto-project-setup");
+// The web's Auto Project Setup (src/pages/CRM/CrmProjectAutoSetup.tsx and autoSetup/*), on the phone: the project and
+// its type, a picture of each tower, then the steps — blocks, floors, each block's unit mix — and Generate units.
+// Same routes as the web (/api/crm/project-auto-setup/*, /api/unit-master/:id), so the server's checks and locks apply.
+const APS = "/api/crm/project-auto-setup";
+type ApsMix = { UnitType: string; UnitKind?: string | null; Count: number | string; CarpetAreaSqFt?: any; BuiltUpAreaSqFt?: any; SuperBuiltUpAreaSqFt?: any; OpenTerraceAreaSqFt?: any; RatePerSqFt?: any };
+type ApsFloor = { Id: number; FloorNo: number; FloorLabel: string; HasUnits: boolean; IsGenerated: boolean; UnitCount: number; GeneratedUnitCount: number; ownMix: ApsMix[] | null };
+type ApsKind = { Code: string; Name: string; IsCommercial: boolean };
+type ApsLayout = { label: string; roomCount: number; ownerVillaTypeId?: number | null };
+const apsTotal = (rows?: ApsMix[] | null) => (rows || []).reduce((s, r) => s + (parseInt(String(r.Count), 10) || 0), 0);
+const apsDescribe = (rows?: ApsMix[] | null) => (rows || []).filter((r) => (parseInt(String(r.Count), 10) || 0) > 0).map((r) => `${r.Count} × ${r.UnitType}`).join(" + ") || "—";
+const apsPlural = (n: number, w: string) => `${Number(n || 0).toLocaleString("en-IN")} ${w}${n === 1 ? "" : "s"}`;
+/** A-Z then AA, AB… (the web's generateNames), skipping names the project already has. */
+function apsNames(count: number, scheme: "Alphabetical" | "Numeric" | "Custom", taken: Set<string>) {
+  if (scheme === "Custom") return Array.from({ length: count }, () => "");
+  const alpha = (i: number) => { let n = i + 1, s = ""; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
+  const out: string[] = [];
+  for (let i = 0, g = 0; out.length < count && g < count + 10000; i++, g++) {
+    const c = scheme === "Alphabetical" ? alpha(i) : String(i + 1);
+    if (!taken.has(c.toLowerCase())) out.push(c);
+  }
+  return out;
+}
+const apsDupe = (name: string, idx: number, batch: string[], taken: Set<string>) => {
+  const n = name.trim().toLowerCase();
+  return !!n && (taken.has(n) || batch.some((o, i) => i !== idx && o.trim().toLowerCase() === n));
+};
+/** Why a unit can't be changed (the web's lockOf), or null when free. */
+const apsLock = (u: Row): { text: string; tone: "red" | "amber" } | null =>
+  u.LockBookingNo ? { text: "Booked", tone: "red" } : u.LockHoldId ? { text: "On hold", tone: "amber" }
+    : u.LockApplicationNo ? { text: "Applied", tone: "amber" } : u.LockAllotmentId ? { text: "Allotted", tone: "amber" } : null;
 
-  const statRow = (label: string, done: number | undefined, total: number | undefined, register: string) => (
-    <View key={label} style={{ flexDirection: "row", alignItems: "center", paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.border, gap: 10 }}>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{label}</Text>
-        {done != null && total != null ? (
-          <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{done} of {total} set up</Text>
-        ) : null}
+function ApsChip({ label, on, onPress, tone }: { label: string; on?: boolean; onPress?: () => void; tone?: string }) {
+  const b = useBrand();
+  const c = tone || b.accent;
+  return (
+    <Tap disabled={!onPress} onPress={onPress} style={({ pressed }) => ({
+      paddingHorizontal: 12, height: 32, borderRadius: 16, justifyContent: "center", opacity: pressed ? 0.75 : 1,
+      backgroundColor: on ? c : `${c}14`, borderWidth: 1, borderColor: on ? c : `${c}33` })}>
+      <Text numberOfLines={1} style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: on ? ON_ACCENT : c }}>{label}</Text>
+    </Tap>
+  );
+}
+
+/** One numbered step card: a tick when done, a blue edge on the one to do next. */
+function ApsStep({ n, title, sub, done, active, right, children, icon: Icon }: { icon?: LucideIcon; n: number; title: string; sub?: string; done?: boolean; active?: boolean; right?: ReactNode; children?: ReactNode }) {
+  const b = useBrand();
+  const card = useCardStyle();
+  return (
+    <View style={[card, { marginBottom: 12, padding: 14, gap: 12 }, active ? { borderColor: b.accent, borderWidth: 1.5 } : null]}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: done ? b.successSoft : b.accentSoft }}>
+          {done ? <Check size={17} color={b.success} /> : Icon ? <Icon size={17} color={b.accent} /> : <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 14, color: b.accent }}>{n}</Text>}
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ fontSize: 11, fontFamily: fonts.body.medium, color: done ? b.success : active ? b.accent : b.textFaint, letterSpacing: 0.2 }}>{`Step ${n}${done ? " · Done" : active ? " · Next" : ""}`}</Text>
+          <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15.5, color: b.textPrimary }}>{title}</Text>
+          {sub ? <Text style={{ fontFamily: fonts.body.regular, fontSize: 12.5, color: b.textSecondary, marginTop: 1 }}>{sub}</Text> : null}
+        </View>
+        {right}
       </View>
-      {canManage ? (
-        <TouchableOpacity onPress={goSetup(register)} style={{ paddingHorizontal: 14, paddingVertical: 7, borderRadius: 10, backgroundColor: `${CRM}18`, borderWidth: 1, borderColor: `${CRM}40` }}>
-          <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: CRM }}>Manage</Text>
-        </TouchableOpacity>
+      {children}
+    </View>
+  );
+}
+
+/** A block drawn as its tower: top floor first; filled = units made, dashed = still to make. */
+function ApsTower({ name, floors, units, selected, onPress }: { name: string; floors: Row[]; units: number; selected: boolean; onPress: () => void }) {
+  const b = useBrand();
+  const shown = [...floors].filter((f) => f.FloorNo !== -1).sort((x, y) => y.FloorNo - x.FloorNo);
+  const h = shown.length > 10 ? Math.max(4, Math.floor(120 / shown.length) - 2) : 11;
+  const pending = shown.some((f) => !f.IsGenerated && f.HasUnits);
+  return (
+    <Tap onPress={onPress} style={({ pressed }) => ({ alignItems: "center", gap: 6, padding: 10, borderRadius: 18, minWidth: 92, opacity: pressed ? 0.8 : 1,
+      backgroundColor: selected ? b.accentSoft : "transparent", borderWidth: 1, borderColor: selected ? b.accent : "transparent" })}>
+      <View style={{ gap: 3, minHeight: 40, justifyContent: "flex-end" }}>
+        {shown.length ? shown.map((f) => (
+          <View key={f.Id} style={{ width: 64, height: h, borderRadius: 3,
+            backgroundColor: f.IsGenerated ? b.accent : "transparent",
+            borderWidth: f.IsGenerated ? 0 : 1, borderStyle: "dashed", borderColor: f.HasUnits ? b.textSecondary : b.border }} />
+        )) : <View style={{ width: 64, height: 40, borderRadius: 6, borderWidth: 1, borderStyle: "dashed", borderColor: b.border }} />}
+        <View style={{ width: 76, height: 3, borderRadius: 2, backgroundColor: b.textFaint, marginLeft: -6 }} />
+      </View>
+      <Text numberOfLines={1} style={{ fontFamily: fonts.heading.semibold, fontSize: 14, color: b.textPrimary, maxWidth: 90 }}>{name}</Text>
+      <Text style={{ fontFamily: fonts.body.medium, fontSize: 11.5, color: !shown.length || pending ? b.warning : b.textSecondary }}>
+        {!shown.length ? "No floors" : units ? apsPlural(units, "unit") : "No units yet"}
+      </Text>
+    </Tap>
+  );
+}
+
+/** Edits one mix (the typical floor or a floor's own): a card per type with its count, areas and rate. */
+function ApsMixEditor({ rows, onChange, kinds, layouts }: { rows: ApsMix[]; onChange: (r: ApsMix[]) => void; kinds: ApsKind[]; layouts: ApsLayout[] }) {
+  const b = useBrand();
+  const [pickFor, setPickFor] = useState<number | null>(null);
+  const commercial = kinds.filter((k) => k.IsCommercial);
+  const set = (i: number, p: Partial<ApsMix>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  // The web's unitTypeOptions: types with a room layout (not a villa type's own), plus the current one if it isn't.
+  const typeOptions = (cur?: string) => {
+    const o = layouts.filter((t) => t.roomCount > 0 && !t.ownerVillaTypeId).map((t) => ({ key: t.label, label: t.label }));
+    if (cur && !o.some((x) => x.key === cur)) o.push({ key: cur, label: `${cur} (no layout yet)` });
+    return [...o, ...commercial.map((k) => ({ key: `kind:${k.Code}`, label: k.Name, sublabel: "Commercial" }))];
+  };
+  const first = layouts.find((t) => t.roomCount > 0 && !t.ownerVillaTypeId)?.label ?? "";
+  return (
+    <View style={{ gap: 10 }}>
+      {rows.map((r, i) => {
+        const layout = !r.UnitKind && r.UnitType ? layouts.find((t) => t.label === r.UnitType) : null;
+        return (
+          <View key={i} style={{ borderRadius: 16, borderWidth: 1, borderColor: b.border, padding: 12, gap: 2, backgroundColor: b.surfaceGlass }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
+              <Tap onPress={() => setPickFor(i)} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15, color: b.textPrimary }}>{r.UnitType || "Choose type"}</Text>
+                <ChevronRight size={15} color={b.textSecondary} />
+              </Tap>
+              {rows.length > 1 ? (
+                <Tap onPress={() => onChange(rows.filter((_, j) => j !== i))} hitSlop={8}>
+                  <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 12.5, color: b.danger }}>Remove</Text>
+                </Tap>
+              ) : null}
+            </View>
+            {layout && layout.roomCount === 0 ? (
+              <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.warning, marginBottom: 6 }}>
+                {`"${r.UnitType}" has no room layout yet in Unit Composition — units will generate without DPR rooms.`}
+              </Text>
+            ) : null}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 10 }}>
+              {([["Count", "Units"], ["CarpetAreaSqFt", "Carpet (sq ft)"], ["BuiltUpAreaSqFt", "Built-up (sq ft)"], ["SuperBuiltUpAreaSqFt", "Super built-up (sq ft)"], ["RatePerSqFt", "Rate (₹ / sq ft)"]] as const).map(([k, l]) => (
+                <View key={k} style={{ flexBasis: "46%", flexGrow: 1 }}>
+                  <NumberField label={l} value={r[k] != null ? String(r[k]) : ""} onChangeText={(v) => set(i, { [k]: v })} />
+                </View>
+              ))}
+            </View>
+          </View>
+        );
+      })}
+      <Tap onPress={() => onChange([...rows, { UnitType: first, Count: 1 }])} style={{ height: 46, borderRadius: 14, borderWidth: 1, borderStyle: "dashed", borderColor: b.accent, alignItems: "center", justifyContent: "center" }}>
+        <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 14, color: b.accent }}>+ Add a type</Text>
+      </Tap>
+      <OptionPickerModal visible={pickFor != null} searchable title="Unit type"
+        options={pickFor != null ? typeOptions(rows[pickFor]?.UnitKind ? "" : rows[pickFor]?.UnitType) : []}
+        selectedKey={pickFor != null ? (rows[pickFor]?.UnitKind ? `kind:${rows[pickFor].UnitKind}` : rows[pickFor]?.UnitType) : ""}
+        onSelect={(k) => {
+          if (pickFor != null && k) {
+            if (k.startsWith("kind:")) { const kd = commercial.find((x) => x.Code === k.slice(5)); set(pickFor, { UnitKind: k.slice(5), UnitType: kd?.Name || k.slice(5) }); }
+            else set(pickFor, { UnitKind: null, UnitType: k });
+          }
+          setPickFor(null);
+        }}
+        onClose={() => setPickFor(null)} />
+    </View>
+  );
+}
+
+// ── Unit naming (the web's NamingPanel): a ready-made style or your own parts, for the project or one block ──
+type ApsPart = "tower" | "floor" | "unit";
+type ApsBuilder = { order: ApsPart[]; tower: "NAME" | "T1"; floor: "1" | "01" | "FL1"; unit: "A" | "1" | "01" | "001"; ground: "G" | "GF" | "0"; sep: "/" | "-"; joinFloorUnit: boolean; skipIO: boolean };
+const APS_NAMING_DEFAULT: ApsBuilder = { order: ["tower", "floor", "unit"], tower: "NAME", floor: "1", unit: "01", ground: "G", sep: "/", joinFloorUnit: true, skipIO: false };
+const APS_TOK = { tower: { NAME: "{B}", T1: "T{T}" }, floor: { "1": "{F}", "01": "{F:2}", FL1: "FL{F}" }, unit: { A: "{L}", "1": "{N}", "01": "{N:2}", "001": "{N:3}" } } as const;
+const apsPartTok = (x: ApsBuilder, p: ApsPart) => (APS_TOK[p] as Record<string, string>)[x[p]];
+const apsKeyOf = (p: ApsPart, tok: string) => Object.keys(APS_TOK[p]).find((k) => (APS_TOK[p] as Record<string, string>)[k] === tok);
+function apsTemplate(x: ApsBuilder) {
+  const segs = ["{P}"];
+  for (let i = 0; i < x.order.length; i++) {
+    const p = x.order[i];
+    if (x.joinFloorUnit && p === "floor" && x.order[i + 1] === "unit") { segs.push(apsPartTok(x, "floor") + apsPartTok(x, "unit")); i++; continue; }
+    segs.push(apsPartTok(x, p));
+  }
+  return segs.join(x.sep);
+}
+function apsFromTemplate(tpl: string, skip: string | null, ground: string | null): ApsBuilder | null {
+  for (const sep of ["/", "-"] as const) {
+    const segs = tpl.split(sep);
+    if (segs[0] !== "{P}") continue;
+    const x: ApsBuilder = { ...APS_NAMING_DEFAULT, order: [], sep, joinFloorUnit: false, skipIO: (skip || "").includes("I"), ground: (["G", "GF", "0"].includes(ground || "") ? ground : "G") as ApsBuilder["ground"] };
+    let ok = true;
+    for (const s of segs.slice(1)) {
+      const j = s.match(/^(FL\{F\}|\{F(?::2)?\})(\{L\}|\{N(?::\d)?\})$/);
+      const f = j ? apsKeyOf("floor", j[1]) : apsKeyOf("floor", s), u = j ? apsKeyOf("unit", j[2]) : apsKeyOf("unit", s), t = apsKeyOf("tower", s);
+      if (j && f && u) { x.floor = f as ApsBuilder["floor"]; x.unit = u as ApsBuilder["unit"]; x.order.push("floor", "unit"); x.joinFloorUnit = true; }
+      else if (t) { x.tower = t as ApsBuilder["tower"]; x.order.push("tower"); }
+      else if (!j && f) { x.floor = f as ApsBuilder["floor"]; x.order.push("floor"); }
+      else if (!j && u) { x.unit = u as ApsBuilder["unit"]; x.order.push("unit"); }
+      else { ok = false; break; }
+    }
+    if (ok && x.order.length === 3) return x;
+  }
+  return null;
+}
+function apsExample(x: ApsBuilder, short: string, block: string) {
+  const letters = x.skipIO ? "ABCDEFGHJKLMNPQRSTUVWXYZ" : "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const one = (fl: number, n: number) => apsTemplate(x).replace("{P}", short).replace("T{T}", "T1").replace("{B}", block)
+    .replace("{F:2}", String(fl).padStart(2, "0")).replace("{F}", String(fl)).replace("{L}", letters[n - 1])
+    .replace("{N:3}", String(n).padStart(3, "0")).replace("{N:2}", String(n).padStart(2, "0")).replace("{N}", String(n));
+  return [one(1, 1), one(1, 2), one(12, 1)];
+}
+const APS_PRESETS: { title: string; hint: string; b: ApsBuilder }[] = [
+  { title: "Floor + flat number", hint: "Most common", b: { ...APS_NAMING_DEFAULT } },
+  { title: "Floor + letter", hint: "1A, 1B…", b: { ...APS_NAMING_DEFAULT, unit: "A" } },
+  { title: "Wing + flat number", hint: "With a dash", b: { ...APS_NAMING_DEFAULT, sep: "-" } },
+  { title: "Floor / Unit", hint: "Separate parts", b: { ...APS_NAMING_DEFAULT, unit: "1", joinFloorUnit: false } },
+  { title: "Tower / Floor / Unit", hint: "T1, FL1…", b: { ...APS_NAMING_DEFAULT, tower: "T1", floor: "FL1", unit: "A", joinFloorUnit: false } },
+];
+const apsSame = (x: ApsBuilder, y: ApsBuilder) => apsTemplate(x) === apsTemplate(y) && x.skipIO === y.skipIO && x.ground === y.ground;
+const APS_PART_LABEL: Record<ApsPart, string> = { tower: "Tower / Block", floor: "Floor", unit: "Unit" };
+const APS_STYLES: Record<ApsPart, { value: string; label: (blk: string) => string }[]> = {
+  tower: [{ value: "NAME", label: (blk) => `${blk} (block name)` }, { value: "T1", label: () => "T1, T2…" }],
+  floor: [{ value: "1", label: () => "1, 2 … 12" }, { value: "01", label: () => "01, 02 … 12" }, { value: "FL1", label: () => "FL1, FL2…" }],
+  unit: [{ value: "01", label: () => "01, 02…" }, { value: "1", label: () => "1, 2…" }, { value: "001", label: () => "001, 002…" }, { value: "A", label: () => "A, B…" }],
+};
+const APS_PATTERN_API = "/api/crm-naming-pattern";
+
+/** A tappable card for one choice (a naming style). */
+function ApsChoiceCard({ on, title, first, rest, onPress }: { on: boolean; title: string; first: string; rest?: string; onPress?: () => void }) {
+  const b = useBrand();
+  return (
+    <Tap disabled={!onPress} onPress={onPress} style={({ pressed }) => ({ flexBasis: "46%", flexGrow: 1, borderRadius: 16, padding: 12, gap: 2, opacity: pressed ? 0.8 : 1,
+      borderWidth: on ? 1.5 : 1, borderColor: on ? b.accent : b.border, backgroundColor: on ? b.accentSoft : b.surfaceGlass })}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Text numberOfLines={1} style={{ flex: 1, fontSize: 11.5, fontFamily: fonts.body.medium, color: b.textSecondary }}>{title}</Text>
+        {on ? <Check size={14} color={b.accent} /> : null}
+      </View>
+      <Text numberOfLines={1} style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{first}</Text>
+      {rest ? <Text numberOfLines={1} style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.textFaint }}>{rest}</Text> : null}
+    </Tap>
+  );
+}
+
+function useApsNaming(projectId: string) {
+  return useQuery({ queryKey: ["auto-setup-naming", projectId], enabled: !!projectId, queryFn: () => crmGet<Row>(`${APS}/naming?ProjectId=${projectId}`) });
+}
+/** Finds an identical saved pattern or makes one, then sets it for the project or a block (the web's save). */
+async function apsSetPattern(naming: Row | undefined, projectId: string, scope: "UNIT" | "PARKING", template: string, ground: string, skip: string, level: "project" | "block", id: number) {
+  let pattern = (naming?.patterns ?? []).find((p: Row) => p.Scope === scope && p.Template === template && (scope === "PARKING" || ((p.SkipLetters || "") === skip && p.GroundLabel === ground)));
+  if (!pattern) {
+    const r = await crmSend<{ id: number }>(APS_PATTERN_API, "POST", scope === "UNIT"
+      ? { Name: template.replace("{P}", "Project"), Scope: "UNIT", Template: template, GroundLabel: ground, SkipLetters: skip, NumberStart: 1 }
+      : { Name: template.replace("{P}", "Project"), Scope: "PARKING", Template: template, GroundLabel: "G", NumberStart: 1 });
+    pattern = { Id: r.id };
+  }
+  await crmSend(`${APS}/naming`, "PUT", { Level: level, Id: level === "project" ? Number(projectId) : id, Scope: scope, PatternId: pattern.Id });
+}
+
+function ApsUnitNaming({ projectId, short, blocks, floors, canEdit, selId }: { projectId: string; short: string; blocks: Row[]; floors: Row[]; canEdit: boolean; selId?: number | null }) {
+  const b = useBrand();
+  const qc = useQueryClient();
+  const namingQ = useApsNaming(projectId);
+  const naming = namingQ.data;
+  const [target, setTarget] = useState("project");
+  const [x, setX] = useState<ApsBuilder>(APS_NAMING_DEFAULT);
+  const [open, setOpen] = useState(false);
+  const [custom, setCustom] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // Closed, the card shows the naming of the block in view (its own, or the project's it follows).
+  useEffect(() => { if (!open) setTarget(selId != null && blocks.some((k) => k.Id === selId) ? String(selId) : "project"); }, [selId, open]);
+  const current = !naming ? null : (naming.patterns ?? []).find((p: Row) => p.Id === (target === "project" ? naming.project?.UnitNamingPatternId
+    : (naming.blocks ?? []).find((k: Row) => String(k.Id) === target)?.UnitNamingPatternId ?? naming.project?.UnitNamingPatternId)) ?? null;
+  const saved = (current && apsFromTemplate(current.Template, current.SkipLetters, current.GroundLabel)) || APS_NAMING_DEFAULT;
+  useEffect(() => { setX(saved); }, [current?.Id, target]);
+  const anyGenerated = floors.some((f) => f.IsGenerated);
+  const firstTime = !!naming && !naming.project?.UnitNamingPatternId && !(naming.blocks ?? []).some((k: Row) => k.UnitNamingPatternId) && !anyGenerated;
+  const isOpen = open || firstTime;
+  const blockName = target === "project" ? blocks[0]?.BlockName ?? "A" : blocks.find((k) => String(k.Id) === target)?.BlockName ?? "A";
+  const canJoin = x.order.indexOf("floor") + 1 === x.order.indexOf("unit");
+  const eff: ApsBuilder = { ...x, joinFloorUnit: x.joinFloorUnit && canJoin };
+  const dirty = !apsSame(eff, saved);
+  const tpl = apsTemplate(eff);
+  const previewQ = useQuery({
+    queryKey: ["auto-setup-naming-preview", projectId, target, tpl, eff.skipIO, eff.ground, floors.map((f) => `${f.Id}:${f.UnitCount}:${f.IsGenerated}`).join(",")],
+    enabled: !!projectId && isOpen,
+    queryFn: () => crmSend<{ clashCount: number; floors: { Clashes: string[]; Names: string[] }[] }>(`${APS}/naming-preview`, "POST",
+      { ProjectId: Number(projectId), Draft: { Template: tpl, SkipLetters: eff.skipIO ? "IO" : null, GroundLabel: eff.ground, BlockId: target === "project" ? null : Number(target) } }),
+  });
+  const pending = previewQ.data?.floors.reduce((s, f) => s + f.Names.length, 0) ?? 0;
+  const clashes = previewQ.data?.floors.flatMap((f) => f.Clashes) ?? [];
+  const blockOwn = target !== "project" && !!(naming?.blocks ?? []).find((k: Row) => String(k.Id) === target)?.UnitNamingPatternId;
+  const refresh = () => qc.invalidateQueries({ queryKey: ["auto-setup-naming", projectId] });
+  const save = async () => {
+    setSaving(true);
+    try {
+      await apsSetPattern(naming, projectId, "UNIT", tpl, eff.ground, eff.skipIO ? "IO" : "", target === "project" ? "project" : "block", Number(target));
+      toast.success("Naming saved — new units will use it"); setOpen(false); refresh();
+    } catch (e) { toast.error((e as Error).message); } finally { setSaving(false); }
+  };
+  const followProject = async () => {
+    try { await crmSend(`${APS}/naming`, "PUT", { Level: "block", Id: Number(target), Scope: "UNIT", PatternId: null }); toast.success("This block now follows the project naming"); setOpen(false); refresh(); }
+    catch (e) { toast.error((e as Error).message); }
+  };
+  const move = (i: number, d: -1 | 1) => setX((s) => { const o = [...s.order]; const j = i + d; if (j < 0 || j >= o.length) return s; [o[i], o[j]] = [o[j], o[i]]; return { ...s, order: o }; });
+  const ex = apsExample(eff, short, blockName);
+  const lbl = { fontSize: 11.5, fontFamily: fonts.body.medium, color: b.textSecondary } as const;
+
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <Text style={lbl}>{isOpen ? "How should new units be named?" : "New units are named"}</Text>
+          {!isOpen ? <Text numberOfLines={1} style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{apsExample(saved, short, blockName).join(", ")} …</Text> : null}
+        </View>
+        {canEdit && !isOpen ? <ApsChip label="Edit" onPress={() => setOpen(true)} /> : null}
+        {isOpen && !firstTime ? <ApsChip label="Cancel" onPress={() => { setOpen(false); setX(saved); }} /> : null}
+      </View>
+      {isOpen ? (
+        <>
+          {blocks.length > 1 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              <ApsChip label="Whole project" on={target === "project"} onPress={() => setTarget("project")} />
+              {blocks.map((k) => <ApsChip key={k.Id} label={`${k.BlockName}${(naming?.blocks ?? []).find((n: Row) => n.Id === k.Id)?.UnitNamingPatternId ? " · own" : ""}`} on={target === String(k.Id)} onPress={() => setTarget(String(k.Id))} />)}
+            </ScrollView>
+          ) : null}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {APS_PRESETS.map((p) => {
+              const pe = { ...p.b, skipIO: eff.skipIO, ground: eff.ground };
+              const [first, ...rest] = apsExample(pe, short, blockName);
+              return <ApsChoiceCard key={p.title} on={!custom && apsTemplate(pe) === tpl} title={p.title} first={first} rest={rest.join(", ")} onPress={canEdit ? () => { setX(pe); setCustom(false); } : undefined} />;
+            })}
+            <ApsChoiceCard on={custom || !APS_PRESETS.some((p) => apsTemplate({ ...p.b, skipIO: eff.skipIO, ground: eff.ground }) === tpl)} title="Your own" first="Arrange the parts" onPress={canEdit ? () => setCustom(true) : undefined} />
+          </View>
+          {custom ? (
+            <View style={{ borderRadius: 16, borderWidth: 1, borderColor: b.border, padding: 12, gap: 10 }}>
+              {x.order.map((p, i) => (
+                <View key={p} style={{ gap: 6 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <Text style={[lbl, { flex: 1 }]}>{`${i + 1}. ${APS_PART_LABEL[p]}`}</Text>
+                    <ApsChip label="↑" onPress={i ? () => move(i, -1) : undefined} />
+                    <ApsChip label="↓" onPress={i < 2 ? () => move(i, 1) : undefined} />
+                  </View>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                    {APS_STYLES[p].map((o) => <ApsChip key={o.value} label={o.label(blockName)} on={x[p] === o.value} onPress={() => setX((s) => ({ ...s, [p]: o.value }))} />)}
+                  </View>
+                </View>
+              ))}
+              <Text style={lbl}>Separator</Text>
+              <View style={{ flexDirection: "row", gap: 6 }}>
+                {(["/", "-"] as const).map((s) => <ApsChip key={s} label={s === "/" ? "Slash  /" : "Dash  -"} on={x.sep === s} onPress={() => setX((v) => ({ ...v, sep: s }))} />)}
+                {canJoin ? <ApsChip label="Join floor + unit (101)" on={x.joinFloorUnit} onPress={() => setX((v) => ({ ...v, joinFloorUnit: !v.joinFloorUnit }))} /> : null}
+              </View>
+            </View>
+          ) : null}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+            <Text style={lbl}>Ground floor</Text>
+            {(["G", "GF", "0"] as const).map((g) => <ApsChip key={g} label={g} on={x.ground === g} onPress={canEdit ? () => setX((v) => ({ ...v, ground: g })) : undefined} />)}
+            <ApsChip label="Skip I and O" on={x.skipIO} onPress={canEdit ? () => setX((v) => ({ ...v, skipIO: !v.skipIO })) : undefined} />
+          </View>
+          <View style={{ borderRadius: 14, padding: 12, gap: 4, backgroundColor: dirty ? b.accentSoft : b.surfaceGlass }}>
+            <Text style={lbl}>{dirty ? "Preview (unsaved)" : "Active format"}</Text>
+            <Text style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{ex.join(",  ")} …</Text>
+            {previewQ.data ? (
+              <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: clashes.length ? b.danger : b.textSecondary }}>
+                {clashes.length ? `${apsPlural(clashes.length, "name")} already exist and would be skipped: ${clashes.slice(0, 4).join(", ")}${clashes.length > 4 ? "…" : ""}`
+                  : pending ? `${apsPlural(pending, "unit")} still to generate will use this — no name clashes.` : "Only units generated from now on use this."}
+              </Text>
+            ) : null}
+          </View>
+          {canEdit ? (
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              {blockOwn ? <ActionKey label="Use project naming" outline onPress={followProject} /> : null}
+              {dirty ? <ActionKey label="Undo" outline tone={b.textSecondary} onPress={() => setX(saved)} /> : null}
+              {dirty || firstTime ? <ActionKey label={saving ? "Saving…" : "Save naming"} onPress={save} /> : null}
+            </View>
+          ) : null}
+        </>
       ) : null}
     </View>
   );
+}
+
+const APS_PARKING_PRESETS = [
+  { title: "P + number", hint: "Most common", template: "{P}/{B}/P{N:2}" },
+  { title: "P + plain number", hint: "P1, P2…", template: "{P}/{B}/P{N}" },
+  { title: "Tower-wise", hint: "T1, T2…", template: "{P}/T{T}/P{N:2}" },
+  { title: "With dashes", hint: "Dash separated", template: "{P}-{B}-P{N:2}" },
+  { title: "3-digit number", hint: "Large lots", template: "{P}/{B}/P{N:3}" },
+];
+const apsParkEx = (tpl: string, short: string, blk: string) => [1, 2, 3].map((n) => tpl.replace("{P}", short).replace("T{T}", "T1").replace("{B}", blk)
+  .replace("{N:3}", String(n).padStart(3, "0")).replace("{N:2}", String(n).padStart(2, "0")).replace("{N}", String(n)));
+
+// ── Parking (the web's ParkingSetup): each block's mix of types with charge and GST, its slots, and Generate ──
+type ApsParkRow = { ParkingType: string; Count: string; Charge: string; GstRate: string };
+function ApsParking({ projectId, short, blocks, can }: { projectId: string; short: string; blocks: Row[]; can: { edit: boolean; create: boolean; del: boolean } }) {
+  const b = useBrand();
+  const qc = useQueryClient();
+  const card = useCardStyle();
+  const typesQ = useQuery({ queryKey: ["parking-master-types"], staleTime: 10 * 60_000, queryFn: () => crmGet<string[]>("/api/parking-master/types").catch(() => [] as string[]) });
+  const slotsQ = useQuery({ queryKey: ["crm-auto-project-setup-parking-slots", projectId], enabled: !!projectId, queryFn: () => crmGet<{ slots: Row[] }>(`${APS}/projects/${projectId}/parking-slots`) });
+  const mixQ = useQuery({ queryKey: ["auto-setup-parking-mix", projectId, blocks.map((k) => k.Id).join(",")], enabled: blocks.length > 0,
+    queryFn: async () => Object.fromEntries(await Promise.all(blocks.map(async (k) => [k.Id, ((await crmGet<{ items: Row[] }>(`${APS}/blocks/${k.Id}/parking-template`).catch(() => ({ items: [] }))).items ?? [])
+      .map((it: Row): ApsParkRow => ({ ParkingType: it.ParkingType, Count: String(it.Count), Charge: it.Charge != null ? String(it.Charge) : "", GstRate: it.GstRate != null ? String(it.GstRate) : "" }))]))) as Promise<Record<number, ApsParkRow[]>> });
+  const namingQ = useApsNaming(projectId);
+  const types = typesQ.data ?? [];
+  const slots = slotsQ.data?.slots ?? [];
+  const mixes = mixQ.data ?? {};
+  const slotState = (s: Row) => (s.LockAllotmentId || s.LockBookingNo ? "Booked" : s.LockHoldId ? "On hold" : "Free");
+  const tone = (st: string) => (st === "Booked" ? "#38BDF8" : st === "On hold" ? b.warning : b.success);
+  const count = (rows: ApsParkRow[] = []) => rows.reduce((s, r) => s + (parseInt(r.Count, 10) || 0), 0);
+  const value = (rows: ApsParkRow[] = []) => rows.reduce((s, r) => s + (parseInt(r.Count, 10) || 0) * (Number(r.Charge) || 0), 0);
+  const planned = blocks.reduce((s, k) => s + count(mixes[k.Id]), 0);
+  const toCreate = blocks.reduce((s, k) => s + (Number(k.ParkingSlotsToCreate) || 0), 0);
+  const by = (st: string) => slots.filter((s) => slotState(s) === st).length;
+  const refresh = () => ["crm-auto-project-setup-parking-slots", "auto-setup-parking-mix", "crm-auto-project-setup-status", "parking-master", "parking-slot-master", "crm-parking-matrix"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+  const [busy, setBusy] = useState(false);
+  const [edit, setEdit] = useState<{ blockId: number; rows: ApsParkRow[] } | null>(null);
+  const [typePick, setTypePick] = useState<number | null>(null);
+  const [openBlock, setOpenBlock] = useState<number | null>(null);
+  const [slot, setSlot] = useState<Row | null>(null);
+  const [slotEdit, setSlotEdit] = useState({ SlotNo: "", ParkingType: "" });
+  const [slotTypePick, setSlotTypePick] = useState(false);
+  const [confirmSlot, setConfirmSlot] = useState(false);
+  const [namingOpen, setNamingOpen] = useState(false);
+  const [namePick, setNamePick] = useState<string | null>(null);
+
+  const saveMix = async () => {
+    if (!edit) return;
+    if (!edit.rows.length) { toast.error("Add at least one Parking Type row"); return; }
+    if (edit.rows.some((r) => !r.ParkingType || !parseInt(r.Count, 10))) { toast.error("Every row needs a Parking Type and a Count of at least 1"); return; }
+    setBusy(true);
+    try {
+      const d = await crmSend(`${APS}/blocks/${edit.blockId}/parking-template`, "PUT", { Items: edit.rows });
+      toast.success(`Saved — ${apsPlural(Number(d.total), "slot")}`); setEdit(null); refresh();
+    } catch (e) { toast.error((e as Error).message); setSlotErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const generate = async (blockId?: number) => {
+    setBusy(true);
+    try {
+      const d = await crmSend(`${APS}/generate-parking-slots`, "POST", { ProjectId: Number(projectId), ...(blockId ? { BlockIds: [blockId] } : {}) });
+      if (d.createdCount === 0) toast.info("Nothing to create — every block already has the slots its mix asks for");
+      else toast.success(`${apsPlural(d.createdCount, "parking slot")} created — e.g. ${(d.sample || []).slice(0, 3).join(", ")}`);
+      refresh();
+    } catch (e) { toast.error((e as Error).message); setSlotErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const saveSlot = async () => {
+    if (!slot) return;
+    if (!slotEdit.SlotNo.trim()) { toast.error("Slot number is required"); return; }
+    setBusy(true);
+    try {
+      const d = await crmSend(`/api/parking-slot-master/${slot.Id}`, "PUT", { ProjectId: slot.ProjectId, BlockId: slot.BlockId, SlotNo: slotEdit.SlotNo.trim(), ParkingType: slotEdit.ParkingType, IsActive: slot.IsActive !== false });
+      toast.success(d.message || "Parking slot updated"); setSlot(null); refresh();
+    } catch (e) { toast.error((e as Error).message); setSlotErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const deleteSlot = async () => {
+    if (!slot) return;
+    setBusy(true);
+    try { const d = await crmSend(`/api/parking-slot-master/${slot.Id}`, "DELETE"); toast.success(d.message || "Parking slot deleted"); setSlot(null); refresh(); }
+    catch (e) { toast.error((e as Error).message); setSlotErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const [slotErr, setSlotErr] = useState<string | null>(null);
+  useEffect(() => setSlotErr(null), [slot, edit]);
+  const naming = namingQ.data;
+  const savedTpl: string = (naming?.patterns ?? []).find((p: Row) => p.Id === naming?.project?.ParkingNamingPatternId)?.Template ?? APS_PARKING_PRESETS[0].template;
+  const chosenTpl = namePick ?? savedTpl;
+  const nameFirst = !!naming && !naming.project?.ParkingNamingPatternId && !slots.length;
+  const saveParkName = async () => {
+    setBusy(true);
+    try { await apsSetPattern(naming, projectId, "PARKING", chosenTpl, "G", "", "project", 0); toast.success("Parking naming saved — new slots will use it"); setNamePick(null); setNamingOpen(false); qc.invalidateQueries({ queryKey: ["auto-setup-naming", projectId] }); }
+    catch (e) { toast.error((e as Error).message); setSlotErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const lbl = { fontSize: 11.5, fontFamily: fonts.body.medium, color: b.textSecondary } as const;
+  if (!blocks.length) return <ActionBanner tone="amber" title="Blocks first" sub="Parking is set per block — create the blocks on the Setup tab." />;
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
-      <Section title="Company & Project">
-        <PickerRow label="Company" value={companies.find((c) => String(c.id) === companyId)?.name ?? ""}
-          placeholder={bizQ.isLoading ? "Loading…" : "Select company (optional)"}
-          onPress={() => setCompPick(true)} />
-        <PickerRow label="Project" required value={allProjects.find((p) => String(p.id) === projectId)?.name ?? ""}
-          placeholder={bizQ.isLoading ? "Loading…" : projects.length === 0 && companyId ? "No projects for this company" : "Select project"}
-          onPress={() => setProjPick(true)} />
-      </Section>
+    <View style={{ gap: 12 }}>
+      {/* At a glance */}
+      <View style={[card, { padding: 14, gap: 12 }]}>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {[["Planned", planned, b.textPrimary], ["Created", slots.length, b.textPrimary], ["To create", toCreate, toCreate ? b.warning : b.textPrimary]].map(([l, v, c]) => (
+            <View key={l as string} style={{ flex: 1, borderRadius: 14, backgroundColor: b.surfaceGlass, padding: 10 }}>
+              <Text style={lbl}>{l as string}</Text>
+              <Text style={{ fontSize: 20, fontFamily: fonts.heading.semibold, color: c as string }}>{Number(v).toLocaleString("en-IN")}</Text>
+            </View>
+          ))}
+        </View>
+        <Bar pct={planned ? (slots.length / planned) * 100 : 0} />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          {["Free", "On hold", "Booked"].map((st) => <Pill key={st} label={`${st} ${by(st)}`} tone={tone(st)} />)}
+          <Pill label={`Planned value ${money(blocks.reduce((s, k) => s + value(mixes[k.Id]), 0))}`} tone={b.accent} />
+        </View>
+      </View>
 
-      {projectId ? (
-        <Section title="Setup status">
-          {statusQ.isLoading ? (
-            <ActivityIndicator color={colors.mutedForeground} style={{ paddingVertical: 16 }} />
-          ) : statusQ.isError ? (
-            <Text style={{ fontSize: 12.5, color: colors.destructive }}>{(statusQ.error as Error).message || "Couldn't load status"}</Text>
-          ) : st ? (
-            <View style={{ borderRadius: 12, borderWidth: 1, borderColor: colors.border, overflow: "hidden" }}>
-              {statRow("Blocks", st.blocksSetUp, st.blocks, "setup-blocks")}
-              {statRow("Units", st.unitsSetUp, st.units, "setup-units")}
-              {statRow("Plots", st.plotsSetUp, st.plots, "setup-plots")}
+      {/* Naming */}
+      <View style={[card, { padding: 14, gap: 10 }]}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: b.accentSoft }}><Car size={16} color={b.accent} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={lbl}>Parking slots are named</Text>
+            <Text numberOfLines={1} style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{apsParkEx(chosenTpl, short, blocks[0]?.BlockName ?? "A").join(", ")} …</Text>
+          </View>
+          {can.edit && !(namingOpen || nameFirst) ? <ApsChip label="Edit" onPress={() => setNamingOpen(true)} /> : null}
+          {namingOpen && !nameFirst ? <ApsChip label="Cancel" onPress={() => { setNamingOpen(false); setNamePick(null); }} /> : null}
+        </View>
+        {namingOpen || nameFirst ? (
+          <>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {APS_PARKING_PRESETS.map((p) => { const [f, ...r] = apsParkEx(p.template, short, blocks[0]?.BlockName ?? "A");
+                return <ApsChoiceCard key={p.title} on={p.template === chosenTpl} title={p.title} first={f} rest={r.join(", ")} onPress={can.edit ? () => setNamePick(p.template) : undefined} />; })}
+            </View>
+            <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.textFaint }}>Only slots generated from now on use this. Slots already created keep their names.</Text>
+            {can.edit && (chosenTpl !== savedTpl || nameFirst) ? <Button label={busy ? "Saving…" : "Save naming"} busy={busy} onPress={saveParkName} /> : null}
+          </>
+        ) : null}
+      </View>
+
+      {/* Each block */}
+      {blocks.map((k) => {
+        const rows = mixes[k.Id] ?? [];
+        const bs = slots.filter((s) => s.BlockId === k.Id);
+        const missing = Number(k.ParkingSlotsToCreate) || 0;
+        const total = count(rows);
+        const isOpen = openBlock === k.Id;
+        return (
+          <View key={k.Id} style={[card, { padding: 14, gap: 10 }]}>
+            <Tap onPress={() => setOpenBlock(isOpen ? null : k.Id)} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: b.accentSoft, alignItems: "center", justifyContent: "center" }}>
+                <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 13, color: b.accent }}>{String(k.BlockName).slice(0, 3)}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15.5, color: b.textPrimary }}>{k.BlockName}</Text>
+                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: missing ? b.warning : b.textSecondary }}>
+                  {!rows.length ? "No parking mix yet" : missing ? `${bs.length} of ${total} slots · ${missing} still to create` : `${bs.length} of ${total} slots`}
+                </Text>
+              </View>
+              <ChevronRight size={16} color={b.textFaint} style={{ transform: [{ rotate: isOpen ? "90deg" : "0deg" }] }} />
+            </Tap>
+            <Bar pct={total ? (bs.length / total) * 100 : 0} />
+            {rows.map((r, i) => (
+              <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Text style={{ flex: 1, fontSize: 13.5, fontFamily: fonts.body.medium, color: b.textPrimary }}>{`${r.Count} × ${r.ParkingType}`}</Text>
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>{joinDot(r.Charge !== "" && money(Number(r.Charge)), r.GstRate !== "" && `GST ${r.GstRate}%`)}</Text>
+              </View>
+            ))}
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              {can.edit ? <ActionKey label={rows.length ? "Edit mix" : "Set up mix"} outline onPress={() => setEdit({ blockId: k.Id, rows: rows.length ? rows.map((r) => ({ ...r })) : [{ ParkingType: types[0] ?? "", Count: "1", Charge: "", GstRate: "" }] })} /> : null}
+              {can.create && missing ? <ActionKey label={`Generate ${missing}`} onPress={() => generate(k.Id)} /> : null}
+            </View>
+            {isOpen ? (bs.length ? (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {bs.map((s) => { const st = slotState(s); return (
+                  <Tap key={s.Id} onPress={() => { setSlot(s); setSlotEdit({ SlotNo: s.SlotNo, ParkingType: s.ParkingType ?? "" }); }}
+                    style={({ pressed }) => ({ width: "23%", minWidth: 70, flexGrow: 1, borderRadius: 12, padding: 8, gap: 2, opacity: pressed ? 0.75 : 1, borderWidth: 1, borderColor: `${tone(st)}55`, backgroundColor: `${tone(st)}14` })}>
+                    <Text numberOfLines={1} style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{String(s.SlotNo).split("/").pop()}</Text>
+                    <Text numberOfLines={1} style={{ fontSize: 10.5, fontFamily: fonts.body.medium, color: tone(st) }}>{st}</Text>
+                  </Tap>
+                ); })}
+              </View>
+            ) : <Muted>No slots created in this block yet.</Muted>) : null}
+          </View>
+        );
+      })}
+      {can.create && toCreate > 1 && blocks.filter((k) => Number(k.ParkingSlotsToCreate) > 0).length > 1 ? (
+        <Button label={busy ? "Generating…" : `Generate all ${apsPlural(toCreate, "slot")}`} icon={Wand2} busy={busy} onPress={() => generate()} />
+      ) : null}
+
+      {/* A block's mix */}
+      <BottomSheet open={!!edit} title={`Parking mix · ${blocks.find((k) => k.Id === edit?.blockId)?.BlockName ?? ""}`} onClose={() => setEdit(null)}>
+        {slotErr ? <View style={{ marginBottom: 10 }}><ActionBanner tone="red" title={slotErr} /></View> : null}
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10 }}>
+          {(edit?.rows ?? []).map((r, i) => (
+            <View key={i} style={{ borderRadius: 16, borderWidth: 1, borderColor: b.border, padding: 12, backgroundColor: b.surfaceGlass }}>
+              <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 8 }}>
+                <Tap onPress={() => setTypePick(i)} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15, color: b.textPrimary }}>{r.ParkingType || "Choose type"}</Text>
+                  <ChevronRight size={15} color={b.textSecondary} />
+                </Tap>
+                {(edit?.rows.length ?? 0) > 1 ? <Tap onPress={() => edit && setEdit({ ...edit, rows: edit.rows.filter((_, j) => j !== i) })}><Text style={{ fontFamily: fonts.heading.semibold, fontSize: 12.5, color: b.danger }}>Remove</Text></Tap> : null}
+              </View>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 10 }}>
+                {([["Count", "Slots"], ["Charge", "Charge (₹)"], ["GstRate", "GST (%)"]] as const).map(([key, l]) => (
+                  <View key={key} style={{ flexBasis: "30%", flexGrow: 1 }}>
+                    <NumberField label={l} value={r[key]} onChangeText={(v) => edit && setEdit({ ...edit, rows: edit.rows.map((x, j) => (j === i ? { ...x, [key]: v } : x)) })} />
+                  </View>
+                ))}
+              </View>
+            </View>
+          ))}
+          {edit && types.some((t) => !edit.rows.some((r) => r.ParkingType === t)) ? (
+            <Tap onPress={() => setEdit({ ...edit, rows: [...edit.rows, { ParkingType: types.find((t) => !edit.rows.some((r) => r.ParkingType === t)) ?? "", Count: "1", Charge: "", GstRate: "" }] })}
+              style={{ height: 46, borderRadius: 14, borderWidth: 1, borderStyle: "dashed", borderColor: b.accent, alignItems: "center", justifyContent: "center" }}>
+              <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 14, color: b.accent }}>+ Add a type</Text>
+            </Tap>
+          ) : null}
+          <Button label={busy ? "Saving…" : `Save · ${apsPlural(count(edit?.rows), "slot")} · ${money(value(edit?.rows))}`} busy={busy} onPress={saveMix} />
+        </ScrollView>
+        <OptionPickerModal visible={typePick != null} title="Parking type"
+          options={types.filter((t) => t === edit?.rows[typePick ?? -1]?.ParkingType || !edit?.rows.some((r) => r.ParkingType === t)).map((t) => ({ key: t, label: t }))}
+          selectedKey={edit?.rows[typePick ?? -1]?.ParkingType ?? ""}
+          onSelect={(t) => { if (edit && typePick != null && t) setEdit({ ...edit, rows: edit.rows.map((x, j) => (j === typePick ? { ...x, ParkingType: t } : x)) }); setTypePick(null); }}
+          onClose={() => setTypePick(null)} />
+      </BottomSheet>
+
+      {/* One slot */}
+      <BottomSheet open={!!slot} title={`Slot ${slot?.SlotNo ?? ""}`} onClose={() => setSlot(null)}>
+        {slotErr ? <View style={{ marginBottom: 10 }}><ActionBanner tone="red" title={slotErr} /></View> : null}
+        {slot && slotState(slot) !== "Free" ? <View style={{ marginBottom: 10 }}><ActionBanner tone="amber" title={`${slotState(slot)}${slot.LockBookingNo ? ` · ${slot.LockBookingNo}` : ""}`} sub="The server refuses changes that would affect it." /></View> : null}
+        <TextField label="Slot no." value={slotEdit.SlotNo} onChangeText={(v) => setSlotEdit((s) => ({ ...s, SlotNo: v }))} />
+        <PickerRow label="Parking type" value={slotEdit.ParkingType} placeholder="Choose type" onPress={() => setSlotTypePick(true)} />
+        <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+          {can.del ? <ActionKey label="Delete" outline tone={b.danger} onPress={() => setConfirmSlot(true)} /> : null}
+          {can.edit ? <ActionKey label={busy ? "Saving…" : "Save slot"} onPress={saveSlot} /> : null}
+        </View>
+        <OptionPickerModal visible={slotTypePick} title="Parking type" options={types.map((t) => ({ key: t, label: t }))} selectedKey={slotEdit.ParkingType}
+          onSelect={(t) => { if (t) setSlotEdit((s) => ({ ...s, ParkingType: t })); setSlotTypePick(false); }} onClose={() => setSlotTypePick(false)} />
+      </BottomSheet>
+      <ConfirmSheet visible={confirmSlot} title={`Delete parking slot "${slot?.SlotNo ?? ""}"?`} confirmLabel="Delete" loading={busy}
+        onConfirm={() => { setConfirmSlot(false); void deleteSlot(); }} onClose={() => setConfirmSlot(false)} />
+    </View>
+  );
+}
+
+// ── Plots (the web's PlotParts): land and villas at a glance, each block's layout, Generate, and its plots ──
+const APS_PLOT_PREFIXES = ["P-", "Plot ", "PLOT NO ", ""];
+function ApsPlots({ projectId, plotBlocks, buildsVillas, can, onChanged }: { projectId: string; plotBlocks: Row[]; buildsVillas: boolean; can: { edit: boolean; create: boolean; del: boolean }; onChanged: () => void }) {
+  const b = useBrand();
+  const qc = useQueryClient();
+  const card = useCardStyle();
+  const nav = useNavigation<Nav>();
+  const sumQ = useQuery({ queryKey: ["plot-summary", projectId], enabled: !!projectId, staleTime: 15_000, queryFn: () => crmGet<Row>(`${APS}/projects/${projectId}/plot-summary`) });
+  const s = sumQ.data;
+  const [busy, setBusy] = useState(false);
+  const [layout, setLayout] = useState<{ block: Row; d: Record<string, string> } | null>(null);
+  const [plotsOf, setPlotsOf] = useState<Row | null>(null);
+  const plotsQ = useQuery({ queryKey: ["auto-setup-block-plots", plotsOf?.Id], enabled: !!plotsOf, queryFn: () => crmGet<{ plots: Row[] }>(`${APS}/blocks/${plotsOf!.Id}/plots`) });
+  const [delPlot, setDelPlot] = useState<Row | null>(null);
+  const [plotQ, setPlotQ] = useState("");
+  const [plotView, setPlotView] = useState<"All" | "Available" | "Held" | "Booked">("All");
+  const plotState = (u: Row) => (u.LockBookingNo ? "Booked" : u.LockHoldId || u.LockApplicationNo ? "Held" : "Available");
+  const allPlots = [...(plotsQ.data?.plots ?? [])].sort((x, y) => String(x.UnitName).localeCompare(String(y.UnitName), undefined, { numeric: true }));
+  const shownPlots = allPlots.filter((u) => (plotView === "All" || plotState(u) === plotView) && (!plotQ.trim() || String(u.UnitName).toLowerCase().includes(plotQ.trim().toLowerCase())));
+  const done = () => { onChanged(); qc.invalidateQueries({ queryKey: ["plot-summary"] }); qc.invalidateQueries({ queryKey: ["auto-setup-block-plots"] }); };
+  const [plotErr, setPlotErr] = useState<string | null>(null);
+  useEffect(() => setPlotErr(null), [layout, plotsOf]);
+  const act = async (fn: () => Promise<any>, ok: (d: any) => string) => {
+    setBusy(true);
+    setPlotErr(null);
+    try { const d = await fn(); toast.success(ok(d)); done(); return true; } catch (e) { toast.error((e as Error).message); setPlotErr((e as Error).message); return false; } finally { setBusy(false); }
+  };
+  const openLayout = (k: Row) => {
+    const t = k.PlotTemplate, v = (x: unknown, dflt = "") => (x != null ? String(x) : dflt);
+    setLayout({ block: k, d: { PlotCount: v(t?.PlotCount), NumberPrefix: v(t?.NumberPrefix, "P-"), StartNumber: v(t?.StartNumber, "1"), DefaultAreaSqFt: v(t?.DefaultAreaSqFt),
+      DefaultRatePerSqFt: v(t?.DefaultRatePerSqFt), DefaultFacing: v(t?.DefaultFacing), DefaultRoadWidthFt: v(t?.DefaultRoadWidthFt) } });
+  };
+  const fillDpr = async () => {
+    setBusy(true);
+    try {
+      const r = await crmSend(`${APS}/projects/${projectId}/villas/fill-dpr`, "POST");
+      if (r.chainsCreated) toast.success(`${r.chainsCreated} villa room(s) given DPR steps`);
+      if (r.stillWithoutSteps?.length) toast.info(`Still no step list for: ${r.stillWithoutSteps.join(", ")} — set one chain for each in Dependency Master, then run this again.`);
+      if (!r.chainsCreated && !r.stillWithoutSteps?.length) toast.info("Every villa room already has DPR steps");
+      if (r.failed?.length) toast.error(r.failed.join("; "));
+      qc.invalidateQueries({ queryKey: ["plot-summary"] });
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  };
+  const lbl = { fontSize: 11.5, fontFamily: fonts.body.medium, color: b.textSecondary } as const;
+  const fig = (l: string, v: number, alert?: boolean) => (
+    <View key={l} style={{ flexBasis: "46%", flexGrow: 1, borderRadius: 14, backgroundColor: b.surfaceGlass, padding: 10 }}>
+      <Text style={lbl}>{l}</Text>
+      <Text style={{ fontSize: 20, fontFamily: fonts.heading.semibold, color: alert ? b.warning : b.textPrimary }}>{Number(v || 0).toLocaleString("en-IN")}</Text>
+    </View>
+  );
+  const first = Number(layout?.d.StartNumber || 1);
+  return (
+    <View style={{ gap: 12 }}>
+      {s ? (
+        <View style={[card, { padding: 14, gap: 10 }]}>
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            <Text style={{ flex: 1, fontFamily: fonts.heading.semibold, fontSize: 15.5, color: b.textPrimary }}>{buildsVillas ? "Land and villas" : "Land"}</Text>
+            <ApsChip label="Plot Master" onPress={() => nav.navigate("CrmRegister", { register: "setup-plots" })} />
+          </View>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {fig("Plots", s.Plots)}{fig("Available", s.Available)}{fig("Held / applied", s.Held)}{fig("Sold", s.Sold)}
+            {buildsVillas ? <>{fig("Villa types", s.VillaTypes)}{fig("Villas built", s.Villas)}{fig("Villas on DPR", s.VillasWithDpr)}{fig("Planned, not built", s.PlannedNotBuilt, s.PlannedNotBuilt > 0)}</> : null}
+          </View>
+          {buildsVillas && s.VillaTypes > s.VillaTypesWithLayout ? <ActionBanner tone="amber" title={`${s.VillaTypes - s.VillaTypesWithLayout} of ${s.VillaTypes} villa types have no room layout`} sub="Plots planned with them can't be converted until it's set in Plot Master." /> : null}
+          {buildsVillas && s.VillaRoomsWithoutDpr > 0 ? (
+            <ActionBanner tone="amber" title={`${s.VillaRoomsWithoutDpr} villa room(s) have no DPR steps yet`} sub="Set one chain for that room type in Dependency Master, then add the steps."
+              onPress={can.edit && !busy ? fillDpr : undefined} cta={busy ? "Adding…" : "Add steps ›"} />
+          ) : null}
+        </View>
+      ) : null}
+      {plotBlocks.map((k) => {
+        const t = k.PlotTemplate;
+        const pre = t?.NumberPrefix ?? "", st = Number(t?.StartNumber || 1), last = st + Number(t?.PlotsCreated || t?.PlotCount || 1) - 1;
+        return (
+          <View key={k.Id} style={[card, { padding: 14, gap: 10 }]}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: b.successSoft, alignItems: "center", justifyContent: "center" }}>
+                <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 13, color: b.success }}>{String(k.BlockName).slice(0, 3)}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15.5, color: b.textPrimary }}>{k.BlockName}</Text>
+                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: t?.IsGenerated || t?.FromPlotMaster ? b.success : t ? b.warning : b.textSecondary }}>
+                  {t?.FromPlotMaster ? `${apsPlural(t.PlotsCreated, "plot")} in Plot Master` : t?.IsGenerated ? `${apsPlural(t.PlotsCreated, "plot")} created` : t ? `Layout saved · ${apsPlural(Number(t.PlotCount), "plot")}` : "Not laid out yet"}
+                </Text>
+              </View>
+            </View>
+            {t?.IsGenerated && !t.FromPlotMaster ? (
+              <View style={{ gap: 4 }}>
+                <Kv label="Plot names" value={`${pre}${st}, ${pre}${st + 1} … ${pre}${last}`} />
+                <Kv label="Area" value={t.DefaultAreaSqFt ? `${Number(t.DefaultAreaSqFt).toLocaleString("en-IN")} sq ft` : "—"} />
+                <Kv label="Rate / sq ft" value={t.DefaultRatePerSqFt ? money(t.DefaultRatePerSqFt) : "—"} />
+                <Kv label="Road · facing" value={`${t.DefaultRoadWidthFt ? `${t.DefaultRoadWidthFt} ft` : "—"} · ${t.DefaultFacing || "—"}`} />
+              </View>
+            ) : null}
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              {t?.IsGenerated || t?.FromPlotMaster ? <ActionKey label="View plots" outline onPress={() => setPlotsOf(k)} /> : null}
+              {!t?.IsGenerated && !t?.FromPlotMaster && can.edit ? <ActionKey label={t ? "Edit layout" : "Lay out plots"} outline onPress={() => openLayout(k)} /> : null}
+              {!t?.IsGenerated && !t?.FromPlotMaster && t && can.create ? <ActionKey label={`Generate ${t.PlotCount}`}
+                onPress={() => act(() => crmSend(`${APS}/generate-plots`, "POST", { BlockId: k.Id }), (d) => `${d.created} plot(s) created in ${k.BlockName}${d.skipped?.length ? ` — ${d.skipped.length} already existed` : ""}`)} /> : null}
+            </View>
+          </View>
+        );
+      })}
+
+      <BottomSheet open={!!layout} title={`Plot layout · ${layout?.block.BlockName ?? ""}`} onClose={() => setLayout(null)}>
+        {plotErr ? <View style={{ marginBottom: 10 }}><ActionBanner tone="red" title={plotErr} /></View> : null}
+        <ScrollView keyboardShouldPersistTaps="handled">
+          <Hint>These sizes seed every plot; each plot's own area, dimensions, facing and survey number are edited afterwards in Plot Master.</Hint>
+          {layout ? (
+            <>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 10 }}>
+                {([["PlotCount", "Plots"], ["StartNumber", "Start no."]] as const).map(([k, l]) => (
+                  <View key={k} style={{ flexBasis: "46%", flexGrow: 1 }}><NumberField label={l} value={layout.d[k]} onChangeText={(v) => setLayout({ ...layout, d: { ...layout.d, [k]: v } })} /></View>
+                ))}
+              </View>
+              <Text style={[lbl, { marginBottom: 8 }]}>Plot names</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+                {APS_PLOT_PREFIXES.map((p) => <ApsChip key={p || "plain"} label={`${p}${first}`} on={layout.d.NumberPrefix === p} onPress={() => setLayout({ ...layout, d: { ...layout.d, NumberPrefix: p } })} />)}
+              </View>
+              <TextField label="Own prefix" value={layout.d.NumberPrefix} onChangeText={(v) => setLayout({ ...layout, d: { ...layout.d, NumberPrefix: v } })} />
+              <Hint>{`Will be named ${[0, 1].map((i) => `${layout.d.NumberPrefix}${first + i}`).join(", ")}${Number(layout.d.PlotCount) > 2 ? ` … ${layout.d.NumberPrefix}${first + Number(layout.d.PlotCount) - 1}` : ""}`}</Hint>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 10 }}>
+                {([["DefaultAreaSqFt", "Area sq ft"], ["DefaultRatePerSqFt", "Rate ₹ / sq ft"], ["DefaultRoadWidthFt", "Road ft"]] as const).map(([k, l]) => (
+                  <View key={k} style={{ flexBasis: "30%", flexGrow: 1 }}><NumberField label={l} value={layout.d[k]} onChangeText={(v) => setLayout({ ...layout, d: { ...layout.d, [k]: v } })} /></View>
+                ))}
+              </View>
+              <TextField label="Facing" placeholder="e.g. North" value={layout.d.DefaultFacing} onChangeText={(v) => setLayout({ ...layout, d: { ...layout.d, DefaultFacing: v } })} />
+              <Button label={busy ? "Saving…" : "Save layout"} busy={busy} onPress={async () => {
+                if (!layout.d.PlotCount) { toast.error("Enter how many plots this row should create."); return; }
+                if (await act(() => crmSend(`${APS}/blocks/${layout.block.Id}/plot-template`, "PUT", layout.d), () => `Plot layout saved for ${layout.block.BlockName}`)) setLayout(null);
+              }} />
+            </>
+          ) : null}
+        </ScrollView>
+      </BottomSheet>
+
+      <BottomSheet open={!!plotsOf} title={`Plots · ${plotsOf?.BlockName ?? ""}`} onClose={() => { setPlotsOf(null); setPlotQ(""); setPlotView("All"); }}>
+        {plotErr ? <View style={{ marginBottom: 10 }}><ActionBanner tone="red" title={plotErr} /></View> : null}
+        <View style={{ gap: 8, marginBottom: 10 }}>
+          <SearchField value={plotQ} onChangeText={setPlotQ} placeholder="Search plot number…" onClear={() => setPlotQ("")} />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+            {(["All", "Available", "Held", "Booked"] as const).map((v) => (
+              <ApsChip key={v} label={`${v} ${v === "All" ? allPlots.length : allPlots.filter((u) => plotState(u) === v).length}`} on={plotView === v} onPress={() => setPlotView(v)} />
+            ))}
+          </ScrollView>
+          {can.del ? <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.textFaint }}>Tap a free plot to delete it. Booked, held and applied plots are locked.</Text> : null}
+        </View>
+        <ScrollView>
+          {plotsQ.isLoading ? <ActivityIndicator color={b.accent} /> : plotsQ.isError ? <ErrorText error={plotsQ.error} /> : !shownPlots.length ? <Muted>No plots match.</Muted> : (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {shownPlots.map((u) => { const lock = apsLock(u); return (
+                <Tap key={u.Id} disabled={!can.del || !!lock} onPress={() => setDelPlot(u)}
+                  style={({ pressed }) => ({ flexBasis: "46%", flexGrow: 1, borderRadius: 16, padding: 12, gap: 4, opacity: pressed ? 0.8 : 1, backgroundColor: b.surfaceGlass, borderWidth: 1, borderColor: b.border })}>
+                  <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15, color: b.textPrimary }}>{u.UnitName}</Text>
+                  <Text numberOfLines={1} style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>
+                    {joinDot(Number(u.AreaSqFt) && `${Number(u.AreaSqFt).toLocaleString("en-IN")} sq ft`, Number(u.RatePerSqFt) && money(u.RatePerSqFt), u.Facing)}
+                  </Text>
+                  <View style={{ flexDirection: "row" }}><Pill label={lock?.text ?? "Available"} tone={lock ? (lock.tone === "red" ? b.danger : b.warning) : b.success} /></View>
+                </Tap>
+              ); })}
+            </View>
+          )}
+        </ScrollView>
+      </BottomSheet>
+      <ConfirmSheet visible={!!delPlot} title={`Delete plot "${delPlot?.UnitName ?? ""}"?`} confirmLabel="Delete" loading={busy}
+        onConfirm={() => { const u = delPlot; setDelPlot(null); if (u) void act(() => crmSend(`${APS}/plots/${u.Id}`, "DELETE"), (d) => d.message || "Plot deleted"); }} onClose={() => setDelPlot(null)} />
+    </View>
+  );
+}
+
+export function CrmAutoProjectSetupScreen() {
+  const b = useBrand();
+  const qc = useQueryClient();
+  const nav = useNavigation<Nav>();
+  const { canDoAction, canAccessPage } = useAuth();
+  const can = { edit: canDoAction("crm-auto-project-setup", "edit"), create: canDoAction("crm-auto-project-setup", "create"), del: canDoAction("crm-auto-project-setup", "delete") };
+  const bizQ = useQuery({ queryKey: ["business-dropdown"], staleTime: 5 * 60_000, queryFn: () => crmGet<{ companies: Row[]; projects: Row[] }>("/api/business/dropdown") });
+  const [companyId, setCompanyId] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [pick, setPick] = useState<"" | "company" | "project" | "type" | `block-type:${number}`>("");
+  const companies = bizQ.data?.companies ?? [];
+  // A project may belong to several companies (the web's projectsOfCompany).
+  const projects = (bizQ.data?.projects ?? []).filter((p) => !companyId || String(p.company_ids || p.company_id || p.companyId || p.CompanyId || "").split(",").includes(companyId));
+  // One project to choose from: open it.
+  useEffect(() => { if (!projectId && projects.length === 1) setProjectId(String(projects[0].id)); }, [projects.length, projectId]);
+  const statusQ = useQuery({ queryKey: ["crm-auto-project-setup-status", projectId], enabled: !!projectId, queryFn: () => crmGet<Row>(`${APS}/status?projectId=${projectId}`) });
+  const typesQ = useQuery({ queryKey: ["project-type-master"], staleTime: 5 * 60_000, queryFn: () => crmGet<Row[]>("/api/project-master/types") });
+  const layoutsQ = useQuery({ queryKey: ["unit-bhk-types"], staleTime: 60_000, queryFn: () => crmGet<ApsLayout[]>("/api/unit-bhk-config/types") });
+  type ApsKinds = { project: ApsKind[]; blocks: Record<string, ApsKind[]>; defaultKind?: string | null };
+  const kindsQ = useQuery<ApsKinds>({ queryKey: ["auto-setup-kinds", projectId], enabled: !!projectId, queryFn: () => crmGet<ApsKinds>(`${APS}/kinds?ProjectId=${projectId}`).catch((): ApsKinds => ({ project: [], blocks: {}, defaultKind: null })) });
+  const plansQ = useQuery({ queryKey: ["applicable-plans-for-project", projectId], enabled: !!projectId, queryFn: () => crmGet<{ Id: number; PlanName: string; IsActive: boolean }[]>(`/api/unit-master/applicable-payment-plans?projectId=${projectId}`).catch(() => []) });
+  const st = statusQ.data;
+  const blocks: Row[] = st?.blocks ?? [];
+  const floors: Row[] = st?.floors ?? [];
+  const towerBlocks = blocks.filter((x) => x.HasFloors !== false);
+  const plotBlocks = blocks.filter((x) => x.HasFloors === false);
+  const isPlotted = blocks.length ? !towerBlocks.length : st?.projectType ? !st.projectType.HasFloors : false;
+  const floorsOf = (id: number) => floors.filter((f) => f.BlockId === id);
+  const [blockId, setBlockId] = useState<number | null>(null);
+  const sel = towerBlocks.find((x) => x.Id === blockId) ?? towerBlocks[0];
+  const types: Row[] = typesQ.data ?? [];
+  const curType = types.find((t) => t.Id === st?.projectType?.Id) ?? null;
+  const perBlock = (!!curType && curType.HasFloors && curType.SellsLand) || blocks.some((x) => x.OwnTypeId);
+  const buildsVillas = !!st?.projectType?.SellsConstruction;
+  // Open while the project has no blocks (or no type); after that, "Change type" first (the web's lock).
+  const [typeEdit, setTypeEdit] = useState(false);
+  const typeLocked = !typeEdit && blocks.length > 0 && !!curType;
+  const [tab, setTab] = useState<"setup" | "parking">("setup");
+  const plotSumQ = useQuery({ queryKey: ["plot-summary", projectId], enabled: !!projectId && plotBlocks.length > 0, staleTime: 15_000, queryFn: () => crmGet<Row>(`${APS}/projects/${projectId}/plot-summary`) });
+
+  const changed = () => {
+    ["crm-auto-project-setup-status", "auto-setup-stack", "auto-setup-kinds"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    ["unit-master", "block-master", "crm-unit-matrix", "crm-register"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+  };
+  const [busy, setBusy] = useState(false);
+  // Sheets sit above the toast layer, so an error from inside one is also shown in the sheet itself.
+  const [sheetErr, setSheetErr] = useState<string | null>(null);
+  const errBox = sheetErr ? <View style={{ marginBottom: 10 }}><ActionBanner tone="red" title={sheetErr} /></View> : null;
+  const run = async (fn: () => Promise<any>, ok?: (d: any) => string) => {
+    setSheetErr(null);
+    setBusy(true);
+    try { const d = await fn(); if (ok) toast.success(ok(d)); changed(); return d ?? true; }
+    catch (e) { toast.error((e as Error).message); setSheetErr((e as Error).message); return null; }
+    finally { setBusy(false); }
+  };
+  const [confirm, setConfirm] = useState<{ title: string; message?: string; label: string; go: () => void } | null>(null);
+
+  // ── Steps and progress (the web's steps) ──
+  const generated = floors.reduce((s, f) => s + (f.GeneratedUnitCount || 0), 0);
+  const anyToGenerate = towerBlocks.some((x) => {
+    const bf = floorsOf(x.Id); const g = bf.find((f) => f.FloorNo === 0);
+    return bf.filter((f) => f.FloorNo !== 0).some((f) => !f.IsGenerated && f.UnitCount > 0) || (!!g && !g.IsGenerated && !!g.HasUnits && g.UnitCount > 0);
+  });
+  const s1 = blocks.length > 0, s2 = floors.length > 0;
+  const s3 = s2 && generated > 0 && !floors.some((f) => !f.IsGenerated && f.HasUnits && f.UnitCount > 0);
+  // A plotted project's steps are blocks -> plots (-> villas when its type builds on them).
+  const ps = plotSumQ.data;
+  const plotsDone = !!ps && ps.Plots > 0;
+  const villasDone = !!ps && ps.Villas > 0 && ps.VillaRoomsWithoutDpr === 0;
+  const doneSteps = isPlotted ? [s1, plotsDone, buildsVillas && villasDone].filter(Boolean).length : [s1, s2, s3].filter(Boolean).length;
+  const stepCount = isPlotted ? (buildsVillas ? 3 : 2) : 3;
+  const next = !st ? "" : !st.projectType ? "Choose the project type" : !s1 ? `Create the ${isPlotted ? "plot blocks" : "blocks"}`
+    : isPlotted && !plotsDone ? "Lay out and generate the plots" : isPlotted && buildsVillas && ps && ps.VillaTypes > ps.VillaTypesWithLayout ? "Villa room layouts incomplete"
+    : !isPlotted && !s2 ? "Set the floors for each block" : anyToGenerate ? "Ready to generate units" : "Project structure ready";
+
+  // ── Blocks ──
+  const taken = new Set(blocks.map((x) => String(x.BlockName).trim().toLowerCase()));
+  const [addOpen, setAddOpen] = useState(false);
+  const [count, setCount] = useState("2");
+  const [scheme, setScheme] = useState<"Alphabetical" | "Numeric" | "Custom">("Alphabetical");
+  const [names, setNames] = useState<string[]>([]);
+  useEffect(() => { setNames(apsNames(Math.max(1, Math.min(100, parseInt(count, 10) || 0)), scheme, taken)); }, [count, scheme, blocks.length]);
+  const saveBlocks = async () => {
+    if (names.some((n) => !n.trim())) { toast.error("Every block name is required"); return; }
+    const d = names.findIndex((n, i) => apsDupe(n, i, names, taken));
+    if (d !== -1) { toast.error(`Block "${names[d].trim()}" already exists — choose a different name.`); return; }
+    if (await run(() => crmSend(`${APS}/blocks`, "POST", { ProjectId: Number(projectId), Names: names }), (r) => `${r.blocks?.length ?? names.length} block(s) created`)) setAddOpen(false);
+  };
+  const [blocksOpen, setBlocksOpen] = useState(false);
+  const [rename, setRename] = useState<{ id: number; name: string } | null>(null);
+  const saveRename = async () => {
+    if (!rename) return;
+    const nm = rename.name.trim(), cur = blocks.find((x) => x.Id === rename.id);
+    if (!nm || nm === cur?.BlockName) { setRename(null); return; }
+    if (blocks.some((o) => o.Id !== rename.id && String(o.BlockName).trim().toLowerCase() === nm.toLowerCase())) { toast.error(`Block "${nm}" already exists in this Project.`); return; }
+    if (await run(() => crmSend(`${APS}/blocks/${rename.id}`, "PUT", { BlockName: nm }), () => "Block renamed")) setRename(null);
+  };
+
+  // ── Floors ──
+  const [floorSheet, setFloorSheet] = useState(false);
+  const [floorCount, setFloorCount] = useState("");
+  const [floorEdit, setFloorEdit] = useState(false);
+  const saveFloors = async () => {
+    const n = parseInt(floorCount, 10);
+    if (!sel || !Number.isFinite(n) || n < 1) { toast.error("Enter a floor count for at least one block"); return; }
+    if (await run(() => crmSend(`${APS}/floors`, "POST", { ProjectId: Number(projectId), Blocks: [{ BlockId: sel.Id, FloorCount: n }] }), () => "Floors generated")) setFloorSheet(false);
+  };
+
+  // ── Unit mix of the chosen block ──
+  const stackQ = useQuery({ queryKey: ["auto-setup-stack", sel?.Id], enabled: !!sel && floorsOf(sel.Id).length > 0,
+    queryFn: () => crmGet<{ mixReady: boolean; paymentPlanIds: number[]; typical: ApsMix[]; floors: ApsFloor[] }>(`${APS}/blocks/${sel!.Id}/stack`) });
+  const stack = stackQ.data;
+  const kinds = (sel && kindsQ.data?.blocks?.[sel.Id]) || kindsQ.data?.project || [];
+  const layouts = layoutsQ.data ?? [];
+  const firstLayout = layouts.find((t) => t.roomCount > 0 && !t.ownerVillaTypeId)?.label ?? "";
+  const [mixSheet, setMixSheet] = useState<{ floor: ApsFloor | null; rows: ApsMix[] } | null>(null);
+  const saveMix = async () => {
+    if (!mixSheet || !sel) return;
+    const ok = mixSheet.floor
+      ? await run(() => crmSend(`${APS}/floors/${mixSheet.floor!.Id}/mix`, "PUT", { Items: mixSheet.rows }), () => `Floor ${mixSheet.floor!.FloorLabel} saved`)
+      : await run(() => crmSend(`${APS}/blocks/${sel.Id}/unit-template`, "PUT", { Items: mixSheet.rows, PaymentPlanIds: stack?.paymentPlanIds ?? [] }), () => "Typical floor saved — floors updated");
+    if (ok) setMixSheet(null);
+  };
+  const togglePlan = (id: number) => {
+    if (!stack || !sel) return;
+    if (!stack.typical.length) { toast.info("Save the typical floor first, then pick payment plans."); return; }
+    const cur = stack.paymentPlanIds ?? [];
+    void run(() => crmSend(`${APS}/blocks/${sel.Id}/unit-template`, "PUT", { Items: stack.typical, PaymentPlanIds: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] }), () => "Payment plans updated");
+  };
+  const pendingInBlock = stack ? stack.floors.filter((f) => !f.IsGenerated && f.HasUnits).reduce((s, f) => s + (f.ownMix ? apsTotal(f.ownMix) : apsTotal(stack.typical)), 0) : 0;
+  const pendingAll = floors.filter((f) => !f.IsGenerated && f.HasUnits).reduce((s, f) => s + (f.UnitCount || 0), 0);
+
+  const generate = () => run(() => crmSend(`${APS}/generate-units`, "POST", { ProjectId: Number(projectId) })).then((d) => {
+    if (!d) return;
+    if (d.createdCount === 0) { toast.info("No eligible floors to generate — set a unit count on at least one floor first"); return; }
+    toast.success(`${d.createdCount} unit(s) created — e.g. ${(d.sample || []).slice(0, 3).join(", ")}${d.roomsCreated ? ` · ${d.roomsCreated} room(s) built in Flat Master from their layouts` : ""}`);
+    const noRooms: { unitType: string; count: number }[] = d.unitsWithoutRooms ?? [];
+    if (noRooms.length) toast.info(`No rooms built for ${noRooms.map((r) => `${r.count} × ${r.unitType}`).join(", ")} — that Unit Type has no layout yet. Define it in Civil Work DPR › Unit Composition, then use Flat Master's "Generate Rooms in Bulk".`);
+  });
+
+  // ── A floor's units, and one unit's edit ──
+  const [floorView, setFloorView] = useState<Row | null>(null);
+  const unitsQ = useQuery({ queryKey: ["auto-setup-floor-units", floorView?.Id], enabled: !!floorView, queryFn: () => crmGet<{ units: Row[] }>(`${APS}/floors/${floorView!.Id}/units`) });
+  const [unit, setUnit] = useState<Row | null>(null);
+  useEffect(() => setSheetErr(null), [addOpen, blocksOpen, floorSheet, mixSheet, floorView, unit]);
+  const [ue, setUe] = useState<Record<string, string>>({});
+  const commercialAll = Object.values<ApsKind[]>(kindsQ.data?.blocks ?? {}).flat().filter((k, i, all) => k.IsCommercial && all.findIndex((x) => x.Code === k.Code) === i);
+  const isCom = (c?: string | null) => commercialAll.some((k) => k.Code === c);
+  const openUnit = (u: Row) => {
+    const s = (v: unknown) => (v != null ? String(v) : "");
+    setUnit(u);
+    setUe({ UnitName: s(u.UnitName), FloorNo: s(u.FloorNo), UnitKind: isCom(u.UnitKind) ? u.UnitKind : "", UnitType: isCom(u.UnitKind) ? "" : (u.UnitType || firstLayout),
+      AreaSqFt: s(u.AreaSqFt), CarpetAreaSqFt: s(u.CarpetAreaSqFt), BuiltUpAreaSqFt: s(u.BuiltUpAreaSqFt),
+      SuperBuiltUpAreaSqFt: u.SuperBuiltUpAreaSqFt != null ? String(u.SuperBuiltUpAreaSqFt) : s(u.AreaSqFt), OpenTerraceAreaSqFt: s(u.OpenTerraceAreaSqFt), RatePerSqFt: s(u.RatePerSqFt) });
+  };
+  const [unitTypePick, setUnitTypePick] = useState(false);
+  const saveUnit = async () => {
+    if (!unit) return;
+    if (!ue.UnitName?.trim()) { toast.error("Unit name is required"); return; }
+    const d = await run(() => crmSend(`/api/unit-master/${unit.Id}`, "PUT", {
+      ProjectId: unit.ProjectId, BlockId: unit.BlockId, UnitName: ue.UnitName.trim(), FloorNo: ue.FloorNo !== "" ? parseInt(ue.FloorNo, 10) : null,
+      UnitType: ue.UnitKind ? null : (ue.UnitType || null), UnitKind: ue.UnitKind || kindsQ.data?.defaultKind || undefined,
+      AreaSqFt: ue.AreaSqFt || null, CarpetAreaSqFt: ue.CarpetAreaSqFt || null, BuiltUpAreaSqFt: ue.BuiltUpAreaSqFt || null,
+      SuperBuiltUpAreaSqFt: ue.SuperBuiltUpAreaSqFt || null, OpenTerraceAreaSqFt: ue.OpenTerraceAreaSqFt || null, RatePerSqFt: ue.RatePerSqFt || null,
+      IsActive: unit.IsActive !== false, PaymentPlanIds: unit.PaymentPlanIds ? String(unit.PaymentPlanIds).split(",").map((x) => parseInt(x, 10)).filter(Number.isFinite) : [],
+    }), (r) => `${r.message || "Unit updated"}${r.roomSync?.added ? ` — ${r.roomSync.added} room(s) added from the ${r.roomSync.layout} layout` : ""}${r.roomSync?.deactivated ? `, ${r.roomSync.deactivated} old room(s) deactivated` : ""}`);
+    if (d) {
+      if (d.roomSync?.keptWithWork?.length) toast.info(`Kept ${d.roomSync.keptWithWork.join(", ")} — not in the new layout but has DPR work recorded against it.`);
+      qc.invalidateQueries({ queryKey: ["auto-setup-floor-units"] });
+      setUnit(null);
+    }
+  };
+  const unitArea = Number(ue.SuperBuiltUpAreaSqFt || ue.AreaSqFt || 0), unitRate = Number(ue.RatePerSqFt || 0);
+
+  const putType = (url: string, body: object) => run(() => crmSend(url, "PUT", body), () => (url.includes("/blocks/") ? "Block layout changed" : "Project type changed"));
+
+  // ── Render ──
+  const card = useCardStyle();
+  const lbl = { fontSize: 11.5, fontFamily: fonts.body.medium, color: b.textSecondary } as const;
+  const hero = (
+    <HeroSurface padding={18}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+        <Ring pct={st ? (doneSteps / stepCount) * 100 : 0} size={78} stroke={8} color={b.accent} track={b.surfaceGlass}>
+          <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 17, color: b.textPrimary }}>{st ? `${doneSteps}/${stepCount}` : "—"}</Text>
+        </Ring>
+        <Tap onPress={() => setPick("project")} style={{ flex: 1, minWidth: 0 }}>
+          <Text numberOfLines={1} style={{ fontSize: 12, fontFamily: fonts.body.medium, color: b.textSecondary }}>
+            {companies.find((c) => String(c.id) === companyId)?.name || "All companies"}
+          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 19, fontFamily: fonts.heading.semibold, color: b.textPrimary, letterSpacing: -0.3 }}>
+              {st?.project?.Name ?? (projectId ? "Loading…" : "Choose a project")}
+            </Text>
+            <ChevronRight size={17} color={b.textSecondary} />
+          </View>
+          {st ? (
+            <Text numberOfLines={2} style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary, marginTop: 2 }}>
+              {joinDot(st.project?.ShortCode, apsPlural(blocks.length, "block"), plotBlocks.length && ps && apsPlural(ps.Plots, "plot"), !isPlotted && apsPlural(floors.filter((f) => f.FloorNo !== -1).length, "floor"), !isPlotted && apsPlural(generated, "unit"))}
+            </Text>
+          ) : null}
+        </Tap>
+      </View>
+      {st ? (
+        <View style={{ marginTop: 14, borderRadius: 14, backgroundColor: b.surfaceGlass, paddingHorizontal: 12, paddingVertical: 9, flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {anyToGenerate || !s1 || !s2 || !st.projectType ? <Wand2 size={15} color={b.textPrimary} /> : <Check size={15} color={b.textPrimary} />}
+          <Text style={{ flex: 1, fontSize: 13, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{next}</Text>
+        </View>
+      ) : null}
+    </HeroSurface>
+  );
+
+  return (
+    <View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, paddingBottom: tab === "setup" && anyToGenerate && can.create ? 110 : 36, gap: 12 }} keyboardShouldPersistTaps="handled"
+        refreshControl={projectId ? <RefreshControl refreshing={statusQ.isRefetching} tintColor={b.accent} colors={[b.accent]} onRefresh={() => { changed(); ["plot-summary", "crm-auto-project-setup-parking-slots", "auto-setup-parking-mix", "auto-setup-naming", "auto-setup-floor-units"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); }} /> : undefined}>
+        {hero}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          <ApsChip label={companies.find((c) => String(c.id) === companyId)?.name || "Company"} onPress={() => setPick("company")} />
+          <ApsChip label={tab === "parking" ? "Parking Matrix" : "Unit Matrix"} onPress={() => (tab === "parking" ? nav.navigate("CrmParkingMatrix") : nav.navigate("CrmUnitMatrix"))} />
+          <ApsChip label={tab === "parking" ? "Slot Master" : isPlotted ? "Plot Master" : "Unit Master"} onPress={() => nav.navigate("CrmRegister", { register: tab === "parking" ? "setup-parking-slots" : isPlotted ? "setup-plots" : "setup-units" })} />
+          {registerByKey("setup-project-types")?.pages.some((pg) => canAccessPage(pg)) ? <ApsChip label="Project Types" onPress={() => nav.navigate("CrmRegister", { register: "setup-project-types" })} /> : null}
+        </View>
+
+        {!projectId ? (
+          <View style={[card, { padding: 22, alignItems: "center", gap: 6 }]}>
+            <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15, color: b.textPrimary }}>No project selected</Text>
+            <Text style={{ fontFamily: fonts.body.regular, fontSize: 13, color: b.textSecondary, textAlign: "center" }}>Pick a company and project above to configure its blocks, floors, plots and units.</Text>
+            <View style={{ marginTop: 8, alignSelf: "stretch" }}><Button label="Choose a project" onPress={() => setPick("project")} /></View>
+          </View>
+        ) : statusQ.isLoading ? <ActivityIndicator color={b.accent} style={{ paddingVertical: 30 }} />
+        : statusQ.isError ? <ActionBanner tone="red" title="Couldn't load this project's setup" sub={(statusQ.error as Error).message} />
+        : st ? (
+          <>
+            {!st.shortCodeValid ? <ActionBanner tone="red" title="No valid short name" sub="Set one in Project Master first (letters and numbers only) — it becomes the first part of every generated unit name (e.g. RYG/A/1001)." /> : null}
+            {!isPlotted && st.legacyUnitCount > 0 ? <ActionBanner tone="amber" title={`${apsPlural(st.legacyUnitCount, "unit")} with no floor`} sub={`${(st.legacyUnits ?? []).slice(0, 6).map((u: Row) => `${u.BlockName}/${u.UnitName}`).join(", ")}${st.legacyUnitCount > 6 ? "…" : ""} — give each a floor in Unit Master.`}
+              onPress={() => nav.navigate("CrmRegister", { register: "setup-units" })} cta="Unit Master ›" /> : null}
+
+            {/* Project type */}
+            <View style={[card, { padding: 14, gap: 10 }]}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={lbl}>Project type</Text>
+                  <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15.5, color: curType ? b.textPrimary : b.warning }}>{curType?.Name ?? "Not set (towers, flats)"}</Text>
+                </View>
+                {can.edit ? (typeLocked ? <ApsChip label="Change type" onPress={() => setTypeEdit(true)} />
+                  : <ApsChip label={curType ? "Pick type" : "Choose"} on onPress={() => setPick("type")} />) : null}
+                {typeEdit ? <ApsChip label="Done" onPress={() => setTypeEdit(false)} /> : null}
+              </View>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {(curType ? [curType.SellsConstruction && curType.SellsResidential !== false && "Flats / villas", curType.SellsConstruction && curType.SellsCommercial && "Shops / offices", curType.SellsLand && "Plots"].filter(Boolean) as string[] : ["Flats"]).map((s) => <Pill key={s} label={s} tone={b.accent} />)}
+              </View>
+              {blocks.length && perBlock ? (
+                <View style={{ gap: 6 }}>
+                  <Text style={lbl}>Block layouts</Text>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                    {blocks.map((x) => (
+                      <ApsChip key={x.Id} label={`${x.BlockName} · ${x.OwnTypeId ? `${types.find((t) => t.Id === x.OwnTypeId)?.Name ?? "Own type"} · ` : ""}${x.HasFloors !== false ? "Tower" : "Plots & villas"}`}
+                        on={!typeLocked} onPress={can.edit && !typeLocked ? () => setPick(`block-type:${x.Id}`) : undefined} />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+              {!curType && can.edit ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>Choose a project type so the setup lays out tower floors and units, or plot layouts and villas.</Text> : null}
+              {typeEdit ? <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.textFaint }}>Type changes check existing units, plots and bookings.</Text> : null}
+            </View>
+
+            <Tabs tabs={[{ key: "setup", label: isPlotted ? "Blocks and plots" : "Blocks, floors and units" }, { key: "parking", label: "Parking" }]} value={tab} onChange={(k) => setTab(k as "setup" | "parking")} />
+            {tab === "parking" ? <ApsParking projectId={projectId} short={st.project?.ShortCode || "PRJ"} blocks={blocks} can={can} /> : (<>
+
+            {/* The towers */}
+            {towerBlocks.length || can.create ? (
+              <View style={[card, { paddingVertical: 12 }]}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 10, gap: 4, alignItems: "flex-end" }}>
+                  {towerBlocks.map((x) => (
+                    <ApsTower key={x.Id} name={x.BlockName} floors={floorsOf(x.Id)} selected={sel?.Id === x.Id}
+                      units={floorsOf(x.Id).reduce((s, f) => s + (f.GeneratedUnitCount || 0), 0)} onPress={() => setBlockId(x.Id)} />
+                  ))}
+                  {plotBlocks.map((x) => (
+                    <View key={x.Id} style={{ alignItems: "center", gap: 6, padding: 10, minWidth: 92 }}>
+                      <View style={{ width: 64, height: 40, borderRadius: 8, backgroundColor: b.successSoft, alignItems: "center", justifyContent: "center" }}>
+                        <Text style={{ fontSize: 11, fontFamily: fonts.heading.semibold, color: b.success }}>Plots</Text>
+                      </View>
+                      <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 14, color: b.textPrimary }}>{x.BlockName}</Text>
+                      <Text style={{ fontFamily: fonts.body.medium, fontSize: 11.5, color: b.textSecondary }}>{x.PlotTemplate?.IsGenerated ? "Laid out" : "Not laid out"}</Text>
+                    </View>
+                  ))}
+                  {can.create ? (
+                    <Tap onPress={() => setAddOpen(true)} style={{ alignItems: "center", gap: 6, padding: 10, minWidth: 80 }}>
+                      <View style={{ width: 52, height: 52, borderRadius: 16, borderWidth: 1, borderStyle: "dashed", borderColor: b.accent, alignItems: "center", justifyContent: "center" }}>
+                        <Text style={{ fontSize: 24, color: b.accent, fontFamily: fonts.body.regular }}>+</Text>
+                      </View>
+                      <Text style={{ fontFamily: fonts.body.medium, fontSize: 12, color: b.accent }}>Add block</Text>
+                    </Tap>
+                  ) : null}
+                </ScrollView>
+              </View>
+            ) : null}
+
+            {/* 1 · Blocks */}
+            <ApsStep n={1} icon={Building2} title={isPlotted ? "Plot blocks" : "Blocks"} done={s1} active={!s1}
+              sub={s1 ? blocks.map((x) => x.BlockName).join(", ") : "Create the towers / blocks of this project"}
+              right={s1 && (can.edit || can.del) ? <ApsChip label="Manage" onPress={() => setBlocksOpen(true)} /> : undefined}>
+              {!s1 && can.create ? <Button label="Create blocks" onPress={() => setAddOpen(true)} /> : null}
+              {!s1 && !can.create ? <Muted>No blocks yet, and you may not create them.</Muted> : null}
+            </ApsStep>
+
+            {s1 && plotBlocks.length ? <ApsPlots projectId={projectId} plotBlocks={plotBlocks} buildsVillas={buildsVillas} can={can} onChanged={changed} /> : null}
+
+            {/* 2 · Floors of the chosen block */}
+            {s1 && sel ? (
+              <ApsStep n={2} icon={Layers} title={`Floors · ${sel.BlockName}`} done={floorsOf(sel.Id).length > 0} active={s1 && !floorsOf(sel.Id).length}
+                sub={floorsOf(sel.Id).length ? apsPlural(floorsOf(sel.Id).length, "floor") : "Enter how many floors this block has"}
+                right={floorsOf(sel.Id).length && can.del ? <ApsChip label={floorEdit ? "Done" : "Edit"} on={floorEdit} onPress={() => setFloorEdit((v) => !v)} /> : undefined}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                  {[...floorsOf(sel.Id)].sort((x, y) => x.FloorNo - y.FloorNo).map((f) => (
+                    <ApsChip key={f.Id} label={`${f.FloorNo === -1 ? "Unassigned" : f.FloorNo === 0 ? "Ground" : `Floor ${f.FloorLabel}`}${floorEdit && f.FloorNo !== -1 ? "  ✕" : f.IsGenerated ? ` · ${f.GeneratedUnitCount} units` : ""}`}
+                      tone={floorEdit ? b.danger : f.FloorNo === -1 ? b.danger : undefined}
+                      onPress={floorEdit ? (f.FloorNo === -1 ? undefined : () => setConfirm({ title: `Delete floor "${f.FloorLabel}"?`, label: "Delete",
+                        go: () => run(() => crmSend(`${APS}/floors/${f.Id}`, "DELETE"), (d) => d.message || "Floor deleted") }))
+                        : f.IsGenerated && f.FloorNo !== -1 ? () => setFloorView(f) : undefined} />
+                  ))}
+                  {can.create && !floorEdit ? <ApsChip label="+ Add floors" on onPress={() => { setFloorCount(String(floorsOf(sel.Id).length || "")); setFloorSheet(true); }} /> : null}
+                </View>
+              </ApsStep>
+            ) : null}
+
+            {s2 && towerBlocks.length ? (
+              <View style={[card, { padding: 14, gap: 10 }]}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: b.accentSoft }}><Tag size={16} color={b.accent} /></View>
+                  <Text style={{ flex: 1, fontFamily: fonts.heading.semibold, fontSize: 15.5, color: b.textPrimary }}>Unit naming</Text>
+                </View>
+                <ApsUnitNaming projectId={projectId} short={st.project?.ShortCode || "PRJ"} blocks={towerBlocks} floors={floors} canEdit={can.edit} selId={sel?.Id} />
+              </View>
+            ) : null}
+
+            {/* 3 · Unit mix of the chosen block */}
+            {sel && floorsOf(sel.Id).length ? (
+              <ApsStep n={3} icon={LayoutGrid} title={`Unit mix · ${sel.BlockName}`} done={!!stack && pendingInBlock === 0 && floorsOf(sel.Id).some((f) => f.IsGenerated)} active={pendingInBlock > 0}
+                sub={stack ? (pendingInBlock ? `${apsPlural(pendingInBlock, "unit")} ready to generate` : "Nothing pending in this block") : "Loading…"}>
+                {stackQ.isError ? <ErrorText error={stackQ.error} /> : !stack ? <ActivityIndicator color={b.accent} /> : (
+                  <>
+                    <View style={{ flexDirection: "row", alignItems: "center" }}>
+                      <Text style={[lbl, { flex: 1 }]}>Typical floor · {apsTotal(stack.typical)} per floor</Text>
+                      {can.edit ? <ApsChip label={stack.typical.length ? "Edit" : "Set up"} onPress={() => setMixSheet({ floor: null, rows: stack.typical.length ? stack.typical.map((r) => ({ ...r })) : [{ UnitType: firstLayout, Count: 1 }] })} /> : null}
+                    </View>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                      {stack.typical.length ? stack.typical.map((r, i) => (
+                        <View key={i} style={{ flexBasis: "30%", flexGrow: 1, borderRadius: 14, backgroundColor: b.surfaceGlass, borderWidth: 1, borderColor: b.border, padding: 10, alignItems: "center" }}>
+                          <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 20, color: b.textPrimary }}>{r.Count}</Text>
+                          <Text numberOfLines={1} style={{ fontFamily: fonts.body.medium, fontSize: 12, color: b.textSecondary }}>{r.UnitType}</Text>
+                          {Number(r.SuperBuiltUpAreaSqFt || r.CarpetAreaSqFt) ? <Text style={{ fontSize: 11, fontFamily: fonts.body.regular, color: b.textFaint }}>{Number(r.SuperBuiltUpAreaSqFt || r.CarpetAreaSqFt).toLocaleString("en-IN")} sq ft</Text> : null}
+                        </View>
+                      )) : <Muted>No typical floor yet — set it up to say what each floor holds.</Muted>}
+                    </View>
+                    {(plansQ.data ?? []).filter((p) => p.IsActive).length ? (
+                      <View style={{ gap: 6 }}>
+                        <Text style={lbl}>Payment plans for units made here</Text>
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                          {(plansQ.data ?? []).filter((p) => p.IsActive).map((p) => (
+                            <ApsChip key={p.Id} label={p.PlanName} on={(stack.paymentPlanIds ?? []).includes(p.Id)} onPress={can.edit && !busy ? () => togglePlan(p.Id) : undefined} />
+                          ))}
+                        </View>
+                      </View>
+                    ) : null}
+                    <View style={{ borderRadius: 14, borderWidth: 1, borderColor: b.border, overflow: "hidden" }}>
+                      {stack.floors.map((f, i) => {
+                        const label = f.FloorNo === 0 ? "Ground" : `Floor ${f.FloorLabel}`;
+                        const rows = f.ownMix || stack.typical;
+                        const openRow = f.IsGenerated ? () => setFloorView(f as unknown as Row) : f.HasUnits && can.edit ? () => (stack.mixReady
+                          ? setMixSheet({ floor: f, rows: rows.map((r) => ({ ...r })) }) : toast.info("Editing a single floor needs the latest system update. Ask your admin to apply it, then reload this page.")) : undefined;
+                        // The switch and chip sit outside the row's tap area so tapping them never opens the floor.
+                        return (
+                          <View key={f.Id} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingRight: 12, borderTopWidth: i ? 1 : 0, borderTopColor: b.border }}>
+                          <Tap onPress={openRow} disabled={!openRow}
+                            style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 12, paddingVertical: 11, backgroundColor: pressed ? b.surfaceGlass : "transparent" })}>
+                            <Text style={{ width: 66, fontFamily: fonts.heading.semibold, fontSize: 13.5, color: b.textPrimary }}>{label}</Text>
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                              {f.IsGenerated ? <Pill label={`${apsPlural(f.GeneratedUnitCount, "unit")} created`} tone={b.success} />
+                                : !f.HasUnits ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textFaint }}>No sellable units</Text>
+                                : <Text numberOfLines={2} style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: f.ownMix ? b.accent : b.textSecondary }}>{f.ownMix ? `Own mix · ${apsDescribe(f.ownMix)}` : `Typical · ${apsDescribe(stack.typical)}`}</Text>}
+                            </View>
+                          </Tap>
+                            {f.FloorNo === 0 && !f.IsGenerated && can.edit ? (
+                              <Switch value={!!f.HasUnits} disabled={busy} trackColor={{ true: b.accent, false: b.border }}
+                                onValueChange={(on) => run(() => crmSend(`${APS}/floors/${f.Id}`, "PUT", { HasUnits: on }), () => (on ? `${label} has units` : `${label}: no units`))} />
+                            ) : f.ownMix && !f.IsGenerated && can.edit ? (
+                              <ApsChip label="Use typical" onPress={() => run(() => crmSend(`${APS}/floors/${f.Id}/mix`, "PUT", { Items: null }), () => `Floor ${f.FloorLabel} follows the typical floor`)} />
+                            ) : (
+                              f.IsGenerated ? null : <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 13.5, color: b.textPrimary }}>{f.HasUnits ? apsTotal(rows) : "—"}</Text>
+                            )}
+                            {openRow ? <Tap onPress={openRow} hitSlop={8}><ChevronRight size={15} color={b.textFaint} /></Tap> : <View style={{ width: 15 }} />}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </>
+                )}
+              </ApsStep>
+            ) : null}
+            </>)}
+          </>
+        ) : null}
+      </ScrollView>
+
+      {st && tab === "setup" && anyToGenerate && can.create ? (
+        <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 16, paddingBottom: 22, backgroundColor: b.chrome, borderTopWidth: 1, borderTopColor: b.border }}>
+          <View style={{ width: "100%", maxWidth: 648, alignSelf: "center" }}>
+            <Button label={busy ? "Generating…" : `Generate ${pendingAll ? apsPlural(pendingAll, "unit") : "units"}`} icon={Wand2} busy={busy} onPress={generate} />
+          </View>
+        </View>
+      ) : null}
+
+      {/* Pickers */}
+      <OptionPickerModal visible={pick === "company"} searchable title="Company"
+        options={[{ key: "", label: "All companies" }, ...companies.map((c) => ({ key: String(c.id), label: String(c.name) }))]}
+        selectedKey={companyId} onSelect={(k) => { setCompanyId(k ?? ""); setProjectId(""); setBlockId(null); setPick(""); }} onClose={() => setPick("")} />
+      <OptionPickerModal visible={pick === "project"} searchable title="Project"
+        options={projects.map((p) => ({ key: String(p.id), label: String(p.name) }))}
+        selectedKey={projectId} onSelect={(k) => { setProjectId(k ?? ""); setBlockId(null); setPick(""); }} onClose={() => setPick("")} />
+      <OptionPickerModal visible={pick === "type"} title="Project type"
+        options={[{ key: "", label: "Not set (towers, flats)" }, ...types.map((t) => ({ key: String(t.Id), label: String(t.Name), sublabel: t.HasFloors ? "Tower" : "Plots & villas" }))]}
+        selectedKey={String(st?.projectType?.Id ?? "")} onSelect={(k) => { setPick(""); void putType(`${APS}/project-type`, { ProjectId: Number(projectId), TypeId: k || null }); }} onClose={() => setPick("")} />
+      <OptionPickerModal visible={pick.startsWith("block-type:")} title="Block layout"
+        options={[{ key: "", label: "Same as project" }, ...types.map((t) => ({ key: String(t.Id), label: String(t.Name), sublabel: t.HasFloors ? "Tower" : "Plots & villas" }))]}
+        selectedKey={String(blocks.find((x) => `block-type:${x.Id}` === pick)?.OwnTypeId ?? "")}
+        onSelect={(k) => { const id = pick.split(":")[1]; setPick(""); void putType(`${APS}/blocks/${id}/type`, { TypeId: k || null }); }} onClose={() => setPick("")} />
+
+      {/* Add blocks */}
+      <BottomSheet open={addOpen} title={s1 ? `Add more ${isPlotted ? "plot " : ""}blocks` : "Create blocks"} onClose={() => setAddOpen(false)}>
+        {errBox}
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 4 }}>
+          <NumberField label="Number of blocks" value={count} onChangeText={setCount} />
+          <Chips label="Naming scheme" options={["Alphabetical", "Numeric", "Custom"] as const} value={scheme} onChange={setScheme} labelOf={(x) => x} />
+          <Text style={[lbl, { marginBottom: 8 }]}>Block names</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 10 }}>
+            {names.map((nm, i) => (
+              <View key={i} style={{ flexBasis: "46%", flexGrow: 1 }}>
+                <TextField label={`Block ${i + 1}`} value={nm} autoCapitalize="characters" error={apsDupe(nm, i, names, taken) ? "Already exists" : undefined}
+                  onChangeText={(v) => setNames((a) => a.map((x, j) => (j === i ? v : x)))} />
+              </View>
+            ))}
+          </View>
+          <Button label={busy ? "Saving…" : s1 ? "Add blocks" : "Create blocks"} busy={busy} disabled={names.some((n, i) => apsDupe(n, i, names, taken))} onPress={saveBlocks} />
+        </ScrollView>
+      </BottomSheet>
+
+      {/* Manage blocks */}
+      <BottomSheet open={blocksOpen} title="Blocks" onClose={() => { setBlocksOpen(false); setRename(null); }}>
+        {errBox}
+        <ScrollView keyboardShouldPersistTaps="handled">
+          {blocks.map((x, i) => (
+            <View key={x.Id} style={{ paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: b.border, gap: 8 }}>
+              {rename?.id === x.Id ? (
+                <>
+                  <TextField label="Block name" value={rename?.name ?? ""} onChangeText={(v) => setRename({ id: x.Id, name: v })} />
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    <ActionKey label="Cancel" outline tone={b.textSecondary} onPress={() => setRename(null)} />
+                    <ActionKey label="Save" onPress={saveRename} />
+                  </View>
+                </>
+              ) : (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15, color: b.textPrimary }}>{x.BlockName}</Text>
+                    <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>
+                      {x.HasFloors === false ? "Plots" : joinDot(apsPlural(floorsOf(x.Id).length, "floor"), apsPlural(floorsOf(x.Id).reduce((s, f) => s + (f.GeneratedUnitCount || 0), 0), "unit"))}
+                    </Text>
+                  </View>
+                  {can.edit ? <ApsChip label="Rename" onPress={() => setRename({ id: x.Id, name: x.BlockName })} /> : null}
+                  {can.del ? <ApsChip label="Delete" tone={b.danger} onPress={() => setConfirm({ title: `Delete block "${x.BlockName}"?`, label: "Delete",
+                    go: () => run(() => crmSend(`${APS}/blocks/${x.Id}`, "DELETE"), (d) => d.message || "Block deleted") })} /> : null}
+                </View>
+              )}
+            </View>
+          ))}
+          {can.create ? <View style={{ marginTop: 8 }}><Button label="Add blocks" kind="line" onPress={() => { setBlocksOpen(false); setAddOpen(true); }} /></View> : null}
+        </ScrollView>
+      </BottomSheet>
+
+      {/* Floors */}
+      <BottomSheet open={floorSheet} title={`Floors · ${sel?.BlockName ?? ""}`} onClose={() => setFloorSheet(false)}>
+        {errBox}
+        <NumberField label="Number of floors" value={floorCount} onChangeText={setFloorCount} />
+        <Hint>Floors only get added: a block with 10 floors set to 12 gets 2 more.</Hint>
+        <Button label={busy ? "Saving…" : sel && floorsOf(sel.Id).length ? "Add floors" : "Generate floors"} busy={busy} onPress={saveFloors} />
+      </BottomSheet>
+
+      {/* Unit mix */}
+      <BottomSheet open={!!mixSheet} title={mixSheet?.floor ? `${mixSheet.floor.FloorNo === 0 ? "Ground floor" : `Floor ${mixSheet.floor.FloorLabel}`} · own mix` : `Typical floor · ${sel?.BlockName ?? ""}`} onClose={() => setMixSheet(null)}>
+        {errBox}
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12 }}>
+          <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>
+            {mixSheet?.floor ? "Saving gives this floor its own mix; other floors keep the typical floor." : "Applies to every floor unless a floor has its own mix."}
+          </Text>
+          {mixSheet ? <ApsMixEditor rows={mixSheet.rows} onChange={(rows) => setMixSheet({ ...mixSheet, rows })} kinds={kinds} layouts={layouts} /> : null}
+          <Button label={busy ? "Saving…" : `Save · ${apsTotal(mixSheet?.rows)} per floor`} busy={busy} onPress={saveMix} />
+        </ScrollView>
+      </BottomSheet>
+
+      {/* A floor's units */}
+      <BottomSheet open={!!floorView && !unit} title={`${floorView?.FloorNo === 0 ? "Ground floor" : `Floor ${floorView?.FloorLabel ?? ""}`} · ${sel?.BlockName ?? ""}`} onClose={() => setFloorView(null)}>
+        {errBox}
+        <ScrollView>
+          {unitsQ.isLoading ? <ActivityIndicator color={b.accent} /> : unitsQ.isError ? <ErrorText error={unitsQ.error} />
+          : !(unitsQ.data?.units ?? []).length ? <Muted>No units left on this floor.</Muted> : (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {(unitsQ.data?.units ?? []).map((u) => {
+                const lock = apsLock(u);
+                return (
+                  <Tap key={u.Id} onPress={() => openUnit(u)} style={({ pressed }) => ({ flexBasis: "46%", flexGrow: 1, borderRadius: 16, padding: 12, gap: 4, opacity: pressed ? 0.8 : 1, backgroundColor: b.surfaceGlass, borderWidth: 1, borderColor: b.border })}>
+                    <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15, color: b.textPrimary }}>{u.UnitName}</Text>
+                    <Text numberOfLines={1} style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>
+                      {joinDot(u.UnitType || u.KindName, Number(u.SuperBuiltUpAreaSqFt || u.AreaSqFt) && `${Number(u.SuperBuiltUpAreaSqFt || u.AreaSqFt).toLocaleString("en-IN")} sq ft`)}
+                    </Text>
+                    <View style={{ flexDirection: "row" }}><Pill label={lock?.text ?? "Available"} tone={lock ? (lock.tone === "red" ? b.danger : b.warning) : b.success} /></View>
+                  </Tap>
+                );
+              })}
+            </View>
+          )}
+        </ScrollView>
+      </BottomSheet>
+
+      {/* One unit */}
+      <BottomSheet open={!!unit} title={`Edit ${unit?.UnitName ?? ""}`} onClose={() => setUnit(null)}>
+        {errBox}
+        <ScrollView keyboardShouldPersistTaps="handled">
+          {unit && apsLock(unit) ? <View style={{ marginBottom: 10 }}><ActionBanner tone="amber" title={`${apsLock(unit)!.text}${unit.LockBookingNo ? ` · ${unit.LockBookingNo}` : unit.LockApplicationNo ? ` · ${unit.LockApplicationNo}` : ""}`} sub="The server refuses changes that would affect it." /></View> : null}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 10 }}>
+            <View style={{ flexBasis: "46%", flexGrow: 1 }}><TextField label="Unit name" value={ue.UnitName ?? ""} onChangeText={(v) => setUe((x) => ({ ...x, UnitName: v }))} /></View>
+            <View style={{ flexBasis: "46%", flexGrow: 1 }}><NumberField label="Floor no." value={ue.FloorNo ?? ""} onChangeText={(v) => setUe((x) => ({ ...x, FloorNo: v }))} /></View>
+          </View>
+          <PickerRow label="Unit type" value={ue.UnitKind ? (commercialAll.find((k) => k.Code === ue.UnitKind)?.Name ?? ue.UnitKind) : ue.UnitType} placeholder="Choose type" onPress={() => setUnitTypePick(true)} />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 10 }}>
+            {([["AreaSqFt", "Saleable sq ft"], ["CarpetAreaSqFt", "Carpet sq ft"], ["BuiltUpAreaSqFt", "Built-up sq ft"], ["SuperBuiltUpAreaSqFt", "Super built-up sq ft"], ["OpenTerraceAreaSqFt", "Open terrace sq ft"], ["RatePerSqFt", "Rate ₹ / sq ft"]] as const).map(([k, l]) => (
+              <View key={k} style={{ flexBasis: "46%", flexGrow: 1 }}><NumberField label={l} value={ue[k] ?? ""} onChangeText={(v) => setUe((x) => ({ ...x, [k]: v }))} /></View>
+            ))}
+          </View>
+          {unitArea && unitRate ? (
+            <View style={{ borderRadius: 14, backgroundColor: b.accentSoft, padding: 12, flexDirection: "row", alignItems: "center", marginBottom: 12 }}>
+              <Text style={{ flex: 1, fontSize: 12.5, fontFamily: fonts.body.medium, color: b.textSecondary }}>{`${unitArea.toLocaleString("en-IN")} sq ft × ${money(unitRate)}`}</Text>
+              <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 16, color: b.accent }}>{money(unitArea * unitRate)}</Text>
             </View>
           ) : null}
-        </Section>
-      ) : (
-        <View style={{ alignItems: "center", paddingVertical: 32, gap: 8 }}>
-          <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>Select a project to view its setup status</Text>
-          <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground, textAlign: "center", maxWidth: 300 }}>
-            Then use the Manage buttons to open the setup registers for Blocks, Units, and Plots directly in the app.
-          </Text>
-        </View>
-      )}
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {can.del ? <ActionKey label="Delete" outline tone={b.danger} onPress={() => unit && setConfirm({ title: `Delete unit "${unit.UnitName}"?`, label: "Delete",
+              go: async () => { if (await run(() => crmSend(`/api/unit-master/${unit.Id}`, "DELETE"), (d) => d.message || "Unit deleted")) { qc.invalidateQueries({ queryKey: ["auto-setup-floor-units"] }); setUnit(null); } } })} /> : null}
+            {can.edit ? <ActionKey label={busy ? "Saving…" : "Save unit"} onPress={saveUnit} /> : null}
+          </View>
+        </ScrollView>
+        <OptionPickerModal visible={unitTypePick} searchable title="Unit type"
+          options={[...layouts.filter((t) => t.roomCount > 0 && !t.ownerVillaTypeId).map((t) => ({ key: t.label, label: t.label })), ...commercialAll.map((k) => ({ key: `kind:${k.Code}`, label: k.Name, sublabel: "Commercial" }))]}
+          selectedKey={ue.UnitKind ? `kind:${ue.UnitKind}` : ue.UnitType}
+          onSelect={(k) => { if (k) setUe((x) => (k.startsWith("kind:") ? { ...x, UnitKind: k.slice(5), UnitType: "" } : { ...x, UnitKind: "", UnitType: k })); setUnitTypePick(false); }}
+          onClose={() => setUnitTypePick(false)} />
+      </BottomSheet>
 
-      <OptionPickerModal visible={compPick} searchable title="Company"
-        options={[{ key: "", label: "All companies" }, ...companies.map((c) => ({ key: String(c.id), label: c.name }))]}
-        selectedKey={companyId} onSelect={(k) => { setCompanyId(k ?? ""); setProjectId(""); setCompPick(false); }}
-        onClose={() => setCompPick(false)} />
-      <OptionPickerModal visible={projPick} searchable title="Project"
-        options={projects.map((p) => ({ key: String(p.id), label: p.name }))}
-        selectedKey={projectId} onSelect={(k) => { setProjectId(k ?? ""); setProjPick(false); }}
-        onClose={() => setProjPick(false)} />
-    </ScrollView>
+      <ConfirmSheet visible={!!confirm} title={confirm?.title ?? ""} message={confirm?.message} confirmLabel={confirm?.label} loading={busy}
+        onConfirm={() => { const c = confirm; setConfirm(null); c?.go(); }} onClose={() => setConfirm(null)} />
+    </View>
   );
 }
 
@@ -4022,8 +5557,8 @@ export function SendReminderSheet({ bookingId, onClose }: { bookingId: number; o
   const input = { borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.foreground, fontFamily: fonts.body.regular, fontSize: 13.5 };
   const can = !!d && channels.length > 0 && !!title.trim() && !!body.trim() && !busy;
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
         <View style={{ maxHeight: "92%", ...material.panel, borderRadius: 24 }}>
           <ScrollView contentContainerStyle={{ padding: 18, gap: 10 }} keyboardShouldPersistTaps="handled">
             <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>{`Send a reminder${d ? ` · ${d.booking.bookingNo}` : ""}`}</Text>
@@ -4104,7 +5639,7 @@ export function SendReminderSheet({ bookingId, onClose }: { bookingId: number; o
             </View>
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
     </Modal>
   );
 }
@@ -4125,8 +5660,8 @@ export function DialogBox({ title, note, children, busy, busyLabel = "Saving…"
 }) {
   const off = !!busy || !!disabled;
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
         <View style={{ maxHeight: "90%", ...material.panel, borderRadius: 24 }}>
           <ScrollView contentContainerStyle={{ padding: 18 }} keyboardShouldPersistTaps="handled">
             <Text style={{ fontSize: 16, fontFamily: fonts.heading.bold, color: colors.foreground }}>{title}</Text>
@@ -4142,7 +5677,7 @@ export function DialogBox({ title, note, children, busy, busyLabel = "Saving…"
             </View>
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
     </Modal>
   );
 }
@@ -4192,7 +5727,7 @@ export function LegalExecutive({ id, name, text, canChange, onAssign }: { id: nu
           setOpen(false);
           if (!k || k === String(id ?? "")) return;
           setBusy(true);
-          try { await onAssign(k); toast.success("Legal executive assigned"); } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+          try { await onAssign(k); toast.success(k ? "Legal executive assigned" : "Legal executive unassigned"); } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
         }} />
     </View>
   );
@@ -4266,9 +5801,82 @@ export function Timeline({ events }: { events: { at: string; title: string; deta
 }
 
 type Asset = DocumentPicker.DocumentPickerAsset;
-export async function pickAssets(multiple: boolean): Promise<Asset[]> {
+const fromDevice = async (multiple: boolean): Promise<Asset[]> => {
   const r = await DocumentPicker.getDocumentAsync({ multiple, copyToCacheDirectory: true });
   return r.canceled ? [] : r.assets ?? [];
+};
+// The web's paper picker (salesDeed/parts.tsx): choose from the device, take a photo, or scan pages into one PDF.
+// PaperSourceHost (mounted once in App.tsx) shows the choice; without it, the device's file picker opens as before.
+let askSource: ((multiple: boolean) => Promise<Asset[]>) | null = null;
+export async function pickAssets(multiple: boolean): Promise<Asset[]> {
+  return askSource ? askSource(multiple) : fromDevice(multiple);
+}
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
+async function camera(): Promise<ImagePicker.ImagePickerAsset | null> {
+  const perm = await ImagePicker.requestCameraPermissionsAsync();
+  if (!perm.granted) { toast.error("The camera is blocked. Allow it in the browser's site settings, or choose a file instead."); return null; }
+  try {
+    const r = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.7, base64: true });
+    return r.canceled ? null : r.assets?.[0] ?? null;
+  } catch { toast.error("No camera could be opened on this device."); return null; }
+}
+export function PaperSourceHost() {
+  const [req, setReq] = useState<{ multiple: boolean; done: (a: Asset[]) => void } | null>(null);
+  const [pages, setPages] = useState<ImagePicker.ImagePickerAsset[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    askSource = (multiple) => new Promise((done) => setReq({ multiple, done }));
+    return () => { askSource = null; };
+  }, []);
+  const finish = (a: Asset[]) => { req?.done(a); setReq(null); setPages(null); };
+  const photo = async () => {
+    const p = await camera();
+    if (p) finish([{ uri: p.uri, name: `Photo-${stamp()}.jpg`, mimeType: p.mimeType || "image/jpeg", size: p.fileSize, lastModified: Date.now() } as Asset]);
+  };
+  const addPage = async () => { const p = await camera(); if (p) setPages((x) => [...(x ?? []), p]); };
+  const makePdf = async () => {
+    if (!pages?.length) return;
+    setBusy(true);
+    try {
+      const html = `<html><body style="margin:0">${pages.map((p) => `<div style="page-break-after:always;text-align:center"><img style="max-width:100%;max-height:100vh" src="data:${p.mimeType || "image/jpeg"};base64,${p.base64}"/></div>`).join("")}</body></html>`;
+      const { uri } = await Print.printToFileAsync({ html });
+      finish([{ uri, name: `Scan-${stamp()}.pdf`, mimeType: "application/pdf", lastModified: Date.now() } as Asset]);
+    } catch { toast.error("Couldn't make the file"); }
+    finally { setBusy(false); }
+  };
+  const opt = (title: string, sub: string, go: () => void) => (
+    <Pressable onPress={go} style={{ paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+      <Text style={{ fontSize: 14.5, fontFamily: fonts.body.medium, color: colors.foreground }}>{title}</Text>
+      <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{sub}</Text>
+    </Pressable>
+  );
+  return (
+    <BottomSheet open={!!req} title={pages ? `Scan pages into one PDF` : "Add a paper"} onClose={() => finish([])}>
+      {pages ? (
+        <View style={{ gap: 10 }}>
+          <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>Hold the paper flat and in frame.</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {pages.map((p, i) => (
+              <Pressable key={p.uri} onPress={() => setPages((x) => (x ?? []).filter((_, j) => j !== i))} accessibilityLabel="Remove page">
+                <Image source={{ uri: p.uri }} style={{ width: 70, height: 94, borderRadius: 6, borderWidth: 1, borderColor: colors.border }} />
+                <Text style={{ fontSize: 10.5, textAlign: "center", color: colors.mutedForeground }}>Remove page</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <ActionKey half outline label={pages.length ? "Add page" : "Take photo"} onPress={() => void addPage()} />
+            <ActionKey half label={busy ? "Making…" : `Make PDF (${pages.length})`} onPress={() => { if (!busy) void makePdf(); }} />
+          </View>
+        </View>
+      ) : (
+        <View>
+          {opt("Choose from device", req?.multiple ? "One file or several" : "A file already on this device", () => { const m = !!req?.multiple; void fromDevice(m).then(finish); })}
+          {Platform.OS !== "web" ? opt("Take a photo", "With this device's camera", () => void photo()) : null}
+          {Platform.OS !== "web" ? opt("Scan pages into one PDF", "Photograph each page; they join into one file", () => setPages([])) : null}
+        </View>
+      )}
+    </BottomSheet>
+  );
 }
 /** Sends picked files with their fields (a multipart POST), the server's message on failure. */
 export async function sendFiles(url: string, field: "file" | "files", files: Asset[], fields: Record<string, string | undefined> = {}): Promise<Row> {
@@ -4511,8 +6119,8 @@ export const fmtDateTime = (v: unknown) => (v ? new Date(String(v)).toLocaleStri
 // the customers are the project's live applications under the matrix rights (GET /api/unit-matrix/customers).
 function MatrixDialog({ over, title, sub, children, keys, onClose }: { over?: string; title: string; sub?: string; children: ReactNode; keys: ReactNode; onClose: () => void }) {
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
+    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal style={{ flex: 1, ...material.scrim, justifyContent: "center", padding: 16 }}>
         <View style={{ maxHeight: "90%", ...material.panel, borderRadius: 24 }}>
           <ScrollView contentContainerStyle={{ padding: 18, gap: 10 }} keyboardShouldPersistTaps="handled">
             {over ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{over}</Text> : null}
@@ -4525,7 +6133,7 @@ function MatrixDialog({ over, title, sub, children, keys, onClose }: { over?: st
             </View>
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
     </Modal>
   );
 }
@@ -4773,7 +6381,29 @@ export function VillaOffers() {
 export function BrokerScreen() {
   const nav = useNavigation<Nav>();
   const { canAccessPage } = useAuth();
-  const { broker: b } = useRoute<RouteProp<MainStackParamList, "CrmBroker">>().params;
+  const { broker: start } = useRoute<RouteProp<MainStackParamList, "CrmBroker">>().params;
+  const qc = useQueryClient();
+  const { canDoAction } = useAuth();
+  const listQ = useQuery({ queryKey: ["crm", "brokers", ""], queryFn: () => crmGet<any>("/api/account-head?type=BR") });
+  const b: Row = (Array.isArray(listQ.data) ? listQ.data : []).find((x: Row) => Number(x.LHeadId) === Number(start.LHeadId)) ?? start;
+  const form = registerByKey("brokers")?.editForm;
+  const can = { edit: (form?.pages ?? []).some((pg) => canDoAction(pg, "edit")), del: (form?.pages ?? []).some((pg) => canDoAction(pg, "delete")) };
+  const [editing, setEditing] = useState(false);
+  const [askStatus, setAskStatus] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["crm"] }); void qc.invalidateQueries({ queryKey: ["crm-band"] }); };
+  // The web's status switch (CrmBrokerMaster.tsx toggleStatusMut): the whole broker sent again with its status flipped.
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      const keep = Object.fromEntries((form?.fields ?? []).map((f) => [f.key, b[f.key] ?? null]));
+      await crmSend(`/api/account-head/${b.LHeadId}`, "PUT", { ...(form?.always ?? {}), ...keep, LHeadStatus: !b.LHeadStatus,
+        TdsSingleBillLimit: b.TdsSingleBillLimit ?? "", TdsYearlyLimit: b.TdsYearlyLimit ?? "" });
+      toast.success(`Broker ${b.LHeadStatus ? "deactivated" : "activated"}`);
+      refresh(); setAskStatus(false);
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    setBusy(false);
+  };
   const sumQ = useQuery({ queryKey: ["crm-band", "brokers"], queryFn: () => crmGet<Row[]>("/api/crm/brokerage/broker-summary") });
   const dealsQ = useQuery({ queryKey: ["crm-brokerage-deals", b.LHeadId], queryFn: () => crmGet<Row[]>(`/api/crm/brokerage/broker-deals/${b.LHeadId}`) });
   const sum = sumQ.data?.find((s) => Number(s.BrokerId) === Number(b.LHeadId));
@@ -4802,6 +6432,18 @@ export function BrokerScreen() {
           <LinkRow icon={FileText} title="RERA Certificate" sub={b.LHeadCertificateFileName}
             onPress={() => openDocument(`/api/account-head/${b.LHeadId}/certificate/file`, b.LHeadCertificateFileName).catch((e: Error) => toast.error(e.message))} />
         ) : <Kv label="RERA Certificate" value="Not uploaded" />}
+        {/* The web edit dialog's RERA / Broker Certificate upload (POST /api/account-head/:id/certificate). */}
+        {can.edit ? (
+          <View style={{ flexDirection: "row", marginTop: 8 }}>
+            <ActionKey outline label={busy ? "Uploading…" : "Upload RERA / Broker Certificate"} onPress={async () => {
+              if (busy) return;
+              const [f] = await pickAssets(false); if (!f) return;
+              setBusy(true);
+              try { await sendFiles(`/api/account-head/${b.LHeadId}/certificate`, "file", [f]); toast.success("Certificate uploaded"); qc.invalidateQueries({ queryKey: ["crm"] }); }
+              catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+            }} />
+          </View>
+        ) : null}
       </Section>
       <Section title={`Linked Deals & Commissions (${deals.length})`}>
         {dealsQ.isLoading ? muted("Loading deals…") : dealsQ.isError ? muted((dealsQ.error as Error).message) : !deals.length ? <Empty text="No bookings linked to this broker yet." /> : deals.map((d) => (
@@ -4811,6 +6453,895 @@ export function BrokerScreen() {
         ))}
         {canAccessPage("crm-brokerage") ? <View style={{ flexDirection: "row", marginTop: 8 }}><ActionKey outline label="Open Brokerage Payouts" onPress={() => nav.navigate("CrmRegister", { register: "brokerage" })} /></View> : null}
       </Section>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+        {can.edit && form ? <ActionKey half label="Edit Broker" onPress={() => setEditing(true)} /> : null}
+        {can.edit && form ? <ActionKey half outline label={b.LHeadStatus ? "Deactivate" : "Activate"} onPress={() => setAskStatus(true)} /> : null}
+      </View>
+      {form ? <EditSheet form={form} row={editing ? b : null} canDelete={can.del} onClose={() => setEditing(false)}
+        onSaved={() => { refresh(); setEditing(false); if (!listQ.data) nav.goBack(); }} /> : null}
+      <ConfirmSheet visible={askStatus} tone={b.LHeadStatus ? "danger" : "primary"} loading={busy} title={b.LHeadStatus ? "Deactivate broker" : "Activate broker"}
+        message={`${b.LHeadStatus ? "Deactivate" : "Activate"} ${b.LHeadName}?`} confirmLabel={b.LHeadStatus ? "Deactivate" : "Activate"} onConfirm={toggle} onClose={() => setAskStatus(false)} />
+    </ScrollView>
+  );
+}
+
+/** The web's block workspace (BlockMaster.tsx BlockWorkspaceDialog): the block's details and status, its RERA unit type
+ * specs (BlockSpecsEditor.tsx) and its live units (BlockInventoryTab.tsx). */
+type SpecDraft = { unitType: string; carpetArea: string; builtUpArea: string; superBuiltUpArea: string; openTerrace: string; baseRate: string };
+const SPEC_FIELDS: { key: Exclude<keyof SpecDraft, "unitType">; label: string; server: string }[] = [
+  { key: "carpetArea", label: "Carpet (sq ft)", server: "CarpetAreaSqFt" },
+  { key: "builtUpArea", label: "Built-Up (sq ft)", server: "BuiltUpAreaSqFt" },
+  { key: "superBuiltUpArea", label: "Super Built-Up (sq ft)", server: "SuperBuiltUpAreaSqFt" },
+  { key: "openTerrace", label: "Open Terrace (sq ft)", server: "OpenTerraceAreaSqFt" },
+  { key: "baseRate", label: "Base Rate ₹/sq ft", server: "BaseRatePerSqFt" },
+];
+/** The web's area checks (blockMaster/config.ts reraAreaWarnings). */
+const specWarnings = (r: SpecDraft) => {
+  const n = (v: string) => (v !== "" ? parseFloat(v) : null);
+  const carpet = n(r.carpetArea), built = n(r.builtUpArea), sbu = n(r.superBuiltUpArea), rate = n(r.baseRate);
+  const w: string[] = [];
+  if ([carpet, built, sbu, rate].some((x) => x != null && x < 0)) w.push("Negative values are invalid");
+  if (carpet != null && built != null && carpet > built) w.push("Carpet exceeds Built-Up area");
+  if (built != null && sbu != null && built > sbu) w.push("Built-Up exceeds Super Built-Up area");
+  else if (carpet != null && sbu != null && carpet > sbu) w.push("Carpet exceeds Super Built-Up area");
+  return w;
+};
+
+function BlockSpecs({ blockId, canEdit, onSaved }: { blockId: number; canEdit: boolean; onSaved: () => void }) {
+  const b = useBrand();
+  const q = useQuery({ queryKey: ["block-unit-type-specs", blockId], staleTime: 0, queryFn: () => crmGet<any>(`/api/block-master/${blockId}/unit-type-specs`) });
+  const [rows, setRows] = useState<SpecDraft[]>([]);
+  const [base, setBase] = useState<SpecDraft[]>([]);
+  const [bulk, setBulk] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [skipped, setSkipped] = useState<{ unitType: string; count: number }[]>([]);
+  useEffect(() => {
+    if (!q.data) return;
+    const by: Record<string, any> = {};
+    for (const s of q.data.specs ?? []) by[s.UnitType] = s;
+    const h = (q.data.unitTypes ?? []).map((ut: string) => ({ unitType: ut, ...Object.fromEntries(SPEC_FIELDS.map((f) => [f.key, by[ut]?.[f.server] != null ? String(by[ut][f.server]) : ""])) }) as SpecDraft);
+    setRows(h); setBase(h); setBulk(""); setSkipped([]);
+  }, [q.data]);
+  const dirty = JSON.stringify(rows) !== JSON.stringify(base);
+  const configured = rows.filter((r) => SPEC_FIELDS.some((f) => r[f.key] !== "")).length;
+  const warnCount = rows.reduce((s, r) => s + specWarnings(r).length, 0);
+  const sync = q.data?.syncSummary ?? {};
+  const set = (i: number, k: keyof SpecDraft, v: string) => setRows((p) => p.map((r, j) => (j === i ? { ...r, [k]: v.replace(/[^0-9.]/g, "") } : r)));
+  const save = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const res = await crmSend<{ message: string; skippedUnits?: { unitType: string; count: number }[] }>(`/api/block-master/${blockId}/unit-type-specs`, "PUT",
+        rows.map((r) => ({ UnitType: r.unitType, ...Object.fromEntries(SPEC_FIELDS.map((f) => [f.server, r[f.key] !== "" ? parseFloat(r[f.key]) : null])) })));
+      setSkipped(res?.skippedUnits ?? []);
+      if (res?.skippedUnits?.length) toast.info(res.message); else toast.success("RERA unit type specs saved & synced to available units");
+      setBase(rows); q.refetch(); onSaved();
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    setBusy(false);
+  };
+  if (q.isLoading) return <ActivityIndicator color={colors.mutedForeground} />;
+  if (q.isError) return <ErrorText error={q.error} />;
+  if (!rows.length) return <Empty text="No unit types in this block yet. Add units in Auto Project Setup first." />;
+  const input = { borderWidth: 1, borderColor: b.border, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, fontFamily: fonts.body.regular, color: b.textPrimary, backgroundColor: b.surface } as const;
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+        <Pill label={`${configured}/${rows.length} configured`} />
+        {warnCount ? <Pill label={`${warnCount} warning${warnCount === 1 ? "" : "s"}`} tone="red" /> : null}
+        {dirty ? <Pill label="Unsaved changes" tone="amber" /> : null}
+      </View>
+      {canEdit ? (
+        <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+          <TextInput value={bulk} onChangeText={(v) => setBulk(v.replace(/[^0-9.]/g, ""))} placeholder="Base rate ₹/sq ft" keyboardType="decimal-pad"
+            placeholderTextColor={b.textSecondary} style={{ ...input, flex: 1 }} />
+          <ActionKey outline label="Apply to all" onPress={() => {
+            if (!bulk.trim()) return;
+            setRows((p) => p.map((r) => ({ ...r, baseRate: bulk.trim() })));
+            toast.info(`Applied ₹${parseFloat(bulk).toLocaleString("en-IN")}/sq ft across ${rows.length} unit type(s)`);
+          }} />
+        </View>
+      ) : null}
+      {rows.map((r, i) => {
+        const w = specWarnings(r);
+        const s = sync[r.unitType];
+        const sbu = parseFloat(r.superBuiltUpArea), rate = parseFloat(r.baseRate);
+        const est = sbu > 0 && rate > 0 ? Math.round(sbu * rate) : null;
+        return (
+          <View key={r.unitType} style={{ borderWidth: 1, borderColor: w.length ? "#f59e0b" : b.border, borderRadius: 16, padding: 12, gap: 8 }}>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <Text style={{ flex: 1, fontSize: 15, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{r.unitType}</Text>
+              {s ? <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: s.syncable ? "#10b981" : b.textSecondary }}>
+                {`${s.syncable} sync${s.locked ? ` · ${s.locked} locked` : ""}${s.total === 0 ? " · template only" : ""}`}</Text> : null}
+            </View>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {SPEC_FIELDS.map((f) => (
+                <View key={f.key} style={{ width: "48%", gap: 4 }}>
+                  <Text style={{ fontSize: 11.5, fontFamily: fonts.body.medium, color: b.textSecondary }}>{f.label}</Text>
+                  <TextInput value={r[f.key]} editable={canEdit} onChangeText={(v) => set(i, f.key, v)} keyboardType="decimal-pad" placeholder="—"
+                    placeholderTextColor={b.textSecondary} style={input} />
+                </View>
+              ))}
+            </View>
+            {est != null ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>Indicative base value {money(est)}</Text> : null}
+            {w.map((x) => <Text key={x} style={{ fontSize: 12, fontFamily: fonts.body.medium, color: "#f59e0b" }}>{x}</Text>)}
+          </View>
+        );
+      })}
+      {skipped.length ? <ActionBanner tone="amber" title="Some units were not synced" sub={skipped.map((s) => `${s.unitType}: ${s.count}`).join(" · ")} /> : null}
+      {err ? <ActionBanner tone="red" title={err} /> : null}
+      {canEdit ? (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {dirty ? <ActionKey outline half label="Reset" onPress={() => setRows(base)} /> : null}
+          <ActionKey half label={busy ? "Saving…" : "Save & sync"} onPress={() => { if (!busy && dirty) save(); }} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function BlockInventory({ blockId }: { blockId: number }) {
+  const q = useQuery({ queryKey: ["block-inspector", blockId], queryFn: () => crmGet<any>(`/api/block-master/${blockId}/inspector`) });
+  const [view, setView] = useState("All");
+  const [term, setTerm] = useState("");
+  if (q.isLoading) return <ActivityIndicator color={colors.mutedForeground} />;
+  if (q.isError) return <ErrorText error={q.error} />;
+  const d = q.data ?? {};
+  const s = d.units?.summary ?? {};
+  const items: Row[] = d.units?.items ?? [];
+  const STATES = ["All", "Available", "Booked", "On Hold", "Applied", "Inactive"];
+  const shown = items.filter((u) => (view === "All" || u.status === view)
+    && (!term.trim() || [u.unitName, u.unitType, u.bookingNo, u.applicationNo].some((x) => String(x ?? "").toLowerCase().includes(term.trim().toLowerCase()))));
+  const plans = d.effectivePlans;
+  const deps = d.dependencies ?? {};
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <Pill label={`${s.totalActive ?? 0} active units`} />
+        <Pill label={`${s.available ?? 0} available`} tone="green" />
+        <Pill label={`${s.booked ?? 0} booked`} />
+        {s.held ? <Pill label={`${s.held} on hold`} tone="amber" /> : null}
+        {s.applied ? <Pill label={`${s.applied} applied`} /> : null}
+        <Pill label={`Parking ${d.parking?.total ?? 0} · ${d.parking?.allotted ?? 0} allotted`} />
+      </View>
+      {plans ? <Kv label={`Payment plans (${plans.source === "block" ? "block's own" : plans.source === "project" ? "from project" : "global active"})`}
+        value={(plans.plans ?? []).map((p: Row) => p.PlanName).join(", ") || "None"} /> : null}
+      {deps.lockReason ? <ActionBanner tone="amber" title={`Block ${deps.lockReason}`} /> : null}
+      {/* The server sends a sentence (crmHierarchyLocks.js getBlockHardDeleteBlockers), or a list from older servers. */}
+      {deps.hardBlockers ? <Muted>{Array.isArray(deps.hardBlockers) ? `Referenced in: ${deps.hardBlockers.map((h: Row) => `${h.label} (${h.count})`).join(", ")}` : `Delete blocked: block ${deps.hardBlockers}.`}</Muted> : null}
+      <Tabs tabs={STATES.map((k) => ({ key: k, label: k, count: k === "All" ? items.length : items.filter((u) => u.status === k).length }))} value={view} onChange={setView} />
+      <SearchField value={term} onChangeText={setTerm} placeholder="Search unit, type, booking…" onClear={() => setTerm("")} />
+      {!shown.length ? <Empty text="No units here." /> : shown.map((u) => (
+        <LinkRow key={u.id} title={String(u.unitName)} right={<Pill label={u.status} tone={u.status === "Available" ? "green" : u.status === "On Hold" ? "amber" : undefined} />}
+          sub={joinDot(u.floorNo != null && `Floor ${u.floorNo}`, u.unitType, u.unitKind, u.sbuArea != null && `${u.sbuArea} sq ft`, u.ratePerSqFt != null && `₹${Number(u.ratePerSqFt).toLocaleString("en-IN")}/sq ft`, u.bookingNo || u.applicationNo)} />
+      ))}
+    </View>
+  );
+}
+
+export function BlockScreen() {
+  const nav = useNavigation<Nav>();
+  const qc = useQueryClient();
+  const { canDoAction, canAccessPage } = useAuth();
+  const { block: start } = useRoute<RouteProp<MainStackParamList, "CrmBlock">>().params;
+  const listQ = useQuery({ queryKey: ["crm", "setup-blocks", ""], queryFn: () => crmGet<Row[]>("/api/block-master") });
+  const r: Row = listQ.data?.find((x) => Number(x.Id) === Number(start.Id)) ?? start;
+  const f = blockFacts(r);
+  const reg = registerByKey("setup-blocks");
+  const canEdit = canDoAction("followup-block-master", "edit");
+  const [tab, setTab] = useState("details");
+  const [editing, setEditing] = useState(false);
+  const [askStatus, setAskStatus] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["crm", "setup-blocks"] }); qc.invalidateQueries({ queryKey: ["block-inspector", Number(r.Id)] }); };
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      const res = await crmSend<{ message?: string }>(`/api/block-master/${r.Id}/status`, "PATCH", { IsActive: !f.active });
+      toast.success(res?.message || `${r.BlockName} ${f.active ? "deactivated" : "activated"}`);
+      refresh(); setAskStatus(false);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Failed to update status"); }
+    setBusy(false);
+  };
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 96, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <Section title={`${r.BlockName} · ${r.ProjectName ?? ""}`} right={<Pill label={f.active ? "Active" : "Inactive"} tone={f.active ? "green" : undefined} />}>
+        <Kv label="Units" value={f.units ? `${f.units} · ${f.avail} avail · ${f.booked} bkd${f.held ? ` · ${f.held} hold` : ""}` : "0"} strong />
+        <Kv label="RERA specs" value={blockSpecMark(r)} tone={f.specsPending ? "#f59e0b" : undefined} />
+      </Section>
+      <Tabs tabs={[{ key: "details", label: "Details" }, { key: "specs", label: "RERA Specs" }, { key: "inventory", label: "Inventory" }]} value={tab} onChange={setTab} />
+      {tab === "details" ? (
+        <Section title="Details">
+          <Kv label="Project" value={r.ProjectName} />
+          <Kv label="Type" value={r.TypeName ? `${r.TypeName}${r.HasOwnType ? " (block's own)" : ""}` : "Not set"} />
+          <Kv label="Payment Plans" value={blockPlans(r)} />
+          <Kv label="Floors & Parking" value={`${f.floors} floor(s) · ${f.parking} parking (${f.allotted} allotted)`} />
+          <Kv label="Lock" value={r.LockBookingNo ? `Booked (${r.LockBookingNo})` : r.LockHoldId != null ? "Hold active" : "None"} />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+            {canEdit && reg?.editForm ? <ActionKey half label="Edit block" onPress={() => setEditing(true)} /> : null}
+            {canEdit ? <ActionKey half outline label={f.active ? "Deactivate" : "Activate"} onPress={() => setAskStatus(true)} /> : null}
+          </View>
+          <View style={{ gap: 8, marginTop: 8 }}>
+            {canAccessPage("crm-auto-project-setup") ? <ActionKey outline label="Open Auto Project Setup" onPress={() => nav.navigate("CrmAutoProjectSetup")} /> : null}
+            <ActionKey outline label="Open Unit Master" onPress={() => nav.navigate("CrmRegister", { register: "setup-units" })} />
+          </View>
+        </Section>
+      ) : tab === "specs" ? <BlockSpecs blockId={Number(r.Id)} canEdit={canEdit} onSaved={refresh} /> : <BlockInventory blockId={Number(r.Id)} />}
+      {reg?.editForm ? <EditSheet form={reg.editForm} row={editing ? r : null} canDelete={canDoAction("followup-block-master", "delete")}
+        onClose={() => setEditing(false)} onSaved={() => { refresh(); if (!listQ.data?.some((x) => Number(x.Id) === Number(r.Id))) nav.goBack(); }} /> : null}
+      <ConfirmSheet visible={askStatus} tone={f.active ? "danger" : "primary"} loading={busy} title={f.active ? "Deactivate block" : "Activate block"}
+        message={`${f.active ? "Deactivate" : "Activate"} ${r.BlockName}?`} confirmLabel={f.active ? "Deactivate" : "Activate"} onConfirm={toggle} onClose={() => setAskStatus(false)} />
+    </ScrollView>
+  );
+}
+
+/** The web's unit workspace (unitMaster/UnitWorkspaceDialog.tsx): Configuration & Pricing, and the 360° view
+ * (UnitInspectorTab.tsx) — areas against the block spec, the payment plan cascade, rooms and locks. */
+const PLAN_SOURCE: Record<string, string> = { unit: "Unit-level override", block: "Inherited from Block", project: "Inherited from Project", global: "Global active fallback" };
+export function UnitScreen() {
+  const nav = useNavigation<Nav>();
+  const qc = useQueryClient();
+  const { canDoAction, canAccessPage } = useAuth();
+  const { unit: start } = useRoute<RouteProp<MainStackParamList, "CrmUnit">>().params;
+  const listQ = useQuery({ queryKey: ["crm", "setup-units", ""], queryFn: () => crmGet<Row[]>("/api/unit-master") });
+  const r: Row = listQ.data?.find((x) => Number(x.Id) === Number(start.Id)) ?? start;
+  const id = Number(r.Id);
+  const insQ = useQuery({ queryKey: ["unit-inspector", id], queryFn: () => crmGet<any>(`/api/unit-master/${id}/inspector`) });
+  const blocksQ = useQuery({ queryKey: ["crm", "setup-blocks", ""], queryFn: () => crmGet<Row[]>("/api/block-master") });
+  const f = unitFacts(r);
+  const lock = unitLock(r);
+  const reg = registerByKey("setup-units");
+  const canEdit = canDoAction("followup-unit-master", "edit");
+  const [tab, setTab] = useState("overview");
+  const [editing, setEditing] = useState(false);
+  const [askStatus, setAskStatus] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["crm", "setup-units"] }); qc.invalidateQueries({ queryKey: ["unit-inspector", id] }); };
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      const res = await crmSend<{ message?: string }>(`/api/unit-master/${id}/status`, "PATCH", { IsActive: !f.active });
+      toast.success(res?.message || `${r.UnitName} ${f.active ? "blocked/deactivated" : "activated"}`);
+      refresh(); setAskStatus(false);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't update unit status"); }
+    setBusy(false);
+  };
+  const d = insQ.data;
+  const sqft = (v: number | null | undefined) => (v == null ? "—" : `${Number(v).toLocaleString("en-IN")} sq ft`);
+  const pairs: { label: string; key: string; fmt: (v: number | null) => string }[] = [
+    { label: "Carpet Area", key: "carpet", fmt: sqft }, { label: "Built-Up Area", key: "builtUp", fmt: sqft },
+    { label: "Super Built-Up (Saleable)", key: "sbu", fmt: sqft }, { label: "Open Terrace Area", key: "openTerrace", fmt: sqft },
+    { label: "Rate / sq ft", key: "ratePerSqFt", fmt: (v) => (v == null ? "—" : `${money(v)}/sf`) },
+  ];
+  const block = blocksQ.data?.find((b) => Number(b.Id) === Number(r.BlockId));
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 96, gap: 12 }}>
+      <Section title={String(r.UnitName)} right={<Pill label={f.status} tone={f.status === "Available" ? "green" : f.status === "On Hold" ? "amber" : undefined} />}>
+        <Kv label="Where" value={joinDot(r.ProjectName, r.BlockName, r.FloorNo != null && `Floor ${r.FloorNo}`)} />
+        <Kv label="Base price" value={f.basePrice != null ? money(f.basePrice) : "—"} strong />
+        {lock ? <ActionBanner tone="amber" title={`Unit ${lock} — editing & deleting are locked.`} /> : null}
+      </Section>
+      <Tabs tabs={[{ key: "overview", label: "Configuration & Pricing" }, { key: "inspector", label: "360° Rooms & Locks" }]} value={tab} onChange={setTab} />
+      {tab === "overview" ? (
+        <>
+          <Section title="Configuration">
+            <Kv label="Unit type" value={r.UnitType || "—"} />
+            <Kv label="Kind" value={joinDot(r.UnitKindName || r.UnitKind, r.IsCommercial && "Commercial") || "—"} />
+            <Kv label="Rooms" value={String(f.rooms)} />
+            <Kv label="Payment Plans" value={unitPlans(r)} />
+          </Section>
+          <Section title="Area & Pricing (Unit vs. Block Spec)">
+            {insQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} /> : insQ.isError ? <ErrorText error={insQ.error} /> : pairs.map((p) => {
+              const pr = d?.areasAndPricing?.[p.key] ?? {};
+              const src = pr.own != null ? (pr.spec != null && Math.abs(pr.own - pr.spec) > 0.01 ? "Unit override" : "Unit") : pr.spec != null ? "Block spec" : "Not set";
+              return <Kv key={p.key} label={p.label} value={`${p.fmt(pr.own ?? pr.spec ?? null)} · ${src}${pr.own != null && pr.spec != null && Math.abs(pr.own - pr.spec) > 0.01 ? ` (spec ${p.fmt(pr.spec)})` : ""}`} />;
+            })}
+            {d?.areasAndPricing?.indicativeBaseValue != null ? <Kv label="Indicative base value" value={money(d.areasAndPricing.indicativeBaseValue)} strong /> : null}
+          </Section>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {reg?.editForm && (canEdit || canDoAction("crm-auto-project-setup", "edit")) ? <ActionKey half label={lock ? "View Configuration" : "Edit Unit"} onPress={() => setEditing(true)} /> : null}
+            {canEdit ? <ActionKey half outline label={f.active ? "Block / Deactivate" : "Activate"} onPress={() => setAskStatus(true)} /> : null}
+          </View>
+          {block && canAccessPage("followup-block-master") ? <ActionKey outline label="Open Block RERA Specs" onPress={() => nav.navigate("CrmBlock", { block })} /> : null}
+        </>
+      ) : insQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} /> : insQ.isError ? <ErrorText error={insQ.error} /> : (
+        <>
+          <Section title="Effective Payment Plans">
+            <Kv label="Source" value={PLAN_SOURCE[d?.effectivePlans?.source] ?? "—"} />
+            {(d?.effectivePlans?.plans ?? []).length ? d.effectivePlans.plans.map((p: Row) => <Kv key={p.Id} label="Plan" value={p.PlanName} />)
+              : <Muted>No active payment plans available in cascade.</Muted>}
+          </Section>
+          <Section title={`Layout Rooms & DPR Work Sync (${d?.rooms?.totalActive ?? 0} active rooms)`}>
+            <Kv label="Rooms with DPR work" value={String(d?.rooms?.withWork ?? 0)} />
+            <Kv label="DPR chains" value={String(d?.dprChainCount ?? 0)} />
+            {(d?.rooms?.items ?? []).map((m: Row) => (
+              <LinkRow key={m.id} title={m.roomName} sub={joinDot(m.floor != null && m.floor !== "" && `Floor ${m.floor}`, m.hasWork && "DPR work logged")} right={<Pill label={m.isActive ? "Active" : "Inactive"} />} />
+            ))}
+          </Section>
+          <Section title="CRM Lock & Delete Guard">
+            {d?.locks?.lockReason ? <ActionBanner tone="amber" title={`Unit ${d.locks.lockReason} — editing & deleting are locked.`} /> : <Muted>No booking, hold or application on this unit.</Muted>}
+            {d?.locks?.booking ? <LinkRow title={d.locks.booking.BookingNo} sub={`Booking · ${d.locks.booking.Status}`}
+              onPress={canAccessPage("crm-bookings") ? () => nav.navigate("CrmBooking", { bookingId: Number(d.locks.booking.Id), title: d.locks.booking.BookingNo }) : undefined} /> : null}
+            {d?.locks?.hold ? <Kv label="Hold until" value={new Date(d.locks.hold.HoldUntil).toLocaleString("en-IN")} /> : null}
+            {d?.locks?.application ? <Kv label="Application" value={`${d.locks.application.ApplicationNo} · ${d.locks.application.Status}`} /> : null}
+            {d?.locks?.hardBlockers ? <Muted>{`Delete blocked: unit ${d.locks.hardBlockers}.`}</Muted> : null}
+          </Section>
+        </>
+      )}
+      {reg?.editForm ? <EditSheet form={reg.editForm} row={editing ? r : null} canDelete={canDoAction("followup-unit-master", "delete") || canDoAction("crm-auto-project-setup", "delete")}
+        onClose={() => setEditing(false)} onSaved={() => { refresh(); nav.goBack(); }} /> : null}
+      <ConfirmSheet visible={askStatus} tone={f.active ? "danger" : "primary"} loading={busy} title={f.active ? "Block unit" : "Activate unit"}
+        message={`${f.active ? "Block / deactivate" : "Activate"} ${r.UnitName}?`} confirmLabel={f.active ? "Block" : "Activate"} onConfirm={toggle} onClose={() => setAskStatus(false)} />
+    </ScrollView>
+  );
+}
+
+/** The web's plot window (src/pages/CRM/plotMaster/PlotDetailDialog.tsx): the plot's facts and, once a villa is built
+ * on it, the villa — rename it, set or change its villa type, add the rooms its plan lacks, or undo the conversion. */
+export function PlotScreen() {
+  const nav = useNavigation<Nav>();
+  const qc = useQueryClient();
+  const b = useBrand();
+  const { canDoAction } = useAuth();
+  const { plot: start } = useRoute<RouteProp<MainStackParamList, "CrmPlot">>().params;
+  const can = { edit: canDoAction("crm-auto-project-setup", "edit"), del: canDoAction("crm-auto-project-setup", "delete") };
+  const plotQ = useQuery({ queryKey: ["plot-detail", start.Id], queryFn: () => crmGet<Row>(`/api/plot-master/${start.Id}`) });
+  const p: Row = { ...start, ...(plotQ.data ?? {}) };
+  const facingsQ = useQuery({ queryKey: ["plot-facings"], staleTime: 5 * 60_000, queryFn: () => crmGet<Row[]>("/api/plot-facing-master") });
+  const villaQ = useQuery({ queryKey: ["villa-types", String(p.ProjectId ?? ""), "active"], enabled: !!p.ConvertedUnitId && p.ProjectId != null,
+    queryFn: () => crmGet<Row[]>(`/api/villa-type-master?projectId=${p.ProjectId}`) });
+  const reg = registerByKey("setup-plots");
+  const st = plotStatusOf(p);
+  const value = plotValue(p);
+  const facing = p.Facing ? facingsQ.data?.find((f) => f.Code === p.Facing)?.Name ?? p.Facing : null;
+  const [editing, setEditing] = useState(false);
+  const [renameTo, setRenameTo] = useState<string | null>(null);
+  const [typeSheet, setTypeSheet] = useState(false);
+  const [pick, setPick] = useState("");
+  const [takeAreas, setTakeAreas] = useState(true);
+  const [ask, setAsk] = useState<null | { title: string; message: string; label: string; tone: "danger" | "primary"; go: () => Promise<void> }>(null);
+  const [busy, setBusy] = useState(false);
+  const refresh = (units = false) => {
+    ["crm", "plot-detail", "plot-master"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    if (units) qc.invalidateQueries({ queryKey: ["crm", "setup-units"] });
+  };
+  const SETUP = "/api/crm/project-auto-setup";
+  const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); } setBusy(false); };
+  const rename = () => run(async () => {
+    const body = await crmSend<Row>(`${SETUP}/villas/${p.ConvertedUnitId}/rename`, "POST", { UnitName: renameTo!.trim() });
+    const extra = [body.chainsRenamed && `${body.chainsRenamed} DPR chain(s)`, body.bookingsUpdated && `${body.bookingsUpdated} booking(s)`, body.applicationsUpdated && `${body.applicationsUpdated} application(s)`].filter(Boolean).join(", ");
+    toast.success(`Renamed to ${body.UnitName}${extra ? ` — ${extra} updated` : ""}`);
+    setRenameTo(null); refresh(true);
+  });
+  const types = villaQ.data ?? [];
+  const picked = types.find((t) => String(t.Id) === pick);
+  const applyType = () => setAsk({ title: "Set villa type", tone: "primary", label: "Go ahead",
+    message: `Set ${p.ConvertedUnitName || "this villa"} to ${picked?.Code} — ${picked?.Name}? Its rooms are rebuilt floor by floor from the type's plan.`,
+    go: () => run(async () => {
+      const body = await crmSend<Row>(`${SETUP}/villas/${p.ConvertedUnitId}/villa-type`, "POST", { VillaTypeId: Number(pick), TakeAreas: takeAreas });
+      const missing = body.roomsWithoutSteps?.length ? ` · ${body.roomsWithoutSteps.length} room(s) have no DPR steps yet — set those room types in Dependency Master` : "";
+      toast.success(`${picked?.Code} applied: ${body.rooms} rooms${body.areasTaken ? ", areas updated" : ""}${missing}`);
+      setTypeSheet(false); setPick(""); setAsk(null); refresh(); qc.invalidateQueries({ queryKey: ["villa-types"] });
+    }) });
+  const addRooms = () => run(async () => {
+    const url = `${SETUP}/villas/${p.ConvertedUnitId}/add-missing-rooms`;
+    const pb = await crmSend<Row>(`${url}?dryRun=1`, "POST");
+    if (!pb.added) { toast.info(pb.message); return; }
+    const steps = pb.withoutSteps?.length ? `\n\n${pb.withoutSteps.length} of them have no DPR step list yet (${pb.withoutSteps.slice(0, 6).join(", ")}${pb.withoutSteps.length > 6 ? "…" : ""}).` : "";
+    setAsk({ title: "Add missing rooms", tone: "primary", label: "Go ahead",
+      message: `Add ${pb.added} room(s) from the ${p.ConvertedVillaTypeCode} floor plan to ${p.ConvertedUnitName}?\nExisting rooms and their DPR work stay exactly as they are.${steps}`,
+      go: () => run(async () => { const body = await crmSend<Row>(url, "POST"); toast.success(body.message); setAsk(null); refresh(); }) });
+  });
+  const undo = () => setAsk({ title: "Undo conversion", tone: "danger", label: "Undo conversion",
+    message: `Undo the conversion of ${p.PlotName}? The villa ${p.ConvertedUnitName || ""} and its untouched DPR steps are retired and the plot can be converted again.`,
+    go: () => run(async () => {
+      const body = await crmSend<Row>(`${SETUP}/plots/unconvert`, "POST", { UnitId: p.ConvertedUnitId });
+      toast.success(body?.message || "Conversion undone"); setAsk(null); refresh(true);
+    }) });
+  const missingSpecs = !p.AreaSqFt && !p.RatePerSqFt && !p.Facing;
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 96, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <Section title={String(p.PlotName || p.PlotNo)} right={<Pill label={st.label} tone={st.kind === "available" ? "green" : st.kind === "applied" || st.kind === "held" ? "amber" : undefined} />}>
+        <Kv label="Where" value={joinDot(p.ProjectName, p.BlockName && `Block ${p.BlockName}`)} />
+        {p.IsCornerPlot ? <Kv label="Corner plot" value="Yes" /> : null}
+        <Kv label="Plot Area" value={p.AreaSqFt ? `${Number(p.AreaSqFt).toLocaleString("en-IN")} sq ft` : "—"} />
+        <Kv label="Rate / sq ft" value={p.RatePerSqFt ? money(p.RatePerSqFt) : "—"} />
+        <Kv label="Est. Land Value" value={value ? money(value) : "—"} strong />
+        <Kv label="Facing" value={facing || "—"} />
+      </Section>
+      {missingSpecs && st.kind === "available" && can.edit ? (
+        <ActionBanner tone="amber" title="Specifications pending." sub="Add area, dimensions, facing, and rate to make this plot ready for booking."
+          cta="Complete specs" onPress={() => setEditing(true)} />
+      ) : null}
+      <Section title="Plot Specifications">
+        <Kv label="Plot number" value={p.PlotNo || "—"} />
+        <Kv label="Survey number" value={p.SurveyNo || "—"} />
+        <Kv label="Dimensions" value={p.PlotWidthFt || p.PlotDepthFt ? `${p.PlotWidthFt || "—"} ft × ${p.PlotDepthFt || "—"} ft` : "—"} />
+        <Kv label="Road width" value={p.RoadWidthFt ? `${p.RoadWidthFt} ft` : "—"} />
+        <Kv label="Guideline rate" value={p.GuidelineRatePerSqFt ? `${money(p.GuidelineRatePerSqFt)} / sq ft` : "—"} />
+        <Kv label="Adjacent neighbours" value={p.AdjacentPlotCount ? `${p.AdjacentPlotCount} linked` : "None linked"} />
+        {!p.ConvertedUnitId ? <Kv label="Planned villa type" value={p.PlannedVillaTypeName ? `${p.PlannedVillaTypeCode} — ${p.PlannedVillaTypeName}` : "—"} /> : null}
+        <Kv label="Site grid position" value={p.GridRow != null && p.GridCol != null ? `Row ${Number(p.GridRow) + 1}, Col ${Number(p.GridCol) + 1}` : "Not placed"} />
+      </Section>
+      {p.ConvertedUnitId ? (
+        <Section title="Villa built on this plot">
+          {renameTo === null ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+              <Text style={{ flex: 1, fontSize: 15, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{p.ConvertedUnitName || `Unit #${p.ConvertedUnitId}`}</Text>
+              {can.edit ? <ActionKey outline label="Rename" onPress={() => setRenameTo(String(p.ConvertedUnitName || "").split("/").pop() || "")} /> : null}
+            </View>
+          ) : (
+            <View style={{ gap: 8 }}>
+              <TextInput autoFocus value={renameTo} onChangeText={setRenameTo} maxLength={80} placeholder="e.g. V-100 or Rose Villa" placeholderTextColor={b.textSecondary}
+                style={{ borderWidth: 1, borderColor: b.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, fontFamily: fonts.body.regular, color: b.textPrimary, backgroundColor: b.surface }} />
+              <Muted>The project and block prefix is kept. DPR chains and live bookings take the new name.</Muted>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <ActionKey half outline label="Cancel" onPress={() => setRenameTo(null)} />
+                <ActionKey half label={busy ? "Saving…" : "Save"} onPress={() => { if (!busy && renameTo.trim()) rename(); }} />
+              </View>
+            </View>
+          )}
+          <Kv label="Villa type" value={p.ConvertedVillaTypeId
+            ? joinDot(`${p.ConvertedVillaTypeCode} — ${p.ConvertedVillaTypeName}`, `${p.ConvertedRoomCount ?? 0} rooms${p.ConvertedFloorCount ? ` on ${p.ConvertedFloorCount} floor${p.ConvertedFloorCount === 1 ? "" : "s"}` : ""}`,
+              p.ConvertedBuiltUpAreaSqFt && `${Number(p.ConvertedBuiltUpAreaSqFt).toLocaleString("en-IN")} sq ft built-up`)
+            : `Not set — ${p.ConvertedRoomCount ?? 0} rooms from a generic layout, no floors.`} />
+          {p.ConvertedVillaTypeId && Number(p.ConvertedMissingRooms || 0) > 0 ? (
+            <ActionBanner tone="accent" title={`${p.ConvertedMissingRooms} room(s) of the ${p.ConvertedPlanRoomCount}-room floor plan are not built into this villa yet`}
+              cta={can.edit ? (busy ? "Checking…" : `Add ${p.ConvertedMissingRooms} missing room(s)`) : undefined} onPress={can.edit && !busy ? addRooms : undefined} />
+          ) : null}
+          {Number(p.ConvertedRoomsWithoutSteps || 0) > 0 ? <Muted>{`${p.ConvertedRoomsWithoutSteps} room${Number(p.ConvertedRoomsWithoutSteps) === 1 ? "" : "s"} have no DPR steps yet${p.ConvertedTypesWithoutSteps ? ` (${p.ConvertedTypesWithoutSteps})` : ""} — they get steps automatically once their room type has a step list in Dependency.`}</Muted> : null}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 }}>
+            {can.edit ? <ActionKey half outline label={p.ConvertedVillaTypeId ? "Change type" : "Set type"} onPress={() => { setPick(p.ConvertedVillaTypeId ? String(p.ConvertedVillaTypeId) : ""); setTypeSheet(true); }} /> : null}
+            {can.del ? <ActionKey half outline tone="red" label="Undo conversion" onPress={undo} /> : null}
+          </View>
+        </Section>
+      ) : null}
+      {can.edit && st.kind === "available" && reg?.editForm ? <ActionKey label="Edit plot" onPress={() => setEditing(true)} /> : null}
+      {reg?.editForm ? <EditSheet form={reg.editForm} row={editing ? p : null} canDelete={can.del} onClose={() => setEditing(false)}
+        onSaved={() => { refresh(); nav.goBack(); }} /> : null}
+      <BottomSheet open={typeSheet} onClose={() => setTypeSheet(false)} title={p.ConvertedVillaTypeId ? "Change villa type" : "Set villa type"}>
+        <View style={{ gap: 10 }}>
+          {villaQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} /> : !types.length ? <Muted>No active villa types in this project — add or restore them in Villa types.</Muted>
+            : types.map((t) => (
+              <Tap key={t.Id} disabled={!t.LayoutLabel} onPress={() => setPick(String(t.Id))}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: pick === String(t.Id) ? CRM : b.border, opacity: t.LayoutLabel ? 1 : 0.5 }}>
+                  <Text style={{ flex: 1, fontSize: 14, fontFamily: fonts.body.medium, color: b.textPrimary }}>{`${t.Code} — ${t.Name}${t.LayoutLabel ? "" : " (no rooms yet)"}`}</Text>
+                  {pick === String(t.Id) ? <Check size={16} color={CRM} /> : null}
+                </View>
+              </Tap>
+            ))}
+          {picked && Number(picked.BuiltUpAreaSqFt) !== Number(p.ConvertedBuiltUpAreaSqFt || 0) ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <Text style={{ flex: 1, fontSize: 13, fontFamily: fonts.body.regular, color: b.textPrimary }}>
+                {`Also take ${picked.Code}'s areas — built-up ${Number(picked.BuiltUpAreaSqFt).toLocaleString("en-IN")} sq ft${picked.SuperBuiltUpAreaSqFt ? `, super built-up ${Number(picked.SuperBuiltUpAreaSqFt).toLocaleString("en-IN")} sq ft` : ""}`}</Text>
+              <Switch value={takeAreas} onValueChange={setTakeAreas} trackColor={{ true: CRM, false: `${colors.mutedForeground}66` }} thumbColor="#ffffff" />
+            </View>
+          ) : null}
+          <Muted>Its rooms are rebuilt floor by floor from the type's plan, with their DPR steps. Only while no DPR work has started.</Muted>
+          <ActionKey label="Apply" onPress={() => { if (pick && pick !== String(p.ConvertedVillaTypeId ?? "")) applyType(); }} />
+        </View>
+      </BottomSheet>
+      <ConfirmSheet visible={!!ask} title={ask?.title ?? ""} message={ask?.message} confirmLabel={ask?.label} tone={ask?.tone} loading={busy}
+        onConfirm={() => ask?.go()} onClose={() => setAsk(null)} />
+    </ScrollView>
+  );
+}
+
+/** The web's plan window (CrmPaymentPlans.tsx Inspect Schedule / Cascade Scope, paymentPlans/PlanCascadeTab.tsx): the
+ * schedule with the buyer schedule simulator, where the plan applies and who uses it; Edit, Clone, status, Delete. */
+export function PaymentPlanScreen() {
+  const nav = useNavigation<Nav>();
+  const qc = useQueryClient();
+  const b = useBrand();
+  const { canDoAction, canAccessPage } = useAuth();
+  const { plan: start } = useRoute<RouteProp<MainStackParamList, "CrmPaymentPlan">>().params;
+  const listQ = useQuery({ queryKey: ["crm", "setup-payment-plans", ""], queryFn: () => crmGet<Row[]>("/api/crm/payment-plans?showAll=true") });
+  const r: Row = listQ.data?.find((x) => Number(x.Id) === Number(start.Id)) ?? start;
+  const id = Number(r.Id);
+  const insQ = useQuery({ queryKey: ["crm-payment-plans-inspector", id], staleTime: 0, queryFn: () => crmGet<any>(`/api/crm/payment-plans/${id}/inspector`) });
+  const f = planFacts(r);
+  const reg = registerByKey("setup-payment-plans");
+  const can = { edit: canDoAction("crm-payment-plans", "edit"), create: canDoAction("crm-payment-plans", "create"), del: canDoAction("crm-payment-plans", "delete") };
+  const [tab, setTab] = useState("schedule");
+  const [price, setPrice] = useState("7500000");
+  const [editing, setEditing] = useState<"edit" | "clone" | null>(null);
+  const [askStatus, setAskStatus] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const d = insQ.data;
+  const milestones = d?.items?.length ? d.items.map((it: Row) => ({ name: String(it.MilestoneName), pct: Number(it.Percent) || 0 })) : f.milestones;
+  const rows = planSchedule(parseFloat(price) || 0, Number(r.BookingAmount) || 0, milestones);
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["crm", "setup-payment-plans"] }); qc.invalidateQueries({ queryKey: ["crm-payment-plans-inspector", id] }); };
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      const res = await crmSend<{ message?: string }>(`/api/crm/payment-plans/${id}/status`, "PATCH", { IsActive: !f.active });
+      toast.success(res?.message || `${r.PlanName} ${f.active ? "deactivated" : "activated"}`);
+      refresh(); setAskStatus(false);
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    setBusy(false);
+  };
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 96, gap: 12 }} keyboardShouldPersistTaps="handled">
+      <Section title={String(r.PlanName)} right={<Pill label={f.active ? "Active" : "Inactive"} tone={f.active ? "green" : undefined} />}>
+        <Kv label="Booking amount" value={money(r.BookingAmount ?? 0)} strong />
+        <Kv label="Milestones" value={`${r.ItemCount ?? milestones.length} · ${f.total}%`} tone={f.balanced ? undefined : "#ef4444"} />
+        <Kv label="Scope" value={f.tagged ? f.projects.join(", ") : "Global fallback"} />
+        {r.Description ? <Kv label="Description" value={r.Description} /> : null}
+      </Section>
+      <Tabs tabs={[{ key: "schedule", label: "Schedule" }, { key: "cascade", label: "Cascade Scope" }]} value={tab} onChange={setTab} />
+      {tab === "schedule" ? (
+        <>
+          <Section title="Milestones">
+            {milestones.map((m: { name: string; pct: number }, i: number) => (
+              <View key={`${m.name}-${i}`} style={{ gap: 4, marginBottom: 6 }}>
+                <View style={{ flexDirection: "row" }}>
+                  <Text style={{ flex: 1, fontSize: 13.5, fontFamily: fonts.body.medium, color: b.textPrimary }}>{`${i + 1}. ${m.name}`}</Text>
+                  <Text style={{ fontSize: 13.5, fontFamily: fonts.body.semibold, color: b.textPrimary }}>{i === 0 ? `Fixed ${money(r.BookingAmount ?? 0)}` : `${m.pct}%`}</Text>
+                </View>
+                {i > 0 ? <View style={{ height: 5, borderRadius: 3, backgroundColor: b.border, overflow: "hidden" }}><View style={{ width: `${Math.min(100, m.pct)}%`, height: 5, backgroundColor: CRM }} /></View> : null}
+              </View>
+            ))}
+          </Section>
+          <Section title="Buyer Schedule Simulator">
+            <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: b.textSecondary }}>Sample Unit Price ₹</Text>
+            <TextInput value={price} onChangeText={(v) => setPrice(v.replace(/[^0-9.]/g, ""))} keyboardType="decimal-pad"
+              style={{ borderWidth: 1, borderColor: b.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, fontFamily: fonts.body.regular, color: b.textPrimary, backgroundColor: b.surface }} />
+            {rows.map((s, i) => (
+              <Kv key={`${s.name}-${i}`} label={`${s.name} · ${i === 0 ? "Fixed" : `${s.pct}%`}`} value={`${money(s.amount)}  (Σ ${money(s.cumulative)})`} />
+            ))}
+          </Section>
+        </>
+      ) : insQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} /> : insQ.isError ? <ErrorText error={insQ.error} /> : (
+        <>
+          <Section title="Cascade & Usage">
+            <Kv label="Tagged Projects" value={d.cascade.projects.length ? `${d.cascade.projects.length} · ${d.cascade.projects.map((p: Row) => p.ProjectName).join(", ")}` : "0 · Global fallback active"} />
+            <Kv label="Block Overrides" value={`${d.cascade.blocks.length} · Tagged via Block Master`} />
+            <Kv label="Unit Overrides" value={`${d.cascade.units.length} · Tagged via Unit Master`} />
+            <Kv label="Live Bookings" value={`${d.usage.activeBookings} · ${d.usage.totalBookings} total · ${d.usage.openApplications} open apps`} />
+            {d.deleteBlocker ? <ActionBanner tone="amber" title={`Delete protected: ${d.deleteBlocker}`} />
+              : <ActionBanner tone="green" title="Safe to delete — no projects, applications, or bookings depend on this plan." />}
+            {d.usage.activeBookings > 0 ? <Muted>Editing template applies only to new bookings</Muted> : null}
+          </Section>
+          <Section title="Tagged Blocks & Units">
+            {!d.cascade.blocks.length && !d.cascade.units.length ? <Muted>No explicit block or unit overrides yet.</Muted> : null}
+            {d.cascade.blocks.map((x: Row) => <LinkRow key={`b${x.BlockId}`} title={String(x.BlockName)} sub={x.ProjectName ? `Block · ${x.ProjectName}` : "Block"} />)}
+            {d.cascade.units.slice(0, 12).map((u: Row) => <LinkRow key={`u${u.UnitId}`} title={String(u.UnitName)} sub={u.BlockName ? `Unit · ${u.BlockName}` : "Unit"} />)}
+            {d.cascade.units.length > 12 ? <Muted>{`+${d.cascade.units.length - 12} more units`}</Muted> : null}
+          </Section>
+          <Section title="Recent Active Bookings">
+            {!d.usage.recentBookings.length ? <Muted>No active bookings currently assigned this plan.</Muted> : d.usage.recentBookings.map((k: Row) => (
+              <LinkRow key={k.Id} title={String(k.BookingNo)} sub={joinDot(k.UnitNo || "—", k.Status)}
+                onPress={canAccessPage("crm-bookings") ? () => nav.navigate("CrmBooking", { bookingId: Number(k.Id), title: k.BookingNo }) : undefined} />
+            ))}
+          </Section>
+        </>
+      )}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {can.edit && reg?.editForm ? <ActionKey half label="Edit Plan" onPress={() => setEditing("edit")} /> : null}
+        {can.create && reg?.editForm ? <ActionKey half outline label="Clone Plan" onPress={() => setEditing("clone")} /> : null}
+        {can.edit ? <ActionKey half outline label={f.active ? "Deactivate" : "Activate"} onPress={() => setAskStatus(true)} /> : null}
+      </View>
+      {reg?.editForm ? <EditSheet form={reg.editForm} row={editing === "edit" ? r : editing === "clone" ? "new" : null} cloneFrom={editing === "clone" ? r : null}
+        canDelete={can.del} onClose={() => setEditing(null)} onSaved={() => { const wasEdit = editing === "edit"; refresh(); if (!wasEdit) nav.goBack(); }} /> : null}
+      <ConfirmSheet visible={askStatus} tone={f.active ? "danger" : "primary"} loading={busy} title={f.active ? "Deactivate plan" : "Activate plan"}
+        message={`${f.active ? "Deactivate" : "Activate"} ${r.PlanName}?`} confirmLabel={f.active ? "Deactivate" : "Activate"} onConfirm={toggle} onClose={() => setAskStatus(false)} />
+    </ScrollView>
+  );
+}
+
+/** The web's Live GST Rule Resolution Simulator (CrmGstRuleMaster.tsx): the rule a sale falls under, its GST and total. */
+export function GstSimulatorScreen() {
+  const b = useBrand();
+  const card = useCardStyle();
+  const rulesQ = useQuery({ queryKey: ["crm", "setup-gst-rules", "sim"], queryFn: () => crmGet<Row[]>("/api/crm-gst-rule") });
+  const optQ = useQuery({ queryKey: ["crm-gst-rule-options"], queryFn: () => crmGet<{ appliesTo?: string[] }>("/api/crm-gst-rule/options") });
+  const rules = Array.isArray(rulesQ.data) ? rulesQ.data : [];
+  const cats = [...new Set([...(optQ.data?.appliesTo ?? Object.keys(GST_APPLIES_TO)), ...rules.map((r) => String(r.AppliesTo))])].filter(Boolean).sort();
+  const [cat, setCat] = useState("UNIT_PARKING");
+  const [amount, setAmount] = useState("5500000");
+  const [usage, setUsage] = useState<"" | "1" | "0">("0");
+  const [land, setLand] = useState<"" | "1" | "0">("0");
+  const amt = Number(amount) || 0;
+  const tri = (v: string) => (v === "1" ? true : v === "0" ? false : null);
+  const winner = gstWinner(rules, cat, amt, tri(usage), tri(land));
+  const rate = winner?.HsnRate != null ? Number(winner.HsnRate) : null;
+  const gst = rate != null ? Math.round((amt * rate) / 100) : null;
+  const lbl = { fontSize: 12.5, fontFamily: fonts.body.medium, color: b.textSecondary } as const;
+  const chips = (opts: { v: string; l: string }[], val: string, set: (v: any) => void) => (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+      {opts.map((o) => {
+        const on = o.v === val;
+        return (
+          <Tap key={o.v} onPress={() => set(o.v)} accessibilityRole="button" accessibilityState={{ selected: on }}
+            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, borderWidth: 1, borderColor: on ? b.accent : b.border, backgroundColor: on ? b.accentSoft : "transparent" }}>
+            <Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: on ? b.accent : b.textPrimary }}>{o.l}</Text>
+          </Tap>
+        );
+      })}
+    </View>
+  );
+  return (
+    <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, gap: 14, paddingBottom: 40 }}>
+      <View style={[card, { padding: 14, gap: 12 }]}>
+        <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15.5, color: b.textPrimary }}>Live GST Rule Resolution Simulator</Text>
+        <Text style={lbl}>Tests exact backend precedence: Supply Category → Amount Slab → Specificity (Land & Usage) → Priority.</Text>
+        <Text style={lbl}>Supply Category</Text>
+        {chips(cats.map((c) => ({ v: c, l: gstAppliesLabel(c) })), cat, setCat)}
+        <Text style={lbl}>Pre-Tax Amount (₹)</Text>
+        <TextInput value={amount} onChangeText={(t) => setAmount(t.replace(/[^0-9.]/g, ""))} keyboardType="decimal-pad"
+          style={{ borderWidth: 1, borderColor: b.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: b.textPrimary, fontFamily: fonts.body.medium }} />
+        <Text style={lbl}>Unit Usage</Text>
+        {chips([{ v: "0", l: "Residential" }, { v: "1", l: "Commercial" }, { v: "", l: "Unknown / Any" }], usage, setUsage)}
+        <Text style={lbl}>Land Ownership</Text>
+        {chips([{ v: "0", l: "Developer / Company Land" }, { v: "1", l: "Customer's Land" }, { v: "", l: "Unknown / Any" }], land, setLand)}
+      </View>
+      {rulesQ.isLoading ? <ActivityIndicator color={b.accent} /> : rulesQ.error ? <ErrorText error={rulesQ.error} /> : (
+        <View style={[card, { padding: 14, gap: 8 }]}>
+          {winner ? (
+            <>
+              <Kv label="Winning Rule" value={String(winner.Name)} strong />
+              <Kv label="HSN" value={`${winner.HsnCode}${rate != null ? ` (${rate}%)` : ""}`} />
+              {gst != null ? <Kv label="GST" value={money(gst)} /> : null}
+              {gst != null ? <Kv label="Total" value={money(amt + gst)} strong /> : null}
+            </>
+          ) : (
+            <Text style={{ fontSize: 13.5, fontFamily: fonts.body.medium, color: b.warning }}>No active rule matches this combination — add a rule or adjust slab/qualifiers.</Text>
+          )}
+        </View>
+      )}
+    </ScrollView>
+  );
+}
+
+/** The web's Send a reminder dialog (src/pages/CRM/reminders/Dialogs.tsx SendReminderDialog): what to say (a plan's
+ * wording or your own), where to send it, then POST /api/crm/reminders/send and the web's messages. */
+export function ReminderSendScreen() {
+  const { params } = useRoute<RouteProp<MainStackParamList, "CrmReminderSend">>();
+  const nav = useNavigation<Nav>();
+  const b = useBrand();
+  const card = useCardStyle();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["crm-reminder-compose", params.bookingId, params.ruleId ?? null], retry: false,
+    queryFn: () => crmGet<any>(`/api/crm/reminders/compose?bookingId=${params.bookingId}${params.ruleId ? `&ruleId=${params.ruleId}` : ""}`) });
+  const d = q.data;
+  const [pick, setPick] = useState<number | "own" | null>(null);
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [channels, setChannels] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const reach = (ch: string): string | null => {
+    if (!d) return null;
+    if (!d.ready?.[ch]) return `${ch} is not set up in Communicator`;
+    if (ch === "Email" && !d.contact?.email) return "No e-mail on record";
+    if ((ch === "SMS" || ch === "WhatsApp") && !d.contact?.mobile) return "No mobile on record";
+    return null;
+  };
+  useEffect(() => {
+    if (!d || pick !== null) return;
+    const sug: any[] = d.suggestions ?? [];
+    const pref = params.ruleId != null ? sug.findIndex((s) => s.ruleId === params.ruleId) : 0;
+    const i = pref >= 0 ? pref : sug.length ? 0 : -1;
+    setPick(i >= 0 ? i : "own");
+    if (i >= 0) { setTitle(sug[i].title); setBody(sug[i].body); }
+    setChannels((d.channels ?? []).filter((c: string) => !reach(c)));
+  }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  const choose = (i: number | "own") => { setPick(i); if (i === "own") { setTitle(""); setBody(""); } else { setTitle(d.suggestions[i].title); setBody(d.suggestions[i].body); } };
+  const facts = { ...(d?.facts || {}), ...(typeof pick === "number" ? d?.suggestions?.[pick]?.facts : d?.suggestions?.[0]?.facts) };
+  const fill = (text: string) => text.replace(/\{(\w+)\}/g, (all, k) => (facts[k] != null && facts[k] !== "" ? String(facts[k]) : all));
+  const needsTitle = channels.some((ch) => ch === "App" || ch === "Email");
+  const canSend = !busy && !!d && channels.length > 0 && (!needsTitle || !!title.trim()) && !!body.trim();
+  const go = async () => {
+    setBusy(true);
+    try {
+      const out = await crmSend<any>("/api/crm/reminders/send", "POST", { bookingId: params.bookingId, channels, title: title.trim() || "Payment reminder", body,
+        ruleId: typeof pick === "number" ? d.suggestions[pick].ruleId : null });
+      const res: any[] = out?.results ?? [];
+      const sent = res.filter((r) => r.status === "Sent").map((r) => r.channel);
+      const missed = res.filter((r) => r.status !== "Sent").map((r) => `${r.channel}: ${r.detail || r.status}`);
+      if (sent.length) toast.success(`Reminder sent on ${sent.join(", ")}${missed.length ? ` · ${missed.join(" · ")}` : ""}`);
+      else toast.error(`The reminder wasn't sent on any channel${missed.length ? ` · ${missed.join(" · ")}` : ""}`);
+      void qc.invalidateQueries({ queryKey: ["crm"] });
+      if (sent.length) nav.goBack();
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  };
+  const lbl = { fontSize: 12.5, fontFamily: fonts.body.medium, color: b.textSecondary } as const;
+  const box = (on: boolean, off?: boolean) => ({ padding: 12, borderRadius: 12, borderWidth: 1, borderColor: on ? b.accent : b.border, backgroundColor: on ? b.accentSoft : "transparent", opacity: off ? 0.55 : 1, gap: 2 });
+  const input = { borderWidth: 1, borderColor: b.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14.5, color: b.textPrimary, fontFamily: fonts.body.regular } as const;
+  const today = (d?.recent ?? []).filter((r: any) => r.Today);
+  const recentText = (r: any) => `${fmtDate(r.At)} · ${r.Kind === "By hand" ? `by hand${r.ByName ? ` (${r.ByName})` : ""}` : `${r.Name || "automatic"} · ${r.Detail || ""}`}`;
+  return (
+    <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, gap: 14, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+      {q.isLoading ? <ActivityIndicator color={b.accent} /> : q.error ? <ErrorText error={q.error} /> : d ? (
+        <>
+          <View style={[card, { padding: 14, gap: 4 }]}>
+            <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 16, color: b.textPrimary }}>Send a reminder · {d.booking?.bookingNo}</Text>
+            <Text style={lbl}>{joinDot(d.booking?.customer, d.booking?.project, d.booking?.unit)}</Text>
+          </View>
+          {today.length ? <ActionBanner tone="amber" title="Already reminded today" sub={today.map(recentText).join("\n")} /> : null}
+          <View style={[card, { padding: 14, gap: 10 }]}>
+            <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15, color: b.textPrimary }}>1. What to say</Text>
+            {(d.suggestions ?? []).map((s: any, i: number) => (
+              <Tap key={s.ruleId} onPress={() => choose(i)} style={box(pick === i)}>
+                <Text style={{ fontSize: 14, fontFamily: fonts.body.medium, color: b.textPrimary }}>{s.ruleName}</Text>
+                <Text style={lbl}>Reminder {s.reminderNo}{s.overdueDays ? ` · ${s.overdueDays} days overdue` : ""}</Text>
+                <Text numberOfLines={2} style={lbl}>{s.body}</Text>
+              </Tap>
+            ))}
+            <Tap onPress={() => choose("own")} style={box(pick === "own")}><Text style={{ fontSize: 14, fontFamily: fonts.body.medium, color: b.textPrimary }}>Write my own</Text></Tap>
+            {needsTitle ? (<><Text style={lbl}>Title *</Text><TextInput value={title} onChangeText={setTitle} maxLength={200} placeholder="e.g. Payment reminder · {BookingNo}" placeholderTextColor={b.textFaint} style={input} /></>) : null}
+            <Text style={lbl}>Message *</Text>
+            <TextInput value={body} onChangeText={setBody} maxLength={1000} multiline style={[input, { minHeight: 110, textAlignVertical: "top" }]} />
+            <Text style={[lbl, { textAlign: "right" }]}>{fill(body).length}/1000</Text>
+            {/\{\w+\}/.test(`${title}${body}`) ? (
+              <View style={{ padding: 12, borderRadius: 12, borderWidth: 1, borderColor: b.border, gap: 4 }}>
+                <Text style={lbl}>The customer reads</Text>
+                {needsTitle && title ? <Text style={{ fontSize: 14, fontFamily: fonts.body.medium, color: b.textPrimary }}>{fill(title)}</Text> : null}
+                <Text style={{ fontSize: 14, fontFamily: fonts.body.regular, color: b.textPrimary }}>{fill(body)}</Text>
+              </View>
+            ) : null}
+          </View>
+          <View style={[card, { padding: 14, gap: 10 }]}>
+            <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15, color: b.textPrimary }}>2. Where to send it</Text>
+            {(d.channels ?? []).map((ch: string) => {
+              const why = reach(ch), on = channels.includes(ch) && !why;
+              return (
+                <Tap key={ch} disabled={!!why} onPress={() => setChannels((c) => (c.includes(ch) ? c.filter((x) => x !== ch) : [...c, ch]))} style={box(on, !!why)}>
+                  <Text style={{ fontSize: 14, fontFamily: fonts.body.medium, color: b.textPrimary }}>{on ? "✓ " : ""}{ch === "Bell" ? "Staff Bell & Push" : ch === "Email" ? "E-mail" : ch}</Text>
+                  <Text style={lbl}>{why || (ch === "Email" ? d.contact?.email : ch === "App" ? "Customer's phone, if signed in" : d.contact?.mobile)}</Text>
+                </Tap>
+              );
+            })}
+            {d.recent?.length && !d.recent.every((r: any) => r.Today) ? <Text style={lbl}>Last reminded: {recentText(d.recent[0])}</Text> : null}
+          </View>
+          <View style={{ opacity: canSend ? 1 : 0.5 }} pointerEvents={canSend ? "auto" : "none"}><ActionKey label={busy ? "Sending…" : "Send Reminder"} onPress={() => { void go(); }} /></View>
+        </>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+/** One record of Parking Master: the web's "360° Rate & Allotments" (a rate) or "Booking & Price" (a slot) — its facts,
+ * the server's inspector, and Edit / Activate-Deactivate (PATCH :id/status) / Delete. */
+function ParkingRecordScreen({ kind, start }: { kind: "rate" | "slot"; start: Row }) {
+  const nav = useNavigation<Nav>();
+  const qc = useQueryClient();
+  const b = useBrand();
+  const { canDoAction, canAccessPage } = useAuth();
+  const api = kind === "rate" ? "/api/parking-master" : "/api/parking-slot-master";
+  const regKey = kind === "rate" ? "setup-parking-rates" : "setup-parking-slots";
+  const reg = registerByKey(regKey);
+  const listQ = useQuery({ queryKey: ["crm", regKey, ""], queryFn: () => crmGet<Row[]>(api) });
+  const r: Row = (Array.isArray(listQ.data) ? listQ.data : []).find((x) => Number(x.Id) === Number(start.Id)) ?? start;
+  const id = Number(r.Id);
+  const insQ = useQuery({ queryKey: ["crm-parking-inspector", kind, id], staleTime: 0, queryFn: () => crmGet<any>(`${api}/${id}/inspector`) });
+  const d = insQ.data;
+  const pages = reg?.editForm?.pages ?? [];
+  const can = { edit: pages.some((pg) => canDoAction(pg, "edit")), del: pages.some((pg) => canDoAction(pg, "delete")) };
+  const [editing, setEditing] = useState(false);
+  const [askStatus, setAskStatus] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const active = !!r.IsActive;
+  const lock = kind === "slot" ? parkingSlotLock(r) : null;
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["crm"] }); void qc.invalidateQueries({ queryKey: ["crm-parking-inspector", kind, id] }); };
+  const name = kind === "rate" ? `${r.ParkingType} parking rate` : `Slot ${r.SlotNo}`;
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      const res = await crmSend<{ message?: string }>(`${api}/${id}/status`, "PATCH", { isActive: !active });
+      toast.success(res?.message || `${name} ${active ? "deactivated" : "activated"}`);
+      refresh(); setAskStatus(false);
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    setBusy(false);
+  };
+  const openBooking = (bookingId: unknown, no: unknown) => (bookingId && canAccessPage("crm-bookings") ? () => nav.navigate("CrmBooking", { bookingId: Number(bookingId), title: String(no ?? "") }) : undefined);
+  const allot = (a: Row) => <LinkRow key={a.Id} title={String(a.BookingNo || (a.ApplicationId ? `Application #${a.ApplicationId}` : "—"))}
+    sub={joinDot(a.ApplicantName, a.SlotNo && `Slot ${a.SlotNo}`, a.BookingStatus, !a.IsActive && "Ended", a.TotalAmount != null && money(a.TotalAmount))} onPress={openBooking(a.BookingId, a.BookingNo)} />;
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 96, gap: 12 }}>
+      {kind === "rate" ? (
+        <Section title={String(r.ParkingType)} right={<Pill label={active ? "Active" : "Inactive"} tone={active ? "green" : undefined} />}>
+          <Kv label="Project" value={String(r.ProjectName ?? "—")} />
+          <Kv label="Block / Scope" value={parkingScope(r)} />
+          <Kv label="Base Charge" value={money(r.Charge)} />
+          <Kv label="GST %" value={`${r.GstRate != null ? Number(r.GstRate) : 18}%`} />
+          <Kv label="Total (Incl. GST)" value={money(parkingTotal(r.Charge, r.GstRate))} strong />
+          <Kv label="Slots" value={String(Number(r.ActiveSlotCount) || 0)} />
+          <Kv label="Allotments" value={`${Number(r.ActiveAllotmentCount) || 0} active · ${Number(r.TotalAllotmentCount) || 0} total`} />
+        </Section>
+      ) : (
+        <Section title={`Slot ${r.SlotNo}`} right={<Pill label={parkingSlotStatus(r)} tone={parkingSlotStatus(r) === "Available" ? "green" : parkingSlotStatus(r) === "Blocked" ? undefined : "amber"} />}>
+          <Kv label="Project" value={String(r.ProjectName ?? "—")} />
+          <Kv label="Block" value={r.BlockName ? String(r.BlockName) : "No block"} tone={r.BlockName ? undefined : "#ef4444"} />
+          <Kv label="Type" value={String(r.ParkingType ?? "—")} />
+          <Kv label="Price" value={r.ApplicableRateId != null && r.ApplicableCharge != null ? `${money(parkingTotal(r.ApplicableCharge, r.ApplicableGstRate))} (${money(r.ApplicableCharge)} + ${Number(r.ApplicableGstRate ?? 18)}%)` : "Not set"} strong />
+          {r.AllottedTotalAmount != null ? <Kv label="Allotted at" value={money(r.AllottedTotalAmount)} /> : null}
+          {lock ? <ActionBanner tone="amber" title={lock} sub={joinDot(r.LockApplicantName, r.LockHoldUntil && `Held until ${fmtDate(r.LockHoldUntil)}`)}
+            cta={r.LockBookingId && canAccessPage("crm-bookings") ? "Open booking" : undefined} onPress={openBooking(r.LockBookingId, r.LockBookingNo)} /> : null}
+        </Section>
+      )}
+      {insQ.isLoading ? <ActivityIndicator color={colors.mutedForeground} /> : insQ.isError ? <ErrorText error={insQ.error} /> : d ? (
+        kind === "rate" ? (
+          <>
+            <Section title="Rate Cascade">
+              {d.projectFallback ? <Kv label="Project-wide rate" value={`${money(parkingTotal(d.projectFallback.Charge, d.projectFallback.GstRate))}${d.projectFallback.IsActive ? "" : " · Inactive"}`} /> : <Muted>No project-wide rate.</Muted>}
+              {(d.blockOverrides ?? []).map((o: Row) => <Kv key={o.Id} label={`Block ${o.BlockName ?? `#${o.BlockId}`}`} value={`${money(parkingTotal(o.Charge, o.GstRate))}${o.IsActive ? "" : " · Inactive"}`} />)}
+            </Section>
+            <Section title={`Matching Slots · ${(d.slots ?? []).length}`}>
+              {!(d.slots ?? []).length ? <Muted>No slots match this rate.</Muted> : (d.slots as Row[]).slice(0, 40).map((s) => (
+                <LinkRow key={s.Id} title={`Slot ${s.SlotNo}`} sub={joinDot(s.BlockName, s.IsAllotted ? "Allotted" : s.IsActive ? "Available" : "Blocked")} />
+              ))}
+              {(d.slots ?? []).length > 40 ? <Muted>{`+${d.slots.length - 40} more slots`}</Muted> : null}
+            </Section>
+            <Section title="Allotments">
+              {!(d.allotments ?? []).length ? <Muted>Not allotted to any booking yet.</Muted> : (d.allotments as Row[]).map(allot)}
+            </Section>
+          </>
+        ) : (
+          <>
+            <Section title="Applicable Rate">
+              {d.applicableRate ? (
+                <>
+                  <Kv label="Scope" value={d.applicableRate.IsBlockOverride ? "Block override" : "Project-wide"} />
+                  <Kv label="Charge" value={money(d.applicableRate.Charge)} />
+                  <Kv label="GST %" value={`${Number(d.applicableRate.GstRate)}%`} />
+                  <Kv label="Total" value={money(parkingTotal(d.applicableRate.Charge, d.applicableRate.GstRate))} strong />
+                </>
+              ) : <ActionBanner tone="amber" title="No parking rate covers this slot" sub="Add a rate for its type in Parking Master." />}
+            </Section>
+            <Section title="Booking History">
+              {!(d.allotments ?? []).length ? <Muted>Never allotted.</Muted> : (d.allotments as Row[]).map(allot)}
+            </Section>
+          </>
+        )
+      ) : null}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {can.edit && reg?.editForm ? <ActionKey half label={kind === "rate" ? "Edit Rate" : "Edit Slot"} onPress={() => setEditing(true)} /> : null}
+        {can.edit && !(kind === "slot" && lock) ? <ActionKey half outline label={active ? (kind === "slot" ? "Block" : "Deactivate") : kind === "slot" ? "Unblock" : "Activate"} onPress={() => setAskStatus(true)} /> : null}
+      </View>
+      {reg?.editForm ? <EditSheet form={reg.editForm} row={editing ? r : null} canDelete={can.del} onClose={() => setEditing(false)}
+        onSaved={() => { refresh(); setEditing(false); }} /> : null}
+      <ConfirmSheet visible={askStatus} tone={active ? "danger" : "primary"} loading={busy} title={active ? `Deactivate ${name}` : `Activate ${name}`}
+        message={`${active ? "Deactivate" : "Activate"} ${name}${kind === "rate" ? ` (${money(parkingTotal(r.Charge, r.GstRate))}) for ${r.ProjectName} (${parkingScope(r)})` : ` in ${r.ProjectName}`}?`}
+        confirmLabel={active ? "Deactivate" : "Activate"} onConfirm={toggle} onClose={() => setAskStatus(false)} />
+    </ScrollView>
+  );
+}
+export function ParkingRateScreen() { return <ParkingRecordScreen kind="rate" start={useRoute<RouteProp<MainStackParamList, "CrmParkingRate">>().params.rate} />; }
+export function ParkingSlotScreen() { return <ParkingRecordScreen kind="slot" start={useRoute<RouteProp<MainStackParamList, "CrmParkingSlot">>().params.slot} />; }
+
+/** The web's Commission Tiers preview (brokerMaster/BrokerageTiersTab.tsx): the ladder, a deal value's tier and commission. */
+export function TierCalculatorScreen() {
+  const b = useBrand();
+  const card = useCardStyle();
+  const q = useQuery({ queryKey: ["crm", "setup-brokerage-tiers", ""], queryFn: () => crmGet<Row[]>("/api/crm/brokerage-rate-tiers") });
+  const tiers = Array.isArray(q.data) ? q.data : [];
+  const [deal, setDeal] = useState("7500000");
+  const val = Number(deal);
+  const res = Number.isFinite(val) && val > 0 ? tierFor(tiers, val) : null;
+  const cov = tierCoverage(tiers);
+  const lbl = { fontSize: 12.5, fontFamily: fonts.body.medium, color: b.textSecondary } as const;
+  return (
+    <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, gap: 14, paddingBottom: 40 }}>
+      <View style={[card, { padding: 14, gap: 10 }]}>
+        <Text style={{ fontFamily: fonts.heading.semibold, fontSize: 15.5, color: b.textPrimary }}>Automatic Deal-Value Commission Ladder</Text>
+        {q.isLoading ? <ActivityIndicator color={b.accent} /> : q.error ? <ErrorText error={q.error} /> : !cov.active.length
+          ? <Text style={lbl}>{`No active tiers — every deal takes ${TIER_FALLBACK_RATE}%.`}</Text>
+          : cov.active.map((t) => (
+            <Kv key={t.id} label={`${money(t.min)} ${t.max === Infinity ? "and above" : `to under ${money(t.max)}`}`}
+              value={`${Number(t.raw.RatePercent)}%`} tone={cov.overlaps.has(t.id) ? "#ef4444" : undefined} />
+          ))}
+        <Kv label="No tier covers" value={`${TIER_FALLBACK_RATE}%`} />
+      </View>
+      <View style={[card, { padding: 14, gap: 10 }]}>
+        <Text style={lbl}>Preview deal value (₹):</Text>
+        <TextInput value={deal} onChangeText={(t) => setDeal(t.replace(/[^0-9.]/g, ""))} keyboardType="decimal-pad" placeholder="e.g. 7500000" placeholderTextColor={b.textFaint}
+          style={{ borderWidth: 1, borderColor: b.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: b.textPrimary, fontFamily: fonts.body.medium }} />
+        {res ? (
+          <>
+            <Kv label={res.tier ? "Matched tier rate:" : "Default fallback rate:"} value={`${res.rate}%`} />
+            <Kv label="→ Commission:" value={money(Math.round(res.commission))} strong />
+          </>
+        ) : null}
+      </View>
     </ScrollView>
   );
 }

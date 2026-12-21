@@ -92,6 +92,8 @@ export default function CrmBookingNewScreen() {
   const [brokerageRatePercent, setBrokerageRatePercent] = useState("");
   const [brokeragePaymentPlan, setBrokeragePaymentPlan] = useState("OneTime");
   const [notes, setNotes] = useState("");
+  const [tokenType, setTokenType] = useState("Amount");
+  const [tokenValue, setTokenValue] = useState("");
   const [busy, setBusy] = useState(false);
 
   // Pickers modal visibility
@@ -168,6 +170,8 @@ export default function CrmBookingNewScreen() {
     if (app.BrokerId) setBrokerId(String(app.BrokerId));
     if (app.BrokerageRatePercent) setBrokerageRatePercent(String(app.BrokerageRatePercent));
     if (app.Notes) setNotes(String(app.Notes));
+    if (app.TokenType) setTokenType(String(app.TokenType));
+    if (app.TokenValue != null) setTokenValue(String(app.TokenValue));
   };
 
   // Pre-fill on initial mount if initialAppId given
@@ -235,9 +239,8 @@ export default function CrmBookingNewScreen() {
   };
 
   const handleSave = async () => {
-    if (!selectedAppId) return toast.error("Select an approved application to convert.");
-    if (unitIds.length === 0 && plotIds.length === 0) return toast.error("Assign at least one unit or plot.");
-    if (!ratePerSqFt) return toast.error("Enter the agreed rate per sq ft.");
+    if (!selectedAppId) return toast.warning("Select an application.");
+    if (unitIds.length === 0 && plotIds.length === 0) return toast.warning("Select at least one unit or plot.");
 
     setBusy(true);
     try {
@@ -261,10 +264,14 @@ export default function CrmBookingNewScreen() {
         BrokerageRatePercent: brokerageRatePercent ? parseFloat(brokerageRatePercent) : null,
         BrokeragePaymentPlan: brokerId ? brokeragePaymentPlan : "OneTime",
         Notes: notes.trim() || undefined,
+        TokenType: tokenType, TokenValue: tokenValue || null,
+        // No deposit bank from CRM: Accounts assigns it on the Received Payment before approval.
+        DepositBankId: null, DepositBankName: null,
       };
 
       const res = await crmSend<Row>("/api/crm/bookings", "POST", payload);
-      toast.success(res?.message || "Booking created and confirmed successfully!");
+      toast.success(`Booking ${res?.BookingNo ?? ""} created; payment milestones generated`);
+      if (res?.tokenWarning) toast.warning(String(res.tokenWarning));
 
       // Invalidate queries
       void qc.invalidateQueries({ queryKey: ["crm", "bookings"] });
@@ -297,159 +304,55 @@ export default function CrmBookingNewScreen() {
   const selectedPlan = plans.find((p) => String(p.Id) === paymentPlanId);
   const selectedUser = salesUsers.find((u) => String(u.Id) === assignedTo);
 
+  const fromApp = !!selectedApp;
+  const lockedFromApp = fromApp && (isPlot ? plotIds.length > 0 && String(selectedApp?.PreferredPlotIdsCsv || "") !== "" : selectedApp?.PreferredUnitId != null);
+  const ro = (label: string, v: string) => <TextField label={label} value={v} disabled placeholder="Filled from the application" onChangeText={() => {}} />;
+  const planText = isPlot ? "No payment plan: booking amount, then the balance"
+    : selectedPlan?.PlanName || selectedApp?.PaymentPlanName || (selectedApp?.PaymentPlanId ? (plansQ.isLoading ? "Loading payment plan…" : "Payment plan unavailable") : "Default 7-stage split");
+  const hint = (t: string) => <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary, marginTop: -6, marginBottom: 12 }}>{t}</Text>;
+
+  // The web's New booking dialog (NewBookingDialog.tsx): its two panels, labels and hints.
   return (
-    <FormScaffold
-      onSubmit={handleSave}
-      submitLabel="Confirm Booking"
-      onCancel={() => nav.goBack()}
-      submitting={busy}
-      tone={b.accent}
-    >
-      {/* ── 1. Approved Application Picker ── */}
-      <FormSection title="1. Approved Application">
-        <PickerRow
-          label="Select Application"
-          required
-          value={selectedApp ? `${selectedApp.ApplicantName} (${selectedApp.ApplicationNo || `#${selectedApp.Id}`})` : ""}
-          placeholder="Choose an approved application…"
-          onPress={() => setShowAppPicker(true)}
-        />
-        {selectedApp ? (
-          <View style={{ backgroundColor: b.surfaceCard, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: b.border, gap: 6, marginBottom: 14 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-              <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{selectedApp.ApplicantName}</Text>
-              <Pill label="Approved" tone={b.success} />
-            </View>
-            <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>
-              {[selectedApp.Mobile, selectedApp.InterestedProject, selectedApp.InterestedUnit || selectedApp.PlotNames].filter(Boolean).join(" · ")}
-            </Text>
-            {selectedApp.BookingAmount ? (
-              <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: b.accent }}>
-                Token Received: {money(selectedApp.BookingAmount)}
-              </Text>
-            ) : null}
-          </View>
+    <FormScaffold onSubmit={handleSave} submitLabel={busy ? "Creating…" : "Create booking"} onCancel={() => nav.goBack()} submitting={busy} tone={b.accent}>
+      <FormSection title="New booking">
+        <PickerRow label="Application (approved, not yet booked)" required
+          value={selectedApp ? `${selectedApp.ApplicationNo || `#${selectedApp.Id}`} · ${selectedApp.ApplicantName}${selectedApp.Mobile ? ` (${selectedApp.Mobile})` : ""}` : ""}
+          placeholder={appsQ.isLoading ? "Loading applications…" : appsQ.isError ? "Couldn’t load applications" : apps.length ? "Select application" : "No approved application is waiting for a booking"}
+          onPress={() => setShowAppPicker(true)} />
+      </FormSection>
+
+      <FormSection title={isPlot ? "Plot / project" : "Unit / project"}>
+        {lockedFromApp ? ro(`${isPlot ? "Plot" : "Unit"} * (from the application)`, [projectName, blockName, unitNo].filter(Boolean).join(" · ")) : isPlot ? (
+          <PickerRow label="Plot (from Plot Master)" required value={plotIds.length > 0 ? unitNo : ""}
+            placeholder={plotsQ.isLoading ? "Loading plots…" : availablePlots.length ? "Select plots" : "No available plots"} onPress={() => setShowPlotPicker(true)} />
         ) : (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 12, backgroundColor: b.surfaceGlass, marginBottom: 14 }}>
-            <Info size={15} color={b.textFaint} />
-            <Text style={{ flex: 1, fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>
-              Pick an application approved by management. Its unit, pricing terms, and applicant details will be locked in.
-            </Text>
-          </View>
+          <PickerRow label="Unit (from Unit Master)" required value={unitIds.length > 0 ? unitNo : ""}
+            placeholder={unitsQ.isLoading ? "Loading units…" : availableUnits.length ? "Select unit" : "No available units"} onPress={() => setShowUnitPicker(true)} />
         )}
+        {ro("Project", projectName)}
+        {ro("Block / tower", blockName)}
+        {ro("Type", unitType)}
+        {ro("Saleable area (sq ft)", areaSqFt)}
+        <NumberField label="Rate / sq ft (₹)" value={ratePerSqFt} onChangeText={handleRateChange} disabled={fromApp && !!selectedApp?.RatePerSqFt} />
+        <NumberField label="Total value (₹)" value={totalValue} onChangeText={setTotalValue} />
+        {totalValue ? hint(`The payment milestones are generated from ₹${Number(totalValue).toLocaleString("en-IN")} ${isPlot ? "(booking amount, then the balance)" : "by the payment plan"}.`) : null}
       </FormSection>
 
-      {/* ── 2. Inventory & Area Allocation ── */}
-      <FormSection title="2. Inventory & Area">
-        {isPlot ? (
-          <PickerRow
-            label="Plot Selection"
-            required
-            value={plotIds.length > 0 ? unitNo : ""}
-            placeholder="Select available plot…"
-            onPress={() => setShowPlotPicker(true)}
-          />
-        ) : (
-          <PickerRow
-            label="Unit Selection"
-            required
-            value={unitIds.length > 0 ? unitNo : ""}
-            placeholder="Select available unit…"
-            onPress={() => setShowUnitPicker(true)}
-          />
-        )}
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <View style={{ flex: 1 }}>
-            <TextField label="Project" value={projectName} onChangeText={setProjectName} placeholder="Project name" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <TextField label="Block / Tower" value={blockName} onChangeText={setBlockName} placeholder="Block" />
-          </View>
-        </View>
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <View style={{ flex: 1 }}>
-            <TextField label="Unit Type / BHK" value={unitType} onChangeText={setUnitType} placeholder="e.g. 3BHK" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <NumberField label="Area (sq ft) *" value={areaSqFt} onChangeText={handleAreaChange} placeholder="e.g. 1450" />
-          </View>
-        </View>
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <View style={{ flex: 1 }}>
-            <NumberField label="Rate / sq ft (₹) *" value={ratePerSqFt} onChangeText={handleRateChange} placeholder="e.g. 4500" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <NumberField label="Total Deal Value (₹)" value={totalValue} onChangeText={setTotalValue} placeholder="Area × Rate" />
-          </View>
-        </View>
-        {totalValue ? (
-          <View style={{ padding: 12, borderRadius: 14, backgroundColor: b.accentSoft, alignItems: "center", marginBottom: 14 }}>
-            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>Agreed Basic Consideration Value</Text>
-            <Text style={{ fontSize: 19, fontFamily: fonts.heading.bold, color: b.accent, marginTop: 2 }}>{money(totalValue)}</Text>
-          </View>
-        ) : null}
-      </FormSection>
-
-      {/* ── 3. Payment Terms & Milestone Plan ── */}
-      <FormSection title="3. Payment Plan & Token">
-        {!isPlot ? (
-          <PickerRow
-            label="Payment Plan"
-            required
-            value={selectedPlan ? selectedPlan.PlanName : ""}
-            placeholder="Choose milestone payment plan…"
-            onPress={() => setShowPlanPicker(true)}
-          />
-        ) : null}
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <View style={{ flex: 1 }}>
-            <NumberField label="Booking Token (₹) *" value={bookingAmount} onChangeText={setBookingAmount} placeholder="Token amount" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <PickerRow
-              label="Payment Mode"
-              value={paymentMode}
-              placeholder="Select mode…"
-              onPress={() => setShowModePicker(true)}
-            />
-          </View>
-        </View>
-        <DateField label="Booking Date" value={bookingDate} onChange={setBookingDate} />
-      </FormSection>
-
-      {/* ── 4. Sales Assignment & Brokerage ── */}
-      <FormSection title="4. Team & Broker Assignment">
-        <PickerRow
-          label="Assigned Sales Executive"
-          value={selectedUser ? selectedUser.Name : ""}
-          placeholder="Assign CRM / Sales executive…"
-          onPress={() => setShowUserPicker(true)}
-        />
-        {brokerId ? (
-          <>
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <TextField label="Broker ID" value={brokerId} onChangeText={setBrokerId} placeholder="Broker ID" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <NumberField label="Brokerage %" value={brokerageRatePercent} onChangeText={setBrokerageRatePercent} placeholder="e.g. 2.0" />
-              </View>
-            </View>
-            <PickerRow
-              label="Brokerage Payout Plan"
-              value={BROKERAGE_PLANS.find((p) => p.key === brokeragePaymentPlan)?.label ?? brokeragePaymentPlan}
-              placeholder="Payout schedule…"
-              onPress={() => setShowBrokeragePlanPicker(true)}
-            />
-          </>
-        ) : (
-          <TextField label="Broker / Channel Partner ID" value={brokerId} onChangeText={setBrokerId} placeholder="Leave blank if direct buyer" />
-        )}
-      </FormSection>
-
-      {/* ── 5. Notes ── */}
-      <FormSection title="5. Notes & Remarks">
-        <RemarksField label="Booking Remarks" value={notes} onChangeText={setNotes} placeholder="Special conditions, approval references, or notes for finance…" />
+      <FormSection title="Booking and payment">
+        <DateField label="Booking date" value={bookingDate} onChange={setBookingDate} />
+        {ro("Token type", tokenType)}
+        <NumberField label={`Token ${tokenType === "Percentage" ? "(%)" : "(₹)"}`} value={tokenValue} onChangeText={setTokenValue} disabled={fromApp && !!selectedApp?.TokenValue} />
+        {ro(isPlot ? "Payment schedule" : "Payment plan (from the application)", planText)}
+        {fromApp && selectedApp?.PaymentMode ? ro("Payment mode", paymentMode)
+          : <PickerRow label="Payment mode" value={paymentMode} placeholder="Select" onPress={() => setShowModePicker(true)} />}
+        <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: b.textSecondary, marginBottom: 4 }}>Deposited to</Text>
+        <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary, marginBottom: 14 }}>Assigned by Accounts on the Received Payment before approval.</Text>
+        <NumberField label={`Initial payment (₹)${!isPlot && selectedPlan ? " (plan)" : ""}`} value={bookingAmount} onChangeText={setBookingAmount}
+          disabled={!isPlot && !!selectedPlan} placeholder={isPlot ? "Empty for one full payment" : selectedPlan ? undefined : "From the payment plan"} />
+        {hint(isPlot ? "The remaining value becomes the balance payment." : selectedPlan ? "Fixed first payment from the selected plan." : "The remaining value follows the payment plan.")}
+        {fromApp && assignedTo ? ro("Assigned to", selectedUser?.Name || "Assigned on the application")
+          : <PickerRow label="Assigned to" value={selectedUser?.Name ?? ""} placeholder="Unassigned" onPress={() => setShowUserPicker(true)} />}
+        <RemarksField label={`Notes${fromApp && notes ? " (from the application; add to it if needed)" : ""}`} value={notes} onChangeText={setNotes} />
       </FormSection>
 
       {/* ── Pickers Modals ── */}

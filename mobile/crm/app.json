@@ -19,6 +19,7 @@
       }
     },
     "android": {
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#E9F5E1",
         "foregroundImage": "./assets/android-icon-foreground.png",

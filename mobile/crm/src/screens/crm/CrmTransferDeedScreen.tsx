@@ -4,7 +4,8 @@
 // review, the signing date, execution), Stamp Duty (assessment, challan, confirm), Registry (the visit, the registered
 // copy, Mark registered) and History. Every rule is the server's (services/crmTransferDeed.js); its routes and words.
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, Text, TextInput, View } from "react-native";
+import { KeyboardAvoid, KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useRoute, useNavigation, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,7 +22,7 @@ import { material } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
 import { openDocument } from "@/utils/documents";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { Pill, Section, money } from "./ui";
+import { ActionKey, Muted, Pill, Section, money } from "./ui";
 
 const API = "/api/crm/transfer-deeds";
 type Tab = "Overview" | "Documents" | "Legal & Approval" | "Stamp Duty" | "Registry" | "History";
@@ -32,6 +33,48 @@ const when = (d: any) => (d ? new Date(d).toLocaleString("en-IN", { day: "2-digi
 const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const canAct = (module: string, id: number) => crmGet<{ canAct: boolean }>(`/api/approval-workflows/can-act?module=${module}&recordId=${id}`).then((x) => !!x.canAct).catch(() => false);
 type Proxy = { ProxyMethod: string; ProxyRemarks: string };
+
+/** The web's Open Transfer Deed dialog (CrmTransferDeeds.tsx): pick a live resale or buy-back case, then open or create
+ * its deed (POST /api/crm/transfer-deeds/for-case/:resaleId). */
+export function OpenTransferDeedScreen() {
+  const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
+  const qc = useQueryClient();
+  const b = useBrand();
+  const [resaleId, setResaleId] = useState("");
+  const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const q = useQuery({ queryKey: ["crm-resales-for-deed"], queryFn: () => crmGet<any>("/api/crm/resales").then((d) => (Array.isArray(d) ? d : d?.rows ?? d?.data ?? []) as Row[]) });
+  const cases = (q.data ?? []).filter((r) => !["Cancelled", "Rejected"].includes(r.Status));
+  const label = (r: Row) => `#${r.Id} · ${r.Kind || "Resale"} · ${r.FromCustomerName || ""}${r.ToCustomerName ? ` → ${r.ToCustomerName}` : ""} (${r.Property || r.UnitName || r.PlotNo || r.FromBookingNo || "—"})`;
+  const open = async () => {
+    if (!resaleId) { toast.error("Select a resale or buy-back case"); return; }
+    setBusy(true);
+    try {
+      const out = await crmSend<Row>(`/api/crm/transfer-deeds/for-case/${encodeURIComponent(resaleId)}`, "POST", {});
+      toast.success(`Opened ${out?.deed?.DeedNo || "transfer deed"}`);
+      qc.invalidateQueries({ queryKey: ["crm"] });
+      if (out?.deed?.Id) nav.replace("CrmTransferDeed", { deedId: Number(out.deed.Id), title: out.deed.DeedNo });
+      else nav.goBack();
+    } catch (e) { toast.error((e as Error).message || "Couldn't open transfer deed"); }
+    finally { setBusy(false); }
+  };
+  const sel = cases.find((r) => String(r.Id) === resaleId);
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 12 }}>
+      <Muted>Select a resale or buy-back case to open or create its transfer deed workspace.</Muted>
+      {q.isLoading ? <ActivityIndicator color={b.accent} /> : (
+        <PickerRow label="Resale / Buy-back Case *" value={sel ? label(sel) : ""} placeholder="Select case" onPress={() => setPicking(true)} />
+      )}
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <ActionKey half outline label="Cancel" onPress={() => nav.goBack()} />
+        <ActionKey half label={busy ? "Opening…" : "Open Deed"} onPress={() => { if (!busy && resaleId) void open(); }} />
+      </View>
+      <OptionPickerModal visible={picking} title="Resale / Buy-back Case" searchable searchPlaceholder="Search case, booking, party…" onClose={() => setPicking(false)}
+        options={cases.map((r) => ({ key: String(r.Id), label: label(r) }))} selectedKey={resaleId || null}
+        onSelect={(k) => { setResaleId(k); setPicking(false); }} />
+    </ScrollView>
+  );
+}
 
 export default function CrmTransferDeedScreen() {
   const { params } = useRoute<RouteProp<MainStackParamList, "CrmTransferDeed">>();
@@ -81,8 +124,8 @@ export default function CrmTransferDeedScreen() {
       for (const [k, v] of Object.entries(fields)) if (v) fd.append(k, v);
       const r = await fetchWithAuth(`${API}/${id}/${url}`, { method: "POST", body: fd });
       const out = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(out.error || "Upload failed");
-      toast.success("Uploaded"); apply(out);
+      if (!r.ok) throw new Error(out.error || `Couldn't upload ${a.name}.`);
+      toast.success(`${a.name} uploaded`); apply(out);
     } catch (e) { toast.error((e as Error).message); }
     finally { setBusy(null); }
   };
@@ -113,7 +156,7 @@ export default function CrmTransferDeedScreen() {
   const chips = stepper.map((s) => { const state = !blocked && s.done ? "done" : !blocked ? ((blocked = true), "current") : "upcoming"; return { ...s, state }; });
   const cur = steps.find((s) => s.state === "current");
   const nextCheck = cur?.checks?.find((c: Row) => !c.ok);
-  const banner = d.Status === "Cancelled" ? { v: "error", t: "This deed is cancelled." }
+  const banner = d.Status === "Cancelled" ? { v: "error", t: "This deed is cancelled (read-only). Return to Transfer Deeds or open an active Resale Case." }
     : d.Status === "Registered" ? { v: "success", t: "Deed complete — registered at the Sub-Registrar." }
     : cur ? { v: "action", t: `${cur.label}: ${nextCheck?.label || "ready"}`, tab: STEP_TAB[cur.key] } : null;
 
@@ -136,7 +179,7 @@ export default function CrmTransferDeedScreen() {
   );
   const proxyFields = (pk: string, who: string) => (
     <View style={{ gap: 8 }}>
-      <PickerRow label={`How the ${who} told you`} value={P(pk).ProxyMethod === "InPerson" ? "In person" : P(pk).ProxyMethod} placeholder="Choose" onPress={() => setPick({ kind: "method", key: pk })} />
+      <PickerRow label={`How the ${who} told you`} value={P(pk).ProxyMethod === "InPerson" ? "In person" : P(pk).ProxyMethod} placeholder="Choose channel" onPress={() => setPick({ kind: "method", key: pk })} />
       {input("Reference / Note", P(pk).ProxyRemarks, (v) => setProxy({ ...proxy, [pk]: { ...P(pk), ProxyRemarks: v } }), { placeholder: "e.g. Confirmed via call / WhatsApp" })}
     </View>
   );
@@ -178,7 +221,7 @@ export default function CrmTransferDeedScreen() {
           <Text style={{ fontSize: 12, color: b.textSecondary }}>{d.DeedNo}{d.VersionNo > 1 ? ` · version ${d.VersionNo}` : ""} · {d.BookingNo} · {d.Property}</Text>
           {row(<>
             {mark(d.Status === "Registered" ? "Verified" : d.Status === "Cancelled" ? "Rejected" : "Pending", d.StatusLabel || d.Status)}
-            {key(`Case #${d.ResaleId}`, () => nav.navigate("CrmResale", { resaleId: Number(d.ResaleId), title: "Resale" }), { kind: "ghost" })}
+            {key(`Open Resale Case #${d.ResaleId}`, () => nav.navigate("CrmResale", { resaleId: Number(d.ResaleId), title: "Resale" }), { kind: "ghost" })}
             {canEdit && d.Status !== "Executed" ? key("Cancel", () => ask({ title: "Cancel deed", label: "Why is this deed cancelled?", ok: "Cancel deed", cancel: "Keep it", danger: true,
               go: (r) => { void call("cancel", "cancel", { remarks: r }, "Cancelled"); } }), { kind: "danger" }) : null}
           </>)}
@@ -195,9 +238,23 @@ export default function CrmTransferDeedScreen() {
 
         {tab === "Overview" ? (
           <>
+            {/* The web's Stage Checklist: every stage, Done / Current / Pending, with each of its checks. */}
+            <Section title="Stage Checklist">
+              {steps.map((s) => (
+                <Pressable key={s.key} onPress={() => setTab(STEP_TAB[s.key] || "Overview")} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: b.border }}>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                    <Text style={{ fontSize: 13.5, fontFamily: fonts.body.medium, color: b.textPrimary }}>{s.label}</Text>
+                    <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: s.ok ? b.success : s.state === "current" ? b.warning : b.textSecondary }}>{s.ok ? "Done" : s.state === "current" ? "Current" : "Pending"}</Text>
+                  </View>
+                  {(s.checks || []).map((c: Row, i: number) => (
+                    <Text key={i} style={{ fontSize: 12, color: c.ok ? b.textPrimary : b.textSecondary }}>{`${c.ok ? "✓" : "○"} ${c.label}`}</Text>
+                  ))}
+                </Pressable>
+              ))}
+            </Section>
             <Section title="Parties">
               {["Seller", ...(d.DeedType === "Assignment" ? ["Buyer"] : [])].map((p) => <View key={p} style={{ paddingVertical: 4 }}>{small(p)}<Text style={{ fontSize: 14, color: b.textPrimary }}>{partyName(p)}</Text></View>)}
-              <View style={{ paddingVertical: 4 }}>{small("Developer")}<Text style={{ fontSize: 14, color: b.textPrimary }}>Us — {d.DeedType === "Assignment" ? "consenting party (our NOC)" : "taking the property back"}</Text></View>
+              <View style={{ paddingVertical: 4 }}>{small("Developer Role")}<Text style={{ fontSize: 14, color: b.textPrimary }}>Us — {d.DeedType === "Assignment" ? "consenting party (our NOC)" : "taking the property back"}</Text></View>
             </Section>
             <Section title="Legal executive">
               <PickerRow label="Legal executive" value={(execs.data || []).find((u) => String(u.id) === String(f.exec || d.LegalExecutiveId || ""))?.name ?? ""} placeholder="— Unassigned —"
@@ -249,7 +306,7 @@ export default function CrmTransferDeedScreen() {
 
         {tab === "Legal & Approval" ? (
           <>
-            <Section title="Legal Head approval" right={small(steps[1]?.ok ? "Approved" : d.SeniorApprovalStatus === "Pending" ? "Waiting" : "Not sent yet")}>
+            <Section title="Legal Head approval" right={small(steps[1]?.ok ? "Approved" : d.SeniorApprovalStatus === "Pending" ? "Waiting for Legal Head" : "Not sent yet")}>
               {d.SeniorRemarks ? small(d.SeniorRemarks) : null}
               {canEdit && d.Status === "Draft" ? row(key("Send to the Legal Head", () => call("submit", "submit", {}, "Sent to the Legal Head"), { disabled: busy === "submit" })) : null}
               {canEdit && canApproveLegal && d.Status === "UnderReview" ? box(<>
@@ -269,7 +326,7 @@ export default function CrmTransferDeedScreen() {
                 return box(<>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                     <Text style={{ flex: 1, fontSize: 13.5, fontFamily: fonts.body.medium, color: b.textPrimary }}>{p} — {partyName(p)}</Text>
-                    {mark(s || "", s === "Approved" ? "Approved" : s === "Pending" ? "Reviewing in the portal" : "Not sent yet")}
+                    {mark(s || "", s === "Approved" ? "Approved" : s === "Pending" ? "Reviewing in portal" : "Not sent yet")}
                   </View>
                   {d[`${p}Remarks`] ? small(d[`${p}Remarks`]) : null}
                   {canEdit && d.Status === "WithParties" && s === "Pending" ? <>
@@ -332,13 +389,13 @@ export default function CrmTransferDeedScreen() {
               {payment ? <Text style={{ fontSize: 13.5, color: b.textPrimary }}>Assessed {money(payment.StampDuty)} stamp duty + {money(payment.RegistrationFee)} registration fee · paid by {payment.PayableBy}{payment.InfoRemarks ? ` · ${payment.InfoRemarks}` : ""}</Text> : null}
               {payment?.PaidRef ? <>
                 <Text style={{ fontSize: 13.5, color: b.textPrimary }}>Paid {money(payment.AmountPaid)} · {payment.PaidRef} · {payment.ProofUploadedByType === "Portal" ? "uploaded by them" : payment.ProofUploadedByType === "Proxy" ? "uploaded by staff for them" : "uploaded by staff"}</Text>
-                {row(key("Proof", () => view("duty/proof", "Challan"), { kind: "ghost" }))}
+                {row(key("View proof", () => view("duty/proof", "Challan"), { kind: "ghost" }))}
               </> : null}
               {payment?.ConfirmRemarks ? small(payment.ConfirmRemarks) : null}
               {payment?.Status === "Confirmed" ? mark("Verified", "Confirmed") : null}
             </Section>
             {canEdit && d.Status === "DateApproved" && (!payment || (payment.Status === "InfoSent" && !payment.PaidRef)) ? (
-              <Section title={payment ? "Change the assessment" : "Assessment from the Sub-Registrar"}>
+              <Section title={payment ? "Update Assessment" : "Assessment from the Sub-Registrar"}>
                 <View style={{ gap: 8 }}>
                   {input("Stamp duty", f.StampDuty, (v) => setF({ ...f, StampDuty: v }), { numeric: true })}
                   {input("Registration fee", f.RegistrationFee, (v) => setF({ ...f, RegistrationFee: v }), { numeric: true })}
@@ -349,7 +406,8 @@ export default function CrmTransferDeedScreen() {
               </Section>
             ) : null}
             {canEdit && payment?.Status === "InfoSent" ? (
-              <Section title="Paid? The payer uploads the challan in their portal — or upload what they sent you">
+              <Section title="Upload Challan / Payment Proof">
+                <Muted>The payer uploads the challan in their portal — or upload what they sent you.</Muted>
                 <View style={{ gap: 8 }}>
                   {input("GRN / challan no.", f.PaidRef, (v) => setF({ ...f, PaidRef: v }))}
                   {input("Amount paid", f.AmountPaid, (v) => setF({ ...f, AmountPaid: v }), { numeric: true })}
@@ -415,7 +473,7 @@ export default function CrmTransferDeedScreen() {
               <View key={i} style={{ paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderTopColor: b.border, gap: 2 }}>
                 {small(when(h.At))}
                 <Text style={{ fontSize: 13.5, fontFamily: fonts.body.medium, color: b.textPrimary }}>{h.Action}</Text>
-                {small(`${h.ActorType === "Portal" ? `${h.PortalName || h.Party} in the portal` : h.ActorType === "Proxy" ? `${h.ActorName || "Staff"} for the ${String(h.Party || "party").toLowerCase()} (${h.Method === "InPerson" ? "in person" : h.Method})` : h.ActorName || "Staff"}${h.Remarks ? ` · ${h.Remarks}` : ""}`)}
+                {small(`${h.ActorType === "Portal" ? "Portal" : h.ActorType === "Proxy" ? "On behalf" : "Staff"} · ${h.ActorType === "Portal" ? `${h.PortalName || h.Party} in the portal` : h.ActorType === "Proxy" ? `${h.ActorName || "Staff"} for the ${String(h.Party || "party").toLowerCase()} (${h.Method === "InPerson" ? "in person" : h.Method})` : h.ActorName || "Staff"}${h.Remarks ? ` · ${h.Remarks}` : ""}`)}
               </View>
             ))}
           </Section>
@@ -442,7 +500,7 @@ export default function CrmTransferDeedScreen() {
         onClose={() => setPick(null)} />
 
       {prompt ? (
-        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...material.scrim, justifyContent: "center", padding: 16 }}>
+        <KeyboardAvoid modal style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...material.scrim, justifyContent: "center", padding: 16 }}>
           <View style={{ ...material.panel, borderRadius: 24, padding: 18, gap: 10 }}>
             <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{prompt.title}</Text>
             <Text style={{ fontSize: 13, color: b.textSecondary }}>{prompt.label}</Text>
@@ -453,7 +511,7 @@ export default function CrmTransferDeedScreen() {
               {key(prompt.ok, () => { if (!promptText.trim()) return; const p = prompt; setPrompt(null); p.go(promptText); }, { kind: prompt.danger ? "danger" : "primary", disabled: !promptText.trim() })}
             </View>
           </View>
-        </View>
+        </KeyboardAvoid>
       ) : null}
     </>
   );

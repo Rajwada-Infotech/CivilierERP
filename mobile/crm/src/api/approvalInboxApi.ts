@@ -49,8 +49,12 @@ export interface InboxItem {
   _totalLevels?: number;
 }
 
-/** The approval types this app lists: the CRM's own, and the received payments that carry customers' money. */
-export const isCrmModule = (mod: string) => mod.startsWith("crm-") || mod === "received-payment";
+// Modules prefixed with "crm-" that belong to Finance payouts or retired approval cycles, not the CRM inbox.
+const EXCLUDED_CRM_MODULES = new Set(["crm-refund-payment", "crm-refunds-finance", "crm-applications"]);
+
+/** The approval types this app lists: active CRM modules and CRM-linked customer receipts. */
+export const isCrmModule = (mod: string) =>
+  (mod.startsWith("crm-") && !EXCLUDED_CRM_MODULES.has(mod)) || mod === "received-payment";
 // A server that doesn't send CrmBookingId yet leaves it undefined: the receipt stays listed rather than going missing.
 const isCrmItem = (i: InboxItem) => isCrmModule(i.Module) && !(i.Module === "received-payment" && i.CrmBookingId === null);
 

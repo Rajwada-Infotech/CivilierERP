@@ -2,7 +2,8 @@
 // action, then its approval, money, parking and charges, the old booking's invoices and its details. The server decides
 // every rule.
 import { useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
+import { KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

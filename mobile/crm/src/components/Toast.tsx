@@ -8,13 +8,16 @@ import { CheckCircle2, AlertCircle, Info, X } from "lucide-react-native";
 import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
 
-type ToastKind = "success" | "error" | "info";
-interface ToastItem { id: number; kind: ToastKind; message: string }
+type ToastKind = "success" | "error" | "info" | "warning";
+/** A key on the notice, as the web's sonner `action` (e.g. Refunds' "Retry Ledger"). */
+type ToastAction = { label: string; onPress: () => void };
+interface ToastItem { id: number; kind: ToastKind; message: string; action?: ToastAction }
 
 interface ToastApi {
   success: (m: string) => void;
   error: (m: string) => void;
-  info: (m: string) => void;
+  info: (m: string, action?: ToastAction) => void;
+  warning: (m: string, action?: ToastAction) => void;
 }
 
 const ToastContext = createContext<ToastApi | null>(null);
@@ -24,13 +27,15 @@ let external: ToastApi | null = null;
 export const toast: ToastApi = {
   success: (m) => external?.success(m),
   error: (m) => external?.error(m),
-  info: (m) => external?.info(m),
+  info: (m, a) => external?.info(m, a),
+  warning: (m, a) => external?.warning(m, a),
 };
 
 const TONE: Record<ToastKind, { color: string; Icon: typeof CheckCircle2 }> = {
-  success: { color: "#10B981", Icon: CheckCircle2 },
-  error: { color: "#EF4444", Icon: AlertCircle },
-  info: { color: "#38BDF8", Icon: Info },
+  success: { color: "#30D158", Icon: CheckCircle2 },
+  error: { color: "#FF453A", Icon: AlertCircle },
+  info: { color: "#0A84FF", Icon: Info },
+  warning: { color: "#FF9F0A", Icon: AlertCircle },
 };
 
 export function ToastProvider({ children }: PropsWithChildren) {
@@ -42,22 +47,23 @@ export function ToastProvider({ children }: PropsWithChildren) {
     setItems((p) => p.filter((t) => t.id !== id));
   }, []);
 
-  const push = useCallback((kind: ToastKind, message: string) => {
+  const push = useCallback((kind: ToastKind, message: string, action?: ToastAction) => {
     const id = ++seq.current;
-    setItems((p) => [...p.slice(-2), { id, kind, message }]);
-    setTimeout(() => remove(id), 3500);
+    setItems((p) => [...p.slice(-2), { id, kind, message, action }]);
+    setTimeout(() => remove(id), action ? 10000 : 3500);
   }, [remove]);
 
   const api: ToastApi = {
     success: (m) => push("success", m),
     error: (m) => push("error", m),
-    info: (m) => push("info", m),
+    info: (m, a) => push("info", m, a),
+    warning: (m, a) => push("warning", m, a),
   };
   external = api;
 
   const hudBg = Platform.OS === "web"
-    ? (b.isDark ? "rgba(12,18,36,0.92)" : "rgba(255,255,255,0.95)")
-    : (b.isDark ? "#0D142C" : "#FFFFFF");
+    ? (b.isDark ? "rgba(28,28,30,0.94)" : "rgba(255,255,255,0.95)")
+    : (b.isDark ? "#1C1C1E" : "#FFFFFF");
   const webBlur = Platform.OS === "web"
     ? ({ backdropFilter: "blur(22px) saturate(170%)", WebkitBackdropFilter: "blur(22px) saturate(170%)" } as Record<string, string>)
     : undefined;
@@ -79,7 +85,7 @@ export function ToastProvider({ children }: PropsWithChildren) {
                   style={[{
                     flexDirection: "row", alignItems: "center", gap: 10,
                     backgroundColor: hudBg, borderRadius: 20,
-                    borderWidth: 1, borderColor: b.isDark ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.08)",
+                    borderWidth: 1, borderColor: b.isDark ? b.border : "rgba(15,23,42,0.08)",
                     paddingVertical: 10, paddingHorizontal: 12,
                     shadowColor: "#000", shadowOpacity: b.isDark ? 0.5 : 0.14, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 12,
                   }, webBlur as never]}
@@ -90,6 +96,12 @@ export function ToastProvider({ children }: PropsWithChildren) {
                   <Text style={{ flex: 1, color: b.textPrimary, fontSize: 13, fontFamily: fonts.body.medium, lineHeight: 18 }}>
                     {t.message}
                   </Text>
+                  {t.action ? (
+                    <Pressable onPress={() => { remove(t.id); t.action!.onPress(); }} hitSlop={6}
+                      style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, backgroundColor: `${color}22` }}>
+                      <Text style={{ color, fontSize: 12, fontFamily: fonts.body.semibold }}>{t.action.label}</Text>
+                    </Pressable>
+                  ) : null}
                   <Pressable onPress={() => remove(t.id)} hitSlop={8}
                     style={{ width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: b.surfaceGlass }}>
                     <X size={12} color={b.textSecondary} />

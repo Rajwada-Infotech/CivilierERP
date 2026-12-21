@@ -11,9 +11,10 @@ import { CheckCircle2 } from "lucide-react-native";
 import { colors } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 
-export function SuccessBurst({ visible, label, color, ink = "#0a1120" }: {
+export function SuccessBurst({ visible, label, color, ink }: {
   visible: boolean; label: string; color: string; ink?: string;
 }) {
+  const pillBg = ink ?? colors.card;
   const scale = useRef(new Animated.Value(0)).current;
   const ringScale = useRef(new Animated.Value(0.6)).current;
   const opacity = useRef(new Animated.Value(0)).current;
@@ -50,11 +51,11 @@ export function SuccessBurst({ visible, label, color, ink = "#0a1120" }: {
         />
         <Animated.View
           style={{
-            width: 68, height: 68, borderRadius: 34, backgroundColor: ink,
+            width: 68, height: 68, borderRadius: 34, backgroundColor: pillBg,
             borderWidth: 2, borderColor: color, alignItems: "center", justifyContent: "center",
             transform: [{ scale }],
-            shadowColor: color, shadowOpacity: 0.6, shadowRadius: 16, shadowOffset: { width: 0, height: 0 },
-            elevation: 8,
+            shadowColor: "#000000", shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 4 },
+            elevation: 6,
           }}
         >
           <CheckCircle2 size={30} color={color} />

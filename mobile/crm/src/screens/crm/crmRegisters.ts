@@ -104,18 +104,26 @@ export type CrmOpen =
   | { to: "afs-qp"; id: number; title: string }
   | { to: "oc-cc-cert"; cert: Row }
   | { to: "broker"; broker: Row }
+  | { to: "block"; block: Row }
+  | { to: "unit"; unit: Row }
+  | { to: "plot"; plot: Row }
+  | { to: "plan"; plan: Row }
+  | { to: "parking-rate"; rate: Row }
+  | { to: "parking-slot"; slot: Row }
   | { to: "booking"; bookingId: number; title: string }
   /** A booking's payment plan (the web's Payment Milestones record): the booking page showing its money only. */
   | { to: "payment-plan"; bookingId: number; title: string }
   | { to: "customer"; customerId: number; title: string }
   | { to: "ticket"; ticketId: number }
   | { to: "application"; applicationId: number }
+  | { to: "parking-application"; applicationId: number }
   | { to: "document"; path: string; name: string }
   | { to: "construction-updates"; projectId: number; projectName: string }
-  | { to: "oc-cc-board" }
+  | { to: "oc-cc-project"; projectId: number; title: string }
   | { to: "cancellation"; cancellationId: number; title: string }
   | { to: "refund"; refundId: number; title: string }
   | { to: "invoice"; invoiceId: number; title: string }
+  | { to: "invoice-billing"; bookingId: number; title: string }
   | { to: "resale"; resaleId: number; title: string }
   | { to: "money-receipt"; receiptId: number; title: string }
   | { to: "brokerage"; brokerageId: number; title: string }
@@ -147,13 +155,15 @@ export const OUTCOME_LABEL: Record<string, string> = {
 
 /** A key on the card that starts a job there (Log call), for staff with that right on one of the pages. */
 export interface CardAction {
-  label: string; pages: string[]; right: "create" | "edit"; when?: (r: Row) => boolean;
+  label: string; pages: string[]; right: "create" | "edit"; when?: (r: Row, band?: any) => boolean;
   /** Opens a record; shown to whoever may open it, so `right` is not asked. */
   open?: (r: Row) => CrmOpen | null;
   /** The user who may use the key on their own record without the right (an amendment's requester). */
   owner?: (r: Row) => unknown;
   /** The Generate invoice dialog for the row's booking. */
   invoice?: boolean;
+  /** Opens this web page on civiliererp.in (work the app leaves to the web). */
+  web?: (r: Row) => string;
   /** A quieter outline key (the web's line key), not the filled one; `danger` draws it red. */
   outline?: boolean;
   danger?: boolean;
@@ -163,42 +173,54 @@ export interface CardAction {
   dialog?: (r: Row) => ActionDialog;
   /** A server call made at once, no dialog (the web key that just acts), then its message. */
   call?: (r: Row) => { path: string; method: "POST" | "PUT" | "PATCH"; body?: object; done: (res: any) => string };
-  to?: (r: Row) => { screen: "CrmWelcomeCall"; params: { bookingId: number; title?: string } } | { screen: "CrmApplicationForm"; params: { applicationId?: number; customer?: { Id: number; Name: string } } }
+  to?: (r: Row, band?: any) => { screen: "CrmWelcomeCall"; params: { bookingId: number; title?: string } } | { screen: "CrmApplicationForm"; params: { applicationId?: number; customer?: { Id: number; Name: string }; step?: number } }
+    | { screen: "CrmCancellationNew"; params: { bookingId: number } }
     | { screen: "CrmOnAccountAdjust"; params: { deposit: Row } }
     | { screen: "CrmCustomerForm"; params: { lead: { Id: number; LeadUid?: string; CustomerName?: string; Mobile?: string; AltMobile?: string; Email?: string } } }
     | { screen: "CrmBookingNew"; params: { applicationId: number } }
-    | { screen: "CrmOcCcBoard"; params: Record<string, never> };
+    | { screen: "CrmOcCcCert"; params: { status?: string; projectId?: number; cert?: Row; issue?: boolean } }
+    | { screen: "CrmReminderSend"; params: { bookingId: number; ruleId?: number } };
 }
 
 /** A web confirm dialog as a sheet: title, a line, label/value rows, a warning, an optional notes box, its two keys. */
 export interface ActionDialog {
   title: string; note?: string; rows?: [string, string][]; warn?: string | null; body?: string;
   notes?: { label: string; placeholder: string; key: string; required?: boolean; hint?: string;
+    /** The web's message when a required note is left empty (the key then stays pressable). */
+    missing?: string;
     /** What the box opens with (Edit Notes); it may then be saved empty. */
     value?: string };
   /** A plain information line (not a warning). */
   info?: string;
   /** A date picker sent as `key` (YYYY-MM-DD). */
-  date?: { label: string; key: string; required?: boolean };
+  /** `missing`: the web's message when a required date is left empty (the key then stays pressable). */
+  date?: { label: string; key: string; required?: boolean; missing?: string };
+  /** A second call made once the first succeeds (Turn On: the preview is authorised, then the plan switched on). */
+  after?: { path: string; method: "POST" | "PATCH" | "PUT"; body?: object };
   cancel: string; confirm: string; busy: string; danger?: boolean;
   path: string; method: "POST" | "PATCH" | "PUT";
   /** Sent with the notes box's value (Raise all: the project chosen on the list). */
   send?: Record<string, unknown>;
-  done: (res: any) => string;
+  done: (res: any, body?: any) => string;
+  /** A second, informational message after success (the web's follow-up toast). */
+  next?: string;
 }
 
 /** A key on the list itself (the web page's band key, e.g. Demands' Raise all), given the project the list is filtered to. */
 export interface ListAction {
-  label: string; pages: string[]; right: "create" | "edit";
-  dialog?: (project: string | null) => ActionDialog;
+  label: string; pages: string[]; right: "create" | "edit" | "view";
+  /** `rows`: the list's rows in the chosen project, for its company / project / block ids. */
+  dialog?: (project: string | null, rows: Row[], shown: Row[]) => ActionDialog | null;
+  /** Said when `dialog` finds nothing to act on. */
+  empty?: string;
   /** A key that opens a screen (Customers: Import). */
-  screen?: "CrmCustomerImport";
+  screen?: "CrmCustomerImport" | "CrmGstSimulator" | "CrmParkingMatrix" | "CrmTierCalculator";
   /** A key that acts at once (no dialog), its busy words and its message. */
   call?: { path: string; method: "POST" | "PUT"; busy: string; done: (res: any) => string };
 }
 
 /** The list's "new" key (the web list's own New button), for those with the right. */
-export interface CreateAction { label: string; pages: string[]; screen: "CrmCustomerForm" | "CrmApplicationForm" | "CrmRefundNew" | "CrmParkingSale" | "CrmBookingNew" | "CrmCancellationNew" | "CrmNoc" | "CrmAgreement" | "CrmSaleDeed" | "CrmMutation" | "CrmCreditNote" | "CrmBrokerage" | "CrmOwnershipChange" | "CrmTicketNew" | "CrmOcCcCert" | "CrmResaleNew" | "CrmAfsStart"; params?: object }
+export interface CreateAction { label: string; pages: string[]; screen: "CrmCustomerForm" | "CrmApplicationForm" | "CrmRefundNew" | "CrmParkingSale" | "CrmBookingNew" | "CrmCancellationNew" | "CrmNoc" | "CrmAgreement" | "CrmSaleDeed" | "CrmMutation" | "CrmCreditNote" | "CrmBrokerage" | "CrmOwnershipChange" | "CrmTicketNew" | "CrmOcCcCert" | "CrmResaleNew" | "CrmAfsStart" | "CrmTransferDeedOpen"; params?: object }
 
 /** A setup list's add / edit form (the web master's own dialog): POST `path` to add, PUT `path/:Id` to change. The server
  * checks every value, so the form sends what was typed and shows the server's message. */
@@ -217,6 +239,10 @@ export interface EditField {
   none?: string;
   /** For `choice`: the values and their words. */
   options?: { value: string; label: string }[];
+  /** For `text`: typed in capitals (the web's `uppercase`); `lines` > 1 lets it wrap over that many lines. */
+  upper?: boolean; lines?: number;
+  /** For `switch`: the words shown beside it, on / off (default Yes / No — the web's flag fields). */
+  onOff?: [string, string];
   /** For `choice`: more values read from the server, after the fixed ones. */
   optionsFrom?: { path: string | ((vals: Record<string, unknown>) => string | null); pick: (body: any, vals: Record<string, unknown>) => { value: string; label: string }[] };
 }
@@ -225,7 +251,17 @@ export interface EditForm {
   locked?: (r: Row) => string | null;
   /** The web's own titles and Add key, when not "New <noun>" / "Edit <noun>"; and the right that adds, when not create. */
   addLabel?: string; addRight?: "create" | "edit";
+  /** The save key's words when editing (Cancellation Policy: "Save Slab"); else "Save". */
+  saveLabel?: string;
+  /** The edit title when not "Edit <noun>" (Broker: "Edit Broker · name"); the save key on a new record; the line under the title. */
+  editTitle?: (r: Row) => string; createLabel?: string; note?: string;
+  /** The list's add key when it differs from the form's title (Broker: "New Broker" opens "New Channel Partner"). */
+  addKey?: string;
   pages: string[]; path: string; noun: string; fields: EditField[];
+  /** The record's id field, when not `Id` (account heads: LHeadId) — used to save and delete. */
+  idKey?: string;
+  /** Sent with every add and change besides the fields (the web's fixed values). */
+  always?: Row;
   /** Where a change is saved, when not `path/:Id` (PUT). */
   savePath?: (r: Row) => string;
   /** No "New" key: every row already exists (one per booking). */
@@ -233,14 +269,22 @@ export interface EditForm {
   /** What the web sends with a change besides the fields (the record's own project, block, status…). */
   extra?: (r: Row) => Row;
   /** The web's message after saving, from the server's answer. */
-  saved?: (res: any, isNew: boolean) => string;
+  saved?: (res: any, isNew: boolean, vals: Record<string, unknown>) => string;
   /** Read before a change, when the list row does not hold every field (a payment plan's milestones). */
   load?: { path: (r: Row) => string; pick: (body: any) => Row };
+  /** A list read for the record being edited, under its fields (the web's Payment Plan Dependencies). */
+  related?: { title: string; path: (r: Row) => string; empty: string; rows: (body: any) => { title: string; sub?: string; right?: string }[] };
+  /** The record's values as the form holds them, where the server's differ (true/false flags as a choice's "1"/"0"). */
+  prepare?: (r: Row) => Row;
+  /** A copy's changes from the record it is cloned from (the web's Clone: the name gets " (Copy)"). */
+  cloneAs?: (src: Row) => Row;
+  /** A line under the fields that follows them as they change (the web's "What it does"). */
+  live?: (vals: Record<string, unknown>) => string;
   /** The web form's own check before saving: a message, or null to save. */
   check?: (vals: Record<string, unknown>) => string | null;
   /** The web page's Delete (DELETE `path/:Id`, the page's delete right): its confirm words, its message, and why it is
    * locked when the record is in use (the server refuses those). */
-  del?: { ask: (r: Row) => string; done: string; locked?: (r: Row) => string | null };
+  del?: { label?: string; ask: (r: Row) => string; done: string | ((r: Row) => string); locked?: (r: Row) => string | null };
 }
 
 export interface CrmRegister {
@@ -264,7 +308,15 @@ export interface CrmRegister {
   searchHint?: string;
   /** The web page's tabs, each with the rows it holds; they replace the status chips. `defaultView` is the one the web
    * opens on (else the first). */
-  views?: { key: string; label: string; test: (r: Row, body?: any) => boolean }[];
+  /** `hint` is the web tile's line under the name, shown when that view is chosen. */
+  /** `empty` is that view's own text when it holds nothing (OC/CC's groups). */
+  views?: { key: string; label: string; hint?: string; empty?: string; test: (r: Row, body?: any) => boolean }[];
+  /** The web page's own orders, in place of the general ones; the first is the list's starting order. */
+  orders?: { label: string; compare: (a: Row, b: Row) => number }[];
+  /** People filters the server applies (Welcome Calls' owner / caller): `param` is sent with the person's id, "" for all; `extra` adds fixed choices (Unassigned). */
+  people?: { param: string; title: string; all: string; mine: string; extra?: { value: string; label: string }[] }[];
+  /** The web page's own row filters, applied on the phone (Customers' billing mode, missing KYC field): shown only on `views` when given, or on every view but `notViews`. */
+  picks?: { key: string; title: string; all: string; views?: string[]; notViews?: string[]; options: { value: string; label: string; test: (r: Row) => boolean }[] }[];
   defaultView?: string;
   rows: (body: any) => Row[];
   id: (r: Row) => string;
@@ -272,7 +324,8 @@ export interface CrmRegister {
   sub: (r: Row) => string;
   status?: (r: Row) => string | null | undefined;
   amount?: (r: Row) => { label: string; value: string } | null;
-  lines?: (r: Row) => (string | null | undefined | false)[];
+  /** The card's lines; `band` is the band's response, for figures the row doesn't carry (a broker's commission). */
+  lines?: (r: Row, band?: any) => (string | null | undefined | false)[];
   /** Searched on the phone, for lists the server sends whole. */
   searchIn?: (r: Row) => unknown[];
   open?: (r: Row) => CrmOpen | null;
@@ -286,6 +339,8 @@ export interface CrmRegister {
   amountOf?: (r: Row) => number | null | undefined;
   /** The row's project, for the project filter. Default: the row's ProjectName. */
   projectOf?: (r: Row) => string | null | undefined;
+  /** The period the list opens on (Credit Notes: this financial year, as the web). Default: any time. */
+  startPeriod?: "fy";
   /** The card's key — or keys, the first whose `when` holds showing (Demands: Raise, or Undo). */
   cardAction?: CardAction | CardAction[];
   listAction?: ListAction;
@@ -293,8 +348,12 @@ export interface CrmRegister {
    * summary route, or another list the page counts). */
   band?: {
     path?: string;
+    /** Several routes read together; `figures` then gets their answers as an array, in this order. */
+    paths?: string[];
     figures: (body: any, rows: Row[]) => { label: string; value: string; note?: string; alert?: boolean }[];
     /** The band's lead figure and, on money pages, its split bar (Demands: overdue / raised / not raised). */
+    /** The web band's footer line under the figures (Credit Notes: due soon, awaiting approval, cancelled). */
+    footer?: (body: any, rows: Row[]) => string;
     lead?: (body: any, rows: Row[], approver: boolean) => { value: string; note: string; bar?: { amount: number; tone: "danger" | "accent" | "muted" }[] };
   };
   /** The premium list look (CrmRegisterScreen.tsx LedgerPage): the totals card, then one slim row each, by month. */
@@ -318,9 +377,194 @@ export interface CrmRegister {
   /** Each switched list's count, from one route. */
   switcherCounts?: { path: string; pick: (body: any) => Record<string, number> };
   empty: string;
+  /** The line when the search or filters leave nothing (NOC: "No NOC matches these filters."). Default: "Nothing matches." */
+  noMatch?: string;
+  /** The empty-list line when it needs the response (Cancellation Policy: the default charge and days). */
+  emptyOf?: (body: any) => string;
 }
 
 const list = (b: any): Row[] => (Array.isArray(b) ? b : []);
+/** Commission Tiers (brokerMaster/BrokerageTiersTab.tsx): the rate when no tier covers a deal, the active ladder with its
+ * gaps and overlaps, and the tier a deal value falls in. */
+export const TIER_FALLBACK_RATE = 2;
+export function tierCoverage(tiers: Row[]) {
+  const active = tiers.filter((t) => !!t.IsActive).map((t) => ({ raw: t, id: Number(t.Id), min: Number(t.MinDealValue), max: t.MaxDealValue == null ? Infinity : Number(t.MaxDealValue) }))
+    .sort((a, b) => a.min - b.min);
+  const gaps: { from: number; to: number }[] = [], overlaps = new Set<number>();
+  let reach = 0, reachId: number | null = null;
+  for (const t of active) {
+    if (t.min > reach) gaps.push({ from: reach, to: t.min });
+    if (t.min < reach && reachId != null) { overlaps.add(t.id); overlaps.add(reachId); }
+    if (t.max > reach) { reach = t.max; reachId = t.id; }
+  }
+  if (reach !== Infinity) gaps.push({ from: reach, to: Infinity });
+  return { active, gaps, overlaps };
+}
+export function tierFor(tiers: Row[], deal: number) {
+  const t = [...tierCoverage(tiers).active].reverse().find((x) => deal >= x.min && (x.max === Infinity || deal < x.max));
+  const rate = t ? Number(t.raw.RatePercent) : TIER_FALLBACK_RATE;
+  return { tier: t?.raw ?? null, rate, commission: (deal * rate) / 100 };
+}
+const BROKER_FORM: EditForm = {
+  pages: ["broker-master", "crm-broker-master"], path: "/api/account-head", noun: "broker", idKey: "LHeadId",
+  addLabel: "New Channel Partner", addKey: "New Broker", editTitle: (r) => `Edit Broker · ${r.LHeadName}`, createLabel: "Create Broker", saveLabel: "Save Changes",
+  always: { LHeadType: "BR", LBranchName: null, LGSTState: null, LCountry: "India", LDescription: null },
+  check: (v) => (!String(v.LHeadName ?? "").trim() ? "Broker name is required" : null),
+  saved: (_d, isNew) => (isNew ? "Broker created" : "Broker updated"),
+  del: { ask: (r) => `Delete broker "${r.LHeadName}"?`, done: "Broker deleted" },
+  fields: [
+    { key: "LHeadName", label: "Broker Name *", kind: "text", hint: "e.g. Ramesh Realty Brokers" },
+    { key: "LHeadContactPerson", label: "Contact Person", kind: "text", hint: "Primary contact name" },
+    { key: "LHeadPhone", label: "Phone", kind: "text", hint: "Mobile or office phone" },
+    { key: "LHeadEmail", label: "Email", kind: "text", hint: "broker@example.com" },
+    { key: "LHeadRera", label: "RERA Number", kind: "text", upper: true, hint: "e.g. A51800000123" },
+    { key: "LHeadPan", label: "PAN", kind: "text", upper: true, hint: "10-character PAN" },
+    { key: "LGST", label: "GSTIN", kind: "text", upper: true, hint: "15-character GSTIN" },
+    { key: "LHeadPaymentTerms", label: "Payment Terms", kind: "text", hint: "e.g. Post-registration" },
+    { key: "LHeadAddress", label: "Address", kind: "text", lines: 2, hint: "Office address" },
+    { key: "LHeadStatus", label: "Active (offered on bookings)", kind: "switch", onOff: ["Active", "Inactive"] },
+    { key: "IsTdsApplicable", label: "TDS Applicable (Sec. 194H)", kind: "switch" },
+    { key: "TdsLimitApplicable", label: "Apply Threshold Limit", kind: "switch" },
+    { key: "TdsSingleBillLimit", label: "TDS Limit per Bill (₹) — blank = ₹30,000 standard", kind: "number", hint: "30000" },
+    { key: "TdsYearlyLimit", label: "TDS Limit per Year (₹) — blank = ₹1,00,000 standard", kind: "number", hint: "100000" },
+  ],
+};
+/** Parking Master's shared words and sums (the web's parkingMaster/config.ts and parkingSlotMaster/config.ts). */
+export const parkingTotal = (charge: unknown, gst: unknown) => { const c = Number(charge) || 0, g = gst == null ? 18 : Number(gst) || 0; return Math.round((c + (c * g) / 100) * 100) / 100; };
+export const parkingScope = (r: Row) => (r.BlockId != null ? `Block: ${r.BlockName || `#${r.BlockId}`}` : "Project-Wide");
+export const parkingSlotStatus = (r: Row) => (!r.IsActive ? "Blocked" : r.LockAllotmentId != null ? (r.LockBookingNo ? "Booked" : "Allotted") : r.LockHoldId != null ? "On Hold" : "Available");
+export const parkingSlotLock = (r: Row) => (r.LockAllotmentId != null ? (r.LockBookingNo ? `Booked (${r.LockBookingNo})` : "Currently allotted") : r.LockHoldId != null ? "Currently on hold" : null);
+/** The web's four figures, read from the slots (the rates come from the same route's rows on the Rates view). */
+const parkingFigures = (rates: Row[], slots: Row[]) => {
+  const price = (s: Row) => (s.ApplicableRateId != null && s.ApplicableCharge != null ? parkingTotal(s.ApplicableCharge, s.ApplicableGstRate) : null);
+  const st = slots.map((s) => ({ s, status: parkingSlotStatus(s), p: price(s) }));
+  const locked = slots.filter((s) => !!parkingSlotLock(s)).length;
+  const noBlock = slots.filter((s) => !s.BlockId).length, unrated = st.filter((x) => x.p == null).length;
+  const overrides = rates.filter((r) => r.BlockId != null).length;
+  return [
+    { label: "Parking Rates", value: String(rates.length), note: `${rates.length - overrides} project-wide · ${overrides} block overrides` },
+    { label: "Parking Slots", value: String(slots.length), note: `${st.filter((x) => x.status === "Available").length} available · ${st.filter((x) => x.status === "Blocked").length} blocked` },
+    { label: "Booked / Held", value: String(locked), note: `${money(sum(st.filter((x) => x.status === "Booked" || x.status === "Allotted"), (x) => x.p))} booked · ${money(sum(st.filter((x) => x.status === "Available"), (x) => x.p))} open` },
+    { label: "Needs Attention", value: String(noBlock + unrated), note: `${noBlock} no block · ${unrated} no rate`, alert: noBlock + unrated > 0 },
+  ];
+};
+const PARKING_BAND = { paths: ["/api/parking-master", "/api/parking-slot-master"], figures: ([rates, slots]: any[]) => parkingFigures(list(rates), list(slots)) };
+/** Reminder Setup's five tabs (the web's TABS) and the days its figures and Daily Summary cover. */
+const REMINDER_TABS = [{ key: "setup-reminders", label: "Reminder Plans" }, { key: "setup-reminders-live", label: "Bookings Being Reminded" },
+  { key: "setup-reminders-log", label: "Sent History" }, { key: "setup-reminders-daily", label: "Daily Summary" }, { key: "setup-reminders-paused", label: "Paused" }];
+const REMINDER_DAYS = 15;
+/** The web's message after Send Due Now (CrmReminderSetup.tsx runNow). */
+const reminderRunMessage = (d: any) => {
+  const rows = list(d?.summary), sent = rows.reduce((a, x) => a + (Number(x.sent) || 0), 0), failed = rows.find((x) => x.error);
+  return failed ? `${failed.rule}: ${failed.error}` : sent ? `${sent} reminder${sent === 1 ? "" : "s"} sent`
+    : rows.some((x) => x.outsideHours && x.due) ? "Outside send hours: deliveries wait until the window opens." : "Nothing was due";
+};
+/** The web's supply-category words (CrmGstRuleMaster.tsx APPLIES_TO_LABELS). */
+export const GST_APPLIES_TO: Record<string, string> = {
+  UNIT_PARKING: "Unit & Parking", EXTRA_WORK: "Extra Work", CONSTRUCTION_ON_CUSTOMER_LAND: "Construction on Customer Land",
+  RESALE_FEE: "Resale Fee", EXTRA_WORK_LAND: "Extra Work (Plot/Land)", RESALE_FEE_LAND: "Resale Fee (Plot/Land)",
+};
+export const gstAppliesLabel = (a: unknown) => GST_APPLIES_TO[String(a ?? "")] || String(a ?? "");
+const triOf = (v: unknown): boolean | null => (v === true || v === 1 || v === "1" ? true : v === false || v === 0 || v === "0" ? false : null);
+const triCode = (v: unknown) => { const b = triOf(v); return b === true ? "1" : b === false ? "0" : ""; };
+const gstTri = (v: unknown, yes: string, no: string) => { const b = triOf(v); return b === true ? yes : b === false ? no : "Any"; };
+const gstHsnMissing = (r: Row) => !!r.HsnCode && r.HsnRate == null;
+const gstBand = (r: Row) => (r.MinValue == null && r.MaxValue == null ? "Any amount"
+  : [r.MinValue != null && `Above ${money(r.MinValue)}`, r.MaxValue != null && `Up to ${money(r.MaxValue)}`].filter(Boolean).join(", "));
+/** The rule a sale falls under — the web simulator's copy of backend/services/gstRules.js resolveHsnCode: supply category,
+ * amount slab, then the most specific (land, then usage), then priority, then the oldest. */
+export function gstWinner(rows: Row[], appliesTo: string, amount: number, commercial: boolean | null, land: boolean | null): Row | null {
+  const fits = rows.filter((r) => {
+    if (!r.IsActive || r.AppliesTo !== appliesTo) return false;
+    if (r.MinValue != null && !(amount > Number(r.MinValue))) return false;
+    if (r.MaxValue != null && !(amount <= Number(r.MaxValue))) return false;
+    const L = triOf(r.LandOwnedByCustomer), C = triOf(r.ForCommercial);
+    if (land == null ? L !== null : L !== null && L !== land) return false;
+    if (commercial == null ? C !== null : C !== null && C !== commercial) return false;
+    return true;
+  });
+  const spec = (v: unknown) => (triOf(v) == null ? 1 : 0);
+  fits.sort((a, b) => spec(a.LandOwnedByCustomer) - spec(b.LandOwnedByCustomer) || spec(a.ForCommercial) - spec(b.ForCommercial)
+    || Number(a.Priority ?? 100) - Number(b.Priority ?? 100) || Number(a.Id) - Number(b.Id));
+  return fits[0] ?? null;
+}
+/** "Booking" is the plan's fixed first row, never a milestone of its own (the web's isReservedBookingName). */
+const isBookingMilestone = (name: unknown) => String(name ?? "").trim().toLowerCase() === "booking";
+/** The web's "What it does" for a project type (src/pages/admin/masters/projectMaster/ProjectTypesTab.tsx behaviour). */
+export const projectTypeBehaviour = (r: Record<string, unknown>) => [
+  r.HasFloors ? "Tower (floors)" : "Site map (plots)",
+  [r.SellsLand && "land (no GST)", r.SellsConstruction && "construction (GST)"].filter(Boolean).join(" + ") || "sells nothing",
+  [r.SellsResidential && "residential", r.SellsCommercial && "commercial"].filter(Boolean).join(" + ") || "no usage",
+  r.AllowsMultiUnitSale ? "many units / booking" : "1 unit / booking",
+].join(" · ");
+/** The web's "Used By": the projects, and the blocks that chose the type themselves. */
+const projectTypeUsedBy = (r: Row) => (r.ProjectCount || r.BlockCount
+  ? [r.ProjectNames, r.BlockCount ? `${r.BlockCount} block(s)` : ""].filter(Boolean).join(" · ") : "Not used yet");
+/** A block's figures, read as the web reads them (src/pages/admin/masters/blockMaster/config.ts normalizeBlocks). */
+export const blockFacts = (r: Row) => {
+  const n = (v: unknown) => Number(v ?? 0) || 0;
+  const units = n(r.UnitCount), booked = n(r.BookedUnits), held = n(r.HeldUnits);
+  const avail = r.AvailableUnits != null ? n(r.AvailableUnits) : Math.max(0, units - booked - held);
+  const parking = n(r.ParkingSlotCount), specs = n(r.SpecCount), types = n(r.SpecUnitTypeCount), active = !!r.IsActive;
+  return { units, booked, held, avail, parking, allotted: n(r.AllottedParkingCount), floors: n(r.FloorCount), specs, types, active,
+    locked: !!(r.LockBookingNo || r.LockHoldId != null || units > 0 || parking > 0),
+    specsPending: active && types > 0 && specs < types };
+};
+/** The web's RERA specs mark (BlockMaster.tsx specBadge). */
+export const blockSpecMark = (r: Row) => {
+  const f = blockFacts(r);
+  return f.types === 0 ? "No types yet" : f.specs >= f.types ? `${f.specs}/${f.types} ready` : `${f.specs}/${f.types} pending`;
+};
+/** The web's plans line: the block's own, else what it inherits. */
+export const blockPlans = (r: Row) => (r.PaymentPlanNames ? String(r.PaymentPlanNames).split(/[|,]/).map((s) => s.trim()).filter(Boolean).join(", ")
+  : r.InheritedPlanNames ? `Inherited: ${r.InheritedPlanNames}` : "Inherited (global active)");
+/** Why a block can't be deleted (blockMaster/config.ts deleteLockReason). */
+export const blockDeleteLock = (r: Row) => {
+  const f = blockFacts(r);
+  return r.LockBookingNo ? `Unit booked (${r.LockBookingNo})` : r.LockHoldId != null ? "Unit or parking slot on hold"
+    : f.units ? `${f.units} active unit${f.units === 1 ? "" : "s"}` : f.parking ? `${f.parking} active parking slot${f.parking === 1 ? "" : "s"}` : null;
+};
+/** A unit read as the web reads it (src/pages/admin/masters/unitMaster/config.ts normalizeUnits): its own area and
+ * rate, else its block's RERA spec; the status from its locks. */
+export const unitFacts = (r: Row) => {
+  const num = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+  const own = { carpet: num(r.CarpetAreaSqFt), builtUp: num(r.BuiltUpAreaSqFt), sbu: num(r.SuperBuiltUpAreaSqFt), rate: num(r.RatePerSqFt) };
+  const spec = { carpet: num(r.SpecCarpetAreaSqFt), builtUp: num(r.SpecBuiltUpAreaSqFt), sbu: num(r.SpecSuperBuiltUpAreaSqFt), rate: num(r.SpecBaseRatePerSqFt) };
+  const sbu = own.sbu ?? spec.sbu ?? num(r.AreaSqFt), rate = own.rate ?? spec.rate, active = !!r.IsActive;
+  const status = !active ? "Blocked" : r.LockBookingNo ? "Booked" : r.LockHoldId != null ? "On Hold" : r.LockApplicationNo ? "Applied" : "Available";
+  return { carpet: own.carpet ?? spec.carpet, sbu, rate, active, status,
+    basePrice: sbu != null && rate != null && sbu > 0 && rate > 0 ? Math.round(sbu * rate) : null,
+    rateIsCustom: own.rate != null && spec.rate != null && Math.abs(own.rate - spec.rate) > 0.01,
+    rooms: Number(r.RoomCount ?? 0) || 0 };
+};
+/** What locks a unit (unitMaster/config.ts unitLockReason). */
+export const unitLock = (r: Row) => (r.LockBookingNo ? `Booked (${r.LockBookingNo})` : r.LockHoldId != null ? "On Hold"
+  : r.LockApplicationNo ? `Applied (${r.LockApplicationNo})` : null);
+/** The web's plans line for a unit. */
+export const unitPlans = (r: Row) => (r.PaymentPlanNames ? String(r.PaymentPlanNames).split(/[|,]/).map((s) => s.trim()).filter(Boolean).join(", ")
+  : r.InheritedPlanNames ? `Inherited: ${r.InheritedPlanNames}` : "Inherited (global)");
+/** A plot's status, as the web reads it (src/pages/CRM/plotMaster/config.tsx plotStatus). */
+export const plotStatusOf = (r: Row): { kind: "available" | "applied" | "held" | "booked" | "converted"; label: string } =>
+  r.ConvertedUnitId ? { kind: "converted", label: "Converted" } : r.LockBookingNo ? { kind: "booked", label: `Booked · ${r.LockBookingNo}` }
+    : r.LockApplicationNo ? { kind: "applied", label: `Applied · ${r.LockApplicationNo}` } : r.LockHoldId ? { kind: "held", label: "On hold" }
+      : { kind: "available", label: "Available" };
+/** The web's estimated land value: area × rate. */
+export const plotValue = (r: Row) => { const a = Number(r.AreaSqFt || 0), rate = Number(r.RatePerSqFt || 0); return a > 0 && rate > 0 ? Math.round(a * rate) : null; };
+/** A payment plan read as the web reads it (src/pages/CRM/paymentPlans/config.tsx normalizePlans). */
+export const planFacts = (r: Row) => {
+  const json = (s: unknown) => { try { const v = JSON.parse(String(s ?? "")); return Array.isArray(v) ? v : []; } catch { return []; } };
+  const milestones = json(r.MilestonesJson).map((m: any) => ({ name: String(m.name ?? ""), pct: Number(m.pct) || 0 }));
+  const projects: string[] = json(r.ProjectsJson).map((x: any) => String(x.ProjectName ?? ""));
+  const total = Number(r.TotalPercent ?? 0) || 0;
+  return { milestones, projects, tagged: projects.length > 0, active: !!r.IsActive, balanced: Math.round(total * 100) === 10000, total,
+    activeBookings: Number(r.ActiveBookingCount ?? 0) || 0, totalBookings: Number(r.TotalBookingCount ?? 0) || 0, openApps: Number(r.OpenApplicationCount ?? 0) || 0 };
+};
+/** The web's buyer schedule: the booking amount first, then each milestone's share of the balance (simulateSchedule). */
+export const planSchedule = (value: number, booking: number, milestones: { name: string; pct: number }[]) => {
+  const safe = Math.max(0, Number.isFinite(value) ? value : 0), first = Math.min(safe, Math.max(0, Number.isFinite(booking) ? booking : 0)), balance = Math.max(0, safe - first);
+  let cumulative = 0;
+  return milestones.map((m, i) => { const amount = i === 0 ? Math.round(first) : Math.round((balance * m.pct) / 100); cumulative += amount; return { name: m.name, pct: i === 0 ? 0 : m.pct, amount, cumulative }; });
+};
 // Setup forms' shared choices: a project, and a block of the project chosen in the form.
 const PROJECT_CHOICE: EditField = { key: "ProjectId", label: "Project", kind: "choice", newOnly: true, asId: true, clears: ["BlockId"],
   optionsFrom: { path: "/api/business/dropdown", pick: (b) => list(b?.projects).map((p) => ({ value: String(p.id), label: String(p.name) })) } };
@@ -404,11 +648,24 @@ export const AGREEMENT_STEPS: [string, string][] = [["Initialisation", "agrInit"
   ["Execution Follow-ups", "agrExecuted"], ["Registered", "agrRegistered"]];
 export const AGREEMENT_STEP_NAMES = AGREEMENT_STEPS.map(([label]) => label);
 export const AGREEMENT_STATUS: Record<string, string> = { Draft: "In preparation", Executed: "Executed, to register", Registered: "Registered", Cancelled: "Cancelled" };
+/** The step an agreement is on (agreement/config.tsx agreementCurrentIndex): -1 once registered or cancelled. */
+const agreementIndex = (r: Row): number => (r.Status === "Registered" || r.Status === "Cancelled" ? -1 : r.Status === "Executed" ? AGREEMENT_STEPS.length - 1
+  : AGREEMENT_STEPS.findIndex(([, k], i) => r[`D_${k}`] !== 1 && (i === 0 || r[`D_${AGREEMENT_STEPS[i - 1][1]}`] === 1)));
 const agreementStep = (r: Row): string => {
   if (r.Status === "Registered" || r.Status === "Cancelled") return "";
   const n = AGREEMENT_STEPS.length;
   if (r.Status === "Executed") return `Step ${n} of ${n}: executed, to register`;
-  return stepLine(AGREEMENT_STEP_NAMES, AGREEMENT_STEPS.findIndex(([, k], i) => r[`D_${k}`] !== 1 && (i === 0 || r[`D_${AGREEMENT_STEPS[i - 1][1]}`] === 1)), "Complete");
+  return stepLine(AGREEMENT_STEP_NAMES, agreementIndex(r), "Complete");
+};
+// When each step began (agreement/config.tsx STEP_SINCE, copied: the app can't load web code). Keep in step with the web.
+const AGREEMENT_STEP_SINCE: ((r: Row) => string | null | undefined)[] = [
+  (r) => r.CreatedAt, (r) => r.CreatedAt, (r) => r.CreatedAt, (r) => r.CreatedAt,
+  (r) => r.SeniorApprovedAt, (r) => r.SentToCustomerAt, (r) => r.CustomerApprovedAt, (r) => r.AgreementDate, (r) => r.UpdatedAt,
+];
+/** Whole days on the current step (agreementDaysAtStep), or null when it isn't on one. */
+export const agreementDaysAtStep = (r: Row): number | null => {
+  const i = agreementIndex(r), since = i >= 0 ? AGREEMENT_STEP_SINCE[i]?.(r) : null;
+  return since ? Math.max(0, Math.floor((Date.now() - new Date(since).getTime()) / 86_400_000)) : null;
 };
 /** What a sale deed still needs (salesDeed/config.tsx DEED_ALERTS, the server's A_ flags). */
 const DEED_ALERTS: [string, string][] = [["overdue", "Overdue"], ["recheck", "Customer asked for a recheck"], ["noLegal", "No legal executive"], ["director", "Waiting for the director"],
@@ -467,6 +724,12 @@ const bookingStageNote = (r: Row) => (r.Status !== "Pending" ? null
   : r.WorkflowStage && r.WorkflowStage !== "Review" ? `Waiting: ${BOOKING_STAGE[r.WorkflowStage] || "approval"}` : r.ReadyForApprovalAt ? "Ready for Marketing Head approval" : "In Data Review");
 /** A mutation's state and what it waits on (CrmMutation.tsx statusText, mutationNext). */
 export const MUTATION_STATUS: Record<string, string> = { Applied: "With the authority", QueryRaised: "Query raised" };
+/** Days the application has been with the authority (still open), or took (approved) (CrmMutation.tsx daysOpen). */
+export const mutationDays = (m: Row): number | null => {
+  if (!m.ApplicationDate) return null;
+  const end = m.Status === "Approved" && m.ApprovedDate ? new Date(m.ApprovedDate) : new Date();
+  return Math.max(0, Math.floor((end.getTime() - new Date(m.ApplicationDate).getTime()) / 86_400_000));
+};
 export const mutationNext = (r: Row): string => {
   const need = Number(r.DocsRequired) || 0, ok = Number(r.DocsVerified) || 0, ready = need > 0 && ok >= need;
   if (r.Status === "Approved") return joinDot(`New khata ${r.NewKhataNo || ""} issued`.replace("  ", " "), r.ApprovedDate && fmtDate(r.ApprovedDate));
@@ -479,6 +742,13 @@ export const cancelMoney = (r: Row) => {
   return { charge, net: Math.max(0, Math.round((paid - charge) * 100) / 100) };
 };
 /** An NOC's issuer and what it waits on (CrmNoc.tsx typeText, nocNext). */
+/** Days a NOC took to issue, or has been open since it was requested (CrmNoc.tsx daysOpen). */
+export const nocDays = (n: Row): number | null => {
+  const start = n.NocDate || n.CreatedAt;
+  if (!start) return null;
+  const end = n.Status === "Issued" && n.IssuedDate ? new Date(n.IssuedDate) : new Date();
+  return Math.max(0, Math.floor((end.getTime() - new Date(start).getTime()) / 86_400_000));
+};
 export const nocNext = (r: Row): string => (r.Status === "Issued" ? `Issued${r.IssuedDate ? ` on ${fmtDate(r.IssuedDate)}` : ""}: the handover can go ahead once the possession notice is acknowledged`
   : r.Status === "Approved" ? (r.NocType === "Bank" ? `Hand the certificate over (${r.BankName || "the lender"} releases its charge), then mark it issued` : "Hand the certificate over, then mark it issued") : r.Status === "Rejected" ? "Rejected in approval: see why in Approval, then send it again"
   : "Waiting for an approver (Approval Inbox, or Approval below)");
@@ -514,7 +784,9 @@ const stepName = (s: any) => (s == null ? "" : typeof s === "string" ? s : s.lab
 const ALL = "All";
 /** Bookings that ended: nothing on them is due, though their unpaid milestones stay on record. */
 export const CLOSED_BOOKING = ["Cancelled", "Rejected", "Transferred", "UnitChanged"];
-const view = (key: string, label: string, test: (r: Row, body?: any) => boolean = () => true) => ({ key, label, test });
+// The server's overdue buckets (crmPayments.js LEDGER_AGES): each ledger row carries A_<key>, the web shows them as the aging chips.
+const LEDGER_AGES = [["d30", "1–30 days late"], ["d60", "31–60 days late"], ["d90", "61–90 days late"], ["d90p", "Over 90 days late"]] as const;
+const view = (key: string, label: string, test: (r: Row, body?: any) => boolean = () => true, hint?: string) => ({ key, label, test, hint });
 const is = (s: string) => (r: Row) => r.Status === s;
 const anyOf = (...s: string[]) => (r: Row) => s.includes(r.Status);
 const n = (rows: Row[], test: (r: Row) => boolean = () => true) => rows.filter(test).length.toLocaleString("en-IN");
@@ -527,6 +799,26 @@ const appInProcess = (r: Row) => r.Stage === "InProcess" || (r.Stage === "Conver
 const appOpen = (r: Row) => r.Stage === "InProcess" && r.Status === "Pending";
 const appHasProperty = (r: Row) => !!(r.PreferredUnitId != null || r.PreferredUnitIdsCsv || r.PreferredPlotIdsCsv || r.IsParkingOnly);
 /** Bookings sent back, or sent again for a recheck (GET /api/crm/dashboard/sent-back). */
+/** Which application step holds what each Data Review item checks (the web's CHECKLIST_ITEM_STEP, applications/config.tsx). */
+export const CHECKLIST_ITEM_STEP: Record<string, number> = {
+  ProjectUnitRate: 1, PaymentPlanAmounts: 1, BrokerDetails: 1, SourceAssignment: 1, ParkingExtraCharges: 2, ApplicantKyc: 4, Documents: 6, BankDepositMode: 7,
+};
+export const checklistStep = (itemKey: unknown) => (typeof itemKey === "string" && CHECKLIST_ITEM_STEP[itemKey]) || 1;
+/** An application's sent-back rows (GET /api/crm/dashboard/sent-back), the web's useSentBackFor. */
+export const appSentBack = (b: any, appId: unknown) => list(b?.rows).filter((x) => (x.Kind === "booking" || x.Kind === "review") && Number(x.ApplicationId) === Number(appId));
+/** The web's sentBackTurns (CrmListToolbar.tsx): a booking sent back to an approval stage (not Data Review) is that
+ *  approver's turn, "Reapprove", shown only to someone who can approve it; else SentBack (the preparer corrects) or
+ *  Resubmitted. */
+const appTurn = (b: any, appId: unknown) => {
+  let turn: "SentBack" | "Resubmitted" | "Reapprove" | null = null;
+  for (const x of appSentBack(b, appId)) {
+    const withApprover = x.State === "SentBack" && x.Kind === "booking" && !!x.Stage && x.Stage !== "Review";
+    if (withApprover && !x.CanApprove) continue;
+    const t = withApprover ? "Reapprove" : (x.State as "SentBack" | "Resubmitted");
+    if (turn !== "SentBack") turn = turn === "Reapprove" && t === "Resubmitted" ? turn : t;
+  }
+  return turn;
+};
 const sentBackIds = (b: any, state: string) => new Set(list(b?.rows).filter((x) => x.State === state && (x.Kind === "booking" || x.Kind === "review")).map((x) => Number(x.BookingId)));
 const unitChangeOpen = (r: Row) => !["Completed", "Rejected", "Withdrawn"].includes(r.Status);
 const live = (r: Row) => !r.Closed;
@@ -534,12 +826,21 @@ const creditNoteIssued = (r: Row) => ["On invoice", "On advance", "Past deadline
 const loanIs = (s: string) => (r: Row) => (r.SanctionStatus || "NotApplied") === s;
 const journeyDone = (r: Row) => Number(r.StepCount) > 0 && r.DoneCount === r.StepCount;
 const NOC_STATUS: Record<string, string> = { Pending: "Awaiting approval", Approved: "To be issued" };
+/** A project's applications still with the authority (the band's certificate list, crmOcCc's appsBy). */
+const occcApps = (r: Row, band?: any): Row[] => list(Array.isArray(band) ? band[0] : null).filter((c) => c.Status === "Applied" && c.ProjectId === r.ProjectId);
+/** The web's certification wording for a project. */
+export const occcCertification = (p: Row) => (p.Received === 1 ? "Certified" : Number(p.CoveredBlocks) > 0 ? "Partly certified" : "Not certified");
 const CERT_OVERDUE_DAYS = 45;
 const parkingLinked = (r: Row) => r.BookingId != null && !r.BookingIsParkingOnly;
 const brokerageNet = (r: Row) => r.NetPayable ?? r.ComputedAmount;
 const ticketLate = (r: Row) => !!r.SlaDueDate && !["Resolved", "Closed"].includes(r.Status) && new Date(r.SlaDueDate) < new Date();
 /** Days from today to the next call: below 0 overdue, NaN when none is set. */
 const callDay = (r: Row) => (r.LastCallId && r.NextCallDate ? Math.round((new Date(String(r.NextCallDate).slice(0, 10)).getTime() - new Date(new Date().toLocaleDateString("en-CA")).getTime()) / 864e5) : NaN);
+/** Days from today to a date (negative = past): the recheck flag's age. */
+/** A legal journey's share done and its start, for the Legal Milestones orders. */
+const lmDone = (r: Row) => (Number(r.StepCount) ? Number(r.DoneCount) / Number(r.StepCount) : 0);
+const lmTime = (r: Row) => new Date(r.CreatedAt || 0).getTime();
+const callDayOf = (d: unknown) => Math.round((new Date(String(d).slice(0, 10)).getTime() - new Date(new Date().toLocaleDateString("en-CA")).getTime()) / 86400000);
 const caseOpen = (r: Row) => !["Completed", "Cancelled"].includes(r.Status);
 const deedOpen = (r: Row) => !["Registered", "Cancelled"].includes(r.Status);
 
@@ -587,9 +888,21 @@ export const CRM_REGISTERS: CrmRegister[] = [
     searchHint: "Search name, mobile, email, PAN, code, city…",
     views: [
       view(ALL, "All Customers"), view("buyers", "Active Buyers", (r) => Number(r.ApplicationCount) > 0),
-      view("kyc", "Missing KYC", (r) => !r.PanNo || !r.Email || !(r.PermanentAddress || r.CurrentAddress)),
+      { ...view("kyc", "Missing KYC", (r) => !r.PanNo || !r.Email || !(r.PermanentAddress || r.CurrentAddress)), empty: "All customers have complete KYC." },
       view("invoice", "Invoice Billing", (r) => r.InvoiceMode === "Invoice"), view("none", "No Apps Yet", (r) => !(Number(r.ApplicationCount) > 0)),
     ],
+    picks: [
+      { key: "missing", title: "Filter missing field:", all: "Any field", views: ["kyc"], options: [
+        { value: "pan", label: "Missing PAN", test: (r) => !r.PanNo },
+        { value: "email", label: "Missing Email", test: (r) => !r.Email },
+        { value: "address", label: "Missing Address", test: (r) => !(r.PermanentAddress || r.CurrentAddress) },
+      ] },
+      { key: "billing", title: "Billing mode", all: "All billing", notViews: ["invoice"], options: [
+        { value: "Invoice", label: "Invoice (GST)", test: (r) => r.InvoiceMode === "Invoice" },
+        { value: "NonInvoice", label: "Non-invoice", test: (r) => r.InvoiceMode !== "Invoice" },
+      ] },
+    ],
+    noMatch: "No customers match these filters.",
     cardAction: { label: "New application", pages: ["crm-applications"], right: "create", outline: true, when: (r) => r.IsActive !== false,
       to: (r) => ({ screen: "CrmApplicationForm", params: { customer: { Id: Number(r.Id), Name: r.CustomerName } } }) },
     key: "customers", about: "Everyone who has applied or booked", icon: Users, label: "Customers", group: "Buyers & Bookings", pages: ["crm-customers"], path: "/api/crm/customers",
@@ -638,19 +951,23 @@ export const CRM_REGISTERS: CrmRegister[] = [
     },
     open: (r) => ({ to: "customer", customerId: Number(r.Id), title: r.CustomerName }),
     dateOf: (r) => r.CreatedAt, projectOf: () => null,
-    empty: "No customers yet.",
+    empty: "No customers yet. Register one with New customer, or from a converted lead.",
   },
   {
     createAction: { label: "New application", pages: ["crm-applications"], screen: "CrmApplicationForm" },
     searchHint: "Search name, mobile, application no…",
     // The web's three stages, and inside In Process what each one waits on.
     views: [
-      view("InProcess", "In Process", appInProcess), view("draft", "Not submitted", (r) => appInProcess(r) && r.Status === "Draft"),
+      { ...view("InProcess", "In Process", appInProcess), empty: "No applications in process yet." }, view("draft", "Not submitted", (r) => appInProcess(r) && r.Status === "Draft"),
       view("noProperty", "No property selected", (r) => appOpen(r) && !appHasProperty(r)), view("unitUnavailable", "Unit unavailable", (r) => appOpen(r) && !!r.UnitUnavailableForBooking),
       view("readyToBook", "Ready to book", (r) => appOpen(r) && appHasProperty(r) && !r.UnitUnavailableForBooking && !r.UnitChangeNo),
       view("inApproval", "Booking in approval", (r) => r.Stage === "Converted" && r.BookingStatus !== "Approved"),
-      view("Converted", "Converted", (r) => r.Stage === "Converted" && r.BookingStatus === "Approved"), view("NotConverted", "Not Converted", (r) => r.Stage === "NotConverted"),
+      { ...view("Converted", "Converted", (r) => r.Stage === "Converted" && r.BookingStatus === "Approved"), empty: "No converted applications yet." },
+      { ...view("NotConverted", "Not Converted", (r) => r.Stage === "NotConverted"), empty: "No rejected or cancelled applications yet." },
     ],
+    // Sent back / resubmitted bookings, for the Correct and Re-approve keys.
+    band: { path: "/api/crm/dashboard/sent-back", figures: () => [] },
+    noMatch: "No applications match these filters. Clear filters or try a broader search.",
     key: "applications", about: "Applications for a unit or plot", icon: FileCheck2, label: "Applications", group: "Buyers & Bookings", pages: ["crm-applications"], path: "/api/crm/applications?includeConverted=1",
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.ApplicationNo, r.Mobile),
@@ -667,12 +984,13 @@ export const CRM_REGISTERS: CrmRegister[] = [
         v > 0 && `${money(cleared)} cleared · ${Math.min(100, Math.round((cleared / v) * 100))}%`,
         r.UnitChangeNo && `Unit change ${r.UnitChangeNo}`,
         r.Status === "Pending" && r.Stage === "InProcess" && r.UnitUnavailableForBooking ? "Unit unavailable — re-pick a unit" : null,
+        r.DeedStatus === "Registered" ? "Deed Registered — cancellation not applicable" : null,
       ];
     },
     searchIn: (r) => [r.ApplicantName, r.Mobile, r.ApplicationNo, r.InterestedProject, r.InterestedUnit, r.BookingNo, applicationStatus(r)],
     // An application opens itself (its steps); once it has a booking, the booking.
     // The web opens the application itself, also once it became a booking (its booking is a key inside).
-    open: (r) => ({ to: "application", applicationId: Number(r.Id) }),
+    open: (r) => (r.IsParkingOnly ? { to: "parking-application" as const, applicationId: Number(r.Id) } : { to: "application" as const, applicationId: Number(r.Id) }),
     dateOf: (r) => r.DateOfApply || r.CreatedAt, amountOf: applicationValue, projectOf: (r) => applicationProperty(r).project,
     cardAction: [
       {
@@ -682,18 +1000,30 @@ export const CRM_REGISTERS: CrmRegister[] = [
           && !!(r.PreferredUnitId != null || r.PreferredUnitIdsCsv || r.PreferredPlotIdsCsv || r.IsParkingOnly),
         call: (r) => ({ path: `/api/crm/applications/${r.Id}/create-booking`, method: "POST", done: (d) => `Booking ${d?.booking?.BookingNo || "created"} — payment milestones auto-generated` }),
       },
+      // The web's row keys: Correct opens the form at the first step Data Review flagged; Re-approve opens the booking.
+      { label: "Correct", pages: ["crm-applications"], right: "edit", when: (r, b) => appTurn(b, r.Id) === "SentBack",
+        to: (r, b) => {
+          const steps = appSentBack(b, r.Id).filter((x) => x.Kind === "review" && x.State === "SentBack").map((x) => checklistStep(x.ItemKey));
+          return { screen: "CrmApplicationForm", params: { applicationId: Number(r.Id), ...(steps.length ? { step: Math.min(...steps) } : {}) } };
+        } },
+      { label: "Re-approve", pages: [], right: "edit", outline: true, when: (r, b) => appTurn(b, r.Id) === "Reapprove" && !!r.BookingId,
+        open: (r) => ({ to: "booking", bookingId: Number(r.BookingId), title: String(r.BookingNo || "Booking") }) },
+      { label: "Fix & Resubmit", pages: ["crm-applications"], right: "edit", when: (r) => r.Status === "Rejected" && !r.BookingId,
+        to: (r) => ({ screen: "CrmApplicationForm", params: { applicationId: Number(r.Id) } }) },
+      { label: "Request Booking Cancellation", pages: ["crm-cancellations"], right: "create", outline: true, danger: true,
+        when: (r) => !!r.BookingId && r.BookingStatus !== "Cancelled" && r.DeedStatus !== "Registered",
+        to: (r) => ({ screen: "CrmCancellationNew", params: { bookingId: Number(r.BookingId) } }) },
     ],
     empty: "No applications yet.",
   },
   {
-    createAction: { label: "New booking", pages: ["crm-bookings"], screen: "CrmBookingNew" },
     searchHint: "Search name, booking no, unit…",
     views: [
       view(ALL, "All bookings"), ...["Pending", "Approved", "Rejected", "Cancelled", "Transferred", "UnitChanged"].map((s) => view(s, words(s), (r) => r.Status === s)),
       view("SentBack", "Sent back", (r, b) => sentBackIds(b, "SentBack").has(Number(r.Id))), view("Resubmitted", "Resubmitted", (r, b) => sentBackIds(b, "Resubmitted").has(Number(r.Id))),
     ],
     band: { path: "/api/crm/dashboard/sent-back", figures: () => [] },
-    key: "bookings", about: "Booked units and plots", icon: ClipboardList, label: "Bookings", group: "Buyers & Bookings", pages: ["crm-bookings"], path: "/api/crm/bookings?includeCancelled=1",
+    key: "bookings", about: "Track approvals, payment progress, and the next step for each booking.", icon: ClipboardList, label: "Bookings", group: "Buyers & Bookings", pages: ["crm-bookings"], path: "/api/crm/bookings?includeCancelled=1",
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.ApplicantName || r.BookingNo, sub: (r) => joinDot(r.BookingNo, fmtDate(r.BookingDate)),
     avatar: (r) => r.ApplicantName,
@@ -731,7 +1061,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
     searchIn: (r) => [...buyerSearch(r), r.BlockName, r.Status],
     open: (r) => ({ to: "booking", bookingId: Number(r.Id), title: r.BookingNo }),
     dateOf: (r) => r.BookingDate, amountOf: (r) => bookingMoney(r).grand,
-    empty: "No bookings yet.",
+    empty: "No bookings yet. They appear when an application is approved, or when you create one.", noMatch: "No bookings match these filters.",
   },
   // The web page's five views (CrmWelcomeCalls.tsx; crmWelcomeCalls.js GET /board?tab=), one switch over them.
   ...([
@@ -745,13 +1075,20 @@ export const CRM_REGISTERS: CrmRegister[] = [
     switcher: tab === "queue" ? [{ key: "welcome-calls", label: "Pending Calls" }, { key: "welcome-checklist", label: "Checklist Due" }, { key: "welcome-recheck", label: "Recheck" }, { key: "welcome-verified", label: "Verified" }, { key: "call-history", label: "Call History" }] : undefined,
     switcherCounts: tab === "queue" ? { path: "/api/crm/welcome-calls/board/counts", pick: (b) => ({ "welcome-calls": b?.tabs?.queue, "welcome-checklist": b?.tabs?.checklist, "welcome-recheck": b?.tabs?.recheck, "welcome-verified": b?.tabs?.verified, "call-history": b?.tabs?.history }) } : undefined,
     views: tab === "queue" ? [
-      view(ALL, "All"), view("neverCalled", "Never called", (r) => !r.LastCallId), view("overdue", "Overdue follow-up", (r) => callDay(r) < 0), view("dueToday", "Due today", (r) => callDay(r) === 0),
-      view("unreachable3", "3+ missed calls", (r) => Number(r.ConsecutiveNonReached) >= 3), view("scheduled", "Scheduled later", (r) => callDay(r) > 0),
+      view(ALL, "All"), view("neverCalled", "Never called", (r) => !r.LastCallId, "Approved, 0 call attempts"), view("overdue", "Overdue follow-up", (r) => callDay(r) < 0, "Scheduled date passed"),
+      view("dueToday", "Due today", (r) => callDay(r) === 0, "Callback scheduled today"),
+      view("unreachable3", "3+ missed calls", (r) => Number(r.ConsecutiveNonReached) >= 3, "Consecutive non-reached"), view("scheduled", "Scheduled later", (r) => callDay(r) > 0, "Future callback date set"),
     ] : tab === "checklist" ? [
-      view(ALL, "All"), view("incomplete", "Items remaining", (r) => Number(r.CheckedCount) < Number(r.ChecklistTotal)),
-      view("readyToSubmit", "Ready to submit", (r) => Number(r.CheckedCount) >= Number(r.ChecklistTotal) && !(Number(r.OpenRecheckCount) > 0)), view("hasRecheck", "Has open recheck", (r) => Number(r.OpenRecheckCount) > 0),
-      view("missingFinancing", "Financing not set", (r) => !String(r.FinancingType ?? "").trim()), view("planDisputed", "Plan disputed", (r) => r.PaymentPlanConfirmed === false),
+      view(ALL, "All"), view("incomplete", "Items remaining", (r) => Number(r.CheckedCount) < Number(r.ChecklistTotal), "Verification not all ticked"),
+      view("readyToSubmit", "Ready to submit", (r) => Number(r.CheckedCount) >= Number(r.ChecklistTotal) && !(Number(r.OpenRecheckCount) > 0), "All ticked, zero open flags"), view("hasRecheck", "Has open recheck", (r) => Number(r.OpenRecheckCount) > 0),
+      view("missingFinancing", "Financing not set", (r) => !String(r.FinancingType ?? "").trim(), "Self-funded or home loan"),
+      view("planDisputed", "Plan disputed", (r) => r.PaymentPlanConfirmed === false, "Customer objected to plan"),
+    ] : tab === "recheck" ? [
+      // The web's Recheck chips (crmWelcomeCalls.js focus=aging / multi).
+      view(ALL, "All"), view("aging", "Open 3+ days", (r) => !!r.OldestFlaggedAt && callDayOf(r.OldestFlaggedAt) <= -3), view("multi", "2+ open flags", (r) => Number(r.OpenRecheckCount) >= 2),
     ] : undefined,
+    people: [{ param: "assignedTo", title: "Booking owner", all: "All owners", mine: "My bookings", extra: [{ value: "unassigned", label: "Unassigned bookings" }] }],
+    noMatch: "No records match the current filters. Clear filters or adjust your search.",
     rows: (b) => list(b?.rows), id: (r) => String(r.BookingId),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.ProjectName, r.UnitNo),
     status: (r) => (tab === "recheck" ? `${plural(r.OpenRecheckCount, "recheck")}` : tab === "verified" ? "Verified" : r.LastOutcome ? OUTCOME_LABEL[r.LastOutcome] ?? r.LastOutcome : "Not called"),
@@ -786,7 +1123,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { label: "Self / Loan", value: `${n(rows, (r) => r.FinancingType === "SelfFunded")} / ${n(rows, (r) => r.FinancingType === "LoanFinanced")}`, note: "Financing mix" },
       ],
     },
-    key: "customer-bank-details", about: "KYC and bank details per booking", icon: FileText, label: "Customer Bank Details", group: "Buyers & Bookings", pages: ["crm-customer-bank-details"], path: "/api/crm/customer-bank-details",
+    key: "customer-bank-details", about: "Bank, identity, income and financing for each approved booking, captured before the agreement is prepared.", icon: FileText, label: "Customer Bank Details", group: "Buyers & Bookings", pages: ["crm-customer-bank-details"], path: "/api/crm/customer-bank-details",
     // The web page's table (CrmCustomerBankDetails.tsx): KYC Complete / Pending, financing, welcome call; a row opens Bank and KYC.
     rows: list, id: (r) => String(r.BookingId),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.ProjectName, r.UnitNo),
@@ -794,12 +1131,12 @@ export const CRM_REGISTERS: CrmRegister[] = [
     lines: (r) => [
       r.Mobile,
       joinDot(`Financing: ${r.FinancingType === "LoanFinanced" ? "Loan" : r.FinancingType === "SelfFunded" ? "Self-funded" : "—"}`,
-        `Welcome call: ${r.LastCallOutcome === "Welcomed" ? "Welcomed" : "Not yet"}`),
+        r.LastCallOutcome === "Welcomed" ? "Welcomed" : "Welcome Pending"),
     ],
     searchIn: (r) => [r.ApplicantName, r.BookingNo, r.ProjectName, r.Mobile, r.UnitNo],
     open: (r) => (r.BookingId ? { to: "bank-details", bookingId: Number(r.BookingId), row: r } : null),
     mobile: (r) => r.Mobile,
-    empty: "No bank details on file.",
+    empty: "No approved bookings yet.", noMatch: "No approved bookings match the active filters.",
   },
   {
     searchHint: "Search booking, customer, unit, reason…",
@@ -855,7 +1192,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
         cancel: "Cancel", confirm: "Withdraw request", busy: "Working…", path: `/api/crm/booking-amendments/${r.Id}/withdraw`, method: "PUT", done: () => "Amendment request withdrawn",
       }),
     }, { label: "Open booking", outline: true, pages: [], right: "edit", open: toBooking }],
-    empty: "Nothing waiting for a decision.",
+    empty: "Nothing waiting for a decision.", noMatch: "No amendment requests match these filters.",
   },
   {
     searchHint: "Search customer, booking, unit, request no.",
@@ -894,13 +1231,10 @@ export const CRM_REGISTERS: CrmRegister[] = [
     open: (r) => ({ to: "unit-change" as const, changeId: Number(r.Id), title: r.CustomerName || r.RequestNo || "Unit Change" }),
     mobile: (r) => r.Mobile,
     dateOf: (r) => r.CreatedAt,
-    empty: "No unit change requests.",
+    empty: "No unit changes here.", noMatch: "No unit change matches this search.",
   },
   {
     searchHint: "Search customer, mobile, booking, caller, notes…",
-    views: [view(ALL, "All"), view("Welcomed", "Welcomed", (r) => r.Outcome === "Welcomed"), view("callback", "Callback asked", (r) => r.Outcome === "RequestedCallback"),
-      view("notReached", "Not reached", (r) => ["NotReachable", "VoiceMail", "Busy", "SwitchedOff"].includes(r.Outcome)), view("planDisputed", "Plan disputed", (r) => r.PaymentPlanConfirmed === false),
-      view("locked", "Checklist locked", (r) => !!r.HasSubmittedChecklist)],
     key: "call-history", about: "Welcome calls made", icon: PhoneIncoming, label: "Call History", group: "Buyers & Bookings", pages: ["crm-welcome-calls"], path: "/api/crm/welcome-calls",
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.ProjectName, r.UnitNo),
@@ -915,13 +1249,25 @@ export const CRM_REGISTERS: CrmRegister[] = [
     open: (r) => (r.BookingId ? { to: "welcome-call" as const, bookingId: Number(r.BookingId), title: r.ApplicantName || r.BookingNo || "Welcome Call" } : null),
     mobile: (r) => r.Mobile,
     empty: "No welcome calls have been logged yet.",
+    noMatch: "No records match the current filters. Clear filters or adjust your search.",
+    // The web's Call History tiles (crmWelcomeCalls.js focus=…) and its owner / caller filters.
+    views: [
+      view(ALL, "All"), view("welcomed", "Welcomed", (r) => r.Outcome === "Welcomed", "Successful welcome calls"),
+      view("callback", "Callback asked", (r) => r.Outcome === "RequestedCallback", "Follow-up requested"),
+      view("notReached", "Not reached", (r) => ["NotReachable", "Busy", "SwitchedOff", "VoiceMail"].includes(r.Outcome), "Not reachable / Busy / VM / Off"),
+      view("planDisputed", "Plan disputed", (r) => r.PaymentPlanConfirmed === false || r.PaymentPlanConfirmed === 0, "Payment plan objected"),
+      view("submitted", "Checklist locked", (r) => Number(r.HasSubmittedChecklist) === 1, "Verification PDF signed off"),
+    ],
+    people: [...[{ param: "assignedTo", title: "Booking owner", all: "All owners", mine: "My bookings", extra: [{ value: "unassigned", label: "Unassigned bookings" }] }], { param: "calledBy", title: "Called by", all: "All callers", mine: "My calls" }],
   },
   // ── Finance ────────────────────────────────────────────────────────────────
   {
     searchHint: "Customer, mobile, booking or unit",
     views: [
       view(ALL, "All bookings"), view("all", "Live", live), view("attention", "Needs action", (r) => live(r) && (Number(r.OverdueAmount) > 0 || Number(r.A_soon) > 0)),
-      view("overdue", "Overdue", (r) => live(r) && Number(r.OverdueAmount) > 0), view("soon", "Due in 30 days", (r) => live(r) && Number(r.A_soon) > 0),
+      view("overdue", "Overdue", (r) => live(r) && Number(r.OverdueAmount) > 0),
+      ...LEDGER_AGES.map(([k, l]) => view(`age-${k}`, l, (r) => live(r) && Number(r[`A_${k}`]) > 0)),
+      view("soon", "Due in 30 days", (r) => live(r) && Number(r.A_soon) > 0),
       view("finance", "Pending with Finance", (r) => live(r) && Number(r.WithFinance) > 0), view("recorded", "Awaiting booking approval", (r) => live(r) && Number(r.Recorded) > 0),
       view("collected", "Fully received", (r) => live(r) && Number(r.PlanCount) > 0 && Number(r.Collected) + 0.009 >= Number(r.TotalDue)), view("closed", "Closed", (r) => !live(r)),
     ],
@@ -934,6 +1280,8 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { label: "Approved by Finance", value: cr(paid), note: `${cr(t("Settled"))} adjusted · ${cr(t("Held"))} held` },
         { label: "Verification pipeline", value: cr(t("WithFinance") + t("Recorded")), note: `${cr(t("WithFinance"))} Finance (${n(rows, (r) => Number(r.WithFinance) > 0)}) · ${cr(t("Recorded"))} pre-approval` },
         { label: "Balance to collect", value: cr(left), note: `${cr(late)} overdue (${n(rows, (r) => Number(r.OverdueAmount) > 0)}) · ${cr(Math.max(0, left - late))} upcoming`, alert: late > 0 },
+        ...(late > 0 ? [{ label: "Overdue aging", value: cr(late), alert: true,
+          note: LEDGER_AGES.map(([k, l]) => [l, t(`A_${k}`), rows.filter((r) => Number(r[`A_${k}`]) > 0).length] as const).filter(([, , c]) => c > 0).map(([l, a, c]) => `${l} ${cr(a)} (${c})`).join(" · ") }] : []),
       ];
     } },
     key: "payment-milestones", webPath: "/crm/payments", about: "Each booking's plan: due, collected, to collect", icon: ClipboardList, label: "Payment Milestones", group: "Finance",
@@ -984,7 +1332,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
   {
     searchHint: "Customer, booking or milestone",
     views: [view(ALL, "All demands"), ...["Overdue", "Not raised", "Raised", "Paid"].map((s) => view(s, s === "Raised" ? "Raised, awaiting payment" : s, (r) => demandState(r) === s))],
-    key: "demands", about: "Milestones demanded from buyers", icon: ReceiptIndianRupee, label: "Demands", group: "Finance", pages: ["crm-payments"], path: "/api/crm/payments/demands?view=all",
+    key: "demands", about: "Raised when a milestone falls due, or by hand here. A demand needs no approval.", icon: ReceiptIndianRupee, label: "Demands", group: "Finance", pages: ["crm-payments"], path: "/api/crm/payments/demands?view=all",
     rows: (b) => list(b?.demands), id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.ProjectName, r.UnitNo),
     status: demandState,
@@ -1060,14 +1408,19 @@ export const CRM_REGISTERS: CrmRegister[] = [
     // The web Demands page's Raise all, Raise and Undo keys and dialogs (CrmDemands.tsx), the same routes (crmPayments.js).
     listAction: {
       label: "Raise all", pages: ["crm-payments"], right: "edit",
-      dialog: (project) => ({
+      dialog: (project, rows) => {
+        // The web sends the company / project / block chosen on the page; the app list's one choice is the project, so they come from its rows.
+        const one = (k: string) => { const v = new Set(rows.map((r) => r[k]).filter((x) => x != null)); return v.size === 1 ? Number([...v][0]) : undefined; };
+        const scope = project ? { companyId: one("CompanyId"), projectId: one("ProjectId"), blockId: one("BlockId") } : {};
+        return ({
         title: "Raise all eligible demands",
-        note: `Raises a demand for every milestone that is due, or has no due date, and still has a balance, in the project chosen on the list${project ? "" : " (none chosen: every project you can see)"}. Milestones not yet due, raised or paid are skipped.`,
+        note: `Raises a demand for every milestone that is due, or has no due date, and still has a balance, in the company / project / block chosen on the page${project ? "" : " (none chosen: every project you can see)"}. Milestones not yet due, raised or paid are skipped.`,
         notes: { label: "Only this milestone (optional)", placeholder: "e.g. Slab completion", key: "milestoneName" },
         cancel: "Cancel", confirm: "Raise all", busy: "Raising…",
-        path: "/api/crm/payments/demands/bulk", method: "POST", send: { projectName: project || undefined },
+        path: "/api/crm/payments/demands/bulk", method: "POST", send: scope.projectId ? scope : { projectName: project || undefined },
         done: (b) => `Raised ${b.raised} demand${b.raised !== 1 ? "s" : ""}${b.skipped ? ` · ${b.skipped} already raised` : ""}${b.errors?.length ? ` · ${b.errors.length} error(s)` : ""}`,
-      }),
+      });
+      },
     },
     cardAction: [
       {
@@ -1110,7 +1463,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
         return [one("Approved by Finance", (c) => c), one("Pending with Finance", (c) => c), one("Not sent to Finance", () => "Sent on Director approval"), one("Bounced", (c) => `${c}, not counted`)];
       },
     },
-    key: "money-receipts", about: "Receipts for money received", icon: ListChecks, label: "Money Receipts", group: "Finance", pages: ["crm-money-receipts"], path: "/api/crm/money-receipts", serverSearch: true,
+    key: "money-receipts", about: "Made automatically for every payment received. A receipt needs no approval.", icon: ListChecks, label: "Money Receipts", group: "Finance", pages: ["crm-money-receipts"], path: "/api/crm/money-receipts", serverSearch: true,
     rows: (b) => list(b?.rows), id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.UnitNo, r.ProjectName),
     avatar: (r) => r.ApplicantName,
@@ -1145,8 +1498,10 @@ export const CRM_REGISTERS: CrmRegister[] = [
   },
   {
     searchHint: "Search customer, booking, receipt, project, unit…",
-    views: [view(ALL, "All"), ...["Unapplied", "PartiallyApplied", "Applied", "Bounced"].map((s) => view(s, s === "PartiallyApplied" ? "Partly applied" : s, is(s)))],
-    key: "on-account", about: "Payments held before they are adjusted", icon: Wallet, label: "On Account", group: "Finance", pages: ["crm-payments"], path: "/api/crm/payments/on-account", serverSearch: true,
+    views: [view(ALL, "All"), ...["Unapplied", "PartiallyApplied", "Applied", "Bounced"].map((s) => view(s, s === "PartiallyApplied" ? "Partly applied" : s, is(s))),
+      // The web's "All modes" filter (CrmOnAccount.tsx MODES).
+      ...["Cash", "Cheque", "NEFT", "RTGS", "UPI", "IMPS", "Online"].map((m) => view(`mode-${m}`, m, (r) => r.PaymentMode === m))],
+    key: "on-account", about: "Customers' advance deposits: every rupee received, applied to milestones, and still available, across the bookings.", icon: Wallet, label: "On Account", group: "Finance", pages: ["crm-payments"], path: "/api/crm/payments/on-account", serverSearch: true,
     rows: (b) => list(b?.deposits), id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.ReceiptNo || "Pending", r.BookingNo, r.ProjectName, r.UnitNo),
     // The web's figures (CrmOnAccount.tsx), from GET /on-account/summary.
@@ -1197,6 +1552,10 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { label: "Due for invoicing", value: cr(s?.ready), note: `${due || "None due"}${wait}` },
         { label: "Advance received", value: cr(s?.receivedNotInvoiced), note: adv ? `Not yet invoiced across ${plural(adv, "booking")}` : "No uninvoiced advances", alert: adv > 0 },
         { label: "Net invoiced", value: cr(s?.netInvoiced), note: `${cr(s?.credited)} in credit notes · ${s?.invoices?.liveCount ?? 0} issued${s?.invoices?.voidCount ? ` · ${s.invoices.voidCount} void` : ""}` },
+        // The web's line under the band: what is invoiced outside the plan, and the void invoices kept on record.
+        ...(Number(s?.otherInvoiced) > 0 || Number(s?.invoices?.voidCount) > 0 ? [{ label: "Outside the plan", value: cr(s?.otherInvoiced),
+          note: [Number(s?.otherInvoiced) > 0 ? `${money(s.otherInvoiced)} invoiced outside the payment plan (transfer fees, maintenance, or other charges).` : null,
+            Number(s?.invoices?.voidCount) > 0 ? `${plural(s.invoices.voidCount, "void invoice")} retained in the audit register.` : null].filter(Boolean).join(" ") }] : []),
       ];
     } },
     rows: list, id: (r) => String(r.BookingId),
@@ -1210,8 +1569,25 @@ export const CRM_REGISTERS: CrmRegister[] = [
       Number(r.Credited) > 0 && `Credit notes ${money(r.Credited)}`,
     ],
     searchIn: (r) => [r.ApplicantName, r.Mobile, r.BookingNo, r.UnitNo, r.ProjectName],
-    open: (r) => ({ to: "payment-plan" as const, bookingId: Number(r.BookingId), title: r.ApplicantName || r.BookingNo || "Booking" }),
+    open: (r) => ({ to: "invoice-billing" as const, bookingId: Number(r.BookingId), title: r.BookingNo || r.ApplicantName || "Billing & invoices" }),
     mobile: (r) => r.Mobile, dateOf: (r) => r.LastInvoiceDate, amountOf: (r) => r.ReadyAmount,
+    // The web's ticked bookings → Generate: here, the bookings on the list now (its tab, search and project).
+    listAction: {
+      label: "Invoice all due", pages: ["crm-invoices"], right: "create",
+      empty: "None of the selected bookings have milestones due for invoicing",
+      dialog: (_p, _rows, shown) => {
+        const picked = shown.filter((r) => Number(r.ReadyAmount) > 0 && !r.FinalDue && !r.Closed);
+        const items = picked.flatMap((r) => ((r.ReadyMilestoneIds as number[]) || []).map((milestoneId) => ({ bookingId: Number(r.BookingId), milestoneId })));
+        if (!items.length) return null;
+        return {
+          title: `Generate ${plural(items.length, "invoice")}?`, rows: [["Invoice amount", money(sum(picked, (r) => r.ReadyAmount))]],
+          body: `Across ${plural(picked.length, "booking")}. Each receives the next sequence number and appears in the customer portal.`,
+          info: "An invoice cannot be deleted once generated — it can only be voided with a reason.",
+          cancel: "Cancel", confirm: "Generate", busy: "Generating…", path: "/api/crm/bookings/invoices/bulk-generate", method: "POST", send: { items },
+          done: (d) => [d?.succeeded?.length ? `${plural(d.succeeded.length, "invoice")} generated` : null, d?.skipped?.length ? `${d.skipped.length} not generated: ${d.skipped.map((x: Row) => x.reason).join("; ")}` : null].filter(Boolean).join(" · "),
+        };
+      },
+    },
     cardAction: [
       { label: "Final statement", outline: true, pages: [], right: "edit", when: (r) => !!r.StatementDue, open: (r) => ({ to: "document", path: `/api/crm/invoices/booking/${r.BookingId}/statement`, name: `Final-Statement-${r.BookingNo}.pdf` }) },
       { label: "Final invoice", pages: ["crm-invoices"], right: "create", when: (r) => !r.StatementDue && live(r) && !r.HasFinal && !!r.FinalDue,
@@ -1226,7 +1602,9 @@ export const CRM_REGISTERS: CrmRegister[] = [
   },
   {
     key: "invoice-register", webPath: "/crm/invoices", about: "Tax invoices raised on bookings", icon: Receipt, label: "Invoice register", group: "Finance", pages: ["crm-invoices"], path: "/api/crm/invoices",
-    searchHint: "Customer, booking, or invoice no.", views: [view("Issued", "Issued invoices", (r) => r.Status !== "Void"), view("Void", "Void invoices", is("Void"))],
+    searchHint: "Customer, booking, or invoice no.", views: [view("Issued", "Issued invoices", (r) => r.Status !== "Void"), view("Void", "Void invoices", is("Void")),
+      // The web's "All invoice types" filter, over the issued invoices.
+      ...["Milestone", "OnAccount", "Final", "Maintenance", "Other"].map((t) => view(`type-${t}`, invoiceType(t), (r) => r.Status !== "Void" && r.InvoiceType === t))],
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.InvoiceNo, sub: (r) => joinDot(r.ApplicantName, r.BookingNo, r.UnitNo),
     status: invoiceState,
@@ -1258,8 +1636,17 @@ export const CRM_REGISTERS: CrmRegister[] = [
         return [one("On invoice", "On invoices", "note"), one("On advance", "On advances", "voucher"), one("Past deadline", "Past deadline", "certificate"),
           { label: "To issue", value: String(due), note: due ? "Paid refunds with no credit note" : "All issued", alert: due > 0 }];
       },
+      // The web's footer (CrmCreditNotes.tsx notes): due within 30 days, requests not counted, cancelled kept.
+      footer: (_b, rows) => {
+        const soon = rows.filter((r) => creditNoteKind(r) === "On invoice" && r.DeadlineDate && (new Date(r.DeadlineDate).getTime() - Date.now()) / 86400000 <= 30
+          && new Date(r.DeadlineDate).getTime() >= Date.now() - 86400000).length;
+        const req = rows.filter((r) => creditNoteKind(r) === "Awaiting approval"), off = rows.filter((r) => creditNoteKind(r) === "Cancelled").length;
+        return [soon ? `${soon} credit note${soon === 1 ? "" : "s"} must be declared within 30 days.` : null,
+          req.length ? `${req.length} awaiting approval, ${money(sum(req, (r) => r.TotalAmount))}, not counted above.` : null,
+          off ? `${off} cancelled and kept on record.` : null].filter(Boolean).join(" ");
+      },
     },
-    key: "credit-notes", about: "GST credit notes issued to buyers", icon: FileMinus, label: "Credit Notes", group: "Finance", pages: ["crm-refunds"], path: "/api/crm/refunds/gst-notes",
+    key: "credit-notes", about: "GST documents for money given back.", startPeriod: "fy", icon: FileMinus, label: "Credit Notes", group: "Finance", pages: ["crm-refunds"], path: "/api/crm/refunds/gst-notes",
     createAction: { label: "New credit note", pages: ["crm-refunds"], screen: "CrmCreditNote" },
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.CustomerName, sub: (r) => joinDot(r.BookingNo, r.Property, r.ProjectName),
@@ -1275,7 +1662,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
     searchIn: (r) => [r.DocNo, r.CustomerName, r.BookingNo, r.Property, r.ProjectName, r.AgainstRef, r.RefundNo, creditNoteStatus(r)],
     open: (r) => ({ to: "credit-note" as const, creditNoteId: Number(r.Id), title: r.DocNo || r.CustomerName || "Credit Note" }),
     dateOf: (r) => r.DocDate || r.CreatedAt, amountOf: (r) => r.TotalAmount,
-    empty: "No credit notes.",
+    empty: "No credit notes for this period and these filters.",
   },
   {
     key: "credit-notes-due", webPath: "/crm/credit-notes", about: "Paid refunds with no credit note", icon: FileMinus, label: "To issue", group: "Finance", pages: ["crm-refunds"], path: "/api/crm/refunds/gst-notes/pending",
@@ -1305,7 +1692,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
           { label: "With CRM", value: net(crm), note: `${crm.length} to send or approve` }, { label: "RERA overdue", value: n(rows, (r) => !!r.IsOverdue), note: "Past the refund due date", alert: rows.some((r) => !!r.IsOverdue) }];
       },
     },
-    key: "refunds", about: "Refund requests and payouts", icon: Undo2, label: "Refunds", group: "Finance", pages: ["crm-refunds"], path: "/api/crm/refunds",
+    key: "refunds", switcher: [{ key: "refunds", label: "Refunds" }, { key: "credit-notes", label: "Credit Notes" }], about: "Money given back: a cancelled booking's held credit or an overpayment, approved by CRM and paid through Finance.", icon: Undo2, label: "Refunds", group: "Finance", pages: ["crm-refunds"], path: "/api/crm/refunds",
     // The web list's columns (CrmRefunds.tsx COLS): who it waits on, net payout, source, RERA due; New Refund for creators.
     createAction: { label: "New Refund", pages: ["crm-refunds"], screen: "CrmRefundNew" },
     rows: (b) => (Array.isArray(b) ? b : list(b?.rows)), id: (r) => String(r.Id),
@@ -1335,7 +1722,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { label: "Disbursed", value: n(rows, loanIs("Disbursed")), note: `${money(sum(rows, (r) => r.DisbursedAmount))} via home-loan receipts` },
       ];
     } },
-    key: "loan-tracking", webPath: "/crm/loan-details", about: "Home loan and bank co-ordination", icon: Wallet, label: "Home Loan Tracking", group: "Finance", pages: ["crm-loan-details"], path: "/api/crm/loan-summary",
+    key: "loan-tracking", webPath: "/crm/loan-details", about: "Every booking's home loan: the bank, sanction and disbursement, compared with what actually came in on home-loan receipts.", icon: Wallet, label: "Home Loan Tracking", group: "Finance", pages: ["crm-loan-details"], path: "/api/crm/loan-summary",
     rows: list, id: (r) => String(r.BookingId),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.UnitNo, r.ProjectName),
     status: (r) => loanStatus(r.SanctionStatus),
@@ -1351,7 +1738,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
     open: (r) => (r.BookingId ? { to: "loan-tracking" as const, bookingId: Number(r.BookingId), title: r.ApplicantName || r.BookingNo || "Loan Tracking" } : null),
     mobile: (r) => r.Mobile,
     amountOf: (r) => r.LoanAmount,
-    empty: "No home loan records.",
+    empty: "No home loan records.", noMatch: "No booking matches this filter.",
   },
   {
     // The web Refunds page's "Re-booking credits" (RebookingCredits): held credit moved onto the customer's new booking.
@@ -1392,9 +1779,10 @@ export const CRM_REGISTERS: CrmRegister[] = [
       { label: "Agreement registered", value: n(rows, (r) => Number(r.P_afsVisit1) === 2), note: `${n(rows, (r) => Number(r.P_agreement) === 2)} executed · Visit 1 done` },
       { label: "Sale deed registered", value: n(rows, (r) => Number(r.P_afsVisit2) === 2), note: "Visit 2 complete" },
     ] },
-    editForm: { pages: ["crm-legal-milestones"], path: "/api/crm/legal-milestones", noun: "Legal Workflow", addLabel: "Start Workflow",
+    editForm: { pages: ["crm-legal-milestones"], path: "/api/crm/legal-milestones", noun: "Legal Workflow", addLabel: "Start Legal Workflow", addKey: "Start Workflow", createLabel: "Start Workflow",
+      note: "Tracks the booking's legal journey from the agreement through mutation.",
       fields: [{ key: "BookingId", label: "Booking", kind: "choice", asId: true, newOnly: true, none: "No booking is eligible",
-        hint: "A booking must be approved, active, not frozen, have an agreement on file, and no legal workflow yet.",
+        hint: "No booking is eligible: it needs to be approved, active, not frozen, have an agreement on file, and no legal workflow yet.",
         optionsFrom: { path: "/api/crm/legal-milestones/eligible-bookings", pick: (b) => list(b).map((x) => ({ value: String(x.Id), label: `${x.BookingNo} · ${x.ApplicantName}` })) } }],
       check: (v) => (v.BookingId ? null : "Select a booking."), saved: () => "Legal workflow started" },
     key: "legal-milestones", about: "Legal step tracker per booking", icon: ListChecks, label: "Legal Milestones", group: "Legal & Possession", pages: ["crm-legal-milestones"], path: "/api/crm/legal-milestones",
@@ -1413,18 +1801,29 @@ export const CRM_REGISTERS: CrmRegister[] = [
     searchIn: (r) => [r.ApplicantName, r.BookingNo, r.UnitNo, r.AgreementNo, r.ProjectName],
     open: (r) => (r.BookingId ? { to: "legal-milestone" as const, bookingId: Number(r.BookingId), title: r.ApplicantName || r.BookingNo || "Legal Milestones" } : null),
     dateOf: (r) => r.UpdatedAt || r.CreatedAt,
-    empty: "No legal milestone records.",
+    empty: "No legal workflow started yet.", noMatch: "No journey matches these filters.",
+    // The web's orders (crmLegalMilestones.js LM_ORDER); "Least done" first, as there.
+    orders: [
+      { label: "Least done", compare: (a, b) => lmDone(a) - lmDone(b) || lmTime(a) - lmTime(b) },
+      { label: "Most done", compare: (a, b) => lmDone(b) - lmDone(a) || lmTime(b) - lmTime(a) },
+      { label: "Name", compare: (a, b) => String(a.ApplicantName ?? "").localeCompare(String(b.ApplicantName ?? "")) },
+      { label: "Newest", compare: (a, b) => lmTime(b) - lmTime(a) },
+    ],
   },
   {
     createAction: { label: "Draft Agreement", pages: ["crm-agreements"], screen: "CrmAgreement" },
     searchHint: "Search customer, agreement no., booking no…",
     views: [view(ALL, "All agreements"), ...["Draft", "Executed", "Registered", "Cancelled"].map((s) => view(s, AGREEMENT_STATUS[s], is(s)))],
-    band: { figures: (_b, rows) => [
+    band: {
+      // The web header's badge: "{registered} / {live} registered ({x}%)", cancelled left out.
+      lead: (_b, rows) => { const live = rows.filter((r) => r.Status !== "Cancelled").length, done = rows.filter(is("Registered")).length;
+        return { value: `${done} / ${live}`, note: `registered (${live > 0 ? Math.round((done / live) * 100) : 0}%)` }; },
+      figures: (_b, rows) => [
       { label: "In preparation", value: n(rows, is("Draft")) }, { label: "Executed · Visit 1 pending", value: n(rows, is("Executed")) },
       { label: "Registered (Visit 1 done)", value: n(rows, is("Registered")) },
       { label: "Needs action (all)", value: n(rows, (r) => !!agreementAlerts(r)), note: `${rows.length} total${rows.some(is("Cancelled")) ? ` · ${n(rows, is("Cancelled"))} cancelled` : ""}` },
     ] },
-    key: "agreements", about: "Agreement to sell records", icon: ScrollText, label: "Agreement", group: "Legal & Possession", pages: ["crm-agreements"], path: "/api/crm/agreements",
+    key: "agreements", about: "Auto-created on Approved Booking + Welcomed Call + Milestone 1 coverage. Track Legal Executive prep, Senior & Customer approvals, Signing Date agreement, Execution, and Visit 1 Registration.", icon: ScrollText, label: "Agreement", group: "Legal & Possession", pages: ["crm-agreements"], path: "/api/crm/agreements",
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(`${r.AgreementNo}${r.VersionNo > 1 ? ` v${r.VersionNo}` : ""}`, r.BookingNo),
     avatar: (r) => r.ApplicantName,
@@ -1434,12 +1833,13 @@ export const CRM_REGISTERS: CrmRegister[] = [
       joinDot(r.ProjectName, r.UnitNo),
       r.LegalExecutiveName || "No legal executive",
       agreementStep(r),
+      agreementDaysAtStep(r) != null && `Days at step: ${agreementDaysAtStep(r)}`,
       agreementAlerts(r),
     ],
     searchIn: (r) => [r.AgreementNo, r.ApplicantName, r.BookingNo, r.UnitNo, r.ProjectName, r.Status],
     open: (r) => (r.BookingId ? { to: "agreement" as const, bookingId: Number(r.BookingId), agreementId: Number(r.Id), title: r.AgreementNo || r.ApplicantName || "Agreement" } : null),
     dateOf: (r) => r.AgreementDate, amountOf: (r) => r.GrandTotal,
-    empty: "No agreements.",
+    empty: "No agreement yet. One is made automatically once a booking clears Booking Approval, Welcomed Call & Milestone 1.", noMatch: "No agreement matches these filters.",
   },
   {
     // The web's AFS Query Payment page (CrmAfsQueryPayment.tsx): stamp duty and registration fee tracker, Pending →
@@ -1488,9 +1888,10 @@ export const CRM_REGISTERS: CrmRegister[] = [
       { label: "Schedule", pages: ["crm-afs-registry"], right: "edit", when: (r) => r.Status === "Pending",
         dialog: (r) => ({
           title: "Schedule Registry",
-          date: { label: "Appointment Date *", key: "ScheduledDate", required: true },
+          date: { label: "Appointment Date *", key: "ScheduledDate", required: true, missing: "Pick the registry date." },
           cancel: "Cancel", confirm: "Save", busy: "Saving…",
-          path: `/api/crm/afs-registry/${r.Id}/schedule`, method: "PUT", done: () => "Scheduled",
+          path: `/api/crm/afs-registry/${r.Id}/schedule`, method: "PUT",
+          done: (_res, body) => `Registry scheduled for ${new Date(body?.ScheduledDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`,
         }),
       },
       { label: "Mark Completed", pages: ["crm-afs-registry"], right: "edit", when: (r) => r.Status === "Scheduled",
@@ -1500,7 +1901,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
           info: "After confirming, switch to the Agreement tab and Mark as Registered.",
           cancel: "Cancel", confirm: "Confirm Completed", busy: "Saving…",
           path: `/api/crm/afs-registry/${r.Id}/complete`, method: "PUT",
-          done: () => "Registry completed. Next: Mark Registered on the agreement, with the registration no. and date.",
+          done: () => "Registry completed: now mark the agreement registered above.",
         }),
       },
     ],
@@ -1519,61 +1920,74 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { label: "Ready to request", value: Array.isArray(b) ? String(b.length) : "—", note: "Agreement registered, no NOC yet" },
       ],
     },
-    key: "noc", about: "No Objection Certificates", icon: ShieldCheck, label: "NOC (Org & Bank)", group: "Legal & Possession", pages: ["crm-noc"], path: "/api/crm/noc",
+    key: "noc", about: "One per booking once the Agreement for Sale is registered: from the bank when it is loan-financed, from the developer otherwise. Handover waits for it.", icon: ShieldCheck, label: "NOC (Org & Bank)", group: "Legal & Possession", pages: ["crm-noc"], path: "/api/crm/noc",
     rows: (b) => (Array.isArray(b) ? b : list(b?.rows)), id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.NocNo, r.BookingNo, r.UnitNo),
     status: (r) => NOC_STATUS[r.Status] ?? r.Status,
     lines: (r) => [
       joinDot(r.ProjectName, r.NocType === "Bank" ? `Bank${r.BankName ? `: ${r.BankName}` : ""}` : "Developer"),
       nocNext(r),
+      // The web list's Days column: days it took to issue, or days since it was requested.
+      nocDays(r) != null && (r.Status === "Issued" ? `${nocDays(r)} days to issue` : `${nocDays(r)} days since requested`),
     ],
     amount: (r) => (r.NocType === "Bank" && r.LoanAmount ? { label: "Loan amount", value: money(r.LoanAmount) } : null),
     searchIn: (r) => [r.NocNo, r.ApplicantName, r.BookingNo, r.UnitNo, r.NocType, r.Status, r.ProjectName],
     open: (r) => (r.BookingId ? { to: "noc" as const, bookingId: Number(r.BookingId), title: r.NocNo || r.ApplicantName || "NOC" } : null),
     mobile: (r) => r.Mobile,
     dateOf: (r) => r.CreatedAt,
-    empty: "No NOC yet. Request one once a booking's Agreement for Sale is registered.",
+    empty: "No NOC yet. Request one once a booking's Agreement for Sale is registered.", noMatch: "No NOC matches these filters.",
   },
   {
+    // The web page (CrmOcCc.tsx): every project under what must happen next — File application, Follow up with
+    // authority, Certified — with the money on hold; a project opens its own page (blocks, certificates, bookings on hold).
+    // Rows: GET /oc-cc/board's projects, each with its blocks and held bookings; the band reads the certificates.
     searchHint: "Project",
-    views: [view(ALL, "All"), ...["Applied", "Received"].map((s) => view(s, CERT_STATUS_LABEL[s], is(s)))],
+    views: [
+      view(ALL, "All"),
+      { ...view("file", "File application", (r, b) => r.Received !== 1 && !occcApps(r, b).length), empty: "Every uncertified project has an application filed." },
+      { ...view("follow", "Follow up with authority", (r, b) => r.Received !== 1 && occcApps(r, b).length > 0), empty: "No application is pending with an authority." },
+      { ...view("certified", "Certified", (r) => r.Received === 1), empty: "No project is certified yet." },
+    ],
     band: {
-      path: "/api/crm/oc-cc/board",
-      lead: (b) => ({ value: cr(sum(list(b?.held), (r) => r.RequiredAmount)), note: `booking value on hold across ${plural(list(b?.held).length, "booking")}` }),
-      figures: (b, rows) => {
-        const held = list(b?.held), all = list(b?.projects), got = sum(held, (r) => r.Collected), left = sum(held, (r) => r.Balance), extra = got + left - sum(held, (r) => r.RequiredAmount);
-        const late = rows.filter((r) => r.Status === "Applied" && r.ApplicationDate && Date.now() - new Date(r.ApplicationDate).getTime() > CERT_OVERDUE_DAYS * 864e5).length;
+      paths: ["/api/crm/oc-cc"],
+      lead: (_b, rows) => { const held = rows.flatMap((r) => r._held as Row[]);
+        return { value: cr(sum(held, (r) => r.RequiredAmount)), note: `booking value on hold across ${plural(held.length, "booking")}` }; },
+      figures: ([certs], rows) => {
+        const held = rows.flatMap((r) => r._held as Row[]), all = list(certs), got = sum(held, (r) => r.Collected), left = sum(held, (r) => r.Balance), extra = got + left - sum(held, (r) => r.RequiredAmount);
+        const late = all.filter((r) => r.Status === "Applied" && r.ApplicationDate && Date.now() - new Date(r.ApplicationDate).getTime() > CERT_OVERDUE_DAYS * 864e5).length;
         return [
-          { label: "Collected", value: cr(got), note: extra > 0.009 ? `Includes ${cr(extra)} above booking value` : "On bookings on hold" }, { label: "Balance due", value: cr(left), note: "On bookings on hold" },
-          { label: "Projects certified", value: `${all.filter((p) => p.Received === 1).length} of ${all.length}`, note: `${plural(rows.filter(is("Received")).length, "certificate")} issued` },
-          { label: "Applications filed", value: n(rows, is("Applied")), note: late ? `${late} pending over ${CERT_OVERDUE_DAYS} days` : `None pending over ${CERT_OVERDUE_DAYS} days`, alert: late > 0 },
+          { label: "Collected", value: cr(got), note: extra > 0.009 ? `Includes ${cr(extra)} above booking value` : "On bookings on hold" }, { label: "Balance due", value: cr(left), note: "On bookings on hold", alert: left > 0 },
+          { label: "Projects certified", value: `${rows.filter((p) => p.Received === 1).length} of ${rows.length}`, note: `${plural(all.filter(is("Received")).length, "certificate")} issued` },
+          { label: "Applications filed", value: n(all, is("Applied")), note: late ? `${late} pending over ${CERT_OVERDUE_DAYS} days` : `None pending over ${CERT_OVERDUE_DAYS} days` },
         ];
       },
     },
-    key: "oc-cc", about: "Occupancy and completion certificates by project", icon: Award, label: "Occupancy & Completion", group: "Legal & Possession", pages: ["crm-oc-cc"], path: "/api/crm/oc-cc",
-    // The web page (CrmOcCc.tsx): each certificate's type, scope, status and what it means for possession; a row opens
-    // it (Edit / Mark as Issued), and File Application records a new one — the web's form, checks and messages.
-    createAction: { label: "File Application", pages: ["crm-oc-cc"], screen: "CrmOcCcCert" },
-    rows: list, id: (r) => String(r.Id),
-    title: (r) => CERT_TYPE_LABEL[r.CertType] ?? r.CertType, sub: (r) => joinDot(r.ProjectName, r.BlockName ? `Block ${r.BlockName}` : "Entire project"),
-    status: (r) => CERT_STATUS_LABEL[r.Status] ?? r.Status,
-    lines: (r) => [
-      r.Status === "Received" ? "Cleared for possession" : "Not cleared for possession",
-      joinDot(r.ApplicationDate && `Applied ${fmtDate(r.ApplicationDate)}`, r.Status === "Received" && r.ReceivedDate && `Issued ${fmtDate(r.ReceivedDate)}`, r.CertificateNo),
-      r.IssuedBy,
-      Number(r.BookingsAwaitingPossession) > 0 && (r.Status === "Received" ? `${r.BookingsAwaitingPossession} can go on to the Pre-Possession check` : `${r.BookingsAwaitingPossession} on hold at Pre-Possession until this is issued`),
-    ],
-    searchIn: (r) => [r.ProjectName, r.BlockName, r.CertType, r.Status, r.CertificateNo, r.IssuedBy],
+    key: "oc-cc", about: "Bookings in a project or block without an issued certificate cannot proceed to possession.", icon: Award, label: "Occupancy & Completion", group: "Legal & Possession", pages: ["crm-oc-cc"], path: "/api/crm/oc-cc/board",
+    createAction: { label: "Record Certificate", pages: ["crm-oc-cc"], screen: "CrmOcCcCert", params: { status: "Received" } },
+    rows: (b) => list(b?.projects).map((p): Row => ({ ...p, _blocks: list(b?.blocks).filter((x) => x.ProjectId === p.ProjectId), _held: list(b?.held).filter((x) => x.ProjectId === p.ProjectId) }))
+      // Within each group the most money held first, as the web lists them.
+      .sort((a, b) => sum(b._held, (r) => r.Balance) - sum(a._held, (r) => r.Balance) || (b.WaitingBookings || 0) - (a.WaitingBookings || 0) || String(a.ProjectName).localeCompare(String(b.ProjectName))),
+    id: (r) => String(r.ProjectId), title: (r) => r.ProjectName,
+    sub: (r) => (r.ActiveBlocks > 0 ? `${r.CoveredBlocks} of ${r.ActiveBlocks} blocks certified` : "Project level"),
+    status: occcCertification,
+    amount: (r) => { const left = sum(r._held, (x) => x.Balance); return left > 0 ? { label: "Balance due", value: money(left) } : null; },
+    lines: (r, b) => {
+      const apps = occcApps(r, b), age = Math.max(0, ...apps.map((a) => Math.floor((Date.now() - new Date(a.ApplicationDate || Date.now()).getTime()) / 864e5)));
+      return [
+        r.Received === 1 ? r.ReceivedDate && `Certified since ${fmtDate(r.ReceivedDate)}` : apps.length && `${apps.length} filed · oldest ${age} days`,
+        Number(r.WaitingBookings) > 0 ? `${plural(r.WaitingBookings, "booking")} on hold · ${money(sum(r._held, (x) => x.RequiredAmount))} booking value` : `${plural(r.LiveBookings, "active booking")}`,
+      ];
+    },
+    searchIn: (r) => [r.ProjectName],
     mobile: () => null,
-    open: (r) => ({ to: "oc-cc-cert" as const, cert: r }),
-    dateOf: (r) => r.ApplicationDate,
+    open: (r) => ({ to: "oc-cc-project" as const, projectId: Number(r.ProjectId), title: r.ProjectName }),
     cardAction: [
-      {
-        label: "View Board", pages: ["crm-oc-cc"], right: "edit", outline: true,
-        to: () => ({ screen: "CrmOcCcBoard", params: {} }),
-      },
+      { label: "File Application", pages: ["crm-oc-cc"], right: "create", when: (r, b) => r.Received !== 1 && !occcApps(r, b).length,
+        to: (r) => ({ screen: "CrmOcCcCert", params: { status: "Applied", projectId: Number(r.ProjectId) } }) },
+      { label: "Mark as Issued", pages: ["crm-oc-cc"], right: "edit", when: (r, b) => r.Received !== 1 && occcApps(r, b).length > 0,
+        to: (r, b) => ({ screen: "CrmOcCcCert", params: { cert: occcApps(r, b)[0], issue: true } }) },
     ],
-    empty: "No OC/CC records.",
+    empty: "No project found.",
   },
   {
     searchHint: "Customer, booking, unit or mobile",
@@ -1589,7 +2003,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
         ];
       },
     },
-    key: "possession", about: "Checklist, notice and handover", icon: KeyRound, label: "Possession & Handover", group: "Legal & Possession",
+    key: "possession", about: "Pre-possession checklist, possession notice and handover for every booking.", icon: KeyRound, label: "Possession & Handover", group: "Legal & Possession",
     pages: ["crm-pre-possession", "crm-possession-notice", "crm-handover"], path: "/api/crm/pre-possession/board", serverSearch: true,
     rows: (b) => list(b?.rows), id: (r) => String(r.BookingId),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.ProjectName, r.BlockName && `Block ${r.BlockName}`, possUnit(r)),
@@ -1601,7 +2015,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
     open: (r) => (r.BookingId ? { to: "possession" as const, bookingId: Number(r.BookingId), title: r.ApplicantName || r.BookingNo || "Possession" } : null),
     amountOf: (r) => r.Balance,
     mobile: (r) => r.Mobile,
-    empty: "No bookings on the possession board.",
+    empty: "No booking matches these filters.",
   },
   {
     createAction: { label: "New Sale Deed", pages: ["crm-sales-deed"], screen: "CrmSaleDeed" },
@@ -1617,7 +2031,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { label: "Net payable to government", value: b?.money ? cr(b.money.netPayable) : "—", note: "Stamp duty and fee, less agreement stamp duty" },
       ],
     },
-    key: "sales-deed", about: "Sale deed and registration records", icon: FileText, label: "Sale Deed", group: "Legal & Possession", pages: ["crm-sales-deed"], path: "/api/crm/sales-deed",
+    key: "sales-deed", about: "Conveyance deeds transferring legal ownership: paperwork, senior, customer and director approval, stamp duty, execution, then registry.", icon: FileText, label: "Sale Deed", group: "Legal & Possession", pages: ["crm-sales-deed"], path: "/api/crm/sales-deed",
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.DeedNo, r.BookingNo),
     avatar: (r) => r.ApplicantName,
@@ -1626,6 +2040,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
     lines: (r) => [
       joinDot(r.ProjectName, r.UnitNo),
       r.LegalExecutiveName || "No legal executive",
+      r.BookingStatus === "Cancelled" && "Booking cancelled: locked",
       r.Status !== "Registered" && r.Status !== "Cancelled" && stepLine(DEED_STEPS, Number(r.StepIndex ?? 0) < DEED_STEPS.length ? Number(r.StepIndex ?? 0) : -1, "Complete"),
       deedAlerts(r),
       r.RegistrationDeadline && r.Status !== "Registered" && `Register by ${fmtDate(r.RegistrationDeadline)}`,
@@ -1633,7 +2048,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
     searchIn: (r) => [r.DeedNo, r.ApplicantName, r.BookingNo, r.UnitNo, r.ProjectName, r.Status],
     open: (r) => (r.BookingId ? { to: "sale-deed" as const, bookingId: Number(r.BookingId), deedId: Number(r.Id), title: r.DeedNo || r.ApplicantName || "Sale Deed" } : null),
     dateOf: (r) => r.CreatedAt,
-    empty: "No sale deeds yet. One is made once a booking's agreement is registered.",
+    empty: "No sale deeds yet. One is made once a booking's agreement is registered.", noMatch: "No sale deed matches these filters.",
   },
   {
     createAction: { label: "New Mutation", pages: ["crm-mutation"], screen: "CrmMutation" },
@@ -1647,20 +2062,22 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { label: "Ready to start", value: Array.isArray(b) ? String(b.length) : "—", note: "Sale deed registered, no mutation yet" }, { label: "Mutation fees", value: cr(sum(rows, (r) => r.MutationFee)), note: "On these mutations" },
       ],
     },
-    key: "mutation", about: "Property mutation after sale deed", icon: UserCog, label: "Property Mutation", group: "Legal & Possession", pages: ["crm-mutation"], path: "/api/crm/mutation",
+    key: "mutation", about: "The khata transfer that puts the buyer's name on the municipal land records, once the sale deed is registered.", icon: UserCog, label: "Property Mutation", group: "Legal & Possession", pages: ["crm-mutation"], path: "/api/crm/mutation",
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.BookingNo, r.UnitNo, r.ProjectName),
     status: (r) => MUTATION_STATUS[r.Status] ?? r.Status,
     lines: (r) => [
       mutationNext(r),
       joinDot(r.MutationNo, r.DeedNo && `Sale deed ${r.DeedNo}`),
+      // The web list's Days column: days the authority took, or has had it so far.
+      mutationDays(r) != null && (r.Status === "Approved" ? `${mutationDays(r)} days the authority took` : `${mutationDays(r)} days with the authority so far`),
     ],
     amount: (r) => (r.MutationFee ? { label: "Fee", value: money(r.MutationFee) } : null),
     searchIn: (r) => [r.ApplicantName, r.BookingNo, r.UnitNo, r.DeedNo, r.RegistrationNo, r.Status],
     open: (r) => (r.BookingId ? { to: "mutation" as const, bookingId: Number(r.BookingId), title: r.ApplicantName || r.BookingNo || "Mutation" } : null),
     mobile: (r) => r.Mobile,
     dateOf: (r) => r.CreatedAt,
-    empty: "No mutation records.",
+    empty: "No mutation yet. Start one once a booking's sale deed is registered.", noMatch: "No mutation matches these filters.",
   },
   // ── Units & Parking ────────────────────────────────────────────────────────
   {
@@ -1737,7 +2154,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.ApplicationNo, r.Mobile), avatar: (r) => r.ApplicantName, status: applicationStatus,
     lines: (r) => [joinDot(applicationProperty(r).project, applicationProperty(r).unit), joinDot(`Applied ${fmtDate(r.DateOfApply || r.CreatedAt)}`, r.AssigneeName || "Unassigned")],
     searchIn: (r) => [r.ApplicantName, r.Mobile, r.ApplicationNo, r.ParkingHoldSlots, r.InterestedProject, r.ProjectMasterName], projectOf: (r) => applicationProperty(r).project,
-    open: (r) => ({ to: "application", applicationId: Number(r.Id) }), dateOf: (r) => r.DateOfApply || r.CreatedAt,
+    open: (r) => ({ to: "parking-application" as const, applicationId: Number(r.Id) }), dateOf: (r) => r.DateOfApply || r.CreatedAt,
     empty: "No parking applications in process.",
   },
   // ── Finance (continued) ────────────────────────────────────────────────────
@@ -1757,7 +2174,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
           { label: "Paid", value: net(one("Paid")), note: `${one("Paid").length} paid out` }, { label: "Locked", value: n(rows, (r) => !!r.IsLocked), note: "Unlock at agreement" }];
       },
     },
-    key: "brokerage", about: "Broker commissions on bookings", icon: Handshake, label: "Brokerage", group: "Brokerage", pages: ["crm-brokerage"], path: "/api/crm/brokerage",
+    key: "brokerage", about: "Each booking's broker and the brokerage owed — approved here and handed off to Finance for payment.", icon: Handshake, label: "Brokerage", group: "Brokerage", pages: ["crm-brokerage"], path: "/api/crm/brokerage",
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.ApplicantName || r.BookingNo, sub: (r) => joinDot(r.BookingNo, r.ProjectName, r.UnitNo),
     status: brokerageState,
@@ -1775,7 +2192,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
     searchIn: (r) => [r.BrokerName, r.ApplicantName, r.BookingNo, r.UnitNo, r.ProjectName, r.Status],
     open: (r) => ({ to: "brokerage" as const, brokerageId: Number(r.Id), title: r.BrokerName || r.BookingNo || "Brokerage" }),
     amountOf: (r) => r.NetPayable ?? r.ComputedAmount, dateOf: (r) => r.CreatedAt,
-    empty: "No brokerage recorded yet.",
+    empty: "No brokerage recorded yet.", noMatch: "No brokerage matches.",
   },
   // ── After-Sales ────────────────────────────────────────────────────────────
   {
@@ -1789,7 +2206,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { label: "Refunds overdue", value: n(rows, (r) => !!r.IsRefundOverdue), alert: rows.some((r) => !!r.IsRefundOverdue) }, { label: "Rejected or withdrawn", value: n(rows, anyOf("Rejected", "Withdrawn")) },
       ],
     },
-    key: "cancellations", about: "Booking cancellation requests", icon: Ban, label: "Cancellations", group: "After-Sales", pages: ["crm-cancellations"], path: "/api/crm/cancellations",
+    key: "cancellations", switcher: [{ key: "cancellations", label: "Cancellations" }, { key: "setup-cancellation-policy", label: "Cancellation Policy" }], about: "Booking cancellation requests", icon: Ban, label: "Cancellations", group: "After-Sales", pages: ["crm-cancellations"], path: "/api/crm/cancellations",
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.ApplicantName, sub: (r) => joinDot(r.CancellationNo, r.BookingNo, r.UnitNo),
     status: (r) => cancellationStatus(r.Status),
@@ -1808,22 +2225,47 @@ export const CRM_REGISTERS: CrmRegister[] = [
     empty: "No cancellations.",
   },
   {
-    searchHint: "Search name, mobile, customer no.",
-    views: [view(ALL, "All customers"), view("outstanding", "Has outstanding", (r) => Number(r.TotalOutstanding) > 0),
-      view("paid", "Fully paid", (r) => Number(r.ActiveBookingCount) > 0 && !(Number(r.TotalOutstanding) > 0)), view("none", "No live booking", (r) => !(Number(r.ActiveBookingCount) > 0))],
+    searchHint: "Search name, mobile, unit, customer no.",
+    views: [view(ALL, "All"), view("outstanding", "Has due", (r) => Number(r.TotalOutstanding) > 0),
+      view("paid", "Settled", (r) => Number(r.ActiveBookingCount) > 0 && !(Number(r.TotalOutstanding) > 0)), view("none", "No booking", (r) => !(Number(r.ActiveBookingCount) > 0))],
     band: { figures: (_b, rows) => [
-      { label: "Customers", value: n(rows) }, { label: "Live bookings", value: String(sum(rows, (r) => r.ActiveBookingCount)) },
-      { label: "Received", value: money(sum(rows, (r) => r.TotalPaid)) }, { label: "Outstanding", value: money(sum(rows, (r) => r.TotalOutstanding)) },
+      { label: "Customers", value: n(rows), note: `${n(rows, (r) => Number(r.ActiveBookingCount) > 0)} with bookings` },
+      { label: "Live bookings", value: String(sum(rows, (r) => r.ActiveBookingCount)) },
+      { label: "Received", value: money(sum(rows, (r) => r.TotalPaid)) },
+      { label: "Outstanding", value: money(sum(rows, (r) => r.TotalOutstanding)), alert: sum(rows, (r) => r.TotalOutstanding) > 0 },
     ] },
     key: "customer-360", about: "One customer, everything", icon: Building2, label: "Customer 360", group: "After-Sales", pages: ["crm-customer-360"], path: "/api/crm/customer-360",
     rows: list, id: (r) => String(r.Id),
-    title: (r) => r.CustomerName, sub: (r) => joinDot(r.CustomerNo, r.Mobile),
+    title: (r) => r.CustomerName,
+    sub: (r) => joinDot(r.CustomerNo, r.Mobile, [r.City, r.State].filter(Boolean).join(", ")),
     avatar: (r) => r.CustomerName,
-    amount: (r) => (Number(r.TotalOutstanding) > 0 ? { label: "Outstanding", value: money(r.TotalOutstanding) } : { label: "Paid", value: money(r.TotalPaid) }),
-    lines: (r) => [r.Units, Number(r.ActiveBookingCount) > 0 ? plural(r.ActiveBookingCount, "active booking") : null],
-    searchIn: (r) => [r.CustomerName, r.Mobile, r.CustomerNo, r.Units, r.City],
+    status: (r) => (Number(r.TotalOutstanding) > 0 ? "Due" : Number(r.ActiveBookingCount) > 0 ? "Paid" : Number(r.ApplicationCount) > 0 ? "Applied" : undefined),
+    amount: (r) => (Number(r.TotalOutstanding) > 0 ? { label: "Outstanding", value: money(r.TotalOutstanding) } : { label: "Received", value: money(r.TotalPaid) }),
+    lines: (r) => {
+      const unitNames = Array.isArray(r.Units)
+        ? r.Units.map((u: Row) => joinDot(u?.ProjectName, u?.UnitNo)).filter(Boolean)
+        : typeof r.Units === "string" && r.Units.trim()
+          ? [r.Units.trim()]
+          : [];
+      const unitSummary = unitNames.length > 2
+        ? `${unitNames.slice(0, 2).join(" · ")} +${unitNames.length - 2} more`
+        : unitNames.join(" · ");
+      const counts = joinDot(
+        Number(r.ActiveBookingCount) > 0 ? plural(r.ActiveBookingCount, "active booking") : null,
+        Number(r.ApplicationCount) > 0 ? plural(r.ApplicationCount, "application") : null,
+      );
+      return [unitSummary || null, counts || null];
+    },
+    searchIn: (r) => {
+      const unitNames = Array.isArray(r.Units)
+        ? r.Units.map((u: Row) => joinDot(u?.ProjectName, u?.UnitNo)).filter(Boolean)
+        : [r.Units];
+      return [r.CustomerName, r.Mobile, r.CustomerNo, r.City, r.State, ...unitNames];
+    },
     open: (r) => ({ to: "customer", customerId: Number(r.Id), title: r.CustomerName }),
-    dateOf: (r) => r.CreatedAt, amountOf: (r) => r.TotalOutstanding, projectOf: () => null,
+    dateOf: (r) => r.CreatedAt,
+    amountOf: (r) => r.TotalOutstanding,
+    projectOf: (r) => (Array.isArray(r.Units) && r.Units[0]?.ProjectName ? String(r.Units[0].ProjectName) : null),
     empty: "No customers yet.",
   },
   {
@@ -1837,7 +2279,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { label: "Past SLA", value: n(rows, ticketLate), note: "Not resolved in time", alert: rows.some(ticketLate) }, { label: "Resolved", value: n(rows, is("Resolved")), note: `${n(rows, is("Closed"))} closed` },
       ],
     },
-    key: "service-tickets", about: "Buyers' service requests", icon: Ticket, label: "Service Tickets", group: "After-Sales", pages: ["crm-service-tickets"], path: "/api/crm/service-tickets",
+    key: "service-tickets", about: "Warranty claims, complaints and service requests from owners: assigned, worked, resolved against their SLA, and closed or reopened.", icon: Ticket, label: "Service Tickets", group: "After-Sales", pages: ["crm-service-tickets"], path: "/api/crm/service-tickets",
     rows: list, id: (r) => String(r.Id),
     title: (r) => r.Subject || r.TicketNo, sub: (r) => joinDot(r.TicketNo, r.ApplicantName, r.BookingNo, r.UnitNo),
     status: (r) => r.Status,
@@ -1859,12 +2301,12 @@ export const CRM_REGISTERS: CrmRegister[] = [
         }) },
       { label: "Open Booking", outline: true, pages: [], right: "edit", open: toBooking },
     ],
-    empty: "No service tickets yet.",
+    empty: "No service tickets raised yet", noMatch: "No ticket matches.",
   },
   {
     searchHint: "Search project or active work…",
     switcher: [{ key: "construction-updates", label: "Projects" }, { key: "buyer-updates", label: "Buyer updates" }],
-    views: [view(ALL, "Projects", (r) => !!r.hasDpr), view("late", "Behind schedule", (r) => !!r.hasDpr && Number(r.late) > 0)],
+    views: [view(ALL, "Projects", (r) => !!r.hasDpr), { ...view("late", "Behind schedule", (r) => !!r.hasDpr && Number(r.late) > 0), empty: "No projects have tasks behind schedule." }],
     band: { figures: (_b, all) => {
       const rows = all.filter((r) => !!r.hasDpr), t = (k: string) => sum(rows, (r) => r[k]), weight = sum(rows, (r) => r.steps || 1);
       return [
@@ -1873,19 +2315,19 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { label: "Behind schedule", value: t("late").toLocaleString("en-IN"), note: t("late") > 0 ? undefined : "All tasks on schedule", alert: t("late") > 0 },
       ];
     } },
-    key: "construction-updates", about: "Site progress by project", icon: HardHat, label: "Construction Updates", group: "After-Sales", pages: ["crm-construction-updates"], path: "/api/crm/construction-updates/progress",
+    key: "construction-updates", about: "Live site progression from Daily Progress Reports (DPR), paired with buyer-facing updates.", icon: HardHat, label: "Construction Updates", group: "After-Sales", pages: ["crm-construction-updates"], path: "/api/crm/construction-updates/progress",
     rows: (b) => list(b?.projects), id: (r) => String(r.projectId),
     title: (r) => r.projectName,
     sub: (r) => (r.hasDpr ? `${r.done ?? 0} of ${r.steps ?? 0} steps done` : "No site progress recorded yet"),
     amount: (r) => (r.hasDpr ? { label: "Complete", value: `${Math.round(Number(r.pct) || 0)}%` } : null),
     lines: (r) => [
-      nowText(r) && `Now: ${nowText(r)}`,
+      r.hasDpr && (nowText(r) ? `Current work: ${nowText(r)}` : r.allDone ? "All tasks completed" : "No active work"),
       stepName(r.next) && `Next: ${stepName(r.next)}`,
       Number(r.late) > 0 && `${r.late} running late`,
     ],
     searchIn: (r) => [r.projectName, ...(Array.isArray(r.now) ? r.now.map(stepName) : [stepName(r.now)])], amountOf: (r) => r.pct, projectOf: (r) => r.projectName, mobile: () => null,
     open: (r) => ({ to: "construction-updates" as const, projectId: Number(r.projectId), projectName: String(r.projectName) }),
-    empty: "No projects.",
+    empty: "No construction progress recorded yet.",
   },
   {
     key: "buyer-updates", webPath: "/crm/construction-updates", about: "Updates sent to buyers", icon: HardHat, label: "Buyer updates", group: "After-Sales", pages: ["crm-construction-updates"], path: "/api/crm/construction-updates",
@@ -1894,7 +2336,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
     amount: (r) => (r.PercentComplete != null ? { label: "Complete", value: `${r.PercentComplete}%` } : null), lines: (r) => [r.Summary, r.CreatedByName && `By ${r.CreatedByName}`],
     searchIn: (r) => [r.ProjectName, r.Stage, r.Summary], mobile: () => null, dateOf: (r) => r.UpdateDate,
     open: (r) => ({ to: "construction-updates" as const, projectId: Number(r.ProjectId), projectName: String(r.ProjectName) }),
-    empty: "No buyer updates yet.",
+    empty: "No buyer-facing construction updates have been posted yet.",
   },
   // ── Resale ─────────────────────────────────────────────────────────────────
   {
@@ -1908,7 +2350,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { label: "Buy-backs", value: n(rows, (r) => r.Kind === "BuyBack"), note: "Bought back by us" }, { label: "Completed", value: n(rows, is("Completed")), note: `${n(rows, is("Cancelled"))} cancelled` },
       ],
     },
-    key: "resales", about: "Property resale and buy-back cases", icon: Repeat2, label: "Resale Cases", group: "Resale", pages: ["crm-resales"], path: "/api/crm/resales",
+    key: "resales", about: "A sold property passing to a new buyer (once the seller is clear, the buyer is set up, the fee is paid and the deed of assignment is registered), or bought back by us at an agreed price and returned to stock.", icon: Repeat2, label: "Resale Cases", group: "Resale", pages: ["crm-resales"], path: "/api/crm/resales",
     // The web page (CrmResales.tsx): status words, the step it is on, Cancel (with a reason) and New resale or buy-back.
     createAction: { label: "New resale or buy-back", pages: ["crm-resales"], screen: "CrmResaleNew" },
     rows: list, id: (r) => String(r.Id),
@@ -1925,7 +2367,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
     searchIn: (r) => [r.Property, r.FromBookingNo, r.ToBookingNo, r.FromCustomerName, r.ToCustomerName, r.StageLabel],
     open: (r) => ({ to: "resale" as const, resaleId: Number(r.Id), title: r.FromCustomerName || r.FromBookingNo || "Resale" }),
     cardAction: {
-      label: "Cancel", outline: true, danger: true, pages: ["crm-resales"], right: "edit",
+      label: "Cancel Case", outline: true, danger: true, pages: ["crm-resales"], right: "edit",
       when: (r) => !["Completed", "Cancelled"].includes(r.Status) && !(r.Kind === "BuyBack" && r.PayoutNewPaymentId),
       dialog: (r) => ({
         title: `Cancel ${r.Kind === "BuyBack" ? "buy-back" : "resale"} case #${r.Id}?`,
@@ -1937,7 +2379,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
     },
     mobile: () => null,
     dateOf: (r) => r.ResaleDate || r.CreatedAt, amountOf: (r) => r.AgreedValue,
-    empty: "No resale cases.",
+    empty: "No resale or buy-back cases yet.", noMatch: "No case matches this filter.",
   },
   {
     searchHint: "Search deed, property, booking, party…",
@@ -1949,7 +2391,8 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { label: "Registered", value: n(rows, is("Registered")), note: "At the Sub-Registrar" }, { label: "Cancelled", value: n(rows, is("Cancelled")), note: "Stopped with their case" },
       ],
     },
-    key: "transfer-deeds", about: "Transfer deeds for resale cases", icon: ScrollText, label: "Transfer Deeds", group: "Resale", pages: ["crm-transfer-deeds"], path: "/api/crm/transfer-deeds",
+    createAction: { label: "Open Transfer Deed", pages: ["crm-transfer-deeds"], screen: "CrmTransferDeedOpen" },
+    key: "transfer-deeds", about: "Deeds of assignment (resale: seller, buyer and us) and cancellation deeds (buy-back: seller and us), from papers through legal approval, parties, signing date, stamp duty, and registration.", icon: ScrollText, label: "Transfer Deeds", group: "Resale", pages: ["crm-transfer-deeds"], path: "/api/crm/transfer-deeds",
     rows: list, id: (r) => String(r.Id),
     title: (r) => `${r.SellerName || "—"} → ${r.DeedType === "Assignment" ? r.BuyerName || "—" : "Us (buy-back)"}`, sub: (r) => joinDot(r.DeedNo, r.Property, r.BookingNo),
     status: (r) => DEED_STATUS[r.Status] ?? r.Status,
@@ -1962,7 +2405,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
     mobile: () => null, projectOf: () => null,
     open: (r) => ({ to: "transfer-deed" as const, deedId: Number(r.Id), title: r.DeedNo || r.BookingNo || "Transfer Deed" }),
     dateOf: (r) => r.CreatedAt,
-    empty: "No transfer deeds.",
+    empty: "No transfer deeds yet — a resale or buy-back case opens one at its deed step.", noMatch: "No transfer deed matches.",
   },
   {
     createAction: { label: "Record a new owner", pages: ["crm-ownership-changes"], screen: "CrmOwnershipChange" },
@@ -1975,19 +2418,19 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { label: "Waiting", value: n(rows, is("Pending")), note: "In the Approval Inbox" }, { label: "Owner changed", value: n(rows, is("Approved")), note: `${n(rows, is("Cancelled"))} cancelled` },
       ],
     },
-    key: "ownership-changes", about: "A new owner recorded after the sale deed", icon: UserCog, label: "Ownership Changes", group: "Resale", pages: ["crm-ownership-changes"], path: "/api/crm/ownership-changes",
+    key: "ownership-changes", about: "Record a new owner after conveyance from their own registered sale deed. Once approved, the booking — with maintenance, tickets and portal — moves to them.", icon: UserCog, label: "Ownership Changes", group: "Resale", pages: ["crm-ownership-changes"], path: "/api/crm/ownership-changes",
     rows: list, id: (r) => String(r.Id),
     title: (r) => `${r.FromName || "—"} → ${r.ToName || "—"}`, sub: (r) => joinDot(r.ChangeNo, r.BookingNo),
     status: (r) => OWNERSHIP_STATUS[r.Status] ?? r.Status,
     lines: (r) => [
       joinDot(r.Property, r.ProjectName),
-      `Sale Deed: ${r.DeedNo || "Not entered"}`,
+      r.DeedNo ? `Sale deed ${r.DeedNo}` : "Sale deed details not in yet",
     ],
     searchIn: (r) => [r.ChangeNo, r.Property, r.BookingNo, r.FromName, r.ToName, r.DeedNo, r.ProjectName],
     open: (r) => ({ to: "ownership-change" as const, changeId: Number(r.Id), title: r.ChangeNo || r.BookingNo || "Ownership Change" }),
     mobile: (r) => r.ToMobile,
     dateOf: (r) => r.CreatedAt,
-    empty: "No ownership changes yet.",
+    empty: "No ownership changes yet.", noMatch: "No record matches.",
   },
 
   {
@@ -2019,21 +2462,29 @@ export const CRM_REGISTERS: CrmRegister[] = [
   {
     key: "setup-project-types", about: "What each kind of project sells", icon: LayoutGrid, label: "Project Type", group: "Setup",
     pages: ["project-type-master", "project-master"], path: "/api/project-type-master",
-    rows: list, id: (r) => String(r.Id), title: (r) => r.Name, sub: (r) => joinDot(r.Code, plural(r.ProjectCount, "project"), plural(r.BlockCount, "block")),
-    status: (r) => (r.IsActive === false ? "Inactive" : null),
-    lines: (r) => [
-      [r.SellsLand && "Land", r.SellsConstruction && "Construction", r.SellsResidential && "Residential", r.SellsCommercial && "Commercial", r.HasFloors && "Floors"].filter(Boolean).join(" · "),
-      r.ProjectNames, r.Description,
-    ],
+    rows: list, id: (r) => String(r.Id), title: (r) => r.Name, sub: (r) => r.Code,
+    status: (r) => (r.IsActive ? "Active" : "Inactive"),
+    lines: (r) => [projectTypeBehaviour(r), `Used by ${projectTypeUsedBy(r)}`, r.Description],
+    // The web page's four figures, with its own notes.
+    band: { figures: (_b, rows) => [
+      { label: "Types", value: String(rows.length), note: "in all" },
+      { label: "Active", value: String(rows.filter((r) => r.IsActive).length), note: "offered for projects and blocks" },
+      { label: "In use", value: String(rows.filter((r) => r.ProjectCount || r.BlockCount).length), note: "set on a project or block" },
+      { label: "Inactive", value: String(rows.filter((r) => !r.IsActive).length), note: "kept on old records" },
+    ] },
     searchIn: (r) => [r.Name, r.Code, r.ProjectNames], projectOf: () => null, empty: "No project types.",
     editForm: {
       pages: ["project-type-master", "project-master"], path: "/api/project-type-master", noun: "project type",
-      del: { ask: (r) => `Delete project type ${r.Name}? This cannot be undone.`, done: "Project type deleted",
+      del: { ask: (r) => `Delete project type ${r.Name}? This cannot be undone.`, done: "Project type removed",
         locked: (r) => (Number(r.ProjectCount) > 0 ? `Used by ${r.ProjectCount} project(s) — deactivate it instead` : null) },
+      // The web's required Type Name and Code (MasterPage `required`).
+      check: (v) => (!String(v.Name ?? "").trim() ? "Type Name is required." : !String(v.Code ?? "").trim() ? "Code is required." : null),
+      live: (v) => `What it does: ${projectTypeBehaviour(v)}`,
+      saved: (_d, isNew) => (isNew ? "Project type created" : "Project type updated"),
       fields: [
-        { key: "Name", label: "Type Name", kind: "text" },
-        { key: "Code", label: "Code", kind: "text", hint: "e.g. ROW_HOUSING" },
-        { key: "Description", label: "Description", kind: "text" },
+        { key: "Name", label: "Type Name *", kind: "text" },
+        { key: "Code", label: "Code *", kind: "text", hint: "e.g. ROW_HOUSING", upper: true },
+        { key: "Description", label: "Description", kind: "text", lines: 3 },
         { key: "HasFloors", label: "Units stack on floors", kind: "switch", hint: "Tower: block › floor › flat. Off = plots on a site map." },
         { key: "SellsLand", label: "Sells land", kind: "switch", off: true, hint: "Plots may be booked — no GST on land." },
         { key: "SellsConstruction", label: "Sells construction", kind: "switch", hint: "Flats / villas may be booked — GST applies." },
@@ -2041,7 +2492,7 @@ export const CRM_REGISTERS: CrmRegister[] = [
         { key: "SellsResidential", label: "Sells residential", kind: "switch", hint: "Flats / villas whose kind isn't commercial." },
         { key: "SellsCommercial", label: "Sells commercial", kind: "switch", off: true, hint: "Shops / offices (kinds marked commercial)." },
         { key: "SortOrder", label: "Sort Order", kind: "number", start: "100" },
-        { key: "IsActive", label: "Status", kind: "switch" },
+        { key: "IsActive", label: "Status", kind: "switch", onOff: ["Active", "Inactive"] },
       ],
     },
   },
@@ -2050,10 +2501,38 @@ export const CRM_REGISTERS: CrmRegister[] = [
     key: "setup-units", about: "Every unit with its area and rate", icon: Ruler, label: "Unit Master", group: "Setup",
     pages: ["followup-unit-master"], path: "/api/unit-master",
     rows: list, id: (r) => String(r.Id), title: (r) => r.UnitName, sub: (r) => joinDot(r.ProjectName, r.BlockName, r.FloorNo != null && `Floor ${r.FloorNo}`),
-    status: (r) => (r.IsActive === false ? "Inactive" : null),
-    amount: (r) => (Number(r.RatePerSqFt) ? { label: "Rate / sq ft", value: money(r.RatePerSqFt) } : null),
-    lines: (r) => [joinDot(r.UnitType, r.UnitKind), Number(r.AreaSqFt) > 0 && `${Number(r.AreaSqFt)} sq ft`],
-    searchIn: (r) => [r.UnitName, r.ProjectName, r.BlockName, r.UnitType], amountOf: (r) => Number(r.RatePerSqFt), empty: "No units.",
+    status: (r) => unitFacts(r).status,
+    amount: (r) => { const f = unitFacts(r); return f.basePrice != null ? { label: "Base price", value: money(f.basePrice) } : null; },
+    lines: (r) => {
+      const f = unitFacts(r);
+      return [
+        joinDot(r.UnitType, r.UnitKindName || r.UnitKind, r.IsCommercial && "Comm", f.rooms && `${f.rooms} rm`),
+        f.sbu != null && joinDot(`${f.sbu.toLocaleString("en-IN")} sq ft SBU`, f.carpet != null && `Carpet ${f.carpet.toLocaleString("en-IN")}`),
+        f.rate != null && `${money(f.rate)}/sf${f.rateIsCustom ? "* (Custom rate differs from Block RERA Spec)" : ""}`,
+        `Plans: ${unitPlans(r)}`,
+        unitLock(r) && `Locked: ${unitLock(r)}`,
+      ];
+    },
+    open: (r) => ({ to: "unit" as const, unit: r }),
+    views: [
+      { key: "all", label: "All Units", test: () => true },
+      ...["Available", "Booked", "On Hold", "Applied", "Blocked"].map((s) => ({ key: s, label: s, test: (r: Row) => unitFacts(r).status === s })),
+    ],
+    // The web page's KPI strip.
+    band: { figures: (_b, rows) => {
+      const fs = rows.map(unitFacts), count = (s: string) => fs.filter((f) => f.status === s).length;
+      const booked = count("Booked"), hold = count("On Hold"), applied = count("Applied"), avail = count("Available");
+      const priced = fs.filter((f) => f.basePrice != null && f.active);
+      return [
+        { label: "Total Units", value: rows.length.toLocaleString("en-IN"), note: `${booked} booked · ${hold + applied} hold/applied` },
+        { label: "Available", value: avail.toLocaleString("en-IN"), note: `${rows.length ? Math.round((avail / rows.length) * 100) : 0}%` },
+        { label: "Booked / Reserved", value: String(booked + hold + applied), note: `${booked} bkd · ${hold} hold · ${applied} app` },
+        { label: "Blocked", value: String(count("Blocked")), note: "Deactivated inventory" },
+        { label: "Indicative Value", value: priced.length ? money(priced.reduce((s, f) => s + (f.basePrice ?? 0), 0)) : "—",
+          note: `${priced.length} priced active unit${priced.length === 1 ? "" : "s"}` },
+      ];
+    } },
+    searchIn: (r) => [r.UnitName, r.ProjectName, r.BlockName, r.UnitType], amountOf: (r) => unitFacts(r).basePrice, empty: "No units.",
     editForm: {
       // The web's unit edit (autoSetup/UnitTree.tsx): name, floor, type, the areas and rate; it sends the unit's own
       // project, block, status, kind and plans with them; units are made by Auto Project Setup (no New here).
@@ -2062,7 +2541,8 @@ export const CRM_REGISTERS: CrmRegister[] = [
       extra: (r) => ({ ProjectId: r.ProjectId, BlockId: r.BlockId, IsActive: r.IsActive !== false, UnitKind: r.UnitKind || undefined,
         PaymentPlanIds: r.PaymentPlanIds ? String(r.PaymentPlanIds).split(",").map((x) => parseInt(x, 10)).filter(Number.isFinite) : [] }),
       saved: (d) => `${d?.message || "Unit updated"}${d?.roomSync?.added ? ` — ${d.roomSync.added} room(s) added from the ${d.roomSync.layout} layout` : ""}${d?.roomSync?.deactivated ? `, ${d.roomSync.deactivated} old room(s) deactivated` : ""}`,
-      del: { ask: (r) => `Delete unit "${r.UnitName}"?`, done: "Unit deleted" },
+      locked: unitLock,
+      del: { ask: (r) => `Delete unit "${r.UnitName}"?`, done: "Unit deleted", locked: unitLock },
       fields: [
         { key: "UnitName", label: "Unit name", kind: "text" },
         { key: "FloorNo", label: "Floor no.", kind: "number" },
@@ -2080,12 +2560,37 @@ export const CRM_REGISTERS: CrmRegister[] = [
     searchHint: "Search plot, survey, project, villa…",
     key: "setup-plots", about: "Plots with size, facing and rate", icon: Map, label: "Plot Master", group: "Setup",
     pages: ["crm-auto-project-setup"], path: "/api/plot-master",
-    rows: (b) => (Array.isArray(b) ? b : b?.rows ?? []), id: (r) => String(r.Id), title: (r) => r.PlotName || r.PlotNo, sub: (r) => joinDot(r.ProjectName, r.BlockName, r.SurveyNo && `Survey ${r.SurveyNo}`),
-    amount: (r) => (Number(r.RatePerSqFt) ? { label: "Rate / sq ft", value: money(r.RatePerSqFt) } : null),
+    rows: (b) => (Array.isArray(b) ? b : b?.rows ?? []), id: (r) => String(r.Id),
+    title: (r) => `${r.PlotName || r.PlotNo}${r.PlotNo && r.PlotName && r.PlotNo !== r.PlotName ? ` (${r.PlotNo})` : ""}`,
+    sub: (r) => joinDot(r.ProjectName, r.BlockName && `Block ${r.BlockName}`, r.SurveyNo && `Survey ${r.SurveyNo}`),
+    status: (r) => plotStatusOf(r).label,
+    amount: (r) => { const v = plotValue(r); return v != null ? { label: "Est. value", value: money(v) } : null; },
     lines: (r) => [
-      joinDot(Number(r.AreaSqFt) && `${Number(r.AreaSqFt)} sq ft`, r.PlotWidthFt && r.PlotDepthFt && `${r.PlotWidthFt} × ${r.PlotDepthFt} ft`, r.Facing && `${r.Facing} facing`, r.IsCornerPlot && "Corner"),
-      r.PlannedVillaTypeName && `Planned villa: ${r.PlannedVillaTypeName}`, r.ConvertedUnitName && `Villa ${r.ConvertedUnitName}`,
+      joinDot(Number(r.AreaSqFt) && `${Number(r.AreaSqFt).toLocaleString("en-IN")} sq ft`, Number(r.RatePerSqFt) && `${money(r.RatePerSqFt)}/sq ft`,
+        r.PlotWidthFt && r.PlotDepthFt && `${r.PlotWidthFt} × ${r.PlotDepthFt} ft`),
+      joinDot(r.Facing && `${r.FacingName || r.Facing} facing`, r.IsCornerPlot && "Corner", r.RoadWidthFt && `${r.RoadWidthFt} ft road`),
+      r.PlannedVillaTypeName && !r.ConvertedUnitId && `Plans ${r.PlannedVillaTypeName}`, r.ConvertedUnitName && `Villa ${r.ConvertedUnitName}`,
     ],
+    open: (r) => ({ to: "plot" as const, plot: r }),
+    views: [
+      { key: "all", label: "All plots", test: () => true },
+      { key: "available", label: "Available", test: (r) => plotStatusOf(r).kind === "available" },
+      { key: "locked", label: "Applied / Held", test: (r) => ["applied", "held"].includes(plotStatusOf(r).kind) },
+      { key: "booked", label: "Booked", test: (r) => plotStatusOf(r).kind === "booked" },
+      { key: "converted", label: "Converted", test: (r) => plotStatusOf(r).kind === "converted" },
+    ],
+    // The web page's inventory summary.
+    band: { figures: (_b, rows) => {
+      const k = rows.map((r) => plotStatusOf(r).kind), n = (...s: string[]) => k.filter((x) => s.includes(x)).length;
+      const pct = (v: number) => `${rows.length ? Math.round((v / rows.length) * 100) : 0}%`;
+      const area = rows.reduce((s, r) => s + Number(r.AreaSqFt || 0), 0), value = rows.reduce((s, r) => s + (plotValue(r) ?? 0), 0);
+      return [
+        { label: "Total Inventory", value: String(rows.length), note: `${area > 0 ? `${area.toLocaleString("en-IN")} sq ft` : "Area pending"}${value > 0 ? ` · ${money(value)}` : ""}` },
+        { label: "Available", value: String(n("available")), note: pct(n("available")) },
+        { label: "Locked & Booked", value: String(n("applied", "held", "booked")), note: `${n("applied", "held")} held · ${n("booked")} booked` },
+        { label: "Converted to Villas", value: String(n("converted")), note: pct(n("converted")) },
+      ];
+    } },
     searchIn: (r) => [r.PlotName, r.PlotNo, r.ProjectName, r.BlockName, r.SurveyNo], amountOf: (r) => Number(r.RatePerSqFt), empty: "No plots.",
     editForm: {
       pages: ["crm-auto-project-setup"], path: "/api/plot-master", noun: "plot", addLabel: "Add plot", locked: plotLock,
@@ -2118,42 +2623,102 @@ export const CRM_REGISTERS: CrmRegister[] = [
     key: "setup-blocks", about: "Blocks / towers of each project", icon: Layers, label: "Block Master", group: "Setup",
     pages: ["followup-block-master"], path: "/api/block-master",
     rows: list, id: (r) => String(r.Id), title: (r) => r.BlockName, sub: (r) => r.ProjectName,
-    status: (r) => (r.IsActive === false ? "Inactive" : null),
-    lines: (r) => [r.PaymentPlanNames && `Plans: ${String(r.PaymentPlanNames).split("|").join(", ")}`, r.LockBookingNo && `Locked by ${r.LockBookingNo}`],
+    status: (r) => (r.IsActive ? "Active" : "Inactive"),
+    lines: (r) => {
+      const f = blockFacts(r);
+      return [
+        r.TypeName ? `${r.TypeName}${r.HasOwnType ? " (Own)" : ""}` : "Type not set",
+        `${f.units} units${f.units ? ` · ${f.avail} avail · ${f.booked} bkd${f.held ? ` · ${f.held} hold` : ""}` : ""}`,
+        f.parking ? `Parking ${f.parking} · ${f.allotted} allotted · ${f.floors} fl` : null,
+        `Plans: ${blockPlans(r)}`,
+        `RERA specs: ${blockSpecMark(r)}`,
+        r.LockBookingNo ? `Locked by ${r.LockBookingNo}` : r.LockHoldId != null ? "Hold active" : null,
+      ];
+    },
+    open: (r) => ({ to: "block" as const, block: r }),
+    views: [
+      { key: "all", label: "All Blocks", test: () => true },
+      { key: "active", label: "Active", test: (r) => !!r.IsActive },
+      { key: "inactive", label: "Inactive", test: (r) => !r.IsActive },
+      { key: "specs_pending", label: "Specs Pending", test: (r) => blockFacts(r).specsPending },
+      { key: "locked", label: "Locked", test: (r) => blockFacts(r).locked },
+    ],
+    // The web page's KPI strip.
+    band: { figures: (_b, rows) => {
+      const fs = rows.map(blockFacts), sum = (k: "units" | "avail" | "booked" | "parking") => fs.reduce((s, f) => s + f[k], 0);
+      const active = fs.filter((f) => f.active).length, projects = new Set(rows.map((r) => r.ProjectId)).size;
+      return [
+        { label: "Total Blocks", value: String(rows.length), note: `Across ${projects} project${projects === 1 ? "" : "s"}` },
+        { label: "Active", value: String(active), note: `${rows.length ? Math.round((active / rows.length) * 100) : 0}%` },
+        { label: "Inventory", value: sum("units").toLocaleString("en-IN"), note: `${sum("avail")} avail · ${sum("booked")} bkd · ${sum("parking")} parking` },
+        { label: "RERA Specs Pending", value: String(fs.filter((f) => f.specsPending).length), alert: fs.some((f) => f.specsPending) },
+        { label: "Inventory Locked", value: String(fs.filter((f) => f.locked).length), note: "Has units/slots — delete protected" },
+      ];
+    } },
     searchIn: (r) => [r.BlockName, r.ProjectName], empty: "No blocks.",
     editForm: {
       pages: ["followup-block-master"], path: "/api/block-master", noun: "block",
       extra: (r) => ({ ProjectId: r.ProjectId }),
       saved: (d, isNew) => d?.message || (isNew ? "Block created" : "Block updated"),
       check: (v) => ("ProjectId" in v && !v.ProjectId ? "Select a Project for this block" : !String(v.BlockName ?? "").trim() ? "Block Name is required" : null),
-      del: { ask: (r) => `Delete block ${r.BlockName}? This cannot be undone.`, done: "Block deleted",
-        locked: (r) => (r.LockBookingNo ? `Locked by booking ${r.LockBookingNo} — cannot delete` : null) },
+      del: { ask: (r) => `Delete block ${r.BlockName}? This cannot be undone.`, done: "Block deleted", locked: blockDeleteLock },
       fields: [
         { ...PROJECT_CHOICE, clears: ["PaymentPlanIds"] },
         { key: "BlockName", label: "Block / Tower Name", kind: "text", hint: "e.g. Tower A, Magnolia Block, Phase II" },
         { key: "ProjectTypeId", label: "Block Type Override", kind: "choice", asId: true, options: [{ value: "", label: "Inherit from Project" }],
           optionsFrom: { path: "/api/block-master/project-types", pick: (b) => list(b).map((x) => ({ value: String(x.Id), label: String(x.Name) })) } },
         // The project's own plans when it has any, else every active plan (the web's rule, BlockWorkspaceDialog.tsx).
-        { key: "PaymentPlanIds", label: "Payment Plans", kind: "multi",
+        { key: "PaymentPlanIds", label: "Payment Plans", kind: "multi", hint: "None picked: the block uses the project's plans.",
           optionsFrom: { path: "/api/crm/payment-plans?isActive=1", pick: (b, v) => {
             const active = list(b).filter((p) => p.IsActive !== false);
             const own = active.filter((p) => String(p.ProjectIds ?? "").split(",").includes(String(v.ProjectId)));
             return (own.length ? own : active).map((p) => ({ value: String(p.Id), label: String(p.PlanName) }));
           } } },
-        { key: "IsActive", label: "Operational Status", kind: "switch" },
+        { key: "IsActive", label: "Operational Status", kind: "switch", onOff: ["Active", "Inactive"] },
       ],
     },
   },
   {
     searchHint: "Search plan, project, milestone…",
-    key: "setup-payment-plans", about: "Plans and their milestone percentages", icon: ClipboardList, label: "Payment Plan Master", group: "Setup",
+    key: "setup-payment-plans", switcher: [{ key: "setup-payment-plans", label: "Payment Plans" }, { key: "setup-milestones", label: "Milestone Catalog" }], about: "Plans and their milestone percentages", icon: ClipboardList, label: "Payment Plan Master", group: "Setup",
     pages: ["crm-payment-plans"], path: "/api/crm/payment-plans?showAll=true",
     rows: list, id: (r) => String(r.Id), title: (r) => r.PlanName, sub: (r) => joinDot(plural(r.ItemCount, "milestone"), r.TotalPercent != null && `${Number(r.TotalPercent)}%`),
-    status: (r) => (r.IsActive === false ? "Inactive" : null),
+    status: (r) => (r.IsActive ? "Active" : "Inactive"),
     amount: (r) => (Number(r.BookingAmount) ? { label: "Booking amount", value: money(r.BookingAmount) } : null),
-    lines: (r) => [r.Description], searchIn: (r) => [r.PlanName, r.Description], dateOf: (r) => r.CreatedAt, projectOf: () => null, empty: "No payment plans.",
+    lines: (r) => {
+      const f = planFacts(r);
+      return [
+        f.milestones.slice(1).map((m) => `${m.name} ${m.pct}%`).join(" · "),
+        !f.balanced && `Unbalanced — schedule totals ${f.total}%`,
+        `Scope: ${f.tagged ? f.projects.join(", ") : "Global fallback"}`,
+        `Usage: ${f.activeBookings} active booking${f.activeBookings === 1 ? "" : "s"}${f.openApps ? ` · ${f.openApps} open application${f.openApps === 1 ? "" : "s"}` : ""}`,
+        r.Description,
+      ];
+    },
+    open: (r) => ({ to: "plan" as const, plan: r }),
+    views: [
+      { key: "all", label: "All Plans", test: () => true },
+      { key: "active", label: "Active", test: (r) => !!r.IsActive },
+      { key: "inactive", label: "Inactive", test: (r) => !r.IsActive },
+      { key: "tagged", label: "Tagged", test: (r) => planFacts(r).tagged },
+      { key: "fallback", label: "Global", test: (r) => !planFacts(r).tagged },
+      { key: "unbalanced", label: "Unbalanced", test: (r) => !planFacts(r).balanced },
+    ],
+    // The web page's KPI strip.
+    band: { figures: (_b, rows) => {
+      const fs = rows.map(planFacts), n = (t: (f: ReturnType<typeof planFacts>) => boolean) => fs.filter(t).length;
+      return [
+        { label: "Total Plans", value: String(rows.length), note: `${n((f) => f.balanced)} balanced 100%` },
+        { label: "Active", value: String(n((f) => f.active)), note: `${n((f) => !f.active)} inactive` },
+        { label: "Project Scoped", value: String(n((f) => f.tagged)), note: `${n((f) => !f.tagged)} global fallback` },
+        { label: "Booked / Locked", value: String(n((f) => f.activeBookings > 0)), note: "Plans in active bookings" },
+        { label: "Unbalanced", value: String(n((f) => !f.balanced)), note: "Schedule total != 100%", alert: fs.some((f) => !f.balanced) },
+      ];
+    } },
+    searchIn: (r) => [r.PlanName, r.Description, ...planFacts(r).projects, ...planFacts(r).milestones.map((m) => m.name)], dateOf: (r) => r.CreatedAt, projectOf: () => null, empty: "No payment plans.",
     editForm: {
       pages: ["crm-payment-plans"], path: "/api/crm/payment-plans", noun: "payment plan", addLabel: "New Payment Plan",
+      cloneAs: (s) => ({ PlanName: `${s.PlanName} (Copy)`, IsActive: true, Id: undefined }),
       load: { path: (r) => `/api/crm/payment-plans/${r.Id}`, pick: (b) => ({ ...b?.plan, Items: list(b?.items).slice(1).map((i) => ({ MilestoneMasterId: i.MilestoneMasterId ? String(i.MilestoneMasterId) : "", MilestoneName: i.MilestoneName, Percent: String(i.Percent) })) }) },
       saved: (d, isNew) => (isNew ? "Payment plan created" : Number(d?.bookingsUsingPlan) > 0 ? `Payment plan updated. ${d.bookingsUsingPlan} existing booking(s) keep their original schedule; new bookings pick up this split.` : "Payment plan updated"),
       check: (v) => {
@@ -2186,15 +2751,34 @@ export const CRM_REGISTERS: CrmRegister[] = [
   {
     key: "setup-milestones", about: "The milestone names plans are built from", icon: Flag, label: "Milestone Master", group: "Setup",
     pages: ["crm-milestone-master", "crm-payment-plans"], path: "/api/crm/milestone-master",
-    rows: list, id: (r) => String(r.Id), title: (r) => r.Name, sub: (r) => joinDot(`Order ${r.SortOrder ?? "—"}`, `Used in ${plural(r.PlanCount, "plan")}`),
-    status: (r) => (r.IsActive === false ? "Inactive" : null), searchIn: (r) => [r.Name], projectOf: () => null, empty: "No milestones.",
+    // The web's Milestone Catalog (src/pages/CRM/milestoneMaster/MilestoneCatalogDialog.tsx).
+    rows: list, id: (r) => String(r.Id), title: (r) => `#${r.SortOrder ?? 0} ${r.Name}`,
+    sub: (r) => (isBookingMilestone(r.Name) ? "Fixed booking amount in every plan" : `Used in ${plural(r.PlanCount, "plan")}`),
+    status: (r) => (isBookingMilestone(r.Name) ? "Reserved" : r.IsActive ? "Active" : "Inactive"), searchIn: (r) => [r.Name], projectOf: () => null,
+    searchHint: "Search milestone stage…", empty: "No milestones match this filter.",
+    views: [
+      { key: "all", label: "All", test: () => true },
+      { key: "active", label: "Active", test: (r) => !!r.IsActive },
+      { key: "inactive", label: "Inactive", test: (r) => !r.IsActive },
+      { key: "in_use", label: "In Plans", test: (r) => Number(r.PlanCount) > 0 },
+      { key: "unused", label: "Unused", test: (r) => !(Number(r.PlanCount) > 0) },
+    ],
+    // The web's milestone form (milestoneMaster/MilestoneFormDialog.tsx): its checks, words and messages.
     editForm: { pages: ["crm-milestone-master", "crm-payment-plans"], path: "/api/crm/milestone-master", noun: "milestone",
-      del: { ask: (r) => `Delete the milestone ${r.Name}? This cannot be undone.`, done: "Milestone deleted",
-        locked: (r) => (Number(r.PlanCount) > 0 ? `Used by ${r.PlanCount} payment plan(s) — deactivate it instead` : null) },
+      locked: (r) => (isBookingMilestone(r.Name) ? '"Booking" is reserved for fixed Booking amounts in Payment Plans.' : null),
+      check: (v) => (!String(v.Name ?? "").trim() ? "Milestone name is required"
+        : isBookingMilestone(v.Name) ? '"Booking" is a fixed amount handled automatically in Payment Plans.' : null),
+      saved: (_d, isNew, v) => `Milestone "${String(v.Name ?? "").trim()}" ${isNew ? "created" : "updated"}`,
+      related: { title: "Payment Plan Dependencies", path: (r) => `/api/crm/milestone-master/${r.Id}/inspector`,
+        empty: "Not used in any payment plan yet — safe to delete.",
+        rows: (b) => list(b?.plans).map((p) => ({ title: String(p.PlanName), sub: p.IsActive ? "Active" : "Inactive", right: `${p.SharePercent}%` })) },
+      del: { ask: (r) => `Permanently delete milestone "${r.Name}"?`, done: (r) => `Milestone "${r.Name}" deleted`,
+        locked: (r) => (isBookingMilestone(r.Name) ? '"Booking" is reserved for fixed Booking amounts in Payment Plans.'
+          : Number(r.PlanCount) > 0 ? `"${r.Name}" is used in ${r.PlanCount} payment plan(s) and cannot be deleted.` : null) },
       fields: [
-      { key: "Name", label: "Name", kind: "text" },
-      { key: "SortOrder", label: "Order", kind: "number" },
-      { key: "IsActive", label: "Active", kind: "switch" },
+      { key: "Name", label: "Milestone Name *", kind: "text", hint: "e.g. Foundation & Plinth" },
+      { key: "SortOrder", label: "Display Order", kind: "number" },
+      { key: "IsActive", label: "Operational Status", kind: "switch", onOff: ["Active", "Inactive"] },
     ] },
   },
   {
@@ -2203,25 +2787,34 @@ export const CRM_REGISTERS: CrmRegister[] = [
     searchHint: "Search broker name, contact, phone, RERA, PAN…",
     views: [
       view(ALL, "All Brokers"), view("active", "Active", (r) => !!r.LHeadStatus), view("inactive", "Inactive", (r) => !r.LHeadStatus), view("rera", "RERA Verified", (r) => !!r.LHeadRera),
-      { key: "with_deals", label: "With Deals", test: (r, b) => list(b).some((s) => Number(s.BrokerId) === Number(r.LHeadId) && Number(s.DealCount) > 0) },
+      { key: "with_deals", label: "With Deals", test: (r, b) => list(b?.[0]).some((s) => Number(s.BrokerId) === Number(r.LHeadId) && Number(s.DealCount) > 0) },
     ],
-    band: { path: "/api/crm/brokerage/broker-summary", figures: (b, rows) => [
+    band: { paths: ["/api/crm/brokerage/broker-summary", "/api/crm/brokerage-rate-tiers"], figures: ([b, tiers], rows) => [
       { label: "Channel Partners", value: String(rows.length), note: `${n(rows, (r) => !!r.LHeadStatus)} active · ${n(rows, (r) => !r.LHeadStatus)} inactive` },
       { label: "RERA Verified", value: n(rows, (r) => !!r.LHeadRera), note: `${n(rows, (r) => !!r.LHeadCertificateFileName)} certificates on file` },
       { label: "Deals & Commission", value: money(sum(list(b), (s) => s.TotalCommission)), note: `${sum(list(b), (s) => s.DealCount)} linked deals · Paid ${money(sum(list(b), (s) => s.TotalPaid))}` },
+      { label: "Commission Tiers", value: String(list(tiers).filter((t) => !!t.IsActive).length), note: "Active deal-value slabs" },
     ] },
-    key: "brokers", webPath: "/masters/brokers", about: "Brokers with their contact and RERA number", icon: Handshake, label: "Broker Master", group: "Setup",
+    key: "brokers", switcher: [{ key: "brokers", label: "Brokers" }, { key: "setup-brokerage-tiers", label: "Commission Tiers" }], webPath: "/masters/brokers", about: "Brokers with their contact and RERA number", icon: Handshake, label: "Broker Master", group: "Setup",
     pages: ["broker-master", "crm-broker-master"], path: "/api/account-head?type=BR",
     rows: (b) => (Array.isArray(b) ? b : list(b?.data ?? b?.rows)), id: (r) => String(r.LHeadId), title: (r) => r.LHeadName,
     sub: (r) => joinDot(r.LHeadContactPerson || r.LHeadEmail || "No contact listed", r.LHeadPhone),
     status: (r) => (r.LHeadStatus ? "Active" : "Inactive"), mobile: (r) => r.LHeadPhone,
-    lines: (r) => [`RERA: ${r.LHeadRera || "—"}`, r.IsTdsApplicable && "TDS applies"],
+    lines: (r, band) => {
+      // The web list's RERA & Compliance tags and its Commission & Payout column (broker-summary, read by the band).
+      const s = list(Array.isArray(band) ? band[0] : null).find((x) => Number(x.BrokerId) === Number(r.LHeadId));
+      return [joinDot(`RERA: ${r.LHeadRera || "—"}`, r.LHeadCertificateFileName && "Cert on file", r.IsTdsApplicable && "TDS 194H"),
+        s && Number(s.DealCount) > 0 && `Commission ${money(s.TotalCommission)} · Paid ${money(s.TotalPaid)}`];
+    },
     open: (r) => ({ to: "broker" as const, broker: r }),
-    searchIn: (r) => [r.LHeadName, r.LHeadContactPerson, r.LHeadPhone, r.LHeadEmail, r.LHeadRera, r.LHeadPan], projectOf: () => null, empty: "No brokers.",
+    searchIn: (r) => [r.LHeadName, r.LHeadContactPerson, r.LHeadPhone, r.LHeadEmail, r.LHeadRera, r.LHeadPan], projectOf: () => null, empty: "No brokers added yet. Add your first broker to link deals and track commissions.",
+    noMatch: "No matching brokers. Try clearing your search or switching tabs.",
+    // The web's broker form (CrmBrokerMaster.tsx buildPayload): an account head of type BR; the certificate file stays on the web.
+    editForm: BROKER_FORM,
   },
   // The web's Cancellation Policy (CrmCancellations.tsx PolicyPanel): the charge and refund days by how long after booking.
   {
-    key: "setup-cancellation-policy", webPath: "/crm/cancellations", about: "Charge and refund days on a cancellation", icon: Ban, label: "Cancellation Policy", group: "Setup",
+    key: "setup-cancellation-policy", webPath: "/crm/cancellations", about: "The charge kept if a cancelled customer takes a refund, and the days the refund is due in, by how long after booking the cancellation comes. A request keeps the figures it was raised with.", icon: Ban, label: "Cancellation Policy", group: "Setup",
     pages: ["crm-cancellations"], path: "/api/crm/cancellations/policies",
     rows: (b) => list(b?.rows).map((x) => ({ ...x, DefaultDue: b?.defaults?.refundDueDays })), id: (r) => String(r.Id), title: (r) => r.PolicyName, sub: (r) => r.ProjectName || "All projects",
     status: (r) => (r.IsActive ? "Active" : "Off"),
@@ -2232,11 +2825,22 @@ export const CRM_REGISTERS: CrmRegister[] = [
       r.Notes,
     ],
     searchIn: (r) => [r.PolicyName, r.ProjectName, r.Notes], projectOf: () => null, empty: "No slabs yet: every request takes the default charge.",
+    emptyOf: (b) => `No slabs yet: every request is charged ${b?.defaults?.deductionPercent}% and its refund is due in ${b?.defaults?.refundDueDays} days.`,
+    // The web's band (PolicyPanel MoneyBand): active slabs, projects with their own, and the defaults.
+    band: { figures: (b, rows) => {
+      const active = rows.filter((r) => !!r.IsActive);
+      return [
+        { label: "Active slabs", value: String(active.length) },
+        { label: "Projects with their own slabs", value: String(new Set(active.map((r) => r.ProjectId).filter((x) => x != null)).size) },
+        { label: "Default charge", value: `${b?.defaults?.deductionPercent ?? "—"}%` },
+        { label: "Default refund due", value: `${b?.defaults?.refundDueDays ?? "—"} days` },
+      ];
+    } },
     cardAction: [true, false].map((on): CardAction => ({
       label: on ? "Switch Off" : "Switch On", outline: true, pages: ["crm-cancellations"], right: "edit", when: (r) => !!r.IsActive === on,
       call: (r) => ({ path: `/api/crm/cancellations/policies/${r.Id}`, method: "PUT", body: { IsActive: !on }, done: () => (on ? "Slab switched off" : "Slab switched on") }),
     })),
-    editForm: { pages: ["crm-cancellations"], path: "/api/crm/cancellations/policies", noun: "Slab", addLabel: "Add Slab", addRight: "edit",
+    editForm: { pages: ["crm-cancellations"], path: "/api/crm/cancellations/policies", noun: "Slab", addLabel: "Add Slab", saveLabel: "Save Slab", addRight: "edit",
       fields: [
         { key: "PolicyName", label: "Name", kind: "text" },
         { key: "ProjectId", label: "Project", kind: "choice", options: [{ value: "", label: "All projects" }],
@@ -2251,36 +2855,100 @@ export const CRM_REGISTERS: CrmRegister[] = [
   {
     key: "setup-brokerage-tiers", about: "Commission rate by deal value", icon: Percent, label: "Brokerage Rate Tiers", group: "Setup",
     pages: ["crm-brokerage-rate-tiers", "broker-master", "crm-broker-master"], path: "/api/crm/brokerage-rate-tiers",
-    rows: list, id: (r) => String(r.Id), title: (r) => `${Number(r.RatePercent)}% commission`,
-    sub: (r) => (r.MaxDealValue != null ? `${money(r.MinDealValue)} to ${money(r.MaxDealValue)}` : `${money(r.MinDealValue)} and above`),
-    status: (r) => (r.IsActive === false ? "Inactive" : null), projectOf: () => null, empty: "No rate tiers.",
+    // The web's Commission Tiers tab (brokerMaster/BrokerageTiersTab.tsx): the ladder, its coverage check and calculator.
+    // Each tier knows whether it overlaps another (the web's "Overlaps another tier" status).
+    rows: (b) => { const all = list(b), o = tierCoverage(all).overlaps; return all.map((t) => ({ ...t, Overlaps: o.has(Number(t.Id)) })); },
+    id: (r) => String(r.Id), title: (r) => `${Number(r.RatePercent)}% commission`,
+    sub: (r) => (r.MaxDealValue != null ? `${money(r.MinDealValue)} to under ${money(r.MaxDealValue)}` : `${money(r.MinDealValue)} and above`),
+    lines: (r, _b) => [`${money(r.MinDealValue)} – ${r.MaxDealValue != null ? money(r.MaxDealValue) : "No upper cap"}`],
+    status: (r) => (r.Overlaps ? "Overlaps another tier" : r.IsActive ? "Active" : "Inactive"), projectOf: () => null, empty: "No commission tiers configured yet",
+    band: { figures: (_b, rows) => { const c = tierCoverage(rows); return [
+      { label: "Active Tiers", value: String(c.active.length), note: `Fallback ${TIER_FALLBACK_RATE}% where no tier covers` },
+      c.overlaps.size || (c.active.length && c.gaps.length)
+        ? { label: "Coverage", value: c.overlaps.size ? `${c.overlaps.size} overlapping` : `${c.gaps.length} gap(s)`, alert: true,
+          note: [c.overlaps.size ? `${c.overlaps.size} overlapping tier(s) detected — edit ranges to avoid conflicts.` : "",
+            c.active.length && c.gaps.length ? `Uncovered deal values (${c.gaps.map((g) => `${money(g.from)} – ${g.to === Infinity ? "above" : money(g.to)}`).join(", ")}) fall back to ${TIER_FALLBACK_RATE}%.` : ""].join(" ").trim() }
+        : { label: "Coverage", value: "Full", note: "Full deal-value coverage active with zero overlaps." },
+    ]; } },
+    listAction: { label: "Commission Calculator", pages: ["crm-brokerage-rate-tiers", "broker-master", "crm-broker-master"], right: "view", screen: "CrmTierCalculator" },
     editForm: { pages: ["crm-brokerage-rate-tiers", "broker-master", "crm-broker-master"], path: "/api/crm/brokerage-rate-tiers", noun: "tier",
-      del: { ask: (r) => `Delete the ${r.RatePercent}% tier (${money(r.MinDealValue)} – ${r.MaxDealValue != null ? money(r.MaxDealValue) : "and above"})? This cannot be undone.`, done: "Tier deleted" },
+      addLabel: "New Commission Tier", addKey: "New Tier", editTitle: () => "Edit Commission Tier", createLabel: "Create Tier", saveLabel: "Save Changes",
+      note: "Set a deal value range and default commission percentage for new bookings.",
+      del: { ask: (r) => `Delete the ${r.RatePercent}% tier (${money(r.MinDealValue)} – ${r.MaxDealValue != null ? money(r.MaxDealValue) : "and above"})? This cannot be undone.`, done: "Commission tier deleted" },
+      check: (v) => (String(v.MinDealValue ?? "") === "" || String(v.RatePercent ?? "") === "" ? "Minimum deal value and commission rate are required" : null),
+      saved: (_d, isNew) => (isNew ? "Commission tier created" : "Commission tier updated"),
       fields: [
-      { key: "MinDealValue", label: "Min deal value (₹)", kind: "number" },
-      { key: "MaxDealValue", label: "Max deal value (₹)", kind: "number", hint: "Leave blank for no upper limit" },
-      { key: "RatePercent", label: "Rate %", kind: "number" },
-      { key: "IsActive", label: "Active", kind: "switch" },
+      { key: "MinDealValue", label: "From Deal Value (₹)", kind: "number", hint: "e.g. 0" },
+      { key: "MaxDealValue", label: "Up to (₹)", kind: "number", hint: "No upper limit" },
+      { key: "RatePercent", label: "Commission Rate (%) *", kind: "number", hint: "e.g. 2" },
+      { key: "IsActive", label: "Active (automatically applied on new bookings)", kind: "switch", onOff: ["Active", "Inactive"] },
     ] },
   },
   {
     searchHint: "Search rule name, category, HSN code, usage…",
     key: "setup-gst-rules", about: "Which GST rate applies to which sale", icon: Percent, label: "GST Rules", group: "Setup",
     pages: ["crm-gst-rule-master"], path: "/api/crm-gst-rule",
-    rows: list, id: (r) => String(r.Id), title: (r) => r.Name, sub: (r) => joinDot(r.AppliesTo, r.HsnCode && `HSN ${r.HsnCode}`, r.HsnRate != null && `${Number(r.HsnRate)}%`),
-    status: (r) => (r.IsActive === false ? "Inactive" : null),
+    // The web's GST Rule Master (src/pages/CRM/CrmGstRuleMaster.tsx): its figures, tabs, warning, form and Retire.
+    rows: list, id: (r) => String(r.Id), title: (r) => r.Name,
+    sub: (r) => joinDot(gstAppliesLabel(r.AppliesTo), r.HsnCode ? `HSN ${r.HsnCode}` : "No HSN"),
+    status: (r) => (r.IsActive ? "Active" : "Retired"),
+    amount: (r) => ({ label: "GST rate", value: r.HsnRate != null ? `${Number(r.HsnRate)}%` : "Missing HSN" }),
     lines: (r) => [
-      (r.MinValue != null || r.MaxValue != null) && `Value ${r.MinValue != null ? money(r.MinValue) : "any"} to ${r.MaxValue != null ? money(r.MaxValue) : "any"}`,
-      joinDot(r.ForCommercial && "Commercial", r.LandOwnedByCustomer && "Land owned by customer", r.Priority != null && `Priority ${r.Priority}`),
+      gstBand(r),
+      joinDot(`Usage: ${gstTri(r.ForCommercial, "Commercial", "Residential")}`, `Land: ${gstTri(r.LandOwnedByCustomer, "Customer's land", "Developer land")}`, `Priority ${Number(r.Priority ?? 100)}`),
       r.HsnDescription, r.Notes,
     ],
-    searchIn: (r) => [r.Name, r.AppliesTo, r.HsnCode], projectOf: () => null, empty: "No GST rules.",
+    views: [
+      { key: "all", label: "All Rules", test: () => true },
+      { key: "active", label: "Active", test: (r) => !!r.IsActive },
+      { key: "missing_hsn", label: "Missing HSN", test: (r) => !!r.IsActive && gstHsnMissing(r) },
+      { key: "retired", label: "Retired", test: (r) => !r.IsActive },
+    ],
+    band: { path: "/api/crm-gst-rule/options", figures: (b, rows) => {
+      const active = rows.filter((r) => r.IsActive);
+      const cov = b?.coverage;
+      return [
+        { label: "Total Rules", value: String(rows.length), note: `${new Set(active.map((r) => r.AppliesTo)).size} supply categories` },
+        { label: "Active Rules", value: String(active.length) },
+        { label: "Missing HSN Link", value: String(active.filter(gstHsnMissing).length), alert: active.some(gstHsnMissing) },
+        { label: "Retired Rules", value: String(rows.length - active.length), note: "Kept for historical bookings" },
+        ...(cov && cov.commercialUnits > 0 && cov.commercialRules === 0 ? [{ label: "Commercial units", value: String(cov.commercialUnits), alert: true,
+          note: `${cov.commercialUnits} active commercial unit(s) exist, but no active rule targets Commercial units only. They are currently falling back to generic/residential rules.` }] : []),
+      ];
+    } },
+    listAction: { label: "Simulator", pages: ["crm-gst-rule-master"], right: "view", screen: "CrmGstSimulator" },
+    // The web's Reactivate on a retired rule (CrmGstRuleMaster.tsx): the rule sent again with IsActive on.
+    cardAction: { label: "Reactivate", outline: true, pages: ["crm-gst-rule-master"], right: "edit", when: (r) => !r.IsActive,
+      call: (r) => ({ path: `/api/crm-gst-rule/${r.Id}`, method: "PUT", done: () => "GST rule reactivated",
+        body: { Name: r.Name, AppliesTo: r.AppliesTo, HsnCode: r.HsnCode, MinValue: r.MinValue, MaxValue: r.MaxValue, ForCommercial: r.ForCommercial,
+          LandOwnedByCustomer: r.LandOwnedByCustomer, Priority: r.Priority, Notes: r.Notes, IsActive: true } }) },
+    searchIn: (r) => [r.Name, r.AppliesTo, gstAppliesLabel(r.AppliesTo), r.HsnCode, r.Notes], projectOf: () => null, empty: "No GST rules.",
+    editForm: { pages: ["crm-gst-rule-master"], path: "/api/crm-gst-rule", noun: "GST rule",
+      prepare: (r) => ({ ...r, ForCommercial: triCode(r.ForCommercial), LandOwnedByCustomer: triCode(r.LandOwnedByCustomer) }),
+      check: (v) => (!String(v.Name ?? "").trim() || !v.AppliesTo || !v.HsnCode ? "Rule name, supply category, and HSN code are required" : null),
+      saved: (_d, isNew) => (isNew ? "GST rule created" : "GST rule updated"),
+      del: { label: "Retire", ask: (r) => `Retire GST rule "${r.Name}"? Past bookings keep their tax snapshot.`, done: "GST rule retired",
+        locked: (r) => (!r.IsActive ? "Already retired — switch Status to Active and save to reactivate." : null) },
+      fields: [
+        { key: "Name", label: "Rule Name *", kind: "text", hint: "e.g. Affordable Housing (<= 45L)" },
+        { key: "AppliesTo", label: "Supply Category (Applies To) *", kind: "choice",
+          optionsFrom: { path: "/api/crm-gst-rule/options", pick: (b) => (Array.isArray(b?.appliesTo) ? b.appliesTo : Object.keys(GST_APPLIES_TO)).map((a: string) => ({ value: a, label: gstAppliesLabel(a) })) } },
+        { key: "HsnCode", label: "HSN Code (rate comes from HSN Master) *", kind: "choice",
+          optionsFrom: { path: "/api/crm-gst-rule/options", pick: (b) => list(b?.hsn).map((h) => ({ value: String(h.code), label: String(h.label) })) } },
+        { key: "MinValue", label: "Above Amount (₹) — exclusive lower bound", kind: "number", hint: "No lower limit" },
+        { key: "MaxValue", label: "Up to & Including (₹) — inclusive upper bound", kind: "number", hint: "No upper limit" },
+        { key: "ForCommercial", label: "Unit Usage", kind: "choice", options: [{ value: "", label: "Any usage" }, { value: "0", label: "Residential units only" }, { value: "1", label: "Commercial units only" }] },
+        { key: "LandOwnedByCustomer", label: "Land Owned by Customer", kind: "choice", options: [{ value: "", label: "Any" }, { value: "0", label: "No (Developer / Company land)" }, { value: "1", label: "Yes (Customer's land)" }] },
+        { key: "Priority", label: "Priority — lower number wins if specificity ties", kind: "number", start: "100" },
+        { key: "Notes", label: "Notes", kind: "text", lines: 2, hint: "Optional internal note or circular reference" },
+        { key: "IsActive", label: "Status", kind: "switch", onOff: ["Active", "Retired"] },
+      ] },
   },
   // The web's Reminder Setup (src/pages/CRM/CrmReminderSetup.tsx, /api/crm/reminders): its plans, and the bookings being
   // reminded with each one's reminder number. Read on the phone; plans are set up and switched on on the web.
   {
     searchHint: "Search reminder plans…",
-    key: "setup-reminders", webPath: "/crm/setup/reminders", about: "Who is reminded about what, and when", icon: BellRing, label: "Reminder Setup", group: "Setup",
+    key: "setup-reminders", switcher: REMINDER_TABS, webPath: "/crm/setup/reminders", about: "Who is reminded about what, and when", icon: BellRing, label: "Reminder Setup", group: "Setup",
     pages: ["crm-reminder-setup"], path: "/api/crm/reminders/rules",
     rows: (b) => (Array.isArray(b?.rules) ? b.rules : []), id: (r) => String(r.Id), title: (r) => r.Name,
     sub: (r) => joinDot(r.SituationLabel, r.ProjectName || "All projects"),
@@ -2292,6 +2960,38 @@ export const CRM_REGISTERS: CrmRegister[] = [
       r.Activity && `${plural(r.Activity.Sent30, "reminder")} sent in 30 days`,
     ],
     searchIn: (r) => [r.Name, r.SituationLabel, r.ProjectName], projectOf: (r) => r.ProjectName || null, empty: "No reminder plans.",
+    // The web's plan filter and its four figures (Active Plans, Delivered Today, Delivery Rate, Reminding · Paused).
+    views: [
+      { key: "all", label: "All statuses", test: () => true },
+      { key: "on", label: "Active (On)", test: (r) => !!r.IsActive },
+      { key: "off", label: "Switched Off", test: (r) => !r.IsActive },
+      { key: "preview", label: "Needs preview", test: (r) => !r.IsActive && !!r.NeedsPreview },
+    ],
+    band: { paths: [`/api/crm/reminders/daily?days=${REMINDER_DAYS}`, "/api/crm/reminders/pauses"], figures: ([daily, pauses], rows) => {
+      const d = list(daily?.rows), today = String(daily?.today ?? "").slice(0, 10);
+      const sent = sum(d, (x) => x.Sent), notSent = sum(d, (x) => x.NotSent), failed = sum(d, (x) => x.Failed), tries = sent + notSent + failed;
+      const todaySent = sum(d.filter((x) => String(x.Day).slice(0, 10) === today), (x) => x.Sent);
+      const problems = sum(rows, (r) => r.OpenProblems);
+      return [
+        { label: "Active Plans", value: `${rows.filter((r) => r.IsActive).length} / ${rows.length}`, note: `${rows.filter((r) => !r.IsActive && r.NeedsPreview).length} need preview` },
+        { label: "Delivered Today", value: String(todaySent) },
+        { label: `Delivery Rate (${REMINDER_DAYS}d)`, value: tries > 0 ? `${((sent / tries) * 100).toFixed(1)}%` : "—", note: `${sent} sent · ${notSent + failed} not sent`, alert: failed > 0 },
+        { label: "Reminding · Paused", value: `${sum(rows, (r) => r.LiveBookings)} · ${list(pauses?.rows).filter((x) => x.IsLive).length}`,
+          note: problems ? `${problems} open ${problems === 1 ? "problem" : "problems"}` : undefined, alert: problems > 0 },
+      ];
+    } },
+    cardAction: [
+      { label: "Edit on web", outline: true, pages: ["crm-reminder-setup"], right: "edit", web: () => "/crm/setup/reminders" },
+      { label: "Turn On", pages: ["crm-reminder-setup"], right: "edit", when: (r) => !r.IsActive, dialog: (r) => ({
+        title: `Turn on "${r.Name}"?`, info: r.NeedsPreview ? "Its preview is checked first, then it starts sending." : undefined,
+        cancel: "Cancel", confirm: "Turn On", busy: "Turning on…", path: "/api/crm/reminders/check", method: "POST", send: { ruleId: r.Id, authorize: true },
+        after: { path: `/api/crm/reminders/rules/${r.Id}/active`, method: "PATCH", body: { IsActive: true } }, done: () => "Reminder plan turned on" }) },
+      { label: "Send Due Now", pages: ["crm-reminder-setup"], right: "edit", outline: true, when: (r) => !!r.IsActive, dialog: (r) => ({
+        title: `Send due reminders for "${r.Name}" now?`, cancel: "Cancel", confirm: "Send Due Now", busy: "Running…",
+        path: "/api/crm/reminders/run", method: "POST", send: { ruleId: r.Id }, done: reminderRunMessage }) },
+      { label: "Switch Off", pages: ["crm-reminder-setup"], right: "edit", outline: true, danger: true, when: (r) => !!r.IsActive,
+        call: (r) => ({ path: `/api/crm/reminders/rules/${r.Id}/active`, method: "PATCH", body: { IsActive: false }, done: () => "Reminder switched off" }) },
+    ],
   },
   {
     searchHint: "Booking, customer, project, unit…",
@@ -2307,32 +3007,119 @@ export const CRM_REGISTERS: CrmRegister[] = [
     ],
     open: (r) => ({ to: "payment-plan", bookingId: Number(r.BookingId), title: String(r.BookingNo) }),
     dateOf: (r) => r.LastAt, searchIn: (r) => [r.BookingNo, r.ApplicantName, r.RuleName], empty: "No booking is being reminded.",
+    cardAction: [
+      { label: "Send", pages: ["crm-reminder-setup"], right: "edit", to: (r) => ({ screen: "CrmReminderSend", params: { bookingId: Number(r.BookingId), ruleId: Number(r.RuleId) || undefined } }) },
+      { label: "Pause", pages: ["crm-reminder-setup"], right: "edit", outline: true, dialog: (r) => ({
+        title: `Pause reminders · ${r.BookingNo}`, note: joinDot(r.ApplicantName, r.ProjectName, r.UnitNo),
+        notes: { label: "Reason", placeholder: "Why the reminders are on hold", key: "Reason", required: true },
+        date: { label: "Pause until", key: "PausedUntil" }, info: "Leave the date blank to pause until resumed manually.",
+        cancel: "Cancel", confirm: "Pause", busy: "Pausing…", path: "/api/crm/reminders/pauses", method: "POST",
+        send: { BookingId: Number(r.BookingId), RuleId: null }, done: () => "Reminders paused" }) },
+    ],
+  },
+  {
+    searchHint: "Booking, customer, reminder, message…",
+    key: "setup-reminders-log", webPath: "/crm/setup/reminders", about: "Every reminder sent and how it went", icon: BellRing, label: "Sent History", group: "Setup",
+    pages: ["crm-reminder-setup"], path: "/api/crm/reminders/log?page=1&pageSize=200",
+    rows: (b) => list(b?.rows), id: (r) => String(r.Id), title: (r) => r.BookingNo || r.UserName || "—",
+    sub: (r) => joinDot(r.ApplicantName, r.RuleName, r.Occurrence != null && `Reminder ${r.Occurrence}`),
+    status: (r) => r.Status,
+    lines: (r) => [joinDot(REMINDER_CHANNEL[r.Channel] || r.Channel, r.Audience, r.UserName || (String(r.Recipient).startsWith("booking:") ? "The customer" : r.Recipient)), r.Title, r.Status !== "Sent" && r.Detail, r.SentAt && fmtDate(r.SentAt)],
+    views: [
+      { key: "all", label: "Any status", test: () => true },
+      { key: "sent", label: "Sent", test: (r) => r.Status === "Sent" },
+      { key: "problems", label: "Problems", test: (r) => r.Status !== "Sent" && !r.ClearedAt },
+    ],
+    cardAction: { label: "Send Again", pages: ["crm-reminder-setup"], right: "edit", outline: true, when: (r) => r.Status !== "Sent",
+      call: (r) => ({ path: `/api/crm/reminders/log/${r.Id}/resend`, method: "POST", done: (d) => (d?.status === "Sent" ? "Reminder sent again" : d?.detail || "The reminder still couldn't be sent.") }) },
+    dateOf: (r) => r.SentAt, searchIn: (r) => [r.BookingNo, r.ApplicantName, r.RuleName, r.Title, r.Recipient], empty: "No reminders sent yet.",
+  },
+  {
+    searchHint: "Reminder, channel…",
+    key: "setup-reminders-daily", webPath: "/crm/setup/reminders", about: "Day-by-day delivery breakdown", icon: BellRing, label: "Daily Summary", group: "Setup",
+    pages: ["crm-reminder-setup"], path: `/api/crm/reminders/daily?days=${REMINDER_DAYS}`,
+    rows: (b) => list(b?.rows), id: (r) => `${r.Day}-${r.RuleId ?? r.RuleName}-${r.Channel}`, title: (r) => fmtDate(r.Day),
+    sub: (r) => joinDot(r.RuleName, REMINDER_CHANNEL[r.Channel] || r.Channel),
+    status: (r) => (Number(r.Failed) > 0 ? "Failed" : Number(r.NotSent) > 0 ? "Not Sent" : null),
+    lines: (r) => [joinDot(`${Number(r.Sent) || 0} sent`, `${Number(r.NotSent) || 0} not sent`, `${Number(r.Failed) || 0} failed`, plural(Number(r.Bookings) || 0, "booking"))],
+    dateOf: (r) => r.Day, searchIn: (r) => [r.RuleName, r.Channel], empty: "Nothing sent in this period.",
+  },
+  {
+    searchHint: "Booking, customer, reason…",
+    key: "setup-reminders-paused", webPath: "/crm/setup/reminders", about: "Bookings whose automatic reminders are temporarily on hold.", icon: BellRing, label: "Paused", group: "Setup",
+    pages: ["crm-reminder-setup"], path: "/api/crm/reminders/pauses",
+    rows: (b) => list(b?.rows), id: (r) => String(r.Id), title: (r) => r.BookingNo, sub: (r) => joinDot(r.ApplicantName, r.RuleName || "All reminders"),
+    status: (r) => (r.IsLive ? "Paused" : "Ended"),
+    lines: (r) => [r.Reason, joinDot(r.PausedUntil ? `Until ${fmtDate(r.PausedUntil)}` : "Until resumed", r.PausedAt && `Paused ${fmtDate(r.PausedAt)}`, r.PausedByName && `by ${r.PausedByName}`), r.EndedAt && `Ended ${fmtDate(r.EndedAt)}`],
+    views: [{ key: "live", label: "Paused", test: (r) => !!r.IsLive }, { key: "all", label: "Show history", test: () => true }],
+    cardAction: { label: "Resume", pages: ["crm-reminder-setup"], right: "edit", when: (r) => !!r.IsLive,
+      call: (r) => ({ path: `/api/crm/reminders/pauses/${r.Id}/end`, method: "PUT", done: () => "Reminders resumed" }) },
+    open: (r) => ({ to: "payment-plan", bookingId: Number(r.BookingId), title: String(r.BookingNo) }),
+    dateOf: (r) => r.PausedAt, searchIn: (r) => [r.BookingNo, r.ApplicantName, r.RuleName, r.Reason], empty: "No paused bookings.",
   },
   {
     searchHint: "Search extra charge name…",
     key: "setup-extra-charges", about: "Extra charges added to bookings", icon: PlusCircle, label: "Extra Charge Master", group: "Setup",
     pages: ["followup-extra-charge-master"], path: "/api/extra-charge-master",
-    rows: list, id: (r) => String(r.Id), title: (r) => r.ChargeName, sub: (r) => joinDot(r.GstRate != null && `GST ${Number(r.GstRate)}%`, `Used on ${plural(r.UseCount, "booking")}`),
-    status: (r) => (r.IsActive === false ? "Inactive" : null),
-    amount: (r) => (Number(r.DefaultAmount) ? { label: "Default", value: money(r.DefaultAmount) } : null),
+    // The web's Extra Charge Master (src/pages/admin/masters/ExtraChargeMaster.tsx): its figures, tabs, form and usage.
+    rows: list, id: (r) => String(r.Id), title: (r) => r.ChargeName,
+    sub: (r) => joinDot(`Default GST ${r.GstRate != null ? Number(r.GstRate) : 18}%`, plural(Number(r.ActiveUseCount ?? r.UseCount) || 0, "booking")),
+    status: (r) => (r.IsActive ? "Active" : "Inactive"),
+    amount: (r) => (r.DefaultAmount != null ? { label: "Suggested Amount", value: money(r.DefaultAmount) } : null),
+    lines: (r) => [Number(r.TotalBilledAmount) > 0 && `Total billed ${money(r.TotalBilledAmount)}`],
+    views: [
+      { key: "all", label: "All Charges", test: () => true },
+      { key: "active", label: "Active", test: (r) => !!r.IsActive },
+      { key: "in_use", label: "Used on Bookings", test: (r) => Number(r.UseCount) > 0 },
+      { key: "inactive", label: "Inactive", test: (r) => !r.IsActive },
+    ],
+    band: { figures: (_b, rows) => {
+      const active = rows.filter((r) => r.IsActive).length;
+      return [
+        { label: "Charge Types", value: String(rows.length), note: `${active} active · ${rows.length - active} inactive` },
+        { label: "Active Charges", value: String(active), note: "Available on bookings" },
+        { label: "Billed on Bookings", value: money(sum(rows, (r) => r.TotalBilledAmount)),
+          note: `${sum(rows, (r) => Number(r.ActiveUseCount ?? r.UseCount) || 0)} booking charges (${rows.filter((r) => Number(r.UseCount) > 0).length} types)` },
+        { label: "Inactive", value: String(rows.length - active), note: "Kept on past bookings" },
+      ];
+    } },
     searchIn: (r) => [r.ChargeName], amountOf: (r) => Number(r.DefaultAmount), projectOf: () => null, empty: "No extra charges.",
-    editForm: { pages: ["followup-extra-charge-master"], path: "/api/extra-charge-master", noun: "charge",
-      del: { ask: (r) => `Delete ${r.ChargeName}? This cannot be undone.`, done: "Extra charge type deleted!",
-        locked: (r) => (Number(r.UseCount) > 0 ? `Used on ${r.UseCount} booking charge(s) — deactivate it instead` : null) },
+    editForm: { pages: ["followup-extra-charge-master"], path: "/api/extra-charge-master", noun: "extra charge",
+      check: (v) => (!String(v.ChargeName ?? "").trim() ? "Charge name is required" : null),
+      saved: (_d, isNew) => (isNew ? "Extra charge created" : "Extra charge updated"),
+      live: (v) => { const a = Number(v.DefaultAmount) || 0; const g = v.GstRate === "" || v.GstRate == null ? 18 : Number(v.GstRate) || 0;
+        return `Suggested Total (incl. GST): ${money(a + (a * g) / 100)}`; },
+      related: { title: "Bookings using this charge", path: (r) => `/api/extra-charge-master/${r.Id}/usage`, empty: "Not used on any booking yet.",
+        rows: (b) => list(b).map((u) => ({ title: joinDot(u.BookingNo || u.ApplicationNo, u.ApplicantName), sub: joinDot(u.ProjectName, u.UnitNo, u.Description, u.GstRate != null && `GST ${Number(u.GstRate)}%`), right: money(u.TotalAmount ?? u.Amount) })) },
+      del: { ask: (r) => `Delete "${r.ChargeName}"? This cannot be undone.`, done: "Extra charge deleted",
+        locked: (r) => (Number(r.UseCount) > 0 ? `Used on ${r.UseCount} booking charge(s) — deactivate it instead.` : null) },
       fields: [
-      { key: "ChargeName", label: "Charge name", kind: "text" },
-      { key: "DefaultAmount", label: "Default amount (₹)", kind: "number" },
-      { key: "GstRate", label: "GST %", kind: "number" },
-      { key: "IsActive", label: "Active", kind: "switch" },
+      { key: "ChargeName", label: "Charge Name *", kind: "text", hint: "e.g. Club Membership Fee" },
+      { key: "DefaultAmount", label: "Suggested Amount (₹) — editable on each booking", kind: "number", hint: "Optional" },
+      { key: "GstRate", label: "Default GST (%) — fallback rate (0–100%)", kind: "number", start: "18" },
+      { key: "IsActive", label: "Active (offered when adding extra charges to bookings)", kind: "switch", onOff: ["Active", "Inactive"] },
     ] },
   },
   {
-    key: "setup-parking-rates", about: "Parking charge per type and block", icon: Car, label: "Parking Rate Master", group: "Setup",
+    key: "setup-parking-rates", switcher: [{ key: "setup-parking-rates", label: "Rates" }, { key: "setup-parking-slots", label: "Slots" }], about: "Parking charge per type and block", icon: Car, label: "Parking Master", group: "Setup",
     pages: ["followup-parking-master"], path: "/api/parking-master",
-    rows: list, id: (r) => String(r.Id), title: (r) => r.ParkingType, sub: (r) => joinDot(r.ProjectName, r.BlockName),
-    status: (r) => (r.IsActive === false ? "Inactive" : null),
-    amount: (r) => ({ label: "Charge", value: money(r.Charge) }),
-    lines: (r) => [joinDot(r.GstRate != null && `GST ${Number(r.GstRate)}%`, r.InUse && "In use")],
+    // The web's Parking Master (src/pages/admin/masters/ParkingMaster.tsx): its figures, rate tabs and rate card.
+    rows: list, id: (r) => String(r.Id), title: (r) => r.ParkingType, sub: (r) => joinDot(r.ProjectName, parkingScope(r)),
+    status: (r) => (r.IsActive ? "Active" : "Inactive"),
+    amount: (r) => ({ label: "Total (Incl. GST)", value: money(parkingTotal(r.Charge, r.GstRate)) }),
+    lines: (r) => [joinDot(`Base ${money(r.Charge)}`, `GST ${r.GstRate != null ? Number(r.GstRate) : 18}%`),
+      joinDot(plural(Number(r.ActiveSlotCount) || 0, "slot"), `${Number(r.ActiveAllotmentCount) || 0} allotments`)],
+    views: [
+      { key: "all", label: "All Rates", test: () => true },
+      { key: "active", label: "Active", test: (r) => !!r.IsActive },
+      { key: "inactive", label: "Inactive", test: (r) => !r.IsActive },
+      { key: "block_override", label: "Block Overrides", test: (r) => r.BlockId != null },
+      { key: "project_wide", label: "Project-Wide", test: (r) => r.BlockId == null },
+      { key: "allotted", label: "Allotted", test: (r) => !!r.InUse },
+    ],
+    band: PARKING_BAND,
+    listAction: { label: "Overview", pages: ["followup-parking-master"], right: "view", screen: "CrmParkingMatrix" },
+    open: (r) => ({ to: "parking-rate", rate: r }),
     searchIn: (r) => [r.ParkingType, r.ProjectName, r.BlockName], amountOf: (r) => Number(r.Charge), empty: "No parking rates.",
     editForm: {
       pages: ["followup-parking-master"], path: "/api/parking-master", noun: "parking rate",
@@ -2345,8 +3132,8 @@ export const CRM_REGISTERS: CrmRegister[] = [
         if (!charge || !(Number(charge) >= 0)) return "Enter a valid non-negative base charge";
         return gst && !(Number(gst) >= 0 && Number(gst) <= 100) ? "GST rate must be between 0 and 100" : null;
       },
-      del: { ask: (r) => `Delete parking rate for ${r.ParkingType}? This cannot be undone.`, done: "Parking rate deleted",
-        locked: (r) => (r.InUse ? "In use on existing bookings" : null) },
+      del: { label: "Deactivate", ask: (r) => `Deactivate "${r.ParkingType}" parking rate (${money(parkingTotal(r.Charge, r.GstRate))}) for ${r.ProjectName} (${parkingScope(r)})?`,
+        done: "Parking rate deactivated", locked: (r) => (r.InUse ? "This parking rate has been allotted to bookings and cannot be deleted. Deactivate it instead." : null) },
       fields: [
         PROJECT_CHOICE, blockChoice("Block Scope", "All Blocks (Project-Wide)"),
         PARKING_TYPE_CHOICE,
@@ -2359,9 +3146,19 @@ export const CRM_REGISTERS: CrmRegister[] = [
   {
     key: "setup-parking-slots", about: "Every parking slot and who holds it", icon: Hash, label: "Parking Slot Master", group: "Setup",
     pages: ["followup-parking-slot-master", "followup-parking-master"], path: "/api/parking-slot-master",
-    rows: list, id: (r) => String(r.Id), title: (r) => `Slot ${r.SlotNo}`, sub: (r) => joinDot(r.ParkingType, r.ProjectName, r.BlockName),
-    status: (r) => (r.IsActive === false ? "Inactive" : r.LockBookingNo ? "Allotted" : r.LockHoldId ? "On hold" : "Available"),
-    lines: (r) => [r.LockBookingNo && `Booking ${r.LockBookingNo}`],
+    rows: list, id: (r) => String(r.Id), title: (r) => `Slot ${r.SlotNo}`, sub: (r) => joinDot(r.ParkingType, r.ProjectName, r.BlockName || "No block"),
+    status: (r) => parkingSlotStatus(r),
+    amount: (r) => ({ label: "Price", value: r.ApplicableRateId != null && r.ApplicableCharge != null ? money(parkingTotal(r.ApplicableCharge, r.ApplicableGstRate)) : "Not set" }),
+    lines: (r) => [parkingSlotLock(r), r.LockApplicantName, !r.BlockId && "No block"],
+    views: [
+      { key: "all", label: "All Slots", test: () => true },
+      { key: "available", label: "Available", test: (r) => parkingSlotStatus(r) === "Available" },
+      { key: "locked", label: "Booked / Held", test: (r) => !!parkingSlotLock(r) },
+      { key: "blocked", label: "Blocked", test: (r) => parkingSlotStatus(r) === "Blocked" },
+      { key: "no_block", label: "No Block", test: (r) => !r.BlockId },
+    ],
+    band: PARKING_BAND,
+    open: (r) => ({ to: "parking-slot", slot: r }),
     searchIn: (r) => [r.SlotNo, r.ParkingType, r.ProjectName, r.BlockName, r.LockBookingNo], empty: "No parking slots.",
     editForm: {
       // The web's slot edit (autoSetup/ParkingSetup.tsx): number and type, with the slot's project, block and status;
@@ -2369,7 +3166,8 @@ export const CRM_REGISTERS: CrmRegister[] = [
       pages: ["followup-parking-slot-master", "followup-parking-master", "crm-auto-project-setup"], path: "/api/parking-slot-master", noun: "parking slot", noAdd: true,
       extra: (r) => ({ ProjectId: r.ProjectId, BlockId: r.BlockId, IsActive: r.IsActive !== false }),
       saved: (d) => d?.message || "Parking slot updated",
-      del: { ask: (r) => `Delete parking slot "${r.SlotNo}"?`, done: "Parking slot deleted" },
+      del: { ask: (r) => `Permanently delete parking slot "${r.SlotNo}" in ${r.ProjectName}?`, done: "Parking slot deleted",
+        locked: (r) => (parkingSlotLock(r) ? `Slot ${r.SlotNo} is ${parkingSlotLock(r)} and cannot be deleted.` : null) },
       fields: [
         { key: "SlotNo", label: "Slot no.", kind: "text" },
         { ...PARKING_TYPE_CHOICE, label: "Parking type" },
@@ -2384,17 +3182,16 @@ export const webPathOf = (r: CrmRegister) => r.webPath ?? `/crm/${r.key}`;
 
 /** The header drawer's setup items on the CRM tab, in the web Setup menu's order, by section. `web` items are set up on
  * civiliererp.in (a wizard / an account-head form, not a list) and open there. */
-export const SETUP_SECTIONS: { title: string; items: ({ register: string } | { web: string; label: string; about: string; icon: LucideIcon; pages: string[] } | { nav: string; label: string; about: string; icon: LucideIcon; pages: string[] })[] }[] = [
-  { title: "Projects & units", items: [
+export const SETUP_SECTIONS: { title: string; items: ({ register: string; label?: string } | { web: string; label: string; about: string; icon: LucideIcon; pages: string[] } | { nav: string; label: string; about: string; icon: LucideIcon; pages: string[] })[] }[] = [
+  // One list in the web Setup menu's order (src/components/layout/setupMenus.ts). The web's other setup pages sit
+  // inside these: Milestone Catalog in Payment Plans, Commission Tiers in Broker Master, Bookings Being Reminded in
+  // Reminder Setup, Rates and Slots in Parking Master (each a switch on its list); Project Types from Auto Project Setup;
+  // Cancellation Policy in Cancellations.
+  { title: "CRM Setup", items: [
     { nav: "CrmAutoProjectSetup", label: "Auto Project Setup", about: "Create a project's blocks, units and plots", icon: Wand2, pages: ["crm-auto-project-setup"] },
-    { register: "setup-project-types" }, { register: "setup-blocks" }, { register: "setup-units" }, { register: "setup-plots" },
-  ] },
-  { title: "Payments & tax", items: [{ register: "setup-payment-plans" }, { register: "setup-milestones" }, { register: "setup-gst-rules" }, { register: "setup-extra-charges" }, { register: "setup-cancellation-policy" }] },
-  { title: "Parking", items: [{ register: "setup-parking-rates" }, { register: "setup-parking-slots" }] },
-  { title: "Reminders", items: [{ register: "setup-reminders" }, { register: "setup-reminders-live" }] },
-  { title: "Brokers", items: [
-    { register: "brokers" },
-    { register: "setup-brokerage-tiers" },
+    { register: "setup-units" }, { register: "setup-plots" }, { register: "setup-blocks" }, { register: "brokers" },
+    { register: "setup-payment-plans" }, { register: "setup-gst-rules" }, { register: "setup-reminders" },
+    { register: "setup-parking-rates" }, { register: "setup-extra-charges" },
   ] },
 ];
 

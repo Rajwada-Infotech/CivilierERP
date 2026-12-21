@@ -4,11 +4,11 @@
 // Mirrors mobile/'s finance/payment/OptionPicker.tsx.
 import { useMemo, useState } from "react";
 import { View, Text, Modal, Pressable, ScrollView, TextInput } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, ChevronRight, Search, X } from "lucide-react-native";
 import { material } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
+import { KeyboardAvoid } from "@/components/KeyboardAvoid";
 import { fonts } from "@/theme/fonts";
 
 export interface PickerOption {
@@ -82,16 +82,13 @@ export function OptionPickerModal({
 
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable
-        style={{
-          flex: 1, justifyContent: "flex-end", alignItems: "center",
-          ...material.scrim,
-        }}
-        onPress={onClose}
-      >
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal enabled={visible} extraOffset={12} style={{ flex: 1, justifyContent: "flex-end", alignItems: "center", ...material.scrim }}>
         <Pressable
-          onPress={() => {}}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+          onPress={onClose}
+        />
+        <View
           style={{
             width: "100%", maxWidth: 680, maxHeight: "78%",
             ...material.panel, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomWidth: 0,
@@ -99,7 +96,7 @@ export function OptionPickerModal({
           }}
         >
           <View style={{ alignItems: "center", paddingTop: 10 }}>
-            <View style={{ width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(15,23,42,0.14)" }} />
+            <View style={{ width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(60,60,67,0.28)" }} />
           </View>
           <View style={{
             flexDirection: "row", alignItems: "center", justifyContent: "space-between",
@@ -120,7 +117,7 @@ export function OptionPickerModal({
             <View style={{
               marginHorizontal: 16, marginTop: 12, marginBottom: 4, flexDirection: "row", alignItems: "center", gap: 9,
               paddingHorizontal: 13, height: 42, borderRadius: 14, borderWidth: 1, borderColor: b.border,
-              backgroundColor: b.isDark ? "rgba(255,255,255,0.05)" : "#F8FAFC",
+              backgroundColor: b.isDark ? "rgba(255,255,255,0.05)" : "#F2F2F7",
             }}>
               <Search size={15} color={b.textSecondary} />
               <TextInput
@@ -138,7 +135,7 @@ export function OptionPickerModal({
             </View>
           )}
 
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: insets.bottom + 18, gap: 4 }}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: insets.bottom + 18, gap: 4 }}>
             {clearable && (
               <Pressable
                 onPress={() => onSelect("")}
@@ -167,7 +164,7 @@ export function OptionPickerModal({
                     style={{
                       flexDirection: "row", alignItems: "center", justifyContent: "space-between",
                       paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14,
-                      backgroundColor: selected ? (b.isDark ? "rgba(56,189,248,0.12)" : "rgba(14,165,233,0.08)") : "transparent",
+                      backgroundColor: selected ? b.accentSoft : "transparent",
                       opacity: o.disabled ? 0.4 : 1,
                     }}
                   >
@@ -176,18 +173,17 @@ export function OptionPickerModal({
                       {!!o.sublabel && <Text numberOfLines={1} style={{ color: b.textSecondary, fontSize: 12.5, marginTop: 2 }}>{o.sublabel}</Text>}
                     </View>
                     {selected ? (
-                      <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-                        style={{ width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center" }}>
+                      <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: b.accent, alignItems: "center", justifyContent: "center" }}>
                         <Check size={12} color="#FFFFFF" strokeWidth={3} />
-                      </LinearGradient>
+                      </View>
                     ) : null}
                   </Pressable>
                 );
               })
             )}
           </ScrollView>
-        </Pressable>
-      </Pressable>
+        </View>
+      </KeyboardAvoid>
     </Modal>
   );
 }

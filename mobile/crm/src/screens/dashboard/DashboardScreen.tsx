@@ -4,12 +4,10 @@
 // ("See all").
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronDown, Inbox, LayoutGrid, RefreshCw, X, type LucideIcon } from "lucide-react-native";
 import { useAuth } from "@/auth/AuthContext";
 import { OptionPickerModal } from "@/components/OptionPicker";
-import { BellKey, initialsOf, useMyPhoto, useApprovalsWaiting, useShellMenus } from "@/navigation/TopHeader";
+import { CommonHeader, HeaderKey, useApprovalsWaiting } from "@/navigation/TopHeader";
 import { navigate, openTab } from "@/navigation/navigationRef";
 import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
@@ -17,7 +15,7 @@ import { formatCompactINR } from "@/utils/formatCurrency";
 import { CollectionPerProject, Pipeline, ThisMonth, WeekAhead, collectionOf, useCrmDashboard } from "@/screens/crm/CrmDashboardScreen";
 import { CrmSearch, useCrmLists, useNewKeys } from "@/screens/crm/CrmHubScreen";
 import { registerByKey, useHasCrm } from "@/screens/crm/crmRegisters";
-import { AccentAvatar, Empty, ErrorText, MONEY_TONE, MoneyHero, ON_ACCENT, Page, RoundKey, Tap, domainTone, useCardStyle } from "@/screens/crm/ui";
+import { Empty, ErrorText, MONEY_TONE, MoneyHero, Page, Tap, domainTone, useCardStyle } from "@/screens/crm/ui";
 
 const n0 = (v: unknown) => Number(v) || 0;
 const short = (v: unknown) => `₹${formatCompactINR(v, 2)}`;
@@ -28,19 +26,11 @@ const DAILY = ["demands", "welcome-calls", "agreements", "approvals", "customers
 /** Two rows of four, the last place kept for "See all". */
 const PLACES = DAILY.length;
 /** White figures stay readable on it in light and dark. */
-const COUNT_RED = "#DC2626";
+const COUNT_RED = "#FF3B30";
 
-interface Shortcut { key: string; label: string; icon: LucideIcon; count?: number; tone?: string; grad?: readonly [string, string]; onPress: () => void }
+interface Shortcut { key: string; label: string; icon: LucideIcon; count?: number; tone?: string; onPress: () => void }
 
-const NEW_GRADS: Record<string, readonly [string, string]> = {
-  "crm-customers": ["#38BDF8", "#2563EB"],
-  "crm-applications": ["#34D399", "#059669"],
-  "crm-bookings": ["#A78BFA", "#6366F1"],
-  "crm-parking-booking": ["#FBBF24", "#D97706"],
-  "crm-refunds": ["#FB7185", "#E11D48"],
-};
-
-/** A row or two of iOS-style squircle keys, four across, aligned cleanly to the page grid. */
+/** A row or two of sober Apple HIG squircle keys, four across, aligned cleanly to the page grid. */
 function Shortcuts({ items, solid }: { items: Shortcut[]; solid?: boolean }) {
   const b = useBrand();
   const card = useCardStyle();
@@ -55,13 +45,22 @@ function Shortcuts({ items, solid }: { items: Shortcut[]; solid?: boolean }) {
             style={({ pressed }) => ({ width: "25%", alignItems: "center", gap: 7, paddingHorizontal: 4, opacity: pressed ? 0.72 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
             <View>
               {solid ? (
-                <LinearGradient colors={s.grad ?? [b.accentGradient[0], b.accentGradient[2]]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-                  style={{ ...squircle, shadowColor: (s.grad?.[0] ?? b.accent), shadowOpacity: b.isDark ? 0.32 : 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 4 }}>
-                  <s.icon size={22} color={ON_ACCENT} />
-                </LinearGradient>
+                <View style={{
+                  ...squircle,
+                  backgroundColor: b.isDark ? "#2C2C2E" : "#F2F2F7",
+                  borderWidth: 1,
+                  borderColor: b.border,
+                }}>
+                  <s.icon size={22} color={b.textPrimary} strokeWidth={1.9} />
+                </View>
               ) : (
-                <View style={{ ...squircle, backgroundColor: `${c}${b.isDark ? "1A" : "12"}`, borderWidth: 1, borderColor: `${c}${b.isDark ? "3D" : "2E"}` }}>
-                  <s.icon size={22} color={c} />
+                <View style={{
+                  ...squircle,
+                  backgroundColor: b.surfaceCard,
+                  borderWidth: 1,
+                  borderColor: b.border,
+                }}>
+                  <s.icon size={21} color={s.tone ? c : b.textPrimary} strokeWidth={1.85} />
                 </View>
               )}
               {s.count ? (
@@ -71,7 +70,7 @@ function Shortcuts({ items, solid }: { items: Shortcut[]; solid?: boolean }) {
                 </View>
               ) : null}
             </View>
-            <Text numberOfLines={2} style={{ textAlign: "center", fontSize: 11.5, lineHeight: 14.5, fontFamily: fonts.body.medium, color: b.textPrimary }}>{s.label}</Text>
+            <Text numberOfLines={2} style={{ textAlign: "center", fontSize: 11.5, lineHeight: 14.5, fontFamily: fonts.body.medium, color: b.textSecondary }}>{s.label}</Text>
           </Tap>
         );
       })}
@@ -100,8 +99,6 @@ function MoneyCard({ d }: { d: any }) {
 
 export default function HomeScreen() {
   const b = useBrand();
-  const insets = useSafeAreaInsets();
-  const menus = useShellMenus();
   const { currentUser, canAccessPage } = useAuth();
   const sees = canAccessPage("crm-dashboard");
   const hasCrm = useHasCrm();
@@ -112,7 +109,6 @@ export default function HomeScreen() {
   const waiting = useApprovalsWaiting();
   const newKeys = useNewKeys();
   const name = currentUser?.name || "";
-  const photo = useMyPhoto();
   const [refreshing, setRefreshing] = useState(false);
 
   // The daily pages the person has a right on; a list that needs attention takes the place of one that doesn't, and a
@@ -140,54 +136,47 @@ export default function HomeScreen() {
   if (hasCrm) daily.push({ key: "all", label: "See all", icon: LayoutGrid, onPress: () => openTab("CRM") });
 
   const project = projects.find((p) => p.Id === projectId)?.Name ?? "All projects";
+  const projectPicker = projects.length > 1 ? (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <Tap onPress={() => setPicking(true)} accessibilityRole="button" accessibilityLabel={`Project: ${project}`}
+        style={({ pressed }) => ({
+          flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, paddingVertical: 2.5, borderRadius: 999,
+          backgroundColor: projectId != null ? b.accentSoft : b.surfaceGlass,
+          borderWidth: 1, borderColor: projectId != null ? b.accentBorder : b.border,
+          opacity: pressed ? 0.65 : 1, maxWidth: "100%",
+        })}>
+        <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 12, fontFamily: projectId != null ? fonts.heading.semibold : fonts.body.medium, color: projectId != null ? b.accent : b.textSecondary }}>{project}</Text>
+        <ChevronDown size={12} color={projectId != null ? b.accent : b.textSecondary} />
+      </Tap>
+      {projectId != null ? (
+        <Tap onPress={() => setProjectId(null)} hitSlop={6} accessibilityRole="button" accessibilityLabel="Clear project filter"
+          style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: b.surfaceGlass, alignItems: "center", justifyContent: "center" }}>
+          <X size={12} color={b.textSecondary} />
+        </Tap>
+      ) : null}
+    </View>
+  ) : undefined;
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ borderBottomWidth: 1, borderBottomColor: b.border }}>
-        <View style={{ paddingTop: insets.top + 8, paddingBottom: 10, paddingHorizontal: 16, width: "100%", maxWidth: 680, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <Tap onPress={() => menus.account("left")} accessibilityRole="button" accessibilityLabel="Open account menu" hitSlop={6}
-          style={({ pressed }) => ({ borderRadius: 22, opacity: pressed ? 0.8 : 1 })}>
-          <AccentAvatar text={initialsOf(name)} size={44} uri={photo} />
-        </Tap>
-        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-          <Text numberOfLines={1} style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: b.textPrimary, letterSpacing: -0.3 }}>
-            {greeting()}{name ? `, ${name.split(" ")[0]}` : ""}
-          </Text>
-          {projects.length > 1 ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Tap onPress={() => setPicking(true)} accessibilityRole="button" accessibilityLabel={`Project: ${project}`}
-                style={({ pressed }) => ({
-                  flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 10, paddingVertical: 3.5, borderRadius: 999,
-                  backgroundColor: projectId != null ? b.accentSoft : b.surfaceGlass,
-                  borderWidth: 1, borderColor: projectId != null ? b.accentBorder : b.border,
-                  opacity: pressed ? 0.65 : 1, maxWidth: "100%",
-                })}>
-                <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 12.5, fontFamily: projectId != null ? fonts.heading.semibold : fonts.body.medium, color: projectId != null ? b.accent : b.textSecondary }}>{project}</Text>
-                <ChevronDown size={13} color={projectId != null ? b.accent : b.textSecondary} />
-              </Tap>
-              {projectId != null ? (
-                <Tap onPress={() => setProjectId(null)} hitSlop={6} accessibilityRole="button" accessibilityLabel="Clear project filter"
-                  style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: b.surfaceGlass, alignItems: "center", justifyContent: "center" }}>
-                  <X size={13} color={b.textSecondary} />
-                </Tap>
-              ) : null}
-            </View>
-          ) : null}
-        </View>
-        <RoundKey icon={RefreshCw} label="Refresh" onPress={async () => {
-          if (refreshing) return;
-          setRefreshing(true);
-          try { await L.refetch(); } finally { setRefreshing(false); }
-        }} />
-        <BellKey />
-        </View>
-      </View>
+      <CommonHeader
+        showBack={false}
+        title={`${greeting()}${name ? `, ${name.split(" ")[0]}` : ""}`}
+        subtitle={projectPicker}
+        rightActions={
+          <HeaderKey icon={RefreshCw} label="Refresh" onPress={async () => {
+            if (refreshing) return;
+            setRefreshing(true);
+            try { await L.refetch(); } finally { setRefreshing(false); }
+          }} />
+        }
+      />
 
       <View style={{ flex: 1 }}>
         <Page tab gap={16} onRefresh={L.refetch}>
           {hasCrm ? (
             <CrmSearch L={L}>
-              <Shortcuts solid items={newKeys.slice(0, 4).map((k) => ({ ...k, key: k.page, grad: NEW_GRADS[k.page] }))} />
+              <Shortcuts solid items={newKeys.slice(0, 4).map((k) => ({ ...k, key: k.page }))} />
               <Shortcuts items={daily} />
               {!sees ? null : L.q.error ? <ErrorText error={L.q.error} />
                 : <MoneyCard d={L.d} />}

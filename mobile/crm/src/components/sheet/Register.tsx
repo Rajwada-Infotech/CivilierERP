@@ -3,13 +3,14 @@
 // a no-access sheet, wrapping filter keys, records grouped by project under ruled collapsible heads, a ruled record
 // row with its marks and keys, a record's own sheet (a page up over the list), and a form as a page with Cancel / Save.
 import React, { useMemo, useState } from "react";
-import { View, Text, ScrollView, RefreshControl, Modal, KeyboardAvoidingView, Platform } from "react-native";
+import { View, Text, ScrollView, RefreshControl, Modal, Platform } from "react-native";
+import { KeyboardAvoid, KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronDown, ChevronRight, Eye, Pencil, Plus, Trash2, X } from "lucide-react-native";
 import { colors, sheet as S } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
-import { AmbientBackdrop, webGlassStyle } from "@/screens/crm/ui";
+import { AmbientBackdrop, Tap, webGlassStyle } from "@/screens/crm/ui";
 import { Body, IconKey, Key, Label, Notice, Press, SheetShell, Skel } from "./Sheet";
 
 export function fmtDate(d?: string | null) {
@@ -262,20 +263,39 @@ export function DetailSheet({
   visible: boolean; onClose: () => void; eyebrow: string; title: string; subtitle?: string; actions?: React.ReactNode;
   loading?: boolean; error?: string | null; onRetry?: () => void; children?: React.ReactNode;
 }) {
+  const b = useBrand();
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} presentationStyle="pageSheet">
-      <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
+      <KeyboardAvoid modal enabled={visible} style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
         <AmbientBackdrop />
-        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
+        <KeyboardScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
           <SheetShell
             eyebrow={eyebrow}
             title={title}
             subtitle={subtitle}
             action={
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                <Key label="Close" icon={<X size={13} color={S.ink} />} onPress={onClose} />
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 {actions}
+                <Tap
+                  onPress={onClose}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close"
+                  style={({ pressed }) => ({
+                    width: 32,
+                    height: 32,
+                    borderRadius: 16,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: b.surfaceGlass,
+                    borderWidth: 1,
+                    borderColor: b.border,
+                    opacity: pressed ? 0.65 : 1,
+                  })}
+                >
+                  <X size={16} color={b.textPrimary} />
+                </Tap>
               </View>
             }
           >
@@ -293,8 +313,8 @@ export function DetailSheet({
               children
             )}
           </SheetShell>
-        </ScrollView>
-      </View>
+        </KeyboardScrollView>
+      </KeyboardAvoid>
     </Modal>
   );
 }
@@ -334,14 +354,38 @@ export function FormPage({
   const b = useBrand();
   const insets = useSafeAreaInsets();
   const content = (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: asScreen ? undefined : b.surface, paddingTop: asScreen ? 0 : insets.top }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <KeyboardAvoid modal={!asScreen} style={{ flex: 1, backgroundColor: asScreen ? undefined : b.surface, paddingTop: asScreen ? 0 : insets.top }}>
       {asScreen ? null : <AmbientBackdrop />}
-      <ScrollView style={{ flex: 1, backgroundColor: "transparent" }} contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+      <KeyboardScrollView style={{ flex: 1, backgroundColor: "transparent" }} contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingBottom: 24 }}>
         <SheetShell
           eyebrow={eyebrow}
           title={title}
           subtitle={subtitle}
-          action={<Key label={asScreen ? "Back" : "Close"} icon={<X size={13} color={S.ink} />} onPress={onClose} style={{ alignSelf: "flex-start" }} />}
+          action={
+            asScreen ? (
+              <Key label="Back" icon={<X size={13} color={S.ink} />} onPress={onClose} />
+            ) : (
+              <Tap
+                onPress={onClose}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                style={({ pressed }) => ({
+                  width: 32,
+                  height: 32,
+                  borderRadius: 16,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: b.surfaceGlass,
+                  borderWidth: 1,
+                  borderColor: b.border,
+                  opacity: pressed ? 0.65 : 1,
+                })}
+              >
+                <X size={16} color={b.textPrimary} />
+              </Tap>
+            )
+          }
         >
           {loading ? (
             <>
@@ -353,7 +397,7 @@ export function FormPage({
             children
           )}
         </SheetShell>
-      </ScrollView>
+      </KeyboardScrollView>
       {footer !== undefined ? (
         <View style={[{ borderTopWidth: 1, borderTopColor: b.border, backgroundColor: b.chrome }, webGlassStyle(24)]}>
           <View style={{ width: "100%", maxWidth: 680, alignSelf: "center" }}>{footer}</View>
@@ -367,7 +411,7 @@ export function FormPage({
         </View>
       ) : null}
       {overlays}
-    </KeyboardAvoidingView>
+    </KeyboardAvoid>
   );
   return asScreen ? (
     <View style={{ flex: 1 }}>{content}</View>

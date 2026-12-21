@@ -45,5 +45,5 @@ export const getBookingLifecycle = (id: number) => crmGet<{
 
 /** Everything about one customer (crmCustomer360.js GET /:id). */
 export const getCustomer360 = (id: number) => crmGet<{
-  customer: Row; summary: Row; applications: Row[]; bookings: Row[]; calls: Row[]; serviceTickets: Row[]; cancellations: Row[];
+  customer: Row; summary: Row; leads?: Row[]; applications: Row[]; bookings: Row[]; calls: Row[]; serviceTickets: Row[]; cancellations: Row[];
 }>(`/api/crm/customer-360/${id}`);

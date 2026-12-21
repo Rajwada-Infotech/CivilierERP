@@ -537,7 +537,7 @@ function usePath(bookingId: number, title: string) {
     const p = { bookingId, title };
     if (path.startsWith("/crm/agreements")) nav.navigate("CrmAgreement", p);
     else if (path.startsWith("/crm/noc")) nav.navigate("CrmNoc", p);
-    else if (path.startsWith("/crm/oc-cc")) nav.navigate("CrmOcCcBoard");
+    else if (path.startsWith("/crm/oc-cc")) nav.navigate("CrmRegister", { register: "oc-cc" });
     else if (path.startsWith("/crm/possession")) nav.navigate("CrmPossession", p);
     else if (path.startsWith("/crm/sales-deed")) nav.navigate("CrmSaleDeed", p);
     else if (path.startsWith("/crm/mutation")) nav.navigate("CrmMutation", p);
@@ -657,10 +657,10 @@ export default function CrmLegalMilestoneScreen() {
           <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>{caption}</Text>
           <View>
             <Kv label="Financing & NOC" value={t.NocResolvedType === "Bank" ? "Home Loan · Bank NOC" : "Self-funded · Organisation NOC"} />
-            {t.FinancingType === "LoanFinanced" ? <Kv label="Loan" value={`${t.LoanSanctionStatus || "Not recorded"}${m.loanBlocked ? " (blocks Sale Deed)" : ""}`} tone={m.loanBlocked ? b.warning : b.success} /> : null}
+            {t.FinancingType === "LoanFinanced" ? <Kv label="Loan" value={`${t.LoanSanctionStatus || "Not recorded"}${m.loanBlocked ? " (blocks Sale Deed)" : ""}`} tone={m.loanBlocked ? b.warning : b.success} /> : <Kv label="Loan" value="No loan clearance block" />}
             {m.needsOcCc ? <Kv label={CERTIFICATE_TERMS.ONE} value={t.OcCcReceived === 1 ? CERT_STATUS_LABEL.Received : "Pending Issuance"} tone={t.OcCcReceived === 1 ? b.success : b.warning} /> : null}
             <Kv label="Handover Dues Gate" value={t.HasOutstandingDues === 1 ? "Balance Outstanding" : "All Dues Clear"} tone={t.HasOutstandingDues === 1 ? b.warning : b.success} />
-            <Kv label="Deed Sequencing Rule" value={m.requiresHandoverBeforeDeed ? "Handover Before Sale Deed" : "Parallel Track Allowed"} />
+            <Kv label="Deed Sequencing Rule" value={m.requiresHandoverBeforeDeed ? "Handover Before Sale Deed" : "Parallel Track Allowed"} note={m.requiresHandoverBeforeDeed ? "Under-Construction rule" : "Ready / Completed project"} />
           </View>
           <View style={{ borderRadius: 12, padding: 12, backgroundColor: b.accentSoft, gap: 4 }}>
             <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{nextTitle}</Text>
@@ -677,3 +677,4 @@ export default function CrmLegalMilestoneScreen() {
     </Page>
   );
 }
+

@@ -4,8 +4,8 @@
 // History (filterable, verify/reject/cancel, audit log), Shifts (add/edit).
 // Same five tabs as web, native card lists instead of HTML tables.
 import { useEffect, useMemo, useState } from "react";
-import { View, Text, TextInput, Pressable, ActivityIndicator, ScrollView, RefreshControl, LayoutAnimation } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
+import { View, Text, TextInput, Pressable, ActivityIndicator, RefreshControl, LayoutAnimation } from "react-native";
+import { KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ShieldCheck, Users, UserCheck, UserX, Clock, ClipboardList,
@@ -14,7 +14,7 @@ import {
 } from "lucide-react-native";
 import { useBrand } from "@/theme/ThemeContext";
 import { colors } from "@/theme/colors";
-import { HeroSurface, ON_HERO } from "@/screens/crm/ui";
+import { HeroSurface, useOnHero } from "@/screens/crm/ui";
 import { fonts } from "@/theme/fonts";
 import { toast } from "@/components/Toast";
 import { Card, Line, Pill } from "@/components/list/DataList";
@@ -41,10 +41,10 @@ import {
 const today = () => new Date().toISOString().slice(0, 10);
 
 const STATUS_TONE: Record<AttendanceStatus, string> = {
-  Present: "#10b981", Late: "#f59e0b", Absent: "#ef4444", HalfDay: "#38bdf8",
+  Present: "#30D158", Late: "#FF9F0A", Absent: "#FF453A", HalfDay: "#0A84FF",
 };
 const VERIFICATION_TONE: Record<VerificationStatus, string> = {
-  Verified: "#10b981", Rejected: "#ef4444", Pending: "#f59e0b",
+  Verified: "#30D158", Rejected: "#FF453A", Pending: "#FF9F0A",
 };
 
 const fmtTime = (t: string | null | undefined) => {
@@ -83,20 +83,12 @@ export default function AttendanceScreen() {
                 onPress={() => setTab(t)}
                 style={{
                   borderRadius: 999, overflow: "hidden",
-                  borderWidth: 1, borderColor: on ? b.accentBorder : b.border,
-                  backgroundColor: on ? undefined : b.surfaceCard,
+                  borderWidth: 1, borderColor: on ? b.accent : b.border,
+                  backgroundColor: on ? b.accent : b.surfaceCard,
+                  paddingHorizontal: 14, paddingVertical: 7,
                 }}
               >
-                {on ? (
-                  <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-                    style={{ paddingHorizontal: 14, paddingVertical: 7 }}>
-                    <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: "#FFFFFF" }}>{t}</Text>
-                  </LinearGradient>
-                ) : (
-                  <View style={{ paddingHorizontal: 14, paddingVertical: 7 }}>
-                    <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: b.textSecondary }}>{t}</Text>
-                  </View>
-                )}
+                <Text style={{ fontSize: 12, fontFamily: on ? fonts.heading.semibold : fonts.body.medium, color: on ? "#FFFFFF" : b.textSecondary }}>{t}</Text>
               </Pressable>
             );
           })}
@@ -120,6 +112,8 @@ export default function AttendanceScreen() {
 // bento of the supporting counts, in the app's accent and hero colours.
 
 function LiveClockBand() {
+  const b = useBrand();
+  const onHero = useOnHero();
   const [now, setNow] = useState(new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
@@ -129,21 +123,21 @@ function LiveClockBand() {
   return (
     <View style={{ marginBottom: 14 }}>
       <HeroSurface padding={18}>
-        <View style={{ position: "absolute", right: -10, top: -6, opacity: 0.1 }}>
-          <ShieldCheck size={96} color="#FFFFFF" />
+        <View style={{ position: "absolute", right: -10, top: -6, opacity: 0.08 }}>
+          <ShieldCheck size={96} color={onHero.primary} />
         </View>
 
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#10B981" }} />
-          <Text style={{ color: ON_HERO.secondary, fontSize: 12.5, fontFamily: fonts.heading.semibold }}>Live shift clock</Text>
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: b.success }} />
+          <Text style={{ color: onHero.secondary, fontSize: 12.5, fontFamily: fonts.heading.semibold }}>Live shift clock</Text>
         </View>
 
-        <Text style={{ color: ON_HERO.primary, fontSize: 38, fontFamily: fonts.heading.semibold, letterSpacing: -0.4, fontVariant: ["tabular-nums"] }}>
+        <Text style={{ color: onHero.primary, fontSize: 38, fontFamily: fonts.heading.semibold, letterSpacing: -0.4, fontVariant: ["tabular-nums"] }}>
           {now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true })}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 }}>
-          <CalendarClock size={12} color={ON_HERO.secondary} />
-          <Text style={{ color: ON_HERO.secondary, fontSize: 12, fontFamily: fonts.body.regular }}>
+          <CalendarClock size={12} color={onHero.secondary} />
+          <Text style={{ color: onHero.secondary, fontSize: 12, fontFamily: fonts.body.regular }}>
             {now.toLocaleDateString("en-IN", { weekday: "long", day: "2-digit", month: "long", year: "numeric" })}
           </Text>
         </View>
@@ -156,7 +150,7 @@ function BentoTile({ label, value, icon: Icon, color, flex = 1 }: {
   label: string; value: string | number; icon: React.ComponentType<{ size?: number; color?: string }>; color: string; flex?: number;
 }) {
   return (
-    <View style={{ flex, backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: `${color}28`, padding: 13 }}>
+    <View style={{ flex, backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 13 }}>
       <View style={{ width: 24, height: 24, borderRadius: 7, backgroundColor: `${color}1f`, alignItems: "center", justifyContent: "center", marginBottom: 10 }}>
         <Icon size={12} color={color} />
       </View>
@@ -194,7 +188,7 @@ function OverviewTab() {
           <View
             style={{
               flexDirection: "row", alignItems: "center", gap: 16,
-              backgroundColor: colors.card, borderRadius: 20, borderWidth: 1, borderColor: `${colors.primary}30`,
+              backgroundColor: colors.card, borderRadius: 20, borderWidth: 1, borderColor: colors.border,
               padding: 16, marginBottom: 10,
             }}
           >
@@ -436,12 +430,12 @@ function TodayTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
                       onPress={() => { setCheckOutTarget(a); setRemarks(""); }}
                       style={({ pressed }) => ({
                         flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 10,
-                        backgroundColor: "rgba(56,189,248,0.14)", borderWidth: 1, borderColor: "rgba(56,189,248,0.32)",
+                        backgroundColor: `${colors.primary}1F`, borderWidth: 1, borderColor: `${colors.primary}45`,
                         transform: [{ scale: pressed ? 0.94 : 1 }],
                       })}
                     >
-                      <LogOut size={12} color="#7dd3fc" />
-                      <Text style={{ color: "#7dd3fc", fontSize: 11, fontFamily: fonts.heading.semibold }}>Check Out</Text>
+                      <LogOut size={12} color={colors.primary} />
+                      <Text style={{ color: colors.primary, fontSize: 11, fontFamily: fonts.heading.semibold }}>Check Out</Text>
                     </Pressable>
                   )}
                 </View>

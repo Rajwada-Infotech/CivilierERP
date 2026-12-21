@@ -3,11 +3,11 @@
 // ink rule, with a search box and ruled options (a tick for one, a box for several).
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, ChevronDown, X } from "lucide-react-native";
 import { sheet as S, material } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
+import { KeyboardAvoid } from "@/components/KeyboardAvoid";
 import { fonts } from "@/theme/fonts";
 import { Body, Field, Input, Press, SearchBox } from "./Sheet";
 
@@ -71,16 +71,13 @@ export function SheetPicker({
   const b = useBrand();
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable
-        style={{
-          flex: 1, justifyContent: "flex-end", alignItems: "center",
-          ...material.scrim,
-        }}
-        onPress={onClose}
-      >
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal enabled={visible} extraOffset={12} style={{ flex: 1, justifyContent: "flex-end", alignItems: "center", ...material.scrim }}>
         <Pressable
-          onPress={() => {}}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+          onPress={onClose}
+        />
+        <View
           style={{
             width: "100%", maxWidth: 680, maxHeight: "80%",
             ...material.panel, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomWidth: 0,
@@ -88,7 +85,7 @@ export function SheetPicker({
           }}
         >
           <View style={{ alignItems: "center", paddingTop: 10 }}>
-            <View style={{ width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(15,23,42,0.14)" }} />
+            <View style={{ width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(60,60,67,0.28)" }} />
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingHorizontal: 18, paddingTop: 10, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: b.border }}>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -102,8 +99,8 @@ export function SheetPicker({
           </View>
           <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 12) + 8 }}>{children}</ScrollView>
           {footer}
-        </Pressable>
-      </Pressable>
+        </View>
+      </KeyboardAvoid>
     </Modal>
   );
 }
@@ -123,7 +120,7 @@ export function OptionRow({
         flexDirection: "row", alignItems: "center", gap: 12, marginHorizontal: 12, marginTop: 4,
         paddingHorizontal: 14, paddingVertical: 12, borderRadius: 14,
         opacity: disabled ? 0.35 : 1,
-        backgroundColor: pressed || selected ? (b.isDark ? "rgba(56,189,248,0.12)" : "rgba(14,165,233,0.08)") : "transparent",
+        backgroundColor: pressed || selected ? b.accentSoft : "transparent",
       })}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -135,10 +132,9 @@ export function OptionRow({
           {selected && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
         </View>
       ) : selected ? (
-        <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-          style={{ width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center" }}>
+        <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: b.accent, alignItems: "center", justifyContent: "center" }}>
           <Check size={12} color="#FFFFFF" strokeWidth={3} />
-        </LinearGradient>
+        </View>
       ) : null}
     </Press>
   );

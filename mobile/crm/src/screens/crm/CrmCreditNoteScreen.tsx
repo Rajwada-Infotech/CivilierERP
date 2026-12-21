@@ -3,7 +3,8 @@
 // and re-issuing. Opened without one, it is the web's New credit note dialog (NewCreditNoteDialog.tsx) and, below it, the
 // web's "To issue" tab: paid refunds that carried GST and have no live credit note. The server decides every rule.
 import { useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
+import { KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

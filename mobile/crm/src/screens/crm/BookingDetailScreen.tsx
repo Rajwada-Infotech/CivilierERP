@@ -4,7 +4,8 @@
 // The open tab's main key stays at the bottom. Each part comes from the route the web page uses and shows only to
 // staff with that page's right.
 import { useState } from "react";
-import { ActivityIndicator, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, RefreshControl, Text, TextInput, View } from "react-native";
+import { KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { RemarksField, TextField } from "@/components/form/Form";
 import { DateField } from "@/components/form/DateField";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,7 +14,8 @@ import { fetchWithAuth } from "@/services/fetchWithAuth";
 import { useRoute, type RouteProp } from "@react-navigation/native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { ArrowLeftRight, BellRing, Car, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, FileText, Handshake, KeyRound, Landmark, Lock, PhoneCall, RefreshCw, Scale, ScrollText, Smartphone, Ticket, Upload, UserCheck, Wallet, XCircle } from "lucide-react-native";
+import { ArrowLeftRight, BellRing, Car, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Ellipsis, FileText, Handshake, KeyRound, Landmark, Lock, PhoneCall, RefreshCw, Scale, ScrollText, Smartphone, Ticket, Upload, UserCheck, Wallet, XCircle } from "lucide-react-native";
+import { CommonHeader } from "@/navigation/TopHeader";
 import { useAuth } from "@/auth/AuthContext";
 import { crmGet, crmSend, getBooking, getBookingLifecycle, getBookingPayments, type Row } from "@/api/crmApi";
 import { toast } from "@/components/Toast";
@@ -24,12 +26,16 @@ import { OptionPickerModal } from "@/components/OptionPicker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
-import { AccentAvatar, ActionBanner, ActionKey, Bar, BottomSheet, ContactKeys, Empty, ErrorText, Figure, FlatSections, Kv, LinkRow, MONEY_TONE, MoneyHero, RoundKey, Section, Tabs, Tap, panDisplay, fmtDate, joinDot, money, Pill, webGlassStyle, words } from "./ui";
+import { AccentAvatar, ActionBanner, ActionKey, Bar, BottomSheet, ContactKeys, Empty, ErrorText, Figure, FlatSections, Kv, LinkRow, MONEY_TONE, MoneyHero, RoundKey, Section, Tabs, Tap, panDisplay, fmtDate, isMoneyAmount, joinDot, money, Pill, webGlassStyle, words } from "./ui";
 import { useCrmOpen } from "./CrmRegisterScreen";
-import { CLOSED_BOOKING } from "./crmRegisters";
+import { CLOSED_BOOKING, checklistStep } from "./crmRegisters";
+import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { ApplyOnAccountPrompt, BookingRemindersSection, ChangeUnitDialog, GenerateInvoiceDialog, Chips, NotePrompt, PropertySection, StatementSection, UnitChangeHistorySection, ResaleDealDialog, SendReminderSheet, milestoneMissing, nextOpenMilestone } from "./CrmForms";
 
 // A booking that no longer takes money here (the web's "closed" plan).
+// Where a payment's money is now, in the web's words (payments/config.tsx TRAIL_STAGE).
+const TRAIL_STAGE: Record<string, string> = { recorded: "Awaiting booking approval", finance: "Pending with Finance", held: "On account", settled: "Adjusted",
+  split: "Part adjusted", unitChange: "Moved to new booking", adjustment: "System entry", returned: "Rejected by Finance", bounced: "Bounced" };
 const CLOSED = ["Cancelled", "UnitChanged", "Rejected"];
 const kb = (n: unknown) => { const b = Number(n) || 0; return b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : b ? `${Math.max(1, Math.round(b / 1024))} KB` : ""; };
 
@@ -38,8 +44,8 @@ const APPROVAL_PATH = ["Review", "MarketingHeadApproval", "DirectorApproval"] as
 /** The After-sales tab's groups, and which of its rows (by key) go in each. */
 const AFTER_GROUPS: [string, string[]][] = [
   ["Legal", ["welcome", "legal", "noc", "sale-deed", "mutation", "possession"]],
-  ["Customer", ["loan", "brokerage", "tickets", "home"]],
-  ["Changes", ["charges", "unit", "resale", "ownership", "cancel"]],
+  ["Customer", ["bank", "loan", "brokerage", "tickets", "home"]],
+  ["Changes", ["plan", "charges", "unit", "resale", "ownership", "cancel"]],
 ];
 
 export default function BookingDetailScreen() {
@@ -251,7 +257,9 @@ export default function BookingDetailScreen() {
   const refreshMoney = () => ["crm-booking-oa", "crm-booking", "crm-booking-pay", "crm-booking-life", "crm", "crm-dashboard"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   // On-account deposits still holding money, and the web's rule for settling from them (CrmPaymentMilestones.tsx): the
   // booking funded in full, and only the next outstanding milestone — its demand is raised, then the money applied.
-  const oaQ = useQuery({ queryKey: ["crm-booking-oa", id], queryFn: () => crmGet<{ payments: Row[]; availableBalance: number }>(`/api/crm/payments/booking/${id}/on-account`), enabled: canPay });
+  const oaQ = useQuery({ queryKey: ["crm-booking-oa", id], queryFn: () => crmGet<{ payments: Row[]; availableBalance: number }>(`/api/crm/payments/booking/${id}/on-account`), enabled: seesMoney });
+  const unitChangeQ = useQuery({ queryKey: ["crm-booking-unit-change", id], enabled: seesBooking,
+    queryFn: () => crmGet<Row | null>(`/api/crm/bookings/${id}/unit-change`) });
   const seesLegalMil = canAccessPage("crm-legal-milestones");
   const legalMilQ = useQuery({ queryKey: ["crm-booking-legal-mil", id], enabled: seesLegalMil,
     queryFn: () => crmGet<Row | null>(`/api/crm/legal-milestones/booking/${id}`) });
@@ -265,9 +273,12 @@ export default function BookingDetailScreen() {
     if (!next || Number(next.AmountDue) - Number(next.AmountPaid || 0) <= 0 || !deposits.length) return null;
     return next;
   })();
+  // The web's Raise payment demand and Undo demand dialogs.
+  const [raiseFor, setRaiseFor] = useState<Row | null>(null);
+  const [undoFor, setUndoFor] = useState<Row | null>(null);
   const msAction = async (m: Row, fn: () => Promise<any>, done: (r: any) => string) => {
     setBusyMs(m.Id);
-    try { const r = await fn(); toast.success(done(r)); refreshMoney(); setWaiveFor(null); setApplyTo(null); }
+    try { const r = await fn(); toast.success(done(r)); refreshMoney(); setWaiveFor(null); setApplyTo(null); setRaiseFor(null); setUndoFor(null); }
     catch (e) { toast.error((e as Error).message); }
     finally { setBusyMs(null); }
   };
@@ -288,6 +299,12 @@ export default function BookingDetailScreen() {
 
   // The Data Review items, and the facts each one asks the verifier to check (from the booking, buyer and papers on file).
   const checkItems = checklistQ.data?.items ?? [];
+  // The web's "Correct in application": the application opened at the step holding what was flagged
+  // (a parking-only booking's own wizard has 5 steps).
+  const firstFlagStep = checklistStep(checkItems.find((x) => x.CheckStatus === "NeedsRecheck")?.ItemKey);
+  const correctApp = b?.ApplicationId && canDoAction("crm-applications", "edit") ? (stepNum: number) => (b.IsParkingOnly
+    ? nav.navigate("CrmParkingSale", { applicationId: Number(b.ApplicationId), step: stepNum === 7 ? 5 : stepNum === 6 ? 4 : stepNum === 5 ? 3 : stepNum === 4 ? 2 : 1 })
+    : nav.navigate("CrmApplicationForm", { applicationId: Number(b.ApplicationId), step: stepNum })) : null;
   const checkedN = checkItems.filter((x) => x.CheckStatus === "Checked").length;
   const coApps: Row[] = bookingQ.data?.coApplicants ?? [];
   const reviewFacts = (key: string): [string, string | null][] => {
@@ -329,7 +346,7 @@ export default function BookingDetailScreen() {
   const submitAddMs = async () => {
     const amt = Number(addMsForm.AmountDue);
     if (!addMsForm.MilestoneName.trim()) return toast.error("Enter the milestone name");
-    if (!Number.isFinite(amt) || amt <= 0) return toast.error("Enter an amount greater than zero");
+    if (!isMoneyAmount(amt) || amt <= 0) return toast.error("Enter an Amount Due greater than zero, using up to two decimal places");
     setBusyAddMs(true);
     try {
       await crmSend(`/api/crm/payments/booking/${id}`, "POST", {
@@ -475,6 +492,11 @@ export default function BookingDetailScreen() {
                 <View style={{ flexDirection: "row", marginTop: 8 }}><ActionKey outline label={loan?.LoanId != null ? "Edit loan" : "Record loan"} onPress={openLoan} /></View>
               ) : null}
       </> },
+    seesBooking && b && { key: "plan", label: b.IsPlotSale || b.IsParkingOnly ? "Payment Schedule" : "Payment Plan", icon: ScrollText,
+      badge: (b.IsPlotSale ? "Booking, then balance" : b.PaymentPlanName || (b.IsParkingOnly ? "Parking schedule" : "Default schedule")) as string,
+      body: <BookingPlanPart booking={b} canEdit={canEditBooking && status !== "Approved"} /> },
+    seesBooking && b?.ApplicationId && { key: "bank", label: "Bank Details", icon: Landmark,
+      body: <BookingBankPart applicationId={Number(b.ApplicationId)} bookingId={id} approved={status === "Approved"} canEdit={canEditBooking} /> },
     seesBooking && { key: "charges", label: "Parking & Extra Charges", icon: Car,
       go: () => nav.navigate("CrmBookingCharges", { bookingId: id, title }) },
     canAccessPage("crm-brokerage") && b?.BrokerName && {
@@ -507,10 +529,17 @@ export default function BookingDetailScreen() {
               {portal.hasPortal ? (
                 <>
                   <Kv label="Access" value={portal.isActive ? "Access Active" : "Access Deactivated"} />
-                  <Kv label="Mobile login" value={portal.loginMobile || "No 10-digit mobile on file"} />
-                  <Kv label="Password" value={portal.mustChangePassword ? "First password" : "Own password"} />
-                  <Kv label="Last sign-in" value={portal.lastLoginAt ? fmtDate(portal.lastLoginAt) : "Never"} />
-                  {portal.firstPassword ? <Kv label="First password" value={`${portal.firstPassword} (${portal.passwordRule})`} /> : null}
+                  <Kv label="Login Mobile" value={portal.loginMobile || "No 10-digit mobile on file"} />
+                  {portal.email ? <Kv label="Email" value={portal.email} /> : null}
+                  <Kv label="Password Status" value={portal.mustChangePassword ? "First password" : "Own password"} />
+                  <Kv label="Last Signed In" value={portal.lastLoginAt ? new Date(portal.lastLoginAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "Never"} />
+                  {portal.customerName ? <Kv label="Account Holder" value={portal.customerName} /> : null}
+                  {portal.portalCreatedAt ? <Kv label="Provisioned" value={new Date(portal.portalCreatedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} /> : null}
+                  <Text style={{ fontSize: 12.5, lineHeight: 18, fontFamily: fonts.body.regular, color: br.textSecondary, marginTop: 8 }}>
+                    {portal.firstPassword
+                      ? `Signs in with ${portal.loginMobile} and password ${portal.firstPassword} (${portal.passwordRule}).`
+                      : `Signs in with ${portal.loginMobile || "their mobile number"} and the password they set. Reset password sends it back to the first one (${portal.passwordRule}).`}
+                  </Text>
                   {canEditBooking ? (
                     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
                       <ActionKey half outline tone={portal.isActive ? br.danger : undefined}
@@ -529,6 +558,7 @@ export default function BookingDetailScreen() {
                 </>
               ) : (
                 <>
+                  <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: br.textPrimary, marginBottom: 3 }}>No Civilier Home Account Yet</Text>
                   <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: br.textSecondary }}>
                     {portal.workflowStage !== "Confirmed"
                       ? "Civilier Home access is set up automatically once this booking reaches Confirmed status."
@@ -561,14 +591,19 @@ export default function BookingDetailScreen() {
   const withFinance = (Number(moneyInfo?.inVerification) || 0) + (Number(moneyInfo?.recorded) || 0);
   const due = closed ? 0 : Number(moneyInfo?.toCollect ?? sum?.balance) || 0;
   // Full figures while they fit side by side, short ones once there are four of them or a crore.
-  const tight = withFinance > 0 || price >= 1e7;
+  const excess = Number(moneyInfo?.excess) || 0;
+  const oaFree = Number(oaQ.data?.availableBalance) || 0;
+  const heldUnsettled = Math.max(0, held - oaFree);
+  const tight = withFinance > 0 || excess > 0 || price >= 1e7;
   const fig = (n: number) => (tight ? `₹${formatCompactINR(n, 2)}` : money(n));
   const hero = (
-    <MoneyHero label="Sale value (incl. GST)" value={money(price)} note={status && words(status)} parts={sum ? [
-      { label: "Cleared", value: fig(cleared), share: cleared, tone: MONEY_TONE.received },
-      ...(moneyInfo ? [{ label: "On account", value: fig(held), share: held, tone: MONEY_TONE.held }] : []),
+    <MoneyHero label="Sale value (incl. GST)" value={money(price)} note={status === "Approved" ? "Approved & Booked" : status && words(status)} parts={sum ? [
+      { label: "Cleared", value: fig(cleared), share: cleared, tone: MONEY_TONE.received, note: "Applied to milestones" },
+      ...(moneyInfo ? [{ label: "On account", value: held > 0 ? fig(held) : "—", share: held, tone: MONEY_TONE.held,
+        note: held > 0 ? [heldUnsettled > 0 ? `${money(heldUnsettled)} received, not yet settled` : null, oaFree > 0 ? `${money(oaFree)} deposit, unapplied` : null].filter(Boolean).join(" · ") : "Nothing held" }] : []),
       ...(withFinance > 0 ? [{ label: "With Finance", value: fig(withFinance), share: withFinance, tone: br.warning }] : []),
-      ...(closed ? [] : [{ label: "Due", value: fig(due), share: due, tone: MONEY_TONE.left }]),
+      ...(closed ? [] : [{ label: "Due", value: due > 0 ? fig(due) : "Fully collected", share: due, tone: MONEY_TONE.left, note: due > 0 ? "Not yet received" : "Nothing due" }]),
+      ...(excess > 0 ? [{ label: "Excess paid", value: fig(excess), share: 0, tone: br.danger, note: "Paid over the price — refund or adjust" }] : []),
     ] : []} />
   );
   const account = moneyInfo && sum ? (
@@ -604,16 +639,366 @@ export default function BookingDetailScreen() {
   // A milestone's quieter actions, on the web's conditions (payments/parts.tsx renderActions).
   const moreOf = (m: Row) => [
     m.DemandStatus === "Demanded" && m.MoneyStage !== "Verified" && !(Number(m.AmountPaid) > 0) && { key: "undo", label: "Undo demand" },
-    milestoneMissing(m) > 0 && !waiverAsked(m) && { key: "waive", label: "Waive" },
+    milestoneMissing(m) > 0 && !waiverAsked(m) && { key: "waive", label: "Request waiver" },
+    canPay && milestoneMissing(m) <= 0 && m.MoneyStage !== "Verified" && Number(m.AmountDue) > 0 && { key: "pay", label: "Record additional payment" },
   ].filter((k): k is { key: string; label: string } => !!k);
   const onMore = (key: string) => {
     const m = moreFor;
     setMoreFor(null);
     if (!m) return;
     if (key === "waive") setWaiveFor(m);
-    else void msAction(m, () => crmSend(`/api/crm/payments/${m.Id}/demand/undo`, "PATCH"), () => "Demand reverted to Not Raised");
+    else if (key === "pay") nav.navigate("CrmPayment", { bookingId: id, milestoneId: m.Id, title });
+    else setUndoFor(m);
   };
 
+  // ── The web booking page's Booking tab: Area & rate (or the plots / the parking), and the Price Breakdown ──
+  const sqft = (v: unknown) => `${Number(v).toLocaleString("en-IN")} sqft`;
+  const cap = { fontSize: 11.5, fontFamily: fonts.heading.semibold, letterSpacing: 0.4, textTransform: "uppercase", color: br.textSecondary } as const;
+  const card = { borderRadius: 16, padding: 13, backgroundColor: br.surfaceCard, borderWidth: 1, borderColor: br.border, gap: 3 } as const;
+  const plotLines: Row[] = ((bookingQ.data as { plots?: Row[] } | undefined)?.plots ?? []).filter((p) => p.Status === "Active");
+  const areaRate = b ? (
+    <View style={{ marginTop: 14, gap: 8 }}>
+      <Text style={cap}>{b.IsPlotSale ? "Plots" : b.IsParkingOnly ? "Parking allocation" : "Area & rate"}</Text>
+      {b.IsParkingOnly ? (
+        <View style={card}>
+          <Text style={ink}>{b.UnitNo || "Parking-only booking"}</Text>
+          <Text style={small}>This booking sells standalone parking slot(s) directly through the standard Booking approval and payment schedule workflow. Inspect slot pricing in Price Breakdown below or open the Parking & Extra Charges tab.</Text>
+        </View>
+      ) : b.IsPlotSale ? (
+        <View style={{ ...card, gap: 0, paddingVertical: 4 }}>
+          {plotLines.map((pl) => (
+            <View key={pl.PlotId} style={{ ...line, flexDirection: "row", justifyContent: "space-between", gap: 10, paddingVertical: 9 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                <Text style={ink}>{pl.PlotName}{pl.IsCornerPlot ? "  · Corner" : ""}</Text>
+                <Text style={small}>{joinDot(`Facing ${pl.FacingName || pl.Facing || "—"}`, `Size (ft) ${pl.PlotWidthFt && pl.PlotDepthFt ? `${Number(pl.PlotWidthFt)} × ${Number(pl.PlotDepthFt)}` : "—"}`)}</Text>
+              </View>
+              <View style={{ alignItems: "flex-end", gap: 1 }}>
+                <Text style={{ ...ink, fontFamily: fonts.heading.semibold, fontVariant: ["tabular-nums"] }}>{money(pl.AllocatedValue)}</Text>
+                <Text style={small}>{pl.AreaSqFt != null ? sqft(pl.AreaSqFt) : "—"}</Text>
+              </View>
+            </View>
+          ))}
+          {plotLines.length > 1 ? (
+            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10, paddingVertical: 9 }}>
+              <Text style={{ ...ink, fontFamily: fonts.heading.semibold }}>{`${plotLines.length} plots, sold together`}</Text>
+              <Text style={{ ...ink, fontFamily: fonts.heading.semibold, fontVariant: ["tabular-nums"] }}>{`${sqft(plotLines.reduce((t, pl) => t + Number(pl.AreaSqFt || 0), 0))} · ${money(plotLines.reduce((t, pl) => t + Number(pl.AllocatedValue || 0), 0))}`}</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <>
+          {/* The areas as one set; those not recorded are dimmed. */}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", borderRadius: 14, borderWidth: 1, borderColor: br.border, overflow: "hidden" }}>
+            {([["Carpet", b.CarpetAreaSqFt], ["Built-up", b.BuiltUpAreaSqFt], ["Saleable", b.AreaSqFt], ["Super Built-up", b.SuperBuiltUpAreaSqFt], ["Open Terrace", b.OpenTerraceAreaSqFt]] as [string, unknown][]).map(([lbl, v]) => (
+              <View key={lbl} style={{ width: "33.333%", paddingHorizontal: 10, paddingVertical: 9, backgroundColor: v != null ? br.surfaceCard : br.surfaceGlass, borderRightWidth: 1, borderBottomWidth: 1, borderColor: br.border }}>
+                <Text numberOfLines={1} style={{ fontSize: 11, fontFamily: fonts.body.regular, color: br.textSecondary }}>{lbl}</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 13.5, fontFamily: v != null ? fonts.heading.semibold : fonts.body.regular, color: v != null ? br.textPrimary : br.textSecondary, fontVariant: ["tabular-nums"] }}>{v != null ? sqft(v) : "—"}</Text>
+              </View>
+            ))}
+          </View>
+          {/* The rate, and how it makes the unit value the price breakdown starts from. */}
+          <View style={card}>
+            <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: br.textSecondary }}>Inclusive Rate</Text>
+            <Text style={{ fontSize: 20, fontFamily: fonts.heading.semibold, letterSpacing: -0.4, color: br.textPrimary, fontVariant: ["tabular-nums"] }}>{b.RatePerSqFt != null ? `${money(b.RatePerSqFt)}/sqft` : "—"}</Text>
+            {b.ListRatePerSqFt != null ? (
+              <Text style={small}>{`List Rate ${money(b.ListRatePerSqFt)}/sqft`}{b.DiscountPercent != null && Number(b.DiscountPercent) !== 0
+                ? `  ·  ${Number(b.DiscountPercent) > 0 ? `${Number(b.DiscountPercent)}% below list` : `${Math.abs(Number(b.DiscountPercent))}% above list`}` : ""}</Text>
+            ) : null}
+            {b.RatePerSqFt != null && b.AreaSqFt != null ? (
+              <Text style={{ ...small, fontVariant: ["tabular-nums"] }}>{`× ${sqft(b.AreaSqFt)} = `}<Text style={{ fontFamily: fonts.heading.semibold, color: br.textPrimary }}>{money(b.TotalValue ?? Math.round(Number(b.AreaSqFt) * Number(b.RatePerSqFt)))}</Text></Text>
+            ) : null}
+          </View>
+        </>
+      )}
+      {!b.IsPlotSale && !b.IsParkingOnly && b.TotalValue != null && b.TotalDiffersFromRate ? (
+        <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: br.textPrimary }}>
+          {`The total value (${money(b.TotalValue)}) was typed in and doesn't match rate × area${b.AreaSqFt && b.RatePerSqFt ? ` (${money(Math.round(Number(b.AreaSqFt) * Number(b.RatePerSqFt)))})` : ""}.`}
+        </Text>
+      ) : null}
+    </View>
+  ) : null;
+  // One row per part of the price: its base, its GST and the two together (GST is fixed by the HSN Master).
+  const priceBreakdown = b ? (() => {
+    const n = (v: unknown) => Number(v || 0);
+    const extraGst = n(b.ExtraWorkGstAmount);
+    const ugr = b.UnitParkingGstRate != null ? `${b.UnitParkingGstRate}%` : null;
+    type PRow = { label: string; base: number; gst: number | null; rate: string | null };
+    const extra: PRow[] = n(b.ExtraChargesTotal) > 0 ? [{ label: "Extra Charges", base: n(b.ExtraChargesTotal) - extraGst, gst: extraGst, rate: extraGst > 0 ? "18%" : null }] : [];
+    const rows: PRow[] = b.IsPlotSale
+      ? [{ label: "Land value", base: n(b.TotalValue), gst: null, rate: null }, ...extra]
+      : b.IsParkingOnly ? [{ label: "Parking", base: n(b.ParkingTotal) - n(b.ParkingGstAmount), gst: n(b.ParkingGstAmount), rate: ugr }, ...extra]
+      : [{ label: "Unit", base: n(b.TotalValue), gst: n(b.UnitGstAmount), rate: ugr },
+        ...(n(b.ParkingTotal) > 0 ? [{ label: "Parking", base: n(b.ParkingTotal) - n(b.ParkingGstAmount), gst: n(b.ParkingGstAmount), rate: ugr }] : []), ...extra];
+    const baseTotal = rows.reduce((t, x) => t + x.base, 0);
+    const gstTotal = b.IsPlotSale ? extraGst : n(b.TotalGstAmount);
+    const exempt = b.IsPlotSale || (!b.HsnCode && (n(b.TotalValue) > 0 || (b.IsParkingOnly && n(b.ParkingTotal) > 0)));
+    const cell = (t: string, w: number | undefined, strong?: boolean, dim?: boolean) => (
+      <Text numberOfLines={1} adjustsFontSizeToFit style={{ ...(w ? { width: w } : { flex: 1 }), textAlign: w ? "right" : "left", fontSize: 12.5, fontFamily: strong ? fonts.heading.semibold : fonts.body.regular, color: dim ? br.textSecondary : br.textPrimary, fontVariant: ["tabular-nums"] }}>{t}</Text>
+    );
+    return (
+      <Section title="Price Breakdown" right={!b.IsPlotSale && b.HsnCode ? <Text style={small}>{`HSN ${b.HsnCode} · ${ugr ?? "—"}`}</Text> : undefined}>
+        {exempt ? (
+          <View style={{ flexDirection: "row", gap: 6, padding: 10, borderRadius: 12, backgroundColor: br.surfaceGlass, marginBottom: 6 }}>
+            <Check size={13} color={br.success} style={{ marginTop: 2 }} />
+            <Text style={{ ...small, flex: 1, fontSize: 12.5 }}>{b.IsPlotSale ? "Land sale — GST is not applicable to the plot value" : "GST exempt under Schedule III: entire consideration received after the Occupancy or Completion Certificate"}</Text>
+          </View>
+        ) : null}
+        <View style={{ flexDirection: "row", gap: 6, paddingVertical: 6 }}>
+          {cell("ITEM", undefined, false, true)}{cell("BASE", 86, false, true)}{cell("GST", 78, false, true)}{cell("TOTAL", 90, false, true)}
+        </View>
+        {rows.map((x) => (
+          <View key={x.label} style={{ borderTopWidth: 1, borderTopColor: br.border, flexDirection: "row", gap: 6, paddingVertical: 9 }}>
+            {cell(x.label, undefined, true)}{cell(money(x.base), 86)}{cell(x.gst == null ? "—" : `${money(x.gst)}${x.rate ? ` (${x.rate})` : ""}`, 78, false, true)}{cell(money(x.base + (x.gst || 0)), 90, true)}
+          </View>
+        ))}
+        <View style={{ borderTopWidth: 1, borderTopColor: br.border, paddingTop: 8, gap: 4 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}><Text style={small}>Amount</Text><Text style={{ ...small, color: br.textPrimary }}>{money(baseTotal)}</Text></View>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}><Text style={small}>GST</Text><Text style={{ ...small, color: br.textPrimary }}>{money(gstTotal)}</Text></View>
+        </View>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginTop: 8, padding: 12, borderRadius: 12, backgroundColor: br.surfaceGlass }}>
+          <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: br.textPrimary }}>Total Amount</Text>
+          <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: br.textPrimary, fontVariant: ["tabular-nums"] }}>{money(b.GrandTotal)}</Text>
+        </View>
+      </Section>
+    );
+  })() : null;
+  // The unit change this booking is part of (the web's Booking tab card), with its links.
+  const uc = unitChangeQ.data;
+  const unitChangeCard = uc && b ? (
+    <Section title={`Unit change ${uc.RequestNo || ""}`.trim()} right={uc.Status ? <Pill label={uc.Status} /> : undefined}>
+      <Text style={{ ...ink, fontSize: 13.5 }}>{`${[uc.SourceProjectName, uc.SourceUnitName].filter(Boolean).join(" · ") || "Old unit"} → ${[uc.TargetProjectName, uc.TargetUnitName].filter(Boolean).join(" · ") || "New unit"}`}</Text>
+      <Text style={{ ...small, marginTop: 4 }}>{Number(uc.SourceBookingId) === id
+        ? (uc.TargetBookingNo ? `The sale moved to booking ${uc.TargetBookingNo}.`
+          : uc.Status === "Draft" ? "Its application for the new unit is being filled in; submitting it sends the unit change for approval."
+          : "A new booking opens on the new unit once this is approved.")
+        : `Opened from booking ${uc.SourceBookingNo || ""} by this unit change.`}</Text>
+      {Number(uc.TargetBookingId) === id && stage !== "Confirmed" ? (
+        <Text style={{ ...small, color: br.textPrimary, fontFamily: fonts.body.medium, marginTop: 4 }}>{`This booking is at ${words(stage)}. Complete its normal booking review and Marketing Head and Director approvals; the unit-change approval did not approve this booking.`}</Text>
+      ) : null}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+        <ActionKey half outline label="Open Unit Change" onPress={() => nav.navigate("CrmUnitChange", { changeId: Number(uc.Id), title: uc.RequestNo })} />
+        {uc.Status === "Draft" && uc.TargetApplicationId ? (
+          <ActionKey half outline label="Continue in application" onPress={() => nav.navigate("CrmApplicationForm", { applicationId: Number(uc.TargetApplicationId) })} />
+        ) : null}
+      </View>
+    </Section>
+  ) : null;
+
+  // ── The web's Booking Amount card (milestone 1), with the token's state while Finance has it ──
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  const bkDue = Number(milestone1?.AmountDue || b?.BookingAmount || 0);
+  const bkPaid = Number(milestone1?.AmountPaid || b?.BookingAmountPaid || 0);
+  const bkCover = milestone1 && milestone1.Status !== "Waived" ? Math.min(oaFree, Math.max(0, r2(bkDue - bkPaid))) : 0;
+  const bkLeft = milestone1?.Status === "Waived" ? 0 : Math.max(0, r2(bkDue - bkPaid - bkCover));
+  const bkCovered = !!milestone1 && (milestone1.Status === "Waived" || (bkDue > 0 && bkLeft < 1));
+  const token = Number(b?.TokenValue) || 0;
+  const tokenNote = (() => {
+    if (!(token > 0)) return null;
+    const rc = receipts[0];
+    const pmode = b?.PaymentMode || "—";
+    if (rc?.Status === "Bounced") return { bad: true, title: `Token Payment Bounced — ${money(token)}`, body: `${rc.BouncedReason ? `Reason: ${rc.BouncedReason}. ` : ""}A new Money Receipt must be submitted.` };
+    if (rc?.Status === "Pending" && rc?.RPStatus === "Pending") return { bad: false, title: `${money(rc.Amount || token)} held — awaiting Finance approval`,
+      body: `Receipt ${rc.ReceiptNo} · ${pmode} · submitted to Finance (Account's Head / Admin). This amount will count as paid once approved.` };
+    if (rc?.Status === "Pending" && !rc?.RPStatus) return { bad: false, title: `${money(rc.Amount || token)} on hold — Money Receipt pending Finance submission`,
+      body: `Receipt ${rc.ReceiptNo} · ${pmode} · created but not yet sent to Finance for approval.` };
+    if (!rc && !receiptsQ.isError) return { bad: false, title: `Token Received & On Hold — ${money(token)} via ${pmode}`,
+      body: `Payment recorded but not yet processed. A Money Receipt is auto-generated when this booking is submitted for approval ("Verify & Send for Approval"). Finance approves it — only then does it count as paid.` };
+    return null;
+  })();
+  const m1Late = !!milestone1?.DueDate && !closed && bkLeft > 0 && milestone1.Status !== "Paid" && milestone1.Status !== "Waived" && Number(milestone1.DaysLate) > 0;
+  const bookingAmountCard = payQ.data && b ? (
+    milestone1?.Status === "Paid" && bkLeft <= 0 ? (
+      <View style={{ ...card, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+        <Text style={{ ...ink, fontFamily: fonts.heading.semibold }}>Booking Amount</Text>
+        <Text style={{ ...ink, fontFamily: fonts.heading.semibold, fontVariant: ["tabular-nums"] }}>{money(bkDue)}</Text>
+        <Pill label="Paid" />
+        {milestone1.DueDate ? <Text style={small}>{`Due ${fmtDate(milestone1.DueDate)}`}</Text> : null}
+      </View>
+    ) : (
+      <Section title="Booking Amount">
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 }}>
+          {([["Total Due", bkDue > 0 ? money(bkDue) : "Not set", false], ["Paid on milestone", money(bkPaid), false], ["On-account cover", money(bkCover), false],
+            ["Due Remaining", bkDue > 0 ? money(bkLeft) : "—", false],
+            ...(milestone1?.DueDate ? [["Due Date", `${fmtDate(milestone1.DueDate)}${m1Late ? " ⚠" : ""}`, m1Late]] : []),
+            ...(oaFree > 0 ? [["Balance (On Account)", money(oaFree), false]] : [])] as [string, string, boolean][]).map(([lbl, val, bad]) => (
+            <View key={lbl} style={{ width: "48%", flexGrow: 1, borderRadius: 12, borderWidth: 1, borderColor: bad ? br.danger : br.border, backgroundColor: bad ? br.dangerSoft : br.surfaceCard, paddingHorizontal: 11, paddingVertical: 8, gap: 1 }}>
+              <Text style={{ fontSize: 11.5, fontFamily: fonts.body.medium, color: br.textSecondary }}>{lbl}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: bad ? br.danger : br.textPrimary, fontVariant: ["tabular-nums"] }}>{val}</Text>
+            </View>
+          ))}
+        </View>
+        {tokenNote ? (
+          <View style={{ marginTop: 10, padding: 11, borderRadius: 12, borderWidth: 1, borderColor: tokenNote.bad ? br.danger : br.border, backgroundColor: tokenNote.bad ? br.dangerSoft : br.surfaceCard, gap: 3 }}>
+            <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: tokenNote.bad ? br.danger : br.textPrimary }}>{tokenNote.title}</Text>
+            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: tokenNote.bad ? br.danger : br.textPrimary }}>{tokenNote.body}</Text>
+          </View>
+        ) : null}
+        {!closed && token > 0 && bkDue > 0 && token !== bkDue ? (
+          <Text style={{ ...small, fontSize: 12, marginTop: 8 }}>{token > bkDue
+            ? `Token ${money(token)} is more than the Booking Amount ${money(bkDue)}: once Finance approves, ${money(bkDue)} settles the Booking Amount and ${money(token - bkDue)} stays on account for the next payments.`
+            : `Token ${money(token)} is less than the Booking Amount ${money(bkDue)}: ${money(bkDue - token)} will still be due on it after Finance approves the token.`}</Text>
+        ) : null}
+        {bkDue <= 0 ? (
+          <Text style={{ ...small, fontSize: 12, marginTop: 8 }}>{b.IsParkingOnly && b.PaymentPlanId == null
+            ? "Booking Amount not set — edit it in the Parking Application (Step 5) or pick a Payment Plan."
+            : "Booking Amount not set on the payment plan — open the Payment Plan Master and set a fixed Booking Amount."}</Text>
+        ) : null}
+        {!milestone1 && bkDue > 0 ? (
+          <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: br.danger, marginTop: 8 }}>The Booking Amount milestone is missing. Open Payment Milestones and resync the schedule before submitting a payment.</Text>
+        ) : null}
+        {bkCovered ? <Text style={{ ...small, fontSize: 12, color: br.textPrimary, marginTop: 8 }}>{`Booking Amount covered${bkCover > 0 ? " by on-account money" : ""}.`}</Text> : null}
+        {oaQ.isLoading ? <Text style={{ ...small, fontSize: 12, marginTop: 8 }}>Checking the current on-account balance…</Text> : null}
+        {oaQ.isError ? <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: br.danger, marginTop: 8 }}>{`${(oaQ.error as Error)?.message || "Couldn't check the on-account balance."} Refresh the balance before submitting another Booking Amount payment.`}</Text> : null}
+      </Section>
+    )
+  ) : null;
+  // ── The web's On-Account Payments card: each deposit once, with its money receipt and its invoice ──
+  const oaPayments: Row[] = oaQ.data?.payments ?? [];
+  const onAccountCard = oaPayments.length ? (
+    <Section title={`On-Account Payments (${oaPayments.length})`} right={
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        {settleNext && canPay ? <Tap onPress={() => setApplyTo(settleNext)} hitSlop={8} accessibilityRole="button"><Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: br.accent }}>Apply</Text></Tap> : null}
+        <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: br.textPrimary, fontVariant: ["tabular-nums"] }}>{money(oaPayments.reduce((t, x) => t + Number(x.Amount || 0), 0))}</Text>
+      </View>
+    }>
+      {oaPayments.map((d) => {
+        const inv: Row | null = invoices.find((i) => i.OnAccountPaymentId === d.Id) ?? (d.InvoiceId ? { Id: d.InvoiceId, InvoiceNo: d.InvoiceNo } : null);
+        const mr = d.SourceReceivedPaymentId != null ? receipts.find((x) => x.ReceivedPaymentId === d.SourceReceivedPaymentId) : null;
+        const unapplied = Number(d.Amount || 0) - Number(d.AppliedAmount || 0);
+        return (
+          <View key={d.Id} style={{ ...line, paddingVertical: 11, gap: 6 }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text numberOfLines={1} style={ink}>{d.ReceiptNo}</Text>
+                <Text numberOfLines={1} style={small}>{joinDot(d.ReceivedDate ? fmtDate(d.ReceivedDate) : "—", d.PaymentMode || "—")}</Text>
+              </View>
+              <View style={{ alignItems: "flex-end", gap: 3 }}>
+                <Text style={{ ...ink, fontFamily: fonts.heading.semibold, fontVariant: ["tabular-nums"] }}>{money(d.Amount)}</Text>
+                <Pill label={d.Status || "Unapplied"} />
+                {unapplied > 0 ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: br.textPrimary }}>{`${money(unapplied)} unapplied`}</Text> : null}
+              </View>
+            </View>
+            {mr ? (
+              <Tap onPress={() => nav.navigate("CrmMoneyReceipt", { receiptId: Number(mr.Id), title: mr.ReceiptNo || "Money Receipt" })} accessibilityRole="button">
+                <Text style={small}>{joinDot(`Money Receipt ${mr.ReceiptNo}`, (mr.ChequeNo || mr.TransactionRef) && `${mr.PaymentMode === "Cheque" ? "Cheque No" : "Ref / UTR"} ${mr.ChequeNo || mr.TransactionRef}`)}</Text>
+              </Tap>
+            ) : null}
+            {inv ? (
+              <Tap onPress={() => nav.navigate("CrmInvoice", { invoiceId: Number(inv.Id), title: inv.InvoiceNo || "Invoice" })} accessibilityRole="button"
+                style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                <Check size={13} color={br.success} /><Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: br.textPrimary }}>{`Invoiced${inv.InvoiceNo ? ` · ${inv.InvoiceNo}` : ""}`}</Text>
+              </Tap>
+            ) : invoicesQ.isError ? <Text style={small}>Invoice status unavailable</Text>
+              : d.Status === "Applied" || d.Status === "PartiallyApplied" ? <Text style={small}>Applied to milestone (invoiced there)</Text>
+              : (
+                <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                  <Pill label="Invoice Generation Pending" />
+                  {canEditBooking ? (
+                    <Tap onPress={() => nav.navigate("CrmRegister", { register: "invoices" })} accessibilityRole="link">
+                      <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: br.accent }}>Generate from Invoices page</Text>
+                    </Tap>
+                  ) : null}
+                </View>
+              )}
+          </View>
+        );
+      })}
+    </Section>
+  ) : null;
+  // A milestone's invoice state and lock, as the web schedule marks them.
+  const msMarks = (m: Row, isOpen: boolean) => {
+    const covered = m.Status === "Pending" && Number(m.Missing) <= 0; // its money is already in
+    const lockText = m.Status === "Paid" ? (m.DemandNo || "Locked") : covered && m.DemandStatus === "Demanded" ? "Locked" : null;
+    const lockNote = m.Status === "Paid" ? "Paid, so it can't be changed" : lockText ? "The money for it is already in, so it can't be changed" : null;
+    const invPending = m.DemandStatus === "Demanded" && m.Status !== "Paid" && !invoicesQ.isError
+      && !invoices.some((inv) => (Number(inv.MilestoneId) === Number(m.Id) || inv.InvoiceType === "Final") && inv.Status !== "Void");
+    if (!lockText && !invPending) return null;
+    return (
+      <View style={{ gap: 3, marginTop: 2 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          {lockText ? <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}><Lock size={11} color={br.textSecondary} /><Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: br.textSecondary }}>{lockText}</Text></View> : null}
+          {invPending ? <Pill label={customer?.InvoiceMode === "NonInvoice" ? "Final invoice only" : "Invoice Pending"} /> : null}
+        </View>
+        {isOpen && lockNote ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: br.textSecondary }}>{lockNote}</Text> : null}
+      </View>
+    );
+  };
+  // ── The web Payment Milestones record page's guides: what settles next, entries Finance rejected, excess and unit-change money ──
+  const pmRequired = milestones.length ? Number(payQ.data?.summary?.totalDue || 0) : 0;
+  const pmOnHand = Number(payQ.data?.summary?.totalPaid || 0) + oaFree;
+  const notFullyPaid = pmRequired > 0 && pmOnHand + 0.005 < pmRequired;
+  const fullOnHand = pmRequired > 0 && !notFullyPaid && oaFree > 0;
+  const nextUpMs = nextOpenMilestone(milestones);
+  const nextOutstanding = [...milestones].sort((a, c) => Number(a.MilestoneNo) - Number(c.MilestoneNo)).find((m) => m.Status !== "Paid" && m.Status !== "Waived");
+  const returnedRows: Row[] = moneyInfo?.returned ?? [];
+  const unitChangedBk = status === "UnitChanged";
+  const waivedDue = Number(payQ.data?.summary?.waivedDue) || 0;
+  const guideLine = (label: string, value: string, onPress?: () => void) => (
+    <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: br.textSecondary }}>{`${label} `}
+      <Text onPress={onPress} style={{ fontFamily: fonts.heading.semibold, color: onPress ? br.accent : br.textPrimary }}>{value}</Text>
+    </Text>
+  );
+  const paymentGuides = payQ.data ? (
+    <>
+      {!unitChangedBk && !closed && milestones.length > 0 && (oaFree > 0 || !!nextUpMs) ? (
+        <View style={{ ...card, gap: 5, marginBottom: 12 }}>
+          {oaFree > 0 ? (notFullyPaid
+            ? guideLine(`On-account held (${money(oaFree)}):`, `${money(Math.max(0, Math.round((pmRequired - pmOnHand) * 100) / 100))} shortfall before auto-adjustment`)
+            : <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: br.success }}>Full booking covered<Text style={{ fontFamily: fonts.body.regular, color: br.textSecondary }}> — held deposits auto-settle on demanded milestones</Text></Text>) : null}
+          {!notFullyPaid && oaFree > 0 && nextOutstanding ? (
+            <>
+              {guideLine("Settlement target:", `#${nextOutstanding.MilestoneNo} ${nextOutstanding.MilestoneName} (${money(Math.max(0, Number(nextOutstanding.AmountDue) - Number(nextOutstanding.AmountPaid || 0)))})`, () => setOpenMs(nextOutstanding.Id))}
+              {nextOutstanding.DemandStatus === "Pending"
+                ? (canPay ? <Tap onPress={() => setRaiseFor(nextOutstanding)} accessibilityRole="button"><Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: br.warning }}>Demand needed · Raise now</Text></Tap>
+                  : <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: br.warning }}>Demand pending</Text>)
+                : <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: br.success }}>{nextOutstanding.DemandNo || "Demanded"}</Text>}
+            </>
+          ) : nextUpMs ? guideLine("Next to pay:", `#${nextUpMs.MilestoneNo} ${nextUpMs.MilestoneName} (${money(milestoneMissing(nextUpMs))} due ${fmtDate(nextUpMs.DueDate)})`, () => setOpenMs(nextUpMs.Id)) : null}
+        </View>
+      ) : null}
+      {returnedRows.length > 0 ? (
+        <Section title={`${returnedRows.length} payment ${returnedRows.length === 1 ? "entry" : "entries"} rejected by Finance`}>
+          {returnedRows.slice(0, 3).map((e) => (
+            <View key={e.id} style={{ ...line, paddingVertical: 10, gap: 4 }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
+                <Text numberOfLines={1} style={{ ...ink, flex: 1 }}>{joinDot(e.docNo || `#${e.id}`, e.milestone || "On Account")}</Text>
+                <Text style={{ ...ink, color: br.textSecondary, textDecorationLine: "line-through", fontVariant: ["tabular-nums"] }}>{money(e.amount)}</Text>
+              </View>
+              <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: br.danger }}>{`Rejected by ${e.returnedBy || "Finance"}${e.returnedAt ? ` on ${fmtDate(e.returnedAt)}` : ""}${e.reason ? `: “${e.reason}”` : ""}`}</Text>
+              {canPay && !closed ? (
+                <Tap onPress={() => nav.navigate("CrmPayment", { bookingId: id, ...(e.milestoneId ? { milestoneId: Number(e.milestoneId) } : {}), title })} accessibilityRole="button">
+                  <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: br.accent }}>{"Correct & re-enter"}</Text>
+                </Tap>
+              ) : null}
+            </View>
+          ))}
+          <Text style={{ ...small, fontSize: 12, marginTop: 8 }}>Enter the payment again once it is corrected. The rejected entry stays here for the record.</Text>
+        </Section>
+      ) : null}
+      {unitChangedBk || waivedDue > 0 || excess > 0 ? (
+        <View style={{ ...card, gap: 4, marginBottom: 12 }}>
+          <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: br.textPrimary }}>{unitChangedBk ? "Booking closed (Unit Changed)" : closed ? "Closed Booking" : excess > 0 ? "Excess Credit Available" : "Waiver Price Adjustment"}</Text>
+          {waivedDue > 0 ? <Text style={small}>{`Agreed price ${money(b?.GrandTotal)}, less ${money(waivedDue)} waived: ${money(payQ.data?.summary?.totalDue)} net billable.`}</Text> : null}
+          {excess > 0 ? (
+            <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: br.warning }}>{`${money(excess)} on account is above what is still billable. `}
+              {canAccessPage("crm-refunds") ? <Text onPress={() => nav.navigate("CrmRefundNew")} style={{ fontFamily: fonts.heading.semibold, color: br.accent }}>Refund or adjust it</Text> : "Refund or adjust it"}.
+            </Text>
+          ) : null}
+          {unitChangedBk ? (
+            <>
+              <Text style={{ ...small, marginTop: 4 }}>The customer paid once. The records below show that same money leaving this booking, being held for the unit change, and arriving on the new booking. Hold and transfer rows are internal steps, not extra payments.</Text>
+              <Kv label="Money carried forward" value={uc ? money(uc.MovedAmount) : unitChangeQ.isLoading ? "Checking…" : "Unavailable"} />
+              <Kv label="Internal unit-change hold" value={uc?.RequestNo || (unitChangeQ.isError ? "Request reference unavailable" : "Unit-change credit")} />
+              <Kv label="Same credit · now on the new booking" value={uc ? `${money(uc.CreditCarriedAmount)}${uc.TargetBookingNo ? ` · ${uc.TargetBookingNo}` : ""}` : "Unit-change request details unavailable"} />
+              <Kv label="Old schedule" value={`${money(payQ.data?.summary?.totalDue)} · Historical · not collectible`} />
+              {uc ? <Tap onPress={() => nav.navigate("CrmUnitChange", { changeId: Number(uc.Id), title: uc.RequestNo })} accessibilityRole="link">
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: br.accent, marginTop: 4 }}>See unit-change request</Text></Tap> : null}
+            </>
+          ) : null}
+        </View>
+      ) : null}
+    </>
+  ) : null;
   const initials = (name || "B").trim().split(/\s+/).slice(0, 2).map((w: string) => w[0]?.toUpperCase() || "").join("") || "B";
   const overview = (
     <>
@@ -636,9 +1021,9 @@ export default function BookingDetailScreen() {
             <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, borderRadius: 18, backgroundColor: br.dangerSoft, padding: 16 }}>
               <Lock size={16} color={br.danger} style={{ marginTop: 2 }} />
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: br.danger }}>{"Booking Frozen"}{head.FreezeReason ? ` — ${head.FreezeReason}` : ""}</Text>
+                <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: br.danger }}>{"Frozen"}{head.FreezeReason ? ` — ${head.FreezeReason}.` : ""}</Text>
                 {head.FreezeExpiresAt ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: br.danger, marginTop: 2 }}>{`Freeze expires ${fmtDate(head.FreezeExpiresAt)}`}</Text> : null}
-                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: br.textSecondary, marginTop: 2 }}>{"All changes are blocked — contact an admin to unfreeze."}</Text>
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: br.textSecondary, marginTop: 2 }}>{"Only an admin can unfreeze."}</Text>
               </View>
             </View>
           ) : null}
@@ -671,6 +1056,7 @@ export default function BookingDetailScreen() {
                 <View style={{ marginTop: 6, marginBottom: 6, padding: 12, borderRadius: 14, backgroundColor: br.dangerSoft }}>
                   <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: br.danger }}>{`Sent back by the ${words(stageState.RejectedFromStage).replace(/ Approval$/, "")}`}</Text>
                   <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: br.textPrimary, marginTop: 2 }}>{stageState.StageRemarks}</Text>
+                  {correctApp ? <View style={{ flexDirection: "row", marginTop: 8 }}><ActionKey label="Correct in application ›" onPress={() => correctApp(firstFlagStep)} /></View> : null}
                 </View>
               ) : null}
 
@@ -721,6 +1107,11 @@ export default function BookingDetailScreen() {
                                 <ActionKey label={busyStage === it.ItemKey ? "Sending\u2026" : "I\u2019ve revised this \u2014 resend for recheck"} outline onPress={() => checkItem(it, "resubmit")} />
                               </View>
                             ) : null}
+                            {flagged && correctApp ? (
+                              <View style={{ flexDirection: "row", marginTop: 4 }}>
+                                <ActionKey label="Correct in application ›" onPress={() => correctApp(checklistStep(it.ItemKey))} />
+                              </View>
+                            ) : null}
                           </View>
                         ) : null}
                       </View>
@@ -733,7 +1124,9 @@ export default function BookingDetailScreen() {
               ) : (
                 <>
                   <Text style={{ marginTop: 6, fontSize: 13, fontFamily: fonts.body.regular, color: br.textSecondary }}>
-                    {canActOnStage ? `Data review is complete. Approve, or send it back with what needs correcting.` : `Waiting for the ${words(stage).replace(/ Approval$/, "")}`}
+                    {canActOnStage ? `Data review is complete. Approve, or send it back with what needs correcting.`
+                      : canEditBooking ? `Sent for ${stage === "DirectorApproval" ? "Final (L2) Approval" : "L1 Approval"}`
+                      : `Waiting for the ${words(stage).replace(/ Approval$/, "")}`}
                   </Text>
                   {canActOnStage && sendBackChoices.length > 1 ? (
                     <Chips label="If sent back, it goes" options={sendBackChoices} value={sendBackTo ?? sendBackChoices[0]} onChange={setSendBackTo}
@@ -826,9 +1219,11 @@ export default function BookingDetailScreen() {
         {fact("Booking", head.BookingNo)}
         {head.BookingDate ? fact("Booked", fmtDate(head.BookingDate)) : null}
         {fact("Unit", joinDot(unit, head.UnitType))}
-        {b?.CarpetAreaSqFt ? fact("Carpet area", `${b.CarpetAreaSqFt} sq ft`) : null}
         {pb && (Number(pb.ParkingTotal) > 0 || Number(pb.ExtraChargesTotal) > 0) ? fact("Parking · extras", `${money(pb.ParkingTotal)} · ${money(pb.ExtraChargesTotal)}`) : null}
+        {areaRate}
       </Section>
+      {priceBreakdown}
+      {unitChangeCard}
       {seesBooking ? <PropertySection bookingId={id} /> : null}
       {seesBooking ? <UnitChangeHistorySection bookingId={id} /> : null}
     </>
@@ -849,6 +1244,7 @@ export default function BookingDetailScreen() {
       ) : null}
 
       {/* The schedule: the next milestone due (or the one tapped) opens with its keys. */}
+      {paymentGuides}
       <Section title="Payment schedule" right={
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <Text style={small}>{`${paidCount} of ${milestones.length} paid`}</Text>
@@ -892,9 +1288,10 @@ export default function BookingDetailScreen() {
                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                   <Text numberOfLines={isOpen ? 2 : 1} style={{ ...ink, ...(isOpen ? { fontFamily: fonts.heading.semibold } : null), color: paid || closed ? br.textSecondary : br.textPrimary }}>{m.MilestoneName}</Text>
                   <Text style={small}>{joinDot(m.DueDate && `Due ${fmtDate(m.DueDate)}`, m.Percent && `${m.Percent}%`, !paid && m.DemandNo)}</Text>
+                  {msMarks(m, isOpen)}
                 </View>
                 <View style={{ alignItems: "flex-end", gap: 2 }}>
-                  <Text style={{ ...ink, fontFamily: fonts.heading.semibold, color: paid || closed ? br.textSecondary : br.textPrimary, fontVariant: ["tabular-nums"] }}>{money(m.AmountDue)}</Text>
+                  <Text style={{ ...ink, fontFamily: fonts.heading.semibold, color: paid || closed ? br.textSecondary : br.textPrimary, fontVariant: ["tabular-nums"] }}>{Number(m.AmountDue) > 0 ? money(m.AmountDue) : "No amount due"}</Text>
                   {state ? <Text style={{ fontSize: 12, lineHeight: 16, fontFamily: fonts.body.medium, color: tone }}>{state}</Text> : null}
                 </View>
               </Tap>
@@ -908,14 +1305,19 @@ export default function BookingDetailScreen() {
                   ))}
                 </View>
               ) : null}
+              {isOpen && Number(m.PendingVerificationAmount) > 0 ? (
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: br.warning, marginBottom: 8 }}>{`Entry pending with Finance · ${money(m.PendingVerificationAmount)}`}</Text>
+              ) : null}
+              {isOpen && settles && m.DemandStatus === "Pending" ? (
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: br.textSecondary, marginBottom: 8 }}>Raise this milestone's Demand now so held On-Account funds can adjust automatically</Text>
+              ) : null}
               {isOpen && m.Remarks ? (
                 <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: br.textSecondary, marginBottom: 8 }}>{m.Remarks}</Text>
               ) : null}
               {isOpen && canPay && payQ.data && !paid && (missing || settles || moreOf(m).length > 0) ? (
                 <View style={{ flexDirection: "row", gap: 8 }}>
                   {m.DemandStatus === "Pending" && (missing || settles) ? (
-                    <ActionKey label={busyMs === m.Id ? "Raising…" : "Raise demand"}
-                      onPress={() => msAction(m, () => crmSend(`/api/crm/payments/${m.Id}/demand`, "POST", {}), (r) => `Demand ${r?.DemandNo ?? ""} raised`)} />
+                    <ActionKey label="Raise demand" onPress={() => setRaiseFor(m)} />
                   ) : null}
                   {settles && m.DemandStatus !== "Pending" ? <ActionKey label="Apply on account" onPress={() => setApplyTo(m)} /> : null}
                   {missing ? <ActionKey label={busyMs === m.Id && m.DemandStatus === "Demanded" ? "Undoing…" : "Record payment"} outline={m.DemandStatus === "Pending"}
@@ -938,26 +1340,8 @@ export default function BookingDetailScreen() {
       </Section>
       {moneyOnly ? account : null}
 
-      {deposits.length > 0 ? (
-        <Section title={`On-account wallet (${deposits.length})`} right={settleNext && canPay ? (
-          <Tap onPress={() => setApplyTo(settleNext)} hitSlop={8} accessibilityRole="button">
-            <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: br.accent }}>Apply</Text>
-          </Tap>
-        ) : undefined}>
-          {deposits.map((d) => (
-            <View key={d.Id} style={{ ...line, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 11 }}>
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <Text numberOfLines={1} style={ink}>{d.ReceiptNo || `Deposit #${d.Id}`}</Text>
-                <Text numberOfLines={1} style={small}>{joinDot(fmtDate(d.ReceivedDate), d.PaymentMode, d.Amount ? `Total ${money(d.Amount)}` : null)}</Text>
-              </View>
-              <View style={{ alignItems: "flex-end", gap: 2 }}>
-                <Text style={{ ...ink, fontFamily: fonts.heading.semibold, color: MONEY_TONE.held, fontVariant: ["tabular-nums"] }}>{money(d.AvailableBalance)}</Text>
-                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: br.textSecondary }}>Available</Text>
-              </View>
-            </View>
-          ))}
-        </Section>
-      ) : null}
+      {bookingAmountCard}
+      {onAccountCard}
 
       {(moneyInfo?.trail?.rows ?? []).length > 0 ? (() => {
         const trailRows: Row[] = moneyInfo?.trail?.rows ?? [];
@@ -966,7 +1350,7 @@ export default function BookingDetailScreen() {
           <Section title={`Collection trail (${trailRows.length})`}>
             {shownTrail.map((r) => {
               const dead = r.stage === "returned" || r.stage === "bounced";
-              const stLabel = r.stage === "out" ? (Number(r.refunded) > 0 ? "Refunded" : "Reserved") : words(String(r.stage || ""));
+              const stLabel = r.stage === "out" ? (Number(r.refunded) > 0 ? "Refunded" : "Reserved") : TRAIL_STAGE[String(r.stage)] ?? words(String(r.stage || ""));
               const stTone = dead ? br.danger : r.stage === "settled" ? br.success : r.stage === "held" || r.stage === "split" ? MONEY_TONE.held : br.warning;
               return (
                 <View key={r.id} style={{ ...line, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingVertical: 11 }}>
@@ -1119,6 +1503,7 @@ export default function BookingDetailScreen() {
                 onPress={() => open({ to: "document", path: `/api/crm/applications/${b.ApplicationId}/pdf`, name: `${b.ApplicationNo || "Application"}.pdf` })} />
             </View>
           ) : null}
+          {!docs.length && !b?.ApplicationId ? <Empty text="No attachments yet." /> : null}
           {docs.map((d) => {
             const canDel = canEditBooking && status !== "Approved" && d.Source !== "application";
             return (
@@ -1188,7 +1573,7 @@ export default function BookingDetailScreen() {
   // The open tab's main key, held at the bottom of the screen.
   const verifyKey = canVerify && stage === "Review" ? (
                       <ActionKey label={busyStage === "verify" ? "Submitting\u2026" : "Verify & Send for Approval"} outline={checkedN < checkItems.length}
-                        onPress={() => stageAction("verify", () => crmSend(`/api/crm/bookings/${id}/ready-for-approval`, "PUT"), (r) => `Data review complete — sent to ${r?.label || "Marketing Head Approval"}`)} />
+                        onPress={() => checkedN < checkItems.length ? toast.error("Complete the data review checklist before booking approval.") : stageAction("verify", () => crmSend(`/api/crm/bookings/${id}/ready-for-approval`, "PUT"), (r) => `Data review complete — sent to ${r?.label || "Marketing Head Approval"}`)} />
   ) : null;
   const approveKeys = canActOnStage && stage !== "Review" ? (
     <>
@@ -1205,19 +1590,13 @@ export default function BookingDetailScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={[{ paddingTop: insets.top + 8, borderBottomWidth: 1, borderBottomColor: br.border, backgroundColor: br.chrome }, webGlassStyle(24)]}>
-        <View style={{ width: "100%", maxWidth: 680, alignSelf: "center" }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingBottom: moneyOnly ? 10 : 2, minHeight: 50 }}>
-            <RoundKey icon={ChevronLeft} label="Back" onPress={() => nav.goBack()} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} accessibilityRole="header" style={{ fontSize: 17, lineHeight: 23, fontFamily: fonts.heading.semibold, letterSpacing: -0.4, color: br.textPrimary }}>{name}</Text>
-              <Text numberOfLines={1} style={small}>{joinDot(unit, head.ProjectName) || title}</Text>
-            </View>
-            <ContactKeys mobile={customer?.Mobile || head.Mobile} compact />
-          </View>
-          {moneyOnly ? null : <Tabs tabs={tabs} value={tab} onChange={setTab} />}
-        </View>
-      </View>
+      <CommonHeader
+        title={name}
+        subtitle={joinDot(unit, head.ProjectName) || title}
+        onBack={() => nav.goBack()}
+        rightActions={<ContactKeys mobile={customer?.Mobile || head.Mobile} compact />}
+        tabsBar={moneyOnly ? undefined : <Tabs tabs={tabs} value={tab} onChange={setTab} />}
+      />
       <ScrollView key={tab} style={{ flex: 1, backgroundColor: "transparent" }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
         contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingHorizontal: 16, paddingTop: 16, paddingBottom: bar ? 24 : insets.bottom + 36, gap: 22 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={br.accent} colors={[br.accent]} progressBackgroundColor={br.surfaceCard} />}>
@@ -1303,7 +1682,7 @@ export default function BookingDetailScreen() {
       </BottomSheet>
       {genInvoice ? <GenerateInvoiceDialog bookingId={id} onClose={() => setGenInvoice(false)} /> : null}
       <NotePrompt open={!!voidFor} danger title={`Void ${voidFor?.InvoiceNo ?? "invoice"}?`} hint="The invoice stays on record as Void; its milestone can then be invoiced again."
-        placeholder="Reason for voiding (required)" submitLabel="Void invoice" busy={busyRc != null}
+        placeholder="Reason for voiding (required)" submitLabel="Void invoice" busy={busyRc != null} missing="A reason is required to void an invoice"
         onSubmit={async (reason) => {
           if (!voidFor) return;
           try { await crmSend(`/api/crm/bookings/${id}/invoices/${voidFor.Id}/void`, "PUT", { reason }); toast.success(`${voidFor.InvoiceNo} voided`); setVoidFor(null);
@@ -1316,7 +1695,7 @@ export default function BookingDetailScreen() {
         onSubmit={(text) => flagItem && checkItem(flagItem, "flag", text)} onClose={() => setFlagItem(null)} />
       <NotePrompt open={sendBack} danger title="Send Back for Correction"
         hint={sendBackTo ? (sendBackTo === "Review" ? "To Data Review" : `To the ${words(sendBackTo).replace(/ Approval$/, "")}`) : ""}
-        placeholder="What needs to be corrected? (required)" submitLabel="Send Back" busy={busyStage != null}
+        placeholder="What needs to be corrected? (required)" submitLabel="Send Back" busy={busyStage != null} missing="Remarks are required when sending a booking back for correction"
         onSubmit={(note) => stageAction("reject", () => crmSend(`/api/crm/bookings/${id}/reject`, "PUT", { note, toStage: sendBackTo }), (r) => `Sent back to ${r?.label || "previous stage"}`)}
         onClose={() => setSendBack(false)} />
       <NotePrompt open={!!bounceFor} danger title={`Bounce ${bounceFor?.ReceiptNo ?? ""}?`}
@@ -1332,16 +1711,27 @@ export default function BookingDetailScreen() {
           if (waiveFor) msAction(waiveFor, () => crmSend(`/api/crm/payments/${waiveFor.Id}/waive`, "PUT", { Reason: text }), () => "Waiver sent for approval. The milestone stays due until it is approved.");
         }}
         onClose={() => setWaiveFor(null)} />
-      <BottomSheet open={addMs} title="Add milestone" onClose={() => { if (!busyAddMs) setAddMs(false); }}>
+      <NotePrompt open={!!raiseFor} optional title="Raise payment demand"
+        hint={raiseFor ? `Generates a Demand No., notifies the assigned CRM executive, and auto-settles if full booking funds are held On Account.\n\nMilestone: #${raiseFor.MilestoneNo} ${raiseFor.MilestoneName}\nDue amount: ${money(Math.max(0, Number(raiseFor.AmountDue) - Number(raiseFor.AmountPaid || 0)))}\nDue date: ${raiseFor.DueDate ? fmtDate(raiseFor.DueDate) : "—"}${fullOnHand ? "\n\nFull booking amount is already on hand — raising this Demand will automatically adjust eligible held On-Account funds." : ""}` : ""}
+        placeholder="Any remarks for this demand notice…" submitLabel={busyMs != null ? "Raising…" : "Raise demand"} busy={busyMs != null}
+        onSubmit={(notes) => { if (raiseFor) void msAction(raiseFor, () => crmSend(`/api/crm/payments/${raiseFor.Id}/demand`, "POST", { Notes: notes || undefined }),
+          (r) => (Number(r?.settled) > 0 ? `Demand ${r?.DemandNo || "raised"} — ${r.settled} milestone${r.settled === 1 ? "" : "s"} auto-adjusted from On-Account` : `Demand raised${r?.DemandNo ? `: ${r.DemandNo}` : ""}`)); }}
+        onClose={() => setRaiseFor(null)} />
+      <ConfirmSheet visible={!!undoFor} title={`Undo demand ${undoFor?.DemandNo || ""}?`.replace("  ", " ")} confirmLabel={busyMs != null ? "Reverting…" : "Undo demand"} loading={busyMs != null}
+        message={undoFor ? `#${undoFor.MilestoneNo} ${undoFor.MilestoneName}\n\nThe demand status resets to Pending and its demand number (${undoFor.DemandNo || "current"}) is cleared. Only unpaid demanded milestones can be reverted.` : ""}
+        onConfirm={() => { if (undoFor) void msAction(undoFor, () => crmSend(`/api/crm/payments/${undoFor.Id}/demand/undo`, "PATCH"), () => "Demand reverted to Not Raised"); }}
+        onClose={() => { if (busyMs == null) setUndoFor(null); }} />
+      <BottomSheet open={addMs} title="Add custom milestone" onClose={() => { if (!busyAddMs) setAddMs(false); }}>
         <View style={{ gap: 8 }}>
-          <TextField label="Milestone name *" value={addMsForm.MilestoneName} placeholder="e.g. Custom finishing stage"
+          <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: br.textSecondary }}>Adds a custom billing stage to this booking's payment schedule.</Text>
+          <TextField label="Milestone name *" value={addMsForm.MilestoneName} placeholder="e.g. PLC charges"
             onChangeText={(v) => setAddMsForm((f) => ({ ...f, MilestoneName: v }))} />
           <TextField label="Amount due (₹) *" value={addMsForm.AmountDue} keyboardType="numeric" placeholder="0.00"
             onChangeText={(v) => setAddMsForm((f) => ({ ...f, AmountDue: v }))} />
           <DateField label="Due date" value={addMsForm.DueDate} onChange={(v: string) => setAddMsForm((f) => ({ ...f, DueDate: v }))} />
-          <TextField label="Responsible department" value={addMsForm.ResponsibleDepartment} placeholder="Optional"
+          <TextField label="Responsible department" value={addMsForm.ResponsibleDepartment} placeholder="e.g. Construction, Legal, Sales"
             onChangeText={(v) => setAddMsForm((f) => ({ ...f, ResponsibleDepartment: v }))} />
-          <TextField label="Required documents" value={addMsForm.RequiredDocuments} placeholder="Optional"
+          <TextField label="Required documents" value={addMsForm.RequiredDocuments} placeholder="e.g. Completion certificate"
             onChangeText={(v) => setAddMsForm((f) => ({ ...f, RequiredDocuments: v }))} />
           <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
             <ActionKey label="Cancel" outline tone={br.textSecondary} onPress={() => { if (!busyAddMs) setAddMs(false); }} />
@@ -1350,5 +1740,95 @@ export default function BookingDetailScreen() {
         </View>
       </BottomSheet>
     </View>
+  );
+}
+
+// The web booking page's Payment Plan tab (CrmBookingDetail.tsx): the plan's name and its Edit (PUT /bookings/:id
+// {PaymentPlanId}); the server refuses once money is recorded and rebuilds the schedule otherwise. A plot sale has none.
+function BookingPlanPart({ booking: bk, canEdit }: { booking: Row; canEdit: boolean }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const plansQ = useQuery({ queryKey: ["crm-payment-plans-for-booking", bk.Id], enabled: open, queryFn: () => {
+    const q = new URLSearchParams(Object.entries({ companyId: bk.CompanyId, projectId: bk.ProjectId, blockId: bk.BlockId, unitId: bk.UnitId })
+      .filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
+    return crmGet<Row[]>(`/api/crm/payment-plans?${q}`);
+  } });
+  const name = bk.IsPlotSale ? "No payment plan — a plot sale is paid as the Booking Amount, then the balance"
+    : bk.IsParkingOnly ? (bk.PaymentPlanName || "Parking allotment schedule — Booking Amount, then balance")
+    : (bk.PaymentPlanName || "No plan set — 7-stage default schedule");
+  const save = async (v: string) => {
+    setOpen(false); setBusy(true);
+    try {
+      const r = await crmSend(`/api/crm/bookings/${bk.Id}`, "PUT", { PaymentPlanId: v === "default" ? null : Number(v) });
+      toast.success(r?.milestonesRegenerated ? "Payment Plan updated — milestone schedule regenerated" : "Payment Plan updated");
+      ["crm-booking", "crm-booking-payments", "crm-milestones", "crm"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    } catch (e) { toast.error((e as Error).message); }
+    setBusy(false);
+  };
+  return (
+    <>
+      <Kv label="Plan" value={name} />
+      {!bk.IsPlotSale && canEdit ? (
+        <View style={{ flexDirection: "row", marginTop: 8 }}><ActionKey outline label={busy ? "Saving…" : "Edit"} onPress={() => setOpen(true)} /></View>
+      ) : null}
+      {plansQ.error ? <ErrorText error={plansQ.error} /> : null}
+      <OptionPickerModal visible={open} title="Payment Plan" loading={plansQ.isLoading} selectedKey={bk.PaymentPlanId != null ? String(bk.PaymentPlanId) : "default"}
+        options={[{ key: "default", label: "— Use default milestone schedule —" }, ...(plansQ.data ?? []).filter((p) => p.IsActive).map((p) => ({ key: String(p.Id), label: String(p.PlanName) }))]}
+        onSelect={(k) => void save(k)} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+const BANK_KEYS: [string, string][] = [["BankName", "Bank Name"], ["BranchName", "Branch Name"], ["AccountNo", "Account Number"], ["IfscCode", "IFSC Code"],
+  ["AccountHolderName", "Account Holder Name"], ["PanNo", "PAN (Permanent Account Number)"], ["AadhaarNo", "Aadhaar Number"], ["Occupation", "Occupation"], ["AnnualIncome", "Annual Income"]];
+// The web booking page's Bank Details tab: read-only once saved or approved; Edit, then "Verify & Save Bank/KYC Details"
+// (PUT /customer-bank-details/application/:id with VerifyBookingStage), after the web's PAN / Aadhaar / IFSC checks.
+function BookingBankPart({ applicationId, bookingId, approved, canEdit }: { applicationId: number; bookingId: number; approved: boolean; canEdit: boolean }) {
+  const qc = useQueryClient();
+  const br = useBrand();
+  const q = useQuery({ queryKey: ["crm-app-bank", applicationId], queryFn: () => crmGet<Row>(`/api/crm/customer-bank-details/application/${applicationId}`) });
+  const d = q.data;
+  const [form, setForm] = useState<Record<string, string> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const saved = !!(d && (d.BankName || d.AccountNo || d.PanNo));
+  const editing = !approved && (form != null || (!saved && canEdit));
+  const val = (k: string) => (form ? form[k] : d?.[k] != null ? String(d[k]) : "") ?? "";
+  const set = (k: string, v: string) => setForm((f) => ({ ...Object.fromEntries(BANK_KEYS.map(([x]) => [x, d?.[x] != null ? String(d[x]) : ""])), ...(f ?? {}), [k]: v }));
+  const save = async () => {
+    const f = { ...Object.fromEntries(BANK_KEYS.map(([x]) => [x, d?.[x] != null ? String(d[x]) : ""])), ...(form ?? {}) };
+    if (f.PanNo && !/^[A-Z]{5}\d{4}[A-Z]$/i.test(f.PanNo.trim())) return toast.error("PAN must be in the format ABCDE1234F");
+    if (f.AadhaarNo && !/^\d{12}$/.test(f.AadhaarNo.trim())) return toast.error("Aadhaar must be exactly 12 digits");
+    if (f.IfscCode && !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(f.IfscCode.trim())) return toast.error("IFSC must be in the format ABCD0123456");
+    setBusy(true);
+    try {
+      await crmSend(`/api/crm/customer-bank-details/application/${applicationId}`, "PUT", { ...f, VerifyBookingStage: true });
+      toast.success("Bank/KYC details verified and saved");
+      setForm(null);
+      ["crm-app-bank", "crm-booking", "crm-booking-checklist"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      void qc.invalidateQueries({ queryKey: ["crm-booking-checklist", bookingId] });
+    } catch (e) { toast.error((e as Error).message); }
+    setBusy(false);
+  };
+  if (q.isLoading) return <ActivityIndicator />;
+  if (q.error) return <ErrorText error={q.error} />;
+  return (
+    <>
+      {editing ? BANK_KEYS.map(([k, label]) => (
+        <TextField key={k} label={label} value={val(k)} onChangeText={(v) => set(k, k === "PanNo" || k === "IfscCode" ? v.toUpperCase() : v)}
+          keyboardType={k === "AnnualIncome" || k === "AadhaarNo" ? "numeric" : undefined} autoCapitalize={k === "PanNo" || k === "IfscCode" ? "characters" : undefined} />
+      )) : BANK_KEYS.map(([k, label]) => <Kv key={k} label={label} value={k === "PanNo" ? panDisplay(d?.[k]) : d?.[k] != null && d[k] !== "" ? String(d[k]) : "—"} />)}
+      {approved ? <Text style={{ fontSize: 12, color: br.textSecondary, marginTop: 6 }}>Locked — this Booking is Approved. Bank/KYC details can no longer be edited here.</Text> : (
+        <View style={{ marginTop: 8, gap: 6 }}>
+          {saved && !editing && d?.BookingStageVerifiedAt ? <Kv label={d.BookingStageVerifiedAt ? "Verified" : "Saved"} value={`by ${d.BookingStageVerifiedByName || "—"} on ${new Date(d.BookingStageVerifiedAt).toLocaleString()}`} /> : null}
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {editing && canEdit ? <ActionKey label={busy ? "Saving…" : "Verify & Save Bank/KYC Details"} onPress={() => void save()} /> : null}
+            {editing && form && saved ? <ActionKey outline label="Cancel" onPress={() => setForm(null)} /> : null}
+            {!editing && canEdit ? <ActionKey outline label="Edit" onPress={() => setForm(Object.fromEntries(BANK_KEYS.map(([x]) => [x, d?.[x] != null ? String(d[x]) : ""])))} /> : null}
+            {!editing && !canEdit && !saved ? <Text style={{ fontSize: 12, color: br.textSecondary }}>Not saved</Text> : null}
+          </View>
+        </View>
+      )}
+    </>
   );
 }

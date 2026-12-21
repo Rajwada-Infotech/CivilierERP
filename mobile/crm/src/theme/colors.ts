@@ -12,17 +12,17 @@ import { Platform, type ViewStyle } from "react-native";
 //   --border: 240 15% 18%      --surface: 240 18% 12%
 //   --accent-3: 217 91% 60%
 export const colors = {
-  background: "#0c0c12",
-  foreground: "#e7e9ef",
-  card: "#15151e",
-  primary: "#6467f2",
-  secondary: "#8249df",
-  muted: "#21212c",
-  mutedForeground: "#818898",
-  destructive: "#dc2828",
-  border: "#272735",
-  surface: "#191924",
-  accentBlue: "#3c83f6",
+  background: "#000000",
+  foreground: "#FFFFFF",
+  card: "#1C1C1E",
+  primary: "#0A84FF",
+  secondary: "#5E5CE6",
+  muted: "#2C2C2E",
+  mutedForeground: "#8E8E93",
+  destructive: "#FF453A",
+  border: "#38383A",
+  surface: "#1C1C1E",
+  accentBlue: "#0A84FF",
 };
 // Not `as const`: the light / dark switch and the accent picker (ThemeContext.tsx) rewrite these in place through
 // applyPalette below, so every screen that reads them — the Maintenance and Approval screens included — follows.
@@ -80,37 +80,78 @@ export const sheet: Record<string, string> = {
 /** The palette the app shows, from the theme (ThemeContext.tsx): the page, card, text and line colours as hex (screens
  * add an alpha to them, e.g. `${colors.border}80`), the accent, and the drawing sheet's tones derived from them. */
 export interface Palette {
-  dark: boolean;
+  dark: boolean; glass: boolean;
   background: string; card: string; surface: string; muted: string;
   foreground: string; mutedForeground: string; border: string; accent: string; destructive: string;
 }
 /** The app's glass, live like `colors`: `card` (a frosted card on the page), `panel` (a sheet or dialog over it) and
- * `scrim` (the dimmed page behind one). The light along the top edge is an inset shadow and the depth an outer one
- * (boxShadow, not elevation: Android draws elevation through a see-through card). Web blurs what is behind; a phone
- * can't blur behind a Modal, so its panel is nearly solid. */
-const frost = (px: number) => (Platform.OS === "web"
-  ? ({ backdropFilter: `blur(${px}px) saturate(180%)`, WebkitBackdropFilter: `blur(${px}px) saturate(180%)` } as unknown as ViewStyle) : {});
-const materialOf = (dark: boolean): Record<"card" | "panel" | "scrim", ViewStyle> => {
+ * `scrim` (the dimmed page behind one). Web blurs what is behind; a phone blurs sheets via BlurView or translucent fill. */
+const frost = (px: number, sat = 210, sheen?: string) => (Platform.OS === "web"
+  ? ({
+      backdropFilter: `blur(${px}px) saturate(${sat}%)`,
+      WebkitBackdropFilter: `blur(${px}px) saturate(${sat}%)`,
+      transition: "background-color 240ms cubic-bezier(0.22,1,0.36,1), border-color 240ms ease, box-shadow 240ms ease",
+      ...(sheen ? { backgroundImage: sheen } : {}),
+    } as unknown as ViewStyle) : {});
+const materialOf = (dark: boolean, glass = false): Record<"card" | "panel" | "scrim", ViewStyle> => {
   const web = Platform.OS === "web";
+  if (glass) {
+    return {
+      card: {
+        backgroundColor: dark ? "rgba(26, 28, 36, 0.48)" : "rgba(255, 255, 255, 0.56)",
+        borderWidth: 1,
+        borderColor: dark ? "rgba(255, 255, 255, 0.16)" : "rgba(255, 255, 255, 0.85)",
+        boxShadow: dark
+          ? "0px 10px 32px rgba(0, 0, 0, 0.42), inset 0px 1.5px 0px rgba(255, 255, 255, 0.22), inset 0px -1px 0px rgba(255, 255, 255, 0.05)"
+          : "0px 8px 26px rgba(15, 23, 42, 0.07), inset 0px 1.5px 0px rgba(255, 255, 255, 0.96), inset 0px -1px 0px rgba(15, 23, 42, 0.04)",
+        ...frost(
+          28,
+          210,
+          dark
+            ? "linear-gradient(155deg, rgba(255,255,255,0.11) 0%, rgba(255,255,255,0.025) 45%, rgba(255,255,255,0.055) 100%)"
+            : "linear-gradient(155deg, rgba(255,255,255,0.86) 0%, rgba(255,255,255,0.44) 55%, rgba(255,255,255,0.72) 100%)",
+        ),
+      },
+      panel: {
+        backgroundColor: dark ? (web ? "rgba(20, 22, 28, 0.66)" : "rgba(28, 28, 34, 0.92)") : (web ? "rgba(255, 255, 255, 0.68)" : "rgba(255, 255, 255, 0.94)"),
+        borderWidth: 1,
+        borderColor: dark ? "rgba(255, 255, 255, 0.20)" : "rgba(255, 255, 255, 0.92)",
+        boxShadow: dark
+          ? "0px 20px 52px rgba(0, 0, 0, 0.64), inset 0px 1.5px 0px rgba(255, 255, 255, 0.26), inset 0px -1px 0px rgba(255, 255, 255, 0.06)"
+          : "0px 16px 42px rgba(15, 23, 42, 0.12), inset 0px 1.5px 0px rgba(255, 255, 255, 1), inset 0px -1px 0px rgba(15, 23, 42, 0.04)",
+        ...frost(
+          36,
+          220,
+          dark
+            ? "linear-gradient(160deg, rgba(255,255,255,0.13) 0%, rgba(255,255,255,0.03) 50%, rgba(255,255,255,0.06) 100%)"
+            : "linear-gradient(160deg, rgba(255,255,255,0.90) 0%, rgba(255,255,255,0.58) 55%, rgba(255,255,255,0.78) 100%)",
+        ),
+      },
+      scrim: { backgroundColor: dark ? "rgba(0, 0, 0, 0.58)" : "rgba(15, 23, 42, 0.18)", ...frost(14, 150) },
+    };
+  }
   return {
     card: {
-      backgroundColor: dark ? "rgba(24,34,70,0.50)" : "rgba(255,255,255,0.70)",
-      borderWidth: 1, borderColor: dark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.85)",
-      boxShadow: dark ? "0px 10px 28px rgba(0,0,0,0.30), inset 0px 1px 0px rgba(255,255,255,0.16)"
-        : "0px 8px 24px rgba(15,23,42,0.08), inset 0px 1px 0px rgba(255,255,255,0.95)",
-      ...frost(24),
+      backgroundColor: dark ? "#1C1C1E" : "#FFFFFF",
+      borderWidth: 1,
+      borderColor: dark ? "rgba(60,60,67,0.36)" : "rgba(60,60,67,0.18)",
+      boxShadow: dark
+        ? "none"
+        : "0px 1px 4px rgba(0,0,0,0.04)",
     },
     panel: {
-      backgroundColor: dark ? (web ? "rgba(20,29,60,0.88)" : "rgba(17,25,52,0.98)") : (web ? "rgba(250,252,255,0.92)" : "rgba(250,252,255,0.99)"),
-      borderWidth: 1, borderColor: dark ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.90)",
-      boxShadow: dark ? "0px 0px 44px rgba(0,0,0,0.55), inset 0px 1px 0px rgba(255,255,255,0.22)"
-        : "0px 0px 40px rgba(15,23,42,0.20), inset 0px 1px 0px rgba(255,255,255,1)",
-      ...frost(40),
+      backgroundColor: dark ? (web ? "rgba(28,28,30,0.94)" : "#1C1C1E") : (web ? "rgba(255,255,255,0.94)" : "#FFFFFF"),
+      borderWidth: 1,
+      borderColor: dark ? "rgba(60,60,67,0.36)" : "rgba(60,60,67,0.22)",
+      boxShadow: dark
+        ? "0px 10px 30px rgba(0,0,0,0.75)"
+        : "0px 8px 28px rgba(0,0,0,0.12)",
+      ...frost(28),
     },
-    scrim: { backgroundColor: dark ? "rgba(3,6,16,0.58)" : "rgba(15,23,42,0.28)", ...frost(6) },
+    scrim: { backgroundColor: dark ? "rgba(0,0,0,0.72)" : "rgba(0,0,0,0.28)", ...frost(6) },
   };
 };
-export const material = materialOf(true);
+export const material = materialOf(true, true);
 
 /** The accent the person picked (ThemeContext.tsx) — read it as a live value (`import { accent }`), not copied once. */
 export let accent = moduleAccents.crm;
@@ -121,7 +162,7 @@ export function applyPalette(p: Palette) {
     foreground: p.foreground, mutedForeground: p.mutedForeground, border: p.border, primary: p.accent, destructive: p.destructive,
   });
   moduleAccents.crm = p.accent;
-  Object.assign(material, materialOf(p.dark));
+  Object.assign(material, materialOf(p.dark, p.glass));
   Object.assign(sheet, {
     paper: colors.surface, ink: colors.foreground, ink2: rgba(colors.foreground, 0.78), graphite: colors.mutedForeground,
     faint: rgba(colors.mutedForeground, 0.6), rule: colors.border, ruleSoft: rgba(colors.border, 0.55),
