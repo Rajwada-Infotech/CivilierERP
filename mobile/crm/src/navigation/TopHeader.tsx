@@ -1,4 +1,4 @@
-// The app's header and its pop-ups — Civilier Home's (mobile/maintenance src/navigation/TopHeader.tsx):
+// The app's header and its pop-ups — Civilier Home's (mobile/home src/navigation/TopHeader.tsx):
 //   TopHeader          the logo (on a tab) or a round back key (on a page), the screen's name, the bell (unread CRM
 //                      notifications + Maintenance alerts) and the person's initials (the account menu);
 //   NotificationsMenu  the bell's drop-down: the latest CRM notifications (tap one to open what it is about) and the

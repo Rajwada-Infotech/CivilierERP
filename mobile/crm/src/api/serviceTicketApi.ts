@@ -1,4 +1,4 @@
-﻿// RN client for CRM Service Tickets — used by the mobile/maintenance app to
+﻿// RN client for CRM Service Tickets — used by the mobile/home app to
 // view and action service requests raised by handed-over residents.
 // Mirrors src/api/serviceTicketApi.ts shapes; endpoint is the same backend.
 import { fetchWithAuth } from "@/services/fetchWithAuth";

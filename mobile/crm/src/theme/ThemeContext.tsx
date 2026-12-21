@@ -1,4 +1,4 @@
-// The app's theme — Civilier Home's (mobile/maintenance src/theme/ThemeContext.tsx): dark / light mode, Liquid Glass,
+// The app's theme — Civilier Home's (mobile/home src/theme/ThemeContext.tsx): dark / light mode, Liquid Glass,
 // preset + unlimited custom solid or 2-color gradient accent picker (Settings -> Appearance), kept on the phone.
 // Screens built on the kit (screens/crm/ui.tsx) read it with useBrand(); every other screen reads `colors` / `sheet`
 // (theme/colors.ts), which applyPalette keeps in step, and the app redraws when the theme changes (themeKey, App.tsx).

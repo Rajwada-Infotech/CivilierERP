@@ -44,7 +44,8 @@ export const ACCENT      = "#D4AF6A";
 export const ACCENT_SOFT = "rgba(212,175,106,0.15)";
 export const ON_ACCENT   = "#181613";
 
-if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
+const isFabric = typeof globalThis !== "undefined" && !!(globalThis as { nativeFabricUIManager?: unknown }).nativeFabricUIManager;
+if (Platform.OS === "android" && !isFabric && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 

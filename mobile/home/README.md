@@ -37,7 +37,7 @@ expo-secure-store
 ## Getting started
 
 ```bash
-cd mobile/maintenance
+cd mobile/home
 cp .env.example .env   # set EXPO_PUBLIC_API_URL to your backend
 npm install
 npm start

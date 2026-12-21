@@ -1,4 +1,4 @@
-// The kit every Civilier CRM screen is built from — Civilier Home's (mobile/maintenance src/customer/ui.tsx), so the
+// The kit every Civilier CRM screen is built from — Civilier Home's (mobile/home src/customer/ui.tsx), so the
 // two apps look and feel the same: depth by tone, not outlines (cards a step lighter than the page); the accent spent
 // on what matters (the main figure, the one primary key, the current step); sentence-case titles, large figures,
 // 44 px+ touch targets. Colours come from the theme (useBrand), so light / dark and the accent the person picks
