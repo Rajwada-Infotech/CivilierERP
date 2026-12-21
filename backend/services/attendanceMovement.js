@@ -615,7 +615,8 @@ async function autoDecision(pool, m) {
  *   cause   network (late readings arrived) / the phone stopped the app (battery saver reported on) / app not running
  *   in an office before AND after (own or visited) → Work, up to "In office before & after — count as work up to"
  *   network gap with an office on one side → Work (the phone was tracking, the upload was late)
- *   outside before or after, or no reading on a side → left for HR (shown as unverified, not paid until HR decides)
+ *   longer than that, outside before or after, or no reading on a side → counted as work, marked "HR to check"
+ *   (highlighted; HR can switch it to snap)
  */
 async function autoGap(pool, m, len, mins, officeMax) {
   if (!m.Cause && (await hasReview(pool))) {
@@ -631,10 +632,12 @@ async function autoGap(pool, m, len, mins, officeMax) {
   const b = await side(true), a = await side(false);
   const why = String(m.Cause || "tracking stopped").toLowerCase();
   if (b && a && IN_OFFICE.has(b) && IN_OFFICE.has(a))
-    return mins <= officeMax ? { decision: "Work", rule: `${why} — in the office before and after (${len})` } : null;
+    return mins <= officeMax ? { decision: "Work", rule: `${why} — in the office before and after (${len})` }
+      : { decision: "Work", check: true, rule: `${why} — in the office before and after, longer than ${officeMax} min (${len})` };
   if (m.Cause === "Network unavailable" && (IN_OFFICE.has(b) || IN_OFFICE.has(a)))
     return { decision: "Work", rule: `network unavailable — the phone kept tracking, readings arrived late (${len})` };
-  return null; // outside on a side, or not known → HR
+  // Outside on a side, or not known: counted as work by default and marked for HR to check (HR can switch to snap).
+  return { decision: "Work", check: true, rule: `${why} — ${!b || !a ? "location not known on a side" : "outside on a side"} (${len})` };
 }
 
 /** Auto-decide closed, unreviewed interruptions (all, or one attendance day). Saved as "Auto" with the rule; HR can overturn. */
@@ -650,7 +653,7 @@ async function autoReview(pool, attendanceId = null) {
   for (const m of rows) {
     const d = await autoDecision(pool, m);
     if (!d) continue;
-    await pool.request().input("Id", sql.Int, m.MovementId).input("D", sql.NVarChar(10), d.decision).input("R", sql.NVarChar(500), `Auto: ${d.rule}`.slice(0, 500))
+    await pool.request().input("Id", sql.Int, m.MovementId).input("D", sql.NVarChar(10), d.decision).input("R", sql.NVarChar(500), `${d.check ? "Auto (check)" : "Auto"}: ${d.rule}`.slice(0, 500))
       .query("UPDATE dbo.EmployeeAttendanceMovement SET ReviewDecision = @D, ReviewReason = @R, ReviewedBy = N'Auto', ReviewedAt = SYSUTCDATETIME() WHERE MovementId = @Id AND ReviewDecision IS NULL");
     days.add(m.AttendanceId); n++;
   }
