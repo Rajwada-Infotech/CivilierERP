@@ -148,8 +148,13 @@ export interface Timeline {
   nocStatus?: { total: number; issued: number; items: { type: string; status: string; nocNo: string | null }[] };
 }
 
-/** A due date that has passed — the one "overdue" rule for instalments and bills (Home, Payments, Bills). */
-export const isPastDue = (d?: string | null) => !!d && new Date(d) < new Date();
+/** A due date strictly before today — the one "overdue" rule so something due today isn't marked overdue early. */
+export const isPastDue = (d?: string | null) => {
+  if (!d) return false;
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  return new Date(d) < startOfToday;
+};
 
 /** Money stages that mean an instalment needs nothing more from the customer: paid, covered, or being verified. */
 const NOTHING_TO_PAY = ["Adjusted", "Verified", "InVerification", "Recorded"];
@@ -188,11 +193,11 @@ export interface Invoice { Id: number; InvoiceNo: string; InvoiceType: string; A
 export interface Receipt { Id: number; ReceiptNo: string; Amount: number; PaymentMode: string | null; ChequeNo: string | null; TransactionRef: string | null; ReceivedDate: string | null }
 export interface Ticket { Id: number; TicketNo: string; Category: string; Priority: string; Subject: string; Description: string | null; Status: string; ResolvedAt: string | null; ResolutionNotes: string | null; CreatedAt: string;
   SlaDueDate: string | null; CustomerRating: number | null; CustomerFeedback: string | null }
-export interface CreditNote { Id: number; DocNo: string; DocType: string; Status: string; DocDate: string | null; TotalAmount: number; BookingNo: string | null; Property: string | null; AgainstRef: string | null }
+export interface CreditNote { Id: number; DocNo: string; DocType: string; Status: string; DocDate: string | null; RefundNo: string | null; TotalAmount: number; BookingNo: string | null; Property: string | null; AgainstRef: string | null }
 
 export interface Agreement {
   Id: number; AgreementNo: string | null; Status: string; AgreementDate: string | null; LegalName: string | null; LegalAddress: string | null;
-  PanNo: string | null; AadhaarNo: string | null; VersionNo: number | null; SeniorApprovalStatus: string | null;
+  PanNo: string | null; AadhaarNo: string | null; VersionNo: number | null; CreatedAt?: string | null; SeniorApprovalStatus: string | null; SeniorApprovedAt?: string | null;
   CustomerApprovalStatus: string | null; CustomerApprovedAt: string | null; RecheckCount: number | null;
   ProposedDate: string | null; ProposedDateStatus: string | null; DateApprovalStatus: string | null; SentToCustomerAt: string | null;
   LastRecheckRemarks: string | null; BookingNo: string; UnitNo: string | null; ProjectName: string | null; TotalValue: number;

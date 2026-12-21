@@ -8,6 +8,7 @@ import { Animated, Text, View } from "react-native";
 import { MaskedView } from "./GradientText";
 import { LinearGradient } from "expo-linear-gradient";
 import { fonts } from "@/theme/fonts";
+import { useBrand } from "@/theme/ThemeContext";
 import { useAppVersion } from "@/hooks/useAppVersion";
 
 const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@#$%&";
@@ -83,6 +84,7 @@ function AnimatedLogoIcon({ size = 32 }: { size?: number }) {
 }
 
 export function AnimatedLogo({ iconSize = 32 }: { iconSize?: number }) {
+  const b = useBrand();
   const { appVersion, dbVersion, isLoading } = useAppVersion();
 
   const normalise = (v: string) => (v === "…" || v === "—" ? v : v.startsWith("v") ? v : `v${v}`);
@@ -99,11 +101,11 @@ export function AnimatedLogo({ iconSize = 32 }: { iconSize?: number }) {
       <AnimatedLogoIcon size={iconSize} />
       <View>
         <MaskedView maskElement={<Text style={{ fontSize: 15, fontFamily: fonts.heading.bold, letterSpacing: -0.3 }}>CivilierERP</Text>}>
-          <LinearGradient colors={["#8b5cf6", "#3b82f6"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
+          <LinearGradient colors={[...b.accentGradient]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
             <Text style={{ fontSize: 15, fontFamily: fonts.heading.bold, letterSpacing: -0.3, opacity: 0 }}>CivilierERP</Text>
           </LinearGradient>
         </MaskedView>
-        <Text style={{ color: "rgba(101,163,13,0.85)", fontSize: 10, fontFamily: fonts.body.medium, letterSpacing: 0.4 }}>
+        <Text style={{ color: b.accent, fontSize: 10, fontFamily: fonts.body.medium, letterSpacing: 0.4 }}>
           {isLoading ? "…" : display}
         </Text>
       </View>

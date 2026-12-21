@@ -1,12 +1,7 @@
-// RN port of SupplierLogin.tsx's ShimmerButton (web) — emerald gradient
-// button with a diagonal shimmer sweep. The web version only mounts the
-// shimmer stripe while actively hovered; RN has no hover, so it mounts it
-// only while actively animating after a press-in instead (never sits
-// around at rest, which is what left a faded band visible on the button
-// permanently before this fix), plus a small press-scale for feedback.
 import { useRef, useState } from "react";
-import { Animated, Pressable, Text, Easing, View } from "react-native";
+import { Animated, Easing, Pressable, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
 
 export function ShimmerButton({
@@ -18,6 +13,7 @@ export function ShimmerButton({
   disabled?: boolean;
   onPress?: () => void;
 }) {
+  const b = useBrand();
   const scale = useRef(new Animated.Value(1)).current;
   const shimmer = useRef(new Animated.Value(0)).current;
   const [shimmering, setShimmering] = useState(false);
@@ -46,23 +42,23 @@ export function ShimmerButton({
         onLayout={(e) => setButtonWidth(e.nativeEvent.layout.width)}
         style={{
           transform: [{ scale }],
-          borderRadius: 12,
+          borderRadius: 16,
           overflow: "hidden",
-          opacity: disabled ? 0.6 : 1,
-          shadowColor: "#ca8a04",
-          shadowOpacity: 0.35,
-          shadowRadius: 16,
+          opacity: disabled ? 0.5 : 1,
+          shadowColor: b.accent,
+          shadowOpacity: b.isDark ? 0.25 : 0.18,
+          shadowRadius: 14,
           shadowOffset: { width: 0, height: 6 },
-          elevation: 6,
+          elevation: 4,
         }}
       >
         <LinearGradient
-          colors={["#ca8a04", "#a16207"]}
+          colors={b.isGradient ? [...b.accentGradient] : [b.accent, b.accent, b.accentGradient[2]]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={{ paddingVertical: 14, alignItems: "center", justifyContent: "center" }}
+          style={{ minHeight: 52, paddingVertical: 14, alignItems: "center", justifyContent: "center" }}
         >
-          {shimmering && buttonWidth > 0 && (
+          {shimmering && buttonWidth > 0 ? (
             <Animated.View
               pointerEvents="none"
               style={{
@@ -82,10 +78,10 @@ export function ShimmerButton({
                 ],
               }}
             />
-          )}
+          ) : null}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             {typeof children === "string" ? (
-              <Text style={{ color: "#fff", fontSize: 14, fontFamily: fonts.body.semibold }}>{children}</Text>
+              <Text style={{ color: b.accentInk, fontSize: 15, fontFamily: fonts.heading.semibold }}>{children}</Text>
             ) : (
               children
             )}

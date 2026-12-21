@@ -13,21 +13,31 @@ import { navigationRef, openCustomerScreen } from "@/navigation/navigationRef";
 import { showApplication } from "@/customer/CustomerContext";
 import { useAppFonts } from "@/theme/fonts";
 import { colors } from "@/theme/colors";
+import { ThemeProvider, useBrand, useTheme } from "@/theme/ThemeContext";
 
-// A tapped notification opens the screen it is about, on its property (backend pushNotifications.js CUSTOMER_EVENTS).
-// The app may have been closed, so wait briefly for the navigator to mount.
 function openFromNotification(data?: Record<string, unknown>) {
-  // "Update available": opening the app is enough — UpdateGate checks for the new build as the app comes forward.
   if (data?.type === "app-update") return;
   if (Number.isInteger(Number(data?.applicationId))) showApplication(Number(data?.applicationId));
   const screen = typeof data?.screen === "string" ? data.screen : "CustomerTabs";
   let tries = 0;
   const go = () => {
-    // A screen may be a bottom tab (Payments, Bills, Help) — openCustomerScreen routes it through the tabs.
     if (navigationRef.isReady()) openCustomerScreen(screen);
     else if (tries++ < 20) setTimeout(go, 250);
   };
   go();
+}
+
+function ThemedApp() {
+  const { mode } = useTheme();
+  const brand = useBrand();
+  return (
+    <>
+      <View style={{ flex: 1, backgroundColor: brand.surface }}>
+        <RootNavigator />
+      </View>
+      <StatusBar style={mode === "dark" ? "light" : "dark"} />
+    </>
+  );
 }
 
 export default function App() {
@@ -35,24 +45,25 @@ export default function App() {
 
   if (!fontsLoaded) {
     return (
-      <View className="flex-1 items-center justify-center" style={{ backgroundColor: colors.background }}>
-        <ActivityIndicator color="#eab308" />
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background }}>
+        <ActivityIndicator color={colors.primary} />
       </View>
     );
   }
 
   return (
     <SafeAreaProvider>
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <ToastProvider>
-            <RootNavigator />
-            <PushNotificationsGate appKey="maintenance" onOpen={openFromNotification} />
-          </ToastProvider>
-        </AuthProvider>
-      </QueryClientProvider>
-      <UpdateGate appKey="maintenance" />
-      <StatusBar style="light" />
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <ToastProvider>
+              <ThemedApp />
+              <PushNotificationsGate appKey="maintenance" onOpen={openFromNotification} />
+            </ToastProvider>
+          </AuthProvider>
+        </QueryClientProvider>
+        <UpdateGate appKey="maintenance" />
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }

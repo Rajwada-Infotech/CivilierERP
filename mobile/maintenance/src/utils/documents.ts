@@ -10,6 +10,7 @@
 // These are the choices of the "Upload document" sheet (customer/ui.tsx useAddPapers). On Android the system may close
 // the app while the camera is open; recoverPendingUpload() hands back the photo taken, so the upload still happens.
 // Same file API the updater uses (expo-file-system/legacy, see updater/UpdateGate.tsx).
+import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import { File as ExpoFile } from "expo-file-system";
 import * as Sharing from "expo-sharing";
@@ -30,6 +31,14 @@ const MAX_UPLOAD = 25 * 1024 * 1024;
 
 export async function openDocument(path: string, name: string): Promise<void> {
   const token = await getToken();
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    const res = await fetch(apiUrl(path), { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) throw new Error(res.status === 429 ? "Too many downloads — please wait a moment and try again." : "The document could not be opened.");
+    const url = URL.createObjectURL(await res.blob());
+    window.open(url, "_blank", "noopener");
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return;
+  }
   const base = String(name || "document").replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[^\w-]+/g, "_");
   const tmp = `${FileSystem.cacheDirectory}${base}.download`;
   await FileSystem.deleteAsync(tmp, { idempotent: true });

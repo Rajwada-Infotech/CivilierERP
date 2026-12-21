@@ -1,31 +1,21 @@
-﻿// Hex conversion of the web app's default dark theme HSL tokens
-// (src/index.css :root, @layer base — "DARK THEME (default)"). RN styles
-// take hex/rgba, not CSS custom properties, so these are computed once
-// here rather than re-deriving HSL math in every component.
-//
-//   --background: 240 20% 6%   --foreground: 220 20% 92%
-//   --card: 240 18% 10%        --primary: 239 84% 67%
-//   --secondary: 263 70% 58%   --muted: 240 15% 15%
-//   --muted-foreground: 220 10% 55%  --destructive: 0 72% 51%
-//   --border: 240 15% 18%      --surface: 240 18% 12%
-//   --accent-3: 217 91% 60%
-export const colors = {
-  background: "#0c0c12",
-  foreground: "#e7e9ef",
-  card: "#15151e",
-  primary: "#6467f2",
-  secondary: "#8249df",
-  muted: "#21212c",
-  mutedForeground: "#818898",
-  destructive: "#dc2828",
-  border: "#272735",
-  surface: "#191924",
-  accentBlue: "#3c83f6",
-} as const;
+﻿import { Platform, type ViewStyle } from "react-native";
 
-// Per-module accent colors — these are hardcoded hex in the web app too
-// (Home.tsx passes them as literal props, not theme tokens), so they're
-// identical across every theme there and here.
+// Quiet Luxury Obsidian (Dark) & Warm Alabaster (Light) architectural palette for Civilier Home.
+// Mutated in place by applyPalette() from ThemeContext so static color consumers stay synchronized.
+export const colors = {
+  background: "#0A0B0E",
+  foreground: "#FFFFFF",
+  card: "#14151A",
+  primary: "#D4AF6A",
+  secondary: "#8F9BB3",
+  muted: "#20222A",
+  mutedForeground: "#9CA3AF",
+  destructive: "#FF453A",
+  border: "#2A2C34",
+  surface: "#14151A",
+  accentBlue: "#D4AF6A",
+};
+
 export const moduleAccents = {
   finance: "#3b82f6",
   material: "#8b5cf6",
@@ -38,20 +28,17 @@ export const moduleAccents = {
   ticket: "#ef4444",
   admin: "#a855f7",
   dba: "#10b981",
-  // This app's own module — matches web's MAINTENANCE_ACCENT
-  // (src/components/maintenance/MaintenanceShell.tsx).
   maintenance: "#65a30d",
-} as const;
+  crm: "#e11d48",
+};
 
-// The drawing sheet's own tones, the same derivation the other CivilierERP apps use (mobile/employee / mobile/admin
-// src/theme/colors.ts sheetOf, from the web's .crm-sheet): ink is the foreground colour, everything else a step of
-// it, the border or the primary. Read by components/sheet/Sheet.tsx (the customer screens' kit).
 const rgba = (hex: string, a: number) => {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 };
-export const sheet = {
-  paper: colors.card,
+
+export const sheet: Record<string, string> = {
+  paper: colors.surface,
   ink: colors.foreground,
   ink2: rgba(colors.foreground, 0.78),
   graphite: colors.mutedForeground,
@@ -67,29 +54,162 @@ export const sheet = {
   redWash: rgba(colors.destructive, 0.1),
   grid: rgba(colors.foreground, 0.04),
   hatch: rgba(colors.foreground, 0.24),
+  wash: rgba(colors.foreground, 0.06),
 };
 
-// -- Customer-facing premium brand palette ------------------------------------
-// Used by src/customer/ui.tsx and customer screens ONLY.
+export interface Palette {
+  dark: boolean;
+  glass: boolean;
+  background: string;
+  card: string;
+  surface: string;
+  muted: string;
+  foreground: string;
+  mutedForeground: string;
+  border: string;
+  accent: string;
+  destructive: string;
+}
+
+const frost = (px: number, sat = 210, sheen?: string) =>
+  Platform.OS === "web"
+    ? ({
+        backdropFilter: `blur(${px}px) saturate(${sat}%)`,
+        WebkitBackdropFilter: `blur(${px}px) saturate(${sat}%)`,
+        transition:
+          "background-color 240ms cubic-bezier(0.22,1,0.36,1), border-color 240ms ease, box-shadow 240ms ease",
+        ...(sheen ? { backgroundImage: sheen } : {}),
+      } as unknown as ViewStyle)
+    : {};
+
+const materialOf = (dark: boolean, glass = false): Record<"card" | "panel" | "scrim", ViewStyle> => {
+  const web = Platform.OS === "web";
+  if (glass) {
+    return {
+      card: {
+        backgroundColor: dark ? "rgba(18, 22, 34, 0.44)" : "rgba(255, 255, 255, 0.62)",
+        borderWidth: 1,
+        borderColor: dark ? "rgba(255, 255, 255, 0.22)" : "rgba(255, 255, 255, 0.90)",
+        ...(web
+          ? {
+              boxShadow: dark
+                ? "0px 14px 36px rgba(0, 0, 0, 0.48), inset 0px 1.5px 0px rgba(255, 255, 255, 0.28), inset 0px -1px 0px rgba(255, 255, 255, 0.08)"
+                : "0px 10px 30px rgba(15, 23, 42, 0.09), inset 0px 1.5px 0px rgba(255, 255, 255, 1), inset 0px -1px 0px rgba(15, 23, 42, 0.05)",
+            }
+          : {}),
+        ...frost(
+          32,
+          230,
+          dark
+            ? "linear-gradient(150deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.03) 45%, rgba(255,255,255,0.08) 100%)"
+            : "linear-gradient(150deg, rgba(255,255,255,0.72) 0%, rgba(255,255,255,0.28) 55%, rgba(255,255,255,0.52) 100%)",
+        ),
+      },
+      panel: {
+        backgroundColor: dark
+          ? web
+            ? "rgba(18, 20, 28, 0.62)"
+            : "rgba(20, 22, 30, 0.84)"
+          : web
+            ? "rgba(255, 255, 255, 0.66)"
+            : "rgba(255, 255, 255, 0.88)",
+        borderWidth: 1,
+        borderColor: dark ? "rgba(255, 255, 255, 0.22)" : "rgba(255, 255, 255, 0.92)",
+        ...(web
+          ? {
+              boxShadow: dark
+                ? "0px 20px 52px rgba(0, 0, 0, 0.66), inset 0px 1.5px 0px rgba(255, 255, 255, 0.28), inset 0px -1px 0px rgba(255, 255, 255, 0.07)"
+                : "0px 16px 42px rgba(15, 23, 42, 0.13), inset 0px 1.5px 0px rgba(255, 255, 255, 1), inset 0px -1px 0px rgba(15, 23, 42, 0.05)",
+            }
+          : {}),
+        ...frost(
+          38,
+          225,
+          dark
+            ? "linear-gradient(160deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.035) 50%, rgba(255,255,255,0.07) 100%)"
+            : "linear-gradient(160deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.58) 55%, rgba(255,255,255,0.82) 100%)",
+        ),
+      },
+      scrim: { backgroundColor: dark ? "rgba(0, 0, 0, 0.56)" : "rgba(15, 23, 42, 0.20)", ...frost(14, 150) },
+    };
+  }
+  return {
+    card: {
+      backgroundColor: dark ? "#14151A" : "#FFFFFF",
+      borderWidth: 1,
+      borderColor: dark ? "rgba(255,255,255,0.10)" : "rgba(42,38,30,0.12)",
+      ...(web ? { boxShadow: dark ? "none" : "0px 2px 10px rgba(24,20,14,0.04)" } : {}),
+    },
+    panel: {
+      backgroundColor: dark ? (web ? "rgba(20,21,26,0.95)" : "#14151A") : web ? "rgba(255,255,255,0.96)" : "#FFFFFF",
+      borderWidth: 1,
+      borderColor: dark ? "rgba(255,255,255,0.12)" : "rgba(42,38,30,0.14)",
+      ...(web ? { boxShadow: dark ? "0px 10px 30px rgba(0,0,0,0.75)" : "0px 8px 28px rgba(24,20,14,0.10)" } : {}),
+      ...frost(28),
+    },
+    scrim: { backgroundColor: dark ? "rgba(0,0,0,0.72)" : "rgba(18,16,12,0.28)", ...frost(6) },
+  };
+};
+
+export const material = materialOf(true, true);
+
+export let accent = colors.primary;
+
+export function applyPalette(p: Palette) {
+  accent = p.accent;
+  Object.assign(colors, {
+    background: p.background,
+    card: p.card,
+    surface: p.surface,
+    muted: p.muted,
+    foreground: p.foreground,
+    mutedForeground: p.mutedForeground,
+    border: p.border,
+    primary: p.accent,
+    destructive: p.destructive,
+  });
+  Object.assign(material, materialOf(p.dark, p.glass));
+  Object.assign(sheet, {
+    paper: colors.surface,
+    ink: colors.foreground,
+    ink2: rgba(colors.foreground, 0.78),
+    graphite: colors.mutedForeground,
+    faint: rgba(colors.mutedForeground, 0.6),
+    rule: colors.border,
+    ruleSoft: rgba(colors.border, 0.55),
+    line40: rgba(colors.foreground, 0.4),
+    line15: rgba(colors.foreground, 0.15),
+    blue: colors.primary,
+    blueWash: rgba(colors.primary, 0.1),
+    blueTint: rgba(colors.primary, 0.18),
+    red: colors.destructive,
+    redWash: rgba(colors.destructive, 0.1),
+    grid: rgba(colors.foreground, 0.04),
+    hatch: rgba(colors.foreground, 0.24),
+    wash: rgba(colors.foreground, 0.06),
+  });
+}
+
+// Backward-compatible static export; customer screens read live tokens via useBrand().
 export const brand = {
-  heroFrom:      "#0F0C29",
-  heroMid:       "#1a1448",
-  heroTo:        "#302b63",
-  gold:          "#C9A227",
-  goldLight:     "#F0C94D",
-  goldSoft:      "rgba(201,162,39,0.15)",
-  surface:       "#15132B",
-  surfaceCard:   "#1E1B3A",
-  surfaceGlass:  "rgba(255,255,255,0.06)",
-  textPrimary:   "#FFFFFF",
-  textSecondary: "rgba(255,255,255,0.65)",
-  textFaint:     "rgba(255,255,255,0.35)",
-  success:       "#22C55E",
-  successSoft:   "rgba(34,197,94,0.15)",
-  warning:       "#F59E0B",
-  warningSoft:   "rgba(245,158,11,0.15)",
-  danger:        "#EF4444",
-  dangerSoft:    "rgba(239,68,68,0.15)",
-  border:        "rgba(255,255,255,0.08)",
-  borderGold:    "rgba(201,162,39,0.3)",
+  heroFrom: "#1C1C1E",
+  heroMid: "#1C1C1E",
+  heroTo: "#2C2C2E",
+  gold: "#0A84FF",
+  goldLight: "#409CFF",
+  goldSoft: "rgba(10,132,255,0.16)",
+  surface: "#000000",
+  surfaceCard: "#1C1C1E",
+  surfaceGlass: "rgba(255,255,255,0.08)",
+  textPrimary: "#FFFFFF",
+  textSecondary: "#8E8E93",
+  textFaint: "#8E8E93",
+  success: "#30D158",
+  successSoft: "rgba(48,209,88,0.16)",
+  warning: "#FF9F0A",
+  warningSoft: "rgba(255,159,10,0.16)",
+  danger: "#FF453A",
+  dangerSoft: "rgba(255,69,58,0.16)",
+  border: "rgba(60,60,67,0.36)",
+  borderGold: "rgba(10,132,255,0.40)",
 } as const;

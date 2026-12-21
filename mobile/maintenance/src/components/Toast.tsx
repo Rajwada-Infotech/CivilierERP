@@ -1,11 +1,12 @@
-// Lightweight toast — the mobile stand-in for the web app's `sonner`.
-// `toast.success(msg)` / `toast.error(msg)` from anywhere; renders a single
-// stacked notice near the top, auto-dismissing after 3.5s.
+// Lightweight Liquid Glass toast — floating frosted pill notice rendered near top, auto-dismissing after 3.5s.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react";
-import { View, Text, Pressable, Animated } from "react-native";
+import { View, Text, Pressable, Animated, Platform } from "react-native";
+import { BlurView } from "expo-blur";
+import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { CheckCircle2, AlertCircle, X } from "lucide-react-native";
-import { colors } from "@/theme/colors";
+import { useBrand } from "@/theme/ThemeContext";
+import { material } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 
 type ToastKind = "success" | "error" | "info";
@@ -27,13 +28,8 @@ export const toast: ToastApi = {
   info: (m) => external?.info(m),
 };
 
-const TONE: Record<ToastKind, { color: string; Icon: typeof CheckCircle2 }> = {
-  success: { color: "#10b981", Icon: CheckCircle2 },
-  error: { color: colors.destructive, Icon: AlertCircle },
-  info: { color: colors.primary, Icon: AlertCircle },
-};
-
 export function ToastProvider({ children }: PropsWithChildren) {
+  const b = useBrand();
   const [items, setItems] = useState<ToastItem[]>([]);
   const seq = useRef(0);
 
@@ -54,34 +50,67 @@ export function ToastProvider({ children }: PropsWithChildren) {
   };
   external = api;
 
+  const toneOf = (kind: ToastKind) =>
+    kind === "success"
+      ? { color: b.success, Icon: CheckCircle2 }
+      : kind === "error"
+        ? { color: b.danger, Icon: AlertCircle }
+        : { color: b.accent, Icon: AlertCircle };
+
   return (
     <ToastContext.Provider value={api}>
       {children}
       <SafeAreaView
         edges={["top"]}
         pointerEvents="box-none"
-        style={{ position: "absolute", left: 0, right: 0, top: 0, alignItems: "center" }}
+        style={{ position: "absolute", left: 0, right: 0, top: 0, alignItems: "center", zIndex: 200 }}
       >
-        <View style={{ width: "100%", paddingHorizontal: 14, paddingTop: 6, gap: 8 }}>
+        <View style={{ width: "100%", maxWidth: 460, paddingHorizontal: 14, paddingTop: 6, gap: 8 }}>
           {items.map((t) => {
-            const { color, Icon } = TONE[t.kind];
+            const { color, Icon } = toneOf(t.kind);
             return (
               <Row key={t.id}>
                 <View
-                  style={{
-                    flexDirection: "row", alignItems: "flex-start", gap: 9,
-                    backgroundColor: colors.card, borderRadius: 12,
-                    borderWidth: 1, borderColor: `${color}55`,
-                    paddingVertical: 10, paddingHorizontal: 12,
-                    shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 8,
-                  }}
+                  style={[
+                    {
+                      flexDirection: "row", alignItems: "center", gap: 10,
+                      backgroundColor: b.glass
+                        ? b.isDark ? "rgba(18, 22, 34, 0.78)" : "rgba(255, 255, 255, 0.86)"
+                        : b.surfaceCard,
+                      borderRadius: 18,
+                      overflow: "hidden",
+                      borderWidth: 1,
+                      borderColor: `${color}55`,
+                      paddingVertical: 11, paddingHorizontal: 14,
+                      shadowColor: "#000", shadowOpacity: b.isDark ? 0.42 : 0.14, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 10,
+                    },
+                    b.glass ? material.panel : null,
+                  ]}
                 >
-                  <Icon size={16} color={color} style={{ marginTop: 1 }} />
-                  <Text style={{ flex: 1, color: colors.foreground, fontSize: 12.5, fontFamily: fonts.body.medium, lineHeight: 17 }}>
+                  {b.glass && Platform.OS === "ios" ? (
+                    <BlurView intensity={60} tint={b.isDark ? "dark" : "light"} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
+                  ) : null}
+                  {b.glass && Platform.OS !== "web" ? (
+                    <LinearGradient
+                      pointerEvents="none"
+                      colors={
+                        b.isDark
+                          ? ["rgba(255,255,255,0.16)", "rgba(255,255,255,0.02)", "rgba(255,255,255,0.06)"]
+                          : ["rgba(255,255,255,0.82)", "rgba(255,255,255,0.28)", "rgba(255,255,255,0.52)"]
+                      }
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+                    />
+                  ) : null}
+                  <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: `${color}20`, alignItems: "center", justifyContent: "center" }}>
+                    <Icon size={15} color={color} />
+                  </View>
+                  <Text style={{ flex: 1, color: b.textPrimary, fontSize: 13, fontFamily: fonts.body.medium, lineHeight: 18 }}>
                     {t.message}
                   </Text>
                   <Pressable onPress={() => remove(t.id)} hitSlop={8}>
-                    <X size={13} color={colors.mutedForeground} />
+                    <X size={14} color={b.textSecondary} />
                   </Pressable>
                 </View>
               </Row>

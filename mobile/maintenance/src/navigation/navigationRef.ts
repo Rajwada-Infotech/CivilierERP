@@ -27,7 +27,9 @@ export function registerCustomerTabs(names: readonly string[]) { customerTabs = 
 type Navigate = (name: string, params?: object) => void;
 /** Open any customer screen by name, from anywhere: pass a screen's navigation.navigate, or nothing for the app-wide ref. */
 export function openCustomerScreen(route: string, params?: object, via?: Navigate) {
-  const go: Navigate = via || ((name, p) => { if (navigationRef.isReady()) (navigationRef.navigate as Navigate)(name, p); });
+  const go: Navigate = navigationRef.isReady()
+    ? (name, p) => (navigationRef.navigate as Navigate)(name, p)
+    : via || (() => undefined);
   if (customerTabs.has(route)) go("CustomerTabs", { screen: route, params });
   else go(route, params);
 }

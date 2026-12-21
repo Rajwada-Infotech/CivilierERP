@@ -1,49 +1,36 @@
-// Mobile form kit — single-column, tap-friendly, sticky submit bar.
-// Used by every Maintenance create/edit screen.
+// Mobile form kit — single-column, tap-friendly, sticky submit bar using live dynamic theme tokens.
 import type { ReactNode } from "react";
 import {
   View, Text, TextInput, Pressable, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors } from "@/theme/colors";
+import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
 
-const labelStyle = {
-  color: colors.mutedForeground,
-  fontSize: 10,
-  fontFamily: fonts.body.medium,
-  textTransform: "uppercase" as const,
-  letterSpacing: 0.4,
-  marginBottom: 5,
-};
-
 export function FieldLabel({ label, required }: { label: string; required?: boolean }) {
+  const b = useBrand();
   return (
-    <Text style={labelStyle}>
+    <Text style={{
+      color: b.textSecondary,
+      fontSize: 10.5,
+      fontFamily: fonts.body.medium,
+      textTransform: "uppercase",
+      letterSpacing: 0.4,
+      marginBottom: 5,
+    }}>
       {label}
-      {required ? <Text style={{ color: colors.destructive }}> *</Text> : null}
+      {required ? <Text style={{ color: b.danger }}> *</Text> : null}
     </Text>
   );
 }
 
 export function FieldError({ error }: { error?: string | null }) {
+  const b = useBrand();
   if (!error) return null;
   return (
-    <Text style={{ color: colors.destructive, fontSize: 10.5, fontFamily: fonts.body.regular, marginTop: 4 }}>{error}</Text>
+    <Text style={{ color: b.danger, fontSize: 10.5, fontFamily: fonts.body.regular, marginTop: 4 }}>{error}</Text>
   );
 }
-
-const boxStyle = {
-  borderWidth: 1,
-  borderColor: colors.border,
-  backgroundColor: `${colors.card}80`,
-  borderRadius: 12,
-  paddingHorizontal: 12,
-  minHeight: 44,
-  color: colors.foreground,
-  fontSize: 13.5,
-  fontFamily: fonts.body.regular,
-};
 
 export function TextField({
   label, value, onChangeText, placeholder, required, error, autoCapitalize, keyboardType, multiline, disabled,
@@ -59,6 +46,7 @@ export function TextField({
   multiline?: boolean;
   disabled?: boolean;
 }) {
+  const b = useBrand();
   return (
     <View style={{ marginBottom: 14 }}>
       <FieldLabel label={label} required={required} />
@@ -66,16 +54,26 @@ export function TextField({
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={`${colors.mutedForeground}99`}
+        placeholderTextColor={b.textFaint}
         autoCapitalize={autoCapitalize}
         keyboardType={keyboardType}
         multiline={multiline}
         editable={!disabled}
         style={[
-          boxStyle,
+          {
+            borderWidth: 1,
+            borderColor: error ? b.danger : b.border,
+            backgroundColor: b.surfaceGlass,
+            borderRadius: 12,
+            paddingHorizontal: 12,
+            minHeight: 44,
+            color: b.textPrimary,
+            fontSize: 13.5,
+            fontFamily: fonts.body.regular,
+          },
           multiline ? { minHeight: 84, paddingTop: 10, textAlignVertical: "top" } : { paddingVertical: 10 },
-          error ? { borderColor: colors.destructive } : null,
           disabled ? { opacity: 0.5 } : null,
+          Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null,
         ]}
       />
       <FieldError error={error} />
@@ -92,11 +90,12 @@ export function RemarksField(props: Omit<Parameters<typeof TextField>[0], "multi
 }
 
 export function FormSection({ title, children }: { title: string; children: ReactNode }) {
+  const b = useBrand();
   return (
     <View style={{ marginBottom: 18 }}>
       <Text
         style={{
-          color: colors.foreground, fontSize: 11, fontFamily: fonts.heading.bold,
+          color: b.textPrimary, fontSize: 11, fontFamily: fonts.heading.bold,
           letterSpacing: 1, textTransform: "uppercase", marginBottom: 12,
         }}
       >
@@ -117,10 +116,11 @@ export function FormScaffold({
   submitting?: boolean;
   disabled?: boolean;
 }) {
+  const b = useBrand();
   const insets = useSafeAreaInsets();
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: colors.background }}
+      style={{ flex: 1, backgroundColor: b.surface }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <ScrollView
@@ -132,26 +132,26 @@ export function FormScaffold({
       <View
         style={{
           flexDirection: "row", gap: 10, padding: 12, paddingBottom: insets.bottom + 12,
-          borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.background,
+          borderTopWidth: 1, borderTopColor: b.border, backgroundColor: b.surface,
         }}
       >
         <Pressable
           onPress={submitting ? undefined : onCancel}
-          style={{ flex: 1, paddingVertical: 13, borderRadius: 12, borderWidth: 1, borderColor: colors.border, alignItems: "center" }}
+          style={{ flex: 1, paddingVertical: 13, borderRadius: 12, borderWidth: 1, borderColor: b.border, backgroundColor: b.surfaceGlass, alignItems: "center" }}
         >
-          <Text style={{ color: colors.foreground, fontSize: 13, fontFamily: fonts.heading.semibold }}>Cancel</Text>
+          <Text style={{ color: b.textPrimary, fontSize: 13, fontFamily: fonts.heading.semibold }}>Cancel</Text>
         </Pressable>
         <Pressable
           onPress={submitting || disabled ? undefined : onSubmit}
           style={{
             flex: 1.5, paddingVertical: 13, borderRadius: 12, alignItems: "center",
-            backgroundColor: "#65a30d", opacity: submitting || disabled ? 0.6 : 1,
+            backgroundColor: b.accent, opacity: submitting || disabled ? 0.6 : 1,
           }}
         >
           {submitting ? (
-            <ActivityIndicator color="#1a1a1a" size="small" />
+            <ActivityIndicator color={b.accentInk} size="small" />
           ) : (
-            <Text style={{ color: "#1a1a1a", fontSize: 13, fontFamily: fonts.heading.bold }}>{submitLabel}</Text>
+            <Text style={{ color: b.accentInk, fontSize: 13, fontFamily: fonts.heading.bold }}>{submitLabel}</Text>
           )}
         </Pressable>
       </View>

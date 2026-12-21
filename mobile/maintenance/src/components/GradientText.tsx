@@ -14,7 +14,7 @@ import { LinearGradient } from "expo-linear-gradient";
 export function GradientText({
   children,
   style,
-  colors = ["#4c1d95", "#7c3aed", "#a78bfa"],
+  colors = ["#E8CC8C", "#D4AF6A", "#9A6B2F"],
 }: {
   children: string;
   style?: TextStyle;

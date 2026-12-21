@@ -1,11 +1,8 @@
-// RN port of SupplierLogin.tsx's AnimatedInput (web) — floating label that
-// rises and shrinks on focus/value, a focus ring instead of a plain border,
-// and a bottom highlight line while focused. Light theme (slate text on a
-// near-white field), unlike the app's other (dark) FloatingLabelInput —
-// this screen is a standalone light page, same as the web version.
 import { useRef, useState } from "react";
-import { Animated, TextInput, View, type TextInputProps } from "react-native";
+import { Animated, Platform, TextInput, View, type TextInputProps } from "react-native";
 import { fonts } from "@/theme/fonts";
+import { useBrand } from "@/theme/ThemeContext";
+import { useKeyboardNudge } from "@/components/KeyboardAvoid";
 
 interface AnimatedInputProps extends Omit<TextInputProps, "placeholder"> {
   label: string;
@@ -23,6 +20,8 @@ export function AnimatedInput({
   onBlur,
   ...inputProps
 }: AnimatedInputProps) {
+  const b = useBrand();
+  const nudge = useKeyboardNudge();
   const [focused, setFocused] = useState(false);
   const anim = useRef(new Animated.Value(value ? 1 : 0)).current;
   const active = focused || value.length > 0;
@@ -32,15 +31,17 @@ export function AnimatedInput({
   };
 
   return (
-    <View className="relative">
+    <View style={{ position: "relative" }}>
       <Animated.Text
         pointerEvents="none"
-        className="absolute left-4 z-10"
         style={{
-          color: focused ? "#ca8a04" : "rgba(100,116,139,0.8)",
-          top: anim.interpolate({ inputRange: [0, 1], outputRange: [18, 6] }),
-          fontSize: anim.interpolate({ inputRange: [0, 1], outputRange: [13, 9] }),
-          letterSpacing: active ? 0.8 : 0,
+          position: "absolute",
+          left: 16,
+          zIndex: 10,
+          color: focused ? b.accent : b.textSecondary,
+          top: anim.interpolate({ inputRange: [0, 1], outputRange: [18, 7] }),
+          fontSize: anim.interpolate({ inputRange: [0, 1], outputRange: [14, 10] }),
+          letterSpacing: active ? 0.6 : 0,
           fontFamily: fonts.body.medium,
         }}
       >
@@ -48,20 +49,21 @@ export function AnimatedInput({
       </Animated.Text>
       <View
         style={{
-          borderRadius: 12,
-          borderWidth: focused ? 2 : 1.5,
-          borderColor: focused ? "rgba(5,150,105,0.35)" : "rgba(203,213,225,0.8)",
-          backgroundColor: focused ? "rgba(255,255,255,0.98)" : "rgba(248,250,252,0.9)",
+          borderRadius: 16,
+          borderWidth: focused ? 1.5 : 1,
+          borderColor: focused ? b.accent : b.border,
+          backgroundColor: b.surfaceGlass,
           overflow: "hidden",
         }}
       >
         <TextInput
           value={value}
           placeholder={focused ? placeholder : ""}
-          placeholderTextColor="rgba(148,163,184,0.6)"
+          placeholderTextColor={b.textFaint}
           onFocus={(e) => {
             setFocused(true);
             animateTo(1);
+            nudge();
             onFocus?.(e);
           }}
           onBlur={(e) => {
@@ -69,14 +71,24 @@ export function AnimatedInput({
             animateTo(value ? 1 : 0);
             onBlur?.(e);
           }}
-          className="px-4 pt-6 pb-2.5 text-sm text-slate-800"
-          style={{ fontFamily: fonts.body.regular }}
+          style={[
+            {
+              paddingHorizontal: 16,
+              paddingTop: 24,
+              paddingBottom: 11,
+              paddingRight: rightElement ? 44 : 16,
+              fontSize: 15,
+              color: b.textPrimary,
+              fontFamily: fonts.body.regular,
+            },
+            Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : undefined,
+          ]}
           {...inputProps}
         />
       </View>
-      {rightElement && (
-        <View className="absolute right-2 top-0 bottom-0 justify-center">{rightElement}</View>
-      )}
+      {rightElement ? (
+        <View style={{ position: "absolute", right: 8, top: 0, bottom: 0, justifyContent: "center" }}>{rightElement}</View>
+      ) : null}
     </View>
   );
 }

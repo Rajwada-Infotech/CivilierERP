@@ -1,13 +1,6 @@
-﻿// My bookings — every booking the customer has (one per application, always), grouped Current / Being prepared /
-// Past. Each card shows its key facts; tap one to open it, section by section:
-//   Money      — paid of total, still to pay, the next instalment (the money statement: the same figures as Payments);
-//   Project    — the project: type, developer, address, a map (server-built, same as the web portal);
-//   Your home  — what was bought (server-built facts, same as the web portal), every plot on a plot sale;
-//   Price      — what the price is made of, the token and the booking amount;
-//   Getting started — booking confirmed and the welcome call, each done or what happens next;
-//   then shortcuts to that property's Payments, Documents and Construction.
-// The one open first is the property chosen elsewhere in the app. Customer-wide, so the header has no property picker.
-import { useState, type ReactNode } from "react";
+﻿// My bookings — every booking and application grouped by status, expandable with Money, Project + Maps,
+// Your home / Plots, Price & GST breakdown, Getting started tracker, and property shortcuts.
+import { useEffect, useState, type ReactNode } from "react";
 import { Linking, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
@@ -17,7 +10,9 @@ import {
 } from "lucide-react-native";
 import { moneyView, portal, type MoneyStatement, type PortalApplication, type Timeline } from "@/api/customerPortalApi";
 import { useCustomer } from "@/customer/CustomerContext";
-import { ActionBanner, Bar, Button, Divider, ErrorText, Loading, Muted, Page, Panel, Pill, Row, Section, Tap, displayName, fmtDate, money, useCardStyle } from "@/customer/ui";
+import {
+  ActionBanner, Bar, Button, Divider, ErrorText, GlassSheen, Loading, Muted, Page, Pill, Row, Section, Tap, displayName, fmtDate, money, smoothLayout, useCardStyle,
+} from "@/customer/ui";
 import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
 import { openCustomerScreen } from "@/navigation/navigationRef";
@@ -29,20 +24,18 @@ const GROUPS: { key: GroupKey; title: string; note: string; folded?: boolean }[]
   { key: "past", title: "Past bookings", note: "Cancelled, sold or moved. Their payments and papers are kept here for you." },
   { key: "notAhead", title: "Applications that didn't go ahead", note: "These never became bookings. Kept here for your records.", folded: true },
 ];
-/** Which group a property sits in: by its state (server: propertyState), and whether it ever became a booking. */
 const groupOf = (a: PortalApplication): GroupKey =>
   a.Lifecycle === "Home" ? "current" : a.Lifecycle === "InProgress" ? "preparing" : a.BookingId ? "past" : "notAhead";
 
-/** A titled section inside an open booking. */
 function Block({ icon: Icon, title, right, children }: { icon: LucideIcon; title: string; right?: ReactNode; children: ReactNode }) {
   const brand = useBrand();
   return (
     <View style={{ gap: 10 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <View style={{ width: 26, height: 26, borderRadius: 8, backgroundColor: brand.goldSoft, alignItems: "center", justifyContent: "center" }}>
-          <Icon size={14} color={brand.gold} />
+        <View style={{ width: 28, height: 28, borderRadius: 9, backgroundColor: brand.accentSoft, alignItems: "center", justifyContent: "center" }}>
+          <Icon size={14} color={brand.accent} />
         </View>
-        <Text style={{ flex: 1, fontSize: 14.5, fontFamily: fonts.heading.semibold, color: brand.textPrimary }}>{title}</Text>
+        <Text style={{ flex: 1, fontSize: 15, fontFamily: fonts.heading.semibold, color: brand.textPrimary }}>{title}</Text>
         {right}
       </View>
       {children}
@@ -50,7 +43,6 @@ function Block({ icon: Icon, title, right, children }: { icon: LucideIcon; title
   );
 }
 
-/** One step of getting started: done (with when), or what happens next. */
 function Step({ done, title, sub }: { done: boolean; title: string; sub?: string | null }) {
   const brand = useBrand();
   return (
@@ -64,7 +56,123 @@ function Step({ done, title, sub }: { done: boolean; title: string; sub?: string
   );
 }
 
-/** One booking, opened: its money, home, price, first steps and shortcuts. Same queries as the rest of the app (shared cache). */
+function MoneyBlock({ s, onOpen }: { s: MoneyStatement; onOpen: () => void }) {
+  const brand = useBrand();
+  const { totals, plan } = s;
+  const v = moneyView(s);
+  if (v.closed) {
+    return (
+      <Block icon={Wallet} title="Your money">
+        <Row label="You paid in total" value={money(totals.received)} strong />
+        {totals.refunded > 0 ? <Row label="Refunded to you" value={money(totals.refunded)} tone={brand.success} /> : null}
+        {totals.movedOut > 0 ? <Row label="Moved on (e.g. to a new unit)" value={money(totals.movedOut)} /> : null}
+        <Row label="Still held with us" value={money(totals.held)} />
+        <Tap onPress={onOpen} style={{ alignSelf: "flex-start", paddingVertical: 2 }}>
+          <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: brand.accent }}>See every payment ›</Text>
+        </Tap>
+      </Block>
+    );
+  }
+  return (
+    <Block icon={Wallet} title="Your money" right={<Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: brand.accent }}>{v.pct}% paid</Text>}>
+      <Bar pct={v.pct} />
+      <Row label="Payment plan" value={money(plan.total)} />
+      <Row label="Paid so far" value={money(v.paid)} tone={brand.success} />
+      <Row label="Still to pay" value={money(v.balance)} strong />
+      {v.next ? (
+        <Row label={`Next: ${v.next.name}${v.next.dueDate ? ` · due ${fmtDate(v.next.dueDate)}` : ""}`} value={money(v.nextAmount)} tone={brand.accent} />
+      ) : v.balance <= 0 ? <Muted>Fully paid. Thank you!</Muted> : null}
+      {v.verifying > 0 ? <Muted>{money(v.verifying)} more is being verified and will count once confirmed.</Muted> : null}
+      {v.overPrice > 0 ? <Muted>You have paid {money(v.overPrice)} more than your price. Please contact us about it.</Muted> : null}
+      <Tap onPress={onOpen} style={{ alignSelf: "flex-start", paddingVertical: 2 }}>
+        <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: brand.accent }}>See payment milestones and payments ›</Text>
+      </Tap>
+    </Block>
+  );
+}
+
+function ProjectBlock({ t }: { t: Timeline | undefined }) {
+  const p = t?.project;
+  if (!p || (!p.facts.length && !p.description)) return null;
+  const mapUrl = p.location
+    ? `https://www.google.com/maps/search/?api=1&query=${p.location.lat},${p.location.lng}`
+    : p.mapQuery ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.mapQuery)}` : null;
+  return (
+    <>
+      <Divider />
+      <Block icon={Building2} title="Project">
+        {p.facts.map((f) => <Row key={f.label} label={f.label} value={f.value} />)}
+        {p.description ? <Muted>{p.description}</Muted> : null}
+        {mapUrl ? <Button label="Open in Maps" kind="line" icon={MapPin} onPress={() => { Linking.openURL(mapUrl).catch(() => undefined); }} /> : null}
+      </Block>
+    </>
+  );
+}
+
+function HomeBlock({ t }: { t: Timeline | undefined }) {
+  const brand = useBrand();
+  if (!t?.homeFacts?.length && !t?.plots?.length) return null;
+  return (
+    <>
+      <Divider />
+      {t?.homeFacts?.length ? (
+        <Block icon={Ruler} title="About your home">
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {t.homeFacts.map((f) => (
+              <View
+                key={f.label}
+                style={{
+                  minWidth: "46%",
+                  flexGrow: 1,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  borderRadius: 14,
+                  backgroundColor: brand.surfaceGlass,
+                  borderWidth: 1,
+                  borderColor: brand.border,
+                  gap: 2,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontFamily: fonts.body.medium, color: brand.textSecondary }}>{f.label}</Text>
+                <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: brand.textPrimary, fontVariant: ["tabular-nums"] }}>
+                  {f.value}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </Block>
+      ) : null}
+      {t?.plots?.length ? (
+        <Block icon={MapIcon} title={t.plots.length > 1 ? `Your plots (${t.plots.length})` : "Your plot"}>
+          {t.plots.map((p, i) => (
+            <View key={`${p.PlotNo}-${i}`} style={{ gap: 6 }}>
+              {i ? <Divider /> : null}
+              <Row label="Plot" value={p.PlotName || p.PlotNo || "—"} strong />
+              {p.facts.map((f) => <Row key={f.label} label={f.label} value={f.value} />)}
+            </View>
+          ))}
+        </Block>
+      ) : null}
+    </>
+  );
+}
+
+function StartBlock({ a, t }: { a: PortalApplication; t: Timeline | undefined }) {
+  const call = t?.welcomeCall;
+  const callDone = call?.Outcome === "Welcomed";
+  const done = 1 + (callDone ? 1 : 0);
+  const brand = useBrand();
+  return (
+    <Block icon={ListChecks} title="Getting started" right={<Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: brand.textSecondary }}>{done} of 2 done</Text>}>
+      <Step done title="Booking confirmed" sub={a.BookingDate ? `On ${fmtDate(a.BookingDate)}` : null} />
+      <Step done={callDone} title="Welcome call"
+        sub={callDone ? (call?.CallDate ? `Done on ${fmtDate(call.CallDate)}` : "Done")
+          : call ? `${call.Outcome || "Arranged"}${call.CallDate ? ` · ${fmtDate(call.CallDate)}` : ""}. Our team will complete it with you.`
+          : "Our team will call you shortly to welcome you and walk you through what happens next."} />
+    </Block>
+  );
+}
+
 function BookingDetails({ a }: { a: PortalApplication }) {
   const brand = useBrand();
   const nav = useNavigation();
@@ -73,7 +181,6 @@ function BookingDetails({ a }: { a: PortalApplication }) {
   const timeline = useQuery({ queryKey: ["portal-timeline", appIdHere], queryFn: () => portal.timeline(appIdHere) });
   const statement = useQuery({ queryKey: ["portal-money", appIdHere], queryFn: () => portal.money(appIdHere), enabled: !!a.BookingId });
   const t = timeline.data;
-  /** Open one of this property's pages (switching the app to it first if another is chosen). */
   const go = (route: string) => { if (appId !== appIdHere) setAppId(appIdHere); openCustomerScreen(route, undefined, nav.navigate as never); };
 
   if (timeline.isLoading) return <Loading />;
@@ -81,7 +188,6 @@ function BookingDetails({ a }: { a: PortalApplication }) {
   const b = t?.booking;
 
   if (!b) {
-    // Before the booking: what we hold for the customer (a unit, a parking slot) and until when, then what happens next.
     const holds = t?.holds || [];
     return (
       <View style={{ gap: 12 }}>
@@ -101,14 +207,10 @@ function BookingDetails({ a }: { a: PortalApplication }) {
   return (
     <View style={{ gap: 18 }}>
       {statement.isLoading ? <Loading /> : statement.data?.booking ? <MoneyBlock s={statement.data} onOpen={() => go("CustomerPayments")} /> : null}
-
       <ProjectBlock t={t} />
-
       <HomeBlock t={t} />
-
       <Divider />
       <Block icon={Landmark} title="Price and GST breakdown">
-        {/* The same price lines as Payments — they add up to the total (GST, parking, extras, credit notes) */}
         {statement.data?.price.lines.length
           ? statement.data.price.lines.map((l, i) => (
             <View key={`${l.key}-${i}`} style={{ gap: 8 }}>
@@ -123,6 +225,7 @@ function BookingDetails({ a }: { a: PortalApplication }) {
         {Number(b.TokenValue) > 0 || Number(b.BookingAmount) > 0 ? <Divider /> : null}
         {Number(b.TokenValue) > 0 ? <Row label="Token paid at booking" value={b.TokenType === "Amount" ? money(b.TokenValue) : `${b.TokenValue}% of the price`} /> : null}
         {Number(b.BookingAmount) > 0 ? <Row label="Booking amount" value={money(b.BookingAmount)} /> : null}
+        {b.LookedAfterBy ? <Row label="Looked after by" value={b.LookedAfterBy} /> : null}
       </Block>
 
       {past ? null : (
@@ -142,117 +245,21 @@ function BookingDetails({ a }: { a: PortalApplication }) {
   );
 }
 
-/** Paid of total, still to pay and the next instalment — or, for a booking that ended, what was paid and where it went. */
-function MoneyBlock({ s, onOpen }: { s: MoneyStatement; onOpen: () => void }) {
-  const brand = useBrand();
-  const { totals, plan } = s;
-  const v = moneyView(s);
-  if (v.closed) {
-    return (
-      <Block icon={Wallet} title="Your money">
-        <Row label="You paid in total" value={money(totals.received)} strong />
-        {totals.refunded > 0 ? <Row label="Refunded to you" value={money(totals.refunded)} tone={brand.success} /> : null}
-        {totals.movedOut > 0 ? <Row label="Moved on (e.g. to a new unit)" value={money(totals.movedOut)} /> : null}
-        <Row label="Still held with us" value={money(totals.held)} />
-        <Tap onPress={onOpen} style={{ alignSelf: "flex-start", paddingVertical: 2 }}>
-          <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: brand.gold }}>See every payment ›</Text>
-        </Tap>
-      </Block>
-    );
-  }
-  return (
-    <Block icon={Wallet} title="Your money" right={<Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: brand.gold }}>{v.pct}% paid</Text>}>
-      <Bar pct={v.pct} />
-      <Row label="Payment plan" value={money(plan.total)} />
-      <Row label="Paid so far" value={money(v.paid)} tone={brand.success} />
-      <Row label="Still to pay" value={money(v.balance)} strong />
-      {v.next ? (
-        <Row label={`Next: ${v.next.name}${v.next.dueDate ? ` · due ${fmtDate(v.next.dueDate)}` : ""}`} value={money(v.nextAmount)} tone={brand.gold} />
-      ) : v.balance <= 0 ? <Muted>Fully paid. Thank you!</Muted> : null}
-      {v.verifying > 0 ? <Muted>{money(v.verifying)} more is being verified and will count once confirmed.</Muted> : null}
-      {v.overPrice > 0 ? <Muted>You have paid {money(v.overPrice)} more than your price. Please contact us about it.</Muted> : null}
-      <Tap onPress={onOpen} style={{ alignSelf: "flex-start", paddingVertical: 2 }}>
-        <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: brand.gold }}>See payment milestones and payments ›</Text>
-      </Tap>
-    </Block>
-  );
-}
-
-/** The project: its facts (server-built, same as the web portal), what it is, and where it is on a map. */
-function ProjectBlock({ t }: { t: Timeline | undefined }) {
-  const p = t?.project;
-  if (!p || (!p.facts.length && !p.description)) return null;
-  const mapUrl = p.location
-    ? `https://www.google.com/maps/search/?api=1&query=${p.location.lat},${p.location.lng}`
-    : p.mapQuery ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.mapQuery)}` : null;
-  return (
-    <>
-      <Divider />
-      <Block icon={Building2} title="Project">
-        {p.facts.map((f) => <Row key={f.label} label={f.label} value={f.value} />)}
-        {p.description ? <Muted>{p.description}</Muted> : null}
-        {mapUrl ? <Button label="Open in Maps" kind="line" icon={MapPin} onPress={() => { Linking.openURL(mapUrl).catch(() => undefined); }} /> : null}
-      </Block>
-    </>
-  );
-}
-
-/** What was bought: the home's facts and every plot (server-built, same as the web portal). */
-function HomeBlock({ t }: { t: Timeline | undefined }) {
-  if (!t?.homeFacts?.length && !t?.plots?.length) return null;
-  return (
-    <>
-      <Divider />
-      {t?.homeFacts?.length ? (
-        <Block icon={Ruler} title="Your home">
-          {t.homeFacts.map((f) => <Row key={f.label} label={f.label} value={f.value} />)}
-        </Block>
-      ) : null}
-      {t?.plots?.length ? (
-        <Block icon={MapIcon} title={t.plots.length > 1 ? `Your plots (${t.plots.length})` : "Your plot"}>
-          {t.plots.map((p, i) => (
-            <View key={`${p.PlotNo}-${i}`} style={{ gap: 6 }}>
-              {i ? <Divider /> : null}
-              <Row label="Plot" value={p.PlotName || p.PlotNo || "—"} strong />
-              {p.facts.map((f) => <Row key={f.label} label={f.label} value={f.value} />)}
-            </View>
-          ))}
-        </Block>
-      ) : null}
-    </>
-  );
-}
-
-/** The first steps after booking: each done (and when), or what happens next. (PAN / Aadhaar / bank details are taken by
- * the salesperson within the welcome call — not a step of their own.) */
-function StartBlock({ a, t }: { a: PortalApplication; t: Timeline | undefined }) {
-  const call = t?.welcomeCall;
-  const callDone = call?.Outcome === "Welcomed";
-  const done = 1 + (callDone ? 1 : 0);
-  const brand = useBrand();
-  return (
-    <Block icon={ListChecks} title="Getting started" right={<Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: brand.textSecondary }}>{done} of 2 done</Text>}>
-      <Step done title="Booking confirmed" sub={a.BookingDate ? `On ${fmtDate(a.BookingDate)}` : null} />
-      <Step done={callDone} title="Welcome call"
-        sub={callDone ? (call?.CallDate ? `Done on ${fmtDate(call.CallDate)}` : "Done")
-          : call ? `${call.Outcome || "Arranged"}${call.CallDate ? ` · ${fmtDate(call.CallDate)}` : ""}. Our team will complete it with you.`
-          : "Our team will call you shortly to welcome you and walk you through what happens next."} />
-    </Block>
-  );
-}
-
 export default function CustomerBookingScreen() {
   const brand = useBrand();
   const card = useCardStyle();
   const { apps, appId } = useCustomer();
   const [openId, setOpenId] = useState<number | null>(appId);
   const [unfolded, setUnfolded] = useState<GroupKey[]>([]);
+  useEffect(() => {
+    setOpenId(appId);
+  }, [appId]);
 
   if (apps.isLoading) return <Page><Loading /></Page>;
   if (apps.error) return <Page><ErrorText error={apps.error} /></Page>;
   const list = apps.data || [];
   const booked = list.filter((a) => a.BookingId).length;
-  if (!list.length) return <Page><Panel><Muted>You don't have a booking yet. Once your home is confirmed, it'll show up here.</Muted></Panel></Page>;
+  if (!list.length) return <Page><Muted>You don't have a booking yet. Once your home is confirmed, it'll show up here.</Muted></Page>;
   const countOf = (k: GroupKey) => list.filter((a) => groupOf(a) === k).length;
   const summary = [
     countOf("current") ? `${countOf("current")} current` : null,
@@ -263,7 +270,7 @@ export default function CustomerBookingScreen() {
   return (
     <Page onRefresh={() => apps.refetch()}>
       <View style={{ gap: 4, paddingHorizontal: 4 }}>
-        <Text style={{ fontSize: 15, fontFamily: fonts.body.medium, color: brand.textPrimary }}>
+        <Text style={{ fontSize: 15, fontFamily: fonts.heading.medium, color: brand.textPrimary }}>
           {booked <= 1 ? "Everything about your booking, in one place." : `All your ${booked} bookings, in one place.`}
         </Text>
         <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: brand.textSecondary }}>
@@ -278,8 +285,8 @@ export default function CustomerBookingScreen() {
         return (
           <Section key={g.key} title={`${g.title} (${rows.length})`}
             right={g.folded ? (
-              <Tap onPress={() => setUnfolded((u) => (u.includes(g.key) ? u.filter((k) => k !== g.key) : [...u, g.key]))} hitSlop={8}>
-                <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: brand.gold }}>{folded ? "Show" : "Hide"}</Text>
+              <Tap onPress={() => { smoothLayout(); setUnfolded((u) => (u.includes(g.key) ? u.filter((k) => k !== g.key) : [...u, g.key])); }} hitSlop={8}>
+                <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: brand.accent }}>{folded ? "Show" : "Hide"}</Text>
               </Tap>
             ) : undefined}>
             {g.note && list.length > 1 ? <Muted>{g.note}</Muted> : null}
@@ -292,13 +299,14 @@ export default function CustomerBookingScreen() {
                 : named ? `Application ${a.ApplicationNo}` : "Project not chosen yet";
               const withNames = a.CoApplicantNames ? a.CoApplicantNames.split("|").map(displayName).filter(Boolean).join(", ") : "";
               return (
-                <View key={a.ApplicationId} style={{ ...card, opacity: a.Lifecycle === "Past" && !open ? 0.8 : 1 }}>
-                  <Tap onPress={() => setOpenId(open ? null : a.ApplicationId)} accessibilityRole="button" accessibilityState={{ expanded: open }}
+                <View key={a.ApplicationId} style={{ ...card, overflow: "hidden", opacity: a.Lifecycle === "Past" && !open ? 0.8 : 1 }}>
+                  <GlassSheen />
+                  <Tap onPress={() => { smoothLayout(); setOpenId(open ? null : a.ApplicationId); }} accessibilityRole="button" accessibilityState={{ expanded: open }}
                     accessibilityLabel={`${project}, ${codeLine}`}
-                    style={({ pressed }) => ({ padding: 16, gap: 14, opacity: pressed ? 0.7 : 1 })}>
+                    style={({ pressed }) => ({ padding: 16, gap: 14, opacity: pressed ? 0.72 : 1 })}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                      <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: brand.goldSoft, alignItems: "center", justifyContent: "center" }}>
-                        <Building2 size={21} color={brand.gold} />
+                      <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: brand.accentSoft, alignItems: "center", justifyContent: "center" }}>
+                        <Building2 size={21} color={brand.accent} />
                       </View>
                       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                         <Text numberOfLines={1} style={{ fontSize: 16.5, fontFamily: fonts.heading.semibold, color: brand.textPrimary }}>{project}</Text>
@@ -306,7 +314,6 @@ export default function CustomerBookingScreen() {
                       </View>
                       {open ? <ChevronUp size={18} color={brand.textFaint} /> : <ChevronDown size={18} color={brand.textFaint} />}
                     </View>
-                    {/* Who it's for and where it stands */}
                     {a.IsCoApplicant || a.StateLabel ? (
                       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                         {a.StateLabel ? <Pill label={a.StateLabel} /> : null}

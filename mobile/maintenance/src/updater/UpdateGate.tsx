@@ -7,14 +7,18 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from "react-native";
 import * as Application from "expo-application";
 import * as FileSystem from "expo-file-system/legacy";
 import * as IntentLauncher from "expo-intent-launcher";
+import { BlurView } from "expo-blur";
+import { LinearGradient } from "expo-linear-gradient";
 import { apiUrl } from "@/utils/apiBase";
+import { useBrand } from "@/theme/ThemeContext";
+import { material } from "@/theme/colors";
+import { fonts } from "@/theme/fonts";
 
 // In-app updater. On launch and whenever the app returns to the foreground it
 // asks the server for the newest published build of THIS app
@@ -41,6 +45,7 @@ const CHECK_TIMEOUT_MS = 10_000;
 const mb = (b?: number) => (b ? `${(b / (1024 * 1024)).toFixed(1)} MB` : "");
 
 export function UpdateGate({ appKey }: { appKey: string }) {
+  const b = useBrand();
   const [latest, setLatest] = useState<Latest | null>(null);
   const [visible, setVisible] = useState(false);
   const [phase, setPhase] = useState<"idle" | "downloading" | "installing" | "error">("idle");
@@ -126,52 +131,83 @@ export function UpdateGate({ appKey }: { appKey: string }) {
   const busy = phase === "downloading" || phase === "installing";
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={() => { if (!mandatory && !busy) later(); }}>
-      <View style={s.backdrop}>
-        <View style={s.card}>
-          <Text style={s.title}>{mandatory ? "Update required" : "Update available"}</Text>
-          <Text style={s.sub}>
+    <Modal visible transparent animationType="fade" onRequestClose={() => { if (!mandatory && !busy) later(); }} statusBarTranslucent>
+      <View style={[{ flex: 1, backgroundColor: b.glass ? "rgba(0,0,0,0.52)" : "rgba(0,0,0,0.68)", alignItems: "center", justifyContent: "center", padding: 24 }, b.glass ? material.scrim : null]}>
+        <View
+          style={[
+            {
+              width: "100%", maxWidth: 400, borderRadius: 28, padding: 22, overflow: "hidden",
+              backgroundColor: b.glass
+                ? b.isDark ? "rgba(16, 20, 32, 0.78)" : "rgba(255, 255, 255, 0.86)"
+                : b.surfaceCard,
+              borderWidth: 1,
+              borderColor: b.glass ? (b.isDark ? "rgba(255,255,255,0.26)" : "rgba(255,255,255,0.95)") : b.border,
+              shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 26, shadowOffset: { width: 0, height: 14 }, elevation: 16,
+            },
+            b.glass ? material.panel : null,
+          ]}
+        >
+          {b.glass && Platform.OS === "ios" ? (
+            <BlurView intensity={65} tint={b.isDark ? "dark" : "light"} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
+          ) : null}
+          {b.glass && Platform.OS !== "web" ? (
+            <LinearGradient
+              pointerEvents="none"
+              colors={
+                b.isDark
+                  ? ["rgba(255,255,255,0.20)", "rgba(255,255,255,0.03)", "rgba(255,255,255,0.08)"]
+                  : ["rgba(255,255,255,0.84)", "rgba(255,255,255,0.28)", "rgba(255,255,255,0.56)"]
+              }
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+            />
+          ) : null}
+          <Text style={{ color: b.textPrimary, fontSize: 19, fontFamily: fonts.heading.bold }}>
+            {mandatory ? "Update required" : "Update available"}
+          </Text>
+          <Text style={{ color: b.textSecondary, fontSize: 13, fontFamily: fonts.body.regular, marginTop: 4 }}>
             Version {latest.versionName ?? latest.versionCode}
             {latest.sizeBytes ? `  ·  ${mb(latest.sizeBytes)}` : ""}
           </Text>
 
           {!!latest.releaseNotes && (
-            <ScrollView style={s.notes}>
-              <Text style={s.notesText}>{latest.releaseNotes}</Text>
+            <ScrollView style={{ maxHeight: 160, marginTop: 14, padding: 12, borderRadius: 14, backgroundColor: b.surfaceGlass, borderWidth: 1, borderColor: b.border }}>
+              <Text style={{ color: b.textPrimary, fontSize: 13, fontFamily: fonts.body.regular, lineHeight: 19 }}>{latest.releaseNotes}</Text>
             </ScrollView>
           )}
-          {mandatory && <Text style={s.warn}>This version is no longer supported. Please update to continue.</Text>}
+          {mandatory && <Text style={{ color: b.warning, fontSize: 12.5, fontFamily: fonts.body.medium, marginTop: 12 }}>This version is no longer supported. Please update to continue.</Text>}
 
           {phase === "downloading" && (
-            <View style={s.progressWrap}>
-              <View style={s.progressTrack}>
-                <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%` }]} />
+            <View style={{ marginTop: 16 }}>
+              <View style={{ height: 7, borderRadius: 4, backgroundColor: b.surfaceGlass, overflow: "hidden" }}>
+                <View style={{ height: 7, backgroundColor: b.accent, width: `${Math.round(progress * 100)}%` }} />
               </View>
-              <Text style={s.progressText}>Downloading… {Math.round(progress * 100)}%</Text>
+              <Text style={{ color: b.textSecondary, fontSize: 12, fontFamily: fonts.body.medium, marginTop: 6 }}>Downloading… {Math.round(progress * 100)}%</Text>
             </View>
           )}
           {phase === "installing" && (
-            <View style={s.row}>
-              <ActivityIndicator color="#a78bfa" />
-              <Text style={s.progressText}>Opening the installer…</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 16 }}>
+              <ActivityIndicator color={b.accent} />
+              <Text style={{ color: b.textSecondary, fontSize: 12.5, fontFamily: fonts.body.medium }}>Opening the installer…</Text>
             </View>
           )}
-          {phase === "error" && <Text style={s.error}>{error}</Text>}
+          {phase === "error" && <Text style={{ color: b.danger, fontSize: 12.5, fontFamily: fonts.body.medium, marginTop: 12 }}>{error}</Text>}
 
-          <View style={s.buttons}>
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 18 }}>
             {!mandatory && !busy && (
-              <Pressable onPress={later} style={[s.btn, s.btnGhost]}>
-                <Text style={s.btnGhostText}>Later</Text>
+              <Pressable onPress={later} style={{ flex: 1, paddingVertical: 13, borderRadius: 15, alignItems: "center", borderWidth: 1, borderColor: b.border, backgroundColor: b.surfaceGlass }}>
+                <Text style={{ color: b.textPrimary, fontFamily: fonts.heading.semibold, fontSize: 14 }}>Later</Text>
               </Pressable>
             )}
-            <Pressable onPress={install} disabled={busy} style={[s.btn, s.btnPrimary, busy && { opacity: 0.6 }]}>
-              <Text style={s.btnPrimaryText}>{phase === "error" ? "Try again" : "Update now"}</Text>
+            <Pressable onPress={install} disabled={busy} style={{ flex: 1, paddingVertical: 13, borderRadius: 15, alignItems: "center", backgroundColor: b.accent, opacity: busy ? 0.6 : 1 }}>
+              <Text style={{ color: b.accentInk, fontFamily: fonts.heading.semibold, fontSize: 14 }}>{phase === "error" ? "Try again" : "Update now"}</Text>
             </Pressable>
           </View>
 
           {phase === "error" && !!latest.downloadPath && (
             <Pressable onPress={() => Linking.openURL(apiUrl(latest.downloadPath!))} style={{ marginTop: 10 }}>
-              <Text style={s.link}>Download in browser instead</Text>
+              <Text style={{ color: b.accent, fontSize: 12.5, fontFamily: fonts.heading.medium, textAlign: "center", textDecorationLine: "underline" }}>Download in browser instead</Text>
             </Pressable>
           )}
         </View>
@@ -179,26 +215,3 @@ export function UpdateGate({ appKey }: { appKey: string }) {
     </Modal>
   );
 }
-
-const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.7)", alignItems: "center", justifyContent: "center", padding: 24 },
-  card: { width: "100%", maxWidth: 420, borderRadius: 20, padding: 22, backgroundColor: "#15112b", borderWidth: 1, borderColor: "#2a2352" },
-  title: { color: "#fff", fontSize: 19, fontWeight: "700" },
-  sub: { color: "#a1a1c2", fontSize: 13, marginTop: 4 },
-  notes: { maxHeight: 160, marginTop: 14, padding: 12, borderRadius: 12, backgroundColor: "#1d1840" },
-  notesText: { color: "#d4d4ee", fontSize: 13, lineHeight: 19 },
-  warn: { color: "#fbbf24", fontSize: 12, marginTop: 12 },
-  progressWrap: { marginTop: 16 },
-  progressTrack: { height: 8, borderRadius: 4, backgroundColor: "#2a2352", overflow: "hidden" },
-  progressFill: { height: 8, backgroundColor: "#7c3aed" },
-  progressText: { color: "#a1a1c2", fontSize: 12, marginTop: 6 },
-  row: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 16 },
-  error: { color: "#f87171", fontSize: 12, marginTop: 12 },
-  buttons: { flexDirection: "row", gap: 10, marginTop: 18 },
-  btn: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: "center" },
-  btnPrimary: { backgroundColor: "#7c3aed" },
-  btnPrimaryText: { color: "#fff", fontWeight: "700", fontSize: 14 },
-  btnGhost: { borderWidth: 1, borderColor: "#3b3470" },
-  btnGhostText: { color: "#c4c4e6", fontWeight: "600", fontSize: 14 },
-  link: { color: "#a78bfa", fontSize: 12, textAlign: "center", textDecorationLine: "underline" },
-});
