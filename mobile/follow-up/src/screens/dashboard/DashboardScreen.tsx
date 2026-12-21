@@ -1,7 +1,7 @@
 // Landing screen for the Follow-Up app. Shows a quick task snapshot (from
 // /api/task-master/followup-board) plus shortcuts into each Follow-Up
 // section. Deliberately lean — the module's real screens live behind these
-// cards and get built out one at a time (same approach mobile/maintenance
+// cards and get built out one at a time (same approach mobile/home
 // started with).
 import { useMemo, useState } from "react";
 import { View, Text, ScrollView, Pressable, ActivityIndicator, RefreshControl } from "react-native";

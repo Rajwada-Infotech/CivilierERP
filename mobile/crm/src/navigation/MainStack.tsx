@@ -1,4 +1,4 @@
-// Civilier CRM's layout, as Civilier Home's (mobile/maintenance CustomerStack.tsx): a floating, rounded tab bar —
+// Civilier CRM's layout, as Civilier Home's (mobile/home CustomerStack.tsx): a floating, rounded tab bar —
 // Home, Bookings, CRM (every other CRM list), Maintenance, each shown only to staff with a right on it — and Menu,
 // which pops up the Approval Inbox (TopHeader.tsx NavMenuSheet). Every other
 // screen is pushed over the tabs with a round back key.

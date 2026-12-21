@@ -110,7 +110,7 @@ Every app lives under `mobile/`, talks to the same API and is built and publishe
 | `mobile/finance-material` | CivilierERP | Requests, POs, GRN and vehicle in/out |
 | `mobile/cwd` | Civilier Work DPR | Allocation, transfer and daily site reporting |
 | `mobile/crm` | Civilier CRM | The sales and CRM team |
-| `mobile/maintenance` | Civilier Home | Customers: their flat, payments and service requests |
+| `mobile/home` | Civilier Home | Customers: their flat, payments and service requests |
 | `mobile/employee` | Employee Portal | Attendance, week-offs and leave |
 | `mobile/follow-up` | Civilier Follow-Up | Tasks and recurring updates |
 | `mobile/fixed-asset` | Civilier Fixed Asset | Asset register and tagging |

@@ -58,7 +58,7 @@ build_and_fetch mobile/admin            CivilierERPAdmin.apk
 build_and_fetch mobile/supplier         CivilierERPSupplier.apk
 build_and_fetch mobile/fixed-asset      CivilierERPFixedAsset.apk
 build_and_fetch mobile/follow-up        CivilierERPFollowUp.apk
-build_and_fetch mobile/maintenance      CivilierERPMaintenance.apk
+build_and_fetch mobile/home      CivilierERPMaintenance.apk
 build_and_fetch mobile/cwd              CivilierERPWorkDPR.apk
 
 APKS=(
