@@ -25,6 +25,7 @@ export const salesAutomationNavItems: NavItem[] = [
     icon: VideoPlay,
     children: [
       { label: "Campaigns", path: "/sales-automation/campaigns", pageKey: "sa-campaigns" },
+      { label: "Ad Sets",   path: "/sales-automation/ad-sets",   pageKey: "sa-ads"       },
       { label: "Ads",       path: "/sales-automation/ads",       pageKey: "sa-ads"       },
     ],
   },

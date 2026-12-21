@@ -3,6 +3,7 @@
  *  - GET  /oauth/callback          — back from "Connect with Google / Facebook"; the signed state names the connection.
  *  - GET  /meta-leads/:channelId   — Meta's handshake (verify token).
  *  - POST /meta-leads/:channelId   — a lead-form submission; signed with the app secret.
+ *  - GET/POST /ad-set-leads/:token — one Sales Automation ad set's own address (services/adSetLeadWebhook.js).
  */
 const express = require("express");
 const rateLimit = require("../middleware/rateLimiter");
@@ -11,6 +12,7 @@ const { parseId } = require("../middleware/validateRequest");
 const { readState, finish } = require("../services/integrationOAuth");
 const { parseSettings } = require("../services/integrationConnections");
 const { verifyHandshake, signatureValid, processDelivery, loadConnection } = require("../services/metaLeadWebhook");
+const adSetLeads = require("../services/adSetLeadWebhook");
 
 const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
@@ -74,6 +76,46 @@ router.post("/meta-leads/:channelId", async (req, res) => {
   } catch (err) {
     console.error("[public-integrations] meta leads:", err.message);
     if (!res.headersSent) res.sendStatus(500);
+  }
+});
+
+// A token that isn't a real ad set's answers 404 the same as one that never existed.
+router.get("/ad-set-leads/:token", async (req, res) => {
+  try {
+    const token = String(req.params.token || "");
+    const adSet = await adSetLeads.findAdSet(getPool(), token);
+    if (!adSet) return res.sendStatus(404);
+    // Meta's handshake: the token in the address doubles as the verify token.
+    if (req.query["hub.mode"] === "subscribe" && req.query["hub.verify_token"] === token) {
+      const challenge = String(req.query["hub.challenge"] || "");
+      if (!/^[A-Za-z0-9_-]{1,200}$/.test(challenge)) return res.sendStatus(400);
+      return res.type("text/plain").send(challenge);
+    }
+    // Opened in a browser / tested by a connector: confirm the address is live (reveals nothing else).
+    res.json({ ok: true, adSet: adSet.Name });
+  } catch (err) {
+    console.error("[public-integrations] ad-set handshake:", err.message);
+    res.sendStatus(500);
+  }
+});
+
+router.post("/ad-set-leads/:token", async (req, res) => {
+  try {
+    const pool = getPool();
+    const adSet = await adSetLeads.findAdSet(pool, String(req.params.token || ""));
+    if (!adSet) return res.sendStatus(404);
+    // Meta's own delivery: proved by the app secret, answered at once, read afterwards.
+    if (Array.isArray(req.body?.entry)) {
+      if (!(await adSetLeads.metaDeliveryValid(pool, adSet, req.rawBody, req.get("x-hub-signature-256")))) return res.sendStatus(403);
+      res.sendStatus(200);
+      adSetLeads.processMeta(pool, adSet, req.body).catch((err) => console.error("[public-integrations] ad-set meta leads:", err.message));
+      return;
+    }
+    const out = await adSetLeads.receivePlain(pool, adSet, req.body);
+    res.status(out.http).json(out.body);
+  } catch (err) {
+    console.error("[public-integrations] ad-set leads:", err.message);
+    if (!res.headersSent) res.status(500).json({ ok: false, error: "Couldn't save the lead. Try again." });
   }
 });
 

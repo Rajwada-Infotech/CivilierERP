@@ -502,6 +502,9 @@ function normalizeMetaLead(lead) {
     LeadFormName: lead.form_id || null,
     SourceCampaignName: lead.campaign_name || null,
     SourceAdName: lead.ad_name || null,
+    ExternalCampaignId: lead.campaign_id ? String(lead.campaign_id) : null,
+    ExternalAdSetId: lead.adset_id ? String(lead.adset_id) : null,
+    ExternalAdId: lead.ad_id ? String(lead.ad_id) : null,
     CapturedAt: lead.created_time || new Date().toISOString(),
     SourcePayload: lead,
   };

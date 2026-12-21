@@ -375,6 +375,7 @@ const ALL_ROUTES = [
   { path: "/api/sa/social-media", file: "./routes/saSocialMedia" },
   { path: "/api/sa/campaigns", file: "./routes/saCampaigns" },
   { path: "/api/sa/ads", file: "./routes/saAds" },
+  { path: "/api/sa/ad-sets", file: "./routes/saAdSets" },
   { path: "/api/sa/leads", file: "./routes/saLeads" },
   { path: "/api/sa/lead-import", file: "./routes/saLeadImport" },
   { path: "/api/sa/channel-partners", file: "./routes/saChannelPartners" },
@@ -476,7 +477,7 @@ async function createApp() {
     limit: "10mb",
     // Meta signs its lead deliveries over the exact bytes sent — keep them for that check only.
     verify: (req, _res, buf) => {
-      if (req.originalUrl.startsWith("/api/public/integrations/meta-leads/")) req.rawBody = buf;
+      if (/^\/api\/public\/integrations\/(meta-leads|ad-set-leads)\//.test(req.originalUrl)) req.rawBody = buf;
     },
   }));
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
