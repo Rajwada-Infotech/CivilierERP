@@ -45,12 +45,13 @@ function PublishDialog({ app, onClose }: { app: AppCatalogEntry; onClose: () => 
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [buildUrl, setBuildUrl] = useState("");
   const [notes, setNotes] = useState("");
   const [mandatory, setMandatory] = useState(false);
   const [notify, setNotify] = useState(true);
 
   const publish = useMutation({
-    mutationFn: () => publishAppRelease({ appKey: app.appKey, file: file as File, releaseNotes: notes, mandatory, notify }),
+    mutationFn: () => publishAppRelease({ appKey: app.appKey, file, buildUrl, releaseNotes: notes, mandatory, notify }),
     onSuccess: (r) => {
       toast.success(`Published ${app.label} ${r.versionName ?? ""} (build ${r.versionCode}).`, { description: notifiedLine(r.notified) || undefined });
       qc.invalidateQueries({ queryKey: ["app-catalog"] });
@@ -90,8 +91,17 @@ function PublishDialog({ app, onClose }: { app: AppCatalogEntry; onClose: () => 
               className="hidden"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
+            <p className={`${LBL} mt-3 mb-1.5`}>Or the Expo build's APK link</p>
+            <input
+              type="url"
+              value={buildUrl}
+              onChange={(e) => { setBuildUrl(e.target.value); if (e.target.value) setFile(null); }}
+              placeholder="https://expo.dev/artifacts/eas/….apk"
+              disabled={!!file}
+              className="w-full min-w-0 px-3 py-2 border border-foreground/30 bg-transparent text-sm disabled:opacity-50"
+            />
             <p className="text-[0.6875rem] text-muted-foreground mt-1.5">
-              The version is read from the APK itself and must be newer than the current build
+              The server downloads the build from Expo, so the file needn't be saved and uploaded. The version is read from the APK itself and must be newer than the current build
               {app.current ? ` (currently build ${app.current.versionCode})` : ""}.
             </p>
           </div>
@@ -135,7 +145,7 @@ function PublishDialog({ app, onClose }: { app: AppCatalogEntry; onClose: () => 
             </button>
             <button
               type="button"
-              disabled={!file || publish.isPending}
+              disabled={(!file && !buildUrl.trim()) || publish.isPending}
               onClick={() => publish.mutate()}
               className={`${KEY_INK} h-9 px-5`}
             >

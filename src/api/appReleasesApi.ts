@@ -44,13 +44,15 @@ export interface UpdateNotified {
   failed: number;
 }
 
-export const publishAppRelease = (input: { appKey: string; file: File; releaseNotes: string; mandatory: boolean; notify: boolean }) => {
+export const publishAppRelease = (input: { appKey: string; file: File | null; buildUrl?: string; releaseNotes: string; mandatory: boolean; notify: boolean }) => {
   const form = new FormData();
   form.append("appKey", input.appKey);
   form.append("releaseNotes", input.releaseNotes);
   form.append("mandatory", input.mandatory ? "true" : "false");
   form.append("notify", input.notify ? "true" : "false");
-  form.append("file", input.file);
+  // A file, or the Expo build's APK link for the server to download (appReleases.js apkFromBuildLink).
+  if (input.file) form.append("file", input.file);
+  else if (input.buildUrl) form.append("buildUrl", input.buildUrl.trim());
   return fetchWithAuth(BASE, { method: "POST", body: form }).then((r) => handle<AppRelease & { notified: UpdateNotified | null }>(r));
 };
 
