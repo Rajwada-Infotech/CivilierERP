@@ -8,6 +8,7 @@ import { AuthProvider } from "@/auth/AuthContext";
 import { ToastProvider } from "@/components/Toast";
 import RootNavigator from "@/navigation/RootNavigator";
 import { UpdateGate } from "@/updater/UpdateGate";
+import { OtaUpdateGate } from "@/updater/OtaUpdateGate";
 import { PushNotificationsGate } from "@/notifications/PushNotificationsGate";
 import { navigationRef, openCustomerScreen } from "@/navigation/navigationRef";
 import { showApplication } from "@/customer/CustomerContext";
@@ -62,6 +63,7 @@ export default function App() {
             </ToastProvider>
           </AuthProvider>
         </QueryClientProvider>
+        <OtaUpdateGate />
         <UpdateGate appKey="maintenance" />
       </ThemeProvider>
     </SafeAreaProvider>

@@ -1,66 +1,74 @@
 {
-    "expo":  {
-                 "name":  "Civilier Home",
-                 "slug":  "mobile-maintenance",
-                 "scheme":  "civiliererpmaintenance",
-                 "version":  "1.1.0",
-                 "orientation":  "portrait",
-                 "icon":  "./assets/icon.png",
-                 "userInterfaceStyle":  "automatic",
-                 "ios":  {
-                             "supportsTablet":  true,
-                             "bundleIdentifier":  "com.rajwadainfotech.civiliermaintenance",
-                             "infoPlist":  {
-                                               "NSCameraUsageDescription":  "Civilier Home uses the camera to attach photos to your documents and maintenance records.",
-                                               "NSPhotoLibraryUsageDescription":  "Civilier Home needs access to your photo library to attach existing photos to your documents and records."
-                                           },
-                             "config":  {
-                                            "usesNonExemptEncryption":  false
-                                        }
-                         },
-                 "android":  {
-                                 "adaptiveIcon":  {
-                                                      "backgroundColor":  "#E9F5E1",
-                                                      "foregroundImage":  "./assets/android-icon-foreground.png",
-                                                      "backgroundImage":  "./assets/android-icon-background.png",
-                                                      "monochromeImage":  "./assets/android-icon-monochrome.png"
-                                                  },
-                                 "package":  "com.rajwadainfotech.civiliermaintenance",
-                                 "googleServicesFile":  "./google-services.json",
-                                 "permissions":  [
-                                                     "REQUEST_INSTALL_PACKAGES"
-                                                 ],
-                                 "softwareKeyboardLayoutMode":  "resize",
-                                 "predictiveBackGestureEnabled":  false
-                             },
-                 "web":  {
-                             "favicon":  "./assets/favicon.png"
-                         },
-                 "plugins":  [
-                                 "expo-secure-store",
-                                 "expo-font",
-                                 "expo-notifications",
-                                 "@react-native-community/datetimepicker",
-                                 [
-                                     "expo-image-picker",
-                                     {
-                                         "cameraPermission":  "Civilier Home uses the camera so you can photograph or scan papers to upload."
-                                     }
-                                 ],
-                                 [
-                                     "expo-build-properties",
-                                     {
-                                         "android":  {
-                                                         "usesCleartextTraffic":  true
-                                                     }
-                                     }
-                                 ]
-                             ],
-                 "owner":  "rahuladhikari3105",
-                 "extra":  {
-                               "eas":  {
-                                           "projectId":  "0c6a6c31-a3d9-4193-9319-5757f8a002c0"
-                                       }
-                           }
-             }
+  "expo": {
+    "name": "Civilier Home",
+    "slug": "mobile-maintenance",
+    "scheme": "civiliererpmaintenance",
+    "version": "1.2.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.rajwadainfotech.civiliermaintenance",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Civilier Home uses the camera to attach photos to your documents and maintenance records.",
+        "NSPhotoLibraryUsageDescription": "Civilier Home needs access to your photo library to attach existing photos to your documents and records."
+      },
+      "config": {
+        "usesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E9F5E1",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "package": "com.rajwadainfotech.civiliermaintenance",
+      "googleServicesFile": "./google-services.json",
+      "permissions": [
+        "REQUEST_INSTALL_PACKAGES"
+      ],
+      "softwareKeyboardLayoutMode": "resize",
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-font",
+      "expo-notifications",
+      "@react-native-community/datetimepicker",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Civilier Home uses the camera so you can photograph or scan papers to upload."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
+    ],
+    "owner": "rahuladhikari3105",
+    "extra": {
+      "eas": {
+        "projectId": "0c6a6c31-a3d9-4193-9319-5757f8a002c0"
+      }
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/0c6a6c31-a3d9-4193-9319-5757f8a002c0",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
+  }
 }
