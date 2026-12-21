@@ -2,7 +2,8 @@
 // registered, with its application, documents, sale deed and history together and the one next action. Opened without a
 // booking, or for a booking that has none, it is the web's Start Mutation dialog. The server decides every rule.
 import { useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
+import { KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,17 +17,11 @@ import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
 import { DialogBox, DocumentCentre, KeyLine as Key, StepLine, Timeline, pickAssets, sendFiles, todayKey, useCanAct, useRun, type StepState } from "./CrmForms";
-import { MUTATION_STATUS, mutationNext } from "./crmRegisters";
+import { MUTATION_STATUS, mutationDays, mutationNext } from "./crmRegisters";
 import { Empty, Kv, Muted, Pill, Section, fmtDate, joinDot, money } from "./ui";
 
 const API = "/api/crm/mutation";
 const isSynced = (d: Row) => !!d.Remarks?.startsWith("Synced automatically");
-/** Days the application has been with the authority (still open), or took (approved). */
-const daysOpen = (m: Row): number | null => {
-  if (!m.ApplicationDate) return null;
-  const end = m.Status === "Approved" && m.ApprovedDate ? new Date(m.ApprovedDate) : new Date();
-  return Math.max(0, Math.floor((end.getTime() - new Date(m.ApplicationDate).getTime()) / 86_400_000));
-};
 
 /** The web's Start Mutation dialog, as a page. */
 function StartMutation({ bookingId, onStarted }: { bookingId?: number; onStarted: (bookingId: number) => void }) {
@@ -73,7 +68,7 @@ function MutationRecord({ data, reload }: { data: { mutation: Row; documents?: R
 
   const required = documents.filter((d) => d.IsMandatory), verified = required.filter((d) => d.Status === "Verified").length;
   const ready = required.length > 0 && verified === required.length, locked = m.Status === "Approved", query = m.Status === "QueryRaised";
-  const canDocs = canEdit && !locked, days = daysOpen(m);
+  const canDocs = canEdit && !locked, days = mutationDays(m);
   const steps: StepState[] = ["done", "done", query ? "stopped" : ready || locked ? "done" : "active", locked ? "done" : ready && !query ? "active" : "off"];
   const caption = locked ? "New khata issued" : query ? "Query raised" : ready ? "New khata issued: waiting" : "Step 3 of 4: Documents verified";
   const requestForm = () => void run(() => crmSend(`${url}/documents/request`, "POST", { DocumentType: "MutationApplicationForm", Label: "Mutation Application Form", IsMandatory: true }), "Application form requested");

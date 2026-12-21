@@ -177,7 +177,8 @@ export interface BlockInspectorResponse {
   floors: number[];
   dependencies: {
     lockReason: string | null;
-    hardBlockers: Array<{ label: string; count: number }>;
+    /** A sentence such as "still has 24 Unit(s) referencing it …", or null when nothing does. */
+    hardBlockers: string | null;
     floorSetupCount: number;
     unitTemplateCount: number;
     parkingTemplateCount: number;

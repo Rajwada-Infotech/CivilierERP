@@ -6,7 +6,6 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, X } from "lucide-react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchWithAuth } from "@/services/fetchWithAuth";
 import { fonts } from "@/theme/fonts";
@@ -21,19 +20,25 @@ import { PlaceHoldDialog, SellSlotDialog } from "./CrmForms";
 import { ActionKey, joinDot } from "./ui";
 
 // ── Status palette ──────────────────────────────────────────────────────────────
-const TILE_STYLE: Record<string, {
-  grad: [string, string]; ink: string; dimInk: string; accent: string;
-}> = {
-  Available: { grad: ["#064e3b", "#065f46"], ink: "#6ee7b7", dimInk: "#34d399", accent: "#10b981" },
-  OnHold:    { grad: ["#78350f", "#a16207"], ink: "#fde68a", dimInk: "#fcd34d", accent: "#f59e0b" },
-  "On Hold": { grad: ["#78350f", "#a16207"], ink: "#fde68a", dimInk: "#fcd34d", accent: "#f59e0b" },
-  Booked:    { grad: ["#1e3a8a", "#1d4ed8"], ink: "#93c5fd", dimInk: "#60a5fa", accent: "#3b82f6" },
-  Blocked:   { grad: ["#111827", "#1f2937"], ink: "#4b5563", dimInk: "#374151", accent: "#374151" },
+type TileStyle = { bg: string; border: string; ink: string; dimInk: string; accent: string };
+const TILE_DARK: Record<string, TileStyle> = {
+  Available: { bg: "#1C1C1E", border: "rgba(48,209,88,0.30)", ink: "#FFFFFF", dimInk: "#30D158", accent: "#30D158" },
+  OnHold:    { bg: "#1C1C1E", border: "rgba(255,159,10,0.30)", ink: "#FFFFFF", dimInk: "#FF9F0A", accent: "#FF9F0A" },
+  "On Hold": { bg: "#1C1C1E", border: "rgba(255,159,10,0.30)", ink: "#FFFFFF", dimInk: "#FF9F0A", accent: "#FF9F0A" },
+  Booked:    { bg: "#1C1C1E", border: "rgba(10,132,255,0.32)", ink: "#FFFFFF", dimInk: "#0A84FF", accent: "#0A84FF" },
+  Blocked:   { bg: "#1C1C1E", border: "rgba(60,60,67,0.36)", ink: "#8E8E93", dimInk: "#636366", accent: "#636366" },
 };
-const tileStyle = (s: string) => TILE_STYLE[s] ?? TILE_STYLE.Available;
+const TILE_LIGHT: Record<string, TileStyle> = {
+  Available: { bg: "#FFFFFF", border: "rgba(36,138,61,0.32)", ink: "#000000", dimInk: "#248A3D", accent: "#248A3D" },
+  OnHold:    { bg: "#FFFFFF", border: "rgba(178,80,0,0.32)", ink: "#000000", dimInk: "#B25000", accent: "#B25000" },
+  "On Hold": { bg: "#FFFFFF", border: "rgba(178,80,0,0.32)", ink: "#000000", dimInk: "#B25000", accent: "#B25000" },
+  Booked:    { bg: "#FFFFFF", border: "rgba(0,102,204,0.32)", ink: "#000000", dimInk: "#0066CC", accent: "#0066CC" },
+  Blocked:   { bg: "#E5E5EA", border: "rgba(60,60,67,0.20)", ink: "#636366", dimInk: "#8E8E93", accent: "#8E8E93" },
+};
+const tileStyle = (s: string, isDark = true) => (isDark ? TILE_DARK[s] ?? TILE_DARK.Available : TILE_LIGHT[s] ?? TILE_LIGHT.Available);
 
 const STAT_ACCENT: Record<string, string> = {
-  Available: "#10b981", OnHold: "#f59e0b", Booked: "#3b82f6", Blocked: "#4b5563",
+  Available: "#30D158", OnHold: "#FF9F0A", Booked: "#0A84FF", Blocked: "#8E8E93",
 };
 
 type SlotRow = {
@@ -104,7 +109,7 @@ function SlotInfoSheet({ slot, onClose, onOpenRecord, onChanged }: {
   const b = useBrand();
   const insets = useSafeAreaInsets();
   const status = deriveStatus(slot);
-  const ts = tileStyle(status);
+  const ts = tileStyle(status, b.isDark);
   const isHold = status === "OnHold" || status === "On Hold";
   const hasUnpaidSale = isHold && slot.AllotmentId != null;
   const statLabel = isHold ? (slot.BookingId != null ? "Booking Pending" : hasUnpaidSale ? "Payment Pending" : "On Hold") : "Sold";
@@ -142,14 +147,16 @@ function SlotInfoSheet({ slot, onClose, onOpenRecord, onChanged }: {
           }}
         >
           <View style={{ alignItems: "center", paddingTop: 10, paddingBottom: 8 }}>
-            <View style={{ width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(15,23,42,0.14)" }} />
+            <View style={{ width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(60,60,67,0.28)" }} />
           </View>
 
-          {/* Gradient header */}
-          <LinearGradient
-            colors={[ts.grad[0] + "ee", ts.grad[1] + "ff"]}
-            start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-            style={{ marginHorizontal: 20, marginBottom: 16, borderRadius: 14, padding: 16, flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" }}
+          {/* Status header */}
+          <View
+            style={{
+              marginHorizontal: 20, marginBottom: 16, borderRadius: 14, padding: 16,
+              backgroundColor: ts.bg, borderWidth: 1, borderColor: ts.border,
+              flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between",
+            }}
           >
             <View>
               <Text style={{ fontSize: 10, fontFamily: fonts.heading.semibold, color: ts.dimInk, letterSpacing: 0.5, textTransform: "uppercase", marginBottom: 4 }}>
@@ -157,7 +164,7 @@ function SlotInfoSheet({ slot, onClose, onOpenRecord, onChanged }: {
               </Text>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                 <Text style={{ fontSize: 24, fontFamily: fonts.heading.semibold, color: ts.ink }}>{slot.SlotNo}</Text>
-                <View style={{ backgroundColor: "rgba(255,255,255,0.15)", paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6 }}>
+                <View style={{ backgroundColor: b.isDark ? "rgba(255,255,255,0.10)" : "#F2F2F7", paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6 }}>
                   <Text style={{ color: ts.ink, fontSize: 10.5, fontFamily: fonts.heading.semibold }}>{statLabel}</Text>
                 </View>
               </View>
@@ -169,11 +176,11 @@ function SlotInfoSheet({ slot, onClose, onOpenRecord, onChanged }: {
               <Pressable onPress={onClose} style={{ padding: 2 }}>
                 <X size={16} color={ts.dimInk} />
               </Pressable>
-              <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.15)", alignItems: "center", justifyContent: "center" }}>
+              <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: b.isDark ? "rgba(255,255,255,0.10)" : "#F2F2F7", alignItems: "center", justifyContent: "center" }}>
                 <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: ts.ink }}>{initials(person)}</Text>
               </View>
             </View>
-          </LinearGradient>
+          </View>
 
           <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
             <Text style={{ fontSize: 10, fontFamily: fonts.heading.semibold, color: b.textSecondary, letterSpacing: 0.6, textTransform: "uppercase", marginBottom: 6 }}>Customer</Text>
@@ -210,15 +217,14 @@ function SlotInfoSheet({ slot, onClose, onOpenRecord, onChanged }: {
               <Pressable
                 onPress={onOpenRecord}
                 style={({ pressed }) => ({
-                  marginTop: 20, height: 48, borderRadius: 15, overflow: "hidden", opacity: pressed ? 0.85 : 1,
+                  marginTop: 20, height: 48, borderRadius: 15, overflow: "hidden",
+                  backgroundColor: b.accent, alignItems: "center", justifyContent: "center",
+                  opacity: pressed ? 0.85 : 1,
                 })}
               >
-                <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-                  style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-                  <Text style={{ color: "#fff", fontSize: 14.5, fontFamily: fonts.heading.semibold }}>
-                    {slot.BookingId != null ? "Open booking" : slot.AllotmentId != null ? "Open parking booking" : "Open application"}
-                  </Text>
-                </LinearGradient>
+                <Text style={{ color: "#fff", fontSize: 14.5, fontFamily: fonts.heading.semibold }}>
+                  {slot.BookingId != null ? "Open booking" : slot.AllotmentId != null ? "Open parking booking" : "Open application"}
+                </Text>
               </Pressable>
             )}
           </ScrollView>
@@ -419,19 +425,18 @@ export default function ParkingMatrixScreen() {
 function SlotTile({ name, line, status, onPress }: {
   name: string; line: string; status: string; onPress: () => void;
 }) {
-  const ts = tileStyle(status);
+  const b = useBrand();
+  const ts = tileStyle(status, b.isDark);
   const tappable = status !== "Blocked";
   return (
     <Pressable
       onPress={tappable ? onPress : undefined}
       style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
     >
-      <LinearGradient
-        colors={[ts.grad[0] + "ee", ts.grad[1] + "ff"]}
-        start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+      <View
         style={{
           minWidth: 68, minHeight: 60, borderRadius: 12, padding: 8,
-          borderWidth: 1, borderColor: ts.accent + "55",
+          backgroundColor: ts.bg, borderWidth: 1, borderColor: ts.border,
           alignItems: "center", justifyContent: "center",
         }}
       >
@@ -441,7 +446,7 @@ function SlotTile({ name, line, status, onPress }: {
         <Text numberOfLines={2} style={{ color: ts.dimInk, fontSize: 9.5, fontFamily: fonts.body.regular, textAlign: "center", lineHeight: 13, marginTop: 3 }}>
           {line}
         </Text>
-      </LinearGradient>
+      </View>
     </Pressable>
   );
 }
@@ -500,10 +505,10 @@ function BlockHeader({ title, note, b }: { title: string; note: string; b: Retur
 
 function Legend({ soldLabel = "Booked", b }: { soldLabel?: string; b: ReturnType<typeof useBrand> }) {
   const items = [
-    { label: "Free", accent: TILE_STYLE.Available.accent },
-    { label: "On Hold", accent: TILE_STYLE.OnHold.accent },
-    { label: soldLabel, accent: TILE_STYLE.Booked.accent },
-    { label: "Blocked", accent: TILE_STYLE.Blocked.accent },
+    { label: "Free", accent: tileStyle("Available", b.isDark).accent },
+    { label: "On Hold", accent: tileStyle("OnHold", b.isDark).accent },
+    { label: soldLabel, accent: tileStyle("Booked", b.isDark).accent },
+    { label: "Blocked", accent: tileStyle("Blocked", b.isDark).accent },
   ];
   return (
     <View style={{ flexDirection: "row", gap: 14, paddingHorizontal: 14, marginBottom: 16, flexWrap: "wrap" }}>

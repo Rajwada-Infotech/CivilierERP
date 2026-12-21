@@ -1,8 +1,9 @@
 ﻿// Any CRM list (crmRegisters.ts) on the phone: a search box, the statuses present as quick filters, a Filter & sort
 // sheet (project, period, order), and one card per row with the buyer's Call / WhatsApp keys and the list's own job
 // (Log call). Tap a card for the booking, customer, ticket or document. The same rows the web page shows.
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, ScrollView, SectionList, Switch, Text, TextInput, View } from "react-native";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { API_BASE_URL } from "@/utils/apiBase";
+import { ActivityIndicator, Alert, Linking, Modal, Pressable, RefreshControl, ScrollView, SectionList, Switch, Text, TextInput, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import Reanimated, { useAnimatedStyle, type SharedValue } from "react-native-reanimated";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -10,21 +11,23 @@ import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tans
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react-native";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, ListFilter, Plus, Search, Trash2, X } from "lucide-react-native";
 import { colors, material } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
 import { DataList, statusText } from "@/components/list/DataList";
 import { crmGet, crmSend, type Row } from "@/api/crmApi";
-import { openDocument } from "@/utils/documents";
+import { openDocument, shareCsv } from "@/utils/documents";
 import { toast } from "@/components/Toast";
+import { KeyboardAvoid, KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { DateField } from "@/components/form/DateField";
 import { useAuth } from "@/auth/AuthContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
 import { planItemsTotal, registerByKey, switchParent, type ActionDialog, type CardAction, type CrmOpen, type CrmRegister, type EditField, type EditForm, type PlanItem } from "./crmRegisters";
 import { GenerateInvoiceDialog, VillaOffers } from "./CrmForms";
-import { BellKey, initialsOf } from "@/navigation/TopHeader";
+import { CommonHeader, HeaderKey, initialsOf } from "@/navigation/TopHeader";
 import { useBrand } from "@/theme/ThemeContext";
-import { AccentAvatar, ActionKey, CRM, ContactKeys, ErrorText, Figure, FloatingKey, MoneyHero, PageTitle, Pill, Ring, RoundKey, SearchField, TAB_BAR_CLEARANCE, Tabs, Tap, joinDot, statusTone, useCardStyle, webGlassStyle } from "./ui";
+import { TicketBarcode, TicketPassShell } from "@/components/TicketPass";
+import { AccentAvatar, ActionKey, CRM, ContactKeys, ErrorText, Figure, FloatingKey, HeroSurface, MoneyHero, Pill, Ring, SearchField, TAB_BAR_CLEARANCE, Tabs, Tap, joinDot, statusTone, useCardStyle, useOnHero, webGlassStyle } from "./ui";
 
 const ALL = "All";
 
@@ -38,10 +41,10 @@ export function useCrmCanOpen() {
         : o.to === "payment-plan" ? canAccessPage("crm-payments") || canAccessPage("crm-bookings")
         : o.to === "ticket" ? canAccessPage("crm-service-tickets")
         : o.to === "construction-updates" ? canAccessPage("crm-construction-updates")
-        : o.to === "oc-cc-board" ? canAccessPage("crm-oc-cc")
+        : o.to === "oc-cc-project" ? canAccessPage("crm-oc-cc")
         : o.to === "cancellation" ? canAccessPage("crm-cancellations")
         : o.to === "refund" ? canAccessPage("crm-refunds")
-        : o.to === "invoice" ? canAccessPage("crm-invoices")
+        : o.to === "invoice" || o.to === "invoice-billing" ? canAccessPage("crm-invoices")
         : o.to === "resale" ? canAccessPage("crm-resales")
         : o.to === "money-receipt" ? canAccessPage("crm-money-receipts")
         : o.to === "brokerage" ? canAccessPage("crm-brokerage")
@@ -54,9 +57,15 @@ export function useCrmCanOpen() {
     : o.to === "bank-details" ? canAccessPage("crm-customer-bank-details")
     : o.to === "oc-cc-cert" ? canAccessPage("crm-oc-cc")
     : o.to === "broker" ? canAccessPage("broker-master") || canAccessPage("crm-broker-master")
+    : o.to === "block" ? canAccessPage("followup-block-master")
+    : o.to === "unit" ? canAccessPage("followup-unit-master")
+    : o.to === "plot" ? canAccessPage("crm-auto-project-setup")
+    : o.to === "plan" ? canAccessPage("crm-payment-plans")
+    : o.to === "parking-rate" ? canAccessPage("followup-parking-master")
+    : o.to === "parking-slot" ? canAccessPage("followup-parking-slot-master") || canAccessPage("followup-parking-master")
     : o.to === "afs-qp" ? canAccessPage("crm-afs-query-payment")
     : o.to === "possession" ? canAccessPage("crm-pre-possession") || canAccessPage("crm-possession-notice") || canAccessPage("crm-handover")
-    : o.to === "parking-allotment" ? canAccessPage("crm-parking-booking")
+    : o.to === "parking-allotment" || o.to === "parking-application" ? canAccessPage("crm-parking-booking")
     : o.to === "welcome-call" ? canAccessPage("crm-welcome-calls")
     : o.to === "on-account" ? canAccessPage("crm-payments")
     : o.to === "credit-note" ? canAccessPage("crm-refunds")
@@ -79,11 +88,13 @@ export function useCrmOpen() {
     else if (o.to === "customer") nav.navigate("CrmCustomer", { customerId: o.customerId, title: o.title });
     else if (o.to === "ticket") nav.navigate("CrmTicket", { ticketId: o.ticketId });
     else if (o.to === "application") nav.navigate("CrmApplicationForm", { applicationId: o.applicationId });
+    else if (o.to === "parking-application") nav.navigate("CrmParkingSale", { applicationId: o.applicationId });
     else if (o.to === "construction-updates") nav.navigate("CrmConstructionUpdates", { projectId: o.projectId, projectName: o.projectName });
-    else if (o.to === "oc-cc-board") nav.navigate("CrmOcCcBoard", undefined);
+    else if (o.to === "oc-cc-project") nav.navigate("CrmOcCcBoard", { projectId: o.projectId, title: o.title });
     else if (o.to === "cancellation") nav.navigate("CrmCancellation", { cancellationId: o.cancellationId, title: o.title });
     else if (o.to === "refund") nav.navigate("CrmRefund", { refundId: o.refundId, title: o.title });
     else if (o.to === "invoice") nav.navigate("CrmInvoice", { invoiceId: o.invoiceId, title: o.title });
+    else if (o.to === "invoice-billing") nav.navigate("CrmInvoiceBilling", { bookingId: o.bookingId, title: o.title });
     else if (o.to === "resale") nav.navigate("CrmResale", { resaleId: o.resaleId, title: o.title });
     else if (o.to === "money-receipt") nav.navigate("CrmMoneyReceipt", { receiptId: o.receiptId, title: o.title });
     else if (o.to === "brokerage") nav.navigate("CrmBrokerage", { brokerageId: o.brokerageId, title: o.title });
@@ -96,6 +107,12 @@ export function useCrmOpen() {
     else if (o.to === "bank-details") nav.navigate("CrmBankDetails", { bookingId: o.bookingId, row: o.row });
     else if (o.to === "oc-cc-cert") nav.navigate("CrmOcCcCert", { cert: o.cert });
     else if (o.to === "broker") nav.navigate("CrmBroker", { broker: o.broker });
+    else if (o.to === "block") nav.navigate("CrmBlock", { block: o.block });
+    else if (o.to === "unit") nav.navigate("CrmUnit", { unit: o.unit });
+    else if (o.to === "plot") nav.navigate("CrmPlot", { plot: o.plot });
+    else if (o.to === "plan") nav.navigate("CrmPaymentPlan", { plan: o.plan });
+    else if (o.to === "parking-rate") nav.navigate("CrmParkingRate", { rate: o.rate });
+    else if (o.to === "parking-slot") nav.navigate("CrmParkingSlot", { slot: o.slot });
     else if (o.to === "afs-qp") nav.navigate("CrmAfsQueryPayment", { id: o.id, title: o.title });
     else if (o.to === "possession") nav.navigate("CrmPossession", { bookingId: o.bookingId, title: o.title });
     else if (o.to === "parking-allotment") nav.navigate("CrmParkingAllotment", { allotment: o.allotment });
@@ -113,11 +130,15 @@ export function useCrmOpen() {
 }
 
 // ── Filter & sort ────────────────────────────────────────────────────────────
-type Period = "all" | "month" | "lastMonth" | "year";
+type Period = "all" | "month" | "lastMonth" | "year" | "fy";
 const PERIODS: { value: Period; label: string }[] = [
-  { value: "all", label: "Any time" }, { value: "month", label: "This month" }, { value: "lastMonth", label: "Last month" }, { value: "year", label: "This year" },
+  { value: "all", label: "Any time" }, { value: "month", label: "This month" }, { value: "lastMonth", label: "Last month" }, { value: "year", label: "This year" }, { value: "fy", label: "This financial year" },
 ];
-type Sort = "default" | "newest" | "oldest" | "amountHigh" | "amountLow" | "name";
+/** `o1`, `o2`… are a list's own orders after its first (crmRegisters.ts `orders`); "default" is its first. */
+type Sort = "default" | "newest" | "oldest" | "amountHigh" | "amountLow" | "name" | `o${number}`;
+const sortsOf = (reg: CrmRegister): { value: Sort; label: string }[] => (reg.orders
+  ? reg.orders.map((o, i) => ({ value: i ? (`o${i}` as Sort) : "default", label: o.label }))
+  : SORTS.filter((s) => !s.needs || (s.needs === "date" ? !!reg.dateOf : !!reg.amountOf)));
 const SORTS: { value: Sort; label: string; needs?: "date" | "amount" }[] = [
   { value: "default", label: "As listed" },
   { value: "newest", label: "Newest first", needs: "date" },
@@ -133,6 +154,8 @@ function inPeriod(d: string | null | undefined, p: Period) {
   const t = new Date(d);
   const now = new Date();
   if (p === "year") return t.getFullYear() === now.getFullYear();
+  // April to March, as the web's "fy" date preset.
+  if (p === "fy") { const y = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1; return t >= new Date(y, 3, 1) && t < new Date(y + 1, 3, 1); }
   const ref = p === "month" ? now : new Date(now.getFullYear(), now.getMonth() - 1, 1);
   return t.getFullYear() === ref.getFullYear() && t.getMonth() === ref.getMonth();
 }
@@ -147,13 +170,14 @@ function Chip({ label, active, onPress }: { label: string; active: boolean; onPr
   );
 }
 
-function FilterSheet({ open, onClose, reg, projects, project, setProject, period, setPeriod, sort, setSort, onReset }: {
+function FilterSheet({ open, onClose, reg, projects, project, setProject, period, setPeriod, sort, setSort, onReset, people, picks, setPick }: {
   open: boolean; onClose: () => void; reg: CrmRegister; projects: string[];
+  people: { param: string; title: string; options: { value: string; label: string }[] }[]; picks: Record<string, string>; setPick: (k: string, v: string) => void;
   project: string; setProject: (v: string) => void; period: Period; setPeriod: (v: Period) => void; sort: Sort; setSort: (v: Sort) => void; onReset: () => void;
 }) {
   const b = useBrand();
   const insets = useSafeAreaInsets();
-  const sorts = SORTS.filter((s) => !s.needs || (s.needs === "date" ? !!reg.dateOf : !!reg.amountOf));
+  const sorts = sortsOf(reg);
   const group = (title: string, children: React.ReactNode) => (
     <View style={{ marginBottom: 18 }}>
       <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: b.textSecondary, marginBottom: 10 }}>{title}</Text>
@@ -178,11 +202,12 @@ function FilterSheet({ open, onClose, reg, projects, project, setProject, period
           <Text style={{ fontSize: 18, fontFamily: fonts.heading.semibold, letterSpacing: -0.3, color: b.textPrimary }}>Filter & sort</Text>
           <Pressable onPress={onClose} hitSlop={10}><X size={19} color={b.textSecondary} /></Pressable>
         </View>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 20 }}>
+        <KeyboardScrollView contentContainerStyle={{ paddingHorizontal: 20 }}>
           {projects.length > 1 ? group("Project", [ALL, ...projects].map((p) => <Chip key={p} label={p === ALL ? "All projects" : p} active={project === p} onPress={() => setProject(p)} />)) : null}
+          {people.map((p) => <Fragment key={p.param}>{group(p.title, p.options.map((o) => <Chip key={o.value || "all"} label={o.label} active={(picks[p.param] ?? "") === o.value} onPress={() => setPick(p.param, o.value)} />))}</Fragment>)}
           {reg.dateOf ? group("Period", PERIODS.map((p) => <Chip key={p.value} label={p.label} active={period === p.value} onPress={() => setPeriod(p.value)} />)) : null}
           {group("Sort", sorts.map((s) => <Chip key={s.value} label={s.label} active={sort === s.value} onPress={() => setSort(s.value)} />))}
-        </ScrollView>
+        </KeyboardScrollView>
         <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingTop: 10 }}>
           <Pressable onPress={onReset} style={{ flex: 1, alignItems: "center", paddingVertical: 13, borderRadius: 14, backgroundColor: b.surfaceGlass }}>
             <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>Reset</Text>
@@ -242,22 +267,29 @@ function PlanItemsField({ label, items, options, onChange }: { label: string; it
 
 /** A setup list's add / edit form (crmRegisters.ts EditForm) as a bottom sheet: the fields, Save, and the server's
  * message when it refuses. Values go as typed; a blank number goes as null (the server's "not set"). */
-function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: EditForm; row: Row | "new" | null; onClose: () => void; onSaved: () => void; onOpen?: { label: string; go: () => void } | null; canDelete?: boolean }) {
+export function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete, cloneFrom }: { form: EditForm; row: Row | "new" | null; onClose: () => void; onSaved: () => void; onOpen?: { label: string; go: () => void } | null; canDelete?: boolean;
+  /** A new record that starts as a copy of this one (the web's Clone), with the form's `cloneAs` changes. */
+  cloneFrom?: Row | null }) {
   const insets = useSafeAreaInsets();
   const isNew = row === "new";
   const [vals, setVals] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const record = isNew || !row ? null : (row as Row);
+  const from = record ?? (isNew && cloneFrom ? cloneFrom : null);
   // A record the list row does not hold whole (a payment plan's milestones) is read before it is changed.
-  const loadQ = useQuery({ queryKey: ["crm-edit-load", form.path, record?.Id], enabled: !!record && !!form.load, gcTime: 0, queryFn: () => crmGet(form.load!.path(record!)) });
-  const source = useMemo(() => (record ? (form.load ? (loadQ.data ? { ...record, ...form.load.pick(loadQ.data) } : null) : record) : null), [record, loadQ.data, form]);
+  const loadQ = useQuery({ queryKey: ["crm-edit-load", form.path, from?.Id], enabled: !!from && !!form.load, gcTime: 0, queryFn: () => crmGet(form.load!.path(from!)) });
+  const source = useMemo(() => {
+    const s = from ? (form.load ? (loadQ.data ? { ...from, ...form.load.pick(loadQ.data) } : null) : from) : null;
+    const t = s && form.prepare ? form.prepare(s) : s;
+    return t && !record && form.cloneAs ? { ...t, ...form.cloneAs(t) } : t;
+  }, [from, record, loadQ.data, form]);
   const fields = form.fields.filter((f) => isNew || !f.newOnly);
   const ctx = { ...(source ?? {}), ...vals };
   const pathOf = (f: EditField) => (typeof f.optionsFrom?.path === "function" ? f.optionsFrom.path(ctx) : f.optionsFrom?.path ?? null);
   const more = useQueries({ queries: fields.map((f) => { const p = pathOf(f); return { queryKey: ["crm-edit-options", p ?? ""], enabled: !!row && !!p, staleTime: 5 * 60_000, queryFn: () => crmGet(p!) }; }) });
   useEffect(() => {
-    if (!row || (!isNew && !source)) return;
+    if (!row || ((!isNew || cloneFrom) && !source)) return;
     const v: Record<string, unknown> = {};
     for (const f of form.fields.filter((x) => isNew || !x.newOnly)) {
       const cur = source?.[f.key];
@@ -284,9 +316,9 @@ function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: E
     if (problem) { setErr(problem); return; }
     setBusy(true); setErr("");
     try {
-      const full = record && form.extra ? { ...form.extra(record), ...body } : body;
-      const res = record ? await crmSend(form.savePath ? form.savePath(record) : `${form.path}/${record.Id}`, "PUT", full) : await crmSend(form.path, "POST", full);
-      toast.success(form.saved ? form.saved(res, isNew) : "Saved");
+      const full = { ...(form.always ?? {}), ...(record && form.extra ? form.extra(record) : {}), ...body };
+      const res = record ? await crmSend(form.savePath ? form.savePath(record) : `${form.path}/${record[form.idKey ?? "Id"]}`, "PUT", full) : await crmSend(form.path, "POST", full);
+      toast.success(form.saved ? form.saved(res, isNew, vals) : "Saved");
       onSaved(); onClose();
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
@@ -294,29 +326,31 @@ function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: E
   const delLock = !isNew && row && form.del?.locked ? form.del.locked(row as Row) : null;
   const remove = () => {
     if (!form.del || isNew || !row) return;
-    Alert.alert("Delete", form.del.ask(row as Row), [
+    Alert.alert(form.del.label ?? "Delete", form.del.ask(row as Row), [
       { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: async () => {
+      { text: form.del!.label ?? "Delete", style: "destructive", onPress: async () => {
         setBusy(true);
-        try { const dres = await crmSend<{ message?: string }>(`${form.path}/${(row as Row).Id}`, "DELETE"); toast.success(dres?.message || form.del!.done); onSaved(); onClose(); }
+        try { const dres = await crmSend<{ message?: string }>(`${form.path}/${(row as Row)[form.idKey ?? "Id"]}`, "DELETE"); toast.success(dres?.message || (typeof form.del!.done === "function" ? form.del!.done(row as Row) : form.del!.done)); onSaved(); onClose(); }
         catch (e) { setErr(e instanceof Error ? e.message : String(e)); setBusy(false); }
       } },
     ]);
   };
   return (
-    <Modal visible={!!row} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, ...material.scrim }} onPress={onClose} />
-      <View style={{ ...material.panel, borderBottomWidth: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, paddingBottom: insets.bottom + 20, gap: 14 }}>
+    <Modal visible={!!row} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal enabled={!!row} extraOffset={12} style={{ flex: 1, justifyContent: "flex-end", ...material.scrim }}>
+        <Pressable style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} onPress={onClose} />
+        <View style={{ maxHeight: "88%", ...material.panel, borderBottomWidth: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, paddingBottom: insets.bottom + 20, gap: 14 }}>
         <View style={{ flexDirection: "row", alignItems: "center" }}>
-          <Text style={{ flex: 1, fontSize: 18, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{isNew ? form.addLabel ?? `New ${form.noun}` : `Edit ${form.noun}`}</Text>
+          <Text style={{ flex: 1, fontSize: 18, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{isNew ? form.addLabel ?? `New ${form.noun}` : form.editTitle && record ? form.editTitle(record) : `Edit ${form.noun}`}</Text>
           <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close"><X size={18} color={colors.mutedForeground} /></Pressable>
         </View>
+        {form.note ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginTop: -8 }}>{form.note}</Text> : null}
         {onOpen ? (
           <View style={{ flexDirection: "row" }}>
             <ActionKey outline label={onOpen.label} onPress={() => { onClose(); onOpen.go(); }} />
           </View>
         ) : null}
-        <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 14 }} keyboardShouldPersistTaps="handled">
+        <KeyboardScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 14 }}>
         {record && form.load && !source ? (loadQ.error ? <Text style={{ fontSize: 13, color: colors.destructive }}>{loadQ.error.message}</Text> : <ActivityIndicator color={colors.mutedForeground} />) : fields.map((f, i) => {
           const options = [...(f.options ?? []), ...(f.optionsFrom && more[i].data ? f.optionsFrom.pick(more[i].data, ctx) : [])];
           const label = <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{f.label}</Text>;
@@ -348,24 +382,29 @@ function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: E
                 <Text style={{ fontSize: 14.5, fontFamily: fonts.body.medium, color: colors.foreground }}>{f.label}</Text>
                 {hint}
               </View>
-              <Switch value={!!vals[f.key]} onValueChange={(on) => set(f, on)} trackColor={{ true: CRM }} />
+              <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: vals[f.key] ? CRM : colors.mutedForeground }}>{(f.onOff ?? ["Yes", "No"])[vals[f.key] ? 0 : 1]}</Text>
+              <Switch value={!!vals[f.key]} onValueChange={(on) => set(f, on)} trackColor={{ true: CRM, false: `${colors.mutedForeground}66` }} thumbColor="#ffffff" />
             </View>
           ) : (
             <View key={f.key} style={{ gap: 6 }}>
               {label}
-              <TextInput value={String(vals[f.key] ?? "")} onChangeText={(t) => set(f, t)}
+              <TextInput value={String(vals[f.key] ?? "")} onChangeText={(t) => set(f, f.upper ? t.toUpperCase() : t)}
+                autoCapitalize={f.upper ? "characters" : undefined} multiline={(f.lines ?? 1) > 1} numberOfLines={f.lines}
+                textAlignVertical={(f.lines ?? 1) > 1 ? "top" : undefined}
                 keyboardType={f.kind === "number" ? "decimal-pad" : "default"} placeholder={f.hint ?? (f.kind === "date" ? "YYYY-MM-DD" : undefined)} placeholderTextColor={`${colors.mutedForeground}99`}
-                style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, fontFamily: fonts.body.regular, color: colors.foreground, backgroundColor: colors.card }} />
+                style={{ minHeight: (f.lines ?? 1) > 1 ? (f.lines ?? 1) * 22 + 24 : undefined, borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, fontFamily: fonts.body.regular, color: colors.foreground, backgroundColor: colors.card }} />
             </View>
           );
         })}
-        </ScrollView>
+        {form.related && record ? <RelatedList spec={form.related} record={record} /> : null}
+        </KeyboardScrollView>
+        {form.live && Object.keys(vals).length ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{form.live(vals)}</Text> : null}
         {err ? <Text style={{ fontSize: 13, fontFamily: fonts.body.medium, color: "#ef4444" }}>{err}</Text> : null}
         {locked ? null : (
         <Pressable onPress={save} disabled={busy || (!!record && !source)}
           style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 14, borderRadius: 14, backgroundColor: CRM, opacity: busy ? 0.6 : pressed ? 0.85 : 1 })}>
           {busy ? <ActivityIndicator size="small" color="#fff" /> : null}
-          <Text style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: "#fff" }}>{isNew ? (form.addLabel && !form.addLabel.startsWith("New ") ? form.addLabel : `Add ${form.noun}`) : "Save"}</Text>
+          <Text style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: "#fff" }}>{isNew ? form.createLabel ?? (form.addLabel && !form.addLabel.startsWith("New ") ? form.addLabel : `Add ${form.noun}`) : form.saveLabel || "Save"}</Text>
         </Pressable>
         )}
         {canDelete && form.del && !isNew ? (
@@ -374,12 +413,36 @@ function EditSheet({ form, row, onClose, onSaved, onOpen, canDelete }: { form: E
           ) : (
             <Pressable onPress={remove} disabled={busy}
               style={({ pressed }) => ({ alignItems: "center", paddingVertical: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.destructive, opacity: busy ? 0.6 : pressed ? 0.8 : 1 })}>
-              <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: colors.destructive }}>Delete</Text>
+              <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: colors.destructive }}>{form.del.label ?? "Delete"}</Text>
             </Pressable>
           )
         ) : null}
-      </View>
+        </View>
+      </KeyboardAvoid>
     </Modal>
+  );
+}
+
+/** A list read for the record in an edit sheet (crmRegisters.ts EditForm.related). */
+function RelatedList({ spec, record }: { spec: NonNullable<EditForm["related"]>; record: Row }) {
+  const path = spec.path(record);
+  const q = useQuery({ queryKey: ["crm-edit-related", path], gcTime: 0, queryFn: () => crmGet(path) });
+  const items = q.data ? spec.rows(q.data) : [];
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: colors.mutedForeground }}>{spec.title}</Text>
+      {q.isLoading ? <ActivityIndicator color={colors.mutedForeground} /> : q.error ? <Text style={{ fontSize: 13, color: colors.destructive }}>{q.error.message}</Text>
+        : !items.length ? <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{spec.empty}</Text>
+        : items.map((it, i) => (
+          <View key={`${it.title}-${i}`} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 14, fontFamily: fonts.body.medium, color: colors.foreground }}>{it.title}</Text>
+              {it.sub ? <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{it.sub}</Text> : null}
+            </View>
+            {it.right ? <Text style={{ fontSize: 14, fontFamily: fonts.body.semibold, color: colors.foreground }}>{it.right}</Text> : null}
+          </View>
+        ))}
+    </View>
   );
 }
 
@@ -394,24 +457,30 @@ export function ActionSheet({ d, onClose, onDone }: { d: ActionDialog | null; on
   useEffect(() => { if (d) { setNotes(d.notes?.value ?? ""); setDateVal(""); setBusy(false); } }, [d]);
   if (!d) return null;
   const go = async () => {
+    if (d.date?.required && d.date.missing && !dateVal) { toast.error(d.date.missing); return; }
+    if (d.notes?.required && d.notes.missing && !notes.trim()) { toast.error(d.notes.missing); return; }
     setBusy(true);
     try {
       const body = d.notes || d.send || d.date ? { ...(d.send ?? {}), ...(d.notes ? { [d.notes.key]: notes.trim() || (d.notes.value !== undefined ? null : undefined) } : {}), ...(d.date ? { [d.date.key]: dateVal || undefined } : {}) } : undefined;
-      const res = await crmSend(d.path, d.method, body);
-      toast.success(d.done(res)); onDone(); onClose();
+      let res = await crmSend(d.path, d.method, body);
+      if (d.after) res = await crmSend(d.after.path, d.after.method, d.after.body);
+      toast.success(d.done(res, body)); if (d.next) toast.info(d.next);
+      // The server's second note when the books couldn't be fully undone (e.g. Resale Cancel Case), as the web shows it.
+      if ((res as Row)?.ledgerWarning) toast.warning(String((res as Row).ledgerWarning));
+      onDone(); onClose();
     } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
   const tone = d.danger ? b.danger : b.accent;
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable
-        style={{ flex: 1, justifyContent: "flex-end", alignItems: "center", ...material.scrim }}
-        onPress={onClose}
-      >
+    <Modal visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal style={{ flex: 1, justifyContent: "flex-end", alignItems: "center", ...material.scrim }}>
         <Pressable
-          onPress={() => {}}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+          onPress={onClose}
+        />
+        <View
           style={{
-            width: "100%", maxWidth: 680, ...material.panel, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomWidth: 0,
+            width: "100%", maxWidth: 680, maxHeight: "88%", ...material.panel, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomWidth: 0,
             paddingHorizontal: 20, paddingTop: 10, paddingBottom: insets.bottom + 20, gap: 14,
           }}
         >
@@ -454,14 +523,14 @@ export function ActionSheet({ d, onClose, onDone }: { d: ActionDialog | null; on
           <Pressable onPress={onClose} style={{ flex: 1, alignItems: "center", paddingVertical: 13, borderRadius: 14, backgroundColor: b.surfaceGlass }}>
             <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{d.cancel}</Text>
           </Pressable>
-          <Pressable onPress={go} disabled={busy || (!!d.notes?.required && !notes.trim()) || (!!d.date?.required && !dateVal)}
-            style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 13, borderRadius: 14, backgroundColor: tone, opacity: busy || (!!d.notes?.required && !notes.trim()) ? 0.5 : pressed ? 0.85 : 1 })}>
+          <Pressable onPress={go} disabled={busy || (!!d.notes?.required && !d.notes.missing && !notes.trim()) || (!!d.date?.required && !d.date.missing && !dateVal)}
+            style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 13, borderRadius: 14, backgroundColor: tone, opacity: busy || (!!d.notes?.required && !d.notes.missing && !notes.trim()) ? 0.5 : pressed ? 0.85 : 1 })}>
             {busy ? <ActivityIndicator size="small" color="#fff" /> : null}
             <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: "#fff" }}>{busy ? d.busy : d.confirm}</Text>
           </Pressable>
         </View>
-      </Pressable>
-      </Pressable>
+        </View>
+      </KeyboardAvoid>
     </Modal>
   );
 }
@@ -524,10 +593,10 @@ function LedgerRow({ reg, r, onOpen }: { reg: CrmRegister; r: Row; onOpen?: () =
 
 /** The page: a title bar with search, filter and the bell; the tabs, always in reach; the totals; the rows by month;
  * the new key by the thumb. */
-function LedgerPage({ reg, query, items, tabs, tab, onTab, search, onSearch, filters, filterNote, onFilter, emptyText, byMonth, create, extra, onOpen }: {
+function LedgerPage({ reg, query, items, tabs, tab, onTab, search, onSearch, filters, filterNote, onFilter, emptyText, byMonth, create, extra, onOpen, onExport }: {
   reg: CrmRegister; query: UseQueryResult<Row[], Error>; items: Row[]; tabs: Tab[]; tab: string; onTab: (k: string) => void;
   search: string; onSearch: (v: string) => void; filters: number; filterNote: string; onFilter: () => void; emptyText: string; byMonth: boolean;
-  create?: { label: string; go: () => void } | null; extra?: React.ReactNode; onOpen: (r: Row) => (() => void) | undefined;
+  create?: { label: string; go: () => void } | null; extra?: React.ReactNode; onOpen: (r: Row) => (() => void) | undefined; onExport?: () => void;
 }) {
   const b = useBrand();
   const insets = useSafeAreaInsets();
@@ -552,24 +621,22 @@ function LedgerPage({ reg, query, items, tabs, tab, onTab, search, onSearch, fil
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <View style={[{ paddingTop: insets.top + 8, backgroundColor: b.chrome, borderBottomWidth: 1, borderBottomColor: b.border }, webGlassStyle(24)]}>
-        <View style={{ width: "100%", maxWidth: 680, alignSelf: "center" }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 16, height: 48 }}>
-            {finding ? (
-              <View style={{ flex: 1 }}><SearchField value={search} onChangeText={onSearch} placeholder={reg.searchHint} autoFocus onClear={() => { onSearch(""); setFinding(false); }} /></View>
-            ) : (
-              <>
-                {inTab ? null : <RoundKey icon={ChevronLeft} label="Back" onPress={() => nav.goBack()} />}
-                <PageTitle title={reg.label} small={small} />
-                <RoundKey icon={Search} label="Search" onPress={() => setFinding(true)} />
-              </>
-            )}
-            <RoundKey icon={SlidersHorizontal} label="Filter and sort" onPress={onFilter} count={filters} />
-            {finding ? null : <BellKey />}
-          </View>
-          <Tabs tabs={tabs} value={tab} onChange={onTab} />
-        </View>
-      </View>
+      <CommonHeader
+        title={reg.label}
+        showBack={!inTab}
+        onBack={inTab ? undefined : () => nav.goBack()}
+        rightActions={
+          <>
+            <HeaderKey icon={Search} label="Search" count={finding || !!search ? 1 : 0} onPress={() => { if (finding) onSearch(""); setFinding((v) => !v); }} />
+            <HeaderKey icon={ListFilter} label="Filter and sort" count={filters} onPress={onFilter} />
+            {onExport ? <HeaderKey icon={Download} label="Export to Excel" onPress={onExport} disabled={!items.length} /> : null}
+          </>
+        }
+        searchBar={finding ? (
+          <SearchField value={search} onChangeText={onSearch} placeholder={reg.searchHint} autoFocus onClear={() => { onSearch(""); setFinding(false); }} />
+        ) : undefined}
+        tabsBar={<Tabs tabs={tabs} value={tab} onChange={onTab} />}
+      />
 
       <SectionList
         style={{ flex: 1 }}
@@ -631,15 +698,38 @@ export default function CrmRegisterScreen() {
   const qc = useQueryClient();
   const [status, setStatus] = useState(reg.views ? reg.defaultView ?? reg.views[0].key : ALL);
   const [project, setProject] = useState(ALL);
-  const [period, setPeriod] = useState<Period>("all");
+  const [period, setPeriod] = useState<Period>(reg.startPeriod ?? "all");
   const [sort, setSort] = useState<Sort>("default");
   const [sheet, setSheet] = useState(false);
   const [editing, setEditing] = useState<Row | "new" | null>(null);
+  const b = useBrand();
+  const onHero = useOnHero();
+  const insets = useSafeAreaInsets();
+  const route = useRoute();
+  const inTab = route.name !== "CrmRegister";
+  const [finding, setFinding] = useState(false);
+  const [small, setSmall] = useState(false);
   // A page of several lists (Welcome Calls' views) switches in place; filters start afresh on the other list.
   const parent = reg.switcher ? reg : switchParent(reg.key);
   const firstView = reg.views ? reg.defaultView ?? reg.views[0].key : ALL;
-  useEffect(() => { setStatus(firstView); setProject(ALL); setPeriod("all"); setSort("default"); }, [reg.key, firstView]);
+  useEffect(() => { setStatus(firstView); setProject(ALL); setPeriod(reg.startPeriod ?? "all"); setSort("default"); setSmall(false); }, [reg.key, firstView]);
   const card = useCardStyle();
+  // The list's people filters (reg.people): kept across the page's switcher, the way the web keeps its owner filter.
+  const [picks, setPicks] = useState<Record<string, string>>({});
+  useEffect(() => { setPicks({}); }, [parent?.key ?? reg.key]);
+  const people = reg.people ?? [];
+  // The page's own row filters (reg.picks) on the view they belong to.
+  const rowPicks = (reg.picks ?? []).filter((p) => (!p.views || p.views.includes(status)) && !p.notViews?.includes(status));
+  const pickQs = people.filter((p) => picks[p.param]).map((p) => `${p.param}=${encodeURIComponent(picks[p.param])}`).join("&");
+  const withPicks = (path: string) => (pickQs ? `${path}${path.includes("?") ? "&" : "?"}${pickQs}` : path);
+  const usersQ = useQuery({ queryKey: ["sa-users"], enabled: people.length > 0, staleTime: 5 * 60_000,
+    queryFn: () => crmGet<Row[]>("/api/sa/leads/users").then((d) => (Array.isArray(d) ? d : []).map((u) => ({ value: String(u.Id), label: String(u.Name) }))).catch(() => []) });
+  const peopleChoices = people.map((p) => ({ ...p, options: [
+    { value: "", label: p.all },
+    ...(currentUser?.id != null ? [{ value: String(currentUser.id), label: `${p.mine} (${currentUser?.name || "Me"})` }] : []),
+    ...(p.extra ?? []),
+    ...(usersQ.data ?? []).filter((u) => u.value !== String(currentUser?.id ?? "")),
+  ] }));
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search.trim()), 300);
@@ -648,12 +738,12 @@ export default function CrmRegisterScreen() {
 
   const serverTerm = reg.serverSearch ? debounced : "";
   const query = useQuery({
-    queryKey: ["crm", reg.key, serverTerm],
+    queryKey: ["crm", reg.key, serverTerm, pickQs],
     queryFn: async () => {
-      const page = (n: number) => crmGet(`${reg.path}${reg.serverSearch ? `${reg.path.includes("?") ? "&" : "?"}page=${n}&pageSize=200${serverTerm ? `&search=${encodeURIComponent(serverTerm)}` : ""}` : ""}`);
+      const page = (n: number) => crmGet(withPicks(`${reg.path}${reg.serverSearch ? `${reg.path.includes("?") ? "&" : "?"}page=${n}&pageSize=200${serverTerm ? `&search=${encodeURIComponent(serverTerm)}` : ""}` : ""}`), reg.loadError);
       const body = await page(1);
       // Kept whole for the figures band, which reads the same response.
-      qc.setQueryData(["crm-body", reg.key, serverTerm], body);
+      qc.setQueryData(["crm-body", reg.key, serverTerm, pickQs], body);
       const all = reg.rows(body);
       // A paged list is read to its end, so its tabs and counts hold every row (a row moved meanwhile is kept once).
       const total = reg.serverSearch ? Number(body?.total) || 0 : 0;
@@ -668,12 +758,12 @@ export default function CrmRegisterScreen() {
   });
   // The web page's figures band: from a summary route, or from the list's own response (read from the cache, no fetch).
   const bandQ = useQuery({
-    queryKey: reg.band?.path ? ["crm-band", reg.key] : ["crm-body", reg.key, serverTerm],
-    queryFn: () => crmGet(reg.band!.path!),
-    enabled: !!reg.band?.path,
+    queryKey: reg.band?.path || reg.band?.paths ? ["crm-band", reg.key] : ["crm-body", reg.key, serverTerm, pickQs],
+    queryFn: () => (reg.band!.paths ? Promise.all(reg.band!.paths.map((p) => crmGet(p))) : crmGet(reg.band!.path!)),
+    enabled: !!(reg.band?.path || reg.band?.paths),
   });
-  useEffect(() => { if (reg.band?.path && query.dataUpdatedAt) void bandQ.refetch(); }, [query.dataUpdatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
-  const countsQ = useQuery({ queryKey: ["crm-switch", parent?.key ?? ""], enabled: !!parent?.switcherCounts, queryFn: () => crmGet(parent!.switcherCounts!.path) });
+  useEffect(() => { if ((reg.band?.path || reg.band?.paths) && query.dataUpdatedAt) void bandQ.refetch(); }, [query.dataUpdatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const countsQ = useQuery({ queryKey: ["crm-switch", parent?.key ?? "", pickQs], enabled: !!parent?.switcherCounts, queryFn: () => crmGet(withPicks(parent!.switcherCounts!.path)) });
   const switchCounts = parent?.switcherCounts && countsQ.data ? parent.switcherCounts.pick(countsQ.data) : null;
 
   const rows = query.data ?? [];
@@ -698,19 +788,23 @@ export default function CrmRegisterScreen() {
 
   const items = useMemo(() => {
     const view = reg.views?.find((v) => v.key === status);
-    const out = scoped.filter((r) => (reg.views ? !view || view.test(r, bandQ.data) : status === ALL || reg.status?.(r) === status));
+    const mine = rowPicks.flatMap((p) => { const o = p.options.find((x) => x.value === picks[`pick:${p.key}`]); return o ? [o.test] : []; });
+    const out = scoped.filter((r) => (reg.views ? !view || view.test(r, bandQ.data) : status === ALL || reg.status?.(r) === status) && mine.every((t) => t(r)));
     const time = (r: Row) => { const d = reg.dateOf?.(r); return d ? new Date(d).getTime() : 0; };
     const amt = (r: Row) => Number(reg.amountOf?.(r)) || 0;
     // The ledger look groups by month, so as listed it runs by date (rows of one day keep the server's order).
-    if (sort === "newest" || (sort === "default" && reg.ledger && reg.dateOf)) out.sort((a, b) => time(b) - time(a));
+    const own = reg.orders?.[sort === "default" ? 0 : Number(String(sort).slice(1))];
+    if (reg.orders) { if (own) out.sort(own.compare); }
+    else if (sort === "newest" || (sort === "default" && reg.ledger && reg.dateOf)) out.sort((a, b) => time(b) - time(a));
     else if (sort === "oldest") out.sort((a, b) => time(a) - time(b));
     else if (sort === "amountHigh") out.sort((a, b) => amt(b) - amt(a));
     else if (sort === "amountLow") out.sort((a, b) => amt(a) - amt(b));
     else if (sort === "name") out.sort((a, b) => String(reg.title(a) ?? "").localeCompare(String(reg.title(b) ?? "")));
     return out;
-  }, [scoped, status, sort, reg, bandQ.data]);
+  }, [scoped, status, sort, reg, bandQ.data, rowPicks, picks]);
+  const pickChoices = rowPicks.map((p) => ({ param: `pick:${p.key}`, title: p.title, options: [{ value: "", label: p.all }, ...p.options.map((o) => ({ value: o.value, label: `${o.label} ${scoped.filter(o.test).length}` }))] }));
 
-  const activeFilters = (project !== ALL ? 1 : 0) + (period !== "all" ? 1 : 0) + (sort !== "default" ? 1 : 0);
+  const activeFilters = (project !== ALL ? 1 : 0) + (period !== "all" ? 1 : 0) + (sort !== "default" ? 1 : 0) + people.filter((p) => picks[p.param]).length + rowPicks.filter((p) => picks[`pick:${p.key}`]).length;
   const create = reg.createAction && reg.createAction.pages.some((p) => canDoAction(p, "create")) ? reg.createAction : null;
   // The card's key: the first of the list's keys this person may use whose `when` holds for the row.
   const actionsAll = reg.cardAction ? (Array.isArray(reg.cardAction) ? reg.cardAction : [reg.cardAction]) : [];
@@ -721,12 +815,12 @@ export default function CrmRegisterScreen() {
       [m, await crmGet<{ canAct: boolean }>(`/api/approval-workflows/can-act?module=${encodeURIComponent(m)}`).then((d) => !!d.canAct).catch(() => false)] as const))) });
   const actions = actionsAll.filter((a) => (a.open || a.owner || a.pages.some((p) => canDoAction(p, a.right))) && (!a.approver || !!approverQ.data?.[a.approver]));
   // A summary route this person may not read leaves its own figures blank; the rest still show.
-  const bandReady = !!reg.band && !!query.data && (!reg.band.path || bandQ.isFetched);
+  const bandReady = !!reg.band && !!query.data && (!(reg.band.path || reg.band.paths) || bandQ.isFetched);
   const figures = bandReady ? reg.band!.figures(bandQ.data, scoped) : [];
   const lead = bandReady && reg.band!.lead ? reg.band!.lead(bandQ.data, scoped, Object.values(approverQ.data ?? {}).some(Boolean)) : null;
   const leadBar = lead?.bar ?? [];
   const leadTotal = leadBar.reduce((s, x) => s + x.amount, 0);
-  const actionsFor = (r: Row) => actions.filter((a) => (!a.when || a.when(r)) && (!a.open || canOpen(a.open(r)))
+  const actionsFor = (r: Row) => actions.filter((a) => (!a.when || a.when(r, bandQ.data)) && (!a.open || canOpen(a.open(r)))
     && (!a.owner || a.pages.some((p) => canDoAction(p, a.right)) || String(a.owner(r)) === String(currentUser?.id)));
   const actionFor = (r: Row) => actionsFor(r)[0] ?? null;
   const [dialog, setDialog] = useState<ActionDialog | null>(null);
@@ -737,6 +831,7 @@ export default function CrmRegisterScreen() {
     const action = chosen ?? actionFor(r);
     if (!action) return;
     if (action.open) { open(action.open(r)); return; }
+    if (action.web) { void Linking.openURL(`${API_BASE_URL}${action.web(r)}`); return; }
     if (action.invoice) { setInvoicing(Number(r.BookingId)); return; }
     if (action.dialog) { setDialog(action.dialog(r)); return; }
     if (action.call) {
@@ -744,18 +839,29 @@ export default function CrmRegisterScreen() {
       crmSend(c.path, c.method, c.body).then((d) => { toast.success(c.done(d)); void query.refetch(); }).catch((e: Error) => toast.error(e.message));
       return;
     }
-    if (action.to) { const to = action.to(r); (nav.navigate as (s: string, p?: object) => void)(to.screen, to.params); }
+    if (action.to) { const to = action.to(r, bandQ.data); (nav.navigate as (s: string, p?: object) => void)(to.screen, to.params); }
   };
   const form = reg.editForm;
   const canAdd = !!form && !form.noAdd && form.pages.some((p) => canDoAction(p, form.addRight ?? "create"));
   const canEdit = !!form && form.pages.some((p) => canDoAction(p, "edit"));
 
-  const emptyText = debounced || status !== firstView || activeFilters ? "Nothing matches." : reg.empty;
+  const viewEmpty = reg.views?.find((v) => v.key === status)?.empty;
+  const emptyText = viewEmpty && !debounced && !activeFilters ? viewEmpty : debounced || status !== firstView || activeFilters ? (reg.noMatch ?? "Nothing matches.") : (reg.emptyOf && bandQ.data ? reg.emptyOf(bandQ.data) : reg.empty);
   const goNew = () => create && (nav.navigate as (s: string, p?: object) => void)(create.screen, create.params);
+  // The web's Export to Excel: the rows on the list now, in the page's columns; nothing to export → the key does nothing.
+  const exportList = reg.exportCsv ? () => {
+    if (!items.length) return;
+    void shareCsv(items, reg.exportCsv!.cols(bandQ.data), reg.exportCsv!.file(status)).catch((e: Error) => toast.error(e.message || "Couldn't export."));
+  } : undefined;
   const goListAction = () => {
     if (!listAction) return;
     if (listAction.screen) { nav.navigate(listAction.screen as never); return; }
-    if (listAction.dialog) { setDialog(listAction.dialog(project !== ALL ? project : null)); return; }
+    if (listAction.dialog) {
+      // `shown`: the rows on the list now (its tab, search and project), for a key that works on them (Invoices: invoice all due).
+      const d = listAction.dialog(project !== ALL ? project : null, project !== ALL ? scoped.filter((r) => r.ProjectName === project) : scoped, items);
+      if (d) setDialog(d); else if (listAction.empty) toast.error(listAction.empty);
+      return;
+    }
     const c = listAction.call;
     if (!c) return;
     setListBusy(true);
@@ -764,188 +870,346 @@ export default function CrmRegisterScreen() {
       .finally(() => setListBusy(false));
   };
 
+  const hasBottomFab = !!(create || canAdd);
+  const headerSub = query.data
+    ? `${items.length.toLocaleString("en-IN")}${items.length !== rows.length ? ` of ${rows.length.toLocaleString("en-IN")}` : ""} ${items.length === 1 ? "record" : "records"}`
+    : reg.about;
+  const activeFilterSummary = [
+    project !== ALL && project,
+    period !== (reg.startPeriod ?? "all") && PERIODS.find((p) => p.value === period)?.label,
+    sort !== "default" && sortsOf(reg).find((s) => s.value === sort)?.label,
+    ...peopleChoices.map((p) => picks[p.param] && p.options.find((o) => o.value === picks[p.param])?.label),
+    ...rowPicks.map((p) => picks[`pick:${p.key}`] && p.options.find((o) => o.value === picks[`pick:${p.key}`])?.label),
+  ].filter(Boolean) as string[];
+  const viewHint = reg.views?.find((v) => v.key === status)?.hint;
+
   return (
     <>
       {reg.ledger ? (
-        <LedgerPage reg={reg} query={query} items={items} tabs={filters} tab={status} onTab={setStatus}
+        <LedgerPage reg={reg} query={query} items={items} tabs={filters} tab={status} onTab={setStatus} onExport={exportList}
           search={search} onSearch={setSearch} filters={activeFilters} onFilter={() => setSheet(true)} emptyText={emptyText}
-          filterNote={[project !== ALL && project, period !== "all" && PERIODS.find((p) => p.value === period)?.label, sort !== "default" && SORTS.find((s) => s.value === sort)?.label].filter(Boolean).join(" · ")}
+          filterNote={[project !== ALL && project, period !== "all" && PERIODS.find((p) => p.value === period)?.label, sort !== "default" && sortsOf(reg).find((s) => s.value === sort)?.label].filter(Boolean).join(" · ")}
           byMonth={sort === "default" || sort === "newest" || sort === "oldest"}
           create={create ? { label: create.label, go: goNew } : listAction ? { label: listAction.label, go: goListAction } : null}
           extra={reg.key === "bookings" ? <VillaOffers /> : create && listAction
             ? <View style={{ flexDirection: "row" }}><ActionKey outline label={listBusy && listAction.call ? listAction.call.busy : listAction.label} onPress={goListAction} /></View> : null}
           onOpen={(r) => { const t = reg.open?.(r); return canOpen(t) ? () => open(t) : undefined; }} />
       ) : (
-      <DataList<Row>
-        query={query}
-        items={items}
-        keyOf={reg.id}
-        filters={filters}
-        activeFilter={status}
-        onFilter={setStatus}
-        emptyText={emptyText}
-        header={
-          <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
-            {parent?.switcher ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginBottom: 10 }} contentContainerStyle={{ flexGrow: 1, padding: 4, borderRadius: 16, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }}>
-                {parent.switcher.map((s) => {
-                  const on = reg.key === s.key;
-                  const n = switchCounts?.[s.key];
-                  return (
-                    <Pressable key={s.key} onPress={() => !on && nav.setParams({ register: s.key } as never)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-                      style={{ flexGrow: 1, alignItems: "center", paddingVertical: 9, paddingHorizontal: 14, borderRadius: 12, backgroundColor: on ? CRM : "transparent" }}>
-                      <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: on ? "#fff" : colors.mutedForeground }}>{s.label}{n != null ? ` ${n}` : ""}</Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            ) : null}
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
-                <Search size={13} color={colors.mutedForeground} />
-                <TextInput
-                  value={search}
-                  onChangeText={setSearch}
-                  placeholder={reg.searchHint ?? (reg.group === "Setup" ? "Search…" : "Search name, mobile, booking, unit…")}
-                  placeholderTextColor={`${colors.mutedForeground}99`}
-                  style={{ flex: 1, color: colors.foreground, fontFamily: fonts.body.regular, fontSize: 14, paddingVertical: 12 }}
-                />
-              </View>
-              <Pressable onPress={() => setSheet(true)} accessibilityLabel="Filter and sort"
-                style={{ width: 48, alignItems: "center", justifyContent: "center", borderRadius: 16, borderWidth: 1, borderColor: activeFilters ? `${CRM}80` : colors.border, backgroundColor: activeFilters ? `${CRM}22` : colors.card }}>
-                <SlidersHorizontal size={16} color={activeFilters ? CRM : colors.mutedForeground} />
-                {activeFilters ? (
-                  <View style={{ position: "absolute", top: -5, right: -5, minWidth: 16, height: 16, borderRadius: 8, backgroundColor: CRM, alignItems: "center", justifyContent: "center" }}>
-                    <Text style={{ color: "#fff", fontSize: 9, fontFamily: fonts.heading.bold }}>{activeFilters}</Text>
-                  </View>
-                ) : null}
-              </Pressable>
-            </View>
-            {create ? (
-              <View style={{ flexDirection: "row", marginTop: 10 }}>
-                <ActionKey label={create.label} icon={Plus} onPress={goNew} />
-              </View>
-            ) : null}
-            {lead ? (
-              <View style={{ marginTop: 10, gap: 6 }}>
-                <Text style={{ fontSize: 24, fontFamily: fonts.heading.bold, color: colors.foreground, fontVariant: ["tabular-nums"] }}>{lead.value}</Text>
-                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{lead.note}</Text>
-                {leadTotal > 0 ? (
-                  <View style={{ flexDirection: "row", height: 10, borderRadius: 5, overflow: "hidden", backgroundColor: colors.border }}>
-                    {leadBar.filter((x) => x.amount > 0).map((x, i) => (
-                      <View key={i} style={{ width: `${(x.amount / leadTotal) * 100}%`, minWidth: 3,
-                        backgroundColor: x.tone === "danger" ? colors.destructive : x.tone === "accent" ? CRM : colors.mutedForeground }} />
-                    ))}
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-            {figures.length ? (
-              <View style={{ gap: 10, marginTop: 10 }}>
-                {figures.map((_, i) => i).filter((i) => i % 2 === 0).map((i) => (
-                  <View key={i} style={{ flexDirection: "row", gap: 10 }}>
-                    {figures.slice(i, i + 2).map((f) => <Figure key={f.label} label={f.label} value={f.value} sub={f.note} tone={f.alert ? colors.destructive : undefined} />)}
-                  </View>
-                ))}
-              </View>
-            ) : null}
-            {listAction ? (
-              <View style={{ flexDirection: "row", marginTop: 10 }}>
-                <ActionKey label={listBusy && listAction.call ? listAction.call.busy : listAction.label} onPress={() => {
-                  if (listAction.screen) { nav.navigate(listAction.screen as never); return; }
-                  if (listAction.dialog) { setDialog(listAction.dialog(project !== ALL ? project : null)); return; }
-                  const c = listAction.call;
-                  if (!c || listBusy) return;
-                  setListBusy(true);
-                  crmSend(c.path, c.method).then((d) => { toast.success(c.done(d)); void query.refetch(); })
-                    .catch((e: Error) => toast.error(e.message || "That didn't go through")).finally(() => setListBusy(false));
-                }} />
-              </View>
-            ) : null}
-            {canAdd ? (
-              <View style={{ flexDirection: "row", marginTop: 10 }}>
-                <ActionKey label={form!.addLabel ?? `New ${form!.noun}`} icon={Plus} onPress={() => setEditing("new")} />
-              </View>
-            ) : null}
-            {query.data ? (
-              <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginTop: 10, paddingHorizontal: 4 }}>
-                {items.length === rows.length ? `${rows.length} shown` : `${items.length} of ${rows.length} shown`}
-                {project !== ALL ? ` · ${project}` : ""}
-                {period !== "all" ? ` · ${PERIODS.find((p) => p.value === period)?.label}` : ""}
-              </Text>
-            ) : null}
-          </View>
-        }
-        renderCard={(r) => {
-          const t = reg.open?.(r);
-          const target = canOpen(t) ? t : null;
-          const st = reg.status?.(r);
-          const amount = reg.amount?.(r);
-          const mobile = reg.mobile ? reg.mobile(r) : r.Mobile;
-          const lines = (reg.lines?.(r) ?? []).filter((l): l is string => typeof l === "string" && l.trim() !== "");
-          const action = actionFor(r);
-          const rowActions = actionsFor(r);
-          const footer = !!(amount || mobile || action);
-          const avatarText = reg.avatar?.(r);
-          const initText = avatarText ? (avatarText).trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p: string) => p[0]).join("").toUpperCase() || "?" : null;
-          // If this row has a navigable target (booking, invoice, etc.), tap goes there;
-          // the edit sheet opens only for pure setup registers that have no dedicated screen.
-          const tapEdits = canEdit && !target;
-          return (
-            <Pressable
-              disabled={!target && !canEdit}
-              onPress={() => (tapEdits ? setEditing(r) : open(target))}
-              style={({ pressed }) => ({
-                ...card, padding: 16, marginBottom: 12, opacity: pressed ? 0.8 : 1,
-              })}
-            >
-              {/* Who and where it stands, then the details, then the money and the keys. */}
-              <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
-                {initText ? <AccentAvatar text={initText} size={40} /> : null}
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 15.5, fontFamily: fonts.heading.semibold, color: colors.foreground }}>{reg.title(r) || "—"}</Text>
-                  {reg.sub(r) ? <Text numberOfLines={1} style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: colors.mutedForeground, marginTop: 3, fontVariant: ["tabular-nums"] }}>{reg.sub(r)}</Text> : null}
-                </View>
-                {st ? <Pill label={st} /> : null}
-                {(target || tapEdits) && !footer ? <ChevronRight size={18} color={colors.mutedForeground} style={{ marginTop: 2 }} /> : null}
-              </View>
-              {lines.length ? (
-                <View style={{ marginTop: 10, gap: 4 }}>
-                  {lines.map((l, i) => (
-                    <Text key={i} numberOfLines={2} style={{ fontSize: 13, fontFamily: fonts.body.regular, color: i === 0 ? colors.foreground : colors.mutedForeground }}>{l}</Text>
+      <View style={{ flex: 1 }}>
+        <CommonHeader
+          title={parent?.label ?? reg.label}
+          subtitle={headerSub}
+          showBack={!inTab}
+          onBack={inTab ? undefined : () => nav.goBack()}
+          rightActions={
+            <>
+              <HeaderKey icon={Search} label="Search" count={finding || !!search ? 1 : 0} onPress={() => { if (finding) setSearch(""); setFinding((v) => !v); }} />
+              <HeaderKey icon={ListFilter} label="Filter and sort" count={activeFilters} onPress={() => setSheet(true)} />
+              {exportList ? <HeaderKey icon={Download} label="Export to Excel" onPress={exportList} disabled={!items.length} /> : null}
+            </>
+          }
+          searchBar={finding ? (
+            <SearchField value={search} onChangeText={setSearch} placeholder={reg.searchHint ?? (reg.group === "Setup" ? "Search…" : "Search name, mobile, booking, unit…")}
+              autoFocus onClear={() => { setSearch(""); setFinding(false); }} />
+          ) : undefined}
+          tabsBar={filters.length > 0 ? <Tabs tabs={filters} value={status} onChange={setStatus} /> : undefined}
+        />
+
+        <DataList<Row>
+          query={query}
+          items={items}
+          keyOf={reg.id}
+          emptyText={emptyText}
+          emptyIcon={reg.icon}
+          bottomInset={(inTab ? TAB_BAR_CLEARANCE : insets.bottom + 24) + (hasBottomFab ? 72 : 0)}
+          onScroll={(e) => { const y = e.nativeEvent.contentOffset.y; setSmall((s) => (s ? y > 8 : y > 48)); }}
+          header={
+            <View style={{ paddingHorizontal: 16, paddingTop: 14, gap: 12 }}>
+              {parent?.switcher ? (
+                <KeyboardScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={{ flexGrow: 1, padding: 3, borderRadius: 14, backgroundColor: b.surfaceCard, borderWidth: 1, borderColor: b.border }}>
+                  {parent.switcher.map((s) => {
+                    const on = reg.key === s.key;
+                    const n = switchCounts?.[s.key];
+                    return (
+                      <Tap key={s.key} onPress={() => !on && nav.setParams({ register: s.key } as never)} accessibilityRole="tab" accessibilityState={{ selected: on }}
+                        style={{ flexGrow: 1, alignItems: "center", paddingVertical: 8, paddingHorizontal: 14, borderRadius: 11, backgroundColor: on ? b.accent : "transparent" }}>
+                        <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: on ? "#fff" : b.textSecondary }}>
+                          {s.label}{n != null ? ` ${n}` : ""}
+                        </Text>
+                      </Tap>
+                    );
+                  })}
+                </KeyboardScrollView>
+              ) : null}
+              {lead ? (
+                <HeroSurface padding={16}>
+                  <Text style={{ fontSize: 24, lineHeight: 30, fontFamily: fonts.heading.semibold, letterSpacing: -0.6, color: onHero.primary, fontVariant: ["tabular-nums"] }}>
+                    {lead.value}
+                  </Text>
+                  <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: onHero.secondary, marginTop: 2 }}>
+                    {lead.note}
+                  </Text>
+                  {leadTotal > 0 ? (
+                    <View style={{ flexDirection: "row", height: 7, borderRadius: 4, overflow: "hidden", backgroundColor: onHero.glass, marginTop: 12, gap: 2 }}>
+                      {leadBar.filter((x) => x.amount > 0).map((x, i) => (
+                        <View key={i} style={{ width: `${(x.amount / leadTotal) * 100}%`, minWidth: 4, borderRadius: 4,
+                          backgroundColor: x.tone === "danger" ? b.danger : x.tone === "accent" ? b.accent : b.textFaint }} />
+                      ))}
+                    </View>
+                  ) : null}
+                </HeroSurface>
+              ) : null}
+              {figures.length ? (
+                <View style={{ gap: 10 }}>
+                  {figures.map((_, i) => i).filter((i) => i % 2 === 0).map((i) => (
+                    <View key={i} style={{ flexDirection: "row", gap: 10 }}>
+                      {figures.slice(i, i + 2).map((f, idx) => (
+                        <Figure
+                          key={f.label}
+                          label={f.label}
+                          value={f.value}
+                          sub={f.note}
+                          tone={f.alert ? b.danger : i + idx === 2 ? b.success : i + idx === 3 ? b.warning : b.accent}
+                        />
+                      ))}
+                    </View>
                   ))}
                 </View>
               ) : null}
-              {footer ? (
-                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 10, marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
-                  <View style={{ flexGrow: 1, flexShrink: 1 }}>
-                    {amount ? (
-                      <>
-                        <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: colors.mutedForeground }}>{amount.label}</Text>
-                        <Text style={{ fontSize: 15.5, fontFamily: fonts.heading.semibold, color: colors.foreground, fontVariant: ["tabular-nums"] }}>{amount.value}</Text>
-                      </>
-                    ) : null}
-                  </View>
-                  {mobile ? <ContactKeys mobile={mobile} compact /> : null}
-                  {action ? rowActions.map((a) => {
-                    const c = a.danger ? colors.destructive : CRM;
-                    return (
-                      <Pressable key={a.label} onPress={() => runAction(r, a)}
-                        style={({ pressed }) => ({ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: c, backgroundColor: a.outline ? "transparent" : c, opacity: pressed ? 0.75 : 1 })}>
-                        <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: a.outline ? c : "#fff" }}>{a.label}</Text>
-                      </Pressable>
-                    );
-                  }) : target || tapEdits ? <ChevronRight size={18} color={colors.mutedForeground} /> : null}
+              {bandReady && reg.band!.footer && reg.band!.footer(bandQ.data, scoped) ? (
+                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>{reg.band!.footer(bandQ.data, scoped)}</Text>
+              ) : null}
+              {viewHint && status !== firstView ? (
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>{viewHint}</Text>
+              ) : null}
+              {listAction ? (
+                <View style={{ flexDirection: "row" }}>
+                  <ActionKey outline={hasBottomFab} label={listBusy && listAction.call ? listAction.call.busy : listAction.label} onPress={goListAction} />
                 </View>
               ) : null}
-            </Pressable>
-          );
-        }}
-      />
+              {activeFilterSummary.length > 0 ? (
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, backgroundColor: b.surfaceCard, borderWidth: 1, borderColor: b.border }}>
+                  <Text numberOfLines={1} style={{ flex: 1, fontSize: 12.5, fontFamily: fonts.body.medium, color: b.textSecondary }}>
+                    {activeFilterSummary.join(" · ")}
+                  </Text>
+                  <Tap onPress={() => { setProject(ALL); setPeriod(reg.startPeriod ?? "all"); setSort("default"); setPicks({}); }} hitSlop={8} accessibilityRole="button">
+                    <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: b.accent }}>Reset</Text>
+                  </Tap>
+                </View>
+              ) : null}
+            </View>
+          }
+          renderCard={(r) => {
+            const t = reg.open?.(r);
+            const target = canOpen(t) ? t : null;
+            const st = reg.status?.(r);
+            const amount = reg.amount?.(r);
+            const mobile = reg.mobile ? reg.mobile(r) : r.Mobile;
+            const hasPhone = !!mobile && String(mobile).replace(/\D/g, "").length >= 10;
+            const lines = (reg.lines?.(r, bandQ.data) ?? []).filter((l): l is string => typeof l === "string" && l.trim() !== "");
+            const action = actionFor(r);
+            const rowActions = actionsFor(r);
+            const hasControls = hasPhone || !!action;
+            const showFooter = !!(hasControls || (amount && st));
+            const showTopAmount = !!amount && !st && !hasControls;
+            const avatarText = reg.avatar?.(r);
+            const initText = avatarText ? (avatarText).trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p: string) => p[0]).join("").toUpperCase() || "?" : null;
+            const tapEdits = canEdit && !target;
+            const canTap = !!(target || tapEdits);
+            if (reg.key === "service-tickets") {
+              const pTone = ({ Urgent: b.danger, High: b.warning, Normal: b.accent, Low: b.textSecondary } as Record<string, string>)[String(r.Priority || "")] || b.textSecondary;
+              const torn = r.Status === "Resolved" || r.Status === "Closed";
+              const overdue = !!r.SlaDueDate && !torn && new Date(r.SlaDueDate) < new Date();
+              return (
+                <View style={{ marginBottom: 14 }}>
+                  <TicketPassShell
+                    accentColor={pTone}
+                    torn={torn}
+                    notchSize={20}
+                    onPress={canTap ? () => (tapEdits ? setEditing(r) : open(target)) : undefined}
+                    headerContent={
+                      <View style={{ paddingHorizontal: 15, paddingTop: 12, paddingBottom: 10, gap: 7 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}>
+                            <Text style={{ fontSize: 11.5, fontFamily: fonts.heading.bold, color: b.textSecondary, fontVariant: ["tabular-nums"] }}>{r.TicketNo}</Text>
+                            {st ? <Pill label={st} /> : null}
+                            {r.Priority ? <Text style={{ fontSize: 11, fontFamily: fonts.heading.semibold, color: pTone }}>{r.Priority}</Text> : null}
+                          </View>
+                          {overdue ? <Pill label="Past SLA" /> : null}
+                        </View>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                          <Text numberOfLines={2} style={{ flex: 1, fontSize: 15.5, fontFamily: fonts.heading.semibold, color: b.textPrimary, lineHeight: 21 }}>
+                            {reg.title(r) || "—"}
+                          </Text>
+                          {canTap ? <ChevronRight size={17} color={b.textFaint} /> : null}
+                        </View>
+                        <Text numberOfLines={1} style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>
+                          {joinDot(r.ApplicantName, r.UnitNo, r.ProjectName)}
+                        </Text>
+                      </View>
+                    }
+                    stubContent={
+                      <View style={{ paddingHorizontal: 15, paddingVertical: 10, gap: 8 }}>
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <Text numberOfLines={1} style={{ flex: 1, fontSize: 11.5, fontFamily: fonts.body.medium, color: b.textSecondary }}>
+                            {joinDot(r.Category, r.AssigneeName ? `Assigned: ${r.AssigneeName}` : "Unassigned")}
+                          </Text>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                            {hasPhone ? <ContactKeys mobile={mobile} compact /> : null}
+                            {rowActions.map((a) => {
+                              const c = a.danger ? b.danger : b.accent;
+                              return (
+                                <Tap
+                                  key={a.label}
+                                  onPress={() => runAction(r, a)}
+                                  accessibilityRole="button"
+                                  style={({ pressed }) => ({
+                                    paddingHorizontal: 11,
+                                    paddingVertical: 5,
+                                    borderRadius: 10,
+                                    borderWidth: 1,
+                                    borderColor: `${c}35`,
+                                    backgroundColor: a.outline ? `${c}16` : c,
+                                    opacity: pressed ? 0.75 : 1,
+                                  })}
+                                >
+                                  <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: a.outline ? c : "#fff" }}>{a.label}</Text>
+                                </Tap>
+                              );
+                            })}
+                          </View>
+                        </View>
+                        <TicketBarcode serial={r.BookingNo} label={r.SlaDueDate ? `SLA ${String(r.SlaDueDate).slice(0, 10)}` : undefined} />
+                      </View>
+                    }
+                  />
+                </View>
+              );
+            }
+            const amtTone = amount
+              ? /outstanding|due|overdue|charge/i.test(amount.label) && !/^₹0(\.00)?$/.test(amount.value)
+                ? b.warning
+                : /paid|received|settled|credited|refund/i.test(amount.label)
+                  ? b.success
+                  : b.textPrimary
+              : b.textPrimary;
+
+            return (
+              <Tap
+                disabled={!canTap}
+                onPress={() => (tapEdits ? setEditing(r) : open(target))}
+                accessibilityRole={canTap ? "button" : undefined}
+                style={({ pressed }) => ({
+                  ...card,
+                  borderRadius: 20,
+                  padding: 16,
+                  marginBottom: 12,
+                  opacity: pressed && canTap ? 0.84 : 1,
+                  transform: [{ scale: pressed && canTap ? 0.992 : 1 }],
+                })}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                  {initText ? <AccentAvatar text={initText} size={44} /> : null}
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text numberOfLines={1} style={{ fontSize: 15.5, fontFamily: fonts.heading.semibold, letterSpacing: -0.2, color: b.textPrimary }}>
+                      {reg.title(r) || "—"}
+                    </Text>
+                    {reg.sub(r) ? (
+                      <Text numberOfLines={1} style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary, fontVariant: ["tabular-nums"] }}>
+                        {reg.sub(r)}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {st ? (
+                    <Pill label={st} />
+                  ) : showTopAmount ? (
+                    <View style={{ alignItems: "flex-end", gap: 1 }}>
+                      <Text style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: amtTone, fontVariant: ["tabular-nums"] }}>
+                        {amount.value}
+                      </Text>
+                      <Text style={{ fontSize: 11, fontFamily: fonts.body.regular, color: b.textSecondary }}>
+                        {amount.label}
+                      </Text>
+                    </View>
+                  ) : canTap && !showFooter ? (
+                    <ChevronRight size={18} color={b.textFaint} />
+                  ) : null}
+                </View>
+
+                {lines.length ? (
+                  <View style={{ marginTop: 10, gap: 4 }}>
+                    {lines.map((l, i) => (
+                      <Text
+                        key={i}
+                        numberOfLines={2}
+                        style={{
+                          fontSize: i === 0 ? 13.5 : 12.5,
+                          lineHeight: i === 0 ? 19 : 17,
+                          fontFamily: i === 0 ? fonts.body.medium : fonts.body.regular,
+                          color: i === 0 ? b.textPrimary : b.textSecondary,
+                        }}
+                      >
+                        {l}
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
+
+                {showFooter ? (
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: b.border }}>
+                    <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 90 }}>
+                      {amount ? (
+                        <View style={{ gap: 1 }}>
+                          <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>{amount.label}</Text>
+                          <Text style={{ fontSize: 15.5, fontFamily: fonts.heading.semibold, color: amtTone, fontVariant: ["tabular-nums"] }}>{amount.value}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      {hasPhone ? <ContactKeys mobile={mobile} compact /> : null}
+                      {action ? rowActions.map((a) => {
+                        const c = a.danger ? b.danger : b.accent;
+                        return (
+                          <Tap
+                            key={a.label}
+                            onPress={() => runAction(r, a)}
+                            accessibilityRole="button"
+                            style={({ pressed }) => ({
+                              paddingHorizontal: 13,
+                              paddingVertical: 7,
+                              borderRadius: 12,
+                              borderWidth: 1,
+                              borderColor: `${c}35`,
+                              backgroundColor: a.outline ? `${c}16` : c,
+                              opacity: pressed ? 0.75 : 1,
+                            })}
+                          >
+                            <Text style={{ fontSize: 12.5, fontFamily: fonts.heading.semibold, color: a.outline ? c : "#fff" }}>{a.label}</Text>
+                          </Tap>
+                        );
+                      }) : canTap ? (
+                        <ChevronRight size={18} color={b.textFaint} />
+                      ) : null}
+                    </View>
+                  </View>
+                ) : null}
+              </Tap>
+            );
+          }}
+        />
+
+        {create ? (
+          <FloatingKey label={create.label} small={small} onPress={goNew} bottom={inTab ? Math.max(insets.bottom, 10) + 6 + 68 + 14 : insets.bottom + 18} />
+        ) : canAdd ? (
+          <FloatingKey label={form!.addKey ?? form!.addLabel ?? `New ${form!.noun}`} small={small} onPress={() => setEditing("new")} bottom={inTab ? Math.max(insets.bottom, 10) + 6 + 68 + 14 : insets.bottom + 18} />
+        ) : null}
+      </View>
       )}
       <FilterSheet open={sheet} onClose={() => setSheet(false)} reg={reg} projects={projects}
         project={project} setProject={setProject} period={period} setPeriod={setPeriod} sort={sort} setSort={setSort}
-        onReset={() => { setProject(ALL); setPeriod("all"); setSort("default"); }} />
+        people={[...peopleChoices, ...pickChoices]} picks={picks} setPick={(k, v) => setPicks((p) => ({ ...p, [k]: v }))}
+        onReset={() => { setProject(ALL); setPeriod(reg.startPeriod ?? "all"); setSort("default"); setPicks({}); }} />
       <ActionSheet d={dialog} onClose={() => setDialog(null)} onDone={() => { void query.refetch(); }} />
       {invoicing ? <GenerateInvoiceDialog bookingId={invoicing} onClose={() => setInvoicing(null)} /> : null}
       {form ? <EditSheet form={form} row={editing} canDelete={form.pages.some((p) => canDoAction(p, "delete"))} onClose={() => setEditing(null)} onSaved={() => { void query.refetch(); }}

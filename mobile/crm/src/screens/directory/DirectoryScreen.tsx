@@ -16,7 +16,7 @@ import { fonts } from "@/theme/fonts";
 import { DataList } from "@/components/list/DataList";
 import { getMaintenanceDirectory, type MaintenanceDirectoryRow } from "@/api/maintenanceApi";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { AccentAvatar, DOMAIN_TONE, Figure, HeroSurface, ON_HERO, Pill, SearchField, useCardStyle } from "@/screens/crm/ui";
+import { AccentAvatar, DOMAIN_TONE, Figure, HeroSurface, Pill, SearchField, useCardStyle, useOnHero } from "@/screens/crm/ui";
 
 function initialOf(name: string | null | undefined): string {
   return (name || "?").trim().split(/\s+/).map((p) => p[0]).join("").toUpperCase().slice(0, 2) || "?";
@@ -24,6 +24,7 @@ function initialOf(name: string | null | undefined): string {
 
 export default function DirectoryScreen() {
   const b = useBrand();
+  const onHero = useOnHero();
   const card = useCardStyle();
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const [search, setSearch] = useState("");
@@ -61,16 +62,16 @@ export default function DirectoryScreen() {
           <HeroSurface padding={18}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <View style={{ gap: 2 }}>
-                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: ON_HERO.secondary }}>Resident directory</Text>
-                <Text style={{ fontSize: 30, fontFamily: fonts.heading.semibold, color: ON_HERO.primary, letterSpacing: -0.6, fontVariant: ["tabular-nums"] }}>
+                <Text style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: onHero.secondary }}>Resident directory</Text>
+                <Text style={{ fontSize: 30, fontFamily: fonts.heading.semibold, color: onHero.primary, letterSpacing: -0.6, fontVariant: ["tabular-nums"] }}>
                   {stats.total}
                 </Text>
-                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: ON_HERO.secondary }}>
+                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: onHero.secondary }}>
                   Confirmed customers on file
                 </Text>
               </View>
-              <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: ON_HERO.glass, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.18)" }}>
-                <Users size={22} color="#FFFFFF" />
+              <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: onHero.glass, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: b.border }}>
+                <Users size={22} color={onHero.primary} />
               </View>
             </View>
           </HeroSurface>

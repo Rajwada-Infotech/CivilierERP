@@ -1,13 +1,15 @@
-// One customer, everything (the web's Customer 360, crmCustomer360.js GET /:id): their money in total, each booking
-// (tap through to it), applications, calls, service tickets and cancellations — matching BookingDetailScreen's calm,
-// flat private-banking layout.
+// Customer 360 — Apple iOS HIG grouped overview of one customer's portfolio, bookings & payment schedules,
+// receipts/invoices ledger, contact & KYC profile, lead origin, and chronological activity timeline.
 import { useState } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Building2, ChevronLeft, ClipboardList, Pencil, Phone, Plus, Wrench, XCircle } from "lucide-react-native";
+import {
+  ClipboardList, Compass, Pencil, Phone, UserCheck, Wrench, XCircle,
+} from "lucide-react-native";
+import { CommonHeader, HeaderKey } from "@/navigation/TopHeader";
 import { useAuth } from "@/auth/AuthContext";
 import { getCustomer360 } from "@/api/crmApi";
 import type { MainStackParamList } from "@/navigation/MainStack";
@@ -15,10 +17,15 @@ import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
 import { formatCompactINR } from "@/utils/formatCurrency";
 import {
-  ActionKey, ContactKeys, Empty, ErrorText, Figure, FlatSections,
-  LinkRow, MONEY_TONE, MoneyHero, Pill, RoundKey, Section, Tabs, fmtDate, joinDot, money, panDisplay, statusTone, webGlassStyle, words,
+  ActionBanner, ActionKey, Empty, ErrorText, Figure, LinkRow, MONEY_TONE,
+  MoneyHero, Pill, Section, Tabs, Tap, fmtDate, joinDot, money, panDisplay, words,
 } from "./ui";
 import { useCrmOpen } from "./CrmRegisterScreen";
+import {
+  Booking360Card, CustomerIdentityCard, CustomerLedgerView, CustomerTimelineView,
+} from "./customer360Parts";
+
+const DEAD_BOOKING = new Set(["Cancelled", "UnitChanged", "Rejected"]);
 
 export default function Customer360Screen() {
   const { params } = useRoute<RouteProp<MainStackParamList, "CrmCustomer">>();
@@ -50,52 +57,62 @@ export default function Customer360Screen() {
   const d = q.data;
   const c = d?.customer;
   const s = d?.summary ?? {};
+  const leads = d?.leads ?? [];
+  const lead = leads[0] ?? null;
   const bookings = d?.bookings ?? [];
   const applications = d?.applications ?? [];
   const tickets = d?.serviceTickets ?? [];
   const calls = d?.calls ?? [];
   const cancellations = d?.cancellations ?? [];
 
+  const liveBookings = bookings.filter((bk) => !DEAD_BOOKING.has(String(bk.Status || "")));
+  const totalDealValue = liveBookings.reduce((sum, bk) => sum + (Number(bk.GrandTotal ?? bk.TotalValue) || 0), 0);
+
+  const ledgerCount = bookings.reduce(
+    (sum, bk) =>
+      sum +
+      (Array.isArray(bk.receipts) ? bk.receipts.length : 0) +
+      (Array.isArray(bk.invoices) ? bk.invoices.length : 0) +
+      (Array.isArray(bk.onAccount) ? bk.onAccount.length : 0) +
+      (Array.isArray(bk.creditNotes) ? bk.creditNotes.length : 0),
+    0,
+  );
+  const activityCount = tickets.length + applications.length + calls.length + cancellations.length;
+
   const name = c?.CustomerName || params.title || "Customer";
   const locationShort = [c?.City, c?.State].filter(Boolean).join(", ");
-  const locationFull = c?.City && c?.State && c?.Pincode ? `${c.City}, ${c.State} – ${c.Pincode}` : joinDot(locationShort, c?.Pincode) || null;
+  const locationFull = c?.City && c?.State && c?.Pincode
+    ? `${c.City}, ${c.State} – ${c.Pincode}`
+    : joinDot(locationShort, c?.Pincode) || null;
 
-  const activityCount = tickets.length + applications.length + calls.length + cancellations.length;
   const tabs = [
     { key: "overview", label: "Overview" },
     { key: "bookings", label: "Bookings", count: bookings.length || undefined },
+    { key: "ledger", label: "Ledger", count: ledgerCount || undefined },
     { key: "activity", label: "Activity", count: activityCount || undefined },
   ];
 
-  const small = { fontSize: 13, lineHeight: 18, fontFamily: fonts.body.regular, color: b.textSecondary } as const;
   const header = (
-    <View style={[{ paddingTop: insets.top + 8, borderBottomWidth: 1, borderBottomColor: b.border, backgroundColor: b.chrome }, webGlassStyle(24)]}>
-      <View style={{ width: "100%", maxWidth: 680, alignSelf: "center" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingBottom: 2, minHeight: 50 }}>
-          <RoundKey icon={ChevronLeft} label="Back" onPress={() => nav.goBack()} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={1} accessibilityRole="header" style={{ fontSize: 17, lineHeight: 23, fontFamily: fonts.heading.semibold, letterSpacing: -0.4, color: b.textPrimary }}>
-              {name}
-            </Text>
-            <Text numberOfLines={1} style={small}>
-              {joinDot(c?.CustomerNo, locationShort || c?.Mobile) || "Customer 360"}
-            </Text>
-          </View>
-          <ContactKeys mobile={c?.Mobile} compact />
-          {canEdit && c ? (
-            <RoundKey icon={Pencil} label="Edit customer" onPress={() => nav.navigate("CrmCustomerForm", { customerId: params.customerId })} />
-          ) : null}
-        </View>
-        <Tabs tabs={tabs} value={tab} onChange={setTab} />
-      </View>
-    </View>
+    <CommonHeader
+      title={name}
+      subtitle={joinDot(c?.CustomerNo, locationShort) || "Customer 360"}
+      onBack={() => nav.goBack()}
+      rightActions={
+        canEdit && c ? (
+          <HeaderKey icon={Pencil} label="Edit customer" onPress={() => nav.navigate("CrmCustomerForm", { customerId: params.customerId })} />
+        ) : undefined
+      }
+      tabsBar={<Tabs tabs={tabs} value={tab} onChange={setTab} />}
+    />
   );
 
   if (!allowed) {
     return (
       <View style={{ flex: 1 }}>
         {header}
-        <View style={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 18 }}><Empty text="You don't have access to Customer 360." /></View>
+        <View style={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 18 }}>
+          <Empty text="You don't have access to Customer 360." />
+        </View>
       </View>
     );
   }
@@ -105,154 +122,263 @@ export default function Customer360Screen() {
   const onAcc = Number(s.totalOnAccountBalance) || 0;
   const invoiced = Number(s.totalInvoiced) || 0;
   const credited = Number(s.totalCredited) || 0;
-  const fig = (v: number) => (invoiced >= 1e7 || paid >= 1e7 ? `₹${formatCompactINR(v, 2)}` : money(v));
+  const fig = (v: number) => (invoiced >= 1e7 || paid >= 1e7 || totalDealValue >= 1e7 ? `₹${formatCompactINR(v, 2)}` : money(v));
 
-  const line = { borderBottomWidth: 1, borderBottomColor: b.border } as const;
-  const fact = (label: string, value: string, tone?: string) => (
-    <View key={label} style={{ ...line, flexDirection: "row", justifyContent: "space-between", gap: 16, paddingVertical: 12 }}>
-      <Text style={{ ...small, fontSize: 14 }}>{label}</Text>
-      <Text style={{ flexShrink: 1, fontSize: 14, lineHeight: 20, fontFamily: fonts.body.medium, color: tone || b.textPrimary, textAlign: "right", fontVariant: ["tabular-nums"] }}>{value || "—"}</Text>
+  const fact = (label: string, value: string, tone?: string, last?: boolean) => (
+    <View
+      key={label}
+      style={{
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        gap: 16,
+        paddingVertical: 11,
+        borderBottomWidth: last ? 0 : 1,
+        borderBottomColor: b.border,
+      }}
+    >
+      <Text style={{ fontSize: 13.5, lineHeight: 19, fontFamily: fonts.body.regular, color: b.textSecondary }}>{label}</Text>
+      <Text style={{ flex: 1, fontSize: 14, lineHeight: 20, fontFamily: fonts.body.medium, color: tone || b.textPrimary, textAlign: "right", fontVariant: ["tabular-nums"] }}>
+        {value || "—"}
+      </Text>
     </View>
   );
 
+  const detailRows: { label: string; value: string; tone?: string }[] = c
+    ? ([
+        c.CustomerNo ? { label: "Customer no.", value: String(c.CustomerNo) } : null,
+        c.InvoiceMode ? { label: "Billing", value: c.InvoiceMode === "NonInvoice" ? "Non-invoice customer" : "Invoice customer" } : null,
+        c.Mobile ? { label: "Mobile", value: String(c.Mobile) } : null,
+        c.AltMobile ? { label: "Alternate mobile", value: String(c.AltMobile) } : null,
+        c.Email ? { label: "Email", value: String(c.Email) } : null,
+        c.PanNo ? { label: "PAN", value: panDisplay(c.PanNo) } : null,
+        c.Address ? { label: "Address", value: String(c.Address) } : null,
+        locationFull ? { label: "Location", value: locationFull } : null,
+        credited > 0 ? { label: "Credit notes", value: money(credited), tone: b.success } : null,
+      ].filter(Boolean) as { label: string; value: string; tone?: string }[])
+    : [];
+
+  const openBooking = (bk: typeof bookings[number]) =>
+    opensBooking ? () => open({ to: "booking", bookingId: Number(bk.Id), title: String(bk.BookingNo || "Booking") }) : undefined;
+
   const overviewTab = c ? (
     <>
-      {/* Received includes what is on account, and that part is still in Outstanding until it is adjusted (crmCustomer360.js). */}
-      <MoneyHero
-        label="Outstanding"
-        value={money(outstanding)}
-        note={bookings.length ? `${bookings.length} booking${bookings.length === 1 ? "" : "s"}` : undefined}
-        parts={[
-          { label: "Received", value: fig(paid), share: Math.max(0, paid - onAcc), tone: MONEY_TONE.received },
-          { label: "On account", value: fig(onAcc), share: onAcc, tone: MONEY_TONE.held },
-          { label: "Total invoiced", value: fig(invoiced), share: 0 },
-        ]}
-        left={Math.max(0, outstanding - onAcc)}
+      <CustomerIdentityCard
+        customer={c}
+        lead={lead}
+        liveCount={liveBookings.length}
+        canEdit={canEdit}
+        onEdit={() => nav.navigate("CrmCustomerForm", { customerId: params.customerId })}
       />
+
+      {bookings.length > 0 ? (
+        <MoneyHero
+          label="Portfolio outstanding"
+          value={money(outstanding)}
+          note={totalDealValue > 0 ? `${fig(totalDealValue)} portfolio` : `${bookings.length} booking${bookings.length === 1 ? "" : "s"}`}
+          parts={[
+            { label: "Received", value: fig(paid), share: Math.max(0, paid - onAcc), tone: MONEY_TONE.received },
+            { label: "On account", value: fig(onAcc), share: onAcc, tone: MONEY_TONE.held },
+            { label: "Total invoiced", value: fig(invoiced), share: 0 },
+            { label: "Brokerage paid", value: fig(Number(s.totalBrokeragePaid) || 0), share: 0 },
+            { label: "Brokerage due", value: fig(Number(s.totalBrokerageDue) || 0), share: 0 },
+          ]}
+          left={Math.max(0, outstanding - onAcc)}
+        />
+      ) : (
+        <ActionBanner
+          title="No bookings yet"
+          sub={applications.length ? `${applications.length} application${applications.length === 1 ? "" : "s"} on file.` : "Start a booking application for this customer."}
+          icon={ClipboardList}
+          onPress={canNewApp ? () => nav.navigate("CrmApplicationForm", { customer: { Id: Number(c.Id), Name: c.CustomerName } }) : undefined}
+          cta={canNewApp ? "New application ›" : undefined}
+        />
+      )}
 
       <View style={{ flexDirection: "row", gap: 10 }}>
         <Figure
           label="Bookings"
           value={String(bookings.length)}
           tone={b.accent}
-          sub={bookings.length ? "View payment plans" : "None yet"}
+          sub={liveBookings.length ? `${liveBookings.length} active · ${fig(totalDealValue)}` : "Tap to inspect"}
           onPress={() => setTab("bookings")}
         />
         <Figure
           label="Activity"
           value={String(activityCount)}
-          tone={tickets.length > 0 ? b.warning : b.textPrimary}
-          sub={tickets.length ? `${tickets.length} ticket${tickets.length === 1 ? "" : "s"}` : applications.length ? `${applications.length} application${applications.length === 1 ? "" : "s"}` : "No open items"}
+          tone={tickets.length > 0 ? b.warning : b.success}
+          sub={tickets.length ? `${tickets.length} ticket${tickets.length === 1 ? "" : "s"}` : calls.length ? `${calls.length} call${calls.length === 1 ? "" : "s"} logged` : "Timeline & tickets"}
           onPress={() => setTab("activity")}
         />
       </View>
 
-      <Section title="Details">
-        {c.CustomerNo ? fact("Customer no.", c.CustomerNo) : null}
-        {c.InvoiceMode ? fact("Billing", c.InvoiceMode === "NonInvoice" ? "Non-invoice customer" : "Invoice customer") : null}
-        {c.Mobile ? fact("Mobile", c.Mobile) : null}
-        {c.Email ? fact("Email", c.Email) : null}
-        {c.PanNo ? fact("PAN", panDisplay(c.PanNo)) : null}
-        {c.Address ? fact("Address", c.Address) : null}
-        {locationFull ? fact("Location", locationFull) : null}
-        {credited > 0 ? fact("Credit notes", money(credited), b.success) : null}
+      {bookings.length > 0 ? (
+        <View style={{ gap: 10 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 4 }}>
+            <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, letterSpacing: -0.2, color: b.textPrimary }}>
+              {bookings.length === 1 ? "Unit & booking" : `Active bookings (${bookings.length})`}
+            </Text>
+            {bookings.length > 1 ? (
+              <Tap onPress={() => setTab("bookings")} hitSlop={8} accessibilityRole="button">
+                <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: b.accent }}>See all</Text>
+              </Tap>
+            ) : null}
+          </View>
+          <Booking360Card
+            booking={liveBookings[0] ?? bookings[0]}
+            onOpenBooking={openBooking(liveBookings[0] ?? bookings[0])}
+          />
+        </View>
+      ) : null}
+
+      <Section title="Profile & KYC" icon={UserCheck}>
+        {detailRows.length === 0 ? (
+          <Empty text="No profile details recorded." />
+        ) : (
+          detailRows.map((row, idx) => fact(row.label, row.value, row.tone, idx === detailRows.length - 1))
+        )}
+      </Section>
+
+      {/* The web's Lead history: every lead this customer came from. */}
+      <Section title={`Lead history (${leads.length})`} icon={Compass}>
+        {!leads.length ? <Empty text="No lead history." /> : leads.map((l, i) => fact(
+          String(l.LeadUid || `#${l.Id}`),
+          [l.SourceType && words(String(l.SourceType)), l.Classification, l.Status && words(String(l.Status)), l.CreatedAt && fmtDate(String(l.CreatedAt))].filter(Boolean).join(" · "),
+          undefined, i === leads.length - 1,
+        ))}
       </Section>
     </>
   ) : null;
 
+  const showNewApp = !!c && c.IsActive !== false && canNewApp;
+  const goNewApp = () => {
+    if (c) nav.navigate("CrmApplicationForm", { customer: { Id: Number(c.Id), Name: c.CustomerName } });
+  };
+
   const bookingsTab = (
-    <Section title={`Bookings (${bookings.length})`}>
-      {bookings.length === 0 ? <Empty text="No bookings for this customer." /> : bookings.map((bk) => {
-        const bkPaid = Number(bk.TotalPaid) || 0;
-        const bkOnAcc = (Array.isArray(bk.onAccount) ? bk.onAccount : []).reduce((t: number, oa: { Amount?: unknown; AppliedAmount?: unknown }) => t + Number(oa.Amount || 0) - Number(oa.AppliedAmount || 0), 0);
-        const bkTotal = Number(bk.GrandTotal ?? bk.TotalValue) || 0;
-        const bkDue = Number(bk.TotalOutstanding) || 0;
-        const onPress = opensBooking ? () => open({ to: "booking", bookingId: Number(bk.Id), title: bk.BookingNo }) : undefined;
-        // Where its papers and handover stand.
-        const tags = [
-          bk.AgreementStatus && `Agreement: ${words(bk.AgreementStatus)}`,
-          bk.PrePossessionStatus && `Checklist: ${words(bk.PrePossessionStatus)}`,
-          bk.HandoverStatus && `Handover: ${words(bk.HandoverStatus)}`,
-          Number(bk.NocTotalCount) > 0 && `NOC ${Number(bk.NocTotalCount) - Number(bk.NocPendingCount || 0)}/${bk.NocTotalCount}`,
-          bk.HasCancellation && "Cancellation raised",
-        ].filter(Boolean) as string[];
-        const stTone = bk.Status ? statusTone(b, bk.Status).fg : b.textSecondary;
-        return (
-          <View key={bk.Id} style={line}>
-            <LinkRow
-              icon={Building2}
-              tone={b.accent}
-              title={bk.BookingNo || "Booking"}
-              sub={joinDot(bk.ProjectName, bk.UnitNo)}
-              right={
-                <View style={{ alignItems: "flex-end", gap: 2 }}>
-                  <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: b.textPrimary, fontVariant: ["tabular-nums"] }}>{money(bkTotal)}</Text>
-                  {bk.Status ? <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: stTone }}>{words(bk.Status)}</Text> : null}
-                </View>
-              }
-              onPress={onPress}
-            />
-            <View style={{ paddingLeft: 50, paddingBottom: 12, gap: 8 }}>
-              <Text style={{ ...small, fontVariant: ["tabular-nums"] }}>
-                {joinDot(`Received ${money(bkPaid)}`, bkOnAcc > 0 && `On account ${money(bkOnAcc)}`)}{bkDue > 0 ? <Text style={{ color: b.warning }}>{` · Outstanding ${money(bkDue)}`}</Text> : null}
-              </Text>
-              {tags.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>{tags.map((t) => <Pill key={t} label={t} />)}</View> : null}
-            </View>
-          </View>
-        );
-      })}
-    </Section>
+    <>
+      {bookings.length === 0 ? (
+        <Section
+          title="Bookings (0)"
+          right={showNewApp ? (
+            <Tap onPress={goNewApp} hitSlop={8} accessibilityRole="button">
+              <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: b.accent }}>+ New app</Text>
+            </Tap>
+          ) : undefined}
+        >
+          <Empty text="No bookings for this customer yet." />
+        </Section>
+      ) : (
+        bookings.map((bk) => (
+          <Booking360Card key={bk.Id} booking={bk} onOpenBooking={openBooking(bk)}
+            onPayments={canAccessPage("crm-payments") ? () => open({ to: "payment-plan", bookingId: Number(bk.Id), title: `Payments — ${bk.BookingNo || "Booking"}` }) : undefined} />
+        ))
+      )}
+    </>
   );
+
+  const ledgerTab = <CustomerLedgerView bookings={bookings} summary={s} />;
 
   const activityTab = (
     <>
-      {activityCount === 0 ? <Empty text="No tickets, applications, calls or cancellations yet." /> : null}
+      <CustomerTimelineView
+        calls={calls}
+        tickets={tickets}
+        bookings={bookings}
+        cancellations={cancellations}
+      />
+
+      {activityCount === 0 && ledgerCount === 0 ? (
+        <Section title="Activity">
+          <Empty text="No tickets, applications, calls or cancellations yet." />
+        </Section>
+      ) : null}
+
       {tickets.length > 0 ? (
-        <Section title={`Service tickets (${tickets.length})`}>
-          {tickets.map((t) => (
-            <View key={t.Id} style={line}>
-              <LinkRow icon={Wrench} tone={b.warning} title={t.Subject || t.TicketNo || "Service ticket"}
-                sub={joinDot(t.TicketNo, t.Category, fmtDate(t.CreatedAt), t.Status && words(t.Status))}
-                onPress={canAccessPage("crm-service-tickets") ? () => open({ to: "ticket", ticketId: Number(t.Id) }) : undefined} />
+        <Section title={`Service tickets (${tickets.length})`} icon={Wrench}>
+          {tickets.map((t, idx) => (
+            <View
+              key={t.Id ?? idx}
+              style={{ borderBottomWidth: idx < tickets.length - 1 ? 1 : 0, borderBottomColor: b.border }}
+            >
+              <LinkRow
+                icon={Wrench}
+                tone={b.warning}
+                title={String(t.Subject || t.TicketNo || "Service ticket")}
+                sub={joinDot(t.TicketNo, t.Category, t.Priority, fmtDate(t.CreatedAt), t.Status && words(String(t.Status)))}
+                onPress={canAccessPage("crm-service-tickets") ? () => open({ to: "ticket", ticketId: Number(t.Id) }) : undefined}
+              />
             </View>
           ))}
         </Section>
       ) : null}
+
       {applications.length > 0 ? (
-        <Section title={`Applications (${applications.length})`}>
-          {applications.map((a) => (
-            <View key={a.Id} style={line}>
-              <LinkRow icon={ClipboardList} tone={b.accent} title={joinDot(a.ApplicationNo, a.InterestedProject) || "Application"}
-                sub={joinDot(a.PropertyType, a.BhkPreference, fmtDate(a.CreatedAt), a.AssigneeName, a.Status && words(a.Status))} />
+        <Section
+          title={`Applications (${applications.length})`}
+          icon={ClipboardList}
+          right={showNewApp ? (
+            <Tap onPress={goNewApp} hitSlop={8} accessibilityRole="button">
+              <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: b.accent }}>+ New</Text>
+            </Tap>
+          ) : undefined}
+        >
+          {applications.map((a, idx) => (
+            <View
+              key={a.Id ?? idx}
+              style={{ borderBottomWidth: idx < applications.length - 1 ? 1 : 0, borderBottomColor: b.border }}
+            >
+              <LinkRow
+                icon={ClipboardList}
+                tone={b.accent}
+                title={joinDot(a.ApplicationNo, a.InterestedProject) || "Application"}
+                sub={joinDot(a.PropertyType, a.BhkPreference, fmtDate(a.CreatedAt), a.AssigneeName)}
+                right={a.Status ? <Pill label={String(a.Status)} /> : undefined}
+              />
             </View>
           ))}
         </Section>
       ) : null}
+
       {calls.length > 0 ? (
-        <Section title={`Calls (${calls.length})`}>
-          {calls.map((k, i) => (
-            <View key={k.Id ?? i} style={line}>
-              <LinkRow icon={Phone} tone={b.success} title={joinDot(k.Outcome || k.CallType, fmtDate(k.CallDate || k.CreatedAt)) || "Call"}
-                sub={k.Notes || undefined} />
+        <Section title={`Call logs (${calls.length})`} icon={Phone}>
+          {calls.map((k, idx) => (
+            <View
+              key={k.Id ?? idx}
+              style={{ borderBottomWidth: idx < calls.length - 1 ? 1 : 0, borderBottomColor: b.border }}
+            >
+              <LinkRow
+                icon={Phone}
+                tone={b.success}
+                title={joinDot(k.Outcome || "Call", k.Classification, fmtDate(k.CallTime || k.CreatedAt)) || "Call"}
+                sub={k.Remarks ? String(k.Remarks) : undefined}
+              />
             </View>
           ))}
         </Section>
       ) : null}
+
       {cancellations.length > 0 ? (
-        <Section title={`Cancellations (${cancellations.length})`}>
-          {cancellations.map((x, i) => (
-            <View key={x.Id ?? i} style={line}>
-              <LinkRow icon={XCircle} tone={b.danger} title={joinDot(x.CancellationNo, x.BookingNo) || "Cancellation"}
-                sub={joinDot(fmtDate(x.CreatedAt), x.RefundAmount != null && `Refund ${money(x.RefundAmount)}`, x.Status && words(x.Status))}
-                onPress={canAccessPage("crm-cancellations") && x.Id ? () => open({ to: "cancellation", cancellationId: Number(x.Id), title: x.CancellationNo || x.BookingNo || "Cancellation" }) : undefined} />
+        <Section title={`Cancellations (${cancellations.length})`} icon={XCircle}>
+          {cancellations.map((x, idx) => (
+            <View
+              key={x.Id ?? idx}
+              style={{ borderBottomWidth: idx < cancellations.length - 1 ? 1 : 0, borderBottomColor: b.border }}
+            >
+              <LinkRow
+                icon={XCircle}
+                tone={b.danger}
+                title={joinDot(x.CancellationNo || `Cancellation #${x.Id}`, x.BookingNo)}
+                sub={joinDot(fmtDate(x.CreatedAt), x.RefundAmount != null && `Refund ${money(x.RefundAmount)}`)}
+                right={x.Status ? <Pill label={String(x.Status)} /> : undefined}
+                onPress={canAccessPage("crm-cancellations") && x.Id ? () => open({ to: "cancellation", cancellationId: Number(x.Id), title: x.CancellationNo || `Cancellation #${x.Id}` }) : undefined}
+              />
             </View>
           ))}
         </Section>
       ) : null}
     </>
   );
-
-  const showNewApp = !!c && c.IsActive !== false && canNewApp;
 
   return (
     <View style={{ flex: 1 }}>
@@ -262,12 +388,28 @@ export default function Customer360Screen() {
         style={{ flex: 1, backgroundColor: "transparent" }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingHorizontal: 16, paddingTop: 16, paddingBottom: showNewApp ? 24 : insets.bottom + 36, gap: 22 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={b.accent} colors={[b.accent]} progressBackgroundColor={b.surfaceCard} />}
+        contentContainerStyle={{
+          width: "100%",
+          maxWidth: 680,
+          alignSelf: "center",
+          paddingHorizontal: 16,
+          paddingTop: 16,
+          paddingBottom: insets.bottom + 36,
+          gap: 14,
+        }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={b.accent}
+            colors={[b.accent]}
+            progressBackgroundColor={b.surfaceCard}
+          />
+        }
       >
         {q.isLoading ? (
           <>
-            <MoneyHero label="Outstanding" />
+            <MoneyHero label="Portfolio outstanding" />
             <ActivityIndicator color={b.accent} style={{ paddingVertical: 24 }} />
           </>
         ) : q.error && !d ? (
@@ -278,26 +420,23 @@ export default function Customer360Screen() {
         ) : !c ? (
           <Empty text="This customer record is unavailable." />
         ) : (
-          <FlatSections.Provider value>
+          <>
             {q.error ? (
               <View style={{ gap: 10 }}>
                 <ErrorText error={q.error} />
                 <ActionKey label={q.isFetching ? "Refreshing…" : "Retry"} onPress={() => { void q.refetch(); }} outline />
               </View>
             ) : null}
-            {tab === "bookings" ? bookingsTab : tab === "activity" ? activityTab : overviewTab}
-          </FlatSections.Provider>
+            {tab === "bookings"
+              ? bookingsTab
+              : tab === "ledger"
+                ? ledgerTab
+                : tab === "activity"
+                  ? activityTab
+                  : overviewTab}
+          </>
         )}
       </ScrollView>
-
-      {showNewApp ? (
-        <View style={[{ borderTopWidth: 1, borderTopColor: b.border, backgroundColor: b.chrome }, webGlassStyle(24)]}>
-          <View style={{ width: "100%", maxWidth: 680, alignSelf: "center", flexDirection: "row", paddingHorizontal: 16, paddingTop: 12, paddingBottom: insets.bottom + 12 }}>
-            <ActionKey icon={Plus} label="New application"
-              onPress={() => nav.navigate("CrmApplicationForm", { customer: { Id: Number(c.Id), Name: c.CustomerName } })} />
-          </View>
-        </View>
-      ) : null}
     </View>
   );
 }

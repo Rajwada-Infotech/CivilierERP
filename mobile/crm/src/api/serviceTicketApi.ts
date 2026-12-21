@@ -1,4 +1,4 @@
-﻿// RN client for CRM Service Tickets — used by the mobile/maintenance app to
+﻿// RN client for CRM Service Tickets — used by the mobile/home app to
 // view and action service requests raised by handed-over residents.
 // Mirrors src/api/serviceTicketApi.ts shapes; endpoint is the same backend.
 import { fetchWithAuth } from "@/services/fetchWithAuth";
@@ -23,8 +23,10 @@ export interface ServiceTicketRow {
   ResolvedAt: string | null;
   ResolutionNotes: string | null;
   CustomerRating: number | null;
+  CustomerFeedback?: string | null;
   RaisedByCustomer: boolean;
   CreatedAt: string;
+  CreatedByName?: string | null;
   UnitNo: string | null;
   ProjectName: string | null;
   ApplicantName: string | null;
@@ -71,7 +73,7 @@ export const createServiceTicket = async (data: {
   Subject: string;
   Description?: string;
   AssignedTo?: number;
-}): Promise<void> => {
+}): Promise<{ TicketNo?: string }> => {
   const res = await fetchWithAuth(BASE, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -81,6 +83,8 @@ export const createServiceTicket = async (data: {
     const err = await res.json().catch(() => ({}));
     throw new Error((err as { error?: string }).error || "Couldn't create the ticket.");
   }
+  // The server answers with the new ticket (its TicketNo, for the web's "Ticket … raised").
+  return res.json().catch(() => ({}));
 };
 
 export const markTicketInProgress = (id: number) =>
@@ -89,11 +93,13 @@ export const markTicketInProgress = (id: number) =>
 export const resolveServiceTicket = (id: number, ResolutionNotes: string) =>
   act(`${BASE}/${id}/resolve`, { ResolutionNotes }, "Couldn't resolve the ticket.");
 
-export const closeServiceTicket = (id: number) =>
-  act(`${BASE}/${id}/close`, {}, "Couldn't close the ticket.");
-/** Assign or reassign (crmServiceTickets.js PUT /:id — an Open ticket becomes Assigned). */
+export const closeServiceTicket = (id: number, body: { CustomerRating?: number | null; CustomerFeedback?: string | null } = {}) =>
+  act(`${BASE}/${id}/close`, body, "Couldn't close the ticket.");
+/** Assign, reassign, or change priority (crmServiceTickets.js PUT /:id — an Open ticket becomes Assigned when AssignedTo is set). */
+export const updateServiceTicket = (id: number, body: { AssignedTo?: number; Priority?: TicketPriority }) =>
+  act(`${BASE}/${id}`, body, "Couldn't update the ticket.");
 export const assignServiceTicket = (id: number, AssignedTo: number) =>
-  act(`${BASE}/${id}`, { AssignedTo }, "Couldn't assign the ticket.");
+  updateServiceTicket(id, { AssignedTo });
 
 export const reopenServiceTicket = (id: number, Reason: string) =>
   act(`${BASE}/${id}/reopen`, { Reason }, "Couldn't reopen the ticket.");
@@ -109,3 +115,5 @@ export const getAssignableStaff = (): Promise<{ Id: number; Name: string }[]> =>
 /** The words a category reads as ("ServiceRequest" → "Service Request"), as the web shows it. */
 export const TICKET_CATEGORIES: TicketCategory[] = ["Warranty", "Complaint", "ServiceRequest", "SocietyIssue", "Legal", "Modification", "Other"];
 export const TICKET_PRIORITIES: TicketPriority[] = ["Low", "Normal", "High", "Urgent"];
+/** Backend SLA hours per priority (crmServiceTickets.js SLA_HOURS). */
+export const SLA_HOURS: Record<TicketPriority, number> = { Urgent: 24, High: 48, Normal: 96, Low: 168 };

@@ -28,3 +28,23 @@ export async function openDocument(path: string, name: string): Promise<void> {
   if (!(await Sharing.isAvailableAsync())) throw new Error("This phone can't open the document here.");
   await Sharing.shareAsync(target, { mimeType: mime, UTI: mime === "application/pdf" ? "com.adobe.pdf" : undefined, dialogTitle: name });
 }
+
+/** The web's "Export to Excel" (src/lib/export.ts exportToCsv): the same CSV — a UTF-8 BOM so Excel reads ₹ and —,
+ *  quoted cells where needed, blank for null, Yes/No for true/false — written to the app's cache and handed to the
+ *  phone's share sheet (Excel, Drive, mail…). In the web preview it downloads like the web page. */
+export type CsvColumn<T> = [header: string, value: (row: T) => unknown];
+export async function shareCsv<T>(rows: T[], cols: CsvColumn<T>[], filename: string): Promise<void> {
+  const cell = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "boolean" ? (v ? "Yes" : "No") : String(v));
+  const esc = (v: string) => (v.includes(",") || v.includes('"') || v.includes("\n") ? `"${v.replace(/"/g, '""')}"` : v);
+  const text = [cols.map(([h]) => esc(h)).join(","), ...rows.map((r) => cols.map(([, f]) => esc(cell(f(r)))).join(","))].join("\n");
+  const name = `${String(filename || "export").replace(/[^\w-]+/g, "_")}.csv`;
+  if (typeof document !== "undefined" && typeof Blob !== "undefined" && !FileSystem.cacheDirectory) {
+    const url = URL.createObjectURL(new Blob(["\uFEFF", text], { type: "text/csv;charset=utf-8;" }));
+    const a = document.createElement("a"); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
+    return;
+  }
+  const target = `${FileSystem.cacheDirectory}${name}`;
+  await FileSystem.writeAsStringAsync(target, `\uFEFF${text}`, { encoding: FileSystem.EncodingType.UTF8 });
+  if (!(await Sharing.isAvailableAsync())) throw new Error("This phone can't share the file here.");
+  await Sharing.shareAsync(target, { mimeType: "text/csv", UTI: "public.comma-separated-values-text", dialogTitle: name });
+}

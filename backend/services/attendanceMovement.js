@@ -333,7 +333,7 @@ async function pending(pool, employeeId) {
     WHERE EmployeeId = @E AND Reason IS NULL AND Skipped = 0 AND StartAt >= DATEADD(day, -7, SYSUTCDATETIME())
       ${(await hasAudit(pool)) ? "AND AutoDismissed = 0" : ""}
       AND ((Kind = N'Outside' AND EndAt IS NOT NULL AND HasVisit = 0) OR Kind = N'LocationOff'
-           OR (Kind = N'TrackingLost' AND ${require("./hrSettings").get("askGapReason") === 1 ? "1 = 1" : "1 = 0"}))
+           OR (Kind = N'TrackingLost' AND ${require("./hrSettings").get("askGapReason") === 1 ? "1 = 1" : (await hasReview(pool)) ? "EndAt IS NOT NULL AND ReviewDecision IS NULL" : "1 = 0"}))
     ORDER BY StartAt`);
   return r.recordset.map((x) => ({
     movementId: x.MovementId, kind: x.Kind,
@@ -583,23 +583,20 @@ async function autoDecision(pool, m) {
   const mins = (new Date(m.EndAt) - new Date(m.StartAt)) / 60_000;
   const shortMin = require("./hrSettings").get("autoWorkMinutes");
   const officeMax = require("./hrSettings").get("autoOfficeMaxMinutes");
-  const waitMs = require("./hrSettings").get("gapAnswerHours") * 3_600_000;
   const len = `${Math.round(mins)} min`;
   await loadReasons(pool);
   if (mins < shortMin) return { decision: "Work", rule: `under ${shortMin} min (${len})` };
   if (m.Kind === "TrackingLost" && require("./hrSettings").get("askGapReason") === 1) {
     // Asking the employee (HR Policy Settings): a Work reason on the list → working time; anything else → snap.
-    if (m.Reason) return isWorkReason(m.Reason) ? { decision: "Work", rule: `tracking gap, work reason: ${m.Reason} (${len})` }
-      : { decision: "Break", rule: `tracking gap, reason: ${m.Reason} (${len})` };
-    if (!m.Skipped && Date.now() - new Date(m.EndAt) < waitMs) return null; // wait for the answer
-    if (m.Cause === "Network unavailable") return null;
-    return { decision: "Break", rule: `tracking gap, no reason given (${len})` };
+    // A reason → counted as work (highlighted for HR unless it's a Work reason on the list); no reason → held for HR.
+    if (m.Reason) return { decision: "Work", check: !isWorkReason(m.Reason), rule: `tracking gap, employee's reason: ${m.Reason} (${len})` };
+    return null;
   }
   if (m.Kind === "TrackingLost") return autoGap(pool, m, len, mins, officeMax);
   if (m.Kind === "LocationOff") {
-    if (m.Reason && isWorkReason(m.Reason)) return { decision: "Work", rule: `location off, work reason given: ${m.Reason} (${len})` };
-    if (m.Reason || Date.now() - new Date(m.EndAt) > waitMs) return { decision: "Break", rule: `location switched off by the employee${m.Reason ? `, reason: ${m.Reason}` : ""} (${len})` };
-    return null; // wait for the employee's reason (up to 12 h)
+    // A reason → counted as work (highlighted for HR unless it's a Work reason on the list); no reason → held for HR.
+    if (m.Reason) return { decision: "Work", check: !isWorkReason(m.Reason), rule: `location off, employee's reason: ${m.Reason} (${len})` };
+    return null;
   }
   const side = async (before) => (await pool.request().input("A", sql.Int, m.AttendanceId).input("T", sql.DateTime2(0), before ? m.StartAt : m.EndAt).query(
     `SELECT TOP 1 Result FROM dbo.EmployeeLocationPoint WHERE AttendanceId = @A AND ${READING} AND PointAt ${before ? "<= @T ORDER BY PointAt DESC" : ">= @T ORDER BY PointAt"}`)).recordset[0]?.Result;
@@ -615,7 +612,8 @@ async function autoDecision(pool, m) {
  *   cause   network (late readings arrived) / the phone stopped the app (battery saver reported on) / app not running
  *   in an office before AND after (own or visited) → Work, up to "In office before & after — count as work up to"
  *   network gap with an office on one side → Work (the phone was tracking, the upload was late)
- *   outside before or after, or no reading on a side → left for HR (shown as unverified, not paid until HR decides)
+ *   longer than that, outside before or after, or no reading on a side → the employee is asked why: with a reason it
+ *   counts as work, highlighted "HR to check" (HR can switch it to snap); with no reason it is held for HR (not paid)
  */
 async function autoGap(pool, m, len, mins, officeMax) {
   if (!m.Cause && (await hasReview(pool))) {
@@ -631,11 +629,15 @@ async function autoGap(pool, m, len, mins, officeMax) {
   const b = await side(true), a = await side(false);
   const why = String(m.Cause || "tracking stopped").toLowerCase();
   if (b && a && IN_OFFICE.has(b) && IN_OFFICE.has(a))
-    return mins <= officeMax ? { decision: "Work", rule: `${why} — in the office before and after (${len})` } : null;
+    return mins <= officeMax ? { decision: "Work", rule: `${why} — in the office before and after (${len})` }
+      : held(m, `${why} — in the office before and after, longer than ${officeMax} min (${len})`);
   if (m.Cause === "Network unavailable" && (IN_OFFICE.has(b) || IN_OFFICE.has(a)))
     return { decision: "Work", rule: `network unavailable — the phone kept tracking, readings arrived late (${len})` };
-  return null; // outside on a side, or not known → HR
+  // Outside on a side, or not known: the employee's reason decides (counted as work, HR to check); no reason → held.
+  return held(m, `${why} — ${!b || !a ? "location not known on a side" : "outside on a side"} (${len})`);
 }
+/** A gap the rules can't settle: with the employee's reason → work, highlighted for HR; without → held (unpaid) for HR. */
+const held = (m, rule) => m.Reason ? { decision: "Work", check: true, rule: `${rule}; employee's reason: ${m.Reason}` } : null;
 
 /** Auto-decide closed, unreviewed interruptions (all, or one attendance day). Saved as "Auto" with the rule; HR can overturn. */
 async function autoReview(pool, attendanceId = null) {
@@ -650,7 +652,7 @@ async function autoReview(pool, attendanceId = null) {
   for (const m of rows) {
     const d = await autoDecision(pool, m);
     if (!d) continue;
-    await pool.request().input("Id", sql.Int, m.MovementId).input("D", sql.NVarChar(10), d.decision).input("R", sql.NVarChar(500), `Auto: ${d.rule}`.slice(0, 500))
+    await pool.request().input("Id", sql.Int, m.MovementId).input("D", sql.NVarChar(10), d.decision).input("R", sql.NVarChar(500), `${d.check ? "Auto (check)" : "Auto"}: ${d.rule}`.slice(0, 500))
       .query("UPDATE dbo.EmployeeAttendanceMovement SET ReviewDecision = @D, ReviewReason = @R, ReviewedBy = N'Auto', ReviewedAt = SYSUTCDATETIME() WHERE MovementId = @Id AND ReviewDecision IS NULL");
     days.add(m.AttendanceId); n++;
   }

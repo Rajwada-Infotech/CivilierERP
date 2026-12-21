@@ -1,7 +1,8 @@
 // One booking's home loan, the web's Home Loan Details (src/pages/CRM/CrmLoanTracking.tsx): its steps, what was
 // sanctioned against the receipts that came as home loan, the bank and its RM. PUT /api/crm/bookings/:id/loan.
 import { useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
+import { KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -100,7 +101,7 @@ export default function CrmLoanTrackingScreen() {
         </View>
         {mismatch ? <Text style={{ fontSize: 13, color: b.danger, fontFamily: fonts.body.medium, marginTop: 6 }}>Sanctioned and disbursed amounts don't match — check with Accounts.</Text> : null}
         <View style={{ gap: 8, marginTop: 10 }}>
-          {canEdit ? <Key label="Edit" onPress={() => setEditing(true)} /> : <Muted>Viewing only.</Muted>}
+          {canEdit ? <Key label={r.LoanId != null ? "Edit Loan" : "Record Loan"} onPress={() => setEditing(true)} /> : <Muted>Viewing only.</Muted>}
           <Key outline label="Booking" onPress={() => nav.navigate("CrmBooking", { bookingId: Number(r.BookingId), title: r.BookingNo || "Booking" })} />
         </View>
       </Section>

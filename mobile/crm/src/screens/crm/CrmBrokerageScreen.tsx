@@ -2,7 +2,8 @@
 // where its Finance payment stands; customise it before approval, approve it, or retry a failed hand-off. Opened without
 // an id it is the web's Add Broker to Booking.
 import { useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
+import { KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -132,7 +133,7 @@ function Record({ id }: { id: number }) {
         <Muted>{joinDot(r.ProjectName, r.UnitNo, r.ApplicantName)}</Muted>
         <View style={{ marginTop: 8 }}>
           <Kv label="Broker" value={[r.BrokerName, r.BrokerFirm, r.BrokerMasterPhone].filter(Boolean).join("\n")} />
-          <Kv label="Tranche & Rate" value={`${rateText(r)}${r.TotalValue ? ` on ${money(r.TotalValue)}` : ""}\n${trancheText(r)}`} />
+          <Kv label="Rate · Tranche" value={`${rateText(r)}${r.TotalValue ? ` on ${money(r.TotalValue)}` : ""}\n${trancheText(r)}`} />
           <Kv label="Gross brokerage" value={money(gross)} />
           <Kv label={`TDS (s.194H)${r.TDSPercentage ? ` · ${r.TDSPercentage}%` : ""}`} value={tds > 0 ? `− ${money(tds)}` : "Nil"} />
           <Kv label="Net Payable" value={money(r.NetPayable ?? gross)} strong />
@@ -140,7 +141,7 @@ function Record({ id }: { id: number }) {
         </View>
         <View style={{ gap: 8, marginTop: 10 }}>
           {open && isApprover ? <Key label="Approve & send to Finance" off={busy} onPress={() => void run(() => crmSend(`${API}/${id}/approve`, "PUT"), (d) => d.financeHandoffError || "Brokerage approved and sent to Finance")} /> : null}
-          {open && canEdit ? <Key outline label="Customise" onPress={() => setEditing(true)} /> : null}
+          {open && canEdit ? <Key outline label="Customise amount" onPress={() => setEditing(true)} /> : null}
           <Key outline label="Open Booking" onPress={() => nav.navigate("CrmBooking", { bookingId: Number(r.BookingId), title: r.BookingNo || "Booking" })} />
         </View>
       </Section>
@@ -151,7 +152,7 @@ function Record({ id }: { id: number }) {
         </Text>
         {r.FinancePaymentId != null ? <Kv label="Finance payment" value={joinDot(r.FinancePaymentDocNo || `#${r.FinancePaymentId}`, r.FinancePaymentStatus)} /> : null}
         {payments.map((p, i) => <Kv key={i} label={fmtDate(p.PaidDate)} value={joinDot(money(p.Amount), p.Notes)} />)}
-        {failed && canEdit ? <View style={{ marginTop: 8 }}><Key outline tone={b.danger} label="Retry handoff" off={busy} onPress={() => void run(() => crmSend(`${API}/${id}/retry-finance-handoff`, "PUT"), (d) => `Sent to Finance${d.financePayment?.DocNo ? ` — ${d.financePayment.DocNo}` : ""}`)} /></View> : null}
+        {failed && canEdit ? <View style={{ marginTop: 8 }}><Key outline tone={b.danger} label="Retry" off={busy} onPress={() => void run(() => crmSend(`${API}/${id}/retry-finance-handoff`, "PUT"), (d) => `Sent to Finance${d.financePayment?.DocNo ? ` — ${d.financePayment.DocNo}` : ""}`)} /></View> : null}
       </Section>
     </ScrollView>
   );

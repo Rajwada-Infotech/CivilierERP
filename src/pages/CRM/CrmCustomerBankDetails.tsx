@@ -237,11 +237,16 @@ function BankDetailDialog({
     setErrs({});
     Promise.all([
       getOrNull<any>(`/api/crm/customer-bank-details/booking/${row.BookingId}`),
-      getOrNull<any>(`/api/crm/agreements/booking/${row.BookingId}/checklist`),
-      getOrNull<any>(`/api/crm/loans/booking/${row.BookingId}`),
+      getOrNull<any>(`/api/crm/welcome-calls/${row.BookingId}/checklist`),
+      getOrNull<any>(`/api/crm/bookings/${row.BookingId}/loan`),
     ])
-      .then(([bd, cl, ld]) => {
+      .then(([bd, wc, loan]) => {
         if (cancel) return;
+        // The booking's latest agreement (cancelled ones don't count) and whether a loan application is on file.
+        const agr = wc?.agreement && wc.agreement.Status !== "Cancelled" ? wc.agreement : null;
+        const executed = !!agr && ["Executed", "Registered"].includes(agr.Status);
+        const cl = wc ? { hasDraftAgreement: !!agr && !executed, hasExecutedAgreement: executed } : null;
+        const ld = loan?.HasLoanRecord && loan.SanctionStatus && loan.SanctionStatus !== "NotApplied" ? loan : null;
         const hasSavedRow = Boolean(bd?.Id);
         setSaved(hasSavedRow ? bd : null);
         setChecklist(cl || null);
@@ -259,7 +264,7 @@ function BankDetailDialog({
   }, [row.BookingId, row.ApplicantName, canEdit]);
 
   const isLegalWorkStarted = Boolean(
-    checklist?.hasDraftAgreement || checklist?.hasExecutedAgreement || loanDetail?.ApplicationNo,
+    checklist?.hasDraftAgreement || checklist?.hasExecutedAgreement || loanDetail,
   );
   const uiLocked = !isUnlocked;
 

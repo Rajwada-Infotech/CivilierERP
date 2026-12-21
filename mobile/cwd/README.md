@@ -2,11 +2,11 @@
 
 React Native (Expo, TypeScript) client for the **Civil Work DPR** module — a separate app from
 `mobile/admin/`, `mobile/finance-material/`, `mobile/fixed-asset/`, `mobile/follow-up/`,
-`mobile/maintenance/` and `mobile/supplier/`, same backend, same conventions. No backend changes —
+`mobile/home/` and `mobile/supplier/`, same backend, same conventions. No backend changes —
 just another REST client against the existing Civil Work DPR routes (`backend/routes/civilworkdprDashboard.js`,
 `dependencyActivityAssignment.js`), same as the web app's `src/pages/civilworkdpr/**`.
 
-Scaffolded from `mobile/maintenance/`: auth, theme, navigation shell, update gate, push notifications
+Scaffolded from `mobile/home/`: auth, theme, navigation shell, update gate, push notifications
 and shared components are ported as-is; Maintenance-only screens and APIs were stripped.
 
 ## What's in it today

@@ -47,6 +47,35 @@ const upload = multer({
   limits: { fileSize: 250 * 1024 * 1024 },
 });
 
+// A build can also come straight from Expo: the form sends the build's artifact link (https://expo.dev/artifacts/eas/…apk)
+// in place of a file, and the server downloads it into the same kind of temp file multer writes. Only Expo's artifact
+// links are accepted, so the server never fetches an address someone typed in.
+const EXPO_ARTIFACT = /^https:\/\/expo\.dev\/artifacts\/eas\/[A-Za-z0-9_-]+\.apk$/;
+const MAX_APK_BYTES = 250 * 1024 * 1024;
+async function apkFromBuildLink(req, res, next) {
+  const link = String(req.body?.buildUrl || "").trim();
+  if (req.file || !link) return next();
+  if (!EXPO_ARTIFACT.test(link)) return res.status(400).json({ error: "Paste the APK link of an Expo build (https://expo.dev/artifacts/eas/….apk)." });
+  const tmp = path.join(os.tmpdir(), `apk-upload-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.tmp`);
+  try {
+    const r = await fetch(link, { redirect: "follow" });
+    if (!r.ok || !r.body) return res.status(400).json({ error: `Couldn't download that build from Expo (${r.status}).` });
+    const out = fs.createWriteStream(tmp);
+    let bytes = 0;
+    for await (const chunk of r.body) {
+      bytes += chunk.length;
+      if (bytes > MAX_APK_BYTES) throw new Error("That build is larger than 250 MB.");
+      if (!out.write(chunk)) await new Promise((ok) => out.once("drain", ok));
+    }
+    await new Promise((ok, fail) => out.end((e) => (e ? fail(e) : ok())));
+    req.file = { path: tmp };
+    next();
+  } catch (e) {
+    await fs.promises.unlink(tmp).catch(() => {});
+    res.status(400).json({ error: e.message || "Couldn't download that build from Expo." });
+  }
+}
+
 const toRelease = (r) => ({
   id: r.AppReleaseId,
   appKey: r.AppKey,
@@ -174,6 +203,7 @@ router.post(
   authenticateToken,
   requirePageRight("apk-manager", "create"),
   upload.single("file"),
+  apkFromBuildLink,
   async (req, res) => {
     // Only ever the temp file multer wrote (diskStorage above) — never a path taken from the request.
     const uploaded = req.file?.path ? path.resolve(req.file.path) : null;
@@ -183,7 +213,7 @@ router.post(
       const appKey = String(req.body?.appKey || "");
       const app = APP_CATALOG[appKey];
       if (!app) return (await cleanup(), res.status(400).json({ error: "Choose which app this build is for." }));
-      if (!req.file || !tmp) return (await cleanup(), res.status(400).json({ error: "Attach the .apk file." }));
+      if (!req.file || !tmp) return (await cleanup(), res.status(400).json({ error: "Attach the .apk file, or paste the Expo build's APK link." }));
 
       let manifest;
       try {

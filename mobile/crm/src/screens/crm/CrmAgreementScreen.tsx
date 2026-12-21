@@ -4,7 +4,8 @@
 // none, it is the web's New Agreement dialog. The server decides every rule.
 // GET /booking/:bookingId and GET /:id both answer { agreement, documents, financialSummary }.
 import { useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
+import { KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -43,6 +44,7 @@ function LegalFields({ f, set }: { f: Row; set: (k: string, v: string) => void }
   return (
     <>
       <PickerRow label="Legal executive" value={people.find((p) => p.key === f.LegalExecutiveId)?.label ?? ""} placeholder="Unassigned" onPress={() => setOpen(true)} />
+      <View style={{ marginTop: -8, marginBottom: 12 }}><Muted>The person who prepares the paperwork.</Muted></View>
       <TextField label="Legal name" value={f.LegalName} onChangeText={(v) => set("LegalName", v)} />
       <TextField label="PAN" value={f.PanNo} autoCapitalize="characters" onChangeText={(v) => set("PanNo", v.toUpperCase())} />
       <TextField label="Aadhaar" value={f.AadhaarNo} keyboardType="numeric" onChangeText={(v) => set("AadhaarNo", v)} />
@@ -111,8 +113,27 @@ function AfsSections({ a, onChanged, at }: { a: Row; onChanged: () => void; at: 
   const p = pay.data?.Id ? pay.data : null, r = reg.data?.Id ? reg.data : null;
   const regKeys = registerByKey("afs-registry")?.cardAction;
   const keys = (Array.isArray(regKeys) ? regKeys : regKeys ? [regKeys] : []).filter((k) => r && (!k.when || k.when(r)) && k.pages.some((pg) => canDoAction(pg, "edit")));
+  // The web's Workflow timeline (agreement/Timeline.tsx): the agreement, its papers, the fees and the registry visit.
+  const executed = a.Status === "Executed" || a.Status === "Registered", registered = a.Status === "Registered";
+  const qpOk = p?.Status === "Confirmed", regDone = r?.Status === "Completed";
+  const timeline = ([
+    ["Agreement for Sale", registered ? "Registered at Sub-Registrar" : executed ? "Executed — awaiting AFS registration" : a.SentToCustomerAt ? "Sent to customer for approval"
+      : a.SeniorApprovalStatus === "Approved" ? "Senior-approved — ready to send" : a.LegalExecutiveId != null ? "Drafting / legal review" : "Not started — assign a Legal Executive",
+      executed ? "Done" : "Current", a.Status, true],
+    ["Agreement Papers", "Supporting documents — request, upload and verify", executed ? "Done" : a.LegalExecutiveId != null ? "Current" : "Upcoming", null, true],
+    ["AFS Query Payment", !executed ? "Unlocks once the Agreement is Executed" : qpOk ? "Government fees confirmed paid"
+      : p ? `In progress — ${p.Status === "InfoSent" ? "info sent, awaiting payment" : "started"}` : "Not started", !executed ? "Blocked" : qpOk ? "Done" : "Current", p?.Status, seesPay],
+    ["AFS Registry (Sub-Registrar Visit 1)", !qpOk ? "Unlocks once AFS Query Payment is Confirmed"
+      : regDone ? (r?.AfsRegistrationNo ? "Completed & registration no. recorded" : "Visit complete — record the AFS Reg No on the Agreement tab")
+      : r ? `In progress — ${r.Status}` : "Not started", !qpOk ? "Blocked" : regDone ? "Done" : "Current", r?.Status, seesReg],
+  ] as [string, string, string, string | null | undefined, boolean][]).filter((x) => x[4]);
   return (
     <>
+      <Section title="Workflow timeline">
+        {timeline.map(([title, text, state, badge], i) => (
+          <Kv key={title} label={`${i + 1}. ${title}`} note={text} value={joinDot(badge, state)} />
+        ))}
+      </Section>
       {seesPay ? (
         <View {...at("afsPayment")}>
           <Section title="Agreement Registration Fees" right={p ? <Pill label={p.Status === "InfoSent" ? "Info Sent" : p.Status} /> : undefined}>
@@ -218,7 +239,7 @@ function AgreementRecord({ detail, reload }: { detail: Detail; reload: () => voi
   const openSend = () => open("send", { date: day(a.ProposedDate) });
   const openPropose = (d: string) => open("propose", { date: d });
   const acceptDate = () => void run(() => put("/date/accept"), "Date accepted: sent for approval of the date");
-  const markExecuted = () => void run(() => put("/mark-executed"), (d) => `Agreement marked ${d.status || "Executed"}`).then((d) => { if (d) toast.info("Executed: the registration fees and Legal Milestones can go ahead."); });
+  const markExecuted = () => void run(() => put("/mark-executed"), (d) => `Agreement marked ${d.status || "Executed"}`).then((d) => { if (d) toast.info("Executed: the registration fees and Legal Milestones can go ahead.", { label: "Go to Legal Milestones", onPress: () => nav.navigate("CrmRegister", { register: "legal-milestones" }) }); });
   const openRegister = () => {
     // The fees come from the confirmed AFS payment when there is one, then its quote, then the agreement's own figures.
     const s = (v: unknown) => (v != null ? String(v) : "");
@@ -518,10 +539,11 @@ function AgreementRecord({ detail, reload }: { detail: Detail; reload: () => voi
         </DialogBox>
       ) : null}
       {dlg === "register" ? (
-        <DialogBox title="Mark Agreement Registered" note={`${sub} · the details from the Sub-Registrar's office`} busy={busy} label="Confirm Registration" disabled={!String(f.no).trim() || !f.date} onClose={close}
-          onOk={() => void run(() => put("/mark-registered", { AfsRegistrationNo: String(f.no).trim(), AfsRegistrationDate: f.date, AfsStampDuty: f.stamp !== "" ? f.stamp : undefined, AfsRegistrationFee: f.fee !== "" ? f.fee : undefined }),
-            "Agreement marked Registered").then((d) => { if (d) toast.info("Registered: the NOC can be requested now."); })}>
+        <DialogBox title="Mark Agreement Registered" note={`${sub} · the details from the Sub-Registrar's office`} busy={busy} label="Confirm Registration" onClose={close}
+          onOk={() => !String(f.no).trim() ? toast.error("Agreement registration no. is required") : !f.date ? toast.error("Registration date is required") : void run(() => put("/mark-registered", { AfsRegistrationNo: String(f.no).trim(), AfsRegistrationDate: f.date, AfsStampDuty: f.stamp !== "" ? f.stamp : undefined, AfsRegistrationFee: f.fee !== "" ? f.fee : undefined }),
+            "Agreement marked Registered").then((d) => { if (d) toast.info("Registered: the NOC can be requested now.", { label: "Go to NOC", onPress: () => nav.navigate("CrmRegister", { register: "noc" }) }); })}>
           <TextField label="Agreement registration no." required value={f.no} placeholder="e.g. SRO/WB/2026/001234" onChangeText={(v) => set("no", v)} />
+          <View style={{ marginTop: -6, marginBottom: 8 }}><Muted>The document no. the Sub-Registrar issued.</Muted></View>
           <DateField label="Registration date" required value={f.date} onChange={(v) => set("date", v)} />
           <NumberField label="Stamp duty (₹)" value={f.stamp} disabled={feesLocked} onChangeText={(v) => set("stamp", v)} />
           <NumberField label="Registration fee (₹)" value={f.fee} disabled={feesLocked} onChangeText={(v) => set("fee", v)} />
@@ -540,7 +562,7 @@ function AgreementRecord({ detail, reload }: { detail: Detail; reload: () => voi
           }} />
           <View style={{ marginVertical: 10 }}><Muted>PDF, images, Word or Excel: up to 10 files, 25 MB each.</Muted></View>
           <TextField label="Or a link" value={f.DocumentUrl} placeholder="https://…" autoCapitalize="none" onChangeText={(v) => set("DocumentUrl", v)} />
-          <View style={{ marginBottom: 12 }}><Key outline label="Add Link" off={busy || !String(f.DocumentUrl ?? "").trim()} onPress={() => void run(() => crmSend(`${API}/${id}/documents`, "POST", f), "Document added")} /></View>
+          <View style={{ marginBottom: 12 }}><Key outline label="Add Link" off={busy} onPress={() => !String(f.DocumentUrl ?? "").trim() ? toast.error("Enter a link, or upload a file instead.") : void run(() => crmSend(`${API}/${id}/documents`, "POST", f), "Document added")} /></View>
         </DialogBox>
       ) : null}
       {dlg === "requestDoc" ? (

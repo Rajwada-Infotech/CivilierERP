@@ -5,11 +5,11 @@ import { fetchWithAuth } from "@/services/fetchWithAuth";
 /** A row as the server sends it: the screens read the same column names the web pages read. */
 export type Row = Record<string, any>;
 
-export async function crmGet<T = any>(path: string): Promise<T> {
+export async function crmGet<T = any>(path: string, fallback?: (status: number) => string): Promise<T> {
   const res = await fetchWithAuth(path);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as { error?: string }).error || "Couldn't load this page.");
+    throw new Error((err as { error?: string }).error || fallback?.(res.status) || "Couldn't load this page.");
   }
   return res.json();
 }
@@ -45,5 +45,5 @@ export const getBookingLifecycle = (id: number) => crmGet<{
 
 /** Everything about one customer (crmCustomer360.js GET /:id). */
 export const getCustomer360 = (id: number) => crmGet<{
-  customer: Row; summary: Row; applications: Row[]; bookings: Row[]; calls: Row[]; serviceTickets: Row[]; cancellations: Row[];
+  customer: Row; summary: Row; leads?: Row[]; applications: Row[]; bookings: Row[]; calls: Row[]; serviceTickets: Row[]; cancellations: Row[];
 }>(`/api/crm/customer-360/${id}`);

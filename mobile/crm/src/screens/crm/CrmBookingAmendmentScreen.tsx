@@ -2,7 +2,8 @@
 // reason and the decision; Approve & apply or Reject for its approvers, Withdraw for editors and whoever asked.
 // PUT /api/crm/booking-amendments/:id/approve | reject | withdraw { Notes }.
 import { useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
+import { KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";

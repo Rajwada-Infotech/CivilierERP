@@ -7,13 +7,14 @@ import { ActivityIndicator, RefreshControl, ScrollView, Text, View } from "react
 import { useNavigation } from "@react-navigation/native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AlertTriangle, Bell, CheckCheck, ChevronLeft, ChevronRight, Clock, Info } from "lucide-react-native";
+import { AlertTriangle, Bell, CheckCheck, ChevronRight, Clock, Info } from "lucide-react-native";
+import { CommonHeader, HeaderKey } from "@/navigation/TopHeader";
 import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
 import { fetchWithAuth } from "@/services/fetchWithAuth";
 import { navigate, notificationTarget } from "@/navigation/navigationRef";
 import { useMaintenanceAlerts, type MaintenanceAlertType } from "@/hooks/useMaintenanceAlerts";
-import { DOMAIN_TONE, Empty, ErrorText, FlatSections, PageTitle, RoundKey, Section, Tabs, Tap } from "@/screens/crm/ui";
+import { DOMAIN_TONE, Empty, ErrorText, FlatSections, Section, Tabs, Tap } from "@/screens/crm/ui";
 
 export interface BellItem { id: number; type: string; title: string; body: string | null; refId: number | null; refType: string | null; isRead: boolean; createdAt: string }
 
@@ -80,9 +81,9 @@ export const fmtRelative = (d?: string | null) => {
 };
 
 const META: Record<MaintenanceAlertType, { icon: React.ComponentType<{ size?: number; color?: string }>; color: string; label: string }> = {
-  reading_due: { icon: Clock, color: "#FBBF24", label: "Reading" },
-  not_checked_in: { icon: AlertTriangle, color: "#FB7185", label: "Attendance" },
-  info: { icon: Info, color: "#38BDF8", label: "Info" },
+  reading_due: { icon: Clock, color: "#FF9F0A", label: "Reading" },
+  not_checked_in: { icon: AlertTriangle, color: "#FF453A", label: "Attendance" },
+  info: { icon: Info, color: "#0A84FF", label: "Info" },
 };
 
 const typeTone = (type: string, fallback: string) =>
@@ -99,7 +100,6 @@ export default function NotificationsScreen() {
   const { markAllRead, open } = useNotificationActions();
   const { alerts, isLoading: alertsLoading, refetch: refetchAlerts } = useMaintenanceAlerts();
   const [tab, setTab] = useState("unread");
-  const [small, setSmall] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const items = crmQ.data ?? [];
@@ -115,15 +115,12 @@ export default function NotificationsScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ paddingTop: insets.top + 8, borderBottomWidth: 1, borderBottomColor: b.border }}>
-        <View style={{ width: "100%", maxWidth: 680, alignSelf: "center" }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingBottom: 2, minHeight: 50 }}>
-            <RoundKey icon={ChevronLeft} label="Back" onPress={() => nav.goBack()} />
-            <PageTitle title="Notifications" small={small} />
-            {unreadCount > 0 ? (
-              <RoundKey icon={CheckCheck} label="Mark all read" count={unreadCount} onPress={() => { void markAllRead(); }} />
-            ) : null}
-          </View>
+      <CommonHeader
+        title="Notifications"
+        onBack={() => nav.goBack()}
+        hideBell
+        rightActions={unreadCount > 0 ? <HeaderKey icon={CheckCheck} label="Mark all read" count={unreadCount} onPress={() => { void markAllRead(); }} /> : undefined}
+        tabsBar={
           <Tabs
             tabs={[
               { key: "unread", label: "Unread", count: unreadCount + alerts.length || undefined },
@@ -132,14 +129,12 @@ export default function NotificationsScreen() {
             value={tab}
             onChange={setTab}
           />
-        </View>
-      </View>
+        }
+      />
 
       <ScrollView
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        scrollEventThrottle={32}
-        onScroll={(e) => { const y = e.nativeEvent.contentOffset.y; setSmall((s) => (s ? y > 8 : y > 48)); }}
         contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingHorizontal: 18, paddingTop: 16, paddingBottom: insets.bottom + 36, gap: 20 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={b.accent} colors={[b.accent]} progressBackgroundColor={b.surfaceCard} />}
       >

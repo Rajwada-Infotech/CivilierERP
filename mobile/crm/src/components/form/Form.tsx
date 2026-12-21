@@ -3,9 +3,9 @@
 // out at each draw, so a change of theme (light / dark, accent) shows at once.
 import type { ReactNode } from "react";
 import {
-  View, Text, TextInput, Pressable, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator,
+  View, Text, TextInput, Pressable, Platform, ActivityIndicator,
 } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
+import { KeyboardAvoid, KeyboardScrollView, useKeyboardNudge } from "@/components/KeyboardAvoid";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
@@ -45,12 +45,14 @@ export function TextField({
   disabled?: boolean;
 }) {
   const b = useBrand();
+  const nudge = useKeyboardNudge();
   return (
     <View style={{ marginBottom: 14 }}>
       <FieldLabel label={label} required={required} />
       <TextInput
         value={value}
         onChangeText={onChangeText}
+        onFocus={nudge}
         onBlur={onBlur}
         placeholder={placeholder}
         placeholderTextColor={b.textFaint}
@@ -125,23 +127,19 @@ export function FormScaffold({
 }) {
   const b = useBrand();
   const insets = useSafeAreaInsets();
-  const submitGrad: readonly [string, string, ...string[]] = tone ? [tone, tone] : b.accentGradient;
+  const submitBg = tone || b.accent;
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
+    <KeyboardAvoid style={{ flex: 1 }}>
       {header ? (
         <View style={{ width: "100%", maxWidth: 680, alignSelf: "center" }}>{header}</View>
       ) : null}
-      <ScrollView
+      <KeyboardScrollView
         ref={scrollRef as never}
         style={{ flex: 1, backgroundColor: "transparent" }}
         contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, paddingBottom: 40 }}
-        keyboardShouldPersistTaps="handled"
       >
         {children}
-      </ScrollView>
+      </KeyboardScrollView>
       <View
         style={[{
           borderTopWidth: 1, borderTopColor: b.border, backgroundColor: b.chrome,
@@ -155,7 +153,7 @@ export function FormScaffold({
             onPress={submitting ? undefined : onCancel}
             style={{
               flex: 1, minHeight: 48, borderRadius: 15, borderWidth: 1, borderColor: b.border,
-              backgroundColor: b.isDark ? "rgba(255,255,255,0.05)" : "#F1F5F9",
+              backgroundColor: b.isDark ? "rgba(255,255,255,0.05)" : "#E5E5EA",
               alignItems: "center", justifyContent: "center",
             }}
           >
@@ -165,20 +163,19 @@ export function FormScaffold({
             onPress={submitting || disabled ? undefined : onSubmit}
             style={{
               flex: 1.5, minHeight: 48, borderRadius: 15, overflow: "hidden",
+              backgroundColor: submitBg,
+              alignItems: "center", justifyContent: "center", paddingHorizontal: 14,
               opacity: submitting || disabled ? 0.55 : 1,
             }}
           >
-            <LinearGradient colors={submitGrad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-              style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 14 }}>
-              {submitting ? (
-                <ActivityIndicator color={toneInk} size="small" />
-              ) : (
-                <Text style={{ color: toneInk, fontSize: 14, fontFamily: fonts.heading.semibold }}>{submitLabel}</Text>
-              )}
-            </LinearGradient>
+            {submitting ? (
+              <ActivityIndicator color={toneInk} size="small" />
+            ) : (
+              <Text style={{ color: toneInk, fontSize: 14, fontFamily: fonts.heading.semibold }}>{submitLabel}</Text>
+            )}
           </Pressable>
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardAvoid>
   );
 }

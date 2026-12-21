@@ -4,15 +4,17 @@
 // needs, factored out so each screen stays short and consistent.
 import { useState, type ReactElement } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
   ScrollView,
   Text,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
 import type { UseQueryResult } from "@tanstack/react-query";
+import { Inbox, type LucideIcon } from "lucide-react-native";
 import { material } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
@@ -154,8 +156,11 @@ interface DataListProps<T> {
   activeFilter?: string;
   onFilter?: (f: string) => void;
   emptyText?: string;
+  emptyIcon?: LucideIcon;
   header?: React.ReactNode;
   footer?: React.ReactNode;
+  bottomInset?: number;
+  onScroll?: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
 }
 
 export function DataList<T>({
@@ -169,6 +174,9 @@ export function DataList<T>({
   header,
   footer,
   emptyText = "Nothing to show.",
+  emptyIcon: EmptyIcon = Inbox,
+  bottomInset = 112,
+  onScroll,
 }: DataListProps<T>) {
   const b = useBrand();
   const [refreshing, setRefreshing] = useState(false);
@@ -215,12 +223,15 @@ export function DataList<T>({
         data={rows}
         keyExtractor={keyOf}
         renderItem={({ item }) => <View style={{ paddingHorizontal: 16 }}>{renderCard(item)}</View>}
-        contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingBottom: 112 }}
+        contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingBottom: bottomInset }}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={32}
+        onScroll={onScroll}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={b.accent} colors={[b.accent]} progressBackgroundColor={b.surfaceCard} />}
         // An element, not a component: a search box in the header keeps its focus while the list changes.
         ListHeaderComponent={
-          <View style={{ paddingBottom: chips.length ? 8 : 16 }}>
+          <View style={{ paddingBottom: chips.length ? 8 : 12 }}>
             {header}
             {chips.length && scrolls ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, padding: 16, paddingBottom: 8 }}>{chipRow}</ScrollView>
@@ -231,17 +242,35 @@ export function DataList<T>({
         }
         ListEmptyComponent={
           query.isLoading ? (
-            <View style={{ paddingVertical: 60, alignItems: "center" }}>
-              <ActivityIndicator color={b.accent} />
+            <View accessibilityLabel="Loading" style={{ paddingHorizontal: 16, paddingTop: 6, gap: 12 }}>
+              {[0, 1, 2, 3].map((i) => (
+                <View key={i} style={{ ...material.card, borderRadius: 20, padding: 16, gap: 12 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                    <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: b.surfaceGlass }} />
+                    <View style={{ flex: 1, gap: 8 }}>
+                      <View style={{ height: 14, width: "58%", borderRadius: 7, backgroundColor: b.surfaceGlass }} />
+                      <View style={{ height: 11, width: "38%", borderRadius: 6, backgroundColor: b.surfaceGlass }} />
+                    </View>
+                  </View>
+                  <View style={{ height: 12, width: "74%", borderRadius: 6, backgroundColor: b.surfaceGlass }} />
+                </View>
+              ))}
             </View>
           ) : query.error ? (
-            <Text style={{ color: b.danger, fontSize: 13, fontFamily: fonts.body.regular, padding: 16 }}>
-              {query.error.message}
-            </Text>
+            <View style={{ marginHorizontal: 16, borderRadius: 16, backgroundColor: b.dangerSoft, padding: 14 }}>
+              <Text style={{ color: b.danger, fontSize: 13.5, fontFamily: fonts.body.medium }}>
+                {query.error.message}
+              </Text>
+            </View>
           ) : (
-            <Text style={{ color: b.textSecondary, fontSize: 13, fontFamily: fonts.body.regular, textAlign: "center", paddingHorizontal: 16, paddingVertical: 40 }}>
-              {emptyText}
-            </Text>
+            <View style={{ alignItems: "center", gap: 12, paddingTop: 48, paddingHorizontal: 32 }}>
+              <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: b.surfaceCard, borderWidth: 1, borderColor: b.border, alignItems: "center", justifyContent: "center" }}>
+                <EmptyIcon size={24} color={b.textSecondary} />
+              </View>
+              <Text style={{ color: b.textSecondary, fontSize: 14.5, fontFamily: fonts.body.medium, textAlign: "center" }}>
+                {emptyText}
+              </Text>
+            </View>
           )
         }
       />

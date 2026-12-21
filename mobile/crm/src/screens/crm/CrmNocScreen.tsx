@@ -3,7 +3,8 @@
 // Endpoints: GET /noc/booking/:bookingId/context (the NOCs on file and the lender), GET /noc/:id (the whole record),
 // POST /noc, PUT /noc/:id { Notes }, PUT /noc/:id/{submit,approve,reject,mark-issued}.
 import { useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
+import { KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,18 +17,12 @@ import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
 import type { MainStackParamList } from "@/navigation/MainStack";
 import { ActionSheet } from "./CrmRegisterScreen";
-import { nocNext, nocType, type ActionDialog } from "./crmRegisters";
+import { nocDays, nocNext, nocType, type ActionDialog } from "./crmRegisters";
 import { ActionKey, Kv, Muted, Pill, Section, fmtDate, joinDot, money } from "./ui";
 
 const API = "/api/crm/noc";
 type Ctx = { booking: Row; agreement: Row | null; existingNocs: Row[]; loanDetail: Row | null };
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-const daysOpen = (n: Row): number | null => {
-  const start = n.NocDate || n.CreatedAt;
-  if (!start) return null;
-  const end = n.Status === "Issued" && n.IssuedDate ? new Date(n.IssuedDate) : new Date();
-  return Math.max(0, Math.floor((end.getTime() - new Date(start).getTime()) / 86_400_000));
-};
 
 /** One NOC: where it stands and what moves it on, the request, the lender, its approval. */
 function NocRecord({ id, onChanged }: { id: number; onChanged: () => void }) {
@@ -48,7 +43,7 @@ function NocRecord({ id, onChanged }: { id: number; onChanged: () => void }) {
   const n = q.data;
   const bank = n.NocType === "Bank";
   const issued = n.Status === "Issued";
-  const days = daysOpen(n);
+  const days = nocDays(n);
   const sub = joinDot(n.ApplicantName, n.NocNo);
   const changed = () => { void q.refetch(); void canActQ.refetch(); onChanged(); };
   const now = async (action: "approve" | "submit", done: string) => {
@@ -65,18 +60,30 @@ function NocRecord({ id, onChanged }: { id: number; onChanged: () => void }) {
       <Section title={`${nocType(n)} NOC · ${n.NocNo}`} right={<Pill label={n.Status} tone={issued ? b.success : n.Status === "Rejected" ? b.danger : b.warning} />}>
         <Text style={{ fontSize: 14, lineHeight: 20, fontFamily: fonts.body.medium, color: n.Status === "Rejected" ? b.danger : b.textPrimary, marginBottom: 6 }}>{nocNext(n)}</Text>
         <Kv label={issued ? "Taken to issue" : "Since requested"} value={days != null ? `${days} day${days === 1 ? "" : "s"}` : "—"} />
-        <Kv label="Agreement" value={joinDot(n.AgreementNo, n.AgreementStatus)} />
+        {/* The web band's figures, with their notes. */}
+        <Kv label="Issued by" value={bank ? (n.BankName || "Bank") : "Developer"} note={bank ? "The lender releases its charge" : "No-dues confirmation"} />
+        {bank ? <Kv label="Loan amount" value={n.LoanAmount ? money(n.LoanAmount) : "—"} note={n.LoanAccountNo ? `Account ${n.LoanAccountNo}` : "Account not recorded"} /> : null}
+        <Kv label="Agreement" value={n.AgreementNo || "—"} note={n.AgreementStatus || "Not found"} />
+        <Kv label={issued ? "Issued on" : "Approved on"} value={fmtDate(issued ? n.IssuedDate : n.ApprovalDate)}
+          note={issued ? `Approved ${fmtDate(n.ApprovalDate)}` : n.Status === "Approved" ? "Not issued yet" : "Not approved yet"} />
         {canEdit && n.Status === "Approved" ? (
           <View style={{ flexDirection: "row", marginTop: 8 }}>
             <ActionKey label="Mark Issued" onPress={() => setDialog({
               title: "Mark Issued", note: sub, cancel: "Cancel", confirm: "Mark Issued", busy: "Saving…",
               body: `The certificate has been handed over${bank ? ` and ${n.BankName || "the lender"} releases its charge on the property` : ""}. It is recorded as issued today, and the handover can go ahead.`,
-              path: `${API}/${id}/mark-issued`, method: "PUT", done: () => "NOC issued",
+              path: `${API}/${id}/mark-issued`, method: "PUT", done: () => "NOC issued", next: "The handover can be scheduled once the possession notice is acknowledged.",
             })} />
           </View>
         ) : null}
       </Section>
 
+      <Section title="Booking and Agreement">
+        <Kv label="Buyer" value={n.ApplicantName} />
+        <Kv label="Mobile" value={n.Mobile} />
+        <Kv label="Booking" value={n.BookingNo} />
+        <Kv label="Project and unit" value={joinDot(n.ProjectName, n.UnitNo)} />
+        <Kv label="Agreement for Sale" value={n.AgreementNo ? `${n.AgreementNo} · ${n.AgreementStatus}` : null} />
+      </Section>
       <Section title="Request">
         <Kv label="NOC no." value={n.NocNo} />
         <Kv label="Requested on" value={fmtDate(n.NocDate)} />

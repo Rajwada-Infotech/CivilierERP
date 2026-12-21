@@ -1,203 +1,93 @@
-// OC/CC Board — project-level monitoring view: which blocks have certificates,
-// which bookings are waiting for one before possession can proceed.
-// Endpoint: GET /api/crm/oc-cc/board → { projects, blocks, held }
+// OC / CC: one project on its own page, as the web's ProjectRecord (src/pages/CRM/CrmOcCc.tsx): how many blocks are
+// certified, what is still on hold, then its blocks, every certificate and the bookings on hold, nothing folded away.
+// GET /api/crm/oc-cc/board → { projects, blocks, held }; GET /api/crm/oc-cc → every certificate.
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { Award, CheckCircle2, ChevronRight, Clock, FilePlus2, XCircle } from "lucide-react-native";
 import { crmGet, type Row } from "@/api/crmApi";
 import type { MainStackParamList } from "@/navigation/MainStack";
+import { useAuth } from "@/auth/AuthContext";
 import { fonts } from "@/theme/fonts";
 import { useBrand } from "@/theme/ThemeContext";
-import { Kv, Pill, Section, Tap, fmtDate, money } from "./ui";
+import { CERT_STATUS_LABEL, CERT_TYPE_LABEL, occcCertification } from "./crmRegisters";
+import { ActionKey, Kv, LinkRow, Muted, Pill, Section, fmtDate, joinDot, money } from "./ui";
 
-type ProjectRow = Row & {
-  ProjectId: number; ProjectName: string;
-  ActiveBlocks: number; CoveredBlocks: number;
-  Received: number; ReceivedDate: string | null;
-  LiveBookings: number; WaitingBookings: number;
-};
-type BlockRow = Row & {
-  BlockId: number; BlockName: string; ProjectId: number;
-  Covered: number; CertType: string | null; CertificateNo: string | null;
-  IsActive: number; LiveBookings: number;
-};
-type HeldRow = Row & {
-  BookingId: number; BookingNo: string; ProjectId: number; BlockName: string | null;
-  ApplicantName: string; Mobile: string | null; UnitNo: string | null;
-  ProjectName: string; AgreementStatus: string | null;
-  RequiredAmount: number; Collected: number; Balance: number;
-};
-type BoardData = { projects: ProjectRow[]; blocks: BlockRow[]; held: HeldRow[] };
-
-function CoverageBar({ covered, total }: { covered: number; total: number }) {
-  const b = useBrand();
-  const pct = total > 0 ? Math.round((covered / total) * 100) : 0;
-  const color = pct === 100 ? b.success : pct > 0 ? b.warning : b.danger;
-  return (
-    <View style={{ gap: 4 }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-        <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>
-          {covered}/{total} blocks covered
-        </Text>
-        <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color }}>{pct}%</Text>
-      </View>
-      <View style={{ height: 5, borderRadius: 3, backgroundColor: b.border, overflow: "hidden" }}>
-        <View style={{ width: `${pct}%`, height: 5, backgroundColor: color }} />
-      </View>
-    </View>
-  );
-}
+const list = (v: unknown): Row[] => (Array.isArray(v) ? v : []);
+const scopeText = (r: Row) => (r.BlockName ? `Block ${r.BlockName}` : "Entire project");
 
 export default function CrmOcCcBoardScreen() {
   const b = useBrand();
   const nav = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
+  const { projectId } = useRoute<RouteProp<MainStackParamList, "CrmOcCcBoard">>().params;
+  const { canDoAction, canAccessPage } = useAuth();
+  const canCreate = canDoAction("crm-oc-cc", "create"), canEdit = canDoAction("crm-oc-cc", "edit");
+  const boardQ = useQuery({ queryKey: ["crm-oc-cc-board"], queryFn: () => crmGet<Row>("/api/crm/oc-cc/board") });
+  const certsQ = useQuery({ queryKey: ["crm", "oc-cc-certificates"], queryFn: () => crmGet<Row[]>("/api/crm/oc-cc") });
 
-  const boardQ = useQuery<BoardData>({
-    queryKey: ["crm-oc-cc-board"],
-    queryFn: () => crmGet("/api/crm/oc-cc/board"),
-  });
+  if (boardQ.isLoading || certsQ.isLoading) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={b.accent} /></View>;
+  const failed = boardQ.error || certsQ.error;
+  if (failed) return <View style={{ flex: 1, padding: 24 }}><Muted>{(failed as Error).message || "Could not load the certificates."}</Muted></View>;
 
-  if (boardQ.isLoading) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator color={b.accent} />
-      </View>
-    );
-  }
-  if (boardQ.error) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
-        <Text style={{ color: b.danger, fontFamily: fonts.body.medium, textAlign: "center" }}>
-          {(boardQ.error as Error).message}
-        </Text>
-      </View>
-    );
-  }
-
-  const { projects = [], blocks = [], held = [] } = boardQ.data ?? {};
-  const totalWaiting = projects.reduce((s, p) => s + (p.WaitingBookings ?? 0), 0);
+  const p = list(boardQ.data?.projects).find((x) => Number(x.ProjectId) === Number(projectId));
+  if (!p) return <View style={{ flex: 1, padding: 24 }}><Muted>Project not found.</Muted></View>;
+  const blocks = list(boardQ.data?.blocks).filter((x) => x.ProjectId === p.ProjectId);
+  const held = list(boardQ.data?.held).filter((x) => x.ProjectId === p.ProjectId);
+  const certs = list(certsQ.data).filter((x) => x.ProjectId === p.ProjectId);
+  const filed = certs.filter((r) => r.Status === "Applied");
+  // A block's application: its own, or one filed for the entire project.
+  const applicationFor = (bl: Row) => filed.find((r) => r.BlockId === bl.BlockId) ?? filed.find((r) => r.BlockId == null);
+  const uncovered = Number(p.ActiveBlocks) - Number(p.CoveredBlocks);
+  const value = held.reduce((t, r) => t + Number(r.RequiredAmount || 0), 0), balance = held.reduce((t, r) => t + Number(r.Balance || 0), 0);
+  const fileFor = (blockId?: number) => nav.navigate("CrmOcCcCert", { status: "Applied", projectId: Number(p.ProjectId), blockId });
+  const issue = (cert: Row) => nav.navigate("CrmOcCcCert", { cert, issue: true });
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 56 }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 56 }}>
+      <Section title={`${p.CoveredBlocks} of ${p.ActiveBlocks} blocks certified`} right={<Pill label={occcCertification(p)} tone={p.Received === 1 ? b.success : b.warning} />}>
+        <Muted>{p.Received === 1 && p.ReceivedDate ? `Certified since ${fmtDate(p.ReceivedDate)}` : "Certified once every active block holds an issued certificate."}</Muted>
+        <Kv label="Blocks certified" value={String(p.CoveredBlocks)} note={`of ${p.ActiveBlocks} active`} />
+        <Kv label="Not certified" value={String(uncovered)} note={uncovered > 0 ? "Still need a certificate" : "None"} tone={uncovered > 0 ? b.danger : undefined} />
+        <Kv label="Bookings on hold" value={String(p.WaitingBookings)} note={`of ${p.LiveBookings} active`} tone={p.WaitingBookings > 0 ? b.danger : undefined} />
+        <Kv label="Balance due on hold" value={money(balance)} note={`of ${money(value)} booking value`} strong />
+        {canCreate ? <View style={{ flexDirection: "row", marginTop: 8 }}><ActionKey label="Record Certificate" onPress={() => nav.navigate("CrmOcCcCert", { status: "Received", projectId: Number(p.ProjectId) })} /></View> : null}
+      </Section>
 
-      {/* Quick Action: Manage Certificates */}
-      <Tap
-        onPress={() => nav.navigate("CrmRegister", { register: "oc-cc" })}
-        style={({ pressed }) => ({
-          flexDirection: "row", alignItems: "center", gap: 10, padding: 14, borderRadius: 16,
-          backgroundColor: b.surfaceCard, borderWidth: 1, borderColor: b.border, opacity: pressed ? 0.8 : 1,
-        })}
-      >
-        <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: b.accentSoft, alignItems: "center", justifyContent: "center" }}>
-          <Award size={18} color={b.accent} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 14.5, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>Manage Certificates</Text>
-          <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>Add, edit, or view certificate numbers and issue dates</Text>
-        </View>
-        <ChevronRight size={18} color={b.textFaint} />
-      </Tap>
-
-      {/* Summary banner */}
-      {totalWaiting > 0 ? (
-        <View style={{ backgroundColor: b.warningSoft, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: b.warning, flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Clock size={18} color={b.warning} />
-          <Text style={{ flex: 1, fontSize: 13, fontFamily: fonts.body.medium, color: b.textPrimary }}>
-            {totalWaiting} booking{totalWaiting !== 1 ? "s" : ""} waiting for certificate before possession
-          </Text>
-        </View>
-      ) : projects.length > 0 ? (
-        <View style={{ backgroundColor: b.successSoft, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: b.success, flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <CheckCircle2 size={18} color={b.success} />
-          <Text style={{ flex: 1, fontSize: 13, fontFamily: fonts.body.medium, color: b.textPrimary }}>All bookings have certificate coverage</Text>
-        </View>
-      ) : null}
-
-      {/* Per-project cards */}
-      {projects.map((p) => {
-        const projBlocks = blocks.filter((bl) => bl.ProjectId === p.ProjectId);
-        const projHeld = held.filter((h) => h.ProjectId === p.ProjectId);
-        return (
-          <Section key={p.ProjectId} title={p.ProjectName}>
-            <View style={{ gap: 10 }}>
-              {p.ActiveBlocks > 0 ? (
-                <CoverageBar covered={p.CoveredBlocks ?? 0} total={p.ActiveBlocks ?? 0} />
-              ) : (
-                <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textFaint }}>No active blocks</Text>
-              )}
-
-              {/* Block rows */}
-              {projBlocks.length > 0 ? (
-                <View style={{ gap: 6 }}>
-                  {projBlocks.map((bl) => (
-                    <View key={bl.BlockId} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      {bl.Covered ? (
-                        <CheckCircle2 size={14} color={b.success} />
-                      ) : (
-                        <XCircle size={14} color={b.danger} />
-                      )}
-                      <Text style={{ flex: 1, fontSize: 12.5, fontFamily: fonts.body.medium, color: b.textPrimary }}>
-                        {bl.BlockName || `Block ${bl.BlockId}`}
-                      </Text>
-                      {bl.Covered ? (
-                        <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>
-                          {bl.CertType}{bl.CertificateNo ? ` · ${bl.CertificateNo}` : ""}
-                        </Text>
-                      ) : (
-                        <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.danger }}>Pending</Text>
-                      )}
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-
-              <View style={{ flexDirection: "row", gap: 12 }}>
-                {p.WaitingBookings > 0 ? (
-                  <Pill label={`${p.WaitingBookings} waiting`} tone={b.warning} />
-                ) : null}
-                {p.LiveBookings > 0 ? (
-                  <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.textFaint }}>{p.LiveBookings} live booking{p.LiveBookings !== 1 ? "s" : ""}</Text>
-                ) : null}
-              </View>
-
-              {/* Held bookings for this project */}
-              {projHeld.length > 0 ? (
-                <View style={{ marginTop: 4, gap: 8 }}>
-                  <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: b.textSecondary }}>Held bookings</Text>
-                  {projHeld.map((h) => (
-                    <View key={h.BookingId} style={{ backgroundColor: b.surfaceCard, borderRadius: 10, padding: 10, borderWidth: 1, borderColor: b.border, gap: 4 }}>
-                      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
-                        <Text style={{ flexShrink: 1, fontSize: 13, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{h.ApplicantName}</Text>
-                        <Text style={{ fontSize: 11.5, fontFamily: fonts.heading.semibold, color: b.accent }}>{h.BookingNo}</Text>
-                      </View>
-                      <Text style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>
-                        {[h.UnitNo, h.BlockName].filter(Boolean).join(" · ")}
-                      </Text>
-                      {h.AgreementStatus ? (
-                        <Kv label="Agreement" value={h.AgreementStatus} />
-                      ) : null}
-                      <Kv label="Required" value={money(h.RequiredAmount)} />
-                      <Kv label="Collected" value={money(h.Collected)} />
-                      {h.Balance > 0 ? <Kv label="Balance" value={money(h.Balance)} /> : null}
-                    </View>
-                  ))}
-                </View>
-              ) : null}
+      <Section title={`Blocks (${blocks.length})`}>
+        {!blocks.length ? <Muted>No blocks: the certificate for the entire project applies.</Muted> : blocks.map((bl) => {
+          const app = bl.Covered === 1 ? null : applicationFor(bl);
+          return (
+            <View key={bl.BlockId} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: b.border, gap: 2 }}>
+              <Text style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{bl.BlockName}</Text>
+              <Kv label="Certified by" value={bl.Covered === 1 ? `${CERT_TYPE_LABEL[bl.CertType] ?? "Certificate"} (${bl.Source === "block" ? "this block" : "entire project"})` : "Not certified"}
+                tone={bl.Covered === 1 ? b.success : b.danger} />
+              {bl.Covered === 1 ? <Kv label="Certificate number" value={bl.CertificateNo || "—"} /> : null}
+              {bl.Covered === 1 ? <Kv label="Date of issue" value={fmtDate(bl.CoveredDate) || "—"} /> : null}
+              <Kv label="Active bookings" value={String(bl.LiveBookings ?? 0)} />
+              {bl.Covered !== 1 && app && canEdit ? <View style={{ flexDirection: "row", marginTop: 6 }}><ActionKey outline label="Mark as Issued" onPress={() => issue(app)} /></View> : null}
+              {bl.Covered !== 1 && !app && canCreate ? <View style={{ flexDirection: "row", marginTop: 6 }}><ActionKey outline label="File Application" onPress={() => fileFor(Number(bl.BlockId))} /></View> : null}
             </View>
-          </Section>
-        );
-      })}
+          );
+        })}
+      </Section>
 
-      {projects.length === 0 ? (
-        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 48 }}>
-          <Award size={40} color={b.textFaint} />
-          <Text style={{ fontSize: 14, fontFamily: fonts.body.regular, color: b.textFaint, marginTop: 12, textAlign: "center" }}>
-            No OC/CC data available.
-          </Text>
-        </View>
-      ) : null}
+      <Section title={`Certificates (${certs.length})`}>
+        {!certs.length ? <Muted>No certificate recorded for this project.</Muted> : certs.map((r) => (
+          <LinkRow key={r.Id} title={joinDot(scopeText(r), CERT_TYPE_LABEL[r.CertType] ?? r.CertType)}
+            sub={joinDot(r.CertificateNo, r.IssuedBy, r.ApplicationDate && `Applied ${fmtDate(r.ApplicationDate)}`, r.Status === "Received" && r.ReceivedDate && `Issued ${fmtDate(r.ReceivedDate)}`)}
+            right={<Pill label={CERT_STATUS_LABEL[r.Status] ?? r.Status} tone={r.Status === "Received" ? b.success : b.warning} />}
+            onPress={() => nav.navigate("CrmOcCcCert", { cert: r })} />
+        ))}
+      </Section>
+
+      <Section title={`Bookings on hold (${held.length})`}>
+        {!held.length ? <Muted>No booking is on hold for this project.</Muted> : held.map((h) => (
+          <LinkRow key={h.BookingId} title={h.ApplicantName}
+            sub={joinDot(h.BookingNo, [h.BlockName, h.UnitNo].filter(Boolean).join(" / "), `Agreement: ${h.AgreementStatus || "Not started"}`,
+              `Booking value ${money(h.RequiredAmount)}`, `Collected ${money(h.Collected)}`, Number(h.Balance) > 0 && `Balance due ${money(h.Balance)}`)}
+            onPress={canAccessPage("crm-bookings") ? () => nav.navigate("CrmBooking", { bookingId: Number(h.BookingId), title: h.BookingNo }) : undefined} />
+        ))}
+      </Section>
     </ScrollView>
   );
 }

@@ -4,7 +4,8 @@
 // Again); Withdraw; Payout Returned. The same routes (crmRefunds.js), dialogs, checks and messages.
 // Endpoint: GET /api/crm/refunds/:id
 import { useState, type ReactNode } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Modal, Pressable, Text, TextInput, View } from "react-native";
+import { KeyboardAvoid, KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useRoute, useNavigation, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -37,10 +38,11 @@ function Sheet({ open, title, sub, children, cancel, confirm, onConfirm, onClose
   const b = useBrand();
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, ...material.scrim }} onPress={onClose} />
-      <View style={{ maxHeight: "88%", ...material.panel, borderBottomWidth: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingBottom: insets.bottom + 16 }}>
-        <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }} keyboardShouldPersistTaps="handled">
+    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal enabled={open} extraOffset={12} style={{ flex: 1, justifyContent: "flex-end", ...material.scrim }}>
+        <Pressable style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} onPress={onClose} />
+        <View style={{ maxHeight: "88%", ...material.panel, borderBottomWidth: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingBottom: insets.bottom + 16 }}>
+        <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
           <Text style={{ fontSize: 18, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{title}</Text>
           {sub ? <Text style={{ fontSize: 12.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>{sub}</Text> : null}
           {children}
@@ -49,8 +51,34 @@ function Sheet({ open, title, sub, children, cancel, confirm, onConfirm, onClose
           <ActionKey outline label={cancel} onPress={onClose} />
           <ActionKey label={busy ? "…" : confirm} tone={danger ? b.danger : undefined} onPress={() => { if (!disabled && !busy) onConfirm(); }} />
         </View>
-      </View>
+        </View>
+      </KeyboardAvoid>
     </Modal>
+  );
+}
+
+/** The web's bank pick-list (src/components/finance/BankNamePicker.tsx, copied: the app can't load web code), with its
+ * "Other (type below)" box for a bank not listed. Keep both lists in step with the web file. */
+const MAJOR_BANKS = ["State Bank of India", "HDFC Bank", "ICICI Bank", "Axis Bank", "Kotak Mahindra Bank", "Punjab National Bank", "Bank of Baroda",
+  "Canara Bank", "Union Bank of India", "IndusInd Bank", "IDBI Bank", "Yes Bank", "Bank of India", "Indian Bank", "Central Bank of India"];
+const MINOR_BANKS = ["IDFC FIRST Bank", "Federal Bank", "South Indian Bank", "Karnataka Bank", "RBL Bank", "Bandhan Bank", "City Union Bank", "DCB Bank",
+  "Karur Vysya Bank", "Tamilnad Mercantile Bank", "Bank of Maharashtra", "UCO Bank", "Punjab & Sind Bank", "AU Small Finance Bank",
+  "Equitas Small Finance Bank", "Ujjivan Small Finance Bank"];
+const OTHER_BANK = "__other__";
+function BankNameField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const listed = MAJOR_BANKS.includes(value) || MINOR_BANKS.includes(value);
+  const [custom, setCustom] = useState(() => !!value && !listed);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <PickerRow label="Customer's bank" value={custom ? "Other (type below)" : listed ? value : ""} placeholder="Select the customer's bank…" onPress={() => setOpen(true)} />
+      {custom ? <Field label="Bank name (if not listed)" value={value} onChange={onChange} /> : null}
+      <OptionPickerModal visible={open} title="Customer's bank" searchable onClose={() => setOpen(false)}
+        selectedKey={custom ? OTHER_BANK : listed ? value : null}
+        options={[...MAJOR_BANKS.map((x) => ({ key: x, label: x, sublabel: "Major Banks" })), ...MINOR_BANKS.map((x) => ({ key: x, label: x, sublabel: "Other Banks" })),
+          { key: OTHER_BANK, label: "Other (type below)" }]}
+        onSelect={(k) => { setOpen(false); if (k === OTHER_BANK) { setCustom(true); onChange(""); } else { setCustom(false); onChange(k); } }} />
+    </>
   );
 }
 
@@ -122,8 +150,17 @@ export function NewRefundScreen() {
       if (mode === "rebook") {
         if (!toBookingId) throw new Error("Pick the booking the credit goes to.");
         const d = await crmSend<Row>(`${API}/rebooking-transfer`, "POST", { heldOnAccountId: picked.OnAccountId, toBookingId: Number(toBookingId), amount: amt });
-        if (d.partialFailure && d.fundTransferId) toast.error(d.message || "The fund transfer is a draft: submit it when ready");
-        else if (d.partialFailure) toast.error(d.message || "Credit applied, but the accounting follow-up is incomplete");
+        // The web's follow-up (CrmRefunds.tsx followUp): a warning with the key that finishes the step.
+        const follow = (path: string, ok: string) => async () => {
+          try { const x = await crmSend<Row>(`${API}/rebooking-transfer/${d.id}/${path}`, "PUT");
+            if (x?.partialFailure) toast.warning(x.message); else toast.success(x?.message || ok);
+            qc.invalidateQueries({ queryKey: ["crm"] }); }
+          catch (e) { toast.error((e as Error).message); }
+        };
+        if (d.partialFailure && d.fundTransferId) toast.warning(d.message || "The fund transfer is a draft: submit it when ready",
+          { label: "Submit for Approval", onPress: follow("submit-fund-transfer", "Fund transfer submitted for approval") });
+        else if (d.partialFailure) toast.warning(d.message || "Credit applied, but the accounting follow-up is incomplete",
+          { label: "Retry Ledger", onPress: follow("retry-ledger", "Ledger entries updated") });
         else toast.success(d.crossCompany ? `Inter-company transfer ${d.fundTransferDocNo || ""} raised: the credit lands once Finance approves it` : "Held credit applied to the booking");
         ["crm", "crm-refund-eligible-sources"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
         nav.goBack();
@@ -196,7 +233,7 @@ export function NewRefundScreen() {
             <PickerRow label="Paid from (company bank)" value={banks.find((x) => String(x.BId) === bankLHeadId) ? bankLabel(banks.find((x) => String(x.BId) === bankLHeadId)!) : ""} placeholder="Finance picks it" onPress={() => setPick("bank")} />
             {hint("Finance picks it otherwise.")}
             {saved.length ? <PickerRow label={`Customer's account${transfer ? " *" : ""}`} value={acct.acc ? `${acct.name || "—"} · A/c ••${acct.acc.slice(-4)}` : ""} placeholder="Select the customer's bank account…" onPress={() => setPick("account")} /> : null}
-            <Field label="Customer's bank" value={acct.name} onChange={(v) => setAcct((a) => ({ ...a, name: v }))} />
+            <BankNameField key={`bk-${acct.acc}`} value={acct.name} onChange={(v) => setAcct((a) => ({ ...a, name: v }))} />
             <Field label="Account no." required={transfer} value={acct.acc} onChange={(v) => setAcct((a) => ({ ...a, acc: v }))} />
             <Field label="IFSC" caps value={acct.ifsc} onChange={(v) => setAcct((a) => ({ ...a, ifsc: v }))}
               hint={transfer ? "Needed: the payout is a bank transfer." : "Needed only for an NEFT, RTGS, IMPS or UPI refund; a cheque needs none."} />
@@ -320,8 +357,8 @@ export default function CrmRefundScreen() {
         CustomerBankName: edit.name || null, CustomerAccountNo: edit.acc || null, CustomerIfscCode: edit.ifsc || null });
       if (thenSubmit) {
         try { await put("/submit"); toast.success("Corrected and sent for approval"); }
-        catch (e) { toast.error(`Saved, but not sent: ${(e as Error).message}`); }
-      } else toast.success("Details saved");
+        catch (e) { toast.warning(`Refund saved, but not sent for approval: ${(e as Error).message}`); }
+      } else toast.success("Refund details saved — not yet sent for approval");
       refresh(); setSheet(null);
     } catch (e) { toast.error((e as Error).message); }
     finally { setBusy(false); }
@@ -491,7 +528,7 @@ export default function CrmRefundScreen() {
         <Text style={{ fontSize: 11.5, color: b.textFaint, marginTop: -6 }}>Not set: Finance chooses it on the voucher.</Text>
         <PickerRow label="Paid from (company bank)" value={banks.find((x) => String(x.BId) === edit.bank) ? bankLabel(banks.find((x) => String(x.BId) === edit.bank)!) : ""} placeholder="Finance picks it" onPress={() => setPick("editBank")} />
         {saved.length ? <PickerRow label={`Customer's account${transfer ? " *" : ""}`} value={edit.acc ? `${edit.name || "—"} · A/c ••${edit.acc.slice(-4)}` : ""} placeholder="Select the customer's bank account…" onPress={() => setPick("account")} /> : null}
-        <Field label="Customer's bank" value={edit.name} onChange={(v) => setEdit((e) => ({ ...e, name: v }))} />
+        <BankNameField key={`bk-${edit.acc}`} value={edit.name} onChange={(v) => setEdit((e) => ({ ...e, name: v }))} />
         <Field label="Account no." required={transfer} value={edit.acc} onChange={(v) => setEdit((e) => ({ ...e, acc: v }))} />
         <Field label="IFSC" caps value={edit.ifsc} onChange={(v) => setEdit((e) => ({ ...e, ifsc: v }))}
           hint={transfer ? "Needed: the payout is a bank transfer." : "Needed only for an NEFT, RTGS, IMPS or UPI refund; a cheque needs none."} />
