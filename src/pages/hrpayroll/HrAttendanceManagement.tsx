@@ -188,7 +188,7 @@ function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMov
   return (
     <div className="bg-card p-4 space-y-3" style={{ border: HR_RULE }}>
       <p className={HR_HEAD}>Tracking gaps and trips outside{" "}
-        <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— decided automatically, no question to the employee: in an office before and after → work; network delay → work; outside, unknown or long → counted as work, highlighted for HR to check (switch to snap if needed){pending ? ` · ${pending} to check` : ""}</span></p>
+        <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— decided automatically, no question to the employee: in an office before and after → work; network delay → work; otherwise the employee's reason → counted as work, highlighted for HR to check (switch to snap if needed); no reason → held for HR{pending ? ` · ${pending} to check` : ""}</span></p>
       {list.map((m) => {
         const r = reason[m.movementId] ?? "";
         return (
