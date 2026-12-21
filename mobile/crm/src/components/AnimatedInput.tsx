@@ -6,6 +6,7 @@
 import { useRef, useState } from "react";
 import { Animated, TextInput, View, type TextInputProps } from "react-native";
 import { fonts } from "@/theme/fonts";
+import { useKeyboardNudge } from "@/components/KeyboardAvoid";
 import { useBrand } from "@/theme/ThemeContext";
 
 interface AnimatedInputProps extends Omit<TextInputProps, "placeholder"> {
@@ -25,6 +26,7 @@ export function AnimatedInput({
   ...inputProps
 }: AnimatedInputProps) {
   const b = useBrand();
+  const nudge = useKeyboardNudge();
   const [focused, setFocused] = useState(false);
   const anim = useRef(new Animated.Value(value ? 1 : 0)).current;
   const active = focused || value.length > 0;
@@ -66,6 +68,7 @@ export function AnimatedInput({
           onFocus={(e) => {
             setFocused(true);
             animateTo(1);
+            nudge();
             onFocus?.(e);
           }}
           onBlur={(e) => {

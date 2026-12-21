@@ -3,7 +3,6 @@
 // BillFormScreen (create/edit both live there, same as web's dialog).
 import { useMemo, useState } from "react";
 import { View, Text, Pressable } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -50,13 +49,14 @@ export default function BillsScreen() {
           <View style={{ paddingHorizontal: 16, paddingTop: 14, alignItems: "flex-end" }}>
             <Pressable
               onPress={() => navigation.navigate("BillForm", {})}
-              style={({ pressed }) => ({ borderRadius: 999, overflow: "hidden", opacity: pressed ? 0.85 : 1 })}
+              style={({ pressed }) => ({
+                borderRadius: 999, overflow: "hidden", backgroundColor: b.accent,
+                flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 15, paddingVertical: 9,
+                opacity: pressed ? 0.85 : 1,
+              })}
             >
-              <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-                style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 15, paddingVertical: 9 }}>
-                <Plus size={14} color="#FFFFFF" />
-                <Text style={{ color: "#FFFFFF", fontSize: 13, fontFamily: fonts.heading.semibold }}>Create Bill</Text>
-              </LinearGradient>
+              <Plus size={14} color="#FFFFFF" />
+              <Text style={{ color: "#FFFFFF", fontSize: 13, fontFamily: fonts.heading.semibold }}>Create Bill</Text>
             </Pressable>
           </View>
         ) : undefined

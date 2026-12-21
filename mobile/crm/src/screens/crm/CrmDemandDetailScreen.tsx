@@ -8,7 +8,8 @@ import { useRoute, useNavigation, type RouteProp } from "@react-navigation/nativ
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AlertTriangle, ChevronLeft, ChevronRight, FileText, Lock, Wallet } from "lucide-react-native";
+import { AlertTriangle, ChevronRight, FileText, Lock, Wallet } from "lucide-react-native";
+import { CommonHeader } from "@/navigation/TopHeader";
 import { crmGet, type Row } from "@/api/crmApi";
 import { useAuth } from "@/auth/AuthContext";
 import { fonts } from "@/theme/fonts";
@@ -53,20 +54,12 @@ export default function CrmDemandDetailScreen() {
   };
 
   const header = (
-    <View style={[{ paddingTop: insets.top + 8, borderBottomWidth: 1, borderBottomColor: b.border, backgroundColor: b.chrome }, webGlassStyle(24)]}>
-      <View style={{ width: "100%", maxWidth: 680, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingBottom: 12, minHeight: 52 }}>
-        <RoundKey icon={ChevronLeft} label="Back" onPress={() => nav.goBack()} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={1} accessibilityRole="header" style={{ fontSize: 17, lineHeight: 23, fontFamily: fonts.heading.semibold, letterSpacing: -0.4, color: b.textPrimary }}>
-            {row ? `${row.MilestoneNo ? `${row.MilestoneNo}. ` : ""}${row.MilestoneName || "Milestone"}` : params.title || "Demand"}
-          </Text>
-          <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, fontFamily: fonts.body.regular, color: b.textSecondary }}>
-            {row ? joinDot(row.DemandNo || "Not raised", row.UnitNo, row.ProjectName) : "Milestone Demand"}
-          </Text>
-        </View>
-        <ContactKeys mobile={row?.Mobile} compact />
-      </View>
-    </View>
+    <CommonHeader
+      title={row ? `${row.MilestoneNo ? `${row.MilestoneNo}. ` : ""}${row.MilestoneName || "Milestone"}` : params.title || "Demand"}
+      subtitle={row ? joinDot(row.DemandNo || "Not raised", row.UnitNo, row.ProjectName) : "Milestone Demand"}
+      onBack={() => nav.goBack()}
+      rightActions={<ContactKeys mobile={row?.Mobile} compact />}
+    />
   );
 
   if (demandsQ.isLoading && !row) {

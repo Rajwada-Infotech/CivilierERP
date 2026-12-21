@@ -5,8 +5,8 @@
 // as web (that's Meter Reading Master, a separate admin screen). The "Live grid" header block in the app's hero colours
 // and accent, as every Maintenance page.
 import { useMemo, useState } from "react";
-import { View, Text, TextInput, Pressable, ActivityIndicator, ScrollView, RefreshControl, LayoutAnimation } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
+import { View, Text, TextInput, Pressable, ActivityIndicator, RefreshControl, LayoutAnimation } from "react-native";
+import { KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Zap, Gauge, Users, Clock3, Receipt, Wallet, Search, FileText,
@@ -14,7 +14,7 @@ import {
 } from "lucide-react-native";
 import { useBrand } from "@/theme/ThemeContext";
 import { colors } from "@/theme/colors";
-import { HeroSurface, ON_HERO } from "@/screens/crm/ui";
+import { HeroSurface, useOnHero } from "@/screens/crm/ui";
 import { fonts } from "@/theme/fonts";
 import { toast } from "@/components/Toast";
 import { Card, Line, Pill } from "@/components/list/DataList";
@@ -42,7 +42,7 @@ const fmtDate = (d: string | null | undefined) => (d ? new Date(d).toLocaleDateS
 const fmtDateTime = (d: string | null | undefined) => (d ? new Date(d).toLocaleString("en-IN") : "—");
 
 const BILL_STATUS_TONE: Record<BillStatus, string> = {
-  PendingVerification: "#f59e0b", Verified: "#38bdf8", AddedToCustomerBill: "#22c55e", Cancelled: "#f43f5e", Revised: "#8b5cf6",
+  PendingVerification: "#FF9F0A", Verified: "#0A84FF", AddedToCustomerBill: "#30D158", Cancelled: "#FF453A", Revised: "#BF5AF2",
 };
 const HANDOVER_TONE: Record<string, string | undefined> = {
   "Handover Completed": "#22c55e", "Handover Scheduled": "#f59e0b", "Not Handed Over": undefined,
@@ -68,20 +68,12 @@ export default function ElectricityScreen() {
                 onPress={() => setTab(t)}
                 style={{
                   borderRadius: 999, overflow: "hidden",
-                  borderWidth: 1, borderColor: on ? b.accentBorder : b.border,
-                  backgroundColor: on ? undefined : b.surfaceCard,
+                  borderWidth: 1, borderColor: on ? b.accent : b.border,
+                  backgroundColor: on ? b.accent : b.surfaceCard,
+                  paddingHorizontal: 14, paddingVertical: 7,
                 }}
               >
-                {on ? (
-                  <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-                    style={{ paddingHorizontal: 14, paddingVertical: 7 }}>
-                    <Text style={{ fontSize: 12, fontFamily: fonts.heading.semibold, color: "#FFFFFF" }}>{t}</Text>
-                  </LinearGradient>
-                ) : (
-                  <View style={{ paddingHorizontal: 14, paddingVertical: 7 }}>
-                    <Text style={{ fontSize: 12, fontFamily: fonts.body.medium, color: b.textSecondary }}>{t}</Text>
-                  </View>
-                )}
+                <Text style={{ fontSize: 12, fontFamily: on ? fonts.heading.semibold : fonts.body.medium, color: on ? "#FFFFFF" : b.textSecondary }}>{t}</Text>
               </Pressable>
             );
           })}
@@ -102,7 +94,7 @@ function BentoTile({ label, value, icon: Icon, color, flex = 1 }: {
   label: string; value: string | number; icon: React.ComponentType<{ size?: number; color?: string }>; color: string; flex?: number;
 }) {
   return (
-    <View style={{ flex, backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: `${color}28`, padding: 13 }}>
+    <View style={{ flex, backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 13 }}>
       <View style={{ width: 24, height: 24, borderRadius: 7, backgroundColor: `${color}1f`, alignItems: "center", justifyContent: "center", marginBottom: 10 }}>
         <Icon size={12} color={color} />
       </View>
@@ -115,6 +107,8 @@ function BentoTile({ label, value, icon: Icon, color, flex = 1 }: {
 }
 
 function OverviewTab() {
+  const b = useBrand();
+  const onHero = useOnHero();
   const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["elec-dashboard"],
     queryFn: getElectricityDashboard,
@@ -133,17 +127,17 @@ function OverviewTab() {
     >
       <View style={{ marginBottom: 14 }}>
         <HeroSurface padding={18}>
-          <View style={{ position: "absolute", right: -10, top: -6, opacity: 0.1 }}>
-            <Zap size={96} color="#FFFFFF" />
+          <View style={{ position: "absolute", right: -10, top: -6, opacity: 0.08 }}>
+            <Zap size={96} color={onHero.primary} />
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 8 }}>
-            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#10B981" }} />
-            <Text style={{ color: ON_HERO.secondary, fontSize: 12.5, fontFamily: fonts.heading.semibold }}>Live grid</Text>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: b.success }} />
+            <Text style={{ color: onHero.secondary, fontSize: 12.5, fontFamily: fonts.heading.semibold }}>Live grid</Text>
           </View>
-          <Text style={{ color: ON_HERO.primary, fontSize: 34, fontFamily: fonts.heading.semibold, letterSpacing: -0.4, fontVariant: ["tabular-nums"] }}>
+          <Text style={{ color: onHero.primary, fontSize: 34, fontFamily: fonts.heading.semibold, letterSpacing: -0.4, fontVariant: ["tabular-nums"] }}>
             {formatINR(data?.currentAmount ?? 0)}
           </Text>
-          <Text style={{ color: ON_HERO.secondary, fontSize: 12, fontFamily: fonts.body.regular, marginTop: 4 }}>
+          <Text style={{ color: onHero.secondary, fontSize: 12, fontFamily: fonts.body.regular, marginTop: 4 }}>
             Pending across bills awaiting settlement
           </Text>
         </HeroSurface>
@@ -180,7 +174,7 @@ function OverviewTab() {
             <BentoTile label="Total Meters" value={total} icon={Gauge} color="#8b5cf6" />
           </View>
           <View style={{ flexDirection: "row", gap: 10 }}>
-            <BentoTile label="Bills Generated" value={data?.billsGenerated ?? 0} icon={Receipt} color="#38bdf8" />
+            <BentoTile label="Bills Generated" value={data?.billsGenerated ?? 0} icon={Receipt} color="#0A84FF" />
           </View>
         </>
       )}
@@ -269,8 +263,8 @@ function MetersTab({ rights }: { rights: ReturnType<typeof usePageRights> }) {
             return (
               <Card key={m.Id}>
                 <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
-                  <View style={{ width: 32, height: 32, borderRadius: 9, backgroundColor: pending ? "rgba(245,158,11,0.14)" : "rgba(56,189,248,0.12)", alignItems: "center", justifyContent: "center" }}>
-                    <Zap size={14} color={pending ? colors.primary : "#7dd3fc"} />
+                  <View style={{ width: 32, height: 32, borderRadius: 9, backgroundColor: pending ? "rgba(245,158,11,0.14)" : `${colors.primary}1F`, alignItems: "center", justifyContent: "center" }}>
+                    <Zap size={14} color={pending ? "#F59E0B" : colors.primary} />
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -886,7 +880,7 @@ function ReportsTab() {
         <View style={{ marginBottom: 20, gap: 10 }}>
           <View style={{ flexDirection: "row", gap: 10 }}>
             <BentoTile label="Total Meters" value={monthly?.totalMeters ?? 0} icon={Gauge} color={colors.primary} />
-            <BentoTile label="Readings Done" value={monthly?.readingsCompleted ?? 0} icon={CheckCircle2} color="#38bdf8" />
+            <BentoTile label="Readings Done" value={monthly?.readingsCompleted ?? 0} icon={CheckCircle2} color="#0A84FF" />
           </View>
           <View style={{ flexDirection: "row", gap: 10 }}>
             <BentoTile label="Units Consumed" value={monthly?.totalUnitsConsumed ?? 0} icon={Zap} color="#f43f5e" />

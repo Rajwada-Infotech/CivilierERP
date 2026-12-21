@@ -9,7 +9,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { actorId } = require("../services/saAccess");
-const { maybeAutoCreateAgreement, requireApprovedBooking, isLegalWorkStarted } = require("../services/crmWorkflowGuards");
+const { maybeAutoCreateAgreement, requireActiveBooking, isLegalWorkStarted } = require("../services/crmWorkflowGuards");
 const { isMilestoneOneCoveredByOnAccount } = require("../services/crmOnAccountCoverage");
 const { isApproverFor } = require("../services/approvalService");
 
@@ -459,7 +459,8 @@ router.put("/application/:applicationId", requireAnyPageRight(["crm-customer-ban
       .query("SELECT Id FROM dbo.CrmBooking WHERE ApplicationId = @aid AND IsActive = 1");
     const linkedBookingId = linkedBooking.recordset[0]?.Id != null ? linkedBooking.recordset[0].Id : null;
     if (linkedBookingId != null) {
-      const activeErr = await requireApprovedBooking(pool, linkedBookingId);
+      // Same rule as the Booking-keyed endpoint: no approval gate, only a dead or frozen booking refuses.
+      const activeErr = await requireActiveBooking(pool, linkedBookingId);
       if (activeErr) return res.status(400).json({ error: activeErr });
       // Same real freeze point as the Booking-keyed endpoint — this comment
       // above already said these two endpoints were SUPPOSED to freeze

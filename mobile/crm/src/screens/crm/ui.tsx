@@ -9,10 +9,12 @@ import {
   ActivityIndicator, Alert, Animated, Image, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, Text, TextInput, View,
   type GestureResponderEvent, type PressableProps, type ScrollViewInstance, type StyleProp, type ViewStyle,
 } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Circle } from "react-native-svg";
+import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronRight, MessageCircle, Phone, Plus, Search, X, type LucideIcon } from "lucide-react-native";
+import { GlassBackdropLayer } from "@/components/GlassBackgroundPattern";
+import { KeyboardAvoid, KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { material } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
 import { fonts } from "@/theme/fonts";
@@ -26,15 +28,15 @@ export const ON_ACCENT = "#FFFFFF";
 /** Room left under a tab's page for the floating tab bar (MainStack.tsx). */
 export const TAB_BAR_CLEARANCE = 112;
 
-/** Semantic futuristic tones across CRM domains (so icons & charts aren't monochrome). */
+/** Apple iOS HIG dark semantic system tones across CRM domains. */
 export const DOMAIN_TONE = {
-  sales: "#0EA5E9",
-  units: "#6366F1",
-  finance: "#10B981",
-  legal: "#8B5CF6",
-  urgent: "#F59E0B",
-  afterSales: "#EC4899",
-  resale: "#14B8A6",
+  sales: "#0A84FF",
+  units: "#5E5CE6",
+  finance: "#30D158",
+  legal: "#BF5AF2",
+  urgent: "#FF9F0A",
+  afterSales: "#FF375F",
+  resale: "#64D2FF",
 } as const;
 
 export function domainTone(group?: string, key?: string): string {
@@ -60,6 +62,8 @@ export const fmtDate = (d?: string | null) =>
   !d ? "—" : /^\d{4}-\d{2}-\d{2}/.test(d) ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : d;
 
 /** Rupees to the paisa when there are paise, else whole rupees. */
+/** The web's rupees-and-paise check (CrmPaymentMilestones.tsx isMoneyAmount): a number with at most two decimals. */
+export const isMoneyAmount = (v: unknown) => { const a = Number(v); return Number.isFinite(a) && Math.abs(a * 100 - Math.round(a * 100)) < 1e-7; };
 export const money = (v: unknown) => {
   const n = Number(v) || 0;
   return formatINR(n, { decimals: Number.isInteger(n) ? 0 : 2 });
@@ -89,12 +93,13 @@ export function Tap({ style, onPressIn, onPressOut, ...rest }: Omit<PressablePro
 }
 
 // ── Glass & Ambient Mesh ──────────────────────────────────────────────────────
-/** CSS backdrop-filter glass blur on web (native Views receive translucent rgba + rim depth). */
-export function webGlassStyle(blurPx = 22): ViewStyle | undefined {
+/** CSS backdrop-filter glass blur + specular smoothness on web. */
+export function webGlassStyle(blurPx = 24, sat = 210): ViewStyle | undefined {
   if (Platform.OS !== "web") return undefined;
   return {
-    backdropFilter: `blur(${blurPx}px) saturate(175%)`,
-    WebkitBackdropFilter: `blur(${blurPx}px) saturate(175%)`,
+    backdropFilter: `blur(${blurPx}px) saturate(${sat}%)`,
+    WebkitBackdropFilter: `blur(${blurPx}px) saturate(${sat}%)`,
+    transition: "background-color 240ms cubic-bezier(0.22,1,0.36,1), border-color 240ms ease, box-shadow 240ms ease",
   } as unknown as ViewStyle;
 }
 
@@ -103,53 +108,34 @@ export function webGlassStyle(blurPx = 22): ViewStyle | undefined {
 export function GlassScreen({ children }: { children: ReactNode }) {
   const b = useBrand();
   return (
-    <View style={{ flex: 1, backgroundColor: b.surface }}>
+    <KeyboardAvoid style={{ flex: 1, backgroundColor: b.surface }}>
       <AmbientBackdrop />
       {children}
-    </View>
+    </KeyboardAvoid>
   );
 }
 
-/** Subtle macOS Sequoia / iOS 18 ambient aurora mesh behind screens so frosted glass cards reveal real depth. */
+/** Architectural wallpaper & optical refraction canvas for iOS Liquid Glass (`b.glass === true`). */
 export function AmbientBackdrop() {
   const b = useBrand();
-  if (b.isDark) {
-    return (
-      <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, overflow: "hidden" }}>
-        <LinearGradient
-          colors={["rgba(14,165,233,0.16)", "rgba(59,130,246,0.06)", "transparent"]}
-          start={{ x: 0.9, y: 0 }}
-          end={{ x: 0.15, y: 0.55 }}
-          style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
-        />
-        <LinearGradient
-          colors={["rgba(99,102,241,0.15)", "rgba(139,92,246,0.05)", "transparent"]}
-          start={{ x: 0.05, y: 0.85 }}
-          end={{ x: 0.8, y: 0.2 }}
-          style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
-        />
-        <LinearGradient
-          colors={["rgba(16,185,129,0.09)", "transparent"]}
-          start={{ x: 0.95, y: 0.95 }}
-          end={{ x: 0.45, y: 0.45 }}
-          style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
-        />
-      </View>
-    );
-  }
+  if (!b.glass) return null;
+  const secondary = b.isGradient ? b.accentSecondary : "#5E5CE6";
   return (
-    <View pointerEvents="none" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, overflow: "hidden" }}>
-      <LinearGradient
-        colors={["rgba(56,189,248,0.18)", "rgba(14,165,233,0.05)", "transparent"]}
-        start={{ x: 0.9, y: 0 }}
-        end={{ x: 0.1, y: 0.55 }}
-        style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
-      />
-      <LinearGradient
-        colors={["rgba(99,102,241,0.13)", "transparent"]}
-        start={{ x: 0.1, y: 0.9 }}
-        end={{ x: 0.85, y: 0.25 }}
-        style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
+    <View
+      pointerEvents="none"
+      style={
+        Platform.OS === "web"
+          ? ({ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 0 } as unknown as ViewStyle)
+          : { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }
+      }
+    >
+      <GlassBackdropLayer
+        pattern={b.glassPattern}
+        opacity={b.glassOpacity}
+        isDark={b.isDark}
+        accent={b.accent}
+        secondary={secondary}
+        uid="main"
       />
     </View>
   );
@@ -162,10 +148,9 @@ export function Page({ children, onRefresh, tab, gap = 0 }: { children: ReactNod
   const [busy, setBusy] = useState(false);
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView
+      <KeyboardScrollView
         style={{ flex: 1, backgroundColor: "transparent" }}
         contentContainerStyle={{ width: "100%", maxWidth: 680, alignSelf: "center", paddingHorizontal: 16, paddingTop: 14, paddingBottom: tab ? TAB_BAR_CLEARANCE : 36, gap }}
-        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         refreshControl={onRefresh ? (
           <RefreshControl refreshing={busy} tintColor={b.accent} colors={[b.accent]} progressBackgroundColor={b.surfaceCard}
@@ -173,7 +158,7 @@ export function Page({ children, onRefresh, tab, gap = 0 }: { children: ReactNod
         ) : undefined}
       >
         {children}
-      </ScrollView>
+      </KeyboardScrollView>
     </View>
   );
 }
@@ -224,13 +209,17 @@ export function RoundKey({ icon: Icon, label, onPress, count = 0 }: { icon: Luci
     <Tap onPress={onPress} accessibilityRole="button" accessibilityLabel={count ? `${label}, ${count} on` : label} hitSlop={5}
       style={({ pressed }) => [{
         width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center",
-        backgroundColor: count ? b.accentSoft : (b.isDark ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.75)"),
+        backgroundColor: count ? b.accentSoft : b.surfaceCard,
         borderWidth: 1,
-        borderColor: count ? b.accentBorder : (b.isDark ? "rgba(255,255,255,0.13)" : "rgba(15,23,42,0.09)"),
-        borderTopColor: count ? b.accentBorder : (b.isDark ? "rgba(255,255,255,0.20)" : "rgba(255,255,255,0.92)"),
+        borderColor: count ? b.accentBorder : b.border,
+        ...(b.glass ? {
+          boxShadow: b.isDark
+            ? "0px 4px 14px rgba(0,0,0,0.35), inset 0px 1.5px 0px rgba(255,255,255,0.22)"
+            : "0px 4px 14px rgba(15,23,42,0.06), inset 0px 1.5px 0px rgba(255,255,255,0.95)",
+        } : {}),
         opacity: pressed ? 0.72 : 1,
         transform: [{ scale: pressed ? 0.93 : 1 }],
-      }, webGlassStyle(18)]}>
+      }, b.glass ? webGlassStyle(24, 210) : undefined]}>
       <Icon size={18} color={count ? b.accent : b.textPrimary} />
     </Tap>
   );
@@ -257,11 +246,15 @@ export function SearchField({ value, onChangeText, placeholder, autoFocus, onCle
   return (
     <View style={[{
       height: 44, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 15, borderRadius: 22,
-      backgroundColor: b.isDark ? "rgba(255,255,255,0.065)" : b.surfaceCard,
+      backgroundColor: b.surfaceCard,
       borderWidth: 1,
       borderColor: b.border,
-      borderTopColor: b.isDark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.9)",
-    }, webGlassStyle(20)]}>
+      ...(b.glass ? {
+        boxShadow: b.isDark
+          ? "0px 6px 20px rgba(0,0,0,0.34), inset 0px 1.5px 0px rgba(255,255,255,0.20)"
+          : "0px 6px 18px rgba(15,23,42,0.06), inset 0px 1.5px 0px rgba(255,255,255,0.96)",
+      } : {}),
+    }, b.glass ? webGlassStyle(24, 210) : undefined]}>
       <Search size={17} color={b.textSecondary} />
       <TextInput value={value} onChangeText={onChangeText} autoFocus={autoFocus} autoCorrect={false} returnKeyType="search"
         placeholder={placeholder} placeholderTextColor={b.textFaint}
@@ -277,11 +270,16 @@ export function FloatingKey({ label, small, onPress, bottom }: { label: string; 
   return (
     <Tap onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
       style={({ pressed }) => ({ position: "absolute", right: 16, bottom, borderRadius: 27, overflow: "hidden", opacity: pressed ? 0.88 : 1,
-        transform: [{ scale: pressed ? 0.96 : 1 }], shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 8 })}>
-      <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-        style={{ height: 54, minWidth: 54, paddingHorizontal: small ? 0 : 20, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}>
-        <Plus size={22} color={ON_ACCENT} />
-        {small ? null : <Text style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: ON_ACCENT }}>{label}</Text>}
+        backgroundColor: b.accent, height: 54, minWidth: 54,
+        transform: [{ scale: pressed ? 0.96 : 1 }], shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 6 })}>
+      <LinearGradient
+        colors={b.isGradient ? [...b.accentGradient] : [b.accent, b.accent]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={{ flex: 1, paddingHorizontal: small ? 0 : 20, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 }}
+      >
+        <Plus size={22} color={b.accentInk} />
+        {small ? null : <Text style={{ fontSize: 15, fontFamily: fonts.heading.semibold, color: b.accentInk }}>{label}</Text>}
       </LinearGradient>
     </Tap>
   );
@@ -295,7 +293,7 @@ export function Tabs({ tabs, value, onChange }: { tabs: { key: string; label: st
   const lefts = useRef<Record<string, number>>({});
   useEffect(() => { if (lefts.current[value] != null) strip.current?.scrollTo({ x: Math.max(0, lefts.current[value] - 60), animated: true }); }, [value]);
   return (
-    <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 18, gap: 22 }}>
+    <KeyboardScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 18, gap: 22 }}>
       {tabs.map((t) => {
         const on = t.key === value;
         return (
@@ -306,7 +304,7 @@ export function Tabs({ tabs, value, onChange }: { tabs: { key: string; label: st
           </Tap>
         );
       })}
-    </ScrollView>
+    </KeyboardScrollView>
   );
 }
 
@@ -315,23 +313,20 @@ export function BottomSheet({ open, title, onClose, children }: { open: boolean;
   const b = useBrand();
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable
-        style={{
-          flex: 1, justifyContent: "flex-end", alignItems: "center",
-          ...material.scrim,
-        }}
-        onPress={onClose}
-        accessibilityLabel="Close"
-      >
+    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <KeyboardAvoid modal enabled={open} extraOffset={12} style={{ flex: 1, justifyContent: "flex-end", alignItems: "center", ...material.scrim }}>
         <Pressable
-          onPress={() => {}}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+          onPress={onClose}
+          accessibilityLabel="Close"
+        />
+        <View
           style={{
-            width: "100%", maxWidth: 680, maxHeight: "86%",
+            width: "100%", maxWidth: 680, maxHeight: "92%",
             ...material.panel, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderBottomWidth: 0,
           }}
         >
-          <View style={{ alignSelf: "center", width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(15,23,42,0.14)", marginTop: 10 }} />
+          <View style={{ alignSelf: "center", width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(60,60,67,0.28)", marginTop: 10 }} />
           <View style={{
             flexDirection: "row", alignItems: "center", justifyContent: "space-between",
             paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12,
@@ -348,11 +343,11 @@ export function BottomSheet({ open, title, onClose, children }: { open: boolean;
               <X size={15} color={b.textSecondary} />
             </Tap>
           </View>
-          <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: Math.max(insets.bottom, 12) + 16 }} keyboardShouldPersistTaps="handled">
+          <KeyboardScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 14, paddingBottom: Math.max(insets.bottom, 12) + 14 }}>
             {children}
-          </ScrollView>
-        </Pressable>
-      </Pressable>
+          </KeyboardScrollView>
+        </View>
+      </KeyboardAvoid>
     </Modal>
   );
 }
@@ -369,11 +364,15 @@ export function Heading({ title, right }: { title: string; right?: ReactNode }) 
 }
 
 /** A label and its value on one line. */
-export function Kv({ label, value, strong, tone }: { label: string; value: ReactNode; strong?: boolean; tone?: string }) {
+/** A label and its value; `note` is the web band's small line under a figure (e.g. "Payable on this booking"). */
+export function Kv({ label, value, strong, tone, note }: { label: string; value: ReactNode; strong?: boolean; tone?: string; note?: string }) {
   const b = useBrand();
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12, paddingVertical: 7 }}>
-      <Text style={{ fontSize: 13.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>{label}</Text>
+      <View>
+        <Text style={{ fontSize: 13.5, fontFamily: fonts.body.regular, color: b.textSecondary }}>{label}</Text>
+        {note ? <Text style={{ fontSize: 11.5, fontFamily: fonts.body.regular, color: b.textFaint }}>{note}</Text> : null}
+      </View>
       <Text style={{ flexShrink: 1, flex: 1, textAlign: "right", fontSize: strong ? 15.5 : 14, fontFamily: strong ? fonts.heading.semibold : fonts.body.medium, color: tone || b.textPrimary, fontVariant: ["tabular-nums"] }}>
         {value === null || value === undefined || value === "" ? "—" : value}
       </Text>
@@ -384,26 +383,26 @@ export function Kv({ label, value, strong, tone }: { label: string; value: React
 /** A figure tile: a label, a large figure, a line under it. Tap it when it leads somewhere. */
 export function Figure({ label, value, tone, sub, onPress }: { label: string; value: string; tone?: string; sub?: string; onPress?: () => void }) {
   const b = useBrand();
+  const card = useCardStyle();
   const c = tone || b.accent;
   return (
     <Tap disabled={!onPress} onPress={onPress}
-      style={({ pressed }) => [{
-        flex: 1, borderRadius: 20, overflow: "hidden",
-        borderWidth: 1,
-        borderColor: b.isDark ? `${c}36` : b.border,
-        borderTopColor: b.isDark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.92)",
-        opacity: pressed ? 0.80 : 1,
-        transform: [{ scale: pressed && onPress ? 0.985 : 1 }],
-      }, webGlassStyle(20)]}>
-      <LinearGradient colors={[`${c}${b.isDark ? "22" : "14"}`, b.surfaceCard]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-        style={{ flex: 1, padding: 14, gap: 4 }}>
+      style={({ pressed }) => [
+        card,
+        {
+          flex: 1, borderRadius: 20, overflow: "hidden",
+          opacity: pressed ? 0.80 : 1,
+          transform: [{ scale: pressed && onPress ? 0.985 : 1 }],
+        },
+      ]}>
+      <View style={{ flex: 1, padding: 14, gap: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: c }} />
           <Text numberOfLines={1} style={{ fontSize: 12.5, fontFamily: fonts.body.medium, color: b.textSecondary }}>{label}</Text>
         </View>
         <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 19, fontFamily: fonts.heading.semibold, letterSpacing: -0.3, color: b.textPrimary, fontVariant: ["tabular-nums"] }}>{value}</Text>
         {sub ? <Text numberOfLines={3} style={{ fontSize: 12, fontFamily: fonts.body.regular, color: b.textSecondary }}>{sub}</Text> : null}
-      </LinearGradient>
+      </View>
     </Tap>
   );
 }
@@ -505,7 +504,9 @@ export function statusTone(b: ReturnType<typeof useBrand>, label: string) {
 /** A status as a soft pill, in its own colours (statusTone) or `tone`. */
 export function Pill({ label, tone }: { label: string; tone?: string }) {
   const b = useBrand();
-  const t = tone ? { bg: `${tone}24`, fg: tone } : statusTone(b, label);
+  // A named tone (green / amber / red) takes the brand's own colour; anything else is a colour.
+  const named = tone === "green" ? b.success : tone === "amber" ? b.warning : tone === "red" ? b.danger : tone;
+  const t = named ? { bg: `${named}24`, fg: named } : statusTone(b, label);
   return (
     <View style={{ maxWidth: "100%", borderRadius: 100, backgroundColor: t.bg, paddingHorizontal: 10, paddingVertical: 3.5, alignSelf: "flex-start" }}>
       <Text numberOfLines={1} style={{ fontSize: 11.5, fontFamily: fonts.heading.semibold, color: t.fg }}>{words(label)}</Text>
@@ -526,7 +527,7 @@ export function Bar({ pct, color }: { pct: number; color?: string }) {
 /** A share of a whole: cleared money green, money held for later violet. */
 export interface Part { pct: number; color: string }
 /** What each kind of money is drawn in, on rings and bars: received, on its way, still to come. */
-export const MONEY_TONE = { received: "#10B981", held: "#38BDF8", left: "#6366F1" } as const;
+export const MONEY_TONE = { received: "#30D158", held: "#0A84FF", left: "#3A3A3C" } as const;
 
 /** Circular progress — one share (`pct`), or several end to end (`segments`). */
 export function Ring({ pct, size = 96, stroke = 9, color, track, segments, children }: { segments?: Part[]; pct: number; size?: number; stroke?: number; color?: string; track?: string; children?: ReactNode }) {
@@ -560,22 +561,33 @@ export function AccentAvatar({ text, size = 40, uri }: { text: string; size?: nu
       <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2, borderWidth: 1.5, borderColor: b.accentBorder }} />
     );
   }
+  if (b.isDark && !b.isGradient) {
+    return (
+      <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: "#2C2C2E", borderWidth: 1, borderColor: "rgba(60,60,67,0.36)", alignItems: "center", justifyContent: "center" }}>
+        <Text style={{ color: b.textPrimary, fontSize: Math.round(size * 0.34), fontFamily: fonts.heading.semibold }}>{text}</Text>
+      </View>
+    );
+  }
   return (
-    <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-      style={{ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center" }}>
-      <Text style={{ color: ON_ACCENT, fontSize: Math.round(size * 0.34), fontFamily: fonts.heading.semibold }}>{text}</Text>
+    <LinearGradient
+      colors={b.isGradient ? [...b.accentGradient] : [b.accent, b.accent]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={{ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center" }}
+    >
+      <Text style={{ color: b.accentInk, fontSize: Math.round(size * 0.34), fontFamily: fonts.heading.semibold }}>{text}</Text>
     </LinearGradient>
   );
 }
 
 // ── Keys ─────────────────────────────────────────────────────────────────────
-/** The page's main key (accent gradient) or a quieter one (`kind="line"`). */
+/** The page's main key (accent / gradient) or a quieter one (`kind="line"`). */
 export function Button({ label, onPress, icon: Icon, kind = "solid", disabled, busy }: {
   label: string; onPress: () => void; icon?: LucideIcon; kind?: "solid" | "line"; disabled?: boolean; busy?: boolean;
 }) {
   const b = useBrand();
   const solid = kind === "solid";
-  const fg = solid ? ON_ACCENT : b.textPrimary;
+  const fg = solid ? b.accentInk : b.textPrimary;
   const inner = (
     <>
       {busy ? <ActivityIndicator size="small" color={fg} /> : Icon ? <Icon size={17} color={fg} /> : null}
@@ -586,16 +598,20 @@ export function Button({ label, onPress, icon: Icon, kind = "solid", disabled, b
   return (
     <Tap onPress={onPress} disabled={disabled || busy}
       style={({ pressed }) => ({
-        borderRadius: 16, overflow: "hidden", backgroundColor: solid ? undefined : b.surfaceGlass,
+        borderRadius: 16, overflow: "hidden", backgroundColor: solid ? b.accent : b.surfaceGlass,
         opacity: disabled || busy ? 0.5 : pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.985 : 1 }],
-        ...(solid ? { shadowColor: b.accent, shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 4 } : {}),
+        ...(solid ? { shadowColor: "#000000", shadowOpacity: b.isDark ? 0.32 : 0.14, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 3 } : {}),
       })}>
-      {solid ? <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={row}>{inner}</LinearGradient> : <View style={row}>{inner}</View>}
+      {solid && b.isGradient ? (
+        <LinearGradient colors={[...b.accentGradient]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={row}>{inner}</LinearGradient>
+      ) : (
+        <View style={row}>{inner}</View>
+      )}
     </Tap>
   );
 }
 
-/** A key in a row of keys (Log welcome call, Pay…): the accent fill, or `outline` for the quieter ones. */
+/** A key in a row of keys (Log welcome call, Pay…): the accent / gradient fill, or `outline` for the quieter ones. */
 export function ActionKey({ label, icon: Icon, onPress, tone, outline, half }: {
   /** Two to a line, wrapping, for a row of up to four keys. */
   half?: boolean;
@@ -603,10 +619,12 @@ export function ActionKey({ label, icon: Icon, onPress, tone, outline, half }: {
 }) {
   const b = useBrand();
   const c = tone || b.accent;
+  const solidInk = tone ? ON_ACCENT : b.accentInk;
+  const useGrad = !outline && !tone && b.isGradient;
   const inner = (
     <>
-      {Icon ? <Icon size={16} color={outline ? c : ON_ACCENT} /> : null}
-      <Text numberOfLines={1} style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: outline ? c : ON_ACCENT }}>{label}</Text>
+      {Icon ? <Icon size={16} color={outline ? c : solidInk} /> : null}
+      <Text numberOfLines={1} style={{ fontSize: 14, fontFamily: fonts.heading.semibold, color: outline ? c : solidInk }}>{label}</Text>
     </>
   );
   const row = { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 46, paddingHorizontal: 12 } as const;
@@ -614,13 +632,15 @@ export function ActionKey({ label, icon: Icon, onPress, tone, outline, half }: {
     <Tap onPress={onPress}
       style={({ pressed }) => ({
         ...(half ? { flexGrow: 1, flexBasis: "40%" } : { flex: 1 }), borderRadius: 14, overflow: "hidden",
-        backgroundColor: outline ? `${c}18` : tone ? c : undefined,
+        backgroundColor: outline ? `${c}18` : c,
         borderWidth: outline ? 1 : 0, borderColor: `${c}30`,
         opacity: pressed ? 0.8 : 1, transform: [{ scale: pressed ? 0.985 : 1 }],
       })}>
-      {!outline && !tone ? (
-        <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={row}>{inner}</LinearGradient>
-      ) : <View style={row}>{inner}</View>}
+      {useGrad ? (
+        <LinearGradient colors={[...b.accentGradient]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={row}>{inner}</LinearGradient>
+      ) : (
+        <View style={row}>{inner}</View>
+      )}
     </Tap>
   );
 }
@@ -646,47 +666,46 @@ export function ActionBanner({ title, sub, tone = "accent", icon: Icon, onPress,
 }
 
 // ── Hero ─────────────────────────────────────────────────────────────────────
-/** The deep card (the same purple in light and dark, like Civilier Home's) — Home's top card. Text on it is light. */
+/** Theme-dynamic Apple iOS HIG card surface — #1C1C1E in dark mode, #FFFFFF in light mode. */
 export function HeroSurface({ children, padding = 20 }: { children: ReactNode; padding?: number }) {
-  const b = useBrand();
+  const card = useCardStyle();
   return (
-    <View style={{ borderRadius: 26, overflow: "hidden", borderWidth: 1,
-      borderColor: "rgba(255,255,255,0.16)", borderTopColor: "rgba(255,255,255,0.32)",
-      shadowColor: b.accent, shadowOpacity: b.isDark ? 0.28 : 0.18, shadowRadius: 24, shadowOffset: { width: 0, height: 10 }, elevation: 8 }}>
-      <LinearGradient colors={[b.heroFrom, b.heroMid, b.heroTo]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding }}>
-        <LinearGradient pointerEvents="none" colors={[`${b.accent}45`, "transparent"]} start={{ x: 1, y: 0 }} end={{ x: 0.25, y: 0.75 }}
-          style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} />
-        <LinearGradient pointerEvents="none" colors={["rgba(16,185,129,0.14)", "transparent"]} start={{ x: 0, y: 1 }} end={{ x: 0.65, y: 0.25 }}
-          style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} />
-        <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, height: 1, backgroundColor: "rgba(255,255,255,0.22)" }} />
-        {children}
-      </LinearGradient>
+    <View style={[card, { borderRadius: 24, overflow: "hidden", padding }]}>
+      {children}
     </View>
   );
 }
-/** Text colours for use on a HeroSurface. */
-export const ON_HERO = { primary: "#FFFFFF", secondary: "rgba(255,255,255,0.68)", faint: "rgba(255,255,255,0.42)", glass: "rgba(255,255,255,0.10)" };
+/** Theme-dynamic text and track colours for HeroSurface. */
+export function useOnHero() {
+  const b = useBrand();
+  return { primary: b.textPrimary, secondary: b.textSecondary, faint: b.textFaint, glass: b.surfaceGlass };
+}
+/** Static dark fallback for legacy imports; prefer `useOnHero()` for theme-reactive contrast. */
+export const ON_HERO = { primary: "#FFFFFF", secondary: "#8E8E93", faint: "#8E8E93", glass: "rgba(255,255,255,0.10)" };
 
 /** A page's money at a glance: one large figure, how it splits (a bar with a gap between the parts) and each part under
  * it. With no `value` its outline shows — the page is loading. */
-export interface MoneyPart { label: string; value: string; share: number; /** Left out for a whole, which has no colour on the bar. */ tone?: string }
+export interface MoneyPart { label: string; value: string; share: number; /** Left out for a whole, which has no colour on the bar. */ tone?: string; /** The web band's small line under the figure. */ note?: string }
 /** `left`: what the bar still shows as to come, when the large figure is that and no part repeats it. */
 export function MoneyHero({ label, value, note, parts, left = 0 }: { label: string; value?: string; note?: string; parts?: MoneyPart[]; left?: number }) {
-  const blank = (w: number, h: number) => <View style={{ width: w, height: h, borderRadius: 7, backgroundColor: ON_HERO.glass }} />;
-  const small = { fontSize: 12.5, lineHeight: 17, fontFamily: fonts.body.medium, color: ON_HERO.secondary } as const;
-  const shown = [...(parts ?? []), { label: "left", share: left, tone: MONEY_TONE.left as string }].filter((p) => p.share > 0 && p.tone);
+  const b = useBrand();
+  const onHero = useOnHero();
+  const leftBar = b.isDark ? "#3A3A3C" : "#E5E5EA";
+  const blank = (w: number, h: number) => <View style={{ width: w, height: h, borderRadius: 7, backgroundColor: onHero.glass }} />;
+  const small = { fontSize: 12.5, lineHeight: 17, fontFamily: fonts.body.medium, color: onHero.secondary } as const;
+  const shown = [...(parts ?? []), { label: "left", share: left, tone: leftBar }].filter((p) => p.share > 0 && p.tone);
   return (
     <HeroSurface padding={18}>
       <Text style={small}>{label}</Text>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: 10, marginTop: 2 }}>
         {value == null ? blank(150, 38) : (
-          <Text numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, fontSize: 31, lineHeight: 38, fontFamily: fonts.heading.semibold, letterSpacing: -1, color: ON_HERO.primary, fontVariant: ["tabular-nums"] }}>{value}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, fontSize: 31, lineHeight: 38, fontFamily: fonts.heading.semibold, letterSpacing: -1, color: onHero.primary, fontVariant: ["tabular-nums"] }}>{value}</Text>
         )}
         {note ? <Text style={small}>{note}</Text> : null}
       </View>
       <View style={{ flexDirection: "row", gap: 3, height: 7, marginTop: 14, marginBottom: 13 }}>
-        {shown.length ? shown.map((p) => <View key={p.label} style={{ flex: p.share, minWidth: 5, borderRadius: 4, backgroundColor: p.tone }} />)
-          : <View style={{ flex: 1, borderRadius: 4, backgroundColor: ON_HERO.glass }} />}
+        {shown.length ? shown.map((p) => <View key={p.label} style={{ flex: p.share, minWidth: 5, borderRadius: 4, backgroundColor: p.tone === MONEY_TONE.left ? leftBar : p.tone }} />)
+          : <View style={{ flex: 1, borderRadius: 4, backgroundColor: onHero.glass }} />}
       </View>
       <View style={{ flexDirection: "row", gap: 10 }}>
         {(parts ?? [null, null, null]).map((p, i) => (
@@ -694,10 +713,11 @@ export function MoneyHero({ label, value, note, parts, left = 0 }: { label: stri
             {p ? (
               <>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  {p.tone ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p.tone === MONEY_TONE.left ? "#8C86CC" : p.tone }} /> : null}
+                  {p.tone ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p.tone === MONEY_TONE.left ? "#64748B" : p.tone }} /> : null}
                   <Text numberOfLines={1} style={{ ...small, flexShrink: 1 }}>{p.label}</Text>
                 </View>
-                <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 15.5, lineHeight: 21, fontFamily: fonts.heading.semibold, letterSpacing: -0.3, color: ON_HERO.primary, fontVariant: ["tabular-nums"] }}>{p.value}</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 15.5, lineHeight: 21, fontFamily: fonts.heading.semibold, letterSpacing: -0.3, color: onHero.primary, fontVariant: ["tabular-nums"] }}>{p.value}</Text>
+                {p.note ? <Text numberOfLines={2} style={{ ...small, fontSize: 11, lineHeight: 14 }}>{p.note}</Text> : null}
               </>
             ) : <>{blank(58, 13)}{blank(70, 19)}</>}
           </View>
@@ -719,18 +739,21 @@ const openLink = (url: string) => Linking.openURL(url).catch(() => Alert.alert("
 export function ContactKeys({ mobile, compact }: { mobile?: string | null; compact?: boolean }) {
   const b = useBrand();
   if (!mobile || String(mobile).replace(/\D/g, "").length < 10) return null;
-  const size = compact ? 34 : 42;
+  const size = compact ? 36 : 42;
   const key = (Icon: typeof Phone, tone: string, label: string, onPress: () => void) => (
     <Tap onPress={onPress} accessibilityLabel={label} hitSlop={6}
       style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 7, height: size, paddingHorizontal: compact ? 0 : 16, width: compact ? size : undefined,
-        justifyContent: "center", borderRadius: size / 2, backgroundColor: `${tone}22`, opacity: pressed ? 0.7 : 1 })}>
+        justifyContent: "center", borderRadius: size / 2,
+        backgroundColor: compact ? b.surfaceCard : `${tone}22`,
+        borderWidth: compact ? 1 : 0, borderColor: compact ? b.border : "transparent",
+        opacity: pressed ? 0.7 : 1 })}>
       <Icon size={compact ? 15 : 17} color={tone} />
       {compact ? null : <Text style={{ fontSize: 13.5, fontFamily: fonts.heading.semibold, color: tone }}>{label}</Text>}
     </Tap>
   );
   return (
     <View style={{ flexDirection: "row", gap: 8 }}>
-      {key(Phone, b.isDark ? "#60A5FA" : "#2563EB", "Call", () => openLink(`tel:+${dialDigits(mobile)}`))}
+      {key(Phone, b.isDark ? "#0A84FF" : "#0066CC", "Call", () => openLink(`tel:+${dialDigits(mobile)}`))}
       {key(MessageCircle, b.success, "WhatsApp", () => openLink(`https://wa.me/${dialDigits(mobile)}`))}
     </View>
   );

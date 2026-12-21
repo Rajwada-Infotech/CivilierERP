@@ -642,7 +642,7 @@ router.get("/demands", requirePageRight("crm-payments", "view"), async (req, res
     const BASE_SELECT = `
       SELECT m.Id, m.MilestoneNo, m.MilestoneName, m.AmountDue, m.AmountPaid, m.[Percent], m.DueDate, m.Status,
              m.DemandStatus, m.DemandNo, m.DemandRaisedOn, m.DemandNotes,
-             b.Id AS BookingId, b.BookingNo, b.ProjectName, b.UnitNo, b.AssignedTo,
+             b.Id AS BookingId, b.BookingNo, b.ProjectName, b.UnitNo, b.AssignedTo, b.CompanyId, b.ProjectId, b.BlockId,
              b.GrandTotal AS BookingGrandTotal, b.TotalValue AS BookingTotalValue,
              a.ApplicantName, a.Mobile,
              u.name AS AssignedToName,

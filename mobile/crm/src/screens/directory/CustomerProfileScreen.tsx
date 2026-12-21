@@ -13,12 +13,13 @@ import { getMaintenanceCustomer, getMaintenanceCharges } from "@/api/maintenance
 import { getMaintenanceBills } from "@/api/maintenanceBillApi";
 import { getTicketsForBooking } from "@/api/serviceTicketApi";
 import type { MainStackParamList } from "@/navigation/MainStack";
-import { AccentAvatar, ContactKeys, DOMAIN_TONE, Empty, ErrorText, Figure, HeroSurface, Kv, Loading, ON_HERO, Page, Pill, Section, fmtDate, joinDot } from "@/screens/crm/ui";
+import { AccentAvatar, ContactKeys, DOMAIN_TONE, Empty, ErrorText, Figure, HeroSurface, Kv, Loading, Page, Pill, Section, fmtDate, joinDot, useOnHero } from "@/screens/crm/ui";
 
 type Props = NativeStackScreenProps<MainStackParamList, "CustomerProfile">;
 
 export default function CustomerProfileScreen({ route }: Props) {
   const b = useBrand();
+  const onHero = useOnHero();
   const { bookingId, customerName } = route.params;
 
   const { data: customer, isLoading, error } = useQuery({
@@ -62,10 +63,10 @@ export default function CustomerProfileScreen({ route }: Props) {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
           <AccentAvatar text={initial} size={52} />
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <Text numberOfLines={1} style={{ color: ON_HERO.primary, fontSize: 18, fontFamily: fonts.heading.semibold, letterSpacing: -0.3 }}>
+            <Text numberOfLines={1} style={{ color: onHero.primary, fontSize: 18, fontFamily: fonts.heading.semibold, letterSpacing: -0.3 }}>
               {displayName}
             </Text>
-            <Text numberOfLines={1} style={{ color: ON_HERO.secondary, fontSize: 12.5, fontFamily: fonts.body.regular }}>
+            <Text numberOfLines={1} style={{ color: onHero.secondary, fontSize: 12.5, fontFamily: fonts.body.regular }}>
               {joinDot(customer.BookingNo, unit)}
             </Text>
           </View>

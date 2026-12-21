@@ -2,7 +2,8 @@
 // owner, recorded from the new owner's registered sale deed. What is needed, the deed and its copy, the new owner's
 // application, the approval. Opened without an id it starts a record: the property and its new owner.
 import { useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
+import { KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -130,6 +131,8 @@ function Record({ id }: { id: number }) {
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
       <Section title={o.ChangeNo || "Ownership Change"} right={<Pill label={OWNERSHIP_STATUS[o.Status] ?? o.Status} tone={tone} />}>
+        {/* The web record's tag above its title. */}
+        <View style={{ flexDirection: "row", marginBottom: 6 }}><Pill label="Post-Conveyance Transfer" /></View>
         <Text style={{ fontSize: 16, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>{joinDot(o.Property, o.ProjectName)}</Text>
         <Muted>{o.BookingNo}</Muted>
         <Text style={{ ...text, marginTop: 4 }}>{o.FromName} → {o.ToName || "—"}</Text>

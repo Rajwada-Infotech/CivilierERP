@@ -254,11 +254,12 @@ export const BlockInventoryTab: React.FC<BlockInventoryTabProps> = ({
                 <CheckCircle2 size={12} /> No bookings, holds, units, or parking slots blocking delete.
               </div>
             )}
-            {data.dependencies.hardBlockers.length > 0 && (
+            {/* The server sends one sentence, or null (crmHierarchyLocks.js getBlockHardDeleteBlockers). */}
+            {data.dependencies.hardBlockers && (
               <div className="flex items-start gap-1.5 text-destructive">
                 <AlertTriangle size={12} className="shrink-0 mt-0.5" />
                 <span>
-                  Referenced in: {data.dependencies.hardBlockers.map((b) => `${b.label} (${b.count})`).join(", ")}
+                  Delete blocked: block {data.dependencies.hardBlockers}.
                 </span>
               </div>
             )}

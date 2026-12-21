@@ -6,7 +6,6 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, X } from "lucide-react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchWithAuth } from "@/services/fetchWithAuth";
 import { fonts } from "@/theme/fonts";
@@ -20,22 +19,28 @@ import { toast } from "@/components/Toast";
 import { PlaceHoldDialog } from "./CrmForms";
 import { ActionKey, joinDot } from "./ui";
 
-// ── Status palette — vivid enough to pop on dark surfaces ─────────────────────
+// ── Status palette — sober matte tints with crisp borders ─────────────────────
 type StatusKey = "Available" | "OnHold" | "On Hold" | "Booked" | "Blocked";
-const TILE_STYLE: Record<string, {
-  grad: [string, string]; ink: string; dimInk: string; accent: string;
-}> = {
-  Available: { grad: ["#064e3b", "#065f46"], ink: "#6ee7b7", dimInk: "#34d399", accent: "#10b981" },
-  OnHold:    { grad: ["#78350f", "#a16207"], ink: "#fde68a", dimInk: "#fcd34d", accent: "#f59e0b" },
-  "On Hold": { grad: ["#78350f", "#a16207"], ink: "#fde68a", dimInk: "#fcd34d", accent: "#f59e0b" },
-  Booked:    { grad: ["#1e3a8a", "#1d4ed8"], ink: "#93c5fd", dimInk: "#60a5fa", accent: "#3b82f6" },
-  Blocked:   { grad: ["#111827", "#1f2937"], ink: "#4b5563", dimInk: "#374151", accent: "#374151" },
+type TileStyle = { bg: string; border: string; ink: string; dimInk: string; accent: string };
+const TILE_DARK: Record<string, TileStyle> = {
+  Available: { bg: "#1C1C1E", border: "rgba(48,209,88,0.30)", ink: "#FFFFFF", dimInk: "#30D158", accent: "#30D158" },
+  OnHold:    { bg: "#1C1C1E", border: "rgba(255,159,10,0.30)", ink: "#FFFFFF", dimInk: "#FF9F0A", accent: "#FF9F0A" },
+  "On Hold": { bg: "#1C1C1E", border: "rgba(255,159,10,0.30)", ink: "#FFFFFF", dimInk: "#FF9F0A", accent: "#FF9F0A" },
+  Booked:    { bg: "#1C1C1E", border: "rgba(10,132,255,0.32)", ink: "#FFFFFF", dimInk: "#0A84FF", accent: "#0A84FF" },
+  Blocked:   { bg: "#1C1C1E", border: "rgba(60,60,67,0.36)", ink: "#8E8E93", dimInk: "#636366", accent: "#636366" },
 };
-const tileStyle = (s: string) => TILE_STYLE[s] ?? TILE_STYLE.Available;
+const TILE_LIGHT: Record<string, TileStyle> = {
+  Available: { bg: "#FFFFFF", border: "rgba(36,138,61,0.32)", ink: "#000000", dimInk: "#248A3D", accent: "#248A3D" },
+  OnHold:    { bg: "#FFFFFF", border: "rgba(178,80,0,0.32)", ink: "#000000", dimInk: "#B25000", accent: "#B25000" },
+  "On Hold": { bg: "#FFFFFF", border: "rgba(178,80,0,0.32)", ink: "#000000", dimInk: "#B25000", accent: "#B25000" },
+  Booked:    { bg: "#FFFFFF", border: "rgba(0,102,204,0.32)", ink: "#000000", dimInk: "#0066CC", accent: "#0066CC" },
+  Blocked:   { bg: "#E5E5EA", border: "rgba(60,60,67,0.20)", ink: "#636366", dimInk: "#8E8E93", accent: "#8E8E93" },
+};
+const tileStyle = (s: string, isDark = true) => (isDark ? TILE_DARK[s] ?? TILE_DARK.Available : TILE_LIGHT[s] ?? TILE_LIGHT.Available);
 
 // Stat card accent per status
 const STAT_ACCENT: Record<string, string> = {
-  Available: "#10b981", OnHold: "#f59e0b", Booked: "#3b82f6", Blocked: "#4b5563",
+  Available: "#30D158", OnHold: "#FF9F0A", Booked: "#0A84FF", Blocked: "#8E8E93",
 };
 
 type UnitRow = {
@@ -101,13 +106,13 @@ function InfoRow({ label, value }: { label: string; value: string | null | undef
   );
 }
 
-function UnitInfoSheet({ unit, onClose, onOpenBooking, onOpenApplication, onChanged }: {
-  unit: UnitRow; onClose: () => void; onOpenBooking: () => void; onOpenApplication: (id: number) => void; onChanged: () => void;
+function UnitInfoSheet({ unit, onClose, onOpenBooking, onOpenApplication, onRequestCancel, onChanged }: {
+  unit: UnitRow; onClose: () => void; onOpenBooking: () => void; onOpenApplication: (id: number) => void; onRequestCancel: (bookingId: number) => void; onChanged: () => void;
 }) {
   const b = useBrand();
   const insets = useSafeAreaInsets();
   const status = deriveStatus(unit);
-  const ts = tileStyle(status);
+  const ts = tileStyle(status, b.isDark);
   const isHold = status === "OnHold" || status === "On Hold";
   const person = isHold ? (unit.HoldApplicantName || unit.ApplicantName) : unit.ApplicantName;
   const mobile = isHold ? (unit.HoldMobile || unit.Mobile) : unit.Mobile;
@@ -116,7 +121,6 @@ function UnitInfoSheet({ unit, onClose, onOpenBooking, onOpenApplication, onChan
   const appId = (isHold && unit.HoldApplicationId) || unit.ApplicationId;
   const { canDoAction } = useAuth();
   const [busy, setBusy] = useState(false);
-  const [sure, setSure] = useState(false);
   const act = async (call: () => Promise<unknown>, done: string) => {
     if (busy) return;
     setBusy(true);
@@ -144,14 +148,16 @@ function UnitInfoSheet({ unit, onClose, onOpenBooking, onOpenApplication, onChan
         >
           {/* Drag handle */}
           <View style={{ alignItems: "center", paddingTop: 10, paddingBottom: 8 }}>
-            <View style={{ width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(15,23,42,0.14)" }} />
+            <View style={{ width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(60,60,67,0.28)" }} />
           </View>
 
-          {/* Coloured header strip */}
-          <LinearGradient
-            colors={[ts.grad[0], ts.grad[1]]}
-            start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-            style={{ marginHorizontal: 20, marginBottom: 16, borderRadius: 14, padding: 16, flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" }}
+          {/* Status header strip */}
+          <View
+            style={{
+              marginHorizontal: 20, marginBottom: 16, borderRadius: 14, padding: 16,
+              backgroundColor: ts.bg, borderWidth: 1, borderColor: ts.border,
+              flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between",
+            }}
           >
             <View>
               <Text style={{ fontSize: 10, fontFamily: fonts.heading.semibold, color: ts.dimInk, letterSpacing: 0.5, textTransform: "uppercase", marginBottom: 4 }}>
@@ -166,11 +172,11 @@ function UnitInfoSheet({ unit, onClose, onOpenBooking, onOpenApplication, onChan
               <Pressable onPress={onClose} style={{ padding: 2 }}>
                 <X size={16} color={ts.dimInk} />
               </Pressable>
-              <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.15)", alignItems: "center", justifyContent: "center" }}>
+              <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: b.isDark ? "rgba(255,255,255,0.10)" : "#F2F2F7", alignItems: "center", justifyContent: "center" }}>
                 <Text style={{ fontSize: 13, fontFamily: fonts.heading.semibold, color: ts.ink }}>{initials(person)}</Text>
               </View>
             </View>
-          </LinearGradient>
+          </View>
 
           <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
             {/* Customer facts */}
@@ -204,13 +210,10 @@ function UnitInfoSheet({ unit, onClose, onOpenBooking, onOpenApplication, onChan
 
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 16 }}>
               {appId != null && canDoAction("crm-applications", "edit") ? <ActionKey half outline label="Application" onPress={() => onOpenApplication(Number(appId))} /> : null}
-              {unpaid && canDoAction("crm-bookings", "edit") && unit.BookingStatus === "Pending" ? (sure ? (
-                <>
-                  <ActionKey half outline label="Keep" onPress={() => setSure(false)} />
-                  <ActionKey half tone={b.danger} label={busy ? "Cancelling…" : `Confirm cancel ${unit.BookingNo}`}
-                    onPress={() => act(() => crmSend(`/api/crm/bookings/${unit.BookingId}/reject`, "PUT", { Remarks: "Cancelled from Unit Matrix: booking amount was never paid" }), `Booking cancelled; ${unit.UnitName} is free again`)} />
-                </>
-              ) : <ActionKey half outline tone={b.danger} label="Cancel booking" onPress={() => setSure(true)} />) : null}
+              {/* A booking is cancelled only through a Cancellation request and its approval (same as the web). */}
+              {unpaid && canDoAction("crm-cancellations", "create") && unit.BookingStatus === "Pending" && unit.BookingId != null ? (
+                <ActionKey half outline tone={b.danger} label="Request cancellation" onPress={() => onRequestCancel(Number(unit.BookingId))} />
+              ) : null}
               {isHold && !unpaid && unit.HoldId != null && canDoAction("crm-unit-matrix", "edit") ? (
                 <ActionKey half tone={b.danger} label={busy ? "Releasing…" : "Release hold"}
                   onPress={() => act(() => crmSend(`/api/crm/holds/${unit.HoldId}/release`, "PUT"), `Hold released; ${unit.UnitName} is free again`)} />
@@ -221,13 +224,12 @@ function UnitInfoSheet({ unit, onClose, onOpenBooking, onOpenApplication, onChan
               <Pressable
                 onPress={onOpenBooking}
                 style={({ pressed }) => ({
-                  marginTop: 20, height: 48, borderRadius: 15, overflow: "hidden", opacity: pressed ? 0.85 : 1,
+                  marginTop: 20, height: 48, borderRadius: 15, overflow: "hidden",
+                  backgroundColor: b.accent, alignItems: "center", justifyContent: "center",
+                  opacity: pressed ? 0.85 : 1,
                 })}
               >
-                <LinearGradient colors={b.accentGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-                  style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-                  <Text style={{ color: "#fff", fontSize: 14.5, fontFamily: fonts.heading.semibold }}>Open booking</Text>
-                </LinearGradient>
+                <Text style={{ color: "#fff", fontSize: 14.5, fontFamily: fonts.heading.semibold }}>Open booking</Text>
               </Pressable>
             )}
           </ScrollView>
@@ -403,6 +405,7 @@ export default function UnitMatrixScreen() {
       {infoUnit && (
         <UnitInfoSheet unit={infoUnit} onClose={() => setInfoUnit(null)} onChanged={() => { void unitsQ.refetch(); }}
           onOpenApplication={(applicationId) => { setInfoUnit(null); nav.navigate("CrmApplicationForm", { applicationId }); }}
+          onRequestCancel={(bookingId) => { setInfoUnit(null); nav.navigate("CrmCancellationNew", { bookingId }); }}
           onOpenBooking={() => {
             if (infoUnit.BookingId) {
               setInfoUnit(null);
@@ -419,19 +422,18 @@ export default function UnitMatrixScreen() {
 function UnitTile({ name, line, status, tag, onPress }: {
   name: string; line: string; status: string; tag?: string | null; onPress: () => void;
 }) {
-  const ts = tileStyle(status);
+  const b = useBrand();
+  const ts = tileStyle(status, b.isDark);
   const tappable = status !== "Blocked";
   return (
     <Pressable
       onPress={tappable ? onPress : undefined}
       style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
     >
-      <LinearGradient
-        colors={[ts.grad[0] + "ee", ts.grad[1] + "ff"]}
-        start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+      <View
         style={{
           width: 104, minHeight: 64, borderRadius: 12, padding: 8,
-          borderWidth: 1, borderColor: ts.accent + "55",
+          backgroundColor: ts.bg, borderWidth: 1, borderColor: ts.border,
           justifyContent: "space-between",
         }}
       >
@@ -441,7 +443,7 @@ function UnitTile({ name, line, status, tag, onPress }: {
             {name}
           </Text>
           {tag && (
-            <View style={{ backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 4, paddingHorizontal: 3, paddingVertical: 1 }}>
+            <View style={{ backgroundColor: b.isDark ? "rgba(255,255,255,0.10)" : "#F2F2F7", borderRadius: 4, paddingHorizontal: 3, paddingVertical: 1 }}>
               <Text style={{ color: ts.ink, fontSize: 7.5, fontFamily: fonts.heading.semibold, letterSpacing: 0.3 }}>{tag}</Text>
             </View>
           )}
@@ -451,8 +453,8 @@ function UnitTile({ name, line, status, tag, onPress }: {
           {line}
         </Text>
         {/* Accent dot */}
-        <View style={{ position: "absolute", bottom: 7, right: 8, width: 5, height: 5, borderRadius: 3, backgroundColor: ts.accent + "aa" }} />
-      </LinearGradient>
+        <View style={{ position: "absolute", bottom: 7, right: 8, width: 5, height: 5, borderRadius: 3, backgroundColor: ts.accent }} />
+      </View>
     </Pressable>
   );
 }
@@ -512,10 +514,10 @@ function BlockHeader({ title, note, b }: { title: string; note: string; b: Retur
 
 function Legend({ b }: { b: ReturnType<typeof useBrand> }) {
   const items = [
-    { label: "Free", accent: TILE_STYLE.Available.accent },
-    { label: "On Hold", accent: TILE_STYLE.OnHold.accent },
-    { label: "Booked", accent: TILE_STYLE.Booked.accent },
-    { label: "Blocked", accent: TILE_STYLE.Blocked.accent },
+    { label: "Free", accent: tileStyle("Available", b.isDark).accent },
+    { label: "On Hold", accent: tileStyle("OnHold", b.isDark).accent },
+    { label: "Booked", accent: tileStyle("Booked", b.isDark).accent },
+    { label: "Blocked", accent: tileStyle("Blocked", b.isDark).accent },
   ];
   return (
     <View style={{ flexDirection: "row", gap: 14, paddingHorizontal: 14, marginBottom: 16, flexWrap: "wrap" }}>

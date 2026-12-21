@@ -10,8 +10,10 @@ import { useEffect, useRef } from "react";
 import { Animated, Text, View } from "react-native";
 import { Check } from "lucide-react-native";
 import { fonts } from "@/theme/fonts";
+import { useBrand } from "@/theme/ThemeContext";
 
 export function WelcomeOverlay({ name, durationMs }: { name?: string; durationMs: number }) {
+  const b = useBrand();
   const firstName = name?.trim().split(/\s+/)[0] || "";
   const fade = useRef(new Animated.Value(0)).current;
   const cardScale = useRef(new Animated.Value(0.92)).current;
@@ -45,7 +47,7 @@ export function WelcomeOverlay({ name, durationMs }: { name?: string; durationMs
         inset: 0,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "rgba(255,255,255,0.88)",
+        backgroundColor: b.isDark ? "rgba(0,0,0,0.88)" : "rgba(242,242,247,0.92)",
         opacity: fade,
       }}
     >
@@ -56,13 +58,13 @@ export function WelcomeOverlay({ name, durationMs }: { name?: string; durationMs
           paddingHorizontal: 40,
           paddingVertical: 32,
           borderRadius: 24,
-          backgroundColor: "#fff",
+          backgroundColor: b.isDark ? "#1C1C1E" : "#FFFFFF",
           borderWidth: 1,
-          borderColor: "rgba(5,150,105,0.15)",
-          shadowColor: "#ca8a04",
-          shadowOpacity: 0.18,
-          shadowRadius: 32,
-          shadowOffset: { width: 0, height: 12 },
+          borderColor: b.border,
+          shadowColor: "#000000",
+          shadowOpacity: b.isDark ? 0.45 : 0.14,
+          shadowRadius: 24,
+          shadowOffset: { width: 0, height: 10 },
           elevation: 10,
           transform: [{ scale: cardScale }, { translateY: cardY }],
         }}
@@ -74,26 +76,26 @@ export function WelcomeOverlay({ name, durationMs }: { name?: string; durationMs
             borderRadius: 28,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: "#ca8a04",
+            backgroundColor: b.accent,
             transform: [{ scale: badgeScale }],
           }}
         >
           <Check size={22} color="#fff" strokeWidth={3} />
         </Animated.View>
         <Animated.View style={{ alignItems: "center", opacity: textFade }}>
-          <Text style={{ fontSize: 20, fontFamily: fonts.heading.bold, color: "#1e293b" }}>
+          <Text style={{ fontSize: 20, fontFamily: fonts.heading.bold, color: b.textPrimary }}>
             Welcome back{firstName ? `, ${firstName}` : ""}!
           </Text>
-          <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: "#94a3b8", marginTop: 4 }}>
-            Taking you to your supplier portal…
+          <Text style={{ fontSize: 13, fontFamily: fonts.body.regular, color: b.textSecondary, marginTop: 4 }}>
+            Taking you to your CRM workspace…
           </Text>
         </Animated.View>
-        <View style={{ width: 190, height: 4, borderRadius: 2, backgroundColor: "#f1f5f9", overflow: "hidden" }}>
+        <View style={{ width: 190, height: 4, borderRadius: 2, backgroundColor: b.isDark ? "#2C2C2E" : "#E5E5EA", overflow: "hidden" }}>
           <Animated.View
             style={{
               height: "100%",
               borderRadius: 2,
-              backgroundColor: colors.primary,
+              backgroundColor: b.accent,
               width: barWidth.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
             }}
           />

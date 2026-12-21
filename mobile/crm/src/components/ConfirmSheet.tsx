@@ -3,7 +3,6 @@
 // a PostingPreviewCard, a reversal plan — above the buttons.
 import type { ReactNode } from "react";
 import { Modal, Pressable, View, Text, ActivityIndicator, ScrollView } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { X } from "lucide-react-native";
 import { material } from "@/theme/colors";
@@ -34,7 +33,7 @@ export function ConfirmSheet({
   const b = useBrand();
   const insets = useSafeAreaInsets();
   const isDanger = tone === "danger";
-  const grad: readonly [string, string, ...string[]] = isDanger ? ["#EF4444", "#DC2626"] : b.accentGradient;
+  const confirmBg = isDanger ? "#DC2626" : b.accent;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -53,7 +52,7 @@ export function ConfirmSheet({
           }}
         >
           <View style={{ alignItems: "center", paddingTop: 10 }}>
-            <View style={{ width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(15,23,42,0.14)" }} />
+            <View style={{ width: 36, height: 3.5, borderRadius: 2, backgroundColor: b.isDark ? "rgba(255,255,255,0.18)" : "rgba(60,60,67,0.28)" }} />
           </View>
 
           <View style={{
@@ -73,14 +72,14 @@ export function ConfirmSheet({
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 14, paddingBottom: 16 }}>
+          {message || children ? <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 14, paddingBottom: 16 }}>
             {message && (
               <Text style={{ color: b.textSecondary, fontSize: 14, fontFamily: fonts.body.regular, lineHeight: 20 }}>
                 {message}
               </Text>
             )}
             {children && <View style={{ marginTop: message ? 14 : 0 }}>{children}</View>}
-          </ScrollView>
+          </ScrollView> : null}
 
           <View style={{
             flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingBottom: Math.max(insets.bottom, 12) + 8, paddingTop: 12,
@@ -90,7 +89,7 @@ export function ConfirmSheet({
               onPress={loading ? undefined : onClose}
               style={{
                 flex: 1, minHeight: 46, borderRadius: 14, alignItems: "center", justifyContent: "center",
-                backgroundColor: b.isDark ? "rgba(255,255,255,0.06)" : "#F1F5F9",
+                backgroundColor: b.isDark ? "rgba(255,255,255,0.06)" : "#E5E5EA",
                 borderWidth: 1, borderColor: b.border,
               }}
             >
@@ -98,16 +97,18 @@ export function ConfirmSheet({
             </Pressable>
             <Pressable
               onPress={loading ? undefined : onConfirm}
-              style={{ flex: 1.4, minHeight: 46, borderRadius: 14, overflow: "hidden", opacity: loading ? 0.7 : 1 }}
+              style={{
+                flex: 1.4, minHeight: 46, borderRadius: 14, overflow: "hidden",
+                backgroundColor: confirmBg,
+                alignItems: "center", justifyContent: "center", paddingHorizontal: 14,
+                opacity: loading ? 0.7 : 1,
+              }}
             >
-              <LinearGradient colors={grad} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-                style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 14 }}>
-                {loading ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <Text style={{ color: "#FFFFFF", fontSize: 14, fontFamily: fonts.heading.semibold }}>{confirmLabel}</Text>
-                )}
-              </LinearGradient>
+              {loading ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={{ color: "#FFFFFF", fontSize: 14, fontFamily: fonts.heading.semibold }}>{confirmLabel}</Text>
+              )}
             </Pressable>
           </View>
         </Pressable>

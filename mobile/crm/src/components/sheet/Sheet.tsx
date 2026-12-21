@@ -23,6 +23,7 @@ import {
 import Svg, { Defs, Line, Path, Pattern, Rect } from "react-native-svg";
 import { material, sheet as S } from "@/theme/colors";
 import { useBrand } from "@/theme/ThemeContext";
+import { useKeyboardNudge, KeyboardScrollView } from "@/components/KeyboardAvoid";
 import { fonts } from "@/theme/fonts";
 
 // ── Motion (web: SHEET_BASE's crm-rise / crm-title / crm-rule / crm-grow / crm-draw) ─────────────────────────
@@ -349,6 +350,7 @@ export const Field: React.FC<{ label: string; required?: boolean; children: Reac
 /** A text input: square, a 40% ink border that goes full ink on focus, paper inside. */
 export const Input = React.forwardRef<React.ComponentRef<typeof TextInput>, TextInputProps & { right?: React.ReactNode }>(function Input({ right, style, onFocus, onBlur, ...props }, ref) {
   const [focused, setFocused] = useState(false);
+  const nudge = useKeyboardNudge();
   return (
     <View style={{ flexDirection: "row", alignItems: "center", borderRadius: 14, borderWidth: 1, borderColor: focused ? S.blue : S.rule, backgroundColor: S.paper }}>
       <TextInput
@@ -356,6 +358,7 @@ export const Input = React.forwardRef<React.ComponentRef<typeof TextInput>, Text
         placeholderTextColor={S.faint}
         onFocus={(e) => {
           setFocused(true);
+          nudge();
           onFocus?.(e);
         }}
         onBlur={(e) => {
@@ -503,7 +506,7 @@ export function SheetTable<T>({ rows, cols, keyOf, onRowPress }: { rows: T[]; co
   const w = (c: Col<T>) => Math.floor(c.width * k);
   return (
     <View onLayout={(e) => setAvail(e.nativeEvent.layout.width)}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <KeyboardScrollView horizontal showsHorizontalScrollIndicator={false}>
         <View>
           <View style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: S.rule, paddingBottom: 8 }}>
             {cols.map((c, ci) => (
@@ -530,7 +533,7 @@ export function SheetTable<T>({ rows, cols, keyOf, onRowPress }: { rows: T[]; co
             );
           })}
         </View>
-      </ScrollView>
+      </KeyboardScrollView>
     </View>
   );
 }
@@ -599,13 +602,17 @@ export function useDraw(len: number) {
 /** A sheet page. Leave out `eyebrow` and `title` where the app's header already names the page, so it isn't said twice. */
 export const SheetShell: React.FC<{ eyebrow?: string; title?: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode }> = ({ eyebrow, title, subtitle, action, children }) => (
   <SheetFrame>
-    <View style={{ paddingHorizontal: 16, paddingTop: 20, paddingBottom: 18, gap: 12 }}>
-      <View style={{ gap: 8 }}>
-        {eyebrow ? <Label>{eyebrow}</Label> : null}
-        {title ? <TitleText size={26}>{title}</TitleText> : null}
-        {!!subtitle && <Body size={13} color={S.ink2}>{subtitle}</Body>}
-      </View>
-      {action}
+    <View style={{ paddingHorizontal: 16, paddingTop: 18, paddingBottom: 16, gap: 6 }}>
+      {(eyebrow || action) ? (
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            {eyebrow ? <Label>{eyebrow}</Label> : null}
+          </View>
+          {action}
+        </View>
+      ) : null}
+      {title ? <TitleText size={24}>{title}</TitleText> : null}
+      {!!subtitle && <Body size={13} color={S.ink2}>{subtitle}</Body>}
     </View>
     <View style={{ borderTopWidth: 1, borderTopColor: S.ruleSoft, paddingHorizontal: 16, paddingTop: 18, paddingBottom: 20, gap: 20 }}>{children}</View>
   </SheetFrame>

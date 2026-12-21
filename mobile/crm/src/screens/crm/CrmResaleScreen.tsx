@@ -5,7 +5,8 @@
 // end Transfer to buyer / Send payout to Finance; the property and every document. Worked out on the server
 // (GET /api/crm/resales/:id/case); every key the web's route (PUT /api/crm/resales/:id/case/…), its words.
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, Switch, Text, TextInput, View } from "react-native";
+import { KeyboardAvoid, KeyboardScrollView as ScrollView } from "@/components/KeyboardAvoid";
 import { useRoute, useNavigation, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -112,7 +113,7 @@ export function NewResaleScreen() {
             <Kv label="Price" value={money(holding.TotalValue)} />
             <Kv label="Paid so far" value={money(holding.Paid)} />
             <Kv label="Still due" value={money(Math.max(0, holding.TotalValue - holding.Paid))} />
-            {plotSale ? <><Kv label="Plots sold — price" value={money(plotSale.price)} /><Kv label="Their share of what was paid" value={money(plotSale.paid)} /></> : null}
+            {plotSale ? <><Kv label="Plots sold — price" value={money(plotSale.price)} /><Kv label="Share of paid" value={money(plotSale.paid)} /></> : null}
           </View>
         ) : <Text style={{ fontSize: 11.5, color: b.textFaint }}>Not listed? It has an open case, or its sale deed is registered — use Ownership Changes.</Text>}
 
@@ -481,7 +482,7 @@ export default function CrmResaleScreen() {
         onClose={() => setPick(null)} />
 
       {rejectDoc ? (
-        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...material.scrim, justifyContent: "center", padding: 16 }}>
+        <KeyboardAvoid modal style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...material.scrim, justifyContent: "center", padding: 16 }}>
           <View style={{ ...material.panel, borderRadius: 24, padding: 18, gap: 10 }}>
             <Text style={{ fontSize: 17, fontFamily: fonts.heading.semibold, color: b.textPrimary }}>Reject document</Text>
             <Text style={{ fontSize: 13, color: b.textSecondary }}>Why is it rejected? The uploader sees this.</Text>
@@ -496,7 +497,7 @@ export default function CrmResaleScreen() {
               }} />
             </View>
           </View>
-        </View>
+        </KeyboardAvoid>
       ) : null}
     </>
   );
