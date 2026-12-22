@@ -1,5 +1,6 @@
 // Pending box: trips outside the office and tracking gaps (no location for over 30 min) waiting for the employee's
 // reason. A Work reason on HR's list counts as working time; anything else, or no answer, counts as snap.
+import { fmtDuration } from "@/lib/attendanceFormat";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MapPinOff } from "lucide-react";
@@ -10,8 +11,7 @@ import { Card, fieldCls, isViewOnly, keyInk, keyLine } from "./employeeUi";
 const t = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
 const d = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 const dur = (a: string, b: string | null) => {
-  const m = Math.max(1, Math.round(((b ? Date.parse(b) : Date.now()) - Date.parse(a)) / 60000));
-  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m} m`;
+  return fmtDuration(Math.max(1, Math.round(((b ? Date.parse(b) : Date.now()) - Date.parse(a)) / 1000)));
 };
 const KIND = { TrackingLost: "No location recorded", LocationOff: "Location turned off", Outside: "Outside the office" } as const;
 

@@ -564,7 +564,7 @@ async function guardEdit(module, id, { allowPostApproval = false } = {}) {
     );
   }
   if (status === "Approved" && !allowPostApproval) {
-    throw new Error("Cannot edit an approved record.");
+    throw new Error("Cannot edit an approved record without the post-approval right on it. Ask your admin to turn it on in Post-approval rights.");
   }
 }
 
@@ -577,7 +577,7 @@ async function guardEdit(module, id, { allowPostApproval = false } = {}) {
 async function guardEditAnyStage(module, id, { allowPostApproval = false } = {}) {
   const status = await getRecordStatus(module, parseInt(id, 10));
   if (status === "Approved" && !allowPostApproval) {
-    throw new Error("Cannot edit an approved record.");
+    throw new Error("Cannot edit an approved record without the post-approval right on it. Ask your admin to turn it on in Post-approval rights.");
   }
   return status;
 }

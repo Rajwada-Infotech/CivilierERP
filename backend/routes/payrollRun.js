@@ -24,7 +24,7 @@ function periodEndDate(month, year) {
 }
 
 // GET all payroll runs
-router.get("/", async (req, res) => {
+router.get("/", require("../lib/paging").pageable(), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`${RUN_SELECT} ORDER BY r.PeriodYear DESC, r.PeriodMonth DESC`);
@@ -59,7 +59,14 @@ router.get("/:id", async (req, res) => {
       ORDER BY e.EmployeeName
     `);
 
-    res.json({ ...runRes.recordset[0], Employees: employeesRes.recordset });
+    const emps = employeesRes.recordset;
+    const pgq = require("../lib/paging").pageOf(req.query);
+    if (!pgq) return res.json({ ...runRes.recordset[0], Employees: emps });
+    // One page of employees (search by name / code), with the run's totals over every employee.
+    const sum = (k) => emps.reduce((t, e) => t + (Number(e[k]) || 0), 0);
+    const page = require("../lib/paging").sliceRows(emps, pgq, { searchKeys: ["EmployeeName", "EmployeeCode"] });
+    res.json({ ...runRes.recordset[0], Employees: page.rows, EmployeeTotal: page.total, EmployeeCount: emps.length, Page: page.page, PageSize: page.pageSize,
+      Totals: { gross: sum("GrossSalary"), ded: sum("TotalEmployeeDeduction"), net: sum("NetSalary"), ctc: sum("TotalCTC") } });
   } catch (err) {
     console.error("[payroll-run] GET /:id error:", err.message);
     res.status(500).json({ error: err.message });

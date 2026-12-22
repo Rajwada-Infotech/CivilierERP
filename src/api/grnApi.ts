@@ -64,6 +64,14 @@ export interface UOM {
   IsActive?: boolean;
 }
 
+export interface GRNLabTestDoc {
+  id: number;
+  filename: string;
+  mimeType: string;
+  size: number;
+  url: string;
+}
+
 /**
  * Represents one line item inside a GRN.
  *
@@ -95,6 +103,8 @@ export interface GRNItemLine {
   /** Lab tested on receipt (RMC cubes, TMT bars and the like), with what the test found. Kept in the line's JSON. */
   labTested?: boolean;
   labTestRemarks?: string;
+  /** The lab's reports (photos or PDFs), uploaded through uploadLabReports. */
+  labTestDocs?: GRNLabTestDoc[];
 }
 
 export interface GRNFormDataPayload {
@@ -232,6 +242,15 @@ export const deleteGRN = async (id: string) => {
 };
 
 // ── Attachments ────────────────────────────────────────────────────────────
+
+/** Uploads lab reports; they belong to the GRN once it is saved with their ids in attachmentIds. */
+export const uploadLabReports = async (files: File[]): Promise<GRNLabTestDoc[]> => {
+  const form = new FormData();
+  for (const file of files) form.append("file", file);
+  const res = await fetchWithAuth(`${BASE}/upload`, { method: "POST", body: form, skipRefresh: true });
+  if (!res.ok) throw await failure(res, "Couldn't upload the report.");
+  return (await res.json()).attachments;
+};
 
 export const previewNextGRNNumber = async (
   parentDocNo?: string | null,

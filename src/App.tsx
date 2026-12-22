@@ -165,6 +165,7 @@ const CandidateMaster = lazy(() => import("./pages/hrpayroll/CandidateMaster"));
 const ShiftMaster = lazy(() => import("./pages/hrpayroll/ShiftMaster"));
 const GraceTimeMaster = lazy(() => import("./pages/hrpayroll/GraceTimeMaster"));
 const SnapTypeMaster = lazy(() => import("./pages/hrpayroll/SnapTypeMaster"));
+const HrPolicySettings = lazy(() => import("./pages/hrpayroll/HrPolicySettings"));
 const WorkLocationMaster = lazy(() => import("./pages/hrpayroll/WorkLocationMaster"));
 const HolidayMaster = lazy(() => import("./pages/hrpayroll/HolidayMaster"));
 const DeductionAdditionMaster = lazy(() => import("./pages/hrpayroll/DeductionAdditionMaster"));
@@ -336,6 +337,7 @@ const EmployeePortalAttendance = lazy(() => import("./pages/employee/EmployeeAtt
 const EmployeeLeave = lazy(() => import("./pages/employee/EmployeeLeave"));
 const EmployeeHolidays = lazy(() => import("./pages/employee/EmployeeHolidays"));
 const EmployeeSelfService = lazy(() => import("./pages/employee/EmployeeSelfService"));
+const EmployeeTeam = lazy(() => import("./pages/employee/EmployeeTeam"));
 const EmployeeLoginHistory = lazy(() => import("./pages/employee/EmployeeLoginHistory"));
 const EmployeePortalAccess = lazy(() => import("./pages/hrpayroll/EmployeePortalAccess"));
 const NoticeBoardPage = lazy(() => import("./pages/hrpayroll/NoticeBoardPage"));
@@ -417,6 +419,7 @@ const ApprovalInbox = lazy(() => import("./pages/admin/ApprovalInbox"));
 const ApiIntegrationPage = lazy(() => import("./pages/admin/ApiIntegration"));
 const SignaturePage = lazy(() => import("./pages/admin/Signature"));
 const ApkManagerPage = lazy(() => import("./pages/admin/ApkManager"));
+const AppErrorLog = lazy(() => import("./pages/admin/appErrors/AppErrorLog"));
 const SystemMaintenancePage = lazy(() => import("./pages/admin/SystemMaintenance"));
 const ScriptConsolePage = lazy(() => import("./pages/admin/ScriptConsole"));
 const SuperAdminProfile = lazy(() => import("./pages/admin/SuperAdminProfile"));
@@ -481,6 +484,7 @@ const EntryTypeDocFollowUpReport = lazy(() => import("./pages/followup/EntryType
 const SaSocialMediaMaster = lazy(() => import("./pages/SalesAutomation/SaSocialMediaMaster"));
 const SaCampaignMaster = lazy(() => import("./pages/SalesAutomation/SaCampaignMaster"));
 const SaAdMaster = lazy(() => import("./pages/SalesAutomation/SaAdMaster"));
+const SaAdSetMaster = lazy(() => import("./pages/SalesAutomation/SaAdSetMaster"));
 const SaLeadManagement = lazy(() => import("./pages/SalesAutomation/SaLeadManagement"));
 const SaLeadPipeline = lazy(() => import("./pages/SalesAutomation/SaLeadPipeline"));
 const SaChannelPartners = lazy(() => import("./pages/SalesAutomation/SaChannelPartners"));
@@ -1228,6 +1232,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="grace-time-master">
             <GraceTimeMaster />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hr-payroll/setup/hr-policy"
+        element={
+          <ProtectedRoute pageKey="hr-policy-settings">
+            <HrPolicySettings />
           </ProtectedRoute>
         }
       />
@@ -2617,6 +2629,14 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/admin/app-error-log"
+        element={
+          <AdminRoute>
+            <AppErrorLog />
+          </AdminRoute>
+        }
+      />
+      <Route
         path="/admin/profile"
         element={
           <AdminRoute>
@@ -2872,6 +2892,7 @@ function AppRoutes() {
       <Route path="/employee/leave" element={<EmployeePortalRoute><EmployeeLeave /></EmployeePortalRoute>} />
       <Route path="/employee/holidays" element={<EmployeePortalRoute><EmployeeHolidays /></EmployeePortalRoute>} />
       <Route path="/employee/requests" element={<EmployeePortalRoute><EmployeeSelfService /></EmployeePortalRoute>} />
+      <Route path="/employee/team" element={<EmployeePortalRoute><EmployeeTeam /></EmployeePortalRoute>} />
       <Route path="/employee/notices" element={<EmployeePortalRoute><EmployeeNotices /></EmployeePortalRoute>} />
       <Route path="/employee/login-history" element={<EmployeePortalRoute><EmployeeLoginHistory /></EmployeePortalRoute>} />
 
@@ -2939,6 +2960,7 @@ function AppRoutes() {
       <Route path="/sales-automation/social-media" element={<ProtectedRoute pageKey="sa-social-media"><SaSocialMediaMaster /></ProtectedRoute>} />
       <Route path="/sales-automation/campaigns" element={<ProtectedRoute pageKey="sa-campaigns"><SaCampaignMaster /></ProtectedRoute>} />
       <Route path="/sales-automation/ads" element={<ProtectedRoute pageKey="sa-ads"><SaAdMaster /></ProtectedRoute>} />
+      <Route path="/sales-automation/ad-sets" element={<ProtectedRoute pageKey="sa-ads"><SaAdSetMaster /></ProtectedRoute>} />
       <Route path="/sales-automation/leads" element={<ProtectedRoute pageKey="sa-leads"><SaLeadManagement /></ProtectedRoute>} />
       <Route path="/sales-automation/pipeline" element={<ProtectedRoute pageKey="sa-leads"><SaLeadPipeline /></ProtectedRoute>} />
       <Route path="/sales-automation/channel-partners" element={<ProtectedRoute pageKey="sa-channel-partners"><SaChannelPartners /></ProtectedRoute>} />

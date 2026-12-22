@@ -9,6 +9,7 @@
 // What is sent (the phone's own GPS readings cost no data; only sends to the server do):
 //  • the Punch In spot, straight away;
 //  • a reading once the employee has moved MOVE_M or more from the last one sent (server setting, 50–500 m);
+//  • at once on entering or leaving one of the employee's offices (the server sends their circles with each reply);
 //  • while standing still, one "still here" reading every HEARTBEAT_MS, so the server can tell a closed app from a
 //    quiet desk (it records "tracking stopped" after 30 min of silence);
 //  • extra readings to settle whether the employee is inside the office, at most one burst every CONFIRM_COOLDOWN_MS.
@@ -25,15 +26,26 @@ import { api, type LocationPoint } from "@/api/employeeApi";
 export const MOVEMENT_TASK = "civilier-on-duty-movement";
 
 let MOVE_M = 100;
-const HEARTBEAT_MS = 20 * 60_000;
+const HEARTBEAT_MS = 10 * 60_000;
 const CONFIRM_COOLDOWN_MS = 10 * 60_000;
-const QUEUE_MAX = 60; // ~20 h of still-here readings; older ones are dropped first
+const QUEUE_MAX = 300; // ~50 h of still-here readings; older ones are dropped first
 let lastSent: { lat: number; lng: number; at: number } | null = null;
 let queue: LocationPoint[] = [];
+// The employee's offices (from the server's reply) and which one the last sent reading was in (null = none). Entering or
+// leaving one sends at once, whatever the move threshold — only on a reading accurate enough to trust (FENCE_ACC_M).
+type Fence = { id: number; lat: number; lng: number; r: number };
+let fences: Fence[] = [];
+let sentZone: number | null | undefined;
+const FENCE_ACC_M = 50;
+const zoneOf = (p: { lat: number; lng: number }) => {
+  let best: { id: number; d: number } | null = null;
+  for (const f of fences) { const d = metres(p, f); if (d <= f.r && (!best || d < best.d)) best = { id: f.id, d }; }
+  return best?.id ?? null;
+};
 // Unsent readings are also kept on the phone (SecureStore, compact, newest 40), so no network or the app being
 // restarted doesn't lose them; they go to the server with the next send once the network is back.
 const QUEUE_KEY = "civ.moveQueue";
-const STORE_MAX = 40;
+const STORE_MAX = 120;
 let queueLoaded = false;
 async function loadQueue() {
   if (queueLoaded) return;
@@ -77,6 +89,8 @@ async function send(points: LocationPoint[]): Promise<{ needFix?: boolean } | nu
     const last = batch[batch.length - 1];
     lastSent = { lat: last.lat, lng: last.lng, at: Date.now() };
     if (r.moveM && r.moveM !== MOVE_M) MOVE_M = r.moveM;
+    if (Array.isArray(r.fences)) fences = r.fences;
+    sentZone = zoneOf(last);
     if (!r.tracking) { await endTracking("closed"); return; } // punched out elsewhere / auto punch-out
     out = r;
   })();
@@ -91,9 +105,11 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(MOVEMENT_TASK, 
   const last = points[points.length - 1];
   const moved = !lastSent || metres(lastSent, last) >= MOVE_M;
   const due = !lastSent || Date.now() - lastSent.at >= HEARTBEAT_MS || queue.length > 0;
-  if (!moved && !due) return; // still at the same spot: nothing to send
+  // Entered or left an office since the last send: send now, even for a short move.
+  const crossed = fences.length > 0 && sentZone !== undefined && (last.acc == null || last.acc <= FENCE_ACC_M) && zoneOf(last) !== sentZone;
+  if (!moved && !due && !crossed) return; // still at the same spot: nothing to send
   try {
-    const r = await send(moved ? points : [last]);
+    const r = await send(moved || crossed ? points : [last]);
     if (r?.needFix) void confirmReadings();
   } catch { /* offline or signed out — queued, the next reading sends again */ }
 });
@@ -138,12 +154,13 @@ export async function startMovementTracking(): Promise<boolean> {
     if (fg.status !== "granted") { void api.trackingEvent("permission_denied", "location").catch(() => {}); return false; }
     const bg = await Location.requestBackgroundPermissionsAsync();
     if (bg.status !== "granted") { void api.trackingEvent("permission_denied", "background location").catch(() => {}); return false; }
-    lastSent = null; queue = []; saveQueue();
+    lastSent = null; sentZone = undefined; queue = []; saveQueue();
     await Location.startLocationUpdatesAsync(MOVEMENT_TASK, {
       accuracy: Location.Accuracy.High,
-      // Android: the phone checks its GPS every 2 min (on the phone only — no data used); the task above sends only
-      // after a move of MOVE_M, or the 20-min "still here". iPhone: iOS itself wakes the app only after a move.
-      ...(Platform.OS === "android" ? { timeInterval: 2 * 60_000, distanceInterval: 0 } : { distanceInterval: MOVE_M, deferredUpdatesDistance: MOVE_M }),
+      // Android: the phone checks its GPS every 30 s (on the phone only — no data used); the task above sends only
+      // after a move of MOVE_M, on entering / leaving an office, or the 10-min "still here". iPhone: iOS itself wakes
+      // the app only after a move.
+      ...(Platform.OS === "android" ? { timeInterval: 30_000, distanceInterval: 0 } : { distanceInterval: MOVE_M, deferredUpdatesDistance: MOVE_M }),
       pausesUpdatesAutomatically: false,
       showsBackgroundLocationIndicator: true,
       foregroundService: {
@@ -182,7 +199,7 @@ async function notify(title: string, body: string) {
  */
 export async function endTracking(why: "punchOut" | "closed" | "signOut") {
   const was = await isTracking();
-  lastSent = null; queue = []; saveQueue(); lastConfirm = Date.now(); // no confirm burst after the stop
+  lastSent = null; sentZone = undefined; queue = []; saveQueue(); lastConfirm = Date.now(); // no confirm burst after the stop
   try { if (was) await Location.stopLocationUpdatesAsync(MOVEMENT_TASK); } catch { /* not running */ }
   if (!was || why === "signOut") return;
   void api.trackingEvent(why === "punchOut" ? "stopped" : "closed_by_server").catch(() => {});

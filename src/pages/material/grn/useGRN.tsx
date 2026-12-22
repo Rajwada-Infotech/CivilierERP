@@ -27,6 +27,7 @@ export function useGRN() {
   const today = new Date().toISOString().slice(0, 10);
   bridge.canDelete = rights.canDelete;
   bridge.canEdit = rights.canEdit;
+  bridge.canPostApprove = rights.canPostApprove;
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -831,6 +832,7 @@ export function useGRN() {
       rootExBDocNo: formData.rootExBDocNo || null,
       projectId: formData.projectId ? Number(formData.projectId) : null,
       godownId: formData.godownId ? Number(formData.godownId) : null,
+      attachmentIds: formData.items.flatMap((i) => (i.labTestDocs ?? []).map((d) => d.id)),
     };
     if (editingId && (await amend.intercept(editingId, payload))) return;
     if (editingId) updateMutation.mutate(payload);
@@ -838,16 +840,42 @@ export function useGRN() {
   };
 
   // ── Item helpers ──────────────────────────────────────────────────────────────
-  // Lab test, line by line: the tick, and what the test found. Unticking clears the remarks.
+  // Lab test, line by line: the tick, what the test found, and the lab's reports. Unticking clears them.
   const updateItemLabTest = (index: number, patch: { labTested?: boolean; labTestRemarks?: string }) => {
     setFormData((prev) => {
       const nextItems = [...prev.items];
       const next = { ...nextItems[index], ...patch };
-      if (patch.labTested === false) next.labTestRemarks = "";
+      if (patch.labTested === false) {
+        next.labTestRemarks = "";
+        next.labTestDocs = [];
+      }
       nextItems[index] = next;
       return { ...prev, items: nextItems };
     });
   };
+  const changeLabDocs = (index: number, change: (docs: grnApi.GRNLabTestDoc[]) => grnApi.GRNLabTestDoc[]) =>
+    setFormData((prev) => ({
+      ...prev,
+      items: prev.items.map((it, i) => (i === index ? { ...it, labTestDocs: change(it.labTestDocs ?? []) } : it)),
+    }));
+  // The line whose reports are uploading; the GRN can't be saved until they are in.
+  const [labUploadingIndex, setLabUploadingIndex] = useState<number | null>(null);
+  const addLabDocs = async (index: number, files: File[]) => {
+    const wrong = files.find((f) => !/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type));
+    if (wrong) return void toast.warning(`${wrong.name}: only images (JPG, PNG, WebP) and PDF files can be added.`);
+    const big = files.find((f) => f.size > 20 * 1024 * 1024);
+    if (big) return void toast.warning(`${big.name} is larger than 20 MB.`);
+    setLabUploadingIndex(index);
+    try {
+      const added = await grnApi.uploadLabReports(files);
+      changeLabDocs(index, (docs) => [...docs, ...added]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't upload the report.");
+    } finally {
+      setLabUploadingIndex(null);
+    }
+  };
+  const removeLabDoc = (index: number, id: number) => changeLabDocs(index, (docs) => docs.filter((d) => d.id !== id));
 
   const updateItemField = (
     index: number,
@@ -1122,6 +1150,9 @@ export function useGRN() {
     onSubmit,
     updateItemField,
     updateItemLabTest,
+    labUploadingIndex,
+    addLabDocs,
+    removeLabDoc,
     updateReceivedQty,
     resetForm,
     handleDownloadTemplate,

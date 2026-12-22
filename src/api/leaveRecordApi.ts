@@ -50,6 +50,12 @@ async function handle<T = unknown>(res: Response): Promise<T> {
   return data as T;
 }
 
+/** One page of leave applications (server-side search / sort / Active-Inactive). */
+export interface LeavePage { rows: LeaveRow[]; total: number; page: number; pageSize: number; counts: { active: number; inactive: number; all: number } }
+export const getLeavePage = async (p: { page: number; search: string; status: string; sortKey: string | null; sortDir: string }): Promise<LeavePage> => {
+  const q = new URLSearchParams({ page: String(p.page), pageSize: "20", status: p.status, ...(p.search ? { q: p.search } : {}), ...(p.sortKey ? { sort: p.sortKey, dir: p.sortDir } : {}) });
+  return handle(await fetchWithAuth(`${BASE}?${q.toString()}`));
+};
 export const getLeaveRecords = async (): Promise<LeaveRow[]> => {
   const res = await fetchWithAuth(BASE);
   return handle(res);

@@ -204,7 +204,7 @@ export default function JournalVoucherScreen() {
                   acting={acting?.id === v.JVID ? acting.action : null}
                   onApprove={() => approveMutation.mutate(v.JVID)}
                   onReject={() => rejectMutation.mutate(v.JVID)}
-                  onEdit={rights.canEdit ? () => navigation.navigate("JournalVoucherForm", { id: v.JVID }) : undefined}
+                  onEdit={rights.canEditStatus(v.Status) ? () => navigation.navigate("JournalVoucherForm", { id: v.JVID }) : undefined}
                   onDelete={rights.canDelete ? () => confirmDelete(v) : undefined}
                 />
               ))}

@@ -345,6 +345,7 @@ export async function fetchAllReminders(
 
   const invoicedSources = new Set<string>();
   try {
+    if (!hasReminderAccess(role, pagePermissions, "expense_emi")) throw new Error("not allowed");
     if (!hasReminderAccess(role, pagePermissions, "purchase_order") && !hasReminderAccess(role, pagePermissions, "grn")) throw new Error("not needed");
     const ebRes = await fetchWithAuth("/api/expense-booking?limit=200");
     if (ebRes.ok) {

@@ -271,6 +271,13 @@ export const hrPayrollSetupItems: SetupItem[] = [
   },
   {
     icon: UserSquare,
+    label: "HR Policy Settings",
+    path: "/hr-payroll/setup/hr-policy",
+    color: "text-yellow-500",
+    pageKey: "hr-policy-settings",
+  },
+  {
+    icon: UserSquare,
     label: "Work Location",
     path: "/hr-payroll/setup/work-location-master",
     color: "text-yellow-500",

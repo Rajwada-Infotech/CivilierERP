@@ -1,6 +1,7 @@
 // Payroll Run → one employee's Attendance & Leave Deduction Details. Every reason the system found is a checkbox with
 // its dates and explanation; nothing is deducted until HR ticks it. HR can override an amount (reason required), add
 // other deductions, and see the full audit history. The salary summary recalculates on every change.
+import { fmtMinutes } from "@/lib/attendanceFormat";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -84,7 +85,7 @@ function Details({ item, perDay }: { item: DeductionItem; perDay: number }) {
       return (
         <div className="space-y-2">
           <Table head={["Date", "Break", "Allowed", "Actual", "Extra", "Amount"]}
-            rows={dates.map((x) => [dt(x.date), x.breakType, `${x.allowedMinutes} min`, `${x.actualMinutes} min`, `${x.extraMinutes} min`, inr(x.extraMinutes * d.perMinute)])} />
+            rows={dates.map((x) => [dt(x.date), x.breakType, `${x.allowedMinutes} min`, fmtMinutes(x.actualMinutes), fmtMinutes(x.extraMinutes), inr(x.extraMinutes * d.perMinute)])} />
           <p className="text-xs text-muted-foreground">{d.totalExtraMinutes} extra minutes × {inr(d.perMinute)}/min. {d.note}</p>
         </div>
       );
@@ -101,7 +102,7 @@ function Details({ item, perDay }: { item: DeductionItem; perDay: number }) {
       return (
         <div className="space-y-2">
           <Table head={["#", "Date", "Punch In", "Shift", "Grace", "Late by", "Days", "Amount"]}
-            rows={dates.map((x) => [x.count, dt(x.date), x.punchIn, x.shift, `${x.graceMinutes} min`, `${x.lateMinutes} min`, x.days || "—", x.days ? inr(x.days * perDay) : "—"])} />
+            rows={dates.map((x) => [x.count, dt(x.date), x.punchIn, x.shift, `${x.graceMinutes} min`, fmtMinutes(x.lateMinutes), x.days || "—", x.days ? inr(x.days * perDay) : "—"])} />
           {d.note && <p className="text-xs text-muted-foreground">{d.note}</p>}
         </div>
       );
@@ -124,7 +125,7 @@ function ReasonCard({ item, perDay, locked, onToggle, onOverride, onRemove, busy
   const [edit, setEdit] = useState(false);
   const [amt, setAmt] = useState(String(item.overrideAmount ?? item.amount));
   const [why, setWhy] = useState("");
-  const qty = item.category === "ExcessBreak" ? `${item.minutes} min` : item.category === "Other" ? "—" : `${item.days} day(s)`;
+  const qty = item.category === "ExcessBreak" ? fmtMinutes(item.minutes) : item.category === "Other" ? "—" : `${item.days} day(s)`;
   return (
     <div className={cn("rounded-xl border transition-colors", item.selected ? "border-destructive/60 bg-destructive/[0.04]" : "bg-card")}>
       <label className={cn("flex items-start gap-3 p-4", !locked && "cursor-pointer")}>

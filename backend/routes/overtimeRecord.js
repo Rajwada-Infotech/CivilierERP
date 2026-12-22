@@ -17,7 +17,7 @@ const SELECT_COLUMNS = `
   JOIN dbo.EmployeeMaster e ON e.EmployeeId = o.EmployeeId
 `;
 
-router.get("/", cache("overtime-record", 300), async (req, res) => {
+router.get("/", require("../lib/paging").pageable(), cache("overtime-record", 300), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`${SELECT_COLUMNS} ORDER BY o.OvertimeDate DESC, e.EmployeeName`);

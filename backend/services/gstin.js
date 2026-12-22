@@ -52,6 +52,9 @@ const STATE_CODES = {
 };
 const codeOf = (gstin) => { const v = normalize(gstin); return /^[0-9]{2}/.test(v) ? v.slice(0, 2) : null; };
 
+/** A state name for comparing: "West Bengal", "WESTBENGAL" and "west-bengal" are one state. */
+const stateKey = (v) => String(v || "").toLowerCase().replace(/&/g, "and").replace(/[^a-z]/g, "");
+
 /**
  * Place of supply for a property sale (IGST Act s.12(3): where the property
  * is) and whether it is inside the supplier's state (CGST+SGST) or not (IGST).
@@ -62,12 +65,12 @@ const codeOf = (gstin) => { const v = normalize(gstin); return /^[0-9]{2}/.test(
  */
 function placeOfSupply({ projectGst, companyGst, projectState, companyState }) {
   const p = codeOf(projectGst), c = codeOf(companyGst);
-  const norm = (x) => String(x || "").trim().toLowerCase();
   if (p && c) return { name: STATE_CODES[p] || p, code: p, intraState: p === c, basis: "gstin" };
-  if (projectState && companyState) return { name: projectState, code: null, intraState: norm(projectState) === norm(companyState), basis: "state" };
+  if (projectState && companyState) return { name: projectState, code: null, intraState: stateKey(projectState) === stateKey(companyState), basis: "state" };
   const name = (p && STATE_CODES[p]) || projectState || (c && STATE_CODES[c]) || companyState || null;
   return { name, code: p || c || null, intraState: true, basis: name ? "partial" : "assumed" };
 }
 
 module.exports.placeOfSupply = placeOfSupply;
 module.exports.STATE_CODES = STATE_CODES;
+module.exports.stateKey = stateKey;

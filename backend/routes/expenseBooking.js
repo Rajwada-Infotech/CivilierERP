@@ -346,11 +346,7 @@ function parseJsonArray(value) {
   return [];
 }
 
-function normalizeState(value) {
-  return String(value || "")
-    .trim()
-    .toLowerCase();
-}
+const { stateKey: normalizeState } = require("../services/gstin");
 
 function roundMoney(value) {
   return Math.round((Number(value) || 0) * 100) / 100;
@@ -3602,7 +3598,7 @@ router.put(
       await assertProjectVisibleToCompany(pool, EProjectName, ECompanyId);
       if (wasApproved && !(await resolveAllowPostApproval(req, "expense-booking"))) {
         return res.status(403).json({
-          error: "This Expense Booking is Approved and cannot be edited without Post Approval rights.",
+          error: "This invoice is approved. To edit it you need the post-approval right on it: ask your admin to turn it on in Post-approval rights.",
         });
       }
       const hasPayTermColPut = await ebHasPaymentTermId(pool);

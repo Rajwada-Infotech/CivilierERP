@@ -1,21 +1,28 @@
 // Civil Work DPR: every Cancelled activity back to Allocated with its Work Done bar at 0%.
 // Changes the current assignment row in place: no new attempt, no remarks, no log entries, UpdatedBy/At untouched.
-//   Preview by default.  APPLY=1 to write.  PROJECT=<part of a project name> to limit it (optional).
+//   Preview by default.  APPLY=1 to write.  PROJECT=<part of a project name> to limit it (optional);
+//   several projects comma-separated, e.g. PROJECT="Greenshire,Emporis".
 const { connectDB, getPool, sql } = require("../db");
 
 (async () => {
   await connectDB();
   const pool = getPool();
   const apply = process.env.APPLY === "1";
-  const project = process.env.PROJECT || "";
+  const projects = String(process.env.PROJECT || "").split(",").map((p) => p.trim()).filter(Boolean);
+  if (!projects.length) projects.push("");
 
   const FROM = `
     FROM dbo.DependencyActivityAssignment daa
     JOIN dbo.DependencyMasterActivity dma ON dma.Id = daa.DependencyMasterActivityId
     JOIN dbo.DependencyMaster dm ON dm.Id = dma.DependencyMasterId
     LEFT JOIN dbo.enterprise ep ON ep.id = dm.ProjectId
-    WHERE daa.IsCurrent = 1 AND daa.Status = 'CANCELLED' AND ISNULL(ep.name, '') LIKE @project`;
-  const req = () => pool.request().input("project", sql.NVarChar(200), `%${project}%`);
+    WHERE daa.IsCurrent = 1 AND daa.Status = 'CANCELLED'
+      AND (${projects.map((_, i) => `ISNULL(ep.name, '') LIKE @project${i}`).join(" OR ")})`;
+  const req = () => {
+    const r = pool.request();
+    projects.forEach((p, i) => r.input(`project${i}`, sql.NVarChar(200), `%${p}%`));
+    return r;
+  };
 
   const summary = (await req().query(`
     SELECT ISNULL(ep.name, '(no project)') AS Project, COUNT(*) AS Cancelled,

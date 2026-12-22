@@ -363,8 +363,12 @@ export const getReportedAssignments = async (params?: {
   search?: string;
   /** Page size (server default applies when omitted). */
   limit?: number;
-}): Promise<ReportedAssignment[]> => {
+} & ActivityListFlags): Promise<ReportedAssignment[]> => {
   const qs = new URLSearchParams();
+  if (params?.overdue) qs.set("overdue", "1");
+  if (params?.awaitingApproval) qs.set("awaitingApproval", "1");
+  if (params?.awaitingQc) qs.set("awaitingQc", "1");
+  if (params?.qcOverdue) qs.set("qcOverdue", "1");
   if (params?.search) qs.set("search", params.search);
   if (params?.limit) qs.set("limit", String(params.limit));
   if (params?.rungId) qs.set("rungId", String(params.rungId));
@@ -397,8 +401,23 @@ export interface ScopeSummaryRoom {
   storey?: string | null;
   activityCount: number;
 }
+/** The lists that aren't a status of their own — also what the dashboard's Right now figures count. */
+export interface ActivityListFlags {
+  overdue?: boolean;
+  awaitingApproval?: boolean;
+  awaitingQc?: boolean;
+  qcOverdue?: boolean;
+}
 export interface ActivityScopeSummary {
   statusCounts: Partial<Record<AssignmentStatus, number>>;
+  /** Live work past its end date (across statuses). */
+  overdue: number;
+  /** Completed and passed by Quality Check, waiting for an approver. */
+  awaitingApproval: number;
+  /** Completed, not yet passed by Quality Check. */
+  awaitingQc: number;
+  /** …and past the activity's own end date. */
+  qcOverdue: number;
   total: number;
   rooms: ScopeSummaryRoom[];
 }
@@ -406,8 +425,12 @@ export const getActivityScopeSummary = async (params?: {
   status?: AssignmentStatus;
   search?: string;
   projectId?: number;
-}): Promise<ActivityScopeSummary> => {
+} & ActivityListFlags): Promise<ActivityScopeSummary> => {
   const qs = new URLSearchParams();
+  if (params?.overdue) qs.set("overdue", "1");
+  if (params?.awaitingApproval) qs.set("awaitingApproval", "1");
+  if (params?.awaitingQc) qs.set("awaitingQc", "1");
+  if (params?.qcOverdue) qs.set("qcOverdue", "1");
   if (params?.projectId) qs.set("projectId", String(params.projectId));
   if (params?.status) qs.set("status", params.status);
   if (params?.search) qs.set("search", params.search);
@@ -647,7 +670,7 @@ export const getActivityPhotos = async (rungId: number, date?: string): Promise<
 /** Day 1's After photos become day 2's Before (server-side, idempotent). Returns how many were added. Runs by itself when
  *  the Photos tab opens, so it must not make every list on screen (Activity Reporting behind the dialog) read again. */
 export const carryForwardPhotos = async (rungId: number): Promise<{ carried: number }> => {
-  const res = await fetchWithAuth(`${BASE}/${rungId}/photos/carry-forward`, { method: "POST", skipRefresh: true });
+  const res = await fetchWithAuth(`${BASE}/${rungId}/photos/carry-forward`, { method: "POST", skipRefresh: true, quietForbidden: true });
   return handleResponse<{ carried: number }>(res);
 };
 

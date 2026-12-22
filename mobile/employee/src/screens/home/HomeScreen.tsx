@@ -1,5 +1,7 @@
 // Home: today's punch card. In / Out need a live photo and the device location (the backend refuses them otherwise);
 // every time is the server's clock. Snap start asks for a type from the snap types HR set.
+import { onAppRefresh } from "@/services/refreshBus";
+import { PhoneCheck } from "@/components/PhoneCheck";
 import { useEffect, useState } from "react";
 import * as Location from "expo-location";
 import { ActivityIndicator, AppState, Image, Linking, Modal, Pressable, Text, View, StyleSheet } from "react-native";
@@ -183,7 +185,8 @@ export default function HomeScreen() {
     };
     check();
     const sub = AppState.addEventListener("change", (st) => { if (st === "active") check(); });
-    return () => sub.remove();
+    const off = onAppRefresh(check); // pull-to-refresh re-checks location / precise / battery at once
+    return () => { sub.remove(); off(); };
   }, []);
 
   // Punch: location first (a GPS problem shows before the camera), then the in-app camera, then send.
@@ -372,6 +375,7 @@ export default function HomeScreen() {
         </View>
       )}
 
+      <PhoneCheck />
       {!!cur?.breaks.length && (
         <Panel title={`Snaps today · ${cur.breaks.length}`} icon={<Coffee size={14} color={S.ink} />}>
           {cur.breaks.map((b, i) => (

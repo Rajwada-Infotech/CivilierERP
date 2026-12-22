@@ -290,3 +290,16 @@ export const SheetMark: React.FC<{ text: string; tone: MarkTone | "none" }> = ({
 
 export const statusTone = (status: string): "done" | "waiting" | "stopped" =>
   /reject|cancel|delete|bounce|fail/i.test(status) ? "stopped" : /approved|posted|success|cleared|closed/i.test(status) ? "done" : "waiting";
+
+// "Right now" tiles (Material and Civil Work DPR dashboards): one ruled box per document or stage, figure cells inside; a cell opens its records.
+export const PIPE_TILE_CSS = `
+.crm-sheet .pipe-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.crm-sheet .pipe-tile { border: 1px solid var(--ink); background: var(--sheet); display: flex; flex-direction: column; min-width: 0; }
+.crm-sheet .pipe-tile-head { display: flex; align-items: center; gap: 9px; padding: 10px 14px; border-bottom: 1px solid var(--ink); }
+.crm-sheet .pipe-step { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--ink); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+.crm-sheet .pipe-tile-cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1; }
+.crm-sheet .pipe-cell { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; text-align: left; min-width: 0; padding: 14px; transition: background .15s; }
+.crm-sheet .pipe-cell + .pipe-cell { border-left: 1px solid var(--rule-soft); }
+.crm-sheet .pipe-cell:hover, .crm-sheet .pipe-cell:focus-visible { background: var(--blue-wash); outline: none; }
+@media (max-width: 1100px) { .crm-sheet .pipe-tiles { grid-template-columns: minmax(0, 1fr); } }
+`;

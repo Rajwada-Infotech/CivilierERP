@@ -1,5 +1,6 @@
 // The rest of the web Employee Portal dashboard, under today's punch card: this month's figures, hours this week,
 // leave usage, salary and latest payslip, upcoming holidays and the latest leave applications. Same API as the web.
+import { fmtMins } from "@/components/ui/Kit";
 import { Pressable, View } from "react-native";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
@@ -9,7 +10,7 @@ import { Chip } from "@/components/Chip";
 import { toneOf } from "@/components/Screen";
 import { Body, Key, Label, Panel, Skel, StatGrid } from "@/components/sheet/Sheet";
 import { sheet as S } from "@/theme/colors";
-import { fmtDate, MONTHS, rupee, todayIst } from "@/utils/format";
+import { fmtDate, fmtDur, MONTHS, rupee, todayIst } from "@/utils/format";
 
 const ymd = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
 
@@ -27,11 +28,10 @@ function WeekHours() {
   const byDate = new Map<string, number>();
   res.forEach((r) => r.data?.Days.forEach((d) => byDate.set(d.Date, Number(d.Hours) || 0)));
   const hours = days.map((d) => byDate.get(ymd(d)) ?? 0);
-  const total = hours.reduce((a, b) => a + b, 0);
   const max = Math.max(...hours, 0.01);
   const today = todayIst();
   return (
-    <Panel title={`Hours this week · ${total.toFixed(1)} h`} icon={<Timer size={14} color={S.ink} />}>
+    <Panel title="Work time each day" icon={<Timer size={14} color={S.ink} />}>
       {res.some((r) => r.isLoading) ? <Skel h={110} /> : (
         <View style={{ flexDirection: "row", alignItems: "flex-end", height: 110, gap: 8 }}>
           {days.map((d, i) => {
@@ -39,7 +39,7 @@ function WeekHours() {
             const isToday = ymd(d) === today;
             return (
               <View key={i} style={{ flex: 1, alignItems: "center", justifyContent: "flex-end", height: "100%", gap: 4 }}>
-                {h > 0 && <Body size={9.5} color={S.graphite}>{h.toFixed(1)}</Body>}
+                {h > 0 && <Body size={9.5} color={S.graphite}>{fmtDur(Math.round(h * 3600)).replace(/ \d+s$/, "")}</Body>}
                 <View style={{ width: 10, height: `${Math.max(4, (h / max) * 70)}%`, backgroundColor: S.ink, opacity: h ? 1 : 0.2 }} />
                 <Body size={10.5} weight={isToday ? "semibold" : "regular"} color={isToday ? S.ink : S.graphite}>{"MTWTFSS"[i]}</Body>
               </View>
@@ -84,10 +84,9 @@ export default function HomeDashboard() {
 
   return (
     <>
-      <StatGrid cols={3} size={18} loading={att.isLoading || bal.isLoading} items={[
+      <StatGrid cols={2} size={18} loading={att.isLoading || bal.isLoading} items={[
         { label: "Present days", value: s?.Present ?? "–", onPress: () => nav.navigate("Attendance") },
         { label: "Leave left", value: bal.data ? left : "–", onPress: () => nav.navigate("Leave") },
-        { label: "Snap time", value: s ? `${s.BreakMinutes}m` : "–", red: !!s?.ExtraMinutes },
       ]} />
 
       <WeekHours />

@@ -243,6 +243,8 @@ interface MasterPageProps {
     filename?: string;
     subtitle?: string;
     columns: ExportColumn[];
+    /** Server paging: load every matching row for the export (the table only holds one page). */
+    fetchAll?: () => Promise<Record<string, unknown>[]>;
   };
   /** When true, hides the records table and shows only the form card */
   hideTable?: boolean;
@@ -294,6 +296,8 @@ interface MasterPageProps {
    * prop isn't passed.
    */
   isRowLocked?: (row: RecordWithId) => string | null | undefined;
+  /** As isRowLocked, for the Edit button only (Delete stays enabled). */
+  isEditLocked?: (row: RecordWithId) => string | null | undefined;
   /**
    * Optional per-row check that greys out and disables only the Delete
    * button (Edit stays enabled) — for masters like Block Master where a
@@ -374,6 +378,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
   gridCols = 2,
   fluid = false,
   isRowLocked,
+  isEditLocked,
   isDeleteLocked,
   collapsibleAddForm = false,
   addButtonLabel = "New Entry",
@@ -1211,6 +1216,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                   title={exportConfig.title}
                   filename={exportConfig.filename}
                   subtitle={exportConfig.subtitle}
+                  fetchData={exportConfig.fetchAll}
                   disabled={filtered.length === 0}
                 />
               )}
@@ -1282,6 +1288,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                   sorted.map((row) => {
                     const lockReason = isRowLocked?.(row) || null;
                     const deleteOnlyLockReason = isDeleteLocked?.(row) || null;
+                    const editOnlyLockReason = isEditLocked?.(row) || null;
                     // None of the backends these pages call return the
                     // inserted row's real ID on POST — so a freshly-added
                     // row sits on this client-side placeholder ID until the
@@ -1384,11 +1391,11 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                               )}
                               {rowActions?.(row, data)}
                               {canEdit && (
-                                (lockReason || pendingLockReason) ? (
+                                (lockReason || editOnlyLockReason || pendingLockReason) ? (
                                   <button
                                     disabled
                                     className={sx("p-1.5 rounded-lg text-muted-foreground/30 cursor-not-allowed", "w-7 h-7 flex items-center justify-center text-muted-foreground/30 cursor-not-allowed")}
-                                    title={lockReason || pendingLockReason || undefined}
+                                    title={lockReason || editOnlyLockReason || pendingLockReason || undefined}
                                   >
                                     <Edit2 size={13} />
                                   </button>

@@ -5,7 +5,7 @@ import { OrderChat } from "@/components/orders/OrderChat";
 import { X, Paperclip, FileWarning, Edit3, MessageCircle, Printer, FileDown, FilePenLine } from "lucide-react";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { AttachmentThumb, LinePhotoThumb, fmtServerDateTime } from "./config";
-import { bridge, isEditableStatus } from "./config";
+import { bridge, canEditEntry } from "./config";
 import type { VIOState } from "./useVehicleInOut";
 
 // One entry opened: details, lines, attachments, print / PDF, edit / delete.
@@ -341,7 +341,7 @@ export function VIOViewModal({ m }: { m: VIOState }) {
                 >
                   <FileDown size={13} /> Generate PDF
                 </button>
-                {rights.canEdit && isEditableStatus(viewingRec.Status) && (
+                {rights.canEdit && canEditEntry(viewingRec.Status) && (
                   <button
                     onClick={() => {
                       setViewingRec(null);

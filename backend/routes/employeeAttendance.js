@@ -76,15 +76,31 @@ router.get("/hr/filters", requirePageRight(HR, "view"), async (req, res) => {
   try { res.json(await svc.hrFilterOptions(getPool())); } catch (e) { fail(res, e, "GET /hr/filters"); }
 });
 
+const { pageOf, sliceRows, pageable } = require("../lib/paging");
 router.get("/hr/records", requirePageRight(HR, "view"), async (req, res) => {
-  try { res.json(await svc.listRecords(getPool(), filtersOf(req.query))); } catch (e) { fail(res, e, "GET /hr/records"); }
+  try {
+    const rows = await svc.listRecords(getPool(), filtersOf(req.query));
+    const p = pageOf(req.query);
+    // With ?page: one page (+ total and the day flags counted over all rows); without: the whole list (export).
+    if (!p) return res.json(rows);
+    const out = sliceRows(rows, p, { searchKeys: ["employeeName", "employeeCode"], sortable: ["attendanceDate", "employeeName", "netSeconds", "inTime"] });
+    res.json({ ...out, counts: {
+      flagged: rows.filter((r) => r.flags.length > 0).length, autoOut: rows.filter((r) => r.autoOut).length,
+      movementAlerts: rows.filter((r) => (r.movementAlerts ?? 0) > 0).length } });
+  } catch (e) { fail(res, e, "GET /hr/records"); }
 });
 
 router.get("/hr/summary", requirePageRight(HR, "view"), async (req, res) => {
   try {
     const f = filtersOf(req.query);
     if (!f.from || !f.to) return res.status(400).json({ error: "from and to dates are required" });
-    res.json(await svc.summary(getPool(), f));
+    const sum = await svc.summary(getPool(), f);
+    const p = pageOf(req.query);
+    if (!p) return res.json(sum);
+    // The employees list paged; the totals stay for the whole range.
+    const page = sliceRows(sum.employees, p, { searchKeys: ["employeeName", "employeeCode", "department"],
+      sortable: ["employeeName", "days", "absentDays", "leaveDays", "lateDays", "breakSeconds", "netSeconds"] });
+    res.json({ ...sum, employees: page.rows, total: page.total, page: page.page, pageSize: page.pageSize });
   } catch (e) { fail(res, e, "GET /hr/summary"); }
 });
 
@@ -121,6 +137,13 @@ router.post("/hr/week-off", requirePageRight(HR, "edit"), async (req, res) => {
 });
 router.delete("/hr/week-off/:employeeId/:date", requirePageRight(HR, "edit"), async (req, res) => {
   try { res.json(await bulk.removeWeekOff(getPool(), req.params.employeeId, req.params.date)); } catch (e) { bulkFail(res, e, "DELETE /hr/week-off"); }
+});
+router.get("/hr/phone-health", requirePageRight(HR, "view"), pageable({ arrays: ["rows"], summary: (l) => ({ bad: l.filter((r) => r.gaps || (r.problems || []).length).length }) }), async (req, res) => {
+  try { res.json(await require("../services/deviceStatus").hrList(getPool(), req.query.days)); } catch (e) { bulkFail(res, e, "GET /hr/phone-health"); }
+});
+router.get("/hr/employee-days", requirePageRight(HR, "view"), async (req, res) => {
+  try { res.json(await bulk.employeeOffDays(getPool(), { employeeId: req.query.employeeId, from: String(req.query.from || ""), to: String(req.query.to || "") })); }
+  catch (e) { bulkFail(res, e, "GET /hr/employee-days"); }
 });
 router.post("/hr/bulk/preview", requirePageRight(HR, "view"), async (req, res) => {
   try { res.json(await bulk.bulkPlan(getPool(), req.body || {})); } catch (e) { bulkFail(res, e, "POST /hr/bulk/preview"); }

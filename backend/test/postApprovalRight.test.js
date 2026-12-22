@@ -76,9 +76,10 @@ describe("guardEdit: allowPostApproval bypass", () => {
 });
 
 describe("resolveAllowPostApproval", () => {
-  test("SUPERUSER_ROLES always bypass, regardless of granted rights", async () => {
-    const req = { user: { role: "super_admin", userId: 1, roleId: 1 } };
-    expect(await resolveAllowPostApproval(req, "grn-master")).toBe(true);
+  test("the super admin always may; admin and dba need it given like everyone else", async () => {
+    expect(await resolveAllowPostApproval({ user: { role: "super_admin", userId: 1, roleId: 1 } }, "grn-master")).toBe(true);
+    expect(await resolveAllowPostApproval({ user: { role: "admin", userId: 2, roleId: 2 } }, "grn-master")).toBe(false);
+    expect(await resolveAllowPostApproval({ user: { role: "dba", userId: 3, roleId: 3 } }, "grn-master")).toBe(false);
   });
 
   test("ordinary role without the right is denied", async () => {

@@ -15,7 +15,7 @@ const post = (body?: unknown): RequestInit => ({ method: "POST", body: JSON.stri
 export interface Me {
   EmployeeId: number; EmployeeCode: string; EmployeeName: string; Email: string; Mobile: string | null;
   Department: string | null; Designation: string | null; BranchLocation: string | null; EmploymentType: string | null;
-  JoiningDate: string | null; CompanyName: string | null; Photo: string | null;
+  JoiningDate: string | null; CompanyName: string | null; Photo: string | null; OnProbation?: boolean; ProbationUntil?: string | null; NoticeDays?: number;
 }
 
 export interface BreakRow {
@@ -106,13 +106,19 @@ export interface ProfileChangeState {
 export interface ClaimRow { claimId: number; claimNo: string; expenseDate: string; category: string; amount: number; description: string; status: string; approvedAmount: number | null; decisionNote: string | null; paidRef: string | null }
 export interface ClaimsState { enabled: boolean; categories: string[]; claims: ClaimRow[] }
 export interface ResignationRow { resignationId: number; reason: string; requestedLastDay: string; status: string; submittedAt: string; acceptedLastDay: string | null; decisionNote: string | null }
-export interface ResignationState { enabled: boolean; current: ResignationRow | null; history: ResignationRow[] }
+export interface ResignationState { enabled: boolean; current: ResignationRow | null; history: ResignationRow[]; noticeDays?: number; onProbation?: boolean; probationUntil?: string | null }
+export interface TeamMember {
+  employeeId: number; code: string; name: string; designation: string | null; state: string; note: string | null;
+  inTime: string | null; outTime: string | null; lateMinutes: number | null; netSeconds: number | null; inPlace: string | null; lastLocationAt: string | null;
+}
+export interface TeamToday { isManager: boolean; date: string; members: TeamMember[]; summary?: { total: number; working: number; done: number; notPunched: number; onLeave: number; off: number; late: number } }
+export interface TeamApproval { kind: "leave" | "correction" | "compoff" | "punchout"; id: number; employeeName: string; title: string; detail: string; reason: string | null; at: string }
 export interface LocationPoint { lat: number; lng: number; acc: number | null; at: string }
 
 export const api = {
   // needFix: the server could not decide from this reading (poor accuracy, GPS jump, near the office edge, or an exit
   // not yet confirmed) — take another reading shortly.
-  sendLocation: (points: LocationPoint[], platform?: string) => call<{ tracking: boolean; needFix?: boolean; moveM?: number; pending: MovementPending[] }>("/attendance/location", post({ points, platform })),
+  sendLocation: (points: LocationPoint[], platform?: string) => call<{ tracking: boolean; needFix?: boolean; moveM?: number; fences?: { id: number; lat: number; lng: number; r: number }[]; pending: MovementPending[] }>("/attendance/location", post({ points, platform })),
   trackingEvent: (event: "started" | "stopped" | "permission_denied" | "start_failed" | "closed_by_server", detail?: string) =>
     call<{ ok: boolean }>("/attendance/tracking-event", post({ event, detail: detail?.slice(0, 200), at: new Date().toISOString() })),
   locationStatus: (enabled: boolean) => call<{ tracking: boolean; moveM?: number; pending: MovementPending[] }>("/attendance/location-status", post({ enabled, at: new Date().toISOString() })),
@@ -150,6 +156,10 @@ export const api = {
   resignation: () => call<ResignationState>("/resignation"),
   sendResignation: (b: { reason: string; lastDay: string }) => call<ResignationState>("/resignation", post(b)),
   withdrawResignation: () => call<ResignationState>("/resignation/withdraw", post()),
+  isManager: () => call<{ isManager: boolean }>("/team"),
+  teamToday: () => call<TeamToday>("/team/today"),
+  teamApprovals: () => call<{ isManager: boolean; items: TeamApproval[] }>("/team/approvals"),
+  decideTeam: (kind: string, id: number, approve: boolean, note: string) => call<{ isManager: boolean; items: TeamApproval[] }>(`/team/approvals/${kind}/${id}`, post({ approve, note })),
   missedPunchOuts: () => call<{ enabled: boolean; days: MissedPunchOutDay[] }>("/attendance/punch-out-requests"),
   requestPunchOut: (attendanceId: number, outTime: string, reason: string) =>
     call<{ enabled: boolean; days: MissedPunchOutDay[] }>("/attendance/punch-out-request", post({ attendanceId, outTime, reason })),

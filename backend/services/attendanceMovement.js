@@ -25,7 +25,7 @@ const { haversine } = require("./face/geofence");
 const num = (k, d) => { const v = Number(process.env[k]); return Number.isFinite(v) && v >= 0 ? v : d; };
 const maxAccuracy = () => num("ATTENDANCE_GPS_MAX_ACCURACY_M", 100) || 100;
 // A reading rougher than this can't open a trip outside or a visit (Android "Approximate location" gives ±100–300 m).
-const tripAccuracy = () => num("ATTENDANCE_TRIP_MAX_ACCURACY_M", 50) || 50;
+const tripAccuracy = () => require("./hrSettings").get("tripMaxAccuracyM"); // HR Policy Settings
 // The app sends a reading only after the employee moves this far from the last one it sent (50–500 m, default 100).
 const moveMetres = () => Math.min(500, Math.max(50, num("ATTENDANCE_GPS_MOVE_M", 100) || 100));
 const cfg = () => ({
@@ -104,7 +104,7 @@ function classify(locs, lat, lng, acc, c) {
 
 async function openRows(pool, attendanceId) {
   const r = await pool.request().input("A", sql.Int, attendanceId).query(
-    "SELECT MovementId, Kind, LocationId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND EndAt IS NULL AND Kind NOT IN (N'LocationOff', N'TrackingLost')",
+    "SELECT MovementId, Kind, LocationId, StartAt FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND EndAt IS NULL AND Kind NOT IN (N'LocationOff', N'TrackingLost')",
   );
   return { trip: r.recordset.find((x) => x.Kind === "Outside") || null, visit: r.recordset.find((x) => x.Kind === "Visit") || null };
 }
@@ -150,6 +150,24 @@ const newId = async (pool, attendanceId, kind) => (await pool.request().input("A
   .query("SELECT TOP 1 MovementId FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = @K ORDER BY MovementId DESC")).recordset[0]?.MovementId ?? null;
 
 /** Close a trip; a very short one with no office visit is GPS drift — dismissed, not asked. */
+/**
+ * A visit ends between its last reading inside the office and the first reading after it. When those are close
+ * together (≤ ATTENDANCE_VISIT_END_SPLIT_MIN, default 10 min) the end is their midpoint; further apart, the departure
+ * time isn't known well enough to estimate, so the visit ends at the last reading inside (never stretched over a gap).
+ */
+async function closeVisit(pool, attendanceId, visit, at) {
+  let end = at;
+  if (await hasAudit(pool)) {
+    const lastIn = (await pool.request().input("A", sql.Int, attendanceId).input("L", sql.Int, visit.LocationId).input("S", sql.DateTime2(0), visit.StartAt)
+      .query(`SELECT MAX(PointAt) AS At FROM dbo.EmployeeLocationPoint WHERE AttendanceId = @A AND Result = N'Office' AND LocationId = @L AND PointAt >= @S`)).recordset[0]?.At;
+    if (lastIn) {
+      const li = new Date(lastIn).getTime(), fo = new Date(at).getTime();
+      if (fo > li) end = new Date(fo - li <= num("ATTENDANCE_VISIT_END_SPLIT_MIN", 10) * 60_000 ? Math.round((li + fo) / 2) : li);
+    }
+  }
+  await close(pool, visit.MovementId, end);
+}
+
 async function closeTrip(pool, trip, at, c) {
   await close(pool, trip.MovementId, at);
   if (!(await hasAudit(pool))) return;
@@ -166,10 +184,11 @@ async function closeTrip(pool, trip, at, c) {
  */
 // ── Tracking stopped (app swiped away / killed by the phone) ──
 // Android sends a reading after each move of moveMetres(), and a "still here" reading every 20 min when standing still,
-// so silence means the app is not running. If none arrives for TRACKING_LOST_MIN, the day gets a
+// so silence means the app is not running. If none arrives for trackingLostMin() minutes (HR Policy Settings), the day gets a
 // "TrackingLost" entry (HR sees it, the employee is asked to open the app and give a reason). The next reading closes it.
 // iPhones only report when moving, so silence there is normal and is not flagged.
-const TRACKING_LOST_MIN = 30;
+// HR Policy Settings (services/hrSettings.js); read through a getter so a change applies without a restart.
+const trackingLostMin = () => require("./hrSettings").get("trackingGapMinutes");
 const seen = new Map(); // employeeId → { platform, at: Date, flagged }
 
 async function recordPoints(pool, employeeId, points, platform) {
@@ -215,7 +234,7 @@ async function recordPoints_(pool, employeeId, points, platform) {
     const from = prev ? new Date(prev) : inAt;
     const dup = from && (await pool.request().input("A", sql.Int, a.AttendanceId).input("F", sql.DateTime2(0), from).query(
       "SELECT TOP 1 1 AS x FROM dbo.EmployeeAttendanceMovement WHERE AttendanceId = @A AND Kind = N'TrackingLost' AND ISNULL(EndAt, '9999-12-31') > @F")).recordset[0];
-    if (from && !dup && list[0].at - from > TRACKING_LOST_MIN * 60_000) {
+    if (from && !dup && list[0].at - from > trackingLostMin() * 60_000) {
       try {
         await open_(pool, a, employeeId, "TrackingLost", from, null, null);
         const id = await newId(pool, a.AttendanceId, "TrackingLost");
@@ -242,7 +261,9 @@ async function recordPoints_(pool, employeeId, points, platform) {
       if (last) {
         const secs = (p.at - new Date(last.PointAt)) / 1000;
         const metres = haversine(p.lat, p.lng, last.Lat, last.Lng);
-        if (secs <= 0 && metres > 0) { await audit(pool, a, employeeId, p, k, "Ignored", "Older than the last reading"); continue; }
+        // Same time or older than the last saved reading: a re-sent copy (the app resends its queue when a reply is lost) or a
+        // late straggler. Skipped without a row, so a resend never duplicates a reading, a visit or a trip.
+        if (secs <= 0) { if (metres > 0) await audit(pool, a, employeeId, p, k, "Ignored", "Older than the last reading"); continue; }
         const kmh = secs > 0 ? (metres / secs) * 3.6 : 0;
         if (kmh > c.maxSpeed && metres > (p.acc ?? 0) + 50) {
           await audit(pool, a, employeeId, p, k, "Jump", `${Math.round(metres)} m in ${Math.round(secs)} s = ${Math.round(kmh)} km/h (limit ${c.maxSpeed})`); needFix = true; continue;
@@ -257,7 +278,7 @@ async function recordPoints_(pool, employeeId, points, platform) {
       needFix = true; continue;
     }
     if (k.result === "Inside") {
-      if (visit) await close(pool, visit.MovementId, p.at);
+      if (visit) await closeVisit(pool, a.AttendanceId, visit, p.at);
       if (trip) await closeTrip(pool, trip, p.at, c);
       await audit(pool, a, employeeId, p, k, "Inside", trip ? "Back inside — trip closed" : null, trip?.MovementId ?? null);
       continue;
@@ -283,16 +304,23 @@ async function recordPoints_(pool, employeeId, points, platform) {
       // Visit: the last ATTENDANCE_VISIT_CONFIRM_POINTS reliable readings are all inside this same office.
       const recent = auditOn ? run.slice(0, c.visitConfirm) : [{ Result: "Office", LocationId: k.office.LocationId }];
       const sameOffice = recent.length >= (auditOn ? c.visitConfirm : 1) && recent.every((r) => r.Result === "Office" && r.LocationId === k.office.LocationId);
-      if (visit && visit.LocationId !== k.office.LocationId) await close(pool, visit.MovementId, p.at);
+      if (visit && visit.LocationId !== k.office.LocationId) await closeVisit(pool, a.AttendanceId, visit, p.at);
       if ((!visit || visit.LocationId !== k.office.LocationId) && sameOffice) {
-        await open_(pool, a, employeeId, "Visit", p.at, p.lat, p.lng, k.office.LocationId);
+        // Starts at the first reading of the run inside this office, not the reading that confirmed it.
+        let firstIn = recent[recent.length - 1] || null;
+        for (const r of run) { if (r.Result === "Office" && r.LocationId === k.office.LocationId) firstIn = r; else break; }
+        const visitAt = auditOn && firstIn?.PointAt ? new Date(firstIn.PointAt) : p.at;
+        await open_(pool, a, employeeId, "Visit", visitAt, firstIn ? Number(firstIn.Lat) : p.lat, firstIn ? Number(firstIn.Lng) : p.lng, k.office.LocationId);
         if (tripId) await pool.request().input("Id", sql.Int, tripId).query("UPDATE dbo.EmployeeAttendanceMovement SET HasVisit = 1 WHERE MovementId = @Id");
       } else if (!sameOffice) needFix = true;
-    } else if (visit) await close(pool, visit.MovementId, p.at);
+    } else if (visit) await closeVisit(pool, a.AttendanceId, visit, p.at);
   }
   // needFix: the app should take another reading soon (poor accuracy, a jump, an uncertain point or an unconfirmed exit).
   // A gap just closed: decide it now that the reading after it is stored.
-  return { tracking: true, needFix, moveM: moveMetres(), pending: await pending(pool, employeeId), ...(lostClosed ? { __lostAttendance: a.AttendanceId } : {}) };
+  // fences: this employee's offices (own and visit), so the app can send at once when it enters or leaves one,
+  // whatever the move threshold.
+  const fences = locs.map((l) => ({ id: l.LocationId, lat: l.Lat, lng: l.Lng, r: Number(l.RadiusMeters) || 100 }));
+  return { tracking: true, needFix, moveM: moveMetres(), fences, pending: await pending(pool, employeeId), ...(lostClosed ? { __lostAttendance: a.AttendanceId } : {}) };
 }
 
 /**
@@ -304,7 +332,8 @@ async function pending(pool, employeeId) {
     SELECT MovementId, Kind, StartAt, EndAt FROM dbo.EmployeeAttendanceMovement
     WHERE EmployeeId = @E AND Reason IS NULL AND Skipped = 0 AND StartAt >= DATEADD(day, -7, SYSUTCDATETIME())
       ${(await hasAudit(pool)) ? "AND AutoDismissed = 0" : ""}
-      AND ((Kind = N'Outside' AND EndAt IS NOT NULL AND HasVisit = 0) OR Kind IN (N'LocationOff', N'TrackingLost'))
+      AND ((Kind = N'Outside' AND EndAt IS NOT NULL AND HasVisit = 0) OR Kind = N'LocationOff'
+           OR (Kind = N'TrackingLost' AND ${require("./hrSettings").get("askGapReason") === 1 ? "1 = 1" : (await hasReview(pool)) ? "EndAt IS NOT NULL AND ReviewDecision IS NULL" : "1 = 0"}))
     ORDER BY StartAt`);
   return r.recordset.map((x) => ({
     movementId: x.MovementId, kind: x.Kind,
@@ -353,7 +382,11 @@ async function loadReasons(pool, force = false) {
 }
 const forgetReasons = () => { reasonCache = { at: 0, rows: null }; };
 const workList = () => (reasonCache.rows ? reasonCache.rows.filter((r) => r.category === "Work").map((r) => r.reason) : WORK_REASONS);
-const isWorkReason = (r) => { const t = String(r || "").trim().toLowerCase(); return workList().some((w) => t === w.toLowerCase() || t.startsWith(`${w.toLowerCase()} ·`)); };
+// A work reason followed by a note in any form ("Site visit · Magnus", "Site visit magnus", "site visit - magnus") is work.
+const isWorkReason = (r) => {
+  const t = String(r || "").trim().toLowerCase().replace(/\s+/g, " ");
+  return workList().some((w) => { const k = w.toLowerCase(); return t === k || (t.startsWith(k) && !/[a-z0-9]/.test(t.charAt(k.length))); });
+};
 /** Reasons for the app: [{ reason, category }] (active, in order). */
 async function reasonList(pool) {
   const rows = await loadReasons(pool);
@@ -442,8 +475,10 @@ async function list(pool, attendanceId) {
  * office, the visit, travel to the next, …, and travel back (or "outside — not at an office" while it goes on).
  * Each leg is kind "Travel" with from / to places; the visits stay as they are. Display only — nothing is stored.
  */
+const GAP_TOUCH_MS = 2 * 60_000;
 function splitTrips(rows) {
   const visits = rows.filter((m) => m.kind === "Visit");
+  const gaps = rows.filter((m) => m.kind === "TrackingLost" || m.kind === "LocationOff");
   const out = [];
   for (const m of rows) {
     if (m.kind !== "Outside") { out.push(m); continue; }
@@ -451,11 +486,17 @@ function splitTrips(rows) {
     const inside = visits.filter((v) => Date.parse(v.start) >= Date.parse(m.start) && Date.parse(v.start) <= end)
       .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
     if (!inside.length) { out.push(m); continue; }
-    const leg = (i, from, to, fromPlace, toPlace, label) => ({
-      ...m, kind: "Travel", movementId: m.movementId * 100 + i, tripId: m.movementId, start: from, end: to,
-      seconds: to ? Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000)) : null,
-      fromPlace, toPlace, legLabel: label, alert: false, hasVisit: true,
-    });
+    // A leg that touches a tracking gap (no location / location off) has no readings to time it: its duration is
+    // unknown, not 0 s. Shown as "time unknown", never as a made-up travel time.
+    const leg = (i, from, to, fromPlace, toPlace, label) => {
+      const f = Date.parse(from), t = to ? Date.parse(to) : Infinity;
+      const unknown = gaps.some((g) => Date.parse(g.start) <= t + 60_000 && (g.end ? Date.parse(g.end) : Infinity) >= f - GAP_TOUCH_MS);
+      return {
+        ...m, kind: "Travel", movementId: m.movementId * 100 + i, tripId: m.movementId, start: from, end: to,
+        seconds: to && !unknown ? Math.max(0, Math.round((t - f) / 1000)) : null, timeUnknown: unknown,
+        fromPlace, toPlace, legLabel: unknown ? `${label} (time unknown — tracking gap)` : label, alert: false, hasVisit: true,
+      };
+    };
     const home = m.lastBefore?.place || "office";
     out.push(leg(0, m.start, inside[0].start, home, inside[0].locationName, `Travel to ${inside[0].locationName ?? "another office"}`));
     inside.forEach((v, i) => {
@@ -506,13 +547,13 @@ async function hasPlatformCol(pool) {
 }
 
 /**
- * Every 10 min: Android employees on duty with no reading for TRACKING_LOST_MIN → an open TrackingLost gap + a push to
+ * Every 10 min: Android employees on duty with no reading for trackingLostMin() minutes → an open TrackingLost gap + a push to
  * open the app. Read from the database (saved readings and the phone type), so a server restart loses nothing; a day
  * with a gap already open is skipped, so a gap is never created twice.
  */
 async function sweepTrackingLost(pool) {
   if (!(await hasPlatformCol(pool)) || !(await hasAudit(pool))) return 0;
-  const rows = (await pool.request().input("M", sql.Int, TRACKING_LOST_MIN).query(`
+  const rows = (await pool.request().input("M", sql.Int, trackingLostMin()).query(`
     SELECT a.AttendanceId, a.EmployeeId, ISNULL(p.LastAt, a.InTime) AS LastAt
     FROM dbo.EmployeeAttendance a
     OUTER APPLY (SELECT MAX(PointAt) AS LastAt FROM dbo.EmployeeLocationPoint WHERE AttendanceId = a.AttendanceId) p
@@ -538,31 +579,28 @@ async function sweepTrackingLost(pool) {
 
 // ── Automatic decision on tracking interruptions (HR sees only the doubtful ones) ──
 // Settings: ATTENDANCE_AUTO_WORK_MIN (default 15) and ATTENDANCE_AUTO_OFFICE_MAX_MIN (default 120).
-const minSetting = (name, def) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : def; };
 const IN_OFFICE = new Set(["Inside", "Office"]);
 const READING = "Result IN (N'Inside', N'Outside', N'Office')";
 
 /** Decide one closed, unreviewed interruption: { decision: "Work" | "Break", rule } or null (left for HR). */
 async function autoDecision(pool, m) {
   const mins = (new Date(m.EndAt) - new Date(m.StartAt)) / 60_000;
-  const shortMin = minSetting("ATTENDANCE_AUTO_WORK_MIN", 15);
-  const officeMax = minSetting("ATTENDANCE_AUTO_OFFICE_MAX_MIN", 120);
+  const shortMin = require("./hrSettings").get("autoWorkMinutes");
+  const officeMax = require("./hrSettings").get("autoOfficeMaxMinutes");
   const len = `${Math.round(mins)} min`;
   await loadReasons(pool);
   if (mins < shortMin) return { decision: "Work", rule: `under ${shortMin} min (${len})` };
-  if (m.Kind === "TrackingLost") {
-    // The employee's reason decides: a Work reason on the list → working time; anything else → snap.
-    if (m.Reason) return isWorkReason(m.Reason) ? { decision: "Work", rule: `tracking gap, work reason: ${m.Reason} (${len})` }
-      : { decision: "Break", rule: `tracking gap, reason: ${m.Reason} (${len})` };
-    if (!m.Skipped && Date.now() - new Date(m.EndAt) < 12 * 3_600_000) return null; // wait for the answer (up to 12 h)
-    // No reason. A network gap is never made a snap automatically — HR decides it.
-    if (m.Cause === "Network unavailable") return null;
-    return { decision: "Break", rule: `tracking gap, no reason given (${len})` };
+  if (m.Kind === "TrackingLost" && require("./hrSettings").get("askGapReason") === 1) {
+    // Asking the employee (HR Policy Settings): a Work reason on the list → working time; anything else → snap.
+    // A reason → counted as work (highlighted for HR unless it's a Work reason on the list); no reason → held for HR.
+    if (m.Reason) return { decision: "Work", check: !isWorkReason(m.Reason), rule: `tracking gap, employee's reason: ${m.Reason} (${len})` };
+    return null;
   }
+  if (m.Kind === "TrackingLost") return autoGap(pool, m, len, mins, officeMax);
   if (m.Kind === "LocationOff") {
-    if (m.Reason && isWorkReason(m.Reason)) return { decision: "Work", rule: `location off, work reason given: ${m.Reason} (${len})` };
-    if (m.Reason || Date.now() - new Date(m.EndAt) > 12 * 3_600_000) return { decision: "Break", rule: `location switched off by the employee${m.Reason ? `, reason: ${m.Reason}` : ""} (${len})` };
-    return null; // wait for the employee's reason (up to 12 h)
+    // A reason → counted as work (highlighted for HR unless it's a Work reason on the list); no reason → held for HR.
+    if (m.Reason) return { decision: "Work", check: !isWorkReason(m.Reason), rule: `location off, employee's reason: ${m.Reason} (${len})` };
+    return null;
   }
   const side = async (before) => (await pool.request().input("A", sql.Int, m.AttendanceId).input("T", sql.DateTime2(0), before ? m.StartAt : m.EndAt).query(
     `SELECT TOP 1 Result FROM dbo.EmployeeLocationPoint WHERE AttendanceId = @A AND ${READING} AND PointAt ${before ? "<= @T ORDER BY PointAt DESC" : ">= @T ORDER BY PointAt"}`)).recordset[0]?.Result;
@@ -573,12 +611,44 @@ async function autoDecision(pool, m) {
   return { decision: "Break", rule: `${IN_OFFICE.has(b) ? "in the office" : "outside"} before, ${IN_OFFICE.has(a) ? "in the office" : "outside"} after (${len})` };
 }
 
+/**
+ * A tracking gap decided by the system, without asking the employee (HR Policy Settings → "Ask the employee…" = No):
+ *   cause   network (late readings arrived) / the phone stopped the app (battery saver reported on) / app not running
+ *   in an office before AND after (own or visited) → Work, up to "In office before & after — count as work up to"
+ *   network gap with an office on one side → Work (the phone was tracking, the upload was late)
+ *   longer than that, outside before or after, or no reading on a side → the employee is asked why: with a reason it
+ *   counts as work, highlighted "HR to check" (HR can switch it to snap); with no reason it is held for HR (not paid)
+ */
+async function autoGap(pool, m, len, mins, officeMax) {
+  if (!m.Cause && (await hasReview(pool))) {
+    const st = await require("./deviceStatus").get(pool, m.EmployeeId).catch(() => null);
+    const cause = st && st.BatteryOptimized ? "Phone stopped the app (battery saver)" : "Phone stopped the app";
+    await pool.request().input("Id", sql.Int, m.MovementId).input("C", sql.NVarChar(40), cause.slice(0, 40))
+      .query("UPDATE dbo.EmployeeAttendanceMovement SET Cause = ISNULL(Cause, @C) WHERE MovementId = @Id").catch(() => {});
+    m.Cause = cause;
+  }
+  if (!(await hasAudit(pool))) return null;
+  const side = async (before) => (await pool.request().input("A", sql.Int, m.AttendanceId).input("T", sql.DateTime2(0), before ? m.StartAt : m.EndAt).query(
+    `SELECT TOP 1 Result FROM dbo.EmployeeLocationPoint WHERE AttendanceId = @A AND ${READING} AND PointAt ${before ? "<= @T ORDER BY PointAt DESC" : ">= @T ORDER BY PointAt"}`)).recordset[0]?.Result;
+  const b = await side(true), a = await side(false);
+  const why = String(m.Cause || "tracking stopped").toLowerCase();
+  if (b && a && IN_OFFICE.has(b) && IN_OFFICE.has(a))
+    return mins <= officeMax ? { decision: "Work", rule: `${why} — in the office before and after (${len})` }
+      : held(m, `${why} — in the office before and after, longer than ${officeMax} min (${len})`);
+  if (m.Cause === "Network unavailable" && (IN_OFFICE.has(b) || IN_OFFICE.has(a)))
+    return { decision: "Work", rule: `network unavailable — the phone kept tracking, readings arrived late (${len})` };
+  // Outside on a side, or not known: the employee's reason decides (counted as work, HR to check); no reason → held.
+  return held(m, `${why} — ${!b || !a ? "location not known on a side" : "outside on a side"} (${len})`);
+}
+/** A gap the rules can't settle: with the employee's reason → work, highlighted for HR; without → held (unpaid) for HR. */
+const held = (m, rule) => m.Reason ? { decision: "Work", check: true, rule: `${rule}; employee's reason: ${m.Reason}` } : null;
+
 /** Auto-decide closed, unreviewed interruptions (all, or one attendance day). Saved as "Auto" with the rule; HR can overturn. */
 async function autoReview(pool, attendanceId = null) {
   if (!(await hasReview(pool))) return 0;
   const req = pool.request();
   if (attendanceId) req.input("A", sql.Int, attendanceId);
-  const rows = (await req.query(`SELECT TOP 300 MovementId, AttendanceId, Kind, StartAt, EndAt, Cause, Reason, Skipped FROM dbo.EmployeeAttendanceMovement
+  const rows = (await req.query(`SELECT TOP 300 MovementId, AttendanceId, EmployeeId, Kind, StartAt, EndAt, Cause, Reason, Skipped FROM dbo.EmployeeAttendanceMovement
     WHERE Kind IN (N'LocationOff', N'TrackingLost') AND EndAt IS NOT NULL AND ReviewDecision IS NULL ${attendanceId ? "AND AttendanceId = @A" : ""}
     ORDER BY MovementId`)).recordset;
   let n = 0;
@@ -586,7 +656,7 @@ async function autoReview(pool, attendanceId = null) {
   for (const m of rows) {
     const d = await autoDecision(pool, m);
     if (!d) continue;
-    await pool.request().input("Id", sql.Int, m.MovementId).input("D", sql.NVarChar(10), d.decision).input("R", sql.NVarChar(500), `Auto: ${d.rule}`.slice(0, 500))
+    await pool.request().input("Id", sql.Int, m.MovementId).input("D", sql.NVarChar(10), d.decision).input("R", sql.NVarChar(500), `${d.check ? "Auto (check)" : "Auto"}: ${d.rule}`.slice(0, 500))
       .query("UPDATE dbo.EmployeeAttendanceMovement SET ReviewDecision = @D, ReviewReason = @R, ReviewedBy = N'Auto', ReviewedAt = SYSUTCDATETIME() WHERE MovementId = @Id AND ReviewDecision IS NULL");
     days.add(m.AttendanceId); n++;
   }
@@ -617,4 +687,4 @@ async function trackingEvent(pool, employeeId, event) {
     .query("UPDATE dbo.EmployeeAttendanceMovement SET Cause = @C WHERE AttendanceId = @A AND Kind IN (N'TrackingLost', N'LocationOff') AND EndAt IS NULL");
 }
 
-module.exports = { reasonList, loadReasons, forgetReasons, autoReview, autoDecision, trackingEvent, hasReview, WORK_REASONS, isWorkReason, sites, sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };
+module.exports = { splitTrips, reasonList, loadReasons, forgetReasons, autoReview, autoDecision, trackingEvent, hasReview, WORK_REASONS, isWorkReason, sites, sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };

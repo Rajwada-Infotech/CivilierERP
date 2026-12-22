@@ -34,6 +34,19 @@ const { transition } = require("../services/approvalService");
 const { snapshotRow } = require("../services/amendmentLog");
 const { afterEditSaved } = require("../services/editApproval");
 const { requirePageRight } = require("../middleware/requirePageRight");
+const { INTERNAL_CALL } = require("../middleware/auth");
+const { resolveAllowPostApproval } = require("../middleware/permissions");
+// Editing a Material Request, at any status, is for the super admin and whoever has the post-approval right on it
+// (decided 2026-12-19); Edit in Menu Rights alone is not enough. An approved amendment applies itself through the same
+// route in-process, as whoever raised it, so that call passes.
+const mayEditRequest = async (req, res, next) => {
+  try {
+    if (req[INTERNAL_CALL] || (await resolveAllowPostApproval(req, "material-request"))) return next();
+    res.status(403).json({ error: "To edit a Material Request you need the post-approval right on it: ask your admin to turn it on in Post-approval rights." });
+  } catch (err) {
+    next(err);
+  }
+};
 const { makeColumnProbe } = require("../services/columnProbe");
 const { ledgerQtyInBaseSql } = require("../services/uomConversion");
 const { poExistsForMR } = require("../utils/materialChainGuard");
@@ -1392,7 +1405,7 @@ router.get("/source-options/:kind", authenticateToken, requirePageRight("materia
 // ── PUT /:id ───────────────────────────────────────────────────────────────────
 // No route-level authenticateToken: /api is already behind it (server.js), and an approved amendment applies its
 // change by running this route in-process (services/docAmendment.js), where there is no bearer token.
-router.put("/:id", requirePageRight("material-request", "edit"), async (req, res) => {
+router.put("/:id", mayEditRequest, requirePageRight("material-request", "edit"), async (req, res) => {
   const user = requireUser(req, res);
   if (!user) return;
 
@@ -1446,12 +1459,10 @@ router.put("/:id", requirePageRight("material-request", "edit"), async (req, res
         error: `Cannot edit: this Material Request is ${currentMRStatus.toLowerCase()} — it has already been ordered on a Purchase Order. Delete that Purchase Order first, then edit the request.`,
       });
 
-    // Once approved it changes only through Amend (an approved amendment request), for every role.
-    if (currentMRStatus === "Approved")
-      return res.status(409).json({ error: "This Material Request is approved, so it can't be edited. Use Amend to change it." });
-    if (!["Draft", "Pending", "Rejected"].includes(currentMRStatus))
+    // An approved one goes back for approval (only the super admin reaches this route).
+    if (!["Draft", "Pending", "Rejected", "Approved"].includes(currentMRStatus))
       return res.status(409).json({
-        error: `Cannot edit a Material Request with status "${currentMRStatus}". Only Draft, Pending or Rejected requests can be edited.`,
+        error: `Cannot edit a Material Request with status "${currentMRStatus}". Only Draft, Pending, Approved or Rejected requests can be edited.`,
       });
     const wasApproved = currentMRStatus === "Approved";
     const wasRejected = currentMRStatus === "Rejected";

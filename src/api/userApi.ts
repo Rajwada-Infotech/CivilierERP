@@ -67,10 +67,11 @@ export const deleteUser = async (id: number) => {
   return res.json().catch(() => ({}));
 };
 
-export const getUsersForRights = async (): Promise<
+/** withAdmins: include admins and DBAs (Post-approval rights), who otherwise need no rights given. */
+export const getUsersForRights = async (withAdmins = false): Promise<
   { id: number; name: string; role: string }[]
 > => {
-  const res = await fetchWithAuth(`${RIGHTS_BASE_URL}/users`, {
+  const res = await fetchWithAuth(`${RIGHTS_BASE_URL}/users${withAdmins ? "?admins=1" : ""}`, {
   });
   if (!res.ok) throw await failure(res, "Couldn't load the users for the rights screen.");
   return res.json().catch(() => ({}));

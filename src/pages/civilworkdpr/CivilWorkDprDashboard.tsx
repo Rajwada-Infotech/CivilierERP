@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
-import { SHEET_CSS, Detail, Dimension, Skel, SheetMark } from "@/components/sheet/Sheet";
+import { SHEET_CSS, PIPE_TILE_CSS, Detail, Dimension, Skel, SheetMark } from "@/components/sheet/Sheet";
 import { ASSIGNMENT_STATUS_META } from "@/api/dependencyActivityAssignmentApi";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -39,11 +39,14 @@ interface DashboardData {
     Id: number;
     ActivityName: string | null;
     EngineerNames: string | null;
+    /** People who reported its progress, allocated to it or not. */
+    DoneByNames: string | null;
     ChainAlias: string | null;
     ProjectName: string | null;
     Status: keyof typeof ASSIGNMENT_STATUS_META;
     UpdatedAt: string;
   }[];
+  insights?: { overdue: number; awaitingQc: number; qcOverdue: number; awaitingApproval: number };
   assignmentTimeline: { date: string; assigned: number; completed: number }[];
   asOf: string;
 }
@@ -85,6 +88,12 @@ const timeAgo = (iso: string) => {
   return `${Math.floor(hrs / 24)}d ago`;
 };
 
+// Counts here run to lakhs: a cell is never narrower than its figure, and the tiles stack sooner than Material's.
+const DPR_TILE_CSS = `
+.crm-sheet .dpr-tiles .pipe-tile-cells { grid-template-columns: repeat(3, minmax(min-content, 1fr)); }
+@media (max-width: 1320px) { .crm-sheet .dpr-tiles { grid-template-columns: minmax(0, 1fr); } }
+`;
+
 type StatusKey = keyof typeof ASSIGNMENT_STATUS_META;
 type Fill = "solid" | "mid" | "hatch" | "red";
 
@@ -111,7 +120,7 @@ const statusLabel = (key: StatusKey) => (ASSIGNMENT_STATUS_META[key] ?? ASSIGNME
 const statusTone = (key: StatusKey): "done" | "waiting" | "stopped" =>
   key === "COMPLETED" || key === "APPROVED" ? "done" : key === "CANCELLED" ? "stopped" : "waiting";
 
-// ── C: fourteen days — work assigned beside work completed, day by day ──────
+// ── D: fourteen days — work assigned beside work completed, day by day ──────
 const FortnightPlot: React.FC<{ rows: { date: string; assigned: number; completed: number }[] }> = ({ rows }) => {
   const [hover, setHover] = useState<number | null>(null);
   const W = 760, H = 230, pad = 8, top = 24, base = 188;
@@ -124,13 +133,13 @@ const FortnightPlot: React.FC<{ rows: { date: string; assigned: number; complete
   return (
     <div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "baseline", minHeight: 22, marginBottom: 6 }}>
-        <span className="label" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><i className="hatch" style={{ width: 10, height: 10, border: "1px solid var(--ink)", display: "inline-block" }} /> Assigned</span>
+        <span className="label" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><i className="hatch" style={{ width: 10, height: 10, border: "1px solid var(--ink)", display: "inline-block" }} /> Added</span>
         <span className="label" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><i style={{ width: 10, height: 10, background: "var(--blue)", display: "inline-block" }} /> Completed</span>
         <span style={{ marginLeft: "auto", fontSize: 12, color: "var(--ink-2)" }}>
-          {active ? `${fmtDay(active.date)} · ${fmtNum(active.assigned)} assigned · ${fmtNum(active.completed)} completed` : "Hover a day for its figures"}
+          {active ? `${fmtDay(active.date)} · ${fmtNum(active.assigned)} added · ${fmtNum(active.completed)} completed` : "Hover a day for its figures"}
         </span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label="Work assigned and completed each day, last fourteen days" onMouseLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label="Activities added and completed each day, last fourteen days" onMouseLeave={() => setHover(null)}>
         <defs>
           <pattern id="dpr-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <line x1="0" y1="0" x2="0" y2="6" stroke="var(--ink)" strokeWidth="1" opacity="0.55" />
@@ -222,6 +231,38 @@ export default function CivilWorkDprDashboard() {
     APPROVED: n0(work.approvedCount),
     COMPLETED: n0(work.completedCount),
   } as Record<StatusKey, number>;
+  // Right now: the figures to act on, a tile per stage; each opens its list in Reporting. Overdue is live work past its
+  // end date, so it overlaps the statuses beside it. Completed work is in QC until it passes Quality Check, then
+  // pending approval; QC overdue is the part of In QC past the activity's end date.
+  const tiles: { name: string; figures: { key: string; label: string; sub: string; n: number; late?: boolean }[] }[] = [
+    {
+      name: "Site work",
+      figures: [
+        { key: "ALLOCATED", label: "Allocated", sub: "engineer given, not started", n: counts.ALLOCATED },
+        { key: "IN_PROGRESS", label: "In progress", sub: "work under way", n: counts.IN_PROGRESS },
+        { key: "OVERDUE", label: "Overdue", sub: "past end date", n: n0(data.insights?.overdue), late: true },
+      ],
+    },
+    {
+      name: "Quality check",
+      figures: [
+        { key: "AWAITING_QC", label: "In QC", sub: "completed, not checked yet", n: n0(data.insights?.awaitingQc) },
+        { key: "AWAITING_APPROVAL", label: "Pending approval", sub: "passed quality check", n: n0(data.insights?.awaitingApproval) },
+        { key: "QC_OVERDUE", label: "Overdue", sub: "not checked, past end date", n: n0(data.insights?.qcOverdue), late: true },
+      ],
+    },
+    {
+      name: "Outcome",
+      figures: [
+        { key: "APPROVED", label: "Approved", sub: "signed off", n: counts.APPROVED },
+        { key: "REWORK", label: "Rework", sub: "sent back to be redone", n: counts.REWORK },
+        { key: "CANCELLED", label: "Cancelled", sub: "stopped", n: counts.CANCELLED },
+      ],
+    },
+  ];
+  // One size for every figure: smaller once any runs to lakhs (2,88,624), so it stays inside its cell.
+  const longest = Math.max(...tiles.flatMap((t) => t.figures.map((f) => fmtNum(f.n).length)));
+  const figureSize = longest > 6 ? "clamp(17px, 1.5vw, 28px)" : "clamp(22px, 2vw, 32px)";
   const total = n0(work.totalCount);
   const settled = counts.COMPLETED + counts.APPROVED;
   const settledPct = share(settled, total);
@@ -232,7 +273,7 @@ export default function CivilWorkDprDashboard() {
 
   return (
     <div>
-      <style>{SHEET_CSS}</style>
+      <style>{SHEET_CSS + PIPE_TILE_CSS + DPR_TILE_CSS}</style>
       <Breadcrumbs items={["Dashboard", "Civil Work DPR"]} />
 
       <div className="crm-sheet sheet-in">
@@ -242,7 +283,7 @@ export default function CivilWorkDprDashboard() {
             <p className="label">CivilierERP · Civil Work DPR</p>
             <h1 className="title" style={{ fontSize: "clamp(28px, 3.4vw, 44px)", margin: "8px 0 0", lineHeight: 1.05 }}>Site work overview</h1>
             <p style={{ margin: "8px 0 0", fontSize: 13, color: "var(--ink-2)", maxWidth: "60ch" }}>
-              Where the assigned work stands, who is on site today, and how the last fortnight of assignments ran.
+              Where every activity stands, who is on site today, and how the last fortnight ran.
             </p>
           </div>
           <div className="mono titleblock" style={{ flex: "1 1 280px", maxWidth: 380, minWidth: 240, display: "grid", gridTemplateColumns: "1fr 1fr", borderLeft: "1px solid var(--ink)", fontSize: 13 }}>
@@ -264,18 +305,50 @@ export default function CivilWorkDprDashboard() {
 
         {isError && <div className="cell" style={{ color: "var(--red)", fontSize: 13 }}>Could not load the site figures. Use Re-read to try again.</div>}
 
-        {/* A + B */}
+        {/* A — figures, each opens its list in Reporting */}
+        <Detail tag="A" title="Right now" note="Open a figure for its activities">
+          {isLoading ? <Skel h={150} /> : (
+            <div className="pipe-tiles dpr-tiles">
+              {tiles.map((t, i) => {
+                const late = t.figures.find((f) => f.late)?.n ?? 0;
+                return (
+                  <div key={t.name} className="pipe-tile">
+                    <div className="pipe-tile-head">
+                      <span className="pipe-step">{i + 1}</span>
+                      <span className="label" style={{ color: "var(--ink)", fontSize: 11.5 }}>{t.name}</span>
+                      {late > 0 && <span className="label" style={{ marginLeft: "auto", color: "var(--red)" }}>{fmtNum(late)} late</span>}
+                    </div>
+                    <div className="pipe-tile-cells">
+                      {t.figures.map((f) => {
+                        const red = !!f.late && f.n > 0;
+                        return (
+                          <button key={f.key} type="button" className="pipe-cell" onClick={() => navigate(`/civilworkdpr/activity-reporting?status=${f.key}`)} aria-label={`${t.name}: ${f.label} ${fmtNum(f.n)}`}>
+                            <span className="label" style={{ display: "flex", alignItems: "flex-end", minHeight: "3.2em", color: red ? "var(--red)" : undefined }}>{f.label}</span>
+                            <span className="figure" style={{ display: "block", fontSize: figureSize, lineHeight: 1, marginTop: 10, whiteSpace: "nowrap", color: red ? "var(--red)" : undefined }}>{fmtNum(f.n)}</span>
+                            <span style={{ display: "block", fontSize: 11.5, color: "var(--graphite)", marginTop: 8 }}>{f.sub}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Detail>
+
+        {/* B + C */}
         <div className="grid2">
-          <Detail tag="A" title="Assigned work by status" note="All time">
+          <Detail tag="B" title="Activities by status" note="All time">
             {isLoading ? (<><Skel h={54} w="60%" /><Skel h={28} /><Skel w="70%" /></>) : total === 0 ? (
               <p style={{ fontSize: 13, color: "var(--graphite)", margin: 0 }}>
-                No activities are assigned yet. Assign one from an activity in Work Allocation's dependency chain.
+                No activities yet. Give one an engineer or material from Work Allocation's dependency chain.
               </p>
             ) : (
               <>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "14px 36px", alignItems: "flex-end" }}>
                   <button onClick={() => navigate("/civilworkdpr/activity-reporting")}>
-                    <span className="label link" style={{ display: "inline-block", marginBottom: 8 }}>Assigned</span>
+                    <span className="label link" style={{ display: "inline-block", marginBottom: 8 }}>Total activities</span>
                     <span className="figure" style={{ display: "block", fontSize: "clamp(36px, 4.6vw, 62px)" }}>{fmtNum(total)}</span>
                   </button>
                   <div>
@@ -312,22 +385,11 @@ export default function CivilWorkDprDashboard() {
                     </div>
                   </div>
                 </div>
-
-                {/* the same, as a schedule */}
-                <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", columnGap: 22 }}>
-                  {STATUS_ORDER.map((s) => (
-                    <div key={s.key} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 0", borderBottom: "1px solid var(--rule-soft)", opacity: counts[s.key] ? 1 : 0.5 }}>
-                      <i className={s.fill === "hatch" ? "hatch" : ""} style={{ width: 10, height: 10, flexShrink: 0, border: `1px solid ${s.fill === "red" ? "var(--red)" : "var(--ink)"}`, ...fillStyle(s.fill) }} />
-                      <span className="label" style={{ color: s.fill === "red" && counts[s.key] ? "var(--red)" : "var(--ink)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{statusLabel(s.key)}</span>
-                      <span className="figure" style={{ fontSize: 15, color: s.fill === "red" && counts[s.key] ? "var(--red)" : undefined }}>{fmtNum(counts[s.key])}</span>
-                    </div>
-                  ))}
-                </div>
               </>
             )}
           </Detail>
 
-          <Detail tag="B" title="Today">
+          <Detail tag="C" title="Today">
             {isLoading ? (<><Skel h={40} /><Skel h={40} /><Skel h={40} /></>) : (
               <div>
                 <button onClick={() => navigate("/civilworkdpr/worker-attendance")} style={{ display: "block", width: "100%", paddingBottom: 14 }}>
@@ -346,9 +408,9 @@ export default function CivilWorkDprDashboard() {
                   </span>
                 </button>
                 {[
-                  { label: "Activities assigned today", value: n0(work.todayCount), sub: "new work given out", path: "/civilworkdpr/activity-reporting", red: false },
-                  { label: "New allocations today", value: n0(allocations.todayCount), sub: "contractor allocations raised", path: "/civilworkdpr/work-allocation", red: false },
-                  { label: "Unacknowledged", value: n0(allocations.newCount), sub: n0(allocations.newCount) > 0 ? "allocations nobody has picked up yet" : "every allocation has been picked up", path: "/civilworkdpr/work-allocation", red: n0(allocations.newCount) > 0 },
+                  { label: "Activities added today", value: n0(work.todayCount), sub: "new to Reporting", path: "/civilworkdpr/activity-reporting", red: false },
+                  { label: "Contractor allocations today", value: n0(allocations.todayCount), sub: "given to contractors", path: "/civilworkdpr/work-allocation", red: false },
+                  { label: "Unacknowledged", value: n0(allocations.newCount), sub: n0(allocations.newCount) > 0 ? "contractor allocations nobody has picked up yet" : "every contractor allocation has been picked up", path: "/civilworkdpr/work-allocation", red: n0(allocations.newCount) > 0 },
                 ].map((s) => (
                   <button key={s.label} onClick={() => navigate(s.path)} style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, padding: "13px 0", borderTop: "1px solid var(--rule-soft)", width: "100%" }}>
                     <span style={{ minWidth: 0 }}>
@@ -363,23 +425,23 @@ export default function CivilWorkDprDashboard() {
           </Detail>
         </div>
 
-        {/* C + D */}
+        {/* D + E */}
         <div className="grid2">
-          <Detail tag="C" title="Fourteen days of assignments" note="Assigned beside completed">
+          <Detail tag="D" title="Fourteen days of activity" note="Added beside completed">
             {isLoading ? <Skel h={220} /> : !hasTimeline ? (
-              <p style={{ fontSize: 13, color: "var(--graphite)", margin: 0 }}>No work was assigned or completed in the last fourteen days.</p>
+              <p style={{ fontSize: 13, color: "var(--graphite)", margin: 0 }}>No activity was added or completed in the last fourteen days.</p>
             ) : <FortnightPlot rows={timeline} />}
           </Detail>
 
-          <Detail tag="D" title="On the books" note="In use against held">
+          <Detail tag="E" title="On the books" note="In use against held">
             {isLoading ? (<><Skel h={44} /><Skel h={44} /><Skel h={44} /></>) : (
               <>
                 <Measure name="Activities" live={n0(activities.activeCount)} total={n0(activities.totalCount)} liveWord="active" restWord="inactive" onOpen={() => navigate("/masters/activity")} />
                 <div style={{ padding: "13px 0", borderBottom: "1px solid var(--rule-soft)", display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
                   <span style={{ minWidth: 0 }}>
-                    <span className="label" style={{ color: "var(--ink)" }}>Workers assigned</span>
+                    <span className="label" style={{ color: "var(--ink)" }}>Contractor workers</span>
                     <span style={{ display: "block", fontSize: 12, color: "var(--graphite)", marginTop: 4 }}>
-                      across {plural(n0(allocations.totalCount), "allocation")} on {plural(n0(allocations.projectCount), "project")}
+                      across {plural(n0(allocations.totalCount), "contractor allocation")} on {plural(n0(allocations.projectCount), "project")}
                     </span>
                   </span>
                   <span className="figure" style={{ fontSize: 28, whiteSpace: "nowrap" }}>{fmtNum(allocations.workerCount)}</span>
@@ -398,16 +460,16 @@ export default function CivilWorkDprDashboard() {
           </Detail>
         </div>
 
-        {/* E */}
-        <Detail tag="E" title="Latest assignments" note={`${fmtNum(total)} in all`}>
+        {/* F */}
+        <Detail tag="F" title="Latest activities" note={`${fmtNum(total)} in all`}>
           {isLoading ? (<><Skel h={26} /><Skel h={26} /><Skel h={26} /></>) : recent.length === 0 ? (
             <p style={{ fontSize: 13, color: "var(--graphite)", margin: 0 }}>
-              No activities are assigned yet. Assign one from an activity in Work Allocation's dependency chain.
+              No activities yet. Give one an engineer or material from Work Allocation's dependency chain.
             </p>
           ) : (
             <div style={{ overflowX: "auto" }}>
-              <table style={{ minWidth: 620 }}>
-                <thead><tr><th>Activity</th><th>Project</th><th>Engineers</th><th>Status</th><th className="num">Updated</th></tr></thead>
+              <table style={{ minWidth: 760 }}>
+                <thead><tr><th>Activity</th><th>Project</th><th>Allocated to</th><th>Done by</th><th>Status</th><th className="num">Updated</th></tr></thead>
                 <tbody>
                   {recent.map((a) => (
                     <tr key={a.Id} className="go" onClick={() => navigate("/civilworkdpr/activity-reporting")}>
@@ -416,7 +478,8 @@ export default function CivilWorkDprDashboard() {
                         {a.ChainAlias && <span style={{ display: "block", fontSize: 11.5, color: "var(--graphite)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.ChainAlias}</span>}
                       </td>
                       <td style={{ color: "var(--ink-2)", maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.ProjectName || "—"}</td>
-                      <td style={{ color: a.EngineerNames ? "var(--ink-2)" : "var(--faint)", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.EngineerNames || "Unassigned"}</td>
+                      <td style={{ color: a.EngineerNames ? "var(--ink-2)" : "var(--faint)", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.EngineerNames || "No engineer"}</td>
+                      <td style={{ color: a.DoneByNames ? "var(--ink-2)" : "var(--faint)", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.DoneByNames || "Nobody yet"}</td>
                       <td><SheetMark text={statusLabel(a.Status)} tone={statusTone(a.Status)} /></td>
                       <td className="num" style={{ color: "var(--ink-2)" }}>{timeAgo(a.UpdatedAt)}</td>
                     </tr>
@@ -425,11 +488,11 @@ export default function CivilWorkDprDashboard() {
               </table>
             </div>
           )}
-          <button onClick={() => navigate("/civilworkdpr/activity-reporting")} className="label link" style={{ marginTop: 14, display: "inline-block" }}>All assignments</button>
+          <button onClick={() => navigate("/civilworkdpr/activity-reporting")} className="label link" style={{ marginTop: 14, display: "inline-block" }}>All activities</button>
         </Detail>
 
-        {/* F */}
-        <Detail tag="F" title="Go to">
+        {/* G */}
+        <Detail tag="G" title="Go to">
           <div className="seg" style={{ flexWrap: "wrap" }}>
             {[
               { label: "Work allocation", path: "/civilworkdpr/work-allocation" },

@@ -6,6 +6,7 @@
 // navigates to NewContractScreen in edit mode; Delete confirms then calls
 // the real DELETE endpoint; Print renders a plain HTML summary to PDF via
 // expo-print and opens the share sheet (same approach as Invoice's Print).
+import { usePageRights } from "@/hooks/usePageRights";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { View, Text, ScrollView, Alert, Linking } from "react-native";
@@ -93,6 +94,7 @@ function buildContractHtml(c: ContractDetail, ledger: ContractLedgerEntry[]): st
 }
 
 export default function ContractDetailScreen() {
+  const rights = usePageRights("finance-contracts");
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const qc = useQueryClient();
   const route = useRoute<RouteProp<MainStackParamList, "ContractDetail">>();
@@ -172,8 +174,8 @@ export default function ContractDetailScreen() {
 
   const attachments = parseJson<Attachment[]>(c.Attachments, []);
   const parties = parseJson<PartyPill[]>(c.Parties, []);
-  // As on the web: a contract waiting on approval, or approved, is not edited.
-  const canEdit = c.Status !== "Pending" && c.Status !== "Approved";
+  // As on the web: not while it waits for approval, and an approved one only with the post-approval right.
+  const canEdit = c.Status !== "Pending" && rights.canEditStatus(c.Status);
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ paddingBottom: 96 }}>

@@ -1,5 +1,6 @@
-import React, { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import React, { useEffect, useState } from "react";
+import { ServerPager } from "@/components/ServerPager";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Calculator, Lock1, Eye } from "iconsax-react";
@@ -15,7 +16,7 @@ import { getEmployeeCompanyOptions } from "@/api/employeeMasterApi";
 import { EmployeeDeductionsPanel } from "@/components/hrpayroll/EmployeeDeductionsPanel";
 import {
   getPayrollRuns,
-  getPayrollRun,
+  getPayrollRunPage,
   createPayrollRun,
   processPayrollRun,
   lockPayrollRun,
@@ -62,10 +63,16 @@ const PayrollRun: React.FC = () => {
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["payroll-run"] });
 
+  // The run's employees come one page at a time from the server; totals cover all of them.
+  const [empPg, setEmpPg] = useState(1);
+  const [empSize, setEmpSize] = useState(20);
+  const [empQ, setEmpQ] = useState("");
+  useEffect(() => { setEmpPg(1); setEmpQ(""); }, [selectedRunId]);
   const { data: detail, refetch: refetchDetail } = useQuery({
-    queryKey: ["payroll-run-detail", selectedRunId],
-    queryFn: () => getPayrollRun(selectedRunId as number),
+    queryKey: ["payroll-run-detail", selectedRunId, empPg, empSize, empQ],
+    queryFn: () => getPayrollRunPage(selectedRunId as number, empPg, empSize, empQ.trim()),
     enabled: selectedRunId !== null,
+    placeholderData: keepPreviousData,
   });
 
   const handleCreate = async () => {
@@ -136,17 +143,7 @@ const PayrollRun: React.FC = () => {
     processed: runs.filter((r) => r.Status === "Processed").length,
     locked: runs.filter((r) => r.Status === "Locked").length,
   };
-  const totals = detail
-    ? detail.Employees.reduce(
-        (t, e) => ({
-          gross: t.gross + (e.GrossSalary || 0),
-          ded: t.ded + (e.TotalEmployeeDeduction || 0),
-          net: t.net + (e.NetSalary || 0),
-          ctc: t.ctc + (e.TotalCTC || 0),
-        }),
-        { gross: 0, ded: 0, net: 0, ctc: 0 },
-      )
-    : null;
+  const totals = detail ? detail.Totals : null;
   const inr = (n: number) => fmtAmountWith(n, { maxDecimals: 0, emptyAsZero: true });
   const stepOf = (st: PayrollRunStatus) => (st === "Draft" ? 1 : st === "Processed" ? 2 : 3);
 
@@ -312,11 +309,11 @@ const PayrollRun: React.FC = () => {
                   <h3 className={HR_HEAD}>
                     {MONTHS[detail.PeriodMonth - 1]} {detail.PeriodYear} <span className="text-muted-foreground font-semibold">— {detail.CompanyName || "All Companies"}</span>
                   </h3>
-                  <p className="text-[0.6875rem] text-muted-foreground mt-0.5"><span className={HR_NUM}>{detail.Employees.length}</span> employee(s) computed</p>
+                  <p className="text-[0.6875rem] text-muted-foreground mt-0.5"><span className={HR_NUM}>{detail.EmployeeCount}</span> employee(s) computed</p>
                 </div>
                 <SheetMark text={detail.Status} tone={runTone(detail.Status)} />
               </div>
-              {totals && detail.Employees.length > 0 && (
+              {totals && detail.EmployeeCount > 0 && (
                 <div className="grid grid-cols-2 lg:grid-cols-4" style={{ borderBottom: HR_RULE }}>
                   {([
                     ["Gross", totals.gross, TONE.ink],
@@ -329,6 +326,12 @@ const PayrollRun: React.FC = () => {
                       <p className={`${HR_NUM} mt-1 text-lg font-bold`} style={{ color: c }}>{inr(v)}</p>
                     </div>
                   ))}
+                </div>
+              )}
+              {detail.EmployeeCount > 0 && (
+                <div className="px-5 py-2.5" style={{ borderBottom: HR_RULE }}>
+                  <input value={empQ} onChange={(e) => { setEmpQ(e.target.value); setEmpPg(1); }} placeholder="Search employee name or code…"
+                    className="h-8 w-full sm:w-72 border border-foreground/30 bg-background px-2.5 text-sm" aria-label="Search employees in this run" />
                 </div>
               )}
               <div className="overflow-x-auto">
@@ -347,7 +350,7 @@ const PayrollRun: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-foreground/15">
                     {detail.Employees.length === 0 ? (
-                      <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-muted-foreground">Not processed yet — use <b>Process</b> on this run above.</td></tr>
+                      <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-muted-foreground">{detail.EmployeeCount > 0 ? "No employee matches the search." : <>Not processed yet — use <b>Process</b> on this run above.</>}</td></tr>
                     ) : (
                       detail.Employees.map((e) => (
                         <tr key={e.PayrollRunEmployeeId} className="hover:bg-primary/5 transition-colors">
@@ -387,6 +390,7 @@ const PayrollRun: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+              <ServerPager page={detail.Page} pageSize={detail.PageSize} total={detail.EmployeeTotal} onPageChange={setEmpPg} onPageSizeChange={(n) => { setEmpSize(n); setEmpPg(1); }} />
             </div>
           )}
         </div>

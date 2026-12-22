@@ -59,6 +59,7 @@ async function run(pool = getPool(), now = new Date()) {
     // 90 days
     deleted.EmployeeLocationPoint = await purge(pool, "EmployeeLocationPoint", "PointAt < @Cut", shortCutUtc);
     deleted.EmployeeFaceVerification = await purge(pool, "EmployeeFaceVerification", "CreatedAt < @Cut", shortCutUtc);
+    deleted.ClientErrorLog = await purge(pool, "ClientErrorLog", "LastAt < @Cut", shortCutUtc); // app errors: 90 days
     deleted.AttendanceChallenge = await purge(pool, "AttendanceChallenge", "ExpiresAt < @Cut", new Date(now.getTime() - 86_400_000)); // single-use codes
     // 1 year
     deleted.AttendancePunchOutRequest = await purge(pool, "AttendancePunchOutRequest", "AttendanceDate < CAST(@Cut AS DATE)", requestCut);

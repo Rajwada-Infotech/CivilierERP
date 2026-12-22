@@ -1,7 +1,7 @@
 import { API_BASE_URL } from "./apiBase";
 import { getSystemStatus, reportGatewayFailure, reportSystemRecovered, setHealthCheck } from "./systemStatus";
 import { sendToMaintenancePage } from "./maintenanceRedirect";
-import { isQuietForbidden, reportForbiddenResponse } from "./forbidden";
+import { isQuietForbidden, isRead, reportForbiddenResponse } from "./forbidden";
 
 // While a new build is going live, nginx answers 502 (or 504) for the few seconds the backend restarts.
 // That is not an application error. Every call to our own API goes through here (the browser's fetch is
@@ -82,7 +82,7 @@ export function createGatewayFetch(native: FetchFn, delays: number[] = GATEWAY_R
       if (!isGatewayFailure(response)) {
         if (retries > 0) reportSystemRecovered();
         if (response.status === 503) await sendToMaintenancePage(response);
-        if (response.status === 403 && !isQuietForbidden(init)) void reportForbiddenResponse(response);
+        if (response.status === 403 && !isRead(method) && !isQuietForbidden(init)) void reportForbiddenResponse(response);
         return response;
       }
       reportGatewayFailure();

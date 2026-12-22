@@ -3,10 +3,20 @@ import { Package, AlertCircle, Lock, FlaskConical } from "lucide-react";
 import { type UOM } from "@/api/grnApi";
 import { fmt, fmtQty, inp, SectionCard, SectionTitle } from "./config";
 import type { GRNState } from "./useGRN";
+import { LabTestDocs } from "./LabTestDocs";
 
 // The PO lines: ordered, already received, received now, quality and brand.
 export function GRNItems({ m }: { m: GRNState }) {
-  const { formData, errors, grnTotalWithGST, updateItemField, updateItemLabTest, updateReceivedQty } = m;
+  const { formData, errors, grnTotalWithGST, updateItemField, updateItemLabTest, updateReceivedQty, labUploadingIndex, addLabDocs, removeLabDoc } = m;
+  const labDocs = (idx: number) => (
+    <LabTestDocs
+      docs={formData.items[idx].labTestDocs ?? []}
+      itemName={formData.items[idx].itemName}
+      uploading={labUploadingIndex === idx}
+      onAdd={(files) => void addLabDocs(idx, files)}
+      onRemove={(id) => removeLabDoc(idx, id)}
+    />
+  );
   return (
     <>
       {/* ── Section 3: Items Table ── */}
@@ -134,6 +144,7 @@ export function GRNItems({ m }: { m: GRNState }) {
                   onCheck={(v) => updateItemLabTest(idx, { labTested: v })}
                   onRemarks={(v) => updateItemLabTest(idx, { labTestRemarks: v })}
                 />
+                {item.labTested && labDocs(idx)}
               </div>
             ))
           )}
@@ -367,6 +378,10 @@ export function GRNItems({ m }: { m: GRNState }) {
                           itemName={item.itemName}
                           onChange={(v) => updateItemLabTest(idx, { labTestRemarks: v })}
                         />
+                        <div className="flex items-start gap-4 border-l-2 border-foreground/30 pl-4 pt-2">
+                          <span className="mt-2 w-36 shrink-0 text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Lab reports</span>
+                          {labDocs(idx)}
+                        </div>
                       </td>
                     </tr>
                   )}

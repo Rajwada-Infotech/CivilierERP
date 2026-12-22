@@ -785,6 +785,8 @@ function parseWhen(v, label) {
   const d = new Date(v);
   if (!v || Number.isNaN(d.getTime())) throw new AttendanceError(`${label} is not a valid date and time.`, 400);
   d.setMilliseconds(0);
+  // Attendance times can't be later than now (a 2-minute allowance for clock drift) — e.g. 10:00 PM typed for 10:00 AM.
+  if (d.getTime() > Date.now() + 2 * 60_000) throw new AttendanceError(`${label} can't be in the future (${fmtIst(d)}). Check AM / PM and the date.`, 400);
   return d;
 }
 

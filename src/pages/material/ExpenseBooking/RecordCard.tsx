@@ -15,6 +15,8 @@ interface Props {
   onDelete: () => void;
   onApprovalSuccess: () => void;
   canEdit?: boolean;
+  /** May edit it after approval (Post-approval rights). */
+  canPostApprove?: boolean;
   canDelete?: boolean;
   /** Bulk-fetched by the parent list — see useApprovalTrailsBulk's comment
    *  on why this card doesn't fetch its own trail per-instance. */
@@ -30,6 +32,7 @@ export function RecordCard({
   onDelete,
   onApprovalSuccess,
   canEdit = true,
+  canPostApprove = true,
   canDelete = true,
   approvalTrail,
   approvalTrailLoading = false,
@@ -156,7 +159,7 @@ export function RecordCard({
             >
               <Eye size={14} />
             </button>
-            {canEdit && (
+            {canEdit && (rec.status !== "Approved" || canPostApprove) && (
               <button
                 onClick={onEdit}
                 title="Edit"

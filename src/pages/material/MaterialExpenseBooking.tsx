@@ -2165,6 +2165,7 @@ export default function MaterialExpenseBooking() {
           onClose={() => setPreviewRecord(null)}
           onEdit={(record) => openEditForm(record)}
           canEdit={rights.canEdit}
+          canPostApprove={rights.canPostApprove}
         />
 
         {/* Remaining GRN Items — auto-created silently on save */}

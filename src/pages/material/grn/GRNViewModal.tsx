@@ -4,6 +4,7 @@ import { type UOM } from "@/api/grnApi";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { GRNItemLine, RemainingItemsPanel, parseJsonArray, fmt, fmtQty, LinkedExpenseBookings, isTransferGRN, supplierChargesGst } from "./config";
 import type { GRNState } from "./useGRN";
+import { AttachmentThumb } from "../vehicleInOut/config";
 import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 // One GRN opened: details and posting tabs, print / PDF, edit / delete.
@@ -769,7 +770,7 @@ export function GRNViewModal({ m }: { m: GRNState }) {
   );
 }
 
-// A line ticked Lab tested on the GRN form: the mark, and the remarks written with it.
+// A line ticked Lab tested on the GRN form: the mark, the remarks written with it, and the lab's reports.
 function LabTestNote({ item }: { item: GRNItemLine }) {
   if (!item.labTested) return null;
   return (
@@ -778,6 +779,11 @@ function LabTestNote({ item }: { item: GRNItemLine }) {
       <span>
         <span className="font-semibold uppercase tracking-[0.08em] text-foreground">Lab tested</span>
         {item.labTestRemarks ? ` · ${item.labTestRemarks}` : ""}
+        {!!item.labTestDocs?.length && (
+          <span className="mt-1.5 flex flex-wrap gap-2">
+            {item.labTestDocs.map((d) => <AttachmentThumb key={d.id} attachment={d} />)}
+          </span>
+        )}
       </span>
     </span>
   );

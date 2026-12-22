@@ -1,5 +1,5 @@
 // Attendance: one month at a time — summary figures, a calendar grid coloured by status, and the day list.
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarX2, ChevronLeft, ChevronRight, Coffee, MapPin } from "lucide-react-native";
@@ -14,11 +14,11 @@ import { Body, IconKey, Label, Notice, Panel, Skel, TitleText } from "@/componen
 import { DateBadge, EmptyState, fmtMins, ListRow, MetricStrip, Pill, Progress } from "@/components/ui/Kit";
 import { sheet as S } from "@/theme/colors";
 import { fonts } from "@/theme/fonts";
-import { fmtDate, fmtTime, MONTHS, todayIst } from "@/utils/format";
+import { fmtDate, fmtDur, fmtTime, MONTHS, todayIst } from "@/utils/format";
 
-const DOT: Record<string, string> = { Incomplete: "#c2410c", Present: "#1f8a4c", Absent: "#d64545", "Half Day": "#b7791f", "On Leave": "#3b6fd6", Holiday: "#8b5cf6", "Week Off": "#6b7280" };
+const DOT: Record<string, string> = { Incomplete: "#c2410c", Present: "#1f8a4c", Absent: "#d64545", "Half Day": "#b7791f", "On Leave": "#3b6fd6", Holiday: "#8b5cf6", "Week Off": "#FF9933" }; // week off = saffron
 
-const CHOSEN_OFF = "#9c7a4e"; // the week off the employee picked (sand / caramel)
+const CHOSEN_OFF = "#FF9933"; // week off = saffron (picked or default)
 
 function Calendar({ month, days, chosenOff }: { month: string; days: MonthDay[]; chosenOff: Set<string> }) {
   const [y, m] = month.split("-").map(Number);
@@ -86,6 +86,28 @@ export default function AttendanceScreen() {
   const isCurrent = month >= todayIst().slice(0, 7);
   const s = q.data?.Summary;
   const [openDay, setOpenDay] = useState<string | null>(null);
+  // Days: one week (Monday–Sunday) at a time, newest first. Opens on this week (or the month's last week).
+  const weeks = useMemo(() => {
+    const [y, m] = month.split("-").map(Number);
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const out: { from: string; to: string }[] = [];
+    let d = 1;
+    while (d <= last) {
+      const day = new Date(Date.UTC(y, m - 1, d));
+      const toMon = (day.getUTCDay() + 6) % 7; // days since Monday
+      const end = Math.min(last, d + (6 - toMon));
+      const iso = (n: number) => `${month}-${String(n).padStart(2, "0")}`;
+      out.push({ from: iso(d), to: iso(end) });
+      d = end + 1;
+    }
+    return out;
+  }, [month]);
+  const today = todayIst();
+  const defaultWeek = Math.max(0, weeks.findIndex((w) => today >= w.from && today <= w.to) === -1 ? weeks.length - 1 : weeks.findIndex((w) => today >= w.from && today <= w.to));
+  const [weekIx, setWeekIx] = useState(defaultWeek);
+  useEffect(() => { setWeekIx(defaultWeek); }, [month]); // eslint-disable-line react-hooks/exhaustive-deps
+  const wk = weeks[Math.min(weekIx, weeks.length - 1)];
+  const shortDay = (s: string) => new Date(`${s}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
   // Week-off days the employee chose (flexible week off), highlighted on the calendar.
   const wo = useQuery({ queryKey: ["week-off"], queryFn: api.weekOff, staleTime: 60_000, retry: false });
   const chosenOff = new Set((wo.data?.flexible ? wo.data.weeks : []).map((w) => w.chosen).filter((d): d is string => !!d));
@@ -148,10 +170,17 @@ export default function AttendanceScreen() {
       <Panel title="Calendar">{q.isLoading ? <Skel h={220} /> : <Calendar month={month} days={q.data?.Days ?? []} chosenOff={chosenOff} />}</Panel>
 
       <Panel title="Days">
-        {q.isLoading ? <Skel h={60} /> : !q.data?.Days.length ? (
-          <EmptyState icon={<CalendarX2 size={22} color={S.graphite} />} title="Nothing recorded" hint="Days you punch in, take leave or have off show up here." />
+        {wk && (
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <IconKey onPress={() => setWeekIx((i) => Math.max(0, i - 1))} disabled={weekIx <= 0}><ChevronLeft size={16} color={S.ink} /></IconKey>
+            <Body size={13} weight="semibold">Week {Math.min(weekIx, weeks.length - 1) + 1} of {weeks.length} · {shortDay(wk.from)} – {shortDay(wk.to)}</Body>
+            <IconKey onPress={() => setWeekIx((i) => Math.min(weeks.length - 1, i + 1))} disabled={weekIx >= weeks.length - 1 || wk.to >= today}><ChevronRight size={16} color={S.ink} /></IconKey>
+          </View>
+        )}
+        {q.isLoading ? <Skel h={60} /> : !q.data?.Days.filter((d) => wk && d.Date >= wk.from && d.Date <= wk.to).length ? (
+          <EmptyState icon={<CalendarX2 size={22} color={S.graphite} />} title="Nothing recorded this week" hint="Use ‹ › to see the other weeks of the month." />
         ) : (
-          [...q.data.Days].reverse().map((d, i, all) => {
+          [...q.data.Days].filter((d) => wk && d.Date >= wk.from && d.Date <= wk.to).reverse().map((d, i, all) => {
             const visits = visitsOn(d.Date);
             return (
               <ListRow key={d.Date} last={i === all.length - 1} lead={<DateBadge date={d.Date} />}
@@ -159,7 +188,7 @@ export default function AttendanceScreen() {
                 title={<View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <Body size={14} weight="semibold">{d.CheckIn || d.CheckInText ? `${d.CheckIn ? fmtTime(d.CheckIn) : d.CheckInText} – ${d.CheckOut ? fmtTime(d.CheckOut) : d.CheckOutText || "…"}` : fmtDate(d.Date)}</Body>
                 </View>}
-                sub={[d.Hours != null ? `${d.Hours} h worked` : null, d.BreakMinutes ? `${fmtMins(d.BreakMinutes)} snap` : null].filter(Boolean).join(" · ") || undefined}
+                sub={[d.Hours != null ? `${fmtDur(Math.round(d.Hours * 3600))} worked` : null, d.BreakMinutes ? `${fmtMins(d.BreakMinutes)} snap` : null].filter(Boolean).join(" · ") || undefined}
                 extra={<>
                   {!!d.ExtraMinutes && <Body size={12} color={S.red}>{fmtMins(d.ExtraMinutes)} extra snap</Body>}
                   {(!!d.LateMinutes || !!d.EarlyOutMinutes) && <Body size={12} color={S.red}>{[d.LateMinutes ? `Late ${fmtMins(d.LateMinutes)}` : null, d.EarlyOutMinutes ? `Early out ${fmtMins(d.EarlyOutMinutes)}` : null].filter(Boolean).join(" · ")}</Body>}

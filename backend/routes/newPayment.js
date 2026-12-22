@@ -30,6 +30,7 @@ const { afterEditSaved } = require("../services/editApproval");
 const { assertProjectVisibleToCompany } = require("../services/projectVisibility");
 const { normalizePaymentDimensions } = require("../services/paymentDimensions");
 const { requirePageRight } = require("../middleware/requirePageRight");
+const { postApprovalRefusal } = require("../middleware/permissions");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
 const { validateBody } = require("../middleware/validateRequest");
 const { paymentBodySchema } = require("../validation/financialRouteSchemas");
@@ -1344,6 +1345,8 @@ router.put("/:id", requirePageRight("new-payment", "edit"), validateBody(payment
     const beforeSnapshot = await snapshotRow(pool, "dbo.NewPayment", "PPaymentID", id);
     const wasApproved = beforeSnapshot?.Status === "Approved";
     const wasRejected = beforeSnapshot?.Status === "Rejected";
+    const refusal = wasApproved ? await postApprovalRefusal(req, "new-payment", "Payment") : null;
+    if (refusal) return res.status(403).json({ error: refusal });
 
     // What this payment settles. Left alone unless the form says it was changed (tagChange). Checked here, before an approved
     // payment's ledger entries are reversed below, so a refused change leaves everything as it was.

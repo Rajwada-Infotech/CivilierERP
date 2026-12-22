@@ -1,6 +1,7 @@
 // Employee Portal dashboard, laid out as a soft bento grid: a welcome line with this month's numbers and leave-usage bars,
 // then the profile photo, weekly hours, the live time tracker and leave usage, then summaries, the month calendar and the
 // dark leave-applications list. On a phone the cards stack, time tracker first.
+import { fmtDuration, fmtMinutes } from "@/lib/attendanceFormat"; // eslint-disable-line @typescript-eslint/no-unused-vars
 import { NoticeItem, useNotices } from "./EmployeeNotices";
 import { Link } from "react-router-dom";
 import React from "react";
@@ -75,7 +76,6 @@ export default function EmployeeDashboard() {
         <div className="flex items-end gap-6 sm:gap-8">
           <BigNumber value={summary?.Present ?? "–"} label="Present days" />
           <BigNumber value={bal ? left : "–"} label="Leave left" />
-          <BigNumber value={summary ? `${summary.BreakMinutes}m` : "–"} label="Snap time" />
         </div>
       </div>
 

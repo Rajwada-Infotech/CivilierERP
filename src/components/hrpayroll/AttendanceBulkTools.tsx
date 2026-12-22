@@ -5,7 +5,7 @@
 import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Loader2, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { HR_FIELD, HR_HEAD, HR_LBL } from "@/components/hrpayroll/HrUi";
 import {
@@ -45,20 +45,31 @@ function EmployeePicker({ value, onChange }: { value: number[]; onChange: (v: nu
   );
 }
 
-export function WeekOffDialog({ onClose }: { onClose: () => void }) {
+export interface WeekOffStart { employeeId: number; date: string; kind?: "Off" | "Working" | "CompOff"; reason?: string; editingDate?: string }
+export function WeekOffDialog({ onClose, initial }: { onClose: () => void; initial?: WeekOffStart }) {
   const qc = useQueryClient();
   const today = todayIstDate();
-  const [ids, setIds] = useState<number[]>([]);
-  const [kind, setKind] = useState<"Off" | "Working">("Off");
-  const [date, setDate] = useState(today);
-  const [reason, setReason] = useState("");
+  const [ids, setIds] = useState<number[]>(initial ? [initial.employeeId] : []);
+  const [kind, setKind] = useState<"Off" | "Working" | "CompOff">(initial?.kind ?? "Off");
+  const [date, setDate] = useState(initial?.date ?? today);
+  const [reason, setReason] = useState(initial?.reason ?? "");
+  // Editing an HR entry: the employee and the date it was on (moving it removes the old date first).
+  const [editing, setEditing] = useState<{ employeeId: number; date: string } | null>(initial?.editingDate ? { employeeId: initial.employeeId, date: initial.editingDate } : null);
   const dayName = date ? new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { weekday: "long" }) : "";
   const list = useQuery({ queryKey: ["hr-attendance", "week-off"], queryFn: () => getWeekOffOverrides({ from: shift(today, -30), to: shift(today, 90) }) });
   const done = () => { qc.invalidateQueries({ queryKey: ["hr-attendance"] }); };
   const save = useMutation({
-    mutationFn: () => setWeekOffOverride({ employeeIds: ids, dates: [date], kind, reason }),
+    mutationFn: async () => {
+      // Moving an HR entry to another date / type: take the old one away first, put it back if the new one is refused.
+      const moved = editing && (editing.date !== date || kind === "CompOff");
+      if (moved) await removeWeekOffOverride(editing.employeeId, editing.date);
+      const r = await setWeekOffOverride({ employeeIds: ids, dates: [date], kind, reason });
+      if (moved && !r.set) await setWeekOffOverride({ employeeIds: [editing.employeeId], dates: [editing.date], kind: "Off", reason: reason || "Restored" }).catch(() => undefined);
+      return r;
+    },
     onSuccess: (r) => {
-      toast.success(`${r.set} day(s) saved.${r.skipped.length ? ` ${r.skipped.length} skipped (punched that day).` : ""}`);
+      if (r.set) { toast.success(editing ? "Updated." : `${r.set} saved.`); setEditing(null); }
+      for (const k of r.skipped.slice(0, 4)) toast.error(`${k.employeeName ?? "Employee"} · ${k.date}: ${k.why}`, { duration: 8000 });
       setReason(""); done();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -69,14 +80,17 @@ export function WeekOffDialog({ onClose }: { onClose: () => void }) {
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="sheet-frame max-w-3xl max-h-[90vh] overflow-y-auto" style={{ margin: 0 }}>
         <DialogHeader><DialogTitle className={HR_HEAD}>Week off — set by HR</DialogTitle></DialogHeader>
-        <p className="text-xs text-muted-foreground">Wins over the employee's normal (fixed or chosen) week off for those dates. Calendar, absent counts, payroll and leave follow it.</p>
+        <p className="text-xs text-muted-foreground">
+          <b>Week off</b> moves the employee's week off to this date — one week has only their own number of week offs (flexible: 1), so first mark the
+          other day <b>Working day</b>. <b>Give Comp Off</b> gives an extra day off as approved Comp Off leave (uses their comp-off balance).
+        </p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
           <EmployeePicker value={ids} onChange={setIds} />
           <div className="space-y-3">
             <div className="flex gap-2">
-              {(["Off", "Working"] as const).map((k) => (
+              {(["Off", "Working", "CompOff"] as const).map((k) => (
                 <button key={k} type="button" onClick={() => setKind(k)} className={`flex-1 h-9 text-xs font-semibold border ${kind === k ? "bg-foreground text-card border-foreground" : "border-foreground/40"}`}>
-                  {k === "Off" ? "Mark as Week off" : "Mark as Working day"}
+                  {k === "Off" ? "Week off" : k === "Working" ? "Working day" : "Give Comp Off"}
                 </button>
               ))}
             </div>
@@ -87,8 +101,9 @@ export function WeekOffDialog({ onClose }: { onClose: () => void }) {
             <label className="block"><span className={HR_LBL}>Reason</span>
               <input className={`${HR_FIELD} mt-1`} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Worked on Sunday — off moved to Tuesday" /></label>
             <button type="button" disabled={!ok || save.isPending} onClick={() => save.mutate()} className="h-9 px-4 text-xs font-semibold bg-foreground text-card disabled:opacity-40 inline-flex items-center gap-1.5">
-              {save.isPending && <Loader2 size={13} className="animate-spin" />} Save for {ids.length} employee(s)
+              {save.isPending && <Loader2 size={13} className="animate-spin" />} {editing ? `Update entry of ${editing.date}` : `Save for ${ids.length} employee(s)`}
             </button>
+            {editing && <button type="button" className="ml-3 text-xs underline" onClick={() => { setEditing(null); setReason(""); }}>Cancel edit</button>}
           </div>
         </div>
         <div className="mt-4">
@@ -100,9 +115,13 @@ export function WeekOffDialog({ onClose }: { onClose: () => void }) {
                   <tr key={`${r.employeeId}:${r.date}`}>
                     <td className="py-1.5 pr-3 whitespace-nowrap">{fmtDay(r.date)}</td>
                     <td className="py-1.5 pr-3">{r.employeeName} <span className="text-xs text-muted-foreground">{r.employeeCode}</span></td>
-                    <td className={`py-1.5 pr-3 font-semibold ${r.kind === "Off" ? "text-sky-700 dark:text-sky-400" : "text-emerald-700 dark:text-emerald-400"}`}>{r.kind === "Off" ? "Week off" : "Working day"}</td>
+                    <td className={`py-1.5 pr-3 font-semibold ${r.kind === "Off" ? "text-[#d9730d] dark:text-[#ffb366]" : "text-emerald-700 dark:text-emerald-400"}`}>{r.kind === "Off" ? "Week off" : "Working day"}</td>
                     <td className="py-1.5 pr-3 text-xs text-muted-foreground">{r.reason}{r.setBy ? ` — ${r.setBy}` : ""}</td>
-                    <td className="py-1.5 text-right"><button type="button" title="Remove (back to normal)" onClick={() => del.mutate({ e: r.employeeId, d: r.date })} className="text-destructive"><Trash2 size={14} /></button></td>
+                    <td className="py-1.5 text-right whitespace-nowrap">
+                      <button type="button" title="Edit" onClick={() => { setEditing({ employeeId: r.employeeId, date: r.date }); setIds([r.employeeId]); setDate(r.date); setKind(r.kind); setReason(r.reason ?? ""); }}
+                        className="mr-3 text-foreground"><Pencil size={14} /></button>
+                      <button type="button" title="Remove (back to normal)" onClick={() => del.mutate({ e: r.employeeId, d: r.date })} className="text-destructive"><Trash2 size={14} /></button>
+                    </td>
                   </tr>
                 ))}
                 {!list.data.rows.length && <tr><td className="py-2 text-xs text-muted-foreground">None set.</td></tr>}

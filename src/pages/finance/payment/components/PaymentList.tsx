@@ -651,7 +651,7 @@ export function PaymentList({ records, isLoading, isError, loadError, refetchPay
                   >
                     <Eye size={12} />
                   </button>
-                  {rights.canEdit && (
+                  {rights.canEditStatus(rec.status) && (
                     <button
                       onClick={() => openEdit(rec)}
                       title="Edit"
@@ -826,7 +826,7 @@ export function PaymentList({ records, isLoading, isError, loadError, refetchPay
                         >
                           <Eye size={12} />
                         </button>
-                        {rights.canEdit && (
+                        {rights.canEditStatus(rec.status) && (
                           <button
                             onClick={() => openEdit(rec)}
                             title="Edit"

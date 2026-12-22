@@ -14,11 +14,13 @@ export const fmtDate = (d?: string | null) => {
 export const fmtDateTime = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true, timeZone: IST }) : "—";
 
+/** A length of time as hours · minutes · seconds: "1h 05m 30s", "25m 10s", "45s". */
 export const fmtDur = (sec?: number | null) => {
   if (sec == null) return "—";
   const s = Math.max(0, Math.round(sec));
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
-  return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  return h ? `${h}h ${p2(m)}m ${p2(r)}s` : m ? `${m}m ${p2(r)}s` : `${r}s`;
 };
 
 export const clock = (sec: number) => {

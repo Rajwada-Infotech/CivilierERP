@@ -74,7 +74,7 @@ async function ledger(pool, employeeId, year, preset = null) {
   const padFrom = addDays(from, -31), padTo = addDays(to, 31);
   const q = () => pool.request().input("E", sql.Int, employeeId).input("Y", sql.Int, year).input("F", sql.Date, padFrom).input("T", sql.Date, padTo);
   const wo = (await weekOff.hasWeekOff(pool)) ? "WeekOffDays" : "CAST(NULL AS NVARCHAR(20)) AS WeekOffDays";
-  const emp = (await q().query(`SELECT JoiningDate, ${wo} FROM dbo.EmployeeMaster WHERE EmployeeId = @E`)).recordset[0];
+  const emp = (await q().query(`SELECT JoiningDate, ConfirmationDate, ${wo} FROM dbo.EmployeeMaster WHERE EmployeeId = @E`)).recordset[0];
   if (!emp) return null;
   const policy = preset?.policy ?? (await pool.request().query("SELECT LeaveType, DaysPerYear FROM dbo.LeavePolicy")).recordset;
   const overrides = (await q().query("SELECT LeaveType, Days FROM dbo.EmployeeLeaveEntitlement WHERE EmployeeId = @E AND LeaveYear = @Y")).recordset;
@@ -119,11 +119,14 @@ async function ledger(pool, employeeId, year, preset = null) {
     const p = policy.find((x) => x.LeaveType === t);
     entitled[t] = o ? Number(o.Days) : entitlementFor(Number(p?.DaysPerYear ?? 0), emp.JoiningDate, year, cfg.serviceMonthsBefore);
   }
+  const probationUntil = require("./probation").probationEnd(emp.JoiningDate, emp.ConfirmationDate);
   const left = { ...entitled };
   for (const e of days) {
     e.paid = 0; e.unpaid = 0;
     if (e.status !== "Approved") continue;
     if (e.type === "Unpaid") { e.unpaid = e.units; continue; }
+    // No paid leave during probation (services/probation.js): Casual / Sick / Earned on a probation day is unpaid.
+    if (PAID_TYPES.includes(e.type) && probationUntil && e.date <= probationUntil && !require("./probation").PAID_LEAVE_ON_PROBATION()) { e.unpaid = e.units; e.probation = true; continue; }
     e.balanceBefore = Math.max(left[e.type] ?? 0, 0);
     e.paid = Math.min(e.units, Math.max(left[e.type] ?? 0, 0));
     left[e.type] = (left[e.type] ?? 0) - e.paid;
@@ -161,7 +164,7 @@ async function ledger(pool, employeeId, year, preset = null) {
   const unpaidByMonth = {};
   for (const e of days) if (e.unpaid) unpaidByMonth[e.date.slice(0, 7)] = half((unpaidByMonth[e.date.slice(0, 7)] ?? 0) + e.unpaid);
 
-  return { year, settings: cfg, entitled, balances, days, byLeave, unpaidByMonth };
+  return { year, settings: cfg, entitled, balances, days, byLeave, unpaidByMonth, probationUntil };
 }
 
 /** Ledgers for many (employee, year) pairs, sharing policy / settings / holidays. */

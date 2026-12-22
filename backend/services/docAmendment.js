@@ -569,7 +569,7 @@ function routeAdapter(cfg) {
     }
     return { reposted: true };
   };
-  return { module: cfg.module, label: cfg.label, pageKey: cfg.pageKey, load, check, apply };
+  return { module: cfg.module, label: cfg.label, pageKey: cfg.pageKey, needsPostApproval: !!cfg.needsPostApproval, load, check, apply };
 }
 
 const gl = () => require("./generalLedger");
@@ -1014,6 +1014,7 @@ const MATERIAL_ADAPTERS = {
     module: "material",
     label: "Material Request",
     pageKey: "material-request",
+    needsPostApproval: true, // raising one is editing it: see routes/materialRequests.js
     table: "dbo.MaterialRequests",
     pk: "MRId",
     status: "Status",

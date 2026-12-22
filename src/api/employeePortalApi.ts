@@ -17,7 +17,7 @@ const send = <T,>(url: string, method: string, body?: unknown) =>
 export interface PortalProfile {
   EmployeeId: number; EmployeeCode: string; EmployeeName: string; Email: string | null; Mobile: string | null;
   Department: string | null; Designation: string | null; BranchLocation: string | null; EmploymentType: string | null;
-  JoiningDate: string | null; CompanyName: string | null; Photo: string | null;
+  JoiningDate: string | null; CompanyName: string | null; Photo: string | null; OnProbation?: boolean; ProbationUntil?: string | null; NoticeDays?: number;
 }
 export interface PayslipLine { HeadName: string; HeadCode: string; ComponentType: string; Amount: number }
 export interface PayslipSummary { PayrollRunId: number; PeriodMonth: number; PeriodYear: number; GrossSalary: number; TotalEmployeeDeduction: number; NetSalary: number }
@@ -82,7 +82,7 @@ export const setPortalWeekOff = (date: string) => send<WeekOffState>(`${PORTAL}/
 /** Give up a week's week off (this week or next) that hasn't passed. */
 export const clearPortalWeekOff = (weekStart: string) => send<WeekOffState>(`${PORTAL}/week-off?weekStart=${weekStart}`, "DELETE");
 export interface DayMovement {
-  movementId: number; kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost" | "Travel"; legLabel?: string | null; fromPlace?: string | null; toPlace?: string | null; locationName: string | null;
+  movementId: number; kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost" | "Travel"; legLabel?: string | null; timeUnknown?: boolean; fromPlace?: string | null; toPlace?: string | null; locationName: string | null;
   start: string; end: string | null; seconds: number | null; hasVisit: boolean; reason: string | null; skipped: boolean;
 }
 export const getPortalDayMovement = (date: string) => get<{ date: string; movements: DayMovement[] }>(`${PORTAL}/attendance/day?date=${date}`);
@@ -189,6 +189,37 @@ export const getPortalClaims = () => get<{ enabled: boolean; categories: string[
 export const sendPortalClaim = (b: { date: string; category: string; amount: number; description: string; receipt: string }) =>
   send<{ enabled: boolean; categories: string[]; claims: MyClaim[] }>(`${PORTAL}/expense-claims`, "POST", b);
 export const withdrawPortalClaim = (id: number) => send<{ enabled: boolean; categories: string[]; claims: MyClaim[] }>(`${PORTAL}/expense-claims/${id}/withdraw`, "POST");
-export const getPortalResignation = () => get<{ enabled: boolean; current: MyResignation | null; history: MyResignation[] }>(`${PORTAL}/resignation`);
+export const getPortalResignation = () => get<{ enabled: boolean; current: MyResignation | null; history: MyResignation[]; noticeDays?: number; onProbation?: boolean; probationUntil?: string | null }>(`${PORTAL}/resignation`);
 export const sendPortalResignation = (b: { reason: string; lastDay: string }) => send<{ enabled: boolean; current: MyResignation | null; history: MyResignation[] }>(`${PORTAL}/resignation`, "POST", b);
 export const withdrawPortalResignation = () => send<{ enabled: boolean; current: MyResignation | null; history: MyResignation[] }>(`${PORTAL}/resignation/withdraw`, "POST");
+
+// ── My team (reporting manager) ──
+export interface TeamMember {
+  employeeId: number; code: string; name: string; designation: string | null; department: string | null; hasPhoto: boolean;
+  state: "Working" | "On snap" | "Done" | "Not punched" | "On leave" | "Week off" | "Holiday"; note: string | null;
+  inTime: string | null; outTime: string | null; lateMinutes: number | null; netSeconds: number | null; inPlace: string | null; lastLocationAt: string | null;
+}
+export interface TeamToday { isManager: boolean; date: string; members: TeamMember[]; summary?: { total: number; working: number; done: number; notPunched: number; onLeave: number; off: number; late: number } }
+export interface TeamApproval { kind: "leave" | "correction" | "compoff" | "punchout"; id: number; employeeId: number; employeeName: string; title: string; detail: string; reason: string | null; at: string }
+export const getIsManager = () => get<{ isManager: boolean }>(`${PORTAL}/team`);
+export const getTeamToday = () => get<TeamToday>(`${PORTAL}/team/today`);
+export const getTeamApprovals = () => get<{ isManager: boolean; items: TeamApproval[] }>(`${PORTAL}/team/approvals`);
+export const decideTeamApproval = (kind: string, id: number, approve: boolean, note: string) =>
+  send<{ isManager: boolean; items: TeamApproval[] }>(`${PORTAL}/team/approvals/${kind}/${id}`, "POST", { approve, note });
+
+// ── This phone's settings, as the app reported them (migration 777) ──
+export interface PhoneStatusView {
+  platform: string | null; manufacturer: string | null; model: string | null; appVersion: string | null; batteryOptimized: boolean | null;
+  backgroundLocation: boolean | null; preciseLocation: boolean | null; notifications: boolean | null; locationServices: boolean | null; updatedAt: string | null;
+}
+export interface MyPhone { enabled: boolean; status: PhoneStatusView | null; problems: string[]; gaps: { gaps: number; minutes: number; lastAt: string | null }; days: number }
+export const getMyPhone = () => get<MyPhone>(`${PORTAL}/device-status`);
+
+// ── HR: sign-in attempts to the Employee Portal / app (wrong e-mail, wrong password, access off …) ──
+export interface SignInAttempt {
+  id: number; at: string; email: string | null; portal: string | null; success: boolean; reason: string | null; ip: string | null;
+  device: string | null; employeeId: number | null; employeeCode: string | null; employeeName: string | null;
+}
+export const getSignInAttempts = (days = 7, all = false, q = "", page = 1, pageSize = 20) =>
+  get<{ rows: SignInAttempt[]; total: number; page: number; pageSize: number }>(
+    `${ADMIN}/sign-in-attempts?days=${days}${all ? "&all=1" : ""}${q ? `&q=${encodeURIComponent(q)}` : ""}&page=${page}&pageSize=${pageSize}`);

@@ -30,6 +30,8 @@ export interface DetailModalProps {
   canDelete: boolean;
   canPrint: boolean;
   canEdit: boolean;
+  /** May edit it after approval (Post-approval rights). */
+  canPostApprove: boolean;
 }
 
 export const DetailModal: React.FC<DetailModalProps> = ({
@@ -43,6 +45,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
   canDelete,
   canPrint,
   canEdit,
+  canPostApprove,
 }) => {
   const [lineTab, setLineTab] = useState<LineTab>("activities");
   const [acting, setActing] = useState(false);
@@ -166,7 +169,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
                 <Trash2 size={12} /> Delete
               </button>
             )}
-            {canEdit && canOpenBoqEdit(record.Status) && (
+            {canEdit && canOpenBoqEdit(record.Status) && (record.Status !== "Approved" || canPostApprove) && (
               <button type="button" disabled={acting} onClick={onEdit} className={`${KEY_LINE} h-8 px-3`}>
                 <Edit3 size={12} /> Edit
               </button>
@@ -339,7 +342,7 @@ export const DetailModal: React.FC<DetailModalProps> = ({
             <button type="button" onClick={onClose} className={`${KEY_LINE} h-9 px-4`}>
               Close
             </button>
-            {canEdit && canOpenBoqEdit(record.Status) && (
+            {canEdit && canOpenBoqEdit(record.Status) && (record.Status !== "Approved" || canPostApprove) && (
               <button type="button" disabled={acting} onClick={onEdit} className={`${KEY_LINE} h-9 px-4`}>
                 <Edit3 size={13} /> Edit
               </button>

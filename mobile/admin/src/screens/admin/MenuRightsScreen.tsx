@@ -13,7 +13,7 @@ import { fonts } from "@/theme/fonts";
 import { PickerRow, OptionPickerModal, type PickerOption } from "@/components/OptionPicker";
 import { ALL_ACTIONS, ROLE_PRESETS } from "./menuRightsConfig";
 import {
-  fetchPageDefinitions, getUsersForRights, getUserPermissions, saveUserPermissions,
+  fetchPageDefinitions, getUsersForRights, getUserPermissions, getUserEffectivePermissions, buildUserOverridePayload, saveUserPermissions,
   getRolesList, getRolePermissions, saveRolePermissions,
   type PageDef, type PagePermission,
 } from "@/api/postApprovalRightsApi";
@@ -83,7 +83,11 @@ export default function MenuRightsScreen() {
 
   const [pageSearch, setPageSearch] = useState("");
   const [moduleFilter, setModuleFilter] = useState("All");
+  // For a person: what they end up with (role plus their own). Their role's part and their own saved entries are kept
+  // apart, because an entry saved for a person replaces everything their role gives on that page.
   const [permissions, setPermissions] = useState<PagePermission[]>([]);
+  const [roleBaseline, setRoleBaseline] = useState<PagePermission[]>([]);
+  const [rawOverrides, setRawOverrides] = useState<PagePermission[]>([]);
   const [loadingPerms, setLoadingPerms] = useState(false);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -117,14 +121,30 @@ export default function MenuRightsScreen() {
     if (subject !== "user" || !selectedUserId) return;
     setLoadingPerms(true);
     setDirty(false);
-    getUserPermissions(selectedUserId).then(setPermissions).catch(() => { Alert.alert("Couldn't load", "This person's rights could not be loaded."); setPermissions([]); }).finally(() => setLoadingPerms(false));
+    let stale = false;
+    Promise.all([getUserEffectivePermissions(selectedUserId), getUserPermissions(selectedUserId)])
+      .then(([effective, raw]) => {
+        if (stale) return;
+        setPermissions(effective.rightsJson);
+        setRoleBaseline(effective.roleRightsJson);
+        setRawOverrides(raw);
+      })
+      // Nobody stays selected after a failed load: saving then would store "no rights".
+      .catch(() => { if (!stale) { Alert.alert("Couldn't load", "This person's rights could not be loaded."); setSelectedUserId(null); } })
+      .finally(() => { if (!stale) setLoadingPerms(false); });
+    return () => { stale = true; };
   }, [subject, selectedUserId]);
 
   useEffect(() => {
     if (subject !== "role" || !selectedRoleId) return;
     setLoadingPerms(true);
     setDirty(false);
-    getRolePermissions(selectedRoleId).then(setPermissions).catch(() => { Alert.alert("Couldn't load", "This role's rights could not be loaded."); setPermissions([]); }).finally(() => setLoadingPerms(false));
+    let stale = false;
+    getRolePermissions(selectedRoleId)
+      .then((list) => { if (!stale) setPermissions(list); })
+      .catch(() => { if (!stale) { Alert.alert("Couldn't load", "This role's rights could not be loaded."); setSelectedRoleId(null); } })
+      .finally(() => { if (!stale) setLoadingPerms(false); });
+    return () => { stale = true; };
   }, [subject, selectedRoleId]);
 
   const modules = useMemo(() => ["All", ...Array.from(new Set(pageDefs.map((p) => p.module)))], [pageDefs]);
@@ -204,7 +224,9 @@ export default function MenuRightsScreen() {
     try {
       if (subject === "user") {
         if (!selectedUserId) return;
-        await saveUserPermissions(selectedUserId, permissions);
+        const payload = buildUserOverridePayload(pageDefs, permissions, roleBaseline, rawOverrides);
+        await saveUserPermissions(selectedUserId, payload);
+        setRawOverrides(payload);
       } else {
         if (!selectedRoleId) return;
         await saveRolePermissions(selectedRoleId, permissions);
@@ -217,14 +239,11 @@ export default function MenuRightsScreen() {
     }
   };
 
-  const stats = useMemo(
-    () => ({
-      pagesGranted: permissions.filter((p) => p.actions.length > 0).length,
-      total: pageDefs.length,
-      actionsGranted: permissions.reduce((acc, p) => acc + p.actions.length, 0),
-    }),
-    [permissions, pageDefs],
-  );
+  const stats = useMemo(() => {
+    const known = new Set(pageDefs.map((p) => p.key));
+    const granted = permissions.filter((p) => known.has(p.page) && p.actions.length > 0);
+    return { pagesGranted: granted.length, total: pageDefs.length, actionsGranted: granted.reduce((acc, p) => acc + p.actions.length, 0) };
+  }, [permissions, pageDefs]);
 
   const userOptions: PickerOption[] = users.map((u) => ({ key: String(u.id), label: u.name, sublabel: u.role.replace(/_/g, " ") }));
   const roleOptions: PickerOption[] = roles.map((r) => ({ key: String(r.RId), label: r.RName }));

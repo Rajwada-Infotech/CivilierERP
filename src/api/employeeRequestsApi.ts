@@ -27,7 +27,10 @@ async function call<T>(url: string, init?: RequestInit, fallback = "Request fail
 }
 const patch = (body: unknown): RequestInit => ({ method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-export const getEmployeeRequests = (status = "Pending") => call<HrRequests>(`${BASE}?status=${encodeURIComponent(status)}`, undefined, "Couldn't load the requests.");
+/** One page of one tab's list (`kind`); `totals` has every tab's count. */
+export const getEmployeeRequests = (status = "Pending", kind = "profile", page = 1, pageSize = 20) =>
+  call<HrRequests & { totals: Record<"profile" | "claims" | "resignations", number>; total: number; page: number; pageSize: number }>(
+    `${BASE}?status=${encodeURIComponent(status)}&kind=${kind}&page=${page}&pageSize=${pageSize}`, undefined, "Couldn't load the requests.");
 export const getRequestImage = (kind: "receipt" | "proof", id: number) => call<{ image: string }>(`${BASE}/image/${kind}/${id}`, undefined, "Couldn't load the photo.");
 export const decideProfileRequest = (id: number, approve: boolean, note: string) => call(`${BASE}/profile/${id}`, patch({ approve, note }), "Couldn't save the decision.");
 export const decideClaim = (id: number, action: "approve" | "reject" | "paid", body: { note?: string; amount?: number; ref?: string }) =>

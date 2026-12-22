@@ -1,5 +1,6 @@
 // The Employee Portal dashboard's cards: profile photo, weekly hours chart, leave usage, expandable summaries, a month
 // calendar (attendance, holidays, leave) and the dark leave-applications checklist.
+import { fmtDuration, fmtMinutes } from "@/lib/attendanceFormat";
 import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -26,6 +27,7 @@ export function ProfileCard({ profile, latest }: { profile?: PortalProfile; late
           <p className="font-heading font-bold text-lg leading-tight truncate">{profile?.EmployeeName ?? "…"}</p>
           <p className="text-xs text-white/80 truncate">{profile ? [profile.Designation, profile.Department].filter(Boolean).join(" · ") : ""}</p>
           <p className="text-[0.6875rem] text-white/65 truncate">{profile?.EmployeeCode}</p>
+          {profile?.OnProbation && profile.ProbationUntil && <span className="inline-block mt-1 rounded-full bg-amber-500/90 text-white px-2 py-0.5 text-[0.625rem] font-bold">On probation till {fmtDate(profile.ProbationUntil)}</span>}
         </div>
         {latest && <Link to="/employee/payslips" className="shrink-0 rounded-full border border-white/70 bg-white/15 backdrop-blur px-3 py-1.5 text-sm font-bold" title="Latest net pay">{inr(latest.NetSalary)}</Link>}
       </div>
@@ -45,7 +47,6 @@ export function WeekHours() {
   const byDate = new Map<string, AttendanceDay>();
   results.forEach((r) => r.data?.Days.forEach((d) => byDate.set(d.Date, d)));
   const hours = days.map((d) => byDate.get(ymd(d))?.Hours ?? 0);
-  const total = hours.reduce((a, b) => a + b, 0);
   const max = Math.max(...hours, 0.01);
   const best = hours.indexOf(Math.max(...hours));
   const todayIdx = days.findIndex((d) => ymd(d) === ymd(new Date()));
@@ -54,7 +55,8 @@ export function WeekHours() {
     <section className="ep-card p-5 h-full flex flex-col" aria-label="Hours this week">
       <div className="flex items-center justify-between"><h2 className="font-heading text-base font-bold">Progress</h2>
         <Link to="/employee/attendance" className="w-8 h-8 rounded-full bg-card/80 border border-border flex items-center justify-center" aria-label="Open attendance"><ArrowUpRight size={15} /></Link></div>
-      <div className="flex items-end gap-2 mt-2"><span className="font-heading text-3xl font-bold tabular-nums">{total.toFixed(1)} h</span><span className="text-xs text-muted-foreground pb-1">Work time<br />this week</span></div>
+      {/* Day-wise only: no week total (a sum across days read as one figure). */}
+      <p className="text-xs text-muted-foreground mt-1">Work time each day this week</p>
       <div className="flex-1 flex items-end justify-between gap-2 mt-4 min-h-[8rem]">
         {days.map((d, i) => {
           const h = hours[i];
@@ -62,7 +64,7 @@ export function WeekHours() {
           return (
             <div key={i} className="flex-1 flex flex-col items-center justify-end gap-1.5 h-full">
               <div className="relative w-full flex-1 flex items-end justify-center">
-                {isBest && <span className="absolute -top-1 -translate-y-full text-[0.625rem] font-bold px-1.5 py-0.5 rounded-md ep-gold whitespace-nowrap">{Math.floor(h)}h {String(Math.round((h % 1) * 60)).padStart(2, "0")}m</span>}
+                {isBest && <span className="absolute -top-1 -translate-y-full text-[0.625rem] font-bold px-1.5 py-0.5 rounded-md ep-gold whitespace-nowrap">{fmtDuration(Math.round(h * 3600))}</span>}
                 <div className={`w-1.5 rounded-full ${isBest ? "" : "bg-foreground/80"}`} style={{ height: `${Math.max(6, (h / max) * 100)}%`, ...(isBest ? { background: "hsl(var(--ep-gold))" } : {}), opacity: h ? 1 : 0.25 }} />
               </div>
               <span className={`text-[0.6875rem] ${i === todayIdx ? "font-bold text-foreground" : "text-muted-foreground"}`}>{"MTWTFSS"[i]}</span>
@@ -132,17 +134,17 @@ export function Summaries({ balances, latest, month }: { balances?: LeaveBalance
         {(balances ?? []).filter((b) => b.LeaveType !== "Unpaid").map((b) => <React.Fragment key={b.LeaveType}>{kv(b.LeaveType, `${b.Balance} of ${b.Entitled} left`)}</React.Fragment>)}
       </Row>
       <Row title="Attendance this month" to="/employee/attendance">
-        {month ? <>{kv("Present days", month.Present)}{kv("Absent", month.Absent)}{kv("Snap time", `${month.BreakMinutes} min`)}{kv("Extra time", `${month.ExtraMinutes} min`)}</> : <p className="text-muted-foreground">Loading…</p>}
+        {month ? <>{kv("Present days", month.Present)}{kv("Absent", month.Absent)}{kv("Snap time", fmtMinutes(month.BreakMinutes))}{kv("Extra time", `${month.ExtraMinutes} min`)}</> : <p className="text-muted-foreground">Loading…</p>}
       </Row>
     </section>
   );
 }
 
 // ── Month calendar ───────────────────────────────────────────────────────────
-const DOT: Record<string, string> = { Present: "#16a34a", Holiday: "hsl(var(--ep-gold))", "On Leave": "#0ea5e9", Absent: "#dc2626", "Half Day": "#f59e0b", "Week Off": "hsl(var(--muted-foreground) / .35)" };
+const DOT: Record<string, string> = { Present: "#16a34a", Holiday: "hsl(var(--ep-gold))", "On Leave": "#0ea5e9", Absent: "#dc2626", "Half Day": "#f59e0b", "Week Off": "#FF9933" }; // week off = saffron
 // Day box: filled background and readable text per status.
 const BOX: Record<string, string> = {
-  Present: "text-white", Holiday: "text-white", "On Leave": "text-white", Absent: "text-white", "Half Day": "text-white", "Week Off": "text-foreground",
+  Present: "text-white", Holiday: "text-white", "On Leave": "text-white", Absent: "text-white", "Half Day": "text-white", "Week Off": "text-white",
 };
 
 export function CalendarCard() {

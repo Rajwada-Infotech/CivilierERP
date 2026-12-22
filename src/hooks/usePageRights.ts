@@ -1,6 +1,6 @@
 import { useAuth } from "@/contexts/AuthContext";
 
-import { isPrivilegedRole, ADMIN_ONLY_PAGES } from "@/contexts/auth.utils";
+import { isPrivilegedRole, isSuperAdminRole, ADMIN_ONLY_PAGES } from "@/contexts/auth.utils";
 /**
  * Returns per-action rights for a specific page key.
  *
@@ -9,6 +9,7 @@ import { isPrivilegedRole, ADMIN_ONLY_PAGES } from "@/contexts/auth.utils";
  *   // rights.canView   → show the page
  *   // rights.canCreate → show "Add New" button
  *   // rights.canEdit   → show "Edit" button / enable form fields
+ *   // rights.canEditStatus(s) → Edit on a record with status s: an Approved one also needs the post-approval right
  *   // rights.canDelete → show "Delete" button
  *   // rights.canPrint  → show "Print" button
  *   // rights.canExport → show "Export" button
@@ -19,7 +20,8 @@ import { isPrivilegedRole, ADMIN_ONLY_PAGES } from "@/contexts/auth.utils";
  * so a typo here won't be caught at compile time; double check the key
  * against roles.js or /api/page-definitions if a page seems to always deny.
  *
- * Privileged roles (super_admin, admin, dba) always get all rights = true.
+ * Privileged roles (super_admin, admin, dba) always get all rights = true, except canPostApprove: only the super admin
+ * has that without being given it.
  */
 export function usePageRights(pageKey: string) {
   const { canDoAction, currentUser } = useAuth();
@@ -32,14 +34,24 @@ export function usePageRights(pageKey: string) {
     return canDoAction(pageKey, action as any);
   };
 
+  const canEdit = check("edit");
+  const canPostApprove =
+    isSuperAdminRole(currentUser?.role) ||
+    (currentUser?.pagePermissions ?? []).some(
+      (p) => String(p.page).toLowerCase() === pageKey.toLowerCase() && p.actions.includes("post-approval"),
+    );
+
   return {
     canView:   check("view"),
     canCreate: check("create"),
-    canEdit:   check("edit"),
+    canEdit,
+    /** Admin > Post-approval rights: may edit a record of this page after it has been approved. */
+    canPostApprove,
+    canEditStatus: (status: string | null | undefined) => canEdit && (status !== "Approved" || canPostApprove),
     canDelete: check("delete"),
     canPrint:  check("print"),
     canExport: check("export"),
-    canApprove: check("approve") || check("edit"),
+    canApprove: check("approve") || canEdit,
     /** Guards destructive, hard-to-undo actions distinct from plain delete
      *  (e.g. Fixed Asset Record's "Delete & Reverse GRN") — only granted
      *  where a page explicitly seeds 'reverse' into its PageDefinitions

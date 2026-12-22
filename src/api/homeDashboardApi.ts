@@ -228,7 +228,7 @@ async function safeFetch<T>(
 ): Promise<{ data: T | null; error: string | null }> {
   try {
     // A card the user may not have the right for just stays empty: no "Not allowed" popup.
-    const res = await fetchWithAuth(url, { quietForbidden: true });
+    const res = await fetchWithAuth(url);
     if (!res.ok) return { data: null, error: `HTTP ${res.status}` };
     const data = await res.json();
     return { data, error: null };

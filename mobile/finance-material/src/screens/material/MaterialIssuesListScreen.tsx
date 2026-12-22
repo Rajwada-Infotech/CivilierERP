@@ -123,7 +123,7 @@ export default function MaterialIssuesListScreen() {
                       actions={
                         <RowKeys
                           onView={() => setViewingId(issue.IssueId)}
-                          onEdit={rights.canEdit && editable ? () => navigation.navigate("MaterialIssueForm", { id: issue.IssueId }) : undefined}
+                          onEdit={(editable || issue.Status === "Approved") && rights.canEditStatus(issue.Status) ? () => navigation.navigate("MaterialIssueForm", { id: issue.IssueId }) : undefined}
                           onDelete={rights.canDelete && editable ? () => handleDelete(issue) : undefined}
                         />
                       }

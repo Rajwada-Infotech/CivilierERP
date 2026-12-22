@@ -1,6 +1,7 @@
 // HR: who can sign in to the Employee Portal, and how many leave days each person gets.
 // Salary, payslips (Payroll Run), attendance, leave approvals and holidays stay on their own HR pages -- the portal
 // shows the same data. Employees are matched to their login by the e-mail on the Employee Master record.
+import { SignInAttempts } from "@/components/hrpayroll/SignInAttempts";
 import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -226,7 +227,7 @@ export default function EmployeePortalAccess() {
   const rights = usePageRights("employee-portal-access");
   const qc = useQueryClient();
   const { data, isLoading, isError } = useQuery({ queryKey: ["portal-employees"], queryFn: getPortalEmployees });
-  const [tab, setTab] = useState<"employees" | "policy" | "breaks">("employees");
+  const [tab, setTab] = useState<"employees" | "policy" | "breaks" | "attempts">("employees");
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<{ kind: "enable" | "reset" | "leave" | "face"; employee: PortalEmployee } | null>(null);
   const disable = useMutation({
@@ -253,12 +254,12 @@ export default function EmployeePortalAccess() {
         ]} />
 
         <div className="flex gap-2 my-4">
-          {([["employees", "Employees"], ["policy", "Leave policy"], ["breaks", "Break rules"]] as const).map(([k, l]) => (
+          {([["employees", "Employees"], ["policy", "Leave policy"], ["breaks", "Break rules"], ["attempts", "Sign-in attempts"]] as const).map(([k, l]) => (
             <button key={k} onClick={() => setTab(k)} className={`${tab === k ? KEY_INK : KEY_LINE} h-9 px-4`}>{l}</button>
           ))}
         </div>
 
-        {tab === "breaks" ? <BreakRulesPanel canEdit={rights.canEdit} /> : tab === "policy" ? <PolicyPanel canEdit={rights.canEdit} /> : isLoading ? <HrSkeleton rows={4} /> : isError ? <HrError text="Couldn't load the employees." /> : (
+        {tab === "attempts" ? <SignInAttempts /> : tab === "breaks" ? <BreakRulesPanel canEdit={rights.canEdit} /> : tab === "policy" ? <PolicyPanel canEdit={rights.canEdit} /> : isLoading ? <HrSkeleton rows={4} /> : isError ? <HrError text="Couldn't load the employees." /> : (
           <div className="bg-card" style={{ border: HR_RULE }}>
             <div className="p-3" style={{ borderBottom: HR_RULE }}>
               <input className={`${HR_FIELD} max-w-xs`} placeholder="Search name, code, e-mail…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search employees" />

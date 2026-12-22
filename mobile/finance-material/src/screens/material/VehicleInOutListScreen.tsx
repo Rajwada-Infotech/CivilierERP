@@ -149,7 +149,7 @@ export default function VehicleInOutListScreen() {
                       actions={
                         <RowKeys
                           onView={() => setViewingId(rec.VehicleInOutID)}
-                          onEdit={rights.canEdit ? () => navigation.navigate("VehicleInOutForm", { id: rec.VehicleInOutID }) : undefined}
+                          onEdit={rights.canEditStatus(rec.Status) ? () => navigation.navigate("VehicleInOutForm", { id: rec.VehicleInOutID }) : undefined}
                           onDelete={rights.canDelete ? () => handleDelete(rec) : undefined}
                         />
                       }

@@ -41,22 +41,41 @@ function signatureValid(appSecret, rawBody, header) {
   return expected.length === given.length && crypto.timingSafeEqual(expected, given);
 }
 
-/** Which SA platform / campaign / ad a lead belongs to: the ad by its Meta id, else a platform on this connection. */
-async function sourceFor(pool, channelId, adId, pageId) {
+/**
+ * Which SA platform / campaign / ad set / ad a lead belongs to: the ad by its Meta id (it knows its ad set),
+ * else the ad set by its Meta id, else a platform on this connection.
+ */
+async function sourceFor(pool, channelId, adId, pageId, adSetExtId) {
   if (adId) {
     const ad = await pool.request().input("ext", sql.NVarChar(200), String(adId)).query(`
-      SELECT TOP 1 a.Id AS AdId, a.CampaignId, c.PlatformId
+      SELECT TOP 1 a.Id AS AdId, a.CampaignId, c.PlatformId, a.AdSetId
       FROM dbo.SaAd a JOIN dbo.SaCampaign c ON c.Id = a.CampaignId
       WHERE a.ExternalAdId = @ext AND a.IsActive = 1
     `);
-    if (ad.recordset[0]) return ad.recordset[0];
+    if (ad.recordset[0]) {
+      const row = ad.recordset[0];
+      if (!row.AdSetId && adSetExtId) {
+        const set = await pool.request().input("ext", sql.NVarChar(100), String(adSetExtId))
+          .query("SELECT TOP 1 Id FROM dbo.SaAdSet WHERE ExternalAdSetId = @ext AND IsActive = 1");
+        row.AdSetId = set.recordset[0]?.Id || null;
+      }
+      return row;
+    }
+  }
+  if (adSetExtId) {
+    const set = await pool.request().input("ext", sql.NVarChar(100), String(adSetExtId)).query(`
+      SELECT TOP 1 s.Id AS AdSetId, s.CampaignId, c.PlatformId
+      FROM dbo.SaAdSet s JOIN dbo.SaCampaign c ON c.Id = s.CampaignId
+      WHERE s.ExternalAdSetId = @ext AND s.IsActive = 1
+    `);
+    if (set.recordset[0]) return { ...set.recordset[0], AdId: null };
   }
   const platforms = await pool.request().input("cid", sql.Int, channelId).query(
     "SELECT Id, AccountDetails FROM dbo.SaSocialMediaPlatform WHERE ApiConfigId = @cid AND IsActive = 1 ORDER BY Id",
   );
   const onPage = platforms.recordset.find((p) => pageId && String(parseSettings(p.AccountDetails).pageId || "") === String(pageId));
   const platform = onPage || platforms.recordset[0];
-  return { PlatformId: platform?.Id || null, CampaignId: null, AdId: null };
+  return { PlatformId: platform?.Id || null, CampaignId: null, AdId: null, AdSetId: null };
 }
 
 async function recordDelivery(pool, channelId, ok, message, added) {
@@ -94,7 +113,7 @@ async function processDelivery(pool, channelId, body) {
     }
     try {
       const lead = await requestJson(metaUrl(encodeURIComponent(leadgenId), { access_token: conn.AccessToken, fields: LEAD_FIELDS }));
-      const source = await sourceFor(pool, channelId, lead.ad_id || change.ad_id, change.page_id);
+      const source = await sourceFor(pool, channelId, lead.ad_id || change.ad_id, change.page_id, lead.adset_id || change.adset_id);
       const r = await createLead(pool, { ...normalizeMetaLead(lead), ...source, SourceType: "Ad" }, null, { repeatVia: "a Meta lead form" });
       if (r.noted) repeats += 1;
       else if (r.error) notes.push(`lead ${change.leadgen_id}: ${r.error}`);

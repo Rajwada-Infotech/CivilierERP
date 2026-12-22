@@ -2,6 +2,7 @@
 // supplier; its approval mark; the particulars (company, project, PO, challan, entry and exit times); the items received
 // in this lot; the attachments (an image opens full size); remarks. Edit sits in the title block. Deferred vs. web as
 // before: the Supplier chat tab, the stacked PO preview, the per-line quality debit-note flow and print.
+import { usePageRights } from "@/hooks/usePageRights";
 import { fmtWallClock } from "@/utils/istTime";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +20,7 @@ import { DetailSheet, LineList, fmtDate } from "@/components/sheet/Register";
 const fmtDateTime = (d: string | null | undefined) => fmtWallClock(d, { dateStyle: "medium", timeStyle: "short" });
 
 export function VehicleInOutDetailModal({ recordId, onClose, onEdit }: { recordId: number | null; onClose: () => void; onEdit?: (id: number) => void }) {
+  const rights = usePageRights("vehicle-in-out");
   const [previewAtt, setPreviewAtt] = useState<{ url: string; filename?: string } | null>(null);
   const { data: rec, isLoading, isError, error, refetch } = useQuery<VehicleInOutRecord>({
     queryKey: ["vehicle-in-out-detail", recordId],
@@ -34,7 +36,7 @@ export function VehicleInOutDetailModal({ recordId, onClose, onEdit }: { recordI
         eyebrow="CivilierERP · Material · Vehicle in / out"
         title={rec?.DocNo || "Vehicle entry"}
         subtitle={rec ? [fmtDate(rec.DocDate), rec.VehicleNo, rec.SupplierName].filter(Boolean).join(" · ") : undefined}
-        actions={rec && onEdit ? <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(rec.VehicleInOutID)} /> : null}
+        actions={rec && onEdit && rights.canEditStatus(rec.Status) ? <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(rec.VehicleInOutID)} /> : null}
         loading={isLoading || !rec}
         error={isError ? (error as Error)?.message || "Couldn't load this entry." : null}
         onRetry={() => refetch()}

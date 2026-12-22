@@ -202,6 +202,8 @@ const ALL_ROUTES = [
   { path: "/api/grace-time-master", file: "./routes/graceTimeMaster" },
   { path: "/api/snap-type-master", file: "./routes/snapTypeMaster" },
   { path: "/api/employee-requests", file: "./routes/employeeRequests" },
+  { path: "/api/hr-policy-settings", file: "./routes/hrPolicySettings" },
+  { path: "/api/app-error-log", file: "./routes/clientErrorLog" },
   { path: "/api/work-location-master", file: "./routes/workLocationMaster" },
   { path: "/api/holiday-master", file: "./routes/holidayMaster" },
   { path: "/api/deduction-addition-master", file: "./routes/deductionAdditionMaster" },
@@ -373,6 +375,7 @@ const ALL_ROUTES = [
   { path: "/api/sa/social-media", file: "./routes/saSocialMedia" },
   { path: "/api/sa/campaigns", file: "./routes/saCampaigns" },
   { path: "/api/sa/ads", file: "./routes/saAds" },
+  { path: "/api/sa/ad-sets", file: "./routes/saAdSets" },
   { path: "/api/sa/leads", file: "./routes/saLeads" },
   { path: "/api/sa/lead-import", file: "./routes/saLeadImport" },
   { path: "/api/sa/channel-partners", file: "./routes/saChannelPartners" },
@@ -474,7 +477,7 @@ async function createApp() {
     limit: "10mb",
     // Meta signs its lead deliveries over the exact bytes sent — keep them for that check only.
     verify: (req, _res, buf) => {
-      if (req.originalUrl.startsWith("/api/public/integrations/meta-leads/")) req.rawBody = buf;
+      if (/^\/api\/public\/integrations\/(meta-leads|ad-set-leads)\//.test(req.originalUrl)) req.rawBody = buf;
     },
   }));
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
@@ -619,6 +622,7 @@ async function createApp() {
     });
 
     app.use("/api/users/login", loginIpLimiter, loginLimiter);
+    app.use("/api/users/device-login", loginIpLimiter, loginLimiter);
     app.use("/api", attachRateLimitUser);
     app.use("/api", apiLimiter);
   }
@@ -827,6 +831,7 @@ async function startServer() {
       require("./services/attendanceMovement").startTrackingLostSweep();
       require("./services/autoPunchOut").startAutoPunchOutSweep();
       require("./services/attendanceRetention").startAttendanceRetention();
+      require("./services/probation").startProbationReminders();
       require("./services/candidateSheetSync").startSheetSync();
     });
 

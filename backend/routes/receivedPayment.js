@@ -1,4 +1,5 @@
 const { requirePageRight } = require("../middleware/requirePageRight");
+const { postApprovalRefusal } = require("../middleware/permissions");
 const express = require("express");
 const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
@@ -688,6 +689,8 @@ router.put("/:id", requirePageRight("received-payment", "edit"), async (req, res
     const pool = getPool();
     const beforeSnapshot = await snapshotRow(pool, "dbo.ReceivedPayment", "RPPaymentID", id);
     const wasApproved = beforeSnapshot?.RPStatus === "Approved";
+    const refusal = wasApproved ? await postApprovalRefusal(req, "received-payment", "Received Payment") : null;
+    if (refusal) return res.status(403).json({ error: refusal });
 
     // CRM approval writes a separate on-account deposit and GL posting keyed
     // by that deposit. Re-queuing an approved source row without reversing and

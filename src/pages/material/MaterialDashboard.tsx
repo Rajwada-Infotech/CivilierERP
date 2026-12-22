@@ -5,7 +5,7 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { DataTable } from "@/components/ui/DataTable";
-import { SHEET_CSS, Detail, Skel, statusTone } from "@/components/sheet/Sheet";
+import { SHEET_CSS, PIPE_TILE_CSS, Detail, Skel, statusTone } from "@/components/sheet/Sheet";
 import {
   type DashboardData,
   normalise,
@@ -48,19 +48,6 @@ const fillFor = (status: string): React.CSSProperties => {
   const tone = statusTone(status);
   return tone === "done" ? { background: "var(--blue)" } : tone === "stopped" ? { background: "var(--red)" } : {};
 };
-
-// "Right now" tiles: one ruled box per document, three figure cells inside; a cell opens its records.
-const PIPE_TILE_CSS = `
-.crm-sheet .pipe-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.crm-sheet .pipe-tile { border: 1px solid var(--ink); background: var(--sheet); display: flex; flex-direction: column; min-width: 0; }
-.crm-sheet .pipe-tile-head { display: flex; align-items: center; gap: 9px; padding: 10px 14px; border-bottom: 1px solid var(--ink); }
-.crm-sheet .pipe-step { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--ink); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
-.crm-sheet .pipe-tile-cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1; }
-.crm-sheet .pipe-cell { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; text-align: left; min-width: 0; padding: 14px; transition: background .15s; }
-.crm-sheet .pipe-cell + .pipe-cell { border-left: 1px solid var(--rule-soft); }
-.crm-sheet .pipe-cell:hover, .crm-sheet .pipe-cell:focus-visible { background: var(--blue-wash); outline: none; }
-@media (max-width: 1100px) { .crm-sheet .pipe-tiles { grid-template-columns: minmax(0, 1fr); } }
-`;
 
 export default function MaterialDashboard() {
   usePageRights("material-dashboard");
@@ -127,9 +114,9 @@ export default function MaterialDashboard() {
     },
   ];
 
-  const requestRows = d
+  const requestRows: { label: string; status?: string; count: number; fill: React.CSSProperties }[] = d
     ? [
-        { label: "Pending", count: d.materialRequests.pending, fill: {} as React.CSSProperties },
+        { label: "Awaiting approval", status: "Pending", count: d.materialRequests.pending, fill: {} as React.CSSProperties },
         { label: "Approved", count: d.materialRequests.approved, fill: { background: "var(--blue)" } },
         { label: "Ordered", count: d.materialRequests.ordered, fill: { background: "var(--blue)" } },
         { label: "Partially Ordered", count: d.materialRequests.partiallyOrdered, fill: { backgroundColor: "var(--sheet)", backgroundImage: "linear-gradient(var(--blue-mid), var(--blue-mid))" } },
@@ -265,7 +252,7 @@ export default function MaterialDashboard() {
             ) : (
               <div>
                 {requestRows.map((r) => (
-                  <button key={r.label} onClick={() => navigate(`/material/material-request?status=${encodeURIComponent(r.label)}`)}
+                  <button key={r.label} onClick={() => navigate(`/material/material-request?status=${encodeURIComponent(r.status ?? r.label)}`)}
                     style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 0", borderBottom: "1px solid var(--rule-soft)", opacity: r.count ? 1 : 0.5 }}>
                     <span style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
                       <span className="label link" style={{ color: "var(--ink)" }}>{r.label}</span>

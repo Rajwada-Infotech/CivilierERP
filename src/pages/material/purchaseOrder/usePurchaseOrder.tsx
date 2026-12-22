@@ -1,25 +1,28 @@
 // Everything the Purchase Order page holds: master data, the list, the form, the
 // prefills from MR / quotation / work order / work done, totals, print and the
 // mutations. The page and its parts read from this one object.
-import { generateUUID } from "../../../utils/cryptoPolyfill";
 import { useReturnAfterView } from "@/hooks/useReturnAfterView";
-import { DM_SANS_FACE_CSS, printWhenFontsReady } from "@/utils/documentFont";
 import { useEffect, useRef, useState, useMemo } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { escapeHtml, safeHtml } from "@/utils/escapeHtml";
 import { printPurchaseOrder, downloadPurchaseOrderPdf } from "@/utils/purchaseOrderDocument";
-import { printStatusLabel } from "@/utils/printStatus";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { showProblems } from "@/components/ui/sonner";
-import { ApprovalActions } from "@/components/ApprovalActions";
-import { ItemPicker } from "../ItemPicker";
 import { useFinYear } from "@/contexts/FinYearContext";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
-import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
 import { fetchNextDocNumber, fetchDocTypes, type DocType } from "@/pages/material/ExpenseBooking/DocNumberPreview";
-import { getPurchaseOrders, getPurchaseOrderById, addPurchaseOrder, updatePurchaseOrder, deletePurchaseOrder, getSuppliers, getCompanies, getProjects, getUOMs, getSupplierDetails, getCompanyDetails, getItemsWithGST, type SupplierDetails, type CompanyDetails } from "@/api/purchaseOrdersApi";
-import { type MRPOPrefill, getMRPOPrefill, getApprovedMRList } from "@/api/materialRequestApi";
+import {
+  getPurchaseOrders,
+  getPurchaseOrderById,
+  addPurchaseOrder,
+  updatePurchaseOrder,
+  deletePurchaseOrder,
+  getSupplierDetails,
+  getCompanyDetails,
+  type SupplierDetails,
+  type CompanyDetails,
+} from "@/api/purchaseOrdersApi";
+import { type MRPOPrefill, getApprovedMRList } from "@/api/materialRequestApi";
 import { type WDPOPrefill } from "@/api/engineeringApi";
 import { type WOPOPrefill } from "@/api/workOrderApi";
 import { type QTPOPrefill } from "@/api/quotationApi";
@@ -37,19 +40,28 @@ export type L1Deviation = {
   chosenQuoteTotal: number | null;
 };
 export type LastRate = { ItemId: string; Rate: number; UomName: string | null; PurchaseOrderID: number; DocNo: string | null; PODate: string; Status: string | null };
-import { getItems, type DbItem } from "@/api/itemMasterApi";
-import { getTCRecords } from "@/api/tcMasterApi";
-import { getEnterprises } from "@/api/enterpriseApi";
-import { projectCompanyIds, type ProjectCompanyLike } from "@/lib/projectBelongsTo";
-import { ApprovalStatusChain } from "@/components/ApprovalStatusChain";
-import { useApprovalTrailsBulk } from "@/hooks/useApprovalTrailsBulk";
 import { usePageRights } from "@/hooks/usePageRights";
-import { Trash2, Eye, Check, FileDown, Lock, FilePenLine } from "lucide-react";
 import { previewAmendment, raiseAmendment, type AmendmentPreview } from "@/api/docAmendmentsApi";
 import { exportToCsv, parseCsv } from "@/lib/export";
-import { getAllItemUomAlternates } from "@/api/itemUomAlternatesApi";
 import { useAuth } from "@/contexts/AuthContext";
-import { PO_TEMPLATE_COLUMNS, usePOChainStatus, POLineItem, POForm, TCRecord, POListItem, uid, fmt, fmtDate, ensureArray, EMPTY_LINE, EMPTY_FORM, StatusChip, resolveLineGstSplit, ViewMode } from "./config";
+import { usePOMasters } from "./usePOMasters";
+import { printPOForm } from "./printPOForm";
+import { usePOPrefill } from "./usePOPrefill";
+import { useMoreMaterialRequests } from "./useMoreMaterialRequests";
+import { usePOListView } from "./usePOListView";
+import {
+  PO_TEMPLATE_COLUMNS,
+  usePOChainStatus,
+  POLineItem,
+  POForm,
+  TCRecord,
+  POListItem,
+  uid,
+  EMPTY_LINE,
+  EMPTY_FORM,
+  resolveLineGstSplit,
+  ViewMode,
+} from "./config";
 
 export function usePurchaseOrder() {
   const importFileInputRef = useRef<HTMLInputElement>(null);
@@ -254,7 +266,7 @@ export function usePurchaseOrder() {
   // GRN/invoice never disagree on tax mode. Defaults to intrastate when
   // either state is unknown, rather than silently charging IGST.
   const normalizeState = (v: string | null | undefined) =>
-    String(v || "").trim().toLowerCase();
+    String(v || "").toLowerCase().replace(/&/g, "and").replace(/[^a-z]/g, ""); // same rule as stateKey in backend/services/gstin.js
   const isIntraState = useMemo(() => {
     const supState = normalizeState(supplierDetails?.LGSTState);
     const compState = normalizeState(companyDetails?.state);
@@ -305,88 +317,7 @@ export function usePurchaseOrder() {
       }),
   });
 
-  const { data: suppliersRaw = [] } = useQuery({
-    queryKey: ["suppliers"],
-    queryFn: getSuppliers,
-  });
-  const { data: companiesRaw = [] } = useQuery({
-    queryKey: ["companies"],
-    queryFn: getCompanies,
-  });
-  const { data: projectsRaw = [] } = useQuery({
-    queryKey: ["projects"],
-    queryFn: getProjects,
-  });
-  const { data: uomsRaw = [] } = useQuery({
-    queryKey: ["uom-master"],
-    queryFn: getUOMs,
-  });
-  const { data: itemUomAlternates = [] } = useQuery({
-    queryKey: ["item-uom-alternates"],
-    queryFn: getAllItemUomAlternates,
-    staleTime: 60_000,
-  });
-  const { data: itemsRaw = [] } = useQuery({
-    queryKey: ["item-master"],
-    queryFn: getItems,
-  });
-  // HSN-resolved GST rates — authoritative source for GST%, since
-  // Item_Master_Group.M_CGST/M_SGST/M_IGST are often stale/unset while the
-  // HSN Master has the current rate (see getItemsWithGST for resolution order).
-  const { data: itemsGstRaw = [] } = useQuery({
-    queryKey: ["items-with-gst"],
-    queryFn: getItemsWithGST,
-  });
-  const { data: tcRaw = [] } = useQuery({
-    queryKey: ["tc-master"],
-    queryFn: getTCRecords,
-  });
-
-  const { data: enterprisesRaw = [] } = useQuery({
-    queryKey: ["enterprises"],
-    queryFn: getEnterprises,
-  });
-
-  const { data: paymentTerms = [] } = useQuery<{ id: number; label: string; days: number }[]>({
-    queryKey: ["payment-terms-po"],
-    queryFn: () =>
-      fetchWithAuth("/api/payment-terms/options").then((r) =>
-        r.json().catch(() => ({})),
-      ),
-  });
-
-  // ── Normalise data ────────────────────────────────────────────────────────
-  const suppliers = useMemo(
-    () =>
-      ensureArray<any>(suppliersRaw).map((s) => ({
-        id: String(s.LHeadId),
-        name: s.LHeadName ?? "",
-      })),
-    [suppliersRaw],
-  );
-
-  const companies = useMemo(
-    () =>
-      ensureArray<any>(companiesRaw).map((c) => ({
-        id: String(c.id),
-        name: c.label ?? "",
-      })),
-    [companiesRaw],
-  );
-
-  const allProjects = useMemo(
-    () =>
-      ensureArray<any>(projectsRaw).map((p) => ({
-        id: String(p.id),
-        name: p.label ?? "",
-        belongsTo: p.belongs_to ?? null,
-        companyId: p.company_id != null ? String(p.company_id) : null,
-        // Primary company plus every company the project is tagged to in
-        // Project Master (dbo.ProjectCompanies).
-        companyIds: projectCompanyIds(p as ProjectCompanyLike),
-      })),
-    [projectsRaw],
-  );
+  const { suppliersRaw, companiesRaw, projectsRaw, uomsRaw, itemUomAlternates, itemsRaw, itemsGstRaw, tcRaw, enterprisesRaw, paymentTerms, suppliers, companies, allProjects, uoms, itemsGstById, items, tcRecords, enterpriseLogo } = usePOMasters();
 
   // Projects filtered by the MR filter company (for the MR filter dropdown)
   const filteredMRProjects = useMemo(() => {
@@ -399,53 +330,6 @@ export function usePurchaseOrder() {
     if (!form.companyId) return allProjects;
     return allProjects.filter((p) => p.companyIds.includes(form.companyId));
   }, [allProjects, form.companyId]);
-
-  const uoms = useMemo(
-    () =>
-      ensureArray<any>(uomsRaw)
-        .filter((u) => u.IsActive !== false && u.IsActive !== 0)
-        .map((u) => ({
-          id: Number(u.Id),
-          name: u.UOMName ?? "",
-          code: (u.UOMCode ?? "").toString().trim(),
-          category: (u.UOMCategory ?? null) as string | null,
-          baseFactor: Number(u.BaseFactor) || 1,
-        }))
-        .filter((u) => u.name !== ""),
-    [uomsRaw],
-  );
-
-  const itemsGstById = useMemo(() => {
-    const map = new Map<string, { gstRate: number; hsnCode: string | null }>();
-    for (const i of itemsGstRaw) map.set(String(i.id), i);
-    return map;
-  }, [itemsGstRaw]);
-
-  const items = useMemo(
-    () =>
-      ensureArray<DbItem>(itemsRaw).map((i) => ({
-        id: i.M_Id,
-        name: i.M_Name,
-        description: i.M_Description ?? "",
-        hsn: i.M_HSN ?? "",
-        uom: i.M_UOM ?? "",
-        itemType: i.M_Type ?? "",
-        cgst: Number(i.M_CGST ?? 0),
-        sgst: Number(i.M_SGST ?? 0),
-        igst: Number(i.M_IGST ?? 0),
-        // HSN-resolved rate — takes precedence over the raw item-master
-        // columns above, which are frequently stale/unset.
-        resolvedGstRate: itemsGstById.get(String(i.M_Id))?.gstRate ?? null,
-        // Cost Centre tagged on the item (Item Master) — used to auto-fill
-        // this PO's own Cost Centre the first time a tagged item is added.
-        costCenterId: i.M_CostCenterId ? String(i.M_CostCenterId) : "",
-        // Days of Supply (Item Master) — used to floor Expected Delivery so
-        // it's never sooner than the slowest item on this PO can arrive.
-        daysOfSupply: i.M_DaysOfSupply != null ? Number(i.M_DaysOfSupply) : null,
-        isActive: i.M_IsActive !== false,
-      })),
-    [itemsRaw, itemsGstById],
-  );
 
   // A PO must be all-Goods or all-Service — never a mix (see the
   // validate()-time block below for the full rationale). Computed here too
@@ -528,231 +412,12 @@ export function usePurchaseOrder() {
     });
   }, [items, availableSupplyDays, selectedItemIds]);
 
-  const tcRecords = useMemo(
-    () =>
-      ensureArray<any>(tcRaw)
-        .filter((t) => t.isActive !== false)
-        .map((t) => ({
-          id: Number(t.Id),
-          name: String(t.Name ?? ""),
-          terms: String(t.TermsAndCondition ?? ""),
-        })),
-    [tcRaw],
-  );
-
-  // ── Company logo — prefer the selected company's own logo; fall back to enterprise logo ──
-  const enterpriseLogo = useMemo(() => {
-    const list = ensureArray<any>(enterprisesRaw);
-    const enterprise =
-      list.find((e) => e.entity_type === "Enterprise") ?? list[0];
-    return (enterprise?.logo as string | null) ?? null;
-  }, [enterprisesRaw]);
-
   // The logo shown in print/preview: company-specific first, then enterprise fallback
   const activeLogo = companyDetails?.logo ?? enterpriseLogo;
 
   // ── Print handler — uses Blob URL so base64 logo renders correctly ─────────
-  const handlePrint = () => {
-    // All of these snapshots are interpolated into the print HTML below, so
-    // they are HTML-escaped at the source to prevent stored data (supplier
-    // names, addresses, remarks, etc.) from injecting markup/script into the
-    // print window (which is same-origin and can read the auth token).
-    const supplier = escapeHtml(
-      suppliers.find((s) => s.id === form.supplierId)?.name ?? "—",
-    );
-    const company = escapeHtml(
-      companies.find((c) => c.id === form.companyId)?.name ?? "—",
-    );
-    const project = escapeHtml(
-      allProjects.find((p) => p.id === form.projectId)?.name ?? "—",
-    );
-
-    // Supplier & company detail snapshots for print
-    const supAddr = escapeHtml(supplierDetails?.LHeadAddress ?? "");
-    const supContact = escapeHtml(supplierDetails?.LHeadContactPerson ?? "");
-    const supGST = escapeHtml(supplierDetails?.LGST ?? "");
-    const supPhone = escapeHtml(supplierDetails?.LHeadPhone ?? "");
-    const supEmail = escapeHtml(supplierDetails?.LHeadEmail ?? "");
-    const compAddr = escapeHtml(
-      [
-        companyDetails?.address,
-        companyDetails?.address_line2,
-        companyDetails?.city,
-        companyDetails?.state,
-        companyDetails?.pincode,
-      ]
-        .filter(Boolean)
-        .join(", "),
-    );
-    const compGST = escapeHtml(companyDetails?.gst_no ?? "");
-    const compEmail = escapeHtml(companyDetails?.email ?? "");
-    const compPhone = escapeHtml(companyDetails?.phone_number ?? "");
-
-    // Logo: company-specific logo first, then enterprise fallback
-    const logoHtml = activeLogo
-      ? `<img src="${escapeHtml(activeLogo)}" alt="Logo" style="height:64px;max-width:200px;object-fit:contain;" />`
-      : `<span style="font-size:20px;font-weight:800;color:#4f46e5;">${company}</span>`;
-
-    // PO status badge for print
-    const poStatus = form.status || "Draft";
-    const statusColors: Record<
-      string,
-      { bg: string; color: string; border: string }
-    > = {
-      approved: { bg: "#f0fdf4", color: "#166534", border: "#86efac" },
-      pending: { bg: "#fffbeb", color: "#92400e", border: "#fcd34d" },
-      draft: { bg: "#f3f4f6", color: "#374151", border: "#d1d5db" },
-      rejected: { bg: "#fef2f2", color: "#991b1b", border: "#fca5a5" },
-    };
-    const sc = statusColors[poStatus.toLowerCase()] ?? statusColors.draft;
-    const statusHtml = `<span style="display:inline-block;margin-top:6px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;background:${sc.bg};color:${sc.color};border:1px solid ${sc.border};letter-spacing:0.05em;">${escapeHtml(printStatusLabel(poStatus).toUpperCase())}</span>`;
-
-    const itemRows = lineItems
-      .map(
-        (li, i) => safeHtml`
-      <tr style="border-bottom:1px solid #e5e7eb;">
-        <td style="padding:8px 10px;text-align:center;color:#6b7280;font-size:12px;">${i + 1}</td>
-        <td style="padding:8px 10px;font-weight:500;">${li.itemName || "—"}</td>
-        <td style="padding:8px 10px;color:#6b7280;font-size:12px;">${li.itemDescription || "—"}</td>
-        <td style="padding:8px 10px;text-align:center;">${li.quantity}</td>
-        <td style="padding:8px 10px;text-align:center;color:#6b7280;">${li.unit || "—"}</td>
-        <td style="padding:8px 10px;text-align:right;font-family:monospace;">₹${li.rate.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
-        <td style="padding:8px 10px;text-align:center;">${li.gstRate > 0 ? li.gstRate + "%" : "—"}</td>
-        <td style="padding:8px 10px;text-align:right;font-family:monospace;font-weight:700;">₹${li.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
-      </tr>`,
-      )
-      .join("");
-
-    const taxRows = [
-      totalCgst > 0
-        ? `<tr><td style="color:#6b7280;padding:5px 8px;">CGST</td><td style="text-align:right;padding:5px 8px;font-family:monospace;">₹${totalCgst.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td></tr>`
-        : "",
-      totalSgst > 0
-        ? `<tr><td style="color:#6b7280;padding:5px 8px;">SGST</td><td style="text-align:right;padding:5px 8px;font-family:monospace;">₹${totalSgst.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td></tr>`
-        : "",
-      totalIgst > 0
-        ? `<tr><td style="color:#6b7280;padding:5px 8px;">IGST</td><td style="text-align:right;padding:5px 8px;font-family:monospace;">₹${totalIgst.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td></tr>`
-        : "",
-    ].join("");
-
-    const tcHtml = form.paymentTerms
-      ? `<div style="margin-top:24px;padding:16px;background:#f9fafb;border-radius:8px;border:1px solid #e5e7eb;">
-           <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.1em;color:#9ca3af;margin-bottom:8px;">Terms &amp; Conditions</div>
-           <div style="font-size:12px;color:#374151;white-space:pre-wrap;line-height:1.7;">${escapeHtml(form.paymentTerms)}</div>
-         </div>`
-      : "";
-
-    const html = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>PO — ${escapeHtml(form.poNumber || "—")}</title>
-  <style>
-    ${DM_SANS_FACE_CSS}
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'DM Sans', 'Segoe UI', Arial, sans-serif; font-size: 13px; color: #111827; background: #fff; padding: 36px; }
-    table { width: 100%; border-collapse: collapse; }
-    thead th { background: #f3f4f6; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: #6b7280; padding: 9px 10px; }
-    @media print {
-      body { padding: 16px; }
-      button { display: none !important; }
-    }
-  </style>
-</head>
-<body>
-  <!-- Header -->
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:20px;border-bottom:2px solid #4f46e5;margin-bottom:28px;">
-    <div>${logoHtml}</div>
-    <div style="text-align:right;">
-      <div style="font-size:24px;font-weight:800;color:#4f46e5;letter-spacing:-0.5px;">PURCHASE ORDER</div>
-      <div style="font-size:15px;font-weight:700;font-family:monospace;color:#111827;margin-top:4px;">${escapeHtml(form.poNumber || "—")}</div>
-      <div style="font-size:12px;color:#6b7280;margin-top:6px;">Date: <strong>${fmtDate(form.poDate)}</strong></div>
-      ${form.expectedDate ? `<div style="font-size:12px;color:#6b7280;margin-top:2px;">Expected: <strong>${fmtDate(form.expectedDate)}</strong></div>` : ""}
-      ${statusHtml}
-    </div>
-  </div>
-
-  <!-- Party details -->
-  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;margin-bottom:24px;">
-    <div style="padding:12px 14px;background:#f9fafb;border-radius:8px;border:1px solid #e5e7eb;">
-      <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#9ca3af;margin-bottom:4px;">Supplier</div>
-      <div style="font-weight:700;font-size:13px;margin-bottom:3px;">${supplier}</div>
-      ${supAddr ? `<div style="font-size:11px;color:#374151;margin-bottom:2px;">${supAddr}</div>` : ""}
-      ${supContact ? `<div style="font-size:11px;color:#6b7280;margin-bottom:2px;">Contact: <strong style="color:#111827;">${supContact}</strong></div>` : ""}
-      ${supPhone ? `<div style="font-size:11px;color:#6b7280;margin-bottom:2px;">&#128222; ${supPhone}</div>` : ""}
-      ${supEmail ? `<div style="font-size:11px;color:#6b7280;margin-bottom:2px;">&#9993; ${supEmail}</div>` : ""}
-      ${supGST ? `<div style="margin-top:5px;"><span style="font-family:monospace;font-size:10px;font-weight:700;color:#4f46e5;background:#eef2ff;padding:2px 7px;border-radius:4px;display:inline-block;">GSTIN: ${supGST}</span></div>` : ""}
-    </div>
-    <div style="padding:12px 14px;background:#f9fafb;border-radius:8px;border:1px solid #e5e7eb;">
-      <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#9ca3af;margin-bottom:4px;">Billing Details</div>
-      <div style="font-weight:700;font-size:13px;margin-bottom:3px;">${company}</div>
-      ${compAddr ? `<div style="font-size:11px;color:#374151;margin-bottom:2px;">${compAddr}</div>` : ""}
-      ${compPhone ? `<div style="font-size:11px;color:#6b7280;margin-bottom:2px;">&#128222; ${compPhone}</div>` : ""}
-      ${compEmail ? `<div style="font-size:11px;color:#6b7280;margin-bottom:2px;">&#9993; ${compEmail}</div>` : ""}
-      ${compGST ? `<div style="margin-top:5px;"><span style="font-family:monospace;font-size:10px;font-weight:700;color:#4f46e5;background:#eef2ff;padding:2px 7px;border-radius:4px;display:inline-block;">GSTIN: ${compGST}</span></div>` : ""}
-    </div>
-    <div style="padding:12px 14px;background:#f9fafb;border-radius:8px;border:1px solid #e5e7eb;">
-      <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#9ca3af;margin-bottom:4px;">Project / Site</div>
-      <div style="font-weight:600;font-size:13px;">${project}</div>
-    </div>
-  </div>
-
-  <!-- Items table -->
-  <table>
-    <thead>
-      <tr>
-        <th style="width:32px;text-align:center;">#</th>
-        <th style="text-align:left;">Item</th>
-        <th style="text-align:left;">Description</th>
-        <th style="text-align:center;">Qty</th>
-        <th style="text-align:center;">UOM</th>
-        <th style="text-align:right;">Rate (₹)</th>
-        <th style="text-align:center;">GST %</th>
-        <th style="text-align:right;">Amount (₹)</th>
-      </tr>
-    </thead>
-    <tbody>${itemRows}</tbody>
-  </table>
-
-  <!-- Totals -->
-  <div style="display:flex;justify-content:flex-end;margin-top:16px;">
-    <table style="width:260px;border-collapse:collapse;">
-      <tbody>
-        <tr><td style="color:#6b7280;padding:5px 8px;">Subtotal (excl. GST)</td><td style="text-align:right;padding:5px 8px;font-family:monospace;">₹${subtotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td></tr>
-        ${taxRows}
-        <tr style="border-top:2px solid #4f46e5;">
-          <td style="padding:8px;font-weight:800;font-size:14px;">Grand Total</td>
-          <td style="text-align:right;padding:8px;font-family:monospace;font-weight:800;font-size:15px;color:#4f46e5;">₹${grandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
-
-  ${tcHtml}
-
-  ${form.remarks ? `<div style="margin-top:20px;"><div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#9ca3af;margin-bottom:6px;">Remarks</div><div style="font-size:12px;color:#374151;">${escapeHtml(form.remarks)}</div></div>` : ""}
-
-  <!-- Footer -->
-  <div style="margin-top:40px;padding-top:14px;border-top:1px solid #e5e7eb;display:flex;justify-content:space-between;font-size:11px;color:#9ca3af;">
-    <span>Generated by CivilierERP</span>
-    <span>Printed: ${new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span>
-  </div>
-</body>
-</html>`;
-
-    // Use Blob URL — avoids document.write CSP issues with base64 images
-    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-    const blobUrl = URL.createObjectURL(blob);
-    const win = window.open(blobUrl, "_blank", "width=960,height=720");
-    if (!win) {
-      URL.revokeObjectURL(blobUrl);
-      toast.warning("Your browser blocked the new window. Allow pop-ups for this site and try again.");
-      return;
-    }
-    // Revoke after enough time for the window to load and print
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
-    printWhenFontsReady(win);
-  };
+  const handlePrint = () =>
+    printPOForm({ form, lineItems, suppliers, companies, allProjects, supplierDetails, companyDetails, activeLogo, paymentTerms, totalCgst, totalSgst, totalIgst, subtotal, grandTotal });
 
   // ── Derived list data ─────────────────────────────────────────────────────
   const dbItems: any[] = dbData?.data ?? [];
@@ -788,747 +453,46 @@ export function usePurchaseOrder() {
     [dbItems, suppliers, companies, allProjects],
   );
 
-  // ── Pre-populate form when arriving from Material Request ─────────────────
-  useEffect(() => {
-    if (
-      !mrPrefill ||
-      companies.length === 0 ||
-      allProjects.length === 0 ||
-      uoms.length === 0
-    )
-      return;
-
-    const matchCompany = companies.find(
-      (c) => String(c.id) === String(mrPrefill.CompanyId),
-    );
-    const matchProject = allProjects.find(
-      (p) => String(p.id) === String(mrPrefill.ProjectId),
-    );
-
-    setForm((prev) => ({
-      ...prev,
-      companyId: matchCompany?.id ?? prev.companyId,
-      projectId: matchProject?.id ?? prev.projectId,
-      remarks: mrPrefill.Remarks ?? prev.remarks,
-      // Raised from a work order whose lines all name one supplier: start with that supplier.
-      supplierId: mrPrefill.WorkOrderSupplierId ? String(mrPrefill.WorkOrderSupplierId) : prev.supplierId,
-    }));
-
-    const prefillLines: POLineItem[] = mrPrefill.items.map((it) => {
-      const cgst = Number(it.M_CGST ?? 0);
-      const sgst = Number(it.M_SGST ?? 0);
-      const igst = Number(it.M_IGST ?? 0);
-      // The item's own GST rates win; the work order's GST % only fills in when the item master has none.
-      const { cgstRate: cgstResolved, sgstRate: sgstResolved, igstRate: igstResolved, gstRate } =
-        resolveLineGstSplit(cgst, sgst, igst, Number(it.WoGstRate ?? 0), isIntraState);
-      // Default to what's actually still pending on this MR item, not the
-      // original full requested qty — a second/third PO off the same MR
-      // should only ever offer the remaining balance.
-      const pendingQty = Number(it.PendingQty ?? it.Quantity ?? 1);
-      const qty = pendingQty;
-      // From the work order this MR was raised from, when there is one; otherwise the buyer enters it.
-      const rate = Number(it.WoRate ?? 0);
-      const taxAmount = (qty * rate * gstRate) / 100;
-
-      // Resolve UOM: match UOMCode against master code, fallback to UOMName
-      const uomCodeNorm = (it.UOMCode ?? "").trim().toLowerCase();
-      const uomNameNorm = (it.UOMName ?? "").trim().toLowerCase();
-      const uomMatch =
-        uoms.find(
-          (u) =>
-            (uomCodeNorm && u.code.toLowerCase() === uomCodeNorm) ||
-            (uomNameNorm && u.name.toLowerCase() === uomNameNorm),
-        ) ?? null;
-
-      return {
-        id: uid(),
-        itemId: it.ItemId ?? "",
-        itemName: it.ItemName ?? "",
-        itemDescription: "",
-        quantity: qty,
-        uomId: uomMatch?.id ?? null,
-        unit: uomMatch?.name ?? it.UOMName ?? it.UOMCode ?? "",
-        rate,
-        cgstRate: cgstResolved,
-        sgstRate: sgstResolved,
-        igstRate: igstResolved,
-        gstRate,
-        taxAmount,
-        amount: qty * rate + taxAmount,
-        mrItemId: it.MRItemId ?? null,
-        mrPendingQty: pendingQty,
-      };
-    });
-
-    if (prefillLines.length > 0) setLineItems(prefillLines);
-    setSourceMR({ id: mrPrefill.MRId, docNo: mrPrefill.DocNo });
-    if (mrPrefill.WorkOrderDocNo && prefillLines.some((l) => l.rate > 0)) {
-      toast.info(
-        `Rates${mrPrefill.WorkOrderSupplierId ? ", GST and supplier" : " and GST"} are filled in from work order ${mrPrefill.WorkOrderDocNo}. Check them against the supplier's offer.`,
-      );
-    }
-
-    // Auto-select fin year from MR
-    if (mrPrefill.FinYearId) {
-      const matchFY = finYears.find(
-        (fy) => String(fy.id) === String(mrPrefill.FinYearId),
-      );
-      if (matchFY) setSelectedFinYear(matchFY.year);
-    }
-
-    setViewMode("create");
-    // Only run once when mrPrefill is present and master data is loaded
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mrPrefill, companies.length, allProjects.length, uoms.length]);
-
-  // ── Pre-populate form when arriving from the L1 Price Comparative Chart ───
-  // The winning supplier and their quoted rates are already known — unlike
-  // the MR prefill, this pre-fills supplierId and each line's rate too.
-  useEffect(() => {
-    if (
-      !qtPrefill ||
-      companies.length === 0 ||
-      allProjects.length === 0 ||
-      uoms.length === 0
-    )
-      return;
-
-    const matchCompany = companies.find(
-      (c) => String(c.id) === String(qtPrefill.CompanyId),
-    );
-    const matchProject = allProjects.find(
-      (p) => String(p.id) === String(qtPrefill.ProjectId),
-    );
-
-    setForm((prev) => ({
-      ...prev,
-      companyId: matchCompany?.id ?? prev.companyId,
-      projectId: matchProject?.id ?? prev.projectId,
-      supplierId: qtPrefill.SupplierId
-        ? String(qtPrefill.SupplierId)
-        : prev.supplierId,
-      remarks: qtPrefill.Remarks ?? prev.remarks,
-      // The payment term agreed with this supplier on the quotation.
-      paymentTermId: qtPrefill.PaymentTermId ? String(qtPrefill.PaymentTermId) : prev.paymentTermId,
-    }));
-
-    const prefillLines: POLineItem[] = qtPrefill.items.map((it) => {
-      const cgst = Number(it.M_CGST ?? 0);
-      const sgst = Number(it.M_SGST ?? 0);
-      const igst = Number(it.M_IGST ?? 0);
-      const { cgstRate: cgstResolved, sgstRate: sgstResolved, igstRate: igstResolved, gstRate } =
-        resolveLineGstSplit(cgst, sgst, igst, 0, isIntraState);
-      const qty = Number(it.Quantity ?? 1);
-      const rate = Number(it.Rate ?? 0);
-      const taxAmount = (qty * rate * gstRate) / 100;
-
-      const uomCodeNorm = (it.UOMCode ?? "").trim().toLowerCase();
-      const uomNameNorm = (it.UOMName ?? "").trim().toLowerCase();
-      const uomMatch =
-        uoms.find(
-          (u) =>
-            (uomCodeNorm && u.code.toLowerCase() === uomCodeNorm) ||
-            (uomNameNorm && u.name.toLowerCase() === uomNameNorm),
-        ) ?? null;
-
-      return {
-        id: uid(),
-        itemId: it.ItemId ?? "",
-        itemName: it.ItemName ?? "",
-        itemDescription: "",
-        quantity: qty,
-        uomId: uomMatch?.id ?? null,
-        unit: uomMatch?.name ?? it.UOMName ?? it.UOMCode ?? "",
-        rate,
-        cgstRate: cgstResolved,
-        sgstRate: sgstResolved,
-        igstRate: igstResolved,
-        gstRate,
-        taxAmount,
-        amount: qty * rate + taxAmount,
-        uomLocked: true,
-      };
-    });
-
-    if (prefillLines.length > 0) setLineItems(prefillLines);
-    setSourceQT({ id: qtPrefill.QuotationId, docNo: qtPrefill.DocNo });
-    if (qtPrefill.SourceMRId && qtPrefill.SourceMRDocNo) {
-      setSourceMR({ id: qtPrefill.SourceMRId, docNo: qtPrefill.SourceMRDocNo });
-    }
-
-    setViewMode("create");
-    // Only run once when qtPrefill is present and master data is loaded
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [qtPrefill, companies.length, allProjects.length, uoms.length]);
-
-  // ── Pre-populate form when arriving from Work Done "Create WO_PO" ─────────
-  useEffect(() => {
-    if (!wdPrefill || companies.length === 0 || allProjects.length === 0)
-      return;
-
-    const matchCompany = companies.find(
-      (c) => String(c.id) === String(wdPrefill.CompanyId),
-    );
-    const matchProject = allProjects.find(
-      (p) => String(p.id) === String(wdPrefill.ProjectId),
-    );
-
-    setForm((prev) => ({
-      ...prev,
-      companyId: matchCompany?.id ?? prev.companyId,
-      projectId: matchProject?.id ?? prev.projectId,
-      remarks: wdPrefill.Remarks ?? prev.remarks,
-    }));
-
-    const prefillLines: POLineItem[] = wdPrefill.items.map((it) => ({
-      id: uid(),
-      itemId: "",
-      itemName: "",
-      itemDescription: it.itemDescription ?? "",
-      quantity: Number(it.quantity) || 1,
-      uomId: null,
-      unit: it.unit ?? "LS",
-      rate: Number(it.rate) || 0,
-      cgstRate: 0,
-      sgstRate: 0,
-      igstRate: 0,
-      gstRate: 0,
-      taxAmount: 0,
-      amount: Number(it.amount) || 0,
-    }));
-
-    if (prefillLines.length > 0) setLineItems(prefillLines);
-    setSourceWD({ id: wdPrefill.WDId, docNo: wdPrefill.DocNo });
-    setViewMode("create");
-    // Only run once when wdPrefill is present and master data is loaded
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wdPrefill, companies.length, allProjects.length]);
-
-  // ── Apply WO prefill (material lines from Work Order) ─────────────────────
-  useEffect(() => {
-    if (
-      !woPrefill ||
-      companies.length === 0 ||
-      allProjects.length === 0 ||
-      suppliers.length === 0 ||
-      uoms.length === 0 ||
-      items.length === 0
-    )
-      return;
-
-    // Try to match a single supplier from the prefill items
-    const supplierNames = [
-      ...new Set(woPrefill.items.map((i) => i.supplierName).filter(Boolean)),
-    ];
-    const matchedSupplier =
-      supplierNames.length === 1
-        ? suppliers.find(
-            (s) => s.name.toLowerCase() === supplierNames[0]!.toLowerCase(),
-          )
-        : null;
-
-    setForm((prev) => ({
-      ...prev,
-      companyId: woPrefill.CompanyId
-        ? String(woPrefill.CompanyId)
-        : prev.companyId,
-      projectId: woPrefill.ProjectId
-        ? String(woPrefill.ProjectId)
-        : prev.projectId,
-      supplierId: matchedSupplier ? matchedSupplier.id : prev.supplierId,
-    }));
-    const prefillLines: POLineItem[] = woPrefill.items.map((it) => {
-      // Split combined GST% into CGST+SGST halves (intra-state assumption for WO-PO).
-      // If the item later gets an IGST designation the user can override in the line.
-      const totalGst = Number(it.tax) || 0;
-      const halfGst = totalGst / 2;
-      const qty = Number(it.quantity) || 0;
-      const rate = Number(it.rate) || 0;
-      const base = qty * rate;
-      const taxAmt = (base * totalGst) / 100;
-
-      // Resolve unit string → UOM master entry
-      // 1. Try direct match on the unit string (code or name)
-      const unitNorm = (it.unit || "").trim().toLowerCase();
-      let uomMatch = unitNorm
-        ? (uoms.find(
-            (u) =>
-              u.code.toLowerCase() === unitNorm ||
-              u.name.toLowerCase() === unitNorm,
-          ) ?? null)
-        : null;
-
-      // 2. Fallback: look up item master M_UOM when itemId is available
-      if (!uomMatch && it.itemId) {
-        const masterItem = items.find((i) => i.id === it.itemId);
-        if (masterItem?.uom) {
-          const mUomNorm = masterItem.uom.trim().toLowerCase();
-          uomMatch =
-            uoms.find(
-              (u) =>
-                u.code.toLowerCase() === mUomNorm ||
-                u.name.toLowerCase() === mUomNorm,
-            ) ?? null;
-        }
-      }
-
-      return {
-        id: generateUUID(),
-        itemId: it.itemId || "",
-        itemName: it.itemDescription,
-        itemDescription: it.itemDescription,
-        quantity: qty,
-        uomId: uomMatch?.id ?? null,
-        unit: uomMatch?.name ?? it.unit ?? "",
-        rate,
-        cgstRate: halfGst,
-        sgstRate: halfGst,
-        igstRate: 0,
-        gstRate: totalGst,
-        taxAmount: taxAmt,
-        amount: base + taxAmt,
-      };
-    });
-    if (prefillLines.length > 0) setLineItems(prefillLines);
-    setSourceWO({
-      id: woPrefill.WOId,
-      docNo: woPrefill.DocNo || woPrefill.DocumentNumber,
-    });
-    setViewMode("create");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
+  const { applyMRPrefill, handleMRDropdownSelect } = usePOPrefill({
+    mrPrefill,
+    wdPrefill,
     woPrefill,
-    companies.length,
-    allProjects.length,
-    suppliers.length,
-    uoms.length,
-    items.length,
-  ]);
-
-  // ── Apply an MRPOPrefill object to the form (shared by both prefill paths) ──
-  const applyMRPrefill = (prefill: MRPOPrefill) => {
-    const matchCompany = companies.find(
-      (c) => String(c.id) === String(prefill.CompanyId),
-    );
-    const matchProject = allProjects.find(
-      (p) => String(p.id) === String(prefill.ProjectId),
-    );
-
-    // Resolve fin year: match prefill.FinYearId against context finYears
-    if (prefill.FinYearId) {
-      const matchFY = finYears.find(
-        (fy) => String(fy.id) === String(prefill.FinYearId),
-      );
-      if (matchFY) setSelectedFinYear(matchFY.year);
-    }
-
-    setForm((prev) => ({
-      ...prev,
-      companyId: matchCompany?.id ?? prev.companyId,
-      projectId: matchProject?.id ?? prev.projectId,
-      remarks: prefill.Remarks ?? prev.remarks,
-    }));
-    const prefillLines: POLineItem[] = prefill.items.map((it) => {
-      const cgst = Number(it.M_CGST ?? 0);
-      const sgst = Number(it.M_SGST ?? 0);
-      const igst = Number(it.M_IGST ?? 0);
-      const { cgstRate: cgstResolved, sgstRate: sgstResolved, igstRate: igstResolved, gstRate } =
-        resolveLineGstSplit(cgst, sgst, igst, 0, isIntraState);
-      const pendingQty = Number(it.PendingQty ?? it.Quantity ?? 1);
-      const qty = pendingQty;
-      const rate = 0;
-      const taxAmount = (qty * rate * gstRate) / 100;
-      const uomCodeNorm = (it.UOMCode ?? "").trim().toLowerCase();
-      const uomNameNorm = (it.UOMName ?? "").trim().toLowerCase();
-      const uomMatch =
-        uoms.find(
-          (u) =>
-            (uomCodeNorm && u.code.toLowerCase() === uomCodeNorm) ||
-            (uomNameNorm && u.name.toLowerCase() === uomNameNorm),
-        ) ?? null;
-      return {
-        id: uid(),
-        itemId: it.ItemId ?? "",
-        itemName: it.ItemName ?? "",
-        itemDescription: "",
-        quantity: qty,
-        uomId: uomMatch?.id ?? null,
-        unit: uomMatch?.name ?? it.UOMName ?? it.UOMCode ?? "",
-        rate,
-        cgstRate: cgstResolved,
-        sgstRate: sgstResolved,
-        igstRate: igstResolved,
-        gstRate,
-        taxAmount,
-        amount: qty * rate + taxAmount,
-        mrItemId: it.MRItemId ?? null,
-        mrPendingQty: pendingQty,
-        mrSources: it.MRItemId ? [{ mrItemId: it.MRItemId, mrId: prefill.MRId, qty: pendingQty }] : undefined,
-      };
-    });
-    if (prefillLines.length > 0) setLineItems(prefillLines);
-    setSourceMR({ id: prefill.MRId, docNo: prefill.DocNo });
-    setMrDropdownError(null);
-  };
-
-  const handleMRDropdownSelect = async (mrId: string) => {
-    setMrDropdownValue(mrId);
-    if (!mrId) return;
-    if (
-      companies.length === 0 ||
-      allProjects.length === 0 ||
-      uoms.length === 0
-    ) {
-      setMrDropdownError("Master data still loading — please wait a moment.");
-      return;
-    }
-    setMrDropdownLoading(true);
-    setMrDropdownError(null);
-    try {
-      const prefill = await getMRPOPrefill(Number(mrId));
-      applyMRPrefill(prefill);
-      setViewMode("create");
-    } catch (err: any) {
-      setMrDropdownError(err.message ?? "Couldn't load Material Request.");
-    } finally {
-      setMrDropdownLoading(false);
-    }
-  };
-
-  // ── More Material Requests on the same PO ────────────────────────────────
-  // Only MRs of the PO's own company and project are offered. An item already on the PO (same item, same unit)
-  // has the new MR's pending quantity added to its line; anything else becomes a new line.
-  const { data: moreMRs = [], isLoading: moreMRsLoading } = useQuery({
-    queryKey: ["approvedMRList", form.companyId, form.projectId],
-    queryFn: () => getApprovedMRList({ companyId: String(form.companyId), projectId: String(form.projectId) }),
-    enabled: viewMode === "create" && !!sourceMR && !!form.companyId && !!form.projectId,
-    staleTime: 30_000,
+    qtPrefill,
+    form,
+    setForm,
+    setLineItems,
+    suppliers,
+    companies,
+    allProjects,
+    uoms,
+    items,
+    finYears,
+    isIntraState,
+    setSelectedFinYear,
+    setSourceMR,
+    setSourceQT,
+    setSourceWD,
+    setSourceWO,
+    setViewMode,
+    setMrDropdownError,
+    setMrDropdownLoading,
+    setMrDropdownValue,
   });
-  const addableMRs = useMemo(
-    () => moreMRs.filter((m) => !sourceMRs.some((s) => s.id === m.MRId)),
-    [moreMRs, sourceMRs],
-  );
 
-  const lineSources = (li: POLineItem) =>
-    li.mrSources?.length
-      ? li.mrSources
-      : li.mrItemId && sourceMR
-        ? [{ mrItemId: li.mrItemId, mrId: sourceMR.id, qty: li.mrPendingQty ?? li.quantity }]
-        : [];
-  const reprice = (li: POLineItem): POLineItem => {
-    const taxAmount = (li.quantity * li.rate * li.gstRate) / 100;
-    return { ...li, taxAmount, amount: li.quantity * li.rate + taxAmount };
-  };
-
-  const addMR = async (mrId: string) => {
-    setAddMrValue(mrId);
-    if (!mrId) return;
-    setAddMrLoading(true);
-    try {
-      const prefill = await getMRPOPrefill(Number(mrId));
-      if (String(prefill.CompanyId) !== String(form.companyId) || String(prefill.ProjectId) !== String(form.projectId)) {
-        toast.error(`${prefill.DocNo} is for a different company or project — only MRs of this PO's company and project can be combined.`);
-        return;
-      }
-      const next = [...lineItems];
-      let added = 0;
-      for (const it of prefill.items) {
-        const pending = Number(it.PendingQty ?? it.Quantity ?? 0);
-        if (!it.MRItemId || pending <= 0) continue;
-        const uom = uoms.find(
-          (u) =>
-            (it.UOMCode && u.code.toLowerCase() === String(it.UOMCode).trim().toLowerCase()) ||
-            (it.UOMName && u.name.toLowerCase() === String(it.UOMName).trim().toLowerCase()),
-        );
-        const unit = uom?.name ?? it.UOMName ?? it.UOMCode ?? "";
-        const src = { mrItemId: it.MRItemId, mrId: prefill.MRId, qty: pending };
-        const at = next.findIndex(
-          (l) => l.itemId && String(l.itemId) === String(it.ItemId) && l.unit.toLowerCase() === String(unit).toLowerCase() && lineSources(l).length > 0,
-        );
-        if (at >= 0) {
-          const l = next[at];
-          next[at] = reprice({
-            ...l,
-            quantity: l.quantity + pending,
-            mrPendingQty: (l.mrPendingQty ?? l.quantity) + pending,
-            mrSources: [...lineSources(l), src],
-            mrItemId: null,
-          });
-        } else {
-          const cgst = Number(it.M_CGST ?? 0);
-          const sgst = Number(it.M_SGST ?? 0);
-          const igst = Number(it.M_IGST ?? 0);
-          const { cgstRate, sgstRate, igstRate, gstRate } = resolveLineGstSplit(cgst, sgst, igst, 0, isIntraState);
-          next.push({
-            id: uid(),
-            itemId: it.ItemId ?? "",
-            itemName: it.ItemName ?? "",
-            itemDescription: "",
-            quantity: pending,
-            uomId: uom?.id ?? null,
-            unit,
-            rate: 0,
-            cgstRate,
-            sgstRate,
-            igstRate,
-            gstRate,
-            taxAmount: 0,
-            amount: 0,
-            mrItemId: it.MRItemId,
-            mrPendingQty: pending,
-            mrSources: [src],
-          });
-        }
-        added++;
-      }
-      if (!added) {
-        toast.warning(`${prefill.DocNo} has nothing left to order — every item is already on a purchase order.`);
-        return;
-      }
-      setLineItems(next.filter((l) => l.itemId || l.itemName));
-      setSourceMRs((prev) => [...prev, { id: prefill.MRId, docNo: prefill.DocNo }]);
-      toast.success(`${prefill.DocNo} added — its items are summed into this PO.`);
-    } catch (err: any) {
-      toast.error(err.message ?? "Couldn't load that Material Request.");
-    } finally {
-      setAddMrValue("");
-      setAddMrLoading(false);
-    }
-  };
-
-  // Takes an added MR back out: its share comes off each summed line; lines that came only from it go.
-  const removeMR = (mrId: number) => {
-    setLineItems((prev) =>
-      prev.flatMap((l) => {
-        const srcs = lineSources(l);
-        const mine = srcs.filter((s) => s.mrId === mrId);
-        if (!mine.length) return [l];
-        const rest = srcs.filter((s) => s.mrId !== mrId);
-        if (!rest.length) return [];
-        const less = mine.reduce((a, s) => a + s.qty, 0);
-        return [reprice({
-          ...l,
-          quantity: Math.max(0, l.quantity - less),
-          mrPendingQty: rest.reduce((a, s) => a + s.qty, 0),
-          mrSources: rest,
-          mrItemId: rest.length === 1 ? rest[0].mrItemId : null,
-        })];
-      }),
-    );
-    setSourceMRs((prev) => prev.filter((m) => m.id !== mrId));
-  };
-
-  const filteredList = useMemo(() => {
-    if (!searchQuery.trim()) return listData;
-    const q = searchQuery.toLowerCase();
-    return listData.filter(
-      (r) =>
-        r.poNumber.toLowerCase().includes(q) ||
-        r.supplierName.toLowerCase().includes(q) ||
-        r.companyName.toLowerCase().includes(q) ||
-        r.projectName.toLowerCase().includes(q),
-    );
-  }, [listData, searchQuery]);
-
-  // One request for every visible row's approval trail instead of one per
-  // row — see useApprovalTrailsBulk's own comment.
-  const { trails: poApprovalTrails, isLoading: poApprovalTrailsLoading } = useApprovalTrailsBulk(
-    "PurchaseOrders",
-    filteredList.map((r: any) => r._id),
-  );
-
-  // Grouped by Project, same collapsible pattern Material Request's own
-  // list uses — groups.set() on first appearance preserves the order rows
-  // arrive in, and the list is already newest-first (server sort), so a
-  // project's group lands wherever its most recently created PO would.
-  const groupedByProject = useMemo(() => {
-    const groups = new Map<string, { key: string; projectName: string | null; rows: any[] }>();
-    for (const r of filteredList) {
-      const key = r.projectName || "no-project";
-      if (!groups.has(key)) {
-        groups.set(key, { key, projectName: r.projectName || null, rows: [] });
-      }
-      groups.get(key)!.rows.push(r);
-    }
-    return Array.from(groups.values());
-  }, [filteredList]);
-
-  // Extracted from the DataTable JSX below so it can be rendered once per
-  // project group instead of duplicated — not memoized since it was
-  // recomputed every render as an inline literal before this too.
-  const poColumns = [
-    {
-      id: "poNumber",
-      accessorFn: (row: any) => row.poNumber || row.docNo,
-      header: "PO No",
-      size: 130,
-      cell: ({ row }: any) => {
-        const item = row.original;
-        return (
-          <div className="flex items-center gap-1.5">
-            <span className="font-heading text-xs font-semibold text-foreground">
-              {item.poNumber || item.docNo || "—"}
-            </span>
-            {item.poType === "WO_PO" && (
-              <span className="inline-flex items-center px-1.5 py-0.5 text-[0.625rem] font-bold bg-card text-foreground border border-foreground/40">
-                WO-PO
-              </span>
-            )}
-            {item.poType === "Direct" && (
-              <span className="inline-flex items-center px-1.5 py-0.5 text-[0.625rem] font-bold bg-card text-foreground border border-foreground/40">
-                Direct
-              </span>
-            )}
-          </div>
-        );
-      },
-    },
-    {
-      id: "poDate",
-      accessorKey: "poDate",
-      header: "Date",
-      size: 90,
-      meta: { className: "hidden sm:table-cell" },
-      cell: ({ getValue }: any) => (
-        <span className="text-sm text-muted-foreground">{fmtDate(getValue() as string)}</span>
-      ),
-    },
-    {
-      id: "supplierName",
-      accessorKey: "supplierName",
-      header: "Supplier",
-      size: 130,
-      meta: { className: "hidden sm:table-cell" },
-      cell: ({ getValue }: any) => (
-        <span className="text-sm font-medium">{String(getValue() || "—")}</span>
-      ),
-    },
-    {
-      id: "companyName",
-      accessorKey: "companyName",
-      header: "Company",
-      size: 120,
-      meta: { className: "hidden md:table-cell" },
-      cell: ({ getValue }: any) => (
-        <span className="text-sm text-muted-foreground">{String(getValue() || "—")}</span>
-      ),
-    },
-    {
-      id: "projectName",
-      accessorKey: "projectName",
-      header: "Project / Site",
-      size: 130,
-      meta: { className: "hidden lg:table-cell" },
-      cell: ({ getValue }: any) => (
-        <span className="text-sm text-muted-foreground">{String(getValue() || "—")}</span>
-      ),
-    },
-    {
-      id: "effectiveMRDocNo",
-      accessorKey: "effectiveMRDocNo",
-      header: "MR Ref",
-      size: 100,
-      meta: { className: "hidden lg:table-cell" },
-      cell: ({ getValue }: any) => {
-        const v = getValue() as string | null;
-        return v ? (
-          <span className="inline-flex items-center px-1.5 py-0.5 text-[0.625rem] font-heading font-semibold bg-card text-foreground border border-foreground/40">
-            {v}
-          </span>
-        ) : (
-          <span className="text-xs text-muted-foreground">—</span>
-        );
-      },
-    },
-    {
-      id: "totalAmount",
-      accessorKey: "totalAmount",
-      header: "Amount",
-      size: 100,
-      meta: { className: "hidden sm:table-cell" },
-      cell: ({ getValue }: any) => (
-        <span className="text-sm font-semibold">{fmt(getValue() as number)}</span>
-      ),
-    },
-    {
-      id: "status",
-      accessorKey: "status",
-      header: "Status",
-      size: 140,
-      meta: { className: "hidden sm:table-cell" },
-      cell: ({ row }: any) => (
-        <div className="flex flex-col items-start gap-1">
-          <ApprovalStatusChain
-            table="PurchaseOrders"
-            recordId={row.original._id}
-            fallback={<StatusChip status={row.original.status} />}
-            preloaded={poApprovalTrails.get(String(row.original._id)) ?? null}
-            preloadedLoading={poApprovalTrailsLoading}
-          />
-        </div>
-      ),
-    },
-    {
-      id: "actions",
-      header: "Actions",
-      size: 120,
-      cell: ({ row }: any) => {
-        const item = row.original;
-        return (
-          <div className="flex items-center justify-end gap-1">
-            <ApprovalActions
-              status={item.status}
-              recordId={item._id}
-              endpoint="/api/purchase-orders"
-              submitOnly
-              onSuccess={(action) => handleApprovalSuccess(item._id, action)}
-            />
-            <button data-row-view
-              onClick={async () => {
-                setViewingTab("details");
-                try {
-                  const full = await getPurchaseOrderById(item._id);
-                  setViewingPO(full);
-                } catch {
-                  setViewingPO(item);
-                }
-              }}
-              className="p-1 text-foreground hover:bg-primary/5 transition-colors"
-              title="View details"
-            >
-              <Eye size={15} />
-            </button>
-            <button
-              onClick={() => handleGeneratePdf(item)}
-              className="p-1 text-foreground hover:bg-primary/5 transition-colors"
-              title="Generate PDF"
-            >
-              <FileDown size={15} />
-            </button>
-            {rights.canEdit && item.status === "Approved" && (
-              <button
-                onClick={() => void goToAmend(item)}
-                className="p-1 text-foreground hover:bg-primary/5 transition-colors"
-                title="Amend this order — any change, with a reason; its GRNs follow once approved"
-                aria-label="Amend this order"
-              >
-                <FilePenLine size={15} />
-              </button>
-            )}
-            {rights.canDelete && (
-              <button
-                onClick={() => handleDelete(item._id)}
-                className="p-1 text-destructive hover:bg-destructive/10 transition-colors"
-                title="Delete this order"
-              >
-                <Trash2 size={15} />
-              </button>
-            )}
-          </div>
-        );
-      },
-    },
-  ] as ColumnDef<any, unknown>[];
+  const { addableMRs, moreMRsLoading, addMR, removeMR } = useMoreMaterialRequests({
+    form,
+    viewMode,
+    sourceMR,
+    sourceMRs,
+    setSourceMRs,
+    lineItems,
+    setLineItems,
+    items,
+    uoms,
+    isIntraState,
+    setAddMrLoading,
+    setAddMrValue,
+  });
 
   // ── Computed totals ───────────────────────────────────────────────────────
   const { subtotal, totalCgst, totalSgst, totalIgst, totalTax, grandTotal } =
@@ -2438,6 +1402,20 @@ export function usePurchaseOrder() {
 
   // Opened from the Material dashboard: back to that list once the record is closed.
   useReturnAfterView(viewMode !== "list");
+
+  // The list (search, approval trails, project groups, columns) — after the handlers its row actions call.
+  const { filteredList, poApprovalTrails, poApprovalTrailsLoading, groupedByProject, poColumns } = usePOListView({
+    listData,
+    searchQuery,
+    rights,
+    goToEdit,
+    goToAmend,
+    handleDelete,
+    handleApprovalSuccess,
+    handleGeneratePdf,
+    setViewingPO,
+    setViewingTab,
+  });
 
   return {
     supplierDeviations,

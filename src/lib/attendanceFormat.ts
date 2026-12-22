@@ -15,14 +15,20 @@ export const fmtDateIst = (isoDate?: string | null): string =>
   isoDate ? new Date(`${isoDate}T00:00:00+05:30`).toLocaleDateString("en-IN", { timeZone: IST, day: "2-digit", month: "short", year: "numeric", weekday: "short" }) : "—";
 
 /** 29700 → "8 h 15 m"; under a minute → "42 s"; null → "—". */
+/** A length of time as hours · minutes · seconds: "1 h 05 m 30 s", "25 m 10 s", "45 s". */
 export function fmtDuration(totalSeconds?: number | null): string {
   if (totalSeconds == null) return "—";
   const s = Math.max(0, Math.round(totalSeconds));
-  if (s < 60) return `${s} s`;
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  return h > 0 ? `${h} h ${String(m).padStart(2, "0")} m` : `${m} m`;
+  const sec = s % 60;
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  if (h > 0) return `${h} h ${p2(m)} m ${p2(sec)} s`;
+  if (m > 0) return `${m} m ${p2(sec)} s`;
+  return `${sec} s`;
 }
+/** Minutes (a whole number from the server) as hours · minutes · seconds. */
+export const fmtMinutes = (mins?: number | null) => (mins == null ? "—" : fmtDuration(Number(mins) * 60));
 
 /** "HH:MM:SS" for the live clock / running timers. */
 export function fmtClock(totalSeconds: number): string {

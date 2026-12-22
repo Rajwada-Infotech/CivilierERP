@@ -5,7 +5,7 @@ import type { AttendanceMovement, AttendanceRecord } from "@/api/employeeAttenda
 import { HR_HEAD, HR_RULE } from "@/components/hrpayroll/HrUi";
 import { fmtDuration, fmtTimeIst } from "@/lib/attendanceFormat";
 
-type Seg = { key: string; kind: "snap" | "travel" | "visit" | "outside" | "gap"; label: string; start: number; end: number; open: boolean };
+type Seg = { key: string; kind: "snap" | "travel" | "visit" | "outside" | "gap"; label: string; start: number; end: number; open: boolean; unknown?: boolean };
 const COLORS: Record<Seg["kind"] | "work", string> = {
   work: "#16a34a", snap: "#f59e0b", travel: "#0ea5e9", visit: "#6366f1", outside: "#ea580c", gap: "#dc2626",
 };
@@ -29,7 +29,7 @@ export function DayTimeline({ rec, movements }: { rec: AttendanceRecord; movemen
       : m.kind === "Travel" ? (m.legLabel ?? "Travel")
       : m.kind === "Outside" ? `Outside office${m.reason ? ` — ${m.reason}` : ""}`
       : m.kind === "LocationOff" ? "Location turned off" : "No location (tracking stopped)";
-    segs.push({ key: `m${m.movementId}`, kind, label, start: clamp(Date.parse(m.start)), end: clamp(m.end ? Date.parse(m.end) : end), open: !m.end });
+    segs.push({ key: `m${m.movementId}`, kind, label, start: clamp(Date.parse(m.start)), end: clamp(m.end ? Date.parse(m.end) : end), open: !m.end, unknown: !!m.timeUnknown });
   }
   segs.sort((a, b) => a.start - b.start);
   const pct = (t: number) => `${((t - start) / span) * 100}%`;
@@ -64,7 +64,7 @@ export function DayTimeline({ rec, movements }: { rec: AttendanceRecord; movemen
               <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: COLORS[s.kind] }} />
               <span className="tabular-nums w-36 shrink-0 text-muted-foreground">{fmtTimeIst(new Date(s.start).toISOString())} – {s.open ? "now" : fmtTimeIst(new Date(s.end).toISOString())}</span>
               <span className="flex-1">{s.label}</span>
-              <span className="tabular-nums text-muted-foreground">{fmtDuration(Math.round((s.end - s.start) / 1000))}</span>
+              <span className="tabular-nums text-muted-foreground">{s.unknown ? "time unknown" : fmtDuration(Math.round((s.end - s.start) / 1000))}</span>
             </li>
           ))}
         </ol>

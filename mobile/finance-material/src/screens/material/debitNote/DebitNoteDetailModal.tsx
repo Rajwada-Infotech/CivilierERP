@@ -1,6 +1,7 @@
 // RN port of DebitNoteMaster.tsx's view, on the drawing sheet: the note's number (or supplier) as the title with its
 // date, company and project; its active mark; the particulars (supplier, total, created by, reason); and the note's
 // lines (description, quantity × rate, amount). Edit sits in the title block with the edit right.
+import { usePageRights } from "@/hooks/usePageRights";
 import { useQuery } from "@tanstack/react-query";
 import { View } from "react-native";
 import { ClipboardMinus, Pencil } from "lucide-react-native";
@@ -11,6 +12,7 @@ import { InfoGrid, Key, Panel, SheetMark } from "@/components/sheet/Sheet";
 import { DetailSheet, LineList, fmtDate } from "@/components/sheet/Register";
 
 export function DebitNoteDetailModal({ recordId, onClose, onEdit }: { recordId: number | null; onClose: () => void; onEdit?: (id: number) => void }) {
+  const rights = usePageRights("debit-note");
   const { data: note, isLoading, isError, error, refetch } = useQuery<DebitNote>({
     queryKey: ["dn-detail", recordId],
     queryFn: () => getDebitNoteById(recordId!),
@@ -24,7 +26,7 @@ export function DebitNoteDetailModal({ recordId, onClose, onEdit }: { recordId: 
       eyebrow="CivilierERP · Material · Debit note"
       title={note?.DocNo || note?.supplier_name || "Debit note"}
       subtitle={note ? [fmtDate(note.DebitDate), note.company_name, note.project_name].filter(Boolean).join(" · ") : undefined}
-      actions={note && onEdit ? <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(note.id)} /> : null}
+      actions={note && onEdit && note.Status !== "Pending" && rights.canEditStatus(note.Status) ? <Key label="Edit" icon={<Pencil size={13} color={S.ink} />} onPress={() => onEdit(note.id)} /> : null}
       loading={isLoading || !note}
       error={isError ? (error as Error)?.message || "Couldn't load this debit note." : null}
       onRetry={() => refetch()}

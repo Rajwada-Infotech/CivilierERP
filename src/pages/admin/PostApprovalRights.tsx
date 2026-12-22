@@ -1,16 +1,20 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import {
-  ShieldCheck,
   Search,
   Save,
   ChevronDown,
   Check,
-  Users,
   Loader2,
 } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { SheetShell } from "@/components/sheet/Sheet";
+import { KEY_LINE } from "@/components/sheet/sheetParts";
+import { isPrivilegedRole, isSuperAdminRole } from "@/contexts/auth.utils";
+import type { NavItem } from "@/components/layout/sidebars/SidebarPrimitives";
+import { buildFinanceNavItems } from "@/components/layout/sidebars/FinanceSidebar";
+import { materialNavItems } from "@/components/layout/sidebars/MaterialSidebar";
+import { engineeringNavItems } from "@/components/layout/sidebars/EngineeringSidebar";
 import { toast } from "sonner";
 import {
   getUsersForRights,
@@ -39,14 +43,21 @@ interface PageDef {
 }
 
 /**
- * A record can only be edited after it's Approved if guardEdit() (see
- * backend/services/approvalService.js) sees this specific action granted
- * for the page — every other action on the page (view/create/edit/etc.) is
- * completely untouched by this screen. Wiring: backend/middleware/
- * permissions.js's resolveAllowPostApproval() reads it via the exact same
- * getEffectivePagePermissions() merge Menu Rights uses.
+ * "post-approval" on a document's page lets a role or person edit that document after it has been approved; the edit
+ * sends it back for approval and reverses its ledger entry. It is the same right as Menu Rights' Post-Approval column
+ * (same page keys, same store), and every document listed here checks it on save (permissions.js postApprovalRefusal /
+ * resolveAllowPostApproval). The super admin always has it; everyone else, admins and DBAs included, needs it turned on
+ * here. It adds to the page's Edit right and does nothing without it.
  */
 const POST_APPROVAL_ACTION: PageAction = "post-approval";
+
+const sidebarPages = (items: NavItem[]): { key: string; label: string }[] =>
+  items.flatMap((i) => [...(i.pageKey ? [{ key: i.pageKey, label: i.label }] : []), ...sidebarPages((i.children ?? []) as NavItem[])]);
+const SIDEBARS = [
+  { module: "Finance", keys: sidebarPages(buildFinanceNavItems(0)) },
+  { module: "Material", keys: sidebarPages(materialNavItems) },
+  { module: "Engineering", keys: sidebarPages(engineeringNavItems) },
+];
 
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 const HEAD = "font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em] text-foreground";
@@ -86,12 +97,28 @@ export default function PostApprovalRights() {
     };
   }, []);
 
-  // Only pages where guardEdit() actually enforces a post-approval check
-  // are shown here — granting this elsewhere would do nothing.
-  const eligiblePages = useMemo(
-    () => pageDefs.filter((p) => p.actions.includes(POST_APPROVAL_ACTION)),
-    [pageDefs],
-  );
+  const eligiblePages = useMemo(() => pageDefs.filter((p) => p.actions.includes(POST_APPROVAL_ACTION)), [pageDefs]);
+  // Under their modules, in the order and with the names each module's own sidebar gives them.
+  const modules = useMemo(() => {
+    const listed = new Map(
+      eligiblePages.map((p) => [p.key, p]),
+    );
+    const groups = SIDEBARS.map(({ module, keys }) => ({
+      module,
+      pages: keys.flatMap(({ key, label }) => {
+        const p = listed.get(key);
+        listed.delete(key);
+        return p ? [{ ...p, label }] : [];
+      }),
+    }));
+    // A page given the action in Page Definitions but not on these sidebars still shows, under its own module.
+    for (const p of listed.values()) {
+      const g = groups.find((x) => x.module === p.module);
+      if (g) g.pages.push(p);
+      else groups.push({ module: p.module, pages: [p] });
+    }
+    return groups.filter((g) => g.pages.length > 0);
+  }, [eligiblePages]);
 
   // ── Subject mode: edit a Role's baseline, or a specific user's overrides ────
   type Subject = "user" | "role";
@@ -121,7 +148,7 @@ export default function PostApprovalRights() {
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
-    getUsersForRights()
+    getUsersForRights(true)
       .then(setUsers)
       .catch(() => toast.error("Couldn't load the users."))
       .finally(() => setLoadingUsers(false));
@@ -245,6 +272,15 @@ export default function PostApprovalRights() {
     );
   };
 
+  const subjectRole = subject === "user" ? selectedUser?.role : selectedRole?.RName;
+  // Admins and DBAs have Edit on every page without it being given.
+  const hasEdit = (pageKey: string) =>
+    isPrivilegedRole(subjectRole) ||
+    permissions.find((p) => String(p.page).toLowerCase() === pageKey.toLowerCase())?.actions.includes("edit") === true;
+
+  // The super admin holds every right; there is nothing to switch.
+  const alwaysAllowed = isSuperAdminRole(subjectRole);
+
   const getOrigin = (pageKey: string): "role" | "custom" | "revoked" | null => {
     if (subject !== "user") return null;
     const target = pageKey.toLowerCase();
@@ -256,25 +292,23 @@ export default function PostApprovalRights() {
     return null;
   };
 
-  const toggle = useCallback((pageKey: string) => {
+  const setGranted = useCallback((pageKeys: string[], on: boolean) => {
     if (!rights.canEdit) return;
     setDirty(true);
     setPermissions((prev) => {
-      const target = pageKey.toLowerCase();
-      const idx = prev.findIndex((p) => String(p.page).toLowerCase() === target);
-      const current = idx >= 0 ? [...prev[idx].actions] : [];
-      const next = current.includes(POST_APPROVAL_ACTION)
-        ? current.filter((a) => a !== POST_APPROVAL_ACTION)
-        : [...current, POST_APPROVAL_ACTION];
-      const newPerm: PagePermission = { page: pageKey as any, actions: next };
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = newPerm;
-        return copy;
+      const next = [...prev];
+      for (const key of pageKeys) {
+        const idx = next.findIndex((p) => String(p.page).toLowerCase() === key.toLowerCase());
+        const others = (idx >= 0 ? next[idx].actions : []).filter((a) => a !== POST_APPROVAL_ACTION);
+        const perm: PagePermission = { page: key as PagePermission["page"], actions: on ? [...others, POST_APPROVAL_ACTION] : others };
+        if (idx >= 0) next[idx] = perm;
+        else next.push(perm);
       }
-      return [...prev, newPerm];
+      return next;
     });
   }, [rights.canEdit]);
+
+  const leaveUnsaved = () => !dirty || window.confirm("The changes here aren't saved. Leave without saving?");
 
   const handleSave = useCallback(async () => {
     if (!rights.canEdit) return;
@@ -312,7 +346,7 @@ export default function PostApprovalRights() {
     }
   }, [rights.canEdit, subject, selectedUserId, selectedRoleId, permissions, pageDefs, roleBaseline, rawUserOverrides]);
 
-  const grantedCount = eligiblePages.filter((p) => isGranted(p.key)).length;
+  const grantedCount = eligiblePages.filter((p) => alwaysAllowed || isGranted(p.key)).length;
 
   // One searchable picker, used for both users and roles.
   const picker = (opts: {
@@ -389,16 +423,16 @@ export default function PostApprovalRights() {
       <SheetShell
         eyebrow="CivilierERP · Approvals"
         title="Post-approval rights"
-        subtitle="Who may still edit a record after it has been approved, page by page. Set it for a role, or add to it for one person."
+        subtitle="Who may edit a document after it has been approved. An edited document goes back for approval."
       >
         <div className="bg-card relative" style={{ border: RULE, zIndex: 40 }}>
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" style={{ borderBottom: RULE }}>
             <span className={HEAD}>{subject === "user" ? "Choose a person" : "Choose a role"}</span>
             <div className="inline-flex items-stretch border border-foreground">
-              {([["role", "Role-wise"], ["user", "Custom user-wise"]] as const).map(([key, label], i) => (
+              {([["role", "By role"], ["user", "By person"]] as const).map(([key, label], i) => (
                 <button
                   key={key}
-                  onClick={() => switchSubject(key)}
+                  onClick={() => { if (leaveUnsaved()) switchSubject(key); }}
                   aria-pressed={subject === key}
                   className={`h-8 px-3 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] transition-colors ${i ? "border-l border-foreground" : ""} ${
                     subject === key ? "bg-foreground text-card" : "text-muted-foreground hover:text-foreground"
@@ -412,11 +446,11 @@ export default function PostApprovalRights() {
           <div className="px-4 py-4 space-y-3">
             {subject === "role" ? (
               <p className="text-xs text-muted-foreground max-w-prose">
-                Sets the baseline every user with this role inherits, effective immediately — a user's own overrides (Custom user-wise) take full precedence for any page they touch, whether granting or revoking post-approval.
+                Everyone with this role gets what is turned on here, unless it has been set differently for them by name.
               </p>
             ) : (
               <p className="text-xs text-muted-foreground max-w-prose">
-                Shows this person's effective post-approval rights (role baseline plus personal overrides) while preserving all other page actions. Unchecking a role-granted page explicitly revokes post-approval for this person.
+                What this person has from their role, plus anything set for them by name. Changes here apply to this person only.
               </p>
             )}
             {subject === "user"
@@ -431,7 +465,7 @@ export default function PostApprovalRights() {
                   tag: selectedUser?.role.replace(/_/g, " "),
                   items: filteredUsers.map((u) => ({ id: u.id, name: u.name, sub: u.role.replace(/_/g, " ") })),
                   selectedId: selectedUserId,
-                  onPick: (id) => { setSelectedUserId(id); setDropdownOpen(false); setUserSearch(""); },
+                  onPick: (id) => { if (id !== selectedUserId && leaveUnsaved()) setSelectedUserId(id); setDropdownOpen(false); setUserSearch(""); },
                   empty: "No users found",
                 })
               : picker({
@@ -444,7 +478,7 @@ export default function PostApprovalRights() {
                   setSearch: setRoleSearch,
                   items: filteredRoles.map((r) => ({ id: r.RId, name: r.RName })),
                   selectedId: selectedRoleId,
-                  onPick: (id) => { setSelectedRoleId(id); setRoleDropdownOpen(false); setRoleSearch(""); },
+                  onPick: (id) => { if (id !== selectedRoleId && leaveUnsaved()) setSelectedRoleId(id); setRoleDropdownOpen(false); setRoleSearch(""); },
                   empty: "No roles found",
                 })}
           </div>
@@ -452,13 +486,13 @@ export default function PostApprovalRights() {
 
         {loadingDefs && (
           <div className={`flex items-center gap-2 ${LBL}`}>
-            <Loader2 size={12} className="animate-spin" /> Loading eligible pages
+            <Loader2 size={12} className="animate-spin" /> Loading documents
           </div>
         )}
 
         {!hasSubjectSelected ? (
           <div className="flex items-center justify-center h-40 border border-dashed border-foreground/40 text-sm text-muted-foreground">
-            {subject === "user" ? "Choose a person to manage their post-approval rights." : "Choose a role to manage its post-approval baseline."}
+            {subject === "user" ? "Choose a person to see which approved documents they can edit." : "Choose a role to see which approved documents it can edit."}
           </div>
         ) : loadingPerms ? (
           <div className="flex justify-center items-center h-40 bg-card" style={{ border: RULE }}>
@@ -470,11 +504,11 @@ export default function PostApprovalRights() {
               <div className="flex items-baseline gap-3 flex-wrap">
                 <span className={HEAD}>{subject === "user" ? selectedUser?.name : selectedRole?.RName}</span>
                 <span className="text-xs text-muted-foreground">
-                  <span className="font-heading font-semibold tabular-nums text-foreground">{grantedCount}</span> of {eligiblePages.length} pages granted
+                  <span className="font-heading font-semibold tabular-nums text-foreground">{grantedCount}</span> of {eligiblePages.length} documents
                 </span>
                 {dirty && <span className={`${TAG} text-foreground border-dashed border-foreground`}>Unsaved</span>}
               </div>
-              {rights.canEdit && (
+              {rights.canEdit && !alwaysAllowed && (
                 <button
                   onClick={handleSave}
                   disabled={saving || !dirty}
@@ -486,60 +520,68 @@ export default function PostApprovalRights() {
               )}
             </div>
 
-            {eligiblePages.length === 0 ? (
-              <p className="px-4 py-8 text-sm text-muted-foreground text-center">No pages currently support post-approval editing.</p>
-            ) : (
-              <div className="overflow-x-auto thin-scroll">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className={LBL} style={{ boxShadow: "inset 0 -1px 0 hsl(var(--foreground) / 0.3)" }}>
-                      <th className="text-left px-4 py-2.5 font-semibold">Page</th>
-                      <th className="text-left px-4 py-2.5 font-semibold">Module</th>
-                      <th className="px-4 py-2.5 font-semibold text-center">Allow editing after approved</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {eligiblePages.map((page) => {
-                      const checked = isGranted(page.key);
-                      const origin = getOrigin(page.key);
+            {alwaysAllowed && (
+              <p className="px-4 py-3 text-xs text-muted-foreground border-b border-foreground/15">
+                The super admin can always edit approved documents, so there is nothing to turn on.
+              </p>
+            )}
+            {modules.map(({ module, pages }) => {
+              const switchable = pages.filter((p) => hasEdit(p.key));
+              const on = pages.filter((p) => alwaysAllowed || isGranted(p.key)).length;
+              const allOn = switchable.length > 0 && switchable.every((p) => isGranted(p.key));
+              return (
+                <section key={module} aria-label={module} className="border-b border-foreground last:border-b-0">
+                  <div className="flex items-center justify-between gap-3 px-4 min-h-11 py-1.5 bg-foreground/5 border-b border-foreground/20">
+                    <span className="flex items-baseline gap-3">
+                      <span className={HEAD}>{module}</span>
+                      <span className="font-heading tabular-nums text-xs text-muted-foreground">{on} of {pages.length}</span>
+                    </span>
+                    {rights.canEdit && !alwaysAllowed && switchable.length > 0 && (
+                      <button type="button" onClick={() => setGranted(switchable.map((p) => p.key), !allOn)} className={`${KEY_LINE} h-8 px-3`}>
+                        {allOn ? "Turn all off" : "Turn all on"}
+                      </button>
+                    )}
+                  </div>
+                  <ul>
+                    {pages.map((page) => {
+                      const checked = alwaysAllowed || isGranted(page.key);
+                      const noEdit = !alwaysAllowed && !hasEdit(page.key);
+                      const origin = alwaysAllowed ? null : getOrigin(page.key);
                       return (
-                        <tr key={page.key} className="hover:bg-primary/5 transition-colors" style={{ boxShadow: "inset 0 -1px 0 hsl(var(--foreground) / 0.1)" }}>
-                          <td className={`px-4 py-2.5 ${checked ? "text-foreground font-medium" : "text-foreground"}`}>
-                            <span className="inline-flex items-center gap-2 flex-wrap">
+                        <li key={page.key} className="flex items-center justify-between gap-4 px-4 py-2.5 border-b border-foreground/10 last:border-b-0">
+                          <span className="min-w-0">
+                            <span className="flex items-center gap-2 flex-wrap text-sm text-foreground">
                               {page.label}
-                              {origin === "role" && (
-                                <span className={`${TAG} text-muted-foreground border-foreground/25`}>From role</span>
-                              )}
-                              {origin === "custom" && (
-                                <span className={`${TAG} text-foreground border-foreground/60`}>Custom</span>
-                              )}
+                              {origin === "role" && <span className={`${TAG} text-muted-foreground border-foreground/25`}>From role</span>}
+                              {origin === "custom" && <span className={`${TAG} text-foreground border-foreground/60`}>Set by name</span>}
                               {origin === "revoked" && (
-                                <span className={`${TAG} border-dashed text-destructive border-destructive/60`}>Revoked</span>
+                                <span className={`${TAG} border-dashed text-destructive border-destructive/60`}>Taken away by name</span>
                               )}
                             </span>
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <span className={`${TAG} text-muted-foreground border-foreground/30`}>{page.module}</span>
-                          </td>
-                          <td className="px-4 py-2.5 text-center">
+                            {noEdit && (
+                              <span className="block text-xs text-muted-foreground mt-0.5">
+                                No Edit right on this page. Give it in Menu Rights first.
+                              </span>
+                            )}
+                          </span>
                             <button
-                              onClick={() => toggle(page.key)}
-                              disabled={!rights.canEdit}
+                              type="button"
+                              onClick={() => setGranted([page.key], !checked)}
+                              disabled={!rights.canEdit || alwaysAllowed || (noEdit && !checked)}
                               role="switch"
                               aria-checked={checked}
-                              aria-label={`Allow editing ${page.label} after approval`}
-                              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${checked ? "bg-foreground" : "bg-muted-foreground/30"}`}
+                              aria-label={`Edit ${page.label} after approval`}
+                              className={`relative inline-flex shrink-0 h-5 w-9 items-center border border-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${checked ? "bg-foreground" : "bg-card"}`}
                             >
-                              <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-card transition-transform ${checked ? "translate-x-4" : "translate-x-0.5"}`} />
+                              <span className={`inline-block h-3 w-3 transform transition-transform ${checked ? "translate-x-[1.125rem] bg-card" : "translate-x-1 bg-foreground"}`} />
                             </button>
-                          </td>
-                        </tr>
+                        </li>
                       );
                     })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                  </ul>
+                </section>
+              );
+            })}
           </div>
         )}
       </SheetShell>

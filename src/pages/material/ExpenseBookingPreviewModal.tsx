@@ -58,6 +58,8 @@ interface ExpenseBookingPreviewModalProps {
    *  don't pass this (yet) keep their current behavior; the real
    *  MaterialExpenseBooking.tsx caller now passes rights.canEdit. */
   canEdit?: boolean;
+  /** May edit it after approval (Post-approval rights). */
+  canPostApprove?: boolean;
 }
 
 export function ExpenseBookingPreviewModal({
@@ -65,6 +67,7 @@ export function ExpenseBookingPreviewModal({
   onClose,
   onEdit,
   canEdit = true,
+  canPostApprove = true,
 }: ExpenseBookingPreviewModalProps) {
   // GRN item-level GST breakdown (fetched when eSourceType === 'GRN')
   const [grnBreakdown, setGrnBreakdown] = useState<{
@@ -564,7 +567,7 @@ export function ExpenseBookingPreviewModal({
               >
                 <FileDown size={13} /><span className="hidden sm:inline">Generate PDF</span>
               </button>
-              {canEdit && (
+              {canEdit && (previewRecord.status !== "Approved" || canPostApprove) && (
                 <button
                   onClick={() => { onClose(); onEdit(previewRecord); }}
                   className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-2 bg-foreground text-card border border-foreground font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] hover:bg-foreground/85 transition-colors"
