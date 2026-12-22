@@ -3,7 +3,7 @@ import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateRoomData } from "@/lib/roomQueries";
 import { toast } from "sonner";
-import { FileText, Upload, Sparkles, Loader2, CheckCircle2, ChevronDown, ChevronRight, Eye, Printer, Pencil, Trash2, Building2, Building, FolderTree, Layers, LayoutGrid, AlertTriangle } from "lucide-react";
+import { Sparkles, Loader2, CheckCircle2, ChevronDown, ChevronRight, Eye, Printer, Pencil, Trash2, Building2, Building, FolderTree, Layers, LayoutGrid, AlertTriangle } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { getProjectOverrides } from "@/api/unitLayoutOverrideApi";
 import { getLayoutTypes, LAYOUT_TYPES_QUERY_KEY, type LayoutType } from "@/api/unitBhkConfigApi";
@@ -28,7 +28,6 @@ import {
 } from "@/components/ui/dialog";
 import type { ExportColumn } from "@/lib/export";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
-import { openBlueprintFrom, BLUEPRINT_ACCEPT, BLUEPRINT_MIME_TYPES } from "@/lib/openBlueprint";
 
 import { isSuperAdminRole } from "@/contexts/auth.utils";
 import { naturalCompare } from "@/lib/utils";
@@ -40,9 +39,6 @@ const RULE = "1px solid hsl(var(--foreground))";
 const KEY = "font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed";
 const ACT = "w-7 h-7 flex items-center justify-center border border-transparent text-muted-foreground hover:text-foreground hover:border-foreground transition-colors";
 const ACT_DEL = "w-7 h-7 flex items-center justify-center border border-transparent text-muted-foreground hover:text-destructive hover:border-destructive transition-colors";
-
-// A room's blueprint — its own, or else the floor drawing from Floor Master (the server falls back).
-const openBlueprint = (roomId: string | number) => openBlueprintFrom(`${API}/${roomId}/blueprint`);
 
 // Extracted out of the (now hidden, see hideTable below) MasterPage table's
 // onPrint prop so the custom grouped table's own Print button can call it
@@ -64,87 +60,6 @@ function printRoom(row: RecordWithId) {
   `);
   win.document.close();
   win.print();
-}
-
-// The "custom" field's render prop is just a function, not a component, so
-// it can't hold a ref/hook itself — pulled out into its own component so a
-// hidden <input type="file"> + a normal styled <button> can drive it. The
-// native input's own "block w-full" + pseudo-element styling used to leave
-// a full-row invisible click target (clicking anywhere past the visible
-// "Choose File"/"No file chosen" text still opened the picker) and its
-// browser-default button never matched the app's own controls — this
-// button-triggers-hidden-input pattern fixes both at once.
-function BlueprintUploadField({
-  value,
-  onChange,
-  formData,
-}: {
-  value: unknown;
-  onChange: (v: unknown) => void;
-  formData?: Record<string, unknown>;
-}) {
-  const inputRef = React.useRef<HTMLInputElement>(null);
-  const pendingFile = value as File | undefined;
-  const existingName = formData?.blueprintFileName as string | undefined;
-  const existingId = formData?._id as string | undefined;
-  return (
-    <div className="space-y-2">
-      {pendingFile ? (
-        <div className="flex items-center gap-2 border border-dashed border-foreground/50 px-3 py-2 text-sm">
-          <Upload size={13} className="text-muted-foreground shrink-0" />
-          <span className="flex-1 truncate">{pendingFile.name}</span>
-          <span className="text-[0.625rem] text-muted-foreground shrink-0">Will upload on save</span>
-        </div>
-      ) : existingName ? (
-        <button
-          type="button"
-          onClick={() => existingId && openBlueprint(existingId)}
-          className="flex items-center gap-2 w-full border border-foreground/40 px-3 py-2 text-sm hover:border-foreground transition-colors text-left"
-        >
-          <FileText size={13} className="text-muted-foreground shrink-0" />
-          <span className="flex-1 truncate font-medium text-foreground">{existingName}</span>
-          <span className="text-[0.625rem] text-muted-foreground shrink-0">View current</span>
-        </button>
-      ) : formData?.floorBlueprintFileName ? (
-        <button
-          type="button"
-          onClick={() => existingId && openBlueprint(existingId)}
-          className="flex items-center gap-2 w-full border border-dashed border-foreground/40 px-3 py-2 text-sm hover:border-foreground transition-colors text-left"
-        >
-          <Layers size={13} className="text-muted-foreground shrink-0" />
-          <span className="flex-1 truncate text-foreground">{String(formData.floorBlueprintFileName)}</span>
-          <span className="text-[0.625rem] text-muted-foreground shrink-0">Floor's drawing — upload to use this room's own</span>
-        </button>
-      ) : (
-        <p className="text-xs text-muted-foreground">No blueprint uploaded yet.</p>
-      )}
-      <input
-        ref={inputRef}
-        type="file"
-        accept={BLUEPRINT_ACCEPT}
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (!file) return;
-          if (!BLUEPRINT_MIME_TYPES.has(file.type)) {
-            toast.warning("Choose a PDF, JPG or PNG file for the blueprint.");
-            e.target.value = "";
-            return;
-          }
-          onChange(file);
-          e.target.value = "";
-        }}
-      />
-      <button
-        type="button"
-        onClick={() => inputRef.current?.click()}
-        className={`${KEY} h-8 px-3 border border-foreground text-foreground hover:bg-primary/10`}
-      >
-        <Upload size={12} />
-        {pendingFile || existingName ? "Replace file" : "Choose file"}
-      </button>
-    </div>
-  );
 }
 
 // ── API helpers ────────────────────────────────────────────────────────────────
@@ -196,7 +111,7 @@ function floorLabel(floorNo: number | null | undefined): string | null {
 type UnitRoomsResponse = {
   unit: { Id: number; UnitName: string; UnitType: string | null };
   template: { quantity: number; alias: string }[];
-  existing: { Id: number; RoomName: string; IsActive: boolean; BlueprintFileName: string | null }[];
+  existing: { Id: number; RoomName: string; IsActive: boolean }[];
 };
 
 async function fetchUnitRooms(unitId: string): Promise<UnitRoomsResponse> {
@@ -294,16 +209,6 @@ function UnitRoomConfigCard({ unitId }: { unitId: string }) {
               >
                 <CheckCircle2 size={10} className="text-foreground shrink-0" />
                 {r.RoomName}
-                {r.BlueprintFileName && (
-                  <button
-                    type="button"
-                    onClick={() => openBlueprint(r.Id)}
-                    className="text-foreground opacity-70 hover:opacity-100"
-                    title="View blueprint"
-                  >
-                    <FileText size={10} />
-                  </button>
-                )}
               </span>
             ))}
           </div>
@@ -586,15 +491,6 @@ const fields: FieldDef[] = [
     },
   },
   {
-    name: "blueprintUpload",
-    label: "Blueprint (PDF, JPG or PNG)",
-    type: "custom",
-    fullWidth: true,
-    render: ({ value, onChange, formData }) => (
-      <BlueprintUploadField value={value} onChange={onChange} formData={formData} />
-    ),
-  },
-  {
     name: "isActive",
     label: "Status",
     type: "toggle",
@@ -634,33 +530,6 @@ const roomViewFields: {
   { key: "roomName", label: "Room Name" },
   { key: "floor", label: "Floor" },
   { key: "isActive", label: "Status" },
-  {
-    key: "blueprintFileName",
-    label: "Blueprint",
-    render: (val, row) =>
-      val ? (
-        <button
-          type="button"
-          onClick={() => openBlueprint(row._id)}
-          className="inline-flex items-center gap-1.5 text-sm text-foreground underline underline-offset-2 hover:no-underline"
-        >
-          <FileText size={13} className="shrink-0" />
-          <span className="truncate">{String(val)}</span>
-        </button>
-      ) : row.floorBlueprintFileName ? (
-        <button
-          type="button"
-          onClick={() => openBlueprint(row._id)}
-          title="No drawing of its own: this room uses its floor's blueprint from Floor Master"
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground"
-        >
-          <Layers size={13} className="shrink-0" />
-          <span className="truncate">Floor · {String(row.floorBlueprintFileName)}</span>
-        </button>
-      ) : (
-        <p className="text-sm text-muted-foreground">Not uploaded</p>
-      ),
-  },
 ];
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -715,9 +584,6 @@ const RoomMaster: React.FC = () => {
       // A villa room's own floor inside the villa (G, 1, 2 …); "" for flats.
       storey: item.Storey ?? "",
       isActive: Boolean(item.IsActive),
-      blueprintFileName: item.BlueprintFileName ?? null,
-      blueprintMimeType: item.BlueprintMimeType ?? null,
-      floorBlueprintFileName: item.FloorBlueprintFileName ?? null,
     }));
   }, [rooms]);
 
@@ -930,27 +796,6 @@ const RoomMaster: React.FC = () => {
     IsActive: r.isActive !== false,
   });
 
-  // Blueprint upload is a separate multipart request, kept out of
-  // toPayload's plain-JSON body (a File can't be JSON.stringify'd
-  // meaningfully) — fired right after the room record itself is
-  // created/updated, once its id is known. A failure here is reported but
-  // doesn't roll back the room save, same as Loan Sanction's own
-  // document-attach-after-create flow.
-  const uploadBlueprintIfStaged = async (roomId: string, record: Record<string, unknown>) => {
-    const file = record.blueprintUpload as File | undefined;
-    if (!file) return;
-    const formData = new FormData();
-    formData.append("file", file);
-    const res = await fetchWithAuth(`${API}/${roomId}/blueprint`, {
-      method: "POST",
-      body: formData,
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.error || "Blueprint upload failed");
-    }
-  };
-
   const handleDataEvent = async (event: DataChangeEvent) => {
     if (event.action === "add") {
       const res = await fetchWithAuth(API, {
@@ -959,19 +804,11 @@ const RoomMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       // Read the body ONCE — ReadableStream can only be consumed once.
-      // Previously: error-check path consumed body first, then the success
-      // path tried to read it again and always got {}, so body.id was always
-      // undefined and the blueprint upload received "undefined" as roomId.
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((body as any).error || "Couldn't add the room.");
       const newId = (body as any).id;
       if (!newId) throw new Error("Server did not return the new room ID");
       toast.success("Room added");
-      try {
-        await uploadBlueprintIfStaged(String(newId), event.record);
-      } catch (err: any) {
-        toast.warning(`Room saved, but the blueprint didn't upload: ${err.message} Open the room and upload it again.`);
-      }
     }
     if (event.action === "update") {
       // toPayload's RoomName is always null now (the field is gone from the
@@ -987,11 +824,6 @@ const RoomMaster: React.FC = () => {
       if (!res.ok)
         throw new Error((await res.json()).error || "Couldn't update the room.");
       toast.success("Room updated");
-      try {
-        await uploadBlueprintIfStaged(event.id, event.record);
-      } catch (err: any) {
-        toast.warning(`Room updated, but the blueprint didn't upload: ${err.message} Open the room and upload it again.`);
-      }
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, {
@@ -1039,7 +871,7 @@ const RoomMaster: React.FC = () => {
         // Rooms are only ever created via the Room Configuration card's
         // "Create Rooms" (template-driven) — the manual Save-a-new-room path
         // is gone, so Save is disabled in Add mode regardless of the create
-        // right. Edit still works, for toggling Active / swapping a blueprint.
+        // right. Edit still works, for toggling Active. (Drawings: Setup › Layout Drawings.)
         canCreate={false}
         canEdit={rights.canEdit}
         canDelete={rights.canDelete}
@@ -1360,7 +1192,7 @@ const RoomMaster: React.FC = () => {
           </DialogHeader>
           <p className="text-sm text-muted-foreground pt-1">
             Delete all <strong>{deletingLevel?.roomCount}</strong> room(s) in <strong>{deletingLevel?.name}</strong>?
-            Rooms with work entries or blueprints will be automatically retained.
+            Rooms with work entries or their own layout drawing will be automatically retained.
           </p>
           <DialogFooter className="pt-3 gap-2" style={{ borderTop: RULE }}>
             <button

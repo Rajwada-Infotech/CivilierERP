@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   Activity as ActivityIcon,
   ScanLine,
+  PenSquare,
   ChevronLeft,
   ChevronRight,
   ZoomIn,
@@ -41,6 +42,9 @@ import {
 import { dependencyAutoName } from "@/lib/dependencyAutoName";
 import { TagCombobox } from "@/components/civilworkdpr/TagCombobox";
 import { usePageRights } from "@/hooks/usePageRights";
+import { RoomLayoutStack } from "@/components/civilworkdpr/LayoutDrawings";
+import { getRoomLayouts } from "@/api/layoutDrawingsApi";
+import BlueprintAnnotationEditor from "./BlueprintAnnotationEditor";
 import {
   getActivityPhotos,
   carryForwardPhotos,
@@ -416,7 +420,42 @@ function PhotosTab({ rungId }: { rungId: number }) {
 
 // ── Blueprint tab ────────────────────────────────────────────────────────
 
-function BlueprintTab({ rungId, roomId }: { rungId: number; roomId: number }) {
+// The drawings covering the room (Setup › Layout Drawings, closest first), a Mark up button for people who can edit
+// Reporting or Work Done, and the activity's markup revisions.
+function BlueprintTab({ rungId, roomId, roomLabel }: { rungId: number; roomId: number; roomLabel: string }) {
+  const reportingRights = usePageRights("civilworkdpr-activity-reporting");
+  const workDoneRights = usePageRights("civilworkdpr-work-done");
+  const canMarkup = reportingRights.canEdit || workDoneRights.canEdit;
+  const [editorOpen, setEditorOpen] = useState(false);
+  const drawings = (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Layout drawings</p>
+        {canMarkup && (
+          <button
+            type="button"
+            onClick={() => setEditorOpen(true)}
+            className="h-8 px-3 inline-flex items-center gap-1.5 border border-foreground text-foreground font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] hover:bg-muted transition-colors"
+          >
+            <PenSquare size={12} /> Mark up
+          </button>
+        )}
+      </div>
+      <RoomLayoutStack roomId={roomId} />
+      {editorOpen && (
+        <BlueprintAnnotationEditor rungId={rungId} roomId={roomId} roomLabel={roomLabel} editableContext="allocation" onClose={() => setEditorOpen(false)} />
+      )}
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-5">
+      {drawings}
+      <BlueprintHistory rungId={rungId} roomId={roomId} />
+    </div>
+  );
+}
+
+function BlueprintHistory({ rungId, roomId }: { rungId: number; roomId: number }) {
   const { data: history, isLoading } = useQuery({
     queryKey: ["blueprint-annotation-history", rungId, roomId],
     queryFn: () => getBlueprintAnnotationHistory(rungId, roomId, "allocation"),
@@ -440,9 +479,9 @@ function BlueprintTab({ rungId, roomId }: { rungId: number; roomId: number }) {
   }
   if (!history || history.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
-        <ImageOff size={22} className="text-muted-foreground" />
-        <p className="text-sm text-muted-foreground">No blueprint markup saved for this activity yet.</p>
+      <div className="flex items-center gap-2 py-2">
+        <ImageOff size={16} className="text-muted-foreground" />
+        <p className="text-sm text-muted-foreground">No markup saved for this activity yet.</p>
       </div>
     );
   }
@@ -1621,8 +1660,13 @@ export default function ActivityDetailModal({
     queryKey: ["activity-photos", row.rungId],
     queryFn: () => getActivityPhotos(row.rungId),
   });
+  const { data: roomLayouts = [] } = useQuery({
+    queryKey: ["room-layouts", row.roomId],
+    queryFn: () => getRoomLayouts(row.roomId as number),
+    enabled: row.roomId != null,
+  });
 
-  const hasBlueprint = row.roomId != null && !!annotation;
+  const hasBlueprint = row.roomId != null && (!!annotation || roomLayouts.length > 0);
   const photoCount = (photos?.before.length ?? 0) + (photos?.after.length ?? 0);
 
   const visibleTabs = useMemo(
@@ -1702,7 +1746,7 @@ export default function ActivityDetailModal({
 
             <div className="flex-1 min-h-0 overflow-y-auto p-4">
               {tab === "overview" && <OverviewTab row={row} />}
-              {tab === "blueprint" && row.roomId != null && <BlueprintTab rungId={row.rungId} roomId={row.roomId} />}
+              {tab === "blueprint" && row.roomId != null && <BlueprintTab rungId={row.rungId} roomId={row.roomId} roomLabel={row.scopePath || row.roomName || ""} />}
               {tab === "photos" && <PhotosTab rungId={row.rungId} />}
               {tab === "attendance" && <AttendanceTab rungId={row.rungId} />}
               {tab === "checkpoints" && <CheckpointsTab rungId={row.rungId} />}

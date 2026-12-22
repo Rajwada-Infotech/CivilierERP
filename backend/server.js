@@ -169,6 +169,7 @@ const ALL_ROUTES = [
   { path: "/api/activity-master", file: "./routes/activityMaster" },
   { path: "/api/dpr-tag-master", file: "./routes/dprTagMaster" },
   { path: "/api/dpr-floor-master", file: "./routes/dprFloorMaster" },
+  { path: "/api/dpr-layout-drawings", file: "./routes/dprLayoutDrawings" },
   { path: "/api/engineering-activity-master", file: "./routes/engineeringActivityMaster" },
   { path: "/api/equipment-master", file: "./routes/equipmentMaster" },
   { path: "/api/bank-master", file: "./routes/bankMaster" },

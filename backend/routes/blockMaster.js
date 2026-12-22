@@ -605,6 +605,7 @@ router.delete("/:id", requirePageRight(PAGE, "delete"), async (req, res) => {
         DELETE FROM dbo.CrmProjectAutoSetupFloor WHERE BlockId = @bid;
       `);
       await removeOverridesFor(tx, { blockId: id });
+      await tx.request().input("Id", sql.Int, id).query("DELETE FROM dbo.DprLayoutDrawing WHERE BlockId = @Id AND ScopeLevel IN ('block', 'floor')");
       await tx.request().input("Id", sql.Int, id).query("DELETE FROM dbo.BlockMaster WHERE Id = @Id");
       await tx.commit();
     } catch (e) {

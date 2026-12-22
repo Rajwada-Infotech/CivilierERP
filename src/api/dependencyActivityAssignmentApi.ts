@@ -581,6 +581,8 @@ export interface BlueprintAnnotation {
   version: number;
   updatedBy: string | null;
   updatedAt: string | null;
+  /** The layout drawing this markup was drawn on (migration 781); null for markup from before it was kept. */
+  layoutDrawingId?: number | null;
 }
 
 export const getBlueprintAnnotation = async (
@@ -600,6 +602,8 @@ export const saveBlueprintAnnotation = async (
     shapesJson: string;
     thumbnail: string | null;
     version: number;
+    /** The layout drawing the markup is drawn on — one of the drawings covering the room. */
+    layoutDrawingId?: number | null;
   },
 ): Promise<{ success: boolean; version: number }> => {
   const res = await fetchWithAuth(`${BASE}/${rungId}/blueprint-annotation`, {

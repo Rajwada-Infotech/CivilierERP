@@ -721,6 +721,7 @@ router.delete("/blocks/:id", requirePageRight("crm-auto-project-setup", "delete"
       const hardBlockers = await getBlockHardDeleteBlockers(tx, id);
       if (hardBlockers) throw httpError(409, `Block "${BlockName}" ${hardBlockers}.`);
       await removeOverridesFor(tx, { blockId: id });
+      await tx.request().input("id", sql.Int, id).query("DELETE FROM dbo.DprLayoutDrawing WHERE BlockId = @id AND ScopeLevel IN ('block', 'floor')");
       await tx.request().input("id", sql.Int, id).query("DELETE FROM dbo.BlockMaster WHERE Id = @id");
       await tx.request().input("bid", sql.Int, id).query("DELETE FROM dbo.CrmProjectAutoSetupFloor WHERE BlockId = @bid");
     });
@@ -2739,7 +2740,7 @@ router.post("/villas/:unitId/villa-type", requirePageRight("crm-auto-project-set
           WHERE d.FlatId = @u AND (ISNULL(a.Status, N'PENDING') NOT IN (N'PENDING', N'CANCELLED') OR a.EngineerId IS NOT NULL OR a.StartDate IS NOT NULL)) AS Steps,
         (SELECT COUNT(*) FROM dbo.DailyLabourEntry l JOIN dbo.RoomMaster r ON r.Id = l.RoomId WHERE r.UnitId = @u) AS Labour,
         (SELECT COUNT(*) FROM dbo.ActivityBlueprintAnnotation b JOIN dbo.RoomMaster r ON r.Id = b.RoomId WHERE r.UnitId = @u) AS Drawings,
-        (SELECT COUNT(*) FROM dbo.RoomMaster r WHERE r.UnitId = @u AND r.BlueprintFileData IS NOT NULL) AS Blueprints`)).recordset[0];
+        (SELECT COUNT(*) FROM dbo.DprLayoutDrawing ld WHERE ld.UnitId = @u AND ld.ScopeLevel = 'room') AS Blueprints`)).recordset[0];
     if (work.Steps || work.Labour || work.Drawings || work.Blueprints) {
       return fail(409, `Work has started on ${unit.UnitName} (${work.Steps} step(s), ${work.Labour} labour entr(ies), ${work.Drawings + work.Blueprints} drawing(s)) — its rooms can't be re-cut now`);
     }

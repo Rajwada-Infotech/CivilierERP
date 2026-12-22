@@ -218,6 +218,7 @@ const CivilWorkDprWorkTransfer = lazy(
 const CivilWorkDprQuery = lazy(() => import("./pages/civilworkdpr/Query"));
 const DprTagMaster = lazy(() => import("./pages/civilworkdpr/DprTagMaster"));
 const FloorMaster = lazy(() => import("./pages/civilworkdpr/FloorMaster"));
+const LayoutDrawings = lazy(() => import("./pages/civilworkdpr/LayoutDrawings"));
 const RoomCategoryMaster = lazy(
   () => import("./pages/civilworkdpr/RoomCategoryMaster"),
 );
@@ -1597,6 +1598,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="dpr-floor-master">
             <FloorMaster />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/civilworkdpr/layout-drawings"
+        element={
+          <ProtectedRoute pageKey="dpr-layout-drawings">
+            <LayoutDrawings />
           </ProtectedRoute>
         }
       />

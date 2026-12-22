@@ -27,6 +27,7 @@ import { DailyLogTab } from "./tabs/DailyLogTab";
 import { CommentsTab } from "./tabs/CommentsTab";
 import { HistoryTab } from "./tabs/HistoryTab";
 import { TagField } from "@/components/TagField";
+import { BlueprintPreview } from "@/components/BlueprintPreview";
 
 type Tab = "overview" | "photos" | "attendance" | "checkpoints" | "daily-log" | "comments" | "history";
 const TABS: { id: Tab; label: string }[] = [
@@ -187,6 +188,12 @@ export default function ActivityDetailScreen() {
                     </View>
                   );
                 })}
+              </View>
+            )}
+            {row?.roomId != null && (
+              <View style={{ marginTop: 14, gap: 8 }}>
+                <Label>Layout drawing</Label>
+                <BlueprintPreview rungId={rungId} roomId={row.roomId} title={[row.projectName, row.scopePath].filter(Boolean).join(" › ")} />
               </View>
             )}
           </Detail>

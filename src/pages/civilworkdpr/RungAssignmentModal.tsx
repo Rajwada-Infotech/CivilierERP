@@ -17,7 +17,8 @@ import {
   type Engineer,
   type ApprovalLevel,
 } from "@/api/dependencyActivityAssignmentApi";
-import { getRoomBlueprint } from "@/api/roomMasterApi";
+import { getLayoutFile, getRoomLayouts } from "@/api/layoutDrawingsApi";
+import { RoomLayoutStack } from "@/components/civilworkdpr/LayoutDrawings";
 import { chainFloorDisplay, roomDisplay } from "@/lib/floorLabel";
 import { dependencyAutoName } from "@/lib/dependencyAutoName";
 import { PRIORITY_META } from "@/components/civilworkdpr/PriorityBadge";
@@ -263,14 +264,23 @@ function SourceTenure({ log, kind, source, contractorId, startDate, developerLab
 
 function BlueprintPreviewSection({ roomId, rungId, roomLabel }: { roomId: number; rungId: number; roomLabel: string }) {
   const [editorOpen, setEditorOpen] = useState(false);
-  const { data: blueprint, isLoading: blueprintLoading } = useQuery({
-    queryKey: ["room-blueprint", roomId],
-    queryFn: () => getRoomBlueprint(roomId),
+  // Every drawing covering the room, closest first (Setup › Layout Drawings); the thumbnail is this activity's markup
+  // if it has some, else the closest drawing.
+  const { data: stack = [], isLoading: stackLoading } = useQuery({
+    queryKey: ["room-layouts", roomId],
+    queryFn: () => getRoomLayouts(roomId),
   });
   const { data: annotation } = useQuery({
     queryKey: ["blueprint-annotation", rungId, roomId, "allocation"],
     queryFn: () => getBlueprintAnnotation(rungId, roomId, "allocation"),
   });
+  const topId = stack[0]?.id ?? null;
+  const { data: blueprint, isLoading: fileLoading } = useQuery({
+    queryKey: ["layout-file", topId],
+    queryFn: () => getLayoutFile(topId as number),
+    enabled: topId != null && !annotation?.thumbnailBase64,
+  });
+  const blueprintLoading = stackLoading || (topId != null && !annotation?.thumbnailBase64 && fileLoading);
 
   const thumbnailSrc = annotation?.thumbnailBase64
     ? `data:image/png;base64,${annotation.thumbnailBase64}`
@@ -287,11 +297,12 @@ function BlueprintPreviewSection({ roomId, rungId, roomLabel }: { roomId: number
         <div className="border border-foreground/40 h-24 flex items-center justify-center">
           <Loader2 size={16} className="animate-spin text-muted-foreground" />
         </div>
-      ) : !blueprint ? (
+      ) : !stack.length ? (
         <p className="text-xs text-muted-foreground italic py-1.5">
-          No blueprint uploaded for this room yet — upload one for the room in Setup &gt; Flat Master, or for its floor in Setup &gt; Floor Master.
+          No layout drawing covers this room yet — add one in Setup &gt; Layout Drawings, for the project, block, floor, unit or the room itself.
         </p>
       ) : (
+        <div className="space-y-2">
         <button
           type="button"
           onClick={() => setEditorOpen(true)}
@@ -313,6 +324,8 @@ function BlueprintPreviewSection({ roomId, rungId, roomLabel }: { roomId: number
             Click to mark up
           </span>
         </button>
+        {stack.length > 1 && <RoomLayoutStack roomId={roomId} />}
+        </div>
       )}
       {editorOpen && (
         <BlueprintAnnotationEditor

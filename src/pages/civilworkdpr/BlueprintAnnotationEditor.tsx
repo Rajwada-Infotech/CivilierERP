@@ -7,7 +7,7 @@ import type Konva from "konva";
 import {
   X, Pencil, Square, MoveUpRight, Circle, Type, MapPin, Undo2, Redo2, Trash2, Save, Loader2, FileText, PenSquare,
 } from "lucide-react";
-import { getRoomBlueprint } from "@/api/roomMasterApi";
+import { getLayoutFile, getRoomLayouts, LEVEL_LABEL } from "@/api/layoutDrawingsApi";
 import {
   getBlueprintAnnotation,
   saveBlueprintAnnotation,
@@ -136,14 +136,27 @@ export default function BlueprintAnnotationEditor({
   const stageRef = useRef<Konva.Stage>(null);
   const canvasAreaRef = useRef<HTMLDivElement>(null);
 
-  const { data: blueprint, isLoading: blueprintLoading } = useQuery({
-    queryKey: ["room-blueprint", roomId],
-    queryFn: () => getRoomBlueprint(roomId),
+  // The drawings covering the room, closest first (Setup › Layout Drawings). Markup is drawn on one of them: the one
+  // it was drawn on before if that still covers the room, else the closest; the picker switches between them.
+  const { data: stack = [], isLoading: stackLoading } = useQuery({
+    queryKey: ["room-layouts", roomId],
+    queryFn: () => getRoomLayouts(roomId),
   });
   const { data: annotation, isLoading: annotationLoading } = useQuery({
     queryKey: ["blueprint-annotation", rungId, roomId, editableContext],
     queryFn: () => getBlueprintAnnotation(rungId, roomId, editableContext),
   });
+  const [pickedId, setPickedId] = useState<number | null>(null);
+  const savedId = annotation?.layoutDrawingId ?? null;
+  const savedStillThere = savedId != null && stack.some((d) => d.id === savedId);
+  const drawingId = pickedId ?? (savedStillThere ? savedId : stack[0]?.id ?? null);
+  const drawing = stack.find((d) => d.id === drawingId) ?? null;
+  const { data: blueprint, isLoading: fileLoading } = useQuery({
+    queryKey: ["layout-file", drawingId],
+    queryFn: () => getLayoutFile(drawingId as number),
+    enabled: drawingId != null,
+  });
+  const blueprintLoading = stackLoading || (drawingId != null && fileLoading);
   const { data: referenceAnnotation } = useQuery({
     queryKey: ["blueprint-annotation", rungId, roomId, referenceContext],
     queryFn: () => getBlueprintAnnotation(rungId, roomId, referenceContext!),
@@ -228,6 +241,19 @@ export default function BlueprintAnnotationEditor({
     }
     setHydrated(true);
   }, [annotation, annotationLoading, hydrated, imageSize]);
+
+  // When the canvas size changes after the shapes are in (another drawing picked, or the window resized), keep each
+  // shape at the same spot relative to the drawing.
+  const prevSize = useRef(imageSize);
+  useEffect(() => {
+    const p = prevSize.current;
+    prevSize.current = imageSize;
+    if (!hydrated || p.width === 0 || p.height === 0 || imageSize.width === 0) return;
+    if (p.width === imageSize.width && p.height === imageSize.height) return;
+    const rescale = (list: Shape[]) => scaleShapes(scaleShapes(list, 1 / p.width, 1 / p.height), imageSize.width, imageSize.height);
+    setShapes((cur) => rescale(cur));
+    setHistory((h) => h.map(rescale));
+  }, [imageSize, hydrated]);
 
   // Reference layer (the other context's markup) — denormalized the same
   // way, recomputed whenever imageSize settles.
@@ -332,6 +358,7 @@ export default function BlueprintAnnotationEditor({
         shapesJson,
         thumbnail,
         version: annotation?.version ?? 0,
+        layoutDrawingId: drawingId,
       });
     },
     onSuccess: () => {
@@ -367,6 +394,32 @@ export default function BlueprintAnnotationEditor({
           }
         >
         <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden flex flex-col flex-1 min-h-0">
+        {!loading && (stack.length > 1 || (annotation && savedId != null && !savedStillThere)) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5 border-b border-border shrink-0 text-xs">
+            <label htmlFor="markup-drawing" className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Drawing</label>
+            <select
+              id="markup-drawing"
+              value={drawingId ?? ""}
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                if (shapes.length && !window.confirm("Your markup stays where it is drawn and moves onto the other drawing. Switch?")) return;
+                setPickedId(next);
+              }}
+              className="h-8 border border-border bg-card px-2 text-xs text-foreground focus:outline-none focus:border-foreground"
+            >
+              {stack.map((d, i) => (
+                <option key={d.id} value={d.id}>
+                  {LEVEL_LABEL[d.level]} · {d.scopeLabel}{i === 0 ? " (shown first)" : ""}
+                </option>
+              ))}
+            </select>
+            {annotation && savedId != null && !savedStillThere ? (
+              <span className="text-muted-foreground">The drawing this markup was drawn on has been removed; it now sits on the {drawing ? drawing.scopeLabel : "room's"} drawing.</span>
+            ) : drawing && stack[0] && drawing.id !== stack[0].id ? (
+              <span className="text-muted-foreground">The room shows the {LEVEL_LABEL[stack[0].level].toLowerCase()} drawing first; this markup is on the {LEVEL_LABEL[drawing.level].toLowerCase()} one.</span>
+            ) : null}
+          </div>
+        )}
         {loading ? (
           <div className="flex-1 flex items-center justify-center py-20">
             <Loader2 size={22} className="animate-spin text-muted-foreground" />
@@ -375,7 +428,7 @@ export default function BlueprintAnnotationEditor({
           <div className="flex-1 flex flex-col items-center justify-center gap-2 py-20 text-center px-6">
             <FileText size={28} className="text-muted-foreground" />
             <p className="text-sm text-muted-foreground">
-              No blueprint uploaded for this room yet — upload one from Setup &gt; Flat Master, then come back here to mark it up.
+              No layout drawing covers this room yet — add one in Setup &gt; Layout Drawings (for the project, block, floor, unit or this room), then come back here to mark it up.
             </p>
           </div>
         ) : isPdf ? (
