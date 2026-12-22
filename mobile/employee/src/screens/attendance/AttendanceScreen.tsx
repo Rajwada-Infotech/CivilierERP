@@ -1,6 +1,7 @@
 // Attendance: one month at a time — summary figures, a calendar grid coloured by status, and the day list.
-import { useEffect, useMemo, useState } from "react";
-import { Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFocusEffect } from "@react-navigation/native";
+import { Pressable, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarX2, ChevronLeft, ChevronRight, Coffee, MapPin } from "lucide-react-native";
 import { api, type MonthDay } from "@/api/employeeApi";
@@ -73,6 +74,10 @@ function Calendar({ month, days, chosenOff }: { month: string; days: MonthDay[];
 
 export default function AttendanceScreen() {
   const [month, setMonth] = useState(todayIst().slice(0, 7));
+  // Week paging crosses months: ‹ on the first week opens the previous month's last week, › the next month's first.
+  const landWeek = useRef<"first" | "last" | null>(null);
+  // Coming back to the tab always opens the current month (an earlier month picked before is not kept).
+  useFocusEffect(useCallback(() => { landWeek.current = null; setMonth(todayIst().slice(0, 7)); }, []));
   const q = useQuery({ queryKey: ["month", month], queryFn: () => api.month(month) });
   // Visits to the other offices tagged to the employee (Employee Master → Visit Offices), shown under each day.
   const v = useQuery({ queryKey: ["visits", month], queryFn: () => api.visits(month), retry: false });
@@ -105,7 +110,7 @@ export default function AttendanceScreen() {
   const today = todayIst();
   const defaultWeek = Math.max(0, weeks.findIndex((w) => today >= w.from && today <= w.to) === -1 ? weeks.length - 1 : weeks.findIndex((w) => today >= w.from && today <= w.to));
   const [weekIx, setWeekIx] = useState(defaultWeek);
-  useEffect(() => { setWeekIx(defaultWeek); }, [month]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setWeekIx(landWeek.current === "last" ? weeks.length - 1 : landWeek.current === "first" ? 0 : defaultWeek); landWeek.current = null; }, [month]); // eslint-disable-line react-hooks/exhaustive-deps
   const wk = weeks[Math.min(weekIx, weeks.length - 1)];
   const shortDay = (s: string) => new Date(`${s}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
   // Week-off days the employee chose (flexible week off), highlighted on the calendar.
@@ -167,14 +172,21 @@ export default function AttendanceScreen() {
       <CompOffPanel />
       <WeekOffPanel />
 
-      <Panel title="Calendar">{q.isLoading ? <Skel h={220} /> : <Calendar month={month} days={q.data?.Days ?? []} chosenOff={chosenOff} />}</Panel>
+      <Panel title={`Calendar · ${MONTHS[m - 1]} ${y}`}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <IconKey onPress={() => shift(-1)}><ChevronLeft size={16} color={S.ink} /></IconKey>
+          <Body size={14} weight="semibold">{MONTHS[m - 1]} {y}</Body>
+          <IconKey onPress={() => shift(1)} disabled={isCurrent}><ChevronRight size={16} color={S.ink} /></IconKey>
+        </View>
+        {!isCurrent && <Pressable onPress={() => setMonth(todayIst().slice(0, 7))} style={{ alignItems: "center", paddingVertical: 4 }}><Body size={12} color={S.accent} weight="semibold">Back to this month</Body></Pressable>}
+        {q.isLoading ? <Skel h={220} /> : <Calendar month={month} days={q.data?.Days ?? []} chosenOff={chosenOff} />}</Panel>
 
       <Panel title="Days">
         {wk && (
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <IconKey onPress={() => setWeekIx((i) => Math.max(0, i - 1))} disabled={weekIx <= 0}><ChevronLeft size={16} color={S.ink} /></IconKey>
-            <Body size={13} weight="semibold">Week {Math.min(weekIx, weeks.length - 1) + 1} of {weeks.length} · {shortDay(wk.from)} – {shortDay(wk.to)}</Body>
-            <IconKey onPress={() => setWeekIx((i) => Math.min(weeks.length - 1, i + 1))} disabled={weekIx >= weeks.length - 1 || wk.to >= today}><ChevronRight size={16} color={S.ink} /></IconKey>
+            <IconKey onPress={() => { if (weekIx > 0) setWeekIx(weekIx - 1); else { landWeek.current = "last"; shift(-1); } }}><ChevronLeft size={16} color={S.ink} /></IconKey>
+            <Body size={13} weight="semibold">{MONTHS[m - 1].slice(0, 3)} {y} · Week {Math.min(weekIx, weeks.length - 1) + 1} of {weeks.length} · {wk.from === wk.to ? shortDay(wk.from) : `${shortDay(wk.from)} – ${shortDay(wk.to)}`}</Body>
+            <IconKey onPress={() => { if (weekIx < weeks.length - 1) setWeekIx(weekIx + 1); else { landWeek.current = "first"; shift(1); } }} disabled={wk.to >= today}><ChevronRight size={16} color={S.ink} /></IconKey>
           </View>
         )}
         {q.isLoading ? <Skel h={60} /> : !q.data?.Days.filter((d) => wk && d.Date >= wk.from && d.Date <= wk.to).length ? (
