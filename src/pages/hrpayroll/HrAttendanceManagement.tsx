@@ -601,6 +601,8 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const [deleting, setDeleting] = useState<AttendanceRecord | null>(null);
   const [adding, setAdding] = useState<{ date: string; employeeId?: number } | null>(null);
   const [tool, setTool] = useState<"weekoff" | "bulk" | null>(null);
+  // Export: all employees in the filter, or only the ones HR ticks (null = all).
+  const [exportPick, setExportPick] = useState<Set<number> | null>(null);
 
   const applyPreset = (p: Preset) => {
     setPreset(p);
@@ -705,15 +707,19 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
     { header: "Working Duration", accessor: (r: Record<string, unknown>) => fmtDuration(r.totalSeconds as number) },
     { header: "Net Working Hours", accessor: (r: Record<string, unknown>) => fmtDuration(r.netSeconds as number) },
   ];
+  const picked = <T extends { employeeId: number }>(rows: T[]) => (exportPick ? rows.filter((r) => exportPick.has(Number(r.employeeId))) : rows);
   const exportMenu = rights.canExport && (view === "employees" || view === "days") ? (
-    <ExportMenu
-      data={(view === "employees" ? employees : days) as unknown as Record<string, unknown>[]}
-      // Export everything in the range, not only the page on screen.
-      fetchData={async () => (view === "employees" ? (await getHrSummary(summaryFilters)).employees : await getHrRecords(filters)) as unknown as Record<string, unknown>[]}
-      columns={view === "employees" ? summaryColumns : recordColumns}
-      title={`${view === "employees" ? "Attendance by employee" : "Attendance days"} (${from} to ${to})`}
-      filename={`attendance-${view}-${from}_${to}`}
-    />
+    <>
+      <ExportEmployeePicker key={JSON.stringify(summaryFilters)} load={async () => (await getHrSummary(summaryFilters)).employees} pick={exportPick} onChange={setExportPick} />
+      <ExportMenu
+        data={picked((view === "employees" ? employees : days) as unknown as { employeeId: number }[]) as unknown as Record<string, unknown>[]}
+        // Export everything in the range (not only the page on screen), for the chosen employees.
+        fetchData={async () => picked((view === "employees" ? (await getHrSummary(summaryFilters)).employees : await getHrRecords(filters)) as unknown as { employeeId: number }[]) as unknown as Record<string, unknown>[]}
+        columns={view === "employees" ? summaryColumns : recordColumns}
+        title={`${view === "employees" ? "Attendance by employee" : "Attendance days"} (${from} to ${to})${exportPick ? ` · ${exportPick.size} selected` : ""}`}
+        filename={`attendance-${view}-${from}_${to}`}
+      />
+    </>
   ) : undefined;
 
   const views: [View, string, React.ReactNode][] = [
@@ -954,6 +960,57 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
 }
 
 /** Movement while on duty for one employee's date (inline, e.g. inside the Attendance Records "View" dialog). */
+/** Export → choose employees: a checklist of everyone in the current filter; none ticked = all. */
+function ExportEmployeePicker({ load, pick, onChange }: {
+  load: () => Promise<{ employeeId: number; employeeCode: string | null; employeeName: string | null }[]>;
+  pick: Set<number> | null; onChange: (p: Set<number> | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<{ id: number; name: string; code: string }[] | null>(null);
+  const [q, setQ] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const show = async () => {
+    setOpen((o) => !o);
+    if (list) return;
+    try { setList((await load()).map((e) => ({ id: Number(e.employeeId), name: e.employeeName ?? "", code: e.employeeCode ?? "" })).sort((a, b) => a.name.localeCompare(b.name))); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Couldn't load employees."); }
+  };
+  const shown = (list ?? []).filter((e) => `${e.name} ${e.code}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const toggle = (id: number) => {
+    const next = new Set(pick ?? []);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    onChange(next.size ? next : null);
+  };
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => void show()} aria-expanded={open}
+        className="h-9 px-3 border border-foreground text-xs font-semibold hover:bg-primary/10">
+        {pick ? `${pick.size} employee${pick.size === 1 ? "" : "s"} selected` : "All employees"} ▾
+      </button>
+      {open && (
+        <div className="absolute right-0 z-50 mt-1 w-72 border border-foreground bg-card shadow-lg p-2 space-y-2">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or code" className="w-full h-8 px-2 border border-border bg-background text-xs" autoFocus />
+          <div className="flex justify-between text-[11px]">
+            <button type="button" className="underline" onClick={() => onChange(new Set(shown.map((e) => e.id)))}>Tick shown</button>
+            <button type="button" className="underline" onClick={() => onChange(null)}>All employees</button>
+          </div>
+          <div className="max-h-64 overflow-y-auto">
+            {err ? <p className="text-xs text-destructive p-2">{err}</p> : !list ? <p className="text-xs text-muted-foreground p-2">Loading…</p>
+              : shown.length === 0 ? <p className="text-xs text-muted-foreground p-2">No employee matches.</p>
+              : shown.map((e) => (
+                <label key={e.id} className="flex items-center gap-2 px-1 py-1.5 text-xs hover:bg-primary/5 cursor-pointer">
+                  <input type="checkbox" checked={!!pick?.has(e.id)} onChange={() => toggle(e.id)} />
+                  <span className="flex-1 truncate">{e.name}</span><span className="text-muted-foreground">{e.code}</span>
+                </label>
+              ))}
+          </div>
+          <button type="button" onClick={() => setOpen(false)} className="w-full h-8 bg-foreground text-card text-xs font-semibold">Done</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DayMovement({ employeeId, date }: { employeeId: number; date: string }) {
   const idQ = useQuery({ queryKey: ["hr-day-record", employeeId, date], queryFn: () => getHrDayRecordId(employeeId, date), enabled: !!employeeId && !!date });
   const id = idQ.data?.id ?? null;
