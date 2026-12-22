@@ -254,7 +254,7 @@ export default function LayoutDrawings() {
 
         {projectId && (
           <div className="bg-card" style={{ border: RULE }}>
-            <div className="statrow" style={{ padding: "16px 16px 18px" }}>
+            <div className="statrow five" style={{ padding: "16px 16px 18px" }}>
               {counts.map((x) => (
                 <div key={x.level}>
                   <p className="label">{LEVEL_LABEL[x.level]}</p>
