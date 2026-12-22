@@ -185,7 +185,11 @@ export default function AttendanceScreen() {
         {wk && (
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <IconKey onPress={() => { if (weekIx > 0) setWeekIx(weekIx - 1); else { landWeek.current = "last"; shift(-1); } }}><ChevronLeft size={16} color={S.ink} /></IconKey>
-            <Body size={13} weight="semibold">{MONTHS[m - 1].slice(0, 3)} {y} · Week {Math.min(weekIx, weeks.length - 1) + 1} of {weeks.length} · {wk.from === wk.to ? shortDay(wk.from) : `${shortDay(wk.from)} – ${shortDay(wk.to)}`}</Body>
+            {/* Two short centred lines between the arrows, so it fits narrow phones and large font sizes. */}
+            <View style={{ flex: 1, minWidth: 0, alignItems: "center" }}>
+              <Body size={13} weight="semibold" style={{ textAlign: "center" }}>{wk.from === wk.to ? shortDay(wk.from) : `${shortDay(wk.from)} – ${shortDay(wk.to)}`}</Body>
+              <Body size={11.5} color={S.graphite} style={{ textAlign: "center" }}>{MONTHS[m - 1]} {y} · Week {Math.min(weekIx, weeks.length - 1) + 1} of {weeks.length}</Body>
+            </View>
             <IconKey onPress={() => { if (weekIx < weeks.length - 1) setWeekIx(weekIx + 1); else { landWeek.current = "first"; shift(1); } }} disabled={wk.to >= today}><ChevronRight size={16} color={S.ink} /></IconKey>
           </View>
         )}
@@ -198,21 +202,21 @@ export default function AttendanceScreen() {
               <ListRow key={d.Date} last={i === all.length - 1} lead={<DateBadge date={d.Date} />}
                 onPress={d.CheckIn ? () => setOpenDay(d.Date) : undefined}
                 title={<View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <Body size={14} weight="semibold">{d.CheckIn || d.CheckInText ? `${d.CheckIn ? fmtTime(d.CheckIn) : d.CheckInText} – ${d.CheckOut ? fmtTime(d.CheckOut) : d.CheckOutText || "…"}` : fmtDate(d.Date)}</Body>
+                  <Body size={14} weight="semibold" style={{ flexShrink: 1 }}>{d.CheckIn || d.CheckInText ? `${d.CheckIn ? fmtTime(d.CheckIn) : d.CheckInText} – ${d.CheckOut ? fmtTime(d.CheckOut) : d.CheckOutText || "…"}` : fmtDate(d.Date)}</Body>
+                  {d.Status ? <Chip text={d.Status === "On Break" ? "On Snap" : d.Status} /> : null}
                 </View>}
                 sub={[d.Hours != null ? `${fmtDur(Math.round(d.Hours * 3600))} worked` : null, d.BreakMinutes ? `${fmtMins(d.BreakMinutes)} snap` : null].filter(Boolean).join(" · ") || undefined}
                 extra={<>
                   {!!d.ExtraMinutes && <Body size={12} color={S.red}>{fmtMins(d.ExtraMinutes)} extra snap</Body>}
                   {(!!d.LateMinutes || !!d.EarlyOutMinutes) && <Body size={12} color={S.red}>{[d.LateMinutes ? `Late ${fmtMins(d.LateMinutes)}` : null, d.EarlyOutMinutes ? `Early out ${fmtMins(d.EarlyOutMinutes)}` : null].filter(Boolean).join(" · ")}</Body>}
                   {visits.map((x, k) => (
-                    <View key={k} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                    <View key={k} style={{ flexDirection: "row", alignItems: "flex-start", gap: 5 }}>
                       <MapPin size={11} color={S.graphite} />
-                      <Body size={12} color={S.graphite}>{x.office} · {fmtTime(x.start)} – {x.end ? fmtTime(x.end) : "now"}{x.minutes != null ? ` · ${fmtMins(x.minutes)}` : ""}</Body>
+                      <Body size={12} color={S.graphite} style={{ flex: 1 }}>{x.office} · {fmtTime(x.start)} – {x.end ? fmtTime(x.end) : "now"}{x.minutes != null ? ` · ${fmtMins(x.minutes)}` : ""}</Body>
                     </View>
                   ))}
                   {d.Note && <Body size={12} color={S.graphite}>{d.Note}</Body>}
                 </>}
-                trail={d.Status ? <Chip text={d.Status === "On Break" ? "On Snap" : d.Status} /> : undefined}
               />
             );
           })
