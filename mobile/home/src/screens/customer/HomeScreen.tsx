@@ -193,6 +193,8 @@ function ResidenceCoverCard({
         {a.BookingId ? (
           statement.isLoading ? (
             <View style={{ height: 94 }} />
+          ) : !statement.data ? (
+            <ErrorText error={statement.error} />
           ) : (
             <View style={{ gap: 14 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
@@ -269,7 +271,7 @@ function ResidenceCoverCard({
           </View>
         )}
 
-        {a.BookingId && !statement.isLoading ? (
+        {a.BookingId && statement.data ? (
           <Tap
             onPress={onOpenPayments}
             style={({ pressed }) => ({
@@ -309,7 +311,9 @@ function PortfolioHero({ live, onOpenPayments }: { live: PortalApplication[]; on
   const brand = useBrand();
   const hero = useOnHero();
   const results = useQueries({ queries: live.map((a) => ({ queryKey: ["portal-money", a.ApplicationId], queryFn: () => portal.money(a.ApplicationId) })) });
-  const ready = results.every((r) => r.isSuccess);
+  const ready = results.every((r) => r.data);
+  // One home that couldn't load would make the totals wrong, so no totals are shown then.
+  const failed = results.find((r) => r.error && !r.data);
   const views = results.map((r, i) => ({ a: live[i], v: moneyView(r.data) }));
   const paid = views.reduce((n, x) => n + x.v.paid, 0);
   const total = views.reduce((n, x) => n + x.v.total, 0);
@@ -326,7 +330,7 @@ function PortfolioHero({ live, onOpenPayments }: { live: PortalApplication[]; on
         <Text style={{ fontSize: 11, fontFamily: fonts.heading.semibold, letterSpacing: 1.4, textTransform: "uppercase", color: brand.accent }}>
           {live.length ? `Your homes · ${live.length}` : "Your homes"}
         </Text>
-        {!ready ? <View style={{ height: 94 }} /> : (
+        {failed ? <ErrorText error={failed.error} /> : !ready ? <View style={{ height: 94 }} /> : (
           <View style={{ gap: 14 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 18 }}>
               <Ring pct={pct} size={86} stroke={8} track={hero.glass}>
@@ -390,10 +394,11 @@ function BookingRow({ a, first, onOpen }: { a: PortalApplication; first: boolean
   const kind = s?.booking?.IsPlotSale ? "Plot" : "Unit";
   const project = displayName(a.ProjectName || a.InterestedProject) || (a.BookingId ? "Your residence" : `Application ${a.ApplicationNo}`);
   const code = a.BookingNo ? [a.UnitNo ? `${kind} ${a.UnitNo}` : null, a.BookingNo].filter(Boolean).join(" · ") : `Application ${a.ApplicationNo}`;
-  const right = past ? a.StateLabel || "Ended" : !a.BookingId ? "Preparing" : statement.isLoading ? "" : `${v.pct}%`;
+  const right = past ? a.StateLabel || "Ended" : !a.BookingId ? "Preparing" : !s ? "" : `${v.pct}%`;
   const sub = past
     ? (s ? [`${money(v.paid)} paid`, s.totals.refunded > 0 ? `${money(s.totals.refunded)} refunded` : null].filter(Boolean).join(" · ") : null)
     : !a.BookingId ? "Becomes a booking once confirmed"
+    : statement.error && !s ? "Couldn't load"
     : s ? [v.balance > 0 ? `${money(v.balance)} remaining` : "Settled", v.next ? `next ${money(v.nextAmount)}` : null].filter(Boolean).join(" · ") : null;
 
   return (
@@ -418,7 +423,7 @@ function BookingRow({ a, first, onOpen }: { a: PortalApplication; first: boolean
         </Text>
         <ChevronRight size={17} color={brand.textFaint} />
       </View>
-      {a.BookingId && !past ? <Bar pct={v.pct} color={v.pct >= 100 ? brand.success : undefined} /> : null}
+      {a.BookingId && !past && s ? <Bar pct={v.pct} color={v.pct >= 100 ? brand.success : undefined} /> : null}
       {sub ? <Text numberOfLines={1} style={{ fontSize: 13, fontFamily: fonts.body.regular, color: brand.textSecondary }}>{sub}</Text> : null}
     </Tap>
   );
@@ -780,7 +785,7 @@ export default function CustomerHomeScreen() {
           <DossierRow
             icon={Receipt}
             label="Bills & electricity"
-            sub={overdueBills > 0 ? `${overdueBills} bill${overdueBills > 1 ? "s" : ""} overdue` : activeBills.length > 0 ? `${activeBills.length} active bills` : "No unpaid bills"}
+            sub={maint.error && !maint.data ? "Couldn't load" : overdueBills > 0 ? `${overdueBills} bill${overdueBills > 1 ? "s" : ""} overdue` : activeBills.length > 0 ? `${activeBills.length} active bills` : "No unpaid bills"}
             badge={overdueBills}
             urgent={overdueBills > 0}
             onPress={() => go("CustomerBills")}

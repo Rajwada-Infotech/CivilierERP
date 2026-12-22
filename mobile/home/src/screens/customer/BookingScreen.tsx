@@ -206,7 +206,7 @@ function BookingDetails({ a }: { a: PortalApplication }) {
   const past = a.Lifecycle === "Past";
   return (
     <View style={{ gap: 18 }}>
-      {statement.isLoading ? <Loading /> : statement.data?.booking ? <MoneyBlock s={statement.data} onOpen={() => go("CustomerPayments")} /> : null}
+      {statement.isLoading ? <Loading /> : statement.error && !statement.data ? <ErrorText error={statement.error} /> : statement.data?.booking ? <MoneyBlock s={statement.data} onOpen={() => go("CustomerPayments")} /> : null}
       <ProjectBlock t={t} />
       <HomeBlock t={t} />
       <Divider />

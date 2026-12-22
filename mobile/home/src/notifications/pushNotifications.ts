@@ -57,7 +57,12 @@ async function post(path: string, body: unknown): Promise<boolean> {
  * (/api/crm-portal/push-devices, signed in with the portal token). */
 export const STAFF_PUSH = "/api/push-devices";
 
-export async function registerForPushAsync(appKey: string, endpoint: string = STAFF_PUSH): Promise<string | null> {
+export async function registerForPushAsync(
+  appKey: string,
+  endpoint: string = STAFF_PUSH,
+  /** The phone's own token when Android / iOS has just handed it over; without it the phone is asked. */
+  devicePushToken?: NotificationsModule.DevicePushToken,
+): Promise<string | null> {
   const Notifications = notifications();
   if (!Notifications) return null;
   try {
@@ -76,7 +81,7 @@ export async function registerForPushAsync(appKey: string, endpoint: string = ST
 
     const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
     if (!projectId) return null;
-    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId, devicePushToken });
     if (!token) return null;
 
     // The installed build (Android version code), so publishing a newer one in APK Manager notifies this phone.
