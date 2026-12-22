@@ -42,7 +42,7 @@ import {
 import { dependencyAutoName } from "@/lib/dependencyAutoName";
 import { TagCombobox } from "@/components/civilworkdpr/TagCombobox";
 import { usePageRights } from "@/hooks/usePageRights";
-import { RoomLayoutStack } from "@/components/civilworkdpr/LayoutDrawings";
+import { LayoutDrawingViewer, RoomLayoutStack } from "@/components/civilworkdpr/LayoutDrawings";
 import { getRoomLayouts } from "@/api/layoutDrawingsApi";
 import BlueprintAnnotationEditor from "./BlueprintAnnotationEditor";
 import {
@@ -427,6 +427,10 @@ function BlueprintTab({ rungId, roomId, roomLabel }: { rungId: number; roomId: n
   const workDoneRights = usePageRights("civilworkdpr-work-done");
   const canMarkup = reportingRights.canEdit || workDoneRights.canEdit;
   const [editorOpen, setEditorOpen] = useState(false);
+  // The drawing shown below the list: the room's top one, or the one picked in the list.
+  const [pickedId, setPickedId] = useState<number | null>(null);
+  const { data: stack = [] } = useQuery({ queryKey: ["room-layouts", roomId], queryFn: () => getRoomLayouts(roomId), staleTime: 60_000 });
+  const shownId = stack.some((d) => d.id === pickedId) ? pickedId : stack[0]?.id ?? null;
   const drawings = (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
@@ -441,7 +445,8 @@ function BlueprintTab({ rungId, roomId, roomLabel }: { rungId: number; roomId: n
           </button>
         )}
       </div>
-      <RoomLayoutStack roomId={roomId} />
+      <RoomLayoutStack roomId={roomId} selectedId={shownId} onSelect={stack.length > 1 ? (d) => setPickedId(d.id) : undefined} />
+      {shownId != null && <LayoutDrawingViewer id={shownId} />}
       {editorOpen && (
         <BlueprintAnnotationEditor rungId={rungId} roomId={roomId} roomLabel={roomLabel} editableContext="allocation" onClose={() => setEditorOpen(false)} />
       )}
@@ -1692,7 +1697,7 @@ export default function ActivityDetailModal({
       onClick={(e) => { if (backdropDown.current && e.target === e.currentTarget) onClose(); backdropDown.current = false; }}
     >
       <div
-        className="sheet-frame w-full max-w-3xl max-h-[92dvh] overflow-hidden flex flex-col bg-card"
+        className="sheet-frame w-full max-w-6xl max-h-[94dvh] overflow-hidden flex flex-col bg-card"
         style={{ margin: 0, border: "1.5px solid hsl(var(--foreground))", boxShadow: "6px 6px 0 hsl(var(--foreground) / 0.12)" }}
       >
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 px-4 py-3.5 shrink-0" style={{ borderBottom: "1px solid hsl(var(--foreground))" }}>

@@ -1,11 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { FileText, Upload, Trash2, Loader2, Eye } from "lucide-react";
 import { BLUEPRINT_ACCEPT, BLUEPRINT_MIME_TYPES } from "@/lib/openBlueprint";
 import { fmtIstDateTime } from "@/lib/istTime";
 import {
-  LAYOUT_QUERY_KEYS, LEVEL_LABEL, deleteLayoutDrawing, getRoomLayouts, openLayoutDrawing, uploadLayoutDrawing,
+  LAYOUT_QUERY_KEYS, LEVEL_LABEL, deleteLayoutDrawing, getLayoutFile, getRoomLayouts, openLayoutDrawing, uploadLayoutDrawing,
   type LayoutDrawing, type LayoutPlace,
 } from "@/api/layoutDrawingsApi";
 
@@ -13,6 +13,7 @@ import {
 //   LayoutDrawingSlot — the drawing at one place (a project, block, floor, unit or room): view, upload, replace, remove.
 //   RoomLayoutStack   — the drawings a room shows, closest first: the top one is what the room shows, the rest are
 //                       what shows again if a closer one is removed.
+//   LayoutDrawingViewer — one drawing shown in the page itself (PDF or image).
 
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 const KEY = "font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed";
@@ -177,5 +178,36 @@ export function RoomLayoutStack({
         );
       })}
     </ol>
+  );
+}
+
+/** One drawing shown in place: a PDF in the browser's viewer, an image fitted to the box. */
+export function LayoutDrawingViewer({ id, height = "70vh" }: { id: number; height?: string }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["layout-file", id],
+    queryFn: () => getLayoutFile(id),
+    staleTime: 5 * 60_000,
+  });
+  const url = useMemo(() => {
+    if (!data?.dataBase64) return null;
+    const bytes = Uint8Array.from(atob(data.dataBase64), (c) => c.charCodeAt(0));
+    return URL.createObjectURL(new Blob([bytes], { type: data.mimeType || "application/octet-stream" }));
+  }, [data]);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+
+  return (
+    <div className="border border-foreground/40 bg-muted/30" style={{ height }}>
+      {isLoading ? (
+        <div className="h-full flex items-center justify-center"><Loader2 size={18} className="animate-spin text-muted-foreground" /></div>
+      ) : error || !url ? (
+        <div className="h-full flex items-center justify-center text-xs text-destructive">{(error as Error)?.message ?? "The drawing could not be loaded."}</div>
+      ) : data?.mimeType === "application/pdf" ? (
+        <iframe title={data.fileName} src={url} className="h-full w-full bg-white" />
+      ) : (
+        <div className="h-full flex items-center justify-center overflow-auto p-2">
+          <img src={url} alt={data?.fileName} className="max-h-full max-w-full object-contain" />
+        </div>
+      )}
+    </div>
   );
 }
