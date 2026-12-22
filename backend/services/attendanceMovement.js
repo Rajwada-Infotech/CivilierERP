@@ -382,7 +382,11 @@ async function loadReasons(pool, force = false) {
 }
 const forgetReasons = () => { reasonCache = { at: 0, rows: null }; };
 const workList = () => (reasonCache.rows ? reasonCache.rows.filter((r) => r.category === "Work").map((r) => r.reason) : WORK_REASONS);
-const isWorkReason = (r) => { const t = String(r || "").trim().toLowerCase(); return workList().some((w) => t === w.toLowerCase() || t.startsWith(`${w.toLowerCase()} ·`)); };
+// A work reason followed by a note in any form ("Site visit · Magnus", "Site visit magnus", "site visit - magnus") is work.
+const isWorkReason = (r) => {
+  const t = String(r || "").trim().toLowerCase().replace(/\s+/g, " ");
+  return workList().some((w) => { const k = w.toLowerCase(); return t === k || (t.startsWith(k) && !/[a-z0-9]/.test(t.charAt(k.length))); });
+};
 /** Reasons for the app: [{ reason, category }] (active, in order). */
 async function reasonList(pool) {
   const rows = await loadReasons(pool);
