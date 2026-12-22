@@ -1,7 +1,7 @@
 // Sign-in for the Employee Portal App. Uses the existing CivilierERP login (POST /api/users/login) with
 // portal "employee": the backend refuses staff, supplier and customer accounts on this page, so only an
 // Employee Portal login gets a token. The token and the user are kept in SecureStore; a 401 anywhere signs out.
-import { clearQuick, disableQuick } from "@/services/quickLogin";
+import { clearQuick, getQuick } from "@/services/quickLogin";
 import { registerPush, unregisterPush } from "@/services/push";
 import { createContext, useCallback, useContext, useEffect, useState, type PropsWithChildren } from "react";
 import { fetchWithAuth, ApiError } from "@/services/fetchWithAuth";
@@ -66,6 +66,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || body.message || "Login failed. Please check your credentials.");
+    // Someone else signing in with a password on this phone: drop the previous person's quick sign-in.
+    const q = await getQuick();
+    if (q?.email && q.email !== email.trim().toLowerCase()) await clearQuick();
     await finish(body as LoginResponse);
   }, [finish]);
 
@@ -83,7 +86,6 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const logout = useCallback(async () => {
     await stopMovementTracking();
     await unregisterPush(); // while still signed in
-    await disableQuick(); // signing out also turns quick sign-in off
     await clearAuthStorage();
     endAppSession();
     queryClient.clear();
