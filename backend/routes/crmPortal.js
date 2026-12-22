@@ -56,7 +56,7 @@ router.use((req, _res, next) => {
   next();
 });
 router.use(rateLimit({ windowMs: PORTAL_WINDOW_MS, max: 600, validate: false, keyGenerator: require("../middleware/rateLimitIdentity").rateLimitKey,
-  message: { error: "Too many requests, please try again later." },
+  message: { error: "Please wait a few minutes and try again." },
   handler: (req, res, _next, options) => {
     const key = require("../middleware/rateLimitIdentity").rateLimitKey(req);
     const seen = _portalRequests.get(key);
