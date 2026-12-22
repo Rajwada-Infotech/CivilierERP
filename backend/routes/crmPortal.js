@@ -38,8 +38,39 @@ const rateLimit = require("../middleware/rateLimiter");
 // 15 minutes (~40 a minute) leaves room for real use and still stops scripted scraping.
 // Per signed-in customer (rateLimitIdentity.js), not per IP: customers on one office network or one mobile carrier
 // share an address, and keyed by IP they all shared this one allowance.
-router.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 600, validate: false, keyGenerator: require("../middleware/rateLimitIdentity").rateLimitKey,
-  message: { error: "Too many requests, please try again later." } }));
+// Which requests used a customer's allowance: when one is refused, the App Error Log (Admin) gets one entry for that
+// window naming them, counted, so a screen that keeps asking shows up by name instead of being guessed at.
+const PORTAL_WINDOW_MS = 15 * 60 * 1000;
+const _portalRequests = new Map(); // limiter key -> { since, paths: Map<path, count>, reported }
+router.use((req, _res, next) => {
+  const key = require("../middleware/rateLimitIdentity").rateLimitKey(req);
+  const now = Date.now();
+  let seen = _portalRequests.get(key);
+  if (!seen || now - seen.since > PORTAL_WINDOW_MS) {
+    seen = { since: now, paths: new Map(), reported: false };
+    _portalRequests.set(key, seen);
+    if (_portalRequests.size > 5000) _portalRequests.delete(_portalRequests.keys().next().value);
+  }
+  const path = `${req.method} ${req.path.replace(/\/\d+(?=\/|$)/g, "/:id")}`;
+  seen.paths.set(path, (seen.paths.get(path) || 0) + 1);
+  next();
+});
+router.use(rateLimit({ windowMs: PORTAL_WINDOW_MS, max: 600, validate: false, keyGenerator: require("../middleware/rateLimitIdentity").rateLimitKey,
+  message: { error: "Too many requests, please try again later." },
+  handler: (req, res, _next, options) => {
+    const key = require("../middleware/rateLimitIdentity").rateLimitKey(req);
+    const seen = _portalRequests.get(key);
+    if (seen && !seen.reported) {
+      seen.reported = true;
+      const top = [...seen.paths.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([p, n]) => `${n} × ${p}`).join("\n");
+      require("../services/clientErrors").report(getPool(), {
+        app: "home", platform: req.get("X-Client") || null, screen: "Customer request limit",
+        message: `A customer reached the request limit (${key}); most: ${top.split("\n")[0]}`,
+        stack: `${req.get("User-Agent") || ""}\n${top}`,
+      }, { userId: null, employeeId: null }).catch(() => undefined);
+    }
+    res.status(options.statusCode).json(options.message);
+  } }));
 
 // 15-second in-memory cache for portal user active status.
 // Declared at module scope so both the staff admin endpoint and the portal
