@@ -903,7 +903,7 @@ export function BankDetailsScreen() {
   // The web's lock: once an agreement is drafted or a loan application is on file, only Financing Mode can change.
   // (A live agreement on the booking, or a loan past Not applied: the web's same rule.)
   const legalStarted = !!(checklistQ.data?.agreement && checklistQ.data.agreement.Status !== "Cancelled")
-    || !!(loanQ.data?.HasLoanRecord && loanQ.data.SanctionStatus && loanQ.data.SanctionStatus !== "NotApplied");
+    || !!(loanQ.data?.HasLoanRecord && loanQ.data.SanctionStatus && !["NotApplied", "Rejected"].includes(loanQ.data.SanctionStatus)); // a rejected loan doesn't lock it
   const fieldsLocked = locked || legalStarted;
   const errors = bankErrors(form);
   const hasErrors = Object.keys(errors).length > 0;
