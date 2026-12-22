@@ -246,7 +246,8 @@ function BankDetailDialog({
         const agr = wc?.agreement && wc.agreement.Status !== "Cancelled" ? wc.agreement : null;
         const executed = !!agr && ["Executed", "Registered"].includes(agr.Status);
         const cl = wc ? { hasDraftAgreement: !!agr && !executed, hasExecutedAgreement: executed } : null;
-        const ld = loan?.HasLoanRecord && loan.SanctionStatus && loan.SanctionStatus !== "NotApplied" ? loan : null;
+        // A rejected loan doesn't lock Bank & KYC: the buyer may apply to another bank.
+        const ld = loan?.HasLoanRecord && loan.SanctionStatus && !["NotApplied", "Rejected"].includes(loan.SanctionStatus) ? loan : null;
         const hasSavedRow = Boolean(bd?.Id);
         setSaved(hasSavedRow ? bd : null);
         setChecklist(cl || null);

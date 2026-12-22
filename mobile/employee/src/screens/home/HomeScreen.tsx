@@ -4,7 +4,7 @@ import { onAppRefresh } from "@/services/refreshBus";
 import { PhoneCheck } from "@/components/PhoneCheck";
 import { useEffect, useState } from "react";
 import * as Location from "expo-location";
-import { ActivityIndicator, AppState, Image, Linking, Modal, Pressable, Text, View, StyleSheet } from "react-native";
+import { ActivityIndicator, AppState, Image, Linking, Modal, Pressable, ScrollView, Text, View, StyleSheet } from "react-native";
 import { BottomSheet, dialog, ListRow, MetricStrip } from "@/components/ui/Kit";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
@@ -38,8 +38,14 @@ function useTicker(base: number | null | undefined, serverNow: string | undefine
 function BreakPicker({ open, types, onClose, onPick }: { open: boolean; types: BreakType[]; onClose: () => void; onPick: (t: string, note: string) => void }) {
   const [type, setType] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const [site, setSite] = useState<string | null>(null);
+  const [siteQ, setSiteQ] = useState("");
   const rule = types.find((t) => t.type === type);
-  useEffect(() => { if (open) { setType(types[0]?.type ?? null); setNote(""); } }, [open, types]);
+  // "Site visit" (or any type named so) asks which site, from all active sites.
+  const isSite = /^site visit/i.test(type ?? "");
+  const sites = useQuery({ queryKey: ["sites"], queryFn: api.sites, staleTime: 10 * 60_000, enabled: open && isSite });
+  const shown = (sites.data ?? []).filter((x) => x.name.toLowerCase().includes(siteQ.trim().toLowerCase()));
+  useEffect(() => { if (open) { setType(types[0]?.type ?? null); setNote(""); setSite(null); setSiteQ(""); } }, [open, types]);
   return (
     <BottomSheet open={open} onClose={onClose}>
           <Label color={S.ink}>Start a snap</Label>
@@ -52,6 +58,21 @@ function BreakPicker({ open, types, onClose, onPick }: { open: boolean; types: B
               </Body>
             </Pressable>
           ))}
+          {isSite && (
+            <Field label="Which site?" required>
+              <Input value={siteQ} onChangeText={setSiteQ} placeholder="Search sites" autoCorrect={false} />
+              <ScrollView style={{ maxHeight: 220 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+                {sites.isLoading ? <Body color={S.graphite}>Loading sites…</Body> : sites.isError ? <Body color={S.red}>{(sites.error as Error).message}</Body>
+                  : shown.length === 0 ? <Body color={S.graphite}>No site matches "{siteQ}".</Body>
+                  : shown.map((x) => (
+                    <Pressable key={x.id} onPress={() => setSite(x.name)}
+                      style={{ paddingVertical: 12, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: S.rule, backgroundColor: site === x.name ? S.blueWash : "transparent" }}>
+                      <Body weight={site === x.name ? "semibold" : "regular"}>{x.name}</Body>
+                    </Pressable>
+                  ))}
+              </ScrollView>
+            </Field>
+          )}
           {rule?.requiresNote && (
             <Field label="Reason" required>
               <Input value={note} onChangeText={setNote} placeholder="Why are you taking this snap?" maxLength={300} />
@@ -59,7 +80,8 @@ function BreakPicker({ open, types, onClose, onPick }: { open: boolean; types: B
           )}
           <View style={{ flexDirection: "row", gap: 10 }}>
             <Key label="Cancel" onPress={onClose} style={{ flex: 1 }} />
-            <Key tone="ink" label="Start snap" disabled={!type || (!!rule?.requiresNote && note.trim().length < 3)} onPress={() => type && onPick(type, note.trim())} style={{ flex: 1 }} />
+            <Key tone="ink" label="Start snap" disabled={!type || (isSite && !site) || (!!rule?.requiresNote && note.trim().length < 3)}
+              onPress={() => type && onPick(type, isSite && site ? [site, note.trim()].filter(Boolean).join(" · ") : note.trim())} style={{ flex: 1 }} />
           </View>
     </BottomSheet>
   );

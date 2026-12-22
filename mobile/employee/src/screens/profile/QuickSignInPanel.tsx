@@ -33,7 +33,7 @@ function QuickSignInInner() {
   const valid = /^\d{4,6}$/.test(pin) && pin === pin2;
   const turnOn = async () => {
     setBusy(true);
-    try { await enrollQuick(pin, currentUser?.name?.split(" ")[0] ?? "", bio && bioOk); setOpen(false); setPin(""); setPin2(""); reload(); dialog.show("Quick sign-in is on", "Next time, sign in with your PIN."); }
+    try { await enrollQuick(pin, currentUser?.name?.split(" ")[0] ?? "", bio && bioOk, currentUser?.email); setOpen(false); setPin(""); setPin2(""); reload(); dialog.show("Quick sign-in is on", "Next time, sign in with your PIN."); }
     catch (e) { dialog.show("Couldn't turn on", e instanceof Error ? e.message : "Try again."); }
     finally { setBusy(false); }
   };
