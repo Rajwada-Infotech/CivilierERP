@@ -446,7 +446,7 @@ function BlueprintTab({ rungId, roomId, roomLabel }: { rungId: number; roomId: n
         )}
       </div>
       <RoomLayoutStack roomId={roomId} selectedId={shownId} onSelect={stack.length > 1 ? (d) => setPickedId(d.id) : undefined} />
-      {shownId != null && <LayoutDrawingViewer id={shownId} />}
+      {shownId != null && <LayoutDrawingViewer key={shownId} id={shownId} />}
       {editorOpen && (
         <BlueprintAnnotationEditor rungId={rungId} roomId={roomId} roomLabel={roomLabel} editableContext="allocation" onClose={() => setEditorOpen(false)} />
       )}

@@ -201,8 +201,9 @@ export interface LayoutDrawing { id: number; level: LayoutLevel; scopeLabel: str
 export interface LayoutDrawingFile extends LayoutDrawing { dataBase64: string }
 export const getRoomLayouts = (roomId: number): Promise<LayoutDrawing[]> =>
   getJson(`/api/dpr-layout-drawings/room/${roomId}`, "Couldn't load the room's drawings");
+/** The drawing as a picture: the server turns a PDF into a PNG of its first page. */
 export const getLayoutFile = (id: number): Promise<LayoutDrawingFile> =>
-  getJson(`/api/dpr-layout-drawings/${id}/file`, "Couldn't load the drawing");
+  getJson(`/api/dpr-layout-drawings/${id}/file?as=image`, "Couldn't load the drawing");
 
 export const getBlueprintAnnotation = (rungId: number, roomId: number, context: "allocation" | "reporting" = "allocation"): Promise<BlueprintAnnotation | null> =>
   getJson(`/api/dependency-activity-assignment/${rungId}/blueprint-annotation?roomId=${roomId}&context=${context}`, "Couldn't load the blueprint markup");

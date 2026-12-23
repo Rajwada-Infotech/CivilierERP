@@ -9,6 +9,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { floorName } = require("../services/projectFloors");
+const { retireDeletedFloorDrawing } = require("../services/layoutDrawings");
 const { sortNatural, naturalCompare } = require("../utils/routeHelpers");
 
 // Floor Master (Civil Work DPR setup). Lists a project's floors: those from Auto Project Setup (read-only here —
@@ -153,6 +154,7 @@ router.delete("/:id", authMiddleware, requirePageRight("dpr-floor-master", "dele
     if (n) return res.status(409).json({ error: `${n} BOQ${n === 1 ? " is" : "s are"} on this floor, so it can't be removed` });
     await pool.request().input("Id", sql.Int, id).input("by", sql.NVarChar(200), actorOf(req))
       .query("UPDATE dbo.DprFloorMaster SET IsActive = 0, UpdatedBy = @by, UpdatedAt = SYSDATETIME() WHERE Id = @Id");
+    await retireDeletedFloorDrawing(pool, { projectId: row.ProjectId, blockId: row.BlockId, floorNo: row.FloorNo, by: actorOf(req) });
     res.json({ message: "Floor removed" });
   } catch (err) {
     console.error("[dpr-floor-master] DELETE error:", err.message);

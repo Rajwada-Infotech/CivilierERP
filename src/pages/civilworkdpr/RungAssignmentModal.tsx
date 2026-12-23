@@ -276,6 +276,8 @@ function BlueprintPreviewSection({ roomId, rungId, roomLabel }: { roomId: number
     queryFn: () => getBlueprintAnnotation(rungId, roomId, "allocation"),
   });
   const topId = stack[0]?.id ?? null;
+  // The markup is on a drawing that has since been replaced or removed: say so, and list the ones in use.
+  const onEarlier = annotation?.layoutDrawingId != null && !stackLoading && !stack.some((d) => d.id === annotation.layoutDrawingId);
   const { data: blueprint, isLoading: fileLoading } = useQuery({
     queryKey: ["layout-file", topId],
     queryFn: () => getLayoutFile(topId as number),
@@ -326,14 +328,14 @@ function BlueprintPreviewSection({ roomId, rungId, roomLabel }: { roomId: number
           )}
           {annotation && (
             <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] bg-foreground text-card">
-              Marked
+              {onEarlier ? "Marked · earlier drawing" : "Marked"}
             </span>
           )}
           <span className="absolute inset-x-0 bottom-0 bg-black/60 text-white text-[0.625rem] px-2 py-1 opacity-0 group-hover:opacity-100 transition-opacity">
             Click to mark up
           </span>
         </button>
-        {stack.length > 1 && <RoomLayoutStack roomId={roomId} />}
+        {(stack.length > 1 || onEarlier) && <RoomLayoutStack roomId={roomId} />}
         </div>
       )}
       {editorOpen && (

@@ -260,7 +260,8 @@ export default function BlueprintAnnotationEditor({
   const canvasAreaRef = useRef<HTMLDivElement>(null);
 
   // The drawings covering the room, closest first (Setup › Layout Drawings). Markup is drawn on one of them: the one
-  // it was drawn on before if that still covers the room, else the closest; the picker switches between them.
+  // it was drawn on before, even if that has since been replaced or removed; new markup starts on the
+  // one the other context's markup is on (so both line up), else the closest. The picker switches.
   const { data: stack = [], isLoading: stackLoading } = useQuery({
     queryKey: ["room-layouts", roomId],
     queryFn: () => getRoomLayouts(roomId),
@@ -269,10 +270,17 @@ export default function BlueprintAnnotationEditor({
     queryKey: ["blueprint-annotation", rungId, roomId, editableContext],
     queryFn: () => getBlueprintAnnotation(rungId, roomId, editableContext),
   });
+  const { data: referenceAnnotation, isLoading: referenceLoading } = useQuery({
+    queryKey: ["blueprint-annotation", rungId, roomId, referenceContext],
+    queryFn: () => getBlueprintAnnotation(rungId, roomId, referenceContext!),
+    enabled: !!referenceContext,
+  });
   const [pickedId, setPickedId] = useState<number | null>(null);
   const savedId = annotation?.layoutDrawingId ?? null;
   const savedStillThere = savedId != null && stack.some((d) => d.id === savedId);
-  const drawingId = pickedId ?? (savedStillThere ? savedId : stack[0]?.id ?? null);
+  const referenceId = referenceAnnotation?.shapesJson ? referenceAnnotation.layoutDrawingId ?? null : null;
+  const drawingId = pickedId ?? savedId ?? (stack.some((d) => d.id === referenceId) ? referenceId : stack[0]?.id) ?? null;
+  const referenceElsewhere = referenceId != null && referenceId !== drawingId;
   const drawing = stack.find((d) => d.id === drawingId) ?? null;
   const { data: blueprint, isLoading: fileLoading } = useQuery({
     queryKey: ["layout-file", drawingId],
@@ -280,19 +288,15 @@ export default function BlueprintAnnotationEditor({
     enabled: drawingId != null,
   });
   const blueprintLoading = stackLoading || (drawingId != null && fileLoading);
-  const { data: referenceAnnotation } = useQuery({
-    queryKey: ["blueprint-annotation", rungId, roomId, referenceContext],
-    queryFn: () => getBlueprintAnnotation(rungId, roomId, referenceContext!),
-    enabled: !!referenceContext,
-  });
   const referenceShapes = useMemo<Shape[]>(() => {
-    if (!referenceAnnotation?.shapesJson) return [];
+    // Drawn on another sheet: its marks would land in the wrong places on this one.
+    if (!referenceAnnotation?.shapesJson || referenceElsewhere) return [];
     try {
       return JSON.parse(referenceAnnotation.shapesJson) as Shape[];
     } catch {
       return [];
     }
-  }, [referenceAnnotation]);
+  }, [referenceAnnotation, referenceElsewhere]);
 
   // naturalImage is the loaded HTMLImageElement at its own pixel size;
   // image/imageSize is what's actually handed to Konva, scaled down to fit
@@ -353,7 +357,7 @@ export default function BlueprintAnnotationEditor({
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [blueprintLoading, annotationLoading, blueprint, pdfError]);
+  }, [blueprintLoading, annotationLoading, referenceLoading, blueprint, pdfError]);
 
   // Fit the natural image into whatever space is actually available —
   // capped at 1 (never upscale a small blueprint past its real resolution).
@@ -620,7 +624,7 @@ export default function BlueprintAnnotationEditor({
     onError: (err: any) => toast.error(err.message || "Couldn't save markup"),
   });
 
-  const loading = blueprintLoading || annotationLoading;
+  const loading = blueprintLoading || annotationLoading || referenceLoading;
 
   // Portalled straight to <body> — this editor can be opened from deep
   // inside a table row (Reporting page), and a nested position:fixed
@@ -646,7 +650,7 @@ export default function BlueprintAnnotationEditor({
           </button>
         </div>
 
-        {!loading && (stack.length > 1 || (annotation && savedId != null && !savedStillThere)) && (
+        {!loading && (stack.length > 1 || referenceElsewhere || (annotation && savedId != null && !savedStillThere)) && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 border-b border-foreground/15 shrink-0 text-xs">
             <label htmlFor="markup-drawing" className={LBL}>Drawing</label>
             <select
@@ -659,17 +663,21 @@ export default function BlueprintAnnotationEditor({
               }}
               className="h-8 border border-foreground/40 bg-card px-2 text-xs text-foreground focus:outline-none focus:border-foreground"
             >
+              {savedId != null && !savedStillThere && (
+                <option value={savedId}>Earlier drawing{drawingId === savedId && blueprint ? ` · ${blueprint.fileName}` : ""}</option>
+              )}
               {stack.map((d, i) => (
                 <option key={d.id} value={d.id}>
                   {LEVEL_LABEL[d.level]} · {d.scopeLabel}{i === 0 ? " (shown first)" : ""}
                 </option>
               ))}
             </select>
-            {annotation && savedId != null && !savedStillThere ? (
-              <span className="text-muted-foreground">The drawing this markup was drawn on has been removed; it now sits on the {drawing ? drawing.scopeLabel : "room's"} drawing.</span>
+            {annotation && savedId != null && !savedStillThere && drawingId === savedId ? (
+              <span className="text-muted-foreground">This markup is on a drawing that has since been replaced or removed.{stack.length ? " Pick the one in use to move the markup onto it." : ""}</span>
             ) : drawing && stack[0] && drawing.id !== stack[0].id ? (
               <span className="text-muted-foreground">The room shows the {LEVEL_LABEL[stack[0].level].toLowerCase()} drawing first; this markup is on the {LEVEL_LABEL[drawing.level].toLowerCase()} one.</span>
             ) : null}
+            {referenceElsewhere && <span className="text-muted-foreground">The {referenceContext} markup is on another drawing, so it isn't shown here.</span>}
           </div>
         )}
 

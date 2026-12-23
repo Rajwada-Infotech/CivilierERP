@@ -1,19 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { FileText, Upload, Trash2, Loader2, Eye } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Eye, FileText, Loader2, Maximize2, Trash2, Undo2, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { BLUEPRINT_ACCEPT, BLUEPRINT_MIME_TYPES } from "@/lib/openBlueprint";
 import { fmtIstDateTime } from "@/lib/istTime";
+import { pdfFirstPage } from "@/lib/pdfFirstPage";
 import {
-  LAYOUT_QUERY_KEYS, LEVEL_LABEL, deleteLayoutDrawing, getLayoutFile, getRoomLayouts, openLayoutDrawing, uploadLayoutDrawing,
+  LAYOUT_QUERY_KEYS, LEVEL_LABEL, deleteLayoutDrawing, getLayoutFile, getRoomLayouts, restoreLayoutDrawing, uploadLayoutDrawing,
   type LayoutDrawing, type LayoutPlace,
 } from "@/api/layoutDrawingsApi";
 
-// The two pieces every screen uses for Layout Drawings (migration 781):
+// The pieces every screen uses for Layout Drawings (migration 781):
 //   LayoutDrawingSlot — the drawing at one place (a project, block, floor, unit or room): view, upload, replace, remove.
 //   RoomLayoutStack   — the drawings a room shows, closest first: the top one is what the room shows, the rest are
 //                       what shows again if a closer one is removed.
-//   LayoutDrawingViewer — one drawing shown in the page itself (PDF or image).
+//   LayoutDrawingViewer — one drawing shown in the page itself (PDF or image), with zoom.
+//   LayoutDrawingPreview — a drawing opened over the page, stepping through the list it came from.
 
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 const KEY = "font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed";
@@ -24,15 +27,17 @@ export function refreshLayoutQueries(qc: QueryClient) {
   for (const key of LAYOUT_QUERY_KEYS) void qc.invalidateQueries({ queryKey: [...key] });
 }
 
-const view = (id: number) => openLayoutDrawing(id).catch((e: Error) => toast.error(e.message));
 const kb = (n: number | null) => (n == null ? "" : n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-/** The drawing at one place, with view / upload / replace / remove. `drawing` is what's there now (null = none). */
+/** The drawing at one place, with view / upload / replace / remove, and the earlier ones there, to open or put back. */
 export function LayoutDrawingSlot({
-  place, drawing, placeLabel, covers, canCreate, canEdit, canDelete, onChanged,
+  place, drawing, earlier = [], placeLabel, covers, canCreate, canEdit, canDelete, onChanged,
 }: {
   place: LayoutPlace | null;
+  /** What's there now (null = none). */
   drawing: LayoutDrawing | null;
+  /** Replaced and removed drawings of this place, newest first. */
+  earlier?: LayoutDrawing[];
   /** "Block A · Floor 3" — used in messages. */
   placeLabel: string;
   /** "24 units" — how much the drawing covers, shown beside it. */
@@ -44,7 +49,8 @@ export function LayoutDrawingSlot({
 }) {
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState<"upload" | "remove" | null>(null);
+  const [busy, setBusy] = useState<"upload" | "remove" | "restore" | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
   const canUpload = drawing ? canEdit : canCreate;
 
   const upload = async (file: File) => {
@@ -80,10 +86,25 @@ export function LayoutDrawingSlot({
     }
   };
 
+  const putBack = async (d: LayoutDrawing) => {
+    setBusy("restore");
+    try {
+      const saved = await restoreLayoutDrawing(d.id);
+      toast.success(`Drawing put back for ${placeLabel}`);
+      refreshLayoutQueries(qc);
+      onChanged?.(saved);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
+    <div className="space-y-4">
     <div className="flex flex-wrap items-center gap-3">
       {drawing ? (
-        <button type="button" onClick={() => view(drawing.id)} className="flex min-w-0 flex-1 items-center gap-2.5 border border-foreground/40 px-3 py-2 text-left hover:border-foreground transition-colors" title="Open the drawing">
+        <button type="button" onClick={() => setOpenId(drawing.id)} className="flex w-full min-w-0 items-center sm:w-auto sm:flex-1 gap-2.5 border border-foreground/40 px-3 py-2 text-left hover:border-foreground transition-colors" title="Open the drawing">
           <FileText size={16} className="shrink-0 text-foreground" />
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium text-foreground">{drawing.fileName}</span>
@@ -93,7 +114,7 @@ export function LayoutDrawingSlot({
           </span>
         </button>
       ) : (
-        <p className="flex-1 text-sm text-muted-foreground">{place ? `No drawing for ${placeLabel} yet.` : "Choose where the drawing goes."}</p>
+        <p className="w-full text-sm text-muted-foreground sm:w-auto sm:flex-1">{place ? `No drawing for ${placeLabel} yet.` : "Choose where the drawing goes."}</p>
       )}
       {canUpload && (
         <button
@@ -123,6 +144,31 @@ export function LayoutDrawingSlot({
         }}
       />
     </div>
+    {earlier.length > 0 && (
+      <div className="space-y-1.5">
+        <p className={LBL}>Earlier drawings</p>
+        <ol className="divide-y divide-border border border-foreground/40">
+          {earlier.map((d) => (
+            <li key={d.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <span className="w-full min-w-0 sm:w-auto sm:flex-1">
+                <span className="block truncate text-sm text-foreground">{d.fileName}</span>
+                <span className="block text-[0.6875rem] text-muted-foreground tabular-nums">
+                  {["In use until " + fmtIstDateTime(d.removedAt!), d.removedBy].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+              <button type="button" onClick={() => setOpenId(d.id)} className={ACT} title="Open this drawing" aria-label={`Open ${d.fileName}`}><Eye size={14} /></button>
+              {canUpload && (
+                <button type="button" disabled={busy !== null} onClick={() => putBack(d)} className={`${KEY} h-8 shrink-0 border border-foreground/40 px-3 text-foreground hover:border-foreground`}>
+                  <Undo2 size={13} /> Put back
+                </button>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
+    )}
+    <LayoutDrawingPreview drawings={[...(drawing ? [drawing] : []), ...earlier]} openId={openId} onOpen={setOpenId} />
+    </div>
   );
 }
 
@@ -143,12 +189,14 @@ export function RoomLayoutStack({
     queryFn: () => getRoomLayouts(roomId),
     staleTime: 60_000,
   });
+  const [openId, setOpenId] = useState<number | null>(null);
   if (isLoading) return <div className="h-10 flex items-center"><Loader2 size={14} className="animate-spin text-muted-foreground" /></div>;
   if (error) return <p className="text-xs text-destructive">{(error as Error).message}</p>;
   if (!data.length) {
     return <p className="text-xs italic text-muted-foreground">{emptyText ?? "No layout drawing covers this room yet. Add one in Setup › Layout Drawings, for the project, block, floor, unit or the room itself."}</p>;
   }
   return (
+    <>
     <ol className="border border-foreground/40 divide-y divide-border">
       {data.map((d, i) => {
         const picked = selectedId != null ? selectedId === d.id : i === 0;
@@ -171,43 +219,213 @@ export function RoomLayoutStack({
             ) : (
               <span className={`${LBL} shrink-0`}>Under</span>
             )}
-            <button type="button" onClick={() => view(d.id)} className={ACT} title="Open this drawing" aria-label={`Open the ${LEVEL_LABEL[d.level].toLowerCase()} drawing`}>
+            <button type="button" onClick={() => setOpenId(d.id)} className={ACT} title="Open this drawing" aria-label={`Open the ${LEVEL_LABEL[d.level].toLowerCase()} drawing`}>
               <Eye size={14} />
             </button>
           </li>
         );
       })}
     </ol>
+    <LayoutDrawingPreview drawings={data} openId={openId} onOpen={setOpenId} />
+    </>
   );
 }
 
-/** One drawing shown in place: a PDF in the browser's viewer, an image fitted to the box. */
+const MAX_ZOOM = 12;
+const PREVIEW_LONG_SIDE = 4200; // px of a PDF's picture, so small text stays readable zoomed in
+const ZOOM_KEY = "w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30";
+
+/** One drawing shown in place, whole at first: wheel or pinch to zoom, drag to move, double-click to zoom in or back. */
 export function LayoutDrawingViewer({ id, height = "70vh" }: { id: number; height?: string }) {
   const { data, isLoading, error } = useQuery({
     queryKey: ["layout-file", id],
     queryFn: () => getLayoutFile(id),
     staleTime: 5 * 60_000,
   });
-  const url = useMemo(() => {
-    if (!data?.dataBase64) return null;
-    const bytes = Uint8Array.from(atob(data.dataBase64), (c) => c.charCodeAt(0));
-    return URL.createObjectURL(new Blob([bytes], { type: data.mimeType || "application/octet-stream" }));
-  }, [data]);
-  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  const isPdf = data?.mimeType === "application/pdf";
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const { data: pdf, isLoading: pdfLoading, error: pdfError } = useQuery({
+    queryKey: ["layout-picture", id, page],
+    queryFn: () => pdfFirstPage(data!.dataBase64, PREVIEW_LONG_SIDE, page),
+    enabled: isPdf,
+    staleTime: Infinity,
+    gcTime: 2 * 60_000, // pictures are large; don't hold them long after closing
+  });
+  const src = isPdf ? pdf?.src : data ? `data:${data.mimeType};base64,${data.dataBase64}` : undefined;
 
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
+  const viewRef = useRef(view);
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => { setPage(1); setPages(1); }, [id]);
+  useEffect(() => { if (pdf) setPages(pdf.pages); }, [pdf]); // kept while the next page is being read
+  useEffect(() => { viewRef.current = { zoom: 1, x: 0, y: 0 }; setView(viewRef.current); }, [id, page]);
+
+  // The drawing can't be moved further than its own zoomed edge.
+  const place = (zoom: number, x: number, y: number) => {
+    const box = boxRef.current?.getBoundingClientRect();
+    if (!box) return;
+    const mx = (box.width * (zoom - 1)) / 2, my = (box.height * (zoom - 1)) / 2;
+    viewRef.current = { zoom, x: Math.min(mx, Math.max(-mx, x)), y: Math.min(my, Math.max(-my, y)) };
+    setView(viewRef.current);
+  };
+  // Zooms keeping one point (from the box's centre; the centre by default) where it is.
+  const zoomBy = (factor: number, fx = 0, fy = 0) => {
+    const v = viewRef.current;
+    const zoom = Math.min(MAX_ZOOM, Math.max(1, v.zoom * factor));
+    const k = zoom / v.zoom;
+    place(zoom, fx - (fx - v.x) * k, fy - (fy - v.y) * k);
+  };
+  const fromCentre = (e: { clientX: number; clientY: number }) => {
+    const b = boxRef.current!.getBoundingClientRect();
+    return [e.clientX - b.left - b.width / 2, e.clientY - b.top - b.height / 2] as const;
+  };
+
+  // React's own wheel listener can't stop the page scrolling, so this one is added by hand.
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || !src) return;
+    const onWheel = (e: WheelEvent) => { e.preventDefault(); zoomBy(Math.exp(-e.deltaY * 0.0015), ...fromCentre(e)); };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [src]);
+
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const onPointerDown = (e: React.PointerEvent) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    setDragging(true);
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const was = fingers.current.get(e.pointerId);
+    if (!was) return;
+    const other = [...fingers.current].find(([k]) => k !== e.pointerId)?.[1];
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (other) {
+      const before = Math.hypot(was.x - other.x, was.y - other.y) || 1;
+      const [fx, fy] = fromCentre({ clientX: (e.clientX + other.x) / 2, clientY: (e.clientY + other.y) / 2 });
+      zoomBy(Math.hypot(e.clientX - other.x, e.clientY - other.y) / before, fx, fy);
+    } else {
+      const v = viewRef.current;
+      place(v.zoom, v.x + e.clientX - was.x, v.y + e.clientY - was.y);
+    }
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
+    fingers.current.delete(e.pointerId);
+    if (!fingers.current.size) setDragging(false);
+  };
+
+  const failed = (error ?? pdfError) as Error | null;
   return (
-    <div className="border border-foreground/40 bg-muted/30" style={{ height }}>
-      {isLoading ? (
+    <div className="relative overflow-hidden border border-foreground/40 bg-white" style={{ height }}>
+      {isLoading || (isPdf && pdfLoading) ? (
         <div className="h-full flex items-center justify-center"><Loader2 size={18} className="animate-spin text-muted-foreground" /></div>
-      ) : error || !url ? (
-        <div className="h-full flex items-center justify-center text-xs text-destructive">{(error as Error)?.message ?? "The drawing could not be loaded."}</div>
-      ) : data?.mimeType === "application/pdf" ? (
-        <iframe title={data.fileName} src={url} className="h-full w-full bg-white" />
+      ) : failed || !src ? (
+        <div className="h-full flex items-center justify-center px-6 text-center text-xs text-destructive">{failed?.message ?? "The drawing could not be loaded."}</div>
       ) : (
-        <div className="h-full flex items-center justify-center overflow-auto p-2">
-          <img src={url} alt={data?.fileName} className="max-h-full max-w-full object-contain" />
+        <>
+          <div
+            ref={boxRef}
+            className={`h-full w-full p-3 select-none ${view.zoom > 1 ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"}`}
+            style={{ touchAction: "none" }}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onDoubleClick={(e) => (viewRef.current.zoom > 1 ? place(1, 0, 0) : zoomBy(3, ...fromCentre(e)))}
+          >
+            <img
+              src={src}
+              alt={data?.fileName}
+              draggable={false}
+              className="h-full w-full object-contain"
+              style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
+            />
+          </div>
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center border border-foreground bg-card">
+            <button type="button" className={ZOOM_KEY} onClick={() => zoomBy(1 / 1.5)} disabled={view.zoom <= 1} title="Zoom out" aria-label="Zoom out"><ZoomOut size={14} /></button>
+            <span className="w-12 text-center font-heading tabular-nums text-[0.6875rem] text-foreground">{Math.round(view.zoom * 100)}%</span>
+            <button type="button" className={ZOOM_KEY} onClick={() => zoomBy(1.5)} disabled={view.zoom >= MAX_ZOOM} title="Zoom in" aria-label="Zoom in"><ZoomIn size={14} /></button>
+            <button type="button" className={`${ZOOM_KEY} border-l border-foreground/20`} onClick={() => place(1, 0, 0)} disabled={view.zoom === 1} title="Fit the whole drawing" aria-label="Fit the whole drawing"><Maximize2 size={13} /></button>
+          </div>
+        </>
+      )}
+      {isPdf && pages > 1 && (
+        <div className="absolute left-3 top-3 flex items-center border border-foreground bg-card">
+          <button type="button" className={ZOOM_KEY} onClick={() => setPage(page - 1)} disabled={page <= 1} title="Previous page" aria-label="Previous page"><ChevronLeft size={14} /></button>
+          <span className="px-1 font-heading tabular-nums text-[0.6875rem] text-foreground">Page {page} of {pages}</span>
+          <button type="button" className={ZOOM_KEY} onClick={() => setPage(page + 1)} disabled={page >= pages} title="Next page" aria-label="Next page"><ChevronRight size={14} /></button>
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A drawing opened over the page: what it is and where it applies, the drawing itself, the next and previous ones of the
+ * list it was opened from (also the ← → keys), and the original file to download.
+ */
+export function LayoutDrawingPreview({ drawings, openId, onOpen }: {
+  drawings: LayoutDrawing[];
+  openId: number | null;
+  /** The drawing to show, or null to close. */
+  onOpen: (id: number | null) => void;
+}) {
+  const at = drawings.findIndex((d) => d.id === openId);
+  const d = drawings[at];
+  const [saving, setSaving] = useState(false);
+  if (!d) return null;
+  const go = (step: number) => { const next = drawings[at + step]; if (next) onOpen(next.id); };
+  const download = async () => {
+    setSaving(true);
+    try {
+      const f = await getLayoutFile(d.id);
+      const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(f.dataBase64), (c) => c.charCodeAt(0))], { type: f.mimeType }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = f.fileName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onOpen(null); }}>
+      <DialogContent
+        elevated
+        hideCloseButton
+        aria-describedby={undefined}
+        className="flex h-[94dvh] w-[calc(100vw-1.5rem)] max-w-6xl flex-col gap-0 overflow-hidden rounded-none border-foreground bg-card p-0 sm:rounded-none sm:p-0"
+        onKeyDown={(e) => { if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); }}
+      >
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-foreground px-4 py-3">
+          <div className="min-w-0">
+            <p className={LBL}>{LEVEL_LABEL[d.level]} drawing{d.removedAt ? " · Earlier" : ""}</p>
+            <DialogTitle className="truncate font-heading text-lg font-bold leading-tight text-foreground">{d.scopeLabel}</DialogTitle>
+            <p className="mt-0.5 break-words text-[0.6875rem] text-muted-foreground tabular-nums">
+              {[d.fileName, kb(d.fileSize), d.uploadedBy, fmtIstDateTime(d.uploadedAt)].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+          <button type="button" onClick={() => onOpen(null)} aria-label="Close" className={`${ACT} shrink-0`}><X size={16} /></button>
+        </div>
+        <div className="min-h-0 flex-1 [&>div]:border-0"><LayoutDrawingViewer key={d.id} id={d.id} height="100%" /></div>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-foreground px-4 py-2.5">
+          {drawings.length > 1 ? (
+            <div className="flex items-center gap-1">
+              <button type="button" onClick={() => go(-1)} disabled={at === 0} className={ACT} title="Previous drawing" aria-label="Previous drawing"><ChevronLeft size={16} /></button>
+              <span className="px-1 font-heading text-[0.6875rem] tabular-nums text-muted-foreground">{at + 1} of {drawings.length}</span>
+              <button type="button" onClick={() => go(1)} disabled={at === drawings.length - 1} className={ACT} title="Next drawing" aria-label="Next drawing"><ChevronRight size={16} /></button>
+            </div>
+          ) : <span />}
+          <button type="button" onClick={download} disabled={saving} className={`${KEY} h-8 border border-foreground/40 px-3 text-foreground hover:border-foreground`}>
+            {saving ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} Download
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

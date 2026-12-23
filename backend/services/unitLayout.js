@@ -267,7 +267,7 @@ async function resolveUnitTypeInput(db, { LayoutTypeId, UnitType } = {}, { requi
 // uploaded for the room itself (migration 781). Such a room is never
 // deactivated or removed automatically.
 const ROOM_HAS_WORK = `
-  CASE WHEN EXISTS (SELECT 1 FROM dbo.DprLayoutDrawing ld WHERE ld.RoomId = r.Id)
+  CASE WHEN EXISTS (SELECT 1 FROM dbo.DprLayoutDrawing ld WHERE ld.RoomId = r.Id AND ld.RemovedAt IS NULL)
     OR EXISTS (SELECT 1 FROM dbo.DailyLabourEntry d WHERE d.RoomId = r.Id)
     OR EXISTS (SELECT 1 FROM dbo.DependencyMaster dm WHERE dm.RoomId = r.Id)
     OR EXISTS (SELECT 1 FROM dbo.ActivityBlueprintAnnotation a WHERE a.RoomId = r.Id)

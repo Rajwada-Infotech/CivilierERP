@@ -22,6 +22,9 @@ export interface LayoutDrawing {
   fileSize: number | null;
   uploadedBy: string | null;
   uploadedAt: string;
+  /** Set on a replaced or removed drawing (kept, but no room shows it). */
+  removedAt?: string | null;
+  removedBy?: string | null;
   blockName: string | null;
   unitName: string | null;
   roomName: string | null;
@@ -39,6 +42,8 @@ export interface LayoutTree {
   floors: { blockId: number | null; floorNo: number; floorLabel: string | null; name: string }[];
   units: { id: number; name: string; blockId: number | null; floorNo: number | null }[];
   drawings: LayoutDrawing[];
+  /** Replaced and removed drawings, newest first. */
+  earlier: LayoutDrawing[];
 }
 
 export interface LayoutPlace {
@@ -94,14 +99,9 @@ export const deleteLayoutDrawing = async (id: number): Promise<void> => {
   await json(await fetchWithAuth(`${BASE}/${id}`, { method: "DELETE" }), "Couldn't remove the drawing");
 };
 
-/** Opens a drawing in a new tab (PDF or image). */
-export async function openLayoutDrawing(id: number) {
-  const f = await getLayoutFile(id);
-  const bytes = Uint8Array.from(atob(f.dataBase64), (c) => c.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes], { type: f.mimeType || "application/octet-stream" }));
-  window.open(url, "_blank", "noopener,noreferrer");
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
+/** Puts a replaced or removed drawing back in its place; the one in use there becomes an earlier drawing. */
+export const restoreLayoutDrawing = async (id: number): Promise<LayoutDrawing> =>
+  json(await fetchWithAuth(`${BASE}/${id}/restore`, { method: "POST" }), "Couldn't put the drawing back");
 
 /** Query keys the drawings are cached under, so an upload or removal refreshes every screen that shows them. */
-export const LAYOUT_QUERY_KEYS = [["dpr-layout-tree"], ["room-layouts"], ["room-blueprint"], ["layout-file"]] as const;
+export const LAYOUT_QUERY_KEYS = [["dpr-layout-tree"], ["room-layouts"], ["room-blueprint"], ["layout-file"], ["layout-picture"]] as const;
