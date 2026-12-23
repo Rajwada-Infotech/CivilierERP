@@ -1,0 +1,80 @@
+/* Landing page motion (src/pages/Landing.tsx). Plain CSS keyframes on transform and opacity only, so the
+   browser's compositor runs them and the main thread stays free. They used to be framer-motion animations;
+   several of those animated layout or SVG attributes (top, y2, height), which ran JavaScript every frame. */
+
+.ld-root { opacity: 1; transition: opacity 0.5s; animation: ld-fade-in 0.5s; } /* no fill: the exit fade needs the plain opacity back */
+.ld-root.ld-exit { opacity: 0; }
+
+@keyframes ld-fade-in { from { opacity: 0; } }
+@keyframes ld-rise-in { from { opacity: 0; transform: translateY(var(--ld-rise, 16px)); } }
+@keyframes ld-badge-in { from { opacity: 0; transform: translateY(16px); filter: blur(6px); } }
+@keyframes ld-cta-in { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
+
+.ld-in { animation: ld-fade-in 0.5s both; }
+.ld-badge { animation: ld-badge-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both; }
+.ld-h1 { --ld-rise: 28px; animation: ld-rise-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both; }
+.ld-sub { --ld-rise: 12px; animation: ld-rise-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.35s both; }
+.ld-cta { animation: ld-cta-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.48s both; }
+.ld-footer { animation: ld-fade-in 0.6s 0.65s both; }
+
+.ld-enter { transition: transform 0.2s, border-color 0.2s, color 0.2s; }
+.ld-enter:hover { transform: scale(1.04); border-color: rgba(167, 139, 250, 0.75) !important; color: #ddd6fe !important; }
+.ld-enter:active { transform: scale(0.96); }
+
+@keyframes ld-blink { 50% { opacity: 0.3; } }
+.ld-dot { animation: ld-blink 1.4s infinite; }
+
+/* Background */
+.ld-orb { will-change: transform; }
+.ld-orb1 { animation: ld-orb1 12s ease-in-out infinite; }
+.ld-orb2 { animation: ld-orb2 10s ease-in-out 2s infinite; }
+.ld-orb3 { animation: ld-orb3 8s ease-in-out 1s infinite; }
+@keyframes ld-orb1 { 50% { transform: translate(40px, 30px) scale(1.1); } }
+@keyframes ld-orb2 { 50% { transform: translate(-30px, -25px) scale(1.12); } }
+@keyframes ld-orb3 { 33.33% { transform: translate(20px, -20px); } 66.67% { transform: translate(-10px, 10px); } }
+
+@keyframes ld-scan { 50% { transform: translateY(100%); } }
+.ld-scan { animation: ld-scan 14s linear infinite; }
+
+@keyframes ld-float {
+  0% { transform: translateY(0); opacity: 0; }
+  50% { opacity: 0.45; }
+  100% { transform: translateY(-500px); opacity: 0; }
+}
+.ld-float { animation: ld-float var(--ld-dur) ease-in-out var(--ld-delay) infinite both; }
+
+@keyframes ld-ring { from { opacity: 0.4; } 50% { transform: scale(1.5); opacity: 0; } to { opacity: 0.4; } }
+.ld-ring { animation: ld-ring var(--ld-dur) ease-out var(--ld-delay) infinite both; }
+
+/* Skyline: shapes are drawn at their final size and animated into place. */
+@keyframes ld-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.ld-draw { stroke-dasharray: 1; animation: ld-draw var(--ld-dur) ease-out var(--ld-delay, 0s) both; }
+
+@keyframes ld-build { from { transform: scaleY(0); } }
+.ld-build {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: ld-build 1.1s cubic-bezier(0.16, 1, 0.3, 1) var(--ld-delay) both;
+}
+.ld-show { animation: ld-fade-in var(--ld-dur, 0.3s) ease-out var(--ld-delay) both; }
+@keyframes ld-window { from { opacity: 0; } 50% { opacity: 0.9; } to { opacity: 0.5; } }
+.ld-window { animation: ld-window 1.2s var(--ld-delay) both; }
+
+/* Crane: the jib swings about the mast top (0,30); the cable stretches from the pulley (130,32) and the
+   hook rides its end, so the rope never comes away from the crane. */
+@keyframes ld-swing { from, to { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+.ld-jib {
+  transform-box: view-box;
+  transform-origin: 0px 30px;
+  animation: ld-fade-in 0.5s 1.1s both, ld-swing 9s ease-in-out 1.1s infinite both;
+}
+@keyframes ld-cable { 50% { transform: scaleY(1.368); } } /* 70 → 84: (84 - 32) / (70 - 32) */
+.ld-cable { transform-box: view-box; transform-origin: 130px 32px; animation: ld-cable 3.4s ease-in-out 1.4s infinite; }
+@keyframes ld-hoist { from, to { transform: translateY(70px); } 50% { transform: translateY(84px); } }
+.ld-hoist { animation: ld-hoist 3.4s ease-in-out 1.4s infinite both; }
+@keyframes ld-sway { from, to { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+.ld-sway { transform-box: view-box; transform-origin: 130px 0px; animation: ld-sway 2.6s ease-in-out 1.6s infinite both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ld-root, .ld-root * { animation: none !important; transition: none !important; }
+}

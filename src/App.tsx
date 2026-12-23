@@ -17,12 +17,13 @@ import {
   useParams,
 } from "react-router-dom";
 
-// Static imports (needed synchronously for auth shell)
-import Login from "./pages/Login";
+// Login and NotFound load on demand: both use framer-motion, which would otherwise download with the
+// landing page. The landing page prefetches Login while it sits idle (src/pages/Landing.tsx).
+const Login = lazy(() => import("./pages/Login"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 import { withCountUp } from "@/components/CountUpFigures";
 const DownloadAndroidApp = lazy(() => import("./pages/DownloadAndroidApp"));
 import Landing from "./pages/Landing";
-import NotFound from "./pages/NotFound";
 import Maintenance from "./pages/Maintenance";
 
 // Layout — lazy-loaded so its own dependencies (notification dropdowns,
@@ -859,7 +860,7 @@ function AppRoutes() {
                 : currentUser.role === "dba"
                   ? <Navigate to={`/dba/${currentUser.id}`} replace />
                   : <Navigate to="/" replace />
-            : <Login />
+            : <Suspense fallback={<Loader />}><Login /></Suspense>
         }
       />
 
@@ -3074,7 +3075,7 @@ function AppRoutes() {
       <Route path="/masters/brokers"           element={<ProtectedRoute pageKeys={["broker-master", "crm-brokerage-rate-tiers"]}><CrmBrokerMaster /></ProtectedRoute>} />
       <Route path="/crm/broker-payments"       element={<ProtectedRoute pageKey="crm-brokerage"><Navigate to="/crm/brokerage" replace /></ProtectedRoute>} />
       <Route path="/crm/parking-booking"       element={<ProtectedRoute pageKey="crm-parking-booking"><CrmParkingBookingPage /></ProtectedRoute>} />
-      <Route path="*" element={<NotFound />} />
+      <Route path="*" element={<Suspense fallback={<Loader />}><NotFound /></Suspense>} />
     </Routes>
   );
 }
