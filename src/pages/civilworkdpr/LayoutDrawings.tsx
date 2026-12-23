@@ -4,6 +4,7 @@ import { Pencil, Eye, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { usePageRights } from "@/hooks/usePageRights";
 import { SheetShell } from "@/components/sheet/Sheet";
+import { KEY_LINE } from "@/components/sheet/sheetParts";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
@@ -173,6 +174,36 @@ export default function LayoutDrawings() {
 
   const counts = LEVELS.map((l) => ({ level: l, n: drawings.filter((d) => d.level === l).length }));
 
+  // The list follows the form above it: drawings at the chosen level, narrowed by whatever block, floor, unit or room
+  // is picked. A block's floor also lists the all-block drawing for that floor, which its rooms show too.
+  const [showAll, setShowAll] = useState(false);
+  const shown = useMemo(() => {
+    if (showAll) return drawings;
+    const block = blockSel && blockSel !== ALL ? Number(blockSel) : null;
+    const inUnits = new Set(unitOptions.map((u) => u.id));
+    return drawings.filter((d) => {
+      if (d.level !== level) return false;
+      switch (level) {
+        case "project": return true;
+        case "block": return block == null || d.blockId === block;
+        case "floor":
+          return (blockSel === ALL ? d.blockId == null : block == null || d.blockId === block || d.blockId == null)
+            && (floorSel === "" || d.floorNo === Number(floorSel));
+        case "unit": return unitSel ? d.unitId === Number(unitSel) : d.unitId != null && inUnits.has(d.unitId);
+        case "room":
+          if (roomSel) return d.roomId === Number(roomSel);
+          return unitSel ? d.unitId === Number(unitSel) : d.unitId != null && inUnits.has(d.unitId);
+      }
+    });
+  }, [showAll, drawings, level, blockSel, floorSel, unitSel, roomSel, unitOptions]);
+  const filterLabel = [
+    LEVEL_LABEL[level].toLowerCase(),
+    blockSel === ALL ? "all blocks" : blocks.find((b) => String(b.id) === blockSel)?.name,
+    floorSel !== "" ? floorOptions.find((f) => String(f.no) === floorSel)?.name : null,
+    unitSel ? units.find((u) => String(u.id) === unitSel)?.name : null,
+    roomSel ? rooms.find((r) => String(r.id) === roomSel)?.name : null,
+  ].filter(Boolean).join(" · ");
+
   const columns: ColumnDef<LayoutDrawing, unknown>[] = [
     { id: "level", header: "Level", cell: ({ row }) => <span className={LBL}>{LEVEL_LABEL[row.original.level]}</span> },
     { id: "for", header: "Applies to", cell: ({ row }) => <span className="font-medium">{row.original.level === "project" ? projectName : row.original.scopeLabel}</span> },
@@ -329,14 +360,26 @@ export default function LayoutDrawings() {
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3" style={{ borderBottom: RULE }}>
             <p className="flex items-baseline gap-2.5">
               <span className="font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em] text-foreground">Drawings</span>
-              <span className="font-heading text-[0.6875rem] tabular-nums text-muted-foreground">{drawings.length}</span>
+              <span className="font-heading text-[0.6875rem] tabular-nums text-muted-foreground">
+                {showAll ? drawings.length : `${shown.length} of ${drawings.length}`}
+              </span>
+              {!showAll && projectId && <span className="text-xs text-muted-foreground">{filterLabel}</span>}
             </p>
+            {projectId && drawings.length > 0 && (
+              <button type="button" onClick={() => setShowAll((v) => !v)} className={`${KEY_LINE} h-8 px-3`}>
+                {showAll ? "Match the form" : "Show all"}
+              </button>
+            )}
           </div>
           <DataTable
             columns={columns}
-            data={drawings}
+            data={shown}
             loading={!!projectId && isLoading}
-            emptyMessage={projectId ? "No drawings for this project yet." : "Select a company and project to see its drawings."}
+            emptyMessage={
+              !projectId ? "Select a company and project to see its drawings."
+                : !drawings.length ? "No drawings for this project yet."
+                  : `No ${filterLabel} drawings. Pick other filters above, or Show all.`
+            }
           />
         </div>
       </SheetShell>
