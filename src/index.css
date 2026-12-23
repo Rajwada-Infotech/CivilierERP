@@ -2534,6 +2534,23 @@ main :is(.flex, .inline-flex, .grid) > :has(.truncate, .line-clamp-1, .line-clam
     select.sheet-select option::checkmark { color: hsl(var(--primary)); }
 }
 
+/* Every dropdown box (a plain <select>, a Select or combobox trigger) is drawn as on the sheet: square, a 40% ink
+   rule that darkens on hover and focus, no focus ring. CRM pages keep their own look. A box drawn without a border
+   (border-0, transparent) stays borderless, and a red error border stays red. */
+body:not([data-module="crm"]) :is(select:not([multiple]):not([size]):not([aria-hidden="true"]), button[role="combobox"]) {
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+body:not([data-module="crm"]) :is(select:not([multiple]):not([size]):not([aria-hidden="true"]), button[role="combobox"]):not(.bg-transparent):not([class*="border-0"]):not([class*="border-none"]):not([class*="border-transparent"]):not([class*="destructive"]):not([class*="red-"]):not([class*="rose-"]) {
+    border-width: 1px;
+    border-style: solid;
+    border-color: hsl(var(--foreground) / 0.4) !important;
+}
+body:not([data-module="crm"]) :is(select:not([multiple]):not([size]):not([aria-hidden="true"]), button[role="combobox"]):not(.bg-transparent):not([class*="border-0"]):not([class*="border-none"]):not([class*="border-transparent"]):not([class*="destructive"]):not([class*="red-"]):not([class*="rose-"]):is(:hover, :focus, :focus-visible, [data-state="open"]):not(:disabled) {
+    border-color: hsl(var(--foreground)) !important;
+    outline: none;
+}
+
 /* Hidden form <select>s (Radix Select's BubbleSelect) must stay invisible. */
 select[aria-hidden="true"] {
     appearance: auto !important;
