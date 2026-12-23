@@ -22,7 +22,14 @@ export function PushNotificationsGate({
     const Notifications = notifications();
     if (!userId || !Notifications) return;
     void registerForPushAsync(appKey);
-    const sub = Notifications.addPushTokenListener(() => void registerForPushAsync(appKey));
+    // Android announces a "new" token every time the app asks for one, not only when it changes. So: use the token it
+    // hands over (asking again would announce again, forever) and act once per token.
+    let last: string | undefined;
+    const sub = Notifications.addPushTokenListener((deviceToken) => {
+      if (deviceToken.data === last) return;
+      last = deviceToken.data;
+      void registerForPushAsync(appKey, deviceToken);
+    });
     return () => sub.remove();
   }, [userId, appKey]);
 
