@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, Download, Eye, FileText, Loader2, Maximize2, Trash2, Undo2, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Eye, FileText, Loader2, Maximize2, MoveHorizontal, Trash2, Undo2, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { BLUEPRINT_ACCEPT, BLUEPRINT_MIME_TYPES } from "@/lib/openBlueprint";
 import { fmtIstDateTime } from "@/lib/istTime";
@@ -231,12 +231,21 @@ export function RoomLayoutStack({
   );
 }
 
-const MAX_ZOOM = 12;
+const MAX_ZOOM = 8; // the picture stays sharp up to here
+const SHEET_MARGIN = 16; // px of space kept round the sheet
 const PREVIEW_LONG_SIDE = 4200; // px of a PDF's picture, so small text stays readable zoomed in
 const ZOOM_KEY = "w-8 h-8 flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30";
 
-/** One drawing shown in place, whole at first: wheel or pinch to zoom, drag to move, double-click to zoom in or back. */
-export function LayoutDrawingViewer({ id, height = "70vh" }: { id: number; height?: string }) {
+/**
+ * One drawing shown in place, whole at first: wheel or pinch to zoom, drag to move, double-click to zoom in or back.
+ * It is drawn on a canvas, not an <img>: browsers put their own buttons (Edge's Visual Search) over pictures.
+ */
+export function LayoutDrawingViewer({ id, height = "70vh", zoomKeys = false }: {
+  id: number;
+  height?: string;
+  /** The + and − keys zoom and 0 fits the whole drawing: only where the drawing is all that's open. */
+  zoomKeys?: boolean;
+}) {
   const { data, isLoading, error } = useQuery({
     queryKey: ["layout-file", id],
     queryFn: () => getLayoutFile(id),
@@ -262,11 +271,58 @@ export function LayoutDrawingViewer({ id, height = "70vh" }: { id: number; heigh
   useEffect(() => { if (pdf) setPages(pdf.pages); }, [pdf]); // kept while the next page is being read
   useEffect(() => { viewRef.current = { zoom: 1, x: 0, y: 0 }; setView(viewRef.current); }, [id, page]);
 
-  // The drawing can't be moved further than its own zoomed edge.
+  // The picture, and the size it has when the whole sheet fits the space.
+  const [sheet, setSheet] = useState<HTMLImageElement | null>(null);
+  const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    setSheet(null);
+    setBroken(false);
+    if (!src) return;
+    let live = true;
+    const img = new Image();
+    img.onload = () => { if (live) setSheet(img); };
+    img.onerror = () => { if (live) setBroken(true); };
+    img.src = src;
+    return () => { live = false; };
+  }, [src]);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const room = { w: Math.max(0, box.w - 2 * SHEET_MARGIN), h: Math.max(0, box.h - 2 * SHEET_MARGIN) };
+  const fit = sheet ? Math.min(room.w / sheet.naturalWidth, room.h / sheet.naturalHeight) : 0;
+  const paper = { w: sheet ? sheet.naturalWidth * fit : 0, h: sheet ? sheet.naturalHeight * fit : 0 };
+  const widthZoom = paper.w ? Math.min(MAX_ZOOM, room.w / paper.w) : 1;
+  // Redrawn at the screen's own resolution on every move, so thin lines stay whole at any zoom.
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const c = canvasRef.current;
+    const g = c?.getContext("2d");
+    if (!c || !g || !sheet || !box.w) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = Math.round(box.w * dpr), H = Math.round(box.h * dpr);
+    if (c.width !== W) c.width = W;
+    if (c.height !== H) c.height = H;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, box.w, box.h);
+    const w = paper.w * view.zoom, h = paper.h * view.zoom;
+    const x = (box.w - w) / 2 + view.x, y = (box.h - h) / 2 + view.y;
+    g.fillStyle = "#fff";
+    g.shadowColor = "rgba(0,0,0,0.25)";
+    g.shadowBlur = 8;
+    g.fillRect(x, y, w, h);
+    g.shadowColor = "transparent";
+    g.imageSmoothingQuality = "high";
+    g.drawImage(sheet, x, y, w, h);
+  }, [sheet, box.w, box.h, paper.w, paper.h, view]);
+
+  // The sheet can't be moved past its own edge, and stays centred in a direction it doesn't fill.
   const place = (zoom: number, x: number, y: number) => {
-    const box = boxRef.current?.getBoundingClientRect();
-    if (!box) return;
-    const mx = (box.width * (zoom - 1)) / 2, my = (box.height * (zoom - 1)) / 2;
+    const mx = Math.max(0, (paper.w * zoom - room.w) / 2), my = Math.max(0, (paper.h * zoom - room.h) / 2);
     viewRef.current = { zoom, x: Math.min(mx, Math.max(-mx, x)), y: Math.min(my, Math.max(-my, y)) };
     setView(viewRef.current);
   };
@@ -282,14 +338,33 @@ export function LayoutDrawingViewer({ id, height = "70vh" }: { id: number; heigh
     return [e.clientX - b.left - b.width / 2, e.clientY - b.top - b.height / 2] as const;
   };
 
+  const zoomRef = useRef(zoomBy);
+  zoomRef.current = zoomBy;
+  // The space changed (window resized): keep the zoom, and the sheet inside it.
+  useEffect(() => { const v = viewRef.current; place(v.zoom, v.x, v.y); }, [box.w, box.h, sheet]);
+
+  const fitRef = useRef(() => {});
+  fitRef.current = () => place(1, 0, 0);
+  useEffect(() => {
+    if (!zoomKeys) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own zoom
+      if (e.key === "+" || e.key === "=") zoomRef.current(1.25);
+      else if (e.key === "-") zoomRef.current(1 / 1.25);
+      else if (e.key === "0") fitRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [zoomKeys]);
+
   // React's own wheel listener can't stop the page scrolling, so this one is added by hand.
   useEffect(() => {
     const el = boxRef.current;
-    if (!el || !src) return;
-    const onWheel = (e: WheelEvent) => { e.preventDefault(); zoomBy(Math.exp(-e.deltaY * 0.0015), ...fromCentre(e)); };
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => { e.preventDefault(); zoomRef.current(Math.exp(-e.deltaY * 0.0015), ...fromCentre(e)); };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [src]);
+  }, []);
 
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const onPointerDown = (e: React.PointerEvent) => {
@@ -317,54 +392,52 @@ export function LayoutDrawingViewer({ id, height = "70vh" }: { id: number; heigh
   };
 
   const failed = (error ?? pdfError) as Error | null;
+  const problem = failed?.message ?? (broken ? "The drawing could not be loaded." : null);
+  const atWidth = Math.abs(view.zoom - widthZoom) < 0.005;
   return (
-    <div className="relative overflow-hidden border border-foreground/40 bg-white" style={{ height }}>
-      {isLoading || (isPdf && pdfLoading) ? (
-        <div className="h-full flex items-center justify-center"><Loader2 size={18} className="animate-spin text-muted-foreground" /></div>
-      ) : failed || !src ? (
-        <div className="h-full flex items-center justify-center px-6 text-center text-xs text-destructive">{failed?.message ?? "The drawing could not be loaded."}</div>
-      ) : (
-        <>
-          <div
-            ref={boxRef}
-            className={`h-full w-full p-3 select-none ${view.zoom > 1 ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"}`}
-            style={{ touchAction: "none" }}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            onDoubleClick={(e) => (viewRef.current.zoom > 1 ? place(1, 0, 0) : zoomBy(3, ...fromCentre(e)))}
-          >
-            <img
-              src={src}
-              alt={data?.fileName}
-              draggable={false}
-              className="h-full w-full object-contain"
-              style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
-            />
+    <div className="flex flex-col overflow-hidden border border-foreground/40 bg-card" style={{ height }}>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-foreground/20 px-2 py-1">
+        {pages > 1 ? (
+          <div className="flex items-center">
+            <button type="button" className={ZOOM_KEY} onClick={() => setPage(page - 1)} disabled={page <= 1} title="Previous page" aria-label="Previous page"><ChevronLeft size={15} /></button>
+            <span className="px-1 font-heading text-[0.6875rem] tabular-nums text-foreground">Page {page} of {pages}</span>
+            <button type="button" className={ZOOM_KEY} onClick={() => setPage(page + 1)} disabled={page >= pages} title="Next page" aria-label="Next page"><ChevronRight size={15} /></button>
           </div>
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center border border-foreground bg-card">
-            <button type="button" className={ZOOM_KEY} onClick={() => zoomBy(1 / 1.5)} disabled={view.zoom <= 1} title="Zoom out" aria-label="Zoom out"><ZoomOut size={14} /></button>
-            <span className="w-12 text-center font-heading tabular-nums text-[0.6875rem] text-foreground">{Math.round(view.zoom * 100)}%</span>
-            <button type="button" className={ZOOM_KEY} onClick={() => zoomBy(1.5)} disabled={view.zoom >= MAX_ZOOM} title="Zoom in" aria-label="Zoom in"><ZoomIn size={14} /></button>
-            <button type="button" className={`${ZOOM_KEY} border-l border-foreground/20`} onClick={() => place(1, 0, 0)} disabled={view.zoom === 1} title="Fit the whole drawing" aria-label="Fit the whole drawing"><Maximize2 size={13} /></button>
-          </div>
-        </>
-      )}
-      {isPdf && pages > 1 && (
-        <div className="absolute left-3 top-3 flex items-center border border-foreground bg-card">
-          <button type="button" className={ZOOM_KEY} onClick={() => setPage(page - 1)} disabled={page <= 1} title="Previous page" aria-label="Previous page"><ChevronLeft size={14} /></button>
-          <span className="px-1 font-heading tabular-nums text-[0.6875rem] text-foreground">Page {page} of {pages}</span>
-          <button type="button" className={ZOOM_KEY} onClick={() => setPage(page + 1)} disabled={page >= pages} title="Next page" aria-label="Next page"><ChevronRight size={14} /></button>
+        ) : <span />}
+        <div className="flex items-center">
+          <button type="button" className={ZOOM_KEY} onClick={() => zoomBy(1 / 1.25)} disabled={!sheet || view.zoom <= 1} title="Zoom out" aria-label="Zoom out"><ZoomOut size={15} /></button>
+          <span className="w-12 text-center font-heading text-[0.6875rem] tabular-nums text-foreground">{Math.round(view.zoom * 100)}%</span>
+          <button type="button" className={ZOOM_KEY} onClick={() => zoomBy(1.25)} disabled={!sheet || view.zoom >= MAX_ZOOM} title="Zoom in" aria-label="Zoom in"><ZoomIn size={15} /></button>
+          <span className="mx-1.5 h-5 w-px bg-foreground/20" />
+          <button type="button" className={ZOOM_KEY} onClick={() => place(1, 0, 0)} disabled={!sheet || view.zoom === 1} title="Fit the whole drawing" aria-label="Fit the whole drawing"><Maximize2 size={14} /></button>
+          <button type="button" className={ZOOM_KEY} onClick={() => place(widthZoom, 0, Infinity)} disabled={!sheet || atWidth} title="Fit the width" aria-label="Fit the width"><MoveHorizontal size={15} /></button>
         </div>
-      )}
+      </div>
+      <div
+        ref={boxRef}
+        className={`relative min-h-0 flex-1 overflow-hidden bg-muted select-none ${!sheet ? "" : view.zoom > 1 ? (dragging ? "cursor-grabbing" : "cursor-grab") : "cursor-zoom-in"}`}
+        style={{ touchAction: "none" }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onDoubleClick={(e) => (viewRef.current.zoom > 1 ? place(1, 0, 0) : zoomBy(3, ...fromCentre(e)))}
+      >
+        {sheet ? (
+          <canvas ref={canvasRef} role="img" aria-label={data?.fileName} className="absolute inset-0 h-full w-full" />
+        ) : problem ? (
+          <div className="flex h-full items-center justify-center px-6 text-center text-xs text-destructive">{problem}</div>
+        ) : (
+          <div className="flex h-full items-center justify-center"><Loader2 size={18} className="animate-spin text-muted-foreground" /></div>
+        )}
+      </div>
     </div>
   );
 }
 
 /**
  * A drawing opened over the page: what it is and where it applies, the drawing itself, the next and previous ones of the
- * list it was opened from (also the ← → keys), and the original file to download.
+ * list it was opened from (also the ← → keys; + − 0 zoom), and the original file to download.
  */
 export function LayoutDrawingPreview({ drawings, openId, onOpen }: {
   drawings: LayoutDrawing[];
@@ -399,7 +472,8 @@ export function LayoutDrawingPreview({ drawings, openId, onOpen }: {
         elevated
         hideCloseButton
         aria-describedby={undefined}
-        className="flex h-[94dvh] w-[calc(100vw-1.5rem)] max-w-6xl flex-col gap-0 overflow-hidden rounded-none border-foreground bg-card p-0 sm:rounded-none sm:p-0"
+        onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}
+        className="flex h-[calc(100dvh-1.5rem)] max-h-none w-[calc(100vw-1.5rem)] max-w-none flex-col gap-0 overflow-hidden rounded-none border-foreground bg-card p-0 outline-none sm:h-[calc(100dvh-3rem)] sm:w-[calc(100vw-3rem)] sm:rounded-none sm:p-0"
         onKeyDown={(e) => { if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); }}
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-foreground px-4 py-3">
@@ -412,7 +486,7 @@ export function LayoutDrawingPreview({ drawings, openId, onOpen }: {
           </div>
           <button type="button" onClick={() => onOpen(null)} aria-label="Close" className={`${ACT} shrink-0`}><X size={16} /></button>
         </div>
-        <div className="min-h-0 flex-1 [&>div]:border-0"><LayoutDrawingViewer key={d.id} id={d.id} height="100%" /></div>
+        <div className="min-h-0 flex-1 [&>div]:border-0"><LayoutDrawingViewer key={d.id} id={d.id} height="100%" zoomKeys /></div>
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-foreground px-4 py-2.5">
           {drawings.length > 1 ? (
             <div className="flex items-center gap-1">

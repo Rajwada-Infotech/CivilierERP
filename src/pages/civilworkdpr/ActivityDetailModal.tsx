@@ -543,7 +543,7 @@ function BlueprintHistory({ rungId, roomId }: { rungId: number; roomId: number }
             src={`data:image/png;base64,${rev.thumbnailBase64}`}
             alt={`Blueprint revision ${rev.version}`}
             style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}
-            className="block max-w-none"
+            className="pointer-events-none block max-w-none" // keeps Edge's Visual Search button off it
           />
         ) : (
           <div className="flex items-center justify-center py-16 text-sm text-muted-foreground">No preview for this revision.</div>

@@ -320,7 +320,8 @@ function BlueprintPreviewSection({ roomId, rungId, roomLabel }: { roomId: number
           className="relative w-full max-w-[420px] border border-foreground/40 overflow-hidden hover:border-foreground transition-colors group"
         >
           {thumbnailSrc ? (
-            <img src={thumbnailSrc} alt="Layout drawing" className="w-full h-56 object-contain bg-white" />
+            // A background, not an <img>: browsers put their own buttons (Edge's Visual Search) over pictures.
+            <div role="img" aria-label="Layout drawing" className="w-full h-56 bg-white bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url("${thumbnailSrc}")` }} />
           ) : (
             <div className="w-full h-56 flex items-center justify-center bg-muted/40">
               <FileText size={22} className="text-muted-foreground" />
