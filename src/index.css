@@ -2467,45 +2467,42 @@ main :is(.flex, .inline-flex, .grid) > :has(.truncate, .line-clamp-1, .line-clam
     }
     select:open::picker-icon { rotate: 180deg; }
 
-    ::picker(select) {
-        background: hsl(var(--popover));
-        color: hsl(var(--popover-foreground));
-        border: 1px solid hsl(var(--border));
-        border-radius: 0.75rem;
-        padding: 0.25rem;
+    /* Every list is the drawing-sheet list: square, one ink rule, no shadow, a hairline between rows,
+       the picked one in a blue wash. */
+    ::picker(select),
+    [data-theme="glass"] ::picker(select) {
+        background: hsl(var(--card));
+        color: hsl(var(--foreground));
+        border: 1px solid hsl(var(--foreground));
+        border-radius: 0;
+        padding: 0;
         margin-block: 0.25rem;
         max-height: min(22rem, 60vh);
-        box-shadow: 0 18px 44px -12px rgba(15, 30, 60, 0.3);
-        font-size: 0.875rem;
+        box-shadow: none;
+        backdrop-filter: none;
+        font-size: 0.8125rem;
     }
     select option {
-        padding: 0.45rem 0.65rem;
-        border-radius: 0.5rem;
+        padding: 0.4rem 0.75rem;
+        border-radius: 0;
         gap: 0.5rem;
         cursor: pointer;
         min-block-size: 2rem;
+        border-bottom: 1px solid hsl(var(--foreground) / 0.12);
     }
+    select option:last-child { border-bottom: 0; }
     select option:hover,
     select option:focus-visible {
-        background: color-mix(in srgb, var(--mod-from, hsl(var(--primary))) 14%, transparent);
+        background: hsl(var(--foreground) / 0.05);
         outline: none;
     }
     select option:checked {
-        background: color-mix(in srgb, var(--mod-from, hsl(var(--primary))) 20%, transparent);
+        background: hsl(var(--primary) / 0.1);
+        color: hsl(var(--primary));
         font-weight: 600;
     }
-    select option::checkmark { color: var(--mod-from, hsl(var(--primary))); }
+    select option::checkmark { color: hsl(var(--primary)); }
     select option:disabled { opacity: 0.45; }
-
-    [data-theme="glass"] ::picker(select) {
-        background: var(--glass-grain, none), linear-gradient(150deg, rgba(250, 252, 255, 0.97), rgba(238, 243, 250, 0.95));
-        backdrop-filter: blur(24px) saturate(180%);
-        border: 1px solid rgba(255, 255, 255, 0.9);
-        box-shadow: 0 24px 54px -14px rgba(15, 40, 80, 0.35), inset 0 1px 0 #fff;
-    }
-    [data-theme="bw"] select option:is(:hover, :focus-visible) { background: hsl(0 0% 92%); }
-    [data-theme="bw"] select option:checked { background: hsl(0 0% 86%); }
-    [data-theme="bw"] select option::checkmark { color: hsl(0 0% 10%); }
 
     /* Sheet-style list (drawing sheet): square, one ink rule, no shadow, small capitals; the picked word gets the
        blue wash. Add `sheet-select` to a <select>. */
@@ -2535,6 +2532,23 @@ main :is(.flex, .inline-flex, .grid) > :has(.truncate, .line-clamp-1, .line-clam
     select.sheet-select option:is(:hover, :focus-visible) { background: hsl(var(--foreground) / 0.05); }
     select.sheet-select option:checked { background: hsl(var(--primary) / 0.1); color: hsl(var(--primary)); font-weight: 700; }
     select.sheet-select option::checkmark { color: hsl(var(--primary)); }
+}
+
+/* Every dropdown box (a plain <select>, a Select or combobox trigger) is drawn as on the sheet: square, a 40% ink
+   rule that darkens on hover and focus, no focus ring. CRM pages keep their own look. A box drawn without a border
+   (border-0, transparent) stays borderless, and a red error border stays red. */
+body:not([data-module="crm"]) :is(select:not([multiple]):not([size]):not([aria-hidden="true"]), button[role="combobox"]) {
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+body:not([data-module="crm"]) :is(select:not([multiple]):not([size]):not([aria-hidden="true"]), button[role="combobox"]):not(.bg-transparent):not([class*="border-0"]):not([class*="border-none"]):not([class*="border-transparent"]):not([class*="destructive"]):not([class*="red-"]):not([class*="rose-"]) {
+    border-width: 1px;
+    border-style: solid;
+    border-color: hsl(var(--foreground) / 0.4) !important;
+}
+body:not([data-module="crm"]) :is(select:not([multiple]):not([size]):not([aria-hidden="true"]), button[role="combobox"]):not(.bg-transparent):not([class*="border-0"]):not([class*="border-none"]):not([class*="border-transparent"]):not([class*="destructive"]):not([class*="red-"]):not([class*="rose-"]):is(:hover, :focus, :focus-visible, [data-state="open"]):not(:disabled) {
+    border-color: hsl(var(--foreground)) !important;
+    outline: none;
 }
 
 /* Hidden form <select>s (Radix Select's BubbleSelect) must stay invisible. */
@@ -2597,21 +2611,21 @@ select[aria-hidden="true"] {
     display: none !important;
 }
 
-/* Dropdown hover / highlighted / checked rows follow the ACTIVE MODULE's colour (--mod-from is set on
-   <body data-module>, so portalled lists inherit it): SearchableSelect, Radix Select, dropdown menus. */
+/* Dropdown rows, drawing-sheet style (SearchableSelect, Radix Select, dropdown menus): the row under the pointer
+   gets a light ink wash; the picked one keeps its blue wash and blue tick. */
 .ss-opt-active,
-[role="option"][data-highlighted],
-[role="option"]:focus-visible,
+[role="option"][data-highlighted]:not([data-state="checked"]),
+[role="option"]:focus-visible:not([data-state="checked"]),
 [role="menuitem"][data-highlighted],
 [role="menuitem"]:focus,
 [role="menuitemcheckbox"][data-highlighted],
 [role="menuitemradio"][data-highlighted] {
-    background-color: color-mix(in srgb, var(--mod-from, hsl(var(--primary))) 14%, transparent) !important;
+    background-color: hsl(var(--foreground) / 0.05) !important;
     color: hsl(var(--foreground)) !important;
 }
-.mod-text,
+.mod-text { color: var(--mod-from, hsl(var(--primary))) !important; }
 [role="option"] [data-radix-select-item-indicator] svg,
-[role="option"] .lucide-check { color: var(--mod-from, hsl(var(--primary))) !important; }
+[role="option"] .lucide-check { color: hsl(var(--primary)) !important; }
 
 /* ═══════════ HR & Payroll — on the drawing sheet (scoped: only inside this module) ═══════════
    HR pages sit on the sheet like Finance, Legal and Follow-Up: ink on paper, no module colour inside the page (the

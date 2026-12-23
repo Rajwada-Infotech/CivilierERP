@@ -1487,7 +1487,7 @@ function buildInboxQueries(module, projectScope = null) {
             d.CreatedAt                           AS RecordDate,
             d.${col}                              AS Status,
             CAST(NULL AS NVARCHAR)                AS ContractorName,
-            CONCAT(fc.CustomerName, CASE WHEN d.DeedType = N'Assignment' THEN CONCAT(' → ', tc.CustomerName) ELSE ' → us' END) AS SupplierName,
+            CONCAT(fc.CustomerName, CASE WHEN d.DeedType = N'Assignment' THEN CONCAT(N' → ', tc.CustomerName) ELSE N' → us' END) AS SupplierName,
             r.AgreedValue                         AS Amount,
             ${withProjectName(NULL_EXTRA, "pr_td.name")}
             ISNULL(CAST(cu.name AS NVARCHAR(255)), '') AS CreatedBy,
