@@ -18,8 +18,8 @@ type WebViewHandle = { injectJavaScript: (js: string) => void };
 // Leaflet from a pinned CDN version; the page draws whatever data the app posts into it.
 const HTML = (blue: string, red: string, grey: string, ink: string) => `<!doctype html><html><head>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <style>html,body,#m{height:100%;margin:0;background:#ddd}.lbl{font:600 11px sans-serif;background:#fff;border:1px solid ${ink};padding:1px 4px}</style>
 </head><body><div id="m"></div><script>
 var map=L.map('m',{zoomControl:true}).setView([22.5726,88.3639],13);

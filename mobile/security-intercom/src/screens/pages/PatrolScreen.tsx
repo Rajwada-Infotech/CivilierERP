@@ -18,8 +18,8 @@ type WebViewHandle = { injectJavaScript: (js: string) => void };
 // The map and the play bar live in the page; the app posts the zones and the route into it.
 const HTML = (blue: string, red: string, ink: string, paper: string) => `<!doctype html><html><head>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <style>
 html,body{height:100%;margin:0;background:#ddd;font-family:sans-serif}
 #m{position:absolute;top:0;left:0;right:0;bottom:56px}
