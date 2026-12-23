@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Stage, Layer, Image as KonvaImage, Line, Rect, Ellipse, Arrow, Text, Circle as KonvaCircle } from "react-konva";
 import type Konva from "konva";
 import {
-  X, Pencil, Square, MoveUpRight, Circle, Type, MapPin, Undo2, Redo2, Trash2, Save, Loader2, FileText, PenSquare,
+  X, Pencil, Square, MoveUpRight, Circle, Type, MapPin, Undo2, Redo2, Trash2, Save, Loader2, FileText,
 } from "lucide-react";
 import { getLayoutFile, getRoomLayouts, LEVEL_LABEL } from "@/api/layoutDrawingsApi";
 import {
@@ -13,7 +13,8 @@ import {
   saveBlueprintAnnotation,
   type BlueprintAnnotationContext,
 } from "@/api/dependencyActivityAssignmentApi";
-import { CivilWorkDprShell } from "@/components/civilworkdpr/CivilWorkDprShell";
+import { KEY_INK, KEY_LINE } from "@/components/sheet/sheetParts";
+import { pdfFirstPage } from "@/lib/pdfFirstPage";
 import { useOverlayBackClose } from "@/hooks/useOverlayBackClose";
 import { fmtIstDateTime } from "@/lib/istTime";
 
@@ -65,6 +66,9 @@ const CONTEXT_DEFAULT_COLOR: Record<BlueprintAnnotationContext, string> = {
   allocation: "#ef4444",
   reporting: "#22c55e",
 };
+
+const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
+const ICON_KEY = "w-8 h-8 flex items-center justify-center border transition-colors disabled:opacity-30 disabled:cursor-not-allowed";
 
 function uid() {
   return typeof crypto.randomUUID === "function" ? crypto.randomUUID() : Math.random().toString(36).slice(2);
@@ -190,15 +194,28 @@ export default function BlueprintAnnotationEditor({
   const drawingShapeId = useRef<string | null>(null);
 
   const isPdf = blueprint?.mimeType === "application/pdf";
+  const [pdfPages, setPdfPages] = useState(0);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
-  // Load the room's blueprint image (JPG/PNG) into a plain HTMLImageElement
-  // — Konva.Image accepts that directly, no need for the react-konva-utils
-  // useImage helper for a one-off load like this.
+  // Load the drawing into a plain HTMLImageElement for Konva: a JPG/PNG as it is, a PDF as a picture of its first page.
   useEffect(() => {
-    if (!blueprint || isPdf) return;
-    const img = new window.Image();
-    img.onload = () => setNaturalImage(img);
-    img.src = `data:${blueprint.mimeType};base64,${blueprint.dataBase64}`;
+    if (!blueprint) return;
+    let cancelled = false;
+    setPdfError(null);
+    setPdfPages(0);
+    const show = (src: string) => {
+      const img = new window.Image();
+      img.onload = () => { if (!cancelled) setNaturalImage(img); };
+      img.src = src;
+    };
+    if (isPdf) {
+      pdfFirstPage(blueprint.dataBase64)
+        .then(({ src, pages }) => { if (!cancelled) { setPdfPages(pages); show(src); } })
+        .catch((e: Error) => { if (!cancelled) setPdfError(e.message || "The PDF could not be read."); });
+    } else {
+      show(`data:${blueprint.mimeType};base64,${blueprint.dataBase64}`);
+    }
+    return () => { cancelled = true; };
   }, [blueprint, isPdf]);
 
   // Track the canvas area's actual available box — it mounts as soon as
@@ -212,7 +229,7 @@ export default function BlueprintAnnotationEditor({
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [blueprintLoading, annotationLoading, isPdf, blueprint]);
+  }, [blueprintLoading, annotationLoading, blueprint, pdfError]);
 
   // Fit the natural image into whatever space is actually available —
   // capped at 1 (never upscale a small blueprint past its real resolution).
@@ -380,23 +397,24 @@ export default function BlueprintAnnotationEditor({
   // whatever box its nearest such ancestor occupied instead of the full
   // screen — sidebar and table content bled through around/behind it.
   return createPortal(
-    <div className="fixed inset-0 z-[70] bg-black/70 flex items-center justify-center p-4">
-      <div className="w-full max-w-5xl h-[90vh] rounded-2xl overflow-hidden">
-        <CivilWorkDprShell
-          fillHeight
-          title={`Blueprint Markup — ${CONTEXT_LABEL[editableContext]}`}
-          subtitle={roomLabel}
-          icon={PenSquare}
-          action={
-            <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
-              <X size={18} />
-            </button>
-          }
-        >
-        <div className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden flex flex-col flex-1 min-h-0">
+    <div className="fixed inset-0 z-[70] bg-black/70 flex items-center justify-center p-4 overscroll-contain">
+      <div
+        className="w-full max-w-6xl h-[94dvh] overflow-hidden flex flex-col bg-card"
+        style={{ border: "1.5px solid hsl(var(--foreground))" }}
+      >
+        <div className="flex items-end justify-between gap-4 px-4 py-3.5 shrink-0 border-b border-foreground">
+          <div className="min-w-0">
+            <p className={LBL}>Markup · {CONTEXT_LABEL[editableContext]}</p>
+            <h2 className="font-heading text-lg font-bold leading-tight text-foreground truncate">{roomLabel || "Layout drawing"}</h2>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="w-8 h-8 flex items-center justify-center border border-transparent text-muted-foreground hover:text-foreground hover:border-foreground transition-colors">
+            <X size={16} />
+          </button>
+        </div>
+
         {!loading && (stack.length > 1 || (annotation && savedId != null && !savedStillThere)) && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5 border-b border-border shrink-0 text-xs">
-            <label htmlFor="markup-drawing" className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Drawing</label>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 border-b border-foreground/15 shrink-0 text-xs">
+            <label htmlFor="markup-drawing" className={LBL}>Drawing</label>
             <select
               id="markup-drawing"
               value={drawingId ?? ""}
@@ -405,7 +423,7 @@ export default function BlueprintAnnotationEditor({
                 if (shapes.length && !window.confirm("Your markup stays where it is drawn and moves onto the other drawing. Switch?")) return;
                 setPickedId(next);
               }}
-              className="h-8 border border-border bg-card px-2 text-xs text-foreground focus:outline-none focus:border-foreground"
+              className="h-8 border border-foreground/40 bg-card px-2 text-xs text-foreground focus:outline-none focus:border-foreground"
             >
               {stack.map((d, i) => (
                 <option key={d.id} value={d.id}>
@@ -420,97 +438,97 @@ export default function BlueprintAnnotationEditor({
             ) : null}
           </div>
         )}
+
         {loading ? (
           <div className="flex-1 flex items-center justify-center py-20">
             <Loader2 size={22} className="animate-spin text-muted-foreground" />
           </div>
         ) : !blueprint ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-2 py-20 text-center px-6">
-            <FileText size={28} className="text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">
-              No layout drawing covers this room yet — add one in Setup &gt; Layout Drawings (for the project, block, floor, unit or this room), then come back here to mark it up.
+            <FileText size={24} className="text-muted-foreground" />
+            <p className="text-sm text-muted-foreground max-w-md">
+              No layout drawing covers this room yet. Add one in Setup › Layout Drawings, for the project, block, floor, unit or this room, then mark it up here.
             </p>
           </div>
-        ) : isPdf ? (
-          <div className="flex-1 flex flex-col items-center justify-center gap-3 py-20 text-center px-6">
-            <FileText size={28} className="text-muted-foreground" />
-            <p className="text-sm text-muted-foreground max-w-sm">
-              PDF blueprints can't be marked up here yet — only JPG/PNG blueprints support the drawing canvas right now.
-            </p>
-            <a
-              href={`data:${blueprint.mimeType};base64,${blueprint.dataBase64}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs text-primary hover:underline"
-            >
-              Open the PDF instead
-            </a>
+        ) : pdfError ? (
+          <div className="flex-1 flex flex-col items-center justify-center gap-2 py-20 text-center px-6">
+            <FileText size={24} className="text-destructive" />
+            <p className="text-sm text-destructive max-w-md">This PDF could not be shown: {pdfError}</p>
           </div>
         ) : (
           <>
             {/* Toolbar */}
-            <div className="flex flex-wrap items-center gap-2 px-5 py-3 border-b border-border shrink-0">
-              <div className="flex items-center gap-1 rounded-lg border border-border p-0.5">
+            <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 border-b border-foreground/15 shrink-0">
+              <div className="flex items-center border border-foreground/40">
                 {TOOLS.map((t) => (
                   <button
                     key={t.id}
                     type="button"
                     title={t.label}
+                    aria-label={t.label}
+                    aria-pressed={tool === t.id}
                     onClick={() => setTool(t.id)}
-                    className={`p-1.5 rounded-md transition-colors ${tool === t.id ? "btn-module text-white" : "text-muted-foreground hover:bg-muted"}`}
+                    className={`w-8 h-8 flex items-center justify-center transition-colors ${tool === t.id ? "bg-foreground text-card" : "text-muted-foreground hover:text-foreground hover:bg-primary/10"}`}
                   >
-                    <t.icon size={15} />
+                    <t.icon size={14} />
                   </button>
                 ))}
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 {COLORS.map((c) => (
                   <button
                     key={c}
                     type="button"
+                    title={c}
+                    aria-label={`Colour ${c}`}
+                    aria-pressed={color === c}
                     onClick={() => setColor(c)}
-                    className={`w-5 h-5 rounded-full border-2 transition-transform ${color === c ? "scale-110 border-primary" : "border-border"}`}
+                    className={`w-5 h-5 border ${color === c ? "border-foreground outline outline-1 outline-offset-2 outline-foreground" : "border-foreground/30"}`}
                     style={{ background: c }}
                   />
                 ))}
               </div>
 
-              <select
-                value={strokeWidth}
-                onChange={(e) => setStrokeWidth(Number(e.target.value))}
-                className="h-7 rounded-md border border-border bg-background px-2 text-xs"
-              >
-                {[1, 2, 3, 5, 8].map((w) => (
-                  <option key={w} value={w}>{w}px</option>
-                ))}
-              </select>
+              <label className="flex items-center gap-2">
+                <span className={LBL}>Line</span>
+                <select
+                  value={strokeWidth}
+                  onChange={(e) => setStrokeWidth(Number(e.target.value))}
+                  className="h-8 border border-foreground/40 bg-card px-2 text-xs text-foreground font-heading tabular-nums focus:outline-none focus:border-foreground"
+                >
+                  {[1, 2, 3, 5, 8].map((w) => (
+                    <option key={w} value={w}>{w}px</option>
+                  ))}
+                </select>
+              </label>
 
               <div className="flex items-center gap-1 ml-auto">
-                <button type="button" onClick={undo} disabled={historyIndex === 0} title="Undo" className="p-1.5 rounded-md text-muted-foreground hover:bg-muted disabled:opacity-30 transition-colors">
-                  <Undo2 size={15} />
+                <button type="button" onClick={undo} disabled={historyIndex === 0} title="Undo" aria-label="Undo" className={`${ICON_KEY} border-transparent text-muted-foreground hover:text-foreground hover:border-foreground`}>
+                  <Undo2 size={14} />
                 </button>
-                <button type="button" onClick={redo} disabled={historyIndex >= history.length - 1} title="Redo" className="p-1.5 rounded-md text-muted-foreground hover:bg-muted disabled:opacity-30 transition-colors">
-                  <Redo2 size={15} />
+                <button type="button" onClick={redo} disabled={historyIndex >= history.length - 1} title="Redo" aria-label="Redo" className={`${ICON_KEY} border-transparent text-muted-foreground hover:text-foreground hover:border-foreground`}>
+                  <Redo2 size={14} />
                 </button>
-                <button type="button" onClick={clearAll} title="Clear all" className="p-1.5 rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors">
-                  <Trash2 size={15} />
+                <button type="button" onClick={clearAll} title="Clear all" aria-label="Clear all" className={`${ICON_KEY} border-transparent text-muted-foreground hover:text-destructive hover:border-destructive`}>
+                  <Trash2 size={14} />
                 </button>
               </div>
             </div>
 
-            {(annotation?.updatedBy || (referenceContext && referenceShapesDisplay.length > 0)) && (
-              <div className="px-5 py-1.5 border-b border-border shrink-0 bg-muted/20 flex flex-wrap items-center gap-x-4 gap-y-1">
+            {(annotation?.updatedBy || (referenceContext && referenceShapesDisplay.length > 0) || pdfPages > 1) && (
+              <div className="px-4 py-1.5 border-b border-foreground/15 shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.6875rem] text-muted-foreground">
                 {annotation?.updatedBy && (
-                  <p className="text-[0.6875rem] text-muted-foreground">
+                  <p>
                     Last marked up by <span className="font-medium text-foreground">{annotation.updatedBy}</span>
-                    {annotation.updatedAt && ` on ${fmtIstDateTime(annotation.updatedAt)}`}
+                    {annotation.updatedAt && <> on <span className="font-heading tabular-nums">{fmtIstDateTime(annotation.updatedAt)}</span></>}
                   </p>
                 )}
+                {pdfPages > 1 && <p>This PDF has <span className="font-heading tabular-nums">{pdfPages}</span> pages; page 1 is shown and marked up.</p>}
                 {referenceContext && referenceShapesDisplay.length > 0 && (
-                  <p className="text-[0.6875rem] text-muted-foreground flex items-center gap-1.5">
-                    <span className="inline-block w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: REFERENCE_COLOR, opacity: REFERENCE_OPACITY }} />
-                    Grey markup shown underneath is {CONTEXT_LABEL[referenceContext]}'s — locked, for reference only
+                  <p className="flex items-center gap-1.5">
+                    <span className="inline-block w-2.5 h-2.5 shrink-0" style={{ background: REFERENCE_COLOR, opacity: REFERENCE_OPACITY }} />
+                    Grey markup underneath is {CONTEXT_LABEL[referenceContext]}'s, locked, for reference only
                   </p>
                 )}
               </div>
@@ -518,7 +536,7 @@ export default function BlueprintAnnotationEditor({
 
             {/* Canvas — sized exactly to fit this box (see the ResizeObserver
                 effect above), so nothing here ever needs to scroll. */}
-            <div ref={canvasAreaRef} className="flex-1 min-h-0 overflow-hidden flex items-center justify-center bg-muted/20 p-4">
+            <div ref={canvasAreaRef} className="flex-1 min-h-0 overflow-hidden flex items-center justify-center bg-foreground/5 p-4">
               {imageSize.width === 0 ? (
                 <Loader2 size={20} className="animate-spin text-muted-foreground" />
               ) : (
@@ -529,7 +547,7 @@ export default function BlueprintAnnotationEditor({
                   onMouseDown={handleMouseDown}
                   onMouseMove={handleMouseMove}
                   onMouseUp={handleMouseUp}
-                  className="rounded-lg border border-border shadow-sm bg-white"
+                  className="border border-foreground/40 bg-white"
                   style={{ cursor: "crosshair" }}
                 >
                   <Layer listening={false}>
@@ -563,30 +581,22 @@ export default function BlueprintAnnotationEditor({
           </>
         )}
 
-        <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-border shrink-0">
-          <button
-            onClick={onClose}
-            className="flex-1 sm:flex-none px-4 py-1.5 rounded-lg text-xs font-heading border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex items-center justify-center gap-1.5"
-          >
+        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-foreground shrink-0">
+          <button type="button" onClick={onClose} className={`${KEY_LINE} h-9 px-4 flex-1 sm:flex-none`}>
             Close
           </button>
-          {blueprint && !isPdf && (
+          {blueprint && !pdfError && (
             <button
+              type="button"
               onClick={() => saveMutation.mutate()}
-              disabled={saveMutation.isPending}
-              className="flex-1 sm:flex-none px-4 py-1.5 rounded-lg text-xs font-heading font-semibold btn-module text-white disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 transition-opacity whitespace-nowrap"
+              disabled={saveMutation.isPending || imageSize.width === 0}
+              className={`${KEY_INK} h-9 px-5 flex-1 sm:flex-none whitespace-nowrap`}
             >
-              {saveMutation.isPending ? (
-                <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : (
-                <Save size={12} />
-              )}
-              {saveMutation.isPending ? "Saving…" : "Save Markup"}
+              {saveMutation.isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+              {saveMutation.isPending ? "Saving…" : "Save markup"}
             </button>
           )}
         </div>
-        </div>
-        </CivilWorkDprShell>
       </div>
     </div>,
     document.body,

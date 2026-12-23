@@ -18,6 +18,7 @@ import {
   type ApprovalLevel,
 } from "@/api/dependencyActivityAssignmentApi";
 import { getLayoutFile, getRoomLayouts } from "@/api/layoutDrawingsApi";
+import { pdfFirstPage } from "@/lib/pdfFirstPage";
 import { RoomLayoutStack } from "@/components/civilworkdpr/LayoutDrawings";
 import { chainFloorDisplay, roomDisplay } from "@/lib/floorLabel";
 import { dependencyAutoName } from "@/lib/dependencyAutoName";
@@ -280,12 +281,20 @@ function BlueprintPreviewSection({ roomId, rungId, roomLabel }: { roomId: number
     queryFn: () => getLayoutFile(topId as number),
     enabled: topId != null && !annotation?.thumbnailBase64,
   });
-  const blueprintLoading = stackLoading || (topId != null && !annotation?.thumbnailBase64 && fileLoading);
+  // A PDF drawing shows as a picture of its first page.
+  const isPdf = blueprint?.mimeType === "application/pdf";
+  const { data: pdfPage, isLoading: pdfLoading } = useQuery({
+    queryKey: ["layout-pdf-page", topId, blueprint?.uploadedAt],
+    queryFn: () => pdfFirstPage(blueprint!.dataBase64),
+    enabled: !!blueprint && isPdf,
+    staleTime: Infinity,
+  });
+  const blueprintLoading = stackLoading || (topId != null && !annotation?.thumbnailBase64 && (fileLoading || (isPdf && pdfLoading)));
 
   const thumbnailSrc = annotation?.thumbnailBase64
     ? `data:image/png;base64,${annotation.thumbnailBase64}`
-    : blueprint && blueprint.mimeType !== "application/pdf"
-      ? `data:${blueprint.mimeType};base64,${blueprint.dataBase64}`
+    : blueprint
+      ? isPdf ? pdfPage?.src ?? null : `data:${blueprint.mimeType};base64,${blueprint.dataBase64}`
       : null;
 
   return (
@@ -306,12 +315,12 @@ function BlueprintPreviewSection({ roomId, rungId, roomLabel }: { roomId: number
         <button
           type="button"
           onClick={() => setEditorOpen(true)}
-          className="relative w-full max-w-[240px] border border-foreground/40 overflow-hidden hover:border-foreground transition-colors group"
+          className="relative w-full max-w-[420px] border border-foreground/40 overflow-hidden hover:border-foreground transition-colors group"
         >
           {thumbnailSrc ? (
-            <img src={thumbnailSrc} alt="Blueprint" className="w-full h-32 object-cover bg-white" />
+            <img src={thumbnailSrc} alt="Layout drawing" className="w-full h-56 object-contain bg-white" />
           ) : (
-            <div className="w-full h-32 flex items-center justify-center bg-muted/40">
+            <div className="w-full h-56 flex items-center justify-center bg-muted/40">
               <FileText size={22} className="text-muted-foreground" />
             </div>
           )}
