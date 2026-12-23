@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { X, UserRound, CalendarDays, Package, Loader2, HardHat, FileText, MessageSquare, ChevronDown, ListChecks, Check, Timer, Link2, Flag, ShieldCheck, Plus, Trash2, Users, Search } from "lucide-react";
+import { X, UserRound, CalendarDays, Package, Loader2, HardHat, FileText, MessageSquare, ChevronDown, ListChecks, Check, Timer, Link2, Flag, ShieldCheck, Plus, Trash2, Users, Search, Eye, PenSquare } from "lucide-react";
 import type { LadderActivity, DependencyMasterListRow } from "@/api/dependencyMasterApi";
 import {
   getEngineers,
@@ -17,9 +17,9 @@ import {
   type Engineer,
   type ApprovalLevel,
 } from "@/api/dependencyActivityAssignmentApi";
-import { getLayoutFile, getRoomLayouts } from "@/api/layoutDrawingsApi";
-import { pdfFirstPage } from "@/lib/pdfFirstPage";
-import { RoomLayoutStack } from "@/components/civilworkdpr/LayoutDrawings";
+import { LEVEL_LABEL, getRoomLayouts } from "@/api/layoutDrawingsApi";
+import { LayoutDrawingPreview, LayoutDrawingThumb, RoomLayoutStack } from "@/components/civilworkdpr/LayoutDrawings";
+import { KEY } from "@/components/sheet/sheetParts";
 import { chainFloorDisplay, roomDisplay } from "@/lib/floorLabel";
 import { dependencyAutoName } from "@/lib/dependencyAutoName";
 import { PRIORITY_META } from "@/components/civilworkdpr/PriorityBadge";
@@ -265,6 +265,7 @@ function SourceTenure({ log, kind, source, contractorId, startDate, developerLab
 
 function BlueprintPreviewSection({ roomId, rungId, roomLabel }: { roomId: number; rungId: number; roomLabel: string }) {
   const [editorOpen, setEditorOpen] = useState(false);
+  const [previewId, setPreviewId] = useState<number | null>(null);
   // Every drawing covering the room, closest first (Setup › Layout Drawings); the thumbnail is this activity's markup
   // if it has some, else the closest drawing.
   const { data: stack = [], isLoading: stackLoading } = useQuery({
@@ -275,34 +276,18 @@ function BlueprintPreviewSection({ roomId, rungId, roomLabel }: { roomId: number
     queryKey: ["blueprint-annotation", rungId, roomId, "allocation"],
     queryFn: () => getBlueprintAnnotation(rungId, roomId, "allocation"),
   });
-  const topId = stack[0]?.id ?? null;
-  const { data: blueprint, isLoading: fileLoading } = useQuery({
-    queryKey: ["layout-file", topId],
-    queryFn: () => getLayoutFile(topId as number),
-    enabled: topId != null && !annotation?.thumbnailBase64,
-  });
-  // A PDF drawing shows as a picture of its first page.
-  const isPdf = blueprint?.mimeType === "application/pdf";
-  const { data: pdfPage, isLoading: pdfLoading } = useQuery({
-    queryKey: ["layout-pdf-page", topId, blueprint?.uploadedAt],
-    queryFn: () => pdfFirstPage(blueprint!.dataBase64),
-    enabled: !!blueprint && isPdf,
-    staleTime: Infinity,
-  });
-  const blueprintLoading = stackLoading || (topId != null && !annotation?.thumbnailBase64 && (fileLoading || (isPdf && pdfLoading)));
-
-  const thumbnailSrc = annotation?.thumbnailBase64
-    ? `data:image/png;base64,${annotation.thumbnailBase64}`
-    : blueprint
-      ? isPdf ? pdfPage?.src ?? null : `data:${blueprint.mimeType};base64,${blueprint.dataBase64}`
-      : null;
+  // The markup is on a drawing that has since been replaced or removed: say so, and list the ones in use.
+  const onEarlier = annotation?.layoutDrawingId != null && !stackLoading && !stack.some((d) => d.id === annotation.layoutDrawingId);
+  // The card shows this activity's markup if it has some, else the closest drawing; either way it names the drawing.
+  const marked = annotation?.thumbnailBase64 ? `data:image/png;base64,${annotation.thumbnailBase64}` : null;
+  const shown = (marked && stack.find((d) => d.id === annotation?.layoutDrawingId)) || stack[0];
 
   return (
     <div>
       <label className={labelCls}>
         <FileText size={11} /> Reference Blueprint
       </label>
-      {blueprintLoading ? (
+      {stackLoading ? (
         <div className="border border-foreground/40 h-24 flex items-center justify-center">
           <Loader2 size={16} className="animate-spin text-muted-foreground" />
         </div>
@@ -312,28 +297,34 @@ function BlueprintPreviewSection({ roomId, rungId, roomLabel }: { roomId: number
         </p>
       ) : (
         <div className="space-y-2">
-        <button
-          type="button"
-          onClick={() => setEditorOpen(true)}
-          className="relative w-full max-w-[420px] border border-foreground/40 overflow-hidden hover:border-foreground transition-colors group"
-        >
-          {thumbnailSrc ? (
-            <img src={thumbnailSrc} alt="Layout drawing" className="w-full h-56 object-contain bg-white" />
-          ) : (
-            <div className="w-full h-56 flex items-center justify-center bg-muted/40">
-              <FileText size={22} className="text-muted-foreground" />
+        <div className="border border-foreground/40">
+          <button type="button" onClick={() => setEditorOpen(true)} title="Mark up" aria-label="Mark up the drawing" className="block h-64 w-full border-b border-foreground/20">
+            <LayoutDrawingThumb id={shown.id} src={marked} label="Layout drawing" className="h-full w-full" />
+          </button>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
+            <div className="min-w-0 flex-1 basis-40">
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-foreground">
+                {onEarlier ? null : shown.scopeLabel}
+                {annotation && (
+                  <span className="px-1.5 py-0.5 font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] bg-foreground text-card">
+                    {onEarlier ? "Marked · earlier drawing" : "Marked"}
+                  </span>
+                )}
+              </p>
+              {!onEarlier && <p className="mt-0.5 break-words text-[0.6875rem] text-muted-foreground">{LEVEL_LABEL[shown.level]} drawing · {shown.fileName}</p>}
             </div>
-          )}
-          {annotation && (
-            <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] bg-foreground text-card">
-              Marked
-            </span>
-          )}
-          <span className="absolute inset-x-0 bottom-0 bg-black/60 text-white text-[0.625rem] px-2 py-1 opacity-0 group-hover:opacity-100 transition-opacity">
-            Click to mark up
-          </span>
-        </button>
-        {stack.length > 1 && <RoomLayoutStack roomId={roomId} />}
+            <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => setPreviewId(onEarlier ? stack[0].id : shown.id)} className={`${KEY} h-8 border border-foreground/40 px-3 text-foreground hover:border-foreground`}>
+              <Eye size={13} /> Open
+            </button>
+            <button type="button" onClick={() => setEditorOpen(true)} className={`${KEY} h-8 border border-foreground bg-foreground px-3 text-card`}>
+              <PenSquare size={13} /> Mark up
+            </button>
+            </div>
+          </div>
+          <LayoutDrawingPreview drawings={stack} openId={previewId} onOpen={setPreviewId} />
+        </div>
+        {(stack.length > 1 || onEarlier) && <RoomLayoutStack roomId={roomId} />}
         </div>
       )}
       {editorOpen && (

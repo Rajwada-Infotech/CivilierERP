@@ -105,6 +105,8 @@ const CONTEXT_DEFAULT_COLOR: Record<BlueprintAnnotationContext, string> = {
 
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 const ICON_KEY = "w-8 h-8 flex items-center justify-center border transition-colors disabled:opacity-30 disabled:cursor-not-allowed";
+// Toolbar keys: on a phone each fills a cell of the two-row grid; from sm up they are square keys.
+const TOOL_KEY = "h-9 w-full sm:h-8 sm:w-8 flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed";
 const SELECT_INPUT = "h-8 border border-foreground/40 bg-card px-2 text-xs text-foreground font-heading tabular-nums focus:outline-none focus:border-foreground";
 
 function uid() {
@@ -260,7 +262,8 @@ export default function BlueprintAnnotationEditor({
   const canvasAreaRef = useRef<HTMLDivElement>(null);
 
   // The drawings covering the room, closest first (Setup › Layout Drawings). Markup is drawn on one of them: the one
-  // it was drawn on before if that still covers the room, else the closest; the picker switches between them.
+  // it was drawn on before, even if that has since been replaced or removed; new markup starts on the
+  // one the other context's markup is on (so both line up), else the closest. The picker switches.
   const { data: stack = [], isLoading: stackLoading } = useQuery({
     queryKey: ["room-layouts", roomId],
     queryFn: () => getRoomLayouts(roomId),
@@ -269,10 +272,17 @@ export default function BlueprintAnnotationEditor({
     queryKey: ["blueprint-annotation", rungId, roomId, editableContext],
     queryFn: () => getBlueprintAnnotation(rungId, roomId, editableContext),
   });
+  const { data: referenceAnnotation, isLoading: referenceLoading } = useQuery({
+    queryKey: ["blueprint-annotation", rungId, roomId, referenceContext],
+    queryFn: () => getBlueprintAnnotation(rungId, roomId, referenceContext!),
+    enabled: !!referenceContext,
+  });
   const [pickedId, setPickedId] = useState<number | null>(null);
   const savedId = annotation?.layoutDrawingId ?? null;
   const savedStillThere = savedId != null && stack.some((d) => d.id === savedId);
-  const drawingId = pickedId ?? (savedStillThere ? savedId : stack[0]?.id ?? null);
+  const referenceId = referenceAnnotation?.shapesJson ? referenceAnnotation.layoutDrawingId ?? null : null;
+  const drawingId = pickedId ?? savedId ?? (stack.some((d) => d.id === referenceId) ? referenceId : stack[0]?.id) ?? null;
+  const referenceElsewhere = referenceId != null && referenceId !== drawingId;
   const drawing = stack.find((d) => d.id === drawingId) ?? null;
   const { data: blueprint, isLoading: fileLoading } = useQuery({
     queryKey: ["layout-file", drawingId],
@@ -280,19 +290,15 @@ export default function BlueprintAnnotationEditor({
     enabled: drawingId != null,
   });
   const blueprintLoading = stackLoading || (drawingId != null && fileLoading);
-  const { data: referenceAnnotation } = useQuery({
-    queryKey: ["blueprint-annotation", rungId, roomId, referenceContext],
-    queryFn: () => getBlueprintAnnotation(rungId, roomId, referenceContext!),
-    enabled: !!referenceContext,
-  });
   const referenceShapes = useMemo<Shape[]>(() => {
-    if (!referenceAnnotation?.shapesJson) return [];
+    // Drawn on another sheet: its marks would land in the wrong places on this one.
+    if (!referenceAnnotation?.shapesJson || referenceElsewhere) return [];
     try {
       return JSON.parse(referenceAnnotation.shapesJson) as Shape[];
     } catch {
       return [];
     }
-  }, [referenceAnnotation]);
+  }, [referenceAnnotation, referenceElsewhere]);
 
   // naturalImage is the loaded HTMLImageElement at its own pixel size;
   // image/imageSize is what's actually handed to Konva, scaled down to fit
@@ -353,7 +359,7 @@ export default function BlueprintAnnotationEditor({
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [blueprintLoading, annotationLoading, blueprint, pdfError]);
+  }, [blueprintLoading, annotationLoading, referenceLoading, blueprint, pdfError]);
 
   // Fit the natural image into whatever space is actually available —
   // capped at 1 (never upscale a small blueprint past its real resolution).
@@ -620,7 +626,7 @@ export default function BlueprintAnnotationEditor({
     onError: (err: any) => toast.error(err.message || "Couldn't save markup"),
   });
 
-  const loading = blueprintLoading || annotationLoading;
+  const loading = blueprintLoading || annotationLoading || referenceLoading;
 
   // Portalled straight to <body> — this editor can be opened from deep
   // inside a table row (Reporting page), and a nested position:fixed
@@ -631,23 +637,23 @@ export default function BlueprintAnnotationEditor({
   // whatever box its nearest such ancestor occupied instead of the full
   // screen — sidebar and table content bled through around/behind it.
   return createPortal(
-    <div className="fixed inset-0 z-[70] bg-black/70 flex items-center justify-center p-4 overscroll-contain">
+    <div className="fixed inset-0 z-[70] bg-black/70 flex items-center justify-center sm:p-2 overscroll-contain">
       <div
-        className="w-full max-w-6xl h-[94dvh] overflow-hidden flex flex-col bg-card"
+        className="w-full h-full overflow-hidden flex flex-col bg-card"
         style={{ border: "1.5px solid hsl(var(--foreground))" }}
       >
-        <div className="flex items-end justify-between gap-4 px-4 py-3.5 shrink-0 border-b border-foreground">
+        <div className="flex items-center justify-between gap-3 px-3 py-1.5 sm:px-4 sm:py-2 shrink-0 border-b border-foreground">
           <div className="min-w-0">
             <p className={LBL}>Markup · {CONTEXT_LABEL[editableContext]}</p>
-            <h2 className="font-heading text-lg font-bold leading-tight text-foreground truncate">{roomLabel || "Layout drawing"}</h2>
+            <h2 title={roomLabel} className="font-heading text-base font-bold leading-tight text-foreground truncate">{roomLabel || "Layout drawing"}</h2>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="w-8 h-8 flex items-center justify-center border border-transparent text-muted-foreground hover:text-foreground hover:border-foreground transition-colors">
+          <button type="button" onClick={onClose} aria-label="Close" className="w-9 h-9 sm:w-8 sm:h-8 shrink-0 flex items-center justify-center border border-transparent text-muted-foreground hover:text-foreground hover:border-foreground transition-colors">
             <X size={16} />
           </button>
         </div>
 
-        {!loading && (stack.length > 1 || (annotation && savedId != null && !savedStillThere)) && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 border-b border-foreground/15 shrink-0 text-xs">
+        {!loading && (stack.length > 1 || referenceElsewhere || (annotation && savedId != null && !savedStillThere)) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 sm:px-4 border-b border-foreground/15 shrink-0 text-xs">
             <label htmlFor="markup-drawing" className={LBL}>Drawing</label>
             <select
               id="markup-drawing"
@@ -659,17 +665,21 @@ export default function BlueprintAnnotationEditor({
               }}
               className="h-8 border border-foreground/40 bg-card px-2 text-xs text-foreground focus:outline-none focus:border-foreground"
             >
+              {savedId != null && !savedStillThere && (
+                <option value={savedId}>Earlier drawing{drawingId === savedId && blueprint ? ` · ${blueprint.fileName}` : ""}</option>
+              )}
               {stack.map((d, i) => (
                 <option key={d.id} value={d.id}>
                   {LEVEL_LABEL[d.level]} · {d.scopeLabel}{i === 0 ? " (shown first)" : ""}
                 </option>
               ))}
             </select>
-            {annotation && savedId != null && !savedStillThere ? (
-              <span className="text-muted-foreground">The drawing this markup was drawn on has been removed; it now sits on the {drawing ? drawing.scopeLabel : "room's"} drawing.</span>
+            {annotation && savedId != null && !savedStillThere && drawingId === savedId ? (
+              <span className="text-muted-foreground">This markup is on a drawing that has since been replaced or removed.{stack.length ? " Pick the one in use to move the markup onto it." : ""}</span>
             ) : drawing && stack[0] && drawing.id !== stack[0].id ? (
               <span className="text-muted-foreground">The room shows the {LEVEL_LABEL[stack[0].level].toLowerCase()} drawing first; this markup is on the {LEVEL_LABEL[drawing.level].toLowerCase()} one.</span>
             ) : null}
+            {referenceElsewhere && <span className="text-muted-foreground">The {referenceContext} markup is on another drawing, so it isn't shown here.</span>}
           </div>
         )}
 
@@ -692,26 +702,45 @@ export default function BlueprintAnnotationEditor({
         ) : (
           <>
             {/* Toolbar */}
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 border-b border-foreground/15 shrink-0">
-              {TOOL_GROUPS.map((group, gi) => (
-                <div key={gi} className="flex items-center border border-foreground/40">
-                  {group.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      title={`${t.label} (${t.key.toUpperCase()})`}
-                      aria-label={t.label}
-                      aria-pressed={tool === t.id}
-                      onClick={() => setTool(t.id)}
-                      className={`w-8 h-8 flex items-center justify-center transition-colors ${tool === t.id ? "bg-foreground text-card" : "text-muted-foreground hover:text-foreground hover:bg-primary/10"}`}
-                    >
-                      <t.icon size={14} />
-                    </button>
-                  ))}
-                </div>
-              ))}
+            <div className="sm:flex sm:flex-wrap items-center gap-x-3 gap-y-1.5 space-y-1.5 sm:space-y-0 px-2 py-1.5 sm:px-4 border-b border-foreground/15 shrink-0">
+              <div className="grid grid-cols-9 border border-foreground/40 sm:contents">
+                {TOOL_GROUPS.map((group, gi) => (
+                  <div key={gi} className="contents sm:flex sm:items-center sm:border sm:border-foreground/40">
+                    {group.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        title={`${t.label} (${t.key.toUpperCase()})`}
+                        aria-label={t.label}
+                        aria-pressed={tool === t.id}
+                        onClick={() => setTool(t.id)}
+                        className={`${TOOL_KEY} ${tool === t.id ? "bg-foreground text-card" : "text-muted-foreground hover:text-foreground hover:bg-primary/10"}`}
+                      >
+                        <t.icon size={14} />
+                      </button>
+                    ))}
+                  </div>
+                ))}
 
-              <div className="flex items-center gap-1.5">
+                <div className="contents sm:order-last sm:ml-auto sm:flex sm:items-center sm:gap-1">
+                  <button type="button" onClick={undo} disabled={historyIndex === 0} title="Undo (Ctrl+Z)" aria-label="Undo" className={`${TOOL_KEY} border border-transparent text-muted-foreground hover:text-foreground hover:border-foreground`}>
+                    <Undo2 size={14} />
+                  </button>
+                  <button type="button" onClick={redo} disabled={historyIndex >= history.length - 1} title="Redo (Ctrl+Y)" aria-label="Redo" className={`${TOOL_KEY} border border-transparent text-muted-foreground hover:text-foreground hover:border-foreground`}>
+                    <Redo2 size={14} />
+                  </button>
+                  {selectedId && (
+                    <button type="button" onClick={() => removeShape(selectedId)} title="Remove the selected marking (Delete)" aria-label="Remove the selected marking" className={`${TOOL_KEY} order-last border border-transparent text-destructive sm:order-none hover:border-destructive`}>
+                      <X size={14} />
+                    </button>
+                  )}
+                  <button type="button" onClick={clearAll} title="Clear all" aria-label="Clear all" className={`${TOOL_KEY} border border-transparent text-muted-foreground hover:text-destructive hover:border-destructive`}>
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-7 gap-2 px-0.5 sm:flex sm:items-center sm:gap-1.5 sm:px-0">
                 {COLORS.map((c) => (
                   <button
                     key={c}
@@ -720,58 +749,43 @@ export default function BlueprintAnnotationEditor({
                     aria-label={`Colour ${c}`}
                     aria-pressed={color === c}
                     onClick={() => setColor(c)}
-                    className={`w-5 h-5 border ${color === c ? "border-foreground outline outline-1 outline-offset-2 outline-foreground" : "border-foreground/30"}`}
+                    className={`h-7 w-full sm:h-5 sm:w-5 border ${color === c ? "border-foreground outline outline-1 outline-offset-2 outline-foreground" : "border-foreground/30"}`}
                     style={{ background: c }}
                   />
                 ))}
               </div>
 
-              <label className="flex items-center gap-2">
-                <span className={LBL}>Line</span>
-                <select value={strokeWidth} onChange={(e) => setStrokeWidth(Number(e.target.value))} className={SELECT_INPUT}>
-                  {[1, 2, 3, 5, 8].map((w) => <option key={w} value={w}>{w}px</option>)}
-                </select>
-              </label>
-              <label className="flex items-center gap-2">
-                <span className={LBL}>Text</span>
-                <select value={textSize} onChange={(e) => setTextSize(Number(e.target.value))} className={SELECT_INPUT}>
-                  {TEXT_SIZES.map((z) => <option key={z} value={z}>{z}px</option>)}
-                </select>
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-1 sm:contents">
+                <label className="flex items-center gap-1 sm:gap-2">
+                  <span className={LBL}>Line</span>
+                  <select value={strokeWidth} onChange={(e) => setStrokeWidth(Number(e.target.value))} className={SELECT_INPUT}>
+                    {[1, 2, 3, 5, 8].map((w) => <option key={w} value={w}>{w}px</option>)}
+                  </select>
+                </label>
+                <label className="flex items-center gap-1 sm:gap-2">
+                  <span className={LBL}>Text</span>
+                  <select value={textSize} onChange={(e) => setTextSize(Number(e.target.value))} className={SELECT_INPUT}>
+                    {TEXT_SIZES.map((z) => <option key={z} value={z}>{z}px</option>)}
+                  </select>
+                </label>
 
-              <div className="flex items-center border border-foreground/40">
-                <button type="button" onClick={() => zoomTo(zoom / 1.25)} disabled={zoom <= MIN_ZOOM} title="Zoom out" aria-label="Zoom out" className={`${ICON_KEY} border-transparent text-muted-foreground hover:text-foreground`}>
-                  <ZoomOut size={14} />
-                </button>
-                <span className="w-12 text-center font-heading tabular-nums text-[0.6875rem] text-foreground">{Math.round(zoom * 100)}%</span>
-                <button type="button" onClick={() => zoomTo(zoom * 1.25)} disabled={zoom >= MAX_ZOOM} title="Zoom in" aria-label="Zoom in" className={`${ICON_KEY} border-transparent text-muted-foreground hover:text-foreground`}>
-                  <ZoomIn size={14} />
-                </button>
-                <button type="button" onClick={() => zoomTo(MIN_ZOOM)} disabled={zoom === MIN_ZOOM} title="Fit the whole drawing" aria-label="Fit the whole drawing" className={`${ICON_KEY} border-transparent border-l-foreground/20 text-muted-foreground hover:text-foreground`}>
-                  <Maximize2 size={13} />
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1 ml-auto">
-                <button type="button" onClick={undo} disabled={historyIndex === 0} title="Undo (Ctrl+Z)" aria-label="Undo" className={`${ICON_KEY} border-transparent text-muted-foreground hover:text-foreground hover:border-foreground`}>
-                  <Undo2 size={14} />
-                </button>
-                <button type="button" onClick={redo} disabled={historyIndex >= history.length - 1} title="Redo (Ctrl+Y)" aria-label="Redo" className={`${ICON_KEY} border-transparent text-muted-foreground hover:text-foreground hover:border-foreground`}>
-                  <Redo2 size={14} />
-                </button>
-                {selectedId && (
-                  <button type="button" onClick={() => removeShape(selectedId)} title="Remove the selected marking (Delete)" aria-label="Remove the selected marking" className={`${ICON_KEY} border-transparent text-destructive hover:border-destructive`}>
-                    <X size={14} />
+                <div className="flex items-center border border-foreground/40">
+                  <button type="button" onClick={() => zoomTo(zoom / 1.25)} disabled={zoom <= MIN_ZOOM} title="Zoom out" aria-label="Zoom out" className={`${ICON_KEY} border-transparent text-muted-foreground hover:text-foreground`}>
+                    <ZoomOut size={14} />
                   </button>
-                )}
-                <button type="button" onClick={clearAll} title="Clear all" aria-label="Clear all" className={`${ICON_KEY} border-transparent text-muted-foreground hover:text-destructive hover:border-destructive`}>
-                  <Trash2 size={14} />
-                </button>
+                  <span className="w-9 sm:w-12 text-center font-heading tabular-nums text-[0.6875rem] text-foreground">{Math.round(zoom * 100)}%</span>
+                  <button type="button" onClick={() => zoomTo(zoom * 1.25)} disabled={zoom >= MAX_ZOOM} title="Zoom in" aria-label="Zoom in" className={`${ICON_KEY} border-transparent text-muted-foreground hover:text-foreground`}>
+                    <ZoomIn size={14} />
+                  </button>
+                  <button type="button" onClick={() => zoomTo(MIN_ZOOM)} disabled={zoom === MIN_ZOOM} title="Fit the whole drawing" aria-label="Fit the whole drawing" className={`${ICON_KEY} border-transparent border-l-foreground/20 text-muted-foreground hover:text-foreground`}>
+                    <Maximize2 size={13} />
+                  </button>
+                </div>
               </div>
             </div>
 
             {(annotation?.updatedBy || (referenceContext && referenceShapesDisplay.length > 0) || pdfPages > 1) && (
-              <div className="px-4 py-1.5 border-b border-foreground/15 shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.6875rem] text-muted-foreground">
+              <div className="px-3 py-1 sm:px-4 border-b border-foreground/15 shrink-0 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[0.6875rem] text-muted-foreground">
                 {annotation?.updatedBy && (
                   <p>
                     Last marked up by <span className="font-medium text-foreground">{annotation.updatedBy}</span>
@@ -790,7 +804,7 @@ export default function BlueprintAnnotationEditor({
 
             {/* Canvas — sized exactly to fit this box (see the ResizeObserver
                 effect above), so nothing here ever needs to scroll. */}
-            <div ref={canvasAreaRef} className="flex-1 min-h-0 overflow-hidden flex items-center justify-center bg-foreground/5 p-4">
+            <div ref={canvasAreaRef} className="flex-1 min-h-0 overflow-hidden flex items-center justify-center bg-foreground/5 p-1 sm:p-2">
               {imageSize.width === 0 ? (
                 <Loader2 size={20} className="animate-spin text-muted-foreground" />
               ) : (
@@ -848,7 +862,7 @@ export default function BlueprintAnnotationEditor({
           </>
         )}
 
-        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-foreground shrink-0">
+        <div className="flex items-center justify-end gap-2 px-2 py-1.5 sm:px-4 sm:py-2 border-t border-foreground shrink-0">
           <button type="button" onClick={onClose} className={`${KEY_LINE} h-9 px-4 flex-1 sm:flex-none`}>
             Close
           </button>

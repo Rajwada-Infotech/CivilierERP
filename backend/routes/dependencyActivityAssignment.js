@@ -2974,16 +2974,16 @@ router.put("/:rungId/blueprint-annotation", authMiddleware, requireAnyPageRight(
       .input("rungId", sql.Int, rungId)
       .input("roomId", sql.Int, roomIdNum)
       .input("context", sql.NVarChar(20), context)
-      .query(`SELECT Id, Version FROM dbo.ActivityBlueprintAnnotation WHERE DependencyMasterActivityId = @rungId AND RoomId = @roomId AND Context = @context`);
+      .query(`SELECT Id, Version, LayoutDrawingId FROM dbo.ActivityBlueprintAnnotation WHERE DependencyMasterActivityId = @rungId AND RoomId = @roomId AND Context = @context`);
     const current = existing.recordset[0];
 
     // The layout drawing the markup is drawn on (migration 781): the one the editor had open, which must be one that
-    // covers this room. A client that doesn't send it keeps the saved one, or for new markup the room's closest one.
+    // covers this room, or the one this markup is already on (it may have been replaced since). A client that doesn't send it keeps the saved one, or for new markup the room's closest one.
     const stack = await layoutStackForRoom(pool, roomIdNum);
     let layoutDrawingId;
     if (req.body.layoutDrawingId != null && req.body.layoutDrawingId !== "") {
       layoutDrawingId = parseInt(req.body.layoutDrawingId, 10);
-      if (!stack.some((d) => d.id === layoutDrawingId)) {
+      if (layoutDrawingId !== current?.LayoutDrawingId && !stack.some((d) => d.id === layoutDrawingId)) {
         return res.status(409).json({ error: "That layout drawing no longer covers this room. Reload the drawing and draw again." });
       }
     } else if (!current) {

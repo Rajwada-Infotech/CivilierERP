@@ -9,9 +9,9 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { fmtIstDateTime } from "@/lib/istTime";
-import { LayoutDrawingSlot, RoomLayoutStack, refreshLayoutQueries } from "@/components/civilworkdpr/LayoutDrawings";
+import { LayoutDrawingPreview, LayoutDrawingSlot, RoomLayoutStack, refreshLayoutQueries } from "@/components/civilworkdpr/LayoutDrawings";
 import {
-  LEVEL_LABEL, deleteLayoutDrawing, getLayoutTree, getUnitRooms, openLayoutDrawing,
+  LEVEL_LABEL, deleteLayoutDrawing, getLayoutTree, getUnitRooms,
   type LayoutDrawing, type LayoutLevel, type LayoutPlace, type LayoutTree,
 } from "@/api/layoutDrawingsApi";
 
@@ -127,15 +127,16 @@ export default function LayoutDrawings() {
     }
   }, [projectId, level, blockSel, floorSel, unitSel, roomSel]);
 
-  const here = useMemo(() => {
-    if (!place) return null;
-    return drawings.find((d) => d.level === place.level
+  // The drawing in use at that place, and the replaced or removed ones kept from it.
+  const { here, earlier } = useMemo(() => {
+    const isHere = (d: LayoutDrawing) => !!place && d.level === place.level
       && (place.level === "project"
         || (place.level === "block" && d.blockId === place.blockId)
         || (place.level === "floor" && d.floorNo === place.floorNo && (d.blockId ?? null) === (place.blockId ?? null))
         || (place.level === "unit" && d.unitId === place.unitId)
-        || (place.level === "room" && d.roomId === place.roomId))) ?? null;
-  }, [drawings, place]);
+        || (place.level === "room" && d.roomId === place.roomId));
+    return { here: drawings.find(isHere) ?? null, earlier: (tree?.earlier ?? []).filter(isHere) };
+  }, [drawings, tree?.earlier, place]);
 
   const placeLabel = useMemo(() => {
     if (!place) return "";
@@ -172,6 +173,7 @@ export default function LayoutDrawings() {
     }
   };
 
+  const [openId, setOpenId] = useState<number | null>(null);
   const counts = LEVELS.map((l) => ({ level: l, n: drawings.filter((d) => d.level === l).length }));
 
   // The list follows the form above it: drawings at the chosen level, narrowed by whatever block, floor, unit or room
@@ -215,7 +217,7 @@ export default function LayoutDrawings() {
       header: "",
       cell: ({ row }) => (
         <div className="flex items-center justify-end gap-1">
-          <button onClick={() => openLayoutDrawing(row.original.id).catch((e: Error) => toast.error(e.message))} className={ACT} title="Open" aria-label="Open the drawing"><Eye size={14} /></button>
+          <button onClick={() => setOpenId(row.original.id)} className={ACT} title="Open" aria-label="Open the drawing"><Eye size={14} /></button>
           {rights.canEdit && <button onClick={() => editPlace(row.original)} className={ACT} title="Replace" aria-label="Replace the drawing"><Pencil size={13} /></button>}
           {rights.canDelete && (
             <button onClick={() => remove(row.original)} className="w-8 h-8 flex items-center justify-center border border-transparent text-muted-foreground hover:text-destructive hover:border-destructive transition-colors" title="Remove" aria-label="Remove the drawing">
@@ -339,6 +341,7 @@ export default function LayoutDrawings() {
               <LayoutDrawingSlot
                 place={place}
                 drawing={here}
+                earlier={earlier}
                 placeLabel={placeLabel}
                 covers={place ? coverage({ level: place.level, blockId: place.blockId ?? null, floorNo: place.floorNo ?? null, unitId: place.unitId ?? null }, units) : undefined}
                 canCreate={rights.canCreate}
@@ -382,6 +385,7 @@ export default function LayoutDrawings() {
             }
           />
         </div>
+        <LayoutDrawingPreview drawings={shown} openId={openId} onOpen={setOpenId} />
       </SheetShell>
     </>
   );

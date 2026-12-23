@@ -55,7 +55,12 @@ async function post(path: string, body: unknown): Promise<boolean> {
 
 /** Returns the Expo push token once it is registered with the backend, else null. */
 /** `portal`: a resident signed in with the customer portal registers through its own route (crmPortal.js). */
-export async function registerForPushAsync(appKey: string, portal = false): Promise<string | null> {
+export async function registerForPushAsync(
+  appKey: string,
+  portal = false,
+  /** The phone's own token when Android / iOS has just handed it over; without it the phone is asked. */
+  devicePushToken?: NotificationsModule.DevicePushToken,
+): Promise<string | null> {
   const Notifications = notifications();
   if (!Notifications) return null;
   try {
@@ -83,7 +88,7 @@ export async function registerForPushAsync(appKey: string, portal = false): Prom
 
     const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
     if (!projectId) return null;
-    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId, devicePushToken });
     if (!token) return null;
 
     // The installed build (Android version code), so publishing a newer one in APK Manager notifies this phone.
