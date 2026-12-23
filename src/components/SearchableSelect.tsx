@@ -16,7 +16,7 @@ interface Props {
   searchPlaceholder?: string;
   disabled?: boolean;
   className?: string;
-  /** Drawn square in ink, for drawing-sheet pages (a dialog renders outside the page, so it can't be detected). */
+  /** The drawing-sheet look (the default everywhere); false keeps the old rounded one. */
   sheet?: boolean;
 }
 
@@ -53,7 +53,7 @@ export function SearchableSelect({
   searchPlaceholder = "Search…",
   disabled,
   className = "",
-  sheet = false,
+  sheet = true,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -176,7 +176,7 @@ export function SearchableSelect({
           zIndex: 9999,
           ...(openUp ? { bottom: bounds.height - relTop + GAP } : { top: relBottom + GAP }),
         }}
-        className={sheet ? "border border-foreground bg-popover text-popover-foreground shadow-xl overflow-hidden" : "rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl overflow-hidden"}
+        className={sheet ? "border border-foreground bg-card text-foreground overflow-hidden" : "rounded-lg border border-border bg-popover text-popover-foreground shadow-2xl overflow-hidden"}
       >
         <div className={sheet ? "p-1.5 border-b border-foreground/30" : "p-1.5 border-b border-border"}>
           <div className="relative">
@@ -194,7 +194,7 @@ export function SearchableSelect({
             />
           </div>
         </div>
-        <div ref={listRef} style={{ maxHeight: Math.max(80, panelMax - SEARCH_BAR) }} className="overflow-y-auto p-1">
+        <div ref={listRef} style={{ maxHeight: Math.max(80, panelMax - SEARCH_BAR) }} className={sheet ? "overflow-y-auto" : "overflow-y-auto p-1"}>
           {filtered.length === 0 ? (
             <p className="px-3 py-3 text-xs text-muted-foreground text-center">No matches</p>
           ) : (
@@ -207,9 +207,11 @@ export function SearchableSelect({
                   disabled={o.disabled}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => pick(o)}
-                  className={`w-full flex items-center gap-2 text-left px-2.5 py-1.5 ${sheet ? "" : "rounded-md"} text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                    i === active ? "ss-opt-active text-foreground" : "text-foreground"
-                  } ${o.value === value ? "font-medium" : ""}`}
+                  className={`w-full flex items-center gap-2 text-left px-2.5 py-1.5 ${sheet ? "min-h-8 border-b border-foreground/10 last:border-b-0" : "rounded-md"} text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                    sheet
+                      ? `${o.value === value ? "bg-primary/10 text-primary font-semibold" : i === active ? "bg-foreground/5 text-foreground" : "text-foreground"}`
+                      : `${i === active ? "ss-opt-active text-foreground" : "text-foreground"} ${o.value === value ? "font-medium" : ""}`
+                  }`}
                 >
                   <span className="flex-1 truncate">{o.label}</span>
                   {o.value === value && <Check size={13} className={sheet ? "shrink-0" : "mod-text shrink-0"} />}
