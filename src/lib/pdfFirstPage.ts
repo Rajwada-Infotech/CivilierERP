@@ -2,8 +2,12 @@
 // <img> or on the markup canvas like a JPG or PNG. About 2400 px on the long side keeps lines sharp when zoomed.
 export async function pdfFirstPage(base64: string): Promise<{ src: string; pages: number }> {
   const pdfjs = await import("pdfjs-dist");
-  const worker = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
-  pdfjs.GlobalWorkerOptions.workerSrc = worker;
+  // The worker is built as its own .js file (Vite ?worker): a .mjs file is served as application/octet-stream by the
+  // site's nginx, which browsers refuse to run as a module. One worker serves every PDF opened in this tab.
+  if (!pdfjs.GlobalWorkerOptions.workerPort) {
+    const PdfWorker = (await import("pdfjs-dist/build/pdf.worker.min.mjs?worker")).default;
+    pdfjs.GlobalWorkerOptions.workerPort = new PdfWorker();
+  }
   const task = pdfjs.getDocument({ data: Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)) });
   try {
     const doc = await task.promise;

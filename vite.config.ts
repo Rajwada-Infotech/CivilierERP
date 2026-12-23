@@ -228,6 +228,8 @@ export default defineConfig(({ mode }) => {
             return "vendor-maps";
           if (n.includes("/node_modules/konva/") || n.includes("/node_modules/react-konva/") || n.includes("/node_modules/react-reconciler/"))
             return "vendor-konva";
+          // pdf.js: draws PDF layout drawings onto the markup canvas (src/lib/pdfFirstPage.ts).
+          if (n.includes("/node_modules/pdfjs-dist/")) return "vendor-pdfjs";
           // canvg and what it brings (jspdf's html / svg rendering).
           if (
             n.includes("/node_modules/canvg/") ||
