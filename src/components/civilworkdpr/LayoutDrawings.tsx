@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ChevronLeft, ChevronRight, Download, Eye, FileText, Loader2, Maximize2, MoveHorizontal, Trash2, Undo2, Upload, X, ZoomIn, ZoomOut } from "lucide-react";
@@ -15,6 +15,7 @@ import {
 //   LayoutDrawingSlot — the drawing at one place (a project, block, floor, unit or room): view, upload, replace, remove.
 //   RoomLayoutStack   — the drawings a room shows, closest first: the top one is what the room shows, the rest are
 //                       what shows again if a closer one is removed.
+//   LayoutDrawingThumb  — a small picture of a drawing, for cards.
 //   LayoutDrawingViewer — one drawing shown in the page itself (PDF or image), with zoom.
 //   LayoutDrawingPreview — a drawing opened over the page, stepping through the list it came from.
 
@@ -28,6 +29,35 @@ export function refreshLayoutQueries(qc: QueryClient) {
 }
 
 const kb = (n: number | null) => (n == null ? "" : n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+/** A small picture of a drawing (a PDF's first page), or of `src` when given. A background, not an <img>: browsers put their own buttons over pictures. */
+export function LayoutDrawingThumb({ id, src, label, className = "" }: { id: number; src?: string | null; label: string; className?: string }) {
+  const { data, error } = useQuery({
+    queryKey: ["layout-file", id],
+    queryFn: () => getLayoutFile(id),
+    staleTime: 5 * 60_000,
+    enabled: !src,
+  });
+  const isPdf = data?.mimeType === "application/pdf";
+  const { data: pdf, error: pdfError } = useQuery({
+    queryKey: ["layout-picture", id, "thumb"],
+    queryFn: () => pdfFirstPage(data!.dataBase64, 1400),
+    enabled: !src && isPdf,
+    staleTime: Infinity,
+  });
+  const picture = src ?? (isPdf ? pdf?.src : data && `data:${data.mimeType};base64,${data.dataBase64}`);
+  return (
+    <span className={`flex items-center justify-center bg-white p-2 ${className}`}>
+      {picture ? (
+        <span role="img" aria-label={label} className="block h-full w-full bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url("${picture}")` }} />
+      ) : error || pdfError ? (
+        <FileText size={20} className="text-muted-foreground" />
+      ) : (
+        <Loader2 size={16} className="animate-spin text-muted-foreground" />
+      )}
+    </span>
+  );
+}
 
 /** The drawing at one place, with view / upload / replace / remove, and the earlier ones there, to open or put back. */
 export function LayoutDrawingSlot({
@@ -102,19 +132,30 @@ export function LayoutDrawingSlot({
 
   return (
     <div className="space-y-4">
-    <div className="flex flex-wrap items-center gap-3">
+    <div className={drawing ? "flex flex-col border border-foreground/40 sm:flex-row" : "flex flex-wrap items-center gap-3"}>
       {drawing ? (
-        <button type="button" onClick={() => setOpenId(drawing.id)} className="flex w-full min-w-0 items-center sm:w-auto sm:flex-1 gap-2.5 border border-foreground/40 px-3 py-2 text-left hover:border-foreground transition-colors" title="Open the drawing">
-          <FileText size={16} className="shrink-0 text-foreground" />
-          <span className="min-w-0">
-            <span className="block truncate text-sm font-medium text-foreground">{drawing.fileName}</span>
-            <span className="block text-[0.6875rem] text-muted-foreground tabular-nums">
-              {[kb(drawing.fileSize), drawing.uploadedBy, fmtIstDateTime(drawing.uploadedAt), covers].filter(Boolean).join(" · ")}
-            </span>
-          </span>
+        <button type="button" onClick={() => setOpenId(drawing.id)} title="Open the drawing" aria-label={`Open ${drawing.fileName}`} className="group block h-52 w-full shrink-0 cursor-zoom-in border-b border-foreground/20 sm:h-44 sm:w-64 sm:border-b-0 sm:border-r">
+          <LayoutDrawingThumb id={drawing.id} label={drawing.fileName} className="h-full w-full" />
         </button>
       ) : (
         <p className="w-full text-sm text-muted-foreground sm:w-auto sm:flex-1">{place ? `No drawing for ${placeLabel} yet.` : "Choose where the drawing goes."}</p>
+      )}
+      <div className={drawing ? "flex min-w-0 flex-1 flex-col justify-between gap-4 p-4" : "contents"}>
+      {drawing && (
+        <div className="min-w-0">
+          <p className={LBL}>{LEVEL_LABEL[drawing.level]} drawing</p>
+          <p className="mt-0.5 font-heading text-base font-bold leading-tight text-foreground">{placeLabel}</p>
+          <p className="mt-1.5 break-words text-sm text-foreground">{drawing.fileName}</p>
+          <p className="mt-0.5 break-words text-[0.6875rem] text-muted-foreground tabular-nums">
+            {[kb(drawing.fileSize), drawing.uploadedBy, fmtIstDateTime(drawing.uploadedAt), covers].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+      )}
+      <div className={drawing ? "flex flex-wrap items-center gap-2" : "contents"}>
+      {drawing && (
+        <button type="button" onClick={() => setOpenId(drawing.id)} className={`${KEY} h-9 px-4 border border-foreground bg-foreground text-card`}>
+          <Eye size={13} /> Open
+        </button>
       )}
       {canUpload && (
         <button
@@ -132,6 +173,8 @@ export function LayoutDrawingSlot({
           {busy === "remove" ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Remove
         </button>
       )}
+      </div>
+      </div>
       <input
         ref={fileRef}
         type="file"
@@ -240,11 +283,15 @@ const ZOOM_KEY = "w-8 h-8 flex items-center justify-center text-muted-foreground
  * One drawing shown in place, whole at first: wheel or pinch to zoom, drag to move, double-click to zoom in or back.
  * It is drawn on a canvas, not an <img>: browsers put their own buttons (Edge's Visual Search) over pictures.
  */
-export function LayoutDrawingViewer({ id, height = "70vh", zoomKeys = false }: {
+export function LayoutDrawingViewer({ id, height = "70vh", zoomKeys = false, children: title, nav, actions }: {
   id: number;
   height?: string;
   /** The + and − keys zoom and 0 fits the whole drawing: only where the drawing is all that's open. */
   zoomKeys?: boolean;
+  /** Put in the viewer's one bar, so nothing else takes height from the drawing: what it is, other drawings, buttons. */
+  children?: ReactNode;
+  nav?: ReactNode;
+  actions?: ReactNode;
 }) {
   const { data, isLoading, error } = useQuery({
     queryKey: ["layout-file", id],
@@ -396,14 +443,18 @@ export function LayoutDrawingViewer({ id, height = "70vh", zoomKeys = false }: {
   const atWidth = Math.abs(view.zoom - widthZoom) < 0.005;
   return (
     <div className="flex flex-col overflow-hidden border border-foreground/40 bg-card" style={{ height }}>
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-foreground/20 px-2 py-1">
+      <div className={`flex shrink-0 flex-wrap items-center gap-x-4 border-b px-3 py-1.5 ${title ? "border-foreground" : "border-foreground/20"}`}>
+        {title && <div className="order-1 min-w-0 flex-1 basis-0">{title}</div>}
+        {actions && <div className="order-2 flex shrink-0 items-center gap-1 sm:order-3">{actions}</div>}
+        <div className={`order-3 flex flex-wrap items-center justify-between gap-x-4 sm:order-2 ${title ? "w-full sm:w-auto" : "w-full"}`}>
+        {nav}
         {pages > 1 ? (
           <div className="flex items-center">
             <button type="button" className={ZOOM_KEY} onClick={() => setPage(page - 1)} disabled={page <= 1} title="Previous page" aria-label="Previous page"><ChevronLeft size={15} /></button>
             <span className="px-1 font-heading text-[0.6875rem] tabular-nums text-foreground">Page {page} of {pages}</span>
             <button type="button" className={ZOOM_KEY} onClick={() => setPage(page + 1)} disabled={page >= pages} title="Next page" aria-label="Next page"><ChevronRight size={15} /></button>
           </div>
-        ) : <span />}
+        ) : !nav && <span />}
         <div className="flex items-center">
           <button type="button" className={ZOOM_KEY} onClick={() => zoomBy(1 / 1.25)} disabled={!sheet || view.zoom <= 1} title="Zoom out" aria-label="Zoom out"><ZoomOut size={15} /></button>
           <span className="w-12 text-center font-heading text-[0.6875rem] tabular-nums text-foreground">{Math.round(view.zoom * 100)}%</span>
@@ -411,6 +462,7 @@ export function LayoutDrawingViewer({ id, height = "70vh", zoomKeys = false }: {
           <span className="mx-1.5 h-5 w-px bg-foreground/20" />
           <button type="button" className={ZOOM_KEY} onClick={() => place(1, 0, 0)} disabled={!sheet || view.zoom === 1} title="Fit the whole drawing" aria-label="Fit the whole drawing"><Maximize2 size={14} /></button>
           <button type="button" className={ZOOM_KEY} onClick={() => place(widthZoom, 0, Infinity)} disabled={!sheet || atWidth} title="Fit the width" aria-label="Fit the width"><MoveHorizontal size={15} /></button>
+        </div>
         </div>
       </div>
       <div
@@ -448,6 +500,21 @@ export function LayoutDrawingPreview({ drawings, openId, onOpen }: {
   const at = drawings.findIndex((d) => d.id === openId);
   const d = drawings[at];
   const [saving, setSaving] = useState(false);
+  // The next drawing is made ready while this one is looked at, so stepping through doesn't wait.
+  const qc = useQueryClient();
+  const nextId = drawings[at + 1]?.id;
+  useEffect(() => {
+    if (!d || !nextId) return;
+    const t = setTimeout(async () => {
+      try {
+        const f = await qc.fetchQuery({ queryKey: ["layout-file", nextId], queryFn: () => getLayoutFile(nextId), staleTime: 5 * 60_000 });
+        if (f.mimeType === "application/pdf") {
+          await qc.prefetchQuery({ queryKey: ["layout-picture", nextId, 1], queryFn: () => pdfFirstPage(f.dataBase64, PREVIEW_LONG_SIDE, 1), staleTime: Infinity, gcTime: 2 * 60_000 });
+        }
+      } catch { /* opening it will show the problem */ }
+    }, 900);
+    return () => clearTimeout(t);
+  }, [d?.id, nextId, qc]);
   if (!d) return null;
   const go = (step: number) => { const next = drawings[at + step]; if (next) onOpen(next.id); };
   const download = async () => {
@@ -473,32 +540,38 @@ export function LayoutDrawingPreview({ drawings, openId, onOpen }: {
         hideCloseButton
         aria-describedby={undefined}
         onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}
-        className="flex h-[calc(100dvh-1.5rem)] max-h-none w-[calc(100vw-1.5rem)] max-w-none flex-col gap-0 overflow-hidden rounded-none border-foreground bg-card p-0 outline-none sm:h-[calc(100dvh-3rem)] sm:w-[calc(100vw-3rem)] sm:rounded-none sm:p-0"
+        className="flex h-[100dvh] max-h-none w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none border-0 bg-card p-0 outline-none sm:h-[calc(100dvh-1rem)] sm:w-[calc(100vw-1rem)] sm:rounded-none sm:p-0"
         onKeyDown={(e) => { if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); }}
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-foreground px-4 py-3">
-          <div className="min-w-0">
-            <p className={LBL}>{LEVEL_LABEL[d.level]} drawing{d.removedAt ? " · Earlier" : ""}</p>
-            <DialogTitle className="truncate font-heading text-lg font-bold leading-tight text-foreground">{d.scopeLabel}</DialogTitle>
-            <p className="mt-0.5 break-words text-[0.6875rem] text-muted-foreground tabular-nums">
-              {[d.fileName, kb(d.fileSize), d.uploadedBy, fmtIstDateTime(d.uploadedAt)].filter(Boolean).join(" · ")}
-            </p>
-          </div>
-          <button type="button" onClick={() => onOpen(null)} aria-label="Close" className={`${ACT} shrink-0`}><X size={16} /></button>
-        </div>
-        <div className="min-h-0 flex-1 [&>div]:border-0"><LayoutDrawingViewer key={d.id} id={d.id} height="100%" zoomKeys /></div>
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-foreground px-4 py-2.5">
-          {drawings.length > 1 ? (
-            <div className="flex items-center gap-1">
-              <button type="button" onClick={() => go(-1)} disabled={at === 0} className={ACT} title="Previous drawing" aria-label="Previous drawing"><ChevronLeft size={16} /></button>
-              <span className="px-1 font-heading text-[0.6875rem] tabular-nums text-muted-foreground">{at + 1} of {drawings.length}</span>
-              <button type="button" onClick={() => go(1)} disabled={at === drawings.length - 1} className={ACT} title="Next drawing" aria-label="Next drawing"><ChevronRight size={16} /></button>
+        <LayoutDrawingViewer
+          key={d.id}
+          id={d.id}
+          height="100%"
+          zoomKeys
+          nav={drawings.length > 1 && (
+            <div className="flex items-center">
+              <button type="button" onClick={() => go(-1)} disabled={at === 0} className={ZOOM_KEY} title="Previous drawing" aria-label="Previous drawing"><ChevronLeft size={16} /></button>
+              <span className="px-1 font-heading text-[0.6875rem] tabular-nums text-foreground">{at + 1} of {drawings.length}</span>
+              <button type="button" onClick={() => go(1)} disabled={at === drawings.length - 1} className={ZOOM_KEY} title="Next drawing" aria-label="Next drawing"><ChevronRight size={16} /></button>
             </div>
-          ) : <span />}
-          <button type="button" onClick={download} disabled={saving} className={`${KEY} h-8 border border-foreground/40 px-3 text-foreground hover:border-foreground`}>
-            {saving ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} Download
-          </button>
-        </div>
+          )}
+          actions={
+            <>
+              <button type="button" onClick={download} disabled={saving} title="Download" aria-label="Download" className={`${KEY} h-8 border border-foreground/40 px-2.5 text-foreground hover:border-foreground`}>
+                {saving ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} <span className="hidden md:inline">Download</span>
+              </button>
+              <button type="button" onClick={() => onOpen(null)} title="Close" aria-label="Close" className={ZOOM_KEY}><X size={17} /></button>
+            </>
+          }
+        >
+          <DialogTitle className="flex flex-wrap items-baseline gap-x-2 font-heading text-base font-bold leading-tight text-foreground">
+            {d.scopeLabel}
+            <span className={LBL}>{LEVEL_LABEL[d.level]} drawing{d.removedAt ? " · Earlier" : ""}</span>
+          </DialogTitle>
+          <p className="break-words text-[0.6875rem] text-muted-foreground tabular-nums">
+            {[d.fileName, kb(d.fileSize), d.uploadedBy, fmtIstDateTime(d.uploadedAt)].filter(Boolean).join(" · ")}
+          </p>
+        </LayoutDrawingViewer>
       </DialogContent>
     </Dialog>
   );
