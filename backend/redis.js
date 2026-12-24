@@ -8,6 +8,29 @@ const gunzip = promisify(zlib.gunzip);
 let client = null;
 let connectPromise = null;
 
+// ─────────────────────────────
+// COOL-OFF — when Redis is down, stop waiting on it.
+// Without this every call made its own connect attempt (up to connectTimeout) or sat out commandTimeout, and one
+// request makes several calls, so with Redis down a request took 8 s or more before it got its fallback. After a
+// connection error or a timed-out command, every call fails at once for COOL_OFF_MS and gets its fallback straight
+// away; the first call after that tries Redis again. Errors Redis itself answers (ReplyError: wrong type, script
+// errors) mean Redis is up, so they don't count.
+// ─────────────────────────────
+const COOL_OFF_MS = 10_000;
+let downUntil = 0;
+let everConnected = false;
+
+function noteRedisFailure(err) {
+  if (err && err.name === "ReplyError") return;
+  const now = Date.now();
+  if (now >= downUntil) {
+    logger.warn({ event: "REDIS_COOL_OFF", reason: err?.message }, `Redis unavailable — answering without it for ${COOL_OFF_MS / 1000} s`);
+  }
+  downUntil = now + COOL_OFF_MS;
+}
+
+const redisDownError = () => Object.assign(new Error("Redis unavailable (cooling off)"), { code: "REDIS_COOL_OFF" });
+
 let cachedMetrics = {
   rpm: 0,
   activeUsers: 0,
@@ -65,8 +88,12 @@ function createClient() {
 // CONNECTION — async, shared promise so connect() is only called once
 // ─────────────────────────────
 async function getRedis() {
+  if (Date.now() < downUntil) throw redisDownError();
   // Already connected and healthy — fast path
   if (client && client.status === "ready") return client;
+  // Once it has worked, a reconnect runs in the background: callers don't queue behind it (only the very first
+  // connect at start-up is waited for).
+  if (connectPromise && everConnected) throw redisDownError();
 
   if (!client) {
     client = createClient();
@@ -79,11 +106,13 @@ async function getRedis() {
       .then(async () => {
         await client.ping();
         connectPromise = null; // reset so reconnect can re-enter
+        everConnected = true;
         return client;
       })
       .catch((err) => {
-        // Reset so the next caller can try again
+        // Reset so the next caller can try again (after the cool-off)
         connectPromise = null;
+        noteRedisFailure(err);
         logger.error(
           { event: "REDIS_CONNECT_FAIL", err },
           "Redis connect failed",
@@ -92,6 +121,11 @@ async function getRedis() {
       });
   }
 
+  if (everConnected) {
+    // Reconnecting after an outage: let it finish in the background; this call takes its fallback now.
+    connectPromise.catch(() => {});
+    throw redisDownError();
+  }
   return connectPromise;
 }
 
@@ -143,7 +177,8 @@ async function safeExec(fn, fallback = null) {
   try {
     const redis = await getRedis();
     return await fn(redis);
-  } catch {
+  } catch (err) {
+    if (err?.code !== "REDIS_COOL_OFF") noteRedisFailure(err);
     return fallback;
   }
 }
@@ -158,7 +193,12 @@ const redisGet = (key) => safeExec((r) => r.get(key));
 // (e.g. token blacklist checks) rather than silently returning null.
 async function redisGetStrict(key) {
   const redis = await getRedis();
-  return redis.get(key);
+  try {
+    return await redis.get(key);
+  } catch (err) {
+    noteRedisFailure(err);
+    throw err;
+  }
 }
 
 const redisSet = (key, value, ttl = null) =>
@@ -532,6 +572,7 @@ function redisStatus() {
 
 module.exports = {
   getRedis,
+  noteRedisFailure,
   isRedisReady,
   redisStatus,
   redisGetStrict,

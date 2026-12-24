@@ -64,6 +64,7 @@ if (!isTest) {
 
 const {
   getRedis,
+  noteRedisFailure,
   closeRedis,
   redisZScore,
   incrGlobalRequests,
@@ -138,10 +139,21 @@ function printBanner(port) {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 function makeStore(prefix) {
-  return new RedisStore({
+  const store = new RedisStore({
     prefix,
-    sendCommand: (...args) => getRedis().then((client) => client.call(...args)),
+    sendCommand: (...args) =>
+      getRedis()
+        .then((client) => client.call(...args))
+        .catch((err) => {
+          if (err?.code !== "REDIS_COOL_OFF") noteRedisFailure(err);
+          throw err;
+        }),
   });
+  // The store loads its scripts as soon as it is made; with Redis down at start-up those loads fail with no one
+  // waiting on them (an unhandled rejection). It loads them again on first use, so the failures can be dropped here.
+  store.incrementScriptSha?.catch?.(() => {});
+  store.getScriptSha?.catch?.(() => {});
+  return store;
 }
 
 function isLocalRequest(req) {
@@ -546,6 +558,8 @@ async function createApp() {
       max: (req) => (req.get("X-Client") === "mobile-security-intercom" ? 100 : 20),
       message: { error: "Too many login attempts. Try again later." },
       store: makeStore("rl:login:"),
+      // Redis down: let the request through rather than fail it with a 500 (see makeStore).
+      passOnStoreError: true,
       keyGenerator: loginRateLimitKey,
       skip: (req) => isDev && isLocalRequest(req),
       validate: false,
@@ -559,6 +573,8 @@ async function createApp() {
       max: 600,
       message: { error: "Too many login attempts. Try again later." },
       store: makeStore("rl:login-ip:"),
+      // Redis down: let the request through rather than fail it with a 500 (see makeStore).
+      passOnStoreError: true,
       skip: (req) => isDev && isLocalRequest(req),
       validate: false,
       standardHeaders: true,
@@ -613,6 +629,8 @@ async function createApp() {
         }
       },
       store: makeStore("rl:api:"),
+      // Redis down: let the request through rather than fail it with a 500 (see makeStore).
+      passOnStoreError: true,
       // Inside app.use("/api", ...) req.path has the "/api" stripped ("/user-activity"), so this must read the full URL -
       // comparing req.path with "/api/user-activity" never matched, and every logged action cost a second request.
       skip: (req) => req.originalUrl.startsWith("/api/user-activity"),
