@@ -21,6 +21,7 @@ const { requirePageRight } = require("../middleware/requirePageRight");
 const { resolveAllowPostApproval } = require("../middleware/permissions");
 const { validateBody } = require("../middleware/validateRequest");
 const { checkPermissionForMethod } = require("../middleware/routePermission");
+const { resolveItemCostCentres } = require("../services/itemCostCentre");
 const {
   expenseBookingBodySchema,
   expenseBookingUpdateSchema,
@@ -159,19 +160,8 @@ async function computeSingleGrnCostCentreBuckets(pool, grnId) {
     const mRes = await mReq.query(`SELECT CONVERT(NVARCHAR(100),M_Id) AS M_Id, ISNULL(M_CGST,0) AS M_CGST, ISNULL(M_SGST,0) AS M_SGST FROM dbo.Item_Master_Group WHERE CONVERT(NVARCHAR(100),M_Id) IN (${ph})`);
     for (const r of mRes.recordset) masterMap[r.M_Id]={cgstRate:parseFloat(r.M_CGST)||0,sgstRate:parseFloat(r.M_SGST)||0};
 
-    if (row.POID) {
-      const ccReq = pool.request().input("POID", sql.Int, row.POID);
-      const ph2 = itemIds.map((id,i)=>{ ccReq.input(`ccid${i}`,sql.NVarChar(100),id); return `@ccid${i}`; }).join(",");
-      const ccRes = await ccReq.query(`
-        SELECT CONVERT(NVARCHAR(100), poi.ItemId) AS ItemId, poi.CostCenterId, cc.Name AS CostCenterName, cc.Code AS CostCenterCode
-        FROM dbo.PurchaseOrderItems poi
-        LEFT JOIN dbo.CostCenter cc ON cc.CostCenterId = poi.CostCenterId
-        WHERE poi.PurchaseOrderID = @POID AND CONVERT(NVARCHAR(100), poi.ItemId) IN (${ph2})
-      `);
-      for (const r of ccRes.recordset) {
-        ccMap[r.ItemId] = r.CostCenterId != null ? { id: r.CostCenterId, name: r.CostCenterName, code: r.CostCenterCode } : null;
-      }
-    }
+    // The PO line's cost centre, else the item's own (services/itemCostCentre.js).
+    ccMap = Object.fromEntries(await resolveItemCostCentres(pool, sql, itemIds, row.POID));
   }
 
   const buckets = new Map();
@@ -254,19 +244,8 @@ async function computeGrnItemBreakdown(pool, grnIds) {
       const mRes = await mReq.query(`SELECT CONVERT(NVARCHAR(100),M_Id) AS M_Id, ISNULL(M_CGST,0) AS M_CGST, ISNULL(M_SGST,0) AS M_SGST FROM dbo.Item_Master_Group WHERE CONVERT(NVARCHAR(100),M_Id) IN (${ph})`);
       for (const r of mRes.recordset) masterMap[r.M_Id]={cgstRate:parseFloat(r.M_CGST)||0,sgstRate:parseFloat(r.M_SGST)||0};
 
-      if (row.POID) {
-        const ccReq = pool.request().input("POID", sql.Int, row.POID);
-        const ph2 = itemIds.map((id,i)=>{ ccReq.input(`ccid${i}`,sql.NVarChar(100),id); return `@ccid${i}`; }).join(",");
-        const ccRes = await ccReq.query(`
-          SELECT CONVERT(NVARCHAR(100), poi.ItemId) AS ItemId, poi.CostCenterId, cc.Name AS CostCenterName, cc.Code AS CostCenterCode
-          FROM dbo.PurchaseOrderItems poi
-          LEFT JOIN dbo.CostCenter cc ON cc.CostCenterId = poi.CostCenterId
-          WHERE poi.PurchaseOrderID = @POID AND CONVERT(NVARCHAR(100), poi.ItemId) IN (${ph2})
-        `);
-        for (const r of ccRes.recordset) {
-          ccMap[r.ItemId] = r.CostCenterId != null ? { id: r.CostCenterId, name: r.CostCenterName, code: r.CostCenterCode } : null;
-        }
-      }
+      // The PO line's cost centre, else the item's own (services/itemCostCentre.js).
+      ccMap = Object.fromEntries(await resolveItemCostCentres(pool, sql, itemIds, row.POID));
     }
     const itemGlMap = await resolveItemGlHeads(pool, sql, itemIds);
 

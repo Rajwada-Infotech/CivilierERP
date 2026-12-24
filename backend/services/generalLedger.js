@@ -507,6 +507,12 @@ async function postGRNApproval(pool, grnId, userEmail) {
     narration: `GRN ${docNo} — fixed asset received (capitalized)${itemNameSuffix(itemNames)}`,
   }));
 
+  // Cost centre: the one every item resolves to (the PO line's, else the item's own — services/itemCostCentre.js).
+  // This path has no per-cost-centre split, so a GRN mixing cost centres stays unassigned here.
+  const itemCcs = await require("./itemCostCentre").resolveItemCostCentres(pool, sql, itemIds, grn.POID);
+  const ccSet = new Set([...itemCcs.values()].map((cc) => cc?.id ?? null));
+  const grnCostCenterId = ccSet.size === 1 ? [...ccSet][0] : null;
+
   await postVoucher(pool, {
     voucherNo: docNo,
     voucherDate: grn.GRNDate,
@@ -514,6 +520,7 @@ async function postGRNApproval(pool, grnId, userEmail) {
     sourceId: grnId,
     companyId: grn.CompanyId ?? null,
     projectId: grn.ProjectId ?? null,
+    costCenterId: grnCostCenterId,
     createdBy: userEmail,
     legs: [
       ...purchaseLegs,
