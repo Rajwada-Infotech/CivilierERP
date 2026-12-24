@@ -107,3 +107,35 @@ export const getMissedLog = async (q: { frequency?: string; from?: string; to?: 
 export const correctMissing = async (id: number, note: string, markUpdated: boolean): Promise<void> => {
   await json(await send(`${BASE}/entries/${id}/correct`, "PUT", { note, markUpdated }), "Couldn't save the correction");
 };
+
+// ── Report (Follow-Up › Recurring Report) ──
+export interface ReportCounts { updated: number; notUpdated: number; missing: number; pending: number }
+export interface ReportTask {
+  id: number;
+  title: string;
+  frequency: Frequency;
+  parentTaskId: number | null;
+  parentTitle: string | null;
+  assigneeId: number;
+  assigneeName: string | null;
+  isActive: boolean;
+  /** False for a parent shown only to hold its sub-tasks (no period of its own in the range). */
+  inRange: boolean;
+  entries: RecurringEntry[];
+  counts: ReportCounts;
+}
+export interface RecurringReport {
+  from: string;
+  to: string;
+  today: string;
+  tasks: ReportTask[];
+  people: { assigneeId: number; assigneeName: string | null; taskCount: number; counts: ReportCounts }[];
+}
+export const getRecurringReport = async (q: { from?: string; to?: string; assigneeId?: string; frequency?: string } = {}): Promise<RecurringReport> => {
+  const qs = new URLSearchParams();
+  if (q.from) qs.set("from", q.from);
+  if (q.to) qs.set("to", q.to);
+  if (q.assigneeId) qs.set("assigneeId", q.assigneeId);
+  if (q.frequency) qs.set("frequency", q.frequency);
+  return json(await fetchWithAuth(`${BASE}/report?${qs}`), "Couldn't load the report");
+};

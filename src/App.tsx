@@ -478,6 +478,7 @@ const ClosedTasks = lazy(() => import("./pages/followup/ClosedTasks"));
 const CancelledTasks = lazy(() => import("./pages/followup/CancelledTasks"));
 const TaskTransfer = lazy(() => import("./pages/followup/TaskTransfer"));
 const RecurringTasks = lazy(() => import("./pages/followup/RecurringTasks"));
+const RecurringReport = lazy(() => import("./pages/followup/RecurringReport"));
 const MyUpdates = lazy(() => import("./pages/followup/MyUpdates"));
 const TaskPerformanceReport = lazy(() => import("./pages/followup/TaskPerformanceReport"));
 const TaskDashboard = withCountUp(lazy(() => import("./pages/followup/TaskDashboard")));
@@ -1671,6 +1672,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="followup-recurring-tasks">
             <RecurringTasks />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/followup/recurring-report"
+        element={
+          <ProtectedRoute pageKey="followup-recurring-report">
+            <RecurringReport />
           </ProtectedRoute>
         }
       />

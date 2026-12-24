@@ -16,6 +16,9 @@ const { requirePageRight, hasAnyPageAction } = require("../middleware/requirePag
 const fr = require("../services/followupRecurring");
 
 const PAGE = "followup-recurring-tasks";
+const REPORT_PAGE = "followup-recurring-report";
+/** A manager: Recurring Tasks or Recurring Report view. */
+const canSeeAll = (req) => hasAnyPageAction(req, PAGE, ["view"]).then((ok) => ok || hasAnyPageAction(req, REPORT_PAGE, ["view"]));
 const userIdOf = (req) => Number(req.user?.userId ?? req.user?.id);
 const ymd = (v) => (v ? fr.toYmd(v) : null);
 const isYmd = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -110,7 +113,7 @@ router.get("/entries/:id/photo", async (req, res) => {
     const e = (await pool.request().input("Id", sql.Int, id).query(
       "SELECT AssigneeId, Photo FROM dbo.FollowUpRecurringEntry WHERE Id = @Id")).recordset[0];
     if (!e || !e.Photo) return res.status(404).json({ error: "No photo" });
-    if (Number(e.AssigneeId) !== userIdOf(req) && !(await hasAnyPageAction(req, PAGE, ["view"]))) {
+    if (Number(e.AssigneeId) !== userIdOf(req) && !(await canSeeAll(req))) {
       return res.status(403).json({ error: "You don't have access to this photo" });
     }
     res.json({ photo: e.Photo });
@@ -333,6 +336,80 @@ router.get("/missed", requirePageRight(PAGE, "view"), async (req, res) => {
     res.json(r.recordset.map(entryRow));
   } catch (err) {
     fail(res, err, "GET /missed");
+  }
+});
+
+// ── Report (Follow-Up › Recurring Report) ────────────────────────────────────
+
+const MAX_REPORT_DAYS = 92;
+
+// GET /report?from=&to=&assigneeId=&frequency= — every task with a period in the range (and the parents of those, for
+// the tree), its entries in the range, and per-task / per-person totals. Defaults to the last 14 days.
+router.get("/report", requirePageRight(REPORT_PAGE, "view"), async (req, res) => {
+  try {
+    const today = fr.istToday();
+    const to = isYmd(req.query.to) && req.query.to <= today ? req.query.to : today;
+    let from = isYmd(req.query.from) ? req.query.from : fr.addDays(to, -13);
+    if (from > to) from = to;
+    if (fr.addDays(from, MAX_REPORT_DAYS - 1) < to) throw new fr.FollowupError(`Choose at most ${MAX_REPORT_DAYS} days.`);
+
+    const request = getPool().request().input("From", sql.Date, from).input("To", sql.Date, to);
+    const where = ["e.PeriodEnd >= @From", "e.PeriodStart <= @To"];
+    const assigneeId = parseInt(req.query.assigneeId, 10);
+    if (Number.isInteger(assigneeId)) { request.input("AssigneeId", sql.Int, assigneeId); where.push("e.AssigneeId = @AssigneeId"); }
+    if (fr.FREQUENCIES.includes(req.query.frequency)) { request.input("Frequency", sql.NVarChar(10), req.query.frequency); where.push("t.Frequency = @Frequency"); }
+
+    const r = await request.query(`
+      ${ENTRY_SELECT} WHERE ${where.join(" AND ")} ORDER BY e.PeriodStart;
+      SELECT t.Id, t.Title, t.Frequency, t.ParentTaskId, t.AssigneeId, au.name AS AssigneeName, t.IsActive
+      FROM dbo.FollowUpRecurringTask t LEFT JOIN dbo.users au ON au.id = t.AssigneeId;`);
+    const entries = r.recordsets[0].map(entryRow);
+    const allTasks = new Map(r.recordsets[1].map((t) => [t.Id, t]));
+
+    // The tasks with entries in range, plus their parents up the chain (shown for the tree, even without entries).
+    const shown = new Set(entries.map((e) => e.taskId));
+    for (const id of [...shown]) {
+      let p = allTasks.get(id)?.ParentTaskId;
+      for (let guard = 0; p != null && guard < 50; guard++) { shown.add(p); p = allTasks.get(p)?.ParentTaskId; }
+    }
+    const blank = () => ({ updated: 0, notUpdated: 0, missing: 0, pending: 0 });
+    const bump = (c, status) => {
+      if (status === "Updated") c.updated++;
+      else if (status === "NotUpdated") c.notUpdated++;
+      else if (status === "Missing") c.missing++;
+      else c.pending++;
+    };
+    const byTask = new Map();
+    const people = new Map();
+    for (const e of entries) {
+      if (!byTask.has(e.taskId)) byTask.set(e.taskId, { entries: [], counts: blank() });
+      const t = byTask.get(e.taskId);
+      t.entries.push(e);
+      bump(t.counts, e.status);
+      if (!people.has(e.assigneeId)) people.set(e.assigneeId, { assigneeId: e.assigneeId, assigneeName: e.assigneeName, tasks: new Set(), counts: blank() });
+      const pp = people.get(e.assigneeId);
+      pp.tasks.add(e.taskId);
+      bump(pp.counts, e.status);
+    }
+    const tasks = [...shown].map((id) => {
+      const t = allTasks.get(id);
+      const parent = t.ParentTaskId != null ? allTasks.get(t.ParentTaskId) : null;
+      return {
+        id, title: t.Title, frequency: t.Frequency, parentTaskId: t.ParentTaskId ?? null, parentTitle: parent?.Title ?? null,
+        assigneeId: t.AssigneeId, assigneeName: t.AssigneeName ?? null, isActive: !!t.IsActive,
+        inRange: byTask.has(id),
+        entries: byTask.get(id)?.entries ?? [],
+        counts: byTask.get(id)?.counts ?? blank(),
+      };
+    }).sort((a, b) => a.title.localeCompare(b.title));
+    res.json({
+      from, to, today, tasks,
+      people: [...people.values()]
+        .map((p) => ({ assigneeId: p.assigneeId, assigneeName: p.assigneeName, taskCount: p.tasks.size, counts: p.counts }))
+        .sort((a, b) => String(a.assigneeName).localeCompare(String(b.assigneeName))),
+    });
+  } catch (err) {
+    fail(res, err, "GET /report");
   }
 });
 
