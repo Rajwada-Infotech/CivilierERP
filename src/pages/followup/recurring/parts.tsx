@@ -14,9 +14,11 @@ export const INP = "w-full h-9 border border-foreground/40 focus:border-foregrou
 export const TH = "px-3 py-2.5 text-left font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 export const DIALOG = "rounded-none p-5 gap-4";
 
-/** Pending is hatched (waiting on the assignee), Updated solid, Missing red; a corrected Missing says so. */
+/** Pending is hatched (waiting on the assignee), Updated solid, Not updated (reported, with a reason) and Missing red;
+ * a corrected Missing says so. */
 export function EntryMark({ e }: { e: Pick<RecurringEntry, "status" | "correctedAt" | "missedMarkedAt"> }) {
   if (e.status === "Updated") return <SheetMark text={e.missedMarkedAt ? "Updated · corrected" : "Updated"} tone="done" />;
+  if (e.status === "NotUpdated") return <SheetMark text="Not updated" tone="stopped" />;
   if (e.status === "Missing") return <SheetMark text={e.correctedAt ? "Missing · corrected" : "Missing"} tone="stopped" />;
   return <SheetMark text="Pending" tone="waiting" />;
 }

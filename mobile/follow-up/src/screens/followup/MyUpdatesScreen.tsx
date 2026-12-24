@@ -22,6 +22,7 @@ export function endsIn(e: Pick<RecurringEntry, "periodEnd">, today: string) {
 
 export function entryMark(e: RecurringEntry): { label: string; color: string } {
   if (e.status === "Updated") return { label: e.missedMarkedAt ? "Updated · corrected" : "Updated", color: "#16a34a" };
+  if (e.status === "NotUpdated") return { label: "Not updated", color: "#dc2626" };
   if (e.status === "Missing") return { label: e.correctedAt ? "Missing · corrected" : "Missing", color: "#ef4444" };
   return { label: "Pending", color: "#d97706" };
 }
@@ -83,8 +84,11 @@ export default function MyUpdatesScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={{ ...body, fontFamily: fonts.heading.semibold }}>{e.title}</Text>
                   <Text style={{ ...muted, marginTop: 2, color: urgent ? "#ef4444" : colors.mutedForeground }}>
-                    {e.frequency} · {e.periodLabel} · {endsIn(e, today)}
+                    {e.parentTitle ? `Under ${e.parentTitle} · ` : ""}{e.frequency} · {e.periodLabel} · {endsIn(e, today)}
                   </Text>
+                  {e.status === "NotUpdated" ? (
+                    <Text style={{ ...muted, marginTop: 2, color: "#dc2626" }} numberOfLines={1}>Not updated: {e.updateText}</Text>
+                  ) : null}
                 </View>
                 <View className="flex-row items-center gap-1 rounded-lg px-2.5 py-1.5" style={{ backgroundColor: ACCENT }}>
                   <Camera size={13} color="#fff" />
@@ -108,10 +112,11 @@ export default function MyUpdatesScreen() {
                   <Pill label={m.label} color={m.color} />
                 </View>
                 <Text style={{ ...muted, marginTop: 2 }}>
-                  {e.frequency} · {e.periodLabel}
+                  {e.parentTitle ? `Under ${e.parentTitle} · ` : ""}{e.frequency} · {e.periodLabel}
                   {e.status === "Updated" && e.submittedAt ? ` · posted ${fmtDate(e.submittedAt, true)}` : ""}
+                  {e.status === "NotUpdated" && e.submittedAt ? ` · reported ${fmtDate(e.submittedAt, true)}` : ""}
                 </Text>
-                {e.updateText ? <Text style={{ ...body, marginTop: 4 }} numberOfLines={3}>{e.updateText}</Text> : null}
+                {e.updateText ? <Text style={{ ...body, marginTop: 4 }} numberOfLines={3}>{e.status === "NotUpdated" ? `Reason: ${e.updateText}` : e.updateText}</Text> : null}
                 {e.correctionNote ? <Text style={{ ...muted, marginTop: 2 }}>Corrected: {e.correctionNote}</Text> : null}
                 {e.hasPhoto ? (
                   <Pressable onPress={() => setPhotoOf(e)} className="flex-row items-center gap-1 mt-2 self-start rounded-lg px-2 py-1" style={{ borderWidth: 1, borderColor: colors.border }}>

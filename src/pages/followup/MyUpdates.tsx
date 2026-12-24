@@ -1,6 +1,7 @@
 // Follow-up · My Updates: the signed-in person's recurring-task updates. Each Daily / Weekly / Monthly task owes one
-// update per period, posted with a live photo before the period ends; a period that ends without one is logged as
-// Missing. ?entry=<id> (the bell's link) opens that update to post it.
+// update per period, posted with a live photo before the period ends, or a "Not updated" report with the reason (the
+// update can still follow while the period is open); a period that ends with neither is logged as Missing.
+// ?entry=<id> (the bell's link) opens that update to post it.
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -10,23 +11,28 @@ import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { FollowupShell } from "@/components/followup/FollowupShell";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LiveCamera } from "@/components/LiveCamera";
-import { getMyUpdates, submitUpdate, type RecurringEntry } from "@/api/followupRecurringApi";
+import { getMyUpdates, reportNotUpdated, submitUpdate, type RecurringEntry } from "@/api/followupRecurringApi";
 import { DIALOG, EntryMark, KEY_INK, KEY_LINE, LBL, PhotoDialog, RULE, RULE_SOFT, TH, endsIn, fmtWhen } from "./recurring/parts";
 
 function PostDialog({ entry, today, onClose, onDone }: { entry: RecurringEntry | null; today: string; onClose: () => void; onDone: () => void }) {
   const [text, setText] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setText(""); setPhoto(null); }, [entry?.id]);
+  // Already reported Not updated: only the update itself can follow.
+  const canReport = entry?.status === "Pending";
+  const [mode, setMode] = useState<"update" | "not">("update");
+  useEffect(() => { setText(""); setPhoto(null); setMode("update"); }, [entry?.id]);
+  const notUpdated = mode === "not" && canReport;
 
   const post = async () => {
     if (!entry) return;
-    if (!text.trim()) return void toast.error("Write the update (progress or remarks).");
-    if (!photo) return void toast.error("Take the live photo.");
+    if (!text.trim()) return void toast.error(notUpdated ? "Give the reason it wasn't done." : "Write the update (progress or remarks).");
+    if (!notUpdated && !photo) return void toast.error("Take the live photo.");
     setBusy(true);
     try {
-      await submitUpdate(entry.id, text.trim(), photo);
-      toast.success("Update posted");
+      if (notUpdated) await reportNotUpdated(entry.id, text.trim());
+      else await submitUpdate(entry.id, text.trim(), photo!);
+      toast.success(notUpdated ? "Reported as not updated" : "Update posted");
       onDone();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't post the update");
@@ -41,24 +47,38 @@ function PostDialog({ entry, today, onClose, onDone }: { entry: RecurringEntry |
         <DialogHeader>
           <DialogTitle className="font-heading text-base font-bold">{entry?.title}</DialogTitle>
           <DialogDescription className="text-xs">
-            {entry?.frequency} update · {entry?.periodLabel}{entry ? ` · ${endsIn(entry, today)}` : ""}
+            {entry?.parentTitle ? `Under ${entry.parentTitle} · ` : ""}{entry?.frequency} update · {entry?.periodLabel}{entry ? ` · ${endsIn(entry, today)}` : ""}
           </DialogDescription>
         </DialogHeader>
+        {entry?.status === "NotUpdated" && (
+          <p className="text-xs text-muted-foreground">Reported not updated: {entry.updateText}. You can still post the update before the period ends.</p>
+        )}
+        {canReport && (
+          <div className="inline-flex w-fit" style={{ border: RULE }}>
+            {([["update", "Updated"], ["not", "Not updated"]] as const).map(([k, l], i) => (
+              <button key={k} type="button" onClick={() => setMode(k)} disabled={busy}
+                className={`h-9 px-4 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] ${mode === k ? (k === "not" ? "bg-destructive text-destructive-foreground" : "bg-foreground text-card") : "text-muted-foreground hover:text-foreground"}`}
+                style={{ borderLeft: i ? RULE : undefined }}>{l}</button>
+            ))}
+          </div>
+        )}
         <label className="block space-y-1">
-          <span className={`block ${LBL}`}>Update *</span>
+          <span className={`block ${LBL}`}>{notUpdated ? "Reason *" : "Update *"}</span>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} maxLength={2000}
-            placeholder="Progress or remarks for this period"
+            placeholder={notUpdated ? "Why it wasn't done this period" : "Progress or remarks for this period"}
             className="w-full border border-foreground/40 focus:border-foreground bg-card px-2.5 py-2 text-sm text-foreground outline-none resize-none" />
         </label>
-        <div className="space-y-1">
-          <span className={`block ${LBL}`}>Live photo *</span>
-          {entry && <LiveCamera value={photo} onChange={setPhoto} />}
-          <p className="text-[0.6875rem] text-muted-foreground">Taken with the camera now; a photo from the gallery can't be used.</p>
-        </div>
+        {!notUpdated && (
+          <div className="space-y-1">
+            <span className={`block ${LBL}`}>Live photo *</span>
+            {entry && <LiveCamera value={photo} onChange={setPhoto} />}
+            <p className="text-[0.6875rem] text-muted-foreground">Taken with the camera now; a photo from the gallery can't be used.</p>
+          </div>
+        )}
         <div className="flex justify-end gap-2 pt-3" style={{ borderTop: RULE }}>
           <button className={`${KEY_LINE} h-9 px-4`} disabled={busy} onClick={onClose}>Cancel</button>
-          <button className={`${KEY_INK} h-9 px-4`} disabled={busy || !text.trim() || !photo} onClick={post}>
-            <Camera size={13} /> {busy ? "Posting…" : "Post update"}
+          <button className={`${KEY_INK} h-9 px-4`} disabled={busy || !text.trim() || (!notUpdated && !photo)} onClick={post}>
+            {!notUpdated && <Camera size={13} />} {busy ? "Posting…" : notUpdated ? "Report not updated" : "Post update"}
           </button>
         </div>
       </DialogContent>
@@ -70,8 +90,8 @@ export default function MyUpdates() {
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
   const { data, isLoading, isError, error, isFetching, refetch } = useQuery({ queryKey: ["followup-recurring-my"], queryFn: getMyUpdates, staleTime: 30_000 });
-  const pending = data?.pending ?? [];
-  const history = data?.history ?? [];
+  const pending = useMemo(() => data?.pending ?? [], [data]);
+  const history = useMemo(() => data?.history ?? [], [data]);
   const today = data?.today ?? new Date().toISOString().slice(0, 10);
   const [posting, setPosting] = useState<RecurringEntry | null>(null);
   const [photoOf, setPhotoOf] = useState<RecurringEntry | null>(null);
@@ -87,8 +107,10 @@ export default function MyUpdates() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linked, data]);
 
+  const dueNow = useMemo(() => pending.filter((e) => e.status === "Pending"), [pending]);
   const counts = useMemo(() => ({
     updated: history.filter((e) => e.status === "Updated").length,
+    notUpdated: history.filter((e) => e.status === "NotUpdated").length,
     missing: history.filter((e) => e.status === "Missing").length,
   }), [history]);
 
@@ -103,15 +125,16 @@ export default function MyUpdates() {
       <Breadcrumbs items={["Dashboard", "Follow-Up", "My Updates"]} />
       <FollowupShell
         title="My Updates"
-        subtitle="Your recurring tasks: one update with a live photo every day, week or month, before the period ends."
+        subtitle="Your recurring tasks: one update with a live photo every day, week or month, or the reason it wasn't done, before the period ends."
         action={<button onClick={() => refetch()} disabled={isFetching} className={`${KEY_LINE} h-9 w-9`} title="Refresh"><RefreshCw size={13} className={isFetching ? "animate-spin" : ""} /></button>}
       >
         <div className="space-y-5">
           <div className="bg-card" style={{ border: RULE }}>
-            <div className="statrow" style={{ padding: "16px 16px 18px" }}>
+            <div className="statrow four" style={{ padding: "16px 16px 18px" }}>
               {[
-                { label: "Due now", value: pending.length, note: pending.some((e) => e.periodEnd === today) ? "Some end today" : "Post before each period ends", red: pending.some((e) => e.periodEnd === today) },
+                { label: "Due now", value: dueNow.length, note: dueNow.some((e) => e.periodEnd === today) ? "Some end today" : "Post before each period ends", red: dueNow.some((e) => e.periodEnd === today) },
                 { label: "Updated", value: counts.updated, note: "In your recent history" },
+                { label: "Not updated", value: counts.notUpdated + pending.length - dueNow.length, note: "Reported with a reason", red: counts.notUpdated + pending.length - dueNow.length > 0 },
                 { label: "Missing", value: counts.missing, note: "Periods that ended without an update", red: counts.missing > 0 },
               ].map((x) => (
                 <div key={x.label}>
@@ -137,7 +160,10 @@ export default function MyUpdates() {
                     <div key={e.id} className="px-4 py-3 flex flex-wrap items-center gap-3" style={{ borderBottom: RULE_SOFT, borderLeft: e.periodEnd === today ? "3px solid hsl(var(--destructive))" : undefined }}>
                       <div className="flex-1 min-w-[200px]">
                         <p className="text-sm font-semibold">{e.title}</p>
-                        <p className="text-[0.6875rem] text-muted-foreground mt-0.5">{e.frequency} · {e.periodLabel} · <span className={e.periodEnd === today ? "text-destructive font-semibold" : ""}>{endsIn(e, today)}</span></p>
+                        <p className="text-[0.6875rem] text-muted-foreground mt-0.5">{e.parentTitle ? `Under ${e.parentTitle} · ` : ""}{e.frequency} · {e.periodLabel} · <span className={e.periodEnd === today ? "text-destructive font-semibold" : ""}>{endsIn(e, today)}</span></p>
+                        {e.status === "NotUpdated" && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2"><EntryMark e={e} /><span className="text-xs text-muted-foreground line-clamp-1">{e.updateText}</span></div>
+                        )}
                       </div>
                       <button className={`${KEY_INK} h-9 px-4`} onClick={() => setPosting(e)}><Camera size={13} /> Post update</button>
                     </div>
@@ -160,7 +186,7 @@ export default function MyUpdates() {
                       ) : history.map((e) => (
                         <tr key={e.id} className="align-top" style={{ borderBottom: RULE_SOFT }}>
                           <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{e.periodLabel}</td>
-                          <td className="px-3 py-2.5"><div className="font-medium">{e.title}</div><div className="text-[0.6875rem] text-muted-foreground">{e.frequency}</div></td>
+                          <td className="px-3 py-2.5"><div className="font-medium">{e.title}</div><div className="text-[0.6875rem] text-muted-foreground">{e.parentTitle ? `Under ${e.parentTitle} · ` : ""}{e.frequency}</div></td>
                           <td className="px-3 py-2.5"><EntryMark e={e} /></td>
                           <td className="px-3 py-2.5 max-w-[320px]">
                             <p className="line-clamp-2">{e.updateText || (e.correctionNote ? <span className="text-muted-foreground">Corrected: {e.correctionNote}</span> : "—")}</p>

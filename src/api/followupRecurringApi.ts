@@ -6,12 +6,14 @@ const BASE = "/api/followup-recurring";
 
 export type Frequency = "Daily" | "Weekly" | "Monthly";
 export const FREQUENCIES: Frequency[] = ["Daily", "Weekly", "Monthly"];
-export type EntryStatus = "Pending" | "Updated" | "Missing";
+export type EntryStatus = "Pending" | "Updated" | "NotUpdated" | "Missing";
 
 export interface RecurringEntry {
   id: number;
   taskId: number;
   title: string;
+  /** The task's parent, when it is a sub-task. */
+  parentTitle: string | null;
   frequency: Frequency;
   assigneeId: number;
   assigneeName: string | null;
@@ -19,6 +21,7 @@ export interface RecurringEntry {
   periodEnd: string;
   periodLabel: string;
   status: EntryStatus;
+  /** The update, or for NotUpdated the reason. */
   updateText: string | null;
   hasPhoto: boolean;
   submittedAt: string | null;
@@ -35,12 +38,14 @@ export interface RecurringTask {
   frequency: Frequency;
   assigneeId: number;
   assigneeName: string | null;
+  parentTaskId: number | null;
+  parentTitle: string | null;
   startDate: string;
   endDate: string | null;
   isActive: boolean;
   createdAt: string;
   createdByName: string | null;
-  counts: { updated: number; missing: number; pending: number };
+  counts: { updated: number; notUpdated: number; missing: number; pending: number };
   current: { id: number; status: EntryStatus; label: string } | null;
 }
 
@@ -49,6 +54,7 @@ export interface TaskInput {
   description: string;
   frequency?: Frequency;
   assigneeId: number;
+  parentTaskId: number | null;
   startDate?: string;
   endDate: string | null;
   isActive?: boolean;
@@ -70,6 +76,10 @@ export const getEntryPhoto = async (id: number): Promise<string> =>
   (await json<{ photo: string }>(await fetchWithAuth(`${BASE}/entries/${id}/photo`), "Couldn't load the photo")).photo;
 export const submitUpdate = async (id: number, text: string, photo: string): Promise<void> => {
   await json(await send(`${BASE}/entries/${id}/update`, "POST", { text, photo }), "Couldn't post the update");
+};
+/** Reports the period not done, with the reason (no photo). */
+export const reportNotUpdated = async (id: number, reason: string): Promise<void> => {
+  await json(await send(`${BASE}/entries/${id}/update`, "POST", { text: reason, notUpdated: true }), "Couldn't report it");
 };
 
 // ── Managers ──

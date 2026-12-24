@@ -1,12 +1,13 @@
 // Post one recurring-task update: the progress / remarks and a live photo taken with the camera now. The gallery is
-// never offered — the photo is the proof the update was made on the spot. A push for the update opens this screen.
+// never offered — the photo is the proof the update was made on the spot. Or report the period "Not updated" with the
+// reason (no photo); the update can still follow while the period is open. A push for the update opens this screen.
 import { useState } from "react";
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View } from "react-native";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as ImagePicker from "expo-image-picker";
 import { Camera, RefreshCw } from "lucide-react-native";
-import { getEntry, submitUpdate } from "@/api/recurringApi";
+import { getEntry, reportNotUpdated, submitUpdate } from "@/api/recurringApi";
 import type { MainStackParamList } from "@/navigation/MainStack";
 import { ACCENT, Btn, Label, Pill, QueryState, Section, TextField } from "@/components/formKit";
 import { colors } from "@/theme/colors";
@@ -24,13 +25,19 @@ export default function PostUpdateScreen() {
   const [text, setText] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
+  const [mode, setMode] = useState<"update" | "not">("update");
+
+  const e = q.data;
+  // Open: Pending, or reported Not updated with the period still running (the update can still follow).
+  const open = e?.status === "Pending" || (e?.status === "NotUpdated" && !!e.today && e.periodEnd >= e.today);
+  const notUpdated = mode === "not" && e?.status === "Pending";
 
   const post = useMutation({
-    mutationFn: () => submitUpdate(entryId, text.trim(), photo!),
+    mutationFn: () => (notUpdated ? reportNotUpdated(entryId, text.trim()) : submitUpdate(entryId, text.trim(), photo!)),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["recurring-my"] });
       void qc.invalidateQueries({ queryKey: ["recurring-entry", entryId] });
-      Alert.alert("Update posted");
+      Alert.alert(notUpdated ? "Reported as not updated" : "Update posted");
       nav.goBack();
     },
     onError: (e: Error) => Alert.alert("Couldn't post the update", e.message),
@@ -55,36 +62,51 @@ export default function PostUpdateScreen() {
     }
   };
 
-  const e = q.data;
-  const open = e?.status === "Pending";
-
   return (
     <QueryState isLoading={q.isLoading} isError={q.isError} error={q.error} onRetry={() => q.refetch()}>
       {e ? (
         <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
           <Section title={e.title} right={<Pill label={entryMark(e).label} color={entryMark(e).color} />}>
             <Text style={muted}>
-              {e.frequency} update · {e.periodLabel}
+              {e.parentTitle ? `Under ${e.parentTitle} · ` : ""}{e.frequency} update · {e.periodLabel}
               {open && e.today ? ` · ${endsIn(e, e.today)}` : ""}
             </Text>
             {!open ? (
               <Text style={{ ...muted, marginTop: 6 }}>
-                {e.status === "Updated" ? "This update is already posted." : "This period has ended without an update."}
+                {e.status === "Updated" ? "This update is already posted."
+                  : e.status === "NotUpdated" ? `Reported not updated: ${e.updateText ?? ""}`
+                  : "This period has ended without an update."}
               </Text>
+            ) : e.status === "NotUpdated" ? (
+              <Text style={{ ...muted, marginTop: 6 }}>Reported not updated: {e.updateText}. You can still post the update before the period ends.</Text>
             ) : null}
           </Section>
 
           {open ? (
-            <Section title="Post update">
+            <Section title={notUpdated ? "Report not updated" : "Post update"}>
+              {e.status === "Pending" ? (
+                <View className="flex-row mb-3 self-start rounded-lg overflow-hidden" style={{ borderWidth: 1, borderColor: colors.border }}>
+                  {([["update", "Updated"], ["not", "Not updated"]] as const).map(([k, l]) => {
+                    const on = mode === k;
+                    const bg = on ? (k === "not" ? "#dc2626" : ACCENT) : "transparent";
+                    return (
+                      <Pressable key={k} onPress={() => setMode(k)} className="px-4 py-2" style={{ backgroundColor: bg }}>
+                        <Text style={{ color: on ? "#fff" : colors.foreground, fontSize: 12, fontFamily: fonts.heading.semibold }}>{l}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
               <TextField
-                label="Update *"
+                label={notUpdated ? "Reason *" : "Update *"}
                 value={text}
                 onChangeText={setText}
                 multiline
                 maxLength={2000}
-                placeholder="Progress or remarks for this period"
+                placeholder={notUpdated ? "Why it wasn't done this period" : "Progress or remarks for this period"}
                 style={{ minHeight: 100, textAlignVertical: "top" }}
               />
+              {notUpdated ? null : <>
               <Label>Live photo *</Label>
               {photo ? (
                 <View className="mb-2">
@@ -110,10 +132,11 @@ export default function PostUpdateScreen() {
                 </Pressable>
               )}
               <Text style={{ ...muted, marginBottom: 12 }}>Taken with the camera now; a photo from the gallery can't be used.</Text>
+              </>}
               <Btn
-                label="Post update"
+                label={notUpdated ? "Report not updated" : "Post update"}
                 busy={post.isPending}
-                disabled={!text.trim() || !photo}
+                disabled={!text.trim() || (!notUpdated && !photo)}
                 onPress={() => post.mutate()}
               />
             </Section>
