@@ -9,7 +9,7 @@ const { sql } = require("../db");
 class ReportError extends Error { constructor(m, s = 400) { super(m); this.status = s; } }
 let known = false;
 async function ready(pool) {
-  if (!known) known = !!(await pool.request().query("SELECT COL_LENGTH('dbo.PayrollRunEmployee', 'Department') AS c")).recordset[0]?.c;
+  if (!known) known = !!(await pool.request().query("SELECT COL_LENGTH('dbo.PayrollRunEmployee', 'IsTopUp') AS c")).recordset[0]?.c;
   return known;
 }
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
@@ -39,11 +39,12 @@ const EXTRA = (kind) => `ISNULL((SELECT SUM(x.Amount) FROM dbo.PayrollRunExtra x
 const LOAN = "ISNULL((SELECT SUM(x.Amount) FROM dbo.EmployeeLoanRecovery x JOIN dbo.EmployeeLoan l ON l.LoanId = x.LoanId WHERE x.PayrollRunId = pre.PayrollRunId AND l.EmployeeId = pre.EmployeeId), 0)";
 const ARREAR = "ISNULL((SELECT SUM(x.Amount) FROM dbo.PayrollRunArrear x WHERE x.PayrollRunId = pre.PayrollRunId AND x.EmployeeId = pre.EmployeeId), 0)";
 const PAID = "ISNULL((SELECT SUM(x.Amount) FROM dbo.SalaryPayment x WHERE x.PayrollRunId = pre.PayrollRunId AND x.EmployeeId = pre.EmployeeId AND x.ReversedAt IS NULL), 0)";
-const PAID_DAYS = `DATEDIFF(DAY, ISNULL(pre.PaidFrom, ${PERIOD}), ISNULL(pre.PaidTo, EOMONTH(${PERIOD}))) + 1`;
+// A supplementary top-up adds to a salary already counted, so it brings no days and no extra head or month.
+const PAID_DAYS = `CASE WHEN pre.IsTopUp = 1 THEN 0 ELSE DATEDIFF(DAY, ISNULL(pre.PaidFrom, ${PERIOD}), ISNULL(pre.PaidTo, EOMONTH(${PERIOD}))) + 1 END`;
 const UNPAID_DAYS = "ISNULL((SELECT SUM(d.Days) FROM dbo.PayrollRunDeduction d WHERE d.PayrollRunId = pre.PayrollRunId AND d.EmployeeId = pre.EmployeeId AND d.Selected = 1 AND d.Category IN (N'UnpaidLeave', N'Absent', N'HalfDay', N'Sandwich', N'Late', N'AutoPunchOut')), 0)";
 const KIND = "CASE d.Category WHEN N'UnpaidLeave' THEN N'Unpaid leave' WHEN N'HalfDay' THEN N'Half day' WHEN N'Sandwich' THEN N'Sandwich leave' WHEN N'ExcessBreak' THEN N'Excess break' WHEN N'AutoPunchOut' THEN N'Did not punch out' WHEN N'Late' THEN N'Late in' ELSE d.Category END";
 const grouped = (label, group) => `
-  SELECT CONVERT(char(7), ${PERIOD}, 126) AS Month, ${label}, COUNT(*) AS Employees, SUM(pre.GrossSalary) AS Gross, SUM(pre.TotalEmployeeDeduction) AS Deductions, SUM(pre.NetSalary) AS Net,
+  SELECT CONVERT(char(7), ${PERIOD}, 126) AS Month, ${label}, COUNT(DISTINCT pre.EmployeeId) AS Employees, SUM(pre.GrossSalary) AS Gross, SUM(pre.TotalEmployeeDeduction) AS Deductions, SUM(pre.NetSalary) AS Net,
     SUM(pre.TotalEmployerContribution) AS Employer, SUM(pre.GrossSalary + pre.TotalEmployerContribution) AS Cost
   FROM ${PAY} WHERE ${LOCKED} AND ${IN_RANGE} GROUP BY r.PeriodYear, r.PeriodMonth, ${group} ORDER BY r.PeriodYear DESC, r.PeriodMonth DESC, ${group}`;
 
@@ -53,11 +54,11 @@ const REPORTS = {
     label: "Employee", total: ["Gross", "Overtime", "Incentives", "Arrears", "AttendanceCut", "LoanCut", "OtherCut", "Deductions", "Net", "Employer"],
     text: `SELECT ${WHO}, ${PAID_DAYS} AS PaidDays, ${UNPAID_DAYS} AS UnpaidDays, pre.MonthlyCTCUsed AS MonthlyCTC, pre.GrossSalary AS Gross, ${EXTRA("Overtime")} AS Overtime, ${EXTRA("Incentive")} AS Incentives, ${ARREAR} AS Arrears,
       ISNULL(pre.AttendanceDeduction, 0) AS AttendanceCut, ${LOAN} AS LoanCut, pre.TotalEmployeeDeduction - ISNULL(pre.AttendanceDeduction, 0) - ${LOAN} AS OtherCut, pre.TotalEmployeeDeduction AS Deductions, pre.NetSalary AS Net,
-      pre.TotalEmployerContribution AS Employer, r.Status FROM ${PAY} WHERE r.Status <> N'Draft' AND ${IN_RANGE} ${ORDER}`,
+      pre.TotalEmployerContribution AS Employer, CASE r.RunType WHEN N'Supplementary' THEN CONCAT(N'Supplementary, ', r.Status) ELSE r.Status END AS Status FROM ${PAY} WHERE r.Status <> N'Draft' AND ${IN_RANGE} ${ORDER}`,
   },
   "annual-statement": {
     label: "Employee", total: ["Gross", "Deductions", "Net", "Employer"],
-    text: `SELECT e.EmployeeCode AS Code, e.EmployeeName AS Employee, e.PAN, COUNT(*) AS Months, MIN(CONVERT(char(7), ${PERIOD}, 126)) AS FirstMonth, MAX(CONVERT(char(7), ${PERIOD}, 126)) AS LastMonth, SUM(pre.GrossSalary) AS Gross,
+    text: `SELECT e.EmployeeCode AS Code, e.EmployeeName AS Employee, e.PAN, SUM(CASE WHEN pre.IsTopUp = 1 THEN 0 ELSE 1 END) AS Months, MIN(CONVERT(char(7), ${PERIOD}, 126)) AS FirstMonth, MAX(CONVERT(char(7), ${PERIOD}, 126)) AS LastMonth, SUM(pre.GrossSalary) AS Gross,
       SUM(pre.TotalEmployeeDeduction) AS Deductions, SUM(pre.NetSalary) AS Net, SUM(pre.TotalEmployerContribution) AS Employer
       FROM ${PAY} WHERE ${LOCKED} AND ${IN_RANGE} GROUP BY e.EmployeeId, e.EmployeeCode, e.EmployeeName, e.PAN ORDER BY e.EmployeeName`,
   },
@@ -126,6 +127,7 @@ const REPORTS = {
         SELECT g.At, CONCAT(N'Payroll run ', g.PayrollRunId, CASE WHEN r.PayrollRunId IS NULL THEN N'' ELSE CONCAT(N' (', r.PeriodMonth, N'/', r.PeriodYear, N')') END) AS Area, CAST(NULL AS NVARCHAR(200)) AS Employee, g.Action, g.Note AS Detail, g.ByName, r.CompanyId
           FROM dbo.PayrollRunLog g LEFT JOIN dbo.PayrollRun r ON r.PayrollRunId = g.PayrollRunId
         UNION ALL SELECT a.ChangedAt, CONCAT(N'Deduction, run ', a.PayrollRunId), e.EmployeeName, a.Action, CONCAT(a.Category, N': ', a.OldValue, N' → ', a.NewValue, N' ', a.Reason), a.ChangedByName, e.CompanyId FROM dbo.PayrollRunDeductionAudit a JOIN dbo.EmployeeMaster e ON e.EmployeeId = a.EmployeeId
+        UNION ALL SELECT a.CreatedAt, CONCAT(N'Adjustment, run ', a.PayrollRunId), e.EmployeeName, a.Kind, CONCAT(a.Title, N' ', a.Amount, N': ', a.Reason), a.CreatedByName, e.CompanyId FROM dbo.PayrollRunAdjustment a JOIN dbo.EmployeeMaster e ON e.EmployeeId = a.EmployeeId
         UNION ALL SELECT g.At, CONCAT(N'Loan no. ', g.LoanId), e.EmployeeName, g.Action, g.Note, g.ByName, e.CompanyId FROM dbo.EmployeeLoanLog g JOIN dbo.EmployeeLoan l ON l.LoanId = g.LoanId JOIN dbo.EmployeeMaster e ON e.EmployeeId = l.EmployeeId
         UNION ALL SELECT s.CreatedAt, CONCAT(N'Salary payment, run ', s.PayrollRunId), e.EmployeeName, N'Paid', CONCAT(s.Amount, N' by ', s.Method, N' ', s.Reference), s.CreatedByName, e.CompanyId FROM dbo.SalaryPayment s JOIN dbo.EmployeeMaster e ON e.EmployeeId = s.EmployeeId
         UNION ALL SELECT s.ReversedAt, CONCAT(N'Salary payment, run ', s.PayrollRunId), e.EmployeeName, N'Reversed', CONCAT(s.Amount, N': ', s.ReverseReason), s.ReversedByName, e.CompanyId FROM dbo.SalaryPayment s JOIN dbo.EmployeeMaster e ON e.EmployeeId = s.EmployeeId WHERE s.ReversedAt IS NOT NULL
@@ -151,7 +153,7 @@ async function report(pool, id, query) {
 /** Dashboard: the last 12 locked months by company and department, and what waits for someone. The page filters it. */
 async function summary(pool) {
   const rows = (await pool.request().query(`
-    SELECT r.PeriodYear AS Year, r.PeriodMonth AS Month, pre.CompanyId, ISNULL(c.name, N'Not set') AS Company, ISNULL(NULLIF(pre.Department, N''), N'Not set') AS Department, COUNT(*) AS Employees,
+    SELECT r.PeriodYear AS Year, r.PeriodMonth AS Month, pre.CompanyId, ISNULL(c.name, N'Not set') AS Company, ISNULL(NULLIF(pre.Department, N''), N'Not set') AS Department, SUM(CASE WHEN pre.IsTopUp = 1 THEN 0 ELSE 1 END) AS Employees,
       SUM(pre.GrossSalary) AS Gross, SUM(pre.TotalEmployeeDeduction) AS Deductions, SUM(ISNULL(pre.AttendanceDeduction, 0)) AS Attendance, SUM(pre.NetSalary) AS Net, SUM(pre.TotalEmployerContribution) AS Employer,
       SUM(ISNULL(x.Overtime, 0)) AS Overtime, SUM(ISNULL(x.Incentives, 0)) AS Incentives, SUM(ISNULL(p.Paid, 0)) AS Paid
     FROM ${PAY}

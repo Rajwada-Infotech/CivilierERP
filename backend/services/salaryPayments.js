@@ -17,19 +17,21 @@ async function ready(conn) {
 }
 const PAID = "SELECT EmployeeId, PayrollRunId, SUM(Amount) AS Paid FROM dbo.SalaryPayment WHERE ReversedAt IS NULL GROUP BY EmployeeId, PayrollRunId";
 
+const type = async (conn) => ((await require("./payrollAdjustments").ready(conn)) ? "r.RunType" : "N'Regular'");
+
 /** Locked runs with what is paid and still due. */
 async function runs(pool) {
   return (await pool.request().query(`
-    SELECT r.PayrollRunId, c.name AS CompanyName, r.PeriodMonth, r.PeriodYear, COUNT(pre.EmployeeId) AS Employees, ISNULL(SUM(pre.NetSalary), 0) AS Net, ISNULL(SUM(p.Paid), 0) AS Paid,
+    SELECT r.PayrollRunId, c.name AS CompanyName, r.PeriodMonth, r.PeriodYear, ${await type(pool)} AS RunType, COUNT(pre.EmployeeId) AS Employees, ISNULL(SUM(pre.NetSalary), 0) AS Net, ISNULL(SUM(p.Paid), 0) AS Paid,
       SUM(CASE WHEN pre.NetSalary > ISNULL(p.Paid, 0) THEN 1 ELSE 0 END) AS Waiting
     FROM dbo.PayrollRun r LEFT JOIN dbo.enterprise c ON c.id = r.CompanyId
     LEFT JOIN dbo.PayrollRunEmployee pre ON pre.PayrollRunId = r.PayrollRunId
     LEFT JOIN (${PAID}) p ON p.PayrollRunId = r.PayrollRunId AND p.EmployeeId = pre.EmployeeId
-    WHERE r.Status = N'Locked' GROUP BY r.PayrollRunId, c.name, r.PeriodMonth, r.PeriodYear
+    WHERE r.Status = N'Locked' GROUP BY r.PayrollRunId, c.name, r.PeriodMonth, r.PeriodYear${(await type(pool)) === "r.RunType" ? ", r.RunType" : ""}
     ORDER BY r.PeriodYear DESC, r.PeriodMonth DESC, r.PayrollRunId DESC`)).recordset;
 }
 async function lockedRun(conn, runId) {
-  const r = (await conn.request().input("R", sql.Int, runId).query("SELECT r.PayrollRunId, r.PeriodMonth, r.PeriodYear, r.Status, c.name AS CompanyName FROM dbo.PayrollRun r LEFT JOIN dbo.enterprise c ON c.id = r.CompanyId WHERE r.PayrollRunId = @R")).recordset[0];
+  const r = (await conn.request().input("R", sql.Int, runId).query(`SELECT r.PayrollRunId, r.PeriodMonth, r.PeriodYear, ${await type(conn)} AS RunType, r.Status, c.name AS CompanyName FROM dbo.PayrollRun r LEFT JOIN dbo.enterprise c ON c.id = r.CompanyId WHERE r.PayrollRunId = @R`)).recordset[0];
   if (!r) throw new PaymentError("Payroll run not found", 404);
   if (r.Status !== "Locked") throw new PaymentError("Lock the payroll run before paying salaries.");
   return r;

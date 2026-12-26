@@ -33,22 +33,24 @@ async function checks(conn, runId) {
   const add = (level, title, rows, line) => { if (rows.length) out.push({ level, title, count: rows.length, lines: rows.map(line) }); };
   const who = (x) => x.EmployeeName;
 
+  const topUps = await require("./payrollAdjustments").ready(conn);
   const staff = await q(`
-    SELECT pre.EmployeeId, e.EmployeeName, pre.CTCUsed, e.CTCAmount, e.CTCFrequency, e.SalaryStructureCode, ${(await employment.hasColumns(conn)) ? "pre.PaidTo" : "NULL AS PaidTo"}, pre.MonthlyCTCUsed, pre.TotalCTC, pre.GrossSalary, pre.NetSalary, ${(await employment.hasColumns(conn)) ? "pre.FullMonthGross" : "NULL AS FullMonthGross"}, e.BankAccountNumber
+    SELECT pre.EmployeeId, e.EmployeeName, pre.CTCUsed, e.CTCAmount, e.CTCFrequency, e.SalaryStructureCode, ${(await employment.hasColumns(conn)) ? "pre.PaidTo" : "NULL AS PaidTo"}, pre.MonthlyCTCUsed, pre.TotalCTC, pre.GrossSalary, pre.NetSalary, ${(await employment.hasColumns(conn)) ? "pre.FullMonthGross" : "NULL AS FullMonthGross"}, ${topUps ? "pre.IsTopUp" : "0 AS IsTopUp"}, e.BankAccountNumber
     FROM dbo.PayrollRunEmployee pre JOIN dbo.EmployeeMaster e ON e.EmployeeId = pre.EmployeeId WHERE pre.PayrollRunId = @R ORDER BY e.EmployeeName`);
+  const salaried = staff.filter((s) => !s.IsTopUp); // rows that pay the month's salary, not only a top-up
   const byId = new Map(staff.map((s) => [s.EmployeeId, s]));
   if (!staff.length) out.push({ level: "stop", title: "Nobody is paid in this run", count: 0, lines: [] });
   add("stop", "Net pay is below zero", staff.filter((s) => Number(s.NetSalary) < 0), (s) => `${who(s)}: ${rupees(s.NetSalary)}`);
   const revs = await salary.revisions(conn);
   const ctcNow = (s) => salary.salaryOn(s, revs.get(s.EmployeeId), s.PaidTo ? salary.ymd(s.PaidTo) : to).ctc ?? 0;
   const late = (s) => (revs.get(s.EmployeeId) || []).some((r) => r.from <= to && run.ProcessedAt && new Date(r.DecidedAt) > new Date(run.ProcessedAt));
-  add("stop", "Salary changed after Process — process again", staff.filter((s) => Number(s.CTCUsed) !== ctcNow(s) || late(s)), (s) => `${who(s)}: paid on ${rupees(s.CTCUsed)}, now ${rupees(ctcNow(s))}`);
+  add("stop", "Salary changed after Process — process again", salaried.filter((s) => Number(s.CTCUsed) !== ctcNow(s) || late(s)), (s) => `${who(s)}: paid on ${rupees(s.CTCUsed)}, now ${rupees(ctcNow(s))}`);
   if (await salary.ready(conn)) {
     const find = salary.structures(conn), wrong = [];
     const stored = new Map();
     for (const x of await q("SELECT EmployeeId, ForYear, ForMonth, Amount FROM dbo.PayrollRunArrear WHERE PayrollRunId = @R")) stored.set(x.EmployeeId, [...(stored.get(x.EmployeeId) || []), { year: x.ForYear, month: x.ForMonth, amount: Number(x.Amount) }]);
     const key = (l) => l.map((a) => `${a.year}-${a.month}:${a.amount.toFixed(2)}`).sort().join();
-    for (const s of staff) if (!late(s) && (revs.has(s.EmployeeId) || stored.has(s.EmployeeId)) && key(await salary.arrears(conn, find, s, revs.get(s.EmployeeId), run)) !== key(stored.get(s.EmployeeId) || [])) wrong.push(s);
+    for (const s of salaried) if (!late(s) && (revs.has(s.EmployeeId) || stored.has(s.EmployeeId)) && key(await salary.arrears(conn, find, s, revs.get(s.EmployeeId), run)) !== key(stored.get(s.EmployeeId) || [])) wrong.push(s);
     add("stop", "Arrears changed after Process — process again", wrong, who);
     add("check", "Salary revisions waiting for approval — not paid", await q("SELECT e.EmployeeName, v.EffectiveFrom FROM dbo.EmployeeSalaryRevision v JOIN dbo.EmployeeMaster e ON e.EmployeeId = v.EmployeeId JOIN dbo.PayrollRunEmployee p ON p.PayrollRunId = @R AND p.EmployeeId = v.EmployeeId WHERE v.Status = N'Pending' AND v.EffectiveFrom <= @T"), (x) => `${x.EmployeeName}: from ${salary.show(salary.ymd(x.EffectiveFrom))}`);
   }
@@ -85,7 +87,7 @@ async function checks(conn, runId) {
     for (const x of await q("SELECT l.EmployeeId, r.LoanId, r.Amount FROM dbo.EmployeeLoanRecovery r JOIN dbo.EmployeeLoan l ON l.LoanId = r.LoanId WHERE r.PayrollRunId = @R")) planned.set(x.LoanId, x);
     const key = (list) => list.map((x) => `${x.LoanId}:${Number(x.Amount).toFixed(2)}`).sort().join();
     add("stop", "Loan or advance recovery changed after Process — process again",
-      staff.filter((s) => key(now.get(s.EmployeeId) || []) !== key([...planned.values()].filter((x) => x.EmployeeId === s.EmployeeId))), who);
+      salaried.filter((s) => key(now.get(s.EmployeeId) || []) !== key([...planned.values()].filter((x) => x.EmployeeId === s.EmployeeId))), who);
     add("check", "Leaving this month with a loan or advance still to recover",
       (await employment.hasColumns(conn)) ? await q(`SELECT e.EmployeeName, SUM(l.Amount - ISNULL(t.Taken, 0)) AS Remaining FROM dbo.PayrollRunEmployee p JOIN dbo.EmployeeMaster e ON e.EmployeeId = p.EmployeeId
         JOIN dbo.EmployeeLoan l ON l.EmployeeId = p.EmployeeId AND l.Status = N'Approved' OUTER APPLY (SELECT SUM(r.Amount) AS Taken FROM dbo.EmployeeLoanRecovery r WHERE r.LoanId = l.LoanId) t
@@ -108,7 +110,7 @@ async function checks(conn, runId) {
   add("check", "Active employees not paid in this month", await q(`
     SELECT e.EmployeeName, e.CTCAmount, e.SalaryStructureCode FROM dbo.EmployeeMaster e
     WHERE e.IsActive = 1 AND (@C IS NULL OR e.CompanyId = @C) AND (e.JoiningDate IS NULL OR e.JoiningDate <= @T)
-      AND NOT EXISTS (SELECT 1 FROM dbo.PayrollRunEmployee p JOIN dbo.PayrollRun r ON r.PayrollRunId = p.PayrollRunId WHERE p.EmployeeId = e.EmployeeId AND r.PeriodMonth = ${Number(run.PeriodMonth)} AND r.PeriodYear = ${Number(run.PeriodYear)})
+      AND NOT EXISTS (SELECT 1 FROM dbo.PayrollRunEmployee p JOIN dbo.PayrollRun r ON r.PayrollRunId = p.PayrollRunId WHERE p.EmployeeId = e.EmployeeId AND r.PeriodMonth = ${Number(run.PeriodMonth)} AND r.PeriodYear = ${Number(run.PeriodYear)}${topUps ? " AND p.IsTopUp = 0" : ""})
     ORDER BY e.EmployeeName`), (x) => `${x.EmployeeName}: ${x.CTCAmount == null ? "no CTC" : !x.SalaryStructureCode ? "no salary structure" : "left out by Process"}`);
   add("check", "Salary adds up to more than the CTC", staff.filter((s) => Number(s.TotalCTC) > Number(s.MonthlyCTCUsed) + 1), (s) => `${who(s)}: ${rupees(s.TotalCTC)} against ${rupees(s.MonthlyCTCUsed)}`);
   add("check", "No bank account number", staff.filter((s) => !String(s.BankAccountNumber || "").trim()), who);

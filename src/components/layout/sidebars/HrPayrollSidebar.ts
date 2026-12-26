@@ -28,7 +28,6 @@ export const hrPayrollNavItems: NavItem[] = [
       { label: "Loans & Advances", path: "/hr-payroll/loans", pageKey: "employee-loan" },
       { label: "Payroll Run", path: "/hr-payroll/payroll-run", pageKey: "payroll-run" },
       { label: "Salary Payments", path: "/hr-payroll/salary-payments", pageKey: "salary-payment" },
-      { label: "Payroll Reports", path: "/hr-payroll/reports", pageKey: "payroll-reports" },
     ],
   },
 

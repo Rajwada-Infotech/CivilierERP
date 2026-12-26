@@ -29,7 +29,6 @@ const PAGES: { group: string; items: { label: string; path: string }[] }[] = [
       { label: "Loans & advances", path: "/hr-payroll/loans" },
       { label: "Payroll run", path: "/hr-payroll/payroll-run" },
       { label: "Salary payments", path: "/hr-payroll/salary-payments" },
-      { label: "Payroll reports", path: "/hr-payroll/reports" },
     ],
   },
   {
@@ -345,7 +344,7 @@ export default function HrPayrollDashboard() {
                   <button key={r.PayrollRunId} onClick={() => navigate("/hr-payroll/payroll-run")} className="row"
                     style={{ display: "flex", width: "100%", alignItems: "center", gap: 10, padding: "9px 0", borderBottom: "1px solid var(--rule-soft)", textAlign: "left" }}>
                     <span className="label" style={{ color: "var(--ink)", width: 74, flexShrink: 0 }}>{MONTHS[r.PeriodMonth - 1]} {r.PeriodYear}</span>
-                    <span style={{ flex: 1, minWidth: 0, fontSize: 12, color: "var(--graphite)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.CompanyName || "All companies"}</span>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 12, color: "var(--graphite)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.CompanyName || "All companies"}{r.RunType === "Supplementary" && " · supplementary"}</span>
                     <SheetMark text={r.Status} tone={runTone(r.Status)} />
                     <span className="figure" style={{ fontSize: 15, minWidth: 44, textAlign: "right" }}>{fmtNum(r.EmployeeCount)}</span>
                   </button>

@@ -136,7 +136,7 @@ async function arrears(conn, find, emp, revs, run) {
       ISNULL((SELECT SUM(d.Amount) FROM dbo.PayrollRunDeduction d WHERE d.PayrollRunId = r.PayrollRunId AND d.EmployeeId = pre.EmployeeId AND d.Selected = 1 AND d.OverrideAmount IS NULL AND d.Category <> N'Other'), 0) AS Cut,
       ISNULL((SELECT SUM(a.Amount) FROM dbo.PayrollRunArrear a WHERE a.EmployeeId = pre.EmployeeId AND a.ForYear = r.PeriodYear AND a.ForMonth = r.PeriodMonth AND a.PayrollRunId <> @R), 0) AS Given
     FROM dbo.PayrollRunEmployee pre JOIN dbo.PayrollRun r ON r.PayrollRunId = pre.PayrollRunId
-    WHERE pre.EmployeeId = @E AND r.Status = N'Locked' AND r.PeriodYear * 12 + r.PeriodMonth < @K ORDER BY r.PeriodYear, r.PeriodMonth`)).recordset;
+    WHERE pre.EmployeeId = @E AND r.Status = N'Locked'${(await require("./payrollAdjustments").ready(conn)) ? " AND pre.IsTopUp = 0" : ""} AND r.PeriodYear * 12 + r.PeriodMonth < @K ORDER BY r.PeriodYear, r.PeriodMonth`)).recordset;
   const out = [];
   for (const m of rows) {
     const p = employment.period(m);

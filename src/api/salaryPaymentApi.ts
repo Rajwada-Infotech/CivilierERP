@@ -2,13 +2,13 @@ import { fetchWithAuth } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/salary-payment";
 export const PAY_METHODS = ["Bank transfer", "NEFT", "RTGS", "IMPS", "UPI", "Cheque", "Cash"] as const;
-export interface PayRun { PayrollRunId: number; CompanyName: string | null; PeriodMonth: number; PeriodYear: number; Employees: number; Net: number; Paid: number; Waiting: number }
+export interface PayRun { PayrollRunId: number; CompanyName: string | null; PeriodMonth: number; PeriodYear: number; RunType?: string; Employees: number; Net: number; Paid: number; Waiting: number }
 export interface PayEmployee { EmployeeId: number; EmployeeCode: string; EmployeeName: string; BankName: string | null; Account: string | null; BankReady: boolean; Net: number; Paid: number; Due: number }
 export interface PaymentRow {
   PaymentId: number; EmployeeId: number; EmployeeName: string; Amount: number; PaidOn: string; Method: string; Reference: string | null; Remarks: string | null;
   CreatedByName: string | null; ReversedAt: string | null; ReversedByName: string | null; ReverseReason: string | null;
 }
-export interface BankSheet { run: { PeriodMonth: number; PeriodYear: number; CompanyName: string | null }; rows: { code: string; name: string; bank: string | null; account: string; ifsc: string; amount: number }[]; missing: string[] }
+export interface BankSheet { run: { PeriodMonth: number; PeriodYear: number; RunType?: string; CompanyName: string | null }; rows: { code: string; name: string; bank: string | null; account: string; ifsc: string; amount: number }[]; missing: string[] }
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetchWithAuth(`${BASE}${path}`, body === undefined ? undefined : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
