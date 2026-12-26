@@ -12,7 +12,8 @@ export function AttendancePreviewCard({ data, step }: { data: AttendancePreview;
   const [off, setOff] = useState<string[]>(["AutoPunchOut"]); // HR checks missed punch-outs first
   const cut = data.items.filter((i) => !off.includes(i.category)).reduce((t, i) => t + i.amount, 0);
   const extra = data.extras.reduce((t, x) => t + x.amount, 0);
-  const net = data.net + extra - cut;
+  const loans = data.recoveries.reduce((t, x) => t + x.amount, 0);
+  const net = data.net + extra - cut - loans;
   const month = new Date(Date.UTC(data.year, data.month - 1, 1)).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
   const part = partMonthLabel(data.paidFrom, data.paidTo);
   return (
@@ -35,7 +36,7 @@ export function AttendancePreviewCard({ data, step }: { data: AttendancePreview;
         </div>
       )}
       <dl className="mt-4 border divide-y text-sm">
-        {([["Salary for the month", data.gross], ...data.extras.map((x) => [x.title, x.amount] as const), ["Salary structure deductions", -data.structureDeduction], ["Attendance deduction", -cut]] as [string, number][]).map(([l, v], i) => (
+        {([["Salary for the month", data.gross], ...data.extras.map((x) => [x.title, x.amount] as const), ["Salary structure deductions", -data.structureDeduction], ["Attendance deduction", -cut], ...data.recoveries.map((x) => [x.title, -x.amount] as const)] as [string, number][]).map(([l, v], i) => (
           <div key={i} className="flex justify-between px-3 py-2"><dt className="text-muted-foreground">{l}</dt><dd className={`${HR_NUM} ${v < 0 ? "text-destructive" : ""}`}>{v < 0 ? "− " : ""}{inr(Math.abs(v))}</dd></div>
         ))}
         <div className="flex justify-between px-3 py-2.5 font-bold"><dt>Net salary</dt><dd className={`${HR_NUM} ${net < 0 ? "text-destructive" : ""}`}>{net < 0 ? "− " : ""}{inr(Math.abs(net))}</dd></div>

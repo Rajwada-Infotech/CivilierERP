@@ -11,6 +11,7 @@ const deductions = require("../services/payrollDeductions");
 const employment = require("../services/payrollEmployment");
 const hrSettings = require("../services/hrSettings");
 const extras = require("../services/payrollExtras");
+const loans = require("../services/employeeLoans");
 const approval = require("../services/payrollApproval");
 const { bumpCacheVersion } = require("../redis");
 // The overtime and incentive lists show which payroll pays each record.
@@ -217,12 +218,17 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
       const withExtras = await extras.ready(tx);
       if (withExtras) await tx.request().input("RunId", sql.Int, id).query("DELETE FROM dbo.PayrollRunExtra WHERE PayrollRunId = @RunId");
       const paidExtras = [];
+      const withLoans = await loans.ready(tx);
+      if (withLoans) await tx.request().input("RunId", sql.Int, id).query("DELETE FROM dbo.EmployeeLoanRecovery WHERE PayrollRunId = @RunId");
+      const loansOf = await loans.forRun(tx, run); // this month's loan and advance installments
       const extraOf = withExtras ? await extras.forRun(tx, run) : new Map();
 
       for (const { emp, structure, calc, engineLines, found, work } of results) {
         const rates = deductions.rates(run, calc.totals.FullMonthGross);
         const extra = (extraOf.get(emp.EmployeeId) || []).map((x) => extras.price(run, rates, x));
         const extraPay = extras.total(extra);
+        const recover = loansOf.get(emp.EmployeeId) || [];
+        const loanCut = loans.total(recover);
         await tx.request().input("RunId", sql.Int, id).input("EmployeeId", sql.Int, emp.EmployeeId)
           .query(`
             DELETE prl FROM dbo.PayrollRunEmployeeLines prl
@@ -240,8 +246,8 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
           .input("CTCUsed", sql.Decimal(18, 2), Number(emp.CTCAmount))
           .input("MonthlyCTCUsed", sql.Decimal(18, 2), calc.totals.MonthlyCTC)
           .input("GrossSalary", sql.Decimal(18, 2), calc.totals.GrossSalary + extraPay)
-          .input("TotalEmployeeDeduction", sql.Decimal(18, 2), calc.totals.TotalEmployeeDeduction)
-          .input("NetSalary", sql.Decimal(18, 2), calc.totals.NetSalary + extraPay)
+          .input("TotalEmployeeDeduction", sql.Decimal(18, 2), calc.totals.TotalEmployeeDeduction + loanCut)
+          .input("NetSalary", sql.Decimal(18, 2), calc.totals.NetSalary + extraPay - loanCut)
           .input("TotalEmployerContribution", sql.Decimal(18, 2), calc.totals.TotalEmployerContribution)
           .input("TotalCTC", sql.Decimal(18, 2), calc.totals.TotalCTC)
           .input("FullMonthGross", sql.Decimal(18, 2), calc.totals.FullMonthGross)
@@ -257,7 +263,7 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
               @TotalEmployeeDeduction, @NetSalary, @TotalEmployerContribution, @TotalCTC, SYSUTCDATETIME()${withDeductions ? ", @NetSalary, @TotalEmployeeDeduction" : ""}${withDates ? ", @FullMonthGross, @PaidFrom, @PaidTo" : ""})
           `);
         const preId = preRes.recordset[0].PayrollRunEmployeeId;
-        if (extra.length) paidExtras.push({ emp, preId, extra });
+        if (extra.length || recover.length) paidExtras.push({ emp, preId, extra, recover });
 
         for (const line of calc.lines) {
           const engineLine = engineLines.find((l) => l.DeductionAdditionId === line.DeductionAdditionId);
@@ -284,12 +290,14 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
         }
       }
 
-      for (const { emp, preId, extra } of paidExtras) {
+      for (const { emp, preId, extra, recover } of paidExtras) {
         await extras.store(tx, id, emp.EmployeeId, extra);
-        for (const l of extras.lines(extra)) {
-          await tx.request().input("P", sql.Int, preId).input("N", sql.NVarChar(150), l.HeadName).input("C", sql.NVarChar(30), l.HeadCode).input("A", sql.Decimal(18, 2), l.Amount)
+        await loans.store(tx, run, recover, req.user);
+        const added = [...extras.lines(extra).map((l) => ({ ...l, type: "Earning" })), ...recover.map((x) => ({ ...loans.lineOf(x), type: "Deduction" }))];
+        for (const l of added) {
+          await tx.request().input("P", sql.Int, preId).input("N", sql.NVarChar(150), l.HeadName).input("C", sql.NVarChar(30), l.HeadCode).input("A", sql.Decimal(18, 2), l.Amount).input("Ty", sql.NVarChar(30), l.type).input("Earn", sql.Bit, l.type === "Earning" ? 1 : 0)
             .query(`INSERT INTO dbo.PayrollRunEmployeeLines (PayrollRunEmployeeId, DeductionAdditionId, HeadName, HeadCode, ComponentType, Amount, IncludeInGross, IncludeInCTC, IncludeInNet, Taxable)
-                    VALUES (@P, NULL, @N, @C, N'Earning', @A, 1, 0, 1, 1)`);
+                    VALUES (@P, NULL, @N, @C, @Ty, @A, @Earn, 0, 1, @Earn)`);
         }
       }
 

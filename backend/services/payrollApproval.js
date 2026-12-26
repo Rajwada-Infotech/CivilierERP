@@ -7,6 +7,7 @@ const { sql } = require("../db");
 const employment = require("./payrollEmployment");
 const deductions = require("./payrollDeductions");
 const extras = require("./payrollExtras");
+const loans = require("./employeeLoans");
 const hrSettings = require("./hrSettings");
 
 const Err = deductions.DeductionError;
@@ -63,6 +64,19 @@ async function checks(conn, runId) {
     const back = new Date(Date.UTC(run.PeriodYear, run.PeriodMonth - 4, 1)).toISOString().slice(0, 10);
     const before = new Date(Date.parse(from) - 86400000).toISOString().slice(0, 10);
     add("check", "Approved in the last 3 months but in no payroll — not paid", mine(await extras.records(conn, { from: back, to: before, runId })), say);
+  }
+
+  if (await loans.ready(conn)) {
+    const now = await loans.forRun(conn, run);
+    const planned = new Map();
+    for (const x of await q("SELECT l.EmployeeId, r.LoanId, r.Amount FROM dbo.EmployeeLoanRecovery r JOIN dbo.EmployeeLoan l ON l.LoanId = r.LoanId WHERE r.PayrollRunId = @R")) planned.set(x.LoanId, x);
+    const key = (list) => list.map((x) => `${x.LoanId}:${Number(x.Amount).toFixed(2)}`).sort().join();
+    add("stop", "Loan or advance recovery changed after Process — process again",
+      staff.filter((s) => key(now.get(s.EmployeeId) || []) !== key([...planned.values()].filter((x) => x.EmployeeId === s.EmployeeId))), who);
+    add("check", "Leaving this month with a loan or advance still to recover",
+      (await employment.hasColumns(conn)) ? await q(`SELECT e.EmployeeName, SUM(l.Amount - ISNULL(t.Taken, 0)) AS Remaining FROM dbo.PayrollRunEmployee p JOIN dbo.EmployeeMaster e ON e.EmployeeId = p.EmployeeId
+        JOIN dbo.EmployeeLoan l ON l.EmployeeId = p.EmployeeId AND l.Status = N'Approved' OUTER APPLY (SELECT SUM(r.Amount) AS Taken FROM dbo.EmployeeLoanRecovery r WHERE r.LoanId = l.LoanId) t
+        WHERE p.PayrollRunId = @R AND p.PaidTo < @T AND l.Amount > ISNULL(t.Taken, 0) GROUP BY e.EmployeeName`) : [], (x) => `${x.EmployeeName}: ${rupees(x.Remaining)}`);
   }
 
   if (await deductions.ready(conn)) {

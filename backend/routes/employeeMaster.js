@@ -14,6 +14,7 @@ const salaryStructureRoutes = require("./salaryStructure");
 const deductions = require("../services/payrollDeductions");
 const employment = require("../services/payrollEmployment");
 const extras = require("../services/payrollExtras");
+const loans = require("../services/employeeLoans");
 const { nextEmployeeCode } = require("../services/employeeCode");
 const { createEmployeeAccountHead, syncEmployeeAccountHead, deleteAccountHeadById } = require("../services/employeeAccountHead");
 
@@ -608,7 +609,9 @@ router.get("/:id/attendance-preview", requirePageRight("employee-master", "view"
     const withExtras = await extras.ready(pool);
     const extra = (withExtras ? await extras.records(pool, { ...month, employeeId, inAnyRun: true }) : []).map((x) => extras.price(run, rates, x));
     const waiting = withExtras ? (await extras.records(pool, { ...month, employeeId, status: "Pending" })).length : 0;
+    const recover = (await loans.forRun(pool, run, employeeId)).get(employeeId) || [];
     res.json({
+      recoveries: recover.map((x) => ({ title: loans.lineOf(x).HeadName, amount: x.Amount })),
       extras: extras.lines(extra).map((l) => ({ title: l.HeadName, amount: l.Amount })), extrasWaiting: waiting,
       month: run.PeriodMonth, year: run.PeriodYear, paidFrom: work.from, paidTo: work.to,
       gross: calc.totals.GrossSalary, structureDeduction: calc.totals.GrossSalary - calc.totals.NetSalary, net: calc.totals.NetSalary, perDay: rates.perDay,

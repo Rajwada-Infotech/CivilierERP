@@ -298,6 +298,7 @@ export interface AttendancePreview {
   month: number; year: number; paidFrom: string; paidTo: string;
   gross: number; structureDeduction: number; net: number; perDay: number;
   extras: { title: string; amount: number }[]; extrasWaiting: number;
+  recoveries: { title: string; amount: number }[];
   items: { category: DeductionCategory; title: string; days: number; minutes: number; amount: number; dates: string[] }[];
 }
 export const getAttendancePreview = async (employeeId: number, asOfDate: string): Promise<AttendancePreview> => {
