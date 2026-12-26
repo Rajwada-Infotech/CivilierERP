@@ -1,6 +1,6 @@
 const express = require("express");
 const { getPool, sql } = require("../db");
-const { countedInvoiceSql } = require("../constants/saStatuses");
+const { CAMPAIGN_SPEND_SQL } = require("../constants/saStatuses");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { cache } = require("../middleware/cache");
@@ -26,21 +26,7 @@ router.get(
     try {
       const pool = getPool();
       const result = await pool.request().query(`
-        WITH ad_stats AS (
-          SELECT
-            a.CampaignId,
-            COUNT(*) AS TotalAds,
-            SUM(COALESCE(inv.InvoiceSpend, a.Spent, 0)) AS CostSpent
-          FROM dbo.SaAd a
-          OUTER APPLY (
-            SELECT SUM(i.TotalAmount) AS InvoiceSpend
-            FROM dbo.SaMarketingInvoice i
-            WHERE i.AdId = a.Id
-              AND i.IsActive = 1
-              AND ${countedInvoiceSql("i.")}
-          ) inv
-          GROUP BY a.CampaignId
-        ),
+        WITH ad_stats AS (${CAMPAIGN_SPEND_SQL}),
         lead_stats AS (
           SELECT
             l.CampaignId,

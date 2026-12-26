@@ -3,7 +3,7 @@ const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
-const { countedInvoiceSql } = require("../constants/saStatuses");
+const { CAMPAIGN_SPEND_SQL, countedInvoiceSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED } = require("../constants/saStatuses");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { isSaAdmin, isSaTeamLead, actorId, applyLeadScope } = require("../services/saAccess");
@@ -15,7 +15,7 @@ function dateRangeFilter(req, column) {
   const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
   const clauses = [];
   if (req.query.from && ISO_DATE.test(req.query.from)) clauses.push(`${column} >= '${req.query.from}'`);
-  if (req.query.to && ISO_DATE.test(req.query.to)) clauses.push(`${column} <= '${req.query.to}'`);
+  if (req.query.to && ISO_DATE.test(req.query.to)) clauses.push(`${column} < DATEADD(DAY, 1, '${req.query.to}')`); // the whole of the last day
   return clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
 }
 
@@ -43,21 +43,7 @@ router.get("/campaign-performance", requireAnyPageRight(["sa-reports", "sa-campa
   try {
     const pool = getPool();
     const r = await pool.request().query(`
-      WITH ad_stats AS (
-        SELECT
-          a.CampaignId,
-          COUNT(*) AS TotalAds,
-          SUM(COALESCE(inv.InvoiceSpend, a.Spent, 0)) AS CostSpent
-        FROM dbo.SaAd a
-        OUTER APPLY (
-          SELECT SUM(i.TotalAmount) AS InvoiceSpend
-          FROM dbo.SaMarketingInvoice i
-          WHERE i.AdId = a.Id
-            AND i.IsActive = 1
-            AND ${countedInvoiceSql("i.")}
-        ) inv
-        GROUP BY a.CampaignId
-      ),
+      WITH ad_stats AS (${CAMPAIGN_SPEND_SQL}),
       lead_stats AS (
         SELECT
           l.CampaignId,
@@ -173,20 +159,7 @@ router.get("/cost-per-lead", requireAnyPageRight(["sa-reports", "sa-campaigns"],
   try {
     const pool = getPool();
     const r = await pool.request().query(`
-      WITH campaign_spend AS (
-        SELECT
-          a.CampaignId,
-          SUM(COALESCE(inv.InvoiceSpend, a.Spent, 0)) AS TotalSpent
-        FROM dbo.SaAd a
-        OUTER APPLY (
-          SELECT SUM(i.TotalAmount) AS InvoiceSpend
-          FROM dbo.SaMarketingInvoice i
-          WHERE i.AdId = a.Id
-            AND i.IsActive = 1
-            AND ${countedInvoiceSql("i.")}
-        ) inv
-        GROUP BY a.CampaignId
-      ),
+      WITH campaign_spend AS (${CAMPAIGN_SPEND_SQL}),
       campaign_leads AS (
         SELECT CampaignId, COUNT(*) AS TotalLeads
         FROM dbo.SaLead
@@ -194,9 +167,9 @@ router.get("/cost-per-lead", requireAnyPageRight(["sa-reports", "sa-campaigns"],
         GROUP BY CampaignId
       )
       SELECT c.Name AS CampaignName, c.CampaignCode,
-        ISNULL(s.TotalSpent, 0) AS TotalSpent,
+        ISNULL(s.CostSpent, 0) AS TotalSpent,
         ISNULL(l.TotalLeads, 0) AS TotalLeads,
-        CASE WHEN ISNULL(l.TotalLeads, 0) > 0 THEN ISNULL(s.TotalSpent, 0) / l.TotalLeads ELSE 0 END AS CostPerLead
+        CASE WHEN ISNULL(l.TotalLeads, 0) > 0 THEN ISNULL(s.CostSpent, 0) / l.TotalLeads ELSE 0 END AS CostPerLead
       FROM dbo.SaCampaign c
       LEFT JOIN campaign_spend s ON s.CampaignId = c.Id
       LEFT JOIN campaign_leads l ON l.CampaignId = c.Id
@@ -360,13 +333,15 @@ router.get("/booking-conversion", requireAnyPageRight(["sa-reports", "sa-leads"]
     const r = await pool.request().query(`
       SELECT c.Name AS CampaignName, c.CampaignCode,
         COUNT(l.Id) AS TotalLeads,
-        SUM(CASE WHEN l.Status = 'VisitScheduled' OR l.Status = 'Visited' THEN 1 ELSE 0 END) AS Visited,
+        -- Went on a visit: a visit was completed, or the lead has reached Visited or beyond.
+        SUM(CASE WHEN visit.Done = 1 OR l.Status IN ('Visited', '${SA_LEAD_CONVERTED}', '${SA_LEAD_BOOKED}') THEN 1 ELSE 0 END) AS Visited,
         SUM(CASE WHEN l.CrmBookingId IS NOT NULL THEN 1 ELSE 0 END) AS Booked,
         CASE WHEN COUNT(l.Id) > 0
           THEN CAST(SUM(CASE WHEN l.CrmBookingId IS NOT NULL THEN 1 ELSE 0 END) AS FLOAT) / COUNT(l.Id) * 100
           ELSE 0 END AS ConversionPct
       FROM dbo.SaCampaign c
       LEFT JOIN dbo.SaLead l ON l.CampaignId = c.Id AND l.IsActive = 1 ${extra}
+      OUTER APPLY (SELECT TOP 1 1 AS Done FROM dbo.SaSiteVisit v WHERE v.LeadId = l.Id AND v.IsActive = 1 AND v.Status = 'Completed') visit
       GROUP BY c.Name, c.CampaignCode
       ORDER BY ConversionPct DESC
     `);
@@ -379,20 +354,7 @@ router.get("/marketing-roi", requireAnyPageRight(["sa-reports", "sa-campaigns"],
   try {
     const pool = getPool();
     const r = await pool.request().query(`
-      WITH campaign_spend AS (
-        SELECT
-          a.CampaignId,
-          SUM(COALESCE(inv.InvoiceSpend, a.Spent, 0)) AS TotalSpent
-        FROM dbo.SaAd a
-        OUTER APPLY (
-          SELECT SUM(i.TotalAmount) AS InvoiceSpend
-          FROM dbo.SaMarketingInvoice i
-          WHERE i.AdId = a.Id
-            AND i.IsActive = 1
-            AND ${countedInvoiceSql("i.")}
-        ) inv
-        GROUP BY a.CampaignId
-      ),
+      WITH campaign_spend AS (${CAMPAIGN_SPEND_SQL}),
       campaign_leads AS (
         SELECT
           l.CampaignId,
@@ -407,12 +369,12 @@ router.get("/marketing-roi", requireAnyPageRight(["sa-reports", "sa-campaigns"],
         GROUP BY l.CampaignId
       )
       SELECT c.Name AS CampaignName, c.CampaignCode, c.Budget,
-        ISNULL(s.TotalSpent, 0) AS TotalSpent,
+        ISNULL(s.CostSpent, 0) AS TotalSpent,
         ISNULL(l.TotalLeads, 0) AS TotalLeads,
         ISNULL(l.Bookings, 0) AS Bookings,
         ISNULL(l.RevenueGenerated, 0) AS RevenueGenerated,
-        CASE WHEN ISNULL(s.TotalSpent, 0) > 0
-          THEN (ISNULL(l.RevenueGenerated, 0) - ISNULL(s.TotalSpent, 0)) / ISNULL(s.TotalSpent, 0) * 100
+        CASE WHEN ISNULL(s.CostSpent, 0) > 0
+          THEN (ISNULL(l.RevenueGenerated, 0) - ISNULL(s.CostSpent, 0)) / ISNULL(s.CostSpent, 0) * 100
           ELSE 0 END AS RoiPercent
       FROM dbo.SaCampaign c
       LEFT JOIN campaign_spend s ON s.CampaignId = c.Id

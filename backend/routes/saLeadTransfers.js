@@ -5,6 +5,7 @@ const { requirePageRight } = require("../middleware/requirePageRight");
 const { actorId, isSaAdmin, applyLeadScope } = require("../services/saAccess");
 const { requireApprover } = require("../middleware/requireApprover");
 const { isApproverFor } = require("../services/approvalService");
+const { CLOSED_LEAD_SQL, distributableStatus } = require("../constants/saStatuses");
 
 const APPROVE = requireApprover("sa-lead-transfers", "lead transfers");
 const { alertAssignedMany } = require("../services/saMessaging");
@@ -221,17 +222,26 @@ router.post("/:id/approve", requirePageRight("sa-lead-transfers", "edit"), APPRO
       // the OLD salesperson access via that column regardless of
       // AssignedTeamLeadId, so leaving it set would keep them seeing a lead
       // that's supposed to be the new TL's to redistribute.
+      // The status goes back to Assigned (as saTeams.js does when a member's
+      // leads are released): Distribution only lists Assigned leads, so one
+      // already Contacted would otherwise sit with nobody. A lead that was
+      // converted, booked or lost since the request stays as it is.
+      const moved = [];
       for (const item of items.recordset) {
-        await tx.request()
+        const upd = await tx.request()
           .input("LeadId", sql.Int, item.LeadId)
           .input("ToTLId", sql.Int, tfReq.ToTeamLeadId)
+          .input("Status", sql.NVarChar(30), distributableStatus(2))
           .query(`
             UPDATE dbo.SaLead SET
               AssignedTeamLeadId   = @ToTLId,
               AssignedSalespersonId = NULL,
+              Status           = @Status,
               UpdatedAt        = GETDATE()
-            WHERE Id = @LeadId
+            WHERE Id = @LeadId AND IsActive = 1 AND Status NOT IN ${CLOSED_LEAD_SQL}
           `);
+        if (!upd.rowsAffected[0]) continue;
+        moved.push(item);
 
         await tx.request()
           .input("RequestId", sql.Int, id)
@@ -259,8 +269,8 @@ router.post("/:id/approve", requirePageRight("sa-lead-transfers", "edit"), APPRO
         `);
 
       await tx.commit();
-      res.json({ message: `${items.recordset.length} lead(s) transferred successfully` });
-      alertAssignedMany(pool, items.recordset.map((i) => ({ leadId: i.LeadId, userId: tfReq.ToTeamLeadId })));
+      res.json({ message: `${moved.length} lead(s) transferred successfully` });
+      alertAssignedMany(pool, moved.map((i) => ({ leadId: i.LeadId, userId: tfReq.ToTeamLeadId })));
     } catch (innerErr) {
       await tx.rollback();
       throw innerErr;

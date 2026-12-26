@@ -42,7 +42,17 @@ function normalizeSaLeadContactFields(input = {}) {
   };
 }
 
+/**
+ * For an edit that keeps whatever isn't sent: a field in `clearable` sent blank is emptied.
+ * set("Email", "@em") gives its part of the UPDATE; cleared holds the fields being emptied.
+ */
+function columnSetter(body, clearable) {
+  const cleared = new Set(clearable.filter((key) => body[key] === null || body[key] === ""));
+  return { cleared, set: (column, value) => (cleared.has(column) ? `${column} = NULL` : `${column} = ISNULL(${value}, ${column})`) };
+}
+
 module.exports = {
+  columnSetter,
   normalizeMobile,
   normalizeEmail,
   normalizeSaLeadContactFields,

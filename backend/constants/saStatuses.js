@@ -54,4 +54,30 @@ const CLOSED_LEAD_SQL = `(${CLOSED_LEAD_STATUSES.map((s) => `'${s}'`).join(", ")
 const countedInvoiceSql = (a = "") =>
   `${a}PaymentStatus <> 'Cancelled' AND ${a}ApprovalStatus <> 'Rejected'`;
 
-module.exports = { countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+// The lead activity that decides its follow-up is the latest one — except a message the system sent by itself
+// (a site-visit reminder), which is nobody's follow-up and must not hide one that is due. `a` as above.
+const followupActivitySql = (a = "") => `NOT (${a}CreatedBy IS NULL AND ISNULL(${a}Direction, '') = 'Outbound' AND ISNULL(${a}Outcome, '') = 'Sent')`;
+
+// Spend per campaign: every campaign with its ad count and CostSpent. Invoices for its ads, plus invoices for the
+// campaign that name no ad. An ad's typed "Manual Spend" counts only when neither the ad nor its campaign has an
+// invoice, as the ad form says. The one definition for the campaign list, the reports and the dashboard.
+const CAMPAIGN_SPEND_SQL = `
+  SELECT
+    c.Id AS CampaignId,
+    COUNT(a.Id) AS TotalAds,
+    ISNULL(MAX(own.InvoiceSpend), 0)
+      + SUM(COALESCE(inv.InvoiceSpend, CASE WHEN own.InvoiceSpend IS NULL THEN a.Spent END, 0)) AS CostSpent
+  FROM dbo.SaCampaign c
+  LEFT JOIN dbo.SaAd a ON a.CampaignId = c.Id
+  OUTER APPLY (
+    SELECT SUM(i.TotalAmount) AS InvoiceSpend FROM dbo.SaMarketingInvoice i
+    WHERE i.CampaignId = c.Id AND i.AdId IS NULL AND i.IsActive = 1 AND ${countedInvoiceSql("i.")}
+  ) own
+  OUTER APPLY (
+    SELECT SUM(i.TotalAmount) AS InvoiceSpend FROM dbo.SaMarketingInvoice i
+    WHERE i.AdId = a.Id AND i.IsActive = 1 AND ${countedInvoiceSql("i.")}
+  ) inv
+  GROUP BY c.Id
+`;
+
+module.exports = { CAMPAIGN_SPEND_SQL, followupActivitySql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

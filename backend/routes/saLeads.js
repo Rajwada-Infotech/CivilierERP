@@ -11,6 +11,10 @@ const { applyLeadScope, actorId, isSaAdmin } = require("../services/saAccess");
 const { getIo } = require("../socket");
 const { alertAssigned } = require("../services/saMessaging");
 const { createLead } = require("../services/saLeadCreate");
+const { normalizeMobile, normalizeEmail, columnSetter } = require("../validation/saLeadValidation");
+
+// Lead details a person can empty on the form: sent blank, they are cleared. Not sent at all, they are kept.
+const CLEARABLE = ["AltMobile", "Email", "CustomerRemarks", "Classification", "BudgetMin", "BudgetMax", "PropertyType", "BhkPreference", "PreferredLocation", "PurchaseTimeline"];
 
 // Insert notification row and emit to the user's personal socket room.
 async function emitNotification(pool, userId, type, title, body, refId) {
@@ -159,7 +163,7 @@ const { STATUS_TRANSITIONS } = require("../constants/saStatuses");
 router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
   try {
     const pool = getPool();
-    const b = req.body;
+    const b = { ...req.body };
     const leadId = parseId(req.params.id);
     if (leadId === null) return res.status(400).json({ error: "Invalid id" });
     const actor = actorId(req);
@@ -190,6 +194,11 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
         .query(`SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`);
       if (!scopeCheck.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
     }
+
+    // Kept the way a new lead's are, so "+91 98765 43210" is still found as the same number below.
+    for (const key of ["Mobile", "AltMobile"]) b[key] = normalizeMobile(b[key]).value || b[key];
+    b.Email = normalizeEmail(b.Email).value || b.Email;
+    const { cleared, set } = columnSetter(b, CLEARABLE);
 
     // Validate status transition
     if (b.Status && b.Status !== old.Status) {
@@ -265,15 +274,15 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
       .query(`
         UPDATE dbo.SaLead SET
           CustomerName = ISNULL(@cn, CustomerName), Mobile = ISNULL(@mob, Mobile),
-          AltMobile = ISNULL(@alt, AltMobile), Email = ISNULL(@em, Email),
+          ${set("AltMobile", "@alt")}, ${set("Email", "@em")},
           PlatformId = ISNULL(@pid, PlatformId), CampaignId = ISNULL(@cid, CampaignId), AdId = ISNULL(@aid, AdId),
           DateGenerated = ISNULL(@dg, DateGenerated),
-          CustomerRemarks = ISNULL(@rem, CustomerRemarks), Status = @st, Classification = ISNULL(@cl, Classification),
+          ${set("CustomerRemarks", "@rem")}, Status = @st, ${set("Classification", "@cl")},
           AssignedTeamLeadId = ISNULL(@tl, AssignedTeamLeadId), AssignedSalespersonId = ISNULL(@sp, AssignedSalespersonId),
           SourceType = ISNULL(@srcType, SourceType), ChannelPartnerId = ISNULL(@cpid, ChannelPartnerId),
-          BudgetMin = ISNULL(@bmin, BudgetMin), BudgetMax = ISNULL(@bmax, BudgetMax), PropertyType = ISNULL(@ptype, PropertyType),
-          BhkPreference = ISNULL(@bhk, BhkPreference), PreferredLocation = ISNULL(@loc, PreferredLocation),
-          PurchaseTimeline = ISNULL(@timeline, PurchaseTimeline),
+          ${set("BudgetMin", "@bmin")}, ${set("BudgetMax", "@bmax")}, ${set("PropertyType", "@ptype")},
+          ${set("BhkPreference", "@bhk")}, ${set("PreferredLocation", "@loc")},
+          ${set("PurchaseTimeline", "@timeline")},
           ExternalLeadId = ISNULL(@externalLeadId, ExternalLeadId), LeadFormName = ISNULL(@leadFormName, LeadFormName),
           SourceCampaignName = ISNULL(@sourceCampaignName, SourceCampaignName), SourceAdName = ISNULL(@sourceAdName, SourceAdName),
           SourcePlacement = ISNULL(@sourcePlacement, SourcePlacement), LeadCaptureUrl = ISNULL(@leadCaptureUrl, LeadCaptureUrl),
@@ -287,7 +296,7 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
     // the caller omitted the field) — not the raw request body, which is
     // what previously logged a false "changed to blank" for every field a
     // partial PUT didn't include.
-    const eff = (key) => (b[key] !== undefined && b[key] !== null && b[key] !== "" ? b[key] : old[key]);
+    const eff = (key) => (cleared.has(key) ? null : b[key] !== undefined && b[key] !== null && b[key] !== "" ? b[key] : old[key]);
     const auditFields = [
       { field: "Status",               oldVal: old.Status,               newVal: b.Status !== undefined ? b.Status : old.Status },
       { field: "Classification",       oldVal: old.Classification,       newVal: eff("Classification") },
@@ -357,6 +366,7 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
 
     res.json({ success: true });
   } catch (e) {
+    if (e.number === 2601 || e.number === 2627) return res.status(409).json({ error: "A lead with this mobile number already exists." });
     console.error("[sa-leads] PUT error:", e.message);
     res.status(500).json({ error: e.message });
   }

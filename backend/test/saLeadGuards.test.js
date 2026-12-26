@@ -88,4 +88,121 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect(src).toContain("l.IsActive = 1");
     });
   });
+
+  describe("Lead edits, transfers and follow-ups", () => {
+    const express = require("express");
+    const request = require("supertest");
+    const calls = [];
+    let answer;
+    const makeRequest = () => {
+      const inputs = {};
+      const r = { input: (k, _t, v) => { inputs[k] = v; return r; }, query: async (sql) => { calls.push({ sql, inputs }); return answer(sql, inputs) || { recordset: [], rowsAffected: [1] }; } };
+      return r;
+    };
+    const pool = { request: makeRequest, transaction: () => ({ begin: async () => {}, commit: async () => {}, rollback: async () => {}, request: makeRequest }) };
+    const alerted = [];
+    const app = express();
+    beforeAll(() => {
+      const pass = (_q, _s, next) => next();
+      jest.resetModules();
+      jest.doMock("../db", () => ({ sql: require("mssql"), getPool: () => pool }));
+      jest.doMock("../middleware/auth", () => (req, _s, next) => { req.user = { userId: 1, role: "super_admin" }; next(); });
+      jest.doMock("../middleware/apiRateLimit", () => pass);
+      jest.doMock("../middleware/requirePageRight", () => ({ requirePageRight: () => pass, requireAnyPageRight: () => pass }));
+      jest.doMock("../middleware/requireApprover", () => ({ requireApprover: () => pass }));
+      jest.doMock("../services/saMessaging", () => ({ alertAssigned: async () => {}, alertAssignedMany: (_p, list) => alerted.push(...list), welcomeLead: () => {} }));
+      app.use(express.json());
+      app.use("/leads", require("../routes/saLeads"));
+      app.use("/transfers", require("../routes/saLeadTransfers"));
+    });
+    beforeEach(() => { calls.length = 0; alerted.length = 0; });
+    const lead = { LeadUid: "L1", Status: "Contacted", Mobile: "9000000001", Email: "a@b.com", PropertyType: "Flat", BudgetMin: 100 };
+    const leadUpdate = () => calls.find((c) => /UPDATE dbo\.SaLead SET/.test(c.sql));
+
+    test("a field sent blank is cleared; one not sent is kept", async () => {
+      answer = (q) => (/SELECT LeadUid, Status/.test(q) ? { recordset: [lead] } : null);
+      const res = await request(app).put("/leads/7").send({ Email: null, PropertyType: "", CustomerName: null });
+      expect(res.status).toBe(200);
+      const { sql } = leadUpdate();
+      expect(sql).toContain("Email = NULL");
+      expect(sql).toContain("PropertyType = NULL");
+      expect(sql).toContain("BudgetMin = ISNULL(@bmin, BudgetMin)");
+      expect(sql).toContain("CustomerName = ISNULL(@cn, CustomerName)");
+    });
+
+    test("a mobile is compared and saved in the form a new lead's is", async () => {
+      answer = (q) => (/SELECT LeadUid, Status/.test(q) ? { recordset: [lead] } : null);
+      await request(app).put("/leads/7").send({ Mobile: "+91 90000 00002" });
+      expect(calls.find((c) => /WHERE Mobile = @mob/.test(c.sql)).inputs.mob).toBe("9000000002");
+      expect(leadUpdate().inputs.mob).toBe("9000000002");
+    });
+
+    test("an approved transfer puts open leads back to Assigned and skips closed ones", async () => {
+      answer = (q, i) => {
+        if (/UPDATE dbo\.SaLead SET/.test(q)) return { recordset: [], rowsAffected: [i.LeadId === 2 ? 0 : 1] };
+        if (/UPDATE|INSERT/.test(q)) return null;
+        if (/SaLeadTransferRequestItem/.test(q)) return { recordset: [{ LeadId: 1 }, { LeadId: 2 }] };
+        return { recordset: [{ Id: 5, Status: "Pending", ToTeamLeadId: 9, FromTeamLeadId: 8, RequestedByUserId: 1 }] };
+      };
+      const res = await request(app).post("/transfers/5/approve").send({});
+      expect(res.body.message).toBe("1 lead(s) transferred successfully");
+      expect(leadUpdate().inputs.Status).toBe("Assigned");
+      expect(leadUpdate().sql).toContain("Status NOT IN ('Booking', 'Converted', 'Lost')");
+      expect(alerted).toEqual([{ leadId: 1, userId: 9 }]);
+    });
+
+    test("messages the system sent by itself don't decide a lead's follow-up", () => {
+      const { followupActivitySql } = require("../constants/saStatuses");
+      expect(followupActivitySql("a.")).toContain("a.CreatedBy IS NULL");
+      for (const file of ["saDashboard.js", "saLeadActivities.js"])
+        expect(fs.readFileSync(path.join(__dirname, "..", "routes", file), "utf8")).toContain('followupActivitySql("a.")');
+    });
+  });
+
+  describe("Marketing spend, invoices and reports", () => {
+    const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+
+    test("campaign spend has one definition, counting invoices that name no ad", () => {
+      const { CAMPAIGN_SPEND_SQL } = require("../constants/saStatuses");
+      expect(CAMPAIGN_SPEND_SQL).toContain("i.CampaignId = c.Id AND i.AdId IS NULL");
+      expect(CAMPAIGN_SPEND_SQL).toContain("CASE WHEN own.InvoiceSpend IS NULL THEN a.Spent END");
+      for (const f of ["saCampaigns.js", "saReports.js", "saDashboard.js"]) expect(read(`routes/${f}`)).toContain("AS (${CAMPAIGN_SPEND_SQL})");
+    });
+
+    test("a report's date range includes the whole last day", () => {
+      expect(read("routes/saReports.js")).toContain("< DATEADD(DAY, 1, '${req.query.to}')");
+    });
+
+    test("the partner list carries bank details, so editing a partner keeps them", () => {
+      expect(read("routes/saChannelPartners.js")).toMatch(/SELECT[\s\S]*cp\.BankDetails[\s\S]*FROM dbo\.SaChannelPartner cp/);
+    });
+
+    test("a switched-off user is not picked for a lead", () => {
+      expect(read("services/saDistributionEngine.js")).toContain("ISNULL(u.discontinue, 0) = 0");
+    });
+
+    test("an invoice added as Paid is booked; an unpaid one is not", async () => {
+      const express = require("express");
+      const pass = (_q, _s, next) => next();
+      const booked = [];
+      const r = { input: () => r, query: async () => ({ recordset: [{ Id: 31 }] }) };
+      jest.resetModules();
+      jest.doMock("../db", () => ({ sql: require("mssql"), getPool: () => ({ request: () => r }) }));
+      jest.doMock("../middleware/auth", () => pass);
+      jest.doMock("../middleware/apiRateLimit", () => pass);
+      jest.doMock("../middleware/cache", () => ({ cache: () => pass }));
+      jest.doMock("../middleware/requirePageRight", () => ({ requirePageRight: () => pass }));
+      jest.doMock("../redis", () => ({ bumpCacheVersion: async () => {} }));
+      jest.doMock("../services/saLedger", () => ({ postSaMarketingInvoiceToGL: async (_p, id) => { booked.push(id); return { posted: true }; } }));
+      jest.doMock("../services/approvalService", () => ({ recordGLPosting: async () => {} }));
+      const app = express();
+      app.use(express.json());
+      app.use(require("../routes/saMarketingInvoices"));
+      const request = require("supertest");
+      await request(app).post("/").send({ InvoiceNumber: "A", Amount: 5 });
+      expect(booked).toEqual([]);
+      await request(app).post("/").send({ InvoiceNumber: "B", Amount: 5, PaymentStatus: "Paid" });
+      expect(booked).toEqual([31]);
+    });
+  });
 });

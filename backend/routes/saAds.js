@@ -6,6 +6,7 @@ const multer = require("multer");
 const express = require("express");
 const { getPool, sql } = require("../db");
 const { countedInvoiceSql } = require("../constants/saStatuses");
+const { columnSetter } = require("../validation/saLeadValidation");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { cache } = require("../middleware/cache");
@@ -25,6 +26,9 @@ router.use(apiRateLimit);
 router.use(authMiddleware);
 
 bumpCacheVersion("sa-ads").catch(() => {});
+
+// Ad details a person can empty on the form.
+const CLEARABLE = ["CreativeRef", "AdType", "Headline", "Description", "CtaText", "ImageUrl", "VideoUrl", "MediaUrls", "Keypoints", "ExternalAdId", "ExternalAdSetId", "SyncStatus", "RunningSince"];
 
 const UPLOAD_DIR = path.join(__dirname, "../uploads/sa-ad-creatives");
 if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -549,6 +553,7 @@ router.put("/:id", requirePageRight("sa-ads", "edit"), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   const b = req.body;
+  const { set } = columnSetter(b, CLEARABLE);
   const updatedBy = req.user?.userId || null;
 
   try {
@@ -596,20 +601,21 @@ router.put("/:id", requirePageRight("sa-ads", "edit"), async (req, res) => {
       .input("AdSetId",              sql.Int,            b.AdSetId ? parseInt(b.AdSetId, 10) : null)
       .input("AdSetIdGiven",         sql.Bit,            Object.prototype.hasOwnProperty.call(b, "AdSetId") ? 1 : 0)
       .input("SyncStatus",           sql.NVarChar(30),   b.SyncStatus || null)
+      .input("RunningSince",         sql.Date,           b.RunningSince || null)
       .input("UpdatedBy",            sql.Int,            updatedBy)
       .query(`
         UPDATE dbo.SaAd SET
           CampaignId        = ISNULL(@CampaignId,        CampaignId),
           Name              = ISNULL(@Name,              Name),
-          CreativeRef       = ISNULL(@CreativeRef,       CreativeRef),
-          AdType            = ISNULL(@AdType,            AdType),
-          Headline          = ISNULL(@Headline,          Headline),
-          Description       = ISNULL(@Description,       Description),
-          CtaText           = ISNULL(@CtaText,           CtaText),
-          ImageUrl          = ISNULL(@ImageUrl,          ImageUrl),
-          VideoUrl          = ISNULL(@VideoUrl,          VideoUrl),
-          MediaUrls         = ISNULL(@MediaUrls,         MediaUrls),
-          Keypoints         = ISNULL(@Keypoints,         Keypoints),
+          ${set("CreativeRef", "@CreativeRef")},
+          ${set("AdType", "@AdType")},
+          ${set("Headline", "@Headline")},
+          ${set("Description", "@Description")},
+          ${set("CtaText", "@CtaText")},
+          ${set("ImageUrl", "@ImageUrl")},
+          ${set("VideoUrl", "@VideoUrl")},
+          ${set("MediaUrls", "@MediaUrls")},
+          ${set("Keypoints", "@Keypoints")},
           TargetAgeMin      = @TargetAgeMin,
           TargetAgeMax      = @TargetAgeMax,
           TargetGender      = @TargetGender,
@@ -630,10 +636,11 @@ router.put("/:id", requirePageRight("sa-ads", "edit"), async (req, res) => {
           DailySpend        = ISNULL(@DailySpend,        DailySpend),
           Spent             = ISNULL(@Spent,             Spent),
           Status            = ISNULL(@Status,            Status),
-          ExternalAdId      = ISNULL(@ExternalAdId,      ExternalAdId),
-          ExternalAdSetId   = ISNULL(@ExternalAdSetId,   ExternalAdSetId),
+          ${set("RunningSince", "@RunningSince")},
+          ${set("ExternalAdId", "@ExternalAdId")},
+          ${set("ExternalAdSetId", "@ExternalAdSetId")},
           AdSetId           = CASE WHEN @AdSetIdGiven = 1 THEN @AdSetId ELSE AdSetId END,
-          SyncStatus        = ISNULL(@SyncStatus,        SyncStatus),
+          ${set("SyncStatus", "@SyncStatus")},
           UpdatedBy         = @UpdatedBy,
           UpdatedAt         = SYSDATETIME()
         WHERE Id = @Id
