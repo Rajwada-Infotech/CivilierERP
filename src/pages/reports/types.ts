@@ -87,4 +87,6 @@ export interface ModuleSection {
   icon: React.ElementType;
   accent: string;
   reportIds: string[];
+  /** When set, the section shows only to people with View on this page (its API checks the same right). */
+  pageKey?: string;
 }

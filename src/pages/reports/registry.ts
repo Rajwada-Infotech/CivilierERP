@@ -1,13 +1,14 @@
-import { Scale, ClipboardList, IndianRupee, Boxes, Settings2, Megaphone, Cpu, ListChecks, HardHat } from "lucide-react";
+import { UsersRound, Scale, ClipboardList, IndianRupee, Boxes, Settings2, Megaphone, Cpu, ListChecks, HardHat } from "lucide-react";
 import { CIVIL_WORK_DPR_REPORTS } from "@/pages/reports/defs/civilWorkDpr";
 import { CORE_REPORTS } from "@/pages/reports/defs/core";
 import { FOLLOWUP_REPORTS } from "@/pages/reports/defs/followup";
 import { LEGAL_REPORTS } from "@/pages/reports/defs/legal";
 import { SALES_CRM_REPORTS } from "@/pages/reports/defs/salesCrm";
+import { PAYROLL_REPORTS } from "@/pages/reports/defs/payroll";
 import type { ModuleSection, ReportDef } from "@/pages/reports/types";
 
 // Every report, assembled from the per-module definition files, and the module sections that group them.
-export const ALL_REPORTS: ReportDef[] = [...CORE_REPORTS, ...CIVIL_WORK_DPR_REPORTS, ...SALES_CRM_REPORTS, ...FOLLOWUP_REPORTS, ...LEGAL_REPORTS];
+export const ALL_REPORTS: ReportDef[] = [...CORE_REPORTS, ...CIVIL_WORK_DPR_REPORTS, ...SALES_CRM_REPORTS, ...FOLLOWUP_REPORTS, ...LEGAL_REPORTS, ...PAYROLL_REPORTS];
 
 export const REPORT_MAP = new Map(ALL_REPORTS.map((r) => [r.id, r]));
 
@@ -181,5 +182,14 @@ export const MODULE_SECTIONS: ModuleSection[] = [
     description: "Company land: register, ownership, documents, legal cases, loans, sales, deeds, mutation & audit",
     icon: Scale,
     reportIds: LEGAL_REPORTS.map((r) => r.id),
+  },
+  {
+    id: "hr-payroll",
+    label: "HR and Payroll",
+    accent: "#c026d3",
+    description: "Salary register, statements, deductions, loans, payments, revisions & activity log",
+    icon: UsersRound,
+    pageKey: "payroll-reports",
+    reportIds: PAYROLL_REPORTS.map((r) => r.id),
   },
 ];
