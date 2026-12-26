@@ -6,7 +6,7 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
-const { applyLeadScope, applyWorkScope, applyHelperScope, myLeadSql, actorId } = require("../services/saAccess");
+const { applyLeadScope, applyWorkScope, applyHelperScope, actorId } = require("../services/saAccess");
 const { statusesThatCanMoveTo, openVisitSql } = require("../constants/saStatuses");
 const { confirmSiteVisit } = require("../services/saMessaging");
 
@@ -59,8 +59,6 @@ router.get("/", requirePageRight("sa-site-visits", "view"), async (req, res) => 
     const pool = getPool();
     const req0 = pool.request();
     const scope0 = applyWorkScope(req0, req, "v.ExecutiveId");
-    // ?mine=1 (My Day): given to this person, or on their own lead with nobody named for it.
-    const mine = req.query.mine === "1" ? `AND (v.ExecutiveId = @MeUserId OR (v.ExecutiveId IS NULL AND ${myLeadSql(req0, req)}))` : "";
     const r = await req0.query(`
       SELECT
         v.Id, v.LeadId, v.ProjectName, v.PreferredDate, v.PreferredTime,
@@ -71,7 +69,7 @@ router.get("/", requirePageRight("sa-site-visits", "view"), async (req, res) => 
       FROM dbo.SaSiteVisit v
       JOIN  dbo.SaLead l ON v.LeadId = l.Id
       LEFT JOIN dbo.Users ex ON v.ExecutiveId = ex.id
-      WHERE v.IsActive = 1 AND l.IsActive = 1 AND ${scope0} ${mine}
+      WHERE v.IsActive = 1 AND l.IsActive = 1 AND ${scope0}
       ORDER BY v.PreferredDate ASC, v.CreatedAt DESC
     `);
     res.json(r.recordset);

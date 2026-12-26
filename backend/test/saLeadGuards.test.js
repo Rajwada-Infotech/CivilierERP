@@ -106,7 +106,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       const pass = (_q, _s, next) => next();
       jest.resetModules();
       jest.doMock("../db", () => ({ sql: require("mssql"), getPool: () => pool }));
-      jest.doMock("../middleware/auth", () => (req, _s, next) => { req.user = { userId: 1, role: "super_admin" }; next(); });
+      jest.doMock("../middleware/auth", () => (req, _s, next) => { req.user = { userId: 1, role: req.headers["x-role"] || "super_admin" }; next(); });
       jest.doMock("../middleware/apiRateLimit", () => pass);
       jest.doMock("../middleware/requirePageRight", () => ({ requirePageRight: () => pass, requireAnyPageRight: () => pass }));
       jest.doMock("../middleware/requireApprover", () => ({ requireApprover: () => pass }));
@@ -115,6 +115,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       app.use("/leads", require("../routes/saLeads"));
       app.use("/transfers", require("../routes/saLeadTransfers"));
       app.use("/visits", require("../routes/saSiteVisits"));
+      app.use("/dashboard", require("../routes/saDashboard"));
     });
     beforeEach(() => { calls.length = 0; alerted.length = 0; });
     const lead = { LeadUid: "L1", Status: "Contacted", Mobile: "9000000001", Email: "a@b.com", PropertyType: "Flat", BudgetMin: 100 };
@@ -184,8 +185,30 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect(scope).toContain("sv.ExecutiveId = @ActorUserId");
       expect(scope).toContain("st.AssignedTo = @ActorUserId");
       expect(applyHelperScope(r, { user: { role: "sales_person" } })).toBe("1=0");
-      myLeadSql(r, { user: { userId: 5, role: "sales_person" } });
+      myLeadSql(r, 5);
       expect(inputs).toEqual({ ActorUserId: 5, MeUserId: 5 });
+    });
+
+    test("My Day opens for yourself, a team lead's own people and an admin's anybody, and nobody else", async () => {
+      const day = (role, who) => request(app).get(`/dashboard/my-day${who ? `?who=${who}` : ""}`).set("x-role", role);
+      let member = true;
+      answer = (q) => {
+        if (/SELECT 1 AS ok FROM dbo\.SaSalesTeam/.test(q)) return { recordset: member ? [{ ok: 1 }] : [] };
+        if (/FROM dbo\.Users WHERE id = @id/.test(q)) return { recordset: [{ Id: 9, Name: "A" }] };
+        return null;
+      };
+      expect((await day("sales_person")).body).toMatchObject({ isMe: true, canSwitch: false, manager: null });
+      expect((await day("sales_person", 9)).status).toBe(403);
+      expect((await day("sales_team_lead")).body.manager.level).toBe(2);
+      expect((await day("sales_team_lead", 9)).body).toMatchObject({ isMe: false, manager: null });
+      member = false;
+      expect((await day("sales_team_lead", 9)).status).toBe(403);
+      expect((await day("super_admin", 9)).status).toBe(200);
+      expect((await day("super_admin", "x")).status).toBe(400);
+      // Spend and approvals are read for an admin only.
+      calls.length = 0;
+      await day("sales_team_lead");
+      expect(calls.some((c) => /SaCommission|CostSpent/.test(c.sql))).toBe(false);
     });
 
     test("one lead: 404 outside the scope, and an unreadable id is refused", async () => {

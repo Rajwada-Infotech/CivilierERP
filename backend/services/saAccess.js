@@ -79,8 +79,8 @@ function applyHelperScope(request, req) {
 }
 
 // My Day: the leads this person works themself — theirs, or their team's that no salesperson has yet.
-function myLeadSql(request, req) {
-  request.input("MeUserId", sql.Int, actorId(req));
+function myLeadSql(request, userId) {
+  request.input("MeUserId", sql.Int, userId);
   return "(l.AssignedSalespersonId = @MeUserId OR (l.AssignedTeamLeadId = @MeUserId AND l.AssignedSalespersonId IS NULL))";
 }
 

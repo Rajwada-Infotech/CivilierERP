@@ -5,8 +5,8 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
-const { applyLeadScope, applyHelperScope, myLeadSql, actorId } = require("../services/saAccess");
-const { CLOSED_LEAD_SQL, followupActivitySql, nextFollowupSql, openVisitSql } = require("../constants/saStatuses");
+const { applyLeadScope, applyHelperScope, actorId } = require("../services/saAccess");
+const { CLOSED_LEAD_SQL, followupActivitySql, nextFollowupSql, undatedLeadSql } = require("../constants/saStatuses");
 const { messagingStatus, PROVIDER_CHANNEL } = require("../services/messageProviders");
 const { LEAD_CHANNELS, messageLead } = require("../services/saMessaging");
 
@@ -74,17 +74,12 @@ router.get("/lead/:leadId", requirePageRight("sa-lead-activities", "view"), asyn
 // GET /pending-followups — open leads whose follow-up is due. ?all=1 adds the open leads nobody has set a next
 // follow-up for (never contacted, or left without a date), so none can go quiet unseen; NextFollowupDate is null on
 // those. Left out of them: New leads still waiting to be given out, the not interested, and those with a visit coming.
-// ?mine=1 keeps to the leads this person works themself (My Day).
 router.get("/pending-followups", requireAnyPageRight(["sa-lead-activities", "sa-leads"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const req0 = pool.request();
     const scope = applyLeadScope(req0, req, "l");
-    const mine = req.query.mine === "1" ? `AND ${myLeadSql(req0, req)}` : "";
-    const undated = req.query.all === "1" ? `OR (last.NextFollowupDate IS NULL
-          AND (l.Status <> 'New' OR l.AssignedTeamLeadId IS NOT NULL OR l.AssignedSalespersonId IS NOT NULL)
-          AND ISNULL(l.Classification, '') <> 'NotInterested'
-          AND NOT EXISTS (SELECT 1 FROM dbo.SaSiteVisit v WHERE v.LeadId = l.Id AND ${openVisitSql("v.")} AND v.PreferredDate >= CAST(SYSDATETIME() AS DATE)))` : "";
+    const undated = req.query.all === "1" ? `OR ${undatedLeadSql("l.", "last.")}` : "";
     const result = await req0.query(`
       SELECT
         last.Id, l.Id AS LeadId, last.ActivityType, last.Summary, last.NextFollowupDate, last.CreatedAt,
@@ -99,7 +94,7 @@ router.get("/pending-followups", requireAnyPageRight(["sa-lead-activities", "sa-
       WHERE l.IsActive = 1
         AND l.Status NOT IN ${CLOSED_LEAD_SQL}
         AND (last.NextFollowupDate <= CAST(SYSDATETIME() AS DATE) ${undated})
-        AND ${scope} ${mine}
+        AND ${scope}
       ORDER BY last.NextFollowupDate ASC
     `);
     res.json(result.recordset);

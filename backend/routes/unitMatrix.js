@@ -319,6 +319,37 @@ router.get("/", requirePageRight("crm-unit-matrix", "view"), async (req, res) =>
   }
 });
 
+// GET /matching?bhk=&budget= — free units that suit an enquiry (My Day): available by the matrix's own rule above, of
+// the wanted BHK, and not known to cost more than the budget. The price is area x rate, before GST and charges; a unit
+// with no rate set is still listed, without a price. Villas are left out: only the plot's owner can buy one.
+router.get("/matching", requirePageRight("crm-unit-matrix", "view"), async (req, res) => {
+  try {
+    const bhk = String(req.query.bhk || "").match(/\d+(\.\d+)?/)?.[0];
+    if (!bhk) return res.status(400).json({ error: "bhk is required" });
+    const budget = Number(req.query.budget) > 0 ? Number(req.query.budget) : null;
+    const result = await getPool().request().input("bhk", sql.NVarChar(20), `${bhk}BHK%`).input("budget", sql.Decimal(18, 2), budget).query(`
+      SELECT TOP 6 COUNT(*) OVER () AS Total, u.Id, u.UnitName, u.FloorNo, u.UnitType, u.AreaSqFt, blk.BlockName, u.ProjectId, pr.name AS ProjectName, pv.Price
+      FROM dbo.UnitMaster u
+      JOIN dbo.enterprise pr ON pr.id = u.ProjectId AND ISNULL(pr.discontinue, 0) = 0
+      LEFT JOIN dbo.BlockMaster blk ON blk.Id = u.BlockId
+      OUTER APPLY (SELECT CASE WHEN u.AreaSqFt > 0 AND u.RatePerSqFt > 0 THEN u.AreaSqFt * u.RatePerSqFt END AS Price) pv
+      WHERE u.IsActive = 1${projectPredicate(req.projectScope, "u.ProjectId")}
+        AND REPLACE(u.UnitType, ' ', '') LIKE @bhk
+        AND (@budget IS NULL OR pv.Price IS NULL OR pv.Price <= @budget)
+        AND NOT EXISTS (SELECT 1 FROM dbo.CrmConstructedAssetKind lk WHERE lk.Code = u.UnitKind AND lk.IsLand = 1)
+        AND NOT EXISTS (SELECT 1 FROM dbo.PlotMaster pl WHERE pl.ConvertedUnitId = u.Id AND pl.IsActive = 1)
+        AND NOT EXISTS (SELECT 1 FROM dbo.CrmBooking bk WHERE bk.UnitId = u.Id AND bk.IsActive = 1 AND bk.Status NOT IN ${DEAD_BOOKING_SQL}
+          AND (bk.Status = 'Approved' OR bk.ConfirmDeadline IS NULL OR bk.ConfirmDeadline >= SYSDATETIME()))
+        AND NOT EXISTS (SELECT 1 FROM dbo.CrmInventoryHold h WHERE h.EntityType = 'Unit' AND h.EntityId = u.Id AND h.Status = 'Active' AND h.HoldUntil >= SYSDATETIME())
+      ORDER BY CASE WHEN pv.Price IS NULL THEN 1 ELSE 0 END, pv.Price DESC, u.UnitName
+    `);
+    res.json({ total: result.recordset[0]?.Total ?? 0, units: result.recordset });
+  } catch (err) {
+    console.error("[unit-matrix] GET /matching error:", err.message);
+    res.status(500).json({ error: "Couldn't load the matching units." });
+  }
+});
+
 // GET /customers?projectId= — who a unit, plot or parking slot can be held or sold for on the matrix: every live
 // application of that project (rejected, cancelled and expired ones aside), converted ones included, since a customer
 // who has booked a flat is the usual buyer of its parking. Under the matrix rights: the matrices used to read

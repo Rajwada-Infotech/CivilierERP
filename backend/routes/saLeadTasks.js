@@ -4,7 +4,7 @@ const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
-const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
+const { requirePageRight } = require("../middleware/requirePageRight");
 const { actorId, applyLeadScope, applyWorkScope } = require("../services/saAccess");
 
 router.use(apiRateLimit);
@@ -24,12 +24,8 @@ const LEAD_TASK_SELECT = `
   JOIN  dbo.SaLead l     ON l.Id  = t.LeadId
 `;
 
-// GET / — tasks for current user (or all tasks for admins). GET /mine — only those given to this person, for My Day,
-// which people without the Tasks page also have.
-router.get("/", requirePageRight("sa-lead-tasks", "view"), (req, res) => listTasks(req, res, req.query.mine === "1"));
-router.get("/mine", requireAnyPageRight(["sa-lead-tasks", "sa-leads"], "view"), (req, res) => listTasks(req, res, true));
-
-async function listTasks(req, res, mine) {
+// GET / — tasks for current user (or all tasks for admins); ?mine=1 only those given to this person
+router.get("/", requirePageRight("sa-lead-tasks", "view"), async (req, res) => {
   try {
     const pool   = getPool();
     const actor  = actorId(req);
@@ -38,7 +34,7 @@ async function listTasks(req, res, mine) {
     const req0 = pool.request();
     const scope = applyWorkScope(req0, req, "t.AssignedTo");
     const conditions = ["l.IsActive = 1", scope];
-    if (mine) {
+    if (req.query.mine === "1") {
       req0.input("actorId", sql.Int, actor);
       conditions.push("t.AssignedTo = @actorId");
     }
@@ -53,7 +49,7 @@ async function listTasks(req, res, mine) {
     console.error("[sa-lead-tasks] GET error:", e.message);
     res.status(500).json({ error: e.message });
   }
-}
+});
 
 // GET /lead/:leadId — tasks for a specific lead
 router.get("/lead/:leadId", requirePageRight("sa-lead-tasks", "view"), async (req, res) => {

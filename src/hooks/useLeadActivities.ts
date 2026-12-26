@@ -42,6 +42,7 @@ export const refreshLeadActivity = (qc: QueryClient, leadId: number) =>
     qc.invalidateQueries({ queryKey: ["sa-leads-options"] }),
     qc.invalidateQueries({ queryKey: ["sa-inquiry-detail", leadId] }),
     qc.invalidateQueries({ queryKey: ["sa-dashboard"] }),
+    qc.invalidateQueries({ queryKey: ["sa-my-day"] }),
     qc.invalidateQueries({ queryKey: ["sa-report"] }),
     qc.invalidateQueries({ queryKey: ["sa-site-visits"] }),
     qc.invalidateQueries({ queryKey: ["sa-lead-tasks"] }),

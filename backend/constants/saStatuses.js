@@ -70,6 +70,14 @@ const nextFollowupSql = (date, outcome) =>
 // A site visit still to happen. `v` as above.
 const openVisitSql = (v = "") => `${v}IsActive = 1 AND ${v}Status NOT IN ('Completed', 'Cancelled')`;
 
+// An open lead nobody has set a next follow-up for (never contacted, or left without a date), so it can't go quiet
+// unseen. Left out: New leads still waiting to be given out, the not interested, and those with a visit coming. `l` is
+// dbo.SaLead, `last` the activity that decides the follow-up (above).
+const undatedLeadSql = (l = "l.", last = "last.") => `(${last}NextFollowupDate IS NULL
+          AND (${l}Status <> 'New' OR ${l}AssignedTeamLeadId IS NOT NULL OR ${l}AssignedSalespersonId IS NOT NULL)
+          AND ISNULL(${l}Classification, '') <> 'NotInterested'
+          AND NOT EXISTS (SELECT 1 FROM dbo.SaSiteVisit uv WHERE uv.LeadId = ${l}Id AND ${openVisitSql("uv.")} AND uv.PreferredDate >= CAST(SYSDATETIME() AS DATE)))`;
+
 // Spend per campaign: every campaign with its ad count and CostSpent. Invoices for its ads, plus invoices for the
 // campaign that name no ad. An ad's typed "Manual Spend" counts only when neither the ad nor its campaign has an
 // invoice, as the ad form says. The one definition for the campaign list, the reports and the dashboard.
@@ -92,4 +100,4 @@ const CAMPAIGN_SPEND_SQL = `
   GROUP BY c.Id
 `;
 
-module.exports = { CAMPAIGN_SPEND_SQL, followupActivitySql, nextFollowupSql, openVisitSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { CAMPAIGN_SPEND_SQL, followupActivitySql, nextFollowupSql, openVisitSql, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
