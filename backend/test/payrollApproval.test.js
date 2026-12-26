@@ -12,6 +12,7 @@ jest.mock("../db", () => {
       if (/OBJECT_ID|COL_LENGTH/.test(t)) return Promise.resolve({ recordset: [{ t: 1, c: 1 }] });
       if (/HrPolicySetting/.test(t)) return Promise.resolve({ recordset: mockState.secondPerson ? [{ SettingKey: "payrollSecondPerson", Value: "1" }] : [] });
       if (/FROM dbo\.PayrollRun WITH/.test(t)) return Promise.resolve({ recordset: [{ Status: mockState.status, ProcessedBy: 7 }] });
+      if (/Status, RunType, ParentRunId FROM dbo\.PayrollRun/.test(t)) return Promise.resolve({ recordset: [{ PayrollRunId: 9, CompanyId: null, PeriodMonth: 11, PeriodYear: 2026, Status: mockState.status, RunType: "Regular", ParentRunId: null }] });
       if (/PerDayBasis, WorkHoursPerDay FROM dbo\.PayrollRun/.test(t)) return Promise.resolve({ recordset: [{ PayrollRunId: 9, CompanyId: null, PeriodMonth: 11, PeriodYear: 2026, Status: mockState.status, ProcessedAt: mockState.processedAt, PerDayBasis: "30", WorkHoursPerDay: 8 }] });
       if (/pre\.CTCUsed, e\.CTCAmount/.test(t)) return Promise.resolve({ recordset: [{ EmployeeId: 5, EmployeeName: "A", CTCUsed: 100, CTCAmount: 100, MonthlyCTCUsed: 100, TotalCTC: 100, GrossSalary: 100, FullMonthGross: 100, NetSalary: mockState.net, BankAccountNumber: "1" }] });
       return Promise.resolve({ recordset: [] });
@@ -89,5 +90,27 @@ describe("extra pay", () => {
     const all = [ot(2, 1.5), ot(1, 1.5), inc];
     expect(extras.lines(all)).toEqual([{ HeadCode: "OVERTIME", HeadName: "Overtime (3 h)", Amount: 450 }, { HeadCode: "INC-00004", HeadName: "Sales incentive (INC-00004)", Amount: 500 }]);
     expect(extras.total(all)).toBe(950);
+  });
+});
+
+describe("adjustments and supplementary runs", () => {
+  test.each([["adjustments", "Approved"], ["adjustments", "Locked"], ["supplementary", "Processed"], ["supplementary", "Draft"]])("%s is refused on a %s regular run", async (path, status) => {
+    mockState.status = status;
+    expect((await call(path, { employeeId: 5, kind: "Earning", title: "Bonus", amount: 10, reason: "x" })).code).toBe(400);
+    expect(mockState.writes).toHaveLength(0);
+  });
+  test.each([[{ employeeId: "x" }], [{ kind: "Gift" }], [{ title: " " }], [{ amount: 0 }], [{ amount: -5 }], [{ reason: "" }], [{ kind: "Salary" }]])("adjustment %j is refused", async (o) => {
+    expect((await call("adjustments", { employeeId: 5, kind: "Earning", title: "Bonus", amount: 10, reason: "x", ...o })).code).toBe(400);
+    expect(mockState.writes).toHaveLength(0);
+  });
+  test("adjusting needs Edit on Payroll Run", async () => {
+    mockState.rights = [right("payroll-run", "view")];
+    expect((await call("adjustments", {})).code).toBe(403);
+    expect((await call("supplementary")).code).toBe(403);
+  });
+  test("payslip lines leave out the salary marker; a top-up carries no salary", () => {
+    const { lines, topUp } = require("../services/payrollAdjustments");
+    expect(lines([{ AdjustmentId: 1, Kind: "Salary", Title: "s", Amount: null }, { AdjustmentId: 2, Kind: "Deduction", Title: "Fine", Amount: "10.50" }])).toEqual([{ HeadCode: "ADJ-2", HeadName: "Fine", Amount: 10.5, type: "Deduction" }]);
+    expect(topUp({ EmployeeId: 5, EmployeeName: "A", FullMonthGross: 300 })).toMatchObject({ topUp: true, ctc: null, found: [], calc: { lines: [], totals: { GrossSalary: 0, NetSalary: 0, FullMonthGross: 300 } } });
   });
 });

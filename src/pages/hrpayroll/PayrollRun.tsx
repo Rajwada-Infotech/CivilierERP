@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Calculator, Lock1, Eye } from "iconsax-react";
-import { CalendarX2, Trash2 } from "lucide-react";
+import { CalendarX2, Plus, Trash2 } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { HrPayrollShell } from "@/components/hrpayroll/HrPayrollShell";
@@ -15,11 +15,13 @@ import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { getEmployeeCompanyOptions } from "@/api/employeeMasterApi";
 import { EmployeeDeductionsPanel } from "@/components/hrpayroll/EmployeeDeductionsPanel";
 import { RunApproval } from "@/components/hrpayroll/RunApproval";
+import { RunAdjustmentsDialog } from "@/components/hrpayroll/RunAdjustmentsDialog";
 import { RunDeductionsDialog } from "@/components/hrpayroll/RunDeductionsDialog";
 import {
   getPayrollRuns,
   getPayrollRunPage,
   createPayrollRun,
+  createSupplementaryRun,
   processPayrollRun,
   lockPayrollRun,
   deletePayrollRun,
@@ -66,6 +68,9 @@ const PayrollRun: React.FC = () => {
   const [dedEmployee, setDedEmployee] = useState<number | null>(null);
 
   const [dedRun, setDedRun] = useState<number | null>(null); // "Attendance deduction" for the whole run
+
+  const [adjRun, setAdjRun] = useState<number | null>(null); // adjustments of a run
+  const [askExtra, setAskExtra] = useState<number | null>(null); // asked before making a supplementary run
 
   // Who the last Process left out or flagged; stays on screen until the next one.
   const [notes, setNotes] = useState<{ runId: number; skipped: ProcessNote[]; warnings: ProcessNote[] } | null>(null);
@@ -124,6 +129,23 @@ const PayrollRun: React.FC = () => {
       await refetchDetail();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't lock the payroll run.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSupplementary = async (id: number) => {
+    setBusy(true);
+    try {
+      const res = await createSupplementaryRun(id);
+      toast.success(res.message);
+      setAskExtra(null);
+      setSelectedRunId(res.id);
+      setAdjRun(res.id);
+      await refresh();
+    } catch (err) {
+      setAskExtra(null);
+      toast.error(err instanceof Error ? err.message : "Couldn't create the supplementary run.");
     } finally {
       setBusy(false);
     }
@@ -269,7 +291,7 @@ const PayrollRun: React.FC = () => {
                         <span className={`${HR_NUM} text-sm font-bold leading-tight`}>{String(r.PeriodYear).slice(2)}</span>
                       </div>
                       <div className="min-w-0 flex-1 basis-40">
-                        <p className="font-heading font-semibold text-foreground">{MONTHS[r.PeriodMonth - 1]} {r.PeriodYear}</p>
+                        <p className="font-heading font-semibold text-foreground">{MONTHS[r.PeriodMonth - 1]} {r.PeriodYear}{r.RunType === "Supplementary" && " · Supplementary"}</p>
                         <p className="text-xs text-muted-foreground truncate">{r.CompanyName || "All Companies"} · <span className={HR_NUM}>{r.EmployeeCount}</span> employee{r.EmployeeCount === 1 ? "" : "s"}</p>
                       </div>
                       {/* Progress through Create → Process → Approve → Lock */}
@@ -292,6 +314,23 @@ const PayrollRun: React.FC = () => {
                           <button onClick={() => { setSelectedRunId(r.PayrollRunId); setDedRun(r.PayrollRunId); }} disabled={busy} title="Deduct absences, unpaid leave, late days… for everyone in this run" className={`${KEY_LINE} h-8 px-3`}>
                             <CalendarX2 size={12} /> Attendance deduction
                           </button>
+                        )}
+                        {rights.canEdit && (r.Status === "Draft" || r.Status === "Processed") && (
+                          <button onClick={() => { setSelectedRunId(r.PayrollRunId); setAdjRun(r.PayrollRunId); }} disabled={busy} title="Add one-off earnings or deductions" className={`${KEY_LINE} h-8 px-3`}>
+                            <Plus size={12} /> Adjustments
+                          </button>
+                        )}
+                        {rights.canCreate && r.Status === "Locked" && r.RunType !== "Supplementary" && (
+                          askExtra === r.PayrollRunId ? (
+                            <span className="flex items-center gap-1.5">
+                              <button onClick={() => handleSupplementary(r.PayrollRunId)} disabled={busy} className={`${KEY_INK} h-8 px-3`}>Create</button>
+                              <button onClick={() => setAskExtra(null)} className={`${KEY_LINE} h-8 px-3`}>Cancel</button>
+                            </span>
+                          ) : (
+                            <button onClick={() => setAskExtra(r.PayrollRunId)} disabled={busy} title="Pay a missed employee, late overtime or a correction for this month" className={`${KEY_LINE} h-8 px-3`}>
+                              <Plus size={12} /> Supplementary run
+                            </button>
+                          )
                         )}
                         {rights.canCreate && r.Status === "Approved" && (
                           <button onClick={() => handleLock(r.PayrollRunId)} disabled={busy} title="Lock" className={`${KEY_INK} h-8 px-3`}>
@@ -324,7 +363,7 @@ const PayrollRun: React.FC = () => {
               <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5" style={{ borderBottom: HR_RULE }}>
                 <div className="min-w-0">
                   <h3 className={HR_HEAD}>
-                    {MONTHS[detail.PeriodMonth - 1]} {detail.PeriodYear} <span className="text-muted-foreground font-semibold">— {detail.CompanyName || "All Companies"}</span>
+                    {MONTHS[detail.PeriodMonth - 1]} {detail.PeriodYear} <span className="text-muted-foreground font-semibold">— {detail.CompanyName || "All Companies"}{detail.RunType === "Supplementary" && " · Supplementary"}</span>
                   </h3>
                   <p className="text-[0.6875rem] text-muted-foreground mt-0.5"><span className={HR_NUM}>{detail.EmployeeCount}</span> employee(s) computed</p>
                 </div>
@@ -388,7 +427,7 @@ const PayrollRun: React.FC = () => {
                               <HrAvatar name={e.EmployeeName} size={28} />
                               <div className="min-w-0">
                                 <p className="font-medium text-foreground truncate">{e.EmployeeName}</p>
-                                <p className={`text-muted-foreground text-[0.6875rem] ${HR_NUM}`}>{[e.EmployeeCode, partMonthLabel(e.PaidFrom, e.PaidTo)].filter(Boolean).join(" · ")}</p>
+                                <p className={`text-muted-foreground text-[0.6875rem] ${HR_NUM}`}>{[e.EmployeeCode, e.IsTopUp ? "Top-up" : partMonthLabel(e.PaidFrom, e.PaidTo)].filter(Boolean).join(" · ")}</p>
                               </div>
                             </div>
                           </td>
@@ -425,6 +464,7 @@ const PayrollRun: React.FC = () => {
         </div>
         )}
       </HrPayrollShell>
+      {adjRun != null && <RunAdjustmentsDialog runId={adjRun} onClose={() => setAdjRun(null)} />}
       {dedRun != null && <RunDeductionsDialog runId={dedRun} onClose={() => setDedRun(null)} />}
       {detail && (
         <EmployeeDeductionsPanel runId={detail.PayrollRunId} employeeId={dedEmployee} open={dedEmployee != null}

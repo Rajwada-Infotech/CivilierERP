@@ -11,6 +11,8 @@ export interface PayrollRunRow {
   PeriodMonth: number;
   PeriodYear: number;
   Status: PayrollRunStatus;
+  RunType?: "Regular" | "Supplementary";
+  ParentRunId?: number | null;
   ProcessedAt: string | null;
   CreatedAt: string;
   EmployeeCount: number;
@@ -35,6 +37,7 @@ export interface PayrollRunEmployeeRow {
   DeductionReasons?: number;
   DeductionsSelected?: number;
   /** Dates paid for in the month (joined / left during it); null on older rows = the whole month. */
+  IsTopUp?: boolean;
   PaidFrom?: string | null;
   PaidTo?: string | null;
 }
@@ -58,6 +61,7 @@ export interface PayslipResult {
   Run: PayrollRunRow;
   Employee: { EmployeeId: number; EmployeeCode: string; EmployeeName: string; Designation: string | null; Department: string | null };
   SalaryStructureName: string | null;
+  IsTopUp?: boolean;
   PaidFrom?: string | null;
   PaidTo?: string | null;
   CTCUsed: number;
@@ -114,11 +118,23 @@ export function partMonthLabel(from: string | null | undefined, to: string | nul
 
 // Before approval: "stop" must be corrected, "check" is for the approver to decide.
 export interface RunCheck { level: "stop" | "check"; title: string; count: number; lines: string[] }
-export interface RunLog { LogId: number; Action: "Processed" | "Approved" | "SentBack" | "Locked"; Note: string | null; ByName: string | null; At: string }
+export interface RunLog { LogId: number; Action: "Processed" | "Adjusted" | "Approved" | "SentBack" | "Locked"; Note: string | null; ByName: string | null; At: string }
 export const getRunChecks = async (id: number) =>
   handle<{ status: PayrollRunStatus; checks: RunCheck[]; history: RunLog[] }>(await fetchWithAuth(`${BASE}/${id}/checks`));
 export const approvePayrollRun = async (id: number) => handle<{ message: string }>(await fetchWithAuth(`${BASE}/${id}/approve`, json("POST", {})));
 export const sendBackPayrollRun = async (id: number, reason: string) => handle<{ message: string }>(await fetchWithAuth(`${BASE}/${id}/send-back`, json("POST", { reason })));
+
+// Supplementary run: an extra run for a month that is locked. Adjustments: amounts HR adds to an open run.
+export type AdjustmentKind = "Earning" | "Deduction" | "Salary";
+export interface RunAdjustments {
+  runType: "Regular" | "Supplementary"; status: PayrollRunStatus; staff: { id: number; name: string }[]; missed: { id: number; name: string }[];
+  items: { AdjustmentId: number; EmployeeId: number; EmployeeName: string; Kind: AdjustmentKind; Title: string; Amount: number | null; Reason: string; CreatedByName: string | null }[];
+}
+export const createSupplementaryRun = async (parentId: number) => handle<{ id: number; message: string }>(await fetchWithAuth(`${BASE}/${parentId}/supplementary`, json("POST", {})));
+export const getAdjustments = async (id: number) => handle<RunAdjustments>(await fetchWithAuth(`${BASE}/${id}/adjustments`));
+export const addAdjustment = async (id: number, body: { employeeId: number; kind: AdjustmentKind; title: string; amount: number | null; reason: string }) =>
+  handle<RunAdjustments>(await fetchWithAuth(`${BASE}/${id}/adjustments`, json("POST", body)));
+export const removeAdjustment = async (id: number, adjustmentId: number) => handle<RunAdjustments>(await fetchWithAuth(`${BASE}/${id}/adjustments/${adjustmentId}`, json("DELETE")));
 
 export const processPayrollRun = async (id: number) => {
   const res = await fetchWithAuth(`${BASE}/${id}/process`, { method: "POST" });

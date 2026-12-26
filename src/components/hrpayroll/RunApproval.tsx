@@ -5,7 +5,7 @@ import { HR_LBL, HR_FIELD, HR_RULE } from "@/components/hrpayroll/HrUi";
 import { KEY_INK, KEY_LINE } from "@/components/sheet/sheetParts";
 import { approvePayrollRun, getRunChecks, sendBackPayrollRun, type PayrollRunStatus, type RunCheck } from "@/api/payrollRunApi";
 
-const DONE = { Processed: "Processed", Approved: "Approved", SentBack: "Sent back", Locked: "Locked" } as const;
+const DONE = { Processed: "Processed", Adjusted: "Adjusted", Approved: "Approved", SentBack: "Sent back", Locked: "Locked" } as const;
 
 function Check({ c }: { c: RunCheck }) {
   const stop = c.level === "stop";

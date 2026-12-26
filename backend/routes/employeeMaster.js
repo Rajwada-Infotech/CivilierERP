@@ -10,10 +10,7 @@ const { bumpCacheVersion } = require("../redis");
 const { hasAnyPageAction, requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const faceSvc = require("../services/face/faceService");
 const salary = require("../services/salaryHistory");
-const deductions = require("../services/payrollDeductions");
-const employment = require("../services/payrollEmployment");
-const extras = require("../services/payrollExtras");
-const loans = require("../services/employeeLoans");
+const salaryDue = require("../services/salaryDue");
 const { nextEmployeeCode } = require("../services/employeeCode");
 const { createEmployeeAccountHead, syncEmployeeAccountHead, deleteAccountHeadById } = require("../services/employeeAccountHead");
 
@@ -562,48 +559,17 @@ router.get("/:id/salary-breakup", requirePageRight("employee-master", "view"), a
 });
 
 
-// What attendance & leave would take off this employee's pay in the month of the date. Saves nothing: the real deduction is
-// made in Payroll Run. Same steps and default per-day basis as a new run.
-router.get("/:id/attendance-preview", requirePageRight("employee-master", "view"), async (req, res) => {
+// Salary earned since the last paid one, up to a date (Salary Calculation). Saves nothing.
+router.get("/:id/salary-due", requirePageRight("employee-master", "view"), async (req, res) => {
   const employeeId = parseInt(req.params.id, 10);
-  const day = String(req.query.asOfDate || new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10));
   if (!Number.isFinite(employeeId)) return res.status(400).json({ error: "Invalid id" });
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) return res.status(400).json({ error: "Invalid date" });
   try {
-    const pool = getPool();
-    const run = { PeriodYear: Number(day.slice(0, 4)), PeriodMonth: Number(day.slice(5, 7)), PerDayBasis: "MonthDays", WorkHoursPerDay: 8 };
-    const emp = (await pool.request().input("Id", sql.Int, employeeId)
-      .query("SELECT EmployeeId, CTCAmount, CTCFrequency, SalaryStructureCode FROM dbo.EmployeeMaster WHERE EmployeeId = @Id")).recordset[0];
-    if (!emp) return res.status(404).json({ error: "Employee not found" });
-    const work = await employment.forEmployee(pool, run, employeeId);
-    if (!work.include) return res.status(400).json({ error: work.reason });
-    const revs = (await salary.revisions(pool, employeeId)).get(employeeId);
-    const find = salary.structures(pool);
-    const pay = await salary.forMonth(find, emp, revs, run, work);
-    if (pay.error) return res.status(400).json({ error: pay.error });
-    const { calc } = pay;
-    // Arrears not yet in another month's payroll.
-    const same = (await pool.request().input("E", sql.Int, employeeId).input("M", sql.Int, run.PeriodMonth).input("Y", sql.Int, run.PeriodYear)
-      .query("SELECT p.PayrollRunId FROM dbo.PayrollRunEmployee p JOIN dbo.PayrollRun r ON r.PayrollRunId = p.PayrollRunId WHERE p.EmployeeId = @E AND r.PeriodMonth = @M AND r.PeriodYear = @Y")).recordset[0];
-    const back = (await salary.arrears(pool, find, emp, revs, { ...run, PayrollRunId: same?.PayrollRunId ?? 0 })).map(salary.arrearLine);
-    const { items, rates } = await deductions.detect(pool, run, employeeId, calc.totals.FullMonthGross, work);
-    const month = employment.period(run);
-    const withExtras = await extras.ready(pool);
-    const extra = (withExtras ? await extras.records(pool, { ...month, employeeId, inAnyRun: true }) : []).map((x) => extras.price(run, rates, x));
-    const waiting = withExtras ? (await extras.records(pool, { ...month, employeeId, status: "Pending" })).length : 0;
-    const recover = (await loans.forRun(pool, run, employeeId)).get(employeeId) || [];
-    res.json({
-      salaryChanges: pay.changes,
-      recoveries: [...recover.map((x) => loans.lineOf(x)), ...back.filter((l) => l.type === "Deduction")].map((l) => ({ title: l.HeadName, amount: l.Amount })),
-      extras: [...extras.lines(extra), ...back.filter((l) => l.type === "Earning")].map((l) => ({ title: l.HeadName, amount: l.Amount })), extrasWaiting: waiting,
-      month: run.PeriodMonth, year: run.PeriodYear, paidFrom: work.from, paidTo: work.to,
-      gross: calc.totals.GrossSalary, structureDeduction: calc.totals.GrossSalary - calc.totals.NetSalary, net: calc.totals.NetSalary, perDay: rates.perDay,
-      items: items.filter((i) => i.amount > 0).sort((a, b) => deductions.CATEGORIES.indexOf(a.category) - deductions.CATEGORIES.indexOf(b.category))
-        .map((i) => ({ category: i.category, title: i.title, days: i.days, minutes: i.minutes, amount: i.amount, dates: [...new Set((i.detail.dates || []).filter((d) => d.days !== 0 && d.unpaid !== 0).map((d) => d.date))] })),
-    });
+    if (req.query.start) { const { lastPaid, joined, from } = await salaryDue.start(getPool(), employeeId); return res.json({ lastPaid, joined, from }); }
+    res.json(await salaryDue.due(getPool(), employeeId, req.query));
   } catch (err) {
-    console.error("[employee-master] GET /attendance-preview error:", err.message);
-    res.status(500).json({ error: err.message });
+    if (err instanceof salaryDue.DueError) return res.status(err.status).json({ error: err.message });
+    console.error("[employee-master] GET /salary-due error:", err.message);
+    res.status(500).json({ error: "Couldn't calculate the salary. Try again." });
   }
 });
 

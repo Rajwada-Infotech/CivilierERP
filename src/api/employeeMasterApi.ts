@@ -293,17 +293,23 @@ export async function getEmployeeLiveLocation(id: number): Promise<EmployeeLiveL
   return data as EmployeeLiveLocation;
 }
 
-// What attendance & leave would take off this month's pay (nothing is saved).
-export interface AttendancePreview {
-  month: number; year: number; paidFrom: string; paidTo: string;
-  gross: number; structureDeduction: number; net: number; perDay: number;
-  extras: { title: string; amount: number }[]; extrasWaiting: number; salaryChanges: string[];
-  recoveries: { title: string; amount: number }[];
-  items: { category: DeductionCategory; title: string; days: number; minutes: number; amount: number; dates: string[] }[];
+// Salary earned since the last paid one, up to a date, month by month (nothing is saved).
+export interface SalaryDueStart { lastPaid: { year: number; month: number; upTo: string; due: number | null } | null; joined: string | null; from: string | null }
+export interface SalaryDueMonth {
+  year: number; month: number; from: string; to: string; days: number; monthDays: number; ctc: number; fullGross: number; perDay: number;
+  lines: SalaryBreakupLine[]; gross: number; structureDeduction: number; net: number; employer: number;
+  warnings: string[]; salaryChanges: string[]; extrasWaiting: number;
+  extras: { title: string; amount: number }[]; recoveries: { title: string; amount: number }[];
+  items: { category: DeductionCategory; days: number; minutes: number; amount: number; dates: string[] }[];
 }
-export const getAttendancePreview = async (employeeId: number, asOfDate: string): Promise<AttendancePreview> => {
-  const res = await fetchWithAuth(`${BASE}/${employeeId}/attendance-preview?asOfDate=${encodeURIComponent(asOfDate)}`);
+export interface SalaryDue extends Omit<SalaryDueStart, "from"> {
+  employee: string; from: string; to: string; message?: string; months: (SalaryDueMonth | { year: number; month: number; from: string; to: string; skipped: string })[];
+}
+const dueCall = async <T>(employeeId: number, params: Record<string, string>): Promise<T> => {
+  const res = await fetchWithAuth(`${BASE}/${employeeId}/salary-due?${new URLSearchParams(params)}`);
   const data = await res.json().catch((): null => null);
-  if (!res.ok) throw new Error(data?.error || "Couldn't check the attendance.");
+  if (!res.ok) throw new Error(data?.error || "Couldn't calculate the salary.");
   return data;
 };
+export const getSalaryDueStart = (employeeId: number) => dueCall<SalaryDueStart>(employeeId, { start: "1" });
+export const getSalaryDue = (employeeId: number, to: string, from?: string) => dueCall<SalaryDue>(employeeId, from ? { to, from } : { to });

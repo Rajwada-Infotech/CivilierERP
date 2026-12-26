@@ -96,12 +96,15 @@ const RUN_ROWS = `
   WHERE pre.EmployeeId = @EmployeeId AND r.Status = N'Locked'
 `;
 
+// An extra (supplementary) payroll gives a second payslip for the same month; RunType tells them apart.
+const runType = async () => ((await require("../services/payrollAdjustments").ready(getPool())) ? ", r.RunType" : "");
+
 router.get("/payslips", async (req, res) => {
   try {
     const r = await getPool().request().input("EmployeeId", sql.Int, req.employee.EmployeeId).query(`
-      SELECT r.PayrollRunId, r.PeriodMonth, r.PeriodYear, pre.GrossSalary, pre.TotalEmployeeDeduction, pre.NetSalary
+      SELECT r.PayrollRunId, r.PeriodMonth, r.PeriodYear, pre.GrossSalary, pre.TotalEmployeeDeduction, pre.NetSalary${await runType()}
       ${RUN_ROWS}
-      ORDER BY r.PeriodYear DESC, r.PeriodMonth DESC
+      ORDER BY r.PeriodYear DESC, r.PeriodMonth DESC, r.PayrollRunId DESC
     `);
     res.json(r.recordset);
   } catch (err) {
@@ -113,7 +116,7 @@ router.get("/payslips", async (req, res) => {
 async function loadPayslip(pool, employee, runId) {
   const pre = (await pool.request().input("EmployeeId", sql.Int, employee.EmployeeId).input("RunId", sql.Int, runId).query(`
     SELECT pre.PayrollRunEmployeeId, r.PayrollRunId, r.PeriodMonth, r.PeriodYear,
-           ss.Name AS SalaryStructureName, pre.GrossSalary, pre.TotalEmployeeDeduction, pre.NetSalary
+           ss.Name AS SalaryStructureName, pre.GrossSalary, pre.TotalEmployeeDeduction, pre.NetSalary${await runType()}
     FROM dbo.PayrollRunEmployee pre
     JOIN dbo.PayrollRun r ON r.PayrollRunId = pre.PayrollRunId
     LEFT JOIN dbo.SalaryStructure ss ON ss.SalaryStructureId = pre.SalaryStructureId
@@ -132,7 +135,8 @@ async function loadPayslip(pool, employee, runId) {
       BankName: employee.BankName, BankAccountNumber: maskAccount(employee.BankAccountNumber),
     },
     PayrollRunId: pre.PayrollRunId, PeriodMonth: pre.PeriodMonth, PeriodYear: pre.PeriodYear,
-    SalaryStructureName: pre.SalaryStructureName,
+    RunType: pre.RunType ?? "Regular",
+    SalaryStructureName: pre.RunType === "Supplementary" ? "Supplementary payroll" : pre.SalaryStructureName,
     Earnings: lines.filter((l) => l.ComponentType === "Earning"),
     Deductions: [...lines.filter((l) => l.ComponentType === "Deduction"),
       ...attendance.map((d) => ({ HeadName: d.HeadName, HeadCode: `${d.Category}-${d.DeductionId}`, ComponentType: "Deduction", Amount: Number(d.Amount) }))],
@@ -161,7 +165,7 @@ router.get("/salary", async (req, res) => {
     const history = (await pool.request().input("EmployeeId", sql.Int, e.EmployeeId).query(`
       SELECT TOP 12 r.PayrollRunId, r.PeriodMonth, r.PeriodYear, pre.GrossSalary, pre.TotalEmployeeDeduction, pre.NetSalary
       ${RUN_ROWS}
-      ORDER BY r.PeriodYear DESC, r.PeriodMonth DESC
+      ORDER BY r.PeriodYear DESC, r.PeriodMonth DESC, r.PayrollRunId
     `)).recordset;
     const structure = e.SalaryStructureCode
       ? (await pool.request().input("Code", sql.NVarChar(50), e.SalaryStructureCode).query(

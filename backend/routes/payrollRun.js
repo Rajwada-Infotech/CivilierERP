@@ -11,6 +11,7 @@ const hrSettings = require("../services/hrSettings");
 const extras = require("../services/payrollExtras");
 const loans = require("../services/employeeLoans");
 const salary = require("../services/salaryHistory");
+const adjust = require("../services/payrollAdjustments");
 const approval = require("../services/payrollApproval");
 const { bumpCacheVersion } = require("../redis");
 // The overtime and incentive lists show which payroll pays each record.
@@ -18,10 +19,11 @@ const extrasChanged = () => Promise.all(["overtime-record", "incentive-record"].
 
 // Salary figures: only people with the Payroll Run right.
 const canView = requirePageRight("payroll-run", "view");
+const dedEdit = requirePageRight("payroll-run", "edit");
 
 const runSelect = async (pool) => `
   SELECT r.PayrollRunId, r.CompanyId, comp.name AS CompanyName, r.PeriodMonth, r.PeriodYear, r.Status,
-         r.ProcessedAt, r.CreatedAt,${(await extras.ready(pool)) ? " r.ApprovedAt, r.ApprovedByName," : ""}
+         r.ProcessedAt, r.CreatedAt,${(await extras.ready(pool)) ? " r.ApprovedAt, r.ApprovedByName," : ""}${(await adjust.ready(pool)) ? " r.RunType, r.ParentRunId," : ""}
          (SELECT COUNT(*) FROM dbo.PayrollRunEmployee pre WHERE pre.PayrollRunId = r.PayrollRunId) AS EmployeeCount
   FROM dbo.PayrollRun r
   LEFT JOIN dbo.enterprise comp ON comp.id = r.CompanyId
@@ -54,7 +56,7 @@ router.get("/:id", canView, async (req, res) => {
              pre.SalaryStructureId, ss.Name AS SalaryStructureName,
              pre.CTCUsed, pre.MonthlyCTCUsed, pre.GrossSalary, pre.TotalEmployeeDeduction,
              pre.NetSalary, pre.TotalEmployerContribution, pre.TotalCTC, pre.ComputedAt
-             ${(await employment.hasColumns(pool)) ? ", pre.PaidFrom, pre.PaidTo" : ""}
+             ${(await employment.hasColumns(pool)) ? ", pre.PaidFrom, pre.PaidTo" : ""}${(await adjust.ready(pool)) ? ", pre.IsTopUp" : ""}
              ${(await deductions.ready(pool)) ? `, pre.AttendanceDeduction,
              (SELECT COUNT(*) FROM dbo.PayrollRunDeduction d WHERE d.PayrollRunId = pre.PayrollRunId AND d.EmployeeId = pre.EmployeeId) AS DeductionReasons,
              (SELECT COUNT(*) FROM dbo.PayrollRunDeduction d WHERE d.PayrollRunId = pre.PayrollRunId AND d.EmployeeId = pre.EmployeeId AND d.Selected = 1) AS DeductionsSelected` : ""}
@@ -127,7 +129,14 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
     if (run.Status === "Locked") return res.status(400).json({ error: "This payroll run is locked and cannot be reprocessed" });
     if (run.Status === "Approved") return res.status(400).json({ error: "This payroll run is approved. Send it back first to process it again." });
 
-    const employees = await employment.candidates(pool, run);
+    // Manual adjustments; and a supplementary run pays a salary only to the missed employees HR added to it.
+    const withTopUp = await adjust.ready(pool);
+    const kind = withTopUp ? (await pool.request().input("Id", sql.Int, id).query("SELECT RunType, ParentRunId FROM dbo.PayrollRun WHERE PayrollRunId = @Id")).recordset[0] : null;
+    const supplementary = kind?.RunType === "Supplementary";
+    const added = await adjust.list(pool, id);
+    const addedOf = (employeeId) => added.filter((a) => a.EmployeeId === employeeId);
+    const missed = new Set(added.filter((a) => a.Kind === "Salary").map((a) => a.EmployeeId));
+    const employees = (await employment.candidates(pool, run)).filter((e) => !supplementary || missed.has(e.EmployeeId));
     const withDates = await employment.hasColumns(pool);
     const withPlace = await require("../services/payrollReports").ready(pool);
     await hrSettings.refresh(pool);
@@ -184,12 +193,24 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
         SELECT pre.EmployeeId, r.Status, comp.name AS CompanyName
         FROM dbo.PayrollRunEmployee pre JOIN dbo.PayrollRun r ON r.PayrollRunId = pre.PayrollRunId
         LEFT JOIN dbo.enterprise comp ON comp.id = r.CompanyId
-        WHERE r.PeriodMonth = @M AND r.PeriodYear = @Y AND r.PayrollRunId <> @Id`)).recordset.map((x) => [x.EmployeeId, x]));
+        WHERE r.PeriodMonth = @M AND r.PeriodYear = @Y AND r.PayrollRunId <> @Id${withTopUp ? " AND pre.IsTopUp = 0" : ""}`)).recordset.map((x) => [x.EmployeeId, x]));
       for (const { emp } of results) {
         const o = elsewhere.get(emp.EmployeeId);
         if (o) skipped.push({ EmployeeId: emp.EmployeeId, EmployeeName: emp.EmployeeName, reason: `Already in this month's ${o.CompanyName || "All Companies"} run (${o.Status})` });
       }
       results = results.filter((x) => !elsewhere.has(x.emp.EmployeeId));
+
+      // Supplementary: late overtime and incentives, and HR's adjustments, for people the locked run already paid.
+      if (supplementary) {
+        const paid = await adjust.paidInMonth(tx, run);
+        const late = await extras.forRun(tx, run);
+        for (const employeeId of new Set([...late.keys(), ...added.map((a) => a.EmployeeId)])) {
+          const base = paid.get(employeeId);
+          if (base?.PayrollRunId === kind.ParentRunId) results.push(adjust.topUp(base));
+        }
+      }
+      const here = new Set(results.map((x) => x.emp.EmployeeId));
+      for (const a of added) if (!here.has(a.EmployeeId) && !skipped.some((x) => x.EmployeeId === a.EmployeeId)) skipped.push({ EmployeeId: a.EmployeeId, EmployeeName: a.EmployeeName, reason: `Has an adjustment (${a.Title}) but isn't paid in this run` });
 
       // Employees computed earlier who no longer belong in the run leave it, instead of keeping their old figures.
       const keep = JSON.stringify(results.map((x) => x.emp.EmployeeId));
@@ -212,14 +233,16 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
       const loansOf = await loans.forRun(tx, run); // this month's loan and advance installments
       const extraOf = withExtras ? await extras.forRun(tx, run) : new Map();
 
-      for (const { emp, structure, calc, engineLines, work, ctc } of results) {
+      for (const { emp, structure, calc, engineLines, work, ctc, topUp } of results) {
         const rates = deductions.rates(run, calc.totals.FullMonthGross);
         const extra = (extraOf.get(emp.EmployeeId) || []).map((x) => extras.price(run, rates, x));
         const extraPay = extras.total(extra);
-        const recover = loansOf.get(emp.EmployeeId) || [];
+        const recover = topUp ? [] : loansOf.get(emp.EmployeeId) || [];
         const loanCut = loans.total(recover);
-        const back = withArrears ? await salary.arrears(tx, findInTx, emp, revs.get(emp.EmployeeId), run) : []; // earlier locked months after a late raise
+        const back = withArrears && !topUp ? await salary.arrears(tx, findInTx, emp, revs.get(emp.EmployeeId), run) : []; // earlier locked months after a late raise
         const sumOf = (list) => list.reduce((t, a) => t + a.amount, 0);
+        const byHand = adjust.lines(addedOf(emp.EmployeeId));
+        const handPay = byHand.filter((l) => l.type === "Earning").reduce((t, l) => t + l.Amount, 0), handCut = byHand.filter((l) => l.type === "Deduction").reduce((t, l) => t + l.Amount, 0);
         const backPay = sumOf(back.filter((a) => a.amount > 0)), backCut = -sumOf(back.filter((a) => a.amount < 0));
         await tx.request().input("RunId", sql.Int, id).input("EmployeeId", sql.Int, emp.EmployeeId)
           .query(`
@@ -237,29 +260,30 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
           .input("StructureId", sql.Int, structure.SalaryStructureId)
           .input("CTCUsed", sql.Decimal(18, 2), ctc)
           .input("MonthlyCTCUsed", sql.Decimal(18, 2), calc.totals.MonthlyCTC)
-          .input("GrossSalary", sql.Decimal(18, 2), calc.totals.GrossSalary + extraPay + backPay)
-          .input("TotalEmployeeDeduction", sql.Decimal(18, 2), calc.totals.TotalEmployeeDeduction + loanCut + backCut)
-          .input("NetSalary", sql.Decimal(18, 2), calc.totals.NetSalary + extraPay + backPay - loanCut - backCut)
+          .input("GrossSalary", sql.Decimal(18, 2), calc.totals.GrossSalary + extraPay + backPay + handPay)
+          .input("TotalEmployeeDeduction", sql.Decimal(18, 2), calc.totals.TotalEmployeeDeduction + loanCut + backCut + handCut)
+          .input("NetSalary", sql.Decimal(18, 2), calc.totals.NetSalary + extraPay + backPay + handPay - loanCut - backCut - handCut)
           .input("TotalEmployerContribution", sql.Decimal(18, 2), calc.totals.TotalEmployerContribution)
           .input("TotalCTC", sql.Decimal(18, 2), calc.totals.TotalCTC)
           .input("FullMonthGross", sql.Decimal(18, 2), calc.totals.FullMonthGross)
           .input("PaidFrom", sql.Date, work.from)
           .input("PaidTo", sql.Date, work.to)
+          .input("TopUp", sql.Bit, topUp ? 1 : 0)
           .query(`
             INSERT INTO dbo.PayrollRunEmployee (
               PayrollRunId, EmployeeId, SalaryStructureId, CTCUsed, MonthlyCTCUsed, GrossSalary,
-              TotalEmployeeDeduction, NetSalary, TotalEmployerContribution, TotalCTC, ComputedAt${withDeductions ? ", StructureNetSalary, StructureDeduction" : ""}${withDates ? ", FullMonthGross, PaidFrom, PaidTo" : ""}
+              TotalEmployeeDeduction, NetSalary, TotalEmployerContribution, TotalCTC, ComputedAt${withDeductions ? ", StructureNetSalary, StructureDeduction" : ""}${withDates ? ", FullMonthGross, PaidFrom, PaidTo" : ""}${withTopUp ? ", IsTopUp" : ""}
             )
             OUTPUT INSERTED.PayrollRunEmployeeId
             VALUES (@RunId, @EmployeeId, @StructureId, @CTCUsed, @MonthlyCTCUsed, @GrossSalary,
-              @TotalEmployeeDeduction, @NetSalary, @TotalEmployerContribution, @TotalCTC, SYSUTCDATETIME()${withDeductions ? ", @NetSalary, @TotalEmployeeDeduction" : ""}${withDates ? ", @FullMonthGross, @PaidFrom, @PaidTo" : ""})
+              @TotalEmployeeDeduction, @NetSalary, @TotalEmployerContribution, @TotalCTC, SYSUTCDATETIME()${withDeductions ? ", @NetSalary, @TotalEmployeeDeduction" : ""}${withDates ? ", @FullMonthGross, @PaidFrom, @PaidTo" : ""}${withTopUp ? ", @TopUp" : ""})
           `);
         const preId = preRes.recordset[0].PayrollRunEmployeeId;
         // Where the employee works now is kept with the payroll, so a later transfer doesn't change old reports.
         if (withPlace) await tx.request().input("P", sql.Int, preId).input("C", sql.Int, run.CompanyId || null).query(`
           UPDATE pre SET CompanyId = COALESCE(@C, e.CompanyId), Department = LEFT(e.Department, 150), Designation = LEFT(e.Designation, 150)
           FROM dbo.PayrollRunEmployee pre JOIN dbo.EmployeeMaster e ON e.EmployeeId = pre.EmployeeId WHERE pre.PayrollRunEmployeeId = @P`);
-        if (extra.length || recover.length || back.length) paidExtras.push({ emp, preId, extra, recover, back });
+        if (extra.length || recover.length || back.length || byHand.length) paidExtras.push({ emp, preId, extra, recover, back, byHand });
 
         for (const line of calc.lines) {
           const engineLine = engineLines.find((l) => l.DeductionAdditionId === line.DeductionAdditionId);
@@ -286,12 +310,12 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
         }
       }
 
-      for (const { emp, preId, extra, recover, back } of paidExtras) {
+      for (const { emp, preId, extra, recover, back, byHand } of paidExtras) {
         await extras.store(tx, id, emp.EmployeeId, extra);
         await loans.store(tx, run, recover, req.user);
         await salary.storeArrears(tx, id, emp.EmployeeId, back);
-        const added = [...extras.lines(extra).map((l) => ({ ...l, type: "Earning" })), ...recover.map((x) => ({ ...loans.lineOf(x), type: "Deduction" })), ...back.map(salary.arrearLine)];
-        for (const l of added) {
+        const more = [...extras.lines(extra).map((l) => ({ ...l, type: "Earning" })), ...recover.map((x) => ({ ...loans.lineOf(x), type: "Deduction" })), ...back.map(salary.arrearLine), ...byHand];
+        for (const l of more) {
           await tx.request().input("P", sql.Int, preId).input("N", sql.NVarChar(150), l.HeadName).input("C", sql.NVarChar(30), l.HeadCode).input("A", sql.Decimal(18, 2), l.Amount).input("Ty", sql.NVarChar(30), l.type).input("Earn", sql.Bit, l.type === "Earning" ? 1 : 0)
             .query(`INSERT INTO dbo.PayrollRunEmployeeLines (PayrollRunEmployeeId, DeductionAdditionId, HeadName, HeadCode, ComponentType, Amount, IncludeInGross, IncludeInCTC, IncludeInNet, Taxable)
                     VALUES (@P, NULL, @N, @C, @Ty, @A, @Earn, 0, 1, @Earn)`);
@@ -332,6 +356,10 @@ const step = (fn, where) => async (req, res) => {
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   try { res.json(await fn(getPool(), id, req)); } catch (e) { dedFail(res, e, where); }
 };
+router.post("/:id/supplementary", pageRightByMethod("payroll-run"), step((pool, id, req) => adjust.createSupplementary(pool, id, req.user), "POST supplementary"));
+router.get("/:id/adjustments", canView, step((pool, id) => adjust.view(pool, id), "GET adjustments"));
+router.post("/:id/adjustments", dedEdit, step((pool, id, req) => adjust.add(pool, id, req.body || {}, req.user), "POST adjustments"));
+router.delete("/:id/adjustments/:adjustmentId", dedEdit, step((pool, id, req) => adjust.remove(pool, id, Number(req.params.adjustmentId), req.user), "DELETE adjustment"));
 router.get("/:id/checks", canView, step(async (pool, id) => ({ ...(await approval.checks(pool, id)), history: await approval.history(pool, id) }), "GET checks"));
 router.post("/:id/approve", canView, canApprove, step((pool, id, req) => approval.approve(pool, id, req.body, req.user), "POST approve"));
 router.post("/:id/send-back", canView, canApprove, step((pool, id, req) => approval.sendBack(pool, id, req.body, req.user), "POST send-back"));
@@ -340,7 +368,6 @@ router.post("/:id/lock", pageRightByMethod("payroll-run"), step(async (pool, id,
 
 // ── Attendance & leave deductions (employee-wise, chosen by HR) ─────────────
 // Every change to deductions is an edit of the payroll run (whatever the HTTP verb).
-const dedEdit = requirePageRight("payroll-run", "edit");
 function dedFail(res, err, where) {
   if (err instanceof deductions.DeductionError) return res.status(err.status).json({ error: err.message });
   console.error(`[payroll-run] ${where}:`, err.message);
@@ -400,7 +427,7 @@ router.get("/:id/employee/:employeeId/payslip", canView, async (req, res) => {
              pre.SalaryStructureId, ss.Name AS SalaryStructureName,
              pre.CTCUsed, pre.MonthlyCTCUsed, pre.GrossSalary, pre.TotalEmployeeDeduction,
              pre.NetSalary, pre.TotalEmployerContribution, pre.TotalCTC, pre.ComputedAt
-             ${(await employment.hasColumns(pool)) ? ", pre.PaidFrom, pre.PaidTo" : ""}
+             ${(await employment.hasColumns(pool)) ? ", pre.PaidFrom, pre.PaidTo" : ""}${(await adjust.ready(pool)) ? ", pre.IsTopUp" : ""}
       FROM dbo.PayrollRunEmployee pre
       JOIN dbo.EmployeeMaster e ON e.EmployeeId = pre.EmployeeId
       LEFT JOIN dbo.SalaryStructure ss ON ss.SalaryStructureId = pre.SalaryStructureId
@@ -420,6 +447,7 @@ router.get("/:id/employee/:employeeId/payslip", canView, async (req, res) => {
       Run: runRes.recordset[0],
       Employee: { EmployeeId: pre.EmployeeId, EmployeeCode: pre.EmployeeCode, EmployeeName: pre.EmployeeName, Designation: pre.Designation, Department: pre.Department },
       SalaryStructureName: pre.SalaryStructureName,
+      IsTopUp: !!pre.IsTopUp,
       PaidFrom: pre.PaidFrom ?? null,
       PaidTo: pre.PaidTo ?? null,
       CTCUsed: pre.CTCUsed,

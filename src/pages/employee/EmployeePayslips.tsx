@@ -59,7 +59,7 @@ export default function EmployeePayslips() {
               <li key={s.PayrollRunId}>
                 <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                   <div>
-                    <p className="font-heading font-bold">{MONTHS[s.PeriodMonth - 1]} {s.PeriodYear}</p>
+                    <p className="font-heading font-bold">{MONTHS[s.PeriodMonth - 1]} {s.PeriodYear}{s.RunType === "Supplementary" && " · Supplementary"}</p>
                     <p className="text-xs text-muted-foreground tabular-nums">Gross {inr(s.GrossSalary)} · Deductions {inr(s.TotalEmployeeDeduction)}</p>
                   </div>
                   <div className="flex items-center gap-3">
