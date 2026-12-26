@@ -1343,6 +1343,14 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/hr-payroll/reports"
+        element={
+          <ProtectedRoute pageKey="payroll-reports">
+            <Navigate to="/reports?section=hr-payroll" replace />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/hr-payroll/salary-revisions"
         element={
           <ProtectedRoute pageKey="salary-revision">

@@ -1,11 +1,13 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { SHEET_CSS, Detail, Skel, SheetMark, share } from "@/components/sheet/Sheet";
 import { getEmployees, type EmployeeRow } from "@/api/employeeMasterApi";
 import { getPayrollRuns, type PayrollRunRow } from "@/api/payrollRunApi";
+import { getPayrollFigures } from "@/api/payrollReportsApi";
 
 // HR & Payroll overview, drawn like the other module dashboards: a title block, then lettered sections of figures,
 // what needs doing, how the team is made up, the payroll runs and every page of the module. Read from the same
@@ -22,8 +24,12 @@ const PAGES: { group: string; items: { label: string; path: string }[] }[] = [
       { label: "My attendance", path: "/hr-payroll/attendance" },
       { label: "Attendance records", path: "/hr-payroll/attendance-leave-overtime" },
       { label: "Salary calculation", path: "/hr-payroll/salary-calculation" },
+      { label: "Salary revisions", path: "/hr-payroll/salary-revisions" },
       { label: "Incentives", path: "/hr-payroll/incentive" },
+      { label: "Loans & advances", path: "/hr-payroll/loans" },
       { label: "Payroll run", path: "/hr-payroll/payroll-run" },
+      { label: "Salary payments", path: "/hr-payroll/salary-payments" },
+      { label: "Payroll reports", path: "/hr-payroll/reports" },
     ],
   },
   {
@@ -63,7 +69,7 @@ const runTone = (s: string) => (s === "Locked" ? "done" : s === "Processed" || s
 const empty = (text: string) => <p style={{ fontSize: 13, color: "var(--graphite)", margin: 0 }}>{text}</p>;
 
 /** One line per group, a bar measured on the largest group, its share of the whole on the right. */
-function Bars({ rows, total, emptyText }: { rows: [string, number][]; total: number; emptyText: string }) {
+function Bars({ rows, total, emptyText, show = fmtNum }: { rows: [string, number][]; total: number; emptyText: string; show?: (n: number) => string }) {
   if (!rows.length) return empty(emptyText);
   const max = Math.max(1, ...rows.map((r) => r[1]));
   return (
@@ -73,7 +79,7 @@ function Bars({ rows, total, emptyText }: { rows: [string, number][]; total: num
           <span style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 }}>
             <span className="label" style={{ color: "var(--ink)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
             <span style={{ fontSize: 12, color: "var(--graphite)", whiteSpace: "nowrap" }}>
-              {Math.round(share(n, total))}% <span className="figure" style={{ fontSize: 15, color: "var(--ink)", marginLeft: 8 }}>{fmtNum(n)}</span>
+              {Math.round(share(n, total))}% <span className="figure" style={{ fontSize: 15, color: "var(--ink)", marginLeft: 8 }}>{show(n)}</span>
             </span>
           </span>
           <span style={{ display: "block", height: 9, marginTop: 7, width: `${share(n, max)}%`, minWidth: 2, border: "1px solid var(--ink)" }}>
@@ -85,15 +91,15 @@ function Bars({ rows, total, emptyText }: { rows: [string, number][]; total: num
   );
 }
 
-/** Joiners per month for the last twelve months, as columns. */
-function JoinerColumns({ months }: { months: { label: string; n: number }[] }) {
+/** One column per month. show = how a value is written above it. */
+function MonthColumns({ months, show = (n) => String(n) }: { months: { label: string; n: number }[]; show?: (n: number) => string }) {
   const max = Math.max(1, ...months.map((m) => m.n));
   return (
     <div>
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${months.length}, minmax(0, 1fr))`, alignItems: "end", gap: 6, height: 150, borderBottom: "1px solid var(--ink)" }}>
         {months.map((m) => (
-          <div key={m.label} title={`${m.label}: ${m.n}`} style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", height: "100%" }}>
-            <span className="figure" style={{ fontSize: 11, color: m.n ? "var(--ink)" : "var(--graphite)", marginBottom: 4 }}>{m.n || ""}</span>
+          <div key={m.label} title={`${m.label}: ${show(m.n)}`} style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", height: "100%" }}>
+            <span className="figure" style={{ fontSize: 11, color: m.n ? "var(--ink)" : "var(--graphite)", marginBottom: 4 }}>{m.n ? show(m.n) : ""}</span>
             <span className={m.n ? "" : "hatch"} style={{ display: "block", width: "100%", maxWidth: 34, height: `${Math.max(2, (m.n / max) * 118)}px`, background: m.n ? "var(--blue)" : undefined, border: "1px solid var(--ink)", borderBottom: 0 }} />
           </div>
         ))}
@@ -105,8 +111,70 @@ function JoinerColumns({ months }: { months: { label: string; n: number }[] }) {
   );
 }
 
+const short = (n: number) => (n >= 1e7 ? `${(n / 1e7).toFixed(1)}Cr` : n >= 1e5 ? `${(n / 1e5).toFixed(1)}L` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(Math.round(n)));
+
+/** What payroll costs: the figures of one locked month, twelve months of net pay, and each department's share. */
+function PayrollCost() {
+  const navigate = useNavigate();
+  const phone = useIsMobile();
+  const q = useQuery({ queryKey: ["payroll-figures"], queryFn: getPayrollFigures, staleTime: 60 * 1000 });
+  const [company, setCompany] = useState("");
+  const [picked, setPicked] = useState("");
+  const all = q.data?.rows ?? [];
+  const rows = all.filter((r) => !company || String(r.CompanyId ?? "") === company);
+  const key = (r: { Year: number; Month: number }) => `${r.Year}-${String(r.Month).padStart(2, "0")}`;
+  const months = [...new Set(rows.map(key))].sort();
+  const month = months.includes(picked) ? picked : months.at(-1) ?? "";
+  const now = rows.filter((r) => key(r) === month);
+  const sum = (list: typeof rows, k: "Gross" | "Deductions" | "Attendance" | "Net" | "Employer" | "Overtime" | "Incentives" | "Paid" | "Employees") => list.reduce((t, r) => t + Number(r[k]), 0);
+  const name = (k: string) => `${MONTHS[Number(k.slice(5)) - 1]} ${k.slice(0, 4)}`;
+  const companies = [...new Map(all.filter((r) => r.CompanyId != null).map((r) => [String(r.CompanyId), r.Company])).entries()];
+  const net = sum(now, "Net"), paid = sum(now, "Paid"), cost = sum(now, "Gross") + sum(now, "Employer");
+  const byDept = [...now.reduce((m, r) => m.set(r.Department, (m.get(r.Department) ?? 0) + Number(r.Gross) + Number(r.Employer)), new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1]);
+  const w = q.data?.waiting;
+  const figures: [string, string, string, string, boolean?][] = [
+    ["Net pay", fmtMoney(net), `${fmtNum(sum(now, "Employees"))} employees`, "/hr-payroll/reports"],
+    ["Paid", fmtMoney(paid), net - paid > 0.5 ? `${fmtMoney(net - paid)} still due` : "nothing due", "/hr-payroll/salary-payments", net - paid > 0.5],
+    ["Total cost", fmtMoney(cost), `${fmtMoney(sum(now, "Employer"))} employer contributions`, "/hr-payroll/reports"],
+    ["Deductions", fmtMoney(sum(now, "Deductions")), `${fmtMoney(sum(now, "Attendance"))} for attendance`, "/hr-payroll/reports"],
+    ["Overtime and incentives", fmtMoney(sum(now, "Overtime") + sum(now, "Incentives")), `${fmtMoney(sum(now, "Overtime"))} overtime`, "/hr-payroll/incentive"],
+    ["Waiting for approval", fmtNum((w?.runs ?? 0) + (w?.loans ?? 0) + (w?.revisions ?? 0)), `${fmtNum(w?.runs ?? 0)} payroll, ${fmtNum(w?.loans ?? 0)} loans, ${fmtNum(w?.revisions ?? 0)} revisions`, "/hr-payroll/payroll-run", (w?.runs ?? 0) + (w?.loans ?? 0) + (w?.revisions ?? 0) > 0],
+  ];
+  const pick: React.CSSProperties = { border: "1px solid var(--ink)", background: "transparent", color: "var(--ink)", height: 34, padding: "0 30px 0 10px", fontSize: 13, maxWidth: "100%" };
+  return (
+    <Detail tag="₹" title="Payroll cost" note="Locked payrolls only">
+      {q.isLoading ? <><Skel h={58} /><Skel h={120} /></> : q.isError ? <p style={{ fontSize: 13, color: "var(--red)", margin: 0 }}>{(q.error as Error).message}</p> : (
+        <div style={{ display: "grid", gap: 20 }}>
+          {all.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+              <select aria-label="Payroll month" value={month} onChange={(e) => setPicked(e.target.value)} style={pick}>{[...months].reverse().map((m) => <option key={m} value={m}>{name(m)}</option>)}</select>
+              {companies.length > 1 && <select aria-label="Company" value={company} onChange={(e) => setCompany(e.target.value)} style={pick}><option value="">All companies</option>{companies.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select>}
+            </div>
+          )}
+          <div className="grid4" style={{ rowGap: 22, columnGap: 24 }}>
+            {(all.length ? figures : figures.slice(5)).map(([label, value, sub, path, warn]) => (
+              <button key={label} onClick={() => navigate(path)} style={{ textAlign: "left", minWidth: 0 }}>
+                <span className="label link" style={{ display: "inline-block", marginBottom: 8 }}>{label}</span>
+                <span className="figure" style={{ display: "block", fontSize: "clamp(20px, 2.2vw, 28px)", color: warn ? "var(--red)" : undefined }}>{value}</span>
+                <span style={{ display: "block", fontSize: 11.5, color: "var(--graphite)", marginTop: 6 }}>{sub}</span>
+              </button>
+            ))}
+          </div>
+          {all.length === 0 ? empty("No payroll has been locked in the last twelve months. Its cost shows here once one is.") : (
+            <div className="grid2" style={{ gap: 24 }}>
+              <div style={{ minWidth: 0 }}><p className="label" style={{ margin: "0 0 8px" }}>Net pay by month (₹)</p><MonthColumns show={short} months={months.slice(phone ? -6 : -12).map((m) => ({ label: MONTHS[Number(m.slice(5)) - 1], n: sum(rows.filter((r) => key(r) === m), "Net") }))} /></div>
+              <div style={{ minWidth: 0 }}><p className="label" style={{ margin: "0 0 2px" }}>Cost by department, {name(month)}</p><Bars rows={byDept.slice(0, 8)} total={cost} show={fmtMoney} emptyText="No departments." /></div>
+            </div>
+          )}
+        </div>
+      )}
+    </Detail>
+  );
+}
+
 export default function HrPayrollDashboard() {
   usePageRights("hr-payroll-dashboard");
+  const { canView: seesCost } = usePageRights("payroll-reports");
   const navigate = useNavigate();
 
   const emp = useQuery({ queryKey: ["employee-master"], queryFn: getEmployees, staleTime: 60 * 1000 });
@@ -245,6 +313,8 @@ export default function HrPayrollDashboard() {
           )}
         </Detail>
 
+        {seesCost && <PayrollCost />}
+
         {/* B — what needs doing */}
         <Detail tag="B" title="Needs attention">
           {loading ? (<><Skel h={22} /><Skel h={22} /></>) : attention.length === 0 ? empty("Nothing is waiting: last month's payroll is locked and every active employee has a salary structure, bank details, PAN and documents.") : (
@@ -288,7 +358,7 @@ export default function HrPayrollDashboard() {
 
         {/* E — joiners */}
         <Detail tag="E" title="Twelve months of joiners" note={`${fmtNum(s.joined12)} joined`}>
-          {loading ? <Skel h={180} /> : s.joined12 === 0 ? empty("Nobody has joined in the last twelve months.") : <JoinerColumns months={s.months} />}
+          {loading ? <Skel h={180} /> : s.joined12 === 0 ? empty("Nobody has joined in the last twelve months.") : <MonthColumns months={s.months} />}
         </Detail>
 
         {/* F + G */}

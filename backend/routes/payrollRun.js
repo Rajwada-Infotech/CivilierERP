@@ -129,6 +129,7 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
 
     const employees = await employment.candidates(pool, run);
     const withDates = await employment.hasColumns(pool);
+    const withPlace = await require("../services/payrollReports").ready(pool);
     await hrSettings.refresh(pool);
     const blockOverCtc = !!hrSettings.get("blockCtcMismatch");
 
@@ -254,6 +255,10 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
               @TotalEmployeeDeduction, @NetSalary, @TotalEmployerContribution, @TotalCTC, SYSUTCDATETIME()${withDeductions ? ", @NetSalary, @TotalEmployeeDeduction" : ""}${withDates ? ", @FullMonthGross, @PaidFrom, @PaidTo" : ""})
           `);
         const preId = preRes.recordset[0].PayrollRunEmployeeId;
+        // Where the employee works now is kept with the payroll, so a later transfer doesn't change old reports.
+        if (withPlace) await tx.request().input("P", sql.Int, preId).input("C", sql.Int, run.CompanyId || null).query(`
+          UPDATE pre SET CompanyId = COALESCE(@C, e.CompanyId), Department = LEFT(e.Department, 150), Designation = LEFT(e.Designation, 150)
+          FROM dbo.PayrollRunEmployee pre JOIN dbo.EmployeeMaster e ON e.EmployeeId = pre.EmployeeId WHERE pre.PayrollRunEmployeeId = @P`);
         if (extra.length || recover.length || back.length) paidExtras.push({ emp, preId, extra, recover, back });
 
         for (const line of calc.lines) {
