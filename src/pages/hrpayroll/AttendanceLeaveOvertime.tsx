@@ -253,6 +253,7 @@ const mapOvertime = (r: OvertimeRow): RecordWithId => ({
   overtimeDate: r.OvertimeDate ? r.OvertimeDate.slice(0, 10) : "",
   hours: String(r.Hours),
   rateMultiplier: String(r.RateMultiplier),
+  paidIn: r.PaidIn || "—",
   remarks: r.Remarks || "",
   status: r.Status,
   isActive: r.IsActive,
@@ -274,6 +275,7 @@ const overtimeColumns: ColumnDef[] = [
   { key: "hours", label: "Hours" },
   { key: "rateMultiplier", label: "Rate", hideOnMobile: true },
   { key: "status", label: "Status" },
+  { key: "paidIn", label: "Payroll", hideOnMobile: true },
 ];
 
 const overtimeToPayload = (r: Record<string, any>) => ({

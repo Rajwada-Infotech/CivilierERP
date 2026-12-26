@@ -7,7 +7,7 @@ import { HrPayrollShell } from "@/components/hrpayroll/HrPayrollShell";
 import { HrAvatar, HrError, HrSkeleton, HR_HEAD, HR_LBL, HR_NUM, HR_RULE } from "@/components/hrpayroll/HrUi";
 import { KEY_INK, KEY_LINE, TONE } from "@/components/sheet/sheetParts";
 import { SheetMark } from "@/components/sheet/Sheet";
-import { getPayslip, type PayslipLine } from "@/api/payrollRunApi";
+import { getPayslip, partMonthLabel, type PayslipLine } from "@/api/payrollRunApi";
 import { fmtAmount as fmtAmountWith } from "@/lib/format";
 
 const MONTHS = [
@@ -98,6 +98,7 @@ const Payslip: React.FC = () => {
             <div className="text-right">
               <p className={HR_LBL}>Pay period</p>
               <p className="font-heading font-bold text-foreground mt-1">{period}</p>
+              {partMonthLabel(data.PaidFrom, data.PaidTo) && <p className={`text-xs text-muted-foreground ${HR_NUM}`}>{partMonthLabel(data.PaidFrom, data.PaidTo)}</p>}
               <span className="mt-1.5 inline-flex"><SheetMark text={data.Run.Status} tone={locked ? "done" : "moving"} /></span>
             </div>
           </div>
