@@ -54,4 +54,8 @@ const CLOSED_LEAD_SQL = `(${CLOSED_LEAD_STATUSES.map((s) => `'${s}'`).join(", ")
 const countedInvoiceSql = (a = "") =>
   `${a}PaymentStatus <> 'Cancelled' AND ${a}ApprovalStatus <> 'Rejected'`;
 
-module.exports = { countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+// The lead activity that decides its follow-up is the latest one — except a message the system sent by itself
+// (a site-visit reminder), which is nobody's follow-up and must not hide one that is due. `a` as above.
+const followupActivitySql = (a = "") => `NOT (${a}CreatedBy IS NULL AND ISNULL(${a}Direction, '') = 'Outbound' AND ISNULL(${a}Outcome, '') = 'Sent')`;
+
+module.exports = { followupActivitySql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

@@ -6,7 +6,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { applyLeadScope, actorId } = require("../services/saAccess");
-const { CLOSED_LEAD_SQL } = require("../constants/saStatuses");
+const { CLOSED_LEAD_SQL, followupActivitySql } = require("../constants/saStatuses");
 const { messagingStatus, PROVIDER_CHANNEL } = require("../services/messageProviders");
 const { LEAD_CHANNELS, messageLead } = require("../services/saMessaging");
 
@@ -85,7 +85,7 @@ router.get("/pending-followups", requirePageRight("sa-lead-activities", "view"),
       CROSS APPLY (
         SELECT TOP 1 a.Id, a.ActivityType, a.Summary, a.NextFollowupDate, a.CreatedAt
         FROM dbo.SaLeadActivity a
-        WHERE a.LeadId = l.Id
+        WHERE a.LeadId = l.Id AND ${followupActivitySql("a.")}
         ORDER BY a.CreatedAt DESC
       ) last
       WHERE l.IsActive = 1

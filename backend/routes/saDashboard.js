@@ -6,7 +6,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { applyLeadScope, isSaAdmin } = require("../services/saAccess");
-const { CLOSED_LEAD_SQL, countedInvoiceSql } = require("../constants/saStatuses");
+const { CLOSED_LEAD_SQL, countedInvoiceSql, followupActivitySql } = require("../constants/saStatuses");
 router.use(authMiddleware);
 
 // Simple in-memory cache: { key: { data, expiresAt } }
@@ -275,7 +275,7 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
       // The lead's latest activity set a follow-up date that has passed —
       // older activities are superseded by newer ones, so only the latest counts.
       count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaLead l
-        CROSS APPLY (SELECT TOP 1 a.NextFollowupDate FROM dbo.SaLeadActivity a WHERE a.LeadId = l.Id ORDER BY a.CreatedAt DESC) last
+        CROSS APPLY (SELECT TOP 1 a.NextFollowupDate FROM dbo.SaLeadActivity a WHERE a.LeadId = l.Id AND ${followupActivitySql("a.")} ORDER BY a.CreatedAt DESC) last
         WHERE l.IsActive = 1 AND ${scope} AND l.Status NOT IN ${CLOSED_LEAD_SQL}
           AND last.NextFollowupDate < CAST(SYSDATETIME() AS DATE)`),
       count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId
