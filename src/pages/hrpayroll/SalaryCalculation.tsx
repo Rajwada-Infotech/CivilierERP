@@ -78,7 +78,7 @@ const SalaryCalculation: React.FC = () => {
         <div className="space-y-5">
           <div className={`${hrCard} p-5`}>
             <HrStepHead n={1} title="Who and when" hint="Pick an employee and the date to calculate on" />
-            <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_12rem_auto_auto] gap-3 items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_12rem_auto_auto] gap-3 items-end">
               <div className="min-w-0">
                 <label className={labelBase}>Employee</label>
                 <SearchableNativeSelect value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); setResult(null); setErrorMsg(null); setPreview(null); }} className={inputBase} disabled={employeesLoading} searchPlaceholder="Search name or code…">

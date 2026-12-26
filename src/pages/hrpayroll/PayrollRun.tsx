@@ -268,7 +268,7 @@ const PayrollRun: React.FC = () => {
                         <span className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] leading-none">{MONTHS[r.PeriodMonth - 1].slice(0, 3)}</span>
                         <span className={`${HR_NUM} text-sm font-bold leading-tight`}>{String(r.PeriodYear).slice(2)}</span>
                       </div>
-                      <div className="min-w-[10rem] flex-1">
+                      <div className="min-w-0 flex-1 basis-40">
                         <p className="font-heading font-semibold text-foreground">{MONTHS[r.PeriodMonth - 1]} {r.PeriodYear}</p>
                         <p className="text-xs text-muted-foreground truncate">{r.CompanyName || "All Companies"} · <span className={HR_NUM}>{r.EmployeeCount}</span> employee{r.EmployeeCount === 1 ? "" : "s"}</p>
                       </div>
@@ -279,7 +279,7 @@ const PayrollRun: React.FC = () => {
                         ))}
                       </div>
                       <div className="w-28"><SheetMark text={r.Status} tone={runTone(r.Status)} /></div>
-                      <div className="ml-auto flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                         <button data-row-view="hide" onClick={() => setSelectedRunId(r.PayrollRunId)} title="View records" className={ACT}>
                           <Eye size={14} />
                         </button>

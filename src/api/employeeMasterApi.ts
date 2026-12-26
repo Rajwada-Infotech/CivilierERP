@@ -297,7 +297,7 @@ export async function getEmployeeLiveLocation(id: number): Promise<EmployeeLiveL
 export interface AttendancePreview {
   month: number; year: number; paidFrom: string; paidTo: string;
   gross: number; structureDeduction: number; net: number; perDay: number;
-  extras: { title: string; amount: number }[]; extrasWaiting: number;
+  extras: { title: string; amount: number }[]; extrasWaiting: number; salaryChanges: string[];
   recoveries: { title: string; amount: number }[];
   items: { category: DeductionCategory; title: string; days: number; minutes: number; amount: number; dates: string[] }[];
 }

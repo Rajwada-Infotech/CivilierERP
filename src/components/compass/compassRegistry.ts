@@ -98,6 +98,7 @@ export const COMPASS_KEYWORDS: Record<string, string[]> = {
   "/crm/customer-360": ["360", "customer profile"],
   "/crm/loan-details": ["home loan", "bank loan"],
   "/hr-payroll/payroll-run": ["salary run", "payslip"],
+  "/hr-payroll/salary-revisions": ["increment", "raise", "promotion", "ctc change", "arrears"],
   "/hr-payroll/loans": ["employee loan", "salary advance", "emi"],
   "/hr-payroll/salary-payments": ["salary disbursement", "bank sheet", "pay salary"],
   "/hr-payroll/attendance-leave-overtime": ["ot", "leave", "overtime"],

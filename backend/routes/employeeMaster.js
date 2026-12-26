@@ -9,8 +9,7 @@ const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const { hasAnyPageAction, requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const faceSvc = require("../services/face/faceService");
-const { pickStructureVersion, calculateStructure, ctcMismatch } = require("../lib/formulaEngine");
-const salaryStructureRoutes = require("./salaryStructure");
+const salary = require("../services/salaryHistory");
 const deductions = require("../services/payrollDeductions");
 const employment = require("../services/payrollEmployment");
 const extras = require("../services/payrollExtras");
@@ -303,6 +302,8 @@ router.put("/:id", requirePageRight("employee-master", "edit"), async (req, res)
     if (req.body.ReportingManagerId && Number(req.body.ReportingManagerId) === id)
       return res.status(400).json({ error: "An employee cannot report to themselves" });
     const pool = getPool();
+    const refused = await salary.masterRefusal(pool, id, req.body);
+    if (refused) return res.status(409).json({ error: refused });
     const actor = (req.user && (req.user.name || req.user.email)) || null;
     const tx = pool.transaction();
     await tx.begin();
@@ -540,37 +541,19 @@ router.get("/:id/salary-breakup", requirePageRight("employee-master", "view"), a
       .query("SELECT EmployeeId, EmployeeName, CTCAmount, CTCFrequency, SalaryStructureCode FROM dbo.EmployeeMaster WHERE EmployeeId = @Id");
     const emp = empRes.recordset[0];
     if (!emp) return res.status(404).json({ error: "Employee not found" });
-    if (emp.CTCAmount == null || !emp.CTCFrequency) {
-      return res.status(400).json({ error: "Employee does not have a CTC configured" });
-    }
-    if (!emp.SalaryStructureCode) {
-      return res.status(400).json({ error: "Employee does not have a Salary Structure assigned" });
-    }
-
-    const asOfDate = req.query.asOfDate ? new Date(String(req.query.asOfDate)) : new Date();
-    const versionsRes = await pool.request().input("Code", sql.NVarChar(30), emp.SalaryStructureCode)
-      .query(`${salaryStructureRoutes.HEADER_SELECT} WHERE s.Code = @Code`);
-    const structure = pickStructureVersion(versionsRes.recordset, asOfDate);
-    if (!structure) {
-      return res.status(400).json({
-        error: `No active Salary Structure version found for code "${emp.SalaryStructureCode}" as of ${asOfDate.toISOString().slice(0, 10)}`,
-      });
-    }
-
-    const linesRes = await pool.request().input("Id", sql.Int, structure.SalaryStructureId)
-      .query(`${salaryStructureRoutes.LINES_SELECT} WHERE l.SalaryStructureId = @Id ORDER BY l.Sequence, l.LineId`);
-    const { engineLines } = await salaryStructureRoutes.buildEngineLines(pool, linesRes.recordset);
-
-    const result = calculateStructure(engineLines, Number(emp.CTCAmount), emp.CTCFrequency, structure.CTCFrequency);
-    const mismatch = ctcMismatch(result, structure.CTCFrequency);
+    const day = req.query.asOfDate ? String(req.query.asOfDate).slice(0, 10) : salary.istToday();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) return res.status(400).json({ error: "Invalid date" });
+    // The salary of that day (approved revisions included), for a whole month.
+    const pay = await salary.compute(salary.structures(pool), emp, (await salary.revisions(pool, employeeId)).get(employeeId), { from: day, to: day, monthDays: 1, structureOn: day, full: true });
+    if (pay.error && !pay.calc) return res.status(400).json({ error: pay.error });
     res.json({
-      warnings: mismatch ? [mismatch] : [],
+      warnings: pay.mismatches || [],
       EmployeeId: emp.EmployeeId,
       EmployeeName: emp.EmployeeName,
-      SalaryStructureId: structure.SalaryStructureId,
-      SalaryStructureName: structure.Name,
-      SalaryStructureVersion: structure.Version,
-      ...result,
+      SalaryStructureId: pay.structure.SalaryStructureId,
+      SalaryStructureName: pay.structure.Name,
+      SalaryStructureVersion: pay.structure.Version,
+      ...pay.calc,
     });
   } catch (err) {
     console.error("[employee-master] GET /salary-breakup error:", err.message);
@@ -590,20 +573,19 @@ router.get("/:id/attendance-preview", requirePageRight("employee-master", "view"
     const pool = getPool();
     const run = { PeriodYear: Number(day.slice(0, 4)), PeriodMonth: Number(day.slice(5, 7)), PerDayBasis: "MonthDays", WorkHoursPerDay: 8 };
     const emp = (await pool.request().input("Id", sql.Int, employeeId)
-      .query("SELECT CTCAmount, CTCFrequency, SalaryStructureCode FROM dbo.EmployeeMaster WHERE EmployeeId = @Id")).recordset[0];
+      .query("SELECT EmployeeId, CTCAmount, CTCFrequency, SalaryStructureCode FROM dbo.EmployeeMaster WHERE EmployeeId = @Id")).recordset[0];
     if (!emp) return res.status(404).json({ error: "Employee not found" });
-    if (emp.CTCAmount == null || !emp.CTCFrequency) return res.status(400).json({ error: "Employee does not have a CTC configured" });
-    if (!emp.SalaryStructureCode) return res.status(400).json({ error: "Employee does not have a Salary Structure assigned" });
     const work = await employment.forEmployee(pool, run, employeeId);
     if (!work.include) return res.status(400).json({ error: work.reason });
-    const { to } = employment.period(run);
-    const versions = (await pool.request().input("Code", sql.NVarChar(30), emp.SalaryStructureCode).query(`${salaryStructureRoutes.HEADER_SELECT} WHERE s.Code = @Code`)).recordset;
-    const structure = pickStructureVersion(versions, new Date(to));
-    if (!structure) return res.status(400).json({ error: `No active Salary Structure version found for code "${emp.SalaryStructureCode}" as of ${to}` });
-    const lines = (await pool.request().input("Id", sql.Int, structure.SalaryStructureId).query(`${salaryStructureRoutes.LINES_SELECT} WHERE l.SalaryStructureId = @Id ORDER BY l.Sequence, l.LineId`)).recordset;
-    const { engineLines } = await salaryStructureRoutes.buildEngineLines(pool, lines);
-    const calc = calculateStructure(engineLines, Number(emp.CTCAmount), emp.CTCFrequency, structure.CTCFrequency, { proration: work.factor });
-    if (!calc.valid) return res.status(400).json({ error: calc.errors.map((e) => e.message).join("; ") });
+    const revs = (await salary.revisions(pool, employeeId)).get(employeeId);
+    const find = salary.structures(pool);
+    const pay = await salary.forMonth(find, emp, revs, run, work);
+    if (pay.error) return res.status(400).json({ error: pay.error });
+    const { calc } = pay;
+    // Arrears not yet in another month's payroll.
+    const same = (await pool.request().input("E", sql.Int, employeeId).input("M", sql.Int, run.PeriodMonth).input("Y", sql.Int, run.PeriodYear)
+      .query("SELECT p.PayrollRunId FROM dbo.PayrollRunEmployee p JOIN dbo.PayrollRun r ON r.PayrollRunId = p.PayrollRunId WHERE p.EmployeeId = @E AND r.PeriodMonth = @M AND r.PeriodYear = @Y")).recordset[0];
+    const back = (await salary.arrears(pool, find, emp, revs, { ...run, PayrollRunId: same?.PayrollRunId ?? 0 })).map(salary.arrearLine);
     const { items, rates } = await deductions.detect(pool, run, employeeId, calc.totals.FullMonthGross, work);
     const month = employment.period(run);
     const withExtras = await extras.ready(pool);
@@ -611,8 +593,9 @@ router.get("/:id/attendance-preview", requirePageRight("employee-master", "view"
     const waiting = withExtras ? (await extras.records(pool, { ...month, employeeId, status: "Pending" })).length : 0;
     const recover = (await loans.forRun(pool, run, employeeId)).get(employeeId) || [];
     res.json({
-      recoveries: recover.map((x) => ({ title: loans.lineOf(x).HeadName, amount: x.Amount })),
-      extras: extras.lines(extra).map((l) => ({ title: l.HeadName, amount: l.Amount })), extrasWaiting: waiting,
+      salaryChanges: pay.changes,
+      recoveries: [...recover.map((x) => loans.lineOf(x)), ...back.filter((l) => l.type === "Deduction")].map((l) => ({ title: l.HeadName, amount: l.Amount })),
+      extras: [...extras.lines(extra), ...back.filter((l) => l.type === "Earning")].map((l) => ({ title: l.HeadName, amount: l.Amount })), extrasWaiting: waiting,
       month: run.PeriodMonth, year: run.PeriodYear, paidFrom: work.from, paidTo: work.to,
       gross: calc.totals.GrossSalary, structureDeduction: calc.totals.GrossSalary - calc.totals.NetSalary, net: calc.totals.NetSalary, perDay: rates.perDay,
       items: items.filter((i) => i.amount > 0).sort((a, b) => deductions.CATEGORIES.indexOf(a.category) - deductions.CATEGORIES.indexOf(b.category))
