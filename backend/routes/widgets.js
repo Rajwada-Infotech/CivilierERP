@@ -2,6 +2,10 @@ const express = require("express");
 const { isSaAdmin } = require("../services/saAccess");
 
 const router = express.Router();
+const { CLOSED_LEAD_SQL, followupActivitySql } = require("../constants/saStatuses");
+// A lead (l) whose follow-up is due, as on Sales Automation's Follow-Up page.
+const followupDue = `l.Status NOT IN ${CLOSED_LEAD_SQL} AND (SELECT TOP 1 a.NextFollowupDate FROM dbo.SaLeadActivity a
+  WHERE a.LeadId = l.Id AND ${followupActivitySql("a.")} ORDER BY a.CreatedAt DESC) <= CAST(GETDATE() AS DATE)`;
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 
@@ -968,12 +972,10 @@ router.get("/", async (req, res) => {
             SELECT
               (SELECT COUNT(*) FROM dbo.SaLead WHERE IsActive = 1) AS TotalLeads,
               (SELECT COUNT(*) FROM dbo.SaLead WHERE IsActive = 1 AND CAST(DateGenerated AS DATE) = CAST(GETDATE() AS DATE)) AS LeadsToday,
-              (SELECT COUNT(*) FROM dbo.SaLead WHERE IsActive = 1 AND Status = 'Hot') AS HotLeads,
+              (SELECT COUNT(*) FROM dbo.SaLead WHERE IsActive = 1 AND Classification = 'Hot') AS HotLeads,
               (SELECT COUNT(*) FROM dbo.SaCampaign WHERE IsActive = 1 AND Status = 'Active') AS ActiveCampaigns,
               (SELECT COUNT(*) FROM dbo.CrmBooking WHERE IsActive = 1 AND Status NOT IN ${require("../constants/crmStatuses").DEAD_BOOKING_SQL}) AS ActiveCrmBookings,
-              (SELECT COUNT(*) FROM dbo.SaLead l WHERE l.IsActive = 1 AND EXISTS (
-                SELECT 1 FROM dbo.SaLeadActivity a WHERE a.LeadId = l.Id AND a.NextFollowupDate IS NOT NULL AND a.NextFollowupDate <= CAST(GETDATE() AS DATE)
-              )) AS PendingFollowups,
+              (SELECT COUNT(*) FROM dbo.SaLead l WHERE l.IsActive = 1 AND ${followupDue}) AS PendingFollowups,
               (SELECT ISNULL(SUM(r.Amount), 0) FROM dbo.CrmPaymentReceipt r WHERE CAST(r.ReceivedDate AS DATE) = CAST(GETDATE() AS DATE)) AS CrmCollectionsToday,
               (SELECT COUNT(*) FROM dbo.CrmPaymentMilestone m WHERE m.Status = 'Pending' AND m.DueDate < CAST(GETDATE() AS DATE)) AS CrmOverduePayments,
               (SELECT COUNT(*) FROM dbo.CrmCancellation WHERE Status = 'Pending') AS CrmPendingCancellations,
@@ -985,12 +987,10 @@ router.get("/", async (req, res) => {
             SELECT
               (SELECT COUNT(*) FROM dbo.SaLead WHERE IsActive = 1 AND AssignedSalespersonId = @UserId) AS TotalLeads,
               (SELECT COUNT(*) FROM dbo.SaLead WHERE IsActive = 1 AND AssignedSalespersonId = @UserId AND CAST(DateGenerated AS DATE) = CAST(GETDATE() AS DATE)) AS LeadsToday,
-              (SELECT COUNT(*) FROM dbo.SaLead WHERE IsActive = 1 AND AssignedSalespersonId = @UserId AND Status = 'Hot') AS HotLeads,
+              (SELECT COUNT(*) FROM dbo.SaLead WHERE IsActive = 1 AND AssignedSalespersonId = @UserId AND Classification = 'Hot') AS HotLeads,
               0 AS ActiveCampaigns,
               0 AS ActiveCrmBookings,
-              (SELECT COUNT(*) FROM dbo.SaLead l WHERE l.IsActive = 1 AND l.AssignedSalespersonId = @UserId AND EXISTS (
-                SELECT 1 FROM dbo.SaLeadActivity a WHERE a.LeadId = l.Id AND a.NextFollowupDate IS NOT NULL AND a.NextFollowupDate <= CAST(GETDATE() AS DATE)
-              )) AS PendingFollowups,
+              (SELECT COUNT(*) FROM dbo.SaLead l WHERE l.IsActive = 1 AND l.AssignedSalespersonId = @UserId AND ${followupDue}) AS PendingFollowups,
               0 AS CrmCollectionsToday,
               0 AS CrmOverduePayments,
               0 AS CrmPendingCancellations,

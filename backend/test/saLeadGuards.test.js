@@ -114,6 +114,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       app.use(express.json());
       app.use("/leads", require("../routes/saLeads"));
       app.use("/transfers", require("../routes/saLeadTransfers"));
+      app.use("/visits", require("../routes/saSiteVisits"));
     });
     beforeEach(() => { calls.length = 0; alerted.length = 0; });
     const lead = { LeadUid: "L1", Status: "Contacted", Mobile: "9000000001", Email: "a@b.com", PropertyType: "Flat", BudgetMin: 100 };
@@ -151,11 +152,69 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect(alerted).toEqual([{ leadId: 1, userId: 9 }]);
     });
 
-    test("messages the system sent by itself don't decide a lead's follow-up", () => {
-      const { followupActivitySql } = require("../constants/saStatuses");
-      expect(followupActivitySql("a.")).toContain("a.CreatedBy IS NULL");
-      for (const file of ["saDashboard.js", "saLeadActivities.js"])
+    test("only a dated entry or a real conversation decides a lead's follow-up", () => {
+      const { followupActivitySql, nextFollowupSql } = require("../constants/saStatuses");
+      expect(followupActivitySql("a.")).toBe("(a.NextFollowupDate IS NOT NULL OR a.ActivityType IN ('Call', 'Meeting', 'SiteVisit'))");
+      expect(nextFollowupSql("@d", "@o")).toContain("'Not Answered', 'Busy', 'Switched Off'");
+      for (const file of ["saDashboard.js", "saLeadActivities.js", "widgets.js"])
         expect(fs.readFileSync(path.join(__dirname, "..", "routes", file), "utf8")).toContain('followupActivitySql("a.")');
+    });
+
+    test("a new lead can't start as Converted or Booked", async () => {
+      for (const Status of ["Converted", "Booking"]) {
+        answer = () => null;
+        const res = await request(app).post("/leads").send({ CustomerName: "A", Mobile: "9000000003", Status });
+        expect(res.status).toBe(400);
+        expect(calls.some((c) => /INSERT INTO dbo\.SaLead\b/.test(c.sql))).toBe(false);
+      }
+    });
+
+    test("a wrong mobile, email or budget is refused on edit, but an old one left alone is not", async () => {
+      answer = (q) => (/SELECT LeadUid, Status/.test(q) ? { recordset: [{ ...lead, Mobile: "123", BudgetMin: 900, BudgetMax: 100 }] } : null);
+      for (const bad of [{ Mobile: "456" }, { Email: "bad" }, { BudgetMin: 800 }]) expect((await request(app).put("/leads/7").send(bad)).status).toBe(400);
+      expect((await request(app).put("/leads/7").send({ Mobile: "123", BudgetMin: 900, BudgetMax: 100, CustomerName: "B" })).status).toBe(200);
+    });
+
+    test("a lead's own page opens for its people and for someone given a visit or task on it, and nobody else", () => {
+      const { applyHelperScope, myLeadSql } = require("../services/saAccess");
+      const inputs = {};
+      const r = { input: (k, _t, v) => { inputs[k] = v; return r; } };
+      const scope = applyHelperScope(r, { user: { userId: 5, role: "sales_person" } });
+      expect(scope).toContain("l.AssignedSalespersonId = @ActorUserId");
+      expect(scope).toContain("sv.ExecutiveId = @ActorUserId");
+      expect(scope).toContain("st.AssignedTo = @ActorUserId");
+      expect(applyHelperScope(r, { user: { role: "sales_person" } })).toBe("1=0");
+      myLeadSql(r, { user: { userId: 5, role: "sales_person" } });
+      expect(inputs).toEqual({ ActorUserId: 5, MeUserId: 5 });
+    });
+
+    test("one lead: 404 outside the scope, and an unreadable id is refused", async () => {
+      answer = () => null;
+      expect((await request(app).get("/leads/7")).status).toBe(404);
+      expect((await request(app).get("/leads/7/history")).status).toBe(404);
+      expect((await request(app).get("/leads/abc")).status).toBe(400);
+    });
+
+    test("the lead list leaves out empty fields and the raw ad payload", async () => {
+      answer = (q) => (/ORDER BY l\.CreatedAt DESC/.test(q) ? { recordset: [{ Id: 1, Email: null, UtmTerm: "", LeadScore: 0 }] } : null);
+      expect((await request(app).get("/leads")).body).toEqual([{ Id: 1, LeadScore: 0 }]);
+      expect(calls.some((c) => /SourcePayload/.test(c.sql))).toBe(false);
+    });
+
+    test("an old open visit with no date can still be edited; a date can't be cleared or left out of a new one", async () => {
+      const visit = (PreferredDate) => { answer = (q) => (/FROM dbo\.Sa(SiteVisit|Lead)/.test(q) ? { recordset: [{ Id: 9, LeadId: 7, Status: "Scheduled", PreferredDate }] } : null); };
+      visit(null);
+      expect((await request(app).put("/visits/9").send({ CustomerNotes: "Call first" })).status).toBe(200);
+      visit(new Date("2026-01-05"));
+      const cleared = await request(app).put("/visits/9").send({ PreferredDate: null });
+      expect([cleared.status, cleared.body.error]).toEqual([400, "Choose the visit date"]);
+      expect((await request(app).post("/visits").send({ LeadId: 7 })).status).toBe(400);
+    });
+
+    test("a cancelled visit and a lost lead can go back to follow-up", () => {
+      const { STATUS_TRANSITIONS } = require("../constants/saStatuses");
+      for (const from of ["VisitScheduled", "Lost"]) expect(STATUS_TRANSITIONS[from]).toContain("FollowUp");
+      for (const from of ["New", "Assigned"]) expect(STATUS_TRANSITIONS[from]).toContain("VisitScheduled");
     });
   });
 
@@ -171,6 +230,19 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
 
     test("a report's date range includes the whole last day", () => {
       expect(read("routes/saReports.js")).toContain("< DATEADD(DAY, 1, '${req.query.to}')");
+    });
+
+    test("a commission is inserted in a way its triggers allow", () => {
+      expect(read("routes/saCommissions.js")).toContain("OUTPUT INSERTED.Id INTO @new");
+    });
+
+    test("spend reports give a salesperson or team lead no company figures; others see them", () => {
+      jest.resetModules();
+      const { ownFiguresOnly } = require("../services/saAccess");
+      const as = (role) => ownFiguresOnly({ user: { userId: 5, role } });
+      expect(["sales_person", "sales_team_lead", "super_admin"].map(as)).toEqual([true, true, false]);
+      for (const r of ["campaign-performance", "ad-performance", "daily-ad-performance", "cost-per-lead", "marketing-roi"])
+        expect(read("routes/saReports.js")).toMatch(new RegExp(`"/${r}".*spendReport`));
     });
 
     test("the partner list carries bank details, so editing a partner keeps them", () => {

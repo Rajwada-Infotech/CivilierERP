@@ -20,6 +20,9 @@ function normalizeEmail(value) {
   return { value: email };
 }
 
+const budgetError = (min, max) =>
+  (min && max && Number(min) > Number(max) ? "Budget From can't be more than Budget To" : null);
+
 function normalizeSaLeadContactFields(input = {}) {
   const errors = [];
   const mobile = normalizeMobile(input.Mobile);
@@ -29,6 +32,8 @@ function normalizeSaLeadContactFields(input = {}) {
   if (mobile.error) errors.push(mobile.error);
   if (altMobile.error) errors.push(altMobile.error);
   if (email.error) errors.push(email.error);
+  const budget = budgetError(input.BudgetMin, input.BudgetMax);
+  if (budget) errors.push(budget);
 
   return {
     value: {
@@ -52,6 +57,7 @@ function columnSetter(body, clearable) {
 }
 
 module.exports = {
+  budgetError,
   columnSetter,
   normalizeMobile,
   normalizeEmail,

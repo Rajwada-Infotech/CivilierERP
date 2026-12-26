@@ -63,8 +63,45 @@ function applyLeadScope(request, req, alias = "l") {
   return `${alias}.AssignedSalespersonId = @ActorUserId`;
 }
 
+// The lead scope, plus work on someone else's lead given to this person: column names who it was given to
+// ("v.ExecutiveId", "t.AssignedTo").
+function applyWorkScope(request, req, column, alias = "l") {
+  const scope = applyLeadScope(request, req, alias);
+  return scope === "1=1" || scope === "1=0" ? scope : `(${scope} OR ${column} = @ActorUserId)`;
+}
+
+// One lead's page, and logging or booking on it: the lead scope, plus anyone given a visit or task on that lead.
+function applyHelperScope(request, req) {
+  const scope = applyLeadScope(request, req, "l");
+  return scope === "1=1" || scope === "1=0" ? scope : `(${scope}
+    OR EXISTS (SELECT 1 FROM dbo.SaSiteVisit sv WHERE sv.LeadId = l.Id AND sv.IsActive = 1 AND sv.ExecutiveId = @ActorUserId)
+    OR EXISTS (SELECT 1 FROM dbo.SaLeadTask st WHERE st.LeadId = l.Id AND st.AssignedTo = @ActorUserId))`;
+}
+
+// My Day: the leads this person works themself — theirs, or their team's that no salesperson has yet.
+function myLeadSql(request, req) {
+  request.input("MeUserId", sql.Int, actorId(req));
+  return "(l.AssignedSalespersonId = @MeUserId OR (l.AssignedTeamLeadId = @MeUserId AND l.AssignedSalespersonId IS NULL))";
+}
+
+// Reports show the whole company, except to a salesperson or team lead: they get their own leads.
+const ownFiguresOnly = (req) => !isSaAdmin(req) && (isSalesPerson(req) || isSaTeamLead(req));
+const applyReportScope = (request, req, column = null) =>
+  (!ownFiguresOnly(req) ? "1=1" : column ? applyWorkScope(request, req, column) : applyLeadScope(request, req, "l"));
+
+/** A lead someone in sales adds is theirs (and their team lead's) unless they name another owner. */
+async function withOwner(pool, req, lead) {
+  if (lead.AssignedSalespersonId) return lead;
+  const me = actorId(req);
+  if (isSaTeamLead(req)) return { ...lead, AssignedTeamLeadId: lead.AssignedTeamLeadId || me };
+  if (!isSalesPerson(req)) return lead;
+  const team = await pool.request().input("me", sql.Int, me)
+    .query("SELECT TOP 1 TeamLeadUserId FROM dbo.SaSalesTeam WHERE MemberUserId = @me AND IsActive = 1");
+  return { ...lead, AssignedSalespersonId: me, AssignedTeamLeadId: lead.AssignedTeamLeadId || team.recordset[0]?.TeamLeadUserId || null };
+}
+
 // approvalService.transition() needs the actor's email (for ApprovalAuditLog),
 // not their numeric id — mirrors the requireUserEmail() helper every other
 // module wired into the shared Approval Inbox already defines locally.
 
-module.exports = { MARKETING_HEAD_MODULE, attachMarketingHead, actorId, isSaAdmin, isSuperAdminOnly, isSaTeamLead, isSalesPerson, applyLeadScope, requireUserEmail };
+module.exports = { MARKETING_HEAD_MODULE, attachMarketingHead, actorId, isSaAdmin, isSuperAdminOnly, isSaTeamLead, isSalesPerson, applyLeadScope, applyWorkScope, applyHelperScope, myLeadSql, applyReportScope, ownFiguresOnly, withOwner, requireUserEmail };

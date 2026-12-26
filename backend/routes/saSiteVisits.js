@@ -6,8 +6,8 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
-const { applyLeadScope, actorId } = require("../services/saAccess");
-const { statusesThatCanMoveTo } = require("../constants/saStatuses");
+const { applyLeadScope, applyWorkScope, applyHelperScope, myLeadSql, actorId } = require("../services/saAccess");
+const { statusesThatCanMoveTo, openVisitSql } = require("../constants/saStatuses");
 const { confirmSiteVisit } = require("../services/saMessaging");
 
 // Move a lead to `to` only if STATUS_TRANSITIONS allows it from its current
@@ -24,6 +24,33 @@ async function advanceLead(pool, leadId, to) {
   return result.rowsAffected[0] > 0;
 }
 
+const isOpen = (status) => !["Completed", "Cancelled"].includes(status || "Scheduled");
+
+// The lead follows its visit: booked → Visit Scheduled, done → Visited, and when its last open visit is called off
+// it goes back to Follow Up so someone calls again.
+async function moveLeadWithVisit(pool, leadId, status) {
+  if (status !== "Cancelled") await advanceLead(pool, leadId, "VisitScheduled");
+  if (status === "Completed") await advanceLead(pool, leadId, "Visited");
+  if (status === "Cancelled") {
+    await pool.request().input("lid", sql.Int, leadId).query(`
+      UPDATE dbo.SaLead SET Status = 'FollowUp', UpdatedAt = SYSDATETIME()
+      WHERE Id = @lid AND Status = 'VisitScheduled'
+        AND NOT EXISTS (SELECT 1 FROM dbo.SaSiteVisit v WHERE v.LeadId = @lid AND ${openVisitSql("v.")})
+    `);
+  }
+}
+
+// A visit still to happen needs a date that hasn't passed. An old visit whose date isn't being changed is left alone.
+async function visitDateError(pool, visit, before) {
+  if (!isOpen(visit.Status)) return null;
+  const day = (d) => (d ? new Date(d).toISOString().slice(0, 10) : "");
+  if (before && day(before.PreferredDate) === day(visit.PreferredDate)) return null;
+  if (!visit.PreferredDate) return "Choose the visit date";
+  const past = await pool.request().input("pd", sql.Date, visit.PreferredDate)
+    .query("SELECT CASE WHEN @pd < CAST(SYSDATETIME() AS DATE) THEN 1 ELSE 0 END AS Past");
+  return past.recordset[0]?.Past ? "The visit date has already passed" : null;
+}
+
 router.use(authMiddleware);
 
 // GET / — all site visits (row-level scoped via the joined lead)
@@ -31,18 +58,20 @@ router.get("/", requirePageRight("sa-site-visits", "view"), async (req, res) => 
   try {
     const pool = getPool();
     const req0 = pool.request();
-    const scope0 = applyLeadScope(req0, req, "l");
+    const scope0 = applyWorkScope(req0, req, "v.ExecutiveId");
+    // ?mine=1 (My Day): given to this person, or on their own lead with nobody named for it.
+    const mine = req.query.mine === "1" ? `AND (v.ExecutiveId = @MeUserId OR (v.ExecutiveId IS NULL AND ${myLeadSql(req0, req)}))` : "";
     const r = await req0.query(`
       SELECT
         v.Id, v.LeadId, v.ProjectName, v.PreferredDate, v.PreferredTime,
         v.ExecutiveId, v.PickupRequired, v.CustomerNotes, v.Status,
         v.CreatedAt, v.UpdatedAt,
-        l.LeadUid, l.CustomerName, l.Mobile, l.Classification,
+        l.LeadUid, l.CustomerName, l.Mobile, l.Status AS LeadStatus, l.Classification,
         ex.name AS ExecutiveName
       FROM dbo.SaSiteVisit v
       JOIN  dbo.SaLead l ON v.LeadId = l.Id
       LEFT JOIN dbo.Users ex ON v.ExecutiveId = ex.id
-      WHERE v.IsActive = 1 AND l.IsActive = 1 AND ${scope0}
+      WHERE v.IsActive = 1 AND l.IsActive = 1 AND ${scope0} ${mine}
       ORDER BY v.PreferredDate ASC, v.CreatedAt DESC
     `);
     res.json(r.recordset);
@@ -61,10 +90,13 @@ router.post("/", requirePageRight("sa-site-visits", "create"), async (req, res) 
     if (lid === null) return res.status(400).json({ error: "Valid LeadId required" });
 
     const scopeReq = pool.request();
-    const scope = applyLeadScope(scopeReq, req, "l");
+    const scope = applyHelperScope(scopeReq, req);
     const owned = await scopeReq.input("lid", sql.Int, lid)
       .query(`SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`);
     if (!owned.recordset.length) return res.status(403).json({ error: "This lead was not found among your team's leads: it may have been deleted, or it belongs to another team." });
+
+    const dateError = await visitDateError(pool, b);
+    if (dateError) return res.status(400).json({ error: dateError });
 
     // No conflict check existed at all — two different leads could be
     // scheduled to the same executive at the same date+time with nothing
@@ -102,7 +134,7 @@ router.post("/", requirePageRight("sa-site-visits", "create"), async (req, res) 
         VALUES
           (@lid, @pn, @pd, @pt, @eid, @pu, @cn, @st, 1, @cb, SYSDATETIME());
       `);
-    await advanceLead(pool, parseInt(b.LeadId), "VisitScheduled");
+    await moveLeadWithVisit(pool, lid, b.Status || "Scheduled");
 
     res.status(201).json({ success: true });
     const booked = visit.recordset[0];
@@ -117,7 +149,6 @@ router.post("/", requirePageRight("sa-site-visits", "create"), async (req, res) 
 router.put("/:id", requirePageRight("sa-site-visits", "edit"), async (req, res) => {
   try {
     const pool = getPool();
-    const b = req.body;
     const id = parseId(req.params.id);
     if (id === null) return res.status(400).json({ error: "Invalid id" });
 
@@ -127,14 +158,25 @@ router.put("/:id", requirePageRight("sa-site-visits", "edit"), async (req, res) 
     // salesperson's visit (including triggering the Completed lead move
     // below) by id alone.
     const scopeReq = pool.request();
-    const scope = applyLeadScope(scopeReq, req, "l");
+    const scope = applyWorkScope(scopeReq, req, "v.ExecutiveId");
     const owned = await scopeReq.input("id", sql.Int, id)
       .query(`SELECT 1 AS ok FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE v.Id = @id AND v.IsActive = 1 AND l.IsActive = 1 AND ${scope}`);
     if (!owned.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
 
+    // Read the visit before saving: what isn't sent is kept, and a re-save of an already-Completed
+    // visit (e.g. fixing a note) doesn't move the lead again.
+    const before = await pool.request().input("id", sql.Int, id).query(`
+      SELECT LeadId, ProjectName, PreferredDate, PreferredTime, ExecutiveId, PickupRequired, CustomerNotes, Status
+      FROM dbo.SaSiteVisit WHERE Id = @id`);
+    const prev = before.recordset[0];
+    const b = { ...prev, ...req.body };
+
     const VALID_VISIT_STATUSES = ["Scheduled", "Confirmed", "Rescheduled", "Completed", "Cancelled"];
     if (b.Status && !VALID_VISIT_STATUSES.includes(b.Status))
       return res.status(400).json({ error: `Invalid Status. Must be one of: ${VALID_VISIT_STATUSES.join(", ")}` });
+
+    const dateError = await visitDateError(pool, b, prev);
+    if (dateError) return res.status(400).json({ error: dateError });
 
     if (b.ExecutiveId && b.PreferredDate && b.PreferredTime && !["Cancelled", "Completed"].includes(b.Status || "Scheduled")) {
       const clash = await pool.request()
@@ -151,12 +193,6 @@ router.put("/:id", requirePageRight("sa-site-visits", "edit"), async (req, res) 
         return res.status(409).json({ error: "This executive already has a site visit booked for that date and time." });
       }
     }
-
-    // Read the visit before saving so a re-save of an already-Completed
-    // visit (e.g. fixing a note) doesn't re-run the lead move / promotion.
-    const before = await pool.request().input("id", sql.Int, id)
-      .query("SELECT LeadId, Status FROM dbo.SaSiteVisit WHERE Id = @id");
-    const prev = before.recordset[0];
 
     await pool.request()
       .input("id", sql.Int, id)
@@ -176,10 +212,8 @@ router.put("/:id", requirePageRight("sa-site-visits", "edit"), async (req, res) 
         WHERE Id = @id
       `);
 
-    if (b.Status === "Completed" && prev && prev.Status !== "Completed") {
-      // Forward only: a Booking or Lost lead is left as it is.
-      await advanceLead(pool, prev.LeadId, "Visited");
-    }
+    // Forward only: a Booking or Lost lead is left as it is.
+    if (b.Status !== prev.Status && (!isOpen(b.Status) || !isOpen(prev.Status))) await moveLeadWithVisit(pool, prev.LeadId, b.Status);
 
     res.json({ success: true });
   } catch (e) {
@@ -197,11 +231,12 @@ router.delete("/:id", requirePageRight("sa-site-visits", "delete"), async (req, 
     const scopeReq = pool.request();
     const scope = applyLeadScope(scopeReq, req, "l");
     const owned = await scopeReq.input("id", sql.Int, id)
-      .query(`SELECT 1 AS ok FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE v.Id = @id AND v.IsActive = 1 AND l.IsActive = 1 AND ${scope}`);
+      .query(`SELECT v.LeadId FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE v.Id = @id AND v.IsActive = 1 AND l.IsActive = 1 AND ${scope}`);
     if (!owned.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
     await pool.request()
       .input("id", sql.Int, id)
       .query("UPDATE dbo.SaSiteVisit SET IsActive = 0, UpdatedAt = SYSDATETIME() WHERE Id = @id");
+    await moveLeadWithVisit(pool, owned.recordset[0].LeadId, "Cancelled");
     res.json({ success: true });
   } catch (e) {
     console.error("[sa-site-visits] DELETE error:", e.message);

@@ -1,20 +1,18 @@
 import React, { useState, useMemo } from "react";
-import { AutoInput } from "@/components/ui/date-input";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { MapPin, Phone, Search } from "lucide-react";
-import { StatusBadge, getStatusLabel } from "@/components/StatusBadge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { LEAD_CLASSIFICATIONS, LEAD_STAGES, LEAD_STATUS_KEYS } from "@/components/sa/leadStages";
-import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
+import { Link } from "react-router-dom";
+import { LeadCallForm, ScheduleVisitDialog } from "@/components/sa/LeadActions";
+import { leadPath } from "@/components/sa/saCells";
+import { StatusBadge } from "@/components/StatusBadge";
+import { LEAD_STATUS_KEYS, stageLabel } from "@/components/sa/leadStages";
 
 const API = "/api/sa/inquiry";
 const LEADS_API = "/api/sa/leads";
-const VISITS_API = "/api/sa/site-visits";
 
 async function fetchLeads(): Promise<any[]> {
   const res = await fetchWithAuth(LEADS_API);
@@ -26,53 +24,19 @@ async function fetchLeadDetail(leadId: number): Promise<any> {
   if (!res.ok) throw await failure(res, "Couldn't load the lead detail.");
   return res.json().catch(() => ({}));
 }
-async function fetchUserOptions(): Promise<{ value: string; label: string }[]> {
-  try {
-    const res = await fetchWithAuth(`${LEADS_API}/users`);
-    if (!res.ok) return [];
-    const data: { Id: number; Name: string; role: string }[] = await res.json();
-    return data.map((u) => ({ value: String(u.Id), label: `${u.Name} (${u.role.replace(/_/g, " ")})` }));
-  } catch { return []; }
-}
-
-const OUTCOMES = ["Answered", "Not Answered", "Busy", "Switched Off", "Call Back Later", "Not Interested", "Interested"];
-const CLASSIFICATIONS = LEAD_CLASSIFICATIONS;
 const STATUSES = LEAD_STATUS_KEYS;
 
-const stageLabel = (s: unknown) => LEAD_STAGES.find((x) => x.key === s)?.label ?? String(s ?? "—");
 const fmtDay = (d: unknown) =>
   d ? new Date(String(d)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 const fmtWhen = (d: unknown) =>
   d ? new Date(String(d)).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" }) : "—";
 
-const EMPTY_VISIT_FORM = {
-  ProjectName: "",
-  PreferredDate: "",
-  PreferredTime: "",
-  ExecutiveId: "",
-  PickupRequired: "No",
-  CustomerNotes: "",
-  Status: "Scheduled",
-};
-
 const SaInquiryDashboard: React.FC = () => {
   usePageRights("sa-inquiry");
-  const queryClient = useQueryClient();
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
-  const [callForm, setCallForm] = useState({ Outcome: "", Remarks: "", Classification: "", DurationSeconds: "" });
-  const [submitting, setSubmitting] = useState(false);
-
-  // Schedule visit dialog
   const [visitDialogOpen, setVisitDialogOpen] = useState(false);
-  const [visitForm, setVisitForm] = useState({ ...EMPTY_VISIT_FORM });
-  const [schedulingVisit, setSchedulingVisit] = useState(false);
-  const { data: userOptions = [] } = useQuery({
-    queryKey: ["sa-exec-options"],
-    queryFn: fetchUserOptions,
-    staleTime: 5 * 60_000,
-  });
 
   const { data: leads = [], isLoading, dataUpdatedAt, isFetching, refetch } = useQuery({ queryKey: ["sa-leads"], queryFn: fetchLeads, staleTime: 30_000 });
   const { data: detail, isLoading: loadingDetail, error: detailError } = useQuery({
@@ -96,68 +60,9 @@ const SaInquiryDashboard: React.FC = () => {
     [leads, selectedLeadId]
   );
 
-  const handleLogCall = async () => {
-    if (!selectedLeadId) return;
-    setSubmitting(true);
-    try {
-      const res = await fetchWithAuth(`${API}/${selectedLeadId}/call`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          Outcome: callForm.Outcome || null,
-          Remarks: callForm.Remarks || null,
-          Classification: callForm.Classification || null,
-          DurationSeconds: callForm.DurationSeconds ? parseInt(callForm.DurationSeconds) : null,
-        }),
-      });
-      if (!res.ok) throw new Error((await res.json()).error || "Couldn't log the call.");
-      toast.success("Call logged");
-      setCallForm({ Outcome: "", Remarks: "", Classification: "", DurationSeconds: "" });
-      await queryClient.invalidateQueries({ queryKey: ["sa-inquiry-detail", selectedLeadId] });
-      await queryClient.invalidateQueries({ queryKey: ["sa-leads"] });
-    } catch (err: any) {
-      toast.error(err.message || "Couldn't log the call.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleScheduleVisit = async () => {
-    if (!selectedLeadId) return;
-    setSchedulingVisit(true);
-    try {
-      const res = await fetchWithAuth(VISITS_API, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          LeadId: selectedLeadId,
-          ProjectName: visitForm.ProjectName || null,
-          PreferredDate: visitForm.PreferredDate || null,
-          PreferredTime: visitForm.PreferredTime || null,
-          ExecutiveId: visitForm.ExecutiveId ? parseInt(visitForm.ExecutiveId) : null,
-          PickupRequired: visitForm.PickupRequired === "Yes",
-          CustomerNotes: visitForm.CustomerNotes || null,
-          Status: "Scheduled",
-        }),
-      });
-      if (!res.ok) throw new Error((await res.json()).error || "Couldn't schedule the visit.");
-      toast.success("Site visit scheduled");
-      setVisitDialogOpen(false);
-      setVisitForm({ ...EMPTY_VISIT_FORM });
-      await queryClient.invalidateQueries({ queryKey: ["sa-leads"] });
-      await queryClient.invalidateQueries({ queryKey: ["sa-inquiry-detail", selectedLeadId] });
-      await queryClient.invalidateQueries({ queryKey: ["sa-site-visits"] });
-    } catch (err: any) {
-      toast.error(err.message || "Couldn't schedule the visit.");
-    } finally {
-      setSchedulingVisit(false);
-    }
-  };
-
   const alreadyScheduled = selectedLead?.Status === "VisitScheduled" || selectedLead?.Status === "Visited";
   const countFor = (s: string) => (leads as any[]).filter((l: any) => s === "All" || l.Status === s).length;
   const newCount = countFor("New") + countFor("Assigned");
-  const callEmpty = !callForm.Outcome && !callForm.Remarks.trim() && !callForm.Classification;
 
   return (
     <SalesAutoShell breadcrumbs={["Sales Automation", "Leads", "Inquiries"]} title="Inquiries"
@@ -217,7 +122,7 @@ const SaInquiryDashboard: React.FC = () => {
               <div className="rounded-lg border border-border p-4 space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-bold text-foreground">{detail.lead?.CustomerName}</h2>
+                    <h2 className="text-lg font-bold text-foreground"><Link to={leadPath(selectedLeadId)} className="hover:text-primary hover:underline">{detail.lead?.CustomerName}</Link></h2>
                     <p className="text-xs text-muted-foreground font-mono">{detail.lead?.LeadUid}</p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -267,41 +172,7 @@ const SaInquiryDashboard: React.FC = () => {
               {/* Log call form */}
               <div className="rounded-lg border border-border p-4 space-y-3">
                 <h3 className="text-sm font-semibold text-foreground">Log a call</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs text-muted-foreground block mb-1">Outcome</label>
-                    <select value={callForm.Outcome} onChange={(e) => setCallForm((f) => ({ ...f, Outcome: e.target.value }))}
-                      className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background">
-                      <option value="">Select outcome</option>
-                      {OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-xs text-muted-foreground block mb-1">How interested?</label>
-                    <select value={callForm.Classification} onChange={(e) => setCallForm((f) => ({ ...f, Classification: e.target.value }))}
-                      className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background">
-                      <option value="">No change</option>
-                      {CLASSIFICATIONS.map((c) => <option key={c} value={c}>{getStatusLabel(c)}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-xs text-muted-foreground block mb-1">Duration (seconds)</label>
-                    <input type="number" value={callForm.DurationSeconds} onChange={(e) => setCallForm((f) => ({ ...f, DurationSeconds: e.target.value }))}
-                      className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background" placeholder="e.g. 120" />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="text-xs text-muted-foreground block mb-1">What they said</label>
-                    <textarea value={callForm.Remarks} onChange={(e) => setCallForm((f) => ({ ...f, Remarks: e.target.value }))}
-                      rows={2} className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background resize-none" placeholder="Customer response..." />
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <button onClick={handleLogCall} disabled={submitting || callEmpty}
-                    className="px-4 py-2 btn-module text-white text-sm font-medium rounded-lg disabled:opacity-40 transition-colors">
-                    {submitting ? "Saving…" : "Log call"}
-                  </button>
-                  {callEmpty && <span className="text-xs text-muted-foreground">Choose an outcome or add a note first.</span>}
-                </div>
+                <LeadCallForm leadId={selectedLeadId} />
               </div>
 
               {/* Call history */}
@@ -332,80 +203,7 @@ const SaInquiryDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Schedule Visit Dialog */}
-      <Dialog open={visitDialogOpen} onOpenChange={(o) => { if (!o) { setVisitDialogOpen(false); setVisitForm({ ...EMPTY_VISIT_FORM }); } }}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="font-heading text-base">Schedule Site Visit</DialogTitle>
-          </DialogHeader>
-          {selectedLead && (
-            <div className="rounded-lg border border-border bg-muted/30 px-3 py-2 mb-2">
-              <p className="text-sm font-medium text-foreground">{selectedLead.CustomerName}</p>
-              <p className="text-xs text-muted-foreground">{selectedLead.LeadUid} · {selectedLead.Mobile}</p>
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-3">
-            {[
-              { key: "ProjectName", label: "Project Name", type: "text" },
-              { key: "PreferredDate", label: "Preferred Date", type: "date" },
-              { key: "PreferredTime", label: "Preferred Time", type: "time" },
-            ].map(({ key, label, type }) => (
-              <div key={key}>
-                <label className="text-xs text-muted-foreground block mb-1">{label}</label>
-                <AutoInput
-                  type={type}
-                  value={visitForm[key as keyof typeof visitForm]}
-                  onChange={(e) => setVisitForm((f) => ({ ...f, [key]: e.target.value }))}
-                  className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background"
-                />
-              </div>
-            ))}
-            <div>
-              <label className="text-xs text-muted-foreground block mb-1">Assigned Executive</label>
-              <SearchableNativeSelect
-                value={visitForm.ExecutiveId}
-                onChange={(e) => setVisitForm((f) => ({ ...f, ExecutiveId: e.target.value }))}
-                className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background"
-              >
-                <option value="">Select executive</option>
-                {userOptions.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
-              </SearchableNativeSelect>
-            </div>
-            <div>
-              <label className="text-xs text-muted-foreground block mb-1">Pickup Required</label>
-              <select
-                value={visitForm.PickupRequired}
-                onChange={(e) => setVisitForm((f) => ({ ...f, PickupRequired: e.target.value }))}
-                className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background"
-              >
-                <option value="No">No</option>
-                <option value="Yes">Yes</option>
-              </select>
-            </div>
-            <div className="col-span-2">
-              <label className="text-xs text-muted-foreground block mb-1">Customer Notes</label>
-              <textarea
-                value={visitForm.CustomerNotes}
-                onChange={(e) => setVisitForm((f) => ({ ...f, CustomerNotes: e.target.value }))}
-                rows={2}
-                className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background resize-none"
-                placeholder="Any notes for the visit..."
-              />
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-2 border-t border-border">
-            <button
-              onClick={() => { setVisitDialogOpen(false); setVisitForm({ ...EMPTY_VISIT_FORM }); }}
-              className="px-3 py-1.5 rounded-lg text-xs border border-border text-muted-foreground hover:bg-muted transition-colors"
-            >Cancel</button>
-            <button
-              onClick={handleScheduleVisit}
-              disabled={schedulingVisit}
-              className="px-4 py-1.5 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40 transition-colors"
-            >{schedulingVisit ? "Scheduling..." : "Schedule Visit"}</button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {visitDialogOpen && selectedLead && <ScheduleVisitDialog lead={selectedLead} onClose={() => setVisitDialogOpen(false)} />}
     </SalesAutoShell>
   );
 };

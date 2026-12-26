@@ -33,17 +33,19 @@ export function useLeadActivityHistory(leadId: number | null | undefined) {
 }
 
 // Everything that shows a lead's activity, refreshed after a new entry.
-const refreshLeadActivity = (qc: QueryClient, leadId: number) =>
+export const refreshLeadActivity = (qc: QueryClient, leadId: number) =>
   Promise.all([
     qc.invalidateQueries({ queryKey: ["sa-lead-activity-history", leadId] }),
     qc.invalidateQueries({ queryKey: ["sa-lead-activities"] }),
     qc.invalidateQueries({ queryKey: ["sa-pending-followups"] }),
-    qc.invalidateQueries({ queryKey: ["sa-untouched-followup-leads"] }),
     qc.invalidateQueries({ queryKey: ["sa-leads"] }),
     qc.invalidateQueries({ queryKey: ["sa-leads-options"] }),
     qc.invalidateQueries({ queryKey: ["sa-inquiry-detail", leadId] }),
     qc.invalidateQueries({ queryKey: ["sa-dashboard"] }),
     qc.invalidateQueries({ queryKey: ["sa-report"] }),
+    qc.invalidateQueries({ queryKey: ["sa-site-visits"] }),
+    qc.invalidateQueries({ queryKey: ["sa-lead-tasks"] }),
+    qc.invalidateQueries({ queryKey: ["sa-lead", leadId] }),
   ]);
 
 export function useLogLeadActivity() {

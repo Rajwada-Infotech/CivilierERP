@@ -18,6 +18,7 @@ const {
 } = require("../services/saAdPlatformService");
 const { getNextDocNumber } = require("../services/docNumber");
 const { welcomeLeads } = require("../services/saMessaging");
+const { distributeArrivals } = require("../services/saLeadCreate");
 const { CONNECTION_JOIN, CONNECTION_COLUMNS, applyConnection } = require("../services/integrationConnections");
 
 const router = express.Router();
@@ -538,6 +539,7 @@ router.post("/:id/import-leads", requirePageRight("sa-leads", "create"), async (
 
     res.json({ success: true, received: incoming.length, inserted, skipped, invalid });
     welcomeLeads(pool, newLeadIds, createdBy);
+    distributeArrivals(pool, newLeadIds);
   } catch (err) {
     console.error("[sa-ads] POST /import-leads error:", err.message);
     if (err.number === 2601 || err.number === 2627) {

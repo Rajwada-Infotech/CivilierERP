@@ -5,17 +5,18 @@
 // itself to avoid a circular require (saLeads.js requires saHandoff.js,
 // which needs this too).
 
-// Allowed forward transitions per status.
+// Allowed transitions per status. Mostly forward; a cancelled visit goes back to follow-up, and a Lost
+// lead can be picked up again when the customer comes back.
 const STATUS_TRANSITIONS = {
-  New: ["New", "Assigned", "Contacted", "Lost"],
-  Assigned: ["Assigned", "Contacted", "Lost"],
+  New: ["New", "Assigned", "Contacted", "VisitScheduled", "Lost"],
+  Assigned: ["Assigned", "Contacted", "VisitScheduled", "Lost"],
   Contacted: ["Contacted", "FollowUp", "VisitScheduled", "Lost"],
   FollowUp: ["FollowUp", "VisitScheduled", "Lost"],
-  VisitScheduled: ["VisitScheduled", "Visited", "Lost"],
+  VisitScheduled: ["VisitScheduled", "Visited", "FollowUp", "Lost"],
   Visited: ["Visited", "FollowUp", "Lost"],
   Converted: ["Converted"],
   Booking: ["Booking"],
-  Lost: ["Lost"],
+  Lost: ["Lost", "Contacted", "FollowUp"],
 };
 
 // The terminal "won" status. CRM writes this onto the SaLead when it creates
@@ -30,6 +31,10 @@ const SA_LEAD_CONVERTED = "Converted";
 // The statuses a lead must have reached before it's qualified enough for
 // SA -> CRM handoff (used by saHandoff.js's convertLead).
 const QUALIFIED_FOR_CONVERSION = ["Visited"];
+// Ready for CRM: visited, or back in follow-up after a completed visit. `l` is dbo.SaLead. One rule for the handoff
+// itself (saHandoff.js) and for where "Send to CRM" is offered (saLeads.js, ReadyForCrm).
+const readyForCrmSql = (l = "l.") => `(${l}Status IN ('${QUALIFIED_FOR_CONVERSION.join("', '")}') OR (${l}Status = 'FollowUp'
+  AND EXISTS (SELECT 1 FROM dbo.SaSiteVisit rv WHERE rv.LeadId = ${l}Id AND rv.IsActive = 1 AND rv.Status = 'Completed')))`;
 
 // Statuses that may move forward to `to` (excluding `to` itself). Used by
 // side-effect status changes (e.g. site visits) so they follow the same
@@ -54,9 +59,16 @@ const CLOSED_LEAD_SQL = `(${CLOSED_LEAD_STATUSES.map((s) => `'${s}'`).join(", ")
 const countedInvoiceSql = (a = "") =>
   `${a}PaymentStatus <> 'Cancelled' AND ${a}ApprovalStatus <> 'Rejected'`;
 
-// The lead activity that decides its follow-up is the latest one — except a message the system sent by itself
-// (a site-visit reminder), which is nobody's follow-up and must not hide one that is due. `a` as above.
-const followupActivitySql = (a = "") => `NOT (${a}CreatedBy IS NULL AND ISNULL(${a}Direction, '') = 'Outbound' AND ISNULL(${a}Outcome, '') = 'Sent')`;
+// The lead activity that decides its follow-up is the latest one that set a date, or was a real conversation
+// (a call, a meeting, a visit). A note or a message sent must not hide a follow-up that is due. `a` as above.
+const followupActivitySql = (a = "") => `(${a}NextFollowupDate IS NOT NULL OR ${a}ActivityType IN ('Call', 'Meeting', 'SiteVisit'))`;
+
+// The next follow-up to save with a call: the date given, or tomorrow when nobody picked up.
+const nextFollowupSql = (date, outcome) =>
+  `ISNULL(${date}, CASE WHEN ${outcome} IN ('Not Answered', 'Busy', 'Switched Off') THEN DATEADD(DAY, 1, CAST(SYSDATETIME() AS DATE)) END)`;
+
+// A site visit still to happen. `v` as above.
+const openVisitSql = (v = "") => `${v}IsActive = 1 AND ${v}Status NOT IN ('Completed', 'Cancelled')`;
 
 // Spend per campaign: every campaign with its ad count and CostSpent. Invoices for its ads, plus invoices for the
 // campaign that name no ad. An ad's typed "Manual Spend" counts only when neither the ad nor its campaign has an
@@ -80,4 +92,4 @@ const CAMPAIGN_SPEND_SQL = `
   GROUP BY c.Id
 `;
 
-module.exports = { CAMPAIGN_SPEND_SQL, followupActivitySql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { CAMPAIGN_SPEND_SQL, followupActivitySql, nextFollowupSql, openVisitSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

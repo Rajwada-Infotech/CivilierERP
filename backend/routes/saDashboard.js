@@ -5,7 +5,7 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
-const { applyLeadScope, isSaAdmin } = require("../services/saAccess");
+const { applyLeadScope, applyWorkScope, isSaAdmin } = require("../services/saAccess");
 const { CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, countedInvoiceSql, followupActivitySql } = require("../constants/saStatuses");
 router.use(authMiddleware);
 
@@ -211,12 +211,11 @@ router.get("/team-lead", requirePageRight("sa-lead-distribution", "view"), async
       SELECT
         u.id AS UserId, u.name AS UserName,
         COUNT(DISTINCT l.Id) AS LeadsAssigned,
-        COUNT(DISTINCT c.Id) AS CallsMade,
+        (SELECT COUNT(*) FROM dbo.SaLeadActivity c WHERE c.CreatedBy = u.id AND c.ActivityType = 'Call') AS CallsMade,
         COUNT(DISTINCT v.Id) AS SiteVisits,
         COUNT(DISTINCT CASE WHEN l.CrmBookingId IS NOT NULL THEN l.Id END) AS Bookings
       FROM dbo.Users u
       LEFT JOIN dbo.SaLead l ON l.AssignedSalespersonId = u.id AND l.IsActive = 1
-      LEFT JOIN dbo.SaInquiryCall c ON c.SalespersonId = u.id
       LEFT JOIN dbo.SaSiteVisit v ON v.ExecutiveId = u.id AND v.IsActive = 1
       WHERE u.id IN (SELECT DISTINCT AssignedSalespersonId FROM dbo.SaLead WHERE AssignedSalespersonId IS NOT NULL)
         ${spFilter}
@@ -253,9 +252,10 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
   try {
     const pool = getPool();
     const admin = isSaAdmin(req);
-    const count = async (sqlFor) => {
+    // givenTo: the column naming who a visit or task was given to — it counts for them too.
+    const count = async (sqlFor, givenTo) => {
       const r = pool.request();
-      const scope = applyLeadScope(r, req, "l");
+      const scope = givenTo ? applyWorkScope(r, req, givenTo) : applyLeadScope(r, req, "l");
       const out = await r.query(sqlFor(scope));
       return out.recordset[0]?.Cnt || 0;
     };
@@ -276,9 +276,9 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
           AND last.NextFollowupDate < CAST(SYSDATETIME() AS DATE)`),
       count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId
         WHERE v.IsActive = 1 AND ${scope} AND v.PreferredDate = CAST(SYSDATETIME() AS DATE)
-          AND v.Status NOT IN ('Completed','Cancelled')`),
+          AND v.Status NOT IN ('Completed','Cancelled')`, "v.ExecutiveId"),
       count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaLeadTask t JOIN dbo.SaLead l ON l.Id = t.LeadId
-        WHERE ${scope} AND t.DueDate < SYSDATETIME() AND t.Status NOT IN ('Done','Cancelled')`),
+        WHERE ${scope} AND t.DueDate < SYSDATETIME() AND t.Status NOT IN ('Done','Cancelled')`, "t.AssignedTo"),
       // Approvals are SA-admin work and have no lead scope — null hides them for everyone else.
       admin ? pool.request().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLeadTransferRequest WHERE Status = 'Pending'`).then((r) => r.recordset[0].Cnt) : null,
       admin ? pool.request().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaCommission WHERE Status = 'Pending'`).then((r) => r.recordset[0].Cnt) : null,

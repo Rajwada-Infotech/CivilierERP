@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { CheckCircle2, Plus, Search, X, RotateCcw } from "lucide-react";
 import { SaTabs } from "@/components/sa/SaTabs";
-import { StatusCell, TitleCell } from "@/components/sa/saCells";
+import { leadPath, StatusCell, TitleCell } from "@/components/sa/saCells";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
@@ -135,7 +135,7 @@ const SaLeadTasks: React.FC = () => {
     { accessorKey: "Title", header: "Task", size: 220,
       cell: (i) => TitleCell(i.row.original.Title, i.row.original.Description) },
     { accessorKey: "CustomerName", header: "Lead", size: 150,
-      cell: (i) => TitleCell(i.row.original.CustomerName, [i.row.original.LeadUid, i.row.original.Mobile].filter(Boolean).join(" · ")) },
+      cell: (i) => TitleCell(i.row.original.CustomerName, [i.row.original.LeadUid, i.row.original.Mobile].filter(Boolean).join(" · "), leadPath(i.row.original.LeadId)) },
     { accessorKey: "AssigneeName", header: "Assigned to", size: 110, cell: (i) => <span>{i.row.original.AssigneeName || "—"}</span> },
     { accessorKey: "DueDate", header: "Due", size: 130,
       cell: (i) => {
