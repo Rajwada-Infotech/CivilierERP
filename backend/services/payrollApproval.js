@@ -8,6 +8,7 @@ const employment = require("./payrollEmployment");
 const deductions = require("./payrollDeductions");
 const extras = require("./payrollExtras");
 const loans = require("./employeeLoans");
+const salary = require("./salaryHistory");
 const hrSettings = require("./hrSettings");
 
 const Err = deductions.DeductionError;
@@ -33,12 +34,24 @@ async function checks(conn, runId) {
   const who = (x) => x.EmployeeName;
 
   const staff = await q(`
-    SELECT pre.EmployeeId, e.EmployeeName, pre.CTCUsed, e.CTCAmount, pre.MonthlyCTCUsed, pre.TotalCTC, pre.GrossSalary, pre.NetSalary, ${(await employment.hasColumns(conn)) ? "pre.FullMonthGross" : "NULL AS FullMonthGross"}, e.BankAccountNumber
+    SELECT pre.EmployeeId, e.EmployeeName, pre.CTCUsed, e.CTCAmount, e.CTCFrequency, e.SalaryStructureCode, ${(await employment.hasColumns(conn)) ? "pre.PaidTo" : "NULL AS PaidTo"}, pre.MonthlyCTCUsed, pre.TotalCTC, pre.GrossSalary, pre.NetSalary, ${(await employment.hasColumns(conn)) ? "pre.FullMonthGross" : "NULL AS FullMonthGross"}, e.BankAccountNumber
     FROM dbo.PayrollRunEmployee pre JOIN dbo.EmployeeMaster e ON e.EmployeeId = pre.EmployeeId WHERE pre.PayrollRunId = @R ORDER BY e.EmployeeName`);
   const byId = new Map(staff.map((s) => [s.EmployeeId, s]));
   if (!staff.length) out.push({ level: "stop", title: "Nobody is paid in this run", count: 0, lines: [] });
   add("stop", "Net pay is below zero", staff.filter((s) => Number(s.NetSalary) < 0), (s) => `${who(s)}: ${rupees(s.NetSalary)}`);
-  add("stop", "CTC changed after Process — process again", staff.filter((s) => Number(s.CTCUsed) !== Number(s.CTCAmount)), (s) => `${who(s)}: paid on ${rupees(s.CTCUsed)}, now ${rupees(s.CTCAmount ?? 0)}`);
+  const revs = await salary.revisions(conn);
+  const ctcNow = (s) => salary.salaryOn(s, revs.get(s.EmployeeId), s.PaidTo ? salary.ymd(s.PaidTo) : to).ctc ?? 0;
+  const late = (s) => (revs.get(s.EmployeeId) || []).some((r) => r.from <= to && run.ProcessedAt && new Date(r.DecidedAt) > new Date(run.ProcessedAt));
+  add("stop", "Salary changed after Process — process again", staff.filter((s) => Number(s.CTCUsed) !== ctcNow(s) || late(s)), (s) => `${who(s)}: paid on ${rupees(s.CTCUsed)}, now ${rupees(ctcNow(s))}`);
+  if (await salary.ready(conn)) {
+    const find = salary.structures(conn), wrong = [];
+    const stored = new Map();
+    for (const x of await q("SELECT EmployeeId, ForYear, ForMonth, Amount FROM dbo.PayrollRunArrear WHERE PayrollRunId = @R")) stored.set(x.EmployeeId, [...(stored.get(x.EmployeeId) || []), { year: x.ForYear, month: x.ForMonth, amount: Number(x.Amount) }]);
+    const key = (l) => l.map((a) => `${a.year}-${a.month}:${a.amount.toFixed(2)}`).sort().join();
+    for (const s of staff) if (!late(s) && (revs.has(s.EmployeeId) || stored.has(s.EmployeeId)) && key(await salary.arrears(conn, find, s, revs.get(s.EmployeeId), run)) !== key(stored.get(s.EmployeeId) || [])) wrong.push(s);
+    add("stop", "Arrears changed after Process — process again", wrong, who);
+    add("check", "Salary revisions waiting for approval — not paid", await q("SELECT e.EmployeeName, v.EffectiveFrom FROM dbo.EmployeeSalaryRevision v JOIN dbo.EmployeeMaster e ON e.EmployeeId = v.EmployeeId JOIN dbo.PayrollRunEmployee p ON p.PayrollRunId = @R AND p.EmployeeId = v.EmployeeId WHERE v.Status = N'Pending' AND v.EffectiveFrom <= @T"), (x) => `${x.EmployeeName}: from ${salary.show(salary.ymd(x.EffectiveFrom))}`);
+  }
 
   if (await extras.ready(conn)) {
     // Overtime and incentives as they are now against what the run pays.

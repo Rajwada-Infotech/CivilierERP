@@ -75,7 +75,7 @@ function RunPayments({ runId }: { runId: number }) {
             return (
               <div key={e.EmployeeId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5 text-sm">
                 {rights.canCreate && <Checkbox aria-label={`Pay ${e.EmployeeName}`} disabled={!isDue} checked={on} onCheckedChange={(v) => pick([e], v === true)} />}
-                <div className="min-w-[10rem] flex-1"><p className="font-semibold">{e.EmployeeName}</p><p className={`text-xs text-muted-foreground ${HR_NUM}`}>{e.EmployeeCode} · {e.BankReady ? `${e.BankName || "Bank"} ${e.Account}` : <span className="text-destructive">No bank details</span>}</p></div>
+                <div className="min-w-0 flex-1 basis-40"><p className="font-semibold">{e.EmployeeName}</p><p className={`text-xs text-muted-foreground ${HR_NUM}`}>{e.EmployeeCode} · {e.BankReady ? `${e.BankName || "Bank"} ${e.Account}` : <span className="text-destructive">No bank details</span>}</p></div>
                 <div className={`text-right ${HR_NUM}`}><p className="font-semibold">{inr(e.Net)}</p><p className="text-xs text-muted-foreground">Paid {inr(e.Paid)}</p></div>
                 {on ? <input type="number" min={0.01} max={Number(e.Due)} step="0.01" aria-label={`Amount for ${e.EmployeeName}`} value={picked[e.EmployeeId]} onChange={(ev) => setPicked((p) => ({ ...p, [e.EmployeeId]: ev.target.value }))} className={`${HR_FIELD} ml-auto !w-32 text-right`} />
                   : <span className="ml-auto w-32 text-right">{isDue ? <span className={`font-semibold text-destructive ${HR_NUM}`}>{inr(e.Due)} due</span> : <SheetMark text="Paid" tone="done" />}</span>}
@@ -102,7 +102,7 @@ function RunPayments({ runId }: { runId: number }) {
           <div className="max-h-[32rem] divide-y divide-foreground/15 overflow-y-auto">
             {q.data.payments.map((p) => (
               <div key={p.PaymentId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-2.5 text-sm">
-                <div className="min-w-[12rem] flex-1">
+                <div className="min-w-0 flex-1 basis-48">
                   <p className="font-semibold">{p.EmployeeName}</p>
                   <p className="text-xs text-muted-foreground">{p.PaidOn.slice(0, 10).split("-").reverse().join("/")} · {p.Method}{p.Reference && ` · ${p.Reference}`}{p.Remarks && ` · ${p.Remarks}`}{p.CreatedByName && ` · by ${p.CreatedByName}`}</p>
                   {p.ReversedAt && <p className="text-xs text-destructive">Reversed{p.ReversedByName && ` by ${p.ReversedByName}`}: {p.ReverseReason}</p>}

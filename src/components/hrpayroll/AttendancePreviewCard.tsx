@@ -18,7 +18,7 @@ export function AttendancePreviewCard({ data, step }: { data: AttendancePreview;
   const part = partMonthLabel(data.paidFrom, data.paidTo);
   return (
     <div className={`${hrCard} p-5`}>
-      <HrStepHead n={step} title={`Month's salary — ${month}`} hint={[`One day = ${inr(data.perDay)}`, part].filter(Boolean).join(" · ")} />
+      <HrStepHead n={step} title={`Month's salary — ${month}`} hint={[`One day = ${inr(data.perDay)}`, part, data.salaryChanges.length ? `Salary changed on ${data.salaryChanges.map(day).join(" and ")}` : null].filter(Boolean).join(" · ")} />
       {data.items.length === 0 ? (
         <p className="border border-dashed p-5 text-center text-sm text-muted-foreground">No attendance deduction for this month.</p>
       ) : (

@@ -23,6 +23,7 @@ export const hrPayrollNavItems: NavItem[] = [
     children: [
       // Employees and Salary Structures are setup records — they live in the Setup dropdown (hrPayrollSetupItems).
       { label: "Salary Calculation", path: "/hr-payroll/salary-calculation", pageKey: "salary-calculation" },
+      { label: "Salary Revisions", path: "/hr-payroll/salary-revisions", pageKey: "salary-revision" },
       { label: "Incentives", path: "/hr-payroll/incentive", pageKey: "incentive" },
       { label: "Loans & Advances", path: "/hr-payroll/loans", pageKey: "employee-loan" },
       { label: "Payroll Run", path: "/hr-payroll/payroll-run", pageKey: "payroll-run" },

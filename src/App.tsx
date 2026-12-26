@@ -176,6 +176,7 @@ const Payslip = lazy(() => import("./pages/hrpayroll/Payslip"));
 const AttendanceLeaveOvertime = lazy(() => import("./pages/hrpayroll/AttendanceLeaveOvertime"));
 const SalaryCalculation = lazy(() => import("./pages/hrpayroll/SalaryCalculation"));
 const IncentiveMaster = lazy(() => import("./pages/hrpayroll/IncentiveMaster"));
+const SalaryRevisions = lazy(() => import("./pages/hrpayroll/SalaryRevisions"));
 const EmployeeLoans = lazy(() => import("./pages/hrpayroll/EmployeeLoans"));
 const SalaryPayments = lazy(() => import("./pages/hrpayroll/SalaryPayments"));
 const Interview = lazy(() => import("./pages/hrpayroll/Interview"));
@@ -1338,6 +1339,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="salary-calculation">
             <SalaryCalculation />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hr-payroll/salary-revisions"
+        element={
+          <ProtectedRoute pageKey="salary-revision">
+            <SalaryRevisions />
           </ProtectedRoute>
         }
       />

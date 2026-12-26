@@ -5,13 +5,12 @@ const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
-const { pickStructureVersion, calculateStructure, ctcMismatch } = require("../lib/formulaEngine");
-const salaryStructureRoutes = require("./salaryStructure");
 const deductions = require("../services/payrollDeductions");
 const employment = require("../services/payrollEmployment");
 const hrSettings = require("../services/hrSettings");
 const extras = require("../services/payrollExtras");
 const loans = require("../services/employeeLoans");
+const salary = require("../services/salaryHistory");
 const approval = require("../services/payrollApproval");
 const { bumpCacheVersion } = require("../redis");
 // The overtime and incentive lists show which payroll pays each record.
@@ -27,12 +26,6 @@ const runSelect = async (pool) => `
   FROM dbo.PayrollRun r
   LEFT JOIN dbo.enterprise comp ON comp.id = r.CompanyId
 `;
-
-// Last calendar day of the period -- used to resolve which Salary
-// Structure version applies for that month (spec 16).
-function periodEndDate(month, year) {
-  return new Date(Date.UTC(year, month, 0));
-}
 
 // GET all payroll runs
 // (the HR dashboard shows this list too: month, status and head count, no salaries)
@@ -139,7 +132,8 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
     await hrSettings.refresh(pool);
     const blockOverCtc = !!hrSettings.get("blockCtcMismatch");
 
-    const asOfDate = periodEndDate(run.PeriodMonth, run.PeriodYear);
+    const revs = await salary.revisions(pool);
+    const findStructure = salary.structures(pool);
     let results = [];
     const skipped = [];
     const warnings = [];
@@ -150,31 +144,22 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
         skipped.push({ EmployeeId: emp.EmployeeId, EmployeeName: emp.EmployeeName, reason: work.reason });
         continue;
       }
-      const versionsRes = await pool.request().input("Code", sql.NVarChar(30), emp.SalaryStructureCode)
-        .query(`${salaryStructureRoutes.HEADER_SELECT} WHERE s.Code = @Code`);
-      const structure = pickStructureVersion(versionsRes.recordset, asOfDate);
-      if (!structure) {
-        skipped.push({ EmployeeId: emp.EmployeeId, EmployeeName: emp.EmployeeName, reason: `No active Salary Structure version for code "${emp.SalaryStructureCode}"` });
+      const pay = await salary.forMonth(findStructure, emp, revs.get(emp.EmployeeId), run, work);
+      if (pay.error) {
+        skipped.push({ EmployeeId: emp.EmployeeId, EmployeeName: emp.EmployeeName, reason: pay.error });
         continue;
       }
-
-      const linesRes = await pool.request().input("Id", sql.Int, structure.SalaryStructureId)
-        .query(`${salaryStructureRoutes.LINES_SELECT} WHERE l.SalaryStructureId = @Id ORDER BY l.Sequence, l.LineId`);
-      const { engineLines } = await salaryStructureRoutes.buildEngineLines(pool, linesRes.recordset);
-      const calc = calculateStructure(engineLines, Number(emp.CTCAmount), emp.CTCFrequency, structure.CTCFrequency, { proration: work.factor });
-      if (!calc.valid) {
-        skipped.push({ EmployeeId: emp.EmployeeId, EmployeeName: emp.EmployeeName, reason: calc.errors.map((e) => e.message).join("; ") });
+      const { calc, engineLines, structure } = pay;
+      const over = pay.mismatches.find((m) => m.over);
+      if (over && blockOverCtc) {
+        skipped.push({ EmployeeId: emp.EmployeeId, EmployeeName: emp.EmployeeName, reason: `${over.message} Correct the CTC or the structure, then process again.` });
         continue;
       }
-      const mismatch = ctcMismatch(calc, structure.CTCFrequency);
-      if (mismatch?.over && blockOverCtc) {
-        skipped.push({ EmployeeId: emp.EmployeeId, EmployeeName: emp.EmployeeName, reason: `${mismatch.message} Correct the CTC or the structure, then process again.` });
-        continue;
-      }
-      if (mismatch) warnings.push({ EmployeeId: emp.EmployeeId, EmployeeName: emp.EmployeeName, reason: mismatch.message });
+      for (const m of pay.mismatches) warnings.push({ EmployeeId: emp.EmployeeId, EmployeeName: emp.EmployeeName, reason: m.message });
+      if (pay.changes.length) warnings.push({ EmployeeId: emp.EmployeeId, EmployeeName: emp.EmployeeName, reason: `Salary changed on ${pay.changes.map(salary.show).join(" and ")}, so each part of the month is paid at its own rate.` });
       // Attendance & leave deduction reasons for this employee (nothing is deducted until HR selects them).
       const found = withDeductions ? (await deductions.detect(pool, run, emp.EmployeeId, calc.totals.FullMonthGross, work)).items : null;
-      results.push({ emp, structure, calc, engineLines, found, work });
+      results.push({ emp, structure, calc, engineLines, found, work, ctc: pay.ctc });
     }
 
     const tx = pool.transaction();
@@ -220,15 +205,21 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
       const paidExtras = [];
       const withLoans = await loans.ready(tx);
       if (withLoans) await tx.request().input("RunId", sql.Int, id).query("DELETE FROM dbo.EmployeeLoanRecovery WHERE PayrollRunId = @RunId");
+      const withArrears = await salary.ready(tx);
+      if (withArrears) await tx.request().input("RunId", sql.Int, id).query("DELETE FROM dbo.PayrollRunArrear WHERE PayrollRunId = @RunId");
+      const findInTx = salary.structures(tx);
       const loansOf = await loans.forRun(tx, run); // this month's loan and advance installments
       const extraOf = withExtras ? await extras.forRun(tx, run) : new Map();
 
-      for (const { emp, structure, calc, engineLines, found, work } of results) {
+      for (const { emp, structure, calc, engineLines, work, ctc } of results) {
         const rates = deductions.rates(run, calc.totals.FullMonthGross);
         const extra = (extraOf.get(emp.EmployeeId) || []).map((x) => extras.price(run, rates, x));
         const extraPay = extras.total(extra);
         const recover = loansOf.get(emp.EmployeeId) || [];
         const loanCut = loans.total(recover);
+        const back = withArrears ? await salary.arrears(tx, findInTx, emp, revs.get(emp.EmployeeId), run) : []; // earlier locked months after a late raise
+        const sumOf = (list) => list.reduce((t, a) => t + a.amount, 0);
+        const backPay = sumOf(back.filter((a) => a.amount > 0)), backCut = -sumOf(back.filter((a) => a.amount < 0));
         await tx.request().input("RunId", sql.Int, id).input("EmployeeId", sql.Int, emp.EmployeeId)
           .query(`
             DELETE prl FROM dbo.PayrollRunEmployeeLines prl
@@ -243,11 +234,11 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
           .input("RunId", sql.Int, id)
           .input("EmployeeId", sql.Int, emp.EmployeeId)
           .input("StructureId", sql.Int, structure.SalaryStructureId)
-          .input("CTCUsed", sql.Decimal(18, 2), Number(emp.CTCAmount))
+          .input("CTCUsed", sql.Decimal(18, 2), ctc)
           .input("MonthlyCTCUsed", sql.Decimal(18, 2), calc.totals.MonthlyCTC)
-          .input("GrossSalary", sql.Decimal(18, 2), calc.totals.GrossSalary + extraPay)
-          .input("TotalEmployeeDeduction", sql.Decimal(18, 2), calc.totals.TotalEmployeeDeduction + loanCut)
-          .input("NetSalary", sql.Decimal(18, 2), calc.totals.NetSalary + extraPay - loanCut)
+          .input("GrossSalary", sql.Decimal(18, 2), calc.totals.GrossSalary + extraPay + backPay)
+          .input("TotalEmployeeDeduction", sql.Decimal(18, 2), calc.totals.TotalEmployeeDeduction + loanCut + backCut)
+          .input("NetSalary", sql.Decimal(18, 2), calc.totals.NetSalary + extraPay + backPay - loanCut - backCut)
           .input("TotalEmployerContribution", sql.Decimal(18, 2), calc.totals.TotalEmployerContribution)
           .input("TotalCTC", sql.Decimal(18, 2), calc.totals.TotalCTC)
           .input("FullMonthGross", sql.Decimal(18, 2), calc.totals.FullMonthGross)
@@ -263,7 +254,7 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
               @TotalEmployeeDeduction, @NetSalary, @TotalEmployerContribution, @TotalCTC, SYSUTCDATETIME()${withDeductions ? ", @NetSalary, @TotalEmployeeDeduction" : ""}${withDates ? ", @FullMonthGross, @PaidFrom, @PaidTo" : ""})
           `);
         const preId = preRes.recordset[0].PayrollRunEmployeeId;
-        if (extra.length || recover.length) paidExtras.push({ emp, preId, extra, recover });
+        if (extra.length || recover.length || back.length) paidExtras.push({ emp, preId, extra, recover, back });
 
         for (const line of calc.lines) {
           const engineLine = engineLines.find((l) => l.DeductionAdditionId === line.DeductionAdditionId);
@@ -290,10 +281,11 @@ router.post("/:id/process", pageRightByMethod("payroll-run"), async (req, res) =
         }
       }
 
-      for (const { emp, preId, extra, recover } of paidExtras) {
+      for (const { emp, preId, extra, recover, back } of paidExtras) {
         await extras.store(tx, id, emp.EmployeeId, extra);
         await loans.store(tx, run, recover, req.user);
-        const added = [...extras.lines(extra).map((l) => ({ ...l, type: "Earning" })), ...recover.map((x) => ({ ...loans.lineOf(x), type: "Deduction" }))];
+        await salary.storeArrears(tx, id, emp.EmployeeId, back);
+        const added = [...extras.lines(extra).map((l) => ({ ...l, type: "Earning" })), ...recover.map((x) => ({ ...loans.lineOf(x), type: "Deduction" })), ...back.map(salary.arrearLine)];
         for (const l of added) {
           await tx.request().input("P", sql.Int, preId).input("N", sql.NVarChar(150), l.HeadName).input("C", sql.NVarChar(30), l.HeadCode).input("A", sql.Decimal(18, 2), l.Amount).input("Ty", sql.NVarChar(30), l.type).input("Earn", sql.Bit, l.type === "Earning" ? 1 : 0)
             .query(`INSERT INTO dbo.PayrollRunEmployeeLines (PayrollRunEmployeeId, DeductionAdditionId, HeadName, HeadCode, ComponentType, Amount, IncludeInGross, IncludeInCTC, IncludeInNet, Taxable)
