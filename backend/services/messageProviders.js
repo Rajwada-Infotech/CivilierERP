@@ -88,7 +88,10 @@ async function sendSms(config, { to, text }) {
  * (reminders) a provider-approved template is sent: template = { name, language, params } with the body parameters
  * in order.
  */
-async function sendWhatsApp(config, { to, text, template }) {
+async function sendWhatsApp(config, { to, text, template: given, templateKey, params }) {
+  // templateKey: one of the automatic messages whose approved template is named on the WhatsApp setup page.
+  const saved = config.templates?.[templateKey];
+  const template = given || (saved?.name?.trim() ? { name: saved.name.trim(), language: saved.language?.trim() || "en", params } : null);
   const base = config.apiUrl.endsWith("/") ? config.apiUrl : `${config.apiUrl}/`;
   const body = template?.name
     ? {

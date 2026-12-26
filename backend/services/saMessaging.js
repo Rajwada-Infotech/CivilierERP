@@ -8,12 +8,13 @@
 const { sql } = require("../db");
 const { send, PROVIDER_CHANNEL } = require("./messageProviders");
 const templates = require("../constants/saMessages");
+const { emitNotification } = require("./notify");
 
 const LEAD_CHANNELS = Object.keys(PROVIDER_CHANNEL); // SMS, Email, WhatsApp — also SaLeadActivity types
 
 async function loadLead(pool, leadId) {
   const r = await pool.request().input("id", sql.Int, leadId).query(
-    "SELECT Id, LeadUid, CustomerName, Mobile, Email FROM dbo.SaLead WHERE Id = @id AND IsActive = 1",
+    "SELECT Id, LeadUid, CustomerName, Mobile, Email, AssignedTeamLeadId, AssignedSalespersonId FROM dbo.SaLead WHERE Id = @id AND IsActive = 1",
   );
   return r.recordset[0] || null;
 }
@@ -22,14 +23,14 @@ async function loadLead(pool, leadId) {
  * Sends one message to a lead's customer over one channel ("SMS" | "WhatsApp" | "Email")
  * and records it on the lead. Resolves { ok, skipped?, error? }.
  */
-async function messageLead(pool, leadId, channel, { subject, text }, actor = null) {
+async function messageLead(pool, leadId, channel, { subject, text, templateKey, params }, actor = null) {
   if (!LEAD_CHANNELS.includes(channel)) return { ok: false, error: `Channel must be one of: ${LEAD_CHANNELS.join(", ")}` };
   const lead = await loadLead(pool, leadId);
   if (!lead) return { ok: false, error: "Lead not found" };
   const to = channel === "Email" ? lead.Email : lead.Mobile;
   if (!String(to || "").trim()) return { ok: false, skipped: true, error: `This lead has no ${channel === "Email" ? "email address" : "mobile number"}` };
 
-  const sent = await send(PROVIDER_CHANNEL[channel], { to, subject, text });
+  const sent = await send(PROVIDER_CHANNEL[channel], { to, subject, text, templateKey, params });
   if (!sent.ok) return sent;
 
   await pool.request()
@@ -52,7 +53,7 @@ async function messageLeadAllChannels(pool, leadId, templateKey, extra, actor = 
   try {
     const lead = await loadLead(pool, leadId);
     if (!lead) return;
-    const message = templates[templateKey](lead, extra);
+    const message = { ...templates[templateKey](lead, extra), templateKey };
     for (const channel of LEAD_CHANNELS) {
       const r = await messageLead(pool, leadId, channel, message, actor);
       if (!r.ok && !r.skipped) console.error(`[saMessaging] ${templateKey} ${channel} for lead ${leadId} failed: ${r.error}`);
@@ -63,8 +64,8 @@ async function messageLeadAllChannels(pool, leadId, templateKey, extra, actor = 
 }
 
 /**
- * Emails the user a lead was just assigned to. Staff accounts hold an email
- * address but no mobile, so this goes by email only.
+ * Tells the user a lead was just assigned to: the bell, and an email (staff
+ * accounts hold no mobile). Every way of assigning a lead comes through here.
  */
 async function alertAssigned(pool, leadId, userId) {
   if (!userId) return;
@@ -75,7 +76,10 @@ async function alertAssigned(pool, leadId, userId) {
         .query("SELECT email FROM dbo.users WHERE id = @uid AND discontinue = 0")
         .then((r) => r.recordset[0]),
     ]);
-    if (!lead || !user?.email) return;
+    if (!lead || !user) return;
+    if (userId === lead.AssignedSalespersonId) await emitNotification(pool, userId, "lead_assigned", "Lead Assigned to You", `Lead ${lead.LeadUid} has been assigned to you for follow-up.`, leadId, "lead");
+    else await emitNotification(pool, userId, "lead_assigned", "Lead Assigned to Your Team", `Lead ${lead.LeadUid} has been assigned to your team.`, leadId, "lead");
+    if (!user.email) return;
     const r = await send(PROVIDER_CHANNEL.Email, { to: user.email, ...templates.leadAssigned(lead) });
     if (!r.ok && !r.skipped) console.error("[saMessaging] assignment alert failed for lead", leadId, "to user", userId, r.error);
   } catch (e) {

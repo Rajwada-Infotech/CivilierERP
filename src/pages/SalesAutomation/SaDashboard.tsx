@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
@@ -334,4 +335,13 @@ const SaDashboard: React.FC = () => {
   );
 };
 
-export default SaDashboard;
+// A salesperson's day starts on My Day: the module opens there once per sign-in, and the Dashboard link still opens
+// the dashboard after that.
+const SaHome: React.FC = () => {
+  const { currentUser } = useAuth();
+  const [toMyDay] = useState(() => currentUser?.role === "sales_person" && sessionStorage.getItem("sa_opened") !== String(currentUser.id));
+  useEffect(() => { if (toMyDay) sessionStorage.setItem("sa_opened", String(currentUser?.id)); }, [toMyDay, currentUser?.id]);
+  return toMyDay ? <Navigate to="/sales-automation/my-day" replace /> : <SaDashboard />;
+};
+
+export default SaHome;

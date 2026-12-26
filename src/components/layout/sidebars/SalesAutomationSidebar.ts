@@ -1,10 +1,11 @@
-import { VideoPlay, Profile2User, Message2, Routing, Receipt21, Category2, Chart2 } from "iconsax-react";
+import { CalendarTick, VideoPlay, Profile2User, Message2, Routing, Receipt21, Category2, Chart2 } from "iconsax-react";
 import { NavItem } from "./SidebarPrimitives";
 
 // ── Sales Automation Workflow Lifecycle ──────────────────────────────────────
 // The sidebar strictly follows the natural sales funnel from inception to close:
 //
 //   1. Dashboard     → Operational overview (Sales, Marketing, Team Lead tabs)
+//      My Day        → One person's calls, visits and tasks for today
 //   2. Campaigns     → Lead Generation / Sourcing (Campaigns & Ads)
 //   3. Leads         → Inflow & Allocation (Inquiries → Distribution → All Leads)
 //   4. Engagement    → Daily Sales Work (Follow-Up calls → Site Visits → Activities → Tasks)
@@ -18,6 +19,9 @@ import { NavItem } from "./SidebarPrimitives";
 export const salesAutomationNavItems: NavItem[] = [
   // ── 01. Single Unified Dashboard ───────────────────────────────────────────
   { label: "Dashboard", icon: Category2, path: "/sales-automation", pageKey: "sa-leads", isDashboard: true },
+
+  // What this person has to do today; a salesperson's module opens here (SaDashboard.tsx).
+  { label: "My Day", icon: CalendarTick, path: "/sales-automation/my-day", pageKey: "sa-leads" },
 
   // ── 02. Acquisition (Sourcing Leads) ───────────────────────────────────────
   {

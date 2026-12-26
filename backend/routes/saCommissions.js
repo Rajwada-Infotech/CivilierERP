@@ -105,12 +105,15 @@ router.post("/", requirePageRight("sa-commissions", "create"), async (req, res) 
       .input("cpAmt", sql.Decimal(18,2), cpAmount)
       .input("notes", sql.NVarChar(sql.MAX), b.Notes || null)
       .query(`
+        -- The table has triggers, so the new Id comes back through a table variable.
+        DECLARE @new TABLE (Id INT);
         INSERT INTO dbo.SaCommission
           (LeadId, BookingId, SalespersonId, TeamLeadId, ChannelPartnerId,
            BookingValue, SpRate, SpAmount, TlRate, TlAmount, CpRate, CpAmount, Notes)
-        OUTPUT INSERTED.Id
+        OUTPUT INSERTED.Id INTO @new
         VALUES (@lid, @bid, @spid, @tlid, @cpid,
-                @bv, @spRate, @spAmt, @tlRate, @tlAmt, @cpRate, @cpAmt, @notes)
+                @bv, @spRate, @spAmt, @tlRate, @tlAmt, @cpRate, @cpAmt, @notes);
+        SELECT Id FROM @new;
       `);
     res.status(201).json({ success: true, id: result.recordset[0].Id });
   } catch (e) {

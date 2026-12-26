@@ -7,6 +7,7 @@ import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES } from "@/components/sa/leadStages";
+import { leadPath } from "@/components/sa/saCells";
 import { StatusBadge } from "@/components/StatusBadge";
 
 // Split out of SaLeadManagement.tsx — the Kanban board used to be one tab of
@@ -101,7 +102,7 @@ const SaLeadPipeline: React.FC = () => {
                     return (
                       <div key={l.Id} className={`bg-background rounded-md border p-2 space-y-1 ${stale ? "border-amber-300" : "border-border"}`}>
                         <div className="flex items-start justify-between gap-1">
-                          <p className="text-xs font-medium text-foreground truncate">{l.CustomerName}</p>
+                          <Link to={leadPath(l.Id)} className="text-xs font-medium text-foreground truncate hover:text-primary hover:underline">{l.CustomerName}</Link>
                           {l.Classification && <StatusBadge status={l.Classification} className="text-[0.5625rem] px-1.5 py-0.5" />}
                         </div>
                         <p className="text-[0.625rem] text-muted-foreground">
