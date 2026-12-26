@@ -324,6 +324,11 @@ export default function BlueprintAnnotationEditor({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hydrated, setHydrated] = useState(false);
   const drawingShapeId = useRef<string | null>(null);
+  // Two fingers zoom and move the drawing: the spacing and zoom they began with, and the drawing point between them.
+  const pinch = useRef<{ distance: number; zoom: number; x: number; y: number } | null>(null);
+  const pinched = useRef(false);
+  // A finger's text, pin or cross waits until it lifts, in case a second finger makes it a pinch.
+  const tapAt = useRef<{ x: number; y: number } | null>(null);
 
   const isPdf = blueprint?.mimeType === "application/pdf";
   const [pdfPages, setPdfPages] = useState(0);
@@ -460,6 +465,15 @@ export default function BlueprintAnnotationEditor({
     return text && text.trim() ? text.trim() : null;
   };
 
+  const placeAt = (pos: { x: number; y: number }) => {
+    if (tool === "text") {
+      const text = askText("Text to place on the drawing:");
+      if (text) commitShapes([...shapes, { id: uid(), type: "text", x: pos.x, y: pos.y, text, fontSize: textSize, stroke: color, strokeWidth }]);
+    } else if (tool === "pin" || tool === "cross") {
+      commitShapes([...shapes, { id: uid(), type: tool, x: pos.x, y: pos.y, stroke: color, strokeWidth }]);
+    }
+  };
+
   const handlePointerDown = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
     if (tool === "hand" || tool === "eraser") return;
     if (tool === "select") {
@@ -469,13 +483,9 @@ export default function BlueprintAnnotationEditor({
     const pos = pointer(e);
     if (!pos?.inside) return;
 
-    if (tool === "text") {
-      const text = askText("Text to place on the drawing:");
-      if (text) commitShapes([...shapes, { id: uid(), type: "text", x: pos.x, y: pos.y, text, fontSize: textSize, stroke: color, strokeWidth }]);
-      return;
-    }
-    if (tool === "pin" || tool === "cross") {
-      commitShapes([...shapes, { id: uid(), type: tool, x: pos.x, y: pos.y, stroke: color, strokeWidth }]);
+    if (tool === "text" || tool === "pin" || tool === "cross") {
+      if ("touches" in e.evt) tapAt.current = pos;
+      else placeAt(pos);
       return;
     }
     if (!DRAG_TOOLS.has(tool)) return;
@@ -577,6 +587,59 @@ export default function BlueprintAnnotationEditor({
     e.evt.preventDefault();
     const at = e.target.getStage()?.getPointerPosition() ?? undefined;
     zoomTo(zoom * (e.evt.deltaY > 0 ? 1 / 1.2 : 1.2), at);
+  };
+
+  const fingers = (evt: TouchEvent) => {
+    const box = stageRef.current!.container().getBoundingClientRect();
+    const [a, b] = [evt.touches[0], evt.touches[1]];
+    return {
+      distance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+      x: (a.clientX + b.clientX) / 2 - box.left,
+      y: (a.clientY + b.clientY) / 2 - box.top,
+    };
+  };
+
+  const handleTouchStart = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    const stage = stageRef.current;
+    if (!stage || e.evt.touches.length < 2) {
+      pinch.current = null;
+      pinched.current = false;
+      handlePointerDown(e);
+      return;
+    }
+    if (pinch.current) return;
+    // Whatever the first finger had begun is dropped.
+    tapAt.current = null;
+    const begun = drawingShapeId.current;
+    drawingShapeId.current = null;
+    if (begun) setShapes((prev) => prev.filter((x) => x.id !== begun));
+    groupRefs.current.forEach((g) => { if (g.isDragging()) g.position({ x: 0, y: 0 }); });
+    // The box around a selected marking has a drag of its own, so stop every one.
+    [stage, ...stage.find((n: Konva.Node) => n.isDragging())].forEach((n) => { if (n.isDragging()) n.stopDrag(); });
+    const f = fingers(e.evt);
+    pinch.current = { distance: f.distance, zoom, x: (f.x - stage.x()) / zoom, y: (f.y - stage.y()) / zoom };
+    pinched.current = true;
+  };
+
+  const handleTouchMove = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    const start = pinch.current;
+    if (!start) { handlePointerMove(e); return; }
+    if (e.evt.touches.length < 2) return;
+    const f = fingers(e.evt);
+    const z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, start.zoom * (f.distance / start.distance)));
+    setPan(place({ x: f.x - start.x * z, y: f.y - start.y * z }, z));
+    setZoom(z);
+  };
+
+  const handleTouchEnd = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    if (pinch.current) {
+      if (e.evt.touches.length < 2) pinch.current = null;
+      return;
+    }
+    const tap = tapAt.current;
+    tapAt.current = null;
+    if (tap) placeAt(tap);
+    else handlePointerUp();
   };
 
   // Keyboard: Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo, Delete removes the selected marking, letters pick tools.
@@ -840,9 +903,9 @@ export default function BlueprintAnnotationEditor({
                   onMouseDown={handlePointerDown}
                   onMouseMove={handlePointerMove}
                   onMouseUp={handlePointerUp}
-                  onTouchStart={handlePointerDown}
-                  onTouchMove={handlePointerMove}
-                  onTouchEnd={handlePointerUp}
+                  onTouchStart={handleTouchStart}
+                  onTouchMove={handleTouchMove}
+                  onTouchEnd={handleTouchEnd}
                   style={{ cursor: tool === "hand" ? "grab" : tool === "select" ? "default" : tool === "eraser" ? "pointer" : "crosshair", touchAction: "none" }}
                 >
                   <Layer listening={false}>
@@ -861,9 +924,9 @@ export default function BlueprintAnnotationEditor({
                         ref={(n) => { if (n) groupRefs.current.set(s.id, n); else groupRefs.current.delete(s.id); }}
                         draggable={tool === "select"}
                         onMouseDown={(e) => { if (tool === "select") { e.cancelBubble = true; setSelectedId(s.id); } }}
-                        onTouchStart={(e) => { if (tool === "select") { e.cancelBubble = true; setSelectedId(s.id); } }}
+                        onTouchStart={(e) => { if (tool === "select" && e.evt.touches.length < 2) { e.cancelBubble = true; setSelectedId(s.id); } }}
                         onClick={() => { if (tool === "eraser") removeShape(s.id); }}
-                        onTap={() => { if (tool === "eraser") removeShape(s.id); }}
+                        onTap={() => { if (tool === "eraser" && !pinched.current) removeShape(s.id); }}
                         onDblClick={() => { if (tool === "select") editShapeText(s.id); }}
                         onDragEnd={(e) => handleShapeDragEnd(s.id, e)}
                         onMouseEnter={(e) => { const c = e.target.getStage()?.container(); if (c && tool === "select") c.style.cursor = "move"; }}
