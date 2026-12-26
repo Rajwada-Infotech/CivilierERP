@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -83,6 +83,8 @@ const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#a855f7", "#ffffff"
 const TEXT_SIZES = [12, 16, 20, 28, 36];
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 8;
+// Gap left around the drawing when the whole of it is shown.
+const FIT_GAP = 6;
 const HIGHLIGHT_OPACITY = 0.35;
 
 // Reference-layer shapes (the other context's markup, shown locked
@@ -317,7 +319,7 @@ export default function BlueprintAnnotationEditor({
   const [strokeWidth, setStrokeWidth] = useState(3);
   const [textSize, setTextSize] = useState(16);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  // View only (not saved): zoom 1 fits the whole drawing; pan is the stage's offset while zoomed.
+  // View only (not saved): zoom 1 fits the whole drawing; pan is where the drawing's corner sits in the canvas area.
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hydrated, setHydrated] = useState(false);
@@ -364,8 +366,8 @@ export default function BlueprintAnnotationEditor({
   // Fit the natural image into whatever space is actually available —
   // capped at 1 (never upscale a small blueprint past its real resolution).
   useEffect(() => {
-    if (!naturalImage || containerSize.width === 0 || containerSize.height === 0) return;
-    const scale = Math.min(containerSize.width / naturalImage.width, containerSize.height / naturalImage.height, 1);
+    if (!naturalImage || containerSize.width <= FIT_GAP * 2 || containerSize.height <= FIT_GAP * 2) return;
+    const scale = Math.min((containerSize.width - FIT_GAP * 2) / naturalImage.width, (containerSize.height - FIT_GAP * 2) / naturalImage.height, 1);
     setImageSize({ width: naturalImage.width * scale, height: naturalImage.height * scale });
     setImage(naturalImage);
   }, [naturalImage, containerSize]);
@@ -444,8 +446,14 @@ export default function BlueprintAnnotationEditor({
     commitShapes([]);
   };
 
-  // The pointer in drawing coordinates (undoing the view's zoom and pan).
-  const pointer = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => e.target.getStage()?.getRelativePointerPosition() ?? null;
+  // The pointer in drawing coordinates (undoing the view's zoom and pan), and whether it is on the drawing itself.
+  const pointer = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+    const p = e.target.getStage()?.getRelativePointerPosition();
+    if (!p) return null;
+    const x = Math.min(imageSize.width, Math.max(0, p.x));
+    const y = Math.min(imageSize.height, Math.max(0, p.y));
+    return { x, y, inside: x === p.x && y === p.y };
+  };
 
   const askText = (question: string, current = "") => {
     const text = window.prompt(question, current);
@@ -459,7 +467,7 @@ export default function BlueprintAnnotationEditor({
       return;
     }
     const pos = pointer(e);
-    if (!pos) return;
+    if (!pos?.inside) return;
 
     if (tool === "text") {
       const text = askText("Text to place on the drawing:");
@@ -544,17 +552,26 @@ export default function BlueprintAnnotationEditor({
   };
 
   // ── View: zoom and pan (not saved) ──
-  const zoomTo = useCallback((nextZoom: number, at?: { x: number; y: number }) => {
+  // The stage fills the canvas area. A drawing smaller than the area sits in its middle; a larger one can't be
+  // moved past its own edges.
+  const place = (at: { x: number; y: number }, z: number) => {
+    const along = (v: number, area: number, size: number) => (size <= area ? (area - size) / 2 : Math.min(0, Math.max(area - size, v)));
+    return {
+      x: along(at.x, containerSize.width, imageSize.width * z),
+      y: along(at.y, containerSize.height, imageSize.height * z),
+    };
+  };
+  const view = place(pan, zoom);
+
+  const zoomTo = (nextZoom: number, at?: { x: number; y: number }) => {
     const z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom));
-    const centre = at ?? { x: imageSize.width / 2, y: imageSize.height / 2 };
-    setPan((p) => {
-      if (z === MIN_ZOOM) return { x: 0, y: 0 };
-      const contentX = (centre.x - p.x) / zoom;
-      const contentY = (centre.y - p.y) / zoom;
-      return { x: centre.x - contentX * z, y: centre.y - contentY * z };
-    });
+    const centre = at ?? { x: containerSize.width / 2, y: containerSize.height / 2 };
+    setPan(place({
+      x: centre.x - ((centre.x - view.x) / zoom) * z,
+      y: centre.y - ((centre.y - view.y) / zoom) * z,
+    }, z));
     setZoom(z);
-  }, [imageSize, zoom]);
+  };
 
   const handleWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
     e.evt.preventDefault();
@@ -604,7 +621,7 @@ export default function BlueprintAnnotationEditor({
         stage.scale({ x: 1, y: 1 });
         stage.position({ x: 0, y: 0 });
         stage.find(".selected-glow").forEach((n) => n.visible(false));
-        thumbnail = stage.toDataURL({ pixelRatio: 0.5 }).replace(/^data:image\/png;base64,/, "");
+        thumbnail = stage.toDataURL({ x: 0, y: 0, width: imageSize.width, height: imageSize.height, pixelRatio: 0.5 }).replace(/^data:image\/png;base64,/, "");
         stage.find(".selected-glow").forEach((n) => n.visible(true));
         stage.scale(keep.scale);
         stage.position(keep.position);
@@ -802,21 +819,22 @@ export default function BlueprintAnnotationEditor({
               </div>
             )}
 
-            {/* Canvas — sized exactly to fit this box (see the ResizeObserver
-                effect above), so nothing here ever needs to scroll. */}
-            <div ref={canvasAreaRef} className="flex-1 min-h-0 overflow-hidden flex items-center justify-center bg-foreground/5 p-1 sm:p-2">
+            {/* Canvas — fills this box (see the ResizeObserver effect above), so a
+                zoomed drawing gets all of it and nothing here ever needs to scroll. */}
+            <div ref={canvasAreaRef} className="flex-1 min-h-0 overflow-hidden flex items-center justify-center bg-foreground/5">
               {imageSize.width === 0 ? (
                 <Loader2 size={20} className="animate-spin text-muted-foreground" />
               ) : (
                 <Stage
                   ref={stageRef}
-                  width={imageSize.width}
-                  height={imageSize.height}
+                  width={containerSize.width}
+                  height={containerSize.height}
                   scaleX={zoom}
                   scaleY={zoom}
-                  x={pan.x}
-                  y={pan.y}
+                  x={view.x}
+                  y={view.y}
                   draggable={tool === "hand"}
+                  dragBoundFunc={(p) => place(p, zoom)}
                   onDragEnd={(e) => { if (e.target === e.target.getStage()) setPan(e.target.position()); }}
                   onWheel={handleWheel}
                   onMouseDown={handlePointerDown}
@@ -825,18 +843,18 @@ export default function BlueprintAnnotationEditor({
                   onTouchStart={handlePointerDown}
                   onTouchMove={handlePointerMove}
                   onTouchEnd={handlePointerUp}
-                  className="border border-foreground/40 bg-white"
                   style={{ cursor: tool === "hand" ? "grab" : tool === "select" ? "default" : tool === "eraser" ? "pointer" : "crosshair", touchAction: "none" }}
                 >
                   <Layer listening={false}>
+                    <Rect width={imageSize.width} height={imageSize.height} fill="#ffffff" stroke="#00000066" strokeWidth={1} strokeScaleEnabled={false} />
                     {image && <KonvaImage image={image} width={imageSize.width} height={imageSize.height} />}
                   </Layer>
                   {referenceContext && referenceShapesDisplay.length > 0 && (
-                    <Layer listening={false} opacity={REFERENCE_OPACITY}>
+                    <Layer listening={false} opacity={REFERENCE_OPACITY} clipX={0} clipY={0} clipWidth={imageSize.width} clipHeight={imageSize.height}>
                       {referenceShapesDisplay.map((s) => <ShapeNodes key={s.id} s={s} color={REFERENCE_COLOR} />)}
                     </Layer>
                   )}
-                  <Layer listening={tool === "select" || tool === "eraser"}>
+                  <Layer listening={tool === "select" || tool === "eraser"} clipX={0} clipY={0} clipWidth={imageSize.width} clipHeight={imageSize.height}>
                     {shapes.map((s) => (
                       <Group
                         key={s.id}
