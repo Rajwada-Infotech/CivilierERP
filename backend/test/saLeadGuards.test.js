@@ -189,25 +189,28 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect(inputs).toEqual({ ActorUserId: 5, MeUserId: 5 });
     });
 
-    test("My Day opens for yourself, a team lead's own people and an admin's anybody, and nobody else", async () => {
-      const day = (role, who) => request(app).get(`/dashboard/my-day${who ? `?who=${who}` : ""}`).set("x-role", role);
-      let member = true;
-      answer = (q) => {
-        if (/SELECT 1 AS ok FROM dbo\.SaSalesTeam/.test(q)) return { recordset: member ? [{ ok: 1 }] : [] };
-        if (/FROM dbo\.Users WHERE id = @id/.test(q)) return { recordset: [{ Id: 9, Name: "A" }] };
-        return null;
-      };
-      expect((await day("sales_person")).body).toMatchObject({ isMe: true, canSwitch: false, manager: null });
+    test("My Day opens yourself and the people below you, never someone beside or above you", async () => {
+      // user 1 is signed in; 5 leads 9; 6 is another team lead; 7 an admin.
+      const users = { 1: {}, 5: { Role: "sales_team_lead" }, 6: { Role: "sales_team_lead" }, 7: { Role: "admin" }, 9: { Role: "sales_person", LeadId: 5 } };
+      answer = (q, i) => (/AS LeadName/.test(q) ? { recordset: users[i.id] ? [{ Id: i.id, Name: "A", ...users[i.id] }] : [] } : null);
+      const day = (role, who) => { users[1].Role = role; return request(app).get(`/dashboard/my-day${who ? `?who=${who}` : ""}`).set("x-role", role); };
+      expect((await day("sales_person")).body).toMatchObject({ isMe: true, person: { level: "salesperson" }, manager: null });
       expect((await day("sales_person", 9)).status).toBe(403);
-      expect((await day("sales_team_lead")).body.manager.level).toBe(2);
+      expect((await day("sales_team_lead")).body).toMatchObject({ person: { level: "lead" }, manager: { level: 2 } });
+      expect((await day("sales_team_lead", 9)).status).toBe(403); // 5's salesperson, not theirs
+      users[9].LeadId = 1;
       expect((await day("sales_team_lead", 9)).body).toMatchObject({ isMe: false, manager: null });
-      member = false;
-      expect((await day("sales_team_lead", 9)).status).toBe(403);
+      expect((await day("sales_team_lead", 6)).status).toBe(403);
+      expect((await day("super_admin")).body).toMatchObject({ person: { level: "head" }, manager: { level: 1 } });
+      // The head opens a team lead and sees what that team lead answers for.
+      expect((await day("super_admin", 5)).body).toMatchObject({ isMe: false, manager: { level: 2 } });
       expect((await day("super_admin", 9)).status).toBe(200);
+      expect((await day("super_admin", 7)).status).toBe(403);
+      expect((await day("super_admin", 404)).status).toBe(403);
       expect((await day("super_admin", "x")).status).toBe(400);
-      // Spend and approvals are read for an admin only.
+      // Spend and approvals are read for the head only.
       calls.length = 0;
-      await day("sales_team_lead");
+      await day("sales_team_lead"); await day("super_admin", 5);
       expect(calls.some((c) => /SaCommission|CostSpent/.test(c.sql))).toBe(false);
     });
 

@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowRight, Building2, CalendarClock, CheckCircle2, ClipboardList, MapPin, Phone, PhoneMissed, Send } from "lucide-react";
+import { ArrowRight, Building2, CalendarClock, CheckCircle2, ChevronRight, ClipboardList, MapPin, Phone, PhoneMissed, Send } from "lucide-react";
 import { translateError } from "@/lib/translateError";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { formatCompactINR } from "@/utils/formatCurrency";
@@ -17,20 +17,20 @@ import { isoDay, LeadActionButtons, leadBtn, LeadCallForm, logMissedCall, Messag
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES, sourceLabel } from "@/components/sa/leadStages";
 import { dueIn, dueText, fmtDay, leadPath, StageCell } from "@/components/sa/saCells";
 
-// One person's day, built from their own work (GET /api/sa/dashboard/my-day). A salesperson sees calls, visits and
-// tasks; a team lead also the leads to give out and their team; a marketing head the approvals and campaigns too. A
-// section with nothing in it isn't shown.
+// One person's day by where they stand (GET /api/sa/dashboard/my-day): the head sees teams, opens a team lead and sees
+// that team, opens a salesperson and sees their calls, visits and tasks. Everyone starts at their own level and can only
+// go down. A section or figure with nothing in it isn't shown.
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = any;
 type DayLead = ActionLead & { Email?: string };
 interface Day {
-  person: { Id: number; Name: string }; isMe: boolean; canSwitch: boolean;
+  person: { Id: number; Name: string; Email?: string; LeadId?: number; LeadName?: string; level: "head" | "lead" | "salesperson" | "other" }; isMe: boolean;
   leads: Row[]; visits: Row[]; tasks: Row[];
   done: { Calls: number; LeadsContacted: number; Messages: number; Visits: number; Tasks: number };
   month: { Calls: number; Visits: number; Bookings: number; BookingValue: number };
   stages: Record<string, number>;
-  manager: null | { level: 1 | 2; toAssign: Row[]; toAssignTotal: number; team: Row[]; approvals: { Kind: string; Cnt: number; Oldest: string; Amount: number | null }[]; campaigns: Row[] };
+  manager: null | { level: 1 | 2; toAssign: Row[]; toAssignTotal: number; people: Row[]; teams: Row[]; noOwner: Row[]; approvals: { Kind: string; Cnt: number; Oldest: string; Amount: number | null }[]; campaigns: Row[] };
 }
 interface Item extends Movable {
   key: string; lead: DayLead; days: number | null; fresh: boolean; cold: boolean; closed: boolean;
@@ -237,12 +237,8 @@ const AssignLeads: React.FC<{ m: NonNullable<Day["manager"]> }> = ({ m }) => {
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
   const canAssign = canDoAction("sa-lead-distribution", "create");
-  // An admin gives leads to team leads, a team lead to their own salespeople.
-  const { data: users = [] } = useQuery<{ Id: number; Name: string; role: string }[]>({
-    queryKey: ["sa-lead-users"], staleTime: 5 * 60_000, enabled: canAssign && m.level === 1,
-    queryFn: async () => { const r = await fetchWithAuth("/api/sa/leads/users"); return r.ok ? r.json() : []; },
-  });
-  const people = m.level === 1 ? users.filter((u) => u.role === "sales_team_lead") : m.team;
+  // The head gives leads to team leads, a team lead to their own salespeople; whoever holds the fewest comes first.
+  const people = (m.level === 1 ? m.teams.filter((t) => t.LeadActive) : m.people).slice().sort((a, b) => a.OpenLeads - b.OpenLeads);
   const ids = m.toAssign.map((l) => l.Id as number);
   const all = picked.length === ids.length;
   const assign = async () => {
@@ -265,7 +261,7 @@ const AssignLeads: React.FC<{ m: NonNullable<Day["manager"]> }> = ({ m }) => {
           <button type="button" onClick={() => setPicked(all ? [] : ids)} className={leadBtn}>{all ? "Clear" : "Select all"}</button>
           <select value={to} onChange={(e) => setTo(e.target.value)} aria-label="Assign to" className="min-h-9 rounded-lg border border-border bg-background px-2 text-xs">
             <option value="">Assign to…</option>
-            {people.map((p) => <option key={p.Id} value={p.Id}>{p.Name}{p.OpenLeads !== undefined ? ` (${p.OpenLeads} open)` : ""}</option>)}
+            {people.map((p) => <option key={p.Id} value={p.Id}>{p.Name} ({p.OpenLeads} open)</option>)}
           </select>
           <button type="button" disabled={busy || !to || !picked.length} onClick={assign} className="min-h-9 px-3 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40">Assign {picked.length || ""}</button>
         </div>
@@ -292,31 +288,59 @@ const APPROVALS: Record<string, { label: string; to: string }> = {
   invoices: { label: "Marketing invoices", to: "/sales-automation/invoices" },
 };
 
-const TeamToday: React.FC<{ team: Row[]; onOpen: (id: number) => void }> = ({ team, onOpen }) => (
-  <Section title="Team today" count={team.length}>
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="text-xs text-muted-foreground">
-          <tr className="border-b border-border">
-            {["Salesperson", "Overdue", "Due today", "Never contacted", "Going cold", "Visits today", "Done today", ""].map((h, n) => (
-              <th key={h || "open"} className={`px-4 py-2 font-medium whitespace-nowrap ${n === 0 || n === 6 ? "text-left" : "text-right"}`}>{h}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {team.map((t) => (
-            <tr key={t.Id} className="border-b border-border last:border-0">
-              <td className="px-4 py-2.5"><p className="font-medium text-foreground">{t.Name}</p><p className="text-xs text-muted-foreground">{[t.TeamName, `${t.OpenLeads} open`].filter(Boolean).join(" · ")}</p></td>
-              {[t.Overdue, t.DueToday, t.NotCalled, t.GoingCold, t.VisitsToday].map((n, k) => (
-                <td key={k} className={`px-4 py-2.5 text-right tabular-nums ${!n ? "text-muted-foreground" : k === 0 || k === 2 ? "font-semibold text-red-600" : "font-semibold text-foreground"}`}>{n}</td>
-              ))}
-              <td className="px-4 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{[plural(t.CallsDone, "call"), plural(t.VisitsDone, "visit"), plural(t.TasksDone, "task")].join(", ")}</td>
-              <td className="px-4 py-2.5 text-right"><button type="button" onClick={() => onOpen(t.Id)} className={leadBtn}>Open day</button></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+/** Why a salesperson or a team needs looking at, worst first; empty when they are on track. */
+const reasonsOf = (t: Row) => [
+  t.LeadActive === false && "Team lead no longer active",
+  t.People === 0 && "No salespeople in the team",
+  t.Waiting > 0 && `${plural(t.Waiting, "lead")} waiting for a salesperson, oldest came ${ago(t.OldestWaiting)}`,
+  t.Overdue > 0 && `${plural(t.Overdue, "overdue call")}, the oldest by ${plural(t.LongestOverdue, "day")}`,
+  t.NotCalled > 0 && `${t.NotCalled} never contacted`,
+  t.GoingCold > 0 && `${t.GoingCold} going cold`,
+  // By the afternoon, calls due and none made is worth a word.
+  t.CallsDone === 0 && t.Overdue + t.DueToday > 0 && new Date().getHours() >= 13 && "No calls made today",
+].filter(Boolean) as string[];
+
+/** The next level down: teams for the head, salespeople for a team lead. Those needing attention come first. */
+const Below: React.FC<{ title: string; rows: Row[]; onOpen: (id: number) => void }> = ({ title, rows, onOpen }) => {
+  const sorted = rows.map((r) => ({ r, why: reasonsOf(r) }))
+    .sort((a, b) => Number(a.r.LeadActive === false ? 0 : 1) - Number(b.r.LeadActive === false ? 0 : 1) || Number(!a.why.length) - Number(!b.why.length) || b.r.LongestOverdue - a.r.LongestOverdue || b.r.Overdue - a.r.Overdue);
+  const behind = sorted.filter((x) => x.why.length).length;
+  return (
+    <Section title={title} count={rows.length} action={<span className={`text-xs ${behind ? "text-red-600" : "text-emerald-600"}`}>{behind ? `${behind} need${behind === 1 ? "s" : ""} attention` : rows.some((r) => r.OpenLeads) ? "All on track" : ""}</span>}>
+      <ul className="divide-y divide-border">
+        {sorted.map(({ r, why }) => {
+          const done = [r.CallsDone && plural(r.CallsDone, "call"), r.VisitsDone && plural(r.VisitsDone, "visit"), r.TasksDone && plural(r.TasksDone, "task")].filter(Boolean).join(", ");
+          return (
+            <li key={r.Id} className="px-4 py-3 flex flex-col lg:flex-row lg:items-center gap-x-6 gap-y-2">
+              <div className="min-w-0 lg:w-64 lg:shrink-0">
+                <p className="text-sm font-semibold text-foreground">{r.TeamName ?? r.Name}</p>
+                <p className="text-xs text-muted-foreground break-words">{r.TeamName ? `${r.Name} · ${r.Email}` : r.Email}</p>
+              </div>
+              <div className="min-w-0 flex-1 space-y-0.5">
+                {why.length ? <p className="text-sm text-red-600">{why.join(" · ")}</p>
+                  : <p className="text-sm text-muted-foreground">{r.OpenLeads ? "On track" : "No open leads"}</p>}
+                <p className="text-xs text-muted-foreground">{[r.People > 0 && plural(r.People, "salesperson", "salespeople"), r.OpenLeads > 0 && plural(r.OpenLeads, "open lead"), r.DueToday > 0 && `${plural(r.DueToday, "call")} due today`, r.VisitsToday > 0 && `${plural(r.VisitsToday, "visit")} today`, done && `Done today: ${done}`].filter(Boolean).join(" · ")}</p>
+              </div>
+              <button type="button" onClick={() => onOpen(r.Id)} className={`${leadBtn} self-start lg:self-center shrink-0`}>Open <ArrowRight size={13} /></button>
+            </li>
+          );
+        })}
+      </ul>
+    </Section>
+  );
+};
+
+/** Open leads whose salesperson can't work them. They stay unseen until someone gives them away again. */
+const NoOwner: React.FC<{ rows: Row[] }> = ({ rows }) => (
+  <Section title="Leads nobody is working" count={rows.reduce((n, r) => n + r.Leads, 0)} tone="text-red-600" action={<Link to="/sales-automation/leads" className={leadBtn}>All Leads</Link>}>
+    <ul className="divide-y divide-border">
+      {rows.map((r) => (
+        <li key={r.Id} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0"><p className="text-sm font-medium">{r.Name}</p><p className="text-xs text-muted-foreground break-words">{r.Email}</p></div>
+          <p className="text-sm"><span className="font-semibold tabular-nums">{plural(r.Leads, "open lead")}</span> <span className="text-red-600">· {r.Active ? "Not in the team" : "No longer active"}</span></p>
+        </li>
+      ))}
+    </ul>
   </Section>
 );
 
@@ -337,15 +361,22 @@ const SaMyDay: React.FC = () => {
 
   const openDay = (id: number | "") => { setParams(id ? { who: String(id) } : {}); setPicked([]); };
   const d = day.data;
-  const team = mine.data?.manager?.team ?? [];
+  const top = mine.data;
+  const under = top?.manager;
   const today = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const action = (
     <div className="flex flex-wrap items-center gap-2">
-      {mine.data?.canSwitch && team.length > 0 && (
+      {top && under && under.people.length + under.teams.length > 0 && (
         <label className="flex items-center gap-2 text-xs text-muted-foreground">Showing
-          <select value={who ?? ""} onChange={(e) => openDay(e.target.value ? Number(e.target.value) : "")} className="min-h-9 rounded-lg border border-border bg-background px-2 text-sm text-foreground">
-            <option value="">{mine.data.person.Name} (me)</option>
-            {team.filter((t) => t.Id !== mine.data!.person.Id).map((t) => <option key={t.Id} value={t.Id}>{t.Name}</option>)}
+          <select value={who ?? ""} onChange={(e) => openDay(e.target.value ? Number(e.target.value) : "")} className="min-h-9 max-w-[16rem] rounded-lg border border-border bg-background px-2 text-sm text-foreground">
+            <option value="">{top.person.Name} (me)</option>
+            {under.teams.length === 0 ? under.people.map((p) => <option key={p.Id} value={p.Id}>{p.Name} · {p.Email}</option>)
+              : under.teams.map((t) => (
+                <optgroup key={t.Id} label={t.TeamName ?? t.Name}>
+                  {t.LeadActive && <option value={t.Id}>{t.Name} (team lead)</option>}
+                  {under.people.filter((p) => p.LeadId === t.Id).map((p) => <option key={p.Id} value={p.Id}>{p.Name} · {p.Email}</option>)}
+                </optgroup>
+              ))}
           </select>
         </label>
       )}
@@ -387,20 +418,30 @@ const SaMyDay: React.FC = () => {
   const due = items.filter((i) => isLate(i) || isToday(i)).length;
   const doneToday = d.done.LeadsContacted + d.done.Visits + d.done.Tasks;
   const approvals = m?.approvals.reduce((n, a) => n + a.Cnt, 0) ?? 0;
-  const sum = (key: string) => team.reduce((n, t) => n + t[key], 0);
-  const figures: [string, number, boolean?][] = [
-    ...(approvals ? [["Approvals", approvals, true] as [string, number, boolean]] : []),
-    ...(m ? [["Leads to assign", m.toAssignTotal, true], ["Team's overdue calls", sum("Overdue"), true], ["Team's visits today", sum("VisitsToday")]] as [string, number, boolean?][] : []),
-    ...(!m || items.length ? [["Overdue calls", lateCalls, true], ["Calls today", count("lead", isToday)], ["Site visits", count("visit", (i) => isLate(i) || isToday(i))], ["Tasks", count("task", (i) => isLate(i) || isToday(i))]] as [string, number, boolean?][] : []),
-  ];
-  const firstName = d.person.Name.split(" ")[0];
-  const worst = [...team].sort((a, b) => b.Overdue - a.Overdue)[0];
+  // The next level down, and its figures added up.
+  const below = m ? (m.level === 1 ? m.teams : m.people) : [];
+  const sum = (key: string) => below.reduce((n, t) => n + (t[key] ?? 0), 0);
+  const waiting = m?.level === 1 ? sum("Waiting") : 0;
+  const stuck = m?.noOwner.reduce((n, r) => n + r.Leads, 0) ?? 0;
+  const whose = m?.level === 1 ? "All teams'" : "Team's";
+  const figures = ([
+    ["Approvals", approvals, true], ["Leads to assign", m?.toAssignTotal ?? 0, true], ["Waiting with team leads", waiting, true], ["Leads nobody is working", stuck, true],
+    [`${whose} overdue calls`, sum("Overdue"), true], [`${whose} calls today`, sum("DueToday")], [`${whose} visits today`, sum("VisitsToday")],
+    ["Overdue calls", lateCalls, true], ["Calls today", count("lead", isToday)], ["Site visits", count("visit", (i) => isLate(i) || isToday(i))], ["Tasks", count("task", (i) => isLate(i) || isToday(i))],
+  ] as [string, number, boolean?][]).filter(([, n]) => n > 0);
+  const worst = [...below].sort((a, b) => b.LongestOverdue - a.LongestOverdue || b.Overdue - a.Overdue)[0];
   const hint = [
-    approvals ? `${plural(approvals, "approval")} waiting for you.` : "",
+    approvals ? `${plural(approvals, "approval")} waiting.` : "",
+    stuck ? `${plural(stuck, "lead")} nobody is working.` : "",
     m?.toAssignTotal ? `${plural(m.toAssignTotal, "lead")} to assign.` : "",
-    m && worst?.Overdue ? `${worst.Name} has ${plural(worst.Overdue, "overdue call")}.` : "",
+    worst?.Overdue ? `${worst.TeamName ?? worst.Name} has calls overdue by ${plural(worst.LongestOverdue, "day")}.` : "",
     lateCalls ? `${plural(lateCalls, "overdue call")}. Start with ${calls[0]?.lead.CustomerName ?? "the oldest"}.` : "",
   ].filter(Boolean).slice(0, 2).join(" ") || (due ? `${due} to do today.` : "Nothing is overdue.");
+  // Where this person stands, from the signed-in user down.
+  const trail = d.isMe ? [] : [
+    { id: "" as const, name: top?.person.level === "head" ? "All teams" : "My team" },
+    ...(top?.person.level === "head" && d.person.LeadId && d.person.LeadName ? [{ id: d.person.LeadId, name: d.person.LeadName }] : []),
+  ];
   const stages = LEAD_STAGES.filter((s) => d.stages[s.key] && !LEAD_CLOSED_STATUSES.includes(s.key));
   const most = Math.max(1, ...stages.map((s) => d.stages[s.key]));
 
@@ -409,16 +450,23 @@ const SaMyDay: React.FC = () => {
       <div className="rounded-xl bg-slate-900 text-white border border-slate-700 p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-lg font-semibold">{d.isMe ? `${greeting()}, ${firstName}` : d.person.Name}</p>
+            {trail.length > 0 && (
+              <nav aria-label="Level" className="mb-1 flex flex-wrap items-center gap-1 text-xs text-slate-300">
+                {trail.map((t) => <React.Fragment key={t.name}><button type="button" onClick={() => openDay(t.id)} className="underline-offset-2 hover:text-white hover:underline">{t.name}</button><ChevronRight size={12} /></React.Fragment>)}
+                <span className="text-white">{d.person.Name}</span>
+              </nav>
+            )}
+            <p className="text-lg font-semibold">{d.isMe ? `${greeting()}, ${d.person.Name}` : d.person.Name}</p>
+            {!d.isMe && <p className="text-xs text-slate-400">{[d.person.level === "lead" ? "Team lead" : "Salesperson", d.person.Email].filter(Boolean).join(" · ")}</p>}
             <p className="text-sm text-slate-300">{hint}</p>
           </div>
           {d.isMe && calls.length > 0 && canDoAction("sa-inquiry", "create") && (
             <button type="button" onClick={() => setOpen("run")} className="inline-flex items-center gap-2 min-h-10 px-4 rounded-lg bg-emerald-500 text-slate-950 text-sm font-semibold hover:bg-emerald-400"><Phone size={15} /> Start calling ({calls.length})</button>
           )}
         </div>
-        <dl className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {figures.length > 0 && <dl className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-4">
           {figures.map(([k, n, warn]) => <div key={k}><dd className={`text-2xl font-semibold tabular-nums ${warn && n ? "text-red-300" : ""}`}>{n}</dd><dt className="text-xs text-slate-300">{k}</dt></div>)}
-        </dl>
+        </dl>}
         {doneToday + due > 0 && (
           <div className="mt-4 flex items-center gap-3 text-xs text-slate-300">
             <div className="flex-1 h-1.5 rounded-full bg-slate-700 overflow-hidden"><div className="h-full bg-emerald-400" style={{ width: `${(doneToday / (doneToday + due)) * 100}%` }} /></div>
@@ -441,7 +489,8 @@ const SaMyDay: React.FC = () => {
         </Section>
       )}
       {m && m.toAssign.length > 0 && <AssignLeads m={m} />}
-      {m && m.team.length > 0 && <TeamToday team={m.team} onOpen={openDay} />}
+      {m && m.noOwner.length > 0 && <NoOwner rows={m.noOwner} />}
+      {below.length > 0 && <Below title={m?.level === 1 ? "Teams" : "Salespeople"} rows={below} onOpen={openDay} />}
 
       {items.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
@@ -468,7 +517,7 @@ const SaMyDay: React.FC = () => {
         </Section>
       ))}
       {items.length > 0 && !shown.length && <p className="text-sm text-muted-foreground">Nothing matches.</p>}
-      {!due && !m?.toAssign.length && !approvals && !(m && sum("OpenLeads")) && (
+      {!due && !m?.toAssign.length && !approvals && !stuck && !sum("OpenLeads") && !waiting && (
         <div className={`${card} p-8 text-center`}>
           <CheckCircle2 size={22} className="mx-auto mb-2 text-emerald-600" />
           <p className="text-sm font-medium text-foreground">No calls, visits or tasks are due today.</p>

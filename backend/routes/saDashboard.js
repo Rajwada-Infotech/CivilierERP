@@ -6,7 +6,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { parseId } = require("../middleware/validateRequest");
-const { applyLeadScope, applyWorkScope, myLeadSql, actorId, isSaAdmin, isSaTeamLead } = require("../services/saAccess");
+const { applyLeadScope, applyWorkScope, myLeadSql, actorId, isSaAdmin, isSaTeamLead, isSalesPerson } = require("../services/saAccess");
 const { DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
 const { CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, countedInvoiceSql, followupActivitySql, openVisitSql, undatedLeadSql } = require("../constants/saStatuses");
 router.use(authMiddleware);
@@ -293,11 +293,12 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
   }
 });
 
-// GET /my-day?who=<userId> — one person's day, plus what a manager has to look after.
+// GET /my-day?who=<userId> — one person's day, by where they stand in Sales Automation's hierarchy:
+//   SA admin (full-access role or Marketing Head) → team leads → their salespeople (dbo.SaSalesTeam).
 //   work: the calls, visits and tasks of `who` (the signed-in person when not given), overdue to six days ahead.
-//   manager (team leads and SA admins looking at their own day): leads to give out, the team person by person,
-//   and for SA admins the approvals waiting and the campaigns running.
-// A team lead may open their own team's days, an SA admin anybody's; nobody else can pass `who`.
+//   manager: what `who` answers for. The head: every team in total, New leads, approvals, campaigns. A team lead: each
+//   of their salespeople, and leads with no salesperson yet. Nobody else has one.
+// You can open yourself and anyone below you, never someone beside or above you.
 const TODAY = "CAST(SYSDATETIME() AS DATE)";
 const MONTH = "DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1)";
 // A real conversation, as against a note or a message sent.
@@ -311,12 +312,22 @@ const LATEST_FOLLOWUP = `OUTER APPLY (
 // Interested, and nobody has spoken to them for a week.
 const GOING_COLD = "(l.Classification IN ('Hot', 'Warm') AND ISNULL(said.CreatedAt, l.CreatedAt) < DATEADD(DAY, -7, SYSDATETIME()))";
 
-async function mayOpenDay(pool, req, who) {
-  if (who === actorId(req) || isSaAdmin(req)) return true;
-  if (!isSaTeamLead(req)) return false;
-  const r = await pool.request().input("me", sql.Int, actorId(req)).input("who", sql.Int, who)
-    .query("SELECT 1 AS ok FROM dbo.SaSalesTeam WHERE TeamLeadUserId = @me AND MemberUserId = @who AND IsActive = 1");
-  return r.recordset.length > 0;
+/** The person whose day it is and the team lead above them, or null when the signed-in user may not open it. */
+async function personBelow(pool, req, who) {
+  const r = await pool.request().input("id", sql.Int, who).query(`
+    SELECT u.id AS Id, u.name AS Name, u.email AS Email, r.RName AS Role, tl.id AS LeadId, tl.name AS LeadName
+    FROM dbo.Users u
+    LEFT JOIN dbo.Role r ON r.RId = u.RoleId
+    OUTER APPLY (SELECT TOP 1 TeamLeadUserId FROM dbo.SaSalesTeam WHERE MemberUserId = u.id AND IsActive = 1) m
+    LEFT JOIN dbo.Users tl ON tl.id = m.TeamLeadUserId
+    WHERE u.id = @id`);
+  const p = r.recordset[0];
+  if (!p) return null;
+  const isMe = who === actorId(req);
+  const as = { user: { role: p.Role } };
+  const level = isMe && isSaAdmin(req) ? "head" : isSaTeamLead(as) ? "lead" : isSalesPerson(as) || p.LeadId ? "salesperson" : "other";
+  const below = isSaAdmin(req) ? ["lead", "salesperson"].includes(level) : isSaTeamLead(req) && p.LeadId === actorId(req);
+  return isMe || below ? { Id: p.Id, Name: p.Name, Email: p.Email, LeadId: p.LeadId, LeadName: p.LeadName, level } : null;
 }
 
 /** What `who` has to do, and what they have done. */
@@ -373,29 +384,27 @@ async function dayOf(pool, who) {
   return { leads, visits, tasks, done: done[0], month: month[0], stages: Object.fromEntries(stages.map((s) => [s.Status, s.Cnt])) };
 }
 
-/** What a manager looks after, besides their own calls. */
-async function managerDay(pool, req) {
-  const admin = isSaAdmin(req);
-  const me = () => pool.request().input("me", sql.Int, actorId(req));
-  const [toAssign, team, approvals, campaigns] = await Promise.all([
-    // An admin gives New leads to team leads; a team lead gives theirs to salespeople.
-    me().query(`
+const COUNTED = ["OpenLeads", "Overdue", "DueToday", "NotCalled", "GoingCold", "VisitsToday", "CallsDone", "VisitsDone", "TasksDone"];
+
+/** What a manager answers for, besides their own calls: `leadId` for one team lead, null for the head. */
+async function managerDay(pool, leadId) {
+  const head = leadId === null;
+  const q = (text) => pool.request().input("lead", sql.Int, leadId).query(text).then((r) => r.recordset);
+  const [toAssign, people, noOwner, leads, approvals, campaigns] = await Promise.all([
+    // The head gives New leads to team leads; a team lead gives theirs to salespeople.
+    q(`
       SELECT TOP 200 l.Id, l.LeadUid, l.CustomerName, l.Mobile, l.Classification, l.BudgetMin, l.BudgetMax, l.PropertyType, l.BhkPreference,
         l.CreatedAt, c.Name AS CampaignName, p.Name AS PlatformName, l.SourceType, COUNT(*) OVER () AS Total
       FROM dbo.SaLead l
       LEFT JOIN dbo.SaCampaign c ON c.Id = l.CampaignId
       LEFT JOIN dbo.SaSocialMediaPlatform p ON p.Id = l.PlatformId
-      WHERE l.IsActive = 1 AND ${admin ? "l.Status = 'New'" : "l.Status = 'Assigned' AND l.AssignedTeamLeadId = @me AND l.AssignedSalespersonId IS NULL"}
+      WHERE l.IsActive = 1 AND ${head ? "l.Status = 'New'" : "l.Status = 'Assigned' AND l.AssignedTeamLeadId = @lead AND l.AssignedSalespersonId IS NULL"}
       ORDER BY l.CreatedAt`),
-    me().query(`
-      WITH people AS (
-        SELECT DISTINCT m.MemberUserId AS Id, m.TeamLeadUserId, u.name AS Name
-        FROM dbo.SaSalesTeam m JOIN dbo.Users u ON u.id = m.MemberUserId
-        WHERE m.IsActive = 1 AND u.discontinue = 0 ${admin ? "" : "AND m.TeamLeadUserId = @me"}
-      ),
-      work AS (
+    q(`
+      WITH work AS (
         SELECT l.AssignedSalespersonId AS Id,
           SUM(CASE WHEN last.NextFollowupDate < ${TODAY} THEN 1 ELSE 0 END) AS Overdue,
+          MAX(CASE WHEN last.NextFollowupDate < ${TODAY} THEN DATEDIFF(DAY, last.NextFollowupDate, ${TODAY}) END) AS LongestOverdue,
           SUM(CASE WHEN last.NextFollowupDate = ${TODAY} THEN 1 ELSE 0 END) AS DueToday,
           SUM(CASE WHEN said.CreatedAt IS NULL THEN 1 ELSE 0 END) AS NotCalled,
           SUM(CASE WHEN ${GOING_COLD} THEN 1 ELSE 0 END) AS GoingCold,
@@ -404,26 +413,45 @@ async function managerDay(pool, req) {
         WHERE l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL} AND l.AssignedSalespersonId IS NOT NULL
         GROUP BY l.AssignedSalespersonId
       )
-      SELECT p.Id, p.Name, tm.Name AS TeamName,
+      SELECT u.id AS Id, u.name AS Name, u.email AS Email, m.TeamLeadUserId AS LeadId, ISNULL(w.LongestOverdue, 0) AS LongestOverdue,
         ISNULL(w.Overdue, 0) AS Overdue, ISNULL(w.DueToday, 0) AS DueToday, ISNULL(w.NotCalled, 0) AS NotCalled,
         ISNULL(w.GoingCold, 0) AS GoingCold, ISNULL(w.OpenLeads, 0) AS OpenLeads,
         (SELECT COUNT(*) FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE l.IsActive = 1 AND ${openVisitSql("v.")} AND v.PreferredDate = ${TODAY}
-          AND (v.ExecutiveId = p.Id OR (v.ExecutiveId IS NULL AND l.AssignedSalespersonId = p.Id))) AS VisitsToday,
-        (SELECT COUNT(*) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = p.Id AND a.ActivityType = 'Call' AND a.CreatedAt >= ${TODAY}) AS CallsDone,
-        (SELECT COUNT(*) FROM dbo.SaSiteVisit v WHERE v.ExecutiveId = p.Id AND v.IsActive = 1 AND v.Status = 'Completed' AND v.UpdatedAt >= ${TODAY}) AS VisitsDone,
-        (SELECT COUNT(*) FROM dbo.SaLeadTask t WHERE t.AssignedTo = p.Id AND t.Status = 'Done' AND t.CompletedAt >= ${TODAY}) AS TasksDone
-      FROM people p
-      LEFT JOIN work w ON w.Id = p.Id
-      OUTER APPLY (SELECT TOP 1 s.Name FROM dbo.SaTeam s WHERE s.TeamLeadUserId = p.TeamLeadUserId AND s.IsActive = 1) tm
-      ORDER BY tm.Name, p.Name`),
+          AND (v.ExecutiveId = u.id OR (v.ExecutiveId IS NULL AND l.AssignedSalespersonId = u.id))) AS VisitsToday,
+        (SELECT COUNT(*) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = u.id AND a.ActivityType = 'Call' AND a.CreatedAt >= ${TODAY}) AS CallsDone,
+        (SELECT COUNT(*) FROM dbo.SaSiteVisit v WHERE v.ExecutiveId = u.id AND v.IsActive = 1 AND v.Status = 'Completed' AND v.UpdatedAt >= ${TODAY}) AS VisitsDone,
+        (SELECT COUNT(*) FROM dbo.SaLeadTask t WHERE t.AssignedTo = u.id AND t.Status = 'Done' AND t.CompletedAt >= ${TODAY}) AS TasksDone
+      FROM dbo.SaSalesTeam m
+      JOIN dbo.Users u ON u.id = m.MemberUserId AND u.discontinue = 0
+      LEFT JOIN work w ON w.Id = u.id
+      WHERE m.IsActive = 1 ${head ? "" : "AND m.TeamLeadUserId = @lead"}
+      ORDER BY u.name, u.email`),
+    // Open leads nobody will work: their salesperson is switched off, or is in no team (for a team lead: not in theirs).
+    q(`
+      SELECT u.id AS Id, u.name AS Name, u.email AS Email, CASE WHEN u.discontinue = 0 THEN 1 ELSE 0 END AS Active, COUNT(*) AS Leads
+      FROM dbo.SaLead l JOIN dbo.Users u ON u.id = l.AssignedSalespersonId
+      WHERE l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL} ${head ? "" : "AND l.AssignedTeamLeadId = @lead"}
+        AND (u.discontinue = 1 OR NOT EXISTS (SELECT 1 FROM dbo.SaSalesTeam m WHERE m.MemberUserId = u.id AND m.IsActive = 1 ${head ? "" : "AND m.TeamLeadUserId = @lead"}))
+      GROUP BY u.id, u.name, u.email, u.discontinue
+      ORDER BY COUNT(*) DESC`),
+    head ? q(`
+      SELECT u.id AS Id, u.name AS Name, u.email AS Email, r.RName AS Role, u.discontinue AS SwitchedOff, tm.Name AS TeamName,
+        w.Waiting, w.OldestWaiting
+      FROM dbo.Users u
+      LEFT JOIN dbo.Role r ON r.RId = u.RoleId
+      OUTER APPLY (SELECT TOP 1 s.Name FROM dbo.SaTeam s WHERE s.TeamLeadUserId = u.id AND s.IsActive = 1) tm
+      OUTER APPLY (SELECT COUNT(*) AS Waiting, MIN(l.CreatedAt) AS OldestWaiting FROM dbo.SaLead l
+        WHERE l.IsActive = 1 AND l.Status = 'Assigned' AND l.AssignedTeamLeadId = u.id AND l.AssignedSalespersonId IS NULL) w
+      WHERE tm.Name IS NOT NULL OR (r.RName = 'sales_team_lead' AND u.discontinue = 0)
+      ORDER BY u.name, u.email`) : [],
     // Approvals and campaign spend are SA-admin work, as on the dashboard.
-    admin ? me().query(`
+    head ? q(`
       SELECT 'transfers' AS Kind, COUNT(*) AS Cnt, MIN(CreatedAt) AS Oldest, CAST(NULL AS DECIMAL(18, 2)) AS Amount FROM dbo.SaLeadTransferRequest WHERE Status = 'Pending'
       UNION ALL
       SELECT 'commissions', COUNT(*), MIN(CreatedAt), SUM(ISNULL(SpAmount, 0) + ISNULL(TlAmount, 0) + ISNULL(CpAmount, 0)) FROM dbo.SaCommission WHERE Status = 'Pending'
       UNION ALL
-      SELECT 'invoices', COUNT(*), MIN(CreatedAt), SUM(TotalAmount) FROM dbo.SaMarketingInvoice WHERE IsActive = 1 AND ApprovalStatus = 'Pending' AND PaymentStatus <> 'Cancelled'`) : null,
-    admin ? me().query(`
+      SELECT 'invoices', COUNT(*), MIN(CreatedAt), SUM(TotalAmount) FROM dbo.SaMarketingInvoice WHERE IsActive = 1 AND ApprovalStatus = 'Pending' AND PaymentStatus <> 'Cancelled'`) : [],
+    head ? q(`
       WITH spend AS (${CAMPAIGN_SPEND_SQL})
       SELECT TOP 8 c.Id, c.Name, p.Name AS PlatformName, s.CostSpent, x.Leads, x.LeadsToday,
         CASE WHEN x.Leads > 0 THEN s.CostSpent / x.Leads END AS CostPerLead
@@ -433,33 +461,37 @@ async function managerDay(pool, req) {
       OUTER APPLY (SELECT COUNT(*) AS Leads, SUM(CASE WHEN CAST(l.CreatedAt AS DATE) = ${TODAY} THEN 1 ELSE 0 END) AS LeadsToday
         FROM dbo.SaLead l WHERE l.CampaignId = c.Id AND l.IsActive = 1) x
       WHERE c.IsActive = 1 AND c.Status = 'Active'
-      ORDER BY x.LeadsToday DESC, x.Leads DESC`) : null,
+      ORDER BY x.LeadsToday DESC, x.Leads DESC`) : [],
   ]);
+  // A team's figures are its people's, added up.
+  const teams = leads.map((t) => {
+    const mine = people.filter((p) => p.LeadId === t.Id);
+    const totals = Object.fromEntries(COUNTED.map((k) => [k, mine.reduce((n, p) => n + p[k], 0)]));
+    return {
+      Id: t.Id, Name: t.Name, Email: t.Email, TeamName: t.TeamName, Waiting: t.Waiting, OldestWaiting: t.OldestWaiting, People: mine.length,
+      // Switched off, or no longer a team lead: nobody runs this team.
+      LeadActive: !t.SwitchedOff && isSaTeamLead({ user: { role: t.Role } }),
+      LongestOverdue: Math.max(0, ...mine.map((p) => p.LongestOverdue)), ...totals,
+    };
+  });
   return {
-    level: admin ? 1 : 2,
-    toAssign: toAssign.recordset,
-    toAssignTotal: toAssign.recordset[0]?.Total ?? 0,
-    team: team.recordset,
-    approvals: approvals ? approvals.recordset.filter((a) => a.Cnt > 0) : [],
-    campaigns: campaigns ? campaigns.recordset : [],
+    level: head ? 1 : 2, toAssign, toAssignTotal: toAssign[0]?.Total ?? 0, people, teams, noOwner,
+    approvals: approvals.filter((a) => a.Cnt > 0), campaigns,
   };
 }
 
 router.get("/my-day", requirePageRight("sa-leads", "view"), async (req, res) => {
   try {
     const pool = getPool();
-    const me = actorId(req);
-    const who = req.query.who === undefined ? me : parseId(req.query.who);
+    const who = req.query.who === undefined ? actorId(req) : parseId(req.query.who);
     if (!who) return res.status(400).json({ error: "Invalid person" });
-    if (!(await mayOpenDay(pool, req, who))) return res.status(403).json({ error: "You can open only your own team's days." });
-    const manager = isSaAdmin(req) || isSaTeamLead(req);
-    const [person, work, looksAfter] = await Promise.all([
-      pool.request().input("id", sql.Int, who).query("SELECT id AS Id, name AS Name FROM dbo.Users WHERE id = @id").then((r) => r.recordset[0]),
+    const person = await personBelow(pool, req, who);
+    if (!person) return res.status(403).json({ error: "You can open only your own day and the days of people below you." });
+    const [work, manager] = await Promise.all([
       dayOf(pool, who),
-      manager && who === me ? managerDay(pool, req) : null,
+      person.level === "head" ? managerDay(pool, null) : person.level === "lead" ? managerDay(pool, who) : null,
     ]);
-    if (!person) return res.status(404).json({ error: "This person was not found." });
-    res.json({ person, isMe: who === me, canSwitch: manager, ...work, manager: looksAfter });
+    res.json({ person, isMe: who === actorId(req), ...work, manager });
   } catch (err) {
     console.error("[sa-dashboard/my-day] error:", err.message);
     res.status(500).json({ error: "Couldn't load the day." });
