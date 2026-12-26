@@ -21,6 +21,18 @@ async function invalidateMarketingInvoiceDependents() {
   ]);
 }
 
+// A paid invoice is money that left the company: it goes into the books. A failure is recorded, never blocks the save.
+async function bookPaidInvoice(pool, id, req) {
+  const actorEmail = req.user?.name || req.user?.email || "system";
+  try {
+    const outcome = await postSaMarketingInvoiceToGL(pool, id, actorEmail);
+    await recordGLPosting("sa-marketing-invoice", id, outcome, actorEmail);
+  } catch (glErr) {
+    console.error("[sa-marketing-invoices] GL posting failed:", glErr.message);
+    await recordGLPosting("sa-marketing-invoice", id, { failed: true, reason: glErr.message }, actorEmail);
+  }
+}
+
 // GET all invoices
 router.get("/", requirePageRight("sa-marketing-invoices", "view"), cache("sa-marketing-invoices", 300), async (req, res) => {
   try {
@@ -56,7 +68,7 @@ router.post("/", requirePageRight("sa-marketing-invoices", "create"), async (req
     return res.status(400).json({ error: "Invoice Number is required" });
   try {
     const pool = getPool();
-    await pool.request()
+    const created = await pool.request()
       .input("InvoiceNumber", sql.NVarChar(50), InvoiceNumber)
       .input("VendorName", sql.NVarChar(200), VendorName || null)
       .input("CampaignId", sql.Int, CampaignId || null)
@@ -73,10 +85,12 @@ router.post("/", requirePageRight("sa-marketing-invoices", "create"), async (req
         INSERT INTO dbo.SaMarketingInvoice
           (InvoiceNumber, VendorName, CampaignId, AdId, InvoiceDate, Amount, GstAmount,
            DueDate, PaymentStatus, Notes, IsActive, CreatedBy, CreatedAt)
+        OUTPUT INSERTED.Id
         VALUES
           (@InvoiceNumber, @VendorName, @CampaignId, @AdId, @InvoiceDate, @Amount, @GstAmount,
            @DueDate, @PaymentStatus, @Notes, @IsActive, @CreatedBy, @CreatedAt)
       `);
+    if (PaymentStatus === "Paid") await bookPaidInvoice(pool, created.recordset[0].Id, req);
     await invalidateMarketingInvoiceDependents();
     res.json({ message: "Invoice added successfully" });
   } catch (err) {
@@ -129,14 +143,7 @@ router.put("/:id", requirePageRight("sa-marketing-invoices", "edit"), async (req
     // not just a status flag. Only fires on the actual Pending->Paid edge,
     // and never blocks the update itself if GL posting fails.
     if (PaymentStatus === "Paid" && previousStatus !== "Paid") {
-      const actorEmail = req.user?.name || req.user?.email || "system";
-      try {
-        const outcome = await postSaMarketingInvoiceToGL(pool, id, actorEmail);
-        await recordGLPosting("sa-marketing-invoice", id, outcome, actorEmail);
-      } catch (glErr) {
-        console.error("[sa-marketing-invoices] GL posting failed:", glErr.message);
-        await recordGLPosting("sa-marketing-invoice", id, { failed: true, reason: glErr.message }, actorEmail);
-      }
+      await bookPaidInvoice(pool, id, req);
     }
 
     await invalidateMarketingInvoiceDependents();

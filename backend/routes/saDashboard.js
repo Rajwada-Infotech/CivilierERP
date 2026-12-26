@@ -6,7 +6,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { applyLeadScope, isSaAdmin } = require("../services/saAccess");
-const { CLOSED_LEAD_SQL, countedInvoiceSql, followupActivitySql } = require("../constants/saStatuses");
+const { CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, countedInvoiceSql, followupActivitySql } = require("../constants/saStatuses");
 router.use(authMiddleware);
 
 // Simple in-memory cache: { key: { data, expiresAt } }
@@ -29,16 +29,12 @@ router.get("/marketing", requirePageRight("sa-campaigns", "view"), async (req, r
     const pool = getPool();
 
     const totals = await pool.request().query(`
-      WITH ad_spend AS (
-        SELECT SUM(COALESCE(inv.InvoiceSpend, a.Spent, 0)) AS MarketingSpend
-        FROM dbo.SaAd a
-        OUTER APPLY (
-          SELECT SUM(i.TotalAmount) AS InvoiceSpend
-          FROM dbo.SaMarketingInvoice i
-          WHERE i.AdId = a.Id
-            AND i.IsActive = 1
-            AND ${countedInvoiceSql("i.")}
-        ) inv
+      WITH campaign_spend AS (${CAMPAIGN_SPEND_SQL}),
+      -- Every campaign's spend, plus invoices tied to neither a campaign nor an ad.
+      ad_spend AS (
+        SELECT ISNULL((SELECT SUM(CostSpent) FROM campaign_spend), 0)
+          + ISNULL((SELECT SUM(i.TotalAmount) FROM dbo.SaMarketingInvoice i
+              WHERE i.CampaignId IS NULL AND i.AdId IS NULL AND i.IsActive = 1 AND ${countedInvoiceSql("i.")}), 0) AS MarketingSpend
       ),
       booking_revenue AS (
         SELECT

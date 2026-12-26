@@ -58,10 +58,11 @@ async function pickNextRecipient(pool, ruleId, level, campaignId, teamLeadUserId
   const membersResult = await pool.request()
     .input("rid", sql.Int, ruleId)
     .query(`
-      SELECT Id, UserId, Weight, SortOrder
-      FROM dbo.SaDistributionRuleMember
-      WHERE RuleId = @rid AND IsActive = 1
-      ORDER BY SortOrder ASC
+      SELECT m.Id, m.UserId, m.Weight, m.SortOrder
+      FROM dbo.SaDistributionRuleMember m
+      JOIN dbo.Users u ON u.id = m.UserId AND ISNULL(u.discontinue, 0) = 0 -- a switched-off user gets no leads
+      WHERE m.RuleId = @rid AND m.IsActive = 1
+      ORDER BY m.SortOrder ASC
     `);
   let members = membersResult.recordset;
   if (!members.length) return null;

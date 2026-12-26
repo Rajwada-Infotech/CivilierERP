@@ -158,4 +158,51 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
         expect(fs.readFileSync(path.join(__dirname, "..", "routes", file), "utf8")).toContain('followupActivitySql("a.")');
     });
   });
+
+  describe("Marketing spend, invoices and reports", () => {
+    const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+
+    test("campaign spend has one definition, counting invoices that name no ad", () => {
+      const { CAMPAIGN_SPEND_SQL } = require("../constants/saStatuses");
+      expect(CAMPAIGN_SPEND_SQL).toContain("i.CampaignId = c.Id AND i.AdId IS NULL");
+      expect(CAMPAIGN_SPEND_SQL).toContain("CASE WHEN own.InvoiceSpend IS NULL THEN a.Spent END");
+      for (const f of ["saCampaigns.js", "saReports.js", "saDashboard.js"]) expect(read(`routes/${f}`)).toContain("AS (${CAMPAIGN_SPEND_SQL})");
+    });
+
+    test("a report's date range includes the whole last day", () => {
+      expect(read("routes/saReports.js")).toContain("< DATEADD(DAY, 1, '${req.query.to}')");
+    });
+
+    test("the partner list carries bank details, so editing a partner keeps them", () => {
+      expect(read("routes/saChannelPartners.js")).toMatch(/SELECT[\s\S]*cp\.BankDetails[\s\S]*FROM dbo\.SaChannelPartner cp/);
+    });
+
+    test("a switched-off user is not picked for a lead", () => {
+      expect(read("services/saDistributionEngine.js")).toContain("ISNULL(u.discontinue, 0) = 0");
+    });
+
+    test("an invoice added as Paid is booked; an unpaid one is not", async () => {
+      const express = require("express");
+      const pass = (_q, _s, next) => next();
+      const booked = [];
+      const r = { input: () => r, query: async () => ({ recordset: [{ Id: 31 }] }) };
+      jest.resetModules();
+      jest.doMock("../db", () => ({ sql: require("mssql"), getPool: () => ({ request: () => r }) }));
+      jest.doMock("../middleware/auth", () => pass);
+      jest.doMock("../middleware/apiRateLimit", () => pass);
+      jest.doMock("../middleware/cache", () => ({ cache: () => pass }));
+      jest.doMock("../middleware/requirePageRight", () => ({ requirePageRight: () => pass }));
+      jest.doMock("../redis", () => ({ bumpCacheVersion: async () => {} }));
+      jest.doMock("../services/saLedger", () => ({ postSaMarketingInvoiceToGL: async (_p, id) => { booked.push(id); return { posted: true }; } }));
+      jest.doMock("../services/approvalService", () => ({ recordGLPosting: async () => {} }));
+      const app = express();
+      app.use(express.json());
+      app.use(require("../routes/saMarketingInvoices"));
+      const request = require("supertest");
+      await request(app).post("/").send({ InvoiceNumber: "A", Amount: 5 });
+      expect(booked).toEqual([]);
+      await request(app).post("/").send({ InvoiceNumber: "B", Amount: 5, PaymentStatus: "Paid" });
+      expect(booked).toEqual([31]);
+    });
+  });
 });

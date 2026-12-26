@@ -11,7 +11,7 @@ const { applyLeadScope, actorId, isSaAdmin } = require("../services/saAccess");
 const { getIo } = require("../socket");
 const { alertAssigned } = require("../services/saMessaging");
 const { createLead } = require("../services/saLeadCreate");
-const { normalizeMobile, normalizeEmail } = require("../validation/saLeadValidation");
+const { normalizeMobile, normalizeEmail, columnSetter } = require("../validation/saLeadValidation");
 
 // Lead details a person can empty on the form: sent blank, they are cleared. Not sent at all, they are kept.
 const CLEARABLE = ["AltMobile", "Email", "CustomerRemarks", "Classification", "BudgetMin", "BudgetMax", "PropertyType", "BhkPreference", "PreferredLocation", "PurchaseTimeline"];
@@ -198,8 +198,7 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
     // Kept the way a new lead's are, so "+91 98765 43210" is still found as the same number below.
     for (const key of ["Mobile", "AltMobile"]) b[key] = normalizeMobile(b[key]).value || b[key];
     b.Email = normalizeEmail(b.Email).value || b.Email;
-    const cleared = new Set(CLEARABLE.filter((key) => b[key] === null || b[key] === ""));
-    const set = (column, value) => (cleared.has(column) ? `${column} = NULL` : `${column} = ISNULL(${value}, ${column})`);
+    const { cleared, set } = columnSetter(b, CLEARABLE);
 
     // Validate status transition
     if (b.Status && b.Status !== old.Status) {
