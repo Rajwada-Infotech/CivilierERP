@@ -17,6 +17,7 @@ export interface OvertimeRow {
   IsActive: boolean;
   CreatedAt: string;
   UpdatedAt: string | null;
+  PaidIn: string | null; // the payroll that pays it, e.g. "11/2026 (Locked)"
 }
 
 export interface OvertimePayload {

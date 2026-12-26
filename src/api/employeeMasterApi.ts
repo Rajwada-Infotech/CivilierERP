@@ -1,3 +1,4 @@
+import type { DeductionCategory } from "@/api/payrollRunApi";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/employee-master";
@@ -243,6 +244,8 @@ export interface SalaryBreakupResult {
   SalaryStructureVersion: number;
   valid: boolean;
   errors: { message: string }[];
+  /** The structure doesn't add up to the CTC (over = pays more). */
+  warnings?: { over: boolean; message: string }[];
   lines: SalaryBreakupLine[];
   totals: SalaryBreakupTotals | null;
 }
@@ -289,3 +292,17 @@ export async function getEmployeeLiveLocation(id: number): Promise<EmployeeLiveL
   if (!res.ok) throw new Error((data as { error?: string }).error || "Couldn't load the location.");
   return data as EmployeeLiveLocation;
 }
+
+// What attendance & leave would take off this month's pay (nothing is saved).
+export interface AttendancePreview {
+  month: number; year: number; paidFrom: string; paidTo: string;
+  gross: number; structureDeduction: number; net: number; perDay: number;
+  extras: { title: string; amount: number }[]; extrasWaiting: number;
+  items: { category: DeductionCategory; title: string; days: number; minutes: number; amount: number; dates: string[] }[];
+}
+export const getAttendancePreview = async (employeeId: number, asOfDate: string): Promise<AttendancePreview> => {
+  const res = await fetchWithAuth(`${BASE}/${employeeId}/attendance-preview?asOfDate=${encodeURIComponent(asOfDate)}`);
+  const data = await res.json().catch((): null => null);
+  if (!res.ok) throw new Error(data?.error || "Couldn't check the attendance.");
+  return data;
+};

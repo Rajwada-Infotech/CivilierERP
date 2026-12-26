@@ -20,13 +20,15 @@ const { sql } = require("../db");
 const leaveLedger = require("./leaveLedger");
 const weekOff = require("./weekOff");
 const autoOut = require("./autoPunchOut");
+const employment = require("./payrollEmployment");
 
 const pad = (n) => String(n).padStart(2, "0");
 const ymd = (d) => new Date(d).toISOString().slice(0, 10);
 const addDays = (s, n) => ymd(new Date(new Date(`${s}T00:00:00Z`).getTime() + n * 86400000));
 const money = (n) => Math.round(n * 100) / 100;
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-const CATEGORIES = ["UnpaidLeave", "Absent", "HalfDay", "Sandwich", "ExcessBreak", "AutoPunchOut", "Other"];
+const CATEGORIES = ["UnpaidLeave", "Absent", "HalfDay", "Sandwich", "ExcessBreak", "AutoPunchOut", "Late", "Other"];
+const LABELS = { UnpaidLeave: "Unpaid leave", Absent: "Absent days", HalfDay: "Half-day leave", Sandwich: "Sandwich leave", ExcessBreak: "Excess break time", AutoPunchOut: "Did not punch out", Late: "Late in", Other: "Other" };
 const istTime = (d) => new Date(d).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
 class DeductionError extends Error { constructor(m, s = 400) { super(m); this.status = s; } }
@@ -49,10 +51,14 @@ function rates(run, gross) {
 // Late days that make half a day (ATTENDANCE_LATE_DAYS_PER_HALF_DAY, default 3).
 const LATE_DAYS = () => require("./hrSettings").get("lateDaysPerHalfDay"); // HR Policy Settings
 
-/** Every possible deduction reason for one employee in the run's month. */
-async function detect(pool, run, employeeId, gross) {
-  const from = `${run.PeriodYear}-${pad(run.PeriodMonth)}-01`;
-  const to = ymd(new Date(Date.UTC(run.PeriodYear, run.PeriodMonth, 0)));
+/**
+ * Every possible deduction reason for one employee in the run's month. gross = the full month's gross (the per-day
+ * rate). work = the dates employed in the month: days outside them are already unpaid, so they are never deducted.
+ */
+async function detect(pool, run, employeeId, gross, work) {
+  const p = employment.period(run);
+  const from = work?.from ?? p.from;
+  const to = work?.to ?? p.to;
   const lastCounted = to < istToday() ? to : addDays(istToday(), -1); // future days are never absent
   const r = rates(run, gross);
   const q = () => pool.request().input("E", sql.Int, employeeId).input("F", sql.Date, from).input("T", sql.Date, to);
@@ -269,15 +275,25 @@ async function sync(conn, runId, employeeId, items, user) {
 }
 
 async function loadRun(pool, runId) {
-  const run = (await pool.request().input("Id", sql.Int, runId).query("SELECT PayrollRunId, CompanyId, PeriodMonth, PeriodYear, Status, PerDayBasis, WorkHoursPerDay FROM dbo.PayrollRun WHERE PayrollRunId = @Id")).recordset[0];
+  const run = (await pool.request().input("Id", sql.Int, runId).query("SELECT PayrollRunId, CompanyId, PeriodMonth, PeriodYear, Status, ProcessedAt, PerDayBasis, WorkHoursPerDay FROM dbo.PayrollRun WHERE PayrollRunId = @Id")).recordset[0];
   if (!run) throw new DeductionError("Payroll run not found", 404);
   return run;
 }
-const editable = (run) => { if (run.Status === "Locked") throw new DeductionError("This payroll run is locked — deductions can't be changed."); };
+const editable = (run) => {
+  if (run.Status === "Locked") throw new DeductionError("This payroll run is locked — deductions can't be changed.");
+  if (run.Status === "Approved") throw new DeductionError("This payroll run is approved — send it back first to change deductions.");
+};
+/** Holds the run for the rest of the transaction, so it can't be approved or locked while a deduction changes. */
+async function holdRun(tx, runId) {
+  const run = (await tx.request().input("Id", sql.Int, runId).query("SELECT Status FROM dbo.PayrollRun WITH (UPDLOCK, HOLDLOCK) WHERE PayrollRunId = @Id")).recordset[0];
+  if (!run) throw new DeductionError("Payroll run not found", 404);
+  editable(run);
+  return run;
+}
 
 async function employeeRow(pool, runId, employeeId) {
   const pre = (await pool.request().input("R", sql.Int, runId).input("E", sql.Int, employeeId).query(`
-    SELECT pre.EmployeeId, e.EmployeeName, e.EmployeeCode, pre.GrossSalary, pre.StructureDeduction, pre.StructureNetSalary, pre.AttendanceDeduction, pre.TotalEmployeeDeduction, pre.NetSalary
+    SELECT pre.EmployeeId, e.EmployeeName, e.EmployeeCode, pre.GrossSalary, ${(await employment.hasColumns(pool)) ? "pre.FullMonthGross," : ""} pre.StructureDeduction, pre.StructureNetSalary, pre.AttendanceDeduction, pre.TotalEmployeeDeduction, pre.NetSalary
     FROM dbo.PayrollRunEmployee pre JOIN dbo.EmployeeMaster e ON e.EmployeeId = pre.EmployeeId WHERE pre.PayrollRunId = @R AND pre.EmployeeId = @E`)).recordset[0];
   if (!pre) throw new DeductionError("This employee is not in the run — process the run first.", 404);
   return pre;
@@ -302,11 +318,11 @@ async function view(pool, runId, employeeId) {
   return {
     run: { id: run.PayrollRunId, month: run.PeriodMonth, year: run.PeriodYear, status: run.Status, perDayBasis: run.PerDayBasis, workHoursPerDay: Number(run.WorkHoursPerDay) },
     employee: { id: pre.EmployeeId, name: pre.EmployeeName, code: pre.EmployeeCode },
-    rates: rates(run, gross),
+    rates: rates(run, Number(pre.FullMonthGross ?? gross)),
     items,
     summary: {
       gross, structureDeduction,
-      unpaidLeave: sel("UnpaidLeave"), absent: sel("Absent"), halfDay: sel("HalfDay"), sandwich: sel("Sandwich"), excessBreak: sel("ExcessBreak"), autoPunchOut: sel("AutoPunchOut"), other: sel("Other"),
+      unpaidLeave: sel("UnpaidLeave"), absent: sel("Absent"), halfDay: sel("HalfDay"), sandwich: sel("Sandwich"), excessBreak: sel("ExcessBreak"), autoPunchOut: sel("AutoPunchOut"), late: sel("Late"), other: sel("Other"),
       attendanceDeduction: attendance, totalDeduction: money(structureDeduction + attendance),
       net: money(Number(pre.StructureNetSalary ?? pre.NetSalary + pre.AttendanceDeduction) - attendance),
     },
@@ -316,9 +332,10 @@ async function view(pool, runId, employeeId) {
 async function refresh(pool, runId, employeeId, user) {
   const run = await loadRun(pool, runId); editable(run);
   const pre = await employeeRow(pool, runId, employeeId);
-  const { items } = await detect(pool, run, employeeId, pre.GrossSalary);
+  const work = await employment.forEmployee(pool, run, employeeId);
+  const { items } = await detect(pool, run, employeeId, pre.FullMonthGross ?? pre.GrossSalary, work?.include ? work : undefined);
   const tx = pool.transaction(); await tx.begin();
-  try { await sync(tx, runId, employeeId, items, user); await tx.commit(); } catch (e) { await tx.rollback().catch(() => {}); throw e; }
+  try { await holdRun(tx, runId); await sync(tx, runId, employeeId, items, user); await tx.commit(); } catch (e) { await tx.rollback().catch(() => {}); throw e; }
   return view(pool, runId, employeeId);
 }
 
@@ -335,6 +352,7 @@ async function update(pool, runId, deductionId, body, user) {
   const it = await getItem(pool, runId, deductionId);
   const tx = pool.transaction(); await tx.begin();
   try {
+    await holdRun(tx, runId);
     if (typeof body.selected === "boolean" && body.selected !== !!it.Selected) {
       await tx.request().input("Id", sql.Int, deductionId).input("S", sql.Bit, body.selected ? 1 : 0).input("U", sql.Int, user?.userId ?? null)
         .query("UPDATE dbo.PayrollRunDeduction SET Selected = @S, UpdatedBy = @U, UpdatedAt = SYSUTCDATETIME() WHERE DeductionId = @Id");
@@ -368,6 +386,7 @@ async function addOther(pool, runId, employeeId, body, user) {
   if (!Number.isFinite(amount) || amount <= 0) throw new DeductionError("Enter an amount greater than 0.");
   const tx = pool.transaction(); await tx.begin();
   try {
+    await holdRun(tx, runId);
     const key = `Other:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
     const id = (await tx.request().input("R", sql.Int, runId).input("E", sql.Int, employeeId).input("K", sql.NVarChar(60), key).input("Amt", sql.Decimal(18, 2), money(amount))
       .input("T", sql.NVarChar(200), reason.slice(0, 200)).input("Rm", sql.NVarChar(500), remarks.slice(0, 500)).input("D", sql.NVarChar(sql.MAX), JSON.stringify({ supportingDetails: details || null }))
@@ -388,6 +407,7 @@ async function removeOther(pool, runId, deductionId, body, user) {
   if (!reason) throw new DeductionError("A reason is required to remove a deduction.");
   const tx = pool.transaction(); await tx.begin();
   try {
+    await holdRun(tx, runId);
     await tx.request().input("Id", sql.Int, deductionId).query("DELETE FROM dbo.PayrollRunDeduction WHERE DeductionId = @Id");
     await audit(tx, { runId, employeeId: it.EmployeeId, category: "Other", action: "OtherRemoved", oldValue: `${it.Title} · ₹${Number(it.OverrideAmount ?? it.Amount)}`, reason, user });
     await applyTotals(tx, runId, it.EmployeeId);
@@ -418,4 +438,78 @@ async function history(pool, runId, employeeId) {
     WHERE PayrollRunId = @R AND EmployeeId = @E ORDER BY ChangedAt DESC, AuditId DESC`)).recordset;
 }
 
-module.exports = { ready, detect, sync, applyTotals, view, refresh, update, addOther, removeOther, setBasis, history, rates, DeductionError };
+/** The attendance & leave deductions HR selected, as payslip lines — with the structure's lines they add up to the total. */
+async function payslipLines(pool, runId, employeeId) {
+  if (!(await ready(pool))) return [];
+  return (await pool.request().input("R", sql.Int, runId).input("E", sql.Int, employeeId).query(`
+    SELECT DeductionId, Category, Title AS HeadName, COALESCE(OverrideAmount, Amount) AS Amount, Days, Minutes FROM dbo.PayrollRunDeduction
+    WHERE PayrollRunId = @R AND EmployeeId = @E AND Selected = 1 AND COALESCE(OverrideAmount, Amount) <> 0 ORDER BY DeductionId`)).recordset;
+}
+
+// ── The "Attendance deduction" button: tick every detected reason of the chosen kinds, for the whole run ─────
+const AUTO_CATEGORIES = CATEGORIES.filter((c) => c !== "Other"); // "Other" is added by HR, already ticked
+// Who last ticked / unticked an item: HR on that employee, or the button for everyone.
+const LAST_CHOICE = `OUTER APPLY (SELECT TOP 1 a.Action FROM dbo.PayrollRunDeductionAudit a WHERE a.PayrollRunId = d.PayrollRunId AND a.EmployeeId = d.EmployeeId AND a.DeductionId = d.DeductionId
+  AND a.Action IN (N'Selected', N'Unselected', N'SelectedForAll', N'UnselectedForAll') ORDER BY a.AuditId DESC) last`;
+const TO_APPLY = "d.Selected = 0 AND COALESCE(d.OverrideAmount, d.Amount) > 0 AND ISNULL(last.Action, N'') <> N'Unselected'";
+const TO_UNDO = "d.Selected = 1 AND last.Action = N'SelectedForAll'";
+
+/** Per kind of reason: what the button would deduct, what is already deducted, and what HR left out by hand. */
+async function runSummary(pool, runId) {
+  const run = await loadRun(pool, runId);
+  const rows = (await pool.request().input("R", sql.Int, runId).query(`
+    SELECT d.Category,
+      SUM(CASE WHEN ${TO_APPLY} THEN 1 ELSE 0 END) AS employees,
+      SUM(CASE WHEN ${TO_APPLY} THEN d.Days ELSE 0 END) AS days,
+      SUM(CASE WHEN ${TO_APPLY} THEN d.Minutes ELSE 0 END) AS minutes,
+      SUM(CASE WHEN ${TO_APPLY} THEN COALESCE(d.OverrideAmount, d.Amount) ELSE 0 END) AS amount,
+      SUM(CASE WHEN d.Selected = 1 THEN 1 ELSE 0 END) AS appliedEmployees,
+      SUM(CASE WHEN d.Selected = 1 THEN COALESCE(d.OverrideAmount, d.Amount) ELSE 0 END) AS appliedAmount,
+      SUM(CASE WHEN ${TO_UNDO} THEN 1 ELSE 0 END) AS undoable,
+      SUM(CASE WHEN d.Selected = 0 AND COALESCE(d.OverrideAmount, d.Amount) > 0 AND last.Action = N'Unselected' THEN 1 ELSE 0 END) AS leftOut
+    FROM dbo.PayrollRunDeduction d ${LAST_CHOICE}
+    WHERE d.PayrollRunId = @R AND d.Category <> N'Other' GROUP BY d.Category`)).recordset;
+  const categories = rows.map(({ Category, ...n }) => ({ category: Category, ...Object.fromEntries(Object.entries(n).map(([k, v]) => [k, Number(v)])) }))
+    .filter((c) => c.employees || c.appliedEmployees || c.leftOut)
+    .sort((a, b) => CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category));
+  return { status: run.Status, processedAt: run.ProcessedAt, categories };
+}
+
+/** action "apply": tick the chosen kinds for everyone. "undo": untick only what this button ticked. */
+async function applyToRun(pool, runId, body, user) {
+  const undo = body.action === "undo";
+  if (!undo && body.action !== "apply") throw new DeductionError("Choose apply or undo.");
+  const chosen = [...new Set(Array.isArray(body.categories) ? body.categories : [])];
+  if (!chosen.length || chosen.some((c) => !AUTO_CATEGORIES.includes(c))) throw new DeductionError("Choose at least one kind of deduction.");
+  const tx = pool.transaction(); await tx.begin();
+  try {
+    const run = await holdRun(tx, runId);
+    if (run.Status !== "Processed") throw new DeductionError("Process the payroll run first.");
+    const rq = tx.request().input("R", sql.Int, runId).input("S", sql.Bit, undo ? 0 : 1).input("U", sql.Int, user?.userId ?? null)
+      .input("ByName", sql.NVarChar(150), user?.name || user?.email || null).input("Act", sql.NVarChar(30), undo ? "UnselectedForAll" : "SelectedForAll");
+    chosen.forEach((c, i) => rq.input(`C${i}`, sql.NVarChar(20), c));
+    const done = (await rq.query(`
+      SET NOCOUNT ON;
+      DECLARE @ch TABLE (DeductionId INT, EmployeeId INT, Category NVARCHAR(20), Amt DECIMAL(18, 2));
+      UPDATE d SET Selected = @S, UpdatedBy = @U, UpdatedAt = SYSUTCDATETIME()
+        OUTPUT INSERTED.DeductionId, INSERTED.EmployeeId, INSERTED.Category, COALESCE(INSERTED.OverrideAmount, INSERTED.Amount) INTO @ch
+        FROM dbo.PayrollRunDeduction d ${LAST_CHOICE}
+        WHERE d.PayrollRunId = @R AND d.Category IN (${chosen.map((_, i) => `@C${i}`).join(", ")}) AND ${undo ? TO_UNDO : TO_APPLY};
+      INSERT INTO dbo.PayrollRunDeductionAudit (PayrollRunId, EmployeeId, DeductionId, Category, Action, OldValue, NewValue, Reason, ChangedBy, ChangedByName)
+        SELECT @R, EmployeeId, DeductionId, Category, @Act, IIF(@S = 1, N'not selected', N'selected'),
+          CONCAT(IIF(@S = 1, N'selected', N'not selected'), N' · ₹', Amt), N'Attendance deduction button (whole run)', @U, @ByName FROM @ch;
+      UPDATE pre SET AttendanceDeduction = t.d, TotalEmployeeDeduction = ISNULL(pre.StructureDeduction, pre.TotalEmployeeDeduction) + t.d,
+          NetSalary = ISNULL(pre.StructureNetSalary, pre.NetSalary) - t.d
+        FROM dbo.PayrollRunEmployee pre
+        CROSS APPLY (SELECT ISNULL(SUM(COALESCE(x.OverrideAmount, x.Amount)), 0) AS d FROM dbo.PayrollRunDeduction x WHERE x.PayrollRunId = pre.PayrollRunId AND x.EmployeeId = pre.EmployeeId AND x.Selected = 1) t
+        WHERE pre.PayrollRunId = @R AND pre.EmployeeId IN (SELECT EmployeeId FROM @ch);
+      SELECT COUNT(DISTINCT EmployeeId) AS employees, ISNULL(SUM(Amt), 0) AS amount FROM @ch;`)).recordset[0];
+    const below = (await tx.request().input("R", sql.Int, runId).query(`
+      SELECT e.EmployeeName FROM dbo.PayrollRunEmployee pre JOIN dbo.EmployeeMaster e ON e.EmployeeId = pre.EmployeeId
+      WHERE pre.PayrollRunId = @R AND pre.NetSalary < 0 ORDER BY e.EmployeeName`)).recordset.map((x) => x.EmployeeName);
+    await tx.commit();
+    return { employees: done.employees, amount: Number(done.amount), belowZero: below };
+  } catch (e) { await tx.rollback().catch(() => {}); throw e; }
+}
+
+module.exports = { CATEGORIES, LABELS, loadRun, runSummary, applyToRun, payslipLines, ready, detect, sync, applyTotals, view, refresh, update, addOther, removeOther, setBasis, history, rates, DeductionError };

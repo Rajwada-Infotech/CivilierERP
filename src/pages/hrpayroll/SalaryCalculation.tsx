@@ -1,11 +1,13 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Calculator } from "iconsax-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { HrPayrollShell } from "@/components/hrpayroll/HrPayrollShell";
 import { HrAvatar, HrBreakup, HrEmpty, HrStepHead, hrCard, HR_FIELD, HR_LBL, HR_NUM, HR_RULE } from "@/components/hrpayroll/HrUi";
-import { KEY_INK } from "@/components/sheet/sheetParts";
-import { getEmployees, getEmployeeSalaryBreakup, type SalaryBreakupResult } from "@/api/employeeMasterApi";
+import { AttendancePreviewCard } from "@/components/hrpayroll/AttendancePreviewCard";
+import { KEY_INK, KEY_LINE } from "@/components/sheet/sheetParts";
+import { CalendarX2 } from "lucide-react";
+import { getAttendancePreview, getEmployees, getEmployeeSalaryBreakup, type AttendancePreview, type SalaryBreakupResult } from "@/api/employeeMasterApi";
 import { DateInput } from "@/components/ui/date-input";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 
@@ -32,6 +34,26 @@ const SalaryCalculation: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [preview, setPreview] = useState<AttendancePreview | null>(null);
+  const [checking, setChecking] = useState(false);
+  const wanted = useRef("");
+  wanted.current = `${employeeId}|${asOfDate}`;
+
+  const handleAttendance = async () => {
+    const asked = wanted.current;
+    setChecking(true);
+    setErrorMsg(null);
+    setPreview(null);
+    try {
+      const p = await getAttendancePreview(Number(employeeId), asOfDate);
+      if (wanted.current === asked) setPreview(p); // the employee or date may have changed meanwhile
+    } catch (err) {
+      if (wanted.current === asked) setErrorMsg(err instanceof Error ? err.message : "Couldn't check the attendance.");
+    } finally {
+      setChecking(false);
+    }
+  };
+
   const selectedEmployee = employees.find((e) => String(e.EmployeeId) === employeeId);
 
   const handleCalculate = async () => {
@@ -56,10 +78,10 @@ const SalaryCalculation: React.FC = () => {
         <div className="space-y-5">
           <div className={`${hrCard} p-5`}>
             <HrStepHead n={1} title="Who and when" hint="Pick an employee and the date to calculate on" />
-            <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_12rem_auto] gap-3 items-end">
+            <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_12rem_auto_auto] gap-3 items-end">
               <div className="min-w-0">
                 <label className={labelBase}>Employee</label>
-                <SearchableNativeSelect value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); setResult(null); setErrorMsg(null); }} className={inputBase} disabled={employeesLoading} searchPlaceholder="Search name or code…">
+                <SearchableNativeSelect value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); setResult(null); setErrorMsg(null); setPreview(null); }} className={inputBase} disabled={employeesLoading} searchPlaceholder="Search name or code…">
                   <option value="">Select...</option>
                   {employees.map((e) => (
                     <option key={e.EmployeeId} value={String(e.EmployeeId)}>
@@ -70,10 +92,13 @@ const SalaryCalculation: React.FC = () => {
               </div>
               <div>
                 <label className={labelBase}>As Of Date</label>
-                <DateInput value={asOfDate} onChange={(e) => setAsOfDate(e.target.value)} className={inputBase} />
+                <DateInput value={asOfDate} onChange={(e) => { setAsOfDate(e.target.value); setPreview(null); }} className={inputBase} />
               </div>
               <button onClick={handleCalculate} disabled={!employeeId || loading} className={`${KEY_INK} h-9 px-4`}>
                 <Calculator size={13} /> {loading ? "Calculating…" : "Calculate"}
+              </button>
+              <button onClick={handleAttendance} disabled={!employeeId || !asOfDate || checking} className={`${KEY_LINE} h-9 px-4 whitespace-nowrap`} title="See what attendance and leave would deduct this month">
+                <CalendarX2 size={13} /> {checking ? "Checking…" : "Attendance deduction"}
               </button>
             </div>
 
@@ -118,7 +143,7 @@ const SalaryCalculation: React.FC = () => {
             </div>
           )}
 
-          {!result && !errorMsg && (
+          {!result && !errorMsg && !preview && (
             <div className={hrCard}>
               <HrEmpty icon={Calculator} title="Pick an employee to see their salary" text="The breakup uses their CTC and assigned Salary Structure — the same engine Payroll Run uses." />
             </div>
@@ -127,9 +152,14 @@ const SalaryCalculation: React.FC = () => {
           {result && result.valid && result.totals && (
             <div className={`${hrCard} p-5`}>
               <HrStepHead n={2} title={result.EmployeeName} hint={`Structure: ${result.SalaryStructureName} (v${result.SalaryStructureVersion})`} />
+              {result.warnings?.map((w) => (
+                <p key={w.message} role="alert" className="mb-4 border border-destructive bg-destructive/5 px-3 py-2 text-sm text-destructive">{w.message}</p>
+              ))}
               <HrBreakup lines={result.lines} totals={result.totals} />
             </div>
           )}
+
+          {preview && <AttendancePreviewCard key={`${employeeId}|${asOfDate}`} data={preview} step={result?.valid ? 3 : 2} />}
         </div>
       </HrPayrollShell>
     </>

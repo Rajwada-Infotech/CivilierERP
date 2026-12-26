@@ -216,6 +216,21 @@ function clamp(value, min, max) {
 // Validation
 // ---------------------------------------------------------------------------
 
+// A deduction is money taken out of the employee's pay: it always reduces the net salary, and it is never part of
+// gross or CTC, whatever the In Gross / In CTC / In Net flags on the line say (a line saved with the wrong flags
+// used to add the deduction to gross and leave net unchanged).
+const isDeduction = (l) => l.HeadType === "Deduction";
+const inGross = (l) => l.IncludeInGross && !isDeduction(l);
+
+// The totals a formula may use, and the lines each one adds up.
+const TOTALS = {
+  GROSS: inGross,
+  NET: (l) => inGross(l) || isDeduction(l), // deductions count as minus
+  TOTAL_EARNINGS: (l) => l.HeadType === "Earning",
+  TOTAL_DEDUCTION: isDeduction,
+  TOTAL_EMPLOYER_CONTRIBUTION: (l) => l.HeadType === "Employer Contribution" && l.IncludeInCTC,
+};
+
 // lines: array of { DeductionAdditionId, HeadCode, HeadName, HeadType, HeadActive,
 //   CalculationType, CalculationBase, Percentage, Amount, Formula, MinAmount,
 //   MaxAmount, RoundingRule, IsBalancing, IsActive }
@@ -269,6 +284,7 @@ function validateStructure(lines) {
 
   // Parse formulas + collect identifier references
   const lineRefs = new Map(); // line -> Set<head codes referenced>
+  const lineTotals = new Map(); // line -> totals (GROSS, NET, …) referenced
   for (const line of lines) {
     const formulaText = lineFormulaText(line);
     if (!formulaText) continue;
@@ -281,6 +297,7 @@ function validateStructure(lines) {
     }
     const idents = extractIdentifiers(ast);
     const refs = new Set();
+    lineTotals.set(line, [...idents].filter((i) => TOTALS[i]));
     for (const ident of idents) {
       if (RESERVED_SET.has(ident)) continue;
       const target = codeToLine.get(ident);
@@ -315,65 +332,45 @@ function validateStructure(lines) {
     }
   }
 
-  // Dependency graph + cycle detection (DFS), non-balancing lines only.
-  const graphErrors = [];
-  const WHITE = 0, GRAY = 1, BLACK = 2;
-  const state = new Map();
-  const codeOf = (line) => (line.HeadCode || "").toUpperCase();
-  for (const line of lines) state.set(codeOf(line), WHITE);
-
-  function dfs(line, stack) {
-    const code = codeOf(line);
-    state.set(code, GRAY);
-    stack.push(line.HeadName);
-    const refs = lineRefs.get(line) || new Set();
-    for (const refCode of refs) {
-      const target = codeToLine.get(refCode);
-      if (!target) continue;
-      const targetState = state.get(codeOf(target));
-      if (targetState === GRAY) {
-        graphErrors.push(
-          `Circular dependency detected between ${line.HeadName} and ${target.HeadName}.`,
-        );
-      } else if (targetState === WHITE) {
-        dfs(target, stack);
+  // Dependency graph + cycle detection (DFS). A total (GROSS, NET, …) depends on every line it adds up, and the
+  // balancing line on every other CTC line, so each line is computed only after the figures it reads.
+  const deps = new Map();
+  const reported = new Set();
+  for (const line of lines) {
+    const set = new Set();
+    if (line.IsBalancing) {
+      for (const l of lines) if (l !== line && l.IsActive && l.IncludeInCTC && !isDeduction(l)) set.add(l);
+    } else {
+      for (const code of lineRefs.get(line) || []) set.add(codeToLine.get(code));
+      for (const word of lineTotals.get(line) || []) {
+        const parts = lines.filter((l) => l.IsActive && TOTALS[word](l));
+        if (parts.includes(line)) {
+          errors.push({ message: `${line.HeadName}: can't be calculated from ${word}, because ${word} already includes it. Use CTC or other heads instead.` });
+          reported.add(line);
+        }
+        for (const l of parts) if (l !== line) set.add(l);
       }
     }
-    stack.pop();
-    state.set(code, BLACK);
+    deps.set(line, set);
   }
 
-  for (const line of lines) {
-    if (line.IsBalancing) continue;
-    if (state.get(codeOf(line)) === WHITE) dfs(line, []);
-  }
-  for (const msg of new Set(graphErrors)) errors.push({ message: msg });
-
-  return { errors, valid: errors.length === 0, lineRefs, codeToLine };
-}
-
-function topologicalOrder(lines, lineRefs, codeToLine) {
   const order = [];
-  const visited = new Set();
-  const codeOf = (line) => (line.HeadCode || "").toUpperCase();
-
+  const graphErrors = new Set();
+  const state = new Map(); // line -> 1 visiting, 2 done
   function visit(line) {
-    const code = codeOf(line);
-    if (visited.has(code)) return;
-    visited.add(code);
-    const refs = lineRefs.get(line) || new Set();
-    for (const refCode of refs) {
-      const target = codeToLine.get(refCode);
-      if (target) visit(target);
+    state.set(line, 1);
+    for (const target of deps.get(line)) {
+      if (state.get(target) === 1) {
+        if (!reported.has(line) && !reported.has(target)) graphErrors.add(`Circular dependency detected between ${line.HeadName} and ${target.HeadName}.`);
+      } else if (!state.has(target)) visit(target);
     }
+    state.set(line, 2);
     order.push(line);
   }
+  for (const line of lines) if (line.IsActive && !state.has(line)) visit(line);
+  for (const msg of graphErrors) errors.push({ message: msg });
 
-  for (const line of lines) {
-    if (line.IsBalancing) continue;
-    visit(line);
-  }
-  return order;
+  return { errors, valid: errors.length === 0, order };
 }
 
 // ---------------------------------------------------------------------------
@@ -390,7 +387,11 @@ function describeCalculation(line) {
 
 // testCtc + ctcFrequency describe the CTC being tested (Preview) or the
 // employee's actual CTC (real calculation) -- same function either way.
-function calculateStructure(lines, testCtc, ctcFrequency, structureFrequency) {
+//
+// proration (0–1): the part of the month the person was employed. Earnings are worked out for the full month and then
+// scaled; percentage / formula deductions and contributions follow the scaled earnings; fixed ones stay as they are.
+// totals.FullMonthGross / CTCVariance are always the full-month figures.
+function calculateStructure(lines, testCtc, ctcFrequency, structureFrequency, { proration = 1 } = {}) {
   const validation = validateStructure(lines);
   if (!validation.valid) {
     return { errors: validation.errors, valid: false, lines: [], totals: null };
@@ -401,81 +402,59 @@ function calculateStructure(lines, testCtc, ctcFrequency, structureFrequency) {
   // CTC keyword follows the *structure's* configured frequency, matching
   // both the generic "BASIC = CTC * 40 / 100" examples (spec 8) and the
   // explicit MONTHLY_CTC form used in the spec 5 worked example.
-  const ctcInStructureFrequency = structureFrequency === "Annual" ? annualCtc : monthlyCtc;
+  const targetCtc = structureFrequency === "Annual" ? annualCtc : monthlyCtc;
 
-  const scope = {
-    CTC: ctcInStructureFrequency,
-    ANNUAL_CTC: annualCtc,
-    MONTHLY_CTC: monthlyCtc,
-    GROSS: 0,
-    NET: 0,
-    TOTAL_EARNINGS: 0,
-    TOTAL_DEDUCTION: 0,
-    TOTAL_EMPLOYER_CONTRIBUTION: 0,
-  };
+  const active = lines.filter((l) => l.IsActive);
+  const sum = (results, pred) => active.filter(pred).reduce((acc, l) => acc + (results.get(l) || 0), 0);
+  const total = (results, word) => (word === "NET" ? sum(results, inGross) - sum(results, isDeduction) : sum(results, TOTALS[word]));
 
-  const order = topologicalOrder(lines.filter((l) => l.IsActive), validation.lineRefs, validation.codeToLine);
-  const results = new Map(); // line -> amount
-  const computeErrors = [];
-
-  for (const line of order) {
-    let amount = 0;
-    try {
-      if (line.CalculationType === "Fixed") {
-        amount = Number(line.Amount || 0);
-      } else {
-        const formulaText = lineFormulaText(line);
-        const ast = parseFormula(formulaText);
-        amount = evalAst(ast, scope);
+  // One pass over the lines in dependency order. full = the full-month results when prorating.
+  function compute(factor, full) {
+    const results = new Map(); // line -> amount
+    const errors = [];
+    const scope = { CTC: targetCtc * factor, ANNUAL_CTC: annualCtc * factor, MONTHLY_CTC: monthlyCtc * factor };
+    for (const line of validation.order) {
+      if (line.IsBalancing && !line.IsActive) continue;
+      let amount = 0;
+      try {
+        if (full && (line.HeadType === "Earning" || line.IsBalancing)) {
+          amount = round(full.get(line) * factor, line.RoundingRule);
+        } else {
+          if (line.IsBalancing) amount = targetCtc - sum(results, (l) => l !== line && l.IncludeInCTC && !isDeduction(l));
+          else if (line.CalculationType === "Fixed") amount = Number(line.Amount || 0);
+          else {
+            const ast = parseFormula(lineFormulaText(line));
+            const totals = {};
+            for (const i of extractIdentifiers(ast)) if (TOTALS[i]) totals[i] = total(results, i);
+            amount = evalAst(ast, { ...scope, ...totals });
+          }
+          amount = clamp(amount, line.MinAmount != null ? Number(line.MinAmount) : null, line.MaxAmount != null ? Number(line.MaxAmount) : null);
+          amount = round(amount, line.RoundingRule);
+        }
+      } catch (err) {
+        errors.push({ message: `${line.HeadName}: ${err.message}` });
       }
-      amount = clamp(amount, line.MinAmount != null ? Number(line.MinAmount) : null, line.MaxAmount != null ? Number(line.MaxAmount) : null);
-      amount = round(amount, line.RoundingRule);
-    } catch (err) {
-      computeErrors.push({ message: `${line.HeadName}: ${err.message}` });
-      amount = 0;
+      results.set(line, amount);
+      const code = (line.HeadCode || "").toUpperCase();
+      if (!RESERVED_SET.has(code)) scope[code] = amount;
     }
-    results.set(line, amount);
-    scope[(line.HeadCode || "").toUpperCase()] = amount;
+    return { results, errors };
   }
 
-  if (computeErrors.length) {
-    return { errors: computeErrors, valid: false, lines: [], totals: null };
-  }
+  const fullRun = compute(1, null);
+  if (fullRun.errors.length) return { errors: fullRun.errors, valid: false, lines: [], totals: null };
+  const partial = proration < 1 ? compute(Math.max(0, proration), fullRun.results) : fullRun;
+  if (partial.errors.length) return { errors: partial.errors, valid: false, lines: [], totals: null };
+  const { results } = partial;
 
-  // A deduction is money taken out of the employee's pay: it always reduces the net salary, and it is never part of
-  // gross or CTC, whatever the In Gross / In CTC / In Net flags on the line say (a line saved with the wrong flags
-  // used to add the deduction to gross and leave net unchanged).
-  const isDeduction = (l) => l.HeadType === "Deduction";
-
-  const sumWhere = (predicate) =>
-    lines
-      .filter((l) => l.IsActive && !l.IsBalancing && predicate(l))
-      .reduce((acc, l) => acc + (results.get(l) || 0), 0);
-
-  const targetCtc = ctcInStructureFrequency;
-  const balancingLine = lines.find((l) => l.IsBalancing && l.IsActive);
-  if (balancingLine) {
-    const otherCtcSum = sumWhere((l) => l.IncludeInCTC && !isDeduction(l));
-    let balancingAmount = targetCtc - otherCtcSum;
-    balancingAmount = clamp(
-      balancingAmount,
-      balancingLine.MinAmount != null ? Number(balancingLine.MinAmount) : null,
-      balancingLine.MaxAmount != null ? Number(balancingLine.MaxAmount) : null,
-    );
-    balancingAmount = round(balancingAmount, balancingLine.RoundingRule);
-    results.set(balancingLine, balancingAmount);
-    scope[(balancingLine.HeadCode || "").toUpperCase()] = balancingAmount;
-  }
-
-  const gross = lines.filter((l) => l.IsActive && l.IncludeInGross && !isDeduction(l)).reduce((acc, l) => acc + (results.get(l) || 0), 0);
-  const totalEmployeeDeduction = lines
-    .filter((l) => l.IsActive && isDeduction(l))
-    .reduce((acc, l) => acc + (results.get(l) || 0), 0);
-  const totalEmployerContribution = lines
-    .filter((l) => l.IsActive && l.HeadType === "Employer Contribution" && l.IncludeInCTC)
-    .reduce((acc, l) => acc + (results.get(l) || 0), 0);
-  const totalCtc = lines.filter((l) => l.IsActive && l.IncludeInCTC && !isDeduction(l)).reduce((acc, l) => acc + (results.get(l) || 0), 0);
+  const isCtc = (l) => l.IncludeInCTC && !isDeduction(l);
+  const gross = total(results, "GROSS");
+  const totalEmployeeDeduction = total(results, "TOTAL_DEDUCTION");
+  const totalEmployerContribution = total(results, "TOTAL_EMPLOYER_CONTRIBUTION");
+  const totalCtc = sum(results, isCtc);
   const netSalary = gross - totalEmployeeDeduction;
+  const fullMonthGross = total(fullRun.results, "GROSS");
+  const ctcVariance = sum(fullRun.results, isCtc) - targetCtc;
 
   const computedLines = lines
     .filter((l) => l.IsActive)
@@ -501,8 +480,21 @@ function calculateStructure(lines, testCtc, ctcFrequency, structureFrequency) {
       NetSalary: Math.round(netSalary * 100) / 100,
       TotalEmployerContribution: Math.round(totalEmployerContribution * 100) / 100,
       TotalCTC: Math.round(totalCtc * 100) / 100,
+      FullMonthGross: Math.round(fullMonthGross * 100) / 100,
+      // What the structure adds up to minus the employee's CTC, for a full period (0 = they match).
+      CTCVariance: Math.round(ctcVariance * 100) / 100,
     },
   };
+}
+
+// Does the structure add up to the employee's CTC? Up to ₹1 a line is rounding. null = yes; else { over, message }.
+function ctcMismatch(result, structureFrequency) {
+  if (!result.valid) return null;
+  const diff = result.totals.CTCVariance;
+  if (Math.abs(diff) <= Math.max(1, result.lines.length)) return null;
+  const inr = (n) => `₹${Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const ctc = structureFrequency === "Annual" ? result.totals.AnnualCTC : result.totals.MonthlyCTC;
+  return { over: diff > 0, message: `The salary structure adds up to ${inr(ctc + diff)} but the CTC is ${inr(ctc)} (${inr(Math.abs(diff))} ${diff > 0 ? "more" : "less"}).` };
 }
 
 // Picks the SalaryStructure row for `code` whose EffectiveFrom..EffectiveTo
@@ -534,7 +526,7 @@ module.exports = {
   evalAst,
   lineFormulaText,
   validateStructure,
-  topologicalOrder,
+  ctcMismatch,
   calculateStructure,
   pickStructureVersion,
 };

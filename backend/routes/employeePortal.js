@@ -124,6 +124,7 @@ async function loadPayslip(pool, employee, runId) {
     SELECT HeadName, HeadCode, ComponentType, Amount
     FROM dbo.PayrollRunEmployeeLines WHERE PayrollRunEmployeeId = @PREId ORDER BY LineId
   `)).recordset;
+  const attendance = await require("../services/payrollDeductions").payslipLines(pool, runId, employee.EmployeeId);
   return {
     Employee: {
       EmployeeCode: employee.EmployeeCode, EmployeeName: employee.EmployeeName, Designation: employee.Designation,
@@ -133,7 +134,8 @@ async function loadPayslip(pool, employee, runId) {
     PayrollRunId: pre.PayrollRunId, PeriodMonth: pre.PeriodMonth, PeriodYear: pre.PeriodYear,
     SalaryStructureName: pre.SalaryStructureName,
     Earnings: lines.filter((l) => l.ComponentType === "Earning"),
-    Deductions: lines.filter((l) => l.ComponentType === "Deduction"),
+    Deductions: [...lines.filter((l) => l.ComponentType === "Deduction"),
+      ...attendance.map((d) => ({ HeadName: d.HeadName, HeadCode: `${d.Category}-${d.DeductionId}`, ComponentType: "Deduction", Amount: Number(d.Amount) }))],
     GrossSalary: pre.GrossSalary, TotalEmployeeDeduction: pre.TotalEmployeeDeduction, NetSalary: pre.NetSalary,
   };
 }

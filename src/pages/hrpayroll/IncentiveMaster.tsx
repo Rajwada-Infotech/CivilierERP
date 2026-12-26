@@ -30,6 +30,7 @@ const mapRow = (r: IncentiveRow): RecordWithId => ({
   incentiveType: r.IncentiveType,
   incentiveDate: r.IncentiveDate ? r.IncentiveDate.slice(0, 10) : "",
   amount: String(r.Amount),
+  paidIn: r.PaidIn || "—",
   remarks: r.Remarks || "",
   status: r.Status,
   isActive: r.IsActive,
@@ -78,6 +79,7 @@ const columns: ColumnDef[] = [
   { key: "incentiveDate", label: "Date" },
   { key: "amount", label: "Amount" },
   { key: "status", label: "Status" },
+  { key: "paidIn", label: "Payroll", hideOnMobile: true },
 ];
 
 // Figures in the table: document numbers and amounts in the figures face, amounts in rupees.
