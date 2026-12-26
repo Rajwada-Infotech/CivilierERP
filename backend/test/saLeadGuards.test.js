@@ -205,7 +205,14 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       // The head opens a team lead and sees what that team lead answers for.
       expect((await day("super_admin", 5)).body).toMatchObject({ isMe: false, manager: { level: 2 } });
       expect((await day("super_admin", 9)).status).toBe(200);
+      // A super admin opens an admin's own work; admins don't open each other, nor anyone a super admin.
+      expect((await day("super_admin", 7)).body).toMatchObject({ person: { level: "admin" }, manager: null });
+      expect((await day("admin", 7)).status).toBe(403);
+      expect((await day("admin", 9)).status).toBe(200);
+      expect((await day("admin")).body.admins).toEqual([]);
+      users[7].Role = "super_admin";
       expect((await day("super_admin", 7)).status).toBe(403);
+      expect((await day("admin", 7)).status).toBe(403);
       expect((await day("super_admin", 404)).status).toBe(403);
       expect((await day("super_admin", "x")).status).toBe(400);
       // Spend and approvals are read for the head only.

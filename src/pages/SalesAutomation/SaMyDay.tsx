@@ -25,7 +25,8 @@ import { dueIn, dueText, fmtDay, leadPath, StageCell } from "@/components/sa/saC
 type Row = any;
 type DayLead = ActionLead & { Email?: string };
 interface Day {
-  person: { Id: number; Name: string; Email?: string; LeadId?: number; LeadName?: string; level: "head" | "lead" | "salesperson" | "other" }; isMe: boolean;
+  person: { Id: number; Name: string; Email?: string; LeadId?: number; LeadName?: string; level: "head" | "admin" | "lead" | "salesperson" | "other" }; isMe: boolean;
+  admins: { Id: number; Name: string; Email: string }[];
   leads: Row[]; visits: Row[]; tasks: Row[];
   done: { Calls: number; LeadsContacted: number; Messages: number; Visits: number; Tasks: number };
   month: { Calls: number; Visits: number; Bookings: number; BookingValue: number };
@@ -366,10 +367,11 @@ const SaMyDay: React.FC = () => {
   const today = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const action = (
     <div className="flex flex-wrap items-center gap-2">
-      {top && under && under.people.length + under.teams.length > 0 && (
+      {top && under && under.people.length + under.teams.length + top.admins.length > 0 && (
         <label className="flex items-center gap-2 text-xs text-muted-foreground">Showing
           <select value={who ?? ""} onChange={(e) => openDay(e.target.value ? Number(e.target.value) : "")} className="min-h-9 max-w-[16rem] rounded-lg border border-border bg-background px-2 text-sm text-foreground">
             <option value="">{top.person.Name} (me)</option>
+            {top.admins.length > 0 && <optgroup label="Admins">{top.admins.map((a) => <option key={a.Id} value={a.Id}>{a.Name} · {a.Email}</option>)}</optgroup>}
             {under.teams.length === 0 ? under.people.map((p) => <option key={p.Id} value={p.Id}>{p.Name} · {p.Email}</option>)
               : under.teams.map((t) => (
                 <optgroup key={t.Id} label={t.TeamName ?? t.Name}>
@@ -457,7 +459,7 @@ const SaMyDay: React.FC = () => {
               </nav>
             )}
             <p className="text-lg font-semibold">{d.isMe ? `${greeting()}, ${d.person.Name}` : d.person.Name}</p>
-            {!d.isMe && <p className="text-xs text-slate-400">{[d.person.level === "lead" ? "Team lead" : "Salesperson", d.person.Email].filter(Boolean).join(" · ")}</p>}
+            {!d.isMe && <p className="text-xs text-slate-400">{[{ lead: "Team lead", admin: "Admin", salesperson: "Salesperson", head: "", other: "" }[d.person.level], d.person.Email].filter(Boolean).join(" · ")}</p>}
             <p className="text-sm text-slate-300">{hint}</p>
           </div>
           {d.isMe && calls.length > 0 && canDoAction("sa-inquiry", "create") && (

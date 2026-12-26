@@ -34,6 +34,9 @@ function isSaAdmin(req) {
   return hasFullAccess(req.user?.role) || req.marketingHead === true;
 }
 
+/** The same question about somebody else: a full-access role, or named by the Marketing Head switch. */
+const isSaAdminUser = async (userId, role) => hasFullAccess(role) || isApproverFor(MARKETING_HEAD_MODULE, userId, role);
+
 // Deliberately narrower than isSaAdmin above — used for identity/contact
 // fields (Mobile, AltMobile, Email) on a confirmed lead/application, where
 // even admin/dba/marketing_head having free rein is the exact security gap
@@ -104,4 +107,4 @@ async function withOwner(pool, req, lead) {
 // not their numeric id — mirrors the requireUserEmail() helper every other
 // module wired into the shared Approval Inbox already defines locally.
 
-module.exports = { MARKETING_HEAD_MODULE, attachMarketingHead, actorId, isSaAdmin, isSuperAdminOnly, isSaTeamLead, isSalesPerson, applyLeadScope, applyWorkScope, applyHelperScope, myLeadSql, applyReportScope, ownFiguresOnly, withOwner, requireUserEmail };
+module.exports = { MARKETING_HEAD_MODULE, attachMarketingHead, actorId, isSaAdmin, isSaAdminUser, isSuperAdminOnly, isSaTeamLead, isSalesPerson, applyLeadScope, applyWorkScope, applyHelperScope, myLeadSql, applyReportScope, ownFiguresOnly, withOwner, requireUserEmail };

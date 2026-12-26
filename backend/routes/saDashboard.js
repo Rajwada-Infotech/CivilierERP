@@ -6,7 +6,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { parseId } = require("../middleware/validateRequest");
-const { applyLeadScope, applyWorkScope, myLeadSql, actorId, isSaAdmin, isSaTeamLead, isSalesPerson } = require("../services/saAccess");
+const { applyLeadScope, applyWorkScope, myLeadSql, actorId, isSaAdmin, isSaAdminUser, isSuperAdminOnly, isSaTeamLead, isSalesPerson } = require("../services/saAccess");
 const { DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
 const { CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, countedInvoiceSql, followupActivitySql, openVisitSql, undatedLeadSql } = require("../constants/saStatuses");
 router.use(authMiddleware);
@@ -294,7 +294,7 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
 });
 
 // GET /my-day?who=<userId> — one person's day, by where they stand in Sales Automation's hierarchy:
-//   SA admin (full-access role or Marketing Head) → team leads → their salespeople (dbo.SaSalesTeam).
+//   super admin → SA admins (the other full-access roles, Marketing Head) → team leads → their salespeople (dbo.SaSalesTeam).
 //   work: the calls, visits and tasks of `who` (the signed-in person when not given), overdue to six days ahead.
 //   manager: what `who` answers for. The head: every team in total, New leads, approvals, campaigns. A team lead: each
 //   of their salespeople, and leads with no salesperson yet. Nobody else has one.
@@ -312,6 +312,18 @@ const LATEST_FOLLOWUP = `OUTER APPLY (
 // Interested, and nobody has spoken to them for a week.
 const GOING_COLD = "(l.Classification IN ('Hot', 'Warm') AND ISNULL(said.CreatedAt, l.CreatedAt) < DATEADD(DAY, -7, SYSDATETIME()))";
 
+/** An SA admin who isn't a super admin: below a super admin, beside everyone else who runs Sales Automation. */
+const isAdminBelow = async (u) => !isSuperAdminOnly({ user: { role: u.Role } }) && (await isSaAdminUser(u.Id, u.Role));
+
+/** The admins a super admin can open. */
+async function adminsBelow(pool) {
+  const users = (await pool.request().query(`
+    SELECT u.id AS Id, u.name AS Name, u.email AS Email, r.RName AS Role
+    FROM dbo.Users u JOIN dbo.Role r ON r.RId = u.RoleId WHERE u.discontinue = 0 ORDER BY u.name, u.email`)).recordset;
+  const is = await Promise.all(users.map(isAdminBelow));
+  return users.filter((_, n) => is[n]).map(({ Id, Name, Email }) => ({ Id, Name, Email }));
+}
+
 /** The person whose day it is and the team lead above them, or null when the signed-in user may not open it. */
 async function personBelow(pool, req, who) {
   const r = await pool.request().input("id", sql.Int, who).query(`
@@ -325,8 +337,10 @@ async function personBelow(pool, req, who) {
   if (!p) return null;
   const isMe = who === actorId(req);
   const as = { user: { role: p.Role } };
-  const level = isMe && isSaAdmin(req) ? "head" : isSaTeamLead(as) ? "lead" : isSalesPerson(as) || p.LeadId ? "salesperson" : "other";
-  const below = isSaAdmin(req) ? ["lead", "salesperson"].includes(level) : isSaTeamLead(req) && p.LeadId === actorId(req);
+  const level = isMe && isSaAdmin(req) ? "head" : isSaTeamLead(as) ? "lead" : isSalesPerson(as) || p.LeadId ? "salesperson"
+    : !isMe && isSuperAdminOnly(req) && (await isAdminBelow(p)) ? "admin" : "other";
+  // An admin's day is their own work: what they answer for is already on the super admin's page.
+  const below = isSaAdmin(req) ? ["lead", "salesperson", "admin"].includes(level) : isSaTeamLead(req) && p.LeadId === actorId(req);
   return isMe || below ? { Id: p.Id, Name: p.Name, Email: p.Email, LeadId: p.LeadId, LeadName: p.LeadName, level } : null;
 }
 
@@ -487,11 +501,12 @@ router.get("/my-day", requirePageRight("sa-leads", "view"), async (req, res) => 
     if (!who) return res.status(400).json({ error: "Invalid person" });
     const person = await personBelow(pool, req, who);
     if (!person) return res.status(403).json({ error: "You can open only your own day and the days of people below you." });
-    const [work, manager] = await Promise.all([
+    const [work, manager, admins] = await Promise.all([
       dayOf(pool, who),
       person.level === "head" ? managerDay(pool, null) : person.level === "lead" ? managerDay(pool, who) : null,
+      person.level === "head" && isSuperAdminOnly(req) ? adminsBelow(pool) : [],
     ]);
-    res.json({ person, isMe: who === actorId(req), ...work, manager });
+    res.json({ person, isMe: who === actorId(req), ...work, manager, admins });
   } catch (err) {
     console.error("[sa-dashboard/my-day] error:", err.message);
     res.status(500).json({ error: "Couldn't load the day." });
