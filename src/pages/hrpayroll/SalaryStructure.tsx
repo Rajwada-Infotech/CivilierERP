@@ -677,7 +677,7 @@ const SalaryStructure: React.FC = () => {
                                   <>
                                     <label className={lineLabel}>Formula</label>
                                     <div className="flex gap-1.5">
-                                      <input type="text" value={line.formula} onChange={(e) => updateLine(idx, { formula: e.target.value })} className={`${smallInput} font-mono`} placeholder="e.g. GROSS - BASIC - HRA" />
+                                      <input type="text" value={line.formula} onChange={(e) => updateLine(idx, { formula: e.target.value })} className={`${smallInput} font-mono`} placeholder="e.g. CTC - BASIC - HRA" />
                                       <button type="button" onClick={() => setFormulaBuilderIdx(idx)} className={`${KEY_INK} h-8 px-3 whitespace-nowrap`}>
                                         Builder
                                       </button>

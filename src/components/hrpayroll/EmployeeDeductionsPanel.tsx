@@ -186,17 +186,17 @@ export function EmployeeDeductionsPanel({ runId, employeeId, open, onOpenChange,
   const done = (data: EmployeeDeductions) => {
     qc.setQueryData(key, data);
     qc.invalidateQueries({ queryKey: ["payroll-deductions-audit", runId, employeeId] });
-    qc.invalidateQueries({ queryKey: ["payroll-run"] });
+    qc.invalidateQueries({ queryKey: ["payroll-run"] }); qc.invalidateQueries({ queryKey: ["payroll-run-checks"] });
   };
   const m = useMutation({ mutationFn: (fn: () => Promise<EmployeeDeductions>) => fn(), onSuccess: done, onError: (e: Error) => toast.error(e.message) });
   const basis = useMutation({
     mutationFn: (b: { perDayBasis: string; workHoursPerDay: number }) => setDeductionBasis(runId, b),
-    onSuccess: () => { toast.success("Per-day basis updated for the whole run"); qc.invalidateQueries({ queryKey: ["payroll-deductions"] }); qc.invalidateQueries({ queryKey: ["payroll-run"] }); audit.refetch(); },
+    onSuccess: () => { toast.success("Per-day basis updated for the whole run"); qc.invalidateQueries({ queryKey: ["payroll-deductions"] }); qc.invalidateQueries({ queryKey: ["payroll-run"] }); qc.invalidateQueries({ queryKey: ["payroll-run-checks"] }); audit.refetch(); },
     onError: (e: Error) => toast.error(e.message),
   });
 
   const d = q.data;
-  const locked = !canEdit || d?.run.status === "Locked";
+  const locked = !canEdit || d?.run.status === "Locked" || d?.run.status === "Approved";
   const s = d?.summary;
 
   return (
@@ -277,6 +277,7 @@ export function EmployeeDeductionsPanel({ runId, employeeId, open, onOpenChange,
                   ["Sandwich leave deduction", s!.sandwich, "-"],
                   ["Excess break deduction", s!.excessBreak, "-"],
                   ["Auto punch-out deduction", s!.autoPunchOut ?? 0, "-"],
+                  ["Late in deduction", s!.late ?? 0, "-"],
                   ["Other selected deductions", s!.other, "-"],
                 ] as const).map(([l, v, sign]) => (
                   <div key={l} className="flex justify-between px-4 py-2"><dt className="text-muted-foreground">{l}</dt><dd className={cn("tabular-nums", sign && v ? "text-destructive" : "")}>{sign && v ? "− " : ""}{inr(v)}</dd></div>

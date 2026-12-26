@@ -7,10 +7,13 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
-const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
+const { hasAnyPageAction, requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const faceSvc = require("../services/face/faceService");
-const { pickStructureVersion, calculateStructure } = require("../lib/formulaEngine");
+const { pickStructureVersion, calculateStructure, ctcMismatch } = require("../lib/formulaEngine");
 const salaryStructureRoutes = require("./salaryStructure");
+const deductions = require("../services/payrollDeductions");
+const employment = require("../services/payrollEmployment");
+const extras = require("../services/payrollExtras");
 const { nextEmployeeCode } = require("../services/employeeCode");
 const { createEmployeeAccountHead, syncEmployeeAccountHead, deleteAccountHeadById } = require("../services/employeeAccountHead");
 
@@ -70,7 +73,31 @@ async function safeRollback(tx) {
   try { await tx.rollback(); } catch { /* already aborted */ }
 }
 
-router.get("/", cache("employee-master", 300), async (req, res) => {
+// The list carries pay, bank and identity details. Employee Master's view right gets it in full. The HR dashboard and
+// Salary Calculation also read it (CTC, structure, and whether bank / PAN / UAN are entered), so those rights get it
+// with the numbers hidden and the personal details left out. Nobody else does; pickers use /options.
+const HIDDEN = "Hidden"; // still tells "entered" from "missing"
+const NUMBERS = ["BankAccountNumber", "BankIFSC", "PAN", "Aadhaar", "UAN", "ESICNumber", "PFNumber"];
+const PERSONAL = ["Address", "Mobile", "Email", "EmergencyContactName", "EmergencyContactPhone", "NomineeName", "NomineeRelationship", "NomineeContact", "BankName", "PhotoBase64"];
+const limitRow = (r) => ({
+  ...r,
+  ...Object.fromEntries(NUMBERS.map((k) => [k, String(r[k] ?? "").trim() ? HIDDEN : null])),
+  ...Object.fromEntries(PERSONAL.map((k) => [k, null])),
+});
+const listCache = cache("employee-master", 300);
+const listRight = requireAnyPageRight(["employee-master", "hr-payroll-dashboard", "salary-calculation"], "view");
+async function listAccess(req, res, next) {
+  try {
+    if (await hasAnyPageAction(req, "employee-master", ["view"])) return listCache(req, res, next);
+    const send = res.json.bind(res);
+    res.json = (d) => send(Array.isArray(d) ? d.map(limitRow) : Array.isArray(d?.rows) ? { ...d, rows: d.rows.map(limitRow) } : d);
+    return next();
+  } catch (err) {
+    console.error("[employee-master] list access:", err.message);
+    return res.status(500).json({ error: "Permission check error" });
+  }
+}
+router.get("/", listRight, listAccess, async (req, res) => {
   try {
     const pool = getPool();
     const FROM = " FROM dbo.EmployeeMaster e " +
@@ -534,7 +561,9 @@ router.get("/:id/salary-breakup", requirePageRight("employee-master", "view"), a
     const { engineLines } = await salaryStructureRoutes.buildEngineLines(pool, linesRes.recordset);
 
     const result = calculateStructure(engineLines, Number(emp.CTCAmount), emp.CTCFrequency, structure.CTCFrequency);
+    const mismatch = ctcMismatch(result, structure.CTCFrequency);
     res.json({
+      warnings: mismatch ? [mismatch] : [],
       EmployeeId: emp.EmployeeId,
       EmployeeName: emp.EmployeeName,
       SalaryStructureId: structure.SalaryStructureId,
@@ -548,6 +577,49 @@ router.get("/:id/salary-breakup", requirePageRight("employee-master", "view"), a
   }
 });
 
+
+// What attendance & leave would take off this employee's pay in the month of the date. Saves nothing: the real deduction is
+// made in Payroll Run. Same steps and default per-day basis as a new run.
+router.get("/:id/attendance-preview", requirePageRight("employee-master", "view"), async (req, res) => {
+  const employeeId = parseInt(req.params.id, 10);
+  const day = String(req.query.asOfDate || new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10));
+  if (!Number.isFinite(employeeId)) return res.status(400).json({ error: "Invalid id" });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) return res.status(400).json({ error: "Invalid date" });
+  try {
+    const pool = getPool();
+    const run = { PeriodYear: Number(day.slice(0, 4)), PeriodMonth: Number(day.slice(5, 7)), PerDayBasis: "MonthDays", WorkHoursPerDay: 8 };
+    const emp = (await pool.request().input("Id", sql.Int, employeeId)
+      .query("SELECT CTCAmount, CTCFrequency, SalaryStructureCode FROM dbo.EmployeeMaster WHERE EmployeeId = @Id")).recordset[0];
+    if (!emp) return res.status(404).json({ error: "Employee not found" });
+    if (emp.CTCAmount == null || !emp.CTCFrequency) return res.status(400).json({ error: "Employee does not have a CTC configured" });
+    if (!emp.SalaryStructureCode) return res.status(400).json({ error: "Employee does not have a Salary Structure assigned" });
+    const work = await employment.forEmployee(pool, run, employeeId);
+    if (!work.include) return res.status(400).json({ error: work.reason });
+    const { to } = employment.period(run);
+    const versions = (await pool.request().input("Code", sql.NVarChar(30), emp.SalaryStructureCode).query(`${salaryStructureRoutes.HEADER_SELECT} WHERE s.Code = @Code`)).recordset;
+    const structure = pickStructureVersion(versions, new Date(to));
+    if (!structure) return res.status(400).json({ error: `No active Salary Structure version found for code "${emp.SalaryStructureCode}" as of ${to}` });
+    const lines = (await pool.request().input("Id", sql.Int, structure.SalaryStructureId).query(`${salaryStructureRoutes.LINES_SELECT} WHERE l.SalaryStructureId = @Id ORDER BY l.Sequence, l.LineId`)).recordset;
+    const { engineLines } = await salaryStructureRoutes.buildEngineLines(pool, lines);
+    const calc = calculateStructure(engineLines, Number(emp.CTCAmount), emp.CTCFrequency, structure.CTCFrequency, { proration: work.factor });
+    if (!calc.valid) return res.status(400).json({ error: calc.errors.map((e) => e.message).join("; ") });
+    const { items, rates } = await deductions.detect(pool, run, employeeId, calc.totals.FullMonthGross, work);
+    const month = employment.period(run);
+    const withExtras = await extras.ready(pool);
+    const extra = (withExtras ? await extras.records(pool, { ...month, employeeId, inAnyRun: true }) : []).map((x) => extras.price(run, rates, x));
+    const waiting = withExtras ? (await extras.records(pool, { ...month, employeeId, status: "Pending" })).length : 0;
+    res.json({
+      extras: extras.lines(extra).map((l) => ({ title: l.HeadName, amount: l.Amount })), extrasWaiting: waiting,
+      month: run.PeriodMonth, year: run.PeriodYear, paidFrom: work.from, paidTo: work.to,
+      gross: calc.totals.GrossSalary, structureDeduction: calc.totals.GrossSalary - calc.totals.NetSalary, net: calc.totals.NetSalary, perDay: rates.perDay,
+      items: items.filter((i) => i.amount > 0).sort((a, b) => deductions.CATEGORIES.indexOf(a.category) - deductions.CATEGORIES.indexOf(b.category))
+        .map((i) => ({ category: i.category, title: i.title, days: i.days, minutes: i.minutes, amount: i.amount, dates: [...new Set((i.detail.dates || []).filter((d) => d.days !== 0 && d.unpaid !== 0).map((d) => d.date))] })),
+    });
+  } catch (err) {
+    console.error("[employee-master] GET /attendance-preview error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // ── Face registration (Employee Master › Face Registration) ──────────────────
 // HR captures 3–5 webcam photos with the employee present and their consent; the server builds an encrypted template.

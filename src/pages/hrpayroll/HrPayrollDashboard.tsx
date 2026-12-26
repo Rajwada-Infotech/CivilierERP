@@ -59,7 +59,7 @@ const fmtMoney = (n: number) => {
 };
 const blank = (v?: string | null) => !v || !String(v).trim();
 const annualCtc = (e: EmployeeRow) => (Number(e.CTCAmount) || 0) * (e.CTCFrequency === "Monthly" ? 12 : 1);
-const runTone = (s: string) => (s === "Locked" ? "done" : s === "Processed" ? "moving" : "draft") as "done" | "moving" | "draft";
+const runTone = (s: string) => (s === "Locked" ? "done" : s === "Processed" || s === "Approved" ? "moving" : "draft") as "done" | "moving" | "draft";
 const empty = (text: string) => <p style={{ fontSize: 13, color: "var(--graphite)", margin: 0 }}>{text}</p>;
 
 /** One line per group, a bar measured on the largest group, its share of the whole on the right. */
