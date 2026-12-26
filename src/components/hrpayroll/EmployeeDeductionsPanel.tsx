@@ -188,8 +188,10 @@ export function EmployeeDeductionsPanel({ runId, employeeId, open, onOpenChange,
     qc.invalidateQueries({ queryKey: ["payroll-deductions-audit", runId, employeeId] });
     qc.invalidateQueries({ queryKey: ["payroll-run"] }); qc.invalidateQueries({ queryKey: ["payroll-run-checks"] });
   };
-  const m = useMutation({ mutationFn: (fn: () => Promise<EmployeeDeductions>) => fn(), onSuccess: done, onError: (e: Error) => toast.error(e.message) });
+  // Never sent twice: the app repeats failed saves by default, and a repeated money entry could be recorded twice.
+  const m = useMutation({ retry: false, mutationFn: (fn: () => Promise<EmployeeDeductions>) => fn(), onSuccess: done, onError: (e: Error) => toast.error(e.message) });
   const basis = useMutation({
+    retry: false,
     mutationFn: (b: { perDayBasis: string; workHoursPerDay: number }) => setDeductionBasis(runId, b),
     onSuccess: () => { toast.success("Per-day basis updated for the whole run"); qc.invalidateQueries({ queryKey: ["payroll-deductions"] }); qc.invalidateQueries({ queryKey: ["payroll-run"] }); qc.invalidateQueries({ queryKey: ["payroll-run-checks"] }); audit.refetch(); },
     onError: (e: Error) => toast.error(e.message),
@@ -270,7 +272,7 @@ export function EmployeeDeductionsPanel({ runId, employeeId, open, onOpenChange,
               <dl className="divide-y text-sm">
                 {([
                   ["Gross salary", s!.gross, ""],
-                  ["Salary structure deductions (PF, tax…)", s!.structureDeduction, "-"],
+                  ["Salary structure and loan deductions", s!.structureDeduction, "-"],
                   ["Unpaid leave deduction", s!.unpaidLeave, "-"],
                   ["Absent days deduction", s!.absent, "-"],
                   ["Half-day leave deduction", s!.halfDay, "-"],

@@ -24,7 +24,9 @@ export function RunDeductionsDialog({ runId, onClose }: { runId: number; onClose
   const undoable = kinds.filter((k) => k.undoable > 0);
   const leftOut = kinds.reduce((t, k) => t + k.leftOut, 0);
 
+  // Never sent twice: the app repeats failed saves by default, and a repeated money entry could be recorded twice.
   const m = useMutation({
+    retry: false,
     mutationFn: (body: { action: "apply" | "undo"; categories: DeductionCategory[] }) => applyRunDeductions(runId, body),
     onSuccess: (r, body) => {
       toast.success(body.action === "apply" ? `${inr(r.amount)} deducted from ${people(r.employees)}` : `${inr(r.amount)} given back to ${people(r.employees)}`);

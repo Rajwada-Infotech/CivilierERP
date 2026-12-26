@@ -23,7 +23,9 @@ function Check({ c }: { c: RunCheck }) {
 export function RunApproval({ runId, status, canApprove, onDone }: { runId: number; status: PayrollRunStatus; canApprove: boolean; onDone: () => Promise<unknown> }) {
   const q = useQuery({ queryKey: ["payroll-run-checks", runId, status], queryFn: () => getRunChecks(runId), staleTime: 0 });
   const [back, setBack] = useState<string | null>(null); // the reason, while sending back
+  // Never sent twice: the app repeats failed saves by default, and a repeated money entry could be recorded twice.
   const m = useMutation({
+    retry: false,
     mutationFn: (fn: () => Promise<{ message: string }>) => fn(),
     onSuccess: async (r) => { toast.success(r.message); setBack(null); await onDone(); },
     onError: (e: Error) => { toast.error(e.message); q.refetch(); },

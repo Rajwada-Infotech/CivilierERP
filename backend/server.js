@@ -229,6 +229,8 @@ const ALL_ROUTES = [
   { path: "/api/employee-notices", file: "./routes/employeeNotice" },
   { path: "/api/overtime-record", file: "./routes/overtimeRecord" },
   { path: "/api/incentive-record", file: "./routes/incentiveRecord" },
+  { path: "/api/employee-loan", file: "./routes/employeeLoan" },
+  { path: "/api/salary-payment", file: "./routes/salaryPayment" },
   { path: "/api/interviews", file: "./routes/interview" },
   { path: "/api/offer-letter", file: "./routes/offerLetter" },
   { path: "/api/appointment-letter", file: "./routes/appointmentLetter" },
