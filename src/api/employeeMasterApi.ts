@@ -302,7 +302,7 @@ export interface AttendancePreview {
 }
 export const getAttendancePreview = async (employeeId: number, asOfDate: string): Promise<AttendancePreview> => {
   const res = await fetchWithAuth(`${BASE}/${employeeId}/attendance-preview?asOfDate=${encodeURIComponent(asOfDate)}`);
-  const data = await res.json().catch(() => null);
+  const data = await res.json().catch((): null => null);
   if (!res.ok) throw new Error(data?.error || "Couldn't check the attendance.");
   return data;
 };
