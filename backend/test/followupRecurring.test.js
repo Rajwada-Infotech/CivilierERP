@@ -91,7 +91,7 @@ describe("the update", () => {
   test("the assignee posts it with a live photo inside the period; the bell's reminders are marked read", async () => {
     const pool = poolFor(entry());
     await submit(pool);
-    expect(pool.calls.some((c) => /SET Status = N'Updated'/.test(c.text))).toBe(true);
+    expect(pool.calls.some((c) => /SET Status = @Status/.test(c.text) && c.inputs.Status === "Updated")).toBe(true);
     expect(pool.calls.some((c) => /UPDATE dbo\.SaNotification SET IsRead = 1/.test(c.text))).toBe(true);
   });
 

@@ -1,5 +1,6 @@
 const express = require("express");
 const { cache } = require("../middleware/cache");
+const { fullAccessOnly } = require("../middleware/role");
 const { bumpCacheVersion } = require("../redis");
 const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
@@ -28,7 +29,7 @@ router.get("/", cache("uom-master", 300), async (req, res) => {
 });
 
 // Cache bust — call once after schema migrations
-router.post("/cache-bust", async (req, res) => {
+router.post("/cache-bust", fullAccessOnly, async (req, res) => {
   try {
     await bumpCacheVersion("uom-master");
     res.json({ message: "UOM cache cleared" });

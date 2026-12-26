@@ -16,6 +16,16 @@ const {
 // { dropOnAnyWrite: true } fold it into their key.
 const ANY_WRITE_NAMESPACE = "any-write";
 
+// The deployed commit joins every key, so a deploy starts with an empty cache: Redis outlives the backend
+// container, and a list built by the old code would otherwise be served for up to its TTL after a release.
+// build-info.json exists only in a deployed image; locally every key uses "dev".
+let BUILD = "dev";
+try {
+  BUILD = String(require("../build-info.json").commit || "dev").slice(0, 9);
+} catch (_) {
+  // local dev: no build stamp
+}
+
 // ─── IN-PROCESS VERSION CACHE ─────────────────────────────────────────────────
 // Avoids a Redis GET for the version number on every request.
 // Re-fetches from Redis at most every VERSION_TTL_MS.
@@ -197,8 +207,8 @@ function cache(namespace, ttl = 300, { shared = false, fixedTtl = false, dropOnA
         : nsVersion;
       if (vStart) req.timing.mark("cache.version_check", vStart);
 
-      const key = `cache:${namespace}:v${version}:${scopeId}:${routeScope}`;
-      const baseKey = `cache:${namespace}:${scopeId}:${routeScope}`;
+      const key = `cache:${BUILD}:${namespace}:v${version}:${scopeId}:${routeScope}`;
+      const baseKey = `cache:${BUILD}:${namespace}:${scopeId}:${routeScope}`;
       const staleKey = `cache:stale:${baseKey}`;
       const lockKey = `cachelock:${key}`;
 

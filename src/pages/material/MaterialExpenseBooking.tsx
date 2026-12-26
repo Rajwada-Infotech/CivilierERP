@@ -41,7 +41,7 @@ import { ExportMenu } from "@/components/ExportMenu";
 import { Field } from "./ExpenseBooking/FormPrimitives";
 import { BillingAccordion } from "./ExpenseBooking/BillingAccordion";
 import { ApprovalTrailPanel } from "./ExpenseBooking/ApprovalTrailPanel";
-import { ExpenseBookingPreviewModal } from "./ExpenseBookingPreviewModal";
+import { ExpenseBookingPreviewModal } from "./ExpenseBooking/preview/ExpenseBookingPreviewModal";
 import { useApprovalTrailsBulk } from "@/hooks/useApprovalTrailsBulk";
 import {
   blankForm,

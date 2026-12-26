@@ -28,18 +28,29 @@ export function useSaNotifications() {
   const [notifications, setNotifications] = useState<SaNotification[]>([]);
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
+  // Set once the server answers 401: the session is over, so the bell stops asking until the page is loaded again.
+  // Without it a tab left open after its session ended asked every 30 s for ever (once a minute in a background tab),
+  // a 401 each time in the server log.
+  const sessionOver = useRef(false);
+
   const fetchNotifications = useCallback(async () => {
+    if (sessionOver.current || !sessionStorage.getItem("token")) return;
     try {
       const res = await fetchWithAuth("/api/sa/notifications");
       if (res.ok) setNotifications(await res.json());
-    } catch { /* best effort */ }
+    } catch (e) {
+      if ((e as { status?: number })?.status === 401) sessionOver.current = true;
+    }
   }, []);
 
-  // Initial fetch + 30-second polling
+  // Initial fetch, then every 30 s while the tab is in front (the socket below brings new ones in between), and once
+  // more when the person comes back to the tab.
   useEffect(() => {
     fetchNotifications();
-    const timer = setInterval(fetchNotifications, 30_000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => { if (!document.hidden) fetchNotifications(); }, 30_000);
+    const onVisible = () => { if (!document.hidden) fetchNotifications(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [fetchNotifications]);
 
   // Real-time socket updates

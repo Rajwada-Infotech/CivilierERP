@@ -256,7 +256,7 @@ export default function AllocationFormScreen() {
       </FormSection>
 
       {row?.roomId != null && (
-        <FormSection title="Reference blueprint">
+        <FormSection title="Layout drawing">
           <BlueprintPreview rungId={rungId} roomId={row.roomId} title={[row.projectName, row.scopePath].filter(Boolean).join(" › ")} />
         </FormSection>
       )}

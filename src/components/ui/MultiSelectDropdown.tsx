@@ -187,9 +187,9 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
           disabled={disabled}
           aria-label={placeholder}
           className={cn(
-            "w-full flex items-center gap-2 min-h-10 px-3 py-2 rounded-md border border-border bg-background text-left text-xs",
-            "transition-colors hover:border-primary/50",
-            "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+            "w-full flex items-center gap-2 min-h-9 px-2.5 py-1.5 border border-foreground/40 bg-card text-left text-xs",
+            "transition-colors hover:border-foreground",
+            "focus:outline-none focus-visible:border-foreground",
             "disabled:opacity-50 disabled:cursor-not-allowed",
             className,
           )}
@@ -202,7 +202,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
                 {shown.map((o) => (
                   <span
                     key={o.id}
-                    className="inline-flex items-center max-w-[14rem] px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/25 font-heading text-[0.6875rem]"
+                    className="inline-flex items-center max-w-[14rem] px-2 py-0.5 bg-primary/10 text-primary border border-primary/25 font-heading text-[0.6875rem]"
                   >
                     <span className="truncate">{o.label}</span>
                   </span>
@@ -243,7 +243,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
 
       <PopoverContent
         align="start"
-        className="w-[min(28rem,calc(100vw-2rem))] p-0 overflow-hidden"
+        className="w-[min(28rem,calc(100vw-2rem))] p-0 overflow-hidden rounded-none border border-foreground bg-card shadow-none"
         onOpenAutoFocus={(e) => {
           // Land the caret in the search box rather than the first row, so a
           // long list is filtered by typing instead of scrolled.
@@ -255,7 +255,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
           <p className="px-3 pt-2.5 pb-1 text-[0.6875rem] text-muted-foreground">{note}</p>
         )}
 
-        <div className="p-2 border-b border-border space-y-1.5">
+        <div className="p-2 border-b border-foreground/30 space-y-1.5">
           <div className="relative">
             <Search
               size={13}
@@ -270,7 +270,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
                 setRenderLimit(150);
               }}
               placeholder={searchPlaceholder}
-              className="w-full pl-7 pr-2 py-1.5 text-xs rounded-md bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary/30"
+              className="w-full pl-7 pr-2 py-1.5 text-xs bg-card border border-foreground/40 focus:outline-none focus:border-foreground"
             />
           </div>
           {liveSelected.length > 0 && (
@@ -282,7 +282,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
                   setRenderLimit(150);
                 }}
                 className={cn(
-                  "px-2 py-0.5 rounded text-[0.625rem] font-heading uppercase tracking-wide transition-colors",
+                  "px-2 py-0.5 border border-foreground/30 text-[0.625rem] font-heading uppercase tracking-wide transition-colors",
                   effectiveMode === "all"
                     ? "bg-foreground text-card font-semibold"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted",
@@ -297,7 +297,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
                   setRenderLimit(150);
                 }}
                 className={cn(
-                  "px-2 py-0.5 rounded text-[0.625rem] font-heading uppercase tracking-wide transition-colors",
+                  "px-2 py-0.5 border border-foreground/30 text-[0.625rem] font-heading uppercase tracking-wide transition-colors",
                   effectiveMode === "selected"
                     ? "bg-foreground text-card font-semibold"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted",
@@ -317,7 +317,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
           ) : groupedFiltered ? (
             groupedFiltered.map(([groupName, groupOptions]) => (
               <div key={groupName}>
-                <div className="sticky top-0 z-10 px-3 py-1 text-[0.625rem] font-heading font-semibold uppercase tracking-wide text-muted-foreground bg-muted/60 backdrop-blur-sm">
+                <div className="sticky top-0 z-10 px-3 py-1 text-[0.625rem] font-heading font-semibold uppercase tracking-wide text-muted-foreground bg-muted">
                   {groupName}
                 </div>
                 {groupOptions.map((o) => (
@@ -343,7 +343,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-border bg-muted/30">
+        <div className="flex items-center justify-between gap-2 px-3 py-2 border-t border-foreground/30">
           <span className="text-[0.6875rem] text-muted-foreground tabular-nums">
             {liveSelected.length} of {options.length} selected
           </span>
@@ -352,7 +352,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
               type="button"
               onClick={toggleAllFiltered}
               disabled={filtered.length === 0}
-              className="px-2 py-1 rounded text-[0.6875rem] font-heading text-primary hover:bg-primary/10 disabled:opacity-40 transition-colors"
+              className="px-2 py-1 text-[0.6875rem] font-heading text-primary hover:bg-primary/10 disabled:opacity-40 transition-colors"
             >
               {allFilteredSelected
                 ? search
@@ -366,7 +366,7 @@ export const MultiSelectDropdown: React.FC<MultiSelectDropdownProps> = ({
               <button
                 type="button"
                 onClick={() => onChange([])}
-                className="px-2 py-1 rounded text-[0.6875rem] font-heading text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                className="px-2 py-1 text-[0.6875rem] font-heading text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
               >
                 Clear
               </button>
@@ -389,15 +389,15 @@ const OptionRow: React.FC<{ option: MultiSelectOption; selected: boolean; onTogg
     aria-selected={selected}
     onClick={() => onToggle(String(option.id))}
     className={cn(
-      "w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs transition-colors",
-      "hover:bg-accent focus:outline-none focus-visible:bg-accent",
-      selected && "bg-primary/5",
+      "w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs transition-colors border-b border-foreground/10 last:border-b-0",
+      "hover:bg-foreground/5 focus:outline-none focus-visible:bg-foreground/5",
+      selected && "bg-primary/10",
     )}
   >
     <span
       className={cn(
-        "shrink-0 w-4 h-4 rounded border flex items-center justify-center transition-colors",
-        selected ? "bg-primary border-primary text-primary-foreground" : "border-border",
+        "shrink-0 w-4 h-4 border flex items-center justify-center transition-colors",
+        selected ? "bg-primary border-primary text-primary-foreground" : "border-foreground/40",
       )}
     >
       {selected && <Check size={11} strokeWidth={3} />}

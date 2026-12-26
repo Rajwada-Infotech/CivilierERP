@@ -125,11 +125,11 @@ async function buildFixedAssetDashboard(pool, scope) {
                  CAST(t.CreatedBy AS NVARCHAR(200)) AS who, CAST('/fixed-asset/tagging' AS NVARCHAR(100)) AS path
             FROM dbo.FixedAssetTagging t WHERE t.Status IN ('Tagged', 'Transferred')${inScope("t.ProjectId")}
           UNION ALL
-          SELECT a.CreatedAt, 'Assigned', a.DocNo, CONCAT(ISNULL(fa.FAItemCode, fa.AssetName), ' → ', ISNULL(u.name, 'a user')), a.CreatedBy, '/fixed-asset/assignment'
+          SELECT a.CreatedAt, 'Assigned', a.DocNo, CONCAT(ISNULL(fa.FAItemCode, fa.AssetName), N' → ', ISNULL(u.name, 'a user')), a.CreatedBy, '/fixed-asset/assignment'
             FROM dbo.FixedAssetAssignment a LEFT JOIN dbo.FixedAssetRecord fa ON fa.AssetId = a.AssetId LEFT JOIN dbo.users u ON u.id = a.UserId
             WHERE ISNULL(a.Status, '') <> 'Deleted'${inScope("a.ProjectId")}
           UNION ALL
-          SELECT h.CreatedAt, 'Transferred', h.DocNo, CONCAT(ISNULL(fa.FAItemCode, fa.AssetName), ': ', ISNULL(uf.name, '—'), ' → ', ISNULL(ut.name, '—')),
+          SELECT h.CreatedAt, 'Transferred', h.DocNo, CONCAT(ISNULL(fa.FAItemCode, fa.AssetName), ': ', ISNULL(uf.name, N'—'), N' → ', ISNULL(ut.name, N'—')),
                  CAST(ISNULL(ub.email, ub.name) AS NVARCHAR(200)), '/fixed-asset/transfer'
             FROM dbo.AssetTransferHistory h LEFT JOIN dbo.FixedAssetRecord fa ON fa.AssetId = h.AssetId
             LEFT JOIN dbo.users uf ON uf.id = h.FromUserId LEFT JOIN dbo.users ut ON ut.id = h.ToUserId

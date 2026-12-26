@@ -461,6 +461,13 @@ export const civilWorkDprSetupItems: SetupItem[] = [
     pageKey: "dpr-floor-master",
   },
   {
+    icon: Map,
+    label: "Layout Drawings",
+    path: "/civilworkdpr/layout-drawings",
+    color: "text-cyan-500",
+    pageKey: "dpr-layout-drawings",
+  },
+  {
     icon: LayoutGrid,
     label: "Unit Composition",
     path: "/civilworkdpr/room-composition",

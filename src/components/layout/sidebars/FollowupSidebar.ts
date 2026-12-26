@@ -1,4 +1,4 @@
-import { Category2, TickCircle, ArrowSwapHorizontal, Chart, CloseCircle, Repeat, Camera } from "iconsax-react";
+import { Category2, TickCircle, ArrowSwapHorizontal, Chart, CloseCircle, Repeat, Camera, CalendarTick } from "iconsax-react";
 import { NavItem } from "./SidebarPrimitives";
 
 export const followupNavItems: NavItem[] = [
@@ -8,6 +8,7 @@ export const followupNavItems: NavItem[] = [
   // ── Operational Workflow ───────────────────────────────────────────────────
   { label: "Task Performance", icon: Chart, path: "/followup/task-dashboard", pageKey: "task-performance-report" },
   { label: "Recurring Tasks", icon: Repeat, path: "/followup/recurring-tasks", pageKey: "followup-recurring-tasks" },
+  { label: "Recurring Report", icon: CalendarTick, path: "/followup/recurring-report", pageKey: "followup-recurring-report" },
   // Everyone's own updates for the recurring tasks given to them: no page right needed.
   { label: "My Updates", icon: Camera, path: "/followup/my-updates" },
   { label: "Close Task", icon: TickCircle, path: "/followup/close-tasks", pageKey: "followup-close-tasks" },

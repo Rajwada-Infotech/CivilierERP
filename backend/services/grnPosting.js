@@ -6,6 +6,7 @@
 // a live posting would actually produce.
 
 const { resolveItemGlHeads } = require("./itemGlHead");
+const { resolveItemCostCentres } = require("./itemCostCentre");
 
 function parseGRNItems(grnItems) {
   if (Array.isArray(grnItems)) return grnItems;
@@ -41,17 +42,9 @@ async function computeGrnPostingBuckets(pool, sql, grn) {
   const itemIds = receivedItems.map((it) => String(it.itemId || it.ItemId || "").trim()).filter(Boolean);
   const masterMap = await resolveItemGlHeads(pool, sql, itemIds);
 
-  let itemCostCentreMap = {};
-  if (grn.POID && itemIds.length > 0) {
-    const ccReq = pool.request().input("POID", sql.Int, grn.POID);
-    const ph2 = itemIds.map((id, i) => { ccReq.input(`ccid${i}`, sql.NVarChar(100), id); return `@ccid${i}`; }).join(",");
-    const ccRes = await ccReq.query(`
-      SELECT CONVERT(NVARCHAR(100), ItemId) AS ItemId, CostCenterId
-      FROM dbo.PurchaseOrderItems
-      WHERE PurchaseOrderID = @POID AND CONVERT(NVARCHAR(100), ItemId) IN (${ph2})
-    `);
-    for (const row of ccRes.recordset) itemCostCentreMap[row.ItemId] = row.CostCenterId ?? null;
-  }
+  // The PO line's cost centre, else the item's own (services/itemCostCentre.js).
+  const itemCostCentreMap = {};
+  for (const [id, cc] of await resolveItemCostCentres(pool, sql, itemIds, grn.POID)) itemCostCentreMap[id] = cc?.id ?? null;
 
   for (const it of receivedItems) {
     const itemId = String(it.itemId || it.ItemId || "");

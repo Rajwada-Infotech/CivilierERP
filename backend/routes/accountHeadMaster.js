@@ -14,6 +14,7 @@ const { bumpCacheVersion } = require("../redis");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { parseId } = require("../middleware/validateRequest");
 const bcrypt = require("bcrypt");
+const { usersHaveCreatedBy } = require("../services/usersCreatedBy");
 const { requireApprover } = require("../middleware/requireApprover");
 
 
@@ -841,6 +842,8 @@ router.post("/", headRight("create"), async (req, res) => {
         .request()
         .query("SELECT TOP 1 RId FROM dbo.Role WHERE LOWER(RName) = 'supplier'");
       const supplierRoleId = roleRow.recordset[0]?.RId ?? null;
+      // Who saved the supplier is who added its login (Recent Activity shows it).
+      const withCreatedBy = await usersHaveCreatedBy(getPool());
 
       await tx
         .request()
@@ -848,9 +851,10 @@ router.post("/", headRight("create"), async (req, res) => {
         .input("email", sql.NVarChar(150), supplierLoginEmail)
         .input("password", sql.NVarChar(255), supplierPasswordHash)
         .input("RoleId", sql.Int, supplierRoleId)
-        .input("LinkedLHeadId", sql.Int, newLHeadId).query(`
-          INSERT INTO dbo.users (name, email, password, RoleId, created_datetime, discontinue, can_accept_tickets, LinkedLHeadId)
-          VALUES (@name, @email, @password, @RoleId, GETDATE(), 0, 0, @LinkedLHeadId)
+        .input("LinkedLHeadId", sql.Int, newLHeadId)
+        .input("createdBy", sql.Int, req.user?.userId ?? null).query(`
+          INSERT INTO dbo.users (name, email, password, RoleId, created_datetime, discontinue, can_accept_tickets, LinkedLHeadId${withCreatedBy ? ", CreatedBy" : ""})
+          VALUES (@name, @email, @password, @RoleId, GETDATE(), 0, 0, @LinkedLHeadId${withCreatedBy ? ", @createdBy" : ""})
         `);
     }
 

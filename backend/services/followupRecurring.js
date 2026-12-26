@@ -1,7 +1,8 @@
 "use strict";
 
 // Follow-up recurring tasks (migration 743): one entry per task per period, Pending while the period is open, Updated
-// when the assignee posts an update with a live photo inside it, Missing when it ends without one.
+// when the assignee posts an update with a live photo inside it, NotUpdated when they report it not done with the reason
+// (migration 784; the update can still follow while the period is open), Missing when it ends with neither.
 //
 // Periods are calendar periods in India time — a day, a Monday-to-Sunday week, a calendar month — written as
 // 'YYYY-MM-DD' strings throughout so no server time zone can shift a day.
@@ -196,30 +197,40 @@ async function runFollowupRecurringJob(pool, { now = new Date() } = {}) {
 
 // ── The assignee's update ───────────────────────────────────────────────────
 
-/** Posts the period's update: only the entry's assignee, only while it is Pending and its period still open. */
-async function submitUpdate(pool, { entryId, userId, text, photo, now = new Date() }) {
+/**
+ * Posts the period's update (text + live photo), or with `notUpdated` reports it not done with the reason (no photo):
+ * only the entry's assignee, only while its period is open. The update can follow a Not updated report in the same
+ * period; a report can't replace an update.
+ */
+async function submitUpdate(pool, { entryId, userId, text, photo, notUpdated = false, now = new Date() }) {
   const updateText = String(text ?? "").trim();
-  if (!updateText) throw new FollowupError("Write the update (progress or remarks).");
-  if (updateText.length > 2000) throw new FollowupError("The update is too long (2000 characters at most).");
-  if (typeof photo !== "string" || !PHOTO_RE.test(photo)) throw new FollowupError("A live photo is required — take it with the camera.");
-  if (photo.length > MAX_PHOTO_CHARS) throw new FollowupError("The photo is too large — take it again.");
+  if (!updateText) throw new FollowupError(notUpdated ? "Give the reason it wasn't done." : "Write the update (progress or remarks).");
+  if (updateText.length > 2000) throw new FollowupError(`The ${notUpdated ? "reason" : "update"} is too long (2000 characters at most).`);
+  if (!notUpdated) {
+    if (typeof photo !== "string" || !PHOTO_RE.test(photo)) throw new FollowupError("A live photo is required — take it with the camera.");
+    if (photo.length > MAX_PHOTO_CHARS) throw new FollowupError("The photo is too large — take it again.");
+  }
 
   const e = (await pool.request().input("Id", sql.Int, entryId).query(`
     SELECT Id, AssigneeId, Status, PeriodStart, PeriodEnd FROM dbo.FollowUpRecurringEntry WHERE Id = @Id`)).recordset[0];
   if (!e) throw new FollowupError("Update not found.", 404);
   if (Number(e.AssigneeId) !== Number(userId)) throw new FollowupError("This update is someone else's to post.", 403);
   if (e.Status === "Updated") throw new FollowupError("This period's update is already posted.", 409);
+  if (notUpdated && e.Status === "NotUpdated") throw new FollowupError("This period is already reported as not updated.", 409);
   const today = istToday(now);
-  if (e.Status === "Missing" || toYmd(e.PeriodEnd) < today) throw new FollowupError("This period has ended; it is logged as Missing.", 409);
+  if (e.Status === "Missing") throw new FollowupError("This period has ended; it is logged as Missing.", 409);
+  if (toYmd(e.PeriodEnd) < today) throw new FollowupError("This period has ended.", 409);
   if (toYmd(e.PeriodStart) > today) throw new FollowupError("This period hasn't started yet.", 409);
 
   const r = await pool.request()
-    .input("Id", sql.Int, entryId).input("Text", sql.NVarChar(2000), updateText).input("Photo", sql.NVarChar(sql.MAX), photo)
+    .input("Id", sql.Int, entryId).input("Text", sql.NVarChar(2000), updateText)
+    .input("Photo", sql.NVarChar(sql.MAX), notUpdated ? null : photo)
+    .input("Status", sql.NVarChar(10), notUpdated ? "NotUpdated" : "Updated")
     .input("Now", sql.DateTime2(3), now).input("UserId", sql.Int, userId)
     .query(`
       UPDATE dbo.FollowUpRecurringEntry
-      SET Status = N'Updated', UpdateRemarks = @Text, Photo = @Photo, SubmittedAt = @Now, SubmittedBy = @UserId
-      WHERE Id = @Id AND Status = N'Pending'`);
+      SET Status = @Status, UpdateRemarks = @Text, Photo = @Photo, SubmittedAt = @Now, SubmittedBy = @UserId
+      WHERE Id = @Id AND Status IN (N'Pending'${notUpdated ? "" : ", N'NotUpdated'"})`);
   if ((r.rowsAffected?.[0] || 0) !== 1) throw new FollowupError("This period's update was posted or closed just now.", 409);
   // The bell's reminders for it are done with.
   await pool.request().input("Id", sql.Int, entryId).input("UserId", sql.Int, userId).query(`

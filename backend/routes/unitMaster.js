@@ -877,7 +877,7 @@ router.get("/:id/inspector", requirePageRight("followup-unit-master", "view"), a
       pool.request().input("uid", sql.Int, unitId).query(`
         SELECT
           r.Id, r.RoomName, r.Floor, r.IsActive,
-          CASE WHEN r.BlueprintFileData IS NOT NULL
+          CASE WHEN EXISTS (SELECT 1 FROM dbo.DprLayoutDrawing ld WHERE ld.RoomId = r.Id AND ld.RemovedAt IS NULL)
             OR EXISTS (SELECT 1 FROM dbo.DailyLabourEntry d WHERE d.RoomId = r.Id)
             OR EXISTS (SELECT 1 FROM dbo.DependencyMaster dm WHERE dm.RoomId = r.Id)
           THEN 1 ELSE 0 END AS HasWork
@@ -1045,6 +1045,8 @@ router.delete("/:id", requireAnyPageRight(["followup-unit-master", "crm-auto-pro
       }
       // its own layout overrides (settings of this unit) go with it
       await removeOverridesFor(tx, { unitId: id });
+      // its layout drawings too (a room's own drawing keeps the room, so none are left by now — see ROOM_HAS_WORK)
+      await tx.request().input("Id", sql.Int, id).query("DELETE FROM dbo.DprLayoutDrawing WHERE UnitId = @Id");
       await tx.request().input("Id", sql.Int, id).query("DELETE FROM dbo.UnitMaster WHERE Id = @Id");
       await tx.commit();
     } catch (e) {

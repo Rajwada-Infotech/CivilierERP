@@ -37,7 +37,11 @@ async function post(path: string, body: unknown): Promise<boolean> {
 }
 
 /** Returns the Expo push token once it is registered with the backend, else null. */
-export async function registerForPushAsync(appKey: string): Promise<string | null> {
+export async function registerForPushAsync(
+  appKey: string,
+  /** The phone's own token when Android / iOS has just handed it over; without it the phone is asked. */
+  devicePushToken?: Notifications.DevicePushToken,
+): Promise<string | null> {
   if (Platform.OS === "web") return null;
   try {
     // Android needs a channel before it will show the permission prompt (13+) or any notification.
@@ -55,7 +59,7 @@ export async function registerForPushAsync(appKey: string): Promise<string | nul
 
     const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
     if (!projectId) return null;
-    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId, devicePushToken });
     if (!token) return null;
 
     // The installed build (Android version code), so publishing a newer one in APK Manager notifies this phone.

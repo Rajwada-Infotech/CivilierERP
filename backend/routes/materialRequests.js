@@ -84,10 +84,12 @@ async function computeMinRequiredByDate(pool, baseDate, itemIds) {
   if (!hasCol || !itemIds.length) return null;
 
   const ids = [...new Set(itemIds.map((id) => String(id)))];
-  const result = await pool.request().query(`
+  const request = pool.request();
+  ids.forEach((id, i) => request.input(`id${i}`, sql.NVarChar(50), id));
+  const result = await request.query(`
     SELECT MAX(M_DaysOfSupply) AS MaxDays
     FROM   dbo.Item_Master_Group
-    WHERE  CONVERT(NVARCHAR(50), M_Id) IN (${ids.map((id) => `'${id.replace(/'/g, "''")}'`).join(",")})
+    WHERE  CONVERT(NVARCHAR(50), M_Id) IN (${ids.map((_, i) => `@id${i}`).join(",")})
   `);
   const maxDays = result.recordset[0]?.MaxDays;
   if (!maxDays || maxDays <= 0) return null;

@@ -23,6 +23,7 @@ const authenticateToken = require("../middleware/auth");
 const jwt = require("jsonwebtoken");
 const { pageRightByMethod, requirePageRight } = require("../middleware/requirePageRight");
 const { getPool, sql } = require("../db");
+const { usersHaveCreatedBy } = require("../services/usersCreatedBy");
 
 router.use(authenticateToken);
 
@@ -179,16 +180,18 @@ router.post("/employees/:id/enable", async (req, res) => {
       return res.json({ message: "Employee Portal access re-enabled with the new password" });
     }
 
+    const withCreatedBy = await usersHaveCreatedBy(pool);
     const tx = pool.transaction();
     await tx.begin();
     try {
       const u = await tx.request()
         .input("Name", sql.NVarChar(150), emp.EmployeeName).input("Email", sql.NVarChar(150), placeholderEmail(id))
         .input("Pw", sql.NVarChar, hash).input("RoleId", sql.Int, roleId)
+        .input("CreatedBy", sql.Int, req.user?.userId ?? null)
         .query(`
-          INSERT INTO dbo.users (name, email, password, RoleId, created_datetime, discontinue, can_accept_tickets)
+          INSERT INTO dbo.users (name, email, password, RoleId, created_datetime, discontinue, can_accept_tickets${withCreatedBy ? ", CreatedBy" : ""})
           OUTPUT INSERTED.id
-          VALUES (@Name, @Email, @Pw, @RoleId, GETDATE(), 0, 0)
+          VALUES (@Name, @Email, @Pw, @RoleId, GETDATE(), 0, 0${withCreatedBy ? ", @CreatedBy" : ""})
         `);
       await tx.request().input("E", sql.Int, id).input("U", sql.Int, u.recordset[0].id)
         .query("INSERT INTO dbo.EmployeePortalLogin (EmployeeId, UserId) VALUES (@E, @U)");

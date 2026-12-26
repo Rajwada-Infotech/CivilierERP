@@ -36,6 +36,7 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const { projectPredicate, projectAllowed } = require("../services/projectScope");
 const { invalidateThread } = require("../services/activityThread");
+const { layoutStackForRoom } = require("../services/layoutDrawings");
 const { findOrCreateTag } = require("./dprTagMaster");
 const { bumpCacheVersion } = require("../redis");
 const { makeColumnProbe } = require("../services/columnProbe");
@@ -2932,7 +2933,7 @@ router.get("/:rungId/blueprint-annotation", authMiddleware, async (req, res) => 
       .input("roomId", sql.Int, roomId)
       .input("context", sql.NVarChar(20), context).query(`
         SELECT ShapesJson AS shapesJson, ThumbnailBase64 AS thumbnailBase64, Version AS version,
-               UpdatedBy AS updatedBy, UpdatedAt AS updatedAt
+               UpdatedBy AS updatedBy, UpdatedAt AS updatedAt, LayoutDrawingId AS layoutDrawingId
         FROM dbo.ActivityBlueprintAnnotation
         WHERE DependencyMasterActivityId = @rungId AND RoomId = @roomId AND Context = @context
       `);
@@ -2973,8 +2974,21 @@ router.put("/:rungId/blueprint-annotation", authMiddleware, requireAnyPageRight(
       .input("rungId", sql.Int, rungId)
       .input("roomId", sql.Int, roomIdNum)
       .input("context", sql.NVarChar(20), context)
-      .query(`SELECT Id, Version FROM dbo.ActivityBlueprintAnnotation WHERE DependencyMasterActivityId = @rungId AND RoomId = @roomId AND Context = @context`);
+      .query(`SELECT Id, Version, LayoutDrawingId FROM dbo.ActivityBlueprintAnnotation WHERE DependencyMasterActivityId = @rungId AND RoomId = @roomId AND Context = @context`);
     const current = existing.recordset[0];
+
+    // The layout drawing the markup is drawn on (migration 781): the one the editor had open, which must be one that
+    // covers this room, or the one this markup is already on (it may have been replaced since). A client that doesn't send it keeps the saved one, or for new markup the room's closest one.
+    const stack = await layoutStackForRoom(pool, roomIdNum);
+    let layoutDrawingId;
+    if (req.body.layoutDrawingId != null && req.body.layoutDrawingId !== "") {
+      layoutDrawingId = parseInt(req.body.layoutDrawingId, 10);
+      if (layoutDrawingId !== current?.LayoutDrawingId && !stack.some((d) => d.id === layoutDrawingId)) {
+        return res.status(409).json({ error: "That layout drawing no longer covers this room. Reload the drawing and draw again." });
+      }
+    } else if (!current) {
+      layoutDrawingId = stack[0]?.id ?? null;
+    }
 
     if (current && Number(version) !== current.Version) {
       return res.status(409).json({
@@ -3001,10 +3015,12 @@ router.put("/:rungId/blueprint-annotation", authMiddleware, requireAnyPageRight(
         .input("ShapesJson", sql.NVarChar(sql.MAX), shapesJson)
         .input("Thumbnail", sql.NVarChar(sql.MAX), thumbnail || null)
         .input("Version", sql.Int, current.Version + 1)
+        .input("LayoutDrawingId", sql.Int, layoutDrawingId ?? null)
         .input("UpdatedBy", sql.NVarChar(200), actor).query(`
           UPDATE dbo.ActivityBlueprintAnnotation SET
             ShapesJson = @ShapesJson, ThumbnailBase64 = @Thumbnail,
             Version = @Version, UpdatedBy = @UpdatedBy, UpdatedAt = SYSDATETIME()
+            ${layoutDrawingId !== undefined ? ", LayoutDrawingId = @LayoutDrawingId" : ""}
           WHERE Id = @Id
         `);
       return res.json({ success: true, version: current.Version + 1 });
@@ -3016,10 +3032,11 @@ router.put("/:rungId/blueprint-annotation", authMiddleware, requireAnyPageRight(
       .input("context", sql.NVarChar(20), context)
       .input("ShapesJson", sql.NVarChar(sql.MAX), shapesJson)
       .input("Thumbnail", sql.NVarChar(sql.MAX), thumbnail || null)
+      .input("LayoutDrawingId", sql.Int, layoutDrawingId ?? null)
       .input("UpdatedBy", sql.NVarChar(200), actor).query(`
         INSERT INTO dbo.ActivityBlueprintAnnotation
-          (DependencyMasterActivityId, RoomId, Context, ShapesJson, ThumbnailBase64, Version, UpdatedBy, UpdatedAt)
-        VALUES (@rungId, @roomId, @context, @ShapesJson, @Thumbnail, 1, @UpdatedBy, SYSDATETIME())
+          (DependencyMasterActivityId, RoomId, Context, ShapesJson, ThumbnailBase64, Version, UpdatedBy, UpdatedAt, LayoutDrawingId)
+        VALUES (@rungId, @roomId, @context, @ShapesJson, @Thumbnail, 1, @UpdatedBy, SYSDATETIME(), @LayoutDrawingId)
       `);
     res.json({ success: true, version: 1 });
   } catch (err) {

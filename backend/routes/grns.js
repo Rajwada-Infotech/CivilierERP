@@ -2256,22 +2256,8 @@ router.get("/:id/posting", async (req, res) => {
       // e.g. a fixed-asset item with a consumption item. Resolve each
       // received item's cost centre by matching ItemId back to the same
       // PO's PurchaseOrderItems row.
-      let itemCostCentreMap = {};
-      if (grn.POID && itemIds.length > 0) {
-        const ccReq = pool.request().input("POID", sql.Int, grn.POID);
-        const ph2 = itemIds.map((id, i) => { ccReq.input(`ccid${i}`, sql.NVarChar(100), id); return `@ccid${i}`; }).join(",");
-        const ccRes = await ccReq.query(`
-          SELECT CONVERT(NVARCHAR(100), poi.ItemId) AS ItemId, poi.CostCenterId, cc.Name AS CostCenterName, cc.Code AS CostCenterCode
-          FROM dbo.PurchaseOrderItems poi
-          LEFT JOIN dbo.CostCenter cc ON cc.CostCenterId = poi.CostCenterId
-          WHERE poi.PurchaseOrderID = @POID AND CONVERT(NVARCHAR(100), poi.ItemId) IN (${ph2})
-        `);
-        for (const row of ccRes.recordset) {
-          itemCostCentreMap[row.ItemId] = row.CostCenterId
-            ? { id: row.CostCenterId, name: row.CostCenterName, code: row.CostCenterCode }
-            : null;
-        }
-      }
+      // The PO line's cost centre, else the item's own (services/itemCostCentre.js).
+      const itemCostCentreMap = Object.fromEntries(await require("../services/itemCostCentre").resolveItemCostCentres(pool, sql, itemIds, grn.POID));
       for (const it of receivedItems) {
         const itemId = String(it.itemId || it.ItemId || "");
         const receivedQty = Number(it.receivedQty || it.ReceivedQty || 0);

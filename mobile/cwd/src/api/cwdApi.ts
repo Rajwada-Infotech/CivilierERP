@@ -182,7 +182,7 @@ export interface RungDetail {
 
 // ── Room blueprint (the reference drawing) + this activity's markup on it ─────────────────────────
 export interface RoomBlueprint { fileName: string; mimeType: string; dataBase64: string }
-export interface BlueprintAnnotation { thumbnailBase64: string | null; version: number; updatedBy: string | null; updatedAt: string | null }
+export interface BlueprintAnnotation { thumbnailBase64: string | null; version: number; updatedBy: string | null; updatedAt: string | null; layoutDrawingId?: number | null }
 
 /** null when no blueprint has been uploaded for the room. */
 export const getRoomBlueprint = async (roomId: number): Promise<RoomBlueprint | null> => {
@@ -194,6 +194,17 @@ export const getRoomBlueprint = async (roomId: number): Promise<RoomBlueprint | 
   }
   return res.json();
 };
+// Layout Drawings (web Setup › Layout Drawings): every drawing covering a room, closest first — room, unit, floor of
+// its block, floor of every block, block, project.
+export type LayoutLevel = "project" | "block" | "floor" | "unit" | "room";
+export interface LayoutDrawing { id: number; level: LayoutLevel; scopeLabel: string; fileName: string; mimeType: string; uploadedAt: string }
+export interface LayoutDrawingFile extends LayoutDrawing { dataBase64: string }
+export const getRoomLayouts = (roomId: number): Promise<LayoutDrawing[]> =>
+  getJson(`/api/dpr-layout-drawings/room/${roomId}`, "Couldn't load the room's drawings");
+/** The drawing as a picture: the server turns a PDF into a PNG of its first page. */
+export const getLayoutFile = (id: number): Promise<LayoutDrawingFile> =>
+  getJson(`/api/dpr-layout-drawings/${id}/file?as=image`, "Couldn't load the drawing");
+
 export const getBlueprintAnnotation = (rungId: number, roomId: number, context: "allocation" | "reporting" = "allocation"): Promise<BlueprintAnnotation | null> =>
   getJson(`/api/dependency-activity-assignment/${rungId}/blueprint-annotation?roomId=${roomId}&context=${context}`, "Couldn't load the blueprint markup");
 

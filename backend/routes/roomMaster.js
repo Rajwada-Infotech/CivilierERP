@@ -1,7 +1,6 @@
 const allowRoles = require("../middleware/role");
 const { pageRightByMethod } = require("../middleware/requirePageRight");
 const express = require("express");
-const multer = require("multer");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const router = express.Router();
@@ -11,10 +10,8 @@ const { getPool, sql } = require("../db");
 const { projectPredicate, assertProjectAllowed } = require("../services/projectScope");
 const { resolveLayoutType, getLayoutComposition, getEffectiveComposition, syncUnitRooms, syncRoomsForUnits, inferRoomCategoryId, bumpFlatMasterCaches, ROOM_NAME_MAX, ROOM_HAS_WORK, floorLabelOf } = require("../services/unitLayout");
 const { sortNatural } = require("../utils/routeHelpers");
-const { FLOOR_BLUEPRINT_FOR_UNIT, floorBlueprintForRoom } = require("../services/floorBlueprint");
+const { topLayoutForRoom, projectOfRoom } = require("../services/layoutDrawings");
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
-const BLUEPRINT_MIME_TYPES = new Set(["application/pdf", "image/jpeg", "image/jpg", "image/png"]);
 
 bumpCacheVersion("room-master").catch(() => {});
 
@@ -51,10 +48,6 @@ router.get("/", cache("room-master", 300), async (req, res) => {
         r.Floor,
         r.Storey,
         r.IsActive,
-        r.BlueprintFileName,
-        r.BlueprintMimeType,
-        -- The unit's floor drawing from Floor Master, shown for a room with no blueprint of its own.
-        fbp.BlueprintFileName AS FloorBlueprintFileName,
         r.CreatedAt,
         r.UpdatedAt
       FROM dbo.RoomMaster r
@@ -62,7 +55,6 @@ router.get("/", cache("room-master", 300), async (req, res) => {
       LEFT JOIN dbo.BlockMaster  b ON b.Id  = r.BlockId
       LEFT JOIN dbo.UnitMaster   u ON u.Id  = r.UnitId
       LEFT JOIN dbo.RoomCategoryMaster cat ON cat.Id = r.RoomCategoryId
-      OUTER APPLY (${FLOOR_BLUEPRINT_FOR_UNIT("fb.BlueprintFileName")}) fbp
       ${where}
       -- A villa's rooms run floor by floor (G, 1, 2, …) before name order.
       ORDER BY ep.name, b.BlockName, u.UnitName,
@@ -248,7 +240,7 @@ router.get("/unit-rooms/:unitId", async (req, res) => {
     const template = { recordset: effective.composition.map((c) => ({ quantity: c.quantity, alias: c.alias })) };
 
     const existing = await pool.request().input("UnitId", sql.Int, unitId).query(`
-      SELECT Id, RoomName, Floor, IsActive, BlueprintFileName
+      SELECT Id, RoomName, Floor, IsActive
       FROM dbo.RoomMaster WHERE UnitId = @UnitId ORDER BY RoomName
     `);
     sortNatural(existing.recordset, "RoomName");
@@ -428,7 +420,7 @@ router.delete("/:id", pageRightByMethod("civilworkdpr-room-master"), async (req,
     await pool
       .request()
       .input("Id", sql.Int, id)
-      .query("DELETE FROM dbo.RoomMaster WHERE Id = @Id");
+      .query("DELETE FROM dbo.DprLayoutDrawing WHERE RoomId = @Id; DELETE FROM dbo.RoomMaster WHERE Id = @Id");
     await bumpCacheVersion("room-master");
     res.json({ message: `Room "${RoomName}" deleted successfully` });
   } catch (err) {
@@ -437,77 +429,22 @@ router.delete("/:id", pageRightByMethod("civilworkdpr-room-master"), async (req,
   }
 });
 
-// POST — upload (or replace) a room's blueprint. PDF, JPG, or PNG only.
-router.post("/:id/blueprint", pageRightByMethod("civilworkdpr-room-master"), upload.single("file"), async (req, res) => {
-  const id = parseInt(req.params.id, 10);
-  if (!Number.isFinite(id) || id <= 0)
-    return res.status(400).json({ error: "Invalid id" });
-  if (!req.file) return res.status(400).json({ error: "No file uploaded" });
-  if (!BLUEPRINT_MIME_TYPES.has(req.file.mimetype)) {
-    return res.status(400).json({ error: "Blueprint must be a PDF, JPG, or PNG file" });
-  }
-  try {
-    const pool = getPool();
-    const existing = await pool
-      .request()
-      .input("Id", sql.Int, id)
-      .query("SELECT Id FROM dbo.RoomMaster WHERE Id = @Id");
-    if (!existing.recordset.length)
-      return res.status(404).json({ error: "Room not found" });
-
-    await pool
-      .request()
-      .input("Id", sql.Int, id)
-      .input("FileName", sql.NVarChar(255), req.file.originalname)
-      .input("MimeType", sql.NVarChar(100), req.file.mimetype)
-      .input("FileData", sql.NVarChar(sql.MAX), req.file.buffer.toString("base64"))
-      .input("UploadedAt", sql.DateTime2(3), new Date()).query(`
-        UPDATE dbo.RoomMaster SET
-          BlueprintFileName = @FileName,
-          BlueprintMimeType = @MimeType,
-          BlueprintFileData = @FileData,
-          BlueprintUploadedAt = @UploadedAt
-        WHERE Id = @Id
-      `);
-    await bumpCacheVersion("room-master");
-    res.json({ fileName: req.file.originalname });
-  } catch (err) {
-    console.error("[room-master] POST /:id/blueprint error:", err.message);
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// GET — a room's blueprint as base64 JSON (not a raw stream). This is
-// always reached through fetchWithAuth on the frontend, never a plain
-// <a href> — the app's auth is a Bearer token attached only by
-// fetchWithAuth's own header, so a bare link/navigation to this endpoint
-// 401s with "No token provided". The frontend decodes the base64 into a
-// Blob and opens/downloads that instead.
+// GET — the room's drawing as base64 JSON: the closest of the Layout Drawings that cover it (its own, its unit's,
+// its floor's, its block's or its project's — services/layoutDrawings.js). Installed phone apps read this; the web
+// reads the whole stack from /api/dpr-layout-drawings/room/:roomId. Reached through fetchWithAuth (Bearer token), so
+// a bare link to it 401s.
 router.get("/:id/blueprint", async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0)
     return res.status(400).json({ error: "Invalid id" });
   try {
     const pool = getPool();
-    const result = await pool
-      .request()
-      .input("Id", sql.Int, id)
-      .query("SELECT BlueprintFileName, BlueprintMimeType, BlueprintFileData FROM dbo.RoomMaster WHERE Id = @Id");
-    const row = result.recordset[0];
-    if (!row) return res.status(404).json({ error: "Room not found" });
-    if (row.BlueprintFileData) {
-      return res.json({
-        fileName: row.BlueprintFileName,
-        mimeType: row.BlueprintMimeType,
-        dataBase64: row.BlueprintFileData,
-        source: "room",
-      });
-    }
-    // No drawing of its own: the floor its unit is on (uploaded in Floor Master), if there is one. Work Allocation's
-    // preview and markup read the room's blueprint here, so they pick this up unchanged.
-    const floor = await floorBlueprintForRoom(pool, id);
-    if (!floor) return res.status(404).json({ error: "No blueprint uploaded for this room" });
-    res.json({ ...floor, source: "floor" });
+    const projectId = await projectOfRoom(pool, id);
+    if (projectId != null && !assertProjectAllowed(req, res, projectId)) return;
+    const top = await topLayoutForRoom(pool, id);
+    if (!top) return res.status(404).json({ error: "No layout drawing covers this room" });
+    res.json({ fileName: top.fileName, mimeType: top.mimeType, dataBase64: top.dataBase64, source: top.level,
+      layoutDrawingId: top.id, scopeLabel: top.scopeLabel });
   } catch (err) {
     console.error("[room-master] GET /:id/blueprint error:", err.message);
     res.status(500).json({ error: err.message });

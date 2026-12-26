@@ -13,7 +13,6 @@ const LOCAL_ORIGINS = [
 ];
 
 const PRODUCTION_ORIGINS = [
-  "https://civiliererp.vercel.app",
   "https://civiliererp.in",
   "https://www.civiliererp.in",
 ];

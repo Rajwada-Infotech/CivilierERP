@@ -81,6 +81,13 @@ function gracefulProxy(target: string) {
 const ROOT = fs.realpathSync.native(import.meta.dirname);
 
 // https://vitejs.dev/config/
+/** A chunk-group test matching modules of the named packages ("d3-*" matches every d3-… package). */
+function nm(...pkgs: string[]) {
+  const names = pkgs.map((p) => p.replace(/[.+?^${}()|[\]\\/]/g, "\\$&").replace(/\*/g, "[^\\\\/]*")).join("|");
+  const re = new RegExp(`[\\\\/]node_modules[\\\\/](?:${names})[\\\\/]`);
+  return (id: string) => re.test(id);
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ROOT, "");
   const backendUrl = env.VITE_BACKEND_URL || "http://localhost:5000";
@@ -123,123 +130,51 @@ export default defineConfig(({ mode }) => {
 
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes("node_modules")) return;
-          const n = id.replace(/\\/g, "/");
-
-          // ── Core React runtime ──────────────────────────────────────────
-          if (
-            n.includes("/node_modules/react/") ||
-            n.includes("/node_modules/react-dom/") ||
-            n.includes("/node_modules/scheduler/") ||
-            n.includes("/node_modules/react-router") ||
-            n.includes("/node_modules/@remix-run/") ||
-            n.includes("/node_modules/@tanstack/")
-          )
-            return "vendor-framework";
-
-          // ── PDF / export ────────────────────────────────────────────────
-          if (n.includes("/node_modules/jspdf/")) return "vendor-jspdf";
-          if (n.includes("/node_modules/html2canvas/"))
-            return "vendor-html2canvas";
-          if (n.includes("/node_modules/@react-pdf/"))
-            return "vendor-react-pdf";
-          if (
-            n.includes("/node_modules/fontkit/") ||
-            n.includes("/node_modules/hyphen/") ||
-            n.includes("/node_modules/linebreak/") ||
-            n.includes("/node_modules/png-js/") ||
-            n.includes("/node_modules/unicode-properties/") ||
-            n.includes("/node_modules/yoga-layout/")
-          )
-            return "vendor-pdf-support";
-          if (
-            n.includes("/node_modules/dompurify/") ||
-            n.includes("/node_modules/fflate/")
-          )
-            return "vendor-export-utils";
-
-          // ── Charts / data-vis ───────────────────────────────────────────
-          if (
-            n.includes("/node_modules/recharts") ||
-            n.includes("/node_modules/d3-") ||
-            n.includes("/node_modules/victory-vendor/")
-          )
-            return "vendor-charts";
-
-          // ── Spreadsheet / xlsx ──────────────────────────────────────────
-          if (n.includes("/node_modules/xlsx/")) return "vendor-xlsx";
-
-          // ── Animation ───────────────────────────────────────────────────
-          if (
-            n.includes("/node_modules/framer-motion/") ||
-            n.includes("/node_modules/motion-dom/")
-          )
-            return "vendor-motion";
-
-          // ── Real-time / networking ──────────────────────────────────────
-          if (
-            n.includes("/node_modules/socket.io-client/") ||
-            n.includes("/node_modules/engine.io-client/") ||
-            n.includes("/node_modules/@socket.io/")
-          )
-            return "vendor-socketio";
-
-          // ── Radix UI primitives ─────────────────────────────────────────
-          if (n.includes("/node_modules/@radix-ui/")) return "vendor-radix";
-
-          // ── Date utilities ──────────────────────────────────────────────
-          if (
-            n.includes("/node_modules/date-fns/") ||
-            n.includes("/node_modules/date-fns-jalali/") ||
-            n.includes("/node_modules/react-day-picker/")
-          )
-            return "vendor-dates";
-
-          // ── Forms / validation ──────────────────────────────────────────
-          if (
-            n.includes("/node_modules/react-hook-form/") ||
-            n.includes("/node_modules/@hookform/") ||
-            n.includes("/node_modules/zod/")
-          )
-            return "vendor-forms";
-
-          // ── Small UI utilities ──────────────────────────────────────────
-          if (
-            n.includes("/node_modules/lucide-react/") ||
-            n.includes("/node_modules/sonner/") ||
-            n.includes("/node_modules/cmdk/") ||
-            n.includes("/node_modules/vaul/") ||
-            n.includes("/node_modules/embla-carousel") ||
-            n.includes("/node_modules/tailwind-merge/") ||
-            n.includes("/node_modules/class-variance-authority/") ||
-            n.includes("/node_modules/clsx/")
-          )
-            return "vendor-ui-utils";
-
-          // ── HTTP / misc ─────────────────────────────────────────────────
-          if (n.includes("/node_modules/axios/")) return "vendor-http";
-          if (n.includes("/node_modules/socket.io-parser/") || n.includes("/node_modules/engine.io-parser/"))
-            return "vendor-socketio";
-
-          // ── Page-specific heavy libraries: kept out of vendor-misc so a page only downloads them when it uses them.
-          if (n.includes("/node_modules/iconsax-react/")) return "vendor-icons";
-          if (n.includes("/node_modules/leaflet/") || n.includes("/node_modules/react-leaflet/") || n.includes("/node_modules/@react-leaflet/"))
-            return "vendor-maps";
-          if (n.includes("/node_modules/konva/") || n.includes("/node_modules/react-konva/") || n.includes("/node_modules/react-reconciler/"))
-            return "vendor-konva";
-          // canvg and what it brings (jspdf's html / svg rendering).
-          if (
-            n.includes("/node_modules/canvg/") ||
-            n.includes("/node_modules/core-js/") ||
-            n.includes("/node_modules/stackblur-canvas/") ||
-            n.includes("/node_modules/svg-pathdata/") ||
-            n.includes("/node_modules/rgbcolor/")
-          )
-            return "vendor-canvg";
-
-          // ── Everything else in node_modules ────────────────────────────
-          return "vendor-misc";
+        // Vendor chunks as prioritised groups. A group also takes in the packages its own packages import, so
+        // the core runtime (React, router, query) is claimed first: with plain manualChunks React landed inside
+        // the charts chunk and every page, the landing page included, downloaded recharts and jsPDF to get it.
+        // Icon packs are split in two (see the icon groups below): one group per pack put every icon used
+        // anywhere on the first page.
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor-framework",
+              priority: 100,
+              // Also the small helpers everything shares: Vite's preload helper (every lazy page) and prop-types /
+              // react-is. Left ungrouped they were taken in by jsPDF and recharts, which then loaded up front.
+              test: (id: string) =>
+                id.includes("vite/preload-helper") ||
+                nm("react", "react-dom", "scheduler", "react-router", "react-router-dom", "@remix-run", "@tanstack", "prop-types", "react-is", "object-assign")(id),
+            },
+            // Icons: the few the first page draws ride with it; every other icon of a pack shares one file,
+            // fetched with the first page that uses any of them.
+            { name: "icons-initial", priority: 95, tags: ["$initial"], test: nm("lucide-react", "iconsax-react") },
+            { name: "vendor-lucide", priority: 94, test: nm("lucide-react") },
+            { name: "vendor-iconsax", priority: 94, test: nm("iconsax-react") },
+            { name: "vendor-radix", priority: 90, test: nm("@radix-ui") },
+            { name: "vendor-ui-utils", priority: 90, test: nm("sonner", "cmdk", "vaul", "embla-carousel", "embla-carousel-react", "tailwind-merge", "class-variance-authority", "clsx") },
+            { name: "vendor-http", priority: 90, test: nm("axios") },
+            { name: "vendor-socketio", priority: 90, test: nm("socket.io-client", "engine.io-client", "@socket.io", "socket.io-parser", "engine.io-parser") },
+            { name: "vendor-motion", priority: 80, test: nm("framer-motion", "motion-dom", "motion-utils") },
+            { name: "vendor-dates", priority: 80, test: nm("date-fns", "date-fns-jalali", "react-day-picker") },
+            { name: "vendor-forms", priority: 80, test: nm("react-hook-form", "@hookform", "zod") },
+            // Page-only heavy libraries: downloaded by the pages that use them, never up front.
+            { name: "vendor-jspdf", priority: 50, test: nm("jspdf", "jspdf-autotable") },
+            { name: "vendor-html2canvas", priority: 50, test: nm("html2canvas") },
+            { name: "vendor-react-pdf", priority: 50, test: nm("@react-pdf") },
+            { name: "vendor-pdf-support", priority: 50, test: nm("fontkit", "hyphen", "linebreak", "png-js", "unicode-properties", "yoga-layout") },
+            { name: "vendor-export-utils", priority: 50, test: nm("dompurify", "fflate") },
+            { name: "vendor-charts", priority: 50, test: nm("recharts", "victory-vendor", "d3-*") },
+            { name: "vendor-xlsx", priority: 50, test: nm("xlsx") },
+            { name: "vendor-maps", priority: 50, test: nm("leaflet", "react-leaflet", "@react-leaflet") },
+            { name: "vendor-konva", priority: 50, test: nm("konva", "react-konva", "react-reconciler") },
+            // pdf.js: draws PDF layout drawings onto the markup canvas (src/lib/pdfFirstPage.ts).
+            { name: "vendor-pdfjs", priority: 50, test: nm("pdfjs-dist") },
+            // canvg and what it brings (jspdf's html / svg rendering).
+            { name: "vendor-canvg", priority: 50, test: nm("canvg", "core-js", "stackblur-canvas", "svg-pathdata", "rgbcolor") },
+            // Everything else in node_modules.
+            { name: "vendor-misc", priority: 10, test: (id: string) => /[\\/]node_modules[\\/]/.test(id) },
+          ],
         },
       },
     },

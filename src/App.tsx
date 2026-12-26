@@ -17,12 +17,13 @@ import {
   useParams,
 } from "react-router-dom";
 
-// Static imports (needed synchronously for auth shell)
-import Login from "./pages/Login";
+// Login and NotFound load on demand: both use framer-motion, which would otherwise download with the
+// landing page. The landing page prefetches Login while it sits idle (src/pages/Landing.tsx).
+const Login = lazy(() => import("./pages/Login"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 import { withCountUp } from "@/components/CountUpFigures";
 const DownloadAndroidApp = lazy(() => import("./pages/DownloadAndroidApp"));
 import Landing from "./pages/Landing";
-import NotFound from "./pages/NotFound";
 import Maintenance from "./pages/Maintenance";
 
 // Layout — lazy-loaded so its own dependencies (notification dropdowns,
@@ -218,6 +219,7 @@ const CivilWorkDprWorkTransfer = lazy(
 const CivilWorkDprQuery = lazy(() => import("./pages/civilworkdpr/Query"));
 const DprTagMaster = lazy(() => import("./pages/civilworkdpr/DprTagMaster"));
 const FloorMaster = lazy(() => import("./pages/civilworkdpr/FloorMaster"));
+const LayoutDrawings = lazy(() => import("./pages/civilworkdpr/LayoutDrawings"));
 const RoomCategoryMaster = lazy(
   () => import("./pages/civilworkdpr/RoomCategoryMaster"),
 );
@@ -476,6 +478,7 @@ const ClosedTasks = lazy(() => import("./pages/followup/ClosedTasks"));
 const CancelledTasks = lazy(() => import("./pages/followup/CancelledTasks"));
 const TaskTransfer = lazy(() => import("./pages/followup/TaskTransfer"));
 const RecurringTasks = lazy(() => import("./pages/followup/RecurringTasks"));
+const RecurringReport = lazy(() => import("./pages/followup/RecurringReport"));
 const MyUpdates = lazy(() => import("./pages/followup/MyUpdates"));
 const TaskPerformanceReport = lazy(() => import("./pages/followup/TaskPerformanceReport"));
 const TaskDashboard = withCountUp(lazy(() => import("./pages/followup/TaskDashboard")));
@@ -858,7 +861,7 @@ function AppRoutes() {
                 : currentUser.role === "dba"
                   ? <Navigate to={`/dba/${currentUser.id}`} replace />
                   : <Navigate to="/" replace />
-            : <Login />
+            : <Suspense fallback={<Loader />}><Login /></Suspense>
         }
       />
 
@@ -1601,6 +1604,14 @@ function AppRoutes() {
         }
       />
       <Route
+        path="/civilworkdpr/layout-drawings"
+        element={
+          <ProtectedRoute pageKey="dpr-layout-drawings">
+            <LayoutDrawings />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/civilworkdpr/room-category-master"
         element={
           <ProtectedRoute pageKey="room-category-master">
@@ -1661,6 +1672,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="followup-recurring-tasks">
             <RecurringTasks />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/followup/recurring-report"
+        element={
+          <ProtectedRoute pageKey="followup-recurring-report">
+            <RecurringReport />
           </ProtectedRoute>
         }
       />
@@ -3065,7 +3084,7 @@ function AppRoutes() {
       <Route path="/masters/brokers"           element={<ProtectedRoute pageKeys={["broker-master", "crm-brokerage-rate-tiers"]}><CrmBrokerMaster /></ProtectedRoute>} />
       <Route path="/crm/broker-payments"       element={<ProtectedRoute pageKey="crm-brokerage"><Navigate to="/crm/brokerage" replace /></ProtectedRoute>} />
       <Route path="/crm/parking-booking"       element={<ProtectedRoute pageKey="crm-parking-booking"><CrmParkingBookingPage /></ProtectedRoute>} />
-      <Route path="*" element={<NotFound />} />
+      <Route path="*" element={<Suspense fallback={<Loader />}><NotFound /></Suspense>} />
     </Routes>
   );
 }

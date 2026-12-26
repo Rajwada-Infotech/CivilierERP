@@ -282,6 +282,7 @@ async function deleteProjectCascade(pool, projectId, projectName) {
       ["Entry_Type", "project_id"],
       ["MaterialIssueReturn", "ProjectId"],
       ["MaterialIssues", "ProjectId"],
+      ["DprLayoutDrawing", "ProjectId"],
       ["RoomMaster", "ProjectId"],
       ["UnitMaster", "ProjectId"],
       ["BlockMaster", "ProjectId"],

@@ -263,10 +263,11 @@ async function resolveUnitTypeInput(db, { LayoutTypeId, UnitType } = {}, { requi
 // ── Rooms ────────────────────────────────────────────────────────────────
 
 // A room "has work" once anything real hangs off it — these are exactly the
-// tables with a FK to dbo.RoomMaster (sys.foreign_keys) plus an uploaded
-// blueprint. Such a room is never deactivated or removed automatically.
+// tables with a FK to dbo.RoomMaster (sys.foreign_keys) plus a layout drawing
+// uploaded for the room itself (migration 781). Such a room is never
+// deactivated or removed automatically.
 const ROOM_HAS_WORK = `
-  CASE WHEN r.BlueprintFileData IS NOT NULL
+  CASE WHEN EXISTS (SELECT 1 FROM dbo.DprLayoutDrawing ld WHERE ld.RoomId = r.Id AND ld.RemovedAt IS NULL)
     OR EXISTS (SELECT 1 FROM dbo.DailyLabourEntry d WHERE d.RoomId = r.Id)
     OR EXISTS (SELECT 1 FROM dbo.DependencyMaster dm WHERE dm.RoomId = r.Id)
     OR EXISTS (SELECT 1 FROM dbo.ActivityBlueprintAnnotation a WHERE a.RoomId = r.Id)

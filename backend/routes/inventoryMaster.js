@@ -5,6 +5,7 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const { assertGodownAllowed } = require("../services/projectScope");
 const { cache } = require("../middleware/cache");
+const { fullAccessOnly } = require("../middleware/role");
 const { bumpCacheVersion } = require("../redis");
 const { loadUomConverter, roundQty } = require("../services/uomConversion");
 
@@ -476,7 +477,7 @@ router.get("/item-ledger", async (req, res) => {
 /**
  * POST /api/inventory-master/cache-bust
  */
-router.post("/cache-bust", async (req, res) => {
+router.post("/cache-bust", fullAccessOnly, async (req, res) => {
   try {
     await bumpCacheVersion("inventory-master");
     res.json({ message: "Inventory master cache cleared" });

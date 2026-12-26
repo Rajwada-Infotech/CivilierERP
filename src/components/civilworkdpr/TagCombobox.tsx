@@ -63,8 +63,8 @@ export function TagCombobox({
             onChange(e.target.value); // typing a new name IS choosing it
             setOpen(true);
           }}
-          className={`w-full text-sm rounded-lg border pl-8 pr-8 py-2.5 transition focus:outline-none focus:ring-2 focus:ring-primary/30 ${
-            disabled ? "border-border bg-muted/40 text-muted-foreground cursor-not-allowed opacity-60" : "border-border bg-background text-foreground"
+          className={`w-full h-9 text-sm border pl-8 pr-8 transition focus:outline-none focus:border-foreground ${
+            disabled ? "border-foreground/20 bg-muted/40 text-muted-foreground cursor-not-allowed opacity-60" : "border-foreground/40 hover:border-foreground bg-card text-foreground"
           }`}
         />
         {text && !disabled && (
@@ -74,18 +74,18 @@ export function TagCombobox({
         )}
       </div>
       {open && !disabled && (matches.length > 0 || (q && !exact)) && (
-        <ul className="absolute z-50 mt-1 w-full max-h-56 overflow-y-auto rounded-lg border border-border bg-popover shadow-lg text-sm">
+        <ul className="absolute z-50 mt-1 w-full max-h-56 overflow-y-auto border border-foreground bg-card text-sm">
           {matches.map((t) => (
             <li key={t.id}>
-              <button type="button" onClick={() => pick(t.tagName)} className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-muted/60">
+              <button type="button" onClick={() => pick(t.tagName)} className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left border-b border-foreground/10 hover:bg-foreground/5">
                 <span>{t.tagName}</span>
-                {t.tagName.toLowerCase() === value.trim().toLowerCase() && <Check size={13} className="text-emerald-500" />}
+                {t.tagName.toLowerCase() === value.trim().toLowerCase() && <Check size={13} className="text-primary" />}
               </button>
             </li>
           ))}
           {q && !exact && (
             <li>
-              <button type="button" onClick={() => pick(text.trim())} className="w-full flex items-center gap-2 px-3 py-2 text-left text-cyan-600 dark:text-cyan-400 hover:bg-muted/60 border-t border-border/60">
+              <button type="button" onClick={() => pick(text.trim())} className="w-full flex items-center gap-2 px-3 py-2 text-left text-primary hover:bg-foreground/5">
                 <Plus size={13} /> Add new tag “{text.trim()}”
               </button>
             </li>
