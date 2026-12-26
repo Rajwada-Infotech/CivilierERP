@@ -15,6 +15,8 @@ import { buildWorkbook, downloadBlob } from "@/lib/xlsxBook";
 import { fmtRupees as inr } from "@/lib/format";
 
 const monthName = (m: number, y: number) => new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+/** The month, saying so when it is an extra run. */
+const runName = (r: { PeriodMonth: number; PeriodYear: number; RunType?: string }) => `${monthName(r.PeriodMonth, r.PeriodYear)}${r.RunType === "Supplementary" ? " supplementary" : ""}`;
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const LBL = `block ${HR_LBL} mb-1.5`;
 
@@ -54,7 +56,7 @@ function RunPayments({ runId }: { runId: number }) {
         name: "Bank transfer", widths: [14, 30, 26, 24, 16, 14], freezeBelowRow: 2,
         rows: [["Employee code", "Beneficiary name", "Bank", "Account number", "IFSC", "Amount"].map((v) => ({ v, s: "header" as const })), ...s.rows.map((r) => [text(r.code), text(r.name), text(r.bank), text(r.account), text(r.ifsc), r.amount])],
       }]);
-      downloadBlob(blob, `Salary ${monthName(s.run.PeriodMonth, s.run.PeriodYear)} bank transfer.xlsx`);
+      downloadBlob(blob, `Salary ${runName(s.run)} bank transfer.xlsx`);
       if (s.missing.length) toast.warning(`Left out, no account number or IFSC: ${s.missing.slice(0, 5).join(", ")}${s.missing.length > 5 ? ` and ${s.missing.length - 5} more` : ""}`, { duration: 12000 });
     } catch (e) { toast.error((e as Error).message); } finally { setSaving(false); }
   };
@@ -65,7 +67,7 @@ function RunPayments({ runId }: { runId: number }) {
     <div className="space-y-5">
       <div className={hrCard}>
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5" style={{ borderBottom: HR_RULE }}>
-          <h3 className={HR_HEAD}>{monthName(q.data.run.PeriodMonth, q.data.run.PeriodYear)} — {q.data.run.CompanyName || "All Companies"}</h3>
+          <h3 className={HR_HEAD}>{runName(q.data.run)} — {q.data.run.CompanyName || "All Companies"}</h3>
           {rights.canExport && waiting.length > 0 && <button type="button" disabled={saving} onClick={download} className={`${KEY_LINE} h-9 px-3`}>{saving ? "Preparing…" : "Bank sheet (Excel)"}</button>}
         </div>
         {rights.canCreate && waiting.length > 0 && <label className="flex items-center gap-3 px-5 py-2.5 text-sm" style={{ borderBottom: HR_RULE }}><Checkbox checked={all} onCheckedChange={(v) => pick(waiting, v === true)} />Select everyone still due ({waiting.length})</label>}
@@ -142,7 +144,7 @@ export default function SalaryPayments() {
             <HrStatStrip items={[{ label: "Salaries locked", value: inr(net) }, { label: "Paid", value: inr(paid), tone: TONE.blue }, { label: "Still due", value: inr(net - paid), tone: TONE.red }]} />
             <label className="block max-w-xl"><span className={LBL}>Payroll</span>
               <select value={open ?? ""} onChange={(e) => setRunId(Number(e.target.value))} className={HR_FIELD}>
-                {runs.map((r) => <option key={r.PayrollRunId} value={r.PayrollRunId}>{monthName(r.PeriodMonth, r.PeriodYear)} — {r.CompanyName || "All Companies"} — {r.Waiting ? `${r.Waiting} of ${r.Employees} still due` : "all paid"}</option>)}
+                {runs.map((r) => <option key={r.PayrollRunId} value={r.PayrollRunId}>{runName(r)} — {r.CompanyName || "All Companies"} — {r.Waiting ? `${r.Waiting} of ${r.Employees} still due` : "all paid"}</option>)}
               </select>
             </label>
             {open !== null && <RunPayments key={open} runId={open} />}

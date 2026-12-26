@@ -281,7 +281,7 @@ async function loadRun(pool, runId) {
 }
 const editable = (run) => {
   if (run.Status === "Locked") throw new DeductionError("This payroll run is locked — deductions can't be changed.");
-  if (run.Status === "Approved") throw new DeductionError("This payroll run is approved — send it back first to change deductions.");
+  if (run.Status === "Approved") throw new DeductionError("This payroll run is approved — send it back first to change it.");
 };
 /** Holds the run for the rest of the transaction, so it can't be approved or locked while a deduction changes. */
 async function holdRun(tx, runId) {
@@ -332,8 +332,10 @@ async function view(pool, runId, employeeId) {
 async function refresh(pool, runId, employeeId, user) {
   const run = await loadRun(pool, runId); editable(run);
   const pre = await employeeRow(pool, runId, employeeId);
+  // A top-up in a supplementary run adds to a salary already paid: the month's attendance was dealt with there.
+  const top = (await require("./payrollAdjustments").ready(pool)) && (await pool.request().input("R", sql.Int, runId).input("E", sql.Int, employeeId).query("SELECT IsTopUp FROM dbo.PayrollRunEmployee WHERE PayrollRunId = @R AND EmployeeId = @E")).recordset[0]?.IsTopUp;
   const work = await employment.forEmployee(pool, run, employeeId);
-  const { items } = await detect(pool, run, employeeId, pre.FullMonthGross ?? pre.GrossSalary, work?.include ? work : undefined);
+  const { items } = top ? { items: [] } : await detect(pool, run, employeeId, pre.FullMonthGross ?? pre.GrossSalary, work?.include ? work : undefined);
   const tx = pool.transaction(); await tx.begin();
   try { await holdRun(tx, runId); await sync(tx, runId, employeeId, items, user); await tx.commit(); } catch (e) { await tx.rollback().catch(() => {}); throw e; }
   return view(pool, runId, employeeId);
@@ -512,4 +514,4 @@ async function applyToRun(pool, runId, body, user) {
   } catch (e) { await tx.rollback().catch(() => {}); throw e; }
 }
 
-module.exports = { CATEGORIES, LABELS, loadRun, runSummary, applyToRun, payslipLines, ready, detect, sync, applyTotals, view, refresh, update, addOther, removeOther, setBasis, history, rates, DeductionError };
+module.exports = { CATEGORIES, LABELS, loadRun, holdRun, runSummary, applyToRun, payslipLines, ready, detect, sync, applyTotals, view, refresh, update, addOther, removeOther, setBasis, history, rates, DeductionError };

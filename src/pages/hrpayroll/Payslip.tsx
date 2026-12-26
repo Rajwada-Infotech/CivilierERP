@@ -61,7 +61,7 @@ const Payslip: React.FC = () => {
     enabled: !!runId && !!employeeId,
   });
 
-  const period = data ? `${MONTHS[data.Run.PeriodMonth - 1]} ${data.Run.PeriodYear}` : "";
+  const period = data ? `${MONTHS[data.Run.PeriodMonth - 1]} ${data.Run.PeriodYear}${data.Run.RunType === "Supplementary" ? " (supplementary)" : ""}` : "";
   const locked = data?.Run.Status === "Locked";
 
   return (

@@ -20,7 +20,7 @@ export interface PortalProfile {
   JoiningDate: string | null; CompanyName: string | null; Photo: string | null; OnProbation?: boolean; ProbationUntil?: string | null; NoticeDays?: number;
 }
 export interface PayslipLine { HeadName: string; HeadCode: string; ComponentType: string; Amount: number }
-export interface PayslipSummary { PayrollRunId: number; PeriodMonth: number; PeriodYear: number; GrossSalary: number; TotalEmployeeDeduction: number; NetSalary: number }
+export interface PayslipSummary { RunType?: string; PayrollRunId: number; PeriodMonth: number; PeriodYear: number; GrossSalary: number; TotalEmployeeDeduction: number; NetSalary: number }
 export interface Payslip {
   Employee: { EmployeeCode: string; EmployeeName: string; Designation: string | null; Department: string | null; CompanyName: string | null; JoiningDate: string | null; BankName: string | null; BankAccountNumber: string | null };
   PayrollRunId: number; PeriodMonth: number; PeriodYear: number; SalaryStructureName: string | null;
