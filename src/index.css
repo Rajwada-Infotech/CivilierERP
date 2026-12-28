@@ -2630,6 +2630,29 @@ select[aria-hidden="true"] {
 /* ═══════════ HR & Payroll — on the drawing sheet (scoped: only inside this module) ═══════════
    HR pages sit on the sheet like Finance, Legal and Follow-Up: ink on paper, no module colour inside the page (the
    orchid stays only as the module's mark in the sidebar). This keeps the few controls the sheet doesn't draw in ink. */
+/* Touch screens: icon buttons big enough to tap, and fields that don't make an iPhone zoom in. */
+@media (pointer: coarse), (max-width: 1099px) {
+  [data-module="hr-payroll"] :is(main, [role="dialog"]) button:has(> svg:only-child):not([role]) {
+    min-width: 2rem;
+    min-height: 2rem;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* Filter chips, and the Active switch: same look, larger area to touch. */
+  [data-module="hr-payroll"] main button:is(.rounded-full, .link) { min-height: 2rem; }
+  [data-module="hr-payroll"] main button.relative.h-4.w-7::after { content: ""; position: absolute; inset: -10px -6px; }
+  [data-module="hr-payroll"] :is(main, [role="dialog"]) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+    font-size: 16px;
+  }
+}
+/* Phones: the Employee form shows one field per row, so no label or hint is cut off. */
+@media (max-width: 639px) {
+  [data-module="hr-payroll"] main .mp-tabbed { grid-template-columns: minmax(0, 1fr); }
+  [data-module="hr-payroll"] main .mp-tabbed > * { grid-column: auto; }
+  [data-module="hr-payroll"] main .mp-tabbed label { font-size: 0.625rem; white-space: normal; }
+}
 [data-module="hr-payroll"] :is(main, [role="dialog"]) :is(input[type="checkbox"], input[type="radio"], input[type="range"]) {
     accent-color: hsl(var(--foreground));
 }

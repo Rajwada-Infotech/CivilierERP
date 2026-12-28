@@ -229,6 +229,10 @@ const ALL_ROUTES = [
   { path: "/api/employee-notices", file: "./routes/employeeNotice" },
   { path: "/api/overtime-record", file: "./routes/overtimeRecord" },
   { path: "/api/incentive-record", file: "./routes/incentiveRecord" },
+  { path: "/api/payroll-reports", file: "./routes/payrollReports" },
+  { path: "/api/salary-revision", file: "./routes/salaryRevision" },
+  { path: "/api/employee-loan", file: "./routes/employeeLoan" },
+  { path: "/api/salary-payment", file: "./routes/salaryPayment" },
   { path: "/api/interviews", file: "./routes/interview" },
   { path: "/api/offer-letter", file: "./routes/offerLetter" },
   { path: "/api/appointment-letter", file: "./routes/appointmentLetter" },
@@ -849,6 +853,7 @@ async function startServer() {
       require("./services/punchOutRequests").startIncompleteSweep();
       require("./services/attendanceMovement").startTrackingLostSweep();
       require("./services/autoPunchOut").startAutoPunchOutSweep();
+      require("./services/salaryHistory").startSync();
       require("./services/attendanceRetention").startAttendanceRetention();
       require("./services/probation").startProbationReminders();
       require("./services/candidateSheetSync").startSheetSync();

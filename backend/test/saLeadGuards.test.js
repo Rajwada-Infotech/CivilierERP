@@ -88,4 +88,226 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect(src).toContain("l.IsActive = 1");
     });
   });
+
+  describe("Lead edits, transfers and follow-ups", () => {
+    const express = require("express");
+    const request = require("supertest");
+    const calls = [];
+    let answer;
+    const makeRequest = () => {
+      const inputs = {};
+      const r = { input: (k, _t, v) => { inputs[k] = v; return r; }, query: async (sql) => { calls.push({ sql, inputs }); return answer(sql, inputs) || { recordset: [], rowsAffected: [1] }; } };
+      return r;
+    };
+    const pool = { request: makeRequest, transaction: () => ({ begin: async () => {}, commit: async () => {}, rollback: async () => {}, request: makeRequest }) };
+    const alerted = [];
+    const app = express();
+    beforeAll(() => {
+      const pass = (_q, _s, next) => next();
+      jest.resetModules();
+      jest.doMock("../db", () => ({ sql: require("mssql"), getPool: () => pool }));
+      jest.doMock("../middleware/auth", () => (req, _s, next) => { req.user = { userId: 1, role: req.headers["x-role"] || "super_admin" }; next(); });
+      jest.doMock("../middleware/apiRateLimit", () => pass);
+      jest.doMock("../middleware/requirePageRight", () => ({ requirePageRight: () => pass, requireAnyPageRight: () => pass }));
+      jest.doMock("../middleware/requireApprover", () => ({ requireApprover: () => pass }));
+      jest.doMock("../services/saMessaging", () => ({ alertAssigned: async () => {}, alertAssignedMany: (_p, list) => alerted.push(...list), welcomeLead: () => {} }));
+      app.use(express.json());
+      app.use("/leads", require("../routes/saLeads"));
+      app.use("/transfers", require("../routes/saLeadTransfers"));
+      app.use("/visits", require("../routes/saSiteVisits"));
+      app.use("/dashboard", require("../routes/saDashboard"));
+    });
+    beforeEach(() => { calls.length = 0; alerted.length = 0; });
+    const lead = { LeadUid: "L1", Status: "Contacted", Mobile: "9000000001", Email: "a@b.com", PropertyType: "Flat", BudgetMin: 100 };
+    const leadUpdate = () => calls.find((c) => /UPDATE dbo\.SaLead SET/.test(c.sql));
+
+    test("a field sent blank is cleared; one not sent is kept", async () => {
+      answer = (q) => (/SELECT LeadUid, Status/.test(q) ? { recordset: [lead] } : null);
+      const res = await request(app).put("/leads/7").send({ Email: null, PropertyType: "", CustomerName: null });
+      expect(res.status).toBe(200);
+      const { sql } = leadUpdate();
+      expect(sql).toContain("Email = NULL");
+      expect(sql).toContain("PropertyType = NULL");
+      expect(sql).toContain("BudgetMin = ISNULL(@bmin, BudgetMin)");
+      expect(sql).toContain("CustomerName = ISNULL(@cn, CustomerName)");
+    });
+
+    test("a mobile is compared and saved in the form a new lead's is", async () => {
+      answer = (q) => (/SELECT LeadUid, Status/.test(q) ? { recordset: [lead] } : null);
+      await request(app).put("/leads/7").send({ Mobile: "+91 90000 00002" });
+      expect(calls.find((c) => /WHERE Mobile = @mob/.test(c.sql)).inputs.mob).toBe("9000000002");
+      expect(leadUpdate().inputs.mob).toBe("9000000002");
+    });
+
+    test("an approved transfer puts open leads back to Assigned and skips closed ones", async () => {
+      answer = (q, i) => {
+        if (/UPDATE dbo\.SaLead SET/.test(q)) return { recordset: [], rowsAffected: [i.LeadId === 2 ? 0 : 1] };
+        if (/UPDATE|INSERT/.test(q)) return null;
+        if (/SaLeadTransferRequestItem/.test(q)) return { recordset: [{ LeadId: 1 }, { LeadId: 2 }] };
+        return { recordset: [{ Id: 5, Status: "Pending", ToTeamLeadId: 9, FromTeamLeadId: 8, RequestedByUserId: 1 }] };
+      };
+      const res = await request(app).post("/transfers/5/approve").send({});
+      expect(res.body.message).toBe("1 lead(s) transferred successfully");
+      expect(leadUpdate().inputs.Status).toBe("Assigned");
+      expect(leadUpdate().sql).toContain("Status NOT IN ('Booking', 'Converted', 'Lost')");
+      expect(alerted).toEqual([{ leadId: 1, userId: 9 }]);
+    });
+
+    test("only a dated entry or a real conversation decides a lead's follow-up", () => {
+      const { followupActivitySql, nextFollowupSql } = require("../constants/saStatuses");
+      expect(followupActivitySql("a.")).toBe("(a.NextFollowupDate IS NOT NULL OR a.ActivityType IN ('Call', 'Meeting', 'SiteVisit'))");
+      expect(nextFollowupSql("@d", "@o")).toContain("'Not Answered', 'Busy', 'Switched Off'");
+      for (const file of ["saDashboard.js", "saLeadActivities.js", "widgets.js"])
+        expect(fs.readFileSync(path.join(__dirname, "..", "routes", file), "utf8")).toContain('followupActivitySql("a.")');
+    });
+
+    test("a new lead can't start as Converted or Booked", async () => {
+      for (const Status of ["Converted", "Booking"]) {
+        answer = () => null;
+        const res = await request(app).post("/leads").send({ CustomerName: "A", Mobile: "9000000003", Status });
+        expect(res.status).toBe(400);
+        expect(calls.some((c) => /INSERT INTO dbo\.SaLead\b/.test(c.sql))).toBe(false);
+      }
+    });
+
+    test("a wrong mobile, email or budget is refused on edit, but an old one left alone is not", async () => {
+      answer = (q) => (/SELECT LeadUid, Status/.test(q) ? { recordset: [{ ...lead, Mobile: "123", BudgetMin: 900, BudgetMax: 100 }] } : null);
+      for (const bad of [{ Mobile: "456" }, { Email: "bad" }, { BudgetMin: 800 }]) expect((await request(app).put("/leads/7").send(bad)).status).toBe(400);
+      expect((await request(app).put("/leads/7").send({ Mobile: "123", BudgetMin: 900, BudgetMax: 100, CustomerName: "B" })).status).toBe(200);
+    });
+
+    test("a lead's own page opens for its people and for someone given a visit or task on it, and nobody else", () => {
+      const { applyHelperScope, myLeadSql } = require("../services/saAccess");
+      const inputs = {};
+      const r = { input: (k, _t, v) => { inputs[k] = v; return r; } };
+      const scope = applyHelperScope(r, { user: { userId: 5, role: "sales_person" } });
+      expect(scope).toContain("l.AssignedSalespersonId = @ActorUserId");
+      expect(scope).toContain("sv.ExecutiveId = @ActorUserId");
+      expect(scope).toContain("st.AssignedTo = @ActorUserId");
+      expect(applyHelperScope(r, { user: { role: "sales_person" } })).toBe("1=0");
+      myLeadSql(r, 5);
+      expect(inputs).toEqual({ ActorUserId: 5, MeUserId: 5 });
+    });
+
+    test("My Day opens yourself and the people below you, never someone beside or above you", async () => {
+      // user 1 is signed in; 5 leads 9; 6 is another team lead; 7 an admin.
+      const users = { 1: {}, 5: { Role: "sales_team_lead" }, 6: { Role: "sales_team_lead" }, 7: { Role: "admin" }, 9: { Role: "sales_person", LeadId: 5 } };
+      answer = (q, i) => (/AS LeadName/.test(q) ? { recordset: users[i.id] ? [{ Id: i.id, Name: "A", ...users[i.id] }] : [] } : null);
+      const day = (role, who) => { users[1].Role = role; return request(app).get(`/dashboard/my-day${who ? `?who=${who}` : ""}`).set("x-role", role); };
+      expect((await day("sales_person")).body).toMatchObject({ isMe: true, person: { level: "salesperson" }, manager: null });
+      expect((await day("sales_person", 9)).status).toBe(403);
+      expect((await day("sales_team_lead")).body).toMatchObject({ person: { level: "lead" }, manager: { level: 2 } });
+      expect((await day("sales_team_lead", 9)).status).toBe(403); // 5's salesperson, not theirs
+      users[9].LeadId = 1;
+      expect((await day("sales_team_lead", 9)).body).toMatchObject({ isMe: false, manager: null });
+      expect((await day("sales_team_lead", 6)).status).toBe(403);
+      expect((await day("super_admin")).body).toMatchObject({ person: { level: "head" }, manager: { level: 1 } });
+      // The head opens a team lead and sees what that team lead answers for.
+      expect((await day("super_admin", 5)).body).toMatchObject({ isMe: false, manager: { level: 2 } });
+      expect((await day("super_admin", 9)).status).toBe(200);
+      // A super admin opens an admin's own work; admins don't open each other, nor anyone a super admin.
+      expect((await day("super_admin", 7)).body).toMatchObject({ person: { level: "admin" }, manager: null });
+      expect((await day("admin", 7)).status).toBe(403);
+      expect((await day("admin", 9)).status).toBe(200);
+      expect((await day("admin")).body.admins).toEqual([]);
+      users[7].Role = "super_admin";
+      expect((await day("super_admin", 7)).status).toBe(403);
+      expect((await day("admin", 7)).status).toBe(403);
+      expect((await day("super_admin", 404)).status).toBe(403);
+      expect((await day("super_admin", "x")).status).toBe(400);
+      // Spend and approvals are read for the head only.
+      calls.length = 0;
+      await day("sales_team_lead"); await day("super_admin", 5);
+      expect(calls.some((c) => /SaCommission|CostSpent/.test(c.sql))).toBe(false);
+    });
+
+    test("one lead: 404 outside the scope, and an unreadable id is refused", async () => {
+      answer = () => null;
+      expect((await request(app).get("/leads/7")).status).toBe(404);
+      expect((await request(app).get("/leads/7/history")).status).toBe(404);
+      expect((await request(app).get("/leads/abc")).status).toBe(400);
+    });
+
+    test("the lead list leaves out empty fields and the raw ad payload", async () => {
+      answer = (q) => (/ORDER BY l\.CreatedAt DESC/.test(q) ? { recordset: [{ Id: 1, Email: null, UtmTerm: "", LeadScore: 0 }] } : null);
+      expect((await request(app).get("/leads")).body).toEqual([{ Id: 1, LeadScore: 0 }]);
+      expect(calls.some((c) => /SourcePayload/.test(c.sql))).toBe(false);
+    });
+
+    test("an old open visit with no date can still be edited; a date can't be cleared or left out of a new one", async () => {
+      const visit = (PreferredDate) => { answer = (q) => (/FROM dbo\.Sa(SiteVisit|Lead)/.test(q) ? { recordset: [{ Id: 9, LeadId: 7, Status: "Scheduled", PreferredDate }] } : null); };
+      visit(null);
+      expect((await request(app).put("/visits/9").send({ CustomerNotes: "Call first" })).status).toBe(200);
+      visit(new Date("2026-01-05"));
+      const cleared = await request(app).put("/visits/9").send({ PreferredDate: null });
+      expect([cleared.status, cleared.body.error]).toEqual([400, "Choose the visit date"]);
+      expect((await request(app).post("/visits").send({ LeadId: 7 })).status).toBe(400);
+    });
+
+    test("a cancelled visit and a lost lead can go back to follow-up", () => {
+      const { STATUS_TRANSITIONS } = require("../constants/saStatuses");
+      for (const from of ["VisitScheduled", "Lost"]) expect(STATUS_TRANSITIONS[from]).toContain("FollowUp");
+      for (const from of ["New", "Assigned"]) expect(STATUS_TRANSITIONS[from]).toContain("VisitScheduled");
+    });
+  });
+
+  describe("Marketing spend, invoices and reports", () => {
+    const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+
+    test("campaign spend has one definition, counting invoices that name no ad", () => {
+      const { CAMPAIGN_SPEND_SQL } = require("../constants/saStatuses");
+      expect(CAMPAIGN_SPEND_SQL).toContain("i.CampaignId = c.Id AND i.AdId IS NULL");
+      expect(CAMPAIGN_SPEND_SQL).toContain("CASE WHEN own.InvoiceSpend IS NULL THEN a.Spent END");
+      for (const f of ["saCampaigns.js", "saReports.js", "saDashboard.js"]) expect(read(`routes/${f}`)).toContain("AS (${CAMPAIGN_SPEND_SQL})");
+    });
+
+    test("a report's date range includes the whole last day", () => {
+      expect(read("routes/saReports.js")).toContain("< DATEADD(DAY, 1, '${req.query.to}')");
+    });
+
+    test("a commission is inserted in a way its triggers allow", () => {
+      expect(read("routes/saCommissions.js")).toContain("OUTPUT INSERTED.Id INTO @new");
+    });
+
+    test("spend reports give a salesperson or team lead no company figures; others see them", () => {
+      jest.resetModules();
+      const { ownFiguresOnly } = require("../services/saAccess");
+      const as = (role) => ownFiguresOnly({ user: { userId: 5, role } });
+      expect(["sales_person", "sales_team_lead", "super_admin"].map(as)).toEqual([true, true, false]);
+      for (const r of ["campaign-performance", "ad-performance", "daily-ad-performance", "cost-per-lead", "marketing-roi"])
+        expect(read("routes/saReports.js")).toMatch(new RegExp(`"/${r}".*spendReport`));
+    });
+
+    test("the partner list carries bank details, so editing a partner keeps them", () => {
+      expect(read("routes/saChannelPartners.js")).toMatch(/SELECT[\s\S]*cp\.BankDetails[\s\S]*FROM dbo\.SaChannelPartner cp/);
+    });
+
+    test("a switched-off user is not picked for a lead", () => {
+      expect(read("services/saDistributionEngine.js")).toContain("ISNULL(u.discontinue, 0) = 0");
+    });
+
+    test("an invoice added as Paid is booked; an unpaid one is not", async () => {
+      const express = require("express");
+      const pass = (_q, _s, next) => next();
+      const booked = [];
+      const r = { input: () => r, query: async () => ({ recordset: [{ Id: 31 }] }) };
+      jest.resetModules();
+      jest.doMock("../db", () => ({ sql: require("mssql"), getPool: () => ({ request: () => r }) }));
+      jest.doMock("../middleware/auth", () => pass);
+      jest.doMock("../middleware/apiRateLimit", () => pass);
+      jest.doMock("../middleware/cache", () => ({ cache: () => pass }));
+      jest.doMock("../middleware/requirePageRight", () => ({ requirePageRight: () => pass }));
+      jest.doMock("../redis", () => ({ bumpCacheVersion: async () => {} }));
+      jest.doMock("../services/saLedger", () => ({ postSaMarketingInvoiceToGL: async (_p, id) => { booked.push(id); return { posted: true }; } }));
+      jest.doMock("../services/approvalService", () => ({ recordGLPosting: async () => {} }));
+      const app = express();
+      app.use(express.json());
+      app.use(require("../routes/saMarketingInvoices"));
+      const request = require("supertest");
+      await request(app).post("/").send({ InvoiceNumber: "A", Amount: 5 });
+      expect(booked).toEqual([]);
+      await request(app).post("/").send({ InvoiceNumber: "B", Amount: 5, PaymentStatus: "Paid" });
+      expect(booked).toEqual([31]);
+    });
+  });
 });

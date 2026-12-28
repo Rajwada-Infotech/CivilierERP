@@ -9,7 +9,20 @@ const { requirePageRight } = require("../middleware/requirePageRight");
 const { autoDistribute } = require("../services/saDistributionEngine");
 const { alertAssignedMany } = require("../services/saMessaging");
 
+const { applyLeadScope, isSaAdmin } = require("../services/saAccess");
+
 router.use(authMiddleware);
+
+const CLASH = "Another rule for the same leads is already on. Turn it off first.";
+/** Whether another rule that is on covers the same leads (one is used, the other silently ignored). */
+async function anotherIsOn(pool, { Level, ScopeType, ScopeId }, exceptId = 0) {
+  const r = await pool.request()
+    .input("level", sql.Int, Level).input("st", sql.NVarChar(20), ScopeType).input("sid", sql.Int, ScopeId || null).input("id", sql.Int, exceptId)
+    .query(`SELECT TOP 1 Id FROM dbo.SaDistributionRule
+      WHERE IsActive = 1 AND Level = @level AND ScopeType = @st AND ISNULL(ScopeId, 0) = ISNULL(@sid, 0) AND Id <> @id`);
+  return r.recordset.length > 0;
+}
+const badWeights = (members) => (members.some((m) => !(Number(m.Weight) > 0)) ? "Each member's weight must be more than 0" : null);
 
 // GET all rules with their members
 router.get("/", requirePageRight("sa-lead-distribution", "view"), async (req, res) => {
@@ -51,9 +64,11 @@ router.post("/", requirePageRight("sa-lead-distribution", "create"), async (req,
     return res.status(400).json({ error: "Level, ScopeType, Method, and at least one member are required" });
   if (["Campaign", "TeamLead"].includes(ScopeType) && !ScopeId)
     return res.status(400).json({ error: `ScopeId is required when ScopeType is '${ScopeType}'` });
+  if (badWeights(members)) return res.status(400).json({ error: badWeights(members) });
   const createdBy = req.user?.userId || null;
   try {
     const pool = getPool();
+    if (await anotherIsOn(pool, req.body)) return res.status(409).json({ error: CLASH });
     const tx = pool.transaction();
     await tx.begin();
     try {
@@ -101,6 +116,10 @@ router.put("/:id", requirePageRight("sa-lead-distribution", "edit"), async (req,
   const { Method, IsActive } = req.body;
   try {
     const pool = getPool();
+    if (IsActive !== false) {
+      const rule = (await pool.request().input("id", sql.Int, id).query("SELECT Level, ScopeType, ScopeId FROM dbo.SaDistributionRule WHERE Id = @id")).recordset[0];
+      if (rule && (await anotherIsOn(pool, rule, id))) return res.status(409).json({ error: CLASH });
+    }
     await pool.request()
       .input("id", sql.Int, id)
       .input("method", sql.NVarChar(20), Method || null)
@@ -123,6 +142,7 @@ router.put("/:id/members", requirePageRight("sa-lead-distribution", "edit"), asy
   const { members } = req.body;
   if (!Array.isArray(members) || !members.length)
     return res.status(400).json({ error: "At least one member is required" });
+  if (badWeights(members)) return res.status(400).json({ error: badWeights(members) });
   try {
     const pool = getPool();
     const ruleId = parseId(req.params.id);
@@ -131,7 +151,7 @@ router.put("/:id/members", requirePageRight("sa-lead-distribution", "edit"), asy
     await tx.begin();
     try {
       await tx.request().input("rid", sql.Int, ruleId)
-        .query("UPDATE dbo.SaDistributionRuleMember SET IsActive = 0 WHERE RuleId = @rid");
+        .query("UPDATE dbo.SaDistributionRuleMember SET IsActive = 0 WHERE RuleId = @rid; UPDATE dbo.SaDistributionRule SET UpdatedAt = SYSDATETIME() WHERE Id = @rid");
       for (let i = 0; i < members.length; i++) {
         const m = members[i];
         await tx.request()
@@ -177,7 +197,13 @@ router.post("/run-now/:level", requirePageRight("sa-lead-distribution", "create"
   const distributedBy = req.user?.userId || null;
   try {
     const pool = getPool();
-    const { distributedCount, eligibleCount, assigned } = await autoDistribute(pool, level, distributedBy);
+    // A team lead runs the rules for their own team's leads only.
+    let own = null;
+    if (!isSaAdmin(req)) {
+      const r = pool.request();
+      own = (await r.query(`SELECT l.Id FROM dbo.SaLead l WHERE l.IsActive = 1 AND l.Status IN ('New', 'Assigned') AND ${applyLeadScope(r, req, "l")}`)).recordset.map((l) => l.Id);
+    }
+    const { distributedCount, eligibleCount, assigned } = await autoDistribute(pool, level, distributedBy, own);
     res.json({ message: `Auto-distributed ${distributedCount} of ${eligibleCount} eligible leads`, distributedCount, eligibleCount });
     alertAssignedMany(pool, assigned);
   } catch (err) {

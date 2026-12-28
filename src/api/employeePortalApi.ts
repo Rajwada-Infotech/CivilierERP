@@ -1,4 +1,5 @@
 // Employee Portal (the signed-in employee's own data) and the HR-side Employee Portal Access screen.
+import type { Office } from "@/lib/bestFix";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 
 const PORTAL = "/api/employee-portal";
@@ -20,7 +21,7 @@ export interface PortalProfile {
   JoiningDate: string | null; CompanyName: string | null; Photo: string | null; OnProbation?: boolean; ProbationUntil?: string | null; NoticeDays?: number;
 }
 export interface PayslipLine { HeadName: string; HeadCode: string; ComponentType: string; Amount: number }
-export interface PayslipSummary { PayrollRunId: number; PeriodMonth: number; PeriodYear: number; GrossSalary: number; TotalEmployeeDeduction: number; NetSalary: number }
+export interface PayslipSummary { RunType?: string; PayrollRunId: number; PeriodMonth: number; PeriodYear: number; GrossSalary: number; TotalEmployeeDeduction: number; NetSalary: number }
 export interface Payslip {
   Employee: { EmployeeCode: string; EmployeeName: string; Designation: string | null; Department: string | null; CompanyName: string | null; JoiningDate: string | null; BankName: string | null; BankAccountNumber: string | null };
   PayrollRunId: number; PeriodMonth: number; PeriodYear: number; SalaryStructureName: string | null;
@@ -69,7 +70,7 @@ export interface PunchState {
 export interface MissedPunchOut { attendanceId: number; date: string; inTime: string; outTime: string | null; note: string | null }
 export const portalMissedOutReason = (attendanceId: number, reason: string) =>
   send<PunchState>(`${PORTAL}/attendance/missed-out-reason`, "POST", { attendanceId, reason });
-export interface PunchEvidence { photo: string; latitude: number; longitude: number; accuracy: number | null }
+export interface PunchEvidence { photo: string; latitude: number; longitude: number; accuracy: number | null; locationAt?: string; locationAgeSeconds?: number; readings?: number; platform?: string; appVersion?: string }
 export interface PunchOutRequest { requestId: number; attendanceId: number; date: string; requestedOut: string; reason: string; status: "Pending" | "Approved" | "Rejected"; requestedAt: string; decidedAt: string | null; decidedByName: string | null; decisionNote: string | null }
 export interface MissedPunchOutDay { attendanceId: number; date: string; inTime: string; inTimeIst: string; request: PunchOutRequest | null }
 export const getPortalMissedPunchOuts = () => get<{ enabled: boolean; days: MissedPunchOutDay[] }>(`${PORTAL}/attendance/punch-out-requests`);
@@ -92,6 +93,10 @@ export const portalBreakStart = (type: string, note: string) => send<PunchState>
 export const portalBreakStop = () => send<PunchState>(`${PORTAL}/attendance/break-stop`, "POST");
 // A punch first gets a single-use challenge from the server, then sends it with the photo + location; the server checks
 // the work-location geofence and the face before recording the punch.
+export const getPunchOffices = (kind: "in" | "out") => get<Office[]>(`${PORTAL}/attendance/punch-offices?kind=${kind}`);
+/** Asks the server about a reading that isn't inside an office (or reports that the browser has none); refusals are kept for HR. */
+export const checkPunchLocation = (kind: "in" | "out", body: Partial<PunchEvidence> & { code?: string }) =>
+  send<{ ok: boolean; code?: string; message?: string }>(`${PORTAL}/attendance/location-check`, "POST", { kind, ...body });
 export const portalPunch = async (kind: "in" | "out", evidence: PunchEvidence) => {
   const { nonce } = await send<{ nonce: string }>(`${PORTAL}/attendance/challenge`, "POST", { kind });
   return send<PunchState>(`${PORTAL}/attendance/${kind}`, "POST", { ...evidence, nonce });

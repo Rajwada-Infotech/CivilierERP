@@ -1,3 +1,4 @@
+import type { DeductionCategory } from "@/api/payrollRunApi";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 
 const BASE = "/api/employee-master";
@@ -243,6 +244,8 @@ export interface SalaryBreakupResult {
   SalaryStructureVersion: number;
   valid: boolean;
   errors: { message: string }[];
+  /** The structure doesn't add up to the CTC (over = pays more). */
+  warnings?: { over: boolean; message: string }[];
   lines: SalaryBreakupLine[];
   totals: SalaryBreakupTotals | null;
 }
@@ -289,3 +292,24 @@ export async function getEmployeeLiveLocation(id: number): Promise<EmployeeLiveL
   if (!res.ok) throw new Error((data as { error?: string }).error || "Couldn't load the location.");
   return data as EmployeeLiveLocation;
 }
+
+// Salary earned since the last paid one, up to a date, month by month (nothing is saved).
+export interface SalaryDueStart { lastPaid: { year: number; month: number; upTo: string; due: number | null } | null; joined: string | null; from: string | null }
+export interface SalaryDueMonth {
+  year: number; month: number; from: string; to: string; days: number; monthDays: number; ctc: number; fullGross: number; perDay: number;
+  lines: SalaryBreakupLine[]; gross: number; structureDeduction: number; net: number; employer: number;
+  warnings: string[]; salaryChanges: string[]; extrasWaiting: number;
+  extras: { title: string; amount: number }[]; recoveries: { title: string; amount: number }[];
+  items: { category: DeductionCategory; days: number; minutes: number; amount: number; dates: string[] }[];
+}
+export interface SalaryDue extends Omit<SalaryDueStart, "from"> {
+  employee: string; from: string; to: string; message?: string; months: (SalaryDueMonth | { year: number; month: number; from: string; to: string; skipped: string })[];
+}
+const dueCall = async <T>(employeeId: number, params: Record<string, string>): Promise<T> => {
+  const res = await fetchWithAuth(`${BASE}/${employeeId}/salary-due?${new URLSearchParams(params)}`);
+  const data = await res.json().catch((): null => null);
+  if (!res.ok) throw new Error(data?.error || "Couldn't calculate the salary.");
+  return data;
+};
+export const getSalaryDueStart = (employeeId: number) => dueCall<SalaryDueStart>(employeeId, { start: "1" });
+export const getSalaryDue = (employeeId: number, to: string, from?: string) => dueCall<SalaryDue>(employeeId, from ? { to, from } : { to });

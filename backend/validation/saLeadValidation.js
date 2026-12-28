@@ -20,6 +20,9 @@ function normalizeEmail(value) {
   return { value: email };
 }
 
+const budgetError = (min, max) =>
+  (min && max && Number(min) > Number(max) ? "Budget From can't be more than Budget To" : null);
+
 function normalizeSaLeadContactFields(input = {}) {
   const errors = [];
   const mobile = normalizeMobile(input.Mobile);
@@ -29,6 +32,8 @@ function normalizeSaLeadContactFields(input = {}) {
   if (mobile.error) errors.push(mobile.error);
   if (altMobile.error) errors.push(altMobile.error);
   if (email.error) errors.push(email.error);
+  const budget = budgetError(input.BudgetMin, input.BudgetMax);
+  if (budget) errors.push(budget);
 
   return {
     value: {
@@ -42,7 +47,18 @@ function normalizeSaLeadContactFields(input = {}) {
   };
 }
 
+/**
+ * For an edit that keeps whatever isn't sent: a field in `clearable` sent blank is emptied.
+ * set("Email", "@em") gives its part of the UPDATE; cleared holds the fields being emptied.
+ */
+function columnSetter(body, clearable) {
+  const cleared = new Set(clearable.filter((key) => body[key] === null || body[key] === ""));
+  return { cleared, set: (column, value) => (cleared.has(column) ? `${column} = NULL` : `${column} = ISNULL(${value}, ${column})`) };
+}
+
 module.exports = {
+  budgetError,
+  columnSetter,
   normalizeMobile,
   normalizeEmail,
   normalizeSaLeadContactFields,

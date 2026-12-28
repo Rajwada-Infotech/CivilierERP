@@ -34,7 +34,7 @@ export function HrStatStrip({ items }: { items: { label: string; value: React.Re
 /** Step heading that breaks a page into an ordered flow: the step's number in a square, the title in capitals. */
 export function HrStepHead({ n, title, hint, right }: { n?: number; title: string; hint?: string; right?: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-3 mb-4">
+    <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
       <div className="flex items-center gap-3 min-w-0">
         {n != null && (
           <span className={`flex h-6 w-6 shrink-0 items-center justify-center border border-foreground text-[0.6875rem] font-bold text-foreground ${HR_NUM}`}>{n}</span>

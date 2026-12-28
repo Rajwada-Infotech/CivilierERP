@@ -253,7 +253,7 @@ export default function EmployeePortalAccess() {
           { label: "Disabled", value: count("disabled") },
         ]} />
 
-        <div className="flex gap-2 my-4">
+        <div className="flex flex-wrap gap-2 my-4">
           {([["employees", "Employees"], ["policy", "Leave policy"], ["breaks", "Break rules"], ["attempts", "Sign-in attempts"]] as const).map(([k, l]) => (
             <button key={k} onClick={() => setTab(k)} className={`${tab === k ? KEY_INK : KEY_LINE} h-9 px-4`}>{l}</button>
           ))}

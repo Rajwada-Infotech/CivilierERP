@@ -94,6 +94,18 @@ function NavPanelAutoExpand({
     prevModule.current = activeModule;
   }, [activeModule, setCollapsed]);
 
+  // HR and Payroll on a tablet: the strip and page menu together take a third of the screen, so the menu folds away once
+  // a page is open. The module icon and the strip's arrow bring it back; on a wider screen it is always open.
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (activeModule !== "hr-payroll") return;
+    const tablet = window.matchMedia("(min-width: 768px) and (max-width: 1099px)");
+    const fit = () => setCollapsed(tablet.matches);
+    fit();
+    tablet.addEventListener("change", fit);
+    return () => tablet.removeEventListener("change", fit);
+  }, [activeModule, pathname, setCollapsed]);
+
   // Ctrl+B / ⌘B toggles the sidebar from anywhere — mounted here (inside
   // <SidebarContext.Provider>, same as this component's own useSidebarState()
   // call above) so it's wired up once and works identically from every

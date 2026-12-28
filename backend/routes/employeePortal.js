@@ -96,12 +96,15 @@ const RUN_ROWS = `
   WHERE pre.EmployeeId = @EmployeeId AND r.Status = N'Locked'
 `;
 
+// An extra (supplementary) payroll gives a second payslip for the same month; RunType tells them apart.
+const runType = async () => ((await require("../services/payrollAdjustments").ready(getPool())) ? ", r.RunType" : "");
+
 router.get("/payslips", async (req, res) => {
   try {
     const r = await getPool().request().input("EmployeeId", sql.Int, req.employee.EmployeeId).query(`
-      SELECT r.PayrollRunId, r.PeriodMonth, r.PeriodYear, pre.GrossSalary, pre.TotalEmployeeDeduction, pre.NetSalary
+      SELECT r.PayrollRunId, r.PeriodMonth, r.PeriodYear, pre.GrossSalary, pre.TotalEmployeeDeduction, pre.NetSalary${await runType()}
       ${RUN_ROWS}
-      ORDER BY r.PeriodYear DESC, r.PeriodMonth DESC
+      ORDER BY r.PeriodYear DESC, r.PeriodMonth DESC, r.PayrollRunId DESC
     `);
     res.json(r.recordset);
   } catch (err) {
@@ -113,7 +116,7 @@ router.get("/payslips", async (req, res) => {
 async function loadPayslip(pool, employee, runId) {
   const pre = (await pool.request().input("EmployeeId", sql.Int, employee.EmployeeId).input("RunId", sql.Int, runId).query(`
     SELECT pre.PayrollRunEmployeeId, r.PayrollRunId, r.PeriodMonth, r.PeriodYear,
-           ss.Name AS SalaryStructureName, pre.GrossSalary, pre.TotalEmployeeDeduction, pre.NetSalary
+           ss.Name AS SalaryStructureName, pre.GrossSalary, pre.TotalEmployeeDeduction, pre.NetSalary${await runType()}
     FROM dbo.PayrollRunEmployee pre
     JOIN dbo.PayrollRun r ON r.PayrollRunId = pre.PayrollRunId
     LEFT JOIN dbo.SalaryStructure ss ON ss.SalaryStructureId = pre.SalaryStructureId
@@ -124,6 +127,7 @@ async function loadPayslip(pool, employee, runId) {
     SELECT HeadName, HeadCode, ComponentType, Amount
     FROM dbo.PayrollRunEmployeeLines WHERE PayrollRunEmployeeId = @PREId ORDER BY LineId
   `)).recordset;
+  const attendance = await require("../services/payrollDeductions").payslipLines(pool, runId, employee.EmployeeId);
   return {
     Employee: {
       EmployeeCode: employee.EmployeeCode, EmployeeName: employee.EmployeeName, Designation: employee.Designation,
@@ -131,9 +135,11 @@ async function loadPayslip(pool, employee, runId) {
       BankName: employee.BankName, BankAccountNumber: maskAccount(employee.BankAccountNumber),
     },
     PayrollRunId: pre.PayrollRunId, PeriodMonth: pre.PeriodMonth, PeriodYear: pre.PeriodYear,
-    SalaryStructureName: pre.SalaryStructureName,
+    RunType: pre.RunType ?? "Regular",
+    SalaryStructureName: pre.RunType === "Supplementary" ? "Supplementary payroll" : pre.SalaryStructureName,
     Earnings: lines.filter((l) => l.ComponentType === "Earning"),
-    Deductions: lines.filter((l) => l.ComponentType === "Deduction"),
+    Deductions: [...lines.filter((l) => l.ComponentType === "Deduction"),
+      ...attendance.map((d) => ({ HeadName: d.HeadName, HeadCode: `${d.Category}-${d.DeductionId}`, ComponentType: "Deduction", Amount: Number(d.Amount) }))],
     GrossSalary: pre.GrossSalary, TotalEmployeeDeduction: pre.TotalEmployeeDeduction, NetSalary: pre.NetSalary,
   };
 }
@@ -159,7 +165,7 @@ router.get("/salary", async (req, res) => {
     const history = (await pool.request().input("EmployeeId", sql.Int, e.EmployeeId).query(`
       SELECT TOP 12 r.PayrollRunId, r.PeriodMonth, r.PeriodYear, pre.GrossSalary, pre.TotalEmployeeDeduction, pre.NetSalary
       ${RUN_ROWS}
-      ORDER BY r.PeriodYear DESC, r.PeriodMonth DESC
+      ORDER BY r.PeriodYear DESC, r.PeriodMonth DESC, r.PayrollRunId
     `)).recordset;
     const structure = e.SalaryStructureCode
       ? (await pool.request().input("Code", sql.NVarChar(50), e.SalaryStructureCode).query(
@@ -439,7 +445,7 @@ router.post("/week-off", async (req, res) => {
 // one record a day), but a portal punch must carry { photo, latitude, longitude, accuracy }, which are stored with it.
 function punchFail(res, err, where) {
   if (err instanceof attendanceSvc.AttendanceError) return res.status(err.status).json({ error: err.message });
-  if (err instanceof faceSvc.VerifyError) return res.status(err.status).json({ error: err.message, stage: err.stage });
+  if (err instanceof faceSvc.VerifyError) return res.status(err.status).json({ error: err.message, stage: err.stage, code: err.code });
   console.error(`[employee-portal] ${where}:`, err.message);
   return res.status(500).json({ error: err.message });
 }
@@ -581,9 +587,29 @@ router.post("/face/enroll", async (req, res) => {
     res.json(out);
   } catch (e) { punchFail(res, e, "POST /face/enroll"); }
 });
+const attempts = require("../services/punchAttempts");
+// A punch refused by an attendance rule (already in, week off, missing photo) is kept in the attempt log too.
+async function punchRefused(req, res, err, kind) {
+  if (err instanceof attendanceSvc.AttendanceError) {
+    const p = attempts.point(req.body);
+    await attempts.write(getPool(), { employeeId: req.employee.EmployeeId, purpose: kind, result: "Fail", stage: "rule", code: "RULE", reason: err.message, ip: req.ip, lat: p.lat, lng: p.lng, accuracyM: p.acc, meta: attempts.meta(req.body) })
+      .catch((e) => console.error("[employee-portal] punch log:", e.message));
+  }
+  return punchFail(res, err, `POST /attendance/${kind}`);
+}
+// The app's readings: the offices to compare them with, and a check before the camera opens when none was inside.
+router.get("/attendance/punch-offices", async (req, res) => {
+  try { res.json(await require("../services/face/geofence").punchOffices(getPool(), req.employee.EmployeeId, req.query.kind === "out" ? "out" : "in")); } catch (e) { punchFail(res, e, "GET /attendance/punch-offices"); }
+});
+router.post("/attendance/location-check", async (req, res) => {
+  try { res.json(await attempts.check(getPool(), req.employee.EmployeeId, req.body || {}, req.ip)); } catch (e) {
+    if (e instanceof attempts.AttemptError) return res.status(e.status).json({ error: e.message });
+    punchFail(res, e, "POST /attendance/location-check");
+  }
+});
 const verifier = (req, kind) => (employee, ev) => faceSvc.verifyPunch(getPool(), employee, kind, req.body?.nonce, ev, req.ip);
 router.post("/attendance/in", async (req, res) => {
-  try { res.json(await attendanceSvc.clockIn(getPool(), req.user, { evidence: req.body, requireEvidence: true, verify: verifier(req, "in") })); } catch (e) { punchFail(res, e, "POST /attendance/in"); }
+  try { res.json(await attendanceSvc.clockIn(getPool(), req.user, { evidence: req.body, requireEvidence: true, verify: verifier(req, "in") })); } catch (e) { await punchRefused(req, res, e, "in"); }
 });
 // Not punched out on an earlier day: the server punched it out at 11:59 PM; the employee says why before the next Punch In.
 router.post("/attendance/missed-out-reason", async (req, res) => {
@@ -609,7 +635,7 @@ router.post("/attendance/out", async (req, res) => {
     const out = await attendanceSvc.clockOut(getPool(), req.user, { evidence: req.body, requireEvidence: true, verify: verifier(req, "out") });
     await movementSvc.closeAll(getPool(), req.employee.EmployeeId).catch((e) => console.error("[employee-portal] movement close:", e.message));
     res.json(out);
-  } catch (e) { punchFail(res, e, "POST /attendance/out"); }
+  } catch (e) { await punchRefused(req, res, e, "out"); }
 });
 
 // ── On-duty movement: the app sends its location after each 100 m move while punched in ──

@@ -97,9 +97,11 @@ router.post("/distribute", requirePageRight("sa-lead-distribution", "create"), a
           // actually sticks. Lock the lead row and skip the whole write
           // (history + assignment) when it's already assigned to this exact
           // target at this level.
-          const cur = await tx.request().input("lid", sql.Int, lid)
-            .input("st", sql.NVarChar(30), distributableStatus(level))
-            .query(`SELECT ${assignedCol} AS assignedTo FROM dbo.SaLead WITH (UPDLOCK, HOLDLOCK) WHERE Id = @lid AND IsActive = 1 AND Status = @st`);
+          const curReq = tx.request().input("lid", sql.Int, lid)
+            .input("st", sql.NVarChar(30), distributableStatus(level));
+          const scope = applyLeadScope(curReq, req, "l"); // a team lead gives out only their own team's leads
+          const cur = await curReq
+            .query(`SELECT l.AssignedTeamLeadId, l.${assignedCol} AS assignedTo FROM dbo.SaLead l WITH (UPDLOCK, HOLDLOCK) WHERE l.Id = @lid AND l.IsActive = 1 AND l.Status = @st AND ${scope}`);
           // Not found also means the lead has moved past this level since the
           // page loaded — skip it rather than reset it to Assigned.
           if (!cur.recordset.length) { skipped++; continue; }
@@ -109,7 +111,7 @@ router.post("/distribute", requirePageRight("sa-lead-distribution", "create"), a
 
           await tx.request()
             .input("lid", sql.Int, lid)
-            .input("fuid", sql.Int, distributedBy || null)
+            .input("fuid", sql.Int, (level === 2 && cur.recordset[0].AssignedTeamLeadId) || distributedBy || null)
             .input("tuid", sql.Int, userId)
             .input("lvl", sql.Int, level || 1)
             .input("mth", sql.NVarChar(20), method || "Equal")

@@ -7,12 +7,13 @@ const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
+const extras = require("../services/payrollExtras");
 
 const STATUSES = ["Pending", "Approved", "Rejected"];
 
-const SELECT_COLUMNS = `
+const selectColumns = (paidIn) => `
   SELECT o.OvertimeId, o.EmployeeId, e.EmployeeCode, e.EmployeeName, o.OvertimeDate,
-         o.Hours, o.RateMultiplier, o.Remarks, o.Status, o.IsActive, o.CreatedAt, o.UpdatedAt
+         o.Hours, o.RateMultiplier, o.Remarks, o.Status, o.IsActive, o.CreatedAt, o.UpdatedAt, ${paidIn}
   FROM dbo.OvertimeRecord o
   JOIN dbo.EmployeeMaster e ON e.EmployeeId = o.EmployeeId
 `;
@@ -20,7 +21,7 @@ const SELECT_COLUMNS = `
 router.get("/", require("../lib/paging").pageable(), cache("overtime-record", 300), async (req, res) => {
   try {
     const pool = getPool();
-    const result = await pool.request().query(`${SELECT_COLUMNS} ORDER BY o.OvertimeDate DESC, e.EmployeeName`);
+    const result = await pool.request().query(`${selectColumns(await extras.paidInColumn(pool, "Overtime", "o.OvertimeId"))} ORDER BY o.OvertimeDate DESC, e.EmployeeName`);
     res.json(result.recordset);
   } catch (err) {
     console.error("[overtime-record] GET error:", err.message);
@@ -74,6 +75,8 @@ router.put("/:id", pageRightByMethod("attendance-leave-overtime"), async (req, r
   const updatedBy = req.user?.userId || null;
   try {
     const pool = getPool();
+    const settled = await extras.settledIn(pool, "Overtime", id);
+    if (settled) return res.status(409).json({ error: settled });
     await pool
       .request()
       .input("Id", sql.Int, id)
@@ -104,6 +107,8 @@ router.delete("/:id", pageRightByMethod("attendance-leave-overtime"), async (req
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   try {
     const pool = getPool();
+    const settled = await extras.settledIn(pool, "Overtime", id);
+    if (settled) return res.status(409).json({ error: settled });
     const existing = await pool.request().input("Id", sql.Int, id)
       .query("SELECT OvertimeId FROM dbo.OvertimeRecord WHERE OvertimeId = @Id");
     if (!existing.recordset.length) return res.status(404).json({ error: "Overtime record not found" });

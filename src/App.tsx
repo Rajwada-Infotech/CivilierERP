@@ -176,6 +176,9 @@ const Payslip = lazy(() => import("./pages/hrpayroll/Payslip"));
 const AttendanceLeaveOvertime = lazy(() => import("./pages/hrpayroll/AttendanceLeaveOvertime"));
 const SalaryCalculation = lazy(() => import("./pages/hrpayroll/SalaryCalculation"));
 const IncentiveMaster = lazy(() => import("./pages/hrpayroll/IncentiveMaster"));
+const SalaryRevisions = lazy(() => import("./pages/hrpayroll/SalaryRevisions"));
+const EmployeeLoans = lazy(() => import("./pages/hrpayroll/EmployeeLoans"));
+const SalaryPayments = lazy(() => import("./pages/hrpayroll/SalaryPayments"));
 const Interview = lazy(() => import("./pages/hrpayroll/Interview"));
 const OfferLetterJoining = lazy(() => import("./pages/hrpayroll/OfferLetterJoining"));
 const AppointmentLetter = lazy(() => import("./pages/hrpayroll/AppointmentLetter"));
@@ -492,6 +495,8 @@ const SaLeadManagement = lazy(() => import("./pages/SalesAutomation/SaLeadManage
 const SaLeadPipeline = lazy(() => import("./pages/SalesAutomation/SaLeadPipeline"));
 const SaChannelPartners = lazy(() => import("./pages/SalesAutomation/SaChannelPartners"));
 const SaLeadActivities = lazy(() => import("./pages/SalesAutomation/SaLeadActivities"));
+const SaMyDay = lazy(() => import("./pages/SalesAutomation/SaMyDay"));
+const SaLeadPage = lazy(() => import("./pages/SalesAutomation/SaLeadPage"));
 const SaFollowups = lazy(() => import("./pages/SalesAutomation/SaFollowups"));
 const SaLeadTasks = lazy(() => import("./pages/SalesAutomation/SaLeadTasks"));
 const SaLeadDistribution = lazy(() => import("./pages/SalesAutomation/SaLeadDistribution"));
@@ -1336,6 +1341,38 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="salary-calculation">
             <SalaryCalculation />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hr-payroll/reports"
+        element={
+          <ProtectedRoute pageKey="payroll-reports">
+            <Navigate to="/reports?section=hr-payroll" replace />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hr-payroll/salary-revisions"
+        element={
+          <ProtectedRoute pageKey="salary-revision">
+            <SalaryRevisions />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hr-payroll/loans"
+        element={
+          <ProtectedRoute pageKey="employee-loan">
+            <EmployeeLoans />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hr-payroll/salary-payments"
+        element={
+          <ProtectedRoute pageKey="salary-payment">
+            <SalaryPayments />
           </ProtectedRoute>
         }
       />
@@ -2981,6 +3018,8 @@ function AppRoutes() {
       <Route path="/sales-automation/ads" element={<ProtectedRoute pageKey="sa-ads"><SaAdMaster /></ProtectedRoute>} />
       <Route path="/sales-automation/ad-sets" element={<ProtectedRoute pageKey="sa-ads"><SaAdSetMaster /></ProtectedRoute>} />
       <Route path="/sales-automation/leads" element={<ProtectedRoute pageKey="sa-leads"><SaLeadManagement /></ProtectedRoute>} />
+      <Route path="/sales-automation/leads/:id" element={<ProtectedRoute pageKey="sa-leads"><SaLeadPage /></ProtectedRoute>} />
+      <Route path="/sales-automation/my-day" element={<ProtectedRoute pageKey="sa-leads"><SaMyDay /></ProtectedRoute>} />
       <Route path="/sales-automation/pipeline" element={<ProtectedRoute pageKey="sa-leads"><SaLeadPipeline /></ProtectedRoute>} />
       <Route path="/sales-automation/channel-partners" element={<ProtectedRoute pageKey="sa-channel-partners"><SaChannelPartners /></ProtectedRoute>} />
       <Route path="/sales-automation/lead-activities" element={<ProtectedRoute pageKey="sa-lead-activities"><SaLeadActivities /></ProtectedRoute>} />

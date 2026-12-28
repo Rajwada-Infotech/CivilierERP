@@ -1,0 +1,384 @@
+import React, { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { MapPin, MessageCircle, MessageSquarePlus, Phone } from "lucide-react";
+import { translateError } from "@/lib/translateError";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { toWhatsAppNumber } from "@/lib/phone";
+import { useAuth } from "@/contexts/AuthContext";
+import { CallDialog } from "@/components/crm/ContactActionBar";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { DateInput } from "@/components/ui/date-input";
+import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
+import { getStatusLabel } from "@/components/StatusBadge";
+import { LEAD_CLASSIFICATIONS } from "@/components/sa/leadStages";
+import { fmtDay } from "@/components/sa/saCells";
+import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
+import { refreshLeadActivity, useSaMessagingStatus, type LeadMessageChannel } from "@/hooks/useLeadActivities";
+
+// What a salesperson does with a lead — call, WhatsApp, log the call, book a visit — the same on every Sales
+// Automation page: Inquiries, Follow-Up, My Day and the lead's own page.
+
+/** Asks before a lead is sent to CRM, lost or reopened. The title is also the button. */
+export const LeadConfirm: React.FC<{ title: string; lead: object; onConfirm: () => void; onClose: () => void }> = ({ title, lead, onConfirm, onClose }) => (
+  <AlertDialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+    <AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{title}</AlertDialogTitle>
+        <AlertDialogDescription>{[(lead as ActionLead).CustomerName, (lead as ActionLead).Mobile].filter(Boolean).join(" · ")}</AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogAction onClick={onConfirm}>{title}</AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
+);
+
+export interface ActionLead { Id: number; CustomerName?: string; LeadUid?: string; Mobile?: string }
+
+const OUTCOMES = ["Answered", "Not Answered", "Busy", "Switched Off", "Call Back Later", "Not Interested", "Interested"];
+const EMPTY_CALL = { Outcome: "", Remarks: "", Classification: "", DurationSeconds: "", NextFollowupDate: "" };
+const EMPTY_VISIT = { ProjectName: "", PreferredDate: "", PreferredTime: "", ExecutiveId: "", PickupRequired: "No", CustomerNotes: "" };
+const inputCls = "w-full text-sm border border-border rounded px-2 py-1.5 bg-background";
+const Labelled: React.FC<{ text: string; className?: string; children: React.ReactNode }> = ({ text, className, children }) => (
+  <label className={`block ${className ?? ""}`}>
+    <span className="text-xs text-muted-foreground block mb-1">{text}</span>
+    {children}
+  </label>
+);
+
+async function send(url: string, method: "POST" | "PUT", body: unknown, fallback: string) {
+  const res = await fetchWithAuth(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || fallback);
+}
+
+export const LeadCallForm: React.FC<{ leadId: number; onLogged?: () => void }> = ({ leadId, onLogged }) => {
+  const qc = useQueryClient();
+  const [form, setForm] = useState({ ...EMPTY_CALL });
+  const [saving, setSaving] = useState(false);
+  const set = (key: keyof typeof EMPTY_CALL) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const empty = !form.Outcome && !form.Remarks.trim() && !form.Classification;
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await send(`/api/sa/inquiry/${leadId}/call`, "POST", {
+        Outcome: form.Outcome || null,
+        Remarks: form.Remarks || null,
+        Classification: form.Classification || null,
+        DurationSeconds: form.DurationSeconds ? parseInt(form.DurationSeconds) : null,
+        NextFollowupDate: form.NextFollowupDate || null,
+      }, "Couldn't log the call.");
+      toast.success("Call logged");
+      setForm({ ...EMPTY_CALL });
+      onLogged?.();
+      await refreshLeadActivity(qc, leadId);
+    } catch (e) {
+      toast.error(translateError((e as Error).message));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Labelled text="Outcome">
+          <select value={form.Outcome} onChange={set("Outcome")} className={inputCls}>
+            <option value="">Select outcome</option>
+            {OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}
+          </select>
+        </Labelled>
+        <Labelled text="How interested?">
+          <select value={form.Classification} onChange={set("Classification")} className={inputCls}>
+            <option value="">No change</option>
+            {LEAD_CLASSIFICATIONS.map((c) => <option key={c} value={c}>{getStatusLabel(c)}</option>)}
+          </select>
+        </Labelled>
+        <Labelled text="Duration (seconds)">
+          <input type="number" value={form.DurationSeconds} onChange={set("DurationSeconds")} className={inputCls} placeholder="e.g. 120" />
+        </Labelled>
+        <Labelled text="Next Reminder Date">
+          <DateInput value={form.NextFollowupDate} onChange={set("NextFollowupDate")} className={inputCls} />
+        </Labelled>
+        <Labelled text="What they said" className="sm:col-span-2">
+          <textarea value={form.Remarks} onChange={set("Remarks")} rows={2} className={`${inputCls} resize-none`} placeholder="Customer response..." />
+        </Labelled>
+      </div>
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={save} disabled={saving || empty}
+          className="px-4 py-2 btn-module text-white text-sm font-medium rounded-lg disabled:opacity-40 transition-colors">
+          {saving ? "Saving…" : "Log call"}
+        </button>
+        {empty && <span className="text-xs text-muted-foreground">Choose an outcome or add a note first.</span>}
+      </div>
+    </div>
+  );
+};
+
+const LeadLine: React.FC<{ lead: ActionLead }> = ({ lead }) => (
+  <div className="rounded-lg border border-border bg-muted/30 px-3 py-2">
+    <p className="text-sm font-medium text-foreground">{lead.CustomerName}</p>
+    <p className="text-xs text-muted-foreground">{[lead.LeadUid, lead.Mobile].filter(Boolean).join(" · ")}</p>
+  </div>
+);
+
+export const ScheduleVisitDialog: React.FC<{ lead: ActionLead; onClose: () => void; onScheduled?: () => void }> = ({ lead, onClose, onScheduled }) => {
+  const qc = useQueryClient();
+  const [form, setForm] = useState({ ...EMPTY_VISIT });
+  const [saving, setSaving] = useState(false);
+  const set = (key: keyof typeof EMPTY_VISIT) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const { data: executives = [] } = useQuery({
+    queryKey: ["sa-exec-options"],
+    queryFn: async (): Promise<{ value: string; label: string }[]> => {
+      const res = await fetchWithAuth("/api/sa/leads/users");
+      if (!res.ok) return [];
+      const data: { Id: number; Name: string; role: string }[] = await res.json().catch(() => []);
+      return data.map((u) => ({ value: String(u.Id), label: `${u.Name} (${u.role.replace(/_/g, " ")})` }));
+    },
+    staleTime: 5 * 60_000,
+  });
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await send("/api/sa/site-visits", "POST", {
+        LeadId: lead.Id,
+        ProjectName: form.ProjectName || null,
+        PreferredDate: form.PreferredDate || null,
+        PreferredTime: form.PreferredTime || null,
+        ExecutiveId: form.ExecutiveId ? parseInt(form.ExecutiveId) : null,
+        PickupRequired: form.PickupRequired === "Yes",
+        CustomerNotes: form.CustomerNotes || null,
+        Status: "Scheduled",
+      }, "Couldn't schedule the visit.");
+      toast.success("Site visit scheduled");
+      onClose();
+      onScheduled?.();
+      await refreshLeadActivity(qc, lead.Id);
+    } catch (e) {
+      toast.error(translateError((e as Error).message));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader><DialogTitle className="font-heading text-base">Schedule Site Visit</DialogTitle></DialogHeader>
+        <LeadLine lead={lead} />
+        <div className="grid grid-cols-2 gap-3">
+          <Labelled text="Project Name"><input value={form.ProjectName} onChange={set("ProjectName")} className={inputCls} /></Labelled>
+          <Labelled text="Preferred Date"><DateInput value={form.PreferredDate} onChange={set("PreferredDate")} className={inputCls} /></Labelled>
+          <Labelled text="Preferred Time"><input type="time" value={form.PreferredTime} onChange={set("PreferredTime")} className={inputCls} /></Labelled>
+          <Labelled text="Assigned Executive">
+            <SearchableNativeSelect value={form.ExecutiveId} onChange={set("ExecutiveId")} className={inputCls}>
+              <option value="">Select executive</option>
+              {executives.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
+            </SearchableNativeSelect>
+          </Labelled>
+          <Labelled text="Pickup Required">
+            <select value={form.PickupRequired} onChange={set("PickupRequired")} className={inputCls}>
+              <option value="No">No</option>
+              <option value="Yes">Yes</option>
+            </select>
+          </Labelled>
+          <Labelled text="Customer Notes" className="col-span-2">
+            <textarea value={form.CustomerNotes} onChange={set("CustomerNotes")} rows={2} className={`${inputCls} resize-none`} placeholder="Any notes for the visit..." />
+          </Labelled>
+        </div>
+        <div className="flex justify-end gap-2 pt-2 border-t border-border">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg text-xs border border-border text-muted-foreground hover:bg-muted transition-colors">Cancel</button>
+          <button type="button" onClick={save} disabled={saving} className="px-4 py-1.5 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40 transition-colors">
+            {saving ? "Scheduling..." : "Schedule Visit"}
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+const btn = "inline-flex items-center justify-center gap-1.5 min-h-9 px-3 rounded-lg text-xs font-medium border transition-colors";
+export const leadBtn = `${btn} border-border text-foreground hover:bg-muted`;
+
+/** Call, WhatsApp, Log a call, Schedule Visit — each shown only to someone allowed to do it. */
+export const LeadActionButtons: React.FC<{ lead: ActionLead; closed?: boolean }> = ({ lead, closed }) => {
+  const { canDoAction } = useAuth();
+  const [open, setOpen] = useState<"call" | "log" | "visit" | null>(null);
+  const close = () => setOpen(null);
+  // A phone dials straight away; a computer shows the number to dial or copy.
+  const call = () => {
+    if (window.matchMedia("(pointer: coarse)").matches) window.location.href = `tel:${lead.Mobile}`;
+    else setOpen("call");
+  };
+  return (
+    <>
+      {lead.Mobile && (
+        <>
+          <button type="button" onClick={call} className={`${btn} bg-primary/10 text-primary border-primary/30 hover:bg-primary/20`}><Phone size={13} /> Call</button>
+          <a href={`https://wa.me/${toWhatsAppNumber(lead.Mobile)}`} target="_blank" rel="noreferrer" className={leadBtn}><MessageCircle size={13} /> WhatsApp</a>
+        </>
+      )}
+      {canDoAction("sa-inquiry", "create") && (
+        <button type="button" onClick={() => setOpen("log")} className={leadBtn}><MessageSquarePlus size={13} /> Log a call</button>
+      )}
+      {!closed && canDoAction("sa-site-visits", "create") && (
+        <button type="button" onClick={() => setOpen("visit")} className={`${btn} bg-emerald-500/10 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/20`}><MapPin size={13} /> Schedule Visit</button>
+      )}
+
+      {open === "call" && <CallDialog applicantName={lead.CustomerName || ""} mobile={lead.Mobile!} onClose={close} />}
+      {open === "visit" && <ScheduleVisitDialog lead={lead} onClose={close} />}
+      <Dialog open={open === "log"} onOpenChange={(o) => { if (!o) close(); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle className="font-heading text-base">Log a call</DialogTitle></DialogHeader>
+          <LeadLine lead={lead} />
+          <LeadCallForm leadId={lead.Id} onLogged={close} />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+};
+
+/** Local date as yyyy-mm-dd, `days` from today. */
+export const isoDay = (days = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/** Runs one save per lead, a few at a time, and says how many went through. */
+export async function forEachLead<T>(list: T[], run: (item: T) => Promise<unknown>) {
+  let done = 0;
+  let error = "";
+  for (let i = 0; i < list.length; i += 5) {
+    const results = await Promise.allSettled(list.slice(i, i + 5).map(run));
+    for (const r of results) {
+      if (r.status === "fulfilled") done++;
+      else error = (r.reason as Error).message;
+    }
+  }
+  return { done, failed: list.length - done, error };
+}
+
+/** "Nobody picked up": logged as a call, and the server sets the next one for tomorrow. */
+export const logMissedCall = (leadId: number, Outcome: "Not Answered" | "Busy") =>
+  send(`/api/sa/inquiry/${leadId}/call`, "POST", { Outcome }, "Couldn't log the call.");
+
+export type Movable = { kind: "lead" | "visit" | "task"; id: number; lead: ActionLead; time?: string };
+
+const moveTo = (m: Movable, date: string, time: string, reason: string) =>
+  m.kind === "visit" ? send(`/api/sa/site-visits/${m.id}`, "PUT", { PreferredDate: date, PreferredTime: time || null, Status: "Rescheduled" }, "Couldn't reschedule the visit.")
+  : m.kind === "task" ? send(`/api/sa/lead-tasks/${m.id}`, "PUT", { DueDate: date }, "Couldn't reschedule the task.")
+  // A call has no record of its own: a note with the new date is what moves it, so every move shows in the lead's history.
+  : send(`/api/sa/lead-activities/lead/${m.lead.Id}`, "POST", { ActivityType: "Note", Summary: `Follow-up moved to ${fmtDay(date)}${reason.trim() ? ` — ${reason.trim()}` : ""}`, NextFollowupDate: date }, "Couldn't reschedule the call.");
+
+/** Moves one call, visit or task, or several calls, to another day. */
+export const RescheduleDialog: React.FC<{ items: Movable[]; onClose: () => void; onDone?: () => void }> = ({ items, onClose, onDone }) => {
+  const qc = useQueryClient();
+  const [date, setDate] = useState(isoDay(1));
+  const [time, setTime] = useState(items[0]?.time?.slice(0, 5) ?? "");
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const only = items.length === 1 ? items[0] : null;
+  const past = !date || date < isoDay();
+
+  const save = async () => {
+    setSaving(true);
+    const r = await forEachLead(items, (m) => moveTo(m, date, time, reason));
+    setSaving(false);
+    if (r.done) toast.success(only ? `Moved to ${fmtDay(date)}` : `${r.done} moved to ${fmtDay(date)}`);
+    if (r.failed) toast.error(only ? translateError(r.error) : `${r.failed} not moved. ${translateError(r.error)}`);
+    if (r.done) { onDone?.(); onClose(); }
+    await refreshLeadActivity(qc, only?.lead.Id ?? 0);
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader><DialogTitle className="font-heading text-base">Reschedule</DialogTitle></DialogHeader>
+        {only ? <LeadLine lead={only.lead} /> : <p className="text-sm text-muted-foreground">{items.length} leads selected</p>}
+        <div className="flex flex-wrap gap-1.5">
+          {([["Tomorrow", 1], ["In 3 days", 3], ["Next week", 7]] as const).map(([label, days]) => (
+            <button key={label} type="button" aria-pressed={date === isoDay(days)} onClick={() => setDate(isoDay(days))}
+              className={`${btn} ${date === isoDay(days) ? "border-primary text-primary bg-primary/10" : "border-border text-foreground hover:bg-muted"}`}>{label}</button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Labelled text="New date"><DateInput value={date} min={isoDay()} onChange={(e) => setDate(e.target.value)} className={inputCls} /></Labelled>
+          {only?.kind === "visit" && <Labelled text="Time"><input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={inputCls} /></Labelled>}
+          {items.every((m) => m.kind === "lead") && (
+            <Labelled text="Reason (optional)" className="col-span-2"><input value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} className={inputCls} /></Labelled>
+          )}
+        </div>
+        {past && <p className="text-xs text-red-600">Choose today or a later date.</p>}
+        <div className="flex justify-end gap-2 pt-2 border-t border-border">
+          <button type="button" onClick={onClose} className={leadBtn}>Cancel</button>
+          <button type="button" onClick={save} disabled={saving || past} className="px-4 py-1.5 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40">{saving ? "Moving…" : "Reschedule"}</button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+/** One message to one or several leads. Asks again before several go out, since they can't be taken back. */
+export const MessageDialog: React.FC<{ leads: (ActionLead & { Email?: string })[]; onClose: () => void; onDone?: () => void }> = ({ leads, onClose, onDone }) => {
+  const qc = useQueryClient();
+  const { data: channels = [], isLoading } = useSaMessagingStatus();
+  const [channel, setChannel] = useState<LeadMessageChannel | "">("");
+  const [subject, setSubject] = useState("");
+  const [text, setText] = useState("");
+  const [sure, setSure] = useState(false);
+  const [sending, setSending] = useState(false);
+  const only = leads.length === 1 ? leads[0] : null;
+  const ready = channels.filter((c) => c.ready);
+  const picked = channel || ready[0]?.type || "";
+  const reachable = leads.filter((l) => (picked === "Email" ? l.Email : l.Mobile));
+  const canSend = !!picked && !!text.trim() && (picked !== "Email" || !!subject.trim()) && reachable.length > 0;
+
+  const go = async () => {
+    if (!only && !sure) { setSure(true); return; }
+    setSending(true);
+    const r = await forEachLead(reachable, (l) => send(`/api/sa/lead-activities/lead/${l.Id}/send`, "POST", { channel: picked, subject: subject.trim() || undefined, text: text.trim() }, "Message not sent"));
+    setSending(false);
+    if (r.done) toast.success(only ? `${picked} sent — recorded in the lead's history` : `${r.done} sent — recorded in each lead's history`);
+    if (r.failed) toast.error(`${r.failed} not sent. ${translateError(r.error)}`);
+    if (r.done) { onDone?.(); onClose(); }
+    await refreshLeadActivity(qc, only?.Id ?? 0);
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader><DialogTitle className="font-heading text-base">Send a message</DialogTitle></DialogHeader>
+        {only ? <><LeadLine lead={only} /><LeadMessageForm leadId={only.Id} mobile={only.Mobile} email={only.Email} /></>
+          : isLoading ? <p className="text-xs text-muted-foreground">Checking messaging channels…</p>
+          : ready.length === 0 ? <p className="text-sm text-muted-foreground">SMS, WhatsApp and email are not set up. Ask an admin to set them up in Admin → Integrations.</p>
+          : (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {ready.map((c) => (
+                  <button key={c.type} type="button" aria-pressed={picked === c.type} onClick={() => { setChannel(c.type); setSure(false); }}
+                    className={`${btn} ${picked === c.type ? "border-primary text-primary bg-primary/10" : "border-border text-foreground hover:bg-muted"}`}>{c.type}</button>
+                ))}
+              </div>
+              {picked === "Email" && <input value={subject} onChange={(e) => { setSubject(e.target.value); setSure(false); }} placeholder="Subject" aria-label="Subject" className={inputCls} />}
+              <textarea value={text} onChange={(e) => { setText(e.target.value); setSure(false); }} rows={4} placeholder="Write the message" aria-label="Message" className={`${inputCls} resize-none`} />
+              <p className="text-xs text-muted-foreground">
+                {reachable.length} of {leads.length} leads can be reached by {picked}.
+              </p>
+              {sure && <p role="alert" className="text-sm text-amber-700">This goes to {reachable.length} customers and can't be taken back.</p>}
+              <div className="flex justify-end gap-2 pt-2 border-t border-border">
+                <button type="button" onClick={onClose} className={leadBtn}>Cancel</button>
+                <button type="button" onClick={go} disabled={sending || !canSend} className="px-4 py-1.5 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40">
+                  {sending ? "Sending…" : sure ? `Yes, send to ${reachable.length}` : `Send to ${reachable.length}`}
+                </button>
+              </div>
+            </div>
+          )}
+      </DialogContent>
+    </Dialog>
+  );
+};

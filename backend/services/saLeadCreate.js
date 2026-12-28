@@ -15,20 +15,42 @@ const crypto = require("crypto");
 const { sql } = require("../db");
 const { normalizeSaLeadContactFields } = require("../validation/saLeadValidation");
 const { validateSourceChain } = require("./sourceChain");
-const { welcomeLead } = require("./saMessaging");
+const { welcomeLead, alertAssignedMany } = require("./saMessaging");
+const { emitNotification } = require("./notify");
+const { autoDistribute } = require("./saDistributionEngine");
+const { SA_LEAD_BOOKED, SA_LEAD_CONVERTED } = require("../constants/saStatuses");
 
-/** An existing lead enquired again: a note on its history and a follow-up due today. */
+/** Leads that arrived by themselves: given to a team lead and then a salesperson at once, where the rules say so. */
+async function distributeArrivals(pool, leadIds) {
+  if (!leadIds.length) return;
+  try {
+    for (const level of [1, 2]) alertAssignedMany(pool, (await autoDistribute(pool, level, null, leadIds)).assigned);
+  } catch (e) {
+    console.error("[saLeadCreate] distribution on arrival failed:", e.message); // they wait on the Distribution page
+  }
+}
+
+/** An existing lead enquired again: a note on its history, a follow-up due today, and word to its owner. A Lost lead is open again. */
 async function noteRepeatEnquiry(pool, leadId, via, remarks, actor) {
+  // Back to where its owner picks it up; with no owner it waits to be given out.
+  const reopened = "CASE WHEN AssignedSalespersonId IS NOT NULL THEN 'Contacted' WHEN AssignedTeamLeadId IS NOT NULL THEN 'Assigned' ELSE 'New' END";
   const summary = `Enquired again via ${via}${remarks ? ` — ${String(remarks).slice(0, 1000)}` : ""}`;
-  await pool.request()
+  const saved = await pool.request()
     .input("lid", sql.Int, leadId)
     .input("summary", sql.NVarChar(sql.MAX), summary)
     .input("cb", sql.Int, actor)
     .query(`
       INSERT INTO dbo.SaLeadActivity (LeadId, ActivityType, Direction, Outcome, Summary, NextFollowupDate, CreatedBy)
       VALUES (@lid, 'Note', 'Inbound', 'Enquired again', @summary, CAST(SYSDATETIME() AS DATE), @cb);
-      UPDATE dbo.SaLead SET LastActivityAt = SYSDATETIME() WHERE Id = @lid;
+      INSERT INTO dbo.SaLeadAudit (LeadId, Field, OldValue, NewValue, ChangedBy)
+      SELECT Id, 'Status', 'Lost', ${reopened}, @cb FROM dbo.SaLead WHERE Id = @lid AND Status = 'Lost';
+      UPDATE dbo.SaLead SET LastActivityAt = SYSDATETIME(), Status = CASE WHEN Status = 'Lost' THEN ${reopened} ELSE Status END
+      OUTPUT INSERTED.LeadUid, INSERTED.CustomerName, INSERTED.Status, COALESCE(INSERTED.AssignedSalespersonId, INSERTED.AssignedTeamLeadId) AS OwnerId
+      WHERE Id = @lid;
     `);
+  const lead = saved.recordset?.[0];
+  if (lead?.OwnerId) await emitNotification(pool, lead.OwnerId, "lead_enquired_again", "Lead enquired again", `${lead.LeadUid} (${lead.CustomerName || "no name"}) enquired again via ${via}.`, leadId, "lead");
+  else if (lead?.Status === "New" && !actor) await distributeArrivals(pool, [leadId]);
   return true;
 }
 
@@ -46,6 +68,11 @@ async function createLead(pool, input, actor, { welcome = true, dryRun = false, 
     if (!b.Mobile) {
       return { status: 400, error: "Mobile is required" };
     }
+    if ([SA_LEAD_CONVERTED, SA_LEAD_BOOKED].includes(b.Status)) {
+      return { status: 400, error: "A new lead can't start as Converted or Booked. Add it, then send it to CRM after a site visit." };
+    }
+    // A lead that has an owner from the start isn't waiting to be given out.
+    if ((b.Status || "New") === "New" && (b.AssignedTeamLeadId || b.AssignedSalespersonId)) b.Status = "Assigned";
     const uid = genUid();
     const sourceError = await validateSourceChain(pool, b);
     if (sourceError) return { status: 400, error: sourceError };
@@ -129,6 +156,7 @@ async function createLead(pool, input, actor, { welcome = true, dryRun = false, 
       `);
     const id = created.recordset[0].Id;
     if (welcome) welcomeLead(pool, id, actor);
+    if (!actor) await distributeArrivals(pool, [id]);
     return { id, uid };
   } catch (e) {
     if (e.number === 2601 || e.number === 2627) return { status: 409, error: "A lead with this mobile number already exists." };
@@ -136,4 +164,4 @@ async function createLead(pool, input, actor, { welcome = true, dryRun = false, 
   }
 }
 
-module.exports = { createLead, genUid };
+module.exports = { createLead, distributeArrivals, genUid };

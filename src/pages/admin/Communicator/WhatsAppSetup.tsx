@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Check } from "lucide-react";
@@ -18,7 +18,15 @@ interface WhatsAppConfig {
   phoneNumberId?: string;
   businessAccountId?: string;
   isActive?: boolean;
+  templates?: Record<string, { name?: string; language?: string }>;
 }
+
+// Sales Automation's automatic messages, as keyed and titled in backend/constants/saMessages.js.
+const SALES_MESSAGES = [
+  { key: "leadWelcome", label: "Thank you for your enquiry" },
+  { key: "siteVisitBooked", label: "Your site visit is booked" },
+  { key: "siteVisitReminder", label: "Reminder: your site visit is tomorrow" },
+];
 
 const CHANNEL = "whatsapp";
 const EMPTY: WhatsAppConfig = {
@@ -49,6 +57,10 @@ export default function WhatsAppSetup() {
 
   function set(key: keyof WhatsAppConfig, value: string | boolean) {
     setForm((f) => ({ ...f, [key]: value }));
+  }
+
+  function setTemplate(key: string, part: "name" | "language", value: string) {
+    setForm((f) => ({ ...f, templates: { ...f.templates, [key]: { ...f.templates?.[key], [part]: value } } }));
   }
 
   // The settings the server needs before it will send (services/messageProviders.js).
@@ -84,6 +96,12 @@ export default function WhatsAppSetup() {
                   <Field id="wa-token" label="Access token" wide type="password" placeholder="EAAG… (long-lived token)" value={form.accessToken ?? ""} onChange={(e) => set("accessToken", e.target.value)} />
                   <Field id="wa-phone" label="Phone number ID" placeholder="e.g. 101234567890" value={form.phoneNumberId ?? ""} onChange={(e) => set("phoneNumberId", e.target.value)} />
                   <Field id="wa-biz" label="Business account ID" placeholder="e.g. 109876543210" value={form.businessAccountId ?? ""} onChange={(e) => set("businessAccountId", e.target.value)} />
+                  {SALES_MESSAGES.map(({ key, label }) => (
+                    <React.Fragment key={key}>
+                      <Field id={`wa-${key}`} label={label} placeholder="WhatsApp template name (optional)" value={form.templates?.[key]?.name ?? ""} onChange={(e) => setTemplate(key, "name", e.target.value)} />
+                      <Field id={`wa-${key}-language`} label="Language" placeholder="Language code (e.g. en)" value={form.templates?.[key]?.language ?? ""} onChange={(e) => setTemplate(key, "language", e.target.value)} />
+                    </React.Fragment>
+                  ))}
                 </div>
                 <DeliverySwitch label="WhatsApp delivery" sub="When on, booking messages go out on WhatsApp" on={!!form.isActive} onChange={(v) => set("isActive", v)} />
                 {rights.canEdit && <SaveKey pending={saveMutation.isPending} onClick={() => saveMutation.mutate()} />}

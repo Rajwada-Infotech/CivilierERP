@@ -504,7 +504,7 @@ const SalaryStructure: React.FC = () => {
                       </button>
                       <span className="shrink-0"><SheetMark text={row.IsActive ? "Active" : "Draft"} tone={row.IsActive ? "done" : "draft"} /></span>
                     </div>
-                    <div className="mt-2.5 flex items-center gap-1 border-t border-foreground/15 pt-2">
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1 border-t border-foreground/15 pt-2">
                       {rights.canEdit && (
                         <button onClick={() => startEdit(row)} title="Edit" className={ACT}><Edit2 size={13} /></button>
                       )}
@@ -603,7 +603,7 @@ const SalaryStructure: React.FC = () => {
 
                   {/* ② Components */}
                   <section>
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
                       <StepHead n={2} title="Salary components" hint="Each line is one salary head and how it's calculated, in order" />
                       <button type="button" onClick={addLine} className={`${KEY_LINE} h-8 px-3 shrink-0`}>
                         <Add size={12} /> Add component
@@ -677,7 +677,7 @@ const SalaryStructure: React.FC = () => {
                                   <>
                                     <label className={lineLabel}>Formula</label>
                                     <div className="flex gap-1.5">
-                                      <input type="text" value={line.formula} onChange={(e) => updateLine(idx, { formula: e.target.value })} className={`${smallInput} font-mono`} placeholder="e.g. GROSS - BASIC - HRA" />
+                                      <input type="text" value={line.formula} onChange={(e) => updateLine(idx, { formula: e.target.value })} className={`${smallInput} font-mono`} placeholder="e.g. CTC - BASIC - HRA" />
                                       <button type="button" onClick={() => setFormulaBuilderIdx(idx)} className={`${KEY_INK} h-8 px-3 whitespace-nowrap`}>
                                         Builder
                                       </button>

@@ -30,6 +30,7 @@ import {
   Layers,
 } from "lucide-react";
 import { DateInput } from "@/components/ui/date-input";
+import { sourceLabel } from "@/components/sa/leadStages";
 import { formatINR } from "@/utils/formatCurrency";
 import { fmtPct } from "@/components/sa/saCells";
 import { getStatusLabel } from "@/components/StatusBadge";
@@ -389,7 +390,7 @@ const SaReports: React.FC = () => {
         label:
           kinds[report.labelCol] === "status"
             ? getStatusLabel(String(r[report.labelCol] ?? "—"))
-            : String(r[report.labelCol] ?? "—"),
+            : sourceLabel(r[report.labelCol]),
         value: Number(r[report.barCol]) || 0,
       }))
       .filter((x) => x.value > 0)
@@ -425,7 +426,7 @@ const SaReports: React.FC = () => {
   const toggleSort = (col: string) =>
     setSort((s) => (s?.col !== col ? { col, dir: -1 } : s.dir === -1 ? { col, dir: 1 } : null));
 
-  const exportCols: ExportColumn[] = columns.map((c) => ({ header: formatHeader(c), accessor: c }));
+  const exportCols: ExportColumn[] = columns.map((c) => ({ header: formatHeader(c), accessor: c === "Platform" ? (r) => sourceLabel(r[c]) : c }));
   const activePreset = supportsDate
     ? PRESETS.find((p) => { const [f, t] = p.range(); return f === dateFrom && t === dateTo; })?.label
     : undefined;
@@ -767,7 +768,7 @@ const SaReports: React.FC = () => {
                               k === "text" || k === "date" ? "text-foreground" : "text-right tabular-nums"
                             } ${isNeg ? "text-destructive font-medium" : isPosRoi ? "text-emerald-600 dark:text-emerald-400 font-medium" : ""}`}
                           >
-                            {formatCell(val, k)}
+                            {formatCell(c === "Platform" ? sourceLabel(val) : val, k)}
                           </td>
                         );
                       })}

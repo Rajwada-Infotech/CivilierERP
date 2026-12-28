@@ -3,10 +3,10 @@ const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
-const { countedInvoiceSql } = require("../constants/saStatuses");
+const { CAMPAIGN_SPEND_SQL, countedInvoiceSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED } = require("../constants/saStatuses");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
-const { isSaAdmin, isSaTeamLead, actorId, applyLeadScope } = require("../services/saAccess");
+const { isSaAdmin, isSaTeamLead, actorId, applyLeadScope, applyWorkScope, applyReportScope, ownFiguresOnly } = require("../services/saAccess");
 
 router.use(authMiddleware);
 
@@ -15,23 +15,39 @@ function dateRangeFilter(req, column) {
   const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
   const clauses = [];
   if (req.query.from && ISO_DATE.test(req.query.from)) clauses.push(`${column} >= '${req.query.from}'`);
-  if (req.query.to && ISO_DATE.test(req.query.to)) clauses.push(`${column} <= '${req.query.to}'`);
+  if (req.query.to && ISO_DATE.test(req.query.to)) clauses.push(`${column} < DATEADD(DAY, 1, '${req.query.to}')`); // the whole of the last day
   return clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
 }
 
-// 1. Lead Source Report
+// What marketing spent, and what it returned, is for the people who run it: a salesperson or team lead gets no rows.
+const spendReport = (req, res, next) => (ownFiguresOnly(req) ? res.json([]) : next());
+
+// 1. Lead Source Report — every lead once: by its platform, else by how they came (walk-in, referral …).
 router.get("/lead-source", requireAnyPageRight(["sa-reports", "sa-leads"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const filter = dateRangeFilter(req, "l.CreatedAt");
     const extra = filter ? filter.replace("WHERE ", "AND ") : "";
-    const r = await pool.request().query(`
-      SELECT p.Name AS Platform, COUNT(l.Id) AS TotalLeads,
+    const scopeReq = pool.request();
+    const scope = applyReportScope(scopeReq, req);
+    const r = await scopeReq.query(`
+      WITH source AS (
+        SELECT Name FROM dbo.SaSocialMediaPlatform
+        UNION
+        SELECT ISNULL(NULLIF(SourceType, ''), '—') FROM dbo.SaLead WHERE IsActive = 1 AND PlatformId IS NULL
+      ),
+      l AS (
+        SELECT l.Id, l.CrmBookingId, l.Status, COALESCE(p.Name, NULLIF(l.SourceType, ''), '—') AS Source
+        FROM dbo.SaLead l
+        LEFT JOIN dbo.SaSocialMediaPlatform p ON p.Id = l.PlatformId
+        WHERE l.IsActive = 1 AND ${scope} ${extra}
+      )
+      SELECT s.Name AS Platform, COUNT(l.Id) AS TotalLeads,
         SUM(CASE WHEN l.CrmBookingId IS NOT NULL THEN 1 ELSE 0 END) AS Bookings,
         SUM(CASE WHEN l.Status = 'Lost' THEN 1 ELSE 0 END) AS Lost
-      FROM dbo.SaSocialMediaPlatform p
-      LEFT JOIN dbo.SaLead l ON l.PlatformId = p.Id AND l.IsActive = 1 ${extra}
-      GROUP BY p.Name
+      FROM source s
+      LEFT JOIN l ON l.Source = s.Name
+      GROUP BY s.Name
       ORDER BY TotalLeads DESC
     `);
     res.json(r.recordset);
@@ -39,25 +55,11 @@ router.get("/lead-source", requireAnyPageRight(["sa-reports", "sa-leads"], "view
 });
 
 // 2. Campaign Performance Report
-router.get("/campaign-performance", requireAnyPageRight(["sa-reports", "sa-campaigns"], "view"), async (req, res) => {
+router.get("/campaign-performance", requireAnyPageRight(["sa-reports", "sa-campaigns"], "view"), spendReport, async (req, res) => {
   try {
     const pool = getPool();
     const r = await pool.request().query(`
-      WITH ad_stats AS (
-        SELECT
-          a.CampaignId,
-          COUNT(*) AS TotalAds,
-          SUM(COALESCE(inv.InvoiceSpend, a.Spent, 0)) AS CostSpent
-        FROM dbo.SaAd a
-        OUTER APPLY (
-          SELECT SUM(i.TotalAmount) AS InvoiceSpend
-          FROM dbo.SaMarketingInvoice i
-          WHERE i.AdId = a.Id
-            AND i.IsActive = 1
-            AND ${countedInvoiceSql("i.")}
-        ) inv
-        GROUP BY a.CampaignId
-      ),
+      WITH ad_stats AS (${CAMPAIGN_SPEND_SQL}),
       lead_stats AS (
         SELECT
           l.CampaignId,
@@ -85,7 +87,7 @@ router.get("/campaign-performance", requireAnyPageRight(["sa-reports", "sa-campa
 });
 
 // 3. Advertisement Performance Report
-router.get("/ad-performance", requireAnyPageRight(["sa-reports", "sa-ads"], "view"), async (req, res) => {
+router.get("/ad-performance", requireAnyPageRight(["sa-reports", "sa-ads"], "view"), spendReport, async (req, res) => {
   try {
     const pool = getPool();
     const r = await pool.request().query(`
@@ -146,7 +148,7 @@ router.get("/ad-performance", requireAnyPageRight(["sa-reports", "sa-ads"], "vie
 // lead — a real day with zero leads for an ad has no meaningful CPL and is
 // omitted, matching every other report in this file (grouped rows, not a
 // zero-filled calendar).
-router.get("/daily-ad-performance", requireAnyPageRight(["sa-reports", "sa-ads"], "view"), async (req, res) => {
+router.get("/daily-ad-performance", requireAnyPageRight(["sa-reports", "sa-ads"], "view"), spendReport, async (req, res) => {
   try {
     const pool = getPool();
     const where = dateRangeFilter(req, "CAST(l.DateGenerated AS DATE)") || `WHERE l.DateGenerated >= DATEADD(DAY, -30, SYSDATETIME())`;
@@ -169,24 +171,11 @@ router.get("/daily-ad-performance", requireAnyPageRight(["sa-reports", "sa-ads"]
 });
 
 // 4. Cost Per Lead Report
-router.get("/cost-per-lead", requireAnyPageRight(["sa-reports", "sa-campaigns"], "view"), async (req, res) => {
+router.get("/cost-per-lead", requireAnyPageRight(["sa-reports", "sa-campaigns"], "view"), spendReport, async (req, res) => {
   try {
     const pool = getPool();
     const r = await pool.request().query(`
-      WITH campaign_spend AS (
-        SELECT
-          a.CampaignId,
-          SUM(COALESCE(inv.InvoiceSpend, a.Spent, 0)) AS TotalSpent
-        FROM dbo.SaAd a
-        OUTER APPLY (
-          SELECT SUM(i.TotalAmount) AS InvoiceSpend
-          FROM dbo.SaMarketingInvoice i
-          WHERE i.AdId = a.Id
-            AND i.IsActive = 1
-            AND ${countedInvoiceSql("i.")}
-        ) inv
-        GROUP BY a.CampaignId
-      ),
+      WITH campaign_spend AS (${CAMPAIGN_SPEND_SQL}),
       campaign_leads AS (
         SELECT CampaignId, COUNT(*) AS TotalLeads
         FROM dbo.SaLead
@@ -194,9 +183,9 @@ router.get("/cost-per-lead", requireAnyPageRight(["sa-reports", "sa-campaigns"],
         GROUP BY CampaignId
       )
       SELECT c.Name AS CampaignName, c.CampaignCode,
-        ISNULL(s.TotalSpent, 0) AS TotalSpent,
+        ISNULL(s.CostSpent, 0) AS TotalSpent,
         ISNULL(l.TotalLeads, 0) AS TotalLeads,
-        CASE WHEN ISNULL(l.TotalLeads, 0) > 0 THEN ISNULL(s.TotalSpent, 0) / l.TotalLeads ELSE 0 END AS CostPerLead
+        CASE WHEN ISNULL(l.TotalLeads, 0) > 0 THEN ISNULL(s.CostSpent, 0) / l.TotalLeads ELSE 0 END AS CostPerLead
       FROM dbo.SaCampaign c
       LEFT JOIN campaign_spend s ON s.CampaignId = c.Id
       LEFT JOIN campaign_leads l ON l.CampaignId = c.Id
@@ -216,11 +205,11 @@ router.get("/sales-performance", requireAnyPageRight(["sa-reports", "sa-leads"],
     // they always showed each user's all-time totals regardless of the
     // requested range while LeadsHandled was correctly windowed — a
     // narrow-range report showed lifetime call/visit counts next to a
-    // correctly-scoped lead count. SaInquiryCall has no other timestamp
-    // than CallTime; SaSiteVisit has no "actually occurred" timestamp,
+    // correctly-scoped lead count. Every logged call, from any
+    // page, is in SaLeadActivity. SaSiteVisit has no "actually occurred" timestamp,
     // only PreferredDate — same column the team-leader-performance report
     // below already uses for this exact purpose.
-    const callFilter = dateRangeFilter(req, "c.CallTime");
+    const callFilter = dateRangeFilter(req, "c.CreatedAt");
     const callClause = callFilter ? callFilter.replace("WHERE ", "AND ") : "";
     const visitFilter = dateRangeFilter(req, "v.PreferredDate");
     const visitClause = visitFilter ? visitFilter.replace("WHERE ", "AND ") : "";
@@ -243,12 +232,11 @@ router.get("/sales-performance", requireAnyPageRight(["sa-reports", "sa-leads"],
     const r = await r2.query(`
       SELECT u.id AS UserId, u.name AS SalespersonName,
         COUNT(DISTINCT l.Id) AS LeadsHandled,
-        COUNT(DISTINCT c.Id) AS CallsMade,
+        (SELECT COUNT(*) FROM dbo.SaLeadActivity c WHERE c.CreatedBy = u.id AND c.ActivityType = 'Call' ${callClause}) AS CallsMade,
         COUNT(DISTINCT v.Id) AS SiteVisits,
         COUNT(DISTINCT CASE WHEN l.CrmBookingId IS NOT NULL THEN l.Id END) AS Bookings
       FROM dbo.Users u
       INNER JOIN dbo.SaLead l ON l.AssignedSalespersonId = u.id AND l.IsActive = 1 ${whereClause}
-      LEFT JOIN dbo.SaInquiryCall c ON c.SalespersonId = u.id ${callClause}
       LEFT JOIN dbo.SaSiteVisit v ON v.ExecutiveId = u.id AND v.IsActive = 1 ${visitClause}
       WHERE 1=1 ${userScope}
       GROUP BY u.id, u.name
@@ -298,14 +286,17 @@ router.get("/executive-performance", requireAnyPageRight(["sa-reports", "sa-site
     const pool = getPool();
     const filter = dateRangeFilter(req, "v.PreferredDate");
     const extra = filter ? filter.replace("WHERE ", "AND ") : "";
-    const r = await pool.request().query(`
+    const scopeReq = pool.request();
+    const scope = applyReportScope(scopeReq, req, "v.ExecutiveId");
+    const r = await scopeReq.query(`
       SELECT u.id AS UserId, u.name AS ExecutiveName,
         COUNT(v.Id) AS VisitsAssigned,
         SUM(CASE WHEN v.Status = 'Completed' THEN 1 ELSE 0 END) AS VisitsCompleted,
         SUM(CASE WHEN v.Status = 'Cancelled' THEN 1 ELSE 0 END) AS VisitsCancelled
       FROM dbo.Users u
       INNER JOIN dbo.SaSiteVisit v ON v.ExecutiveId = u.id
-      WHERE v.IsActive = 1 ${extra}
+      INNER JOIN dbo.SaLead l ON l.Id = v.LeadId
+      WHERE v.IsActive = 1 AND ${scope} ${extra}
       GROUP BY u.id, u.name
       ORDER BY VisitsCompleted DESC
     `);
@@ -338,7 +329,7 @@ router.get("/site-visit", requireAnyPageRight(["sa-reports", "sa-site-visits"], 
     const filter = dateRangeFilter(req, "v.PreferredDate");
     const extra = filter ? filter.replace("WHERE ", "AND ") : "";
     const scopeReq = pool.request();
-    const scopeClause = applyLeadScope(scopeReq, req, "l");
+    const scopeClause = applyWorkScope(scopeReq, req, "v.ExecutiveId");
     const r = await scopeReq.query(`
       SELECT v.Id, l.CustomerName, l.Mobile, v.ProjectName, ex.name AS ExecutiveName, v.PreferredDate, v.Status
       FROM dbo.SaSiteVisit v
@@ -357,16 +348,20 @@ router.get("/booking-conversion", requireAnyPageRight(["sa-reports", "sa-leads"]
     const pool = getPool();
     const filter = dateRangeFilter(req, "l.CreatedAt");
     const extra = filter ? filter.replace("WHERE ", "AND ") : "";
-    const r = await pool.request().query(`
+    const scopeReq = pool.request();
+    const scope = applyReportScope(scopeReq, req);
+    const r = await scopeReq.query(`
       SELECT c.Name AS CampaignName, c.CampaignCode,
         COUNT(l.Id) AS TotalLeads,
-        SUM(CASE WHEN l.Status = 'VisitScheduled' OR l.Status = 'Visited' THEN 1 ELSE 0 END) AS Visited,
+        -- Went on a visit: a visit was completed, or the lead has reached Visited or beyond.
+        SUM(CASE WHEN visit.Done = 1 OR l.Status IN ('Visited', '${SA_LEAD_CONVERTED}', '${SA_LEAD_BOOKED}') THEN 1 ELSE 0 END) AS Visited,
         SUM(CASE WHEN l.CrmBookingId IS NOT NULL THEN 1 ELSE 0 END) AS Booked,
         CASE WHEN COUNT(l.Id) > 0
           THEN CAST(SUM(CASE WHEN l.CrmBookingId IS NOT NULL THEN 1 ELSE 0 END) AS FLOAT) / COUNT(l.Id) * 100
           ELSE 0 END AS ConversionPct
       FROM dbo.SaCampaign c
-      LEFT JOIN dbo.SaLead l ON l.CampaignId = c.Id AND l.IsActive = 1 ${extra}
+      LEFT JOIN dbo.SaLead l ON l.CampaignId = c.Id AND l.IsActive = 1 AND ${scope} ${extra}
+      OUTER APPLY (SELECT TOP 1 1 AS Done FROM dbo.SaSiteVisit v WHERE v.LeadId = l.Id AND v.IsActive = 1 AND v.Status = 'Completed') visit
       GROUP BY c.Name, c.CampaignCode
       ORDER BY ConversionPct DESC
     `);
@@ -375,24 +370,11 @@ router.get("/booking-conversion", requireAnyPageRight(["sa-reports", "sa-leads"]
 });
 
 // 11. Marketing ROI Report
-router.get("/marketing-roi", requireAnyPageRight(["sa-reports", "sa-campaigns"], "view"), async (req, res) => {
+router.get("/marketing-roi", requireAnyPageRight(["sa-reports", "sa-campaigns"], "view"), spendReport, async (req, res) => {
   try {
     const pool = getPool();
     const r = await pool.request().query(`
-      WITH campaign_spend AS (
-        SELECT
-          a.CampaignId,
-          SUM(COALESCE(inv.InvoiceSpend, a.Spent, 0)) AS TotalSpent
-        FROM dbo.SaAd a
-        OUTER APPLY (
-          SELECT SUM(i.TotalAmount) AS InvoiceSpend
-          FROM dbo.SaMarketingInvoice i
-          WHERE i.AdId = a.Id
-            AND i.IsActive = 1
-            AND ${countedInvoiceSql("i.")}
-        ) inv
-        GROUP BY a.CampaignId
-      ),
+      WITH campaign_spend AS (${CAMPAIGN_SPEND_SQL}),
       campaign_leads AS (
         SELECT
           l.CampaignId,
@@ -407,12 +389,12 @@ router.get("/marketing-roi", requireAnyPageRight(["sa-reports", "sa-campaigns"],
         GROUP BY l.CampaignId
       )
       SELECT c.Name AS CampaignName, c.CampaignCode, c.Budget,
-        ISNULL(s.TotalSpent, 0) AS TotalSpent,
+        ISNULL(s.CostSpent, 0) AS TotalSpent,
         ISNULL(l.TotalLeads, 0) AS TotalLeads,
         ISNULL(l.Bookings, 0) AS Bookings,
         ISNULL(l.RevenueGenerated, 0) AS RevenueGenerated,
-        CASE WHEN ISNULL(s.TotalSpent, 0) > 0
-          THEN (ISNULL(l.RevenueGenerated, 0) - ISNULL(s.TotalSpent, 0)) / ISNULL(s.TotalSpent, 0) * 100
+        CASE WHEN ISNULL(s.CostSpent, 0) > 0
+          THEN (ISNULL(l.RevenueGenerated, 0) - ISNULL(s.CostSpent, 0)) / ISNULL(s.CostSpent, 0) * 100
           ELSE 0 END AS RoiPercent
       FROM dbo.SaCampaign c
       LEFT JOIN campaign_spend s ON s.CampaignId = c.Id

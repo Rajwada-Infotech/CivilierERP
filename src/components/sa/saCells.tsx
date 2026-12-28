@@ -1,8 +1,9 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import { formatINR } from "@/utils/formatCurrency";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { RecordWithId } from "@/components/MasterPage";
-import { LEAD_STAGES } from "@/components/sa/leadStages";
+import { LEAD_STAGES, stageLabel } from "@/components/sa/leadStages";
 
 // Shared cell/value renderers for Sales Automation masters (Ads, Campaigns,
 // ...) so every SA list formats money, ROI and status the same way.
@@ -44,17 +45,36 @@ export const StageCell = (v: unknown) => {
   return (
     <span className="inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap">
       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: s?.hex ?? "#94a3b8" }} />
-      {s?.label ?? String(v ?? "—")}
+      {stageLabel(v)}
     </span>
   );
 };
 
 export const CodeCell =(v: unknown) => <span className="font-mono text-xs text-muted-foreground">{String(v || "—")}</span>;
 
-/** Record name with an optional muted second line. */
-export const TitleCell = (title: unknown, sub?: unknown) => (
+const DAY = 24 * 60 * 60 * 1000;
+const startOfToday = () => new Date(new Date().toDateString()).getTime();
+/** Whole days from today to the reminder (negative = overdue), or null. */
+export const dueIn = (d: unknown) => (d ? Math.round((new Date(String(d).slice(0, 10)).setHours(0, 0, 0, 0) - startOfToday()) / DAY) : null);
+export const fmtDay = (d: unknown) =>
+  d ? new Date(String(d)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
+/** When a reminder, visit or task falls: "3 days overdue", "Due today", "Due 04 Jan 2027". */
+export const dueText = (d: unknown) => {
+  const days = dueIn(d);
+  if (days === null) return "No date set";
+  if (days < 0) return `${-days} day${days === -1 ? "" : "s"} overdue`;
+  return days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : `Due ${fmtDay(d)}`;
+};
+
+/** Where a lead's own page is. */
+export const leadPath = (id: unknown) => `/sales-automation/leads/${id}`;
+
+/** Record name with an optional muted second line. `to` makes the name a link (a lead: `leadPath(id)`). */
+export const TitleCell = (title: unknown, sub?: unknown, to?: string) => (
   <div className="min-w-0">
-    <div className="font-medium text-foreground truncate">{String(title)}</div>
+    <div className="font-medium text-foreground truncate">
+      {to ? <Link to={to} className="hover:text-primary hover:underline">{String(title)}</Link> : String(title)}
+    </div>
     {sub ? <div className="text-xs text-muted-foreground truncate max-w-[16rem]">{String(sub)}</div> : null}
   </div>
 );

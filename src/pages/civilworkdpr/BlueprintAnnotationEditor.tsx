@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -83,6 +83,8 @@ const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#a855f7", "#ffffff"
 const TEXT_SIZES = [12, 16, 20, 28, 36];
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 8;
+// Gap left around the drawing when the whole of it is shown.
+const FIT_GAP = 6;
 const HIGHLIGHT_OPACITY = 0.35;
 
 // Reference-layer shapes (the other context's markup, shown locked
@@ -317,11 +319,16 @@ export default function BlueprintAnnotationEditor({
   const [strokeWidth, setStrokeWidth] = useState(3);
   const [textSize, setTextSize] = useState(16);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  // View only (not saved): zoom 1 fits the whole drawing; pan is the stage's offset while zoomed.
+  // View only (not saved): zoom 1 fits the whole drawing; pan is where the drawing's corner sits in the canvas area.
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hydrated, setHydrated] = useState(false);
   const drawingShapeId = useRef<string | null>(null);
+  // Two fingers zoom and move the drawing: the spacing and zoom they began with, and the drawing point between them.
+  const pinch = useRef<{ distance: number; zoom: number; x: number; y: number } | null>(null);
+  const pinched = useRef(false);
+  // A finger's text, pin or cross waits until it lifts, in case a second finger makes it a pinch.
+  const tapAt = useRef<{ x: number; y: number } | null>(null);
 
   const isPdf = blueprint?.mimeType === "application/pdf";
   const [pdfPages, setPdfPages] = useState(0);
@@ -364,8 +371,8 @@ export default function BlueprintAnnotationEditor({
   // Fit the natural image into whatever space is actually available —
   // capped at 1 (never upscale a small blueprint past its real resolution).
   useEffect(() => {
-    if (!naturalImage || containerSize.width === 0 || containerSize.height === 0) return;
-    const scale = Math.min(containerSize.width / naturalImage.width, containerSize.height / naturalImage.height, 1);
+    if (!naturalImage || containerSize.width <= FIT_GAP * 2 || containerSize.height <= FIT_GAP * 2) return;
+    const scale = Math.min((containerSize.width - FIT_GAP * 2) / naturalImage.width, (containerSize.height - FIT_GAP * 2) / naturalImage.height, 1);
     setImageSize({ width: naturalImage.width * scale, height: naturalImage.height * scale });
     setImage(naturalImage);
   }, [naturalImage, containerSize]);
@@ -444,12 +451,27 @@ export default function BlueprintAnnotationEditor({
     commitShapes([]);
   };
 
-  // The pointer in drawing coordinates (undoing the view's zoom and pan).
-  const pointer = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => e.target.getStage()?.getRelativePointerPosition() ?? null;
+  // The pointer in drawing coordinates (undoing the view's zoom and pan), and whether it is on the drawing itself.
+  const pointer = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
+    const p = e.target.getStage()?.getRelativePointerPosition();
+    if (!p) return null;
+    const x = Math.min(imageSize.width, Math.max(0, p.x));
+    const y = Math.min(imageSize.height, Math.max(0, p.y));
+    return { x, y, inside: x === p.x && y === p.y };
+  };
 
   const askText = (question: string, current = "") => {
     const text = window.prompt(question, current);
     return text && text.trim() ? text.trim() : null;
+  };
+
+  const placeAt = (pos: { x: number; y: number }) => {
+    if (tool === "text") {
+      const text = askText("Text to place on the drawing:");
+      if (text) commitShapes([...shapes, { id: uid(), type: "text", x: pos.x, y: pos.y, text, fontSize: textSize, stroke: color, strokeWidth }]);
+    } else if (tool === "pin" || tool === "cross") {
+      commitShapes([...shapes, { id: uid(), type: tool, x: pos.x, y: pos.y, stroke: color, strokeWidth }]);
+    }
   };
 
   const handlePointerDown = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
@@ -459,15 +481,11 @@ export default function BlueprintAnnotationEditor({
       return;
     }
     const pos = pointer(e);
-    if (!pos) return;
+    if (!pos?.inside) return;
 
-    if (tool === "text") {
-      const text = askText("Text to place on the drawing:");
-      if (text) commitShapes([...shapes, { id: uid(), type: "text", x: pos.x, y: pos.y, text, fontSize: textSize, stroke: color, strokeWidth }]);
-      return;
-    }
-    if (tool === "pin" || tool === "cross") {
-      commitShapes([...shapes, { id: uid(), type: tool, x: pos.x, y: pos.y, stroke: color, strokeWidth }]);
+    if (tool === "text" || tool === "pin" || tool === "cross") {
+      if ("touches" in e.evt) tapAt.current = pos;
+      else placeAt(pos);
       return;
     }
     if (!DRAG_TOOLS.has(tool)) return;
@@ -544,22 +562,84 @@ export default function BlueprintAnnotationEditor({
   };
 
   // ── View: zoom and pan (not saved) ──
-  const zoomTo = useCallback((nextZoom: number, at?: { x: number; y: number }) => {
+  // The stage fills the canvas area. A drawing smaller than the area sits in its middle; a larger one can't be
+  // moved past its own edges.
+  const place = (at: { x: number; y: number }, z: number) => {
+    const along = (v: number, area: number, size: number) => (size <= area ? (area - size) / 2 : Math.min(0, Math.max(area - size, v)));
+    return {
+      x: along(at.x, containerSize.width, imageSize.width * z),
+      y: along(at.y, containerSize.height, imageSize.height * z),
+    };
+  };
+  const view = place(pan, zoom);
+
+  const zoomTo = (nextZoom: number, at?: { x: number; y: number }) => {
     const z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom));
-    const centre = at ?? { x: imageSize.width / 2, y: imageSize.height / 2 };
-    setPan((p) => {
-      if (z === MIN_ZOOM) return { x: 0, y: 0 };
-      const contentX = (centre.x - p.x) / zoom;
-      const contentY = (centre.y - p.y) / zoom;
-      return { x: centre.x - contentX * z, y: centre.y - contentY * z };
-    });
+    const centre = at ?? { x: containerSize.width / 2, y: containerSize.height / 2 };
+    setPan(place({
+      x: centre.x - ((centre.x - view.x) / zoom) * z,
+      y: centre.y - ((centre.y - view.y) / zoom) * z,
+    }, z));
     setZoom(z);
-  }, [imageSize, zoom]);
+  };
 
   const handleWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
     e.evt.preventDefault();
     const at = e.target.getStage()?.getPointerPosition() ?? undefined;
     zoomTo(zoom * (e.evt.deltaY > 0 ? 1 / 1.2 : 1.2), at);
+  };
+
+  const fingers = (evt: TouchEvent) => {
+    const box = stageRef.current!.container().getBoundingClientRect();
+    const [a, b] = [evt.touches[0], evt.touches[1]];
+    return {
+      distance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+      x: (a.clientX + b.clientX) / 2 - box.left,
+      y: (a.clientY + b.clientY) / 2 - box.top,
+    };
+  };
+
+  const handleTouchStart = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    const stage = stageRef.current;
+    if (!stage || e.evt.touches.length < 2) {
+      pinch.current = null;
+      pinched.current = false;
+      handlePointerDown(e);
+      return;
+    }
+    if (pinch.current) return;
+    // Whatever the first finger had begun is dropped.
+    tapAt.current = null;
+    const begun = drawingShapeId.current;
+    drawingShapeId.current = null;
+    if (begun) setShapes((prev) => prev.filter((x) => x.id !== begun));
+    groupRefs.current.forEach((g) => { if (g.isDragging()) g.position({ x: 0, y: 0 }); });
+    // The box around a selected marking has a drag of its own, so stop every one.
+    [stage, ...stage.find((n: Konva.Node) => n.isDragging())].forEach((n) => { if (n.isDragging()) n.stopDrag(); });
+    const f = fingers(e.evt);
+    pinch.current = { distance: f.distance, zoom, x: (f.x - stage.x()) / zoom, y: (f.y - stage.y()) / zoom };
+    pinched.current = true;
+  };
+
+  const handleTouchMove = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    const start = pinch.current;
+    if (!start) { handlePointerMove(e); return; }
+    if (e.evt.touches.length < 2) return;
+    const f = fingers(e.evt);
+    const z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, start.zoom * (f.distance / start.distance)));
+    setPan(place({ x: f.x - start.x * z, y: f.y - start.y * z }, z));
+    setZoom(z);
+  };
+
+  const handleTouchEnd = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    if (pinch.current) {
+      if (e.evt.touches.length < 2) pinch.current = null;
+      return;
+    }
+    const tap = tapAt.current;
+    tapAt.current = null;
+    if (tap) placeAt(tap);
+    else handlePointerUp();
   };
 
   // Keyboard: Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo, Delete removes the selected marking, letters pick tools.
@@ -604,7 +684,7 @@ export default function BlueprintAnnotationEditor({
         stage.scale({ x: 1, y: 1 });
         stage.position({ x: 0, y: 0 });
         stage.find(".selected-glow").forEach((n) => n.visible(false));
-        thumbnail = stage.toDataURL({ pixelRatio: 0.5 }).replace(/^data:image\/png;base64,/, "");
+        thumbnail = stage.toDataURL({ x: 0, y: 0, width: imageSize.width, height: imageSize.height, pixelRatio: 0.5 }).replace(/^data:image\/png;base64,/, "");
         stage.find(".selected-glow").forEach((n) => n.visible(true));
         stage.scale(keep.scale);
         stage.position(keep.position);
@@ -802,50 +882,51 @@ export default function BlueprintAnnotationEditor({
               </div>
             )}
 
-            {/* Canvas — sized exactly to fit this box (see the ResizeObserver
-                effect above), so nothing here ever needs to scroll. */}
-            <div ref={canvasAreaRef} className="flex-1 min-h-0 overflow-hidden flex items-center justify-center bg-foreground/5 p-1 sm:p-2">
+            {/* Canvas — fills this box (see the ResizeObserver effect above), so a
+                zoomed drawing gets all of it and nothing here ever needs to scroll. */}
+            <div ref={canvasAreaRef} className="flex-1 min-h-0 overflow-hidden flex items-center justify-center bg-foreground/5">
               {imageSize.width === 0 ? (
                 <Loader2 size={20} className="animate-spin text-muted-foreground" />
               ) : (
                 <Stage
                   ref={stageRef}
-                  width={imageSize.width}
-                  height={imageSize.height}
+                  width={containerSize.width}
+                  height={containerSize.height}
                   scaleX={zoom}
                   scaleY={zoom}
-                  x={pan.x}
-                  y={pan.y}
+                  x={view.x}
+                  y={view.y}
                   draggable={tool === "hand"}
+                  dragBoundFunc={(p) => place(p, zoom)}
                   onDragEnd={(e) => { if (e.target === e.target.getStage()) setPan(e.target.position()); }}
                   onWheel={handleWheel}
                   onMouseDown={handlePointerDown}
                   onMouseMove={handlePointerMove}
                   onMouseUp={handlePointerUp}
-                  onTouchStart={handlePointerDown}
-                  onTouchMove={handlePointerMove}
-                  onTouchEnd={handlePointerUp}
-                  className="border border-foreground/40 bg-white"
+                  onTouchStart={handleTouchStart}
+                  onTouchMove={handleTouchMove}
+                  onTouchEnd={handleTouchEnd}
                   style={{ cursor: tool === "hand" ? "grab" : tool === "select" ? "default" : tool === "eraser" ? "pointer" : "crosshair", touchAction: "none" }}
                 >
                   <Layer listening={false}>
+                    <Rect width={imageSize.width} height={imageSize.height} fill="#ffffff" stroke="#00000066" strokeWidth={1} strokeScaleEnabled={false} />
                     {image && <KonvaImage image={image} width={imageSize.width} height={imageSize.height} />}
                   </Layer>
                   {referenceContext && referenceShapesDisplay.length > 0 && (
-                    <Layer listening={false} opacity={REFERENCE_OPACITY}>
+                    <Layer listening={false} opacity={REFERENCE_OPACITY} clipX={0} clipY={0} clipWidth={imageSize.width} clipHeight={imageSize.height}>
                       {referenceShapesDisplay.map((s) => <ShapeNodes key={s.id} s={s} color={REFERENCE_COLOR} />)}
                     </Layer>
                   )}
-                  <Layer listening={tool === "select" || tool === "eraser"}>
+                  <Layer listening={tool === "select" || tool === "eraser"} clipX={0} clipY={0} clipWidth={imageSize.width} clipHeight={imageSize.height}>
                     {shapes.map((s) => (
                       <Group
                         key={s.id}
                         ref={(n) => { if (n) groupRefs.current.set(s.id, n); else groupRefs.current.delete(s.id); }}
                         draggable={tool === "select"}
                         onMouseDown={(e) => { if (tool === "select") { e.cancelBubble = true; setSelectedId(s.id); } }}
-                        onTouchStart={(e) => { if (tool === "select") { e.cancelBubble = true; setSelectedId(s.id); } }}
+                        onTouchStart={(e) => { if (tool === "select" && e.evt.touches.length < 2) { e.cancelBubble = true; setSelectedId(s.id); } }}
                         onClick={() => { if (tool === "eraser") removeShape(s.id); }}
-                        onTap={() => { if (tool === "eraser") removeShape(s.id); }}
+                        onTap={() => { if (tool === "eraser" && !pinched.current) removeShape(s.id); }}
                         onDblClick={() => { if (tool === "select") editShapeText(s.id); }}
                         onDragEnd={(e) => handleShapeDragEnd(s.id, e)}
                         onMouseEnter={(e) => { const c = e.target.getStage()?.container(); if (c && tool === "select") c.style.cursor = "move"; }}

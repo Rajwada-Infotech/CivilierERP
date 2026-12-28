@@ -498,7 +498,7 @@ function cleanEvidence(raw) {
     throw new AttendanceError("Your location is required — allow location access on this device.", 400);
   }
   const acc = Number.isFinite(Number(e.accuracy)) ? Math.min(Math.max(Math.round(Number(e.accuracy)), 0), 1_000_000) : null;
-  return { photo, lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, acc };
+  return { photo, lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, acc, meta: require("./punchAttempts").meta(e) };
 }
 
 /** The punch photo of one record ("in" or "out") as a data URL, or null. */

@@ -22,11 +22,12 @@ const MARKETING_HEAD_SECTION_IDS = new Set(["sales-automation", "crm"]);
 const Reports: React.FC = () => {
   usePageRights("reports");
   const navigate = useNavigate();
-  const { currentUser } = useAuth();
-  const visibleSections =
+  const { currentUser, canAccessPage } = useAuth();
+  const visibleSections = (
     currentUser?.role === "marketing_head"
       ? MODULE_SECTIONS.filter((s) => MARKETING_HEAD_SECTION_IDS.has(s.id))
-      : MODULE_SECTIONS;
+      : MODULE_SECTIONS
+  ).filter((s) => !s.pageKey || canAccessPage(s.pageKey as never));
 
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [projects, setProjects] = useState<{ id: number; name: string }[]>([]);

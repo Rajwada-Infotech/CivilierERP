@@ -521,3 +521,21 @@ export function LocationMapView({ latitude, longitude, radius }: { latitude: num
     </div>
   );
 }
+
+/** Where the phone said it was (with how far that may be off) against the office and its area. */
+export function PunchMap({ at, accuracyM, office }: { at: { lat: number; lng: number }; accuracyM: number | null; office: { lat: number; lng: number; radius: number; name: string } | null }) {
+  patchIcon();
+  const me: [number, number] = [at.lat, at.lng];
+  const bounds = L.latLng(me).toBounds(Math.max(80, (accuracyM ?? 0) * 2));
+  if (office) bounds.extend(L.latLng(office.lat, office.lng).toBounds(office.radius * 2));
+  return (
+    <div className="isolate border border-foreground/40" style={{ height: 280 }}>
+      <MapContainer bounds={bounds} style={{ height: "100%", width: "100%" }} scrollWheelZoom={false}>
+        <TileLayer {...TILES} />
+        {office && <><Circle center={[office.lat, office.lng]} radius={office.radius} pathOptions={areaStyle} /><Marker position={[office.lat, office.lng]}><Tooltip permanent direction="top" offset={[0, -36]}>{office.name}</Tooltip></Marker></>}
+        {accuracyM != null && <Circle center={me} radius={accuracyM} pathOptions={{ color: "#2563eb", weight: 1, dashArray: "4 4", fillOpacity: 0.08 }} />}
+        <CircleMarker center={me} radius={7} pathOptions={{ color: "#fff", weight: 2, fillColor: "#2563eb", fillOpacity: 1 }}><Tooltip permanent direction="bottom" offset={[0, 8]}>Phone</Tooltip></CircleMarker>
+      </MapContainer>
+    </div>
+  );
+}

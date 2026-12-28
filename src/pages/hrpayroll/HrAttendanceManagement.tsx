@@ -18,6 +18,7 @@ import {
   type AttendanceMovement, type AttendanceRecord, type HrFilters, type LocationPointAudit,
 } from "@/api/employeeAttendanceApi";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
+import { PunchAttempts } from "@/components/hrpayroll/PunchAttempts";
 import { PhoneHealth } from "@/components/hrpayroll/PhoneHealth";
 import { ServerPager } from "@/components/ServerPager";
 import { DayTimeline } from "@/components/hrpayroll/DayTimeline";
@@ -495,7 +496,7 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
 /** A day status HR keeps (Attendance Record): punched days and days HR marked by hand (Absent, Leave, Holiday …). */
 export interface DayStatusRow { employeeId: string; attendanceDate: string; status: string; source?: string | null }
 
-type View = "employees" | "days" | "missing" | "marked" | "phones";
+type View = "employees" | "days" | "missing" | "marked" | "attempts" | "phones";
 type Preset = "today" | "week" | "month" | "lastMonth" | "custom";
 
 /**
@@ -727,6 +728,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
     ["days", "All days", daysPaged ? (recPage?.total ?? 0) : days.length],
     ["missing", "Not marked", null],
     ...(markedByHr ? [["marked", "Marked by HR", null] as [View, string, React.ReactNode]] : []),
+    ["attempts", "Punch attempts", null],
     ["phones", "Phone health", null],
   ];
   const th = "font-semibold px-4 py-2.5";
@@ -939,6 +941,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
       )}
 
       {view === "marked" && markedByHr}
+      {view === "attempts" && <PunchAttempts from={from} to={to} companyId={companyId} search={search} canEdit={rights.canEdit} onAdd={(date, id) => setAdding({ date, employeeId: id })} onOpenDay={openDay} />}
       {view === "phones" && <PhoneHealth />}
     </div>
   );

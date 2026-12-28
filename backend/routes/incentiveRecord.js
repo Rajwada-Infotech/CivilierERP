@@ -7,6 +7,7 @@ const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
+const extras = require("../services/payrollExtras");
 
 const INCENTIVE_TYPES = ["Performance", "Sales", "Festival", "Referral", "Retention", "Other"];
 const STATUSES = ["Pending", "Approved", "Rejected", "Paid"];
@@ -20,9 +21,9 @@ async function nextDocumentNo(pool) {
   return `INC-${String(r.recordset[0].n + 1).padStart(5, "0")}`;
 }
 
-const SELECT_COLUMNS = `
+const selectColumns = (paidIn) => `
   SELECT i.IncentiveId, i.DocumentNo, i.EmployeeId, e.EmployeeCode, e.EmployeeName, i.IncentiveType,
-         i.IncentiveDate, i.Amount, i.Remarks, i.Status, i.IsActive, i.CreatedAt, i.UpdatedAt
+         i.IncentiveDate, i.Amount, i.Remarks, i.Status, i.IsActive, i.CreatedAt, i.UpdatedAt, ${paidIn}
   FROM dbo.IncentiveRecord i
   JOIN dbo.EmployeeMaster e ON e.EmployeeId = i.EmployeeId
 `;
@@ -30,7 +31,7 @@ const SELECT_COLUMNS = `
 router.get("/", require("../lib/paging").pageable(), cache("incentive-record", 300), async (req, res) => {
   try {
     const pool = getPool();
-    const result = await pool.request().query(`${SELECT_COLUMNS} ORDER BY i.IncentiveDate DESC, e.EmployeeName`);
+    const result = await pool.request().query(`${selectColumns(await extras.paidInColumn(pool, "Incentive", "i.IncentiveId"))} ORDER BY i.IncentiveDate DESC, e.EmployeeName`);
     res.json(result.recordset);
   } catch (err) {
     console.error("[incentive-record] GET error:", err.message);
@@ -95,6 +96,8 @@ router.put("/:id", pageRightByMethod("incentive"), async (req, res) => {
   const updatedBy = req.user?.userId || null;
   try {
     const pool = getPool();
+    const settled = await extras.settledIn(pool, "Incentive", id);
+    if (settled) return res.status(409).json({ error: settled });
     await pool
       .request()
       .input("Id", sql.Int, id)
@@ -126,6 +129,8 @@ router.delete("/:id", pageRightByMethod("incentive"), async (req, res) => {
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
   try {
     const pool = getPool();
+    const settled = await extras.settledIn(pool, "Incentive", id);
+    if (settled) return res.status(409).json({ error: settled });
     const existing = await pool.request().input("Id", sql.Int, id)
       .query("SELECT IncentiveId FROM dbo.IncentiveRecord WHERE IncentiveId = @Id");
     if (!existing.recordset.length) return res.status(404).json({ error: "Incentive record not found" });

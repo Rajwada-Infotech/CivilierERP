@@ -1142,7 +1142,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                 ? "Fill in the required fields to save"
                 : ""}
           </p>
-          <div className={fluid ? "flex w-full flex-wrap items-center justify-end gap-2 sm:ml-auto sm:w-auto" : "flex items-center gap-2 sm:ml-auto"}>
+          <div className={fluid ? "flex w-full flex-wrap items-center justify-end gap-2 sm:ml-auto sm:w-auto" : "flex flex-wrap items-center gap-2 sm:ml-auto"}>
             <button
               onClick={handleReset}
               disabled={!isDirty && editingId === null}
@@ -1155,7 +1155,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
               onClick={handleSave}
               disabled={!canSave || (editingId === null ? !canCreate : !canEdit)}
               className={sheet
-                ? `${KEY} flex-1 sm:flex-none h-9 px-5 bg-foreground text-card border border-foreground whitespace-nowrap`
+                ? `${KEY} flex-1 sm:flex-none min-h-9 px-5 py-1 bg-foreground text-card border border-foreground sm:whitespace-nowrap`
                 : `flex-1 sm:flex-none px-4 sm:px-5 py-2 rounded-lg text-sm font-heading font-semibold ${saveButtonClass || "gradient-accent"} text-white shadow-sm disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 transition-opacity whitespace-nowrap`}
             >
               {editingId !== null ? <Check size={14} /> : <Plus size={14} />}

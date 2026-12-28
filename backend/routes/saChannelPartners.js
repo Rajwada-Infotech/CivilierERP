@@ -21,7 +21,7 @@ router.get("/", requirePageRight("sa-channel-partners", "view"), async (req, res
         cp.Id, cp.PartnerCode, cp.Name, cp.Mobile, cp.Email,
         cp.FirmName, cp.Region, cp.CommissionRate, cp.CrmBrokerLHeadId,
         br.LHeadName AS CrmBrokerName,
-        cp.Notes, cp.IsActive,
+        cp.BankDetails, cp.Notes, cp.IsActive,
         cp.CreatedAt, cp.UpdatedAt,
         COUNT(l.Id) AS TotalLeads,
         -- "Booked" is not a real SaLead.Status value (the terminal status is
@@ -35,7 +35,7 @@ router.get("/", requirePageRight("sa-channel-partners", "view"), async (req, res
       WHERE cp.IsActive = 1
       GROUP BY cp.Id, cp.PartnerCode, cp.Name, cp.Mobile, cp.Email,
                cp.FirmName, cp.Region, cp.CommissionRate, cp.CrmBrokerLHeadId, br.LHeadName,
-               cp.Notes, cp.IsActive,
+               cp.BankDetails, cp.Notes, cp.IsActive,
                cp.CreatedAt, cp.UpdatedAt
       ORDER BY cp.Name
     `);

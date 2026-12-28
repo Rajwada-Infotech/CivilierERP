@@ -7,10 +7,10 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
-const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
+const { hasAnyPageAction, requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const faceSvc = require("../services/face/faceService");
-const { pickStructureVersion, calculateStructure } = require("../lib/formulaEngine");
-const salaryStructureRoutes = require("./salaryStructure");
+const salary = require("../services/salaryHistory");
+const salaryDue = require("../services/salaryDue");
 const { nextEmployeeCode } = require("../services/employeeCode");
 const { createEmployeeAccountHead, syncEmployeeAccountHead, deleteAccountHeadById } = require("../services/employeeAccountHead");
 
@@ -70,7 +70,31 @@ async function safeRollback(tx) {
   try { await tx.rollback(); } catch { /* already aborted */ }
 }
 
-router.get("/", cache("employee-master", 300), async (req, res) => {
+// The list carries pay, bank and identity details. Employee Master's view right gets it in full. The HR dashboard and
+// Salary Calculation also read it (CTC, structure, and whether bank / PAN / UAN are entered), so those rights get it
+// with the numbers hidden and the personal details left out. Nobody else does; pickers use /options.
+const HIDDEN = "Hidden"; // still tells "entered" from "missing"
+const NUMBERS = ["BankAccountNumber", "BankIFSC", "PAN", "Aadhaar", "UAN", "ESICNumber", "PFNumber"];
+const PERSONAL = ["Address", "Mobile", "Email", "EmergencyContactName", "EmergencyContactPhone", "NomineeName", "NomineeRelationship", "NomineeContact", "BankName", "PhotoBase64"];
+const limitRow = (r) => ({
+  ...r,
+  ...Object.fromEntries(NUMBERS.map((k) => [k, String(r[k] ?? "").trim() ? HIDDEN : null])),
+  ...Object.fromEntries(PERSONAL.map((k) => [k, null])),
+});
+const listCache = cache("employee-master", 300);
+const listRight = requireAnyPageRight(["employee-master", "hr-payroll-dashboard", "salary-calculation"], "view");
+async function listAccess(req, res, next) {
+  try {
+    if (await hasAnyPageAction(req, "employee-master", ["view"])) return listCache(req, res, next);
+    const send = res.json.bind(res);
+    res.json = (d) => send(Array.isArray(d) ? d.map(limitRow) : Array.isArray(d?.rows) ? { ...d, rows: d.rows.map(limitRow) } : d);
+    return next();
+  } catch (err) {
+    console.error("[employee-master] list access:", err.message);
+    return res.status(500).json({ error: "Permission check error" });
+  }
+}
+router.get("/", listRight, listAccess, async (req, res) => {
   try {
     const pool = getPool();
     const FROM = " FROM dbo.EmployeeMaster e " +
@@ -275,6 +299,8 @@ router.put("/:id", requirePageRight("employee-master", "edit"), async (req, res)
     if (req.body.ReportingManagerId && Number(req.body.ReportingManagerId) === id)
       return res.status(400).json({ error: "An employee cannot report to themselves" });
     const pool = getPool();
+    const refused = await salary.masterRefusal(pool, id, req.body);
+    if (refused) return res.status(409).json({ error: refused });
     const actor = (req.user && (req.user.name || req.user.email)) || null;
     const tx = pool.transaction();
     await tx.begin();
@@ -512,35 +538,19 @@ router.get("/:id/salary-breakup", requirePageRight("employee-master", "view"), a
       .query("SELECT EmployeeId, EmployeeName, CTCAmount, CTCFrequency, SalaryStructureCode FROM dbo.EmployeeMaster WHERE EmployeeId = @Id");
     const emp = empRes.recordset[0];
     if (!emp) return res.status(404).json({ error: "Employee not found" });
-    if (emp.CTCAmount == null || !emp.CTCFrequency) {
-      return res.status(400).json({ error: "Employee does not have a CTC configured" });
-    }
-    if (!emp.SalaryStructureCode) {
-      return res.status(400).json({ error: "Employee does not have a Salary Structure assigned" });
-    }
-
-    const asOfDate = req.query.asOfDate ? new Date(String(req.query.asOfDate)) : new Date();
-    const versionsRes = await pool.request().input("Code", sql.NVarChar(30), emp.SalaryStructureCode)
-      .query(`${salaryStructureRoutes.HEADER_SELECT} WHERE s.Code = @Code`);
-    const structure = pickStructureVersion(versionsRes.recordset, asOfDate);
-    if (!structure) {
-      return res.status(400).json({
-        error: `No active Salary Structure version found for code "${emp.SalaryStructureCode}" as of ${asOfDate.toISOString().slice(0, 10)}`,
-      });
-    }
-
-    const linesRes = await pool.request().input("Id", sql.Int, structure.SalaryStructureId)
-      .query(`${salaryStructureRoutes.LINES_SELECT} WHERE l.SalaryStructureId = @Id ORDER BY l.Sequence, l.LineId`);
-    const { engineLines } = await salaryStructureRoutes.buildEngineLines(pool, linesRes.recordset);
-
-    const result = calculateStructure(engineLines, Number(emp.CTCAmount), emp.CTCFrequency, structure.CTCFrequency);
+    const day = req.query.asOfDate ? String(req.query.asOfDate).slice(0, 10) : salary.istToday();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) return res.status(400).json({ error: "Invalid date" });
+    // The salary of that day (approved revisions included), for a whole month.
+    const pay = await salary.compute(salary.structures(pool), emp, (await salary.revisions(pool, employeeId)).get(employeeId), { from: day, to: day, monthDays: 1, structureOn: day, full: true });
+    if (pay.error && !pay.calc) return res.status(400).json({ error: pay.error });
     res.json({
+      warnings: pay.mismatches || [],
       EmployeeId: emp.EmployeeId,
       EmployeeName: emp.EmployeeName,
-      SalaryStructureId: structure.SalaryStructureId,
-      SalaryStructureName: structure.Name,
-      SalaryStructureVersion: structure.Version,
-      ...result,
+      SalaryStructureId: pay.structure.SalaryStructureId,
+      SalaryStructureName: pay.structure.Name,
+      SalaryStructureVersion: pay.structure.Version,
+      ...pay.calc,
     });
   } catch (err) {
     console.error("[employee-master] GET /salary-breakup error:", err.message);
@@ -548,6 +558,20 @@ router.get("/:id/salary-breakup", requirePageRight("employee-master", "view"), a
   }
 });
 
+
+// Salary earned since the last paid one, up to a date (Salary Calculation). Saves nothing.
+router.get("/:id/salary-due", requirePageRight("employee-master", "view"), async (req, res) => {
+  const employeeId = parseInt(req.params.id, 10);
+  if (!Number.isFinite(employeeId)) return res.status(400).json({ error: "Invalid id" });
+  try {
+    if (req.query.start) { const { lastPaid, joined, from } = await salaryDue.start(getPool(), employeeId); return res.json({ lastPaid, joined, from }); }
+    res.json(await salaryDue.due(getPool(), employeeId, req.query));
+  } catch (err) {
+    if (err instanceof salaryDue.DueError) return res.status(err.status).json({ error: err.message });
+    console.error("[employee-master] GET /salary-due error:", err.message);
+    res.status(500).json({ error: "Couldn't calculate the salary. Try again." });
+  }
+});
 
 // ── Face registration (Employee Master › Face Registration) ──────────────────
 // HR captures 3–5 webcam photos with the employee present and their consent; the server builds an encrypted template.
