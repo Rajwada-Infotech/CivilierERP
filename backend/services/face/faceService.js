@@ -39,22 +39,13 @@ async function checksForDay(pool, employeeId, date) {
 }
 
 class VerifyError extends Error {
-  constructor(message, status = 400, stage = null) { super(message); this.status = status; this.stage = stage; }
+  constructor(message, status = 400, stage = null, code = null) { super(message); this.status = status; this.stage = stage; this.code = code; }
 }
 
 const faceRequired = () => process.env.ATTENDANCE_FACE_REQUIRED !== "false";
 const geofenceRequired = () => process.env.ATTENDANCE_GEOFENCE_REQUIRED !== "false";
 
-async function log(pool, row) {
-  await pool.request()
-    .input("E", sql.Int, row.employeeId).input("P", sql.NVarChar(20), row.purpose).input("R", sql.NVarChar(20), row.result)
-    .input("St", sql.NVarChar(20), row.stage ?? null).input("Sc", sql.Decimal(6, 4), row.score ?? null)
-    .input("Re", sql.NVarChar(300), row.reason ? String(row.reason).slice(0, 300) : null)
-    .input("L", sql.Int, row.locationId ?? null).input("D", sql.Int, row.distanceM ?? null).input("A", sql.Int, row.accuracyM ?? null)
-    .input("T", sql.Int, row.templateId ?? null).input("Ip", sql.NVarChar(64), row.ip ? String(row.ip).slice(0, 64) : null)
-    .query(`INSERT INTO dbo.EmployeeFaceVerification (EmployeeId, Purpose, Result, Stage, Score, Reason, LocationId, DistanceM, AccuracyM, FaceTemplateId, IpAddress)
-            VALUES (@E, @P, @R, @St, @Sc, @Re, @L, @D, @A, @T, @Ip)`);
-}
+const log = (pool, row) => require("../punchAttempts").write(pool, row);
 
 async function activeTemplate(pool, employeeId) {
   return (await pool.request().input("E", sql.Int, employeeId).query(
@@ -258,10 +249,11 @@ async function lockedOut(pool, employeeId) {
  */
 async function verifyPunch(pool, employee, kind, nonce, ev, ip) {
   const employeeId = employee.EmployeeId;
-  const base = { employeeId, purpose: kind, ip, accuracyM: ev.acc };
+  const base = { employeeId, purpose: kind, ip, accuracyM: ev.acc, lat: ev.lat, lng: ev.lng, meta: ev.meta };
   const fail = async (stage, message, extra = {}, status = 400) => {
-    await log(pool, { ...base, result: "Fail", stage, reason: message, ...extra });
-    throw new VerifyError(message, status, stage);
+    const code = extra.code ?? (stage === "challenge" ? "EXPIRED" : "FACE");
+    await log(pool, { ...base, result: "Fail", stage, reason: message, ...extra, code });
+    throw new VerifyError(message, status, stage, code);
   };
 
   // 1. Challenge: consume it atomically (single use, not expired, this employee, this purpose).
@@ -276,14 +268,15 @@ async function verifyPunch(pool, employee, kind, nonce, ev, ip) {
   let geo = { ok: true };
   if (geofenceRequired()) {
     geo = await checkGeofence(pool, employeeId, ev, kind);
-    if (!geo.ok) await fail("geofence", geo.reason, { locationId: geo.location?.LocationId, distanceM: geo.distanceM });
+    if (!geo.ok) await fail("geofence", geo.reason, { code: geo.code, locationId: geo.location?.LocationId, distanceM: geo.distanceM, office: geo.location });
+    base.office = geo.location;
   }
   const where = { locationId: geo.location?.LocationId ?? null, distanceM: geo.distanceM ?? null };
 
   // 4. Face (1:1 against this employee's Active template).
   const exempt = !!(await pool.request().input("E", sql.Int, employeeId).query("SELECT FaceExempt FROM dbo.EmployeeMaster WHERE EmployeeId = @E")).recordset[0]?.FaceExempt;
   if (!faceRequired() || exempt) {
-    await log(pool, { ...base, result: exempt ? "Exempt" : "Pass", stage: "geofence", ...where });
+    await log(pool, { ...base, result: exempt ? "Exempt" : "Pass", code: "OK", stage: "geofence", ...where });
     return { ...where, faceScore: null, review: exempt ? "Face check exempted by HR" : null };
   }
   if (!isConfigured()) await fail("match", "Face verification is not configured on the server. Contact HR.", where, 503);
@@ -300,7 +293,7 @@ async function verifyPunch(pool, employee, kind, nonce, ev, ip) {
   if (score < engine.matchThreshold()) {
     await fail("match", "Face did not match your registered face. Look straight at the camera in good light and try again.", { ...where, score, templateId: tpl.FaceTemplateId }, 403);
   }
-  await log(pool, { ...base, result: "Pass", stage: "match", score, templateId: tpl.FaceTemplateId, ...where });
+  await log(pool, { ...base, result: "Pass", code: "OK", stage: "match", score, templateId: tpl.FaceTemplateId, ...where });
   return { ...where, faceScore: Math.round(score * 10000) / 10000, review: null };
 }
 

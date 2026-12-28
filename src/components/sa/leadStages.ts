@@ -33,6 +33,24 @@ export const LEAD_STATUS_KEYS = LEAD_STAGES.map((s) => s.key);
 // backend/constants/saStatuses.js.
 export const LEAD_CLOSED_STATUSES = ["Booking", "Converted", "Lost"];
 
+// Only a site visit and "Send to CRM" lead here, so a new lead can't start there (services/saLeadCreate.js refuses it).
+export const LEAD_START_KEYS = LEAD_STATUS_KEYS.filter((k) => !["Converted", "Booking"].includes(k));
+
+export const stageLabel = (s: unknown) => LEAD_STAGES.find((x) => x.key === s)?.label ?? String(s ?? "—");
+
+// SaLead.SourceType values — how a lead came.
+export const LEAD_SOURCES: { value: string; label: string }[] = [
+  { value: "Ad", label: "Ad" },
+  { value: "WalkIn", label: "Walk-in" },
+  { value: "Referral", label: "Referral" },
+  { value: "PortalInquiry", label: "Portal Inquiry" },
+  { value: "ColdCall", label: "Cold Call" },
+  { value: "Website", label: "Website" },
+  { value: "EventLead", label: "Event" },
+  { value: "Other", label: "Other" },
+];
+export const sourceLabel = (s: unknown) => LEAD_SOURCES.find((x) => x.value === s)?.label ?? String(s || "—");
+
 // SaLead.Classification values — how interested the customer is. Labels and
 // colours come from StatusBadge (getStatusLabel / getStatusClasses).
 export const LEAD_CLASSIFICATIONS = ["Hot", "Warm", "Cold", "NotInterested", "CallBackLater"];

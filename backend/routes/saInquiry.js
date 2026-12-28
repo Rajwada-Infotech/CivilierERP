@@ -6,7 +6,8 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
-const { applyLeadScope, actorId } = require("../services/saAccess");
+const { applyLeadScope, applyHelperScope, actorId } = require("../services/saAccess");
+const { nextFollowupSql } = require("../constants/saStatuses");
 
 router.use(authMiddleware);
 
@@ -90,7 +91,7 @@ router.post("/:leadId/call", requirePageRight("sa-inquiry", "create"), async (re
     if (lid === null) return res.status(400).json({ error: "Invalid leadId" });
 
     const scopeReq = pool.request();
-    const scope = applyLeadScope(scopeReq, req, "l");
+    const scope = applyHelperScope(scopeReq, req);
     const check = await scopeReq.input("lid", sql.Int, lid)
       .query(`SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`);
     if (!check.recordset.length) return res.status(403).json({ error: "This lead was not found among your team's leads: it may have been deleted, or it belongs to another team." });
@@ -130,12 +131,13 @@ router.post("/:leadId/call", requirePageRight("sa-inquiry", "create"), async (re
         .input("dur", sql.Int, durationVal)
         .input("out", sql.NVarChar(50), b.Outcome || null)
         .input("sum", sql.NVarChar(sql.MAX), summaryText)
+        .input("next", sql.Date, b.NextFollowupDate || null)
         .input("cb", sql.Int, actor)
         .query(`
           INSERT INTO dbo.SaLeadActivity
-            (LeadId, ActivityType, Direction, DurationSeconds, Outcome, Summary, CreatedBy)
+            (LeadId, ActivityType, Direction, DurationSeconds, Outcome, Summary, NextFollowupDate, CreatedBy)
           VALUES
-            (@lid, 'Call', 'Outbound', @dur, @out, @sum, @cb)
+            (@lid, 'Call', 'Outbound', @dur, @out, @sum, ${nextFollowupSql("@next", "@out")}, @cb)
         `);
 
       if (b.Classification) {

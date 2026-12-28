@@ -7,55 +7,67 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { convertLead } = require("../services/saHandoff");
-const { applyLeadScope, actorId, isSaAdmin } = require("../services/saAccess");
-const { getIo } = require("../socket");
+const { applyLeadScope, applyHelperScope, actorId, isSaAdmin, withOwner } = require("../services/saAccess");
 const { alertAssigned } = require("../services/saMessaging");
 const { createLead } = require("../services/saLeadCreate");
-const { normalizeMobile, normalizeEmail, columnSetter } = require("../validation/saLeadValidation");
+const { normalizeMobile, normalizeEmail, budgetError, columnSetter } = require("../validation/saLeadValidation");
 
 // Lead details a person can empty on the form: sent blank, they are cleared. Not sent at all, they are kept.
 const CLEARABLE = ["AltMobile", "Email", "CustomerRemarks", "Classification", "BudgetMin", "BudgetMax", "PropertyType", "BhkPreference", "PreferredLocation", "PurchaseTimeline"];
-
-// Insert notification row and emit to the user's personal socket room.
-async function emitNotification(pool, userId, type, title, body, refId) {
-  try {
-    const result = await pool.request()
-      .input("UserId",  sql.Int,           userId)
-      .input("Type",    sql.NVarChar(50),  type)
-      .input("Title",   sql.NVarChar(200), title)
-      .input("Body",    sql.NVarChar(500), body || null)
-      .input("RefId",   sql.Int,           refId || null)
-      .input("RefType", sql.NVarChar(50),  refId ? "lead" : null)
-      .query(`
-        INSERT INTO dbo.SaNotification (UserId, Type, Title, Body, RefId, RefType)
-        OUTPUT INSERTED.Id, INSERTED.UserId, INSERTED.Type, INSERTED.Title,
-               INSERTED.Body, INSERTED.RefId, INSERTED.RefType, INSERTED.IsRead, INSERTED.CreatedAt
-        VALUES (@UserId, @Type, @Title, @Body, @RefId, @RefType)
-      `);
-    const notif = result.recordset[0];
-    try {
-      getIo().to(`user:${userId}`).emit("sa:notification", {
-        id: notif.Id,
-        userId: notif.UserId,
-        type: notif.Type,
-        title: notif.Title,
-        body: notif.Body,
-        refId: notif.RefId,
-        refType: notif.RefType,
-        isRead: false,
-        createdAt: notif.CreatedAt,
-      });
-    } catch { /* socket may not be initialised in tests */ }
-  } catch (e) {
-    console.error("[sa-leads] emitNotification error:", e.message);
-  }
-}
 
 router.use(authMiddleware);
 
 const { validateSourceChain } = require("../services/sourceChain");
 
-// GET / — list all leads (row-level scoped)
+const { STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, followupActivitySql, readyForCrmSql } = require("../constants/saStatuses");
+
+// A lead as every screen shows it. (The raw ad payload stays in the table: nothing displays it.)
+const LEAD_SELECT = `
+  SELECT
+    l.Id, l.LeadUid, l.CustomerName, l.Mobile, l.AltMobile, l.Email,
+    l.DateGenerated, l.Status, l.Classification, l.CustomerRemarks,
+    l.AssignedTeamLeadId, l.AssignedSalespersonId,
+    l.FollowupCustomerId, l.BookingId, l.CrmApplicationId, l.CrmBookingId, l.IsActive, l.CreatedAt,
+    l.PlatformId, l.CampaignId, l.AdId, l.AdSetId,
+    l.ExternalCampaignId, l.ExternalAdSetId, l.ExternalAdId,
+    l.ExternalLeadId, l.LeadFormName, l.SourceCampaignName, l.SourceAdName,
+    l.SourcePlacement, l.LeadCaptureUrl, l.UtmSource, l.UtmMedium,
+    l.UtmCampaign, l.UtmContent, l.UtmTerm, l.CapturedAt,
+    -- CRM preference fields
+    l.SourceType, l.ChannelPartnerId, l.BudgetMin, l.BudgetMax,
+    l.PropertyType, l.BhkPreference, l.PreferredLocation, l.PurchaseTimeline,
+    l.LastActivityAt,
+    CASE WHEN ${readyForCrmSql("l.")} THEN 1 ELSE 0 END AS ReadyForCrm,
+    cp.Name AS ChannelPartnerName,
+    p.Name AS PlatformName,
+    c.Name AS CampaignName,
+    a.Name AS AdName,
+    ads.Name AS AdSetName,
+    tl.name AS TeamLeadName,
+    sp.name AS SalespersonName,
+    -- Computed lead score (0–100)
+    (
+      CASE l.Classification WHEN 'Hot' THEN 30 WHEN 'Warm' THEN 20 WHEN 'Cold' THEN 5 ELSE 0 END +
+      CASE l.Status
+        WHEN 'VisitScheduled' THEN 20 WHEN 'Visited' THEN 20 WHEN 'Converted' THEN 20
+        WHEN 'FollowUp' THEN 20 WHEN 'Booking' THEN 30
+        WHEN 'Contacted' THEN 10 WHEN 'Assigned' THEN 5 ELSE 0 END +
+      CASE WHEN l.PurchaseTimeline IN ('Immediate','3Months') THEN 15 ELSE 0 END +
+      CASE WHEN l.BudgetMax IS NOT NULL THEN 10 ELSE 0 END +
+      CASE WHEN l.LastActivityAt >= DATEADD(DAY, -7, SYSDATETIME()) THEN 15 ELSE 0 END
+    ) AS LeadScore
+  FROM dbo.SaLead l
+  LEFT JOIN dbo.SaSocialMediaPlatform p  ON l.PlatformId      = p.Id
+  LEFT JOIN dbo.SaCampaign c             ON l.CampaignId      = c.Id
+  LEFT JOIN dbo.SaAd a                   ON l.AdId            = a.Id
+  LEFT JOIN dbo.SaAdSet ads              ON l.AdSetId         = ads.Id
+  LEFT JOIN dbo.Users tl                 ON l.AssignedTeamLeadId   = tl.id
+  LEFT JOIN dbo.Users sp                 ON l.AssignedSalespersonId = sp.id
+  LEFT JOIN dbo.SaChannelPartner cp      ON l.ChannelPartnerId = cp.Id
+`;
+
+// GET / — list all leads (row-level scoped). Empty fields are left out of each row: with thousands of leads they
+// were most of what was sent.
 router.get("/", requirePageRight("sa-leads", "view"), async (req, res) => {
   try {
     const pool = getPool();
@@ -65,50 +77,11 @@ router.get("/", requirePageRight("sa-leads", "view"), async (req, res) => {
     if (req.query.status) { req0.input("st", sql.NVarChar(30), req.query.status); conds.push("l.Status = @st"); }
     const where = conds.join(" AND ");
     const result = await req0.query(`
-      SELECT
-        l.Id, l.LeadUid, l.CustomerName, l.Mobile, l.AltMobile, l.Email,
-        l.DateGenerated, l.Status, l.Classification, l.CustomerRemarks,
-        l.AssignedTeamLeadId, l.AssignedSalespersonId,
-        l.FollowupCustomerId, l.BookingId, l.CrmApplicationId, l.CrmBookingId, l.IsActive, l.CreatedAt,
-        l.PlatformId, l.CampaignId, l.AdId, l.AdSetId,
-        l.ExternalCampaignId, l.ExternalAdSetId, l.ExternalAdId,
-        l.ExternalLeadId, l.LeadFormName, l.SourceCampaignName, l.SourceAdName,
-        l.SourcePlacement, l.LeadCaptureUrl, l.UtmSource, l.UtmMedium,
-        l.UtmCampaign, l.UtmContent, l.UtmTerm, l.CapturedAt, l.SourcePayload,
-        -- CRM preference fields
-        l.SourceType, l.ChannelPartnerId, l.BudgetMin, l.BudgetMax,
-        l.PropertyType, l.BhkPreference, l.PreferredLocation, l.PurchaseTimeline,
-        l.LastActivityAt,
-        cp.Name AS ChannelPartnerName,
-        p.Name AS PlatformName,
-        c.Name AS CampaignName,
-        a.Name AS AdName,
-        ads.Name AS AdSetName,
-        tl.name AS TeamLeadName,
-        sp.name AS SalespersonName,
-        -- Computed lead score (0–100)
-        (
-          CASE l.Classification WHEN 'Hot' THEN 30 WHEN 'Warm' THEN 20 WHEN 'Cold' THEN 5 ELSE 0 END +
-          CASE l.Status
-            WHEN 'VisitScheduled' THEN 20 WHEN 'Visited' THEN 20 WHEN 'Converted' THEN 20
-            WHEN 'FollowUp' THEN 20 WHEN 'Booking' THEN 30
-            WHEN 'Contacted' THEN 10 WHEN 'Assigned' THEN 5 ELSE 0 END +
-          CASE WHEN l.PurchaseTimeline IN ('Immediate','3Months') THEN 15 ELSE 0 END +
-          CASE WHEN l.BudgetMax IS NOT NULL THEN 10 ELSE 0 END +
-          CASE WHEN l.LastActivityAt >= DATEADD(DAY, -7, SYSDATETIME()) THEN 15 ELSE 0 END
-        ) AS LeadScore
-      FROM dbo.SaLead l
-      LEFT JOIN dbo.SaSocialMediaPlatform p  ON l.PlatformId      = p.Id
-      LEFT JOIN dbo.SaCampaign c             ON l.CampaignId      = c.Id
-      LEFT JOIN dbo.SaAd a                   ON l.AdId            = a.Id
-      LEFT JOIN dbo.SaAdSet ads              ON l.AdSetId         = ads.Id
-      LEFT JOIN dbo.Users tl                 ON l.AssignedTeamLeadId   = tl.id
-      LEFT JOIN dbo.Users sp                 ON l.AssignedSalespersonId = sp.id
-      LEFT JOIN dbo.SaChannelPartner cp      ON l.ChannelPartnerId = cp.Id
+      ${LEAD_SELECT}
       WHERE l.IsActive = 1 AND ${where}
       ORDER BY l.CreatedAt DESC
     `);
-    res.json(result.recordset);
+    res.json(result.recordset.map((l) => Object.fromEntries(Object.entries(l).filter(([, v]) => v !== null && v !== ""))));
   } catch (e) {
     console.error("[sa-leads] GET error:", e.message);
     res.status(500).json({ error: e.message });
@@ -145,7 +118,8 @@ router.get("/users", requireAnyPageRight(["sa-leads", "crm-bookings", "crm-welco
 // caller at the existing lead instead of silently creating a twin record.
 router.post("/", requirePageRight("sa-leads", "create"), async (req, res) => {
   try {
-    const r = await createLead(getPool(), req.body, actorId(req));
+    const pool = getPool();
+    const r = await createLead(pool, await withOwner(pool, req, req.body), actorId(req));
     if (r.error) return res.status(r.status).json({ error: r.error, ...(r.existingLeadId ? { existingLeadId: r.existingLeadId } : {}) });
     res.status(201).json({ success: true, LeadUid: r.uid });
   } catch (e) {
@@ -154,10 +128,6 @@ router.post("/", requirePageRight("sa-leads", "create"), async (req, res) => {
   }
 });
 
-// Allowed forward transitions per status — shared with saHandoff.js via
-// constants/saStatuses.js (kept there, not here, to avoid a circular
-// require: this file requires saHandoff.js below).
-const { STATUS_TRANSITIONS } = require("../constants/saStatuses");
 
 // PUT /:id — update lead (with audit trail + notifications)
 router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
@@ -196,8 +166,17 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
     }
 
     // Kept the way a new lead's are, so "+91 98765 43210" is still found as the same number below.
-    for (const key of ["Mobile", "AltMobile"]) b[key] = normalizeMobile(b[key]).value || b[key];
-    b.Email = normalizeEmail(b.Email).value || b.Email;
+    // An old value that wouldn't pass today may stay; a new one has to.
+    for (const [key, check] of [["Mobile", normalizeMobile], ["AltMobile", (v) => normalizeMobile(v, "Other Mobile")], ["Email", normalizeEmail]]) {
+      const r = check(b[key]);
+      if (r.error && String(b[key]) !== String(old[key] ?? "")) return res.status(400).json({ error: r.error });
+      b[key] = r.value || b[key];
+    }
+    const budgetOf = (key) => (b[key] === undefined ? old[key] : b[key]);
+    const badBudget = budgetError(budgetOf("BudgetMin"), budgetOf("BudgetMax"));
+    if (badBudget && ["BudgetMin", "BudgetMax"].some((k) => Number(budgetOf(k)) !== Number(old[k]))) return res.status(400).json({ error: badBudget });
+    // Given an owner, a New lead is no longer waiting to be given out.
+    if (old.Status === "New" && (b.Status || "New") === "New" && (b.AssignedTeamLeadId || b.AssignedSalespersonId)) b.Status = "Assigned";
     const { cleared, set } = columnSetter(b, CLEARABLE);
 
     // Validate status transition
@@ -347,20 +326,12 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
     // Notify new TL when AssignedTeamLeadId changes
     const newTl = b.AssignedTeamLeadId ? parseInt(b.AssignedTeamLeadId) : null;
     if (newTl && String(newTl) !== String(old.AssignedTeamLeadId ?? "")) {
-      await emitNotification(pool, newTl, "lead_assigned",
-        "Lead Assigned to Your Team",
-        `Lead ${old.LeadUid} has been assigned to your team.`,
-        leadId);
       alertAssigned(pool, leadId, newTl);
     }
 
     // Notify new SP when AssignedSalespersonId changes
     const newSp = b.AssignedSalespersonId ? parseInt(b.AssignedSalespersonId) : null;
     if (newSp && String(newSp) !== String(old.AssignedSalespersonId ?? "")) {
-      await emitNotification(pool, newSp, "lead_assigned",
-        "Lead Assigned to You",
-        `Lead ${old.LeadUid} has been assigned to you for follow-up.`,
-        leadId);
       alertAssigned(pool, leadId, newSp);
     }
 
@@ -368,6 +339,71 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
   } catch (e) {
     if (e.number === 2601 || e.number === 2627) return res.status(409).json({ error: "A lead with this mobile number already exists." });
     console.error("[sa-leads] PUT error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /:id — one lead for its own page. CanManage: it is theirs (or their team's), not only a visit or task on it.
+router.get("/:id", requirePageRight("sa-leads", "view"), async (req, res) => {
+  try {
+    const pool = getPool();
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "Invalid id" });
+    const leadReq = pool.request().input("id", sql.Int, id);
+    const helper = applyHelperScope(leadReq, req);
+    const lead = (await leadReq.query(`${LEAD_SELECT} WHERE l.Id = @id AND l.IsActive = 1 AND ${helper}`)).recordset[0];
+    if (!lead) return res.status(404).json({ error: "This lead was not found among your team's leads: it may have been deleted, or it belongs to another team." });
+    const moreReq = pool.request().input("id", sql.Int, id);
+    const scope = applyLeadScope(moreReq, req, "l");
+    const more = (await moreReq.query(`
+      SELECT CASE WHEN ${scope} THEN 1 ELSE 0 END AS Mine,
+        (SELECT TOP 1 a.NextFollowupDate FROM dbo.SaLeadActivity a WHERE a.LeadId = l.Id AND ${followupActivitySql("a.")} ORDER BY a.CreatedAt DESC) AS NextFollowupDate
+      FROM dbo.SaLead l WHERE l.Id = @id`)).recordset[0];
+    res.json({ ...lead, CanManage: more.Mine === 1, NextFollowupDate: CLOSED_LEAD_STATUSES.includes(lead.Status) ? null : more.NextFollowupDate });
+  } catch (e) {
+    console.error("[sa-leads] GET /:id error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /:id/history — everything that happened on a lead, newest first: calls and messages, visits, tasks, who it was
+// given to, and changes. Title is what it was; Field / OldValue / NewValue only on a change.
+router.get("/:id/history", requirePageRight("sa-leads", "view"), async (req, res) => {
+  try {
+    const pool = getPool();
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "Invalid id" });
+    const checkReq = pool.request().input("id", sql.Int, id);
+    const helper = applyHelperScope(checkReq, req);
+    const ok = await checkReq.query(`SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @id AND l.IsActive = 1 AND ${helper}`);
+    if (!ok.recordset.length) return res.status(404).json({ error: "This lead was not found among your team's leads: it may have been deleted, or it belongs to another team." });
+    // A change stores ids; show the names they stand for.
+    const named = (value) => `CASE
+      WHEN x.Field IN ('AssignedTeamLeadId', 'AssignedSalespersonId') THEN (SELECT name FROM dbo.Users WHERE id = TRY_CAST(${value} AS INT))
+      WHEN x.Field = 'PlatformId' THEN (SELECT Name FROM dbo.SaSocialMediaPlatform WHERE Id = TRY_CAST(${value} AS INT))
+      WHEN x.Field = 'CampaignId' THEN (SELECT Name FROM dbo.SaCampaign WHERE Id = TRY_CAST(${value} AS INT))
+      WHEN x.Field = 'AdId' THEN (SELECT Name FROM dbo.SaAd WHERE Id = TRY_CAST(${value} AS INT))
+      WHEN x.Field = 'ChannelPartnerId' THEN (SELECT Name FROM dbo.SaChannelPartner WHERE Id = TRY_CAST(${value} AS INT))
+      ELSE ${value} END`;
+    const q = (text) => pool.request().input("id", sql.Int, id).query(text).then((r) => r.recordset);
+    const [activities, visits, tasks, given, changes] = await Promise.all([
+      q(`SELECT 'activity' AS Kind, a.Id, a.CreatedAt AS At, u.name AS ByName, a.ActivityType AS Title, a.Outcome, a.Summary AS Detail,
+           a.DurationSeconds, a.NextFollowupDate AS DueDate
+         FROM dbo.SaLeadActivity a LEFT JOIN dbo.Users u ON u.id = a.CreatedBy WHERE a.LeadId = @id`),
+      q(`SELECT 'visit' AS Kind, v.Id, v.CreatedAt AS At, u.name AS ByName, v.ProjectName AS Title, v.Status, v.CustomerNotes AS Detail,
+           v.PreferredDate AS DueDate, v.PreferredTime AS DueTime, ex.name AS ForName
+         FROM dbo.SaSiteVisit v LEFT JOIN dbo.Users u ON u.id = v.CreatedBy LEFT JOIN dbo.Users ex ON ex.id = v.ExecutiveId
+         WHERE v.LeadId = @id AND v.IsActive = 1`),
+      q(`SELECT 'task' AS Kind, t.Id, t.CreatedAt AS At, u.name AS ByName, t.Title, t.Status, t.Description AS Detail, t.DueDate, f.name AS ForName
+         FROM dbo.SaLeadTask t LEFT JOIN dbo.Users u ON u.id = t.CreatedBy LEFT JOIN dbo.Users f ON f.id = t.AssignedTo WHERE t.LeadId = @id`),
+      q(`SELECT 'given' AS Kind, d.Id, d.DistributedAt AS At, u.name AS ByName, t.name AS ForName
+         FROM dbo.SaLeadDistribution d LEFT JOIN dbo.Users u ON u.id = d.DistributedBy LEFT JOIN dbo.Users t ON t.id = d.ToUserId WHERE d.LeadId = @id`),
+      q(`SELECT 'change' AS Kind, x.Id, x.ChangedAt AS At, u.name AS ByName, x.Field, ${named("x.OldValue")} AS OldValue, ${named("x.NewValue")} AS NewValue
+         FROM dbo.SaLeadAudit x LEFT JOIN dbo.Users u ON u.id = x.ChangedBy WHERE x.LeadId = @id`),
+    ]);
+    res.json([...activities, ...visits, ...tasks, ...given, ...changes].sort((a, b) => new Date(b.At) - new Date(a.At)));
+  } catch (e) {
+    console.error("[sa-leads] GET /:id/history error:", e.message);
     res.status(500).json({ error: e.message });
   }
 });

@@ -1,5 +1,6 @@
 // The existing Employee Portal API (backend/routes/employeePortal.js, /api/employee-portal). The backend finds the
 // employee from the signed-in login; the app never sends an employee id.
+import type { Office } from "@/utils/bestFix";
 import { fetchWithAuth } from "@/services/fetchWithAuth";
 
 const BASE = "/api/employee-portal";
@@ -51,7 +52,11 @@ export interface TodayState {
 }
 export interface MissedPunchOut { attendanceId: number; date: string; inTime: string; outTime: string | null; note: string | null }
 export interface BreakType { type: string; deduct: boolean; allowedMinutes: number | null; requiresNote: boolean }
-export interface Evidence { photo: string; latitude: number; longitude: number; accuracy: number | null }
+/** The GPS reading chosen for a punch. takenAt = this phone's clock when it was chosen, to say how old it is when sent. */
+export interface Reading { latitude: number; longitude: number; accuracy: number | null; locationAt: string; takenAt: number; readings: number; platform: string; appVersion: string }
+export interface Evidence extends Reading { photo: string }
+export type LocationProblem = "GPS_OFF" | "PERMISSION" | "PRECISE_OFF" | "TIMEOUT" | "WEAK_GPS" | "UNSURE" | "OUTSIDE" | "NO_OFFICE" | "STALE";
+const aged = ({ takenAt, ...r }: Reading) => ({ ...r, locationAgeSeconds: Math.round((Date.now() - takenAt) / 1000) });
 
 export interface MonthDay {
   Date: string; Status: string | null; CheckIn: string | null; CheckOut: string | null; Hours: number | null; Note: string | null;
@@ -136,8 +141,11 @@ export const api = {
   breakTypes: () => call<BreakType[]>("/attendance/break-types"),
   // Each punch: a single-use challenge first, then photo + location + challenge. The server checks the work-location
   // geofence and verifies the face against the one HR registered in Employee Master.
-  punchIn: async (e: Evidence) => call<TodayState>("/attendance/in", post({ ...e, nonce: (await challenge("in")).nonce })),
-  punchOut: async (e: Evidence) => call<TodayState>("/attendance/out", post({ ...e, nonce: (await challenge("out")).nonce })),
+  punchOffices: (kind: "in" | "out") => call<Office[]>(`/attendance/punch-offices?kind=${kind}`),
+  locationCheck: (kind: "in" | "out", r: Reading) => call<{ ok: boolean; code?: LocationProblem; message?: string }>("/attendance/location-check", post({ kind, ...aged(r) })),
+  locationProblem: (kind: "in" | "out", code: LocationProblem, phone: { platform: string; appVersion: string }) => call<{ ok: boolean }>("/attendance/location-check", post({ kind, code, ...phone })),
+  punchIn: async (e: Evidence) => call<TodayState>("/attendance/in", post({ photo: e.photo, ...aged(e), nonce: (await challenge("in")).nonce })),
+  punchOut: async (e: Evidence) => call<TodayState>("/attendance/out", post({ photo: e.photo, ...aged(e), nonce: (await challenge("out")).nonce })),
   missedOutReason: (attendanceId: number, reason: string) => call<TodayState>("/attendance/missed-out-reason", post({ attendanceId, reason })),
   breakStart: (type: string, note?: string) => call<TodayState>("/attendance/break-start", post({ type, note })),
   breakStop: () => call<TodayState>("/attendance/break-stop", post()),

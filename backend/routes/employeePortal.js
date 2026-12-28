@@ -445,7 +445,7 @@ router.post("/week-off", async (req, res) => {
 // one record a day), but a portal punch must carry { photo, latitude, longitude, accuracy }, which are stored with it.
 function punchFail(res, err, where) {
   if (err instanceof attendanceSvc.AttendanceError) return res.status(err.status).json({ error: err.message });
-  if (err instanceof faceSvc.VerifyError) return res.status(err.status).json({ error: err.message, stage: err.stage });
+  if (err instanceof faceSvc.VerifyError) return res.status(err.status).json({ error: err.message, stage: err.stage, code: err.code });
   console.error(`[employee-portal] ${where}:`, err.message);
   return res.status(500).json({ error: err.message });
 }
@@ -587,9 +587,29 @@ router.post("/face/enroll", async (req, res) => {
     res.json(out);
   } catch (e) { punchFail(res, e, "POST /face/enroll"); }
 });
+const attempts = require("../services/punchAttempts");
+// A punch refused by an attendance rule (already in, week off, missing photo) is kept in the attempt log too.
+async function punchRefused(req, res, err, kind) {
+  if (err instanceof attendanceSvc.AttendanceError) {
+    const p = attempts.point(req.body);
+    await attempts.write(getPool(), { employeeId: req.employee.EmployeeId, purpose: kind, result: "Fail", stage: "rule", code: "RULE", reason: err.message, ip: req.ip, lat: p.lat, lng: p.lng, accuracyM: p.acc, meta: attempts.meta(req.body) })
+      .catch((e) => console.error("[employee-portal] punch log:", e.message));
+  }
+  return punchFail(res, err, `POST /attendance/${kind}`);
+}
+// The app's readings: the offices to compare them with, and a check before the camera opens when none was inside.
+router.get("/attendance/punch-offices", async (req, res) => {
+  try { res.json(await require("../services/face/geofence").punchOffices(getPool(), req.employee.EmployeeId, req.query.kind === "out" ? "out" : "in")); } catch (e) { punchFail(res, e, "GET /attendance/punch-offices"); }
+});
+router.post("/attendance/location-check", async (req, res) => {
+  try { res.json(await attempts.check(getPool(), req.employee.EmployeeId, req.body || {}, req.ip)); } catch (e) {
+    if (e instanceof attempts.AttemptError) return res.status(e.status).json({ error: e.message });
+    punchFail(res, e, "POST /attendance/location-check");
+  }
+});
 const verifier = (req, kind) => (employee, ev) => faceSvc.verifyPunch(getPool(), employee, kind, req.body?.nonce, ev, req.ip);
 router.post("/attendance/in", async (req, res) => {
-  try { res.json(await attendanceSvc.clockIn(getPool(), req.user, { evidence: req.body, requireEvidence: true, verify: verifier(req, "in") })); } catch (e) { punchFail(res, e, "POST /attendance/in"); }
+  try { res.json(await attendanceSvc.clockIn(getPool(), req.user, { evidence: req.body, requireEvidence: true, verify: verifier(req, "in") })); } catch (e) { await punchRefused(req, res, e, "in"); }
 });
 // Not punched out on an earlier day: the server punched it out at 11:59 PM; the employee says why before the next Punch In.
 router.post("/attendance/missed-out-reason", async (req, res) => {
@@ -615,7 +635,7 @@ router.post("/attendance/out", async (req, res) => {
     const out = await attendanceSvc.clockOut(getPool(), req.user, { evidence: req.body, requireEvidence: true, verify: verifier(req, "out") });
     await movementSvc.closeAll(getPool(), req.employee.EmployeeId).catch((e) => console.error("[employee-portal] movement close:", e.message));
     res.json(out);
-  } catch (e) { punchFail(res, e, "POST /attendance/out"); }
+  } catch (e) { await punchRefused(req, res, e, "out"); }
 });
 
 // ── On-duty movement: the app sends its location after each 100 m move while punched in ──

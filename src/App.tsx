@@ -495,6 +495,8 @@ const SaLeadManagement = lazy(() => import("./pages/SalesAutomation/SaLeadManage
 const SaLeadPipeline = lazy(() => import("./pages/SalesAutomation/SaLeadPipeline"));
 const SaChannelPartners = lazy(() => import("./pages/SalesAutomation/SaChannelPartners"));
 const SaLeadActivities = lazy(() => import("./pages/SalesAutomation/SaLeadActivities"));
+const SaMyDay = lazy(() => import("./pages/SalesAutomation/SaMyDay"));
+const SaLeadPage = lazy(() => import("./pages/SalesAutomation/SaLeadPage"));
 const SaFollowups = lazy(() => import("./pages/SalesAutomation/SaFollowups"));
 const SaLeadTasks = lazy(() => import("./pages/SalesAutomation/SaLeadTasks"));
 const SaLeadDistribution = lazy(() => import("./pages/SalesAutomation/SaLeadDistribution"));
@@ -3016,6 +3018,8 @@ function AppRoutes() {
       <Route path="/sales-automation/ads" element={<ProtectedRoute pageKey="sa-ads"><SaAdMaster /></ProtectedRoute>} />
       <Route path="/sales-automation/ad-sets" element={<ProtectedRoute pageKey="sa-ads"><SaAdSetMaster /></ProtectedRoute>} />
       <Route path="/sales-automation/leads" element={<ProtectedRoute pageKey="sa-leads"><SaLeadManagement /></ProtectedRoute>} />
+      <Route path="/sales-automation/leads/:id" element={<ProtectedRoute pageKey="sa-leads"><SaLeadPage /></ProtectedRoute>} />
+      <Route path="/sales-automation/my-day" element={<ProtectedRoute pageKey="sa-leads"><SaMyDay /></ProtectedRoute>} />
       <Route path="/sales-automation/pipeline" element={<ProtectedRoute pageKey="sa-leads"><SaLeadPipeline /></ProtectedRoute>} />
       <Route path="/sales-automation/channel-partners" element={<ProtectedRoute pageKey="sa-channel-partners"><SaChannelPartners /></ProtectedRoute>} />
       <Route path="/sales-automation/lead-activities" element={<ProtectedRoute pageKey="sa-lead-activities"><SaLeadActivities /></ProtectedRoute>} />

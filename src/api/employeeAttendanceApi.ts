@@ -300,3 +300,15 @@ export interface PhoneHealthRow {
 export const getPhoneHealth = async (days = 30, page = 1, pageSize = 20) =>
   parse<{ enabled: boolean; days: number; rows: PhoneHealthRow[]; total: number; page: number; pageSize: number; summary: { bad: number } }>(
     await fetchWithAuth(`${BASE}/hr/phone-health?days=${days}&page=${page}&pageSize=${pageSize}`), "Couldn't load phone health.");
+
+// ── Punch attempts: every try to punch, accepted or refused ──
+export interface PunchAttempt {
+  id: number; employeeId: number; name: string; employeeCode: string | null; kind: "in" | "out"; accepted: boolean; code: string | null; reason: string | null;
+  locationId: number | null; office: string | null; distanceM: number | null; accuracyM: number | null; lat: number | null; lng: number | null; officeLat: number | null; officeLng: number | null; radiusM: number | null;
+  locationAt: string | null; readings: number | null; platform: string | null; appVersion: string | null; at: string; day: string;
+  reviewedAt: string | null; reviewedBy: string | null; reviewNote: string | null; attendanceId: number | null; dayIn: string | null; dayOut: string | null;
+}
+export const getPunchAttempts = async (params: Record<string, string>) =>
+  parse<{ enabled: boolean; rows: PunchAttempt[]; total: number; refused: number; page: number; pageSize: number }>(await fetchWithAuth(`${BASE}/hr/punch-attempts?${new URLSearchParams(params)}`), "Couldn't load the punch attempts.");
+export const reviewPunchAttempt = async (id: number, note: string) =>
+  parse<{ message: string }>(await fetchWithAuth(`${BASE}/hr/punch-attempts/${id}/review`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }), "Couldn't save the review.");

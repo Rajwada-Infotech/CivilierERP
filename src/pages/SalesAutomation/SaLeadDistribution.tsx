@@ -11,7 +11,7 @@ import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { Link } from "react-router-dom";
 import { Settings2 } from "lucide-react";
 import { SaTabs } from "@/components/sa/SaTabs";
-import { TitleCell } from "@/components/sa/saCells";
+import { leadPath, TitleCell } from "@/components/sa/saCells";
 
 const API = "/api/sa/lead-distribution";
 const RULES_API = "/api/sa/distribution-rules";
@@ -177,7 +177,7 @@ const SaLeadDistribution: React.FC = () => {
       ), size: 40, enableSorting: false,
       cell: (i) => <input type="checkbox" checked={selectedLeads.includes(i.row.original.Id)} onChange={() => toggleLead(i.row.original.Id)} /> },
     { accessorKey: "CustomerName", header: "Lead", size: 160,
-      cell: (i) => TitleCell(i.row.original.CustomerName, i.row.original.Mobile) },
+      cell: (i) => TitleCell(i.row.original.CustomerName, i.row.original.Mobile, leadPath(i.row.original.Id)) },
     { accessorKey: "CampaignName", header: "Came from", size: 160,
       cell: (i) => TitleCell(i.row.original.CampaignName || "—", i.row.original.PlatformName) },
     { accessorKey: "DateGenerated", header: "Received", size: 110,
@@ -204,7 +204,7 @@ const SaLeadDistribution: React.FC = () => {
     { accessorKey: "DistributedAt", header: "When", size: 140,
       cell: (i) => <span className="text-muted-foreground whitespace-nowrap">{i.row.original.DistributedAt ? fmtIstIso(i.row.original.DistributedAt) : "—"}</span> },
     { accessorKey: "CustomerName", header: "Lead", size: 160,
-      cell: (i) => TitleCell(i.row.original.CustomerName, i.row.original.LeadUid) },
+      cell: (i) => TitleCell(i.row.original.CustomerName, i.row.original.LeadUid, leadPath(i.row.original.LeadId)) },
     { accessorKey: "ToUserName", header: "Given to", size: 150,
       cell: (i) => TitleCell(i.row.original.ToUserName || "—", i.row.original.FromUserName ? `by ${i.row.original.FromUserName}` : "") },
     { accessorKey: "Level", header: "Level", size: 120,

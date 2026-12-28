@@ -22,12 +22,13 @@ import { useAuth } from "@/contexts/AuthContext";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { CrmSideDrawer } from "@/components/crm/CrmSideDrawer";
 import { StatusBadge } from "@/components/StatusBadge";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { LeadConfirm } from "@/components/sa/LeadActions";
 import { LeadInteractionForm } from "@/components/sa/LeadInteractionForm";
 import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
 import { LeadImportDialog } from "@/components/sa/LeadImportDialog";
-import { LEAD_CLASSIFICATIONS, LEAD_STAGES, LEAD_STATUS_KEYS } from "@/components/sa/leadStages";
-import { MoneyView, StageCell, TitleCell } from "@/components/sa/saCells";
+import { LEAD_CLASSIFICATIONS, LEAD_SOURCES, LEAD_STAGES, LEAD_START_KEYS, LEAD_STATUS_KEYS, sourceLabel, stageLabel } from "@/components/sa/leadStages";
+import { leadPath, MoneyView, StageCell, TitleCell } from "@/components/sa/saCells";
 import { useLeadActivityHistory } from "@/hooks/useLeadActivities";
 
 const API = "/api/sa/leads";
@@ -110,13 +111,14 @@ const fields: FieldDef[] = [
   { name: "PurchaseTimeline", label: "Buying When", type: "select", options: ["Immediate","3Months","6Months","1Year","JustExploring"] },
 
   { name: "_owner", label: "Stage & Owner", type: "section" },
-  { name: "Status", label: "Stage", type: "select", options: LEAD_STATUS_KEYS, defaultValue: "New" },
+  { name: "Status", label: "Stage", type: "select", defaultValue: "New",
+    optionsProvider: (_rows, editingId) => (editingId ? LEAD_STATUS_KEYS : LEAD_START_KEYS).map((k) => ({ value: k, label: stageLabel(k) })) },
   { name: "Classification", label: "Interest", type: "select", options: LEAD_CLASSIFICATIONS },
   { name: "AssignedTeamLeadId", label: "Team Lead", type: "select", asyncOptions: fetchTeamLeadOptions },
   { name: "AssignedSalespersonId", label: "Salesperson", type: "select", asyncOptions: fetchSalespersonOptions },
 
   { name: "_source", label: "Source", type: "section" },
-  { name: "SourceType", label: "How they came", type: "select", options: ["Ad","WalkIn","Referral","PortalInquiry","ColdCall","Website","EventLead","Other"] },
+  { name: "SourceType", label: "How they came", type: "select", asyncOptions: async () => LEAD_SOURCES },
   { name: "PlatformId", label: "Platform", type: "select", asyncOptions: fetchPlatformOptions },
   { name: "CampaignId", label: "Campaign", type: "select", asyncOptions: fetchCampaignOptions },
   { name: "AdId", label: "Ad", type: "select", asyncOptions: fetchAdOptions },
@@ -199,6 +201,8 @@ const exportColumns: ExportColumn[] = [
 const SaLeadManagement: React.FC = () => {
   usePageRights("sa-leads");
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [sendingToCrm, setSendingToCrm] = useState<RecordWithId | null>(null);
   const [handoffLoading, setHandoffLoading] = useState<string | null>(null);
   const [auditLeadId, setAuditLeadId] = useState<string | null>(null);
   // Lets staff log a call/WhatsApp/etc straight from a row instead of
@@ -332,7 +336,6 @@ const SaLeadManagement: React.FC = () => {
       UtmContent: l.UtmContent ?? "",
       UtmTerm: l.UtmTerm ?? "",
       CapturedAt: l.CapturedAt ? String(l.CapturedAt).slice(0, 10) : "",
-      SourcePayload: l.SourcePayload ?? "",
       Status: l.Status ?? "New",
       Classification: l.Classification ?? "",
       BudgetMin: l.BudgetMin ?? "",
@@ -343,6 +346,7 @@ const SaLeadManagement: React.FC = () => {
       PurchaseTimeline: l.PurchaseTimeline ?? "",
       LastActivityAt: l.LastActivityAt ? String(l.LastActivityAt).slice(0, 10) : "",
       LeadScore: l.LeadScore ?? 0,
+      ReadyForCrm: Boolean(l.ReadyForCrm),
       CustomerRemarks: l.CustomerRemarks ?? "",
       AssignedTeamLeadId: String(l.AssignedTeamLeadId ?? ""),
       TeamLeadName: l.TeamLeadName ?? "",
@@ -546,8 +550,8 @@ const SaLeadManagement: React.FC = () => {
           collapsibleAddForm
           gridCols={3}
           columnRenderers={{
-            CustomerName: (v, r) => TitleCell(v, [r.LeadUid, r.Mobile].filter(Boolean).join(" · ")),
-            CampaignName: (v, r) => TitleCell(v || r.ChannelPartnerName || r.SourceType || "—", [r.AdSetName, r.AdName, r.PlatformName].filter(Boolean).join(" · ")),
+            CustomerName: (v, r) => TitleCell(v, [r.LeadUid, r.Mobile].filter(Boolean).join(" · "), leadPath(r._id)),
+            CampaignName: (v, r) => TitleCell(v || r.ChannelPartnerName || sourceLabel(r.SourceType), [r.AdSetName, r.AdName, r.PlatformName].filter(Boolean).join(" · ")),
             Status: StageCell,
             Classification: (v) => (v ? <StatusBadge status={String(v)} /> : <span className="text-muted-foreground text-xs">—</span>),
             SalespersonName: (v, r) => TitleCell(v || (r.TeamLeadName ? "Not yet given out" : "Unassigned"), r.TeamLeadName ? `TL ${r.TeamLeadName}` : ""),
@@ -557,6 +561,7 @@ const SaLeadManagement: React.FC = () => {
           canCreate={canDoAction("sa-leads", "create")}
           canEdit={canDoAction("sa-leads", "edit")}
           canDelete={false /* leads are a permanent record — can be edited, never deleted */}
+          onRowClick={(row) => navigate(leadPath(row._id))}
           initialData={displayedData}
           onDataEvent={handleDataEvent}
           exportConfig={{ title: "Lead Management", filename: "lead-management", columns: exportColumns }}
@@ -598,10 +603,10 @@ const SaLeadManagement: React.FC = () => {
               <>
                 {interactionBtn}
                 {auditBtn}
-                {!isConverted && !hasFollowup && (
+                {row.ReadyForCrm && !hasFollowup && (
                   <button
                     type="button"
-                    onClick={() => promoteToFollowup(row)}
+                    onClick={() => setSendingToCrm(row)}
                     disabled={handoffLoading === `followup-${row._id}`}
                     className={`${actionBtn} text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700 disabled:opacity-40`}
                     title="Hand to CRM — puts it in the CRM Leads pool"
@@ -636,7 +641,7 @@ const SaLeadManagement: React.FC = () => {
               { key: "AltMobile", label: "Alternate Mobile" },
               { key: "Email", label: "Email" },
               { key: "PlatformName", label: "Source Platform" },
-              { key: "SourceType", label: "Source Type" },
+              { key: "SourceType", label: "Source Type", render: (v) => <p className="text-sm">{sourceLabel(v)}</p> },
               { key: "ChannelPartnerName", label: "Channel Partner" },
               { key: "CampaignName", label: "Campaign" },
               { key: "AdSetName", label: "Ad Set" },
@@ -726,6 +731,7 @@ const SaLeadManagement: React.FC = () => {
       <LeadImportDialog open={importOpen} onClose={() => setImportOpen(false)} sourceFields={IMPORT_SOURCE_FIELDS} />
 
       {/* Transfer Leads Dialog */}
+      {sendingToCrm && <LeadConfirm title="Send to CRM" lead={sendingToCrm} onClose={() => setSendingToCrm(null)} onConfirm={() => promoteToFollowup(sendingToCrm)} />}
       <Dialog open={transferOpen} onOpenChange={(o) => { if (!o) { setTransferOpen(false); setTransferSelectedIds(new Set()); setTransferToTLId(""); setTransferNotes(""); } }}>
         <DialogContent className="max-w-2xl max-h-[80vh] flex flex-col">
           <DialogHeader>

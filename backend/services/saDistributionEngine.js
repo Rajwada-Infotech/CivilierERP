@@ -25,7 +25,7 @@ async function findApplicableRule(pool, level, campaignId, teamLeadUserId) {
         .input("lvl", sql.Int, 1)
         .input("cid", sql.Int, campaignId)
         .query(`
-          SELECT TOP 1 Id, Method FROM dbo.SaDistributionRule
+          SELECT TOP 1 Id, Method, CreatedBy, ISNULL(UpdatedAt, CreatedAt) AS Since FROM dbo.SaDistributionRule
           WHERE Level = @lvl AND ScopeType = 'Campaign' AND ScopeId = @cid AND IsActive = 1
         `);
       if (campaignRule.recordset.length) return campaignRule.recordset[0];
@@ -33,7 +33,7 @@ async function findApplicableRule(pool, level, campaignId, teamLeadUserId) {
     const globalRule = await pool.request()
       .input("lvl", sql.Int, 1)
       .query(`
-        SELECT TOP 1 Id, Method FROM dbo.SaDistributionRule
+        SELECT TOP 1 Id, Method, CreatedBy, ISNULL(UpdatedAt, CreatedAt) AS Since FROM dbo.SaDistributionRule
         WHERE Level = @lvl AND ScopeType = 'Global' AND IsActive = 1
       `);
     return globalRule.recordset[0] || null;
@@ -45,7 +45,7 @@ async function findApplicableRule(pool, level, campaignId, teamLeadUserId) {
       .input("lvl", sql.Int, 2)
       .input("tlid", sql.Int, teamLeadUserId)
       .query(`
-        SELECT TOP 1 Id, Method FROM dbo.SaDistributionRule
+        SELECT TOP 1 Id, Method, CreatedBy, ISNULL(UpdatedAt, CreatedAt) AS Since FROM dbo.SaDistributionRule
         WHERE Level = @lvl AND ScopeType = 'TeamLead' AND ScopeId = @tlid AND IsActive = 1
       `);
     return tlRule.recordset[0] || null;
@@ -54,9 +54,9 @@ async function findApplicableRule(pool, level, campaignId, teamLeadUserId) {
   return null;
 }
 
-async function pickNextRecipient(pool, ruleId, level, campaignId, teamLeadUserId) {
+async function pickNextRecipient(pool, rule, level, teamLeadUserId) {
   const membersResult = await pool.request()
-    .input("rid", sql.Int, ruleId)
+    .input("rid", sql.Int, rule.Id)
     .query(`
       SELECT m.Id, m.UserId, m.Weight, m.SortOrder
       FROM dbo.SaDistributionRuleMember m
@@ -66,6 +66,7 @@ async function pickNextRecipient(pool, ruleId, level, campaignId, teamLeadUserId
     `);
   let members = membersResult.recordset;
   if (!members.length) return null;
+  if (rule.Method === "RoundRobin") members = members.map((m) => ({ ...m, Weight: 1 })); // turns are equal; weights are for Weighted
 
   // For Level 2 (TL → SP), restrict candidates to the team lead's SaSalesTeam
   // so a misconfigured rule cannot route leads outside the actual team.
@@ -78,7 +79,8 @@ async function pickNextRecipient(pool, ruleId, level, campaignId, teamLeadUserId
     if (!members.length) return null;
   }
 
-  // RunningCount derived from history, not a stored counter (avoids drift).
+  // RunningCount derived from history, not a stored counter (avoids drift), and only since the rule was made or its
+  // members last changed: a newcomer shares the leads from then on instead of first catching up with everyone's past.
   // For L1: count by ToUserId + Level=1, scoped to the same rule's scope
   //         (campaign-scoped rules only count distributions for that campaign;
   //          global rules count all L1 distributions that had no campaign-specific
@@ -91,12 +93,14 @@ async function pickNextRecipient(pool, ruleId, level, campaignId, teamLeadUserId
     if (level === 1) {
       countResult = await pool.request()
         .input("uid", sql.Int, m.UserId)
-        .query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLeadDistribution WHERE ToUserId = @uid AND Level = 1`);
+        .input("since", sql.DateTime2(3), rule.Since)
+        .query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLeadDistribution WHERE ToUserId = @uid AND Level = 1 AND DistributedAt >= @since`);
     } else {
       countResult = await pool.request()
         .input("uid", sql.Int, m.UserId)
         .input("fuid", sql.Int, teamLeadUserId)
-        .query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLeadDistribution WHERE ToUserId = @uid AND Level = 2 AND FromUserId = @fuid`);
+        .input("since", sql.DateTime2(3), rule.Since)
+        .query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLeadDistribution WHERE ToUserId = @uid AND Level = 2 AND FromUserId = @fuid AND DistributedAt >= @since`);
     }
     counts[m.UserId] = countResult.recordset[0].Cnt;
   }
@@ -124,12 +128,12 @@ async function pickNextRecipient(pool, ruleId, level, campaignId, teamLeadUserId
 async function resolveDistributionForLead(pool, lead, level) {
   const teamLeadUserId = level === 2 ? lead.AssignedTeamLeadId : null;
   const rule = await findApplicableRule(pool, level, lead.CampaignId, teamLeadUserId);
-  if (!rule) return null;
+  if (!rule || rule.Method === "Manual") return null; // Manual: they wait on the Distribution page
 
-  const userId = await pickNextRecipient(pool, rule.Id, level, lead.CampaignId, teamLeadUserId);
+  const userId = await pickNextRecipient(pool, rule, level, teamLeadUserId);
   if (!userId) return null;
 
-  return { ruleId: rule.Id, userId };
+  return { ruleId: rule.Id, ruleBy: rule.CreatedBy, userId };
 }
 
 
@@ -140,13 +144,13 @@ async function resolveDistributionForLead(pool, lead, level) {
  * runs at once can't hand the same lead out twice. Resolves { distributedCount, eligibleCount, assigned }.
  */
 async function autoDistribute(pool, level, distributedBy, leadIds = null) {
-  const pendingResult = await pool.request().query(
+  const only = leadIds ? "AND Id IN (SELECT CAST(value AS INT) FROM OPENJSON(@ids))" : "";
+  const pendingResult = await pool.request().input("ids", sql.NVarChar(sql.MAX), JSON.stringify(leadIds || [])).query(
     level === 1
-      ? `SELECT Id, CampaignId, AssignedTeamLeadId FROM dbo.SaLead WHERE IsActive = 1 AND Status = 'New'`
-      : `SELECT Id, CampaignId, AssignedTeamLeadId FROM dbo.SaLead WHERE IsActive = 1 AND Status = 'Assigned' AND AssignedTeamLeadId IS NOT NULL AND AssignedSalespersonId IS NULL`
+      ? `SELECT Id, CampaignId, AssignedTeamLeadId FROM dbo.SaLead WHERE IsActive = 1 AND Status = 'New' ${only}`
+      : `SELECT Id, CampaignId, AssignedTeamLeadId FROM dbo.SaLead WHERE IsActive = 1 AND Status = 'Assigned' AND AssignedTeamLeadId IS NOT NULL AND AssignedSalespersonId IS NULL ${only}`
   );
-  const only = leadIds ? new Set(leadIds.map(Number)) : null;
-  const pending = only ? pendingResult.recordset.filter((l) => only.has(l.Id)) : pendingResult.recordset;
+  const pending = pendingResult.recordset;
   let distributedCount = 0;
   const assigned = [];
   for (const lead of pending) {
@@ -179,7 +183,9 @@ async function autoDistribute(pool, level, distributedBy, leadIds = null) {
 
       await tx.request()
         .input("lid", sql.Int, lead.Id)
-        .input("fuid", sql.Int, distributedBy)
+        // Level 2 is always from the team lead (the fair-share count above reads it); a lead that arrived by itself has no
+        // person behind it, so it is put down to whoever made the rule.
+        .input("fuid", sql.Int, (level === 2 ? lead.AssignedTeamLeadId : distributedBy) || result.ruleBy || result.userId)
         .input("tuid", sql.Int, result.userId)
         .input("lvl", sql.Int, level)
         .input("dby", sql.Int, distributedBy)

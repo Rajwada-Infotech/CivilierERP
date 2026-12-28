@@ -6,9 +6,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, Clock, LogIn, LogOut, MapPin, X } from "lucide-react";
 import { toast } from "sonner";
 import {
-  clearPortalWeekOff, getPortalPunchState, getPortalWeekOff, portalMissedOutReason, portalPunch, setPortalWeekOff,
-  type MissedPunchOut, type PunchLocation, type PunchState,
+  checkPunchLocation, clearPortalWeekOff, getPortalPunchState, getPunchOffices, getPortalWeekOff, portalMissedOutReason, portalPunch, setPortalWeekOff,
+  type MissedPunchOut, type PunchEvidence, type PunchLocation, type PunchState,
 } from "@/api/employeePortalApi";
+import { bestFix, GPS, isEnough, isFresh, isInside, type Fix, type Office } from "@/lib/bestFix";
 import BreakPanel from "./BreakPanel";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { fieldCls, fmtDate, fmtTime, isViewOnly, keyInk, keyLine, labelCls } from "./employeeUi";
@@ -29,11 +30,52 @@ const geoMessage = (e: GeolocationPositionError) =>
   : e.code === e.TIMEOUT ? "Couldn't get your location in time. Move to an open area and try again."
   : "Your device could not find its location. Turn on location services and try again.";
 
-const getPosition = () =>
-  new Promise<GeolocationPosition>((resolve, reject) => {
+/** Fresh readings until one is good enough (at most five in 20 seconds), then the most accurate: the same rule as the app. */
+const takeReadings = (offices: Office[]) =>
+  new Promise<{ fix: Fix; readings: number }>((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error("This device or browser can't share its location."));
-    navigator.geolocation.getCurrentPosition(resolve, (e) => reject(new Error(geoMessage(e))), { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 });
+    const list: Fix[] = [];
+    let last: Fix | null = null, countedAt = 0, over = false, problem: GeolocationPositionError | null = null;
+    const finish = () => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      navigator.geolocation.clearWatch(watch);
+      const fix = bestFix(list);
+      if (fix) resolve({ fix, readings: list.length });
+      else reject(Object.assign(new Error(problem ? geoMessage(problem) : "Couldn't get your location in 20 seconds. Move to an open area and try again."), { code: problem?.code === 1 ? "PERMISSION" : "TIMEOUT" }));
+    };
+    const timer = setTimeout(finish, GPS.maxMs);
+    const watch = navigator.geolocation.watchPosition((p) => {
+      const f: Fix = { latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: Number.isFinite(p.coords.accuracy) ? p.coords.accuracy : null, at: p.timestamp };
+      const now = Date.now(), fresh = isFresh(f, last, now);
+      last = f;
+      if (over || !fresh || (countedAt && now - countedAt < GPS.gapMs)) return;
+      countedAt = now;
+      list.push(f);
+      if (isEnough(list, offices)) finish();
+    }, (e) => { problem = e; if (e.code === e.PERMISSION_DENIED) finish(); }, { enableHighAccuracy: true, maximumAge: 0, timeout: GPS.maxMs });
   });
+
+interface Found { reading: PunchEvidence; takenAt: number }
+/** The location to punch with; when it isn't inside an office, the server says why (and keeps it for HR). */
+async function verifiedPosition(kind: "in" | "out"): Promise<Found> {
+  const phone = { platform: "Web", appVersion: navigator.userAgent.match(/(Edg|Chrome|Firefox|Version)\/[\d.]+/)?.[0]?.slice(0, 40) };
+  const offices = await getPunchOffices(kind);
+  try {
+    const { fix, readings } = await takeReadings(offices);
+    const reading = { latitude: fix.latitude, longitude: fix.longitude, accuracy: fix.accuracy, locationAt: new Date(fix.at).toISOString(), readings, ...phone };
+    if ((fix.accuracy ?? Infinity) > GPS.maxM || !isInside(fix, offices)) {
+      const c = await checkPunchLocation(kind, reading);
+      if (!c.ok) throw new Error(c.message ?? "Your location couldn't be confirmed. Please try again.");
+    }
+    return { reading: { photo: "", ...reading }, takenAt: Date.now() };
+  } catch (e) {
+    const code = (e as { code?: unknown }).code;
+    if (code === "PERMISSION" || code === "TIMEOUT") void checkPunchLocation(kind, { code, ...phone }).catch(() => undefined);
+    throw e;
+  }
+}
 
 // ── The capture dialog: live camera preview + location, then "Capture & punch" ──
 export function CaptureDialog({ kind, onClose, onDone }: { kind: "in" | "out"; onClose: () => void; onDone: () => void }) {
@@ -41,7 +83,7 @@ export function CaptureDialog({ kind, onClose, onDone }: { kind: "in" | "out"; o
   const streamRef = useRef<MediaStream | null>(null);
   const [camera, setCamera] = useState<"starting" | "ready" | "error">("starting");
   const [cameraError, setCameraError] = useState("");
-  const [position, setPosition] = useState<GeolocationPosition | null>(null);
+  const [position, setPosition] = useState<Found | null>(null);
   const [locError, setLocError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -50,8 +92,8 @@ export function CaptureDialog({ kind, onClose, onDone }: { kind: "in" | "out"; o
   const startLocation = useCallback(() => {
     setLocError("");
     setPosition(null);
-    getPosition().then(setPosition).catch((e: Error) => setLocError(e.message));
-  }, []);
+    verifiedPosition(kind).then(setPosition).catch((e: Error) => setLocError(e.message));
+  }, [kind]);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,7 +122,7 @@ export function CaptureDialog({ kind, onClose, onDone }: { kind: "in" | "out"; o
 
   const punch = async () => {
     const video = videoRef.current;
-    if (!video || !position || video.videoWidth === 0) return;
+    if (!video || !position || busy || video.videoWidth === 0) return;
     setBusy(true);
     try {
       const scale = Math.min(1, MAX_WIDTH / video.videoWidth);
@@ -89,7 +131,9 @@ export function CaptureDialog({ kind, onClose, onDone }: { kind: "in" | "out"; o
       canvas.height = Math.round(video.videoHeight * scale);
       canvas.getContext("2d")!.drawImage(video, 0, 0, canvas.width, canvas.height);
       const photo = canvas.toDataURL("image/jpeg", JPEG_QUALITY);
-      await portalPunch(kind, { photo, latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : null });
+      // The dialog may have been open a while: an old location is found again, never sent.
+      const at = Date.now() - position.takenAt > 90_000 ? await verifiedPosition(kind) : position;
+      await portalPunch(kind, { ...at.reading, photo, locationAgeSeconds: Math.round((Date.now() - at.takenAt) / 1000) });
       toast.success(kind === "in" ? "In time recorded" : "Out time recorded");
       stop();
       onDone();
@@ -120,9 +164,9 @@ export function CaptureDialog({ kind, onClose, onDone }: { kind: "in" | "out"; o
           </div>
           <div className="text-sm flex items-start gap-2">
             <MapPin size={14} className="mt-0.5 shrink-0" />
-            {position ? <span>Location found (±{Math.round(position.coords.accuracy)} m)</span>
+            {position ? <span>Location confirmed{position.reading.accuracy != null && ` (±${Math.round(position.reading.accuracy)} m)`}</span>
               : locError ? <span className="text-destructive">{locError} <button className="underline" onClick={startLocation}>Retry</button></span>
-              : <span className="text-muted-foreground">Getting your location…</span>}
+              : <span className="text-muted-foreground">Verifying your location…</span>}
           </div>
           <p className="text-xs text-muted-foreground">Look at the camera. The picture is taken live from your device and saved with your location and the server time.</p>
           <div className="flex justify-end gap-2">

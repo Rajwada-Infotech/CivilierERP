@@ -4,9 +4,9 @@ const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
-const { requirePageRight } = require("../middleware/requirePageRight");
-const { applyLeadScope, actorId } = require("../services/saAccess");
-const { CLOSED_LEAD_SQL, followupActivitySql } = require("../constants/saStatuses");
+const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
+const { applyLeadScope, applyHelperScope, actorId } = require("../services/saAccess");
+const { CLOSED_LEAD_SQL, followupActivitySql, nextFollowupSql, undatedLeadSql } = require("../constants/saStatuses");
 const { messagingStatus, PROVIDER_CHANNEL } = require("../services/messageProviders");
 const { LEAD_CHANNELS, messageLead } = require("../services/saMessaging");
 
@@ -71,18 +71,21 @@ router.get("/lead/:leadId", requirePageRight("sa-lead-activities", "view"), asyn
   }
 });
 
-// GET /pending-followups — open leads whose latest activity has NextFollowupDate <= today
-router.get("/pending-followups", requirePageRight("sa-lead-activities", "view"), async (req, res) => {
+// GET /pending-followups — open leads whose follow-up is due. ?all=1 adds the open leads nobody has set a next
+// follow-up for (never contacted, or left without a date), so none can go quiet unseen; NextFollowupDate is null on
+// those. Left out of them: New leads still waiting to be given out, the not interested, and those with a visit coming.
+router.get("/pending-followups", requireAnyPageRight(["sa-lead-activities", "sa-leads"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const req0 = pool.request();
     const scope = applyLeadScope(req0, req, "l");
+    const undated = req.query.all === "1" ? `OR ${undatedLeadSql("l.", "last.")}` : "";
     const result = await req0.query(`
       SELECT
         last.Id, l.Id AS LeadId, last.ActivityType, last.Summary, last.NextFollowupDate, last.CreatedAt,
-        l.LeadUid, l.CustomerName, l.Mobile, l.Email, l.Status, l.Classification
+        l.LeadUid, l.CustomerName, l.Mobile, l.Email, l.Status, l.Classification, l.LastActivityAt
       FROM dbo.SaLead l
-      CROSS APPLY (
+      OUTER APPLY (
         SELECT TOP 1 a.Id, a.ActivityType, a.Summary, a.NextFollowupDate, a.CreatedAt
         FROM dbo.SaLeadActivity a
         WHERE a.LeadId = l.Id AND ${followupActivitySql("a.")}
@@ -90,7 +93,7 @@ router.get("/pending-followups", requirePageRight("sa-lead-activities", "view"),
       ) last
       WHERE l.IsActive = 1
         AND l.Status NOT IN ${CLOSED_LEAD_SQL}
-        AND last.NextFollowupDate <= CAST(SYSDATETIME() AS DATE)
+        AND (last.NextFollowupDate <= CAST(SYSDATETIME() AS DATE) ${undated})
         AND ${scope}
       ORDER BY last.NextFollowupDate ASC
     `);
@@ -109,7 +112,7 @@ router.post("/lead/:leadId", requirePageRight("sa-lead-activities", "create"), a
     if (lid === null) return res.status(400).json({ error: "Invalid leadId" });
 
     const req0 = pool.request().input("lid", sql.Int, lid);
-    const scope = applyLeadScope(req0, req, "l");
+    const scope = applyHelperScope(req0, req);
     const check = await req0.query(
       `SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`
     );
@@ -140,7 +143,7 @@ router.post("/lead/:leadId", requirePageRight("sa-lead-activities", "create"), a
         .query(`
           INSERT INTO dbo.SaLeadActivity
             (LeadId, ActivityType, Direction, DurationSeconds, Outcome, Summary, NextFollowupDate, CreatedBy)
-          VALUES (@lid, @type, @dir, @dur, @outcome, @summary, @followup, @cb)
+          VALUES (@lid, @type, @dir, @dur, @outcome, @summary, ${nextFollowupSql("@followup", "@outcome")}, @cb)
         `);
 
       // Stamp LastActivityAt and advance New/Assigned -> Contacted on non-Note outreach
@@ -199,7 +202,7 @@ router.post("/lead/:leadId/send", requirePageRight("sa-lead-activities", "create
     if (channel === "Email" && !subject) return res.status(400).json({ error: "An email needs a subject" });
 
     const req0 = pool.request().input("lid", sql.Int, lid);
-    const scope = applyLeadScope(req0, req, "l");
+    const scope = applyHelperScope(req0, req);
     const check = await req0.query(`SELECT 1 AS ok FROM dbo.SaLead l WHERE l.Id = @lid AND l.IsActive = 1 AND ${scope}`);
     if (!check.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
 
