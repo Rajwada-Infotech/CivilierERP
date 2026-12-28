@@ -1,18 +1,34 @@
-import { Trash2, ArrowLeft, Send, Printer } from "lucide-react";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Trash2, ArrowLeft, Send, Printer, PenLine } from "lucide-react";
 import { DocumentChainPanel } from "@/components/material/DocumentChainPanel";
 import { SheetMark, statusTone } from "@/components/sheet/Sheet";
 import { printStatusLabel } from "@/utils/printStatus";
 import { fmtDate, HEAD, LBL, RULE, KEY, KEY_INK, KEY_LINE, spaced } from "./config";
 import type { QtState } from "./useQuotation";
+import * as qtApi from "@/api/quotationApi";
+import { EnterPricesDialog } from "./EnterPrices";
 
 const thCls = "px-4 py-2.5 font-semibold";
 
 // One quotation opened for reading: details, items, suppliers, print / send / delete.
 export function QtView({ m }: { m: QtState }) {
-  const { rights, viewingRecord, deleteMutation, sendMutation, goToList, handlePrint, paymentTerms, supplierTermMutation } = m;
+  const { rights, viewingRecord, setViewingRecord, deleteMutation, sendMutation, goToList, handlePrint, paymentTerms, supplierTermMutation } = m;
+  const queryClient = useQueryClient();
+  const [pricing, setPricing] = useState<qtApi.QuotationSupplier | null>(null);
   if (!viewingRecord) return null;
   const r = viewingRecord;
   const status = r.Status || "Draft";
+  // Prices can be entered for a supplier once the quotation is out, until a PO closes it.
+  const canEnterPrices = rights.canEdit && ["Sent", "PartiallyQuoted", "Quoted"].includes(status);
+  const itemTotal = (r.items || []).length;
+  const pricesOf = (supplierId: number) => (r.prices || []).filter((p) => p.SupplierLHeadId === supplierId && Number(p.Rate) > 0);
+  const refresh = async () => {
+    setViewingRecord(await qtApi.getQuotationById(r.QuotationId));
+    queryClient.invalidateQueries({ queryKey: ["qt-list"] });
+    queryClient.invalidateQueries({ queryKey: ["l1-chart"] });
+    queryClient.invalidateQueries({ queryKey: ["l1-quotation-list"] });
+  };
   return (
     <div className="space-y-4">
       {/* View header */}
@@ -120,6 +136,7 @@ export function QtView({ m }: { m: QtState }) {
                 <tr className={`${LBL} text-left`} style={{ boxShadow: "inset 0 -1px 0 hsl(var(--foreground) / 0.3)" }}>
                   <th className={thCls}>Supplier</th>
                   <th className={thCls}>Status</th>
+                  <th className={thCls}>Prices</th>
                   <th className={thCls}>Payment terms</th>
                   <th className={thCls}>Invited</th>
                 </tr>
@@ -130,6 +147,25 @@ export function QtView({ m }: { m: QtState }) {
                     <td className="px-4 py-2.5 font-medium">{s.SupplierName}</td>
                     <td className="px-4 py-2.5">
                       <SheetMark text={printStatusLabel(s.Status || "Pending")} tone={statusTone(s.Status || "Pending")} />
+                    </td>
+                    <td className="px-4 py-2">
+                      {(() => {
+                        const own = pricesOf(s.SupplierLHeadId);
+                        const by = own.find((p) => p.EnteredBy)?.EnteredBy;
+                        return (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="min-w-0">
+                              <p className="text-xs tabular-nums">{own.length ? `${own.length} of ${itemTotal} items` : <span className="text-muted-foreground">None yet</span>}</p>
+                              {own.length > 0 && <p className="text-[0.625rem] text-muted-foreground">{by ? `Entered by ${by}` : "Via the supplier portal"}</p>}
+                            </div>
+                            {canEnterPrices && (
+                              <button type="button" onClick={() => setPricing(s)} className={`${KEY_LINE} h-8 px-3`} title="Enter the prices this supplier sent outside the portal (WhatsApp, phone)">
+                                <PenLine size={12} /> {own.length ? "Edit prices" : "Enter prices"}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-2" title="The purchase order raised for this supplier starts with this term; payment reminders follow it">
                       {rights.canEdit ? (
@@ -164,6 +200,7 @@ export function QtView({ m }: { m: QtState }) {
           </div>
         )}
       </div>
+      <EnterPricesDialog quotation={r} supplier={pricing} onClose={() => setPricing(null)} onSaved={refresh} />
     </div>
   );
 }

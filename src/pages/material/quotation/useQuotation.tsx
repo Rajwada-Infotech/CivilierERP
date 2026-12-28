@@ -358,7 +358,7 @@ export function useQuotation() {
       accessorKey: "DocNo",
       header: "Doc No",
       cell: ({ getValue }) => (
-        <span className="font-heading font-semibold tracking-wide text-foreground text-sm">
+        <span className="font-heading font-semibold tracking-wide text-foreground text-[0.8125rem]">
           {String(getValue() || "—")}
         </span>
       ),
@@ -368,7 +368,7 @@ export function useQuotation() {
       accessorKey: "CompanyName",
       header: "Company",
       meta: { className: "hidden sm:table-cell" },
-      cell: ({ getValue }) => <span className="text-sm">{String(getValue() || "—")}</span>,
+      cell: ({ getValue }) => <span className="font-heading font-medium tracking-wide text-xs whitespace-nowrap">{String(getValue() || "—")}</span>,
     },
     {
       id: "ProjectName",
@@ -376,7 +376,7 @@ export function useQuotation() {
       header: "Project",
       meta: { className: "hidden sm:table-cell" },
       cell: ({ getValue }) => (
-        <span className="text-sm text-muted-foreground">{String(getValue() || "—")}</span>
+        <span className="font-heading tracking-wide text-[0.6875rem] text-muted-foreground whitespace-nowrap">{String(getValue() || "—")}</span>
       ),
     },
     {
@@ -384,9 +384,9 @@ export function useQuotation() {
       header: "Suppliers",
       meta: { className: "hidden sm:table-cell" },
       cell: ({ row }) => (
-        <span className="text-sm">
-          <span className="font-heading font-semibold tabular-nums">{row.original.SubmittedCount || 0}</span>
-          <span className="text-muted-foreground">/{row.original.SupplierCount || 0} quoted</span>
+        <span className="font-heading tracking-wide">
+          <span className="text-xs font-semibold tabular-nums">{row.original.SubmittedCount || 0}</span>
+          <span className="text-[0.625rem] text-muted-foreground">/{row.original.SupplierCount || 0} quoted</span>
         </span>
       ),
     },
@@ -396,7 +396,7 @@ export function useQuotation() {
       header: "Items",
       meta: { className: "hidden sm:table-cell" },
       cell: ({ getValue }) => (
-        <span className="font-heading text-xs font-semibold tabular-nums">
+        <span className="font-heading tracking-wide text-xs font-semibold tabular-nums">
           {Number(getValue() || 0)}
         </span>
       ),
@@ -406,7 +406,7 @@ export function useQuotation() {
       accessorKey: "DocDate",
       header: "Date",
       meta: { className: "hidden sm:table-cell" },
-      cell: ({ getValue }) => <span className="text-sm text-muted-foreground tabular-nums">{fmtDate(getValue() as string)}</span>,
+      cell: ({ getValue }) => <span className="font-heading tracking-wide text-[0.6875rem] text-muted-foreground tabular-nums">{fmtDate(getValue() as string)}</span>,
     },
     {
       id: "Status",
