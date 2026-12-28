@@ -95,6 +95,13 @@ export default function L1Chart() {
     return { supplierTotals: t, quotedCount: q };
   }, [chart, priceMap]);
 
+  // Who entered a supplier's prices for them (quoted outside the portal); none = the supplier, on the portal.
+  const enteredBy = useMemo(() => {
+    const m: Record<number, string> = {};
+    for (const p of chart?.prices || []) if (p.EnteredBy && !m[p.SupplierLHeadId]) m[p.SupplierLHeadId] = p.EnteredBy;
+    return m;
+  }, [chart]);
+
   const itemCount = chart?.items.length ?? 0;
   const isComplete = (id: number) => itemCount > 0 && quotedCount[id] === itemCount;
 
@@ -284,6 +291,11 @@ export default function L1Chart() {
                               {low && <span className={`${TAG} border-foreground text-foreground`}>Lowest</span>}
                             </div>
                             {partial && <p className="text-[0.625rem] text-muted-foreground mt-1">{quotedCount[s.SupplierLHeadId]} of {itemCount} items quoted</p>}
+                            {enteredBy[s.SupplierLHeadId] && (
+                              <p className="font-body normal-case tracking-normal font-normal text-[0.625rem] text-muted-foreground mt-1" title="Prices sent outside the portal (WhatsApp, phone) and entered on the quotation">
+                                Entered by {enteredBy[s.SupplierLHeadId]}
+                              </p>
+                            )}
                           </th>
                         );
                       })}

@@ -30,7 +30,7 @@ import {
   IconTool,
   IconUser,
   IconUsers,
-} from "@tabler/icons-react";
+} from "@/components/icons/tabler";
 import { HardHat } from "lucide-react";
 
 // The icons of the app's chrome - module strip, sidebar headers, top bar - come from one pack (Tabler Icons: a single

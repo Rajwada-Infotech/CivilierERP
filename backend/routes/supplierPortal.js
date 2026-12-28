@@ -210,7 +210,7 @@ router.post("/quotations/:id/prices", async (req, res) => {
             USING (SELECT @QuotationItemId AS QuotationItemId, @SupplierLHeadId AS SupplierLHeadId) AS src
               ON target.QuotationItemId = src.QuotationItemId AND target.SupplierLHeadId = src.SupplierLHeadId
             WHEN MATCHED THEN
-              UPDATE SET Rate = @Rate, SupplyDate = @SupplyDate, Quality = @Quality, SubmittedAt = SYSDATETIME()
+              UPDATE SET Rate = @Rate, SupplyDate = @SupplyDate, Quality = @Quality, SubmittedAt = SYSDATETIME(), EnteredBy = NULL
             WHEN NOT MATCHED THEN
               INSERT (QuotationId, SupplierLHeadId, QuotationItemId, Rate, SupplyDate, Quality, SubmittedAt)
               VALUES (@QuotationId, @SupplierLHeadId, @QuotationItemId, @Rate, @SupplyDate, @Quality, SYSDATETIME());

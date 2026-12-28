@@ -355,6 +355,99 @@ async function postVoucher(pool, {
  *   Dr Provisional Credit Available .. GST amount (input tax credit, pending)
  *   Cr PROVISION FOR PENDING GRN A/C . total incl. GST
  */
+/**
+ * The voucher postGRNApproval posts for a GRN (SourceType 'GRN'); scripts/repostGrnApproval.js re-posts with it too.
+ *   Dr Purchase A/c (or the item's own GL head) / Fixed Asset head ... base amount
+ *   Dr Provisional Credit Available ................................ GST (total - base)
+ *   Cr Provision for Pending GRN .................................... total incl. GST
+ * One set of legs per cost centre (the PO line's, else the item's own — services/itemCostCentre.js), each leg tagged
+ * with it. The GST (total - base) is shared out by each item's own GST (its gstAmount, else base x gstPct; by base
+ * amount when the items carry neither), the last cost centre taking the paisa rest, so every cost centre's legs balance. A GRN whose items all share one cost centre gets the same legs as before, with that cost centre.
+ * Returns null when the GRN total is <= 0.
+ */
+async function buildGrnApprovalVoucher(pool, grn, items) {
+  const totalInclGst = round2(Number(grn.TotalAmount) || 0);
+  if (totalInclGst <= 0) return null;
+  const docNo = grn.DocNo || grn.GRNNo || `GRN-${grn.GRNID}`;
+
+  // Split the base amount between ordinary Purchase A/c lines and lines whose Item Master item is tagged
+  // M_Type='Fixed Asset' (capitalised onto their own head); any item tagged with its own GL Account
+  // (Item_Master_Group.M_GLHeadId, migration 295) posts there instead of the shared Purchase A/c.
+  const { resolveItemGlHeads } = require("./itemGlHead");
+  const itemIds = items.map((it) => it.itemId).filter((id) => id != null).map(String);
+  const itemGlMap = await resolveItemGlHeads(pool, sql, itemIds);
+  const itemCcs = await require("./itemCostCentre").resolveItemCostCentres(pool, sql, itemIds, grn.POID);
+
+  // cost centre (null = unassigned) -> { purchase: Map<head, bucket>, fixedAsset: Map<head, bucket> }
+  const byCc = new Map();
+  for (const it of items) {
+    const amt = Number(it.totalAmount) || 0;
+    const itemId = it.itemId != null ? String(it.itemId) : null;
+    const master = itemId ? itemGlMap.get(itemId) : null;
+    const ccId = itemId ? (itemCcs.get(itemId)?.id ?? null) : null;
+    if (!byCc.has(ccId)) byCc.set(ccId, { purchase: new Map(), fixedAsset: new Map(), gstWeight: 0 });
+    const group = byCc.get(ccId);
+    const lineGst = Number(it.gstAmount ?? NaN);
+    const pct = Number(it.gstPct ?? it.GstPct ?? NaN);
+    group.gstWeight += Number.isFinite(lineGst) ? lineGst : Number.isFinite(pct) ? (amt * pct) / 100 : 0;
+    const itemName = it.itemName || it.ItemName || it.description || it.Description || null;
+    const target = master?.isFixedAsset ? group.fixedAsset : group.purchase;
+    const headId = master?.isFixedAsset ? master.glHeadId : (master?.glHeadId ?? null);
+    const bucket = target.get(headId) ?? { amount: 0, itemNames: [] };
+    bucket.amount += amt;
+    if (itemName) bucket.itemNames.push(itemName);
+    target.set(headId, bucket);
+  }
+  if (byCc.size === 0) byCc.set(null, { purchase: new Map(), fixedAsset: new Map(), gstWeight: 0 });
+
+  // See services/grnPosting.js's itemNameSuffix — the same "which item earned this leg" suffix on both GRN paths.
+  const itemNameSuffix = (itemNames) => {
+    const unique = [...new Set(itemNames)];
+    if (unique.length === 0) return "";
+    if (unique.length <= 2) return ` — ${unique.join(", ")}`;
+    return ` — ${unique[0]} & ${unique.length - 1} more`;
+  };
+
+  // Every leg to the paisa: base buckets rounded, the GST the exact rest of the total, shared out by base.
+  const groups = [...byCc.entries()].map(([ccId, g]) => {
+    const buckets = [...g.purchase.values(), ...g.fixedAsset.values()];
+    for (const b of buckets) b.amount = round2(b.amount);
+    return { ccId, g, base: sumMoney(buckets, (b) => b.amount), weight: Math.max(0, g.gstWeight) };
+  });
+  const baseAmount = sumMoney(groups, (x) => x.base);
+  const gstAmount = Math.max(0, round2(totalInclGst - baseAmount));
+  const totalWeight = groups.reduce((t, x) => t + x.weight, 0);
+  const share = (x) => (totalWeight > 0 ? x.weight / totalWeight : baseAmount > 0 ? x.base / baseAmount : 0);
+  let gstLeft = gstAmount;
+  groups.forEach((x, i) => {
+    x.gst = i === groups.length - 1 ? round2(gstLeft) : round2(gstAmount * share(x));
+    gstLeft = round2(gstLeft - x.gst);
+  });
+  // A total below the base (gst clamped to 0) is credited exactly, as before: the last group's credit takes the rest.
+  let creditLeft = totalInclGst;
+
+  const purchaseHeadId = await getGLHeadId(pool, GL_ACCOUNTS.PURCHASE);
+  const provisionalCreditHeadId = await getGLHeadId(pool, GL_ACCOUNTS.PROVISIONAL_CREDIT);
+  const pendingGrnHeadId = await getGLHeadId(pool, GL_ACCOUNTS.PENDING_GRN_PROVISION);
+
+  const split = groups.length > 1;
+  const legs = [];
+  groups.forEach(({ ccId, g, base, gst }, i) => {
+    const costCenterId = ccId;
+    const groupNames = [...g.purchase.values(), ...g.fixedAsset.values()].flatMap((b) => b.itemNames);
+    for (const [lHeadId, { amount, itemNames }] of g.purchase)
+      legs.push({ lHeadId: lHeadId || purchaseHeadId, debit: amount, costCenterId, narration: `GRN ${docNo} — goods received (base)${itemNameSuffix(itemNames)}` });
+    for (const [lHeadId, { amount, itemNames }] of g.fixedAsset)
+      legs.push({ lHeadId, debit: amount, costCenterId, narration: `GRN ${docNo} — fixed asset received (capitalized)${itemNameSuffix(itemNames)}` });
+    legs.push({ lHeadId: provisionalCreditHeadId, debit: gst, costCenterId, narration: `GRN ${docNo} — input GST credit (provisional)${split ? itemNameSuffix(groupNames) : ""}` });
+    const credit = i === groups.length - 1 ? round2(creditLeft) : round2(base + gst);
+    creditLeft = round2(creditLeft - credit);
+    legs.push({ lHeadId: pendingGrnHeadId, credit, costCenterId, narration: `GRN ${docNo} — goods received, not yet invoiced${split ? itemNameSuffix(groupNames) : ""}` });
+  });
+
+  return { docNo, legs, costCenterId: split ? null : groups[0].ccId, totalInclGst };
+}
+
 async function postGRNApproval(pool, grnId, userEmail) {
   if (await hasPosting(pool, "GRN", grnId))
     return { posted: true, reason: "already posted (idempotent)" };
@@ -431,111 +524,20 @@ async function postGRNApproval(pool, grnId, userEmail) {
     console.error(`[postGRNApproval] fixed-asset auto-allocation failed for GRN ${grnId} (non-fatal):`, err.message);
   }
 
-  const totalInclGst = round2(Number(grn.TotalAmount) || 0);
-
-  if (totalInclGst <= 0)
-    return { posted: false, stockPosted: true, reason: `GRN ${grnId} total is ${totalInclGst} (<= 0)` };
-
-  // Split the base amount between ordinary Purchase A/c lines and lines
-  // whose Item Master item is tagged M_Type='Fixed Asset' — those get
-  // capitalized onto a dedicated GL head (or the item's own GL tag, if
-  // set) instead of falling into Purchase A/c, so a fixed-asset purchase
-  // actually shows up under the FIXED ASSETS group in Trial Balance/the
-  // Balance Sheet rather than as an ordinary expense.
-  //
-  // Non-fixed-asset items also get this treatment now — any item tagged
-  // with its own GL Account (Item_Master_Group.M_GLHeadId, migration 295)
-  // posts there instead of the shared Purchase A/c. Previously every
-  // ordinary item lumped into Purchase A/c regardless of its own tag, so a
-  // tagged item's GL account never actually appeared in Trial Balance.
-  const { resolveItemGlHeads } = require("./itemGlHead");
-  const itemIds = items.map((it) => it.itemId).filter((id) => id != null).map(String);
-  const itemGlMap = await resolveItemGlHeads(pool, sql, itemIds);
-
-  const purchaseAmountByHead = new Map(); // lHeadId (null = default Purchase A/c) -> { amount, itemNames }
-  const fixedAssetAmountByHead = new Map(); // lHeadId -> { amount, itemNames }
-  for (const it of items) {
-    const amt = Number(it.totalAmount) || 0;
-    const itemId = it.itemId != null ? String(it.itemId) : null;
-    const master = itemId ? itemGlMap.get(itemId) : null;
-    const itemName = it.itemName || it.ItemName || it.description || it.Description || null;
-    const target = master?.isFixedAsset
-      ? fixedAssetAmountByHead
-      : purchaseAmountByHead;
-    const headId = master?.isFixedAsset ? master.glHeadId : (master?.glHeadId ?? null);
-    const bucket = target.get(headId) ?? { amount: 0, itemNames: [] };
-    bucket.amount += amt;
-    if (itemName) bucket.itemNames.push(itemName);
-    target.set(headId, bucket);
-  }
-  // See services/grnPosting.js's itemNameSuffix — same short "which item
-  // earned this leg" suffix, kept in sync between the two GRN posting
-  // paths so a leg's Narration reads the same regardless of which one
-  // posted it.
-  const itemNameSuffix = (itemNames) => {
-    const unique = [...new Set(itemNames)];
-    if (unique.length === 0) return "";
-    if (unique.length <= 2) return ` — ${unique.join(", ")}`;
-    return ` — ${unique[0]} & ${unique.length - 1} more`;
-  };
-
-  // Every leg to the paisa, and the GST leg the exact rest: the voucher balances by construction. Before, the
-  // base lines and the GST (total - base) were left unrounded and postVoucher rounded each leg on its own — the
-  // rounded legs could miss the GRN total by a paisa, and its 1-paisa tolerance let that through.
-  for (const bucket of [...purchaseAmountByHead.values(), ...fixedAssetAmountByHead.values()]) bucket.amount = round2(bucket.amount);
-  const baseAmount = sumMoney([...purchaseAmountByHead.values(), ...fixedAssetAmountByHead.values()], (b) => b.amount);
-  const gstAmount = Math.max(0, round2(totalInclGst - baseAmount));
-
-  const purchaseHeadId = await getGLHeadId(pool, GL_ACCOUNTS.PURCHASE);
-  const provisionalCreditHeadId = await getGLHeadId(
-    pool,
-    GL_ACCOUNTS.PROVISIONAL_CREDIT,
-  );
-  const pendingGrnHeadId = await getGLHeadId(
-    pool,
-    GL_ACCOUNTS.PENDING_GRN_PROVISION,
-  );
-
-  const purchaseLegs = Array.from(purchaseAmountByHead.entries()).map(([lHeadId, { amount, itemNames }]) => ({
-    lHeadId: lHeadId || purchaseHeadId,
-    debit: amount,
-    narration: `GRN ${docNo} — goods received (base)${itemNameSuffix(itemNames)}`,
-  }));
-  const fixedAssetLegs = Array.from(fixedAssetAmountByHead.entries()).map(([lHeadId, { amount, itemNames }]) => ({
-    lHeadId,
-    debit: amount,
-    narration: `GRN ${docNo} — fixed asset received (capitalized)${itemNameSuffix(itemNames)}`,
-  }));
-
-  // Cost centre: the one every item resolves to (the PO line's, else the item's own — services/itemCostCentre.js).
-  // This path has no per-cost-centre split, so a GRN mixing cost centres stays unassigned here.
-  const itemCcs = await require("./itemCostCentre").resolveItemCostCentres(pool, sql, itemIds, grn.POID);
-  const ccSet = new Set([...itemCcs.values()].map((cc) => cc?.id ?? null));
-  const grnCostCenterId = ccSet.size === 1 ? [...ccSet][0] : null;
+  const voucher = await buildGrnApprovalVoucher(pool, grn, items);
+  if (!voucher)
+    return { posted: false, stockPosted: true, reason: `GRN ${grnId} total is ${round2(Number(grn.TotalAmount) || 0)} (<= 0)` };
 
   await postVoucher(pool, {
-    voucherNo: docNo,
+    voucherNo: voucher.docNo,
     voucherDate: grn.GRNDate,
     sourceType: "GRN",
     sourceId: grnId,
     companyId: grn.CompanyId ?? null,
     projectId: grn.ProjectId ?? null,
-    costCenterId: grnCostCenterId,
+    costCenterId: voucher.costCenterId,
     createdBy: userEmail,
-    legs: [
-      ...purchaseLegs,
-      ...fixedAssetLegs,
-      {
-        lHeadId: provisionalCreditHeadId,
-        debit: gstAmount,
-        narration: `GRN ${docNo} — input GST credit (provisional)`,
-      },
-      {
-        lHeadId: pendingGrnHeadId,
-        credit: totalInclGst,
-        narration: `GRN ${docNo} — goods received, not yet invoiced`,
-      },
-    ],
+    legs: voucher.legs,
   });
   return { posted: true, stockPosted: true };
 }
@@ -1700,6 +1702,7 @@ module.exports = {
   hasCompleteFundTransferPosting,
   postVoucher,
   postGRNApproval,
+  buildGrnApprovalVoucher,
   postExpenseBookingApproval,
   postPaymentApproval,
   resolvePaymentSupplierHeadId,

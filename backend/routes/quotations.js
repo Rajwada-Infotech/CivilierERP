@@ -139,7 +139,7 @@ router.get("/:id", authenticateToken, async (req, res) => {
     `);
 
     const prices = await pool.request().input("id", sql.Int, id).query(`
-      SELECT QuotationItemId, SupplierLHeadId, Rate, SupplyDate, Quality, SubmittedAt
+      SELECT QuotationItemId, SupplierLHeadId, Rate, SupplyDate, Quality, SubmittedAt, EnteredBy
       FROM   dbo.QuotationSupplierPrices
       WHERE  QuotationId = @id
     `);
@@ -549,6 +549,103 @@ router.put("/:id/suppliers/:supplierId/payment-term", authenticateToken, require
   }
 });
 
+// ── PUT /:id/suppliers/:supplierId/prices ─────────────────────────────────────
+// Prices for one tagged supplier, entered by staff when the supplier replied outside the Supplier Portal (WhatsApp,
+// phone). Written to the same QuotationSupplierPrices rows as a portal submission (with EnteredBy), so the L1 chart,
+// the award and the PO prefill treat them alike. Body: { items: [{ QuotationItemId, Rate, SupplyDate, Quality }] };
+// an item left without a rate is not quoted (its earlier price, if any, is removed). The supplier is then Submitted
+// and the quotation header rolls forward the same way as after a portal submission.
+// A Draft counts too: entering a WhatsApp / phone quote on it moves it on, the same as sending it would.
+const PRICE_ENTRY_STATUSES = ["Draft", "Sent", "PartiallyQuoted", "Quoted"];
+router.put("/:id/suppliers/:supplierId/prices", authenticateToken, requirePageRight("quotation", "edit"), async (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  try {
+    const pool = getPool();
+    const id = parseInt(req.params.id, 10);
+    const supplierId = parseInt(req.params.supplierId, 10);
+    if (isNaN(id) || isNaN(supplierId)) return res.status(400).json({ error: "Invalid id" });
+
+    const q = await pool.request().input("id", sql.Int, id).query("SELECT Status FROM dbo.Quotations WHERE QuotationId = @id");
+    if (!q.recordset.length) return res.status(404).json({ error: "Quotation not found" });
+    const status = q.recordset[0].Status;
+    if (!PRICE_ENTRY_STATUSES.includes(status)) return res.status(409).json({ error: "This quotation is closed; its prices can't be changed." });
+
+    const tag = await pool.request().input("id", sql.Int, id).input("s", sql.Int, supplierId)
+      .query("SELECT 1 AS x FROM dbo.QuotationSuppliers WHERE QuotationId = @id AND SupplierLHeadId = @s");
+    if (!tag.recordset.length) return res.status(404).json({ error: "That supplier is not tagged on this quotation." });
+
+    const lines = await pool.request().input("id", sql.Int, id)
+      .query("SELECT QuotationItemId FROM dbo.QuotationItems WHERE QuotationId = @id");
+    const itemIds = new Set(lines.recordset.map((r) => r.QuotationItemId));
+
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const rows = [];
+    for (const it of items) {
+      const itemId = parseInt(it?.QuotationItemId, 10);
+      if (!itemIds.has(itemId)) continue;
+      const rawRate = it?.Rate;
+      const blank = rawRate == null || String(rawRate).trim() === "";
+      const rate = blank ? null : Number(rawRate);
+      if (!blank && (!Number.isFinite(rate) || rate < 0)) return res.status(400).json({ error: "A rate must be a number of zero or more." });
+      if (rate != null && rate > 9_999_999_999_999) return res.status(400).json({ error: "A rate is too large." });
+      const supplyDate = it?.SupplyDate ? String(it.SupplyDate).slice(0, 10) : null;
+      if (supplyDate && !/^\d{4}-\d{2}-\d{2}$/.test(supplyDate)) return res.status(400).json({ error: "A supply date is not a valid date." });
+      const quality = it?.Quality ? String(it.Quality).trim().slice(0, 200) || null : null;
+      rows.push({ itemId, rate: rate && rate > 0 ? Math.round(rate * 100) / 100 : null, supplyDate, quality });
+    }
+    if (!rows.some((r) => r.rate != null)) return res.status(400).json({ error: "Enter a rate for at least one item." });
+
+    const tx = pool.transaction();
+    await tx.begin();
+    try {
+      for (const r of rows) {
+        if (r.rate == null) {
+          await tx.request().input("qi", sql.Int, r.itemId).input("s", sql.Int, supplierId)
+            .query("DELETE FROM dbo.QuotationSupplierPrices WHERE QuotationItemId = @qi AND SupplierLHeadId = @s");
+          continue;
+        }
+        await tx.request()
+          .input("QuotationId", sql.Int, id)
+          .input("SupplierLHeadId", sql.Int, supplierId)
+          .input("QuotationItemId", sql.Int, r.itemId)
+          .input("Rate", sql.Decimal(18, 2), r.rate)
+          .input("SupplyDate", sql.Date, r.supplyDate)
+          .input("Quality", sql.NVarChar(200), r.quality)
+          .input("EnteredBy", sql.NVarChar(200), user).query(`
+            MERGE dbo.QuotationSupplierPrices AS target
+            USING (SELECT @QuotationItemId AS QuotationItemId, @SupplierLHeadId AS SupplierLHeadId) AS src
+              ON target.QuotationItemId = src.QuotationItemId AND target.SupplierLHeadId = src.SupplierLHeadId
+            WHEN MATCHED THEN
+              UPDATE SET Rate = @Rate, SupplyDate = @SupplyDate, Quality = @Quality, SubmittedAt = SYSDATETIME(), EnteredBy = @EnteredBy
+            WHEN NOT MATCHED THEN
+              INSERT (QuotationId, SupplierLHeadId, QuotationItemId, Rate, SupplyDate, Quality, SubmittedAt, EnteredBy)
+              VALUES (@QuotationId, @SupplierLHeadId, @QuotationItemId, @Rate, @SupplyDate, @Quality, SYSDATETIME(), @EnteredBy);
+          `);
+      }
+      await tx.request().input("id", sql.Int, id).input("s", sql.Int, supplierId)
+        .query("UPDATE dbo.QuotationSuppliers SET Status = 'Submitted' WHERE QuotationId = @id AND SupplierLHeadId = @s");
+      // Same roll-up as a portal submission: Quoted once every tagged supplier has quoted, else PartiallyQuoted.
+      await tx.request().input("id", sql.Int, id).input("user", sql.NVarChar(200), user).query(`
+        UPDATE dbo.Quotations
+        SET Status = CASE
+              WHEN (SELECT COUNT(*) FROM dbo.QuotationSuppliers WHERE QuotationId = @id AND Status <> 'Submitted') = 0 THEN 'Quoted'
+              ELSE 'PartiallyQuoted'
+            END,
+            UpdatedBy = @user, UpdatedAt = SYSDATETIME()
+        WHERE QuotationId = @id AND Status IN ('Draft', 'Sent', 'PartiallyQuoted')
+      `);
+      await tx.commit();
+    } catch (txErr) {
+      try { await tx.rollback(); } catch { /* the original error is what propagates */ }
+      throw txErr;
+    }
+    res.json({ message: "Prices saved" });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ── GET /:id/l1-chart ──────────────────────────────────────────────────────────
 // Comparative data: every item x every tagged supplier's Rate/SupplyDate/Quality.
 router.get("/:id/l1-chart", authenticateToken, async (req, res) => {
@@ -577,7 +674,7 @@ router.get("/:id/l1-chart", authenticateToken, async (req, res) => {
     `);
 
     const prices = await pool.request().input("id", sql.Int, id).query(`
-      SELECT QuotationItemId, SupplierLHeadId, Rate, SupplyDate, Quality
+      SELECT QuotationItemId, SupplierLHeadId, Rate, SupplyDate, Quality, EnteredBy
       FROM   dbo.QuotationSupplierPrices
       WHERE  QuotationId = @id
     `);

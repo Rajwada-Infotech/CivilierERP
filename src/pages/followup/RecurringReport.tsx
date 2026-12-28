@@ -12,8 +12,9 @@ import { usePageRights } from "@/hooks/usePageRights";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { exportToCsv } from "@/lib/export";
 import { FREQUENCIES, getRecurringReport } from "@/api/followupRecurringApi";
-import { INP, KEY_LINE, LBL, RULE, RULE_SOFT, TH } from "./recurring/parts";
-import { Legend, ReportGrid, onTime } from "./recurringReport/components/ReportGrid";
+import { INP, KEY_LINE, LBL, RULE, RULE_SOFT, TH } from "./recurring/sheet";
+import { Legend, ReportGrid } from "./recurringReport/components/ReportGrid";
+import { onTime } from "./recurringReport/days";
 
 const PAGE = "followup-recurring-report";
 const STATE_TEXT: Record<string, string> = { Updated: "Updated", NotUpdated: "Not updated", Missing: "Missing", Pending: "Pending" };

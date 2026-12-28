@@ -48,6 +48,18 @@ export interface Quotation {
   CreatedAt?: string;
   items?: QuotationLineItem[];
   suppliers?: QuotationSupplier[];
+  prices?: QuotationPrice[];
+}
+
+/** One supplier's price for one item. EnteredBy: who typed it in for the supplier (null = the supplier, via the portal). */
+export interface QuotationPrice {
+  QuotationItemId: number;
+  SupplierLHeadId: number;
+  Rate: number;
+  SupplyDate: string | null;
+  Quality: string | null;
+  SubmittedAt?: string;
+  EnteredBy?: string | null;
 }
 
 export interface CreateQuotationPayload {
@@ -78,13 +90,7 @@ export interface L1ChartData {
     SupplierName: string;
     Status: "Pending" | "Submitted";
   }[];
-  prices: {
-    QuotationItemId: number;
-    SupplierLHeadId: number;
-    Rate: number;
-    SupplyDate: string | null;
-    Quality: string | null;
-  }[];
+  prices: QuotationPrice[];
 }
 
 export interface QTPOPrefillItem {
@@ -212,3 +218,15 @@ export const getQTPOPrefill = (id: number | string, supplierId: number | string)
   fetchWithAuth(`${BASE}/${id}/po-prefill?supplierId=${supplierId}`).then((r) =>
     handleResponse<QTPOPrefill>(r),
   );
+
+/** Enter a supplier's prices for them (quoted outside the portal). An item without a rate is left unquoted. */
+export const saveSupplierPrices = (
+  id: number | string,
+  supplierId: number | string,
+  items: { QuotationItemId: number; Rate: string; SupplyDate: string | null; Quality: string | null }[],
+) =>
+  fetchWithAuth(`${BASE}/${id}/suppliers/${supplierId}/prices`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items }),
+  }).then((r) => handleResponse(r));

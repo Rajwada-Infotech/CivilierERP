@@ -4,24 +4,9 @@ import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Image as ImageIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { RecurringEntry, ReportTask } from "@/api/followupRecurringApi";
-import { DIALOG, EntryMark, KEY_LINE, LBL, PhotoDialog, RULE, RULE_SOFT, TH, fmtWhen } from "../../recurring/parts";
-
-const parse = (ymd: string) => new Date(`${ymd}T00:00:00Z`);
-const addDays = (ymd: string, n: number) => {
-  const d = parse(ymd);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
-export function daysBetween(from: string, to: string): string[] {
-  const out: string[] = [];
-  for (let d = from; d <= to && out.length < 400; d = addDays(d, 1)) out.push(d);
-  return out;
-}
-/** Closed periods that were updated, as a percentage ("—" with none closed yet). */
-export const onTime = (c: { updated: number; notUpdated: number; missing: number }) => {
-  const closed = c.updated + c.notUpdated + c.missing;
-  return closed ? `${Math.round((c.updated / closed) * 100)}%` : "—";
-};
+import { daysBetween, onTime, parse } from "../days";
+import { EntryMark, PhotoDialog } from "../../recurring/parts";
+import { DIALOG, KEY_LINE, LBL, RULE, RULE_SOFT, TH, fmtWhen } from "../../recurring/sheet";
 
 const STATE_TEXT: Record<string, string> = { Updated: "Updated", NotUpdated: "Not updated", Missing: "Missing", Pending: "Pending" };
 

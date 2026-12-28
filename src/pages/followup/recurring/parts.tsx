@@ -1,18 +1,10 @@
-// Shared by Recurring Tasks (managers) and My Updates (assignees): the entry's mark, its photo, the sheet's keys.
+// Shared by Recurring Tasks (managers), My Updates (assignees) and the Recurring Report: the entry's mark and its photo.
+// The sheet's keys and date helpers are in sheet.ts.
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SheetMark } from "@/components/sheet/Sheet";
 import { getEntryPhoto, type RecurringEntry } from "@/api/followupRecurringApi";
-
-export const RULE = "1px solid hsl(var(--foreground))";
-export const RULE_SOFT = "1px solid hsl(var(--foreground) / 0.15)";
-export const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
-const KEY = "font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed";
-export const KEY_INK = `${KEY} bg-foreground text-card border border-foreground`;
-export const KEY_LINE = `${KEY} border border-foreground text-foreground hover:bg-primary/10`;
-export const INP = "w-full h-9 border border-foreground/40 focus:border-foreground bg-card px-2.5 text-sm text-foreground outline-none";
-export const TH = "px-3 py-2.5 text-left font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
-export const DIALOG = "rounded-none p-5 gap-4";
+import { DIALOG, RULE, fmtWhen } from "./sheet";
 
 /** Pending is hatched (waiting on the assignee), Updated solid, Not updated (reported, with a reason) and Missing red;
  * a corrected Missing says so. */
@@ -21,17 +13,6 @@ export function EntryMark({ e }: { e: Pick<RecurringEntry, "status" | "corrected
   if (e.status === "NotUpdated") return <SheetMark text="Not updated" tone="stopped" />;
   if (e.status === "Missing") return <SheetMark text={e.correctedAt ? "Missing · corrected" : "Missing"} tone="stopped" />;
   return <SheetMark text="Pending" tone="waiting" />;
-}
-
-export const fmtWhen = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "—";
-export const fmtDay = (ymd: string | null) =>
-  ymd ? new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—";
-
-/** When the period ends, in words: "ends today", "ends Sun, 7 Dec". */
-export function endsIn(e: Pick<RecurringEntry, "periodEnd">, today: string) {
-  if (e.periodEnd === today) return "ends today";
-  return `ends ${new Date(`${e.periodEnd}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })}`;
 }
 
 /** The live photo of an entry, fetched when opened. */

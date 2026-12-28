@@ -12,7 +12,8 @@ import { FollowupShell } from "@/components/followup/FollowupShell";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LiveCamera } from "@/components/LiveCamera";
 import { getMyUpdates, reportNotUpdated, submitUpdate, type RecurringEntry } from "@/api/followupRecurringApi";
-import { DIALOG, EntryMark, KEY_INK, KEY_LINE, LBL, PhotoDialog, RULE, RULE_SOFT, TH, endsIn, fmtWhen } from "./recurring/parts";
+import { EntryMark, PhotoDialog } from "./recurring/parts";
+import { DIALOG, KEY_INK, KEY_LINE, LBL, RULE, RULE_SOFT, TH, endsIn, fmtWhen } from "./recurring/sheet";
 
 function PostDialog({ entry, today, onClose, onDone }: { entry: RecurringEntry | null; today: string; onClose: () => void; onDone: () => void }) {
   const [text, setText] = useState("");
