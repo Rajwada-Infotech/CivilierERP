@@ -16,6 +16,8 @@ export interface PhoneStatus {
 }
 export interface PhoneReport { enabled: boolean; problems: string[]; gaps: { gaps: number; minutes: number; lastAt: string | null }; days: number }
 
+export const appVersion = () => `${Constants.expoConfig?.version ?? "?"}${Updates.updateId ? ` (${Updates.updateId.slice(0, 8)})` : ""}`;
+
 export async function readPhone(): Promise<PhoneStatus> {
   const c = Platform.constants as { Manufacturer?: string; Brand?: string; Model?: string };
   const fg = await Location.getForegroundPermissionsAsync().catch(() => null);
@@ -24,7 +26,7 @@ export async function readPhone(): Promise<PhoneStatus> {
     platform: Platform.OS,
     manufacturer: c.Manufacturer ?? c.Brand ?? null,
     model: c.Model ?? null,
-    appVersion: `${Constants.expoConfig?.version ?? "?"}${Updates.updateId ? ` (${Updates.updateId.slice(0, 8)})` : ""}`,
+    appVersion: appVersion(),
     batteryOptimized: Platform.OS === "android" ? await Battery.isBatteryOptimizationEnabledAsync().catch(() => null) : null,
     backgroundLocation: bg?.status === "granted",
     preciseLocation: !(fg?.android?.accuracy === "coarse" || fg?.ios?.accuracy === "reduced"),
