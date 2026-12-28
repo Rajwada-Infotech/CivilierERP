@@ -5,7 +5,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ChevronDown, ChevronRight, History, Image as ImageIcon, PenSquare, Plus, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronRight, History, Image as ImageIcon, MessagesSquare, PenSquare, Plus, RefreshCw, Send } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { FollowupShell } from "@/components/followup/FollowupShell";
 import { SheetMark } from "@/components/sheet/Sheet";
@@ -19,6 +19,7 @@ import {
   type Frequency, type RecurringEntry, type RecurringTask,
 } from "@/api/followupRecurringApi";
 import { EntryMark, PhotoDialog } from "./recurring/parts";
+import { HistoryDialog as TaskStoryDialog, TransferDialog } from "./recurring/TaskDialogs";
 import { DIALOG, INP, KEY_INK, KEY_LINE, LBL, RULE, RULE_SOFT, TH, fmtDay, fmtWhen } from "./recurring/sheet";
 
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
@@ -268,6 +269,9 @@ export default function RecurringTasks() {
   const [historyOf, setHistoryOf] = useState<RecurringTask | null>(null);
   const [photoOf, setPhotoOf] = useState<RecurringEntry | null>(null);
   const [correcting, setCorrecting] = useState<RecurringEntry | null>(null);
+  // The task's story (transfers and follow-ups) and the transfer form.
+  const [storyOf, setStoryOf] = useState<number | null>(null);
+  const [transferOf, setTransferOf] = useState<RecurringTask | null>(null);
 
   const tasksQ = useQuery({
     queryKey: ["followup-recurring-tasks", search, frequency, active],
@@ -423,6 +427,8 @@ export default function RecurringTasks() {
                         <td className={`px-3 py-2.5 text-right tabular-nums ${t.counts.missing ? "text-destructive font-semibold" : ""}`}>{t.counts.missing}</td>
                         <td className="px-3 py-2.5 text-right whitespace-nowrap space-x-1.5">
                           <button className={`${KEY_LINE} h-7 px-2`} onClick={() => setHistoryOf(t)}><History size={11} /> History</button>
+                          <button className={`${KEY_LINE} h-7 px-2`} onClick={() => setStoryOf(t.id)} title="Transfers and follow-ups"><MessagesSquare size={11} /> Follow-ups</button>
+                          {rights.canEdit && t.isActive && <button className={`${KEY_LINE} h-7 px-2`} onClick={() => setTransferOf(t)}><Send size={11} /> Transfer</button>}
                           {rights.canEdit && <button className={`${KEY_LINE} h-7 px-2`} onClick={() => setEditing(t)}><PenSquare size={11} /> Edit</button>}
                         </td>
                       </tr>
@@ -444,6 +450,8 @@ export default function RecurringTasks() {
       <TaskDialog open={creating || !!editing} task={editing} onClose={() => { setCreating(false); setEditing(null); }}
         onSaved={() => { setCreating(false); setEditing(null); refresh(); }} />
       <HistoryDialog task={historyOf} canEdit={rights.canEdit} onClose={() => setHistoryOf(null)} onPhoto={setPhotoOf} onCorrect={setCorrecting} />
+      <TaskStoryDialog taskId={storyOf} onClose={() => setStoryOf(null)} />
+      <TransferDialog task={transferOf} onClose={() => setTransferOf(null)} onDone={() => { setTransferOf(null); refresh(); }} />
       <PhotoDialog entry={photoOf} onClose={() => setPhotoOf(null)} />
       <CorrectDialog entry={correcting} onClose={() => setCorrecting(null)} onDone={() => { setCorrecting(null); refresh(); }} />
     </>

@@ -1,4 +1,4 @@
-// Recurring Tasks, My Updates and the Recurring Report: the sheet's keys and the date wording. Kept apart from the
+// Recurring Tasks, My Updates and the Performance Report: the sheet's keys and the date wording. Kept apart from the
 // components in parts.tsx so Fast Refresh can hot-swap those (a file mixing components with other exports reloads).
 import type { RecurringEntry } from "@/api/followupRecurringApi";
 
@@ -22,3 +22,8 @@ export function endsIn(e: Pick<RecurringEntry, "periodEnd">, today: string) {
   if (e.periodEnd === today) return "ends today";
   return `ends ${new Date(`${e.periodEnd}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })}`;
 }
+
+/** A transfer's reason: at most this many words (the server holds the same rule). */
+export const MAX_REASON_WORDS = 100;
+/** Words as the server counts them: runs of non-space characters. */
+export const wordCount = (s: string) => (s.trim().match(/\S+/g) || []).length;

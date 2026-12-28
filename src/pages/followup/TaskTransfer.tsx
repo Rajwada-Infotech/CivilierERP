@@ -35,6 +35,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { fmtDate as fmtDateWith } from "@/lib/format";
+import { getRecurringTransfers } from "@/api/followupRecurringApi";
 
 const API = "/api/task-transfer";
 const ACCENT = "hsl(var(--foreground))";
@@ -280,6 +281,10 @@ const TaskTransfer: React.FC = () => {
     enabled: !!userBId,
   });
 
+  // Recurring tasks handed over by their assignee (with the reason) or reassigned in Recurring Tasks.
+  const { data: recurringHistory = [], isLoading: loadingRecurring } = useQuery({
+    queryKey: ["followup-recurring-transfers"], queryFn: getRecurringTransfers, staleTime: 60_000,
+  });
   const { data: history = [], isLoading: loadingHistory } = useQuery({
     queryKey: ["task-transfer-history"],
     queryFn: fetchHistory,
@@ -451,6 +456,53 @@ const TaskTransfer: React.FC = () => {
                     <td className="py-2 pr-3 text-foreground">{h.ToUserName || "—"}</td>
                     <td className="py-2 pr-3 text-foreground">{h.TransferredByName || "—"}</td>
                     <td className="py-2 pr-3 text-muted-foreground whitespace-nowrap">{formatDateTime(h.TransferredAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* ── Recurring task transfers ──────────────────────────────────── */}
+      <div className="rounded-xl p-4" style={glassCard}>
+        <div className="flex items-center gap-2 mb-3">
+          <History size={14} style={{ color: ACCENT_SOFT }} />
+          <p className="text-[0.6875rem] font-heading font-semibold uppercase tracking-widest" style={{ color: ACCENT_SOFT }}>
+            Recurring Task Transfers
+          </p>
+          <span className="text-[0.625rem] text-muted-foreground">{recurringHistory.length}</span>
+        </div>
+        {loadingRecurring ? (
+          <div className="flex items-center justify-center py-8">
+            <Loader2 size={16} className="animate-spin" style={{ color: ACCENT }} />
+          </div>
+        ) : recurringHistory.length === 0 ? (
+          <p className="text-xs text-muted-foreground text-center py-8">No recurring task has been transferred</p>
+        ) : (
+          <div className="overflow-x-auto thin-scroll">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-left text-muted-foreground border-b border-border/40">
+                  <th className="py-2 pr-3 font-medium">Recurring task</th>
+                  <th className="py-2 pr-3 font-medium">From</th>
+                  <th className="py-2 pr-3 font-medium">To</th>
+                  <th className="py-2 pr-3 font-medium">How</th>
+                  <th className="py-2 pr-3 font-medium">Reason</th>
+                  <th className="py-2 pr-3 font-medium">From period</th>
+                  <th className="py-2 pr-3 font-medium">Date &amp; Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recurringHistory.map((h) => (
+                  <tr key={h.id} className="border-b border-border/20 last:border-0 align-top">
+                    <td className="py-2 pr-3 text-foreground max-w-[220px]">{h.taskTitle}</td>
+                    <td className="py-2 pr-3 text-foreground">{h.fromName || "—"}</td>
+                    <td className="py-2 pr-3 text-foreground">{h.toName || "—"}</td>
+                    <td className="py-2 pr-3 text-foreground whitespace-nowrap">{h.kind === "Reassign" ? `Reassigned by ${h.byName || "—"}` : h.byName && h.byName !== h.fromName ? `Transferred by ${h.byName}` : "Transferred"}</td>
+                    <td className="py-2 pr-3 text-muted-foreground max-w-[320px] whitespace-pre-wrap break-words">{h.reason || "—"}</td>
+                    <td className="py-2 pr-3 text-muted-foreground whitespace-nowrap">{fmtDateWith(h.effectiveFrom)}</td>
+                    <td className="py-2 pr-3 text-muted-foreground whitespace-nowrap">{formatDateTime(h.at)}</td>
                   </tr>
                 ))}
               </tbody>

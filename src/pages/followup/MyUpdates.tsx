@@ -6,13 +6,14 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Camera, Image as ImageIcon, RefreshCw } from "lucide-react";
+import { Camera, History, Image as ImageIcon, MessageSquarePlus, RefreshCw, Send } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { FollowupShell } from "@/components/followup/FollowupShell";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LiveCamera } from "@/components/LiveCamera";
 import { getMyUpdates, reportNotUpdated, submitUpdate, type RecurringEntry } from "@/api/followupRecurringApi";
 import { EntryMark, PhotoDialog } from "./recurring/parts";
+import { FollowUpDialog, HistoryDialog, TransferDialog, TransferLine } from "./recurring/TaskDialogs";
 import { DIALOG, KEY_INK, KEY_LINE, LBL, RULE, RULE_SOFT, TH, endsIn, fmtWhen } from "./recurring/sheet";
 
 function PostDialog({ entry, today, onClose, onDone }: { entry: RecurringEntry | null; today: string; onClose: () => void; onDone: () => void }) {
@@ -96,6 +97,16 @@ export default function MyUpdates() {
   const today = data?.today ?? new Date().toISOString().slice(0, 10);
   const [posting, setPosting] = useState<RecurringEntry | null>(null);
   const [photoOf, setPhotoOf] = useState<RecurringEntry | null>(null);
+  const [followUpOf, setFollowUpOf] = useState<RecurringEntry | null>(null);
+  const [transferOf, setTransferOf] = useState<RecurringEntry | null>(null);
+  const [historyOf, setHistoryOf] = useState<number | null>(null);
+  const transfers = useMemo(() => data?.transfers ?? [], [data]);
+  // The latest hand-over to me of each task I hold now: shown on its row with the reason.
+  const cameFrom = useMemo(() => {
+    const m = new Map<number, (typeof transfers)[number]>();
+    for (const t of transfers) if (!m.has(t.taskId) && pending.some((e) => e.taskId === t.taskId && e.assigneeId === t.toUserId)) m.set(t.taskId, t);
+    return m;
+  }, [transfers, pending]);
 
   // The bell's link: open that update if it is still to post.
   const linked = Number(sp.get("entry")) || null;
@@ -117,7 +128,9 @@ export default function MyUpdates() {
 
   const done = () => {
     setPosting(null);
+    setTransferOf(null);
     void qc.invalidateQueries({ queryKey: ["followup-recurring-my"] });
+    void qc.invalidateQueries({ queryKey: ["followup-recurring-history"] });
     void qc.invalidateQueries({ queryKey: ["reminders"] });
   };
 
@@ -165,11 +178,48 @@ export default function MyUpdates() {
                         {e.status === "NotUpdated" && (
                           <div className="mt-1.5 flex flex-wrap items-center gap-2"><EntryMark e={e} /><span className="text-xs text-muted-foreground line-clamp-1">{e.updateText}</span></div>
                         )}
+                        <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[0.6875rem] text-muted-foreground">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="block h-1.5 w-14 border border-foreground"><span className="block h-full bg-foreground" style={{ width: `${e.progress}%` }} /></span>
+                            <span className="tabular-nums">{e.progress}%</span>
+                          </span>
+                          <span>{e.followUpCount} follow-up{e.followUpCount === 1 ? "" : "s"}{e.lastNote ? ` · last: ${e.lastNote}` : ""}</span>
+                        </div>
+                        {cameFrom.get(e.taskId) && (
+                          <p className="mt-1 text-[0.6875rem]">
+                            <span className="font-semibold">Transferred from {cameFrom.get(e.taskId)!.fromName}</span>
+                            {cameFrom.get(e.taskId)!.reason && <span className="text-muted-foreground"> · {cameFrom.get(e.taskId)!.reason}</span>}
+                          </p>
+                        )}
                       </div>
-                      <button className={`${KEY_INK} h-9 px-4`} onClick={() => setPosting(e)}><Camera size={13} /> Post update</button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button className={`${KEY_LINE} h-9 px-3`} onClick={() => setHistoryOf(e.taskId)} title="Every period, transfer and follow-up of this task"><History size={13} /> History</button>
+                        <button className={`${KEY_LINE} h-9 px-3`} onClick={() => setTransferOf(e)} title="Hand this task to someone it is waiting on"><Send size={13} /> Transfer</button>
+                        <button className={`${KEY_LINE} h-9 px-3`} onClick={() => setFollowUpOf(e)}><MessageSquarePlus size={13} /> Follow up</button>
+                        <button className={`${KEY_INK} h-9 px-4`} onClick={() => setPosting(e)}><Camera size={13} /> Post update</button>
+                      </div>
                     </div>
                   ))}
               </section>
+
+              {transfers.length > 0 && (
+                <section className="bg-card" style={{ border: RULE }}>
+                  <div className="px-4 py-2.5" style={{ borderBottom: RULE }}>
+                    <span className="font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em]">Transfers · last 90 days</span>
+                  </div>
+                  <div className="px-4">
+                    {transfers.map((t) => (
+                      <div key={t.id} className="flex items-start gap-3">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-semibold pt-2.5">{t.taskTitle}</p>
+                          <TransferLine t={t} />
+                        </div>
+                        <button className={`${KEY_LINE} h-8 px-3 mt-2.5`} onClick={() => setHistoryOf(t.taskId)}><History size={12} /> History</button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               <section className="bg-card" style={{ border: RULE }}>
                 <div className="px-4 py-2.5" style={{ borderBottom: RULE }}>
@@ -194,7 +244,11 @@ export default function MyUpdates() {
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap text-xs text-muted-foreground">{fmtWhen(e.status === "Missing" ? e.missedMarkedAt : e.submittedAt)}</td>
                           <td className="px-3 py-2.5 text-right">
-                            {e.hasPhoto && <button className={`${KEY_LINE} h-7 px-2`} onClick={() => setPhotoOf(e)}><ImageIcon size={11} /> Photo</button>}
+                            <div className="flex justify-end gap-1.5">
+                              {e.followUpCount > 0 && <button className={`${KEY_LINE} h-7 px-2`} onClick={() => setFollowUpOf(e)}>{e.followUpCount} follow-up{e.followUpCount === 1 ? "" : "s"}</button>}
+                              <button className={`${KEY_LINE} h-7 px-2`} onClick={() => setHistoryOf(e.taskId)}><History size={11} /> History</button>
+                              {e.hasPhoto && <button className={`${KEY_LINE} h-7 px-2`} onClick={() => setPhotoOf(e)}><ImageIcon size={11} /> Photo</button>}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -209,6 +263,10 @@ export default function MyUpdates() {
 
       <PostDialog entry={posting} today={today} onClose={() => setPosting(null)} onDone={done} />
       <PhotoDialog entry={photoOf} onClose={() => setPhotoOf(null)} />
+      <FollowUpDialog entry={followUpOf} canAdd={!!followUpOf && pending.some((x) => x.id === followUpOf.id)} onClose={() => setFollowUpOf(null)} onDone={done} />
+      <TransferDialog task={transferOf ? { id: transferOf.taskId, title: transferOf.title, assigneeId: transferOf.assigneeId, assigneeName: transferOf.assigneeName } : null}
+        onClose={() => setTransferOf(null)} onDone={done} />
+      <HistoryDialog taskId={historyOf} onClose={() => setHistoryOf(null)} />
     </>
   );
 }

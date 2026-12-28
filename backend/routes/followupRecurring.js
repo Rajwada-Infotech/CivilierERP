@@ -17,7 +17,7 @@ const fr = require("../services/followupRecurring");
 
 const PAGE = "followup-recurring-tasks";
 const REPORT_PAGE = "followup-recurring-report";
-/** A manager: Recurring Tasks or Recurring Report view. */
+/** A manager: Recurring Tasks or Performance Report view. */
 const canSeeAll = (req) => hasAnyPageAction(req, PAGE, ["view"]).then((ok) => ok || hasAnyPageAction(req, REPORT_PAGE, ["view"]));
 const userIdOf = (req) => Number(req.user?.userId ?? req.user?.id);
 const ymd = (v) => (v ? fr.toYmd(v) : null);
@@ -49,13 +49,18 @@ const entryRow = (e) => ({
   correctedAt: e.CorrectedAt ?? null,
   correctedByName: e.CorrectedByName ?? null,
   correctionNote: e.CorrectionNote ?? null,
+  progress: e.Progress ?? 0,
+  followUpCount: e.FollowUpCount ?? 0,
+  lastFollowUpAt: e.LastFollowUpAt ?? null,
+  lastNote: e.LastNote ?? null,
 });
 
 const ENTRY_SELECT = `
   SELECT e.Id, e.TaskId, t.Title, pt.Title AS ParentTitle, t.Frequency, e.AssigneeId, au.name AS AssigneeName,
          e.PeriodStart, e.PeriodEnd, e.Status, e.UpdateRemarks,
          CAST(CASE WHEN e.Photo IS NULL THEN 0 ELSE 1 END AS BIT) AS HasPhoto,
-         e.SubmittedAt, e.MissedMarkedAt, e.CorrectedAt, cu.name AS CorrectedByName, e.CorrectionNote
+         e.SubmittedAt, e.MissedMarkedAt, e.CorrectedAt, cu.name AS CorrectedByName, e.CorrectionNote,
+         e.Progress, e.FollowUpCount, e.LastFollowUpAt, e.LastNote
   FROM dbo.FollowUpRecurringEntry e
   JOIN dbo.FollowUpRecurringTask t ON t.Id = e.TaskId
   LEFT JOIN dbo.FollowUpRecurringTask pt ON pt.Id = t.ParentTaskId
@@ -80,8 +85,12 @@ router.get("/my", async (req, res) => {
       SELECT TOP 100 x.* FROM (${ENTRY_SELECT}
         WHERE e.AssigneeId = @UserId AND e.Status <> N'Pending'
           AND NOT (e.Status = N'NotUpdated' AND e.PeriodEnd >= @Today)) x
-      ORDER BY x.PeriodStart DESC, x.Id DESC;`);
-    res.json({ today, pending: r.recordsets[0].map(entryRow), history: r.recordsets[1].map(entryRow) });
+      ORDER BY x.PeriodStart DESC, x.Id DESC;
+
+      SELECT TOP 50 y.* FROM (${TRANSFER_SELECT}
+        WHERE (x.FromUserId = @UserId OR x.ToUserId = @UserId) AND x.TransferredAt >= DATEADD(DAY, -90, SYSUTCDATETIME())) y
+      ORDER BY y.TransferredAt DESC, y.Id DESC;`);
+    res.json({ today, pending: r.recordsets[0].map(entryRow), history: r.recordsets[1].map(entryRow), transfers: r.recordsets[2].map(transferRow) });
   } catch (err) {
     fail(res, err, "GET /my");
   }
@@ -95,7 +104,7 @@ router.get("/entries/:id", async (req, res) => {
     const pool = getPool();
     const e = (await pool.request().input("Id", sql.Int, id).query(`${ENTRY_SELECT} WHERE e.Id = @Id`)).recordset[0];
     if (!e) return res.status(404).json({ error: "Update not found" });
-    if (Number(e.AssigneeId) !== userIdOf(req) && !(await hasAnyPageAction(req, PAGE, ["view"]))) {
+    if (Number(e.AssigneeId) !== userIdOf(req) && !(await canReadTask(req, pool, e.TaskId))) {
       return res.status(403).json({ error: "You don't have access to this update" });
     }
     res.json({ ...entryRow(e), today: fr.istToday() });
@@ -134,6 +143,155 @@ router.post("/entries/:id/update", async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     fail(res, err, "POST /entries/:id/update");
+  }
+});
+
+// ── Follow-ups, transfers and a task's history ──────────────────────────────
+
+const PAGE_SIZE = 50;
+/** ?beforeId=&limit= — a keyset page, newest first, so a task with thousands of follow-ups still opens at once. */
+const pageOf = (q) => {
+  const beforeId = parseInt(q.beforeId, 10);
+  const limit = Math.min(Math.max(parseInt(q.limit, 10) || PAGE_SIZE, 1), 200);
+  return { beforeId: Number.isInteger(beforeId) ? beforeId : null, limit };
+};
+
+/**
+ * Who may read a task's history: a manager (Recurring Tasks or Performance Report view), or anyone who has held it —
+ * an occurrence credited to them, or a transfer to or from them. The previous assignee keeps this read-only access.
+ */
+async function canReadTask(req, pool, taskId) {
+  if (await canSeeAll(req)) return true;
+  const r = await pool.request().input("TaskId", sql.Int, taskId).input("UserId", sql.Int, userIdOf(req)).query(`
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.FollowUpRecurringTask WHERE Id = @TaskId AND AssigneeId = @UserId)
+              OR EXISTS (SELECT 1 FROM dbo.FollowUpRecurringEntry WHERE TaskId = @TaskId AND AssigneeId = @UserId)
+              OR EXISTS (SELECT 1 FROM dbo.FollowUpRecurringTransfer WHERE TaskId = @TaskId AND (FromUserId = @UserId OR ToUserId = @UserId))
+           THEN 1 ELSE 0 END AS ok`);
+  return !!r.recordset[0].ok;
+}
+
+const followUpRow = (f) => ({
+  id: f.Id, entryId: f.EntryId, userId: f.UserId, userName: f.UserName ?? null, note: f.Note, progress: f.Progress,
+  createdAt: f.CreatedAt, periodStart: ymd(f.PeriodStart), periodLabel: f.Frequency ? fr.periodLabel(f.Frequency, ymd(f.PeriodStart), ymd(f.PeriodEnd)) : null,
+});
+const transferRow = (t) => ({
+  id: t.Id, taskId: t.TaskId, taskTitle: t.TaskTitle ?? null, fromUserId: t.FromUserId, fromName: t.FromName ?? null,
+  toUserId: t.ToUserId, toName: t.ToName ?? null, byName: t.ByName ?? null, at: t.TransferredAt,
+  effectiveFrom: ymd(t.EffectiveFrom), reason: t.Reason ?? null, kind: t.Kind,
+});
+const TRANSFER_SELECT = `
+  SELECT x.Id, x.TaskId, tt.Title AS TaskTitle, x.FromUserId, fu.name AS FromName, x.ToUserId, tu.name AS ToName,
+         bu.name AS ByName, x.TransferredAt, x.EffectiveFrom, x.Reason, x.Kind
+  FROM dbo.FollowUpRecurringTransfer x
+  JOIN dbo.FollowUpRecurringTask tt ON tt.Id = x.TaskId
+  LEFT JOIN dbo.users fu ON fu.id = x.FromUserId
+  LEFT JOIN dbo.users tu ON tu.id = x.ToUserId
+  LEFT JOIN dbo.users bu ON bu.id = x.TransferredBy`;
+
+// POST /entries/:id/followups — { note, progress } the occurrence's current assignee adds a follow-up.
+router.post("/entries/:id/followups", async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid id" });
+    const followUpId = await fr.addFollowUp(getPool(), { entryId: id, userId: userIdOf(req), note: req.body?.note, progress: req.body?.progress });
+    res.json({ ok: true, id: followUpId });
+  } catch (err) {
+    fail(res, err, "POST /entries/:id/followups");
+  }
+});
+
+// GET /entries/:id/followups?beforeId=&limit= — one occurrence's follow-ups, newest first, a page at a time.
+router.get("/entries/:id/followups", async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid id" });
+    const pool = getPool();
+    const e = (await pool.request().input("Id", sql.Int, id).query("SELECT TaskId FROM dbo.FollowUpRecurringEntry WHERE Id = @Id")).recordset[0];
+    if (!e) return res.status(404).json({ error: "Occurrence not found" });
+    if (!(await canReadTask(req, pool, e.TaskId))) return res.status(403).json({ error: "You don't have access to this task" });
+    const { beforeId, limit } = pageOf(req.query);
+    const r = await pool.request().input("EntryId", sql.Int, id).input("BeforeId", sql.Int, beforeId).input("Limit", sql.Int, limit + 1).query(`
+      SELECT TOP (@Limit) f.Id, f.EntryId, f.UserId, u.name AS UserName, f.Note, f.Progress, f.CreatedAt
+      FROM dbo.FollowUpRecurringFollowUp f LEFT JOIN dbo.users u ON u.id = f.UserId
+      WHERE f.EntryId = @EntryId AND (@BeforeId IS NULL OR f.Id < @BeforeId)
+      ORDER BY f.Id DESC`);
+    const rows = r.recordset.slice(0, limit).map(followUpRow);
+    res.json({ items: rows, nextBeforeId: r.recordset.length > limit ? rows[rows.length - 1].id : null });
+  } catch (err) {
+    fail(res, err, "GET /entries/:id/followups");
+  }
+});
+
+// GET /tasks/:id/history?beforeId=&limit= — the task's whole story for anyone who may read it: the task, its chain of
+// transfers, the occurrences (who held each, its state and progress) and a page of follow-ups across all of them.
+router.get("/tasks/:id/history", async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid id" });
+    const pool = getPool();
+    if (!(await canReadTask(req, pool, id))) return res.status(403).json({ error: "You don't have access to this task" });
+    const { beforeId, limit } = pageOf(req.query);
+    const r = await pool.request().input("TaskId", sql.Int, id).input("BeforeId", sql.Int, beforeId).input("Limit", sql.Int, limit + 1).query(`
+      SELECT t.Id, t.Title, t.Description, t.Frequency, t.AssigneeId, au.name AS AssigneeName, t.StartDate, t.EndDate, t.IsActive
+      FROM dbo.FollowUpRecurringTask t LEFT JOIN dbo.users au ON au.id = t.AssigneeId WHERE t.Id = @TaskId;
+      ${TRANSFER_SELECT} WHERE x.TaskId = @TaskId ORDER BY x.TransferredAt, x.Id;
+      SELECT TOP (@Limit) f.Id, f.EntryId, f.UserId, u.name AS UserName, f.Note, f.Progress, f.CreatedAt,
+             e.PeriodStart, e.PeriodEnd, t.Frequency
+      FROM dbo.FollowUpRecurringFollowUp f
+      JOIN dbo.FollowUpRecurringEntry e ON e.Id = f.EntryId
+      JOIN dbo.FollowUpRecurringTask t ON t.Id = f.TaskId
+      LEFT JOIN dbo.users u ON u.id = f.UserId
+      WHERE f.TaskId = @TaskId AND (@BeforeId IS NULL OR f.Id < @BeforeId)
+      ORDER BY f.Id DESC;
+      ${beforeId == null ? `SELECT TOP 400 x.* FROM (${ENTRY_SELECT} WHERE e.TaskId = @TaskId) x ORDER BY x.PeriodStart DESC;` : "SELECT 1 AS skip WHERE 1 = 0;"}`);
+    const t = r.recordsets[0][0];
+    if (!t) return res.status(404).json({ error: "Task not found" });
+    const follow = r.recordsets[2];
+    const items = follow.slice(0, limit).map(followUpRow);
+    res.json({
+      today: fr.istToday(),
+      task: {
+        id: t.Id, title: t.Title, description: t.Description ?? null, frequency: t.Frequency, assigneeId: t.AssigneeId,
+        assigneeName: t.AssigneeName ?? null, startDate: ymd(t.StartDate), endDate: ymd(t.EndDate), isActive: !!t.IsActive,
+        isMine: Number(t.AssigneeId) === userIdOf(req),
+      },
+      transfers: r.recordsets[1].map(transferRow),
+      entries: beforeId == null ? r.recordsets[3].map(entryRow) : undefined,
+      followUps: { items, nextBeforeId: follow.length > limit ? items[items.length - 1].id : null },
+    });
+  } catch (err) {
+    fail(res, err, "GET /tasks/:id/history");
+  }
+});
+
+// POST /tasks/:id/transfer — { toUserId, reason } the task's current assignee hands it on (a manager with the Recurring
+// Tasks edit right may do it for them). One transaction: assignee, open occurrences and the transfer record.
+router.post("/tasks/:id/transfer", async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid id" });
+    const r = await fr.transferTask(getPool(), {
+      taskId: id, userId: userIdOf(req), toUserId: req.body?.toUserId, reason: req.body?.reason,
+      mayActForAssignee: await hasAnyPageAction(req, PAGE, ["edit"]),
+    });
+    res.json({ ok: true, ...r });
+  } catch (err) {
+    fail(res, err, "POST /tasks/:id/transfer");
+  }
+});
+
+// GET /transfers?limit= — the most recent recurring-task transfers (Task Transfer page), for managers.
+router.get("/transfers", async (req, res) => {
+  try {
+    if (!(await canSeeAll(req)) && !(await hasAnyPageAction(req, "followup-task-transfer", ["view"]))) {
+      return res.status(403).json({ error: "You don't have access to the transfers" });
+    }
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 200, 1), 500);
+    const r = await getPool().request().input("Limit", sql.Int, limit).query(`
+      SELECT TOP (@Limit) y.* FROM (${TRANSFER_SELECT}) y ORDER BY y.TransferredAt DESC, y.Id DESC`);
+    res.json(r.recordset.map(transferRow));
+  } catch (err) {
+    fail(res, err, "GET /transfers");
   }
 });
 
@@ -270,7 +428,7 @@ router.put("/tasks/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
     const isActive = req.body?.isActive !== false;
     const pool = getPool();
     const cur = (await pool.request().input("Id", sql.Int, id).query(
-      "SELECT StartDate FROM dbo.FollowUpRecurringTask WHERE Id = @Id")).recordset[0];
+      "SELECT Id, StartDate, AssigneeId, Frequency FROM dbo.FollowUpRecurringTask WHERE Id = @Id")).recordset[0];
     if (!cur) return res.status(404).json({ error: "Task not found" });
     if (b.endDate && b.endDate < fr.toYmd(cur.StartDate)) throw new fr.FollowupError("The end date is before the start date.");
     await checkParent(pool, id, b.parentTaskId);
@@ -279,6 +437,9 @@ router.put("/tasks/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
     const tx = new sql.Transaction(pool);
     await tx.begin();
     try {
+      if (isActive && Number(cur.AssigneeId) !== b.assigneeId) {
+        await fr.moveTask(tx, { task: cur, toUserId: b.assigneeId, byUserId: userIdOf(req), reason: null, kind: "Reassign", now: new Date() });
+      }
       await new sql.Request(tx)
         .input("Id", sql.Int, id).input("Title", sql.NVarChar(200), b.title).input("Description", sql.NVarChar(2000), b.description)
         .input("AssigneeId", sql.Int, b.assigneeId).input("EndDate", sql.Date, b.endDate)
@@ -339,77 +500,117 @@ router.get("/missed", requirePageRight(PAGE, "view"), async (req, res) => {
   }
 });
 
-// ── Report (Follow-Up › Recurring Report) ────────────────────────────────────
+// ── Performance Report (Follow-Up › Appraisal › Performance Report) ──────────
+//
+// One row per task and the person who held its periods (a transferred task has a row for each holder, so a period
+// counts for exactly one person), each with its periods in the range: Completed (updated), Partially completed (closed
+// with follow-ups or progress but no update), Not worked (closed with neither), or still open. Grouped and paged in SQL
+// over the range's entries; the page's periods and transfers come in two more set-based reads.
 
-const MAX_REPORT_DAYS = 92;
+const MAX_PERF_DAYS = 366;
+const PERF_PAGE_SIZE = 25;
 
-// GET /report?from=&to=&assigneeId=&frequency= — every task with a period in the range (and the parents of those, for
-// the tree), its entries in the range, and per-task / per-person totals. Defaults to the last 14 days.
-router.get("/report", requirePageRight(REPORT_PAGE, "view"), async (req, res) => {
+/** A period's state for the report: its update, else whether anything was done once it closed. */
+const perfState = (e, today) =>
+  e.Status === "Updated" ? "completed"
+    : ymd(e.PeriodEnd) >= today ? "open"
+    : e.FollowUpCount > 0 || e.Progress > 0 ? "partial" : "notWorked";
+
+// GET /performance?from=&to=&assigneeId=&frequency=&search=&page= — defaults to the last 26 weeks.
+router.get("/performance", requirePageRight(REPORT_PAGE, "view"), async (req, res) => {
   try {
     const today = fr.istToday();
     const to = isYmd(req.query.to) && req.query.to <= today ? req.query.to : today;
-    let from = isYmd(req.query.from) ? req.query.from : fr.addDays(to, -13);
+    let from = isYmd(req.query.from) ? req.query.from : fr.addDays(to, -181);
     if (from > to) from = to;
-    if (fr.addDays(from, MAX_REPORT_DAYS - 1) < to) throw new fr.FollowupError(`Choose at most ${MAX_REPORT_DAYS} days.`);
+    if (fr.addDays(from, MAX_PERF_DAYS - 1) < to) throw new fr.FollowupError(`Choose at most ${MAX_PERF_DAYS} days.`);
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
 
-    const request = getPool().request().input("From", sql.Date, from).input("To", sql.Date, to);
-    const where = ["e.PeriodEnd >= @From", "e.PeriodStart <= @To"];
+    const request = getPool().request()
+      .input("From", sql.Date, from).input("To", sql.Date, to).input("Today", sql.Date, today)
+      .input("Skip", sql.Int, (page - 1) * PERF_PAGE_SIZE).input("Take", sql.Int, PERF_PAGE_SIZE);
+    const where = ["e.PeriodStart <= @To", "e.PeriodEnd >= @From"];
     const assigneeId = parseInt(req.query.assigneeId, 10);
     if (Number.isInteger(assigneeId)) { request.input("AssigneeId", sql.Int, assigneeId); where.push("e.AssigneeId = @AssigneeId"); }
     if (fr.FREQUENCIES.includes(req.query.frequency)) { request.input("Frequency", sql.NVarChar(10), req.query.frequency); where.push("t.Frequency = @Frequency"); }
+    const search = String(req.query.search ?? "").trim().slice(0, 100);
+    if (search) { request.input("Search", sql.NVarChar(110), `%${search.replace(/[\[%_]/g, "[$&]")}%`); where.push("t.Title LIKE @Search"); }
 
     const r = await request.query(`
-      ${ENTRY_SELECT} WHERE ${where.join(" AND ")} ORDER BY e.PeriodStart;
-      SELECT t.Id, t.Title, t.Frequency, t.ParentTaskId, t.AssigneeId, au.name AS AssigneeName, t.IsActive
-      FROM dbo.FollowUpRecurringTask t LEFT JOIN dbo.users au ON au.id = t.AssigneeId;`);
-    const entries = r.recordsets[0].map(entryRow);
-    const allTasks = new Map(r.recordsets[1].map((t) => [t.Id, t]));
+      SELECT e.TaskId, e.AssigneeId,
+             SUM(CASE WHEN e.Status = N'Updated' THEN 1 ELSE 0 END) AS Completed,
+             SUM(CASE WHEN e.Status <> N'Updated' AND e.PeriodEnd < @Today AND (e.FollowUpCount > 0 OR e.Progress > 0) THEN 1 ELSE 0 END) AS Partial,
+             SUM(CASE WHEN e.Status <> N'Updated' AND e.PeriodEnd < @Today AND e.FollowUpCount = 0 AND e.Progress = 0 THEN 1 ELSE 0 END) AS NotWorked,
+             SUM(CASE WHEN e.Status <> N'Updated' AND e.PeriodEnd >= @Today THEN 1 ELSE 0 END) AS OpenCount,
+             SUM(e.FollowUpCount) AS FollowUps, MIN(e.PeriodStart) AS FirstStart, MAX(e.PeriodStart) AS LastStart
+      INTO #seg
+      FROM dbo.FollowUpRecurringEntry e JOIN dbo.FollowUpRecurringTask t ON t.Id = e.TaskId
+      WHERE ${where.join(" AND ")}
+      GROUP BY e.TaskId, e.AssigneeId;
 
-    // The tasks with entries in range, plus their parents up the chain (shown for the tree, even without entries).
-    const shown = new Set(entries.map((e) => e.taskId));
-    for (const id of [...shown]) {
-      let p = allTasks.get(id)?.ParentTaskId;
-      for (let guard = 0; p != null && guard < 50; guard++) { shown.add(p); p = allTasks.get(p)?.ParentTaskId; }
+      SELECT s.*, t.Title, t.Frequency, t.ParentTaskId, pt.Title AS ParentTitle, t.AssigneeId AS CurrentAssigneeId,
+             cu.name AS CurrentName, hu.name AS HolderName, t.StartDate, t.EndDate, t.IsActive, COUNT(*) OVER () AS Total
+      FROM #seg s
+      JOIN dbo.FollowUpRecurringTask t ON t.Id = s.TaskId
+      LEFT JOIN dbo.FollowUpRecurringTask pt ON pt.Id = t.ParentTaskId
+      LEFT JOIN dbo.users hu ON hu.id = s.AssigneeId
+      LEFT JOIN dbo.users cu ON cu.id = t.AssigneeId
+      ORDER BY t.Title, t.Id, s.FirstStart, s.AssigneeId
+      OFFSET @Skip ROWS FETCH NEXT @Take ROWS ONLY;
+
+      SELECT COUNT(DISTINCT TaskId) AS Tasks, COUNT(DISTINCT AssigneeId) AS People, ISNULL(SUM(Completed), 0) AS Completed,
+             ISNULL(SUM(Partial), 0) AS Partial, ISNULL(SUM(NotWorked), 0) AS NotWorked, ISNULL(SUM(OpenCount), 0) AS OpenCount,
+             ISNULL(SUM(FollowUps), 0) AS FollowUps
+      FROM #seg;
+      DROP TABLE #seg;`);
+    const segs = r.recordsets[0];
+    const t = r.recordsets[1][0];
+    const counts = (x) => ({ completed: x.Completed, partial: x.Partial, notWorked: x.NotWorked, open: x.OpenCount, followUps: x.FollowUps });
+
+    // The page's tasks: every period in the range (whoever held it, so a holder's grid shows the others' as theirs)
+    // and the transfers that took effect in it.
+    const taskIds = [...new Set(segs.map((s) => s.TaskId))];
+    const entriesByTask = {};
+    const transfersByTask = {};
+    if (taskIds.length) {
+      const q2 = getPool().request().input("From", sql.Date, from).input("To", sql.Date, to);
+      taskIds.forEach((id, i) => q2.input(`T${i}`, sql.Int, id));
+      const inList = taskIds.map((_, i) => `@T${i}`).join(",");
+      const r2 = await q2.query(`
+        SELECT e.Id, e.TaskId, t.Frequency, e.AssigneeId, u.name AS AssigneeName, e.PeriodStart, e.PeriodEnd, e.Status,
+               e.Progress, e.FollowUpCount, e.LastFollowUpAt, e.LastNote, e.SubmittedAt
+        FROM dbo.FollowUpRecurringEntry e
+        JOIN dbo.FollowUpRecurringTask t ON t.Id = e.TaskId
+        LEFT JOIN dbo.users u ON u.id = e.AssigneeId
+        WHERE e.TaskId IN (${inList}) AND e.PeriodStart <= @To AND e.PeriodEnd >= @From
+        ORDER BY e.TaskId, e.PeriodStart;
+        ${TRANSFER_SELECT} WHERE x.TaskId IN (${inList}) AND x.EffectiveFrom BETWEEN @From AND @To
+        ORDER BY x.TaskId, x.TransferredAt, x.Id;`);
+      for (const e of r2.recordsets[0]) {
+        (entriesByTask[e.TaskId] ??= []).push({
+          id: e.Id, start: ymd(e.PeriodStart), end: ymd(e.PeriodEnd), label: fr.periodLabel(e.Frequency, ymd(e.PeriodStart), ymd(e.PeriodEnd)),
+          state: perfState(e, today), status: e.Status, assigneeId: e.AssigneeId, assigneeName: e.AssigneeName ?? null,
+          progress: e.Progress ?? 0, followUpCount: e.FollowUpCount ?? 0, lastNote: e.LastNote ?? null,
+          lastFollowUpAt: e.LastFollowUpAt ?? null, submittedAt: e.SubmittedAt ?? null,
+        });
+      }
+      for (const x of r2.recordsets[1]) (transfersByTask[x.TaskId] ??= []).push(transferRow(x));
     }
-    const blank = () => ({ updated: 0, notUpdated: 0, missing: 0, pending: 0 });
-    const bump = (c, status) => {
-      if (status === "Updated") c.updated++;
-      else if (status === "NotUpdated") c.notUpdated++;
-      else if (status === "Missing") c.missing++;
-      else c.pending++;
-    };
-    const byTask = new Map();
-    const people = new Map();
-    for (const e of entries) {
-      if (!byTask.has(e.taskId)) byTask.set(e.taskId, { entries: [], counts: blank() });
-      const t = byTask.get(e.taskId);
-      t.entries.push(e);
-      bump(t.counts, e.status);
-      if (!people.has(e.assigneeId)) people.set(e.assigneeId, { assigneeId: e.assigneeId, assigneeName: e.assigneeName, tasks: new Set(), counts: blank() });
-      const pp = people.get(e.assigneeId);
-      pp.tasks.add(e.taskId);
-      bump(pp.counts, e.status);
-    }
-    const tasks = [...shown].map((id) => {
-      const t = allTasks.get(id);
-      const parent = t.ParentTaskId != null ? allTasks.get(t.ParentTaskId) : null;
-      return {
-        id, title: t.Title, frequency: t.Frequency, parentTaskId: t.ParentTaskId ?? null, parentTitle: parent?.Title ?? null,
-        assigneeId: t.AssigneeId, assigneeName: t.AssigneeName ?? null, isActive: !!t.IsActive,
-        inRange: byTask.has(id),
-        entries: byTask.get(id)?.entries ?? [],
-        counts: byTask.get(id)?.counts ?? blank(),
-      };
-    }).sort((a, b) => a.title.localeCompare(b.title));
+
     res.json({
-      from, to, today, tasks,
-      people: [...people.values()]
-        .map((p) => ({ assigneeId: p.assigneeId, assigneeName: p.assigneeName, taskCount: p.tasks.size, counts: p.counts }))
-        .sort((a, b) => String(a.assigneeName).localeCompare(String(b.assigneeName))),
+      from, to, today, page, pageSize: PERF_PAGE_SIZE, total: segs[0]?.Total ?? 0,
+      totals: { tasks: t.Tasks, people: t.People, ...counts(t) },
+      rows: segs.map((s) => ({
+        taskId: s.TaskId, title: s.Title, frequency: s.Frequency, parentTitle: s.ParentTitle ?? null,
+        holderId: s.AssigneeId, holderName: s.HolderName ?? null,
+        currentAssigneeId: s.CurrentAssigneeId, currentAssigneeName: s.CurrentName ?? null,
+        startDate: ymd(s.StartDate), endDate: ymd(s.EndDate), isActive: !!s.IsActive,
+        firstStart: ymd(s.FirstStart), lastStart: ymd(s.LastStart), counts: counts(s),
+      })),
+      entriesByTask, transfersByTask,
     });
   } catch (err) {
-    fail(res, err, "GET /report");
+    fail(res, err, "GET /performance");
   }
 });
 

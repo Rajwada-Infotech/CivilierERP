@@ -10,11 +10,11 @@ export const FOLLOWUP_REPORTS: ReportDef[] = [
   // module sidebar.
   {
     id: "task-performance-report",
-    label: "Task Performance Report",
-    description: "Completion rates, delays & performance by assignee / department",
+    label: "Performance Report",
+    description: "Recurring tasks period by period, and one-off tasks' completion rates & delays by assignee / department",
     icon: BarChart3,
     color: "#0d9488",
-    route: "/followup/task-performance-report",
+    route: "/followup/recurring-report?tab=tasks",
     apiPath: "",
     columns: [],
   },

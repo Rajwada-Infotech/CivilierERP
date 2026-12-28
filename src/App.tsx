@@ -483,8 +483,6 @@ const TaskTransfer = lazy(() => import("./pages/followup/TaskTransfer"));
 const RecurringTasks = lazy(() => import("./pages/followup/RecurringTasks"));
 const RecurringReport = lazy(() => import("./pages/followup/RecurringReport"));
 const MyUpdates = lazy(() => import("./pages/followup/MyUpdates"));
-const TaskPerformanceReport = lazy(() => import("./pages/followup/TaskPerformanceReport"));
-const TaskDashboard = withCountUp(lazy(() => import("./pages/followup/TaskDashboard")));
 const TagPerformanceReport = lazy(() => import("./pages/followup/TagPerformanceReport"));
 const EntryTypeDocFollowUpReport = lazy(() => import("./pages/followup/EntryTypeDocFollowUpReport"));
 const SaSocialMediaMaster = lazy(() => import("./pages/SalesAutomation/SaSocialMediaMaster"));
@@ -1715,7 +1713,7 @@ function AppRoutes() {
       <Route
         path="/followup/recurring-report"
         element={
-          <ProtectedRoute pageKey="followup-recurring-report">
+          <ProtectedRoute pageKeys={["followup-recurring-report", "task-performance-report"]}>
             <RecurringReport />
           </ProtectedRoute>
         }
@@ -1753,22 +1751,10 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
-      <Route
-        path="/followup/task-performance-report"
-        element={
-          <ProtectedRoute pageKey="task-performance-report">
-            <TaskPerformanceReport />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/followup/task-dashboard"
-        element={
-          <ProtectedRoute pageKey="task-performance-report">
-            <TaskDashboard />
-          </ProtectedRoute>
-        }
-      />
+      {/* The Task Performance Report is the Performance Report's One-off tasks tab. */}
+      <Route path="/followup/task-performance-report" element={<Navigate to="/followup/recurring-report?tab=tasks" replace />} />
+      {/* The Task Management dashboard is now part of the Follow-Up dashboard. */}
+      <Route path="/followup/task-dashboard" element={<Navigate to="/followup" replace />} />
       <Route
         path="/followup/tag-performance-report"
         element={

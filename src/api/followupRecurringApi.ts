@@ -29,6 +29,56 @@ export interface RecurringEntry {
   correctedAt: string | null;
   correctedByName: string | null;
   correctionNote: string | null;
+  /** The latest follow-up's progress (100 once updated), how many follow-ups, and the last one's note. */
+  progress: number;
+  followUpCount: number;
+  lastFollowUpAt: string | null;
+  lastNote: string | null;
+}
+
+/** One follow-up on an occurrence; never changed once written. */
+export interface RecurringFollowUp {
+  id: number;
+  entryId: number;
+  userId: number;
+  userName: string | null;
+  note: string;
+  progress: number;
+  createdAt: string;
+  /** Set in a task's history (which spans occurrences). */
+  periodStart?: string | null;
+  periodLabel?: string | null;
+}
+
+/** A hand-over of a task: the assignee's own Transfer (with a reason), or a Reassign in the Recurring Tasks form. */
+export interface RecurringTransfer {
+  id: number;
+  taskId: number;
+  taskTitle: string | null;
+  fromUserId: number;
+  fromName: string | null;
+  toUserId: number;
+  toName: string | null;
+  byName: string | null;
+  at: string;
+  /** The first period that changed hands. */
+  effectiveFrom: string;
+  reason: string | null;
+  kind: "Transfer" | "Reassign";
+}
+
+export interface Page<T> { items: T[]; nextBeforeId: number | null }
+
+export interface TaskHistory {
+  today: string;
+  task: {
+    id: number; title: string; description: string | null; frequency: Frequency; assigneeId: number; assigneeName: string | null;
+    startDate: string; endDate: string | null; isActive: boolean; isMine: boolean;
+  };
+  transfers: RecurringTransfer[];
+  /** The first page only. */
+  entries?: RecurringEntry[];
+  followUps: Page<RecurringFollowUp>;
 }
 
 export interface RecurringTask {
@@ -68,7 +118,7 @@ const send = (url: string, method: string, body: unknown) =>
   fetchWithAuth(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 // ── Mine ──
-export const getMyUpdates = async (): Promise<{ today: string; pending: RecurringEntry[]; history: RecurringEntry[] }> =>
+export const getMyUpdates = async (): Promise<{ today: string; pending: RecurringEntry[]; history: RecurringEntry[]; transfers: RecurringTransfer[] }> =>
   json(await fetchWithAuth(`${BASE}/my`), "Couldn't load your updates");
 export const getEntry = async (id: number): Promise<RecurringEntry & { today: string }> =>
   json(await fetchWithAuth(`${BASE}/entries/${id}`), "Couldn't load the update");
@@ -81,6 +131,21 @@ export const submitUpdate = async (id: number, text: string, photo: string): Pro
 export const reportNotUpdated = async (id: number, reason: string): Promise<void> => {
   await json(await send(`${BASE}/entries/${id}/update`, "POST", { text: reason, notUpdated: true }), "Couldn't report it");
 };
+
+// ── Follow-ups, transfers, history ──
+const pageQs = (beforeId?: number | null, limit = 50) => `limit=${limit}${beforeId ? `&beforeId=${beforeId}` : ""}`;
+export const getEntryFollowUps = async (entryId: number, beforeId?: number | null): Promise<Page<RecurringFollowUp>> =>
+  json(await fetchWithAuth(`${BASE}/entries/${entryId}/followups?${pageQs(beforeId)}`), "Couldn't load the follow-ups");
+export const addFollowUp = async (entryId: number, note: string, progress: number): Promise<void> => {
+  await json(await send(`${BASE}/entries/${entryId}/followups`, "POST", { note, progress }), "Couldn't add the follow-up");
+};
+export const getTaskHistory = async (taskId: number, beforeId?: number | null): Promise<TaskHistory> =>
+  json(await fetchWithAuth(`${BASE}/tasks/${taskId}/history?${pageQs(beforeId)}`), "Couldn't load the task's history");
+export const transferTask = async (taskId: number, toUserId: number, reason: string): Promise<void> => {
+  await json(await send(`${BASE}/tasks/${taskId}/transfer`, "POST", { toUserId, reason }), "Couldn't transfer the task");
+};
+export const getRecurringTransfers = async (): Promise<RecurringTransfer[]> =>
+  json(await fetchWithAuth(`${BASE}/transfers`), "Couldn't load the transfers");
 
 // ── Managers ──
 export const getRecurringTasks = async (q: { search?: string; frequency?: string; active?: string } = {}): Promise<RecurringTask[]> => {
@@ -108,34 +173,32 @@ export const correctMissing = async (id: number, note: string, markUpdated: bool
   await json(await send(`${BASE}/entries/${id}/correct`, "PUT", { note, markUpdated }), "Couldn't save the correction");
 };
 
-// ── Report (Follow-Up › Recurring Report) ──
-export interface ReportCounts { updated: number; notUpdated: number; missing: number; pending: number }
-export interface ReportTask {
-  id: number;
-  title: string;
-  frequency: Frequency;
-  parentTaskId: number | null;
-  parentTitle: string | null;
-  assigneeId: number;
-  assigneeName: string | null;
-  isActive: boolean;
-  /** False for a parent shown only to hold its sub-tasks (no period of its own in the range). */
-  inRange: boolean;
-  entries: RecurringEntry[];
-  counts: ReportCounts;
+// ── Performance Report (Follow-Up › Appraisal › Performance Report) ──
+/** completed = updated; partial = closed with follow-ups or progress but no update; notWorked = closed with neither. */
+export type PerfState = "completed" | "partial" | "notWorked" | "open";
+export interface PerfCounts { completed: number; partial: number; notWorked: number; open: number; followUps: number }
+export interface PerfEntry {
+  id: number; start: string; end: string; label: string; state: PerfState; status: EntryStatus;
+  assigneeId: number; assigneeName: string | null; progress: number; followUpCount: number;
+  lastNote: string | null; lastFollowUpAt: string | null; submittedAt: string | null;
 }
-export interface RecurringReport {
-  from: string;
-  to: string;
-  today: string;
-  tasks: ReportTask[];
-  people: { assigneeId: number; assigneeName: string | null; taskCount: number; counts: ReportCounts }[];
+/** A task and one person who held its periods in the range. */
+export interface PerfRow {
+  taskId: number; title: string; frequency: Frequency; parentTitle: string | null;
+  holderId: number; holderName: string | null; currentAssigneeId: number; currentAssigneeName: string | null;
+  startDate: string; endDate: string | null; isActive: boolean; firstStart: string; lastStart: string; counts: PerfCounts;
 }
-export const getRecurringReport = async (q: { from?: string; to?: string; assigneeId?: string; frequency?: string } = {}): Promise<RecurringReport> => {
-  const qs = new URLSearchParams();
-  if (q.from) qs.set("from", q.from);
-  if (q.to) qs.set("to", q.to);
+export interface PerformanceReport {
+  from: string; to: string; today: string; page: number; pageSize: number; total: number;
+  totals: PerfCounts & { tasks: number; people: number };
+  rows: PerfRow[];
+  entriesByTask: Record<string, PerfEntry[]>;
+  transfersByTask: Record<string, RecurringTransfer[]>;
+}
+export const getPerformanceReport = async (q: { from: string; to: string; assigneeId?: string; frequency?: string; search?: string; page?: number }): Promise<PerformanceReport> => {
+  const qs = new URLSearchParams({ from: q.from, to: q.to, page: String(q.page ?? 1) });
   if (q.assigneeId) qs.set("assigneeId", q.assigneeId);
   if (q.frequency) qs.set("frequency", q.frequency);
-  return json(await fetchWithAuth(`${BASE}/report?${qs}`), "Couldn't load the report");
+  if (q.search) qs.set("search", q.search);
+  return json(await fetchWithAuth(`${BASE}/performance?${qs}`), "Couldn't load the Performance Report");
 };
