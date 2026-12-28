@@ -1,17 +1,14 @@
-// Punch evidence the backend requires for an Employee Portal In / Out: a live camera photo (JPEG data URL, shrunk to
-// ~640px) and the device's current position with its accuracy. Camera only — never the gallery.
+// The location part of a punch: fresh GPS readings, checked against the office before the camera opens.
 import { Platform } from "react-native";
 import * as Location from "expo-location";
-import * as ImagePicker from "expo-image-picker";
-import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
-import type { Evidence } from "@/api/employeeApi";
+import { api, type LocationProblem, type Reading } from "@/api/employeeApi";
+import { appVersion } from "@/services/phoneCheck";
+import { bestFix, GPS, isEnough, isFresh, isInside, type Fix, type Office } from "@/utils/bestFix";
 
 /** `settings`: the fix is in the phone's Settings, so the screen offers an "Open Settings" button. */
 export class EvidenceError extends Error {
-  constructor(message: string, public settings = false) { super(message); }
+  constructor(message: string, public settings = false, public code?: LocationProblem) { super(message); }
 }
-
-const MAX_ACCURACY_M = 100; // the server refuses a punch with a GPS fix weaker than this
 
 const PRECISE_HELP = Platform.OS === "ios"
   ? "Turn on Precise Location: Settings → Civilier → Location → Precise Location."
@@ -28,45 +25,77 @@ export async function checkPreciseLocation(): Promise<LocationCheck> {
   return coarse ? { ok: false, message: `Civilier only has your approximate location (about 2 km), so punches will be refused. ${PRECISE_HELP}`, settings: true } : { ok: true };
 }
 
-export async function currentPosition(): Promise<{ latitude: number; longitude: number; accuracy: number | null }> {
+/** Location on, allowed and precise — or an EvidenceError saying which one to fix. */
+async function needLocation(): Promise<void> {
   if (!(await Location.hasServicesEnabledAsync())) {
     // Android: the system "Turn on location / Google Location Accuracy" dialog.
     if (Platform.OS === "android") await Location.enableNetworkProviderAsync().catch(() => {});
-    if (!(await Location.hasServicesEnabledAsync())) throw new EvidenceError("Location is switched off. Turn on Location (GPS) and try again.", true);
+    if (!(await Location.hasServicesEnabledAsync())) throw new EvidenceError("Location is switched off. Turn on Location (GPS) and try again.", true, "GPS_OFF");
   }
   const perm = await Location.requestForegroundPermissionsAsync();
-  if (perm.status !== "granted") throw new EvidenceError("Allow location access for Civilier in Settings to punch In / Out.", true);
-  if (perm.android?.accuracy === "coarse" || perm.ios?.accuracy === "reduced") throw new EvidenceError(`Civilier only has your approximate location. ${PRECISE_HELP}`, true);
-  let p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-  if (p.coords.accuracy != null && p.coords.accuracy > MAX_ACCURACY_M) {
-    p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Highest }).catch(() => p); // one more, stronger try
-  }
-  const acc = p.coords.accuracy != null ? Math.round(p.coords.accuracy) : null;
-  if (acc != null && acc > MAX_ACCURACY_M) {
-    throw new EvidenceError(
-      `GPS signal is too weak (±${acc} m, needs ±${MAX_ACCURACY_M} m or better). Move near a window or outside and try again.`
-      + (Platform.OS === "android" ? " Also check Settings → Location → Google Location Accuracy is on." : ""),
-      Platform.OS === "android",
-    );
-  }
-  return { latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: acc };
+  if (perm.status !== "granted") throw new EvidenceError("Allow location access for Civilier in Settings to punch In / Out.", true, "PERMISSION");
+  if (perm.android?.accuracy === "coarse" || perm.ios?.accuracy === "reduced") throw new EvidenceError(`Civilier only has your approximate location. ${PRECISE_HELP}`, true, "PRECISE_OFF");
 }
 
-/** Opens the front camera; resolves null if the employee cancels. */
-export async function livePhoto(): Promise<string | null> {
-  const perm = await ImagePicker.requestCameraPermissionsAsync();
-  if (perm.status !== "granted") throw new EvidenceError("Allow camera access for Employee Portal App in Settings to punch In / Out.");
-  const shot = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], cameraType: ImagePicker.CameraType.front, quality: 0.7, allowsEditing: false });
-  if (shot.canceled || !shot.assets?.[0]) return null;
-  const small = await manipulateAsync(shot.assets[0].uri, [{ resize: { width: 640 } }], { compress: 0.6, format: SaveFormat.JPEG, base64: true });
-  if (!small.base64) throw new EvidenceError("Couldn't read the photo. Please try again.");
-  return `data:image/jpeg;base64,${small.base64}`;
+/**
+ * Listens to the GPS only until it is sure: stops at the first good reading inside an office, otherwise takes up to five
+ * fresh readings within 20 seconds and keeps the most accurate (utils/bestFix).
+ */
+function takeReadings(offices: Office[]): Promise<{ fix: Fix | null; readings: number }> {
+  return new Promise((resolve) => {
+    const list: Fix[] = [];
+    let last: Fix | null = null, countedAt = 0, over = false, watch: Location.LocationSubscription | null = null;
+    const finish = () => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      watch?.remove();
+      resolve({ fix: bestFix(list), readings: list.length });
+    };
+    const timer = setTimeout(finish, GPS.maxMs);
+    const take = (p: Location.LocationObject) => {
+      if (over) return;
+      const f: Fix = { latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy ?? null, at: p.timestamp };
+      const now = Date.now(), fresh = isFresh(f, last, now);
+      last = f;
+      if (!fresh || (countedAt && now - countedAt < GPS.gapMs)) return;
+      countedAt = now;
+      list.push(f);
+      if (isEnough(list, offices)) finish();
+    };
+    Location.watchPositionAsync({ accuracy: Location.Accuracy.Highest, timeInterval: GPS.gapMs, distanceInterval: 0 }, take)
+      .then((w) => { watch = w; if (over) w.remove(); })
+      .catch(() => { Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Highest }).then(take).catch(() => {}).finally(finish); });
+  });
 }
 
-/** Location first (so a GPS problem shows before the camera opens), then the photo. Null = cancelled. */
-export async function captureEvidence(): Promise<Evidence | null> {
-  const pos = await currentPosition();
-  const photo = await livePhoto();
-  if (!photo) return null;
-  return { photo, ...pos };
+/**
+ * The location to punch with. When no office can be confirmed on the phone, the server is asked before the camera opens:
+ * it decides by the same rule as the punch, and keeps the refusal for HR to see.
+ */
+export async function verifiedPosition(kind: "in" | "out"): Promise<Reading> {
+  const phone = { platform: `${Platform.OS} ${Platform.Version}`, appVersion: appVersion() };
+  try {
+    await needLocation();
+    // First, so that no internet shows at once instead of after the search.
+    const offices = await api.punchOffices(kind);
+    const { fix, readings } = await takeReadings(offices);
+    if (!fix) {
+      throw new EvidenceError("Your phone couldn't find its location in 20 seconds. Go near a window or outside and try again."
+        + (Platform.OS === "android" ? " Also check Settings → Location → Google Location Accuracy is on." : ""), Platform.OS === "android", "TIMEOUT");
+    }
+    const r: Reading = {
+      latitude: fix.latitude, longitude: fix.longitude, accuracy: fix.accuracy == null ? null : Math.round(fix.accuracy),
+      locationAt: new Date(fix.at).toISOString(), takenAt: Date.now(), readings, ...phone,
+    };
+    if ((fix.accuracy ?? Infinity) > GPS.maxM || !isInside(fix, offices)) {
+      const c = await api.locationCheck(kind, r);
+      if (!c.ok) throw new EvidenceError(c.message ?? "Your location couldn't be confirmed. Please try again.", false, c.code);
+    }
+    return r;
+  } catch (e) {
+    // What the phone found itself never reaches the server as a punch, so it is told (not waited for).
+    if (e instanceof EvidenceError && e.code && ["GPS_OFF", "PERMISSION", "PRECISE_OFF", "TIMEOUT"].includes(e.code)) void api.locationProblem(kind, e.code, phone).catch(() => {});
+    throw e;
+  }
 }

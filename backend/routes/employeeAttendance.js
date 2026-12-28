@@ -141,6 +141,19 @@ router.delete("/hr/week-off/:employeeId/:date", requirePageRight(HR, "edit"), as
 router.get("/hr/phone-health", requirePageRight(HR, "view"), pageable({ arrays: ["rows"], summary: (l) => ({ bad: l.filter((r) => r.gaps || (r.problems || []).length).length }) }), async (req, res) => {
   try { res.json(await require("../services/deviceStatus").hrList(getPool(), req.query.days)); } catch (e) { bulkFail(res, e, "GET /hr/phone-health"); }
 });
+// Every try to punch, accepted or refused, with where the phone said it was.
+const attempts = require("../services/punchAttempts");
+const attemptFail = (res, e, where) => (e instanceof attempts.AttemptError ? res.status(e.status).json({ error: e.message }) : fail(res, e, where));
+router.get("/hr/punch-attempts", requirePageRight(HR, "view"), async (req, res) => {
+  const f = filtersOf(req.query);
+  if (!f.from || !f.to || f.from > f.to) return res.status(400).json({ error: "from and to dates are required" });
+  try { res.json(await attempts.list(getPool(), { ...f, locationId: toInt(req.query.locationId), search: req.query.q }, pageOf({ page: 1, ...req.query }))); } catch (e) { attemptFail(res, e, "GET /hr/punch-attempts"); }
+});
+router.post("/hr/punch-attempts/:id/review", requirePageRight(HR, "edit"), async (req, res) => {
+  const id = toInt(req.params.id);
+  if (!id) return res.status(400).json({ error: "Invalid id" });
+  try { res.json(await attempts.review(getPool(), id, req.body?.note, req.user)); } catch (e) { attemptFail(res, e, "POST /hr/punch-attempts/review"); }
+});
 router.get("/hr/employee-days", requirePageRight(HR, "view"), async (req, res) => {
   try { res.json(await bulk.employeeOffDays(getPool(), { employeeId: req.query.employeeId, from: String(req.query.from || ""), to: String(req.query.to || "") })); }
   catch (e) { bulkFail(res, e, "GET /hr/employee-days"); }

@@ -2,7 +2,7 @@
 // every time is the server's clock. Snap start asks for a type from the snap types HR set.
 import { onAppRefresh } from "@/services/refreshBus";
 import { PhoneCheck } from "@/components/PhoneCheck";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as Location from "expo-location";
 import { ActivityIndicator, AppState, Image, Linking, Modal, Pressable, ScrollView, Text, View, StyleSheet } from "react-native";
 import { BottomSheet, dialog, ListRow, MetricStrip } from "@/components/ui/Kit";
@@ -11,7 +11,7 @@ import { useNavigation } from "@react-navigation/native";
 import { Bell, Coffee, LogIn, LogOut, Play } from "lucide-react-native";
 import { api, type BreakType, type MissedPunchOut, type TodayState } from "@/api/employeeApi";
 import { endTracking } from "@/services/movementTracker";
-import { checkPreciseLocation, currentPosition, EvidenceError, type LocationCheck } from "@/services/evidence";
+import { checkPreciseLocation, verifiedPosition, EvidenceError, type LocationCheck } from "@/services/evidence";
 import { CameraCapture } from "@/components/CameraCapture";
 import { Screen } from "@/components/Screen";
 import { Body, Field, Input, Key, Label, Notice, Panel, Skel } from "@/components/sheet/Sheet";
@@ -213,31 +213,40 @@ export default function HomeScreen() {
 
   // Punch: location first (a GPS problem shows before the camera), then the in-app camera, then send.
   const [camFor, setCamFor] = useState<"in" | "out" | null>(null);
-  const [pos, setPos] = useState<Awaited<ReturnType<typeof currentPosition>> | null>(null);
+  const [pos, setPos] = useState<Awaited<ReturnType<typeof verifiedPosition>> | null>(null);
+  const punching = useRef(false); // one punch at a time, however often the button is pressed
   const punch = async (kind: "in" | "out") => {
+    if (punching.current) return;
+    punching.current = true;
     setError(null);
-    setBusy("Getting your location…");
+    setBusy("Verifying your location…");
     try {
-      setPos(await currentPosition());
+      setPos(await verifiedPosition(kind));
       setCamFor(kind);
     } catch (e) {
-      fail(e instanceof EvidenceError ? e : e);
+      fail(e);
     } finally {
+      punching.current = false;
       setBusy(null);
     }
   };
   const sendPunch = async (photo: string) => {
     const kind = camFor;
     setCamFor(null);
-    if (!kind || !pos) return;
-    setBusy(kind === "in" ? "Verifying face and location…" : "Verifying face and location…");
+    if (!kind || !pos || punching.current) return;
+    punching.current = true;
     try {
-      const ev = { photo, ...pos };
+      // A long time in front of the camera: the reading is taken again, so an old one is never sent.
+      let at = pos;
+      if (Date.now() - pos.takenAt > 90_000) { setBusy("Verifying your location…"); at = await verifiedPosition(kind); }
+      setBusy("Verifying face and location…");
+      const ev = { photo, ...at };
       if (kind === "in") done(await api.punchIn(ev));
       else { const r = await api.punchOut(ev); await endTracking("punchOut"); done(r); } // stop the service at once
     } catch (e) {
       fail(e);
     } finally {
+      punching.current = false;
       setBusy(null);
     }
   };
