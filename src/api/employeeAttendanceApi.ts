@@ -230,6 +230,14 @@ export const getHrSummaryPage = async (f: HrFilters, p: PageQ) =>
   parse<AttendanceSummary & { total: number; page: number; pageSize: number }>(await fetchWithAuth(`${BASE}/hr/summary?${qs(f)}${pq(p)}`), "Couldn't load the summary.");
 export const getHrSummary = async (f: HrFilters) => parse<AttendanceSummary>(await fetchWithAuth(`${BASE}/hr/summary?${qs(f)}`), "Couldn't load the summary.");
 export const getNotMarked = async (f: HrFilters & { date: string }) => parse<NotMarkedEmployee[]>(await fetchWithAuth(`${BASE}/hr/not-marked?${qs(f)}`), "Couldn't load the employees.");
+export type DayState = "Present" | "Absent" | "Leave" | "Week off" | "Holiday";
+export interface DayRollRow {
+  employeeId: number; employeeCode: string | null; employeeName: string; companyName: string | null; department: string | null;
+  state: DayState; note: string | null; attendanceId: number | null; inTime: string | null; outTime: string | null;
+}
+/** Every active employee on one day, once: the dashboard's figures and the Present / Absent list. */
+export const getDayRoll = async (f: { date: string; companyId?: number; department?: string }) =>
+  parse<{ date: string; total: number; counts: Record<DayState, number>; rows: DayRollRow[] }>(await fetchWithAuth(`${BASE}/hr/day-roll?${qs(f)}`), "Couldn't load who is present.");
 export const getHrRecord = async (id: number) =>
   parse<{ record: AttendanceRecord; audit: AuditEntry[]; movements?: AttendanceMovement[]; points?: LocationPointAudit[] }>(await fetchWithAuth(`${BASE}/hr/records/${id}`), "Couldn't load the record.");
 

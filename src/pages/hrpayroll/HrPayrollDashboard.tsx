@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { SHEET_CSS, Detail, Skel, SheetMark, share } from "@/components/sheet/Sheet";
 import { getEmployees, type EmployeeRow } from "@/api/employeeMasterApi";
 import { getPayrollRuns, type PayrollRunRow } from "@/api/payrollRunApi";
+import { getDayRoll, type DayState } from "@/api/employeeAttendanceApi";
+import { todayIstDate } from "@/lib/attendanceFormat";
 import { getPayrollFigures } from "@/api/payrollReportsApi";
 
 // HR & Payroll overview, drawn like the other module dashboards: a title block, then lettered sections of figures,
@@ -112,6 +114,38 @@ function MonthColumns({ months, show = (n) => String(n) }: { months: { label: st
 
 const short = (n: number) => (n >= 1e7 ? `${(n / 1e7).toFixed(1)}Cr` : n >= 1e5 ? `${(n / 1e5).toFixed(1)}L` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(Math.round(n)));
 
+/** Today's attendance; Present and Absent open the names on Attendance Records. */
+export function TodayAttendance() {
+  const navigate = useNavigate();
+  const date = todayIstDate();
+  const q = useQuery({ queryKey: ["hr-attendance", "day-roll", { date }], queryFn: () => getDayRoll({ date }), staleTime: 60 * 1000, refetchInterval: 2 * 60 * 1000 });
+  const c = q.data?.counts;
+  const total = q.data?.total ?? 0;
+  const list = "/hr-payroll/attendance-leave-overtime?day=";
+  const away = (["Leave", "Week off", "Holiday"] as DayState[]).filter((s) => c?.[s]).map((s) => `${fmtNum(c![s])} ${s === "Leave" ? "on leave" : s === "Week off" ? "on week off" : "on holiday"}`);
+  const names = (s: DayState) => { const l = (q.data?.rows ?? []).filter((r) => r.state === s).map((r) => r.employeeName); return l.slice(0, 3).join(", ") + (l.length > 3 ? ` and ${l.length - 3} more` : ""); };
+  return (
+    <Detail tag="✓" title="Attendance today" note="Open a figure for the names">
+      {q.isLoading ? <Skel h={64} /> : q.isError ? <p style={{ fontSize: 13, color: "var(--red)", margin: 0 }}>{(q.error as Error).message}</p> : (
+        <>
+          <div className="grid2" style={{ gap: 24 }}>
+            {([["Present", "Present today", "present", names("Present") || "nobody has punched in yet"], ["Absent", "Absent today", "absent", names("Absent") || "nobody is absent"]] as const).map(([s, label, to, sub]) => (
+              <button key={s} onClick={() => navigate(list + to)} style={{ textAlign: "left", minWidth: 0 }}>
+                <span className="label link" style={{ display: "inline-block", marginBottom: 8 }}>{label}</span>
+                <span className="figure" style={{ display: "block", fontSize: "clamp(26px, 3vw, 40px)", color: s === "Absent" && c?.[s] ? "var(--red)" : undefined }}>
+                  {fmtNum(c?.[s] ?? 0)}<span style={{ fontSize: 14, color: "var(--graphite)" }}> of {fmtNum(total)}</span>
+                </span>
+                <span style={{ display: "block", fontSize: 11.5, color: "var(--graphite)", marginTop: 6 }}>{sub}</span>
+              </button>
+            ))}
+          </div>
+          <p style={{ margin: "14px 0 0", fontSize: 11.5, color: "var(--graphite)" }}>{away.length > 0 && `${away.join(", ")}. `}Absent means a working day with no punch in so far.</p>
+        </>
+      )}
+    </Detail>
+  );
+}
+
 /** What payroll costs: the figures of one locked month, twelve months of net pay, and each department's share. */
 function PayrollCost() {
   const navigate = useNavigate();
@@ -174,6 +208,8 @@ function PayrollCost() {
 export default function HrPayrollDashboard() {
   usePageRights("hr-payroll-dashboard");
   const { canView: seesCost } = usePageRights("payroll-reports");
+  const { canView: seesAttendance } = usePageRights("hr-attendance-management");
+  const qc = useQueryClient();
   const navigate = useNavigate();
 
   const emp = useQuery({ queryKey: ["employee-master"], queryFn: getEmployees, staleTime: 60 * 1000 });
@@ -183,7 +219,7 @@ export default function HrPayrollDashboard() {
   const loading = emp.isLoading || run.isLoading;
   const fetching = emp.isFetching || run.isFetching;
   const readAt = new Date(Math.max(emp.dataUpdatedAt || 0, run.dataUpdatedAt || 0) || Date.now());
-  const reread = () => { void emp.refetch(); void run.refetch(); };
+  const reread = () => { void emp.refetch(); void run.refetch(); void qc.invalidateQueries({ queryKey: ["hr-attendance", "day-roll"] }); };
 
   const s = useMemo(() => {
     const now = new Date();
@@ -294,6 +330,8 @@ export default function HrPayrollDashboard() {
             Could not load {emp.isError ? "the employee list" : "the payroll runs"}. Use Re-read to try again.
           </div>
         )}
+
+        {seesAttendance && <TodayAttendance />}
 
         {/* A — figures */}
         <Detail tag="A" title="Right now" note="Open a figure for its page">

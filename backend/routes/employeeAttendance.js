@@ -113,6 +113,15 @@ router.get("/hr/not-marked", requirePageRight(HR, "view"), async (req, res) => {
   } catch (e) { fail(res, e, "GET /hr/not-marked"); }
 });
 
+// Every active employee on one day: present, absent, on leave, week off or holiday (services/dayRoll.js).
+router.get("/hr/day-roll", requirePageRight(HR, "view"), async (req, res) => {
+  try {
+    const f = filtersOf(req.query);
+    const date = toDate(req.query.date) || svc.istDate(new Date());
+    res.json(await require("../services/dayRoll").dayRoll(getPool(), { date, companyId: f.companyId, department: f.department }));
+  } catch (e) { fail(res, e, "GET /hr/day-roll"); }
+});
+
 // The punch record (if any) of one employee on one date → { id } — for opening the day's details from other screens.
 // The employee and date are in the path, not the query string, so an employee id isn't read from a GET query.
 router.get("/hr/day-record/:employeeId/:date", requirePageRight(HR, "view"), async (req, res) => {
