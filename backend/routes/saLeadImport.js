@@ -20,7 +20,7 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
-const { actorId } = require("../services/saAccess");
+const { actorId, withOwner } = require("../services/saAccess");
 const { createLead } = require("../services/saLeadCreate");
 const { IMPORT_FIELDS, IMPORT_BATCH, REMARKS_COLUMN, BOOKKEEPING_HEADINGS, headingKey } = require("../constants/saLeadImport");
 const { autoDistribute } = require("../services/saDistributionEngine");
@@ -128,7 +128,8 @@ router.post("/run", requirePageRight("sa-leads", "create"), async (req, res) => 
     const via = `the import of ${String(b.fileName || "a file").slice(0, 120)}`;
     for (const [i, cells] of rows.entries()) {
       const rowNo = Number(b.firstRowNo || 1) + i;
-      const lead = { ...rowToLead(headings, mapping, cells), ...source };
+      const row = { ...rowToLead(headings, mapping, cells), ...source };
+      const lead = b.distributeNow === true ? row : await withOwner(pool, req, row);
       const check = await createLead(pool, lead, actor, { dryRun: true });
       if (check.error) {
         if (check.status === 409 && !dryRun) {

@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { MessageCircle, Phone, Search, Plus, X, Users, Mail } from "lucide-react";
-import { TitleCell } from "@/components/sa/saCells";
+import { leadPath, TitleCell } from "@/components/sa/saCells";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
@@ -67,7 +67,7 @@ const SaLeadActivities: React.FC = () => {
     { accessorKey: "CreatedAt", header: "When", size: 120,
       cell: (i) => <span className="text-xs text-muted-foreground whitespace-nowrap">{fmtWhen(i.row.original.CreatedAt)}</span> },
     { accessorKey: "CustomerName", header: "Lead", size: 150,
-      cell: (i) => TitleCell(i.row.original.CustomerName, [i.row.original.LeadUid, i.row.original.Mobile].filter(Boolean).join(" · ")) },
+      cell: (i) => TitleCell(i.row.original.CustomerName, [i.row.original.LeadUid, i.row.original.Mobile].filter(Boolean).join(" · "), leadPath(i.row.original.LeadId)) },
     { accessorKey: "ActivityType", header: "Activity", size: 120,
       cell: (i) => {
         const Icon = TYPE_ICONS[i.row.original.ActivityType] ?? MessageCircle;

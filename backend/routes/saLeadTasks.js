@@ -5,7 +5,7 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
-const { actorId, isSaAdmin, applyLeadScope } = require("../services/saAccess");
+const { actorId, applyLeadScope, applyWorkScope } = require("../services/saAccess");
 
 router.use(apiRateLimit);
 router.use(authMiddleware);
@@ -24,18 +24,17 @@ const LEAD_TASK_SELECT = `
   JOIN  dbo.SaLead l     ON l.Id  = t.LeadId
 `;
 
-// GET / — tasks for current user (or all tasks for admins)
+// GET / — tasks for current user (or all tasks for admins); ?mine=1 only those given to this person
 router.get("/", requirePageRight("sa-lead-tasks", "view"), async (req, res) => {
   try {
     const pool   = getPool();
     const actor  = actorId(req);
-    const isAdmin = isSaAdmin(req);
     const { status, priority, overdue } = req.query;
 
     const req0 = pool.request();
-    const scope = applyLeadScope(req0, req, "l");
+    const scope = applyWorkScope(req0, req, "t.AssignedTo");
     const conditions = ["l.IsActive = 1", scope];
-    if (!isAdmin && actor && req.query.mine === "1") {
+    if (req.query.mine === "1") {
       req0.input("actorId", sql.Int, actor);
       conditions.push("t.AssignedTo = @actorId");
     }
@@ -136,7 +135,7 @@ router.put("/:id", requirePageRight("sa-lead-tasks", "edit"), async (req, res) =
       return res.status(400).json({ error: `Invalid Status. Must be one of: ${VALID_STATUSES.join(", ")}` });
 
     const scopeReq = pool.request().input("id", sql.Int, tid);
-    const scope = applyLeadScope(scopeReq, req, "l");
+    const scope = applyWorkScope(scopeReq, req, "t.AssignedTo");
     const owned = await scopeReq.query(
       `SELECT 1 AS ok FROM dbo.SaLeadTask t JOIN dbo.SaLead l ON l.Id = t.LeadId WHERE t.Id = @id AND l.IsActive = 1 AND ${scope}`
     );

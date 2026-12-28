@@ -13,6 +13,7 @@ import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SaTabs } from "@/components/sa/SaTabs";
 import { LEAD_STAGES } from "@/components/sa/leadStages";
+import { leadPath, TitleCell } from "@/components/sa/saCells";
 import { useCanApprove } from "@/hooks/useCanApprove";
 
 const API = "/api/sa/lead-transfers";
@@ -120,7 +121,7 @@ const SaLeadTransfers: React.FC = () => {
     { accessorKey: "LeadUid", header: "Lead ID", size: 100,
       cell: (i) => <span className="text-xs font-mono text-muted-foreground">{i.getValue() as string}</span> },
     { accessorKey: "CustomerName", header: "Customer", size: 150,
-      cell: (i) => <span className="font-medium text-foreground">{i.getValue() as string}</span> },
+      cell: (i) => TitleCell(i.getValue(), undefined, leadPath(i.row.original.LeadId)) },
     { accessorKey: "Mobile", header: "Mobile", size: 110,
       cell: (i) => <span className="text-muted-foreground text-xs">{i.getValue() as string}</span> },
     { accessorKey: "LeadStatus", header: "Stage", size: 100,

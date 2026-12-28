@@ -10,7 +10,8 @@ import type { ExportColumn } from "@/lib/export";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { CalendarClock, LayoutList, AlertTriangle, CheckCircle2, XCircle, PhoneCall } from "lucide-react";
 import { SaTabs } from "@/components/sa/SaTabs";
-import { StatusCell, TitleCell } from "@/components/sa/saCells";
+import { Link } from "react-router-dom";
+import { leadPath, StatusCell, TitleCell } from "@/components/sa/saCells";
 
 const API = "/api/sa/site-visits";
 
@@ -177,7 +178,7 @@ const SaSiteVisits: React.FC = () => {
       <div className={`rounded-xl border p-3.5 flex flex-col gap-2 ${tone}`}>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-foreground truncate">{String(v.CustomerName)}</div>
+            <Link to={leadPath(v.LeadId)} className="block text-sm font-semibold text-foreground truncate hover:text-primary hover:underline">{String(v.CustomerName)}</Link>
             <div className="text-xs text-muted-foreground">{String(v.LeadUid)}{v.Mobile ? <> · <a href={`tel:${v.Mobile}`} className="hover:text-primary">{String(v.Mobile)}</a></> : null}</div>
           </div>
           <span className={`shrink-0 text-[0.6875rem] font-semibold px-2 py-0.5 rounded-full ${whenTone}`}>{when}</span>
@@ -238,7 +239,7 @@ const SaSiteVisits: React.FC = () => {
           collapsibleAddForm
           gridCols={3}
           columnRenderers={{
-            CustomerName: (v, r) => TitleCell(v, [r.LeadUid, r.Mobile].filter(Boolean).join(" · ")),
+            CustomerName: (v, r) => TitleCell(v, [r.LeadUid, r.Mobile].filter(Boolean).join(" · "), leadPath(r.LeadId)),
             PreferredDate: (v, r) => (
               <span className={`whitespace-nowrap ${r.PreferredDate && daysFrom(today, r) < 0 && !CLOSED.includes(String(r.Status)) ? "text-red-600 font-medium" : ""}`}>
                 {fmtDay(v)}{r.PreferredTime ? `, ${String(r.PreferredTime).slice(0, 5)}` : ""}
