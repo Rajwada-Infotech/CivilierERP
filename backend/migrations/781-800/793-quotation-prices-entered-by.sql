@@ -1,5 +1,5 @@
 -- ============================================================
--- Migration: 786-quotation-prices-entered-by.sql
+-- Migration: 793-quotation-prices-entered-by.sql
 --
 -- Quotation prices entered by staff for a supplier who replied outside the Supplier Portal (WhatsApp, phone, mail).
 -- They go into the same dbo.QuotationSupplierPrices rows a portal submission writes, so the L1 chart, the award and
@@ -15,4 +15,4 @@ IF COL_LENGTH('dbo.QuotationSupplierPrices', 'EnteredBy') IS NULL
   ALTER TABLE dbo.QuotationSupplierPrices ADD EnteredBy NVARCHAR(200) NULL;
 GO
 
-PRINT 'Migration 786: QuotationSupplierPrices.EnteredBy.';
+PRINT 'Migration 793: QuotationSupplierPrices.EnteredBy.';
