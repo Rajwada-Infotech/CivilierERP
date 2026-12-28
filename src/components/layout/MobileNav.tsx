@@ -33,7 +33,7 @@ import {
   IconShieldCheck as TbShieldCheck,
   IconUser as TbUser,
   IconX as TbX,
-} from "@tabler/icons-react";
+} from "@/components/icons/tabler";
 import { useModule } from "@/contexts/ModuleContext";
 import { MODULE_DASHBOARD_ROUTES, firstAccessibleAdminPath, hasAnyAdminPageRight, isAdminTierRole, userHasModuleAccess as sharedUserHasModuleAccess } from "@/contexts/module.utils";
 import { ALL_MODULES, hexToHsl } from "./moduleDefs";

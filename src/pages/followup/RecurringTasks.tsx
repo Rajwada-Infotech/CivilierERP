@@ -18,7 +18,8 @@ import {
   FREQUENCIES, correctMissing, createRecurringTask, getMissedLog, getRecurringTasks, getTaskEntries, updateRecurringTask,
   type Frequency, type RecurringEntry, type RecurringTask,
 } from "@/api/followupRecurringApi";
-import { DIALOG, EntryMark, INP, KEY_INK, KEY_LINE, LBL, PhotoDialog, RULE, RULE_SOFT, TH, fmtDay, fmtWhen } from "./recurring/parts";
+import { EntryMark, PhotoDialog } from "./recurring/parts";
+import { DIALOG, INP, KEY_INK, KEY_LINE, LBL, RULE, RULE_SOFT, TH, fmtDay, fmtWhen } from "./recurring/sheet";
 
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 

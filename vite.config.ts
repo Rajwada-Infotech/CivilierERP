@@ -88,11 +88,18 @@ function nm(...pkgs: string[]) {
   return (id: string) => re.test(id);
 }
 
+/** The package manager that started Vite ("bun", "npm", ...), as Vite itself works it out. */
+const PACKAGE_MANAGER = (process.env.npm_config_user_agent?.split(" ")[0].split("/")[0] || "npm").replace(/[^a-z]/gi, "");
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ROOT, "");
   const backendUrl = env.VITE_BACKEND_URL || "http://localhost:5000";
   return {
   root: ROOT,
+  // One dependency cache per package manager. Vite re-bundles every dependency (~6 s) when "the lockfile changed", and
+  // it reads the lockfile of whichever manager started it (bun.lock under bun, package-lock under npm): with one shared
+  // cache, every switch between `bun run dev` and `npm run dev` threw the other's cache away.
+  cacheDir: `node_modules/.vite${PACKAGE_MANAGER === "npm" ? "" : `-${PACKAGE_MANAGER}`}`,
   server: {
     host: "::",
     port: 8080,
