@@ -74,6 +74,25 @@ async function forEmployee(pool, employeeId, from, to) {
   return { days: fallback, flexible, choices, overrides, isOff, stored: e?.WeekOffDays ?? null };
 }
 
+/** Whose week off is this one date: the same rule as forEmployee, read once for everybody. → (employeeId) => boolean */
+async function offOn(pool, date) {
+  const flex = await hasFlexible(pool);
+  const q = (text) => pool.request().input("D", sql.Date, date).input("W", sql.Date, weekStart(date)).query(text).then((r) => r.recordset);
+  const [people, chosen, set] = await Promise.all([
+    q(`SELECT EmployeeId, ${(await hasWeekOff(pool)) ? "WeekOffDays" : "NULL AS WeekOffDays"}, ${flex ? "FlexibleWeekOff" : "0 AS FlexibleWeekOff"} FROM dbo.EmployeeMaster WHERE IsActive = 1`),
+    flex ? q("SELECT EmployeeId FROM dbo.EmployeeWeekOffChoice WHERE WeekStart = @W AND OffDate = @D") : [],
+    (await hasOverride(pool)) ? q("SELECT EmployeeId, Kind FROM dbo.EmployeeWeekOffOverride WHERE OffDate = @D") : [],
+  ]);
+  const byId = new Map(people.map((e) => [e.EmployeeId, e]));
+  const picked = new Set(chosen.map((c) => c.EmployeeId));
+  const hr = new Map(set.map((o) => [o.EmployeeId, o.Kind]));
+  return (id) => {
+    if (hr.has(id)) return hr.get(id) === "Off";
+    const e = byId.get(id);
+    return e?.FlexibleWeekOff ? picked.has(id) : days(e?.WeekOffDays).includes(dow(date));
+  };
+}
+
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 
 /**
@@ -87,4 +106,4 @@ async function chosenToday(pool, employeeId) {
   return wk.flexible && wk.isOff(today) ? { date: today, weekStart: weekStart(today) } : null;
 }
 
-module.exports = { hasWeekOff, hasFlexible, hasOverride, clean, days, forEmployee, weekStart, chosenToday };
+module.exports = { hasWeekOff, hasFlexible, hasOverride, clean, days, forEmployee, offOn, weekStart, chosenToday };

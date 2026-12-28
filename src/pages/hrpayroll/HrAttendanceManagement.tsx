@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AlertTriangle, CalendarCheck, Loader2, Pencil, Plus, Trash2, Save } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -19,6 +19,7 @@ import {
 } from "@/api/employeeAttendanceApi";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
+import { DayRoll } from "@/components/hrpayroll/DayRoll";
 import { PunchAttempts } from "@/components/hrpayroll/PunchAttempts";
 import { PhoneHealth } from "@/components/hrpayroll/PhoneHealth";
 import { ServerPager } from "@/components/ServerPager";
@@ -506,7 +507,7 @@ export function RecordDialog({ id, canEdit, onClose }: { id: number; canEdit: bo
 /** A day status HR keeps (Attendance Record): punched days and days HR marked by hand (Absent, Leave, Holiday …). */
 export interface DayStatusRow { employeeId: string; attendanceDate: string; status: string; source?: string | null }
 
-type View = "employees" | "days" | "missing" | "marked" | "attempts" | "phones";
+type View = "roll" | "employees" | "days" | "missing" | "marked" | "attempts" | "phones";
 type Preset = "today" | "week" | "month" | "lastMonth" | "custom";
 
 /**
@@ -588,6 +589,10 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const rights = usePageRights("hr-attendance-management");
   const today = todayIstDate();
 
+  // ?day=present / ?day=absent (the dashboard's figures) opens today's list on that group.
+  const [params] = useSearchParams();
+  const dayParam = params.get("day");
+
   const [preset, setPreset] = useState<Preset>("month");
   const [from, setFrom] = useState(periodRange("monthly", today).from);
   const [to, setTo] = useState(today);
@@ -598,7 +603,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
   const [moreFilters, setMoreFilters] = useState(false);
-  const [view, setView] = useState<View>("employees");
+  const [view, setView] = useState<View>(dayParam ? "roll" : "employees");
   const [missingDate, setMissingDate] = useState(today);
   // A day opens as its own page (timeline, movement, correction).
   const navigate = useNavigate();
@@ -728,6 +733,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   ) : undefined;
 
   const views: [View, string, React.ReactNode][] = [
+    ["roll", "Present / Absent", null],
     ["employees", "Employees", summary && "total" in summary ? summary.total : employees.length],
     ["days", "All days", daysPaged ? (recPage?.total ?? 0) : days.length],
     ["missing", "Not marked", null],
@@ -918,6 +924,9 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
           {daysPaged && recPage && <ServerPager page={recPage.page} pageSize={recPage.pageSize} total={recPage.total} onPageChange={setPgDays} onPageSizeChange={(n) => { setPageSize(n); setPgDays(1); }} />}
         </div>
       )}
+
+      {view === "roll" && <DayRoll start={dayParam === "absent" ? "Absent" : "Present"} companyId={filters.companyId} department={filters.department} search={search} canEdit={rights.canEdit}
+        onAdd={(date, id) => setAdding({ date, employeeId: id })} onOpenDay={openDay} />}
 
       {view === "missing" && (
         <div className="space-y-3">
