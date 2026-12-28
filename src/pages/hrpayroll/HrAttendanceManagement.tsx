@@ -17,6 +17,7 @@ import {
   hrAddBreak, hrCreateRecord, hrDeleteBreak, hrReviewInterruption, hrDeleteRecord, hrUpdateBreak, hrUpdateRecord,
   type AttendanceMovement, type AttendanceRecord, type HrFilters, type LocationPointAudit,
 } from "@/api/employeeAttendanceApi";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { PunchAttempts } from "@/components/hrpayroll/PunchAttempts";
 import { PhoneHealth } from "@/components/hrpayroll/PhoneHealth";
@@ -28,6 +29,21 @@ import { fmtDateIst, fmtDateTimeIst, fmtDuration, fmtTimeIst, fromIstInput, toIs
 
 // Sheet fields and labels (docs/DESIGN.md). HR_FIELD is w-full; inline fields keep their own width.
 const inputCls = HR_FIELD.replace("w-full ", "");
+
+/** Office picker for the dialogs. Not a native <select>: the browser's own list can't be scrolled by wheel inside a dialog. */
+function LocationSelect({ label, value, onChange, options, empty, disabled }: {
+  label: string; value: string; onChange: (v: string) => void; options: { LocationId: number; LocationName: string }[]; empty: string; disabled?: boolean;
+}) {
+  return (
+    <Select value={value || "none"} onValueChange={(v) => onChange(v === "none" ? "" : v)} disabled={disabled}>
+      <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="none">{empty}</SelectItem>
+        {options.map((l) => <SelectItem key={l.LocationId} value={String(l.LocationId)}>{l.LocationName}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}
 const labelCls = `block ${HR_LBL} mb-1.5`;
 // Status on the sheet: settled solid, under way half, waiting hatched, incomplete red.
 const STATUS_TONE: Record<string, MarkTone> = {
@@ -403,17 +419,11 @@ export function RecordDetail({ id, canEdit }: { id: number; canEdit: boolean }) 
                   <div><label className={labelCls}>Out Time (IST) — clear to reopen</label><DateTimeInput value={outV} onChange={(e) => setOutV(e.target.value)} className={`${inputCls} w-full`} /></div>
                   <div>
                     <label className={labelCls}>In location</label>
-                    <select value={inLoc} onChange={(e) => setInLoc(e.target.value)} className={`${inputCls} w-full`}>
-                      <option value="">— Not set —</option>
-                      {locOptions.map((l) => <option key={l.LocationId} value={l.LocationId}>{l.LocationName}</option>)}
-                    </select>
+                    <LocationSelect label="In location" value={inLoc} onChange={setInLoc} options={locOptions} empty="— Not set —" />
                   </div>
                   <div>
                     <label className={labelCls}>Out location</label>
-                    <select value={outLoc} onChange={(e) => setOutLoc(e.target.value)} disabled={!outV} className={`${inputCls} w-full`}>
-                      <option value="">— Not set —</option>
-                      {locOptions.map((l) => <option key={l.LocationId} value={l.LocationId}>{l.LocationName}</option>)}
-                    </select>
+                    <LocationSelect label="Out location" value={outLoc} onChange={setOutLoc} options={locOptions} empty="— Not set —" disabled={!outV} />
                   </div>
                 </div>
                 <div className="flex justify-end">
@@ -547,17 +557,11 @@ function AddRecordDialog({ initial, onClose, onAdded }: { initial: { date: strin
             <div><label className={labelCls}>Out time (leave empty if still working)</label><input type="time" value={outT} onChange={(e) => setOutT(e.target.value)} className={`${inputCls} w-full`} /></div>
             <div>
               <label className={labelCls}>In location</label>
-              <select value={inLoc} onChange={(e) => setInLoc(e.target.value)} className={`${inputCls} w-full`}>
-                <option value="">— none —</option>
-                {locOptions.map((l) => <option key={l.LocationId} value={l.LocationId}>{l.LocationName}</option>)}
-              </select>
+              <LocationSelect label="In location" value={inLoc} onChange={setInLoc} options={locOptions} empty="— none —" />
             </div>
             <div>
               <label className={labelCls}>Out location</label>
-              <select value={outLoc} onChange={(e) => setOutLoc(e.target.value)} disabled={!outT} className={`${inputCls} w-full`}>
-                <option value="">— none —</option>
-                {locOptions.map((l) => <option key={l.LocationId} value={l.LocationId}>{l.LocationName}</option>)}
-              </select>
+              <LocationSelect label="Out location" value={outLoc} onChange={setOutLoc} options={locOptions} empty="— none —" disabled={!outT} />
             </div>
           </div>
           {outT && inT && outT <= inT && <p className="text-xs text-destructive">Out time must be after In time.</p>}
