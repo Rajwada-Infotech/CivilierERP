@@ -1,3 +1,4 @@
+import { letDropdownsScrollInPopups } from "@/lib/dropdownScroll";
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
@@ -51,6 +52,8 @@ document.addEventListener(
   },
   { passive: true, capture: true },
 );
+
+letDropdownsScrollInPopups();
 
 // Row-click-to-view: every "view details" (eye) button is marked with
 // data-row-view. Its row — a table <tr>, or the repeating item of any list /

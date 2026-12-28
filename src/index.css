@@ -2478,6 +2478,7 @@ main :is(.flex, .inline-flex, .grid) > :has(.truncate, .line-clamp-1, .line-clam
         padding: 0;
         margin-block: 0.25rem;
         max-height: min(22rem, 60vh);
+        overscroll-behavior: contain; /* at its end the list stops; the popup behind it stays put */
         box-shadow: none;
         backdrop-filter: none;
         font-size: 0.8125rem;
