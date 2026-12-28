@@ -20,7 +20,7 @@ export function QtView({ m }: { m: QtState }) {
   const r = viewingRecord;
   const status = r.Status || "Draft";
   // Prices can be entered for a supplier once the quotation is out, until a PO closes it.
-  const canEnterPrices = rights.canEdit && ["Sent", "PartiallyQuoted", "Quoted"].includes(status);
+  const canEnterPrices = rights.canEdit && ["Draft", "Sent", "PartiallyQuoted", "Quoted"].includes(status);
   const itemTotal = (r.items || []).length;
   const pricesOf = (supplierId: number) => (r.prices || []).filter((p) => p.SupplierLHeadId === supplierId && Number(p.Rate) > 0);
   const refresh = async () => {

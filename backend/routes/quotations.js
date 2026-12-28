@@ -555,7 +555,8 @@ router.put("/:id/suppliers/:supplierId/payment-term", authenticateToken, require
 // the award and the PO prefill treat them alike. Body: { items: [{ QuotationItemId, Rate, SupplyDate, Quality }] };
 // an item left without a rate is not quoted (its earlier price, if any, is removed). The supplier is then Submitted
 // and the quotation header rolls forward the same way as after a portal submission.
-const PRICE_ENTRY_STATUSES = ["Sent", "PartiallyQuoted", "Quoted"];
+// A Draft counts too: entering a WhatsApp / phone quote on it moves it on, the same as sending it would.
+const PRICE_ENTRY_STATUSES = ["Draft", "Sent", "PartiallyQuoted", "Quoted"];
 router.put("/:id/suppliers/:supplierId/prices", authenticateToken, requirePageRight("quotation", "edit"), async (req, res) => {
   const user = requireUser(req, res);
   if (!user) return;
@@ -568,7 +569,6 @@ router.put("/:id/suppliers/:supplierId/prices", authenticateToken, requirePageRi
     const q = await pool.request().input("id", sql.Int, id).query("SELECT Status FROM dbo.Quotations WHERE QuotationId = @id");
     if (!q.recordset.length) return res.status(404).json({ error: "Quotation not found" });
     const status = q.recordset[0].Status;
-    if (status === "Draft") return res.status(409).json({ error: "Send the quotation to the suppliers first." });
     if (!PRICE_ENTRY_STATUSES.includes(status)) return res.status(409).json({ error: "This quotation is closed; its prices can't be changed." });
 
     const tag = await pool.request().input("id", sql.Int, id).input("s", sql.Int, supplierId)
@@ -633,7 +633,7 @@ router.put("/:id/suppliers/:supplierId/prices", authenticateToken, requirePageRi
               ELSE 'PartiallyQuoted'
             END,
             UpdatedBy = @user, UpdatedAt = SYSDATETIME()
-        WHERE QuotationId = @id AND Status IN ('Sent', 'PartiallyQuoted')
+        WHERE QuotationId = @id AND Status IN ('Draft', 'Sent', 'PartiallyQuoted')
       `);
       await tx.commit();
     } catch (txErr) {
