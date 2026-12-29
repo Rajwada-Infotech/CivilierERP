@@ -20,7 +20,7 @@ import { MasterPage, type DataChangeEvent, type RecordWithId, type FieldDef } fr
 import { CrmSideDrawer } from "@/components/crm/CrmSideDrawer";
 import { getStatusClasses, getStatusLabel, StatusBadge } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { inputCls, Labelled, LeadActionButtons, leadBtn, LeadCallForm, LeadConfirm, MessageDialog, OwnerDialog, RescheduleDialog, ScheduleVisitDialog, send, useSalespeople, useSalesUsers, type ActionLead } from "@/components/sa/LeadActions";
+import { useCampaignNames, inputCls, Labelled, LeadActionButtons, leadBtn, LeadCallForm, LeadConfirm, MessageDialog, OwnerDialog, RescheduleDialog, ScheduleVisitDialog, send, useSalespeople, useSalesUsers, type ActionLead } from "@/components/sa/LeadActions";
 import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
 import { LeadImportDialog } from "@/components/sa/LeadImportDialog";
 import { LEAD_CLASSIFICATIONS, LEAD_CLOSED_STATUSES, LEAD_SOURCES, LEAD_STAGES, LEAD_START_KEYS, LEAD_STATUS_KEYS, sourceLabel, stageLabel } from "@/components/sa/leadStages";
@@ -470,17 +470,12 @@ const SaLeadManagement: React.FC = () => {
   }, [data, isFetching]);
 
   const salespeople = useSalespeople(!isSalesperson);
-  const { data: campaigns = [] } = useQuery<{ Id: number; Name: string }[]>({
-    queryKey: ["sa-campaign-names"],
-    queryFn: async () => { const r = await fetchWithAuth("/api/sa/campaigns/dropdown"); return r.ok ? r.json() : []; },
-    staleTime: 5 * 60_000,
-  });
-  const { data: transfers = [] } = useQuery<{ Status: string }[]>({
+  const { data: campaigns = [] } = useCampaignNames();
+  const { data: pendingTransfers = 0 } = useQuery<number>({
     queryKey: ["sa-my-transfer-requests"],
-    queryFn: async () => { const r = await fetchWithAuth("/api/sa/lead-transfers"); return r.ok ? r.json() : []; },
+    queryFn: async () => { const r = await fetchWithAuth("/api/sa/lead-transfers?pageSize=1"); return r.ok ? (await r.json()).figures.Pending : 0; },
     staleTime: 60_000, enabled: isTL,
   });
-  const pendingTransfers = transfers.filter((t) => t.Status === "Pending").length;
   const historyOf = open?.what === "history" ? open.leads[0].Id : null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: auditLog = [] } = useQuery<any[]>({

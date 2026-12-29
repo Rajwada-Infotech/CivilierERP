@@ -5,7 +5,7 @@ const { requirePageRight } = require("../middleware/requirePageRight");
 const { actorId, isSaAdmin, applyLeadScope } = require("../services/saAccess");
 const { requireApprover } = require("../middleware/requireApprover");
 const { isApproverFor } = require("../services/approvalService");
-const { CLOSED_LEAD_SQL, distributableStatus } = require("../constants/saStatuses");
+const { CLOSED_LEAD_SQL, LATEST_FOLLOWUP_SQL, distributableStatus, openVisitSql, stageChangeSql } = require("../constants/saStatuses");
 
 const APPROVE = requireApprover("sa-lead-transfers", "lead transfers");
 const { alertAssignedMany } = require("../services/saMessaging");
@@ -16,46 +16,53 @@ router.use(apiRateLimit);
 router.use(authMiddleware);
 
 // ── GET / ──────────────────────────────────────────────────────────────────
-// Admins and lead-transfer approvers (Approval Setup): all requests. TL: only requests they raised.
+// One page of requests, with how many there are of each status and what a request changes: the open leads of both teams now,
+// and how many would move. Admins and lead-transfer approvers (Approval Setup): all requests. TL: only requests they raised.
+const STATUSES = ["Pending", "Approved", "Rejected"];
+const MONTH = "DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1)";
 router.get("/", requirePageRight("sa-lead-transfers", "view"), async (req, res) => {
   try {
     const pool = getPool();
-    const request = pool.request();
-    let whereClause = "";
-    if (!isSaAdmin(req) && !(await isApproverFor("sa-lead-transfers", actorId(req), req.user?.role))) {
-      request.input("ActorId", sql.Int, actorId(req));
-      whereClause = "WHERE r.RequestedByUserId = @ActorId";
-    }
-
-    const result = await request.query(`
-      SELECT
-        r.Id,
-        r.Status,
-        r.RequestNotes,
-        r.AdminNotes,
-        r.CreatedAt,
-        r.ResolvedAt,
-        fromTL.name  AS FromTeamLeadName,
-        fromTL.email AS FromTeamLeadEmail,
-        toTL.name    AS ToTeamLeadName,
-        toTL.email   AS ToTeamLeadEmail,
-        resolver.name AS ResolvedByName,
-        r.FromTeamLeadId,
-        r.ToTeamLeadId,
-        r.RequestedByUserId,
-        (SELECT COUNT(*) FROM dbo.SaLeadTransferRequestItem i WHERE i.TransferRequestId = r.Id)          AS TotalLeads,
-        (SELECT COUNT(*) FROM dbo.SaLeadTransferRequestItem i WHERE i.TransferRequestId = r.Id AND i.Transferred = 1) AS TransferredLeads
-      FROM dbo.SaLeadTransferRequest r
-      LEFT JOIN dbo.Users fromTL   ON fromTL.id   = r.FromTeamLeadId
-      LEFT JOIN dbo.Users toTL     ON toTL.id     = r.ToTeamLeadId
-      LEFT JOIN dbo.Users resolver ON resolver.id = r.ResolvedBy
-      ${whereClause}
-      ORDER BY r.CreatedAt DESC
-    `);
-    res.json(result.recordset);
+    const seesAll = isSaAdmin(req) || (await isApproverFor("sa-lead-transfers", actorId(req), req.user?.role));
+    const mine = (r) => (seesAll ? "1=1" : (r.input("ActorId", sql.Int, actorId(req)), "r.RequestedByUserId = @ActorId"));
+    const status = STATUSES.includes(req.query.status) ? req.query.status : null;
+    const size = Math.min(Math.max(parseInt(req.query.pageSize) || 10, 1), 100);
+    const month = req.query.month === "1" && status && status !== "Pending";
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
+    const [rowsReq, sumReq] = [pool.request(), pool.request()];
+    if (status) rowsReq.input("Status", sql.NVarChar(20), status);
+    const openOf = (lead) => `(SELECT COUNT(*) FROM dbo.SaLead l WHERE l.IsActive = 1 AND l.AssignedTeamLeadId = ${lead} AND l.Status NOT IN ${CLOSED_LEAD_SQL})`;
+    const leadsOf = (where = "") => `(SELECT COUNT(*) FROM dbo.SaLeadTransferRequestItem i JOIN dbo.SaLead l ON l.Id = i.LeadId WHERE i.TransferRequestId = r.Id${where})`;
+    const [rows, sums] = await Promise.all([
+      rowsReq.query(`
+        SELECT r.Id, r.Status, r.RequestNotes, r.AdminNotes, r.CreatedAt, r.ResolvedAt, r.FromTeamLeadId, r.ToTeamLeadId, r.RequestedByUserId,
+          fromTL.name AS FromTeamLeadName, toTL.name AS ToTeamLeadName, resolver.name AS ResolvedByName,
+          ${leadsOf()} AS TotalLeads, ${leadsOf(" AND i.Transferred = 1")} AS TransferredLeads,
+          CASE WHEN r.Status = 'Pending' THEN ${leadsOf(` AND l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL}`)} END AS CanMove,
+          CASE WHEN r.Status = 'Pending' THEN ${leadsOf(` AND l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL} AND l.AssignedTeamLeadId = r.FromTeamLeadId`)} END AS LeavingFrom,
+          CASE WHEN r.Status = 'Pending' THEN ${leadsOf(` AND l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL} AND ISNULL(l.AssignedTeamLeadId, 0) <> r.ToTeamLeadId`)} END AS JoiningTo,
+          CASE WHEN r.Status = 'Pending' THEN ${openOf("r.FromTeamLeadId")} END AS FromOpen, CASE WHEN r.Status = 'Pending' THEN ${openOf("r.ToTeamLeadId")} END AS ToOpen
+        FROM dbo.SaLeadTransferRequest r
+        LEFT JOIN dbo.Users fromTL ON fromTL.id = r.FromTeamLeadId
+        LEFT JOIN dbo.Users toTL ON toTL.id = r.ToTeamLeadId
+        LEFT JOIN dbo.Users resolver ON resolver.id = r.ResolvedBy
+        WHERE ${mine(rowsReq)} ${status ? "AND r.Status = @Status" : ""} ${month ? `AND r.ResolvedAt >= ${MONTH}` : ""}
+        ORDER BY CASE WHEN r.Status = 'Pending' THEN 0 ELSE 1 END, CASE WHEN r.Status = 'Pending' THEN r.CreatedAt END, r.CreatedAt DESC, r.Id DESC
+        OFFSET ${(page - 1) * size} ROWS FETCH NEXT ${size} ROWS ONLY`),
+      sumReq.query(`
+        SELECT COUNT(*) AS Total, ${STATUSES.map((x) => `ISNULL(SUM(CASE WHEN r.Status = '${x}' THEN 1 ELSE 0 END), 0) AS ${x}`).join(", ")},
+          ${["Approved", "Rejected"].map((x) => `ISNULL(SUM(CASE WHEN r.Status = '${x}' AND r.ResolvedAt >= ${MONTH} THEN 1 ELSE 0 END), 0) AS ${x}Month`).join(", ")},
+          MIN(CASE WHEN r.Status = 'Pending' THEN r.CreatedAt END) AS Oldest,
+          ISNULL(SUM(CASE WHEN r.Status = 'Pending' THEN n.Leads END), 0) AS PendingLeads
+        FROM dbo.SaLeadTransferRequest r
+        OUTER APPLY (SELECT COUNT(*) AS Leads FROM dbo.SaLeadTransferRequestItem i WHERE i.TransferRequestId = r.Id) n
+        WHERE ${mine(sumReq)}`),
+    ]);
+    const figures = sums.recordset[0] ?? {};
+    res.json({ rows: rows.recordset, total: (status ? figures[month ? `${status}Month` : status] : figures.Total) ?? 0, figures });
   } catch (err) {
     console.error("[sa-lead-transfers] GET error:", err.message);
-    res.status(500).json({ error: "Internal server error" });
+    res.status(500).json({ error: "Couldn't load the transfer requests." });
   }
 });
 
@@ -85,10 +92,13 @@ router.get("/:id/items", requirePageRight("sa-lead-transfers", "view"), async (r
           l.Mobile,
           l.Status      AS LeadStatus,
           l.Classification,
-          l.AssignedSalespersonId,
-          sp.name       AS CurrentSalesperson
+          l.AssignedSalespersonId, l.BudgetMin, l.BudgetMax, l.BhkPreference, l.PropertyType,
+          sp.name       AS CurrentSalesperson,
+          CASE WHEN l.Status NOT IN ${CLOSED_LEAD_SQL} THEN last.NextFollowupDate END AS NextFollowupDate, v.PreferredDate AS VisitDate
         FROM dbo.SaLeadTransferRequestItem i
         JOIN dbo.SaLead l ON l.Id = i.LeadId
+        ${LATEST_FOLLOWUP_SQL}
+        OUTER APPLY (SELECT TOP 1 sv.PreferredDate FROM dbo.SaSiteVisit sv WHERE sv.LeadId = l.Id AND ${openVisitSql("sv.")} ORDER BY sv.PreferredDate) v
         LEFT JOIN dbo.Users sp ON sp.id = l.AssignedSalespersonId
         WHERE i.TransferRequestId = @RequestId
         ORDER BY l.CustomerName
@@ -232,7 +242,12 @@ router.post("/:id/approve", requirePageRight("sa-lead-transfers", "edit"), APPRO
           .input("LeadId", sql.Int, item.LeadId)
           .input("ToTLId", sql.Int, tfReq.ToTeamLeadId)
           .input("Status", sql.NVarChar(30), distributableStatus(2))
+          .input("lid", sql.Int, item.LeadId)
+          .input("by", sql.Int, actor)
           .query(`
+            SET NOCOUNT ON;
+            ${stageChangeSql("@Status", "@by", `l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL}`)}
+            SET NOCOUNT OFF;
             UPDATE dbo.SaLead SET
               AssignedTeamLeadId   = @ToTLId,
               AssignedSalespersonId = NULL,

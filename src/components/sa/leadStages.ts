@@ -54,3 +54,17 @@ export const sourceLabel = (s: unknown) => LEAD_SOURCES.find((x) => x.value === 
 // SaLead.Classification values — how interested the customer is. Labels and
 // colours come from StatusBadge (getStatusLabel / getStatusClasses).
 export const LEAD_CLASSIFICATIONS = ["Hot", "Warm", "Cold", "NotInterested", "CallBackLater"];
+
+// SaDistributionRule.Method values — how a rule shares out the leads.
+export const RULE_METHODS: Record<string, { label: string; hint: string; cls: string }> = {
+  RoundRobin: { label: "Take turns", hint: "Each new lead goes to the next member in order.", cls: "bg-blue-500/10 text-blue-600" },
+  Weighted: { label: "Weighted", hint: "Members get leads in proportion to their weight (2 gets twice as many as 1).", cls: "bg-purple-500/10 text-purple-600" },
+  Manual: { label: "Manual", hint: "Nothing is assigned automatically — leads wait on the Distribution page.", cls: "bg-muted text-muted-foreground" },
+};
+export interface DistributionRule {
+  Id: number; Level: number; ScopeType: string; ScopeId?: number; Method: string; IsActive: boolean;
+  ScopeCampaignName?: string; ScopeTeamLeadName?: string; members: { UserId: number; UserName: string; Weight: number }[];
+}
+/** Whose leads a rule is for. */
+export const ruleScope = (r: Pick<DistributionRule, "ScopeType" | "ScopeId" | "ScopeCampaignName" | "ScopeTeamLeadName">) =>
+  r.ScopeType === "Global" ? "All leads" : r.ScopeType === "Campaign" ? `Campaign: ${r.ScopeCampaignName || r.ScopeId}` : `Team lead: ${r.ScopeTeamLeadName || r.ScopeId}`;

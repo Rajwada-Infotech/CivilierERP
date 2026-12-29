@@ -19,7 +19,7 @@ router.use(authMiddleware);
 
 const { validateSourceChain } = require("../services/sourceChain");
 
-const { STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
+const { STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
 const { bookingReceivedSql } = require("../constants/crmStatuses");
 const { projectPredicate } = require("../services/projectScope");
 const { findFreeUnits, FREE_UNIT_SQL } = require("./unitMatrix");
@@ -121,6 +121,47 @@ const LEAD_SORTS = {
 // Calls reads leads too, and is opened with the Inquiry or the Follow-Up right.
 const readLeads = requireAnyPageRight(["sa-leads", "sa-inquiry", "sa-followups"], "view");
 
+const text = (v) => (typeof v === "string" ? v.trim() : "");
+const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, text(key)) ? map[text(key)] : null);
+/** The filters All Leads, Calls and the Stage Board share. Every request needs its own inputs, so each is given one. */
+function leadFilter(req, figures = LEAD_FIGURES, q = req.query) {
+  const whose = parseId(q.whose);
+  const ofWhom = (request) => (whose === null ? "1=1" : (request.input("whose", sql.Int, whose), "l.AssignedSalespersonId = @whose"));
+  const conditions = (request) => {
+    const conds = ["l.IsActive = 1", applyLeadScope(request, req, "l"), ofWhom(request)];
+    const search = text(q.q);
+    if (search) {
+      request.input("q", sql.NVarChar(200), search);
+      conds.push("CHARINDEX(@q, CONCAT_WS(' ', l.CustomerName, l.Mobile, l.AltMobile, l.LeadUid)) > 0");
+    }
+    if (text(q.interest)) { request.input("interest", sql.NVarChar(30), text(q.interest)); conds.push("l.Classification = @interest"); }
+    for (const [key, column] of [["salesperson", "l.AssignedSalespersonId"], ["campaign", "l.CampaignId"], ["lead", "l.Id"]]) {
+      const id = parseId(q[key]);
+      if (id !== null) { request.input(key, sql.Int, id); conds.push(`${column} = @${key}`); }
+    }
+    // A lead's budget range, or the one end it has, meets the range asked for.
+    const money = (key, cond) => { const n = Number(text(q[key])); if (text(q[key]) && Number.isFinite(n)) { request.input(key, sql.Decimal(18, 2), n); conds.push(cond); } };
+    money("budgetFrom", "ISNULL(l.BudgetMax, l.BudgetMin) > @budgetFrom");
+    money("budgetTo", "ISNULL(l.BudgetMin, l.BudgetMax) <= @budgetTo");
+    for (const cond of [own(figures, q.figure), own(LEAD_IN_CRM, q.crm)]) if (cond) conds.push(`(${cond})`);
+    return conds;
+  };
+  return { conditions, ofWhom };
+}
+
+/** The leads found, in that order, as every screen shows them: what was found out about each is added, empty fields left out. */
+async function leadRows(pool, found) {
+  if (!found.length) return [];
+  const leads = (await pool.request().input("ids", sql.NVarChar(sql.MAX), JSON.stringify(found.map((r) => r.Id)))
+    .query(`${LEAD_SELECT} WHERE l.Id IN (SELECT CAST(value AS INT) FROM OPENJSON(@ids))`)).recordset;
+  const byId = new Map(leads.map((l) => [l.Id, l]));
+  return found.filter((r) => byId.has(r.Id)).map((r) => {
+    const lead = byId.get(r.Id);
+    const due = CLOSED_LEAD_STATUSES.includes(lead.Status) ? null : r.NextFollowupDate;
+    return Object.fromEntries(Object.entries({ ...lead, ...r, NextFollowupDate: due }).filter(([, v]) => v !== null && v !== ""));
+  });
+}
+
 // GET /list — one page of All Leads or Calls, with the filters, the figures above it and how many leads are at each stage.
 // `all=1` gives every matching lead (export), `lead` just that one. Stage counts follow every filter except the stage itself.
 // `whose` narrows everything to one salesperson, the figures and the calls done today too (Calls).
@@ -128,30 +169,8 @@ router.get("/list", readLeads, async (req, res) => {
   try {
     const q = req.query;
     const pool = getPool();
-    const text = (v) => (typeof v === "string" ? v.trim() : "");
-    const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, text(key)) ? map[text(key)] : null);
+    const { conditions: filtered, ofWhom } = leadFilter(req);
     const whose = parseId(q.whose);
-    const ofWhom = (request) => (whose === null ? "1=1" : (request.input("whose", sql.Int, whose), "l.AssignedSalespersonId = @whose"));
-    // The same conditions on each of the three queries: every request needs its own inputs.
-    const filtered = (request) => {
-      const conds = ["l.IsActive = 1", applyLeadScope(request, req, "l"), ofWhom(request)];
-      const search = text(q.q);
-      if (search) {
-        request.input("q", sql.NVarChar(200), search);
-        conds.push("CHARINDEX(@q, CONCAT_WS(' ', l.CustomerName, l.Mobile, l.AltMobile, l.LeadUid)) > 0");
-      }
-      if (text(q.interest)) { request.input("interest", sql.NVarChar(30), text(q.interest)); conds.push("l.Classification = @interest"); }
-      for (const [key, column] of [["salesperson", "l.AssignedSalespersonId"], ["campaign", "l.CampaignId"], ["lead", "l.Id"]]) {
-        const id = parseId(q[key]);
-        if (id !== null) { request.input(key, sql.Int, id); conds.push(`${column} = @${key}`); }
-      }
-      // A lead's budget range, or the one end it has, meets the range asked for.
-      const money = (key, cond) => { const n = Number(text(q[key])); if (text(q[key]) && Number.isFinite(n)) { request.input(key, sql.Decimal(18, 2), n); conds.push(cond); } };
-      money("budgetFrom", "ISNULL(l.BudgetMax, l.BudgetMin) > @budgetFrom");
-      money("budgetTo", "ISNULL(l.BudgetMin, l.BudgetMax) <= @budgetTo");
-      for (const cond of [own(LEAD_FIGURES, q.figure), own(LEAD_IN_CRM, q.crm)]) if (cond) conds.push(`(${cond})`);
-      return conds;
-    };
 
     const all = q.all === "1";
     const pageSize = Math.min(Math.max(parseInt(q.pageSize) || 25, 1), 200);
@@ -181,15 +200,7 @@ router.get("/list", readLeads, async (req, res) => {
             ${Object.entries(counted).map(([k, cond]) => `CASE WHEN ${cond} THEN 1 ELSE 0 END AS ${k}`).join(", ")}
           FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL} WHERE l.IsActive = 1 AND ${sumScope} AND ${sumOf}) x`),
     ]);
-    const ids = found.recordset.map((r) => r.Id);
-    const leads = !ids.length ? [] : (await pool.request().input("ids", sql.NVarChar(sql.MAX), JSON.stringify(ids))
-      .query(`${LEAD_SELECT} WHERE l.Id IN (SELECT CAST(value AS INT) FROM OPENJSON(@ids))`)).recordset;
-    const byId = new Map(leads.map((l) => [l.Id, l]));
-    const rows = found.recordset.filter((r) => byId.has(r.Id)).map((r) => {
-      const lead = byId.get(r.Id);
-      const due = CLOSED_LEAD_STATUSES.includes(lead.Status) ? null : r.NextFollowupDate;
-      return Object.fromEntries(Object.entries({ ...lead, ...r, NextFollowupDate: due }).filter(([, v]) => v !== null && v !== ""));
-    });
+    const rows = await leadRows(pool, found.recordset);
     if (all) return res.json({ rows });
     const byStage = Object.fromEntries(stages.recordset.map((s) => [s.Status, s.Leads]));
     const everyStage = stages.recordset.reduce((n, s) => n + s.Leads, 0);
@@ -197,6 +208,55 @@ router.get("/list", readLeads, async (req, res) => {
   } catch (e) {
     console.error("[sa-leads] GET /list error:", e.message);
     res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /board — the Stage Board: how many leads and how much budget each stage holds, how long they stay, its flags, and the
+// first cards of every stage. `show` asks for more of some ("FollowUp:30"). `moves` is where a lead may be taken by hand.
+const CARDS = 10;
+const BOARD_FIGURES = {
+  ...LEAD_FIGURES,
+  Quiet: `${OPEN} AND ISNULL(said.CreatedAt, l.CreatedAt) < DATEADD(DAY, -${QUIET_DAYS}, SYSDATETIME())`,
+  Stuck: `${OPEN} AND stage.Since < DATEADD(DAY, -${STUCK_DAYS}, SYSDATETIME())`,
+};
+const BOARD_COUNTS = Object.fromEntries(["Quiet", "Overdue", "NotGiven", "Stuck"].map((k) => [k, BOARD_FIGURES[k]]));
+router.get("/board", requirePageRight("sa-leads", "view"), async (req, res) => {
+  try {
+    const pool = getPool();
+    const { conditions } = leadFilter(req, BOARD_FIGURES);
+    const { conditions: unflagged } = leadFilter(req, BOARD_FIGURES, { ...req.query, figure: "" });
+    const more = text(req.query.show).split(",").map((x) => x.split(":")).filter(([k, n]) => Object.keys(STATUS_TRANSITIONS).includes(k) && parseId(n) !== null)
+      .map(([k, n]) => `WHEN '${k}' THEN ${Math.min(parseId(n), 200)}`).join(" ");
+    const [cardReq, stageReq, sumReq] = [pool.request(), pool.request(), pool.request()];
+    const FROM = `FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL} ${STAGE_SINCE_SQL}`;
+    const [cards, stages, sums] = await Promise.all([
+      cardReq.query(`
+        SELECT x.*, v.Id AS VisitId, v.PreferredDate AS VisitDate, v.PreferredTime AS VisitTime, un.UnitName AS LikedUnit
+        FROM (SELECT l.Id, l.Status, last.NextFollowupDate, said.Summary AS Said, said.Outcome AS SaidOutcome, said.CreatedAt AS SaidAt, stage.Since AS StageSince,
+            ROW_NUMBER() OVER (PARTITION BY l.Status ORDER BY CASE WHEN ${OPEN} THEN NULL ELSE stage.Since END DESC, ${LEAD_SORTS.next}, l.Id) AS Place
+          ${FROM} WHERE ${conditions(cardReq).join(" AND ")}) x
+        OUTER APPLY (SELECT TOP 1 sv.Id, sv.PreferredDate, sv.PreferredTime FROM dbo.SaSiteVisit sv WHERE sv.LeadId = x.Id AND ${openVisitSql("sv.")} ORDER BY sv.PreferredDate, sv.PreferredTime) v
+        OUTER APPLY (SELECT TOP 1 u.UnitName FROM dbo.SaLeadUnit su JOIN dbo.UnitMaster u ON u.Id = su.UnitId WHERE su.LeadId = x.Id AND su.IsActive = 1 AND su.Reaction = 'Liked' ORDER BY su.Id DESC) un
+        WHERE x.Place <= ${more ? `CASE x.Status ${more} ELSE ${CARDS} END` : CARDS}
+        ORDER BY x.Status, x.Place`),
+      stageReq.query(`
+        SELECT x.Status, COUNT(*) AS Leads, SUM(x.Budget) AS Budget, AVG(CAST(x.Days AS FLOAT)) AS Days
+        FROM (SELECT l.Status, ISNULL(l.BudgetMax, l.BudgetMin) AS Budget, DATEDIFF(DAY, stage.Since, SYSDATETIME()) AS Days ${FROM} WHERE ${conditions(stageReq).join(" AND ")}) x
+        GROUP BY x.Status`),
+      sumReq.query(`
+        SELECT COUNT(*) AS AllLeads, ISNULL(SUM(x.IsOpen), 0) AS OpenLeads, SUM(CASE WHEN x.IsOpen = 1 THEN x.Budget END) AS OpenBudget, ISNULL(SUM(x.Booked), 0) AS Booked,
+          ${Object.keys(BOARD_COUNTS).map((k) => `ISNULL(SUM(x.${k}), 0) AS ${k}`).join(", ")}
+        FROM (SELECT ISNULL(l.BudgetMax, l.BudgetMin) AS Budget, CASE WHEN ${OPEN} THEN 1 ELSE 0 END AS IsOpen, CASE WHEN l.Status = 'Booking' THEN 1 ELSE 0 END AS Booked,
+            ${Object.entries(BOARD_COUNTS).map(([k, cond]) => `CASE WHEN ${cond} THEN 1 ELSE 0 END AS ${k}`).join(", ")}
+          ${FROM} WHERE ${unflagged(sumReq).join(" AND ")}) x`),
+    ]);
+    res.json({
+      stages: Object.fromEntries(stages.recordset.map(({ Status, ...s }) => [Status, s])), figures: sums.recordset[0], cards: await leadRows(pool, cards.recordset),
+      moves: STATUS_TRANSITIONS, lostReasons: LOST_REASONS, quietDays: QUIET_DAYS, stuckDays: STUCK_DAYS,
+    });
+  } catch (e) {
+    console.error("[sa-leads] GET /board error:", e.message);
+    res.status(500).json({ error: "Couldn't load the board." });
   }
 });
 
@@ -671,7 +731,7 @@ router.get("/:id/free-units", requirePageRight("sa-leads", "view"), async (req, 
 });
 
 // What is learnt while selling: units shown, who decides, what holds the customer back. One set of routes for the three.
-const text = (max) => ({ type: sql.NVarChar(max), read: (v) => ({ value: String(v ?? "").trim().slice(0, max) || null }) });
+const textUpTo = (max) => ({ type: sql.NVarChar(max), read: (v) => ({ value: String(v ?? "").trim().slice(0, max) || null }) });
 const date = { type: sql.Date, read: (v) => (!v ? { value: null } : Number.isNaN(Date.parse(v)) ? { error: "Choose a valid date" } : { value: v }) };
 const LEARNT = {
   units: {
@@ -681,18 +741,18 @@ const LEARNT = {
       ShownOn: date,
       Reaction: { type: sql.NVarChar(20), read: (v) => (v && !UNIT_REACTIONS.includes(v) ? { error: "Choose what the customer thought from the list" } : { value: v || null }) },
       OfferedPrice: { type: sql.Decimal(18, 2), read: (v) => (v === "" || v == null ? { value: null } : Number(v) > 0 && Number(v) < 1e13 ? { value: Number(v) } : { error: "Enter a price above 0" }) },
-      Remarks: text(500),
+      Remarks: textUpTo(500),
     },
     label: "(SELECT CONCAT(u.UnitName, N' · ' + CASE r.Reaction WHEN 'NotLiked' THEN 'Not liked' ELSE r.Reaction END, CASE WHEN r.OfferedPrice IS NOT NULL THEN CONCAT(N' · ₹', FORMAT(r.OfferedPrice, 'N0', 'en-IN')) END) FROM dbo.UnitMaster u WHERE u.Id = r.UnitId)",
   },
   people: {
     table: "SaLeadPerson", field: "WhoDecides", need: "Name", needText: "Enter the person's name",
-    columns: { Name: text(200), Relation: text(50), Mobile: { type: sql.NVarChar(20), read: (v) => (v ? normalizeMobile(v) : { value: null }) }, VisitedOn: date },
+    columns: { Name: textUpTo(200), Relation: textUpTo(50), Mobile: { type: sql.NVarChar(20), read: (v) => (v ? normalizeMobile(v) : { value: null }) }, VisitedOn: date },
     label: "CONCAT(r.Name, CASE WHEN r.Relation IS NOT NULL THEN CONCAT(' (', r.Relation, ')') END, CASE WHEN r.VisitedOn IS NOT NULL THEN N' · visited' END)",
   },
   concerns: {
     table: "SaLeadConcern", field: "HoldingBack", need: "Concern", needText: "Enter what is holding the customer back",
-    columns: { Concern: text(300), SettledOn: date },
+    columns: { Concern: textUpTo(300), SettledOn: date },
     label: "CONCAT(r.Concern, CASE WHEN r.SettledOn IS NOT NULL THEN N' · settled' ELSE N' · open' END)",
   },
 };

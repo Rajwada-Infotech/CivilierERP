@@ -669,6 +669,13 @@ export const useSalesUsers = (enabled = true) =>
     },
     enabled, staleTime: 60_000,
   });
+/** Campaigns to filter by; none for someone who may not see them. */
+export const useCampaignNames = () =>
+  useQuery<{ Id: number; Name: string }[]>({
+    queryKey: ["sa-campaign-names"],
+    queryFn: async () => { const r = await fetchWithAuth("/api/sa/campaigns/dropdown"); return r.ok ? r.json() : []; },
+    staleTime: 5 * 60_000,
+  });
 /** The salespeople this person gives leads to: a team lead, only their own team. */
 export const useSalespeople = (enabled = true) => {
   const { currentUser } = useAuth();

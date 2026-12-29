@@ -113,6 +113,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       jest.doMock("../services/saMessaging", () => ({ alertAssigned: async () => {}, alertAssignedMany: (_p, list) => alerted.push(...list), welcomeLead: () => {} }));
       app.use(express.json());
       app.use("/leads", require("../routes/saLeads"));
+      app.use("/distribution", require("../routes/saLeadDistribution"));
       app.use("/transfers", require("../routes/saLeadTransfers"));
       app.use("/visits", require("../routes/saSiteVisits"));
       app.use("/dashboard", require("../routes/saDashboard"));
@@ -160,6 +161,50 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
         expect(c.sql).toContain("l.AssignedSalespersonId = @whose");
         expect(c.sql).toContain("@ActorUserId");
       }
+    });
+
+    test("Stage Board: every query keeps to the person's own leads, the counts of the flags ignore the chosen flag, and odd input is ignored", async () => {
+      answer = (q) => (/AS OpenLeads/.test(q) ? { recordset: [{ OpenLeads: 3, Stuck: 1 }] } : /AVG\(/.test(q) ? { recordset: [{ Status: "New", Leads: 3, Budget: 5, Days: 2 }] } : null);
+      const res = await request(app).get("/leads/board?figure=Stuck&show=New:30,constructor:5,Lost:x,Visited:9999").set("x-role", "sales_person");
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ stages: { New: { Leads: 3, Budget: 5, Days: 2 } }, figures: { Stuck: 1 }, stuckDays: 14, moves: { Converted: ["Converted"] } });
+      expect(calls).toHaveLength(3);
+      for (const c of calls) { expect(c.sql).toContain("l.AssignedSalespersonId = @ActorUserId"); expect(c.sql).not.toContain("constructor"); }
+      expect(calls[0].sql).toContain("CASE x.Status WHEN 'New' THEN 30 WHEN 'Visited' THEN 200 ELSE 10 END");
+      const where = (c) => c.sql.slice(c.sql.lastIndexOf("WHERE l.IsActive = 1"));
+      expect(where(calls[1])).toContain("stage.Since <");
+      expect(where(calls[2])).not.toContain("stage.Since <");
+    });
+
+    test("Distribution: waiting leads, history and who has room keep to a team lead's own team", async () => {
+      answer = () => ({ recordset: [] });
+      for (const url of ["/distribution/pending?level=2&page=2", "/distribution", "/distribution/room?level=2"]) {
+        calls.length = 0;
+        expect((await request(app).get(url).set("x-role", "sales_team_lead")).status).toBe(200);
+        for (const c of calls) expect(c.sql).toMatch(/TeamLeadUserId = @(ActorUserId|me)/);
+      }
+      await request(app).get("/distribution/pending?level=1&page=2");
+      expect(calls.some((c) => c.sql.includes("OFFSET 25 ROWS FETCH NEXT 25 ROWS ONLY"))).toBe(true);
+    });
+
+    test("Distribution: a New lead its team lead added themself still becomes Assigned, and the change is noted", async () => {
+      answer = (q) => (/WITH \(UPDLOCK/.test(q) ? { recordset: [{ AssignedTeamLeadId: 9, assignedTo: 9 }] } : null);
+      const give = (level) => request(app).post("/distribution/distribute").send({ level, method: "Equal", leadIds: [4], assignments: [{ userId: 9, leadIdList: [4] }] });
+      expect((await give(1)).body).toMatchObject({ distributed: 1, skipped: 0 });
+      expect(leadUpdate().sql).toMatch(/INSERT INTO dbo\.SaLeadAudit[\s\S]*'Assigned'[\s\S]*UPDATE dbo\.SaLead SET AssignedTeamLeadId = @tuid, Status = 'Assigned'/);
+      calls.length = 0;
+      expect((await give(2)).body).toMatchObject({ distributed: 0 });
+      expect(leadUpdate()).toBeUndefined();
+    });
+
+    test("Transfers: a team lead gets only the requests they raised, a page at a time", async () => {
+      answer = (q) => (/PendingLeads/.test(q) ? { recordset: [{ Total: 12, Pending: 2, Approved: 9, ApprovedMonth: 4 }] } : null);
+      const res = await request(app).get("/transfers?status=Approved&month=1&page=2").set("x-role", "sales_person");
+      expect(res.body).toMatchObject({ rows: [], total: 4, figures: { Pending: 2 } });
+      const read = calls.filter((c) => /SaLeadTransferRequest r/.test(c.sql));
+      expect(read).toHaveLength(2);
+      for (const c of read) expect(c.sql).toContain("r.RequestedByUserId = @ActorId");
+      expect(read[0].sql).toContain("OFFSET 10 ROWS");
     });
 
     test("a call and any other contact move the lead and keep its interest by one shared rule", () => {

@@ -73,6 +73,21 @@ const LATEST_FOLLOWUP_SQL = `OUTER APPLY (
         SELECT TOP 1 t.Summary, t.Outcome, t.CreatedAt FROM dbo.SaLeadActivity t
         WHERE t.LeadId = l.Id AND t.${TALKED_SQL} ORDER BY t.CreatedAt DESC) said`;
 
+// Since when a lead is at its stage (stage.Since): the date noted when it changed, else the first thing that shows it was
+// reached (older leads), else the day it came. `l` is dbo.SaLead.
+const STAGE_SINCE_SQL = `OUTER APPLY (
+        SELECT COALESCE(
+          (SELECT MAX(x.ChangedAt) FROM dbo.SaLeadAudit x WHERE x.LeadId = l.Id AND x.Field = 'Status' AND x.NewValue = l.Status),
+          CASE l.Status
+            WHEN 'Assigned' THEN (SELECT MIN(d.DistributedAt) FROM dbo.SaLeadDistribution d WHERE d.LeadId = l.Id)
+            WHEN 'Contacted' THEN (SELECT MIN(a.CreatedAt) FROM dbo.SaLeadActivity a WHERE a.LeadId = l.Id AND a.${TALKED_SQL})
+            WHEN 'VisitScheduled' THEN (SELECT MIN(v.CreatedAt) FROM dbo.SaSiteVisit v WHERE v.LeadId = l.Id AND v.IsActive = 1)
+            WHEN 'Visited' THEN (SELECT MIN(ISNULL(v.UpdatedAt, v.CreatedAt)) FROM dbo.SaSiteVisit v WHERE v.LeadId = l.Id AND v.IsActive = 1 AND v.Status = 'Completed') END,
+          l.CreatedAt) AS Since) stage`;
+// The Stage Board's flags: nobody has spoken to an open lead for this many days, or it has stayed this long at one stage.
+const QUIET_DAYS = 7;
+const STUCK_DAYS = 14;
+
 // Call outcomes where nobody was spoken to.
 const MISSED_CALLS_SQL = "('Not Answered', 'Busy', 'Switched Off')";
 
@@ -150,4 +165,4 @@ const CAMPAIGN_SPEND_SQL = `
   GROUP BY c.Id
 `;
 
-module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

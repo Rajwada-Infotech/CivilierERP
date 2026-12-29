@@ -8,9 +8,11 @@ import { RefreshButton } from "@/components/ui/RefreshButton";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
-import { Plus, Trash2, ChevronDown, ChevronRight, Play, ToggleLeft, ToggleRight, Shuffle } from "lucide-react";
+import { send } from "@/components/sa/LeadActions";
+import { Plus, Pencil, Trash2, ChevronDown, ChevronRight, Play, ToggleLeft, ToggleRight, Shuffle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DataTable, type ColumnDef } from "@/components/ui/DataTable";
+import { RULE_METHODS, ruleScope, type DistributionRule } from "@/components/sa/leadStages";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { Link } from "react-router-dom";
 
@@ -35,11 +37,6 @@ async function fetchCampaignOptions(): Promise<{ value: string; label: string }[
 }
 
 // Codes are what the backend stores; label/hint are what staff read.
-const METHODS: Record<string, { label: string; hint: string; cls: string }> = {
-  RoundRobin: { label: "Take turns", hint: "Each new lead goes to the next member in order.", cls: "bg-blue-500/10 text-blue-600" },
-  Weighted: { label: "Weighted", hint: "Members get leads in proportion to their weight (2 gets twice as many as 1).", cls: "bg-purple-500/10 text-purple-600" },
-  Manual: { label: "Manual", hint: "Nothing is assigned automatically — leads wait on the Distribution page.", cls: "bg-muted text-muted-foreground" },
-};
 const SCOPE_TYPES: Record<string, string> = { Global: "All leads", Campaign: "Leads from one campaign", TeamLead: "One team lead's leads" };
 const LEVELS = [
   { value: 1, label: "Level 1 — New leads to team leads", hint: "Who receives each new lead first." },
@@ -54,7 +51,7 @@ const SCOPES_BY_LEVEL: Record<number, string[]> = { 1: ["Global", "Campaign"], 2
 const scopeKey = (r: any) => `${r.Level}|${r.ScopeType}|${r.ScopeId ?? ""}`;
 
 const methodBadge = (m: string) =>
-  <span title={METHODS[m]?.hint} className={`px-2 py-0.5 rounded-full text-[0.625rem] font-semibold ${METHODS[m]?.cls ?? "bg-muted text-muted-foreground"}`}>{METHODS[m]?.label ?? m}</span>;
+  <span title={RULE_METHODS[m]?.hint} className={`px-2 py-0.5 rounded-full text-[0.625rem] font-semibold ${RULE_METHODS[m]?.cls ?? "bg-muted text-muted-foreground"}`}>{RULE_METHODS[m]?.label ?? m}</span>;
 
 const EMPTY_FORM = { Level: 1, ScopeType: "Global", ScopeId: "", Method: "RoundRobin" };
 
@@ -62,9 +59,11 @@ const SaDistributionRules: React.FC = () => {
   usePageRights("sa-distribution-rules");
   const { canDoAction } = useAuth();
   const canManage = canDoAction("sa-distribution-rules", "create");
+  const canEdit = canManage && canDoAction("sa-lead-distribution", "edit"); // the server's right for changing a rule
   const qc = useQueryClient();
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [addOpen, setAddOpen] = useState(false);
+  const [editing, setEditing] = useState<DistributionRule | null>(null);
   const [form, setForm] = useState({ ...EMPTY_FORM });
   const [members, setMembers] = useState<{ UserId: string; Weight: string }[]>([{ UserId: "", Weight: "1" }]);
   const [saving, setSaving] = useState(false);
@@ -103,6 +102,12 @@ const SaDistributionRules: React.FC = () => {
     finally { setRunningLevel(null); }
   };
 
+  const openForm = (rule: DistributionRule | null) => {
+    setEditing(rule);
+    setForm(rule ? { Level: rule.Level, ScopeType: rule.ScopeType, ScopeId: String(rule.ScopeId ?? ""), Method: rule.Method } : { ...EMPTY_FORM });
+    setMembers(rule?.members.length ? rule.members.map((m) => ({ UserId: String(m.UserId), Weight: String(m.Weight) })) : [{ UserId: "", Weight: "1" }]);
+    setAddOpen(true);
+  };
   const handleAddMember = () => setMembers((m) => [...m, { UserId: "", Weight: "1" }]);
   const handleRemoveMember = (i: number) => setMembers((m) => m.filter((_, idx) => idx !== i));
   const handleMemberChange = (i: number, field: "UserId" | "Weight", val: string) =>
@@ -113,6 +118,16 @@ const SaDistributionRules: React.FC = () => {
     const validMembers = members.filter((m) => m.UserId);
     if (!validMembers.length) return toast.warning("Add at least one member");
     setSaving(true);
+    if (editing) {
+      try {
+        await send(`${API}/${editing.Id}`, "PUT", { Method: form.Method, IsActive: editing.IsActive }, "Couldn't save the rule.");
+        await send(`${API}/${editing.Id}/members`, "PUT", { members: validMembers.map((m) => ({ UserId: parseInt(m.UserId), Weight: parseFloat(m.Weight) || 1 })) }, "Couldn't save the members.");
+        toast.success("Rule saved");
+        setAddOpen(false);
+      } catch (e) { toast.error(translateError((e as Error).message)); }
+      finally { setSaving(false); await invalidate(); }
+      return;
+    }
     try {
       const r = await fetchWithAuth(API, {
         method: "POST",
@@ -183,9 +198,7 @@ const SaDistributionRules: React.FC = () => {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium text-foreground">
-                    {rule.ScopeType === "Global" ? "All leads"
-                      : rule.ScopeType === "Campaign" ? `Campaign: ${rule.ScopeCampaignName || rule.ScopeId}`
-                      : `Team lead: ${rule.ScopeTeamLeadName || rule.ScopeId}`}
+                    {ruleScope(rule)}
                   </span>
                   {methodBadge(rule.Method)}
                 </div>
@@ -203,11 +216,14 @@ const SaDistributionRules: React.FC = () => {
               </div>
             </div>
             {canManage ? (
+              <span className="flex items-center gap-1 shrink-0">
+              {canEdit && <button type="button" onClick={(e) => { e.stopPropagation(); openForm(rule); }} className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium text-muted-foreground hover:bg-muted"><Pencil size={13} /> Edit</button>}
               <button onClick={(e) => { e.stopPropagation(); handleToggleActive(rule); }}
                 className={`shrink-0 inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition-colors ${rule.IsActive ? "text-emerald-600 hover:bg-emerald-50" : "text-muted-foreground hover:bg-muted"}`}
                 title={rule.IsActive ? "Turn this rule off" : "Turn this rule on"}>
                 {rule.IsActive ? <ToggleRight size={18} /> : <ToggleLeft size={18} />} {rule.IsActive ? "On" : "Off"}
               </button>
+              </span>
             ) : (
               <span className="text-xs text-muted-foreground">{rule.IsActive ? "On" : "Off"}</span>
             )}
@@ -254,7 +270,7 @@ const SaDistributionRules: React.FC = () => {
       <div className="space-y-6">
         {canManage && (
           <button
-            onClick={() => { setAddOpen(true); setForm({ ...EMPTY_FORM }); setMembers([{ UserId: "", Weight: "1" }]); }}
+            onClick={() => openForm(null)}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold btn-module text-white transition-colors"
           >
             <Plus size={13} /> Add rule
@@ -269,13 +285,13 @@ const SaDistributionRules: React.FC = () => {
       <Dialog open={addOpen} onOpenChange={(o) => { if (!o) setAddOpen(false); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle className="font-heading text-base">Add Distribution Rule</DialogTitle>
+            <DialogTitle className="font-heading text-base">{editing ? "Edit Distribution Rule" : "Add Distribution Rule"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs text-muted-foreground block mb-1.5">Level <span className="text-destructive">*</span></label>
-                <select value={form.Level} onChange={(e) => { const Level = parseInt(e.target.value); setForm((f) => ({ ...f, Level, ScopeType: SCOPES_BY_LEVEL[Level][0], ScopeId: "" })); }}
+                <select value={form.Level} disabled={!!editing} onChange={(e) => { const Level = parseInt(e.target.value); setForm((f) => ({ ...f, Level, ScopeType: SCOPES_BY_LEVEL[Level][0], ScopeId: "" })); }}
                   className="w-full text-sm border border-border rounded-lg px-3 py-2 bg-background">
                   {LEVELS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
                 </select>
@@ -284,21 +300,21 @@ const SaDistributionRules: React.FC = () => {
                 <label className="text-xs text-muted-foreground block mb-1.5">How to share <span className="text-destructive">*</span></label>
                 <select value={form.Method} onChange={(e) => setForm((f) => ({ ...f, Method: e.target.value }))}
                   className="w-full text-sm border border-border rounded-lg px-3 py-2 bg-background">
-                  {Object.entries(METHODS).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
+                  {Object.entries(RULE_METHODS).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
                 </select>
               </div>
               <div>
                 <label className="text-xs text-muted-foreground block mb-1.5">Applies to</label>
-                <select value={form.ScopeType} onChange={(e) => setForm((f) => ({ ...f, ScopeType: e.target.value, ScopeId: "" }))}
+                <select value={form.ScopeType} disabled={!!editing} onChange={(e) => setForm((f) => ({ ...f, ScopeType: e.target.value, ScopeId: "" }))}
                   className="w-full text-sm border border-border rounded-lg px-3 py-2 bg-background">
                   {SCOPES_BY_LEVEL[form.Level].map((k) => <option key={k} value={k}>{SCOPE_TYPES[k]}</option>)}
                 </select>
               </div>
-              <p className="col-span-2 -mt-1 text-[0.6875rem] text-muted-foreground">{METHODS[form.Method]?.hint}</p>
+              <p className="col-span-2 -mt-1 text-[0.6875rem] text-muted-foreground">{RULE_METHODS[form.Method]?.hint}</p>
               {form.ScopeType === "Campaign" && (
                 <div>
                   <label className="text-xs text-muted-foreground block mb-1.5">Campaign</label>
-                  <select value={form.ScopeId} onChange={(e) => setForm((f) => ({ ...f, ScopeId: e.target.value }))}
+                  <select value={form.ScopeId} disabled={!!editing} onChange={(e) => setForm((f) => ({ ...f, ScopeId: e.target.value }))}
                     className="w-full text-sm border border-border rounded-lg px-3 py-2 bg-background">
                     <option value="">Select campaign...</option>
                     {(campaignOptions as any[]).map((c: any) => <option key={c.value} value={c.value}>{c.label}</option>)}
@@ -308,7 +324,7 @@ const SaDistributionRules: React.FC = () => {
               {form.ScopeType === "TeamLead" && (
                 <div>
                   <label className="text-xs text-muted-foreground block mb-1.5">Team Lead</label>
-                  <SearchableNativeSelect value={form.ScopeId} onChange={(e) => setForm((f) => ({ ...f, ScopeId: e.target.value }))}
+                  <SearchableNativeSelect value={form.ScopeId} disabled={!!editing} onChange={(e) => setForm((f) => ({ ...f, ScopeId: e.target.value }))}
                     className="w-full text-sm border border-border rounded-lg px-3 py-2 bg-background">
                     <option value="">Select team lead...</option>
                     {userOptions.filter((u) => u.role === TEAM_LEAD_ROLE).map((u: any) => <option key={u.value} value={u.value}>{u.label}</option>)}
@@ -352,7 +368,7 @@ const SaDistributionRules: React.FC = () => {
               <button onClick={() => setAddOpen(false)} className="px-3 py-1.5 rounded-lg text-xs border border-border text-muted-foreground hover:bg-muted transition-colors">Cancel</button>
               <button onClick={handleSave} disabled={saving}
                 className="px-4 py-1.5 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40 transition-colors">
-                {saving ? "Saving…" : "Create rule"}
+                {saving ? "Saving…" : editing ? "Save rule" : "Create rule"}
               </button>
             </div>
           </div>

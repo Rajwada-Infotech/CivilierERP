@@ -1,7 +1,8 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { formatCompactINR, formatINR } from "@/utils/formatCurrency";
-import { getStatusLabel, StatusBadge } from "@/components/StatusBadge";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { getStatusClasses, getStatusLabel, StatusBadge } from "@/components/StatusBadge";
 import type { RecordWithId } from "@/components/MasterPage";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES, stageLabel } from "@/components/sa/leadStages";
 
@@ -91,6 +92,38 @@ export const nextCall = (l: Record<string, any>) => {
 
 /** Where a lead's own page is. */
 export const leadPath = (id: unknown) => `/sales-automation/leads/${id}`;
+
+/** The dark band on top of a page: what stands here now, and the figures that filter the list below. */
+export const SummaryBand: React.FC<{ title: string; lines: (string | false | null | undefined)[]; children: React.ReactNode }> = ({ title, lines, children }) => (
+  <div className="rounded-xl bg-slate-900 text-white border border-slate-700 p-4 sm:p-5 flex flex-wrap items-center gap-x-8 gap-y-4">
+    <div>
+      <p className="text-lg font-semibold">{title}</p>
+      {lines.filter(Boolean).map((line) => <p key={String(line)} className="text-sm text-slate-300">{line}</p>)}
+    </div>
+    <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto sm:flex-1 lg:justify-end">{children}</div>
+  </div>
+);
+export const FigureButton: React.FC<{ value: number; label: string; tone?: string; on: boolean; title?: string; onClick: () => void }> = ({ value, label, tone = "text-white", on, title, onClick }) => (
+  <button type="button" aria-pressed={on} title={title} onClick={onClick} className={`text-left rounded-lg px-3 py-2 border ${on ? "border-white bg-slate-800" : "border-slate-700 hover:bg-slate-800"}`}>
+    <span className={`block text-xl font-semibold tabular-nums ${value ? tone : "text-slate-400"}`}>{value}</span>
+    <span className="block text-xs text-slate-300">{label}</span>
+  </button>
+);
+/** "1–25 of 94" with previous and next, when there is more than one page. */
+export const Pager: React.FC<{ page: number; size: number; total: number; onPage: (page: number) => void }> = ({ page, size, total, onPage }) => {
+  if (total <= size && page === 1) return null;
+  const btn = "inline-flex items-center justify-center min-h-9 px-2 rounded-lg border border-border text-foreground hover:bg-muted disabled:opacity-40";
+  return (
+    <div className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-muted-foreground">
+      <span className="tabular-nums">{Math.min((page - 1) * size + 1, total)}–{Math.min(page * size, total)} of {total}</span>
+      <span className="flex gap-1.5">
+        <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)} className={btn}><ChevronLeft size={14} /></button>
+        <button type="button" aria-label="Next page" disabled={page * size >= total} onClick={() => onPage(page + 1)} className={btn}><ChevronRight size={14} /></button>
+      </span>
+    </div>
+  );
+};
+export const InterestTag = (v?: string) => (v ? <span className={`shrink-0 rounded-md border px-1.5 py-px text-[0.6875rem] font-medium whitespace-nowrap ${getStatusClasses(v)}`}>{getStatusLabel(v)}</span> : null);
 
 /** Record name with an optional muted second line. `to` makes the name a link (a lead: `leadPath(id)`). */
 export const TitleCell = (title: unknown, sub?: unknown, to?: string) => (
