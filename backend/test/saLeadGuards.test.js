@@ -121,6 +121,26 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
     const lead = { LeadUid: "L1", Status: "Contacted", Mobile: "9000000001", Email: "a@b.com", PropertyType: "Flat", BudgetMin: 100 };
     const leadUpdate = () => calls.find((c) => /UPDATE dbo\.SaLead SET/.test(c.sql));
 
+    test("All Leads: every query keeps to the person's own leads, and an unknown filter or sort is ignored", async () => {
+      answer = (q) => (/GROUP BY l\.Status/.test(q) ? { recordset: [{ Status: "New", Leads: 3 }, { Status: "Lost", Leads: 2 }] } : /AS OpenLeads/.test(q) ? { recordset: [{ OpenLeads: 3 }] } : null);
+      const res = await request(app).get("/leads/list?q=%25&stage=Lost&figure=constructor&sort=l.Id;DROP&page=3&pageSize=9999&salesperson=abc").set("x-role", "sales_person");
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ total: 2, everyStage: 5, stages: { New: 3, Lost: 2 }, figures: { OpenLeads: 3 } });
+      expect(calls).toHaveLength(3);
+      for (const c of calls) { expect(c.sql).toContain("l.AssignedSalespersonId = @ActorUserId"); expect(c.sql).not.toMatch(/DROP|constructor/); }
+      expect(calls[0].sql).toContain("OFFSET 400 ROWS FETCH NEXT 200 ROWS ONLY");
+      expect(calls[0].inputs).toMatchObject({ q: "%", stage: "Lost" });
+      expect(calls[1].inputs).not.toHaveProperty("stage");
+    });
+
+    test("All Leads: a finished lead shows no next call, and an export has no page limit", async () => {
+      answer = (q) => (/OPENJSON/.test(q) ? { recordset: [{ Id: 8, Status: "FollowUp" }, { Id: 7, Status: "Lost", Email: null }] }
+        : { recordset: [{ Id: 7, NextFollowupDate: "2026-01-01" }, { Id: 8, NextFollowupDate: "2026-01-02" }] });
+      const res = await request(app).get("/leads/list?all=1");
+      expect(res.body).toEqual({ rows: [{ Id: 7, Status: "Lost" }, { Id: 8, Status: "FollowUp", NextFollowupDate: "2026-01-02" }] });
+      expect(calls[0].sql).not.toContain("OFFSET");
+    });
+
     test("a field sent blank is cleared; one not sent is kept", async () => {
       answer = (q) => (/SELECT LeadUid, Status/.test(q) ? { recordset: [lead] } : null);
       const res = await request(app).put("/leads/7").send({ Email: null, PropertyType: "", CustomerName: null });

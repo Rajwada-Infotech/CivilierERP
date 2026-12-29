@@ -325,6 +325,11 @@ interface MasterPageProps {
    * (existing always-open behavior, unchanged for every other page).
    */
   collapsibleAddForm?: boolean;
+  /**
+   * For a page that shows the form only when asked (with `hideTable`): called after a save, on Cancel, and by the
+   * Close button this puts in the form's header.
+   */
+  onFormClose?: () => void;
   /** Label of the button that opens a collapsed add form (default "New Entry"). */
   addButtonLabel?: string;
   /** Word before the title on the new-record form ("Add" by default; Legal uses "New"). */
@@ -384,6 +389,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
   isEditLocked,
   isDeleteLocked,
   collapsibleAddForm = false,
+  onFormClose,
   addButtonLabel = "New Entry",
   addWord = "Add",
   statusTabs = false,
@@ -612,6 +618,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
         toast.success(`${title.replace(/ Master$/, "")} updated`);
         setForm({ ...getDefaults(fields), ...(externalFormPatch ?? {}) });
         if (collapsibleAddForm) setFormOpen(false);
+        onFormClose?.();
       } catch (err) {
         toast.error(
           err instanceof Error ? err.message : "Failed to save. Please try again.",
@@ -642,6 +649,11 @@ export const MasterPage: React.FC<MasterPageProps> = ({
             : {}),
         });
         if (collapsibleAddForm) setFormOpen(false);
+        if (onFormClose) {
+          // Gone from the page before the draft effect below could clear it.
+          try { localStorage.removeItem(draftKey); } catch { /* no storage, no draft */ }
+          onFormClose();
+        }
       } catch (err) {
         toast.error(
           err instanceof Error ? err.message : "Failed to save. Please try again.",
@@ -704,6 +716,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
     setEditingId(null);
     setErrors({});
     if (collapsibleAddForm) setFormOpen(false);
+    if (editingId !== null) onFormClose?.();
   };
 
   const defaults = { ...getDefaults(fields), ...(externalFormPatch ?? {}) };
@@ -832,6 +845,11 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                     : "Fill in the details to create a new record."}
             </p>
           </div>
+          {onFormClose && (
+            <button type="button" onClick={onFormClose} className="flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-heading font-semibold border border-border text-muted-foreground hover:bg-muted hover:text-foreground">
+              <X size={12} /> Close
+            </button>
+          )}
           {collapsibleAddForm && editingId === null && (
             <button
               onClick={() => setFormOpen((v) => !v)}

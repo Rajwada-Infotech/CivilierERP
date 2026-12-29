@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { MapPin, MessageCircle, MessageSquarePlus, Phone } from "lucide-react";
 import { translateError } from "@/lib/translateError";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
-import { formatCompactINR } from "@/utils/formatCurrency";
 import { toWhatsAppNumber } from "@/lib/phone";
 import { useAuth } from "@/contexts/AuthContext";
 import { CallDialog } from "@/components/crm/ContactActionBar";
@@ -14,7 +13,7 @@ import { DateInput } from "@/components/ui/date-input";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { getStatusLabel } from "@/components/StatusBadge";
 import { LEAD_CLASSIFICATIONS } from "@/components/sa/leadStages";
-import { fmtDay, moneyText } from "@/components/sa/saCells";
+import { fmtDay, moneyText, plural } from "@/components/sa/saCells";
 import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
 import { CALL_OUTCOMES, refreshSa, useSaMessagingStatus, type LeadMessageChannel } from "@/hooks/useLeadActivities";
 
@@ -204,8 +203,9 @@ export const ScheduleVisitDialog: React.FC<{ lead: ActionLead; onClose: () => vo
 const btn = "inline-flex items-center justify-center gap-1.5 min-h-9 px-3 rounded-lg text-xs font-medium border transition-colors";
 export const leadBtn = `${btn} border-border text-foreground hover:bg-muted`;
 
-/** Call, WhatsApp, Log a call, Schedule Visit — each shown only to someone allowed to do it. */
-export const LeadActionButtons: React.FC<{ lead: ActionLead; closed?: boolean }> = ({ lead, closed }) => {
+/** Call, WhatsApp, Log a call, Schedule Visit — each shown only to someone allowed to do it. `compact` is for a row of
+ *  a list: icons only, and no Schedule Visit (the row's menu has it). */
+export const LeadActionButtons: React.FC<{ lead: ActionLead; closed?: boolean; compact?: boolean }> = ({ lead, closed, compact }) => {
   const { canDoAction } = useAuth();
   const [open, setOpen] = useState<"call" | "log" | "visit" | null>(null);
   const close = () => setOpen(null);
@@ -214,18 +214,20 @@ export const LeadActionButtons: React.FC<{ lead: ActionLead; closed?: boolean }>
     if (window.matchMedia("(pointer: coarse)").matches) window.location.href = `tel:${lead.Mobile}`;
     else setOpen("call");
   };
+  const small = compact ? "w-9 !px-0" : "";
+  const text = (words: string) => (compact ? <span className="sr-only">{words}</span> : words);
   return (
     <>
       {lead.Mobile && (
         <>
-          <button type="button" onClick={call} className={`${btn} bg-primary/10 text-primary border-primary/30 hover:bg-primary/20`}><Phone size={13} /> Call</button>
-          <a href={`https://wa.me/${toWhatsAppNumber(lead.Mobile)}`} target="_blank" rel="noreferrer" className={leadBtn}><MessageCircle size={13} /> WhatsApp</a>
+          <button type="button" onClick={call} title="Call" className={`${btn} ${small} bg-primary/10 text-primary border-primary/30 hover:bg-primary/20`}><Phone size={13} /> {text("Call")}</button>
+          <a href={`https://wa.me/${toWhatsAppNumber(lead.Mobile)}`} target="_blank" rel="noreferrer" title="WhatsApp" className={`${leadBtn} ${small}`}><MessageCircle size={13} /> {text("WhatsApp")}</a>
         </>
       )}
       {canDoAction("sa-inquiry", "create") && (
-        <button type="button" onClick={() => setOpen("log")} className={leadBtn}><MessageSquarePlus size={13} /> Log a call</button>
+        <button type="button" onClick={() => setOpen("log")} title="Log a call" className={`${leadBtn} ${small}`}><MessageSquarePlus size={13} /> {text("Log a call")}</button>
       )}
-      {!closed && canDoAction("sa-site-visits", "create") && (
+      {!closed && !compact && canDoAction("sa-site-visits", "create") && (
         <button type="button" onClick={() => setOpen("visit")} className={`${btn} bg-emerald-500/10 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/20`}><MapPin size={13} /> Schedule Visit</button>
       )}
 
@@ -243,7 +245,6 @@ export const LeadActionButtons: React.FC<{ lead: ActionLead; closed?: boolean }>
 };
 
 export interface FreeUnit { Id: number; UnitName: string; FloorNo?: number; UnitType?: string; AreaSqFt?: number; BlockName?: string; ProjectName?: string; Price?: number }
-export const rupees = (v: unknown) => `₹${formatCompactINR(Number(v))}`;
 export const unitLine = (u: Omit<FreeUnit, "Id" | "UnitName">) =>
   [u.ProjectName, u.BlockName, u.FloorNo != null && `Floor ${u.FloorNo}`, u.UnitType, Number(u.AreaSqFt) > 0 && `${Number(u.AreaSqFt).toLocaleString("en-IN")} sq ft`].filter(Boolean).join(" · ");
 
@@ -357,6 +358,66 @@ export async function forEachLead<T>(list: T[], run: (item: T) => Promise<unknow
 /** "Nobody picked up": logged as a call, and the server sets the next one for tomorrow. */
 export const logMissedCall = (leadId: number, Outcome: "Not Answered" | "Busy") =>
   send(`/api/sa/inquiry/${leadId}/call`, "POST", { Outcome }, "Couldn't log the call.");
+
+export interface SalesUser { Id: number; Name: string; Email?: string; role: string; TeamLeadId?: number; TeamLeadName?: string }
+export const useSalesUsers = (enabled = true) =>
+  useQuery<SalesUser[]>({
+    queryKey: ["sa-users-options"],
+    queryFn: async () => {
+      const res = await fetchWithAuth("/api/sa/leads/users");
+      if (!res.ok) throw await failure(res, "Couldn't load the salespeople.");
+      return res.json();
+    },
+    enabled, staleTime: 60_000,
+  });
+/** The salespeople this person gives leads to: a team lead, only their own team. */
+export const useSalespeople = (enabled = true) => {
+  const { currentUser } = useAuth();
+  const { data = [] } = useSalesUsers(enabled);
+  const team = currentUser?.role === "sales_team_lead" ? Number(currentUser.id) : null;
+  return data.filter((u) => u.role === "sales_person" && u.TeamLeadId && (!team || u.TeamLeadId === team));
+};
+
+/** Gives one or several leads to a salesperson, and with that to their team lead. */
+export const OwnerDialog: React.FC<{ leads: (ActionLead & { AssignedSalespersonId?: number })[]; onClose: () => void; onDone?: () => void }> = ({ leads, onClose, onDone }) => {
+  const qc = useQueryClient();
+  const only = leads.length === 1 ? leads[0] : null;
+  const now = Number(only?.AssignedSalespersonId) || null;
+  const [to, setTo] = useState(String(now ?? ""));
+  const [saving, setSaving] = useState(false);
+  const people = useSalespeople();
+  const teams = [...new Map(people.map((u) => [u.TeamLeadId!, u.TeamLeadName])).entries()];
+  const chosen = people.find((u) => String(u.Id) === to);
+  const canSave = !!chosen && chosen.Id !== now && !saving;
+  const save = async () => {
+    if (!chosen) return;
+    setSaving(true);
+    const r = await forEachLead(leads, (l) => send(`/api/sa/leads/${l.Id}`, "PUT", { AssignedSalespersonId: chosen.Id, AssignedTeamLeadId: chosen.TeamLeadId }, "Couldn't update the lead."));
+    setSaving(false);
+    if (r.done) toast.success(only ? (now ? "Salesperson changed" : `Given to ${chosen.Name}`) : `${plural(r.done, "lead")} given to ${chosen.Name}`);
+    if (r.failed) toast.error(only ? translateError(r.error) : `${plural(r.failed, "lead")} not given. ${translateError(r.error)}`);
+    if (r.done) { onDone?.(); onClose(); }
+    await refreshSa(qc);
+  };
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader><DialogTitle className="font-heading text-base">{now ? "Change salesperson" : "Give to a salesperson"}</DialogTitle></DialogHeader>
+        {only ? <LeadLine lead={only} /> : <p className="text-sm text-muted-foreground">{leads.length} leads selected</p>}
+        <Labelled text="Salesperson">
+          <select value={chosen ? to : ""} onChange={(e) => setTo(e.target.value)} className={inputCls}>
+            <option value="">Choose a salesperson</option>
+            {teams.map(([id, name]) => <optgroup key={id} label={name}>{people.filter((u) => u.TeamLeadId === id).map((u) => <option key={u.Id} value={u.Id}>{u.Name}{u.Email ? ` · ${u.Email}` : ""}</option>)}</optgroup>)}
+          </select>
+        </Labelled>
+        <div className="flex justify-end gap-2 pt-2 border-t border-border">
+          <button type="button" onClick={onClose} className={leadBtn}>Cancel</button>
+          <button type="button" onClick={save} disabled={!canSave} className="px-4 py-1.5 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40">{saving ? "Saving…" : "Save"}</button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+};
 
 export type Movable = { kind: "lead" | "visit" | "task"; id: number; lead: ActionLead; time?: string };
 

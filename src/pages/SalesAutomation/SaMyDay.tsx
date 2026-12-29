@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { ArrowRight, Building2, CalendarClock, CheckCircle2, ChevronRight, ClipboardList, MapPin, Phone, PhoneMissed, Send } from "lucide-react";
 import { translateError } from "@/lib/translateError";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
-import { formatCompactINR } from "@/utils/formatCurrency";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePageRights } from "@/hooks/usePageRights";
 import { refreshSa } from "@/hooks/useLeadActivities";
@@ -15,7 +14,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { FreeUnits, isoDay, LeadActionButtons, leadBtn, LeadCallForm, logMissedCall, MessageDialog, RescheduleDialog, type ActionLead, type Movable } from "@/components/sa/LeadActions";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES, sourceLabel } from "@/components/sa/leadStages";
-import { dueIn, dueText, fmtDay, leadPath, StageCell } from "@/components/sa/saCells";
+import { ago, budgetText, dueIn, dueText, fmtDay, leadPath, plural, rupees, saidWords, StageCell } from "@/components/sa/saCells";
 
 // One person's day by where they stand (GET /api/sa/dashboard/my-day): the head sees teams, opens a team lead and sees
 // that team, opens a salesperson and sees their calls, visits and tasks. Everyone starts at their own level and can only
@@ -49,12 +48,8 @@ const useDay = (who: string | null) => useQuery<Day>({
   },
 });
 
-const rupees = (v: unknown) => `₹${formatCompactINR(v)}`;
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const budgetText = (r: Row) => [...new Set([r.BudgetMin, r.BudgetMax].filter((v) => Number(v) > 0).map(rupees))].join(" – ");
 const wantsText = (r: Row) => [r.BhkPreference, r.PropertyType, r.PreferredLocation, budgetText(r)].filter(Boolean).join(" · ");
 const fromText = (r: Row) => [r.CampaignName, r.PlatformName || (r.SourceType ? sourceLabel(r.SourceType) : "")].filter(Boolean).join(", ");
-const ago = (d: unknown) => { const n = -(dueIn(d) ?? 0); return n <= 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`; };
 
 const base = (r: Row, date: unknown) => ({
   lead: { Id: r.LeadId, CustomerName: r.CustomerName, LeadUid: r.LeadUid, Mobile: r.Mobile, Email: r.Email },
@@ -65,9 +60,7 @@ const toItems = (d: Day): Item[] => {
   const toAssign = new Set(d.manager?.toAssign.map((l) => l.Id));
   return [
     ...d.leads.filter((r) => !toAssign.has(r.LeadId)).map((r): Item => {
-      // A logged call's summary starts with its outcome; drop it when there is more to read.
-      const words = r.SaidOutcome && r.Said?.startsWith(`${r.SaidOutcome} — `) ? r.Said.slice(r.SaidOutcome.length + 3) : r.Said;
-      return { ...base(r, r.NextFollowupDate), key: `lead-${r.LeadId}`, kind: "lead", id: r.LeadId, fresh: !r.SaidAt, cold: !!r.GoingCold, stage: r.Status, from: fromText(r), said: r.SaidAt ? `Last call ${ago(r.SaidAt)}: ${words || r.SaidOutcome || "no note"}` : undefined };
+      return { ...base(r, r.NextFollowupDate), key: `lead-${r.LeadId}`, kind: "lead", id: r.LeadId, fresh: !r.SaidAt, cold: !!r.GoingCold, stage: r.Status, from: fromText(r), said: r.SaidAt ? `Last call ${ago(r.SaidAt)}: ${saidWords(r.Said, r.SaidOutcome) || r.SaidOutcome || "no note"}` : undefined };
     }),
     ...d.visits.map((r): Item => ({ ...base(r, r.PreferredDate), key: `visit-${r.Id}`, kind: "visit", id: r.Id, time: r.PreferredTime ?? "", what: ["Site visit", r.ProjectName, r.PickupRequired && "Pickup needed"].filter(Boolean).join(" · "), said: r.CustomerNotes })),
     ...d.tasks.map((r): Item => ({ ...base(r, r.DueDate), key: `task-${r.Id}`, kind: "task", id: r.Id, what: r.Title, said: r.Description })),

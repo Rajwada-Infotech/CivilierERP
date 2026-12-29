@@ -19,10 +19,22 @@ router.use(authMiddleware);
 
 const { validateSourceChain } = require("../services/sourceChain");
 
-const { STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, followupActivitySql, openVisitSql, readyForCrmSql } = require("../constants/saStatuses");
+const { STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, followupActivitySql, openVisitSql, readyForCrmSql } = require("../constants/saStatuses");
 const { bookingReceivedSql } = require("../constants/crmStatuses");
 const { projectPredicate } = require("../services/projectScope");
 const { findFreeUnits, FREE_UNIT_SQL } = require("./unitMatrix");
+
+// Computed lead score (0-100).
+const LEAD_SCORE_SQL = `(
+      CASE l.Classification WHEN 'Hot' THEN 30 WHEN 'Warm' THEN 20 WHEN 'Cold' THEN 5 ELSE 0 END +
+      CASE l.Status
+        WHEN 'VisitScheduled' THEN 20 WHEN 'Visited' THEN 20 WHEN 'Converted' THEN 20
+        WHEN 'FollowUp' THEN 20 WHEN 'Booking' THEN 30
+        WHEN 'Contacted' THEN 10 WHEN 'Assigned' THEN 5 ELSE 0 END +
+      CASE WHEN l.PurchaseTimeline IN ('Immediate','3Months') THEN 15 ELSE 0 END +
+      CASE WHEN l.BudgetMax IS NOT NULL THEN 10 ELSE 0 END +
+      CASE WHEN l.LastActivityAt >= DATEADD(DAY, -7, SYSDATETIME()) THEN 15 ELSE 0 END
+    )`;
 
 // A lead as every screen shows it. (The raw ad payload stays in the table: nothing displays it.)
 const LEAD_SELECT = `
@@ -48,17 +60,7 @@ const LEAD_SELECT = `
     ads.Name AS AdSetName,
     tl.name AS TeamLeadName,
     sp.name AS SalespersonName,
-    -- Computed lead score (0–100)
-    (
-      CASE l.Classification WHEN 'Hot' THEN 30 WHEN 'Warm' THEN 20 WHEN 'Cold' THEN 5 ELSE 0 END +
-      CASE l.Status
-        WHEN 'VisitScheduled' THEN 20 WHEN 'Visited' THEN 20 WHEN 'Converted' THEN 20
-        WHEN 'FollowUp' THEN 20 WHEN 'Booking' THEN 30
-        WHEN 'Contacted' THEN 10 WHEN 'Assigned' THEN 5 ELSE 0 END +
-      CASE WHEN l.PurchaseTimeline IN ('Immediate','3Months') THEN 15 ELSE 0 END +
-      CASE WHEN l.BudgetMax IS NOT NULL THEN 10 ELSE 0 END +
-      CASE WHEN l.LastActivityAt >= DATEADD(DAY, -7, SYSDATETIME()) THEN 15 ELSE 0 END
-    ) AS LeadScore
+    ${LEAD_SCORE_SQL} AS LeadScore
   FROM dbo.SaLead l
   LEFT JOIN dbo.SaSocialMediaPlatform p  ON l.PlatformId      = p.Id
   LEFT JOIN dbo.SaCampaign c             ON l.CampaignId      = c.Id
@@ -87,6 +89,101 @@ router.get("/", requirePageRight("sa-leads", "view"), async (req, res) => {
     res.json(result.recordset.map((l) => Object.fromEntries(Object.entries(l).filter(([, v]) => v !== null && v !== ""))));
   } catch (e) {
     console.error("[sa-leads] GET error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// All Leads: the figures above the list. Each counts open leads, and pressing it lists exactly those.
+const OPEN = `l.Status NOT IN ${CLOSED_LEAD_SQL}`;
+const DAY_SQL = "CAST(SYSDATETIME() AS DATE)";
+const LEAD_FIGURES = {
+  Overdue: `${OPEN} AND last.NextFollowupDate < ${DAY_SQL}`,
+  Today: `${OPEN} AND last.NextFollowupDate = ${DAY_SQL}`,
+  Never: `${OPEN} AND said.CreatedAt IS NULL`,
+  Hot: `${OPEN} AND l.Classification = 'Hot'`,
+  NotGiven: `${OPEN} AND l.AssignedSalespersonId IS NULL`,
+  Ready: `${readyForCrmSql("l.")} AND l.CrmApplicationId IS NULL`,
+};
+const LEAD_IN_CRM = { app: "l.CrmApplicationId IS NOT NULL", booked: "l.CrmBookingId IS NOT NULL" };
+// A lead nobody has called yet is due from the day it came, unless it is not interested; a finished one comes last.
+const LEAD_SORTS = {
+  next: `CASE WHEN ${OPEN} THEN 0 ELSE 1 END, ISNULL(last.NextFollowupDate, CASE WHEN said.CreatedAt IS NULL AND ISNULL(l.Classification, '') <> 'NotInterested' THEN CAST(l.CreatedAt AS DATE) ELSE '9999-12-31' END), l.CreatedAt`,
+  newest: "l.CreatedAt DESC",
+  score: `${LEAD_SCORE_SQL} DESC, l.CreatedAt DESC`,
+  budget: "ISNULL(l.BudgetMax, l.BudgetMin) DESC, l.CreatedAt DESC",
+  name: "l.CustomerName",
+};
+
+// GET /list — one page of All Leads, with the filters, the figures above it and how many leads are at each stage.
+// `all=1` gives every matching lead (export). Stage counts follow every filter except the stage itself.
+router.get("/list", requirePageRight("sa-leads", "view"), async (req, res) => {
+  try {
+    const q = req.query;
+    const pool = getPool();
+    const text = (v) => (typeof v === "string" ? v.trim() : "");
+    const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, text(key)) ? map[text(key)] : null);
+    // The same conditions on each of the three queries: every request needs its own inputs.
+    const filtered = (request) => {
+      const conds = ["l.IsActive = 1", applyLeadScope(request, req, "l")];
+      const search = text(q.q);
+      if (search) {
+        request.input("q", sql.NVarChar(200), search);
+        conds.push("CHARINDEX(@q, CONCAT_WS(' ', l.CustomerName, l.Mobile, l.AltMobile, l.LeadUid)) > 0");
+      }
+      if (text(q.interest)) { request.input("interest", sql.NVarChar(30), text(q.interest)); conds.push("l.Classification = @interest"); }
+      for (const [key, column] of [["salesperson", "l.AssignedSalespersonId"], ["campaign", "l.CampaignId"]]) {
+        const id = parseId(q[key]);
+        if (id !== null) { request.input(key, sql.Int, id); conds.push(`${column} = @${key}`); }
+      }
+      // A lead's budget range, or the one end it has, meets the range asked for.
+      const money = (key, cond) => { const n = Number(text(q[key])); if (text(q[key]) && Number.isFinite(n)) { request.input(key, sql.Decimal(18, 2), n); conds.push(cond); } };
+      money("budgetFrom", "ISNULL(l.BudgetMax, l.BudgetMin) > @budgetFrom");
+      money("budgetTo", "ISNULL(l.BudgetMin, l.BudgetMax) <= @budgetTo");
+      for (const cond of [own(LEAD_FIGURES, q.figure), own(LEAD_IN_CRM, q.crm)]) if (cond) conds.push(`(${cond})`);
+      return conds;
+    };
+
+    const all = q.all === "1";
+    const pageSize = Math.min(Math.max(parseInt(q.pageSize) || 25, 1), 200);
+    const page = Math.max(parseInt(q.page) || 1, 1);
+    const pageReq = pool.request();
+    const conds = filtered(pageReq);
+    if (text(q.stage)) { pageReq.input("stage", sql.NVarChar(30), text(q.stage)); conds.push("l.Status = @stage"); }
+    const stageReq = pool.request();
+    const stageConds = filtered(stageReq);
+    const sumReq = pool.request();
+    const counted = { OpenLeads: OPEN, ...LEAD_FIGURES, InCrm: LEAD_IN_CRM.app, Booked: LEAD_IN_CRM.booked };
+    const sumScope = applyLeadScope(sumReq, req, "l");
+    const [found, stages, sums] = await Promise.all([
+      pageReq.query(`
+        SELECT l.Id, last.NextFollowupDate, said.Summary AS Said, said.Outcome AS SaidOutcome, said.CreatedAt AS SaidAt
+        FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL}
+        WHERE ${conds.join(" AND ")}
+        ORDER BY ${own(LEAD_SORTS, q.sort) || LEAD_SORTS.next}, l.Id
+        ${all ? "" : `OFFSET ${(page - 1) * pageSize} ROWS FETCH NEXT ${pageSize} ROWS ONLY`}`),
+      all ? null : stageReq.query(`
+        SELECT l.Status, COUNT(*) AS Leads FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL} WHERE ${stageConds.join(" AND ")} GROUP BY l.Status`),
+      all ? null : sumReq.query(`
+        SELECT SUM(x.OpenBudget) AS OpenBudget, ${Object.keys(counted).map((k) => `ISNULL(SUM(x.${k}), 0) AS ${k}`).join(", ")}
+        FROM (SELECT CASE WHEN ${OPEN} THEN ISNULL(l.BudgetMax, l.BudgetMin) END AS OpenBudget,
+            ${Object.entries(counted).map(([k, cond]) => `CASE WHEN ${cond} THEN 1 ELSE 0 END AS ${k}`).join(", ")}
+          FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL} WHERE l.IsActive = 1 AND ${sumScope}) x`),
+    ]);
+    const ids = found.recordset.map((r) => r.Id);
+    const leads = !ids.length ? [] : (await pool.request().input("ids", sql.NVarChar(sql.MAX), JSON.stringify(ids))
+      .query(`${LEAD_SELECT} WHERE l.Id IN (SELECT CAST(value AS INT) FROM OPENJSON(@ids))`)).recordset;
+    const byId = new Map(leads.map((l) => [l.Id, l]));
+    const rows = found.recordset.filter((r) => byId.has(r.Id)).map((r) => {
+      const lead = byId.get(r.Id);
+      const due = CLOSED_LEAD_STATUSES.includes(lead.Status) ? null : r.NextFollowupDate;
+      return Object.fromEntries(Object.entries({ ...lead, ...r, NextFollowupDate: due }).filter(([, v]) => v !== null && v !== ""));
+    });
+    if (all) return res.json({ rows });
+    const byStage = Object.fromEntries(stages.recordset.map((s) => [s.Status, s.Leads]));
+    const everyStage = stages.recordset.reduce((n, s) => n + s.Leads, 0);
+    res.json({ rows, total: text(q.stage) ? byStage[text(q.stage)] || 0 : everyStage, everyStage, stages: byStage, figures: sums.recordset[0] });
+  } catch (e) {
+    console.error("[sa-leads] GET /list error:", e.message);
     res.status(500).json({ error: e.message });
   }
 });
@@ -622,9 +719,27 @@ async function saveLearnt(req, res) {
       DECLARE @before NVARCHAR(500) = ${now}, @n INT;
       ${rowId === null
         ? `INSERT INTO dbo.${kind.table} (LeadId, CreatedBy, ${sent.join(", ")}) VALUES (@id, @by, ${sent.map((n) => `@${n}`).join(", ")});
-      SET @n = @@ROWCOUNT; SET @row = SCOPE_IDENTITY();`
+      SET @n = (
+      CASE l.Classification WHEN 'Hot' THEN 30 WHEN 'Warm' THEN 20 WHEN 'Cold' THEN 5 ELSE 0 END +
+      CASE l.Status
+        WHEN 'VisitScheduled' THEN 20 WHEN 'Visited' THEN 20 WHEN 'Converted' THEN 20
+        WHEN 'FollowUp' THEN 20 WHEN 'Booking' THEN 30
+        WHEN 'Contacted' THEN 10 WHEN 'Assigned' THEN 5 ELSE 0 END +
+      CASE WHEN l.PurchaseTimeline IN ('Immediate','3Months') THEN 15 ELSE 0 END +
+      CASE WHEN l.BudgetMax IS NOT NULL THEN 10 ELSE 0 END +
+      CASE WHEN l.LastActivityAt >= DATEADD(DAY, -7, SYSDATETIME()) THEN 15 ELSE 0 END
+    )ROWCOUNT; SET @row = SCOPE_IDENTITY();`
         : `UPDATE dbo.${kind.table} SET ${removing ? "IsActive = 0" : sent.map((n) => `${n} = @${n}`).join(", ")}, UpdatedBy = @by, UpdatedAt = SYSDATETIME() WHERE Id = @row AND LeadId = @id AND IsActive = 1;
-      SET @n = @@ROWCOUNT;`}
+      SET @n = (
+      CASE l.Classification WHEN 'Hot' THEN 30 WHEN 'Warm' THEN 20 WHEN 'Cold' THEN 5 ELSE 0 END +
+      CASE l.Status
+        WHEN 'VisitScheduled' THEN 20 WHEN 'Visited' THEN 20 WHEN 'Converted' THEN 20
+        WHEN 'FollowUp' THEN 20 WHEN 'Booking' THEN 30
+        WHEN 'Contacted' THEN 10 WHEN 'Assigned' THEN 5 ELSE 0 END +
+      CASE WHEN l.PurchaseTimeline IN ('Immediate','3Months') THEN 15 ELSE 0 END +
+      CASE WHEN l.BudgetMax IS NOT NULL THEN 10 ELSE 0 END +
+      CASE WHEN l.LastActivityAt >= DATEADD(DAY, -7, SYSDATETIME()) THEN 15 ELSE 0 END
+    )ROWCOUNT;`}
       IF @n > 0 INSERT INTO dbo.SaLeadAudit (LeadId, Field, OldValue, NewValue, ChangedBy) VALUES (@id, @field, @before, ${removing ? "NULL" : now}, @by);
       SELECT @n AS Saved, @row AS Id;`);
     if (!saved.recordset?.[0]?.Saved) return res.status(404).json({ error: "This was already removed. Refresh the page." });

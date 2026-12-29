@@ -15,9 +15,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { getStatusLabel, StatusBadge } from "@/components/StatusBadge";
 import type { FieldDef } from "@/components/MasterPage";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { FreeUnits, inputCls, isoDay, Labelled, LeadActionButtons, leadBtn, LeadConfirm, logMissedCall, LostDialog, RescheduleDialog, rupees, send, unitLine, useFreeUnits, type FreeUnit, type Movable } from "@/components/sa/LeadActions";
+import { FreeUnits, inputCls, isoDay, Labelled, LeadActionButtons, leadBtn, LeadConfirm, logMissedCall, LostDialog, OwnerDialog, RescheduleDialog, send, unitLine, useFreeUnits, type FreeUnit, type Movable } from "@/components/sa/LeadActions";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES, sourceLabel, stageLabel } from "@/components/sa/leadStages";
-import { dueIn, dueText, fmtDay, leadPath, moneyText } from "@/components/sa/saCells";
+import { budgetText, dueIn, dueText, fmtDay, leadPath, moneyText, plural, saidWords } from "@/components/sa/saCells";
 import { fields as LEAD_FIELDS } from "@/pages/SalesAutomation/SaLeadManagement";
 
 // One customer from first enquiry to booking or loss: what to do next, what was learnt while selling, and, once sent to
@@ -162,7 +162,6 @@ const small = "text-xs text-primary hover:underline min-h-8 px-1";
 /** Interest on the dark band, where the usual badge colours can't be read. */
 const INTEREST: Record<string, string> = { Hot: "bg-red-500/25 text-red-200", Warm: "bg-amber-500/25 text-amber-200", Cold: "bg-sky-500/25 text-sky-200" };
 const REACTIONS: Record<string, [string, "good" | "wait" | "bad"]> = { Liked: ["Liked", "good"], Thinking: ["Thinking", "wait"], NotLiked: ["Not liked", "bad"] };
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const daysSince = (d: unknown) => Math.max(0, -(dueIn(d) ?? 0));
 
 // ── Forms ────────────────────────────────────────────────────────────────────
@@ -300,27 +299,6 @@ const EditDialog: React.FC<{ lead: Values & { Id: number }; title: string; names
   );
 };
 
-interface SalesUser { Id: number; Name: string; Email?: string; role: string; TeamLeadId?: number; TeamLeadName?: string }
-/** Gives the lead to another salesperson, and with that to their team lead: a team lead within their own team. */
-const OwnerDialog: React.FC<{ lead: { Id: number; AssignedSalespersonId?: number }; onlyTeamOf?: number; onClose: () => void }> = ({ lead, onlyTeamOf, onClose }) => {
-  const [to, setTo] = useState(String(lead.AssignedSalespersonId ?? ""));
-  const { data = [] } = useQuery<SalesUser[]>({ queryKey: ["sa-users-options"], queryFn: () => get("/api/sa/leads/users", "Couldn't load the salespeople."), staleTime: 60_000 });
-  const people = data.filter((u) => u.role === "sales_person" && u.TeamLeadId && (!onlyTeamOf || u.TeamLeadId === onlyTeamOf));
-  const teams = [...new Map(people.map((u) => [u.TeamLeadId!, u.TeamLeadName])).entries()];
-  const chosen = people.find((u) => String(u.Id) === to);
-  return (
-    <FormDialog title="Change salesperson" leadId={lead.Id} done="Salesperson changed" canSave={!!chosen && chosen.Id !== lead.AssignedSalespersonId} onClose={onClose}
-      onSave={() => send(`/api/sa/leads/${lead.Id}`, "PUT", { AssignedSalespersonId: chosen!.Id, AssignedTeamLeadId: chosen!.TeamLeadId }, "Couldn't update the lead.")}>
-      <Labelled text="Salesperson" className="sm:col-span-2">
-        <select value={chosen ? to : ""} onChange={(e) => setTo(e.target.value)} className={inputCls}>
-          <option value="">Choose a salesperson</option>
-          {teams.map(([id, name]) => <optgroup key={id} label={name}>{people.filter((u) => u.TeamLeadId === id).map((u) => <option key={u.Id} value={u.Id}>{u.Name}{u.Email ? ` · ${u.Email}` : ""}</option>)}</optgroup>)}
-        </select>
-      </Labelled>
-    </FormDialog>
-  );
-};
-
 // ── What to do next ──────────────────────────────────────────────────────────
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function nextStep(l: any, j: Journey): { text: string; notes: string[]; visit?: Visit } {
@@ -434,7 +412,6 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
   const canLearn = canEdit && !closed;
   const canVisit = canDoAction("sa-site-visits", "edit");
   const canLog = canDoAction("sa-inquiry", "create") && !closed;
-  const isTeamLead = currentUser?.role === "sales_team_lead";
   const close = () => { setOpen(null); setUnitRow(undefined); setPicked(undefined); setPerson(undefined); setConcern(undefined); };
   const run = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -448,12 +425,12 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
     if (ok && Status === "Completed" && canEdit) setOpen("unit");
   };
 
-  const budget = [l.BudgetMin, l.BudgetMax].filter((v) => Number(v) > 0).map(rupees).join(" – ");
+  const budget = budgetText(l);
   const offered = j.units.find((u) => Number(u.OfferedPrice) > 0);
   const due = closed ? null : dueIn(l.NextFollowupDate);
   const here = daysSince(j.stages[l.Status]);
   const step = closed ? null : nextStep(l, j);
-  const words = j.said && (j.said.Outcome && j.said.Summary.startsWith(`${j.said.Outcome} — `) ? j.said.Summary.slice(j.said.Outcome.length + 3) : j.said.Summary);
+  const words = j.said && saidWords(j.said.Summary, j.said.Outcome);
   const figures: [string, string, boolean?][] = [
     ["Budget", budget || "Not known"],
     ["Last price offered", offered ? moneyText(offered.OfferedPrice) : "None yet"],
@@ -654,7 +631,7 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
       {open === "task" && <TaskDialog leadId={leadId} onClose={close} />}
       {open === "requirement" && <EditDialog lead={l} title="Requirement" names={REQUIREMENT} onClose={close} />}
       {open === "contact" && <EditDialog lead={l} title="Contact and source" names={CONTACT} onClose={close} />}
-      {open === "owner" && <OwnerDialog lead={l} onlyTeamOf={isTeamLead ? Number(currentUser?.id) : undefined} onClose={close} />}
+      {open === "owner" && <OwnerDialog leads={[l]} onClose={close} />}
       {open === "unit" && <UnitDialog leadId={leadId} row={unitRow} start={picked} onClose={close} />}
       {open === "person" && <PersonDialog leadId={leadId} row={person} onClose={close} />}
       {open === "concern" && <ConcernDialog leadId={leadId} row={concern} onClose={close} />}

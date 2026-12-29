@@ -1,6 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { formatINR } from "@/utils/formatCurrency";
+import { formatCompactINR, formatINR } from "@/utils/formatCurrency";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { RecordWithId } from "@/components/MasterPage";
 import { LEAD_STAGES, stageLabel } from "@/components/sa/leadStages";
@@ -65,6 +65,15 @@ export const dueText = (d: unknown) => {
   if (days < 0) return `${-days} day${days === -1 ? "" : "s"} overdue`;
   return days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : `Due ${fmtDay(String(d).slice(0, 10))}`;
 };
+
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** Whole days since: "today", "yesterday", "5 days ago". */
+export const ago = (d: unknown) => { const n = -(dueIn(d) ?? 0); return n <= 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`; };
+export const rupees = (v: unknown) => `₹${formatCompactINR(Number(v))}`;
+/** A lead's budget: "₹60 L – ₹75 L", one figure when both ends are the same, or nothing. */
+export const budgetText = (l: Record<string, unknown>) => [...new Set([l.BudgetMin, l.BudgetMax].filter((v) => Number(v) > 0).map(rupees))].join(" – ");
+/** What was said on a call. Its summary starts with the outcome, which is dropped when there is more to read. */
+export const saidWords = (summary?: string, outcome?: string) => (outcome && summary?.startsWith(`${outcome} — `) ? summary.slice(outcome.length + 3) : summary);
 
 /** Where a lead's own page is. */
 export const leadPath = (id: unknown) => `/sales-automation/leads/${id}`;

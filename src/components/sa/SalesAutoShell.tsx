@@ -30,7 +30,7 @@ export const SalesAutoShell: React.FC<SalesAutoShellProps> = ({
         <h1 className="text-xl font-semibold tracking-tight text-foreground">{title}</h1>
         {subtitle && <p className="text-sm text-muted-foreground mt-1">{subtitle}</p>}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
+      {action && <div className="shrink-0 max-w-full">{action}</div>}
     </header>
     <div className="space-y-6">{children}</div>
   </div>

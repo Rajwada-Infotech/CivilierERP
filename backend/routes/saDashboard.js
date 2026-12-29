@@ -8,7 +8,7 @@ const { requirePageRight } = require("../middleware/requirePageRight");
 const { parseId } = require("../middleware/validateRequest");
 const { applyLeadScope, applyWorkScope, myLeadSql, actorId, isSaAdmin, isSaAdminUser, isSuperAdminOnly, isSaTeamLead, isSalesPerson } = require("../services/saAccess");
 const { DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
-const { CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, countedInvoiceSql, followupActivitySql, openVisitSql, overdueTaskSql, undatedLeadSql } = require("../constants/saStatuses");
+const { CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, countedInvoiceSql, followupActivitySql, LATEST_FOLLOWUP_SQL, openVisitSql, overdueTaskSql, TALKED_SQL, undatedLeadSql } = require("../constants/saStatuses");
 router.use(authMiddleware);
 
 // Simple in-memory cache: { key: { data, expiresAt } }
@@ -301,14 +301,6 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
 // You can open yourself and anyone below you, never someone beside or above you.
 const TODAY = "CAST(SYSDATETIME() AS DATE)";
 const MONTH = "DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1)";
-// A real conversation, as against a note or a message sent.
-const TALKED = "ActivityType IN ('Call', 'Meeting', 'SiteVisit')";
-const LATEST_FOLLOWUP = `OUTER APPLY (
-        SELECT TOP 1 a.NextFollowupDate FROM dbo.SaLeadActivity a
-        WHERE a.LeadId = l.Id AND ${followupActivitySql("a.")} ORDER BY a.CreatedAt DESC) last
-      OUTER APPLY (
-        SELECT TOP 1 t.Summary, t.Outcome, t.CreatedAt FROM dbo.SaLeadActivity t
-        WHERE t.LeadId = l.Id AND t.${TALKED} ORDER BY t.CreatedAt DESC) said`;
 // Interested, and nobody has spoken to them for a week.
 const GOING_COLD = "(l.Classification IN ('Hot', 'Warm') AND ISNULL(said.CreatedAt, l.CreatedAt) < DATEADD(DAY, -7, SYSDATETIME()))";
 
@@ -357,7 +349,7 @@ async function dayOf(pool, who) {
       FROM dbo.SaLead l
       LEFT JOIN dbo.SaCampaign c ON c.Id = l.CampaignId
       LEFT JOIN dbo.SaSocialMediaPlatform p ON p.Id = l.PlatformId
-      ${LATEST_FOLLOWUP}
+      ${LATEST_FOLLOWUP_SQL}
       WHERE l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL} AND ${mine}
         AND (last.NextFollowupDate < DATEADD(DAY, 7, ${TODAY}) OR ${undatedLeadSql("l.", "last.")} OR ${GOING_COLD})
       ORDER BY last.NextFollowupDate, l.CreatedAt`),
@@ -379,7 +371,7 @@ async function dayOf(pool, who) {
     q((mine) => `
       SELECT
         (SELECT COUNT(*) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = @MeUserId AND a.ActivityType = 'Call' AND a.CreatedAt >= ${TODAY}) AS Calls,
-        (SELECT COUNT(DISTINCT a.LeadId) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = @MeUserId AND a.${TALKED} AND a.CreatedAt >= ${TODAY}) AS LeadsContacted,
+        (SELECT COUNT(DISTINCT a.LeadId) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = @MeUserId AND a.${TALKED_SQL} AND a.CreatedAt >= ${TODAY}) AS LeadsContacted,
         (SELECT COUNT(*) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = @MeUserId AND a.ActivityType IN ('SMS', 'Email', 'WhatsApp') AND a.CreatedAt >= ${TODAY}) AS Messages,
         (SELECT COUNT(*) FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE v.IsActive = 1 AND v.Status = 'Completed' AND v.UpdatedAt >= ${TODAY}
            AND (v.ExecutiveId = @MeUserId OR (v.ExecutiveId IS NULL AND ${mine}))) AS Visits,
@@ -427,7 +419,7 @@ async function managerDay(pool, leadId) {
           SUM(CASE WHEN said.CreatedAt IS NULL THEN 1 ELSE 0 END) AS NotCalled,
           SUM(CASE WHEN ${GOING_COLD} THEN 1 ELSE 0 END) AS GoingCold,
           COUNT(*) AS OpenLeads
-        FROM dbo.SaLead l ${LATEST_FOLLOWUP}
+        FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL}
         WHERE l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL} AND l.AssignedSalespersonId IS NOT NULL
         GROUP BY l.AssignedSalespersonId
       )

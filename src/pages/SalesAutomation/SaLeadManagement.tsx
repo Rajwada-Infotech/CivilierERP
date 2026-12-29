@@ -1,13 +1,33 @@
-import React, { useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ColumnDef } from "@tanstack/react-table";
 import { toast } from "sonner";
+import { ArrowRightLeft, CalendarClock, Clock, Filter, Kanban, MoreHorizontal, Plus, Printer, Search, Send, Upload, UserPlus, X } from "lucide-react";
 import { translateError } from "@/lib/translateError";
-import { RefreshButton } from "@/components/ui/RefreshButton";
-import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { usePageRights } from "@/hooks/usePageRights";
-import { MasterPage, type DataChangeEvent, type RecordWithId, type FieldDef } from "@/components/MasterPage";
-import type { ExportColumn } from "@/lib/export";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
+import type { ExportColumn } from "@/lib/export";
+import { useAuth } from "@/contexts/AuthContext";
+import { usePageRights } from "@/hooks/usePageRights";
+import { refreshSa, useLeadActivityHistory } from "@/hooks/useLeadActivities";
+import { RefreshButton } from "@/components/ui/RefreshButton";
+import { DataTable } from "@/components/ui/DataTable";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { ExportMenu } from "@/components/ExportMenu";
+import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
+import { MasterPage, type DataChangeEvent, type RecordWithId, type FieldDef } from "@/components/MasterPage";
+import { CrmSideDrawer } from "@/components/crm/CrmSideDrawer";
+import { getStatusClasses, getStatusLabel, StatusBadge } from "@/components/StatusBadge";
+import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
+import { inputCls, Labelled, LeadActionButtons, leadBtn, LeadConfirm, MessageDialog, OwnerDialog, RescheduleDialog, ScheduleVisitDialog, send, useSalespeople, useSalesUsers, type ActionLead } from "@/components/sa/LeadActions";
+import { LeadInteractionForm } from "@/components/sa/LeadInteractionForm";
+import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
+import { LeadImportDialog } from "@/components/sa/LeadImportDialog";
+import { LEAD_CLASSIFICATIONS, LEAD_CLOSED_STATUSES, LEAD_SOURCES, LEAD_STAGES, LEAD_START_KEYS, LEAD_STATUS_KEYS, sourceLabel, stageLabel } from "@/components/sa/leadStages";
+import { ago, budgetText, dueIn, fmtDay, leadPath, MoneyView, plural, rupees, saidWords, StageCell } from "@/components/sa/saCells";
+
+const API = "/api/sa/leads";
 
 let unitOptionsPromise: Promise<{ kinds: { Code: string; Name: string }[]; layouts: string[] }> | null = null;
 const fetchUnitOptions = () => {
@@ -16,28 +36,6 @@ const fetchUnitOptions = () => {
     .catch(() => ({ kinds: [], layouts: [] }));
   return unitOptionsPromise;
 };
-import { CheckCircle2, IndianRupee, Kanban, ArrowRightLeft, Clock, Printer, Filter, MessageSquarePlus, Upload } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useAuth } from "@/contexts/AuthContext";
-import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
-import { CrmSideDrawer } from "@/components/crm/CrmSideDrawer";
-import { StatusBadge } from "@/components/StatusBadge";
-import { Link, useNavigate } from "react-router-dom";
-import { LeadConfirm } from "@/components/sa/LeadActions";
-import { LeadInteractionForm } from "@/components/sa/LeadInteractionForm";
-import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
-import { LeadImportDialog } from "@/components/sa/LeadImportDialog";
-import { LEAD_CLASSIFICATIONS, LEAD_SOURCES, LEAD_STAGES, LEAD_START_KEYS, LEAD_STATUS_KEYS, sourceLabel, stageLabel } from "@/components/sa/leadStages";
-import { leadPath, MoneyView, StageCell, TitleCell } from "@/components/sa/saCells";
-import { refreshSa, useLeadActivityHistory } from "@/hooks/useLeadActivities";
-
-const API = "/api/sa/leads";
-
-async function fetchLeads(): Promise<any[]> {
-  const res = await fetchWithAuth(API);
-  if (!res.ok) throw await failure(res, "Couldn't load the leads.");
-  return res.json().catch(() => []);
-}
 async function fetchTeamLeadOptions(): Promise<{ value: string; label: string }[]> {
   try {
     const res = await fetchWithAuth(`${API}/users`);
@@ -140,24 +138,8 @@ export const fields: FieldDef[] = [
   { name: "CapturedAt", label: "Captured At", type: "date" },
 ];
 
-const columns = [
-  { key: "CustomerName", label: "Lead" },
-  { key: "CampaignName", label: "Came from", hideOnMobile: true },
-  { key: "Status", label: "Stage", hideOnMobile: true },
-  { key: "Classification", label: "Interest", hideOnMobile: true },
-  { key: "SalespersonName", label: "With", hideOnMobile: true },
-  { key: "LastActivityAt", label: "Last touch", hideOnMobile: true },
-  { key: "LeadScore", label: "Score", hideOnMobile: true },
-];
-
-const fmtDay = (d: unknown) =>
-  d ? new Date(String(d)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
-const fmtWhen = (d: unknown) =>
-  d ? new Date(String(d)).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" }) : "—";
 // The lead form's source fields, reused by Import from file to tag a whole file at once.
 const IMPORT_SOURCE_FIELDS = fields.filter((f) => ["SourceType", "PlatformId", "CampaignId", "AdId", "ChannelPartnerId"].includes(f.name));
-
-const actionBtn = "whitespace-nowrap inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-muted-foreground hover:bg-muted hover:text-foreground transition-colors";
 
 const exportColumns: ExportColumn[] = [
   { header: "Lead ID", accessor: "LeadUid" },
@@ -199,642 +181,595 @@ const exportColumns: ExportColumn[] = [
   { header: "Salesperson", accessor: "SalespersonName" },
 ];
 
+const fmtWhen = (d: unknown) =>
+  d ? new Date(String(d)).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" }) : "—";
+
+// A lead as GET /api/sa/leads/list sends it: empty fields are left out.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Lead = ActionLead & Record<string, any>;
+interface LeadList { rows: Lead[]; total: number; everyStage: number; stages: Record<string, number>; figures: Record<string, number | null> }
+
+/** A lead as the form, the details panel and the export read it. */
+const toRecord = (l: Lead): RecordWithId => ({
+
+    _id: String(l.Id),
+    LeadUid: l.LeadUid ?? "",
+    CustomerName: l.CustomerName ?? "",
+    Mobile: l.Mobile ?? "",
+    AltMobile: l.AltMobile ?? "",
+    Email: l.Email ?? "",
+    DateGenerated: l.DateGenerated ? String(l.DateGenerated).slice(0, 10) : "",
+    PlatformId: String(l.PlatformId ?? ""),
+    PlatformName: l.PlatformName ?? "",
+    SourceType: l.SourceType ?? "",
+    ChannelPartnerId: String(l.ChannelPartnerId ?? ""),
+    ChannelPartnerName: l.ChannelPartnerName ?? "",
+    CampaignId: String(l.CampaignId ?? ""),
+    CampaignName: l.CampaignName ?? "",
+    AdId: String(l.AdId ?? ""),
+    AdName: l.AdName ?? "",
+    AdSetName: l.AdSetName ?? "",
+    ExternalCampaignId: l.ExternalCampaignId ?? "",
+    ExternalAdSetId: l.ExternalAdSetId ?? "",
+    ExternalAdId: l.ExternalAdId ?? "",
+    ExternalLeadId: l.ExternalLeadId ?? "",
+    LeadFormName: l.LeadFormName ?? "",
+    SourceCampaignName: l.SourceCampaignName ?? "",
+    SourceAdName: l.SourceAdName ?? "",
+    SourcePlacement: l.SourcePlacement ?? "",
+    LeadCaptureUrl: l.LeadCaptureUrl ?? "",
+    UtmSource: l.UtmSource ?? "",
+    UtmMedium: l.UtmMedium ?? "",
+    UtmCampaign: l.UtmCampaign ?? "",
+    UtmContent: l.UtmContent ?? "",
+    UtmTerm: l.UtmTerm ?? "",
+    CapturedAt: l.CapturedAt ? String(l.CapturedAt).slice(0, 10) : "",
+    Status: l.Status ?? "New",
+    Classification: l.Classification ?? "",
+    BudgetMin: l.BudgetMin ?? "",
+    BudgetMax: l.BudgetMax ?? "",
+    PropertyType: l.PropertyType ?? "",
+    BhkPreference: l.BhkPreference ?? "",
+    PreferredLocation: l.PreferredLocation ?? "",
+    PurchaseTimeline: l.PurchaseTimeline ?? "",
+    LastActivityAt: l.LastActivityAt ? String(l.LastActivityAt).slice(0, 10) : "",
+    LeadScore: l.LeadScore ?? 0,
+    ReadyForCrm: Boolean(l.ReadyForCrm),
+    CustomerRemarks: l.CustomerRemarks ?? "",
+    AssignedTeamLeadId: String(l.AssignedTeamLeadId ?? ""),
+    TeamLeadName: l.TeamLeadName ?? "",
+    AssignedSalespersonId: String(l.AssignedSalespersonId ?? ""),
+    SalespersonName: l.SalespersonName ?? "",
+    FollowupCustomerId: l.CrmApplicationId ?? "",
+    BookingId: l.CrmBookingId ?? "",
+});
+
+const toPayload = (r: Record<string, any>) => ({
+  CustomerName: r.CustomerName?.trim() || null,
+  Mobile: r.Mobile?.trim() || null,
+  AltMobile: r.AltMobile || null,
+  Email: r.Email || null,
+  DateGenerated: r.DateGenerated || null,
+  PlatformId: r.PlatformId ? parseInt(r.PlatformId) : null,
+  SourceType: r.SourceType || null,
+  ChannelPartnerId: r.ChannelPartnerId ? parseInt(r.ChannelPartnerId) : null,
+  CampaignId: r.CampaignId ? parseInt(r.CampaignId) : null,
+  AdId: r.AdId ? parseInt(r.AdId) : null,
+  ExternalLeadId: r.ExternalLeadId || null,
+  LeadFormName: r.LeadFormName || null,
+  SourceCampaignName: r.SourceCampaignName || null,
+  SourceAdName: r.SourceAdName || null,
+  SourcePlacement: r.SourcePlacement || null,
+  LeadCaptureUrl: r.LeadCaptureUrl || null,
+  UtmSource: r.UtmSource || null,
+  UtmMedium: r.UtmMedium || null,
+  UtmCampaign: r.UtmCampaign || null,
+  UtmContent: r.UtmContent || null,
+  UtmTerm: r.UtmTerm || null,
+  CapturedAt: r.CapturedAt || null,
+  Status: r.Status || "New",
+  Classification: r.Classification || null,
+  BudgetMin: r.BudgetMin !== "" && r.BudgetMin != null ? parseFloat(r.BudgetMin) : null,
+  BudgetMax: r.BudgetMax !== "" && r.BudgetMax != null ? parseFloat(r.BudgetMax) : null,
+  PropertyType: r.PropertyType || null,
+  BhkPreference: r.BhkPreference || null,
+  PreferredLocation: r.PreferredLocation || null,
+  PurchaseTimeline: r.PurchaseTimeline || null,
+  CustomerRemarks: r.CustomerRemarks || null,
+  AssignedTeamLeadId: r.AssignedTeamLeadId ? parseInt(r.AssignedTeamLeadId) : null,
+  AssignedSalespersonId: r.AssignedSalespersonId ? parseInt(r.AssignedSalespersonId) : null,
+});
+
+/** Everything kept on a lead, for the details panel. */
+const DETAILS: { key: string; label: string; render?: (v: unknown) => React.ReactNode }[] = [
+  { key: "LeadUid", label: "Lead ID" },
+  { key: "CustomerName", label: "Customer Name" },
+  { key: "Mobile", label: "Mobile" },
+  { key: "AltMobile", label: "Alternate Mobile" },
+  { key: "Email", label: "Email" },
+  { key: "PlatformName", label: "Source Platform" },
+  { key: "SourceType", label: "Source Type", render: (v) => <p className="text-sm">{sourceLabel(v)}</p> },
+  { key: "ChannelPartnerName", label: "Channel Partner" },
+  { key: "CampaignName", label: "Campaign" },
+  { key: "AdSetName", label: "Ad Set" },
+  { key: "AdName", label: "Advertisement" },
+  { key: "ExternalCampaignId", label: "Facebook Campaign ID" },
+  { key: "ExternalAdSetId", label: "Facebook Ad Set ID" },
+  { key: "ExternalAdId", label: "Facebook Ad ID" },
+  { key: "ExternalLeadId", label: "External Lead ID" },
+  { key: "LeadFormName", label: "Lead Form Name" },
+  { key: "SourceCampaignName", label: "Source Campaign Name" },
+  { key: "SourceAdName", label: "Source Ad Name" },
+  { key: "SourcePlacement", label: "Source Placement" },
+  { key: "LeadCaptureUrl", label: "Lead Capture URL" },
+  { key: "UtmSource", label: "UTM Source" },
+  { key: "UtmMedium", label: "UTM Medium" },
+  { key: "UtmCampaign", label: "UTM Campaign" },
+  { key: "UtmContent", label: "UTM Content" },
+  { key: "UtmTerm", label: "UTM Term" },
+  { key: "CapturedAt", label: "Captured At" },
+  { key: "DateGenerated", label: "Date Generated" },
+  { key: "Status", label: "Stage", render: (v) => StageCell(v) },
+  { key: "Classification", label: "Interest", render: (v) => (v ? <StatusBadge status={String(v)} /> : <p className="text-sm">—</p>) },
+  { key: "LeadScore", label: "Lead Score" },
+  { key: "BudgetMin", label: "Budget From", render: MoneyView },
+  { key: "BudgetMax", label: "Budget To", render: MoneyView },
+  { key: "PropertyType", label: "Property Type" },
+  { key: "BhkPreference", label: "BHK Preference" },
+  { key: "PreferredLocation", label: "Preferred Location" },
+  { key: "PurchaseTimeline", label: "Purchase Timeline" },
+  { key: "LastActivityAt", label: "Last Activity" },
+  { key: "TeamLeadName", label: "Team Lead" },
+  { key: "SalespersonName", label: "Salesperson" },
+  { key: "FollowupCustomerId", label: "CRM Application ID" },
+  { key: "BookingId", label: "Booking ID" },
+  { key: "CustomerRemarks", label: "Remarks" },
+];
+
+// The figures above the list; the keys are the server's (LEAD_FIGURES in backend/routes/saLeads.js).
+const FIGURES: { key: string; label: string; tone: string }[] = [
+  { key: "Overdue", label: "Overdue calls", tone: "text-red-300" },
+  { key: "Today", label: "Calls today", tone: "text-amber-300" },
+  { key: "Never", label: "Never contacted", tone: "text-red-300" },
+  { key: "Hot", label: "Hot", tone: "text-white" },
+  { key: "NotGiven", label: "Not given out", tone: "text-amber-300" },
+  { key: "Ready", label: "Ready for CRM", tone: "text-emerald-300" },
+];
+const CRM_FILTERS = [{ key: "app", label: "In CRM App", figure: "InCrm" }, { key: "booked", label: "Booked", figure: "Booked" }];
+const SORTS = [["next", "Next call: earliest"], ["newest", "Newest first"], ["score", "Highest score"], ["budget", "Highest budget"], ["name", "Name A to Z"]];
+const LAKH = 100_000;
+/** "from-to" in rupees; an open end is left empty. */
+const BUDGETS = [[0, 50], [50, 100], [100, 200], [200, 0]].map(([from, to]) => ({
+  value: `${from ? from * LAKH : ""}-${to ? to * LAKH : ""}`,
+  label: !from ? `Up to ${rupees(to * LAKH)}` : !to ? `Above ${rupees(from * LAKH)}` : `${rupees(from * LAKH)} – ${rupees(to * LAKH)}`,
+}));
+const FILTER_KEYS = ["q", "stage", "crm", "figure", "interest", "salesperson", "campaign", "budget"];
+
+const isClosed = (l: Lead) => LEAD_CLOSED_STATUSES.includes(l.Status);
+const nameOf = (l: Lead) => l.CustomerName || l.LeadUid || "Lead";
+
+/** When to call, and under it the last thing the customer said or when the lead came. */
+const nextCall = (l: Lead) => {
+  const days = dueIn(l.NextFollowupDate);
+  const note = l.SaidAt ? saidWords(l.Said, l.SaidOutcome) || l.SaidOutcome || `Last call ${ago(l.SaidAt)}` : `Came ${ago(l.CreatedAt)}`;
+  if (isClosed(l)) return { text: "", tone: "", note };
+  if (days !== null) return { note, text: days < 0 ? `${plural(-days, "day")} overdue` : days === 0 ? "Today" : days === 1 ? "Tomorrow" : fmtDay(l.NextFollowupDate), tone: days < 0 ? "text-red-600" : days === 0 ? "text-amber-600" : "text-foreground" };
+  if (l.SaidAt) return { note, text: "No date set", tone: "text-amber-600" };
+  return dueIn(l.CreatedAt) === 0 ? { text: "Came today", tone: "text-amber-600", note: "Never contacted" } : { text: "Never contacted", tone: "text-red-600", note };
+};
+const inCrm = (l: Lead) => (l.CrmBookingId ? "Booked" : l.CrmApplicationId ? "In CRM App" : l.Status === "Converted" ? "In CRM Leads Pool" : "");
+
+const LeadName: React.FC<{ l: Lead }> = ({ l }) => (
+  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <Link to={leadPath(l.Id)} className="font-semibold text-foreground hover:text-primary hover:underline">{nameOf(l)}</Link>
+    {l.Classification && <span className={`rounded-md border px-1.5 py-px text-[0.6875rem] font-medium whitespace-nowrap ${getStatusClasses(l.Classification)}`}>{getStatusLabel(l.Classification)}</span>}
+  </div>
+);
+const Wants: React.FC<{ l: Lead }> = ({ l }) => (
+  <>
+    <p className={budgetText(l) ? "font-semibold tabular-nums" : "text-muted-foreground"}>{budgetText(l) || "Budget not known"}</p>
+    <p className="text-xs text-muted-foreground">{[l.BhkPreference || l.PropertyType, l.PreferredLocation].filter(Boolean).join(" · ")}</p>
+  </>
+);
+const NextCall: React.FC<{ l: Lead }> = ({ l }) => {
+  const n = nextCall(l);
+  return (
+    <>
+      {n.text && <p className={`font-medium ${n.tone}`}>{n.text}</p>}
+      <p className="text-xs text-muted-foreground line-clamp-2">{n.note}</p>
+    </>
+  );
+};
+
+/** A team lead asks for their leads to go to another team; the request waits for approval. */
+const TransferDialog: React.FC<{ leads: Lead[]; onClose: () => void; onDone: () => void }> = ({ leads, onClose, onDone }) => {
+  const { currentUser } = useAuth();
+  const qc = useQueryClient();
+  const { data: users = [] } = useSalesUsers();
+  const [to, setTo] = useState("");
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+  const submit = async () => {
+    setSaving(true);
+    try {
+      await send("/api/sa/lead-transfers", "POST", { ToTeamLeadId: Number(to), LeadIds: leads.map((l) => l.Id), RequestNotes: notes || null }, "Couldn't send the request.");
+      toast.success("Transfer request submitted. Waiting for admin approval.");
+      onDone();
+      onClose();
+      await refreshSa(qc);
+    } catch (e) { toast.error(translateError((e as Error).message)); }
+    finally { setSaving(false); }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader><DialogTitle className="font-heading text-base">Request Lead Transfer</DialogTitle></DialogHeader>
+        <Labelled text="Transfer To Team Lead">
+          <SearchableNativeSelect value={to} onChange={(e) => setTo(e.target.value)} className={inputCls}>
+            <option value="">Select destination TL...</option>
+            {users.filter((u) => u.role === "sales_team_lead" && u.Id !== Number(currentUser?.id)).map((u) => <option key={u.Id} value={u.Id}>{u.Name}</option>)}
+          </SearchableNativeSelect>
+        </Labelled>
+        <Labelled text="Notes (optional)"><input value={notes} onChange={(e) => setNotes(e.target.value)} className={inputCls} placeholder="Reason for transfer..." /></Labelled>
+        <ul className="max-h-48 overflow-y-auto divide-y divide-border rounded-lg border border-border">
+          {leads.map((l) => <li key={l.Id} className="flex justify-between gap-3 px-3 py-2 text-sm"><span>{nameOf(l)}</span><span className="text-xs text-muted-foreground tabular-nums">{l.Mobile}</span></li>)}
+        </ul>
+        <div className="flex justify-end gap-2 pt-2 border-t border-border">
+          <button type="button" onClick={onClose} className={leadBtn}>Cancel</button>
+          <button type="button" onClick={submit} disabled={saving || !to} className="px-4 py-1.5 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40">
+            {saving ? "Submitting..." : `Submit Request (${plural(leads.length, "lead")})`}
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+type Open =
+  | { what: "give" | "move" | "message" | "transfer"; leads: Lead[]; bulk?: boolean }
+  | { what: "visit" | "crm" | "log" | "history" | "details"; leads: [Lead] };
+
 const SaLeadManagement: React.FC = () => {
   usePageRights("sa-leads");
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [sendingToCrm, setSendingToCrm] = useState<RecordWithId | null>(null);
-  const [handoffLoading, setHandoffLoading] = useState<string | null>(null);
-  const [auditLeadId, setAuditLeadId] = useState<string | null>(null);
-  // Lets staff log a call/WhatsApp/etc straight from a row instead of
-  // leaving this page for Lead Activities or Follow-Ups just to do that.
-  const [interactionLead, setInteractionLead] = useState<{ id: string; uid: string; mobile?: string; email?: string } | null>(null);
-  // Was a standalone "Tracking" tab with its own two hand-rolled tables —
-  // same information, now a one-click filter on the grid itself instead of
-  // a separate tab/page round-trip.
-  const [quickFilter, setQuickFilter] = useState<"all" | "inFollowup" | "booked">("all");
-  const [stageFilter, setStageFilter] = useState("All");
-  const [transferSearch, setTransferSearch] = useState("");
-
-  // Transfer leads state
   const { currentUser, canDoAction } = useAuth();
   const isTL = currentUser?.role === "sales_team_lead";
-  const [transferOpen, setTransferOpen] = useState(false);
+  const isSalesperson = currentUser?.role === "sales_person";
+  const canCreate = canDoAction("sa-leads", "create");
+  const canEdit = canDoAction("sa-leads", "edit");
+  const canGive = canEdit && !isSalesperson;
+  const canNote = canDoAction("sa-lead-activities", "create");
+  const canVisit = canDoAction("sa-site-visits", "create");
+  const canPick = canGive || canNote || isTL;
+
+  // The filters live in the address, so Back from a lead returns to the same list and a view can be shared.
+  const [params, setParams] = useSearchParams();
+  const get = (k: string) => params.get(k) ?? "";
+  // The address as last set: a search still waiting to be sent must not bring back filters cleared meanwhile.
+  const latest = useRef(params);
+  useEffect(() => { latest.current = params; }, [params]);
+  const change = (patch: Record<string, string>) => {
+    const next = new URLSearchParams(latest.current);
+    if (!("page" in patch)) next.delete("page");
+    Object.entries(patch).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
+    latest.current = next;
+    setParams(next, { replace: true });
+  };
+  const only = (patch: Record<string, string>) => { setTyped(patch.q ?? ""); change({ ...Object.fromEntries(FILTER_KEYS.map((k) => [k, ""])), ...patch }); };
+  const [typed, setTyped] = useState(get("q"));
+  useEffect(() => {
+    const t = setTimeout(() => { if (typed.trim() !== (latest.current.get("q") ?? "")) change({ q: typed.trim() }); }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typed]);
+  const [showFilters, setShowFilters] = useState(false);
+  const [picked, setPicked] = useState<Map<number, Lead>>(new Map());
+  const [open, setOpen] = useState<Open | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [transferSelectedIds, setTransferSelectedIds] = useState<Set<string>>(new Set());
-  const [transferToTLId, setTransferToTLId] = useState("");
-  const [transferNotes, setTransferNotes] = useState("");
-  const [transferLoading, setTransferLoading] = useState(false);
-  const { data: tlOptions = [] } = useQuery({
-    queryKey: ["sa-tl-options"],
-    queryFn: async () => {
-      const r = await fetchWithAuth("/api/sa/leads/users");
-      if (!r.ok) return [];
-      const data: any[] = await r.json().catch(() => []);
-      return data.filter((u) => u.role === "sales_team_lead" && u.id !== currentUser?.id);
-    },
+  const [form, setForm] = useState<{ lead?: Lead } | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (form) formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [form]);
+
+  const page = Math.max(Number(get("page")) || 1, 1);
+  const pageSize = Number(get("pageSize")) || 25;
+  const filters = useMemo(() => {
+    const out = new URLSearchParams();
+    for (const k of [...FILTER_KEYS, "sort"]) {
+      const v = params.get(k);
+      if (!v) continue;
+      if (k !== "budget") { out.set(k, v); continue; }
+      const [from, to] = v.split("-");
+      if (from) out.set("budgetFrom", from);
+      if (to) out.set("budgetTo", to);
+    }
+    return out.toString();
+  }, [params]);
+  const load = async (query: string): Promise<LeadList> => {
+    const res = await fetchWithAuth(`${API}/list?${query}`);
+    if (!res.ok) throw await failure(res, "Couldn't load the leads.");
+    return res.json();
+  };
+  const { data, error, isLoading, isFetching, dataUpdatedAt, refetch } = useQuery({
+    queryKey: ["sa-lead-list", filters, page, pageSize],
+    queryFn: () => load(`${filters}&page=${page}&pageSize=${pageSize}`),
+    staleTime: 30_000, placeholderData: keepPreviousData,
+  });
+  // The last lead of the last page may have moved out of the filter.
+  useEffect(() => {
+    if (data && !isFetching && data.total > 0 && !data.rows.length) change({ page: String(Math.ceil(data.total / pageSize)) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, isFetching]);
+
+  const salespeople = useSalespeople(!isSalesperson);
+  const { data: campaigns = [] } = useQuery<{ Id: number; Name: string }[]>({
+    queryKey: ["sa-campaign-names"],
+    queryFn: async () => { const r = await fetchWithAuth("/api/sa/campaigns/dropdown"); return r.ok ? r.json() : []; },
     staleTime: 5 * 60_000,
-    enabled: isTL,
   });
-
-  // Was invisible from this page entirely — a TL submitting a transfer here
-  // had no way to see that its approval lives on a separate page/route.
-  const { data: myTransferRequests = [] } = useQuery({
+  const { data: transfers = [] } = useQuery<{ Status: string }[]>({
     queryKey: ["sa-my-transfer-requests"],
-    queryFn: async () => {
-      const r = await fetchWithAuth("/api/sa/lead-transfers");
-      if (!r.ok) return [];
-      return r.json().catch(() => []);
-    },
-    staleTime: 60_000,
-    enabled: isTL,
+    queryFn: async () => { const r = await fetchWithAuth("/api/sa/lead-transfers"); return r.ok ? r.json() : []; },
+    staleTime: 60_000, enabled: isTL,
   });
-  const pendingTransferCount = (myTransferRequests as any[]).filter((t) => t.Status === "Pending").length;
-
-  const toggleTransferLead = (id: string) => {
-    setTransferSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
-  };
-
-  const handleSubmitTransfer = async () => {
-    if (!transferToTLId) return toast.warning("Select a destination team lead");
-    if (transferSelectedIds.size === 0) return toast.warning("Select at least one lead");
-    setTransferLoading(true);
-    try {
-      const r = await fetchWithAuth("/api/sa/lead-transfers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ToTeamLeadId: parseInt(transferToTLId),
-          LeadIds: Array.from(transferSelectedIds).map(Number),
-          RequestNotes: transferNotes || null,
-        }),
-      });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || "Failed");
-      toast.success("Transfer request submitted. Waiting for admin approval.");
-      setTransferOpen(false);
-      setTransferSelectedIds(new Set());
-      setTransferToTLId("");
-      setTransferNotes("");
-    } catch (e: any) {
-      toast.error(translateError(e.message));
-    } finally {
-      setTransferLoading(false);
-    }
-  };
-  const { data: leads, isLoading, isFetching, dataUpdatedAt, refetch, error } = useQuery({ queryKey: ["sa-leads"], queryFn: fetchLeads, staleTime: 30_000 });
-
-  const { data: auditLog = [] } = useQuery({
-    queryKey: ["sa-lead-audit", auditLeadId],
-    queryFn: async () => {
-      if (!auditLeadId) return [];
-      try {
-        const res = await fetchWithAuth(`${API}/${auditLeadId}/audit`);
-        if (!res.ok) return [];
-        return res.json();
-      } catch { return []; }
-    },
-    enabled: !!auditLeadId,
-    staleTime: 0,
+  const pendingTransfers = transfers.filter((t) => t.Status === "Pending").length;
+  const historyOf = open?.what === "history" ? open.leads[0].Id : null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: auditLog = [] } = useQuery<any[]>({
+    queryKey: ["sa-lead-audit", historyOf],
+    queryFn: async () => { const r = await fetchWithAuth(`${API}/${historyOf}/audit`); return r.ok ? r.json() : []; },
+    enabled: !!historyOf, staleTime: 0,
   });
 
-  const mappedData: RecordWithId[] = useMemo(() => {
-    if (!Array.isArray(leads)) return [];
-    return leads.map((l) => ({
-      _id: String(l.Id),
-      LeadUid: l.LeadUid ?? "",
-      CustomerName: l.CustomerName ?? "",
-      Mobile: l.Mobile ?? "",
-      AltMobile: l.AltMobile ?? "",
-      Email: l.Email ?? "",
-      DateGenerated: l.DateGenerated ? String(l.DateGenerated).slice(0, 10) : "",
-      PlatformId: String(l.PlatformId ?? ""),
-      PlatformName: l.PlatformName ?? "",
-      SourceType: l.SourceType ?? "",
-      ChannelPartnerId: String(l.ChannelPartnerId ?? ""),
-      ChannelPartnerName: l.ChannelPartnerName ?? "",
-      CampaignId: String(l.CampaignId ?? ""),
-      CampaignName: l.CampaignName ?? "",
-      AdId: String(l.AdId ?? ""),
-      AdName: l.AdName ?? "",
-      AdSetName: l.AdSetName ?? "",
-      ExternalCampaignId: l.ExternalCampaignId ?? "",
-      ExternalAdSetId: l.ExternalAdSetId ?? "",
-      ExternalAdId: l.ExternalAdId ?? "",
-      ExternalLeadId: l.ExternalLeadId ?? "",
-      LeadFormName: l.LeadFormName ?? "",
-      SourceCampaignName: l.SourceCampaignName ?? "",
-      SourceAdName: l.SourceAdName ?? "",
-      SourcePlacement: l.SourcePlacement ?? "",
-      LeadCaptureUrl: l.LeadCaptureUrl ?? "",
-      UtmSource: l.UtmSource ?? "",
-      UtmMedium: l.UtmMedium ?? "",
-      UtmCampaign: l.UtmCampaign ?? "",
-      UtmContent: l.UtmContent ?? "",
-      UtmTerm: l.UtmTerm ?? "",
-      CapturedAt: l.CapturedAt ? String(l.CapturedAt).slice(0, 10) : "",
-      Status: l.Status ?? "New",
-      Classification: l.Classification ?? "",
-      BudgetMin: l.BudgetMin ?? "",
-      BudgetMax: l.BudgetMax ?? "",
-      PropertyType: l.PropertyType ?? "",
-      BhkPreference: l.BhkPreference ?? "",
-      PreferredLocation: l.PreferredLocation ?? "",
-      PurchaseTimeline: l.PurchaseTimeline ?? "",
-      LastActivityAt: l.LastActivityAt ? String(l.LastActivityAt).slice(0, 10) : "",
-      LeadScore: l.LeadScore ?? 0,
-      ReadyForCrm: Boolean(l.ReadyForCrm),
-      CustomerRemarks: l.CustomerRemarks ?? "",
-      AssignedTeamLeadId: String(l.AssignedTeamLeadId ?? ""),
-      TeamLeadName: l.TeamLeadName ?? "",
-      AssignedSalespersonId: String(l.AssignedSalespersonId ?? ""),
-      SalespersonName: l.SalespersonName ?? "",
-      FollowupCustomerId: l.CrmApplicationId ?? "",
-      BookingId: l.CrmBookingId ?? "",
-    }));
-  }, [leads]);
-
-  const toPayload = (r: Record<string, any>) => ({
-    CustomerName: r.CustomerName?.trim() || null,
-    Mobile: r.Mobile?.trim() || null,
-    AltMobile: r.AltMobile || null,
-    Email: r.Email || null,
-    DateGenerated: r.DateGenerated || null,
-    PlatformId: r.PlatformId ? parseInt(r.PlatformId) : null,
-    SourceType: r.SourceType || null,
-    ChannelPartnerId: r.ChannelPartnerId ? parseInt(r.ChannelPartnerId) : null,
-    CampaignId: r.CampaignId ? parseInt(r.CampaignId) : null,
-    AdId: r.AdId ? parseInt(r.AdId) : null,
-    ExternalLeadId: r.ExternalLeadId || null,
-    LeadFormName: r.LeadFormName || null,
-    SourceCampaignName: r.SourceCampaignName || null,
-    SourceAdName: r.SourceAdName || null,
-    SourcePlacement: r.SourcePlacement || null,
-    LeadCaptureUrl: r.LeadCaptureUrl || null,
-    UtmSource: r.UtmSource || null,
-    UtmMedium: r.UtmMedium || null,
-    UtmCampaign: r.UtmCampaign || null,
-    UtmContent: r.UtmContent || null,
-    UtmTerm: r.UtmTerm || null,
-    CapturedAt: r.CapturedAt || null,
-    Status: r.Status || "New",
-    Classification: r.Classification || null,
-    BudgetMin: r.BudgetMin !== "" && r.BudgetMin != null ? parseFloat(r.BudgetMin) : null,
-    BudgetMax: r.BudgetMax !== "" && r.BudgetMax != null ? parseFloat(r.BudgetMax) : null,
-    PropertyType: r.PropertyType || null,
-    BhkPreference: r.BhkPreference || null,
-    PreferredLocation: r.PreferredLocation || null,
-    PurchaseTimeline: r.PurchaseTimeline || null,
-    CustomerRemarks: r.CustomerRemarks || null,
-    AssignedTeamLeadId: r.AssignedTeamLeadId ? parseInt(r.AssignedTeamLeadId) : null,
-    AssignedSalespersonId: r.AssignedSalespersonId ? parseInt(r.AssignedSalespersonId) : null,
-  });
-
-  const handleDataEvent = async (event: DataChangeEvent) => {
-    if (event.action === "add") {
-      const res = await fetchWithAuth(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toPayload(event.record)) });
-      if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the lead.");
-      toast.success("Lead added");
-    }
-    if (event.action === "update") {
-      const res = await fetchWithAuth(`${API}/${event.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toPayload(event.record)) });
-      if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the lead.");
-      toast.success("Lead updated");
-    }
-    if (event.action === "delete") {
-      const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the lead.");
-      toast.success("Lead deleted");
-    }
+  const saveForm = async (event: DataChangeEvent) => {
+    if (event.action === "add") await send(API, "POST", toPayload(event.record), "Couldn't add the lead.");
+    if (event.action === "update") await send(`${API}/${event.id}`, "PUT", toPayload(event.record), "Couldn't update the lead.");
     await refreshSa(queryClient);
   };
-
-  const invalidateLeadFlow = async () => {
-    await refreshSa(queryClient);
-  };
-
-  const promoteToFollowup = async (row: RecordWithId) => {
-    setHandoffLoading(`followup-${row._id}`);
+  const sendToCrm = async (lead: Lead) => {
     try {
-      const res = await fetchWithAuth(`${API}/${row._id}/promote-followup`, { method: "POST" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Couldn't promote the lead to follow-up.");
-      toast.success(data.message || "Lead promoted to follow-up");
-      await invalidateLeadFlow();
-    } catch (err: any) {
-      toast.error(err.message || "Couldn't promote the lead.");
-    } finally {
-      setHandoffLoading(null);
-    }
+      const res = await fetchWithAuth(`${API}/${lead.Id}/promote-followup`, { method: "POST" });
+      const answer = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(answer.error || "Couldn't send the lead to CRM.");
+      toast.success(answer.message || "Lead sent to CRM");
+      await refreshSa(queryClient);
+    } catch (e) { toast.error(translateError((e as Error).message)); }
   };
 
-  if (isLoading || error) return (
-    <SalesAutoShell breadcrumbs={["Sales Automation", "Leads", "All Leads"]} title="All Leads">
-      <div className={`p-6 text-sm ${error ? "text-red-500" : "text-muted-foreground"}`}>
-        {error ? "Couldn't load leads. Refresh the page to try again." : "Loading leads…"}
-      </div>
-    </SalesAutoShell>
+  const rows = data?.rows ?? [];
+  const f = data?.figures;
+  const chosen = [...picked.values()];
+  const openChosen = chosen.filter((l) => !isClosed(l));
+  const allPicked = rows.length > 0 && rows.every((l) => picked.has(l.Id));
+  const pick = (list: Lead[], on: boolean) => setPicked((now) => {
+    const next = new Map(now);
+    list.forEach((l) => (on ? next.set(l.Id, l) : next.delete(l.Id)));
+    return next;
+  });
+  const tick = (l: Lead) => canPick && (
+    <input type="checkbox" checked={picked.has(l.Id)} onChange={(e) => pick([l], e.target.checked)} aria-label={`Select ${nameOf(l)}`} className="h-4 w-4 accent-primary" />
+  );
+  const filtersOn = ["interest", "salesperson", "campaign", "budget"].filter((k) => get(k)).length;
+  const anyFilter = FILTER_KEYS.some((k) => get(k));
+
+  const menu = (l: Lead, className = "") => {
+    const closed = isClosed(l);
+    const item = (show: unknown, text: string, onSelect: () => void) => show ? <DropdownMenuItem onSelect={onSelect}>{text}</DropdownMenuItem> : null;
+    return (
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger aria-label={`More for ${nameOf(l)}`} title="More" className={`${leadBtn} ${className}`}><MoreHorizontal size={15} /></DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          {item(l.ReadyForCrm && !l.CrmApplicationId, "Send to CRM", () => setOpen({ what: "crm", leads: [l] }))}
+          {item(l.CrmApplicationId, "Open in CRM", () => window.open("/crm/applications", "_blank"))}
+          {item(!closed && canVisit, "Schedule a visit", () => setOpen({ what: "visit", leads: [l] }))}
+          {item(!closed && canNote, "Move next call", () => setOpen({ what: "move", leads: [l] }))}
+          {item(!closed && canGive, l.AssignedSalespersonId ? "Change salesperson" : "Give to a salesperson", () => setOpen({ what: "give", leads: [l] }))}
+          {item(canNote, "Calls and messages", () => setOpen({ what: "log", leads: [l] }))}
+          <DropdownMenuSeparator />
+          {item(canEdit, "Edit lead", () => setForm({ lead: l }))}
+          {item(true, "All details", () => setOpen({ what: "details", leads: [l] }))}
+          {item(true, "Change history", () => setOpen({ what: "history", leads: [l] }))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  };
+  const giveButton = (l: Lead) => canGive && !isClosed(l) && !l.AssignedSalespersonId && (
+    <button type="button" onClick={() => setOpen({ what: "give", leads: [l] })} className={`${leadBtn} whitespace-nowrap`}><UserPlus size={13} /> Give to</button>
   );
 
-  const inFollowup = mappedData.filter((l) => l.FollowupCustomerId);
-  const booked = mappedData.filter((l) => l.BookingId);
-  const byQuick =
-    quickFilter === "inFollowup" ? inFollowup :
-    quickFilter === "booked" ? booked :
-    mappedData;
-  const displayedData = stageFilter === "All" ? byQuick : byQuick.filter((l) => l.Status === stageFilter);
-  const stageCount = (k: string) => byQuick.filter((l) => l.Status === k).length;
-  const unowned = mappedData.filter((l) => !l.AssignedSalespersonId && !l.AssignedTeamLeadId && l.Status === "New").length;
-  const tq = transferSearch.trim().toLowerCase();
-  const transferList = tq ? mappedData.filter((l) => [l.CustomerName, l.Mobile, l.LeadUid].some((v) => String(v ?? "").toLowerCase().includes(tq))) : mappedData;
+  const columns: ColumnDef<Lead, unknown>[] = [
+    ...(canPick ? [{ id: "pick", size: 44, header: () => <input type="checkbox" checked={allPicked} onChange={(e) => pick(rows, e.target.checked)} aria-label="Select this page" className="h-4 w-4 accent-primary" />, cell: ({ row }) => tick(row.original) } as ColumnDef<Lead, unknown>] : []),
+    { id: "lead", header: "Lead", size: 165, cell: ({ row: { original: l } }) => <><LeadName l={l} /><p className="text-xs text-muted-foreground tabular-nums">{l.Mobile || l.LeadUid}</p></> },
+    { id: "wants", header: "Wants", size: 150, cell: ({ row }) => <Wants l={row.original} /> },
+    { id: "stage", header: "Stage", size: 125, cell: ({ row: { original: l } }) => <>{StageCell(l.Status)}<p className="text-xs text-muted-foreground">{inCrm(l) || <>Score <span className="tabular-nums">{l.LeadScore ?? 0}</span></>}</p></> },
+    { id: "next", header: "Next call", size: 150, cell: ({ row }) => <NextCall l={row.original} /> },
+    { id: "with", header: "With", size: 125, cell: ({ row: { original: l } }) => <><p className={l.SalespersonName ? "" : "font-medium text-amber-600"}>{l.SalespersonName || "Not given out"}</p>{l.TeamLeadName && <p className="text-xs text-muted-foreground">TL {l.TeamLeadName}</p>}</> },
+    { id: "actions", header: "Actions", size: 194, cell: ({ row: { original: l } }) => (
+      <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+        {giveButton(l) || <LeadActionButtons lead={l} compact />}
+        {menu(l, "w-9 !px-0")}
+      </div>
+    ) },
+  ].map((c) => ({ ...c, enableSorting: false }) as ColumnDef<Lead, unknown>);
+
+  const phoneCard = (l: Lead) => {
+    const n = nextCall(l);
+    return (
+      <div className="rounded-xl border border-border bg-card p-3.5 space-y-2.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">{canPick && <span className="mt-0.5">{tick(l)}</span>}<LeadName l={l} /></div>
+          <span className="shrink-0">{StageCell(l.Status)}</span>
+        </div>
+        <p className="text-sm">{[budgetText(l), l.BhkPreference || l.PropertyType, l.PreferredLocation].filter(Boolean).join(" · ") || "Budget not known"}</p>
+        <p className="text-sm text-muted-foreground line-clamp-2">{n.text && <span className={`font-medium ${n.tone}`}>{n.text}</span>}{n.text && " · "}{n.note}</p>
+        <p className="text-xs text-muted-foreground">{[l.SalespersonName || "Not given out", l.TeamLeadName && `TL ${l.TeamLeadName}`, inCrm(l)].filter(Boolean).join(" · ")}</p>
+        {giveButton(l) && <div className="grid [&>*]:min-h-11">{giveButton(l)}</div>}
+        <div className="flex gap-1.5 [&>*]:min-h-11 [&>*]:flex-1 [&>*]:!px-1.5 [&>*]:whitespace-nowrap">
+          <LeadActionButtons lead={l} closed />
+          {menu(l, "max-w-11")}
+        </div>
+      </div>
+    );
+  };
+
+  const select = (key: string, all: string, options: { value: string; label: string }[]) => (
+    <select value={get(key)} onChange={(e) => change({ [key]: e.target.value })} aria-label={all}
+      className={`min-h-9 min-w-0 rounded-lg border bg-background px-2 text-xs sm:max-w-[11rem] ${get(key) ? "border-primary text-primary" : "border-border text-foreground"}`}>
+      <option value="">{all}</option>
+      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+  const chip = (on: boolean) => `shrink-0 inline-flex items-center gap-1.5 min-h-8 px-2.5 rounded-lg text-xs border ${on ? "bg-primary/10 border-primary/30 text-primary font-medium" : "border-border text-foreground hover:bg-muted"}`;
+  const close = () => setOpen(null);
+  const done = () => { if (open && "bulk" in open && open.bulk) setPicked(new Map()); };
 
   return (
-    <SalesAutoShell breadcrumbs={["Sales Automation", "Leads", "All Leads"]} title="All Leads"
-      subtitle={`${mappedData.length} leads · ${unowned} new and not yet given to anyone · ${booked.length} booked`}
-      action={<RefreshButton dataUpdatedAt={dataUpdatedAt} isFetching={isFetching} onRefresh={refetch} />}>
+    <SalesAutoShell breadcrumbs={["Sales Automation", "Leads", "All Leads"]} title="All leads"
+      action={
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <RefreshButton dataUpdatedAt={dataUpdatedAt} isFetching={isFetching} onRefresh={refetch} />
+          {canCreate && <button type="button" onClick={() => setImportOpen(true)} className={leadBtn}><Upload size={13} /> Import</button>}
+          <ExportMenu data={rows} fetchData={async () => (await load(`${filters}&all=1`)).rows.map(toRecord)} columns={exportColumns} title="Lead Management" filename="lead-management" disabled={!data?.total} />
+          <button type="button" onClick={() => window.print()} className={`${leadBtn} max-sm:hidden`}><Printer size={13} /> Print</button>
+          <Link to="/sales-automation/pipeline" className={leadBtn}><Kanban size={13} /> Stage board</Link>
+          {isTL && (
+            <>
+              <button type="button" onClick={() => (chosen.length ? setOpen({ what: "transfer", leads: chosen, bulk: true }) : toast.info("Tick the leads to transfer first."))} className={leadBtn}><ArrowRightLeft size={13} /> Transfer Leads</button>
+              <Link to="/sales-automation/lead-transfers" className={leadBtn}><Clock size={13} /> My Transfer Requests{pendingTransfers > 0 && <span className="text-amber-600">{pendingTransfers} pending</span>}</Link>
+            </>
+          )}
+          {canCreate && <button type="button" onClick={() => setForm({})} className="inline-flex items-center gap-1.5 min-h-9 px-4 rounded-lg text-xs font-semibold btn-module text-white"><Plus size={14} /> Add lead</button>}
+        </div>
+      }>
       <style>{`@media print { nav, header, aside, .print\\:hidden { display: none !important; } }`}</style>
-      <div className="space-y-6">
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div className="flex items-center gap-2 flex-wrap">
-            {canDoAction("sa-leads", "create") && (
-              <button
-                onClick={() => setImportOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-border text-muted-foreground hover:bg-accent transition-colors"
-              >
-                <Upload size={13} /> Import from file
-              </button>
-            )}
-            {/* Transfer Leads — Team Lead only. Used to have zero visibility
-                into its own approval status; now links straight to it. */}
-            {isTL && (
-              <>
-                <button
-                  onClick={() => { setTransferOpen(true); setTransferSelectedIds(new Set()); }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-border text-muted-foreground hover:bg-accent transition-colors"
-                >
-                  <ArrowRightLeft size={13} /> Transfer Leads
-                </button>
-                <Link
-                  to="/sales-automation/lead-transfers"
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-border text-muted-foreground hover:bg-accent transition-colors"
-                >
-                  <Clock size={13} /> My Transfer Requests
-                  {pendingTransferCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[0.625rem] font-semibold bg-amber-500/15 text-amber-600">{pendingTransferCount} pending</span>
-                  )}
-                </Link>
-              </>
-            )}
-            {/* Was one of four tabs on this page — the Kanban board is its
-                own page now so this page is CRUD-grid-only. */}
-            <Link
-              to="/sales-automation/pipeline"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-border text-muted-foreground hover:bg-accent transition-colors"
-            >
-              <Kanban size={13} /> View Pipeline
-            </Link>
-            {/* Was a standalone "Tracking" tab's two tables — same data,
-                now a one-click filter on this grid instead of a separate
-                tab round-trip. */}
-            <div className="flex gap-1 p-1 rounded-lg border border-border bg-muted/30">
-              {([
-                { key: "all", label: "All" },
-                { key: "inFollowup", label: `In CRM App (${inFollowup.length})` },
-                { key: "booked", label: `Booked (${booked.length})` },
-              ] as const).map(({ key, label }) => (
-                <button
-                  key={key}
-                  onClick={() => setQuickFilter(key)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${quickFilter === key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-                >
-                  {key === "all" && <Filter size={12} />} {label}
-                </button>
-              ))}
-            </div>
+
+      {form && (
+        <div ref={formRef} className="scroll-mt-20">
+          <MasterPage key={form.lead?.Id ?? "new"} title="Lead" fields={fields} columns={[]} gridCols={3} hideTable
+            canCreate={canCreate} canEdit={canEdit} canDelete={false /* leads are a permanent record: edited, never deleted */}
+            initialData={form.lead ? [toRecord(form.lead)] : []} requestEditId={form.lead ? String(form.lead.Id) : null} requestEditKey={form.lead?.Id ?? null}
+            onDataEvent={saveForm} onFormClose={() => setForm(null)} />
+        </div>
+      )}
+
+      {f && (
+        <div className="rounded-xl bg-slate-900 text-white border border-slate-700 p-4 sm:p-5 flex flex-wrap items-center gap-x-8 gap-y-4">
+          <div>
+            <p className="text-lg font-semibold">{plural(f.OpenLeads ?? 0, "open lead")}</p>
+            <p className="text-sm text-slate-300">Budget of open leads {rupees(f.OpenBudget ?? 0)}</p>
           </div>
-          <button
-            onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-border text-muted-foreground hover:bg-accent transition-colors print:hidden"
-            title="Print leads table"
-          >
-            <Printer size={13} /> Print
-          </button>
-        </div>
-
-        {/* Stage chips — counts follow the quick filter above */}
-        <div className="flex flex-wrap gap-1 print:hidden">
-          <button onClick={() => setStageFilter("All")}
-            className={`px-2.5 py-1 rounded-md text-xs border transition-colors ${stageFilter === "All" ? "bg-primary/10 border-primary/30 text-primary font-medium" : "border-border text-muted-foreground hover:bg-muted"}`}>
-            All stages <span className="tabular-nums opacity-70">{byQuick.length}</span>
-          </button>
-          {LEAD_STAGES.filter((s) => stageCount(s.key) > 0).map((s) => (
-            <button key={s.key} onClick={() => setStageFilter(s.key)} title={s.hint}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs border transition-colors ${stageFilter === s.key ? "bg-primary/10 border-primary/30 text-primary font-medium" : "border-border text-muted-foreground hover:bg-muted"}`}>
-              <span className="w-2 h-2 rounded-full" style={{ background: s.hex }} />
-              {s.label} <span className="tabular-nums opacity-70">{stageCount(s.key)}</span>
-            </button>
-          ))}
-        </div>
-
-        <MasterPage
-          title="Lead"
-          fields={fields}
-          columns={columns}
-          collapsibleAddForm
-          gridCols={3}
-          columnRenderers={{
-            CustomerName: (v, r) => <>{TitleCell(v, [r.LeadUid, r.Mobile].filter(Boolean).join(" · "), leadPath(r._id))}<div className="sm:hidden">{StageCell(r.Status)}</div></>,
-            CampaignName: (v, r) => TitleCell(v || r.ChannelPartnerName || sourceLabel(r.SourceType), [r.AdSetName, r.AdName, r.PlatformName].filter(Boolean).join(" · ")),
-            Status: StageCell,
-            Classification: (v) => (v ? <StatusBadge status={String(v)} /> : <span className="text-muted-foreground text-xs">—</span>),
-            SalespersonName: (v, r) => TitleCell(v || (r.TeamLeadName ? "Not yet given out" : "Unassigned"), r.TeamLeadName ? `TL ${r.TeamLeadName}` : ""),
-            LastActivityAt: (v) => <span className="text-xs text-muted-foreground whitespace-nowrap">{v ? fmtDay(v) : "Never"}</span>,
-            LeadScore: (v) => <span className="tabular-nums text-sm">{Number(v) || "—"}</span>,
-          }}
-          canCreate={canDoAction("sa-leads", "create")}
-          canEdit={canDoAction("sa-leads", "edit")}
-          canDelete={false /* leads are a permanent record — can be edited, never deleted */}
-          onRowClick={(row) => navigate(leadPath(row._id))}
-          initialData={displayedData}
-          onDataEvent={handleDataEvent}
-          exportConfig={{ title: "Lead Management", filename: "lead-management", columns: exportColumns }}
-          pinActions
-          rowActions={(row) => {
-            // Three distinct states now that converting a lead no longer
-            // auto-creates a CrmApplication (see saHandoff.js convertLead):
-            //   1. Not yet converted -> "Convert Lead" action.
-            //   2. Converted, sitting in the CRM Leads pool, not yet picked
-            //      into an Application -> static badge (nothing to do here;
-            //      CRM staff pick it up from src/pages/CRM/CrmLeads.tsx).
-            //   3. CrmApplicationId set (picked up by CRM) -> the amber
-            //      "Continue in CRM Application" button, unchanged.
-            const isConverted = row.Status === "Converted";
-            const hasFollowup = Boolean(row.FollowupCustomerId); // CrmApplicationId, aliased in mappedData above
-            const hasBooking = Boolean(row.BookingId);
-            const auditBtn = (
-              <button type="button" onClick={() => setAuditLeadId(row._id)} className={`${actionBtn} shrink-0`} title="Every change made to this lead" aria-label="Changes">
-                <Clock size={13} />
-              </button>
-            );
-            const interactionBtn = (
-              <button type="button" onClick={() => setInteractionLead({ id: row._id, uid: String(row.LeadUid), mobile: row.Mobile ? String(row.Mobile) : undefined, email: row.Email ? String(row.Email) : undefined })} className={actionBtn}
-                title="Log a call, WhatsApp or meeting and see past ones" aria-label="Log call">
-                <MessageSquarePlus size={13} />
-              </button>
-            );
-            if (hasBooking) {
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto sm:flex-1 lg:justify-end">
+            {FIGURES.filter((x) => x.key !== "NotGiven" || !isSalesperson).map((x) => {
+              const on = get("figure") === x.key;
               return (
-                <>
-                  {interactionBtn}
-                  {auditBtn}
-                  <span className="px-2 py-1 text-[0.625rem] font-medium rounded-full bg-emerald-500/10 text-emerald-600">
-                    Booked
-                  </span>
-                </>
+                <button key={x.key} type="button" aria-pressed={on} onClick={() => only(on ? {} : { figure: x.key })}
+                  className={`text-left rounded-lg px-3 py-2 border ${on ? "border-white bg-slate-800" : "border-slate-700 hover:bg-slate-800"}`}>
+                  <span className={`block text-xl font-semibold tabular-nums ${f[x.key] ? x.tone : "text-slate-400"}`}>{f[x.key] ?? 0}</span>
+                  <span className="block text-xs text-slate-300">{x.label}</span>
+                </button>
               );
-            }
-            return (
-              <>
-                {interactionBtn}
-                {auditBtn}
-                {row.ReadyForCrm && !hasFollowup && (
-                  <button
-                    type="button"
-                    onClick={() => setSendingToCrm(row)}
-                    disabled={handoffLoading === `followup-${row._id}`}
-                    className={`${actionBtn} text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700 disabled:opacity-40`}
-                    title="Hand to CRM — puts it in the CRM Leads pool"
-                  >
-                    <CheckCircle2 size={13} /> {handoffLoading === `followup-${row._id}` ? "Sending…" : <><span className="hidden sm:inline">Send to CRM</span><span className="sm:hidden">CRM</span></>}
-                  </button>
-                )}
-                {isConverted && !hasFollowup && (
-                  <span className="hidden sm:inline whitespace-nowrap px-2 py-1 text-[0.625rem] font-medium rounded-full bg-sky-500/10 text-sky-600" title="Converted — waiting for CRM staff to start an application from it">
-                    In CRM Leads Pool
-                  </span>
-                )}
-                {hasFollowup && (
-                  <button
-                    type="button"
-                    onClick={() => window.open("/crm/applications", "_blank")}
-                    className={`${actionBtn} text-amber-600 hover:bg-amber-500/10 hover:text-amber-700`}
-                    title="Unit, rate, payment plan and approval happen in the CRM application"
-                  >
-                    <IndianRupee size={13} /> <span className="hidden sm:inline">Open in CRM</span><span className="sm:hidden">CRM</span>
-                  </button>
-                )}
-              </>
-            );
-          }}
-          viewConfig={{
-            title: "Lead Details",
-            fields: [
-              { key: "LeadUid", label: "Lead ID" },
-              { key: "CustomerName", label: "Customer Name" },
-              { key: "Mobile", label: "Mobile" },
-              { key: "AltMobile", label: "Alternate Mobile" },
-              { key: "Email", label: "Email" },
-              { key: "PlatformName", label: "Source Platform" },
-              { key: "SourceType", label: "Source Type", render: (v) => <p className="text-sm">{sourceLabel(v)}</p> },
-              { key: "ChannelPartnerName", label: "Channel Partner" },
-              { key: "CampaignName", label: "Campaign" },
-              { key: "AdSetName", label: "Ad Set" },
-              { key: "AdName", label: "Advertisement" },
-              { key: "ExternalCampaignId", label: "Facebook Campaign ID" },
-              { key: "ExternalAdSetId", label: "Facebook Ad Set ID" },
-              { key: "ExternalAdId", label: "Facebook Ad ID" },
-              { key: "ExternalLeadId", label: "External Lead ID" },
-              { key: "LeadFormName", label: "Lead Form Name" },
-              { key: "SourceCampaignName", label: "Source Campaign Name" },
-              { key: "SourceAdName", label: "Source Ad Name" },
-              { key: "SourcePlacement", label: "Source Placement" },
-              { key: "LeadCaptureUrl", label: "Lead Capture URL" },
-              { key: "UtmSource", label: "UTM Source" },
-              { key: "UtmMedium", label: "UTM Medium" },
-              { key: "UtmCampaign", label: "UTM Campaign" },
-              { key: "UtmContent", label: "UTM Content" },
-              { key: "UtmTerm", label: "UTM Term" },
-              { key: "CapturedAt", label: "Captured At" },
-              { key: "DateGenerated", label: "Date Generated" },
-              { key: "Status", label: "Stage", render: (v) => StageCell(v) },
-              { key: "Classification", label: "Interest", render: (v) => (v ? <StatusBadge status={String(v)} /> : <p className="text-sm">—</p>) },
-              { key: "LeadScore", label: "Lead Score" },
-              { key: "BudgetMin", label: "Budget From", render: MoneyView },
-              { key: "BudgetMax", label: "Budget To", render: MoneyView },
-              { key: "PropertyType", label: "Property Type" },
-              { key: "BhkPreference", label: "BHK Preference" },
-              { key: "PreferredLocation", label: "Preferred Location" },
-              { key: "PurchaseTimeline", label: "Purchase Timeline" },
-              { key: "LastActivityAt", label: "Last Activity" },
-              { key: "TeamLeadName", label: "Team Lead" },
-              { key: "SalespersonName", label: "Salesperson" },
-              { key: "FollowupCustomerId", label: "CRM Application ID" },
-              { key: "BookingId", label: "Booking ID" },
-              { key: "CustomerRemarks", label: "Remarks" },
-            ],
-          }}
-        />
-      </div>
+            })}
+          </div>
+        </div>
+      )}
 
-      {/* Audit trail — was a whole separate tab with its own lead-picker;
-          now a per-row action opening a drawer, same data (GET /:id/audit). */}
-      <CrmSideDrawer
-        open={!!auditLeadId}
-        onClose={() => setAuditLeadId(null)}
-        title="Audit Trail"
-        subtitle={mappedData.find((l) => l._id === auditLeadId)?.LeadUid ? String(mappedData.find((l) => l._id === auditLeadId)?.LeadUid) : undefined}
-      >
-        {auditLog.length === 0 ? (
-          <div className="p-6 text-center text-sm text-muted-foreground">No changes recorded yet</div>
-        ) : (
-          <table className="w-full text-sm">
-            <thead className="bg-muted/20">
-              <tr>
-                {["Field", "Old Value", "New Value", "Changed By", "When"].map((h) => (
-                  <th key={h} className="p-2 text-left text-xs font-medium text-muted-foreground">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {(auditLog as any[]).map((row: any) => (
-                <tr key={row.Id} className="border-t border-border">
-                  <td className="p-2 font-medium text-foreground text-xs">{row.Field}</td>
-                  <td className="p-2 text-xs text-muted-foreground">{row.OldValue ?? <span className="italic opacity-50">—</span>}</td>
-                  <td className="p-2 text-xs text-foreground">{row.NewValue ?? <span className="italic opacity-50">—</span>}</td>
-                  <td className="p-2 text-xs text-muted-foreground">{row.ChangedByName ?? "System"}</td>
-                  <td className="p-2 text-xs text-muted-foreground whitespace-nowrap">{fmtWhen(row.ChangedAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <section className="rounded-xl border border-border bg-card overflow-hidden">
+        <div className="p-3 sm:p-4 space-y-3 border-b border-border print:hidden">
+          <div className="flex gap-1.5 overflow-x-auto sm:flex-wrap thin-scroll">
+            <button type="button" aria-pressed={!get("stage")} onClick={() => change({ stage: "" })} className={chip(!get("stage"))}>All <span className="tabular-nums opacity-70">{data?.everyStage ?? ""}</span></button>
+            {LEAD_STAGES.map((s) => (
+              <button key={s.key} type="button" aria-pressed={get("stage") === s.key} title={s.hint} onClick={() => change({ stage: get("stage") === s.key ? "" : s.key })} className={chip(get("stage") === s.key)}>
+                <span className="w-2 h-2 rounded-full" style={{ background: s.hex }} />{s.label} <span className="tabular-nums opacity-70">{data?.stages[s.key] ?? 0}</span>
+              </button>
+            ))}
+            <span className="shrink-0 w-px my-1 bg-border" />
+            {CRM_FILTERS.map((c) => (
+              <button key={c.key} type="button" aria-pressed={get("crm") === c.key} onClick={() => change({ crm: get("crm") === c.key ? "" : c.key })} className={chip(get("crm") === c.key)}>{c.label} <span className="tabular-nums opacity-70">{f?.[c.figure] ?? 0}</span></button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative flex-1 min-w-[12rem]">
+              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, mobile or lead ID" aria-label="Search leads" className="w-full min-h-9 rounded-lg border border-border bg-background pl-8 pr-2 text-sm" />
+            </label>
+            <button type="button" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)} className={`${leadBtn} sm:hidden`}><Filter size={13} /> Filters{filtersOn ? ` (${filtersOn})` : ""}</button>
+            <div className={`${showFilters ? "grid grid-cols-2 w-full" : "hidden"} sm:flex sm:w-auto flex-wrap gap-2`}>
+              {select("interest", "Any interest", LEAD_CLASSIFICATIONS.map((c) => ({ value: c, label: getStatusLabel(c) })))}
+              {!isSalesperson && select("salesperson", "Any salesperson", salespeople.map((u) => ({ value: String(u.Id), label: u.Name })))}
+              {select("campaign", "Any campaign", campaigns.map((c) => ({ value: String(c.Id), label: c.Name })))}
+              {select("budget", "Any budget", BUDGETS)}
+              <select value={get("sort") || "next"} onChange={(e) => change({ sort: e.target.value === "next" ? "" : e.target.value })} aria-label="Sort by" className="min-h-9 min-w-0 rounded-lg border border-border bg-background px-2 text-xs">
+                {SORTS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </select>
+            </div>
+            {anyFilter && <button type="button" onClick={() => only({})} className="inline-flex items-center gap-1 min-h-9 px-2 text-xs text-primary hover:underline"><X size={13} /> Clear</button>}
+          </div>
+          {chosen.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2">
+              <span className="text-sm font-semibold mr-1">{chosen.length} selected</span>
+              {canGive && <button type="button" disabled={!openChosen.length} onClick={() => setOpen({ what: "give", leads: openChosen, bulk: true })} className={`${leadBtn} disabled:opacity-40`}><UserPlus size={13} /> Give to</button>}
+              {canNote && <button type="button" disabled={!openChosen.length} onClick={() => setOpen({ what: "move", leads: openChosen, bulk: true })} className={`${leadBtn} disabled:opacity-40`}><CalendarClock size={13} /> Move next call</button>}
+              {canNote && <button type="button" onClick={() => setOpen({ what: "message", leads: chosen, bulk: true })} className={leadBtn}><Send size={13} /> Message</button>}
+              {isTL && <button type="button" onClick={() => setOpen({ what: "transfer", leads: chosen, bulk: true })} className={leadBtn}><ArrowRightLeft size={13} /> Request transfer</button>}
+              {openChosen.length < chosen.length && <span className="text-xs text-muted-foreground">{plural(chosen.length - openChosen.length, "finished lead")} can't be given or moved</span>}
+              <button type="button" onClick={() => setPicked(new Map())} className="ml-auto text-xs text-primary hover:underline">Clear selection</button>
+            </div>
+          )}
+        </div>
+        {error && !data ? <p className="p-6 text-sm text-red-600">{(error as Error).message}</p> : (
+          <DataTable data={rows} columns={columns} searchable={false} loading={isLoading} getRowId={(l) => String(l.Id)}
+            onRowClick={(row) => navigate(leadPath(row.original.Id))} rowClassName={(row) => (picked.has(row.original.Id) ? "bg-primary/5" : "")}
+            mobileCardRenderer={phoneCard} emptyMessage={anyFilter ? "No leads match these filters." : "No leads yet."} pageSizeOptions={[25, 50, 100, 200]}
+            serverPagination={{ page, pageSize, total: data?.total ?? 0, onPageChange: (n) => change({ page: n > 1 ? String(n) : "" }), onPageSizeChange: (n) => change({ pageSize: n === 25 ? "" : String(n) }) }} />
+        )}
+      </section>
+
+      {open?.what === "give" && <OwnerDialog leads={open.leads as (Lead & { AssignedSalespersonId?: number })[]} onClose={close} onDone={done} />}
+      {open?.what === "move" && <RescheduleDialog items={open.leads.map((l) => ({ kind: "lead", id: l.Id, lead: l }))} onClose={close} onDone={done} />}
+      {open?.what === "message" && <MessageDialog leads={open.leads} onClose={close} onDone={done} />}
+      {open?.what === "transfer" && <TransferDialog leads={open.leads} onClose={close} onDone={done} />}
+      {open?.what === "visit" && <ScheduleVisitDialog lead={open.leads[0]} onClose={close} />}
+      {open?.what === "crm" && <LeadConfirm title="Send to CRM" lead={open.leads[0]} onClose={close} onConfirm={() => sendToCrm(open.leads[0])} />}
+      <CrmSideDrawer open={open?.what === "log"} onClose={close} title="Log or Send" subtitle={open?.leads[0].LeadUid}>
+        {open?.what === "log" && <LeadInteractionPanelContent leadId={open.leads[0].Id} mobile={open.leads[0].Mobile} email={open.leads[0].Email} />}
+      </CrmSideDrawer>
+      <CrmSideDrawer open={open?.what === "details"} onClose={close} title="Lead Details" subtitle={open?.leads[0].LeadUid}>
+        {open?.what === "details" && (
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+            {DETAILS.map((d) => {
+              const v = toRecord(open.leads[0])[d.key];
+              return <div key={d.key} className="min-w-0"><dt className="text-xs text-muted-foreground">{d.label}</dt><dd className="text-sm break-words">{d.render ? d.render(v) : String(v || "—")}</dd></div>;
+            })}
+          </dl>
         )}
       </CrmSideDrawer>
-
-      {/* Log interaction — same shared form/history Lead Activities and
-          Follow-Ups use (see useLeadActivities.ts), reachable in one click
-          from the row it's about instead of leaving this page. */}
-      <CrmSideDrawer
-        open={!!interactionLead}
-        onClose={() => setInteractionLead(null)}
-        title="Log or Send"
-        subtitle={interactionLead?.uid}
-      >
-        {interactionLead && <LeadInteractionPanelContent leadId={parseInt(interactionLead.id)} mobile={interactionLead.mobile} email={interactionLead.email} />}
+      <CrmSideDrawer open={open?.what === "history"} onClose={close} title="Audit Trail" subtitle={open?.leads[0].LeadUid}>
+      {auditLog.length === 0 ? (
+        <div className="p-6 text-center text-sm text-muted-foreground">No changes recorded yet</div>
+      ) : (
+        <table className="w-full text-sm">
+          <thead className="bg-muted/20">
+            <tr>
+              {["Field", "Old Value", "New Value", "Changed By", "When"].map((h) => (
+                <th key={h} className="p-2 text-left text-xs font-medium text-muted-foreground">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {(auditLog as any[]).map((row: any) => (
+              <tr key={row.Id} className="border-t border-border">
+                <td className="p-2 font-medium text-foreground text-xs">{row.Field}</td>
+                <td className="p-2 text-xs text-muted-foreground">{row.OldValue ?? <span className="italic opacity-50">—</span>}</td>
+                <td className="p-2 text-xs text-foreground">{row.NewValue ?? <span className="italic opacity-50">—</span>}</td>
+                <td className="p-2 text-xs text-muted-foreground">{row.ChangedByName ?? "System"}</td>
+                <td className="p-2 text-xs text-muted-foreground whitespace-nowrap">{fmtWhen(row.ChangedAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       </CrmSideDrawer>
-
       <LeadImportDialog open={importOpen} onClose={() => setImportOpen(false)} sourceFields={IMPORT_SOURCE_FIELDS} />
-
-      {/* Transfer Leads Dialog */}
-      {sendingToCrm && <LeadConfirm title="Send to CRM" lead={sendingToCrm} onClose={() => setSendingToCrm(null)} onConfirm={() => promoteToFollowup(sendingToCrm)} />}
-      <Dialog open={transferOpen} onOpenChange={(o) => { if (!o) { setTransferOpen(false); setTransferSelectedIds(new Set()); setTransferToTLId(""); setTransferNotes(""); } }}>
-        <DialogContent className="max-w-2xl max-h-[80vh] flex flex-col">
-          <DialogHeader>
-            <DialogTitle className="font-heading text-base">Request Lead Transfer</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 overflow-y-auto flex-1 pr-1">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs text-muted-foreground block mb-1.5">Transfer To Team Lead <span className="text-destructive">*</span></label>
-                <SearchableNativeSelect
-                  value={transferToTLId}
-                  onChange={(e) => setTransferToTLId(e.target.value)}
-                  className="w-full text-sm border border-border rounded-lg px-3 py-2 bg-background"
-                >
-                  <option value="">Select destination TL...</option>
-                  {(tlOptions as any[]).map((tl: any) => (
-                    <option key={tl.Id} value={tl.Id}>{tl.Name}</option>
-                  ))}
-                </SearchableNativeSelect>
-              </div>
-              <div>
-                <label className="text-xs text-muted-foreground block mb-1.5">Notes (optional)</label>
-                <input
-                  type="text"
-                  value={transferNotes}
-                  onChange={(e) => setTransferNotes(e.target.value)}
-                  className="w-full text-sm border border-border rounded-lg px-3 py-2 bg-background"
-                  placeholder="Reason for transfer..."
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <label className="text-xs text-muted-foreground">Leads to move ({transferSelectedIds.size} ticked)</label>
-                <div className="flex items-center gap-2">
-                  <input value={transferSearch} onChange={(e) => setTransferSearch(e.target.value)} placeholder="Name, mobile or lead ID"
-                    className="w-48 text-xs border border-border rounded-md px-2 py-1 bg-background" />
-                  <button
-                    onClick={() => {
-                      const all = transferList.every((l) => transferSelectedIds.has(l._id));
-                      setTransferSelectedIds((prev) => {
-                        const next = new Set(prev);
-                        transferList.forEach((l) => (all ? next.delete(l._id) : next.add(l._id)));
-                        return next;
-                      });
-                    }}
-                    className="text-xs text-primary hover:underline"
-                  >
-                    {transferList.length && transferList.every((l) => transferSelectedIds.has(l._id)) ? "Untick shown" : "Tick shown"}
-                  </button>
-                </div>
-              </div>
-              <div className="rounded-lg border border-border overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead className="bg-muted/20">
-                    <tr>
-                      <th className="px-3 py-2 w-8"></th>
-                      {["Lead ID", "Customer", "Mobile", "Status", "Classification"].map((h) => (
-                        <th key={h} className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {transferList.length === 0 ? (
-                      <tr><td colSpan={6} className="px-4 py-4 text-center text-muted-foreground text-xs">{tq ? "No leads match." : "No leads available"}</td></tr>
-                    ) : transferList.map((l) => (
-                      <tr
-                        key={l._id}
-                        onClick={() => toggleTransferLead(l._id)}
-                        className={`border-t border-border cursor-pointer transition-colors ${transferSelectedIds.has(l._id) ? "bg-primary/5" : "hover:bg-muted/10"}`}
-                      >
-                        <td className="px-3 py-2">
-                          <input type="checkbox" checked={transferSelectedIds.has(l._id)} onChange={() => toggleTransferLead(l._id)} className="rounded" />
-                        </td>
-                        <td className="px-3 py-2 text-xs font-mono text-muted-foreground">{String(l.LeadUid)}</td>
-                        <td className="px-3 py-2 font-medium text-foreground">{String(l.CustomerName)}</td>
-                        <td className="px-3 py-2 text-xs text-muted-foreground">{String(l.Mobile)}</td>
-                        <td className="px-3 py-2 text-xs">{StageCell(l.Status)}</td>
-                        <td className="px-3 py-2 text-xs">
-                          {l.Classification && <StatusBadge status={String(l.Classification)} className="text-[0.625rem] px-1.5 py-0.5" />}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-3 border-t border-border mt-2">
-            <button
-              onClick={() => { setTransferOpen(false); setTransferSelectedIds(new Set()); setTransferToTLId(""); setTransferNotes(""); }}
-              className="px-3 py-1.5 rounded-lg text-xs border border-border text-muted-foreground hover:bg-muted transition-colors"
-            >Cancel</button>
-            <button
-              onClick={handleSubmitTransfer}
-              disabled={transferLoading || transferSelectedIds.size === 0 || !transferToTLId}
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40 transition-colors"
-            >
-              <ArrowRightLeft size={12} />
-              {transferLoading ? "Submitting..." : `Submit Request (${transferSelectedIds.size} lead${transferSelectedIds.size !== 1 ? "s" : ""})`}
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </SalesAutoShell>
   );
 };

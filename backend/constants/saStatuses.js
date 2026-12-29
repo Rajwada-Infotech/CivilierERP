@@ -63,6 +63,16 @@ const countedInvoiceSql = (a = "") =>
 // (a call, a meeting, a visit). A note or a message sent must not hide a follow-up that is due. `a` as above.
 const followupActivitySql = (a = "") => `(${a}NextFollowupDate IS NOT NULL OR ${a}ActivityType IN ('Call', 'Meeting', 'SiteVisit'))`;
 
+// A real conversation, as against a note or a message sent.
+const TALKED_SQL = "ActivityType IN ('Call', 'Meeting', 'SiteVisit')";
+// A lead's next follow-up date (last.NextFollowupDate) and what was last said (said.*). `l` is dbo.SaLead.
+const LATEST_FOLLOWUP_SQL = `OUTER APPLY (
+        SELECT TOP 1 a.NextFollowupDate FROM dbo.SaLeadActivity a
+        WHERE a.LeadId = l.Id AND ${followupActivitySql("a.")} ORDER BY a.CreatedAt DESC) last
+      OUTER APPLY (
+        SELECT TOP 1 t.Summary, t.Outcome, t.CreatedAt FROM dbo.SaLeadActivity t
+        WHERE t.LeadId = l.Id AND t.${TALKED_SQL} ORDER BY t.CreatedAt DESC) said`;
+
 // Call outcomes where nobody was spoken to.
 const MISSED_CALLS_SQL = "('Not Answered', 'Busy', 'Switched Off')";
 
@@ -122,4 +132,4 @@ const CAMPAIGN_SPEND_SQL = `
   GROUP BY c.Id
 `;
 
-module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, CAMPAIGN_SPEND_SQL, followupActivitySql, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
