@@ -25,7 +25,7 @@
  * Idempotent: converting an already-Converted lead is a no-op.
  */
 const { sql } = require("../db");
-const { readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED } = require("../constants/saStatuses");
+const { readyForCrmSql, stageChangeSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED } = require("../constants/saStatuses");
 
 async function convertLead(pool, leadId, userId) {
   const leadResult = await pool.request()
@@ -63,7 +63,7 @@ async function convertLead(pool, leadId, userId) {
   await pool.request()
     .input("lid", sql.Int, leadId)
     .input("ub", sql.Int, userId || null)
-    .query(`
+    .query(`${stageChangeSql(`'${SA_LEAD_CONVERTED}'`, "@ub")}
       UPDATE dbo.SaLead
       SET Status = '${SA_LEAD_CONVERTED}', UpdatedBy = @ub, UpdatedAt = SYSDATETIME()
       WHERE Id = @lid

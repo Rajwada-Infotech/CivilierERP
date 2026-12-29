@@ -71,6 +71,12 @@ const ResaleStatus = Object.freeze({
 const DEAD_BOOKING_STATUSES = Object.freeze(["Cancelled", "Rejected", "Expired", "Transferred", "UnitChanged"]);
 const DEAD_BOOKING_SQL = `(${DEAD_BOOKING_STATUSES.map((s) => `N'${s}'`).join(", ")})`;
 
+// What a customer has paid on a booking: paid milestones, plus On Account money not yet applied to one. `b` is
+// dbo.CrmBooking.
+const bookingReceivedSql = (b = "b.") => `((SELECT ISNULL(SUM(AmountPaid),0) FROM dbo.CrmPaymentMilestone WHERE BookingId = ${b}Id)
+                 + (SELECT ISNULL(SUM(CASE WHEN ISNULL(Status, '') NOT IN ('Bounced', 'Held', 'Void', 'Cancelled', 'Refunded') AND Amount > ISNULL(AppliedAmount,0)
+                     THEN Amount - ISNULL(AppliedAmount,0) ELSE 0 END),0) FROM dbo.CrmOnAccountPayment WHERE BookingId = ${b}Id))`;
+
 // A Unit Change request (dbo.CrmPropertyChangeRequest). Pending = waiting for approval; Approved = approved and being
 // carried out (a moment); MovingMoney = approved, the
 // money is on its way to the new booking through a Fund Transfer (another company); Failed = approved but a step did
@@ -115,6 +121,7 @@ const REFUND_TRANSFER_MODES = Object.freeze(["NEFT", "RTGS", "IMPS", "UPI"]);
 const REFUND_DUE_DAYS_DEFAULT = 45;
 
 module.exports = {
+  bookingReceivedSql,
   REFUND_DUE_DAYS_DEFAULT,
   UnitChangeStatus, PROPERTY_CHANGE_CLOSED_STATUSES, PROPERTY_CHANGE_CLOSED_SQL,
   REFUND_PAYMENT_MODES, REFUND_TRANSFER_MODES,

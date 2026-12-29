@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { MapPin, MessageCircle, MessageSquarePlus, Phone } from "lucide-react";
 import { translateError } from "@/lib/translateError";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
+import { formatCompactINR } from "@/utils/formatCurrency";
 import { toWhatsAppNumber } from "@/lib/phone";
 import { useAuth } from "@/contexts/AuthContext";
 import { CallDialog } from "@/components/crm/ContactActionBar";
@@ -13,7 +14,7 @@ import { DateInput } from "@/components/ui/date-input";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { getStatusLabel } from "@/components/StatusBadge";
 import { LEAD_CLASSIFICATIONS } from "@/components/sa/leadStages";
-import { fmtDay } from "@/components/sa/saCells";
+import { fmtDay, moneyText } from "@/components/sa/saCells";
 import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
 import { refreshLeadActivity, useSaMessagingStatus, type LeadMessageChannel } from "@/hooks/useLeadActivities";
 
@@ -41,16 +42,16 @@ export interface ActionLead { Id: number; CustomerName?: string; LeadUid?: strin
 const OUTCOMES = ["Answered", "Not Answered", "Busy", "Switched Off", "Call Back Later", "Not Interested", "Interested"];
 const EMPTY_CALL = { Outcome: "", Remarks: "", Classification: "", DurationSeconds: "", NextFollowupDate: "" };
 const EMPTY_VISIT = { ProjectName: "", PreferredDate: "", PreferredTime: "", ExecutiveId: "", PickupRequired: "No", CustomerNotes: "" };
-const inputCls = "w-full text-sm border border-border rounded px-2 py-1.5 bg-background";
-const Labelled: React.FC<{ text: string; className?: string; children: React.ReactNode }> = ({ text, className, children }) => (
+export const inputCls = "w-full text-sm border border-border rounded px-2 py-1.5 bg-background";
+export const Labelled: React.FC<{ text: string; className?: string; children: React.ReactNode }> = ({ text, className, children }) => (
   <label className={`block ${className ?? ""}`}>
     <span className="text-xs text-muted-foreground block mb-1">{text}</span>
     {children}
   </label>
 );
 
-async function send(url: string, method: "POST" | "PUT", body: unknown, fallback: string) {
-  const res = await fetchWithAuth(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export async function send(url: string, method: "POST" | "PUT" | "DELETE", body: unknown, fallback: string) {
+  const res = await fetchWithAuth(url, { method, headers: { "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || fallback);
 }
 
@@ -239,6 +240,97 @@ export const LeadActionButtons: React.FC<{ lead: ActionLead; closed?: boolean }>
         </DialogContent>
       </Dialog>
     </>
+  );
+};
+
+export interface FreeUnit { Id: number; UnitName: string; FloorNo?: number; UnitType?: string; AreaSqFt?: number; BlockName?: string; ProjectName?: string; Price?: number }
+export const rupees = (v: unknown) => `₹${formatCompactINR(Number(v))}`;
+export const unitLine = (u: Omit<FreeUnit, "Id" | "UnitName">) =>
+  [u.ProjectName, u.BlockName, u.FloorNo != null && `Floor ${u.FloorNo}`, u.UnitType, Number(u.AreaSqFt) > 0 && `${Number(u.AreaSqFt).toLocaleString("en-IN")} sq ft`].filter(Boolean).join(" · ");
+
+/** Units still for sale that suit the lead's BHK and budget, or that match the typed words. */
+export const useFreeUnits = (leadId: number, q = "", enabled = true) =>
+  useQuery<{ total: number; units: FreeUnit[] }>({
+    queryKey: ["sa-lead", leadId, "free-units", q],
+    queryFn: async () => {
+      const res = await fetchWithAuth(`/api/sa/leads/${leadId}/free-units${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+      if (!res.ok) throw await failure(res, "Couldn't load the matching units.");
+      return res.json();
+    },
+    enabled, placeholderData: keepPreviousData,
+  });
+
+/** The list of matching units with a search box; `onPick` makes every unit a button. */
+export const FreeUnits: React.FC<{ leadId: number; onPick?: (u: FreeUnit) => void }> = ({ leadId, onPick }) => {
+  const [typed, setTyped] = useState("");
+  const [q, setQ] = useState("");
+  React.useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 300); return () => clearTimeout(t); }, [typed]);
+  const { data, isLoading, error } = useFreeUnits(leadId, q);
+  return (
+    <div className="space-y-3">
+      <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Search by unit, block or project" aria-label="Search units" className={inputCls} />
+      {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p>
+        : error ? <p className="text-sm text-red-600">{(error as Error).message}</p>
+        : !data?.units.length ? <p className="text-sm text-muted-foreground">No available unit matches.</p>
+        : (
+          <>
+            <ul className="divide-y divide-border rounded-lg border border-border max-h-[45vh] overflow-y-auto">
+              {data.units.map((u) => {
+                const row = (
+                  <>
+                    <span className="min-w-0 text-left"><span className="block text-sm font-medium text-foreground">{u.UnitName}</span><span className="block text-xs text-muted-foreground">{unitLine(u)}</span></span>
+                    <span className="shrink-0 text-sm font-medium tabular-nums">{u.Price ? moneyText(u.Price) : <span className="text-xs font-normal text-muted-foreground">Rate not set</span>}</span>
+                  </>
+                );
+                const cls = "flex w-full items-start justify-between gap-3 px-3 py-2";
+                return <li key={u.Id}>{onPick ? <button type="button" onClick={() => onPick(u)} className={`${cls} hover:bg-muted`}>{row}</button> : <div className={cls}>{row}</div>}</li>;
+              })}
+            </ul>
+            <p className="text-xs text-muted-foreground">Showing {data.units.length} of {data.total}. Prices are area × rate, before GST and charges.</p>
+          </>
+        )}
+    </div>
+  );
+};
+
+/** Marks a lead Lost, or fills in the reason later. Both answers can be left out. */
+export const LostDialog: React.FC<{ lead: ActionLead & { Status?: string; LostReason?: string; ContactAgainOn?: string }; reasons: string[]; onClose: () => void }> = ({ lead, reasons, onClose }) => {
+  const qc = useQueryClient();
+  const already = lead.Status === "Lost";
+  const [reason, setReason] = useState(lead.LostReason ?? "");
+  const [again, setAgain] = useState(String(lead.ContactAgainOn ?? "").slice(0, 10));
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      await send(`/api/sa/leads/${lead.Id}`, "PUT", { Status: "Lost", LostReason: reason || null, ContactAgainOn: again || null }, "Couldn't update the lead.");
+      toast.success(already ? "Reason saved" : "Lead marked as lost");
+      onClose();
+      await refreshLeadActivity(qc, lead.Id);
+    } catch (e) { toast.error(translateError((e as Error).message)); }
+    finally { setSaving(false); }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader><DialogTitle className="font-heading text-base">{already ? "Why was it lost?" : "Mark as Lost"}</DialogTitle></DialogHeader>
+        <LeadLine lead={lead} />
+        <fieldset>
+          <legend className="text-xs text-muted-foreground mb-1">Why was it lost? (optional)</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {reasons.map((r) => (
+              <button key={r} type="button" aria-pressed={reason === r} onClick={() => setReason(reason === r ? "" : r)}
+                className={`${btn} ${reason === r ? "border-primary text-primary bg-primary/10" : "border-border text-foreground hover:bg-muted"}`}>{r}</button>
+            ))}
+          </div>
+        </fieldset>
+        <Labelled text="Contact again on (optional)"><DateInput value={again} min={isoDay()} onChange={(e) => setAgain(e.target.value)} className={inputCls} /></Labelled>
+        <div className="flex justify-end gap-2 pt-2 border-t border-border">
+          <button type="button" onClick={onClose} className={leadBtn}>Cancel</button>
+          <button type="button" onClick={save} disabled={saving} className="px-4 py-1.5 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40">{saving ? "Saving…" : already ? "Save" : "Mark as Lost"}</button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 };
 

@@ -347,7 +347,7 @@ async function personBelow(pool, req, who) {
 /** What `who` has to do, and what they have done. */
 async function dayOf(pool, who) {
   const q = (text) => { const r = pool.request(); const mine = myLeadSql(r, who); return r.query(text(mine)).then((x) => x.recordset); };
-  const [leads, visits, tasks, done, month, stages] = await Promise.all([
+  const [leads, visits, tasks, done, month, stages, again] = await Promise.all([
     q((mine) => `
       SELECT l.Id AS LeadId, l.LeadUid, l.CustomerName, l.Mobile, l.Email, l.Status, l.Classification,
         l.BudgetMin, l.BudgetMax, l.PropertyType, l.BhkPreference, l.PreferredLocation, l.CreatedAt,
@@ -394,8 +394,12 @@ async function dayOf(pool, who) {
         FROM dbo.SaLead l JOIN dbo.CrmBooking bk ON bk.Id = l.CrmBookingId
         WHERE l.IsActive = 1 AND ${mine} AND bk.IsActive = 1 AND bk.Status NOT IN ${DEAD_BOOKING_SQL} AND bk.BookingDate >= ${MONTH}) b`),
     q((mine) => `SELECT l.Status, COUNT(*) AS Cnt FROM dbo.SaLead l WHERE l.IsActive = 1 AND ${mine} GROUP BY l.Status`),
+    // Lost, but the customer said to try again around now.
+    q((mine) => `
+      SELECT TOP 100 l.Id AS LeadId, l.LeadUid, l.CustomerName, l.Mobile, l.LostReason, l.ContactAgainOn
+      FROM dbo.SaLead l WHERE l.IsActive = 1 AND l.Status = 'Lost' AND l.ContactAgainOn <= ${TODAY} AND ${mine} ORDER BY l.ContactAgainOn`),
   ]);
-  return { leads, visits, tasks, done: done[0], month: month[0], stages: Object.fromEntries(stages.map((s) => [s.Status, s.Cnt])) };
+  return { leads, visits, tasks, again, done: done[0], month: month[0], stages: Object.fromEntries(stages.map((s) => [s.Status, s.Cnt])) };
 }
 
 const COUNTED = ["OpenLeads", "Overdue", "DueToday", "NotCalled", "GoingCold", "VisitsToday", "CallsDone", "VisitsDone", "TasksDone"];

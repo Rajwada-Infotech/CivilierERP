@@ -92,7 +92,8 @@ async function fetchChannelPartnerOptions(): Promise<{ value: string; label: str
 }
 
 // Sections -> MasterPage shows the form as tabs instead of one long scroll.
-const fields: FieldDef[] = [
+// Also read by a lead's own page, so both forms have the same fields.
+export const fields: FieldDef[] = [
   { name: "_customer", label: "Customer", type: "section" },
   { name: "CustomerName", label: "Customer Name", type: "text", required: true },
   { name: "Mobile", label: "Mobile Number", type: "text", required: true, placeholder: "98765 43210, or +971 50 123 4567 from abroad" },

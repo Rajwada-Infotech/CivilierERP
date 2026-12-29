@@ -6,7 +6,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { applyLeadScope, applyHelperScope, actorId } = require("../services/saAccess");
-const { CLOSED_LEAD_SQL, followupActivitySql, nextFollowupSql, undatedLeadSql } = require("../constants/saStatuses");
+const { CLOSED_LEAD_SQL, followupActivitySql, nextFollowupSql, stageChangeSql, undatedLeadSql } = require("../constants/saStatuses");
 const { messagingStatus, PROVIDER_CHANNEL } = require("../services/messageProviders");
 const { LEAD_CHANNELS, messageLead } = require("../services/saMessaging");
 
@@ -150,7 +150,8 @@ router.post("/lead/:leadId", requirePageRight("sa-lead-activities", "create"), a
       await tx.request()
         .input("lid", sql.Int, lid)
         .input("type", sql.NVarChar(30), b.ActivityType)
-        .query(`
+        .input("cb", sql.Int, actor)
+        .query(`${stageChangeSql("'Contacted'", "@cb", "@type <> 'Note' AND l.Status IN ('New', 'Assigned')")}
           UPDATE dbo.SaLead
           SET LastActivityAt = SYSDATETIME(),
               Status = CASE WHEN @type <> 'Note' AND Status IN ('New', 'Assigned') THEN 'Contacted' ELSE Status END,

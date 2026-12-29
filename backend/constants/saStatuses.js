@@ -63,9 +63,24 @@ const countedInvoiceSql = (a = "") =>
 // (a call, a meeting, a visit). A note or a message sent must not hide a follow-up that is due. `a` as above.
 const followupActivitySql = (a = "") => `(${a}NextFollowupDate IS NOT NULL OR ${a}ActivityType IN ('Call', 'Meeting', 'SiteVisit'))`;
 
+// Call outcomes where nobody was spoken to.
+const MISSED_CALLS_SQL = "('Not Answered', 'Busy', 'Switched Off')";
+
+// Why a lead was lost. The one list: the server checks it and sends it to the lead page.
+const LOST_REASONS = ["Price too high", "Bought elsewhere", "Location", "Loan refused", "Not reachable", "Plan postponed", "Other"];
+
+// What a customer thought of a unit they were shown (dbo.SaLeadUnit.Reaction).
+const UNIT_REACTIONS = ["Liked", "Thinking", "NotLiked"];
+
+// Notes a stage change that a page makes by itself, in the lead's history: put it before the UPDATE, in the same batch.
+// `to` is the new status as SQL; reads @lid. `l` is dbo.SaLead.
+const stageChangeSql = (to, by, where = "1=1") => `
+      INSERT INTO dbo.SaLeadAudit (LeadId, Field, OldValue, NewValue, ChangedBy)
+      SELECT l.Id, 'Status', l.Status, ${to}, ${by} FROM dbo.SaLead l WHERE l.Id = @lid AND l.Status <> ${to} AND ${where};`;
+
 // The next follow-up to save with a call: the date given, or tomorrow when nobody picked up.
 const nextFollowupSql = (date, outcome) =>
-  `ISNULL(${date}, CASE WHEN ${outcome} IN ('Not Answered', 'Busy', 'Switched Off') THEN DATEADD(DAY, 1, CAST(SYSDATETIME() AS DATE)) END)`;
+  `ISNULL(${date}, CASE WHEN ${outcome} IN ${MISSED_CALLS_SQL} THEN DATEADD(DAY, 1, CAST(SYSDATETIME() AS DATE)) END)`;
 
 // A site visit still to happen. `v` as above.
 const openVisitSql = (v = "") => `${v}IsActive = 1 AND ${v}Status NOT IN ('Completed', 'Cancelled')`;
@@ -100,4 +115,4 @@ const CAMPAIGN_SPEND_SQL = `
   GROUP BY c.Id
 `;
 
-module.exports = { CAMPAIGN_SPEND_SQL, followupActivitySql, nextFollowupSql, openVisitSql, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, CAMPAIGN_SPEND_SQL, followupActivitySql, nextFollowupSql, openVisitSql, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

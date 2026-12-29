@@ -7,7 +7,14 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { applyLeadScope, applyHelperScope, actorId } = require("../services/saAccess");
-const { nextFollowupSql } = require("../constants/saStatuses");
+const { nextFollowupSql, stageChangeSql } = require("../constants/saStatuses");
+
+// Where a lead stands after a call that says how interested the customer is.
+const AFTER_CALL = `CASE
+                WHEN @cl = 'Hot' AND Status IN ('New', 'Assigned', 'Contacted') THEN 'FollowUp'
+                WHEN Status IN ('New', 'Assigned') THEN 'Contacted'
+                ELSE Status
+              END`;
 
 router.use(authMiddleware);
 
@@ -144,14 +151,11 @@ router.post("/:leadId/call", requirePageRight("sa-inquiry", "create"), async (re
         await tx.request()
           .input("lid", sql.Int, lid)
           .input("cl", sql.NVarChar(30), b.Classification)
-          .query(`
+          .input("cb", sql.Int, actor)
+          .query(`${stageChangeSql(AFTER_CALL, "@cb")}
             UPDATE dbo.SaLead SET
               Classification = @cl,
-              Status = CASE
-                WHEN @cl = 'Hot' AND Status IN ('New', 'Assigned', 'Contacted') THEN 'FollowUp'
-                WHEN Status IN ('New', 'Assigned') THEN 'Contacted'
-                ELSE Status
-              END,
+              Status = ${AFTER_CALL},
               LastActivityAt = SYSDATETIME(),
               UpdatedAt = SYSDATETIME()
             WHERE Id = @lid
@@ -159,7 +163,8 @@ router.post("/:leadId/call", requirePageRight("sa-inquiry", "create"), async (re
       } else {
         await tx.request()
           .input("lid", sql.Int, lid)
-          .query(`
+          .input("cb", sql.Int, actor)
+          .query(`${stageChangeSql("'Contacted'", "@cb", "l.Status IN ('New', 'Assigned')")}
             UPDATE dbo.SaLead SET
               Status = CASE WHEN Status IN ('New', 'Assigned') THEN 'Contacted' ELSE Status END,
               LastActivityAt = SYSDATETIME(),

@@ -108,7 +108,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       jest.doMock("../db", () => ({ sql: require("mssql"), getPool: () => pool }));
       jest.doMock("../middleware/auth", () => (req, _s, next) => { req.user = { userId: 1, role: req.headers["x-role"] || "super_admin" }; next(); });
       jest.doMock("../middleware/apiRateLimit", () => pass);
-      jest.doMock("../middleware/requirePageRight", () => ({ requirePageRight: () => pass, requireAnyPageRight: () => pass }));
+      jest.doMock("../middleware/requirePageRight", () => ({ requirePageRight: () => pass, requireAnyPageRight: () => pass, hasAnyPageAction: async () => false }));
       jest.doMock("../middleware/requireApprover", () => ({ requireApprover: () => pass }));
       jest.doMock("../services/saMessaging", () => ({ alertAssigned: async () => {}, alertAssignedMany: (_p, list) => alerted.push(...list), welcomeLead: () => {} }));
       app.use(express.json());
@@ -130,6 +130,21 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect(sql).toContain("PropertyType = NULL");
       expect(sql).toContain("BudgetMin = ISNULL(@bmin, BudgetMin)");
       expect(sql).toContain("CustomerName = ISNULL(@cn, CustomerName)");
+    });
+
+    test("a lost reason comes from the list, may be left out, and never stops a lead being lost", async () => {
+      answer = (q) => (/SELECT LeadUid, Status/.test(q) ? { recordset: [lead] } : null);
+      expect((await request(app).put("/leads/7").send({ Status: "Lost", LostReason: "Because" })).status).toBe(400);
+      expect(leadUpdate()).toBeUndefined();
+      expect((await request(app).put("/leads/7").send({ Status: "Lost" })).status).toBe(200);
+      expect((await request(app).put("/leads/7").send({ Status: "Lost", LostReason: "Price too high" })).status).toBe(200);
+    });
+
+    test("what was learnt is saved only on a lead the person can open, and only for the three known kinds", async () => {
+      answer = () => ({ recordset: [], rowsAffected: [0] });
+      expect((await request(app).post("/leads/7/learnt/people").set("x-role", "sales_person").send({ Name: "Rohit" })).status).toBe(404);
+      expect((await request(app).post("/leads/7/learnt/constructor").send({ Name: "Rohit" })).status).toBe(404);
+      expect(calls.some((c) => /INSERT INTO dbo\.SaLeadPerson/.test(c.sql))).toBe(false);
     });
 
     test("a mobile is compared and saved in the form a new lead's is", async () => {

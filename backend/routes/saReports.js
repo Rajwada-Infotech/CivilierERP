@@ -369,6 +369,50 @@ router.get("/booking-conversion", requireAnyPageRight(["sa-reports", "sa-leads"]
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// Why leads were lost, by the day each was last marked Lost. After a visit: they had seen the project first.
+router.get("/lost-reasons", requireAnyPageRight(["sa-reports", "sa-leads"], "view"), async (req, res) => {
+  try {
+    const filter = dateRangeFilter(req, "lost.LostAt");
+    const r = getPool().request();
+    const scope = applyReportScope(r, req);
+    const rows = await r.query(`
+      SELECT ISNULL(l.LostReason, 'No reason saved') AS Reason, COUNT(*) AS LostLeads,
+        SUM(ISNULL(visit.Done, 0)) AS LostAfterVisit,
+        SUM(CASE WHEN l.ContactAgainOn IS NOT NULL THEN 1 ELSE 0 END) AS ToContactAgainCount
+      FROM dbo.SaLead l
+      CROSS APPLY (SELECT ISNULL((SELECT MAX(x.ChangedAt) FROM dbo.SaLeadAudit x WHERE x.LeadId = l.Id AND x.Field = 'Status' AND x.NewValue = 'Lost'), ISNULL(l.UpdatedAt, l.CreatedAt)) AS LostAt) lost
+      OUTER APPLY (SELECT TOP 1 1 AS Done FROM dbo.SaSiteVisit v WHERE v.LeadId = l.Id AND v.IsActive = 1 AND v.Status = 'Completed') visit
+      WHERE l.IsActive = 1 AND l.Status = 'Lost' AND ${scope} ${filter.replace("WHERE", "AND")}
+      GROUP BY ISNULL(l.LostReason, 'No reason saved')
+      ORDER BY LostLeads DESC, Reason`);
+    res.json(rows.recordset);
+  } catch (err) { res.status(500).json({ error: "Couldn't load the report." }); }
+});
+
+// Units customers were shown, and what they thought. Booked: by one of those customers.
+router.get("/units-shown", requireAnyPageRight(["sa-reports", "sa-leads"], "view"), async (req, res) => {
+  try {
+    const filter = dateRangeFilter(req, "ISNULL(s.ShownOn, CAST(s.CreatedAt AS DATE))");
+    const r = getPool().request();
+    const scope = applyReportScope(r, req);
+    const rows = await r.query(`
+      SELECT u.UnitName, blk.BlockName, pr.name AS ProjectName, COUNT(*) AS ShownCount,
+        SUM(CASE WHEN s.Reaction = 'Liked' THEN 1 ELSE 0 END) AS LikedCount,
+        SUM(CASE WHEN s.Reaction = 'NotLiked' THEN 1 ELSE 0 END) AS NotLikedCount,
+        MAX(CASE WHEN bk.UnitId = u.Id THEN 1 ELSE 0 END) AS Booked,
+        MIN(s.OfferedPrice) AS LowestOffered, MAX(s.OfferedPrice) AS HighestOffered
+      FROM dbo.SaLeadUnit s
+      JOIN dbo.SaLead l ON l.Id = s.LeadId AND l.IsActive = 1
+      JOIN dbo.UnitMaster u ON u.Id = s.UnitId
+      LEFT JOIN dbo.BlockMaster blk ON blk.Id = u.BlockId LEFT JOIN dbo.enterprise pr ON pr.id = u.ProjectId
+      LEFT JOIN dbo.CrmBooking bk ON bk.Id = l.CrmBookingId
+      WHERE s.IsActive = 1 AND ${scope} ${filter.replace("WHERE", "AND")}
+      GROUP BY u.Id, u.UnitName, blk.BlockName, pr.name
+      ORDER BY LikedCount DESC, ShownCount DESC, u.UnitName`);
+    res.json(rows.recordset);
+  } catch (err) { res.status(500).json({ error: "Couldn't load the report." }); }
+});
+
 // 11. Marketing ROI Report
 router.get("/marketing-roi", requireAnyPageRight(["sa-reports", "sa-campaigns"], "view"), spendReport, async (req, res) => {
   try {

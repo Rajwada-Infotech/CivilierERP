@@ -13,7 +13,7 @@ import { RefreshButton } from "@/components/ui/RefreshButton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { isoDay, LeadActionButtons, leadBtn, LeadCallForm, logMissedCall, MessageDialog, RescheduleDialog, type ActionLead, type Movable } from "@/components/sa/LeadActions";
+import { FreeUnits, isoDay, LeadActionButtons, leadBtn, LeadCallForm, logMissedCall, MessageDialog, RescheduleDialog, type ActionLead, type Movable } from "@/components/sa/LeadActions";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES, sourceLabel } from "@/components/sa/leadStages";
 import { dueIn, dueText, fmtDay, leadPath, StageCell } from "@/components/sa/saCells";
 
@@ -27,7 +27,7 @@ type DayLead = ActionLead & { Email?: string };
 interface Day {
   person: { Id: number; Name: string; Email?: string; LeadId?: number; LeadName?: string; level: "head" | "admin" | "lead" | "salesperson" | "other" }; isMe: boolean;
   admins: { Id: number; Name: string; Email: string }[];
-  leads: Row[]; visits: Row[]; tasks: Row[];
+  leads: Row[]; visits: Row[]; tasks: Row[]; again?: Row[];
   done: { Calls: number; LeadsContacted: number; Messages: number; Visits: number; Tasks: number };
   month: { Calls: number; Visits: number; Bookings: number; BookingValue: number };
   stages: Record<string, number>;
@@ -90,44 +90,16 @@ const Figures: React.FC<{ rows: [string, React.ReactNode][] }> = ({ rows }) => (
   </dl>
 );
 
-const MatchingUnits: React.FC<{ item: Item; onClose: () => void }> = ({ item, onClose }) => {
-  const { data, isLoading, error } = useQuery<{ total: number; units: Row[] }>({
-    queryKey: ["sa-matching-units", item.bhk, item.budget],
-    queryFn: async () => {
-      const res = await fetchWithAuth(`/api/unit-matrix/matching?bhk=${encodeURIComponent(item.bhk!)}${item.budget ? `&budget=${item.budget}` : ""}`);
-      if (!res.ok) throw await failure(res, "Couldn't load the matching units.");
-      return res.json();
-    },
-  });
-  return (
-    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader><DialogTitle className="font-heading text-base">Matching units</DialogTitle></DialogHeader>
-        <p className="text-sm text-muted-foreground">{item.lead.CustomerName} · {item.wants}</p>
-        {isLoading ? <p className="text-sm text-muted-foreground">Loading…</p>
-          : error ? <p className="text-sm text-red-600">{(error as Error).message}</p>
-          : !data?.units.length ? <p className="text-sm text-muted-foreground">No available unit matches.</p>
-          : (
-            <>
-              <ul className="divide-y divide-border rounded-lg border border-border">
-                {data.units.map((u) => (
-                  <li key={u.Id} className="flex items-start justify-between gap-3 px-3 py-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-foreground">{u.UnitName} · {u.ProjectName}</p>
-                      <p className="text-xs text-muted-foreground">{[u.BlockName, u.FloorNo != null && `Floor ${u.FloorNo}`, u.UnitType, u.AreaSqFt > 0 && `${Number(u.AreaSqFt).toLocaleString("en-IN")} sq ft`].filter(Boolean).join(" · ")}</p>
-                    </div>
-                    <span className="shrink-0 text-sm font-medium tabular-nums">{u.Price ? rupees(u.Price) : <span className="text-xs font-normal text-muted-foreground">Rate not set</span>}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="text-xs text-muted-foreground">Showing {data.units.length} of {data.total}. Prices are area × rate, before GST and charges.</p>
-              <Link to="/crm/unit-matrix" className="text-xs text-primary hover:underline">Open Unit Matrix</Link>
-            </>
-          )}
-      </DialogContent>
-    </Dialog>
-  );
-};
+/** Available units that suit what the customer wants. */
+const MatchingUnits: React.FC<{ item: Item; onClose: () => void }> = ({ item, onClose }) => (
+  <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+    <DialogContent className="max-w-lg">
+      <DialogHeader><DialogTitle className="font-heading text-base">Matching units</DialogTitle></DialogHeader>
+      <p className="text-sm text-muted-foreground">{item.lead.CustomerName} · {item.wants}</p>
+      <FreeUnits leadId={item.lead.Id} />
+    </DialogContent>
+  </Dialog>
+);
 
 const ItemRow: React.FC<{ i: Item; picked?: boolean; onPick?: () => void }> = ({ i, picked, onPick }) => {
   const { canDoAction } = useAuth();
@@ -175,7 +147,7 @@ const ItemRow: React.FC<{ i: Item; picked?: boolean; onPick?: () => void }> = ({
           )}
           {canMove && <button type="button" onClick={() => setOpen("move")} className={leadBtn}><CalendarClock size={13} /> Reschedule</button>}
           {canDoAction("sa-lead-activities", "create") && <button type="button" onClick={() => setOpen("message")} className={leadBtn}><Send size={13} /> Message</button>}
-          {i.bhk && !i.closed && canDoAction("crm-unit-matrix", "view") && <button type="button" onClick={() => setOpen("units")} className={leadBtn}><Building2 size={13} /> Matching units</button>}
+          {i.bhk && !i.closed && <button type="button" onClick={() => setOpen("units")} className={leadBtn}><Building2 size={13} /> Matching units</button>}
         </div>
       </div>
       {open === "move" && <RescheduleDialog items={[i]} onClose={() => setOpen(null)} />}
@@ -519,7 +491,7 @@ const SaMyDay: React.FC = () => {
         </Section>
       ))}
       {items.length > 0 && !shown.length && <p className="text-sm text-muted-foreground">Nothing matches.</p>}
-      {!due && !m?.toAssign.length && !approvals && !stuck && !sum("OpenLeads") && !waiting && (
+      {!due && !d.again?.length && !m?.toAssign.length && !approvals && !stuck && !sum("OpenLeads") && !waiting && (
         <div className={`${card} p-8 text-center`}>
           <CheckCircle2 size={22} className="mx-auto mb-2 text-emerald-600" />
           <p className="text-sm font-medium text-foreground">No calls, visits or tasks are due today.</p>
@@ -532,6 +504,21 @@ const SaMyDay: React.FC = () => {
         </div>
       )}
 
+      {!!d.again?.length && (
+        <Section title="Contact again" count={d.again.length} tone="text-amber-700">
+          <ul className="divide-y divide-border">
+            {d.again.map((r) => (
+              <li key={r.LeadId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                <div className="min-w-0">
+                  <Link to={leadPath(r.LeadId)} className="text-sm font-medium hover:text-primary hover:underline">{r.CustomerName || r.LeadUid}</Link>
+                  <p className="text-xs text-muted-foreground">{[r.Mobile, `Lost${r.LostReason ? `: ${r.LostReason}` : ""}`, `asked for ${fmtDay(r.ContactAgainOn)}`].filter(Boolean).join(" · ")}</p>
+                </div>
+                <Link to={leadPath(r.LeadId)} className={leadBtn}>Open <ArrowRight size={13} /></Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
       {week.some((w) => w.list.length) && (
         <Section title="Next 6 days">
           <div className="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-6 gap-px bg-border rounded-b-xl overflow-hidden">

@@ -1,7 +1,7 @@
 const express = require("express");
 const { sumMoney } = require("../services/bookingUnits");
 const { getMilestoneMoneyStages } = require("../services/crmOnAccountCoverage");
-const { CrmStatus, DEAD_BOOKING_STATUSES, DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
+const { CrmStatus, DEAD_BOOKING_STATUSES, DEAD_BOOKING_SQL, bookingReceivedSql } = require("../constants/crmStatuses");
 const { projectPredicate, crmCustomerGuard } = require("../services/projectScope");
 const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
@@ -215,9 +215,7 @@ router.get("/:id", requirePageRight("crm-customer-360", "view"), async (req, res
                (SELECT COUNT(*) FROM dbo.CrmNoc n WHERE n.BookingId = b.Id) AS NocTotalCount,
                -- Plus unswept On Account balance — same reasoning as the
                -- customer-level TotalPaid above.
-               (SELECT ISNULL(SUM(AmountPaid),0) FROM dbo.CrmPaymentMilestone WHERE BookingId = b.Id)
-                 + (SELECT ISNULL(SUM(CASE WHEN ISNULL(Status, '') NOT IN ('Bounced', 'Held', 'Void', 'Cancelled', 'Refunded') AND Amount > ISNULL(AppliedAmount,0)
-                     THEN Amount - ISNULL(AppliedAmount,0) ELSE 0 END),0) FROM dbo.CrmOnAccountPayment WHERE BookingId = b.Id) AS TotalPaid,
+               ${bookingReceivedSql("b.")} AS TotalPaid,
                (SELECT ISNULL(SUM(CASE WHEN Status <> 'Waived' THEN AmountDue ELSE 0 END),0) FROM dbo.CrmPaymentMilestone WHERE BookingId = b.Id) AS TotalDue,
                CASE WHEN b.Status IN ${DEAD_BOOKING_SQL} THEN 0 ELSE
                  (SELECT ISNULL(SUM(CASE WHEN m2.Status NOT IN ('${CrmStatus.PAID}', 'Waived') THEN m2.AmountDue - ISNULL(m2.AmountPaid, 0) ELSE 0 END), 0)

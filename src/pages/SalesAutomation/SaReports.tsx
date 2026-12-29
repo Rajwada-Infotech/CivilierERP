@@ -28,6 +28,8 @@ import {
   Award,
   Activity,
   Layers,
+  Building2,
+  XCircle,
 } from "lucide-react";
 import { DateInput } from "@/components/ui/date-input";
 import { sourceLabel } from "@/components/sa/leadStages";
@@ -174,6 +176,32 @@ const REPORT_GROUPS: ReportGroup[] = [
     ],
   },
   {
+    id: "customers",
+    group: "Customers",
+    reports: [
+      {
+        key: "lost-reasons",
+        label: "Lost Reasons",
+        shortLabel: "Lost Reasons",
+        desc: "Why leads were lost, and how many had already visited",
+        icon: XCircle,
+        cols: ["Reason", "LostLeads", "LostAfterVisit", "ToContactAgainCount"],
+        labelCol: "Reason",
+        barCol: "LostLeads",
+      },
+      {
+        key: "units-shown",
+        label: "Units Shown",
+        shortLabel: "Units Shown",
+        desc: "Units customers were shown, what they thought and the prices offered",
+        icon: Building2,
+        cols: ["UnitName", "BlockName", "ProjectName", "ShownCount", "LikedCount", "NotLikedCount", "Booked", "LowestOffered", "HighestOffered"],
+        labelCol: "UnitName",
+        barCol: "LikedCount",
+      },
+    ],
+  },
+  {
     id: "operations",
     group: "Operations",
     reports: [
@@ -221,7 +249,7 @@ type Kind = "money" | "unit_money" | "pct" | "date" | "count" | "status" | "text
 const kindOf = (col: string): Kind => {
   if (col === "Status") return "status";
   if (/(Pct|Percent|Rate$|^ROI$)/i.test(col)) return "pct";
-  if (/^(CostPerLead|DailyCost)$/i.test(col)) return "unit_money";
+  if (/^(CostPerLead|DailyCost|LowestOffered|HighestOffered)$/i.test(col)) return "unit_money";
   if (/(Budget|Spent|Spend|Cost|Revenue|Value|Amount)/i.test(col)) return "money";
   if (/(Date|At$)/.test(col)) return "date";
   if (/(Count|Cnt|Total|Leads|Bookings|Booked|Visits|Visited|Calls|Lost|Ads|Reach|Received|Distributed|Pending|Handled)/i.test(col)) return "count";

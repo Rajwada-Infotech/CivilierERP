@@ -7,35 +7,35 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { applyLeadScope, applyWorkScope, applyHelperScope, actorId } = require("../services/saAccess");
-const { statusesThatCanMoveTo, openVisitSql } = require("../constants/saStatuses");
+const { statusesThatCanMoveTo, openVisitSql, stageChangeSql } = require("../constants/saStatuses");
 const { confirmSiteVisit } = require("../services/saMessaging");
 
 // Move a lead to `to` only if STATUS_TRANSITIONS allows it from its current
 // status. The check is in the UPDATE's WHERE, so it's atomic. Returns true
 // when the lead actually moved.
-async function advanceLead(pool, leadId, to) {
+async function advanceLead(pool, leadId, to, by) {
   const from = statusesThatCanMoveTo(to);
   const r = pool.request().input("lid", sql.Int, leadId).input("to", sql.NVarChar(30), to);
   from.forEach((f, i) => r.input(`f${i}`, sql.NVarChar(30), f));
-  const result = await r.query(`
+  const allowed = `(${from.map((_, i) => `@f${i}`).join(", ")})`;
+  const result = await r.input("by", sql.Int, by).query(`${stageChangeSql("@to", "@by", `l.Status IN ${allowed}`)}
     UPDATE dbo.SaLead SET Status = @to, UpdatedAt = SYSDATETIME()
-    WHERE Id = @lid AND Status IN (${from.map((_, i) => `@f${i}`).join(", ")})
+    WHERE Id = @lid AND Status IN ${allowed}
   `);
-  return result.rowsAffected[0] > 0;
+  return result.rowsAffected.at(-1) > 0;
 }
 
 const isOpen = (status) => !["Completed", "Cancelled"].includes(status || "Scheduled");
 
 // The lead follows its visit: booked → Visit Scheduled, done → Visited, and when its last open visit is called off
 // it goes back to Follow Up so someone calls again.
-async function moveLeadWithVisit(pool, leadId, status) {
-  if (status !== "Cancelled") await advanceLead(pool, leadId, "VisitScheduled");
-  if (status === "Completed") await advanceLead(pool, leadId, "Visited");
+async function moveLeadWithVisit(pool, leadId, status, by) {
+  if (status !== "Cancelled") await advanceLead(pool, leadId, "VisitScheduled", by);
+  if (status === "Completed") await advanceLead(pool, leadId, "Visited", by);
   if (status === "Cancelled") {
-    await pool.request().input("lid", sql.Int, leadId).query(`
-      UPDATE dbo.SaLead SET Status = 'FollowUp', UpdatedAt = SYSDATETIME()
-      WHERE Id = @lid AND Status = 'VisitScheduled'
-        AND NOT EXISTS (SELECT 1 FROM dbo.SaSiteVisit v WHERE v.LeadId = @lid AND ${openVisitSql("v.")})
+    const noneLeft = `Status = 'VisitScheduled' AND NOT EXISTS (SELECT 1 FROM dbo.SaSiteVisit v WHERE v.LeadId = @lid AND ${openVisitSql("v.")})`;
+    await pool.request().input("lid", sql.Int, leadId).input("by", sql.Int, by).query(`${stageChangeSql("'FollowUp'", "@by", `l.${noneLeft}`)}
+      UPDATE dbo.SaLead SET Status = 'FollowUp', UpdatedAt = SYSDATETIME() WHERE Id = @lid AND ${noneLeft}
     `);
   }
 }
@@ -132,7 +132,7 @@ router.post("/", requirePageRight("sa-site-visits", "create"), async (req, res) 
         VALUES
           (@lid, @pn, @pd, @pt, @eid, @pu, @cn, @st, 1, @cb, SYSDATETIME());
       `);
-    await moveLeadWithVisit(pool, lid, b.Status || "Scheduled");
+    await moveLeadWithVisit(pool, lid, b.Status || "Scheduled", actorId(req));
 
     res.status(201).json({ success: true });
     const booked = visit.recordset[0];
@@ -211,7 +211,7 @@ router.put("/:id", requirePageRight("sa-site-visits", "edit"), async (req, res) 
       `);
 
     // Forward only: a Booking or Lost lead is left as it is.
-    if (b.Status !== prev.Status && (!isOpen(b.Status) || !isOpen(prev.Status))) await moveLeadWithVisit(pool, prev.LeadId, b.Status);
+    if (b.Status !== prev.Status && (!isOpen(b.Status) || !isOpen(prev.Status))) await moveLeadWithVisit(pool, prev.LeadId, b.Status, actorId(req));
 
     res.json({ success: true });
   } catch (e) {
@@ -234,7 +234,7 @@ router.delete("/:id", requirePageRight("sa-site-visits", "delete"), async (req, 
     await pool.request()
       .input("id", sql.Int, id)
       .query("UPDATE dbo.SaSiteVisit SET IsActive = 0, UpdatedAt = SYSDATETIME() WHERE Id = @id");
-    await moveLeadWithVisit(pool, owned.recordset[0].LeadId, "Cancelled");
+    await moveLeadWithVisit(pool, owned.recordset[0].LeadId, "Cancelled", actorId(req));
     res.json({ success: true });
   } catch (e) {
     console.error("[sa-site-visits] DELETE error:", e.message);
