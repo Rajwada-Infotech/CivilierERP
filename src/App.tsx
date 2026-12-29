@@ -389,6 +389,8 @@ const EnterpriseMasterPage = lazy(
   () => import("./pages/admin/masters/EnterpriseMaster"),
 );
 const BOQ = lazy(() => import("./pages/engineering/BOQ"));
+const EngineeringChecking = lazy(() => import("./pages/engineering/Checking"));
+const EngineeringCheckMaster = lazy(() => import("./pages/engineering/CheckMaster"));
 const DailyProgressReport = lazy(
   () => import("./pages/engineering/DailyProgressReport"),
 );
@@ -2233,6 +2235,22 @@ function AppRoutes() {
         element={
           <ProtectedRoute pageKey="boq">
             <BOQ />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/engineering/checking"
+        element={
+          <ProtectedRoute pageKey="engineering-checking">
+            <EngineeringChecking />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/engineering/check-master"
+        element={
+          <ProtectedRoute pageKey="engineering-check-master">
+            <EngineeringCheckMaster />
           </ProtectedRoute>
         }
       />

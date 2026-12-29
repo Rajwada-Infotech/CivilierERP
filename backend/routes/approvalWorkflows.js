@@ -308,6 +308,7 @@ const MODULE_TABLE_MAP = {
   StockTransfers: { workflowId: "StockTransfer", tableName: "StockTransfers" },
   BOQ: { workflowId: "BOQ", tableName: "BOQ" },
   WorkDone: { workflowId: "WorkDone", tableName: "WorkDone" },
+  EngCheck: { workflowId: "EngCheck", tableName: "EngCheck" },
   SaleOrders: { workflowId: "SaleOrder", tableName: "SaleOrders" },
   VehicleInOut: { workflowId: "VehicleInOut", tableName: "VehicleInOut" },
   Contract: { workflowId: "Contract", tableName: "Contract" },

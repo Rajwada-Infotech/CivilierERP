@@ -1,4 +1,5 @@
-// One group or activity opened at the side: its details and, for an activity, the items it uses.
+// One group or activity opened at the side: its details and, for an activity, the items it uses and the checks its
+// BOQ lines go through (ActivityChecks).
 import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -9,6 +10,7 @@ import type { DbActivity } from "@/api/engineeringActivityMasterApi";
 import { getItems, type DbItem } from "@/api/itemMasterApi";
 import { addActivityItem, deleteActivityItem, getActivityItems } from "@/api/engineeringActivityItemsApi";
 import { ActiveMark, LBL, RULE } from "./ActivityTree";
+import { ActivityChecks } from "./ActivityChecks";
 
 const KEY = "font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed";
 const KEY_INK = `${KEY} bg-foreground text-card border border-foreground`;
@@ -116,6 +118,12 @@ export const ActivityDrawer: React.FC<{ record: DbActivity; groupName?: string; 
                       ))}
                     </div>
                   )}
+                </div>
+              )}
+
+              {isActivity && (
+                <div className="pt-4" style={{ borderTop: "1px solid hsl(var(--foreground) / 0.15)" }}>
+                  <ActivityChecks activityId={record.id} canEdit={canEdit} />
                 </div>
               )}
             </div>

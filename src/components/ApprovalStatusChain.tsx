@@ -28,6 +28,7 @@ export type ApprovalTable =
   | "StockTransfers"
   | "BOQ"
   | "WorkDone"
+  | "EngCheck"
   | "SaleOrders"
   | "VehicleInOut"
   | "Contract"
