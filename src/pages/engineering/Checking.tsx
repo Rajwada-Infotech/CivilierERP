@@ -1,4 +1,4 @@
-// Engineering → Checking: quality checks on an approved BOQ's activity lines. Pick a line; its units (made from the
+// Engineering → Progress (the Checking page): quality checks on an approved BOQ's activity lines. Pick a BOQ, then a line; its units (made from the
 // line quantity — Pile 1 … Pile 120 — or the whole line) run down, the activity's checks across, in order. A check
 // opens once the one before it is approved for that unit. Parts under ./checking: CheckDialog (one check),
 // MaterialsDialog (material used per unit). Checks and their order are set in Engineering Activity Master; the checks
@@ -6,13 +6,14 @@
 import React, { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Package, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, Package, RefreshCw, Search } from "lucide-react";
+import { SearchableSelect } from "@/components/SearchableSelect";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
 import { KEY_LINE, SheetStats } from "@/components/sheet/sheetParts";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fmtDate } from "@/lib/format";
-import { cellState, getCheckBoqs, getLine, type CheckUnit, type LineCheck, type LineDetail } from "@/api/engChecksApi";
+import { cellState, getCheckBoqs, getLine, type CheckBoq, type CheckUnit, type LineCheck, type LineDetail } from "@/api/engChecksApi";
 import { CheckDialog, INPUT, LBL, RULE } from "./checking/CheckDialog";
 import { MaterialsDialog } from "./checking/MaterialsDialog";
 
@@ -53,7 +54,7 @@ const LineGrid: React.FC<{ detail: LineDetail; rights: ReturnType<typeof usePage
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return units.filter((u) => (filter === "all" || unitState(u, checks) === filter) && (!term || u.label.toLowerCase().includes(term)));
+    return units.filter((u) => (filter === "all" || unitState(u, checks) === filter) && (!term || u.label.toLowerCase().includes(term) || (u.type ?? "").toLowerCase().includes(term)));
   }, [units, checks, filter, q]);
 
   const unitWord = detail.line.unitName || "Line";
@@ -74,7 +75,9 @@ const LineGrid: React.FC<{ detail: LineDetail; rights: ReturnType<typeof usePage
           </span>
           <span className="flex-1" />
           <span className="font-heading text-xs tabular-nums text-muted-foreground">
-            BOQ quantity {detail.line.quantity.toLocaleString("en-IN")} {detail.line.uom || ""} · {detail.line.unitName ? `checked per ${detail.line.unitName.toLowerCase()}` : "checked as one line"}
+            {detail.line.breakdown.length
+              ? `BOQ breakdown ${detail.line.breakdown.length} type${detail.line.breakdown.length === 1 ? "" : "s"} · ${detail.line.breakdown.reduce((n, b) => n + b.count, 0).toLocaleString("en-IN")} nos · checked one by one`
+              : `BOQ quantity ${detail.line.quantity.toLocaleString("en-IN")} ${detail.line.uom || ""} · ${detail.line.unitName ? `checked per ${detail.line.unitName.toLowerCase()}` : "checked as one line"}`}
           </span>
         </div>
         <div style={{ padding: "16px 16px 18px" }}>
@@ -135,11 +138,23 @@ const LineGrid: React.FC<{ detail: LineDetail; rights: ReturnType<typeof usePage
                 </tr>
               </thead>
               <tbody>
-                {rows.slice(0, shown).map((u) => (
-                  <tr key={u.id} className="border-b border-foreground/10 last:border-0 hover:bg-foreground/[0.02]">
+                {rows.slice(0, shown).map((u, i, list) => (
+                  <React.Fragment key={u.id}>
+                  {/* A line broken down by type in the BOQ: a band at the start of each type. */}
+                  {u.type && u.type !== list[i - 1]?.type && (
+                    <tr className="border-b border-foreground/25 bg-foreground/[0.03]">
+                      <td colSpan={checks.length + 2} className="px-3 py-1.5 sticky left-0">
+                        <span className={`${LBL} text-foreground`}>{u.type}</span>
+                        <span className="font-heading text-[0.6875rem] tabular-nums text-muted-foreground ml-2">
+                          {(detail.line.breakdown.find((b) => b.type === u.type)?.count ?? rows.filter((x) => x.type === u.type).length).toLocaleString("en-IN")} nos
+                        </span>
+                      </td>
+                    </tr>
+                  )}
+                  <tr className="border-b border-foreground/10 last:border-0 hover:bg-foreground/[0.02]">
                     <td className="px-3 py-2 sticky left-0 bg-card whitespace-nowrap">
-                      <span className="font-heading font-semibold tabular-nums text-foreground">{u.label}</span>
-                      {u.beyondBoq && <span className={`${LBL} text-destructive ml-2`} title="The BOQ quantity was lowered after this unit was checked">Beyond BOQ</span>}
+                      <span className="font-heading font-semibold tabular-nums text-foreground">{u.type ? `${detail.line.unitName || "No."} ${u.typeNo}` : u.label}</span>
+                      {u.beyondBoq && <span className={`${LBL} text-destructive ml-2`} title={u.type ? "The BOQ breakdown was lowered after this unit was checked" : "The BOQ quantity was lowered after this unit was checked"}>Beyond BOQ</span>}
                     </td>
                     {checks.map((c, i) => {
                       const cell = u.checks[c.checkTypeId];
@@ -171,6 +186,7 @@ const LineGrid: React.FC<{ detail: LineDetail; rights: ReturnType<typeof usePage
                       </button>
                     </td>
                   </tr>
+                  </React.Fragment>
                 ))}
               </tbody>
             </table>
@@ -192,36 +208,90 @@ const LineGrid: React.FC<{ detail: LineDetail; rights: ReturnType<typeof usePage
   );
 };
 
+const boqPlace = (b: CheckBoq) => [b.projectName, b.blockName, b.floorNo ? `Floor ${b.floorNo}` : null].filter(Boolean).join(" · ");
+const boqTotals = (b: CheckBoq) => b.lines.reduce(
+  (t, l) => ({ total: t.total + l.units * l.checkTypes, approved: t.approved + l.approved, pending: t.pending + l.pending, rejected: t.rejected + l.rejected }),
+  { total: 0, approved: 0, pending: 0, rejected: 0 },
+);
+const TH = `${LBL} text-left px-4 py-2 whitespace-nowrap`;
+const TH_LINE = { borderBottom: "1px solid hsl(var(--foreground) / 0.25)" };
+
+// Step 1 — no BOQ picked yet: every approved BOQ with checks, to pick one from.
+const BoqTable: React.FC<{ boqs: CheckBoq[]; onPick: (b: CheckBoq) => void }> = ({ boqs, onPick }) => (
+  <div className="bg-card" style={{ border: RULE }}>
+    <div className="px-4 py-3 flex items-baseline gap-2" style={{ borderBottom: RULE }}>
+      <span className={HEAD}>Pick a BOQ</span>
+      <span className="font-heading text-[0.6875rem] tabular-nums text-muted-foreground">{boqs.length}</span>
+    </div>
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr>
+            <th className={TH} style={TH_LINE}>BOQ</th>
+            <th className={TH} style={TH_LINE}>Project</th>
+            <th className={TH} style={TH_LINE}>Lines</th>
+            <th className={`${TH} text-right`} style={TH_LINE}>Checks approved</th>
+            <th className={`${TH} text-right`} style={TH_LINE}>Waiting</th>
+            <th className={`${TH} text-right`} style={TH_LINE}>Sent back</th>
+          </tr>
+        </thead>
+        <tbody>
+          {boqs.map((b) => {
+            const t = boqTotals(b);
+            return (
+              <tr key={b.boqId} onClick={() => onPick(b)} className="border-b border-foreground/10 last:border-0 cursor-pointer hover:bg-foreground/[0.04]">
+                <td className="px-4 py-2.5 whitespace-nowrap">
+                  <button type="button" onClick={(e) => { e.stopPropagation(); onPick(b); }} className="font-heading font-semibold text-foreground hover:underline">{b.boqNo}</button>
+                  <span className="block text-xs text-muted-foreground">{fmtDate(b.boqDate)}</span>
+                </td>
+                <td className="px-4 py-2.5 text-foreground">{boqPlace(b) || "—"}</td>
+                <td className="px-4 py-2.5 text-muted-foreground">{b.lines.map((l) => l.activityName).join(", ")}</td>
+                <td className="px-4 py-2.5 text-right font-heading tabular-nums whitespace-nowrap text-foreground">
+                  {t.total ? `${t.approved.toLocaleString("en-IN")} / ${t.total.toLocaleString("en-IN")}` : <span className="text-muted-foreground">Not started</span>}
+                </td>
+                <td className="px-4 py-2.5 text-right font-heading tabular-nums text-foreground">{t.pending || "—"}</td>
+                <td className={`px-4 py-2.5 text-right font-heading tabular-nums ${t.rejected ? "text-destructive" : "text-foreground"}`}>{t.rejected || "—"}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  </div>
+);
+
 export default function Checking() {
   const rights = usePageRights("engineering-checking");
   const [params, setParams] = useSearchParams();
   const boqId = Number(params.get("boq")) || null;
-  const activityId = Number(params.get("activity")) || null;
   const [q, setQ] = useState("");
 
   const { data: boqs = [], isLoading, refetch, isFetching } = useQuery({ queryKey: ["eng-check-boqs"], queryFn: getCheckBoqs, enabled: rights.canView });
+  const boq = boqs.find((b) => b.boqId === boqId) || null;
+  // Step 2 — the BOQ's activity lines; the first one opens unless another is picked.
+  const activityId = Number(params.get("activity")) || boq?.lines[0]?.activityId || null;
   const { data: detail, isLoading: lineLoading, error } = useQuery({
     queryKey: ["eng-check-line", boqId, activityId],
     queryFn: () => getLine(boqId as number, activityId as number),
     enabled: rights.canView && !!boqId && !!activityId,
   });
 
-  const lines = useMemo(() => {
+  const shownBoqs = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return boqs.flatMap((b) => b.lines.map((l) => ({ b, l }))).filter(({ b, l }) =>
-      !term || [b.boqNo, b.projectName, b.blockName, l.activityName].some((x) => String(x || "").toLowerCase().includes(term)),
-    );
+    return boqs.filter((b) => !term || [b.boqNo, b.projectName, b.blockName, ...b.lines.map((l) => l.activityName)].some((x) => String(x || "").toLowerCase().includes(term)));
   }, [boqs, q]);
+  const boqOptions = useMemo(() => boqs.map((b) => ({ value: String(b.boqId), label: `${b.boqNo} · ${boqPlace(b)}` })), [boqs]);
 
-  const pick = (b: number, a: number) => setParams({ boq: String(b), activity: String(a) });
+  const pickBoq = (id: number | null) => setParams(id ? { boq: String(id) } : {});
+  const pickLine = (a: number) => boqId && setParams({ boq: String(boqId), activity: String(a) });
 
   return (
     <>
-      <Breadcrumbs items={[{ label: "Engineering", path: "/engineering" }, { label: "Checking" }]} />
+      <Breadcrumbs items={[{ label: "Engineering", path: "/engineering" }, { label: "Progress" }]} />
       <SheetShell
         eyebrow="CivilierERP · Engineering"
-        title="Checking"
-        subtitle="Quality checks on approved BOQ lines — one after another, each with its readings, images and approval."
+        title="Progress"
+        subtitle="Pick a BOQ, then check its lines — each pile or unit goes through its checks one after another, with readings, images and approval."
         action={
           rights.canView ? (
             <button type="button" onClick={() => refetch()} disabled={isFetching} className={`${KEY_LINE} h-9 px-3`}>
@@ -232,66 +302,77 @@ export default function Checking() {
       >
         {!rights.canView ? (
           <div className="p-8 text-center text-sm text-muted-foreground border border-dashed border-foreground/40">You don't have access to this page.</div>
+        ) : isLoading ? (
+          <div className="h-40 border border-foreground/20 bg-muted/30 animate-pulse" />
+        ) : boqs.length === 0 ? (
+          <div className="p-10 text-center text-sm text-muted-foreground" style={{ border: "1px dashed hsl(var(--foreground) / 0.4)" }}>
+            No approved BOQ has an activity with checks yet. Set the checks on an activity in <Link to="/masters/engineering-activity" className="underline text-foreground">Engineering Activity Master</Link>.
+          </div>
         ) : (
-          <div className="grid gap-4 xl:grid-cols-[19rem_1fr] items-start">
-            <div className="bg-card" style={{ border: RULE }}>
-              <div className="px-4 py-3 flex items-baseline gap-2" style={{ borderBottom: RULE }}>
-                <span className={HEAD}>BOQ lines</span>
-                <span className="font-heading text-[0.6875rem] tabular-nums text-muted-foreground">{isLoading ? "…" : lines.length}</span>
-              </div>
-              {boqs.length > 6 && (
-                <div className="p-3 relative" style={{ borderBottom: "1px solid hsl(var(--foreground) / 0.15)" }}>
-                  <Search size={13} className="absolute left-5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="BOQ, project or activity…" className={`${INPUT} pl-7`} />
+          <div className="space-y-4">
+            {/* The BOQ being checked — or the search over BOQs before one is picked. */}
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="w-full sm:w-[26rem]">
+                <span className={LBL}>BOQ</span>
+                <div className="mt-1">
+                  <SearchableSelect sheet options={boqOptions} value={boqId ? String(boqId) : ""} onChange={(v) => pickBoq(Number(v) || null)} placeholder="Pick a BOQ…" searchPlaceholder="BOQ no. or project…" />
                 </div>
-              )}
-              <div className="max-h-[40vh] xl:max-h-[70vh] overflow-y-auto">
-                {isLoading ? (
-                  <p className="p-4 text-sm text-muted-foreground">Loading…</p>
-                ) : lines.length === 0 ? (
-                  <p className="p-4 text-sm text-muted-foreground">
-                    {boqs.length ? "No line matches." : <>No approved BOQ has an activity with checks yet. Set the checks on an activity in <Link to="/masters/engineering-activity" className="underline text-foreground">Engineering Activity Master</Link>.</>}
-                  </p>
-                ) : (
-                  lines.map(({ b, l }) => {
-                    const total = l.units * l.checkTypes;
-                    const active = b.boqId === boqId && l.activityId === activityId;
-                    return (
-                      <button
-                        key={`${b.boqId}-${l.activityId}`}
-                        type="button"
-                        onClick={() => pick(b.boqId, l.activityId)}
-                        className={`w-full text-left px-4 py-3 border-b border-foreground/10 last:border-0 ${active ? "bg-primary/10" : "hover:bg-foreground/5"}`}
-                        style={{ boxShadow: active ? "inset 3px 0 0 hsl(var(--foreground))" : undefined }}
-                      >
-                        <p className={LBL}>{b.boqNo} · {fmtDate(b.boqDate)}</p>
-                        <p className="text-sm font-semibold text-foreground mt-0.5">{l.activityName}</p>
-                        <p className="text-xs text-muted-foreground truncate">{[b.projectName, b.blockName, b.floorNo ? `Floor ${b.floorNo}` : null].filter(Boolean).join(" · ")}</p>
-                        <p className="font-heading text-[0.6875rem] tabular-nums text-muted-foreground mt-1">
-                          {l.units ? `${l.approved} / ${total} approved` : "Not opened yet"}
-                          {l.pending ? ` · ${l.pending} waiting` : ""}
-                          {l.rejected ? <span className="text-destructive"> · {l.rejected} sent back</span> : null}
-                        </p>
-                      </button>
-                    );
-                  })
-                )}
               </div>
-            </div>
-
-            <div className="min-w-0">
-              {!boqId || !activityId ? (
-                <div className="p-10 text-center text-sm text-muted-foreground" style={{ border: "1px dashed hsl(var(--foreground) / 0.4)" }}>
-                  Pick a BOQ line to see its {boqs.length ? "units and their checks" : "checks"}.
+              {boq ? (
+                <button type="button" onClick={() => pickBoq(null)} className={`${KEY_LINE} h-9 px-3`}>
+                  <ArrowLeft size={13} /> All BOQs
+                </button>
+              ) : boqs.length > 6 ? (
+                <div className="relative w-full sm:w-64">
+                  <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter BOQs…" className={`${INPUT} pl-7`} />
                 </div>
-              ) : lineLoading ? (
-                <div className="h-40 border border-foreground/20 bg-muted/30 animate-pulse" />
-              ) : error ? (
-                <div className="p-6 text-sm text-destructive" style={{ border: "1px solid hsl(var(--destructive))" }}>{(error as Error).message}</div>
-              ) : detail ? (
-                <LineGrid key={`${boqId}-${activityId}`} detail={detail} rights={rights} />
               ) : null}
             </div>
+
+            {!boq ? (
+              boqId ? (
+                <div className="p-6 text-sm text-muted-foreground" style={{ border: "1px dashed hsl(var(--foreground) / 0.4)" }}>That BOQ isn't approved or has no activity with checks. Pick another.</div>
+              ) : shownBoqs.length ? (
+                <BoqTable boqs={shownBoqs} onPick={(b) => pickBoq(b.boqId)} />
+              ) : (
+                <p className="p-6 text-center text-sm text-muted-foreground" style={{ border: RULE }}>No BOQ matches.</p>
+              )
+            ) : (
+              <>
+                {/* The BOQ's activity lines — pick one to check. */}
+                <div className="bg-card flex flex-wrap items-stretch" style={{ border: RULE }}>
+                  {boq.lines.map((l) => {
+                    const active = l.activityId === activityId;
+                    return (
+                      <button
+                        key={l.activityId}
+                        type="button"
+                        onClick={() => pickLine(l.activityId)}
+                        className={`px-4 py-2.5 text-left border-r border-foreground/15 ${active ? "bg-primary/10" : "hover:bg-foreground/5"}`}
+                        style={{ boxShadow: active ? "inset 0 -2px 0 hsl(var(--foreground))" : undefined }}
+                        aria-pressed={active}
+                      >
+                        <span className="block text-sm font-semibold text-foreground">{l.activityName}</span>
+                        <span className="block font-heading text-[0.6875rem] tabular-nums text-muted-foreground mt-0.5">
+                          {l.units ? `${l.approved} / ${l.units * l.checkTypes} approved` : "Not opened yet"}
+                          {l.pending ? ` · ${l.pending} waiting` : ""}
+                          {l.rejected ? <span className="text-destructive"> · {l.rejected} sent back</span> : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {lineLoading ? (
+                  <div className="h-40 border border-foreground/20 bg-muted/30 animate-pulse" />
+                ) : error ? (
+                  <div className="p-6 text-sm text-destructive" style={{ border: "1px solid hsl(var(--destructive))" }}>{(error as Error).message}</div>
+                ) : detail ? (
+                  <LineGrid key={`${boqId}-${activityId}`} detail={detail} rights={rights} />
+                ) : null}
+              </>
+            )}
           </div>
         )}
       </SheetShell>

@@ -124,13 +124,16 @@ export interface CheckUnit {
   id: number;
   unitNo: number;
   label: string;
+  /** The BOQ breakdown type this unit belongs to, and its number within it; null when made from the line quantity. */
+  type: string | null;
+  typeNo: number | null;
   beyondBoq: boolean;
   materialCount: number;
   checks: Record<number, UnitCheckCell>;
 }
 export interface LineDetail {
   boq: { boqId: number; boqNo: string; boqDate: string | null; status: string; projectId: number; projectName: string | null; blockName: string | null; floorNo: string | null };
-  line: { activityId: number; activityName: string; quantity: number; uom: string | null; unitName: string | null };
+  line: { activityId: number; activityName: string; quantity: number; uom: string | null; unitName: string | null; breakdown: { type: string; count: number }[] };
   checks: LineCheck[];
   units: CheckUnit[];
   note: string | null;
@@ -271,3 +274,20 @@ export function cellState(cell: UnitCheckCell | undefined, prevApproved: boolean
   }
   return prevApproved ? { word: "Open", tone: "draft" } : { word: "Locked", tone: "none" };
 }
+
+// ── Work Types (migration 796) ───────────────────────────────────────────────────────────────────────────────────────
+/** A type an activity's BOQ line can be broken down into ("Pile 600 mm dia, 17 m"). */
+export interface WorkType {
+  id: number;
+  activityId: number;
+  activityName: string | null;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+}
+export type WorkTypeInput = Pick<WorkType, "activityId" | "name" | "description" | "isActive">;
+export const getWorkTypes = (activityId?: number): Promise<WorkType[]> =>
+  fetchWithAuth(`${BASE}/work-types${activityId ? `?activityId=${activityId}` : ""}`).then((r) => handle<WorkType[]>(r));
+export const addWorkType = (body: WorkTypeInput) => send(`${BASE}/work-types`, "POST", body);
+export const updateWorkType = (id: number, body: WorkTypeInput) => send(`${BASE}/work-types/${id}`, "PUT", body);
+export const deleteWorkType = (id: number) => send(`${BASE}/work-types/${id}`, "DELETE");

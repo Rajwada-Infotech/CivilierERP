@@ -8,9 +8,11 @@
 //                                             also show in the Approval Inbox
 //   Material           /units/:unitId/materials  material used per unit — a reference only, never moves stock
 //   Civil Work DPR     /summary               read-only progress for a project / block / floor
+//   Work Types         /work-types            the types an activity's BOQ line is broken down into (migration 796)
 //
 // A BOQ line's units are created from its quantity (one per whole unit) the first time the line is opened, and
-// topped up if an edit raises the quantity. A check opens only once the check before it (in the activity's order)
+// topped up if an edit raises the quantity. A line broken down by type in the BOQ gets one unit per number of each
+// type instead, grouped by type. A check opens only once the check before it (in the activity's order)
 // is approved for that unit.
 const express = require("express");
 const multer = require("multer");
@@ -275,7 +277,8 @@ router.put("/activity/:activityId", requirePageRight(ACTIVITY_PAGE, "edit"), asy
               WHEN NOT MATCHED THEN INSERT (ActivityId, UnitName, UpdatedBy) VALUES (@a, @u, @by);`);
     if (unitName && per) {
       await tx.request().input("a", sql.Int, activityId).input("u", sql.NVarChar(40), unitName)
-        .query("UPDATE dbo.EngCheckUnit SET UnitLabel = CONCAT(@u, ' ', UnitNo) WHERE ActivityId = @a AND UnitNo > 0");
+        .query(`UPDATE dbo.EngCheckUnit SET UnitLabel = CASE WHEN UnitType IS NULL THEN CONCAT(@u, ' ', UnitNo)
+                  ELSE LEFT(CONCAT(UnitType, N' · ', @u, ' ', TypeNo), 200) END WHERE ActivityId = @a AND UnitNo > 0`);
     }
     await tx.request().input("a", sql.Int, activityId)
       .query(`DELETE FROM dbo.EngActivityCheck WHERE ActivityId = @a${ids.length ? ` AND CheckTypeId NOT IN (${ids.join(",")})` : ""}`);
@@ -292,6 +295,69 @@ router.put("/activity/:activityId", requirePageRight(ACTIVITY_PAGE, "edit"), asy
   }
 });
 
+// ── Work Types: the types an activity's BOQ line is broken down into (migration 796) ─────────────────────────────────
+const WORK_TYPE_PAGE = "engineering-work-types";
+const workTypeRow = (r) => ({
+  id: r.Id, activityId: r.ActivityId, activityName: r.ActivityName ?? null, name: r.Name,
+  description: r.Description, isActive: !!r.IsActive,
+});
+const workTypeBody = (req) => ({
+  activityId: toId(req.body?.activityId),
+  name: String(req.body?.name ?? "").trim().slice(0, 120),
+  description: String(req.body?.description ?? "").trim().slice(0, 300) || null,
+  isActive: req.body?.isActive !== false,
+});
+
+// GET /work-types[?activityId=] — every type (the master), or one activity's (the BOQ breakdown picker).
+router.get("/work-types", async (req, res) => {
+  try {
+    const activityId = toId(req.query.activityId);
+    const r = await getPool().request().input("a", sql.Int, activityId).query(`
+      SELECT w.*, am.activity_name AS ActivityName FROM dbo.EngWorkType w
+      LEFT JOIN dbo.EngineeringActivityMaster am ON am.id = w.ActivityId
+      WHERE (@a IS NULL OR w.ActivityId = @a) ORDER BY am.activity_name, w.Name`);
+    res.json(r.recordset.map(workTypeRow));
+  } catch (err) {
+    fail(res, err, "GET /work-types");
+  }
+});
+
+const saveWorkType = (mode) => async (req, res) => {
+  const b = workTypeBody(req);
+  const id = mode === "edit" ? toId(req.params.workTypeId) : null;
+  if (mode === "edit" && !id) return res.status(400).json({ error: "Invalid type" });
+  if (!b.activityId) return res.status(400).json({ error: "Pick the activity." });
+  if (!b.name) return res.status(400).json({ error: "Give the type a name." });
+  try {
+    const pool = getPool();
+    const act = await pool.request().input("a", sql.Int, b.activityId).query("SELECT activity_type FROM dbo.EngineeringActivityMaster WHERE id = @a");
+    if (act.recordset[0]?.activity_type !== 1) return res.status(400).json({ error: "That activity doesn't exist." });
+    const q = pool.request().input("id", sql.Int, id).input("a", sql.Int, b.activityId).input("n", sql.NVarChar(120), b.name)
+      .input("d", sql.NVarChar(300), b.description).input("on", sql.Bit, b.isActive).input("by", sql.NVarChar(200), actor(req));
+    const r = await q.query(mode === "edit"
+      ? "UPDATE dbo.EngWorkType SET ActivityId = @a, Name = @n, Description = @d, IsActive = @on, UpdatedAt = SYSDATETIME() WHERE Id = @id; SELECT @@ROWCOUNT AS n"
+      : "INSERT INTO dbo.EngWorkType (ActivityId, Name, Description, IsActive, CreatedBy) VALUES (@a, @n, @d, @on, @by); SELECT 1 AS n");
+    if (!r.recordset[0]?.n) return res.status(404).json({ error: "Type not found" });
+    res.json({ message: "Type saved" });
+  } catch (err) {
+    if (err.number === 2627 || err.number === 2601) return res.status(409).json({ error: "That activity already has a type with this name." });
+    fail(res, err, `${mode === "edit" ? "PUT" : "POST"} /work-types`);
+  }
+};
+router.post("/work-types", requirePageRight(WORK_TYPE_PAGE, "create"), saveWorkType("create"));
+router.put("/work-types/:workTypeId", requirePageRight(WORK_TYPE_PAGE, "edit"), saveWorkType("edit"));
+// Saved BOQs keep the type's name, so a type can always be removed.
+router.delete("/work-types/:workTypeId", requirePageRight(WORK_TYPE_PAGE, "delete"), async (req, res) => {
+  const id = toId(req.params.workTypeId);
+  if (!id) return res.status(400).json({ error: "Invalid type" });
+  try {
+    await getPool().request().input("id", sql.Int, id).query("DELETE FROM dbo.EngWorkType WHERE Id = @id");
+    res.json({ message: "Type deleted" });
+  } catch (err) {
+    fail(res, err, "DELETE /work-types/:id");
+  }
+});
+
 // ── BOQ lines and their units ────────────────────────────────────────────────────────────────────────────────────────
 const boqLabel = "COALESCE(b.DocNo, b.BoqNo, CONCAT('BOQ#', b.BoqID))";
 
@@ -302,7 +368,7 @@ router.get("/boqs", requirePageRight(PAGE, "view"), async (req, res) => {
     const r = await getPool().request().input("p", sql.Int, projectId).query(`
       WITH lines AS (
         SELECT ba.BoqID, TRY_CAST(ba.ActivityId AS INT) AS ActivityId, MAX(ba.ActivityName) AS ActivityName,
-               SUM(ba.Quantity) AS Quantity, MAX(ba.UomName) AS UomName, MIN(ba.SortOrder) AS SortOrder
+               SUM(COALESCE(ba.Area, ba.Quantity)) AS Quantity, MAX(ba.UomName) AS UomName, MIN(ba.SortOrder) AS SortOrder
         FROM dbo.BoqActivities ba
         WHERE TRY_CAST(ba.ActivityId AS INT) IN (SELECT ActivityId FROM dbo.EngActivityCheck)
         GROUP BY ba.BoqID, TRY_CAST(ba.ActivityId AS INT)
@@ -348,12 +414,13 @@ router.get("/boqs", requirePageRight(PAGE, "view"), async (req, res) => {
   }
 });
 
-// The BOQ and its line for one activity; 404 when the BOQ has no such line.
+// The BOQ and its line for one activity; 404 when the BOQ has no such line. An activity line is sized by its Area (the
+// form saves Quantity as 1), older lines by Quantity. breakdown: the line's types and how many of each, in BOQ order.
 async function readLine(executor, boqId, activityId) {
   const r = await executor.request().input("b", sql.Int, boqId).input("a", sql.NVarChar(100), String(activityId)).query(`
     SELECT b.BoqID, ${boqLabel} AS BoqNo, b.BoqDate, b.Status, b.ProjectId, pr.name AS ProjectName, b.BlockId, blk.BlockName, b.FloorNo,
            (SELECT MAX(ActivityName) FROM dbo.BoqActivities WHERE BoqID = b.BoqID AND ActivityId = @a) AS ActivityName,
-           (SELECT SUM(Quantity) FROM dbo.BoqActivities WHERE BoqID = b.BoqID AND ActivityId = @a) AS Quantity,
+           (SELECT SUM(COALESCE(Area, Quantity)) FROM dbo.BoqActivities WHERE BoqID = b.BoqID AND ActivityId = @a) AS Quantity,
            (SELECT MAX(UomName) FROM dbo.BoqActivities WHERE BoqID = b.BoqID AND ActivityId = @a) AS UomName,
            (SELECT COUNT(*) FROM dbo.BoqActivities WHERE BoqID = b.BoqID AND ActivityId = @a) AS LineCount
     FROM dbo.BOQ b LEFT JOIN dbo.enterprise pr ON pr.id = b.ProjectId LEFT JOIN dbo.BlockMaster blk ON blk.Id = b.BlockId
@@ -361,13 +428,68 @@ async function readLine(executor, boqId, activityId) {
   const row = r.recordset[0];
   if (!row) throw httpError(404, "BOQ not found");
   if (!row.LineCount) throw httpError(404, "This BOQ has no line for that activity.");
+  const bd = await executor.request().input("b", sql.Int, boqId).input("a", sql.NVarChar(100), String(activityId))
+    .query("SELECT Breakdown FROM dbo.BoqActivities WHERE BoqID = @b AND ActivityId = @a AND Breakdown IS NOT NULL ORDER BY SortOrder");
+  // The same type on two lines adds up.
+  const types = new Map();
+  for (const { Breakdown } of bd.recordset) {
+    for (const t of parseList(Breakdown)) {
+      const type = String(t?.type ?? "").trim().slice(0, 120);
+      const count = Math.floor(Number(t?.count));
+      if (type && count > 0) types.set(type, (types.get(type) || 0) + count);
+    }
+  }
+  row.breakdown = [...types].map(([type, count]) => ({ type, count }));
   return row;
+}
+
+// UOMs that count things, so a line's quantity in one is a number of units.
+const COUNT_UOM = /^(no|nos|number|numbers|each|ea|pc|pcs|piece|pieces|unit|units|qty)\.?$/i;
+
+const typedLabel = (type, unitName, n) => `${type} · ${unitName || "No."} ${n}`.slice(0, 200);
+
+// A line broken down by type: one unit per number of each type ("Pile 600 dia · Pile 1" …). Units the breakdown no
+// longer has are dropped unless they've been used (those stay, marked as beyond the BOQ).
+async function ensureTypedUnits(pool, line, activityId, unitName) {
+  const total = line.breakdown.reduce((s, t) => s + t.count, 0);
+  if (total > MAX_UNITS) return `The breakdown adds up to ${total} — at most ${MAX_UNITS} are made from one line.`;
+  const existing = await pool.request().input("b", sql.Int, line.BoqID).input("a", sql.Int, activityId).query(`
+    SELECT u.Id, u.UnitNo, u.UnitType, u.TypeNo,
+           CASE WHEN EXISTS (SELECT 1 FROM dbo.EngCheck c WHERE c.UnitId = u.Id)
+                  OR EXISTS (SELECT 1 FROM dbo.EngCheckMaterial m WHERE m.UnitId = u.Id) THEN 1 ELSE 0 END AS Used
+    FROM dbo.EngCheckUnit u WHERE u.BoqID = @b AND u.ActivityId = @a`);
+  const have = new Set(existing.recordset.filter((u) => u.UnitType != null).map((u) => `${u.UnitType}\u0000${u.TypeNo}`));
+  const wanted = new Set();
+  let next = existing.recordset.reduce((m, u) => Math.max(m, u.UnitNo), 0);
+  try {
+    for (const { type, count } of line.breakdown) {
+      for (let n = 1; n <= count; n++) {
+        const key = `${type}\u0000${n}`;
+        wanted.add(key);
+        if (have.has(key)) continue;
+        next += 1;
+        await pool.request().input("b", sql.Int, line.BoqID).input("a", sql.Int, activityId).input("no", sql.Int, next)
+          .input("t", sql.NVarChar(120), type).input("n", sql.Int, n).input("l", sql.NVarChar(200), typedLabel(type, unitName, n))
+          .query("INSERT INTO dbo.EngCheckUnit (BoqID, ActivityId, UnitNo, UnitType, TypeNo, UnitLabel) VALUES (@b, @a, @no, @t, @n, @l)");
+      }
+    }
+    const drop = existing.recordset.filter((u) => !u.Used && !(u.UnitType != null && wanted.has(`${u.UnitType}\u0000${u.TypeNo}`))).map((u) => u.Id);
+    if (drop.length) await pool.request().query(`DELETE FROM dbo.EngCheckUnit WHERE Id IN (${drop.map(Number).join(",")})`);
+  } catch (err) {
+    if (err.number !== 2627 && err.number !== 2601) throw err; // two people opened the line at once — the other made them
+  }
+  return null;
 }
 
 // Creates the line's units (one per whole unit of quantity, or one for the whole line) and removes extra ones that were
 // never used. Returns a note when the quantity can't be turned into units.
 async function ensureUnits(pool, line, activityId, unitName) {
   if (line.Status !== "Approved") return null;
+  if (line.breakdown.length) return ensureTypedUnits(pool, line, activityId, unitName);
+  // Without a breakdown only a count can become units: an area or a volume says nothing about how many there are.
+  if (unitName && !COUNT_UOM.test(String(line.UomName || "").trim())) {
+    return `This line is measured in ${line.UomName || "an area"}, not in numbers. Break it down by type in the BOQ (types from Engineering → Work Types) to check it ${unitName.toLowerCase()} by ${unitName.toLowerCase()}.`;
+  }
   const qty = Number(line.Quantity) || 0;
   let count;
   if (!unitName) count = 0;
@@ -388,10 +510,11 @@ async function ensureUnits(pool, line, activityId, unitName) {
         SELECT @b, @a, n, CONCAT(@u, ' ', n) FROM nums
         WHERE NOT EXISTS (SELECT 1 FROM dbo.EngCheckUnit x WHERE x.BoqID = @b AND x.ActivityId = @a AND x.UnitNo = nums.n)`);
     }
-    // A lowered quantity: drop the extra units nobody has touched (used ones stay, marked as beyond the BOQ).
+    // A lowered quantity (or a breakdown taken off): drop the extra units nobody has touched (used ones stay, marked
+    // as beyond the BOQ).
     await req().query(`
       DELETE u FROM dbo.EngCheckUnit u
-      WHERE u.BoqID = @b AND u.ActivityId = @a AND u.UnitNo > @n
+      WHERE u.BoqID = @b AND u.ActivityId = @a AND (u.UnitNo > @n OR u.UnitType IS NOT NULL OR (@n > 0 AND u.UnitNo = 0))
         AND NOT EXISTS (SELECT 1 FROM dbo.EngCheck c WHERE c.UnitId = u.Id)
         AND NOT EXISTS (SELECT 1 FROM dbo.EngCheckMaterial m WHERE m.UnitId = u.Id)`);
   } catch (err) {
@@ -410,7 +533,7 @@ router.get("/boq/:boqId/line/:activityId", requirePageRight(PAGE, "view"), async
     const template = await readTemplate(pool, activityId);
     const note = template.checks.length ? await ensureUnits(pool, line, activityId, template.unitName) : null;
     const r = await pool.request().input("b", sql.Int, boqId).input("a", sql.Int, activityId).query(`
-      SELECT u.Id, u.UnitNo, u.UnitLabel,
+      SELECT u.Id, u.UnitNo, u.UnitLabel, u.UnitType, u.TypeNo,
              (SELECT COUNT(*) FROM dbo.EngCheckMaterial m WHERE m.UnitId = u.Id) AS MaterialCount
       FROM dbo.EngCheckUnit u WHERE u.BoqID = @b AND u.ActivityId = @a ORDER BY u.UnitNo;
       SELECT c.Id, c.UnitId, c.CheckTypeId, c.Status, c.Outcome, c.CheckDate,
@@ -422,15 +545,28 @@ router.get("/boq/:boqId/line/:activityId", requirePageRight(PAGE, "view"), async
       checksByUnit.get(c.UnitId)[c.CheckTypeId] = { id: c.Id, status: c.Status, outcome: c.Outcome, checkDate: c.CheckDate, fileCount: c.FileCount };
     }
     const qty = Math.floor((Number(line.Quantity) || 0) + 1e-9);
+    // Broken down: units in breakdown order, type by type, then any left over from before. Otherwise by number.
+    const typeOrder = new Map(line.breakdown.map((t, i) => [t.type, i]));
+    const countOf = new Map(line.breakdown.map((t) => [t.type, t.count]));
+    const typed = line.breakdown.length > 0;
+    const beyond = (u) => typed
+      ? !(u.UnitType != null && u.TypeNo <= (countOf.get(u.UnitType) || 0))
+      : (!!template.unitName && u.UnitNo > qty) || (!template.unitName && u.UnitType != null);
+    const rank = (u) => (u.UnitType != null && typeOrder.has(u.UnitType) ? typeOrder.get(u.UnitType) : typeOrder.size);
+    const unitRows = typed
+      ? [...r.recordsets[0]].sort((x, y) => rank(x) - rank(y) || (x.TypeNo ?? x.UnitNo) - (y.TypeNo ?? y.UnitNo))
+      : r.recordsets[0];
     res.json({
       boq: { boqId: line.BoqID, boqNo: line.BoqNo, boqDate: line.BoqDate, status: line.Status, projectId: line.ProjectId, projectName: line.ProjectName, blockName: line.BlockName, floorNo: line.FloorNo },
-      line: { activityId, activityName: line.ActivityName, quantity: Number(line.Quantity) || 0, uom: line.UomName, unitName: template.unitName },
+      line: { activityId, activityName: line.ActivityName, quantity: Number(line.Quantity) || 0, uom: line.UomName, unitName: template.unitName, breakdown: line.breakdown },
       checks: template.checks,
-      units: r.recordsets[0].map((u) => ({
+      units: unitRows.map((u) => ({
         id: u.Id,
         unitNo: u.UnitNo,
         label: u.UnitLabel,
-        beyondBoq: !!template.unitName && u.UnitNo > qty,
+        type: u.UnitType,
+        typeNo: u.TypeNo,
+        beyondBoq: beyond(u),
         materialCount: u.MaterialCount,
         checks: checksByUnit.get(u.Id) || {},
       })),

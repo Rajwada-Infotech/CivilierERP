@@ -49,6 +49,19 @@ export interface Quotation {
   items?: QuotationLineItem[];
   suppliers?: QuotationSupplier[];
   prices?: QuotationPrice[];
+  /** Photos of an item as a supplier sent them, attached in Enter prices (migration 797). */
+  photos?: QuotationPricePhoto[];
+}
+
+export interface QuotationPricePhoto {
+  Id: number;
+  SupplierLHeadId: number;
+  QuotationItemId: number;
+  FileName: string;
+  MimeType: string;
+  SizeBytes: number;
+  UploadedBy: string | null;
+  UploadedAt: string;
 }
 
 /** One supplier's price for one item. EnteredBy: who typed it in for the supplier (null = the supplier, via the portal). */
@@ -230,3 +243,19 @@ export const saveSupplierPrices = (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ items }),
   }).then((r) => handleResponse(r));
+
+// ── Item photos a supplier sent (attached in Enter prices) ──────────────────────────────────────────────────────────
+export const uploadPricePhoto = (id: number | string, supplierId: number | string, itemId: number | string, file: File) => {
+  const form = new FormData();
+  form.append("file", file);
+  return fetchWithAuth(`${BASE}/${id}/suppliers/${supplierId}/items/${itemId}/photos`, { method: "POST", body: form })
+    .then((r) => handleResponse<QuotationPricePhoto>(r));
+};
+/** The photo itself, as a blob (the endpoint needs the sign-in, so it can't be an <img src> straight away). */
+export const getPricePhotoBlob = async (id: number | string, photoId: number) => {
+  const r = await fetchWithAuth(`${BASE}/${id}/photos/${photoId}`);
+  if (!r.ok) throw new Error("Couldn't load the photo.");
+  return r.blob();
+};
+export const deletePricePhoto = (id: number | string, photoId: number) =>
+  fetchWithAuth(`${BASE}/${id}/photos/${photoId}`, { method: "DELETE" }).then((r) => handleResponse(r));

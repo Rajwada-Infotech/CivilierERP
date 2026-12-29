@@ -41,7 +41,7 @@ export const EngChecksPanel: React.FC<{ projectId?: number | null; projectName?:
               </span>
               <span className="flex-1" />
               {canOpen && (
-                <Link to={`/engineering/checking?boq=${l.boqId}&activity=${l.activityId}`} className="text-xs text-muted-foreground underline hover:text-foreground">Open in Checking</Link>
+                <Link to={`/engineering/checking?boq=${l.boqId}&activity=${l.activityId}`} className="text-xs text-muted-foreground underline hover:text-foreground">Open in Progress</Link>
               )}
             </div>
             <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5">
