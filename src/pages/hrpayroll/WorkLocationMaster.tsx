@@ -190,7 +190,7 @@ const WorkLocationMaster: React.FC = () => {
   const needed = form ? [...(form.name.trim() ? [] : ["Location Name"]), ...(form.code.trim() ? [] : ["Location Code"]), ...geoMissing(form.geo)] : [];
   const allowed = form?.id ? rights.canEdit : rights.canCreate;
 
-  /** `confirmMove`: the user has read the warning about who could no longer punch here. */
+  /** `confirmMove`: the user has seen the old and new pin and confirmed the change. */
   const save = async (confirmMove = false) => {
     if (!form || needed.length || !allowed || saving) return;
     setSaving(true);
@@ -394,6 +394,7 @@ const WorkLocationMaster: React.FC = () => {
               <LocationWorkspace
                 value={form?.geo ?? null}
                 onChange={(geo) => setForm((f) => f && { ...f, geo })}
+                home={form?.id ? places.find((p) => p.id === form.id) : undefined}
                 saved={form ? places : shown}
                 currentId={form ? (form.id ?? "new") : undefined}
                 selectedId={form ? null : selectedId}

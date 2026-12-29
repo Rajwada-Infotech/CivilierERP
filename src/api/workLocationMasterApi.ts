@@ -31,9 +31,13 @@ export interface LocationEmployee {
   AccessType: "Punch" | "Visit";
 }
 
-/** What a changed pin, radius or status would do to the people punching there (their punches of the last `days` days). */
+/** A changed pin, radius or status, and what it does to the people punching there (their punches of the last `days` days). */
 export interface PinMoveImpact {
+  /** More punches would be refused than today. */
+  risk: boolean;
   name: string;
+  from: { lat: number; lng: number };
+  to: { lat: number; lng: number };
   moved: number;
   radiusFrom: number;
   radiusTo: number;
@@ -45,7 +49,7 @@ export interface PinMoveImpact {
   punchedIn: number;
   people: { employeeId: number; name: string; punches: number; outside: number }[];
 }
-/** The server has not saved: it wants the user to see the impact first. */
+/** The server has not saved: it wants the user to confirm the change first. */
 export class PinMoveError extends Error {
   constructor(message: string, readonly impact: PinMoveImpact) { super(message); }
 }
