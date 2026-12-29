@@ -311,7 +311,7 @@ const fields: FieldDef[] = [
     type: "custom",
     render: (p) => <CandidateIdField value={p.value} formData={p.formData} />,
   },
-  { name: "candidateName", label: "Name", type: "text", required: true },
+  { name: "candidateName", label: "Name", type: "text", nameCase: "person", required: true },
   { name: "contact", label: "Contact", type: "text" },
   { name: "email", label: "Email", type: "text" },
   { name: "qualification", label: "Qualification", type: "text" },

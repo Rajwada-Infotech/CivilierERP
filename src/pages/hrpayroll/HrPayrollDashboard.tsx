@@ -303,7 +303,7 @@ export default function HrPayrollDashboard() {
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "stretch" }}>
           <div style={{ flex: "1 1 320px", padding: "22px 22px 20px", minWidth: 0 }}>
             <p className="label">CivilierERP · HR & Payroll</p>
-            <h1 className="title" style={{ fontSize: "clamp(28px, 3.4vw, 44px)", margin: "8px 0 0", lineHeight: 1.05 }}>People and payroll</h1>
+            <h1 className="title" style={{ fontSize: "clamp(28px, 3.4vw, 44px)", margin: "8px 0 0", lineHeight: 1.05 }}>HR &amp; Payroll</h1>
             <p style={{ margin: "8px 0 0", fontSize: 13, color: "var(--ink-2)", maxWidth: "60ch" }}>
               Who is on the roll and what they cost, what is missing before payroll can run cleanly, how the team is made up and where each month's payroll stands.
             </p>

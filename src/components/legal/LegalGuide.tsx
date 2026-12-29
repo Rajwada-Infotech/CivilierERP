@@ -12,7 +12,7 @@ import { BodyPortal } from "@/components/ui/body-portal";
  * same change. The activity list, durations, dependencies, reminder days and the report list are read live from
  * Setup / the server, so they never go out of date.
  */
-const GUIDE_UPDATED = "27 Nov 2026 · Pre-registration classification & conversion gate;  V3 complete: 24 new reports, versioned checklist & legal rules, amendment types, My tasks for inheritance / disputes / events / documents / amendments;  V3 parcels, ownership events, family & inheritance engine;  V3 phase A corrections (rejected activities block review, duplicate confirm, approval terms, deed statuses, activity categories);  Land Records Search phases 1–3 (records, mapping, discrepancies, alternative history, possession, legal review, summary); 26 Nov · Other… adds to masters; Ownership History tree view; Legal V2.1 (Assign tab, My tasks, due-date colours)";
+const GUIDE_UPDATED = "29 Dec 2026 · Names are saved and shown in Title Case;  27 Nov · 27 Nov 2026 · Pre-registration classification & conversion gate;  V3 complete: 24 new reports, versioned checklist & legal rules, amendment types, My tasks for inheritance / disputes / events / documents / amendments;  V3 parcels, ownership events, family & inheritance engine;  V3 phase A corrections (rejected activities block review, duplicate confirm, approval terms, deed statuses, activity categories);  Land Records Search phases 1–3 (records, mapping, discrepancies, alternative history, possession, legal review, summary); 26 Nov · Other… adds to masters; Ownership History tree view; Legal V2.1 (Assign tab, My tasks, due-date colours)";
 
 type Step = { title: string; where?: string; points: string[] };
 const STEPS: Step[] = [
@@ -102,6 +102,7 @@ const STEPS: Step[] = [
     "Reminders tab and notifications (assignment, due / overdue, report received, submitted, returned, final review and land approval pending). Overdue work escalates to the lead and Legal Admins.",
     "Dashboard counts and workload; Verification reports with dropdown filters and PDF / Excel export; Land Flowchart for each land's journey.",
     "Dates: every due, target, expiry and next-hearing date across the module is coloured — red overdue, amber due today, blue within 7 days (LA / ULC certificates warn 30 days before expiry); finished work shows plain.",
+    "Names: type owner, guardian, party, land, mouza and office names in any case — they are saved and shown in Title Case (short forms such as BLRO, ADSR and HDFC stay in capitals).",
     "Rules everywhere: you see only your projects; the maker is never the checker; a second save over someone's change is refused; history is never deleted; registered records are locked.",
   ] },
 ];
