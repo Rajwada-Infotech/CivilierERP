@@ -284,7 +284,7 @@ const CrmOwnershipChanges = lazy(() => import("./pages/CRM/CrmOwnershipChanges")
 const DepartmentMaster = lazy(
   () => import("./pages/admin/masters/DepartmentMaster"),
 );
-const TaskMaster = lazy(() => import("./pages/admin/masters/TaskMaster"));
+const FollowupTasks = lazy(() => import("./pages/followup/Tasks"));
 const UnitMatrixPage = lazy(() => import("./pages/CRM/CrmUnitMatrix"));
 const ParkingMatrixPage = lazy(() => import("./pages/CRM/CrmParkingMatrix"));
 const CrmParkingBookingPage = lazy(() => import("./pages/CRM/CrmParkingBooking"));
@@ -480,7 +480,6 @@ const FollowUp = lazy(() => import("./pages/followup/FollowUp"));
 const ClosedTasks = lazy(() => import("./pages/followup/ClosedTasks"));
 const CancelledTasks = lazy(() => import("./pages/followup/CancelledTasks"));
 const TaskTransfer = lazy(() => import("./pages/followup/TaskTransfer"));
-const RecurringTasks = lazy(() => import("./pages/followup/RecurringTasks"));
 const RecurringReport = lazy(() => import("./pages/followup/RecurringReport"));
 const MyUpdates = lazy(() => import("./pages/followup/MyUpdates"));
 const TagPerformanceReport = lazy(() => import("./pages/followup/TagPerformanceReport"));
@@ -1702,14 +1701,8 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
-      <Route
-        path="/followup/recurring-tasks"
-        element={
-          <ProtectedRoute pageKey="followup-recurring-tasks">
-            <RecurringTasks />
-          </ProtectedRoute>
-        }
-      />
+      {/* Recurring tasks are in the one list at Follow-Up › Tasks. */}
+      <Route path="/followup/recurring-tasks" element={<Navigate to="/followup/setup/task-master" replace />} />
       <Route
         path="/followup/recurring-report"
         element={
@@ -1751,8 +1744,8 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
-      {/* The Task Performance Report is the Performance Report's One-off tasks tab. */}
-      <Route path="/followup/task-performance-report" element={<Navigate to="/followup/recurring-report?tab=tasks" replace />} />
+      {/* The Task Performance Report is part of the Performance Report (its one-time tasks). */}
+      <Route path="/followup/task-performance-report" element={<Navigate to="/followup/recurring-report?frequency=One-time" replace />} />
       {/* The Task Management dashboard is now part of the Follow-Up dashboard. */}
       <Route path="/followup/task-dashboard" element={<Navigate to="/followup" replace />} />
       <Route
@@ -3101,7 +3094,7 @@ function AppRoutes() {
       <Route path="/followup/setup/department-master" element={<ProtectedRoute pageKey="followup-department-master"><DepartmentMaster /></ProtectedRoute>} />
       <Route path="/followup/setup/tag-master" element={<ProtectedRoute pageKey="followup-tag-master"><TagMaster /></ProtectedRoute>} />
       <Route path="/followup/setup/cancel-template" element={<ProtectedRoute pageKey="followup-cancel-template-master"><CancelTemplateMaster /></ProtectedRoute>} />
-      <Route path="/followup/setup/task-master" element={<ProtectedRoute pageKey="task-master"><TaskMaster /></ProtectedRoute>} />
+      <Route path="/followup/setup/task-master" element={<ProtectedRoute pageKeys={["task-master", "followup-recurring-tasks"]}><FollowupTasks /></ProtectedRoute>} />
       <Route path="/crm/milestone-master"      element={<ProtectedRoute pageKeys={["crm-milestone-master", "crm-payment-plans"]}><Navigate to="/crm/payment-plans?tab=milestones" replace /></ProtectedRoute>} />
       <Route path="/crm/brokerage-rate-tiers"  element={<ProtectedRoute pageKeys={["crm-brokerage-rate-tiers", "broker-master"]}><Navigate to="/masters/brokers?tab=tiers" replace /></ProtectedRoute>} />
       <Route path="/crm/setup/gst-rules"       element={<ProtectedRoute pageKey="crm-gst-rule-master"><CrmGstRuleMaster /></ProtectedRoute>} />

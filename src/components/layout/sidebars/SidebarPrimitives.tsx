@@ -79,6 +79,8 @@ export interface NavItem {
   path?: string;
   /** Page key for leaf items (items without children) */
   pageKey?: string;
+  /** Instead of pageKey: a leaf for a page with several tabs, shown when any of these is allowed. */
+  pageKeys?: string[];
   children?: SubItem[];
   sections?: SubSection[];
   /** Marks the module's primary dashboard/landing entry — rendered larger

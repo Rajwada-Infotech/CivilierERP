@@ -4,6 +4,9 @@ import type { Frequency, PerfEntry, PerfRow, RecurringTransfer } from "@/api/fol
 
 const d = (ymd: string) => new Date(`${ymd}T00:00:00Z`);
 const ymdOf = (x: Date) => x.toISOString().slice(0, 10);
+/** Transfers: green, apart from every state's ink / red / grey, in both themes. */
+export const TRANSFER = "#16a34a";
+
 export const addDays = (ymd: string, n: number) => { const x = d(ymd); x.setUTCDate(x.getUTCDate() + n); return ymdOf(x); };
 /** Monday of the week (periods are Monday–Sunday, as on the server). */
 export const weekStart = (ymd: string) => addDays(ymd, -((d(ymd).getUTCDay() + 6) % 7));
