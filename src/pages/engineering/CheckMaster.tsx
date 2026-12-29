@@ -11,6 +11,7 @@ import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
 import { KEY_INK, KEY_LINE, KEY_RED, SheetStats } from "@/components/sheet/sheetParts";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { usePageRights } from "@/hooks/usePageRights";
+import { getUomList } from "@/api/uomApi";
 import {
   addCheckType,
   deleteCheckType,
@@ -40,7 +41,22 @@ function move<T>(list: T[], i: number, by: number): T[] {
   return next;
 }
 
+interface UomRow { Id: number; UOMName: string; UOMCode?: string | null; IsActive?: boolean | number | null }
+
+// A number reading's unit, picked from UOM Master. A unit saved earlier that isn't in UOM Master stays selectable.
+const UnitSelect: React.FC<{ value: string; uoms: UomRow[]; onChange: (v: string) => void }> = ({ value, uoms, onChange }) => {
+  const names = uoms.filter((u) => u.IsActive !== false && u.IsActive !== 0).map((u) => u.UOMName).filter(Boolean);
+  const list = value && !names.includes(value) ? [value, ...names] : names;
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={INPUT} aria-label="Unit">
+      <option value="">Unit…</option>
+      {list.map((n) => <option key={n} value={n}>{n}</option>)}
+    </select>
+  );
+};
+
 const Editor: React.FC<{ record: CheckType | null; onClose: () => void; onSaved: () => void }> = ({ record, onClose, onSaved }) => {
+  const { data: uoms = [] } = useQuery<UomRow[]>({ queryKey: ["uom-master-list"], queryFn: getUomList, staleTime: 5 * 60_000 });
   const [name, setName] = useState(record?.name ?? "");
   const [description, setDescription] = useState(record?.description ?? "");
   const [isActive, setIsActive] = useState(record?.isActive ?? true);
@@ -120,13 +136,13 @@ const Editor: React.FC<{ record: CheckType | null; onClose: () => void; onSaved:
               <div style={{ border: "1px solid hsl(var(--foreground) / 0.25)" }}>
                 {fields.map((f, i) => (
                   <div key={i} className="p-2.5 border-b border-foreground/10 last:border-0 space-y-2">
-                    <div className="grid gap-2 sm:grid-cols-[1fr_9rem_6rem_auto] items-center">
+                    <div className="grid gap-2 sm:grid-cols-[1fr_9rem_9rem_auto] items-center">
                       <input value={f.label} onChange={(e) => setField(i, { label: e.target.value })} maxLength={80} placeholder="Label, e.g. Boring depth" className={INPUT} aria-label="Reading label" />
                       <select value={f.kind} onChange={(e) => setField(i, { kind: e.target.value as FieldKind })} className={INPUT} aria-label="Kind">
                         {(Object.keys(FIELD_KIND_LABEL) as FieldKind[]).map((k) => <option key={k} value={k}>{FIELD_KIND_LABEL[k]}</option>)}
                       </select>
                       {f.kind === "number" ? (
-                        <input value={f.unit || ""} onChange={(e) => setField(i, { unit: e.target.value })} maxLength={20} placeholder="Unit" className={INPUT} aria-label="Unit" />
+                        <UnitSelect value={f.unit || ""} uoms={Array.isArray(uoms) ? uoms : []} onChange={(v) => setField(i, { unit: v })} />
                       ) : <span />}
                       <div className="flex items-center gap-1">
                         <label className="flex items-center gap-1.5 text-xs text-foreground mr-1 cursor-pointer">

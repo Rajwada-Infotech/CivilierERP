@@ -88,7 +88,7 @@ function cleanDefinition(body) {
     const kind = String(f.kind || "");
     if (!FIELD_KINDS.has(kind)) throw httpError(400, `"${label}" has an unknown kind.`);
     const out = { key: slug(f.key || label) || `f${i + 1}`, label: label.slice(0, 80), kind, required: !!f.required };
-    if (kind === "number" && f.unit) out.unit = String(f.unit).trim().slice(0, 20);
+    if (kind === "number" && f.unit) out.unit = String(f.unit).trim().slice(0, 50);
     if (kind === "choice") {
       const options = [...new Set(parseList(f.options).map((o) => String(o).trim()).filter(Boolean))].slice(0, 30);
       if (options.length < 2) throw httpError(400, `"${label}" needs at least two choices.`);
