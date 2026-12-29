@@ -500,6 +500,8 @@ export function dbToRecord(row: any): ExpenseRecord {
     tdsName: row.TDSName ?? null,
     tdsPercentage: row.TDSPercentage != null ? Number(row.TDSPercentage) : null,
     tdsAmount: row.TDSAmount != null ? Number(row.TDSAmount) : 0,
+    campaignId: row.SaCampaignId ?? null,
+    campaignName: row.SaCampaignName ?? null,
     costCenter: row.ECostCenter ?? "",
     glAccount: row.EGLAccount ?? "",
     glAccountId: row.EGLAccountId ?? null,
@@ -607,6 +609,7 @@ export function recordToDb(
       form.additionalCharges && form.additionalCharges.length > 0
         ? JSON.stringify(form.additionalCharges)
         : null,
+    SaCampaignId: form.campaignId ?? null,
     ECostCenter: form.costCenter || null,
     EGLAccount: form.glAccount || null,
     EGLAccountId: form.glAccountId ?? null,

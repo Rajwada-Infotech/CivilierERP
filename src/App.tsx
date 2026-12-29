@@ -499,12 +499,10 @@ const SaCalls = lazy(() => import("./pages/SalesAutomation/SaCalls"));
 const SaLeadTasks = lazy(() => import("./pages/SalesAutomation/SaLeadTasks"));
 const SaLeadDistribution = lazy(() => import("./pages/SalesAutomation/SaLeadDistribution"));
 const SaSiteVisits = lazy(() => import("./pages/SalesAutomation/SaSiteVisits"));
-const SaMarketingInvoices = lazy(() => import("./pages/SalesAutomation/SaMarketingInvoices"));
 const SaDashboard = withCountUp(lazy(() => import("./pages/SalesAutomation/SaDashboard")));
 const SaReports = lazy(() => import("./pages/SalesAutomation/SaReports"));
 const SaTeamManagement = lazy(() => import("./pages/SalesAutomation/SaTeamManagement"));
 const SaLeadTransfers = lazy(() => import("./pages/SalesAutomation/SaLeadTransfers"));
-const SaCommissions = lazy(() => import("./pages/SalesAutomation/SaCommissions"));
 const SaDistributionRules = lazy(() => import("./pages/SalesAutomation/SaDistributionRules"));
 // ── CRM Module ────────────────────────────────────────────────────────────────
 const CrmCustomers         = lazy(() => import("./pages/CRM/CrmCustomers"));
@@ -3015,8 +3013,6 @@ function AppRoutes() {
       <Route path="/sales-automation/lead-tasks" element={<ProtectedRoute pageKey="sa-lead-tasks"><SaLeadTasks /></ProtectedRoute>} />
       <Route path="/sales-automation/distribution" element={<ProtectedRoute pageKey="sa-lead-distribution"><SaLeadDistribution /></ProtectedRoute>} />
       <Route path="/sales-automation/site-visits" element={<ProtectedRoute pageKey="sa-site-visits"><SaSiteVisits /></ProtectedRoute>} />
-      <Route path="/sales-automation/invoices" element={<ProtectedRoute pageKey="sa-marketing-invoices"><SaMarketingInvoices /></ProtectedRoute>} />
-      <Route path="/sales-automation/commissions" element={<ProtectedRoute pageKey="sa-commissions"><SaCommissions /></ProtectedRoute>} />
       <Route path="/sales-automation" element={<ProtectedRoute pageKey="sa-leads"><SaDashboard /></ProtectedRoute>} />
       {/* Old dashboard URLs (incl. the former 3 separate dashboards) -> the module root */}
       <Route path="/sales-automation/dashboard/*" element={<Navigate to="/sales-automation" replace />} />

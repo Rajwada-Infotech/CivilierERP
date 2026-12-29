@@ -8,11 +8,11 @@ import { translateError } from "@/lib/translateError";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePageRights } from "@/hooks/usePageRights";
-import { refreshSa, useAddressFilters } from "@/hooks/useLeadActivities";
+import { refreshSa, useAddressFilters, useCampaignNames } from "@/hooks/useLeadActivities";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { RULE_METHODS, ruleScope, sourceLabel, type DistributionRule } from "@/components/sa/leadStages";
-import { leadBtn, send, useCampaignNames, useSalesUsers } from "@/components/sa/LeadActions";
+import { leadBtn, send, useSalesUsers } from "@/components/sa/LeadActions";
 import { ago, budgetText, dueIn, FigureButton, InterestTag, leadPath, Pager, plural, SummaryBand } from "@/components/sa/saCells";
 
 // Leads waiting to be given out, to whom, and what became of those given: New leads go to team leads (level 1), a team

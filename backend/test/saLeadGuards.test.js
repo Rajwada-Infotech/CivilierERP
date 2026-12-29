@@ -62,7 +62,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
     const saRoutes = [
       "saAds.js", "saCampaigns.js", "saDashboard.js", "saDistributionRules.js",
       "saInquiry.js", "saLeadActivities.js", "saLeadDistribution.js", "saLeads.js",
-      "saLeadTasks.js", "saLeadTransfers.js", "saMarketingInvoices.js", "saNotifications.js",
+      "saLeadTasks.js", "saLeadTransfers.js", "saNotifications.js",
       "saReports.js", "saSiteVisits.js", "saSocialMedia.js", "saTeams.js"
     ];
 
@@ -330,7 +330,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       // Spend and approvals are read for the head only.
       calls.length = 0;
       await day("sales_team_lead"); await day("super_admin", 5);
-      expect(calls.some((c) => /SaCommission|CostSpent/.test(c.sql))).toBe(false);
+      expect(calls.some((c) => /CostSpent/.test(c.sql))).toBe(false);
     });
 
     test("one lead: 404 outside the scope, and an unreadable id is refused", async () => {
@@ -400,19 +400,24 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
   describe("Marketing spend, invoices and reports", () => {
     const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
 
-    test("campaign spend has one definition, counting invoices that name no ad", () => {
+    test("campaign spend has one definition: Finance's bills, else what was typed on the ads", () => {
       const { CAMPAIGN_SPEND_SQL } = require("../constants/saStatuses");
-      expect(CAMPAIGN_SPEND_SQL).toContain("i.CampaignId = c.Id AND i.AdId IS NULL");
-      expect(CAMPAIGN_SPEND_SQL).toContain("CASE WHEN own.InvoiceSpend IS NULL THEN a.Spent END");
+      expect(CAMPAIGN_SPEND_SQL).toContain("COALESCE(bills.Spend, ads.Typed, 0) AS CostSpent");
+      expect(CAMPAIGN_SPEND_SQL).toContain("e.SaCampaignId = c.Id AND ISNULL(e.EStatus, '') NOT IN ('Draft', 'Rejected', 'Deleted', 'Cancelled')");
       for (const f of ["saCampaigns.js", "saReports.js", "saDashboard.js"]) expect(read(`routes/${f}`)).toContain("AS (${CAMPAIGN_SPEND_SQL})");
+    });
+
+    test("a Finance bill keeps its campaign when an edit leaves it out, and null clears it", () => {
+      const { expenseBookingUpdateSchema: schema } = require("../validation/expenseBookingSchemas");
+      const bill = { EName: "Meta", EAmount: 10 };
+      expect(schema.parse(bill).SaCampaignId).toBeUndefined();
+      expect(schema.parse({ ...bill, SaCampaignId: null }).SaCampaignId).toBeNull();
+      expect(schema.parse({ ...bill, SaCampaignId: "4" }).SaCampaignId).toBe(4);
+      expect(read("routes/expenseBooking.js")).toContain('SaCampaignId === undefined ? "" : ", SaCampaignId=@SaCampaignId"');
     });
 
     test("a report's date range includes the whole last day", () => {
       expect(read("routes/saReports.js")).toContain("< DATEADD(DAY, 1, '${req.query.to}')");
-    });
-
-    test("a commission is inserted in a way its triggers allow", () => {
-      expect(read("routes/saCommissions.js")).toContain("OUTPUT INSERTED.Id INTO @new");
     });
 
     test("spend reports give a salesperson or team lead no company figures; others see them", () => {
@@ -432,30 +437,6 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect(read("services/saDistributionEngine.js")).toContain("ISNULL(u.discontinue, 0) = 0");
     });
 
-    test("an invoice added as Paid is booked; an unpaid one is not", async () => {
-      const express = require("express");
-      const pass = (_q, _s, next) => next();
-      const booked = [];
-      const r = { input: () => r, query: async () => ({ recordset: [{ Id: 31 }] }) };
-      jest.resetModules();
-      jest.doMock("../db", () => ({ sql: require("mssql"), getPool: () => ({ request: () => r }) }));
-      jest.doMock("../middleware/auth", () => pass);
-      jest.doMock("../middleware/apiRateLimit", () => pass);
-      jest.doMock("../middleware/cache", () => ({ cache: () => pass }));
-      jest.doMock("../middleware/requirePageRight", () => ({ requirePageRight: () => pass }));
-      jest.doMock("../redis", () => ({ bumpCacheVersion: async () => {} }));
-      jest.doMock("../services/saLedger", () => ({ postSaMarketingInvoiceToGL: async (_p, id) => { booked.push(id); return { posted: true }; } }));
-      jest.doMock("../services/approvalService", () => ({ recordGLPosting: async () => {} }));
-      const app = express();
-      app.use(express.json());
-      app.use(require("../routes/saMarketingInvoices"));
-      const request = require("supertest");
-      await request(app).post("/").send({ InvoiceNumber: "A", Amount: 5 });
-      expect(booked).toEqual([]);
-      await request(app).post("/").send({ InvoiceNumber: "B", Amount: 5, PaymentStatus: "Paid" });
-      expect(booked).toEqual([31]);
-    });
-
     test("a task's due time is kept as the clock time picked, whatever zone the server runs in", () => {
       const { taskDueAt } = require("../constants/saStatuses");
       expect(taskDueAt("2026-12-29T15:00").toISOString()).toBe("2026-12-29T15:00:00.000Z");
@@ -470,97 +451,6 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
         expect(read(f)).toContain("overdueTaskSql()");
         expect(read(f)).not.toContain("DueDate < SYSDATETIME()");
       }
-    });
-  });
-
-  describe("Commissions", () => {
-    const calls = [];
-    const load = (user, answer = () => []) => {
-      const express = require("express");
-      const pass = (_q, _s, next) => next();
-      const request = () => {
-        const inputs = {};
-        const r = { input: (k, _t, v) => { inputs[k] = v; return r; }, query: async (sql) => { calls.push({ sql, inputs }); const recordset = answer(sql); return { recordset, recordsets: [recordset, [], []] }; } };
-        return r;
-      };
-      calls.length = 0;
-      jest.resetModules();
-      jest.doMock("../db", () => ({ sql: require("mssql"), getPool: () => ({ request }) }));
-      jest.doMock("../middleware/auth", () => (req, _s, next) => { req.user = user; next(); });
-      jest.doMock("../middleware/apiRateLimit", () => pass);
-      jest.doMock("../middleware/requirePageRight", () => ({ requirePageRight: () => pass }));
-      jest.doMock("../services/saLedger", () => ({ postSaCommissionToGL: async () => ({ posted: true }) }));
-      jest.doMock("../services/approvalService", () => ({ recordGLPosting: async () => {} }));
-      const app = express();
-      app.use(express.json());
-      app.use(require("../routes/saCommissions"));
-      return require("supertest")(app);
-    };
-    const admin = { userId: 1, role: "super_admin" };
-    const seller = { userId: 88, role: "sales_person" };
-    const OWN = "(s.UserId = @me OR (s.Level = 'Salesperson' AND c.TeamLeadId = @me))";
-
-    test("everyone but an admin is sent only their own shares and their salespeople's, in the list, figures and totals", async () => {
-      const web = load(seller);
-      await web.get("/?person=5").expect(200);
-      await web.get("/?ids=1&view=Pending").expect(200);
-      await web.get("/people").expect(200);
-      const reads = calls.filter((x) => /FROM dbo\.SaCommissionShare s\s+JOIN dbo\.SaCommission c/.test(x.sql) && !/SET NOCOUNT/.test(x.sql));
-      expect(reads).toHaveLength(5);
-      for (const x of reads) { expect(x.sql).toContain(OWN); expect(x.inputs.me).toBe(88); }
-      await load(admin).get("/").expect(200);
-      expect(calls.some((x) => x.sql.includes(OWN))).toBe(false);
-    });
-
-    test("only an admin sees or sets rates, approves, pays, changes or cancels", async () => {
-      const web = load(seller);
-      await web.get("/rates").expect(403);
-      await web.put("/rates").send({ SpRate: 5 }).expect(403);
-      await web.post("/shares/status").send({ ids: [1], to: "Approved" }).expect(403);
-      await web.post("/shares/1/book").expect(403);
-      await web.get("/3").expect(403);
-      await web.put("/3").send({ SpRate: 5 }).expect(403);
-      await web.post("/3/cancel").expect(403);
-      expect(calls).toEqual([]);
-    });
-
-    test("nobody approves their own share", async () => {
-      const web = load(admin, (sql) => (/COUNT\(\*\) AS N/.test(sql) ? [{ N: 1 }] : []));
-      const r = await web.post("/shares/status").send({ ids: [7], to: "Approved" }).expect(409);
-      expect(r.body.error).toMatch(/someone else/);
-      expect(calls.find((x) => x.sql.includes("Status = 'Approved', ApprovedBy")).sql).toContain("ISNULL(s.UserId, 0) <> @by");
-    });
-
-    test("paying waits for the customer's payments unless an admin pays early", async () => {
-      const paid = () => calls.find((x) => x.sql.includes("Status = 'Paid', PaidBy")).sql;
-      await load(admin, (sql) => (/PaidBy/.test(sql) ? [{ Id: 7 }] : [])).post("/shares/status").send({ ids: [7], to: "Paid" }).expect(200);
-      expect(paid()).toMatch(/PayableAfterPct[\s\S]*AND CASE WHEN s\.Amount < 0/);
-      await load(admin, (sql) => (/PaidBy/.test(sql) ? [{ Id: 7 }] : [])).post("/shares/status").send({ ids: [7], to: "Paid", early: true }).expect(200);
-      expect(paid()).not.toMatch(/AND CASE WHEN s\.Amount < 0/);
-    });
-
-    test("a salesperson's typed people and rates are ignored, and a booking has one live commission", async () => {
-      const from = { LeadId: 4, PersonId: 88, TeamLeadId: 42, SpRate: 0.5, TlRate: 0.25, Value: 1000 };
-      const web = load(seller, (sql) => (/AS Value/.test(sql) ? [from] : []));
-      await web.post("/").send({ BookingId: 9, SalespersonId: 5, SpRate: 50 }).expect(409);
-      const made = calls.find((x) => x.sql.includes("INSERT INTO dbo.SaCommission "));
-      expect(made.inputs).toMatchObject({ sp: 88, tl: 42, spr: 0.5, tlr: 0.25, v: 1000 });
-      expect(made.sql).toContain("WHERE NOT EXISTS (SELECT 1 FROM dbo.SaCommission WITH (UPDLOCK, HOLDLOCK) WHERE BookingId = @bid AND CancelledAt IS NULL)");
-    });
-
-    test("a rate is taken from the person, then the team, then the company", () => {
-      const { ratesSql, NO_COMMISSION_BOOKING_SQL } = jest.requireActual("../services/saCommissionGuards");
-      expect(ratesSql("1", "2")).toContain("COALESCE(own.SpRate, tm.SpRate, co.SpRate)");
-      expect(NO_COMMISSION_BOOKING_SQL).toContain("N'Cancelled'");
-      expect(NO_COMMISSION_BOOKING_SQL).not.toContain("Transferred");
-    });
-
-    test("rates outside 0 to 100 are refused", async () => {
-      const web = load(admin);
-      await web.put("/rates").send({ SpRate: 101 }).expect(400);
-      await web.put("/rates").send({ SpRate: -1 }).expect(400);
-      await web.put("/rates").send({ TeamId: 1, UserId: 2, SpRate: 1 }).expect(400);
-      expect(calls).toEqual([]);
     });
   });
 });

@@ -236,8 +236,6 @@ const AssignLeads: React.FC<{ m: NonNullable<Day["manager"]> }> = ({ m }) => {
 
 const APPROVALS: Record<string, { label: string; to: string }> = {
   transfers: { label: "Lead transfers", to: "/sales-automation/lead-transfers" },
-  commissions: { label: "Commissions", to: "/sales-automation/commissions" },
-  invoices: { label: "Marketing invoices", to: "/sales-automation/invoices" },
 };
 
 /** Why a salesperson or a team needs looking at, worst first; empty when they are on track. */

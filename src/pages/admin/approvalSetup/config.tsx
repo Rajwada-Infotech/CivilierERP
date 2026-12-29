@@ -340,7 +340,7 @@ export const MODULE_OPTIONS = [
     id: "marketing-head",
     label: "Marketing Head",
     icon: "📣",
-    desc: "Sees and manages every Sales Automation record (leads, tasks, commissions, reports, teams); escalates overdue milestones, runs the SLA engine and sees all service tickets; told when a booking is ready and when a milestone is overdue",
+    desc: "Sees and manages every Sales Automation record (leads, tasks, reports, teams); escalates overdue milestones, runs the SLA engine and sees all service tickets; told when a booking is ready and when a milestone is overdue",
   },
   {
     id: "crm-unit-change",

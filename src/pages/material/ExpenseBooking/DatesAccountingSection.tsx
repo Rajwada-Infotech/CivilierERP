@@ -5,6 +5,7 @@ import { useTds } from "@/contexts/TdsContext";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
+import { useCampaignNames } from "@/hooks/useLeadActivities";
 import { Field } from "./FormPrimitives";
 import { calculateTdsPreview, computeBreakdown, fmt } from "./helpers";
 import type { ExpenseRecord } from "./types";
@@ -27,6 +28,7 @@ export interface DatesAccountingSectionProps {
 }
 
 export function DatesAccountingSection({ bd, costCenterOptions, form, isDirectPartyMode, paymentTermOptions, selectedDoc, set, tdsBaseAmount, tdsEligibility, tdsRecords }: DatesAccountingSectionProps) {
+  const { data: campaigns = [] } = useCampaignNames(isDirectPartyMode);
   return (
     <>
     {/* ── Sub-section: Dates & Payment ── */}
@@ -110,6 +112,20 @@ export function DatesAccountingSection({ bd, costCenterOptions, form, isDirectPa
             </SelectContent>
           </Select>
         </Field>
+        {/* Which marketing campaign the bill is for: campaign spend in Sales Automation comes from here. */}
+        {isDirectPartyMode && (campaigns.length > 0 || !!form.campaignId) && (
+          <Field label="Marketing Campaign" hint="For an ad or agency bill. Its amount counts as the campaign's spend">
+            <select
+              value={form.campaignId ?? ""}
+              onChange={(e) => set("campaignId", e.target.value ? Number(e.target.value) : null)}
+              className="w-full text-sm rounded-lg border border-border px-3 py-2.5 bg-background text-foreground focus:outline-none focus:border-foreground transition"
+            >
+              <option value="">-- None --</option>
+              {!!form.campaignId && !campaigns.some((c) => c.Id === form.campaignId) && <option value={form.campaignId}>{form.campaignName || "Campaign no longer active"}</option>}
+              {campaigns.map((c) => <option key={c.Id} value={c.Id}>{c.Name}</option>)}
+            </select>
+          </Field>
+        )}
         {/* TDS — only shown once the resolved supplier is
             actually TDS-eligible (Supplier/Contractor Master's
             TDS Applicable flag). Never mandatory here — the

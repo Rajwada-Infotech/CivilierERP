@@ -40,7 +40,6 @@ interface Journey {
     ApplicationId?: number; ApplicationNo?: string; ApplicationStatus?: string; AppliedAt?: string; BookingId?: number; BookingNo?: string; BookingDate?: string; BookingStatus?: string;
     WorkflowStage?: string; RejectedFromStage?: string; StageRemarks?: string; ProjectName?: string; BlockName?: string; UnitNo?: string; MoneyReceived?: number; BookingValue?: number; Received?: number;
   };
-  commission: { Status: string; Amount?: number } | null;
   place: { Position: number; Total: number; PrevId?: number; NextId?: number } | null;
   lostReasons: string[];
 }
@@ -254,7 +253,6 @@ const CrmProgress: React.FC<{ j: Journey; sentAt?: string | null }> = ({ j, sent
     ["Booking", c.BookingId ? [c.BookingNo, c.ProjectName, c.UnitNo, fmtDay(c.BookingDate)].filter((v) => v && v !== "—").join(" · ") : "", !c.BookingId ? "plain" : booked ? "good" : c.RejectedFromStage ? "bad" : "wait",
       !c.BookingId ? "Not yet" : booked ? "Confirmed" : c.RejectedFromStage ? "Sent back" : WAITING_WITH[c.WorkflowStage ?? ""] ?? getStatusLabel(c.BookingStatus ?? "")],
     ["Payment", c.Received !== undefined && c.BookingId ? `${c.Received ? moneyText(c.Received) : "₹0"} of ${moneyText(c.BookingValue)}` : "", c.MoneyReceived ? "good" : "plain", c.MoneyReceived ? "Received" : "Not yet"],
-    ["Commission", j.commission?.Amount ? moneyText(j.commission.Amount) : "", !j.commission ? "plain" : j.commission.Status === "Paid" ? "good" : "wait", j.commission ? getStatusLabel(j.commission.Status) : "Not yet"],
   ];
   return (
     <Card title="After Send to CRM">

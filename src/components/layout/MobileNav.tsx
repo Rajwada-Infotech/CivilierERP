@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { Fragment, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   type SetupItem,
@@ -87,6 +87,7 @@ interface NavItem {
   count?: number;
   disabled?: boolean;
   pageKey?: string;
+  heading?: string;
 }
 
 
@@ -243,9 +244,9 @@ export const MobileNav: React.FC = () => {
         }
         return acc;
       }
-      if (item.pageKey && !canAccessPage(item.pageKey as any)) return acc;
+      if (!navItemAllowed(item, canAccessPage)) return acc;
       if (item.path) {
-        acc.push({ label: item.label, icon: item.icon, path: item.path });
+        acc.push({ label: item.label, icon: item.icon, path: item.path, heading: item.heading });
       }
       return acc;
     }, []);
@@ -567,7 +568,7 @@ export const MobileNav: React.FC = () => {
                             <span className="mn-label">{navItems.length}</span>
                           </header>
                           <div className="mn-box">
-                            {navItems.map((item) => {
+                            {navItems.map((item, i) => {
                               const active = isItemActive(item);
                               if (item.children) {
                                 const isExpanded = expandedGroup === item.label;
@@ -606,8 +607,11 @@ export const MobileNav: React.FC = () => {
                                 );
                               }
                               return (
+                                <Fragment key={item.path}>
+                                {item.heading && item.heading !== navItems[i - 1]?.heading && (
+                                  <p className="px-3 pt-3 pb-1 mn-label ink" style={{ color: modColor() }}>{item.heading}</p>
+                                )}
                                 <button
-                                  key={item.path}
                                   onClick={() => go(item.path!)}
                                   className={`mn-row ${active ? "on" : ""}`}
                                   aria-current={active ? "page" : undefined}
@@ -617,6 +621,7 @@ export const MobileNav: React.FC = () => {
                                   <span className="mn-text"><span className="mn-name">{item.label}</span></span>
                                   {active ? <i className="mn-here" /> : <TbChevronRight size={14} stroke={1.5} className="mn-chev" />}
                                 </button>
+                                </Fragment>
                               );
                             })}
                           </div>

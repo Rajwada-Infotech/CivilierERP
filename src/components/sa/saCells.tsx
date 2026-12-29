@@ -103,9 +103,9 @@ export const SummaryBand: React.FC<{ title: string; lines: (string | false | nul
     <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto sm:flex-1 lg:justify-end">{children}</div>
   </div>
 );
-export const FigureButton: React.FC<{ value: number; text?: string; label: string; tone?: string; on: boolean; title?: string; onClick: () => void }> = ({ value, text, label, tone = "text-white", on, title, onClick }) => (
+export const FigureButton: React.FC<{ value: number; label: string; tone?: string; on: boolean; title?: string; onClick: () => void }> = ({ value, label, tone = "text-white", on, title, onClick }) => (
   <button type="button" aria-pressed={on} title={title} onClick={onClick} className={`text-left rounded-lg px-3 py-2 border ${on ? "border-white bg-slate-800" : "border-slate-700 hover:bg-slate-800"}`}>
-    <span className={`block text-xl font-semibold tabular-nums ${value ? tone : "text-slate-400"}`}>{text ?? value}</span>
+    <span className={`block text-xl font-semibold tabular-nums ${value ? tone : "text-slate-400"}`}>{value}</span>
     <span className="block text-xs text-slate-300">{label}</span>
   </button>
 );

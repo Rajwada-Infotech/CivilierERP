@@ -87,6 +87,11 @@ export interface NavItem {
   path?: string;
   /** Page key for leaf items (items without children) */
   pageKey?: string;
+  /** For a page that several rights open: any one of them shows it. */
+  pageKeys?: string[];
+  /** The heading this item sits under. A menu with headings lists every page openly, each with its own icon in
+   *  place of a number; the heading is drawn above the first item that names it. */
+  heading?: string;
   children?: SubItem[];
   sections?: SubSection[];
   /** Marks the module's primary dashboard/landing entry — rendered larger
@@ -95,6 +100,8 @@ export interface NavItem {
   isDashboard?: boolean;
   /** Notification-style count shown as a filled badge next to the label. */
   badge?: number;
+  /** What the badge counts, shown on hover. */
+  badgeNote?: string;
   /** Wraps the label onto two lines instead of truncating with an ellipsis —
    *  for labels too long to read at a glance when cut off (e.g. "Task
    *  Performance Report"). Leave unset for the default single-line + ellipsis
@@ -149,9 +156,9 @@ const RailTooltip = ({
   </span>
 );
 
-const Badge = ({ count }: { count: number }) => (
-  <span className="bg-foreground text-card font-heading text-[0.625rem] font-semibold tabular-nums min-w-[20px] h-[18px] px-1 flex items-center justify-center shrink-0">
-    {count}
+const Badge = ({ count, color, note }: { count: number; color?: string; note?: string }) => (
+  <span title={note && `${count} ${note}`} style={color ? { background: color, color: "#fff" } : undefined} className="bg-foreground text-card font-heading text-[0.625rem] font-semibold tabular-nums min-w-[20px] h-[18px] px-1 flex items-center justify-center shrink-0">
+    {count > 99 ? "99+" : count}
   </span>
 );
 
@@ -212,7 +219,9 @@ export const NavButton = ({
     <button
       onClick={() => item.path && navigate(item.path)}
       className={`group relative w-full flex items-center gap-2 transition-colors duration-150 ${
-        item.isDashboard
+        item.heading
+          ? "px-2.5 py-1.5 text-xs"
+          : item.isDashboard
           ? "px-2.5 py-2 mb-1 text-xs font-semibold"
           : "px-2.5 py-2 text-xs"
       } text-sidebar-foreground ${
@@ -220,7 +229,11 @@ export const NavButton = ({
       } ${collapsed ? "justify-center" : ""}`}
       style={isActive ? { background: `${accentColor || "#6366f1"}14`, boxShadow: `inset 3px 0 0 ${accentColor || "hsl(var(--primary))"}` } : undefined}
     >
-      <IndexMark index={index} active={isActive} accentColor={accentColor} />
+      {item.heading ? (
+        <item.icon size={16} variant={isActive ? "Bold" : "Linear"} className="shrink-0" color={isActive ? accentColor || "hsl(var(--primary))" : "currentColor"} />
+      ) : (
+        <IndexMark index={index} active={isActive} accentColor={accentColor} />
+      )}
       {!collapsed && (
         <NavLabel
           label={item.label}
@@ -230,7 +243,7 @@ export const NavButton = ({
           wrap={item.wrapLabel}
         />
       )}
-      {!collapsed && !!item.badge && <Badge count={item.badge} />}
+      {!collapsed && !!item.badge && <Badge count={item.badge} color={item.heading && accentColor} note={item.badgeNote} />}
       {collapsed && <RailTooltip label={item.label} accentColor={accentColor} />}
     </button>
   );
@@ -419,14 +432,21 @@ export const SidebarNav = ({
             }
           />
         ) : (
-          <NavButton
-            key={item.label}
-            index={i + 1}
-            item={item}
-            collapsed={collapsed}
-            accentColor={accentColor}
-            isActive={!!item.path && item.path === activePath}
-          />
+          <React.Fragment key={item.label}>
+            {!collapsed && item.heading && item.heading !== items[i - 1]?.heading && (
+              <p className={`flex items-center gap-2 px-2.5 pb-1 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.14em] ${i ? "pt-2" : "pt-1"}`} style={{ color: accentColor }}>
+                {item.heading}
+                <span className="flex-1 h-px bg-border" />
+              </p>
+            )}
+            <NavButton
+              index={i + 1}
+              item={item}
+              collapsed={collapsed}
+              accentColor={accentColor}
+              isActive={!!item.path && item.path === activePath}
+            />
+          </React.Fragment>
         ),
       )}
     </div>

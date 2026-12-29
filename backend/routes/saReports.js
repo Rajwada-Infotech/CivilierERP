@@ -3,7 +3,7 @@ const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
-const { CAMPAIGN_SPEND_SQL, countedInvoiceSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED } = require("../constants/saStatuses");
+const { CAMPAIGN_SPEND_SQL, SA_LEAD_BOOKED, SA_LEAD_CONVERTED } = require("../constants/saStatuses");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { isSaAdmin, isSaTeamLead, actorId, applyLeadScope, applyWorkScope, applyReportScope, ownFiguresOnly } = require("../services/saAccess");
@@ -103,35 +103,26 @@ router.get("/ad-performance", requireAnyPageRight(["sa-reports", "sa-ads"], "vie
          AND ISNULL(fb.IsActive, 1) = 1
         WHERE l.IsActive = 1
         GROUP BY l.AdId
-      ),
-      invoice_stats AS (
-        SELECT AdId, SUM(TotalAmount) AS InvoiceSpend
-        FROM dbo.SaMarketingInvoice
-        WHERE IsActive = 1
-          AND AdId IS NOT NULL
-          AND ${countedInvoiceSql()}
-        GROUP BY AdId
       )
       SELECT a.Id, a.Name, a.Status, a.Budget,
-        COALESCE(i.InvoiceSpend, a.Spent, 0) AS Spent,
+        ISNULL(a.Spent, 0) AS Spent,
         c.Name AS CampaignName,
         ISNULL(l.LeadsGenerated, 0) AS LeadsGenerated,
         ISNULL(l.Bookings, 0) AS Bookings,
         CASE WHEN ISNULL(l.LeadsGenerated, 0) > 0
-          THEN CAST(COALESCE(i.InvoiceSpend, a.Spent, 0) AS FLOAT) / l.LeadsGenerated
+          THEN CAST(ISNULL(a.Spent, 0) AS FLOAT) / l.LeadsGenerated
           ELSE 0 END AS CostPerLead,
         CASE WHEN ISNULL(l.LeadsGenerated, 0) > 0
           THEN CAST(ISNULL(l.Bookings, 0) AS FLOAT) / l.LeadsGenerated * 100
           ELSE 0 END AS ConversionRate,
         ISNULL(l.RevenueGenerated, 0) AS RevenueGenerated,
-        CASE WHEN COALESCE(i.InvoiceSpend, a.Spent, 0) > 0
-          THEN (ISNULL(l.RevenueGenerated, 0) - COALESCE(i.InvoiceSpend, a.Spent, 0))
-            / COALESCE(i.InvoiceSpend, a.Spent, 0) * 100
+        CASE WHEN ISNULL(a.Spent, 0) > 0
+          THEN (ISNULL(l.RevenueGenerated, 0) - ISNULL(a.Spent, 0))
+            / ISNULL(a.Spent, 0) * 100
           ELSE 0 END AS RoiPercent
       FROM dbo.SaAd a
       LEFT JOIN dbo.SaCampaign c ON a.CampaignId = c.Id
       LEFT JOIN lead_stats l ON l.AdId = a.Id
-      LEFT JOIN invoice_stats i ON i.AdId = a.Id
       ORDER BY LeadsGenerated DESC
     `);
     res.json(r.recordset);

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { useQuery } from "@tanstack/react-query";
+import { saDashboardPart } from "@/hooks/useLeadActivities";
 import { useModule } from "@/contexts/ModuleContext";
 import { useReminders } from "@/hooks/useReminders";
 import { useAppVersion } from "@/hooks/useAppVersion";
@@ -44,7 +46,7 @@ import { buildTicketNavItems } from "./sidebars/TicketSidebar";
 import { salesNavItems } from "./sidebars/SalesSidebar";
 import { recordsNavItems } from "./sidebars/RecordsSidebar";
 import { buildCivilWorkDprNavItems } from "./sidebars/CivilWorkDprSidebar";
-import { salesAutomationNavItems } from "./sidebars/SalesAutomationSidebar";
+import { salesAutomationNavItems, withWaitingBadges } from "./sidebars/SalesAutomationSidebar";
 import { crmNavItems, withSentBackBadges } from "./sidebars/CrmSidebar";
 import { loanNavItems } from "./sidebars/LoanSidebar";
 import { fixedAssetNavItems } from "./sidebars/FixedAssetSidebar";
@@ -302,6 +304,8 @@ export const AppSidebar = () => {
   );
   // CRM entries sent back / resubmitted, per menu path (badges below).
   const crmSentBack = usePolledData(activeModule === "crm" ? "/api/crm/dashboard/sent-back" : null, "approval-action");
+  // What is waiting on this person in Sales Automation: the same counts as its Dashboard.
+  const { data: saWaiting } = useQuery({ ...saDashboardPart("attention"), enabled: activeModule === "sales-automation" && (isAdminTier || canAccessPage("sa-leads")) });
   // Civil Work DPR's own per-assignment approvals (dependencyActivityAssignmentApi.ts): only for who the server lets
   // read them, the Reporting page's users.
   const civilWorkDprApprovalCount = usePolledCount(
@@ -329,7 +333,7 @@ export const AppSidebar = () => {
       } else if (item.sections) {
         acc.push(item); // sections don't have individual pageKeys yet
       } else {
-        if (!item.pageKey || canAccessPage(item.pageKey)) {
+        if (navItemAllowed(item, canAccessPage)) {
           acc.push(item);
         }
       }
@@ -398,7 +402,7 @@ export const AppSidebar = () => {
         raw = buildCivilWorkDprNavItems(civilWorkDprApprovalCount);
         break;
       case "sales-automation":
-        raw = salesAutomationNavItems;
+        raw = withWaitingBadges(salesAutomationNavItems, saWaiting);
         break;
       case "crm":
         raw = withSentBackBadges(crmNavItems, crmSentBack?.byPath);
@@ -426,6 +430,8 @@ export const AppSidebar = () => {
     }
     return filterByRights(raw);
   };
+
+  const navItems = getNavItems();
 
   // Resolve which header to show
   const resolvedKey = isSuperAdminPage
@@ -497,11 +503,13 @@ export const AppSidebar = () => {
           transition={{ duration: 0.2, ease: "easeOut", delay: 0.06 }}
           className="relative z-10 flex-1 overflow-y-auto p-2 sidebar-scroll"
         >
-          <p className="px-2 pt-1 pb-2 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            Index
-          </p>
+          {!navItems[0]?.heading && (
+            <p className="px-2 pt-1 pb-2 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Index
+            </p>
+          )}
           <SidebarNav
-            items={getNavItems()}
+            items={navItems}
             collapsed={false}
             accentColor={accentColor}
           />

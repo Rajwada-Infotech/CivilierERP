@@ -7,12 +7,12 @@ import { translateError } from "@/lib/translateError";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePageRights } from "@/hooks/usePageRights";
-import { refreshSa, useAddressFilters } from "@/hooks/useLeadActivities";
+import { refreshSa, useAddressFilters, useCampaignNames } from "@/hooks/useLeadActivities";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { getStatusLabel } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { LEAD_CLASSIFICATIONS, LEAD_CLOSED_STATUSES, LEAD_STAGES, stageLabel } from "@/components/sa/leadStages";
-import { LeadActionButtons, leadBtn, LeadConfirm, LostDialog, OwnerDialog, ScheduleVisitDialog, send, useCampaignNames, useSalespeople, VisitResultDialog, type ActionLead } from "@/components/sa/LeadActions";
+import { LeadActionButtons, leadBtn, LeadConfirm, LostDialog, OwnerDialog, ScheduleVisitDialog, send, useSalespeople, VisitResultDialog, type ActionLead } from "@/components/sa/LeadActions";
 import { budgetText, dueIn, FigureButton, fmtDay, InterestTag, leadPath, nextCall, plural, rupees, SummaryBand } from "@/components/sa/saCells";
 
 // Every lead under its stage, and moving it on: by dragging the card or with "Move to". Where a lead may go is the

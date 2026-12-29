@@ -53,12 +53,6 @@ const distributableStatus = (level) => (level === 1 ? "New" : "Assigned");
 const CLOSED_LEAD_STATUSES = [SA_LEAD_BOOKED, SA_LEAD_CONVERTED, "Lost"];
 const CLOSED_LEAD_SQL = `(${CLOSED_LEAD_STATUSES.map((s) => `'${s}'`).join(", ")})`;
 
-// Which marketing invoices count toward campaign/ad spend (and so CPL/ROI):
-// everything except cancelled payments and rejected approvals. `a` is the
-// table alias with its dot ("i.") or "" for an unaliased query.
-const countedInvoiceSql = (a = "") =>
-  `${a}PaymentStatus <> 'Cancelled' AND ${a}ApprovalStatus <> 'Rejected'`;
-
 // The lead activity that decides its follow-up is the latest one that set a date, or was a real conversation
 // (a call, a meeting, a visit). A note or a message sent must not hide a follow-up that is due. `a` as above.
 const followupActivitySql = (a = "") => `(${a}NextFollowupDate IS NOT NULL OR ${a}ActivityType IN ('Call', 'Meeting', 'SiteVisit'))`;
@@ -143,26 +137,15 @@ const undatedLeadSql = (l = "l.", last = "last.") => `(${last}NextFollowupDate I
           AND ISNULL(${l}Classification, '') <> 'NotInterested'
           AND NOT EXISTS (SELECT 1 FROM dbo.SaSiteVisit uv WHERE uv.LeadId = ${l}Id AND ${openVisitSql("uv.")} AND uv.PreferredDate >= CAST(SYSDATETIME() AS DATE)))`;
 
-// Spend per campaign: every campaign with its ad count and CostSpent. Invoices for its ads, plus invoices for the
-// campaign that name no ad. An ad's typed "Manual Spend" counts only when neither the ad nor its campaign has an
-// invoice, as the ad form says. The one definition for the campaign list, the reports and the dashboard.
+// Spend per campaign: every campaign with its ad count and CostSpent. The Finance bills that name the campaign (all but
+// drafts, rejected and deleted ones, GST included); with no bill, what was typed as "Manual Spend" on its ads. The one
+// definition for the campaign list, the reports and the dashboard.
 const CAMPAIGN_SPEND_SQL = `
-  SELECT
-    c.Id AS CampaignId,
-    COUNT(a.Id) AS TotalAds,
-    ISNULL(MAX(own.InvoiceSpend), 0)
-      + SUM(COALESCE(inv.InvoiceSpend, CASE WHEN own.InvoiceSpend IS NULL THEN a.Spent END, 0)) AS CostSpent
+  SELECT c.Id AS CampaignId, ISNULL(ads.TotalAds, 0) AS TotalAds, COALESCE(bills.Spend, ads.Typed, 0) AS CostSpent
   FROM dbo.SaCampaign c
-  LEFT JOIN dbo.SaAd a ON a.CampaignId = c.Id
-  OUTER APPLY (
-    SELECT SUM(i.TotalAmount) AS InvoiceSpend FROM dbo.SaMarketingInvoice i
-    WHERE i.CampaignId = c.Id AND i.AdId IS NULL AND i.IsActive = 1 AND ${countedInvoiceSql("i.")}
-  ) own
-  OUTER APPLY (
-    SELECT SUM(i.TotalAmount) AS InvoiceSpend FROM dbo.SaMarketingInvoice i
-    WHERE i.AdId = a.Id AND i.IsActive = 1 AND ${countedInvoiceSql("i.")}
-  ) inv
-  GROUP BY c.Id
+  OUTER APPLY (SELECT COUNT(*) AS TotalAds, SUM(a.Spent) AS Typed FROM dbo.SaAd a WHERE a.CampaignId = c.Id) ads
+  OUTER APPLY (SELECT SUM(ISNULL(e.ENetAmount, e.EAmount)) AS Spend FROM dbo.ExpenseBooking e
+    WHERE e.SaCampaignId = c.Id AND ISNULL(e.EStatus, '') NOT IN ('Draft', 'Rejected', 'Deleted', 'Cancelled')) bills
 `;
 
-module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

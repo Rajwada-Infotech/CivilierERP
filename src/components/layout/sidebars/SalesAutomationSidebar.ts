@@ -1,81 +1,41 @@
-import { CalendarTick, VideoPlay, Profile2User, Message2, Routing, Receipt21, Category2, Chart2 } from "iconsax-react";
+import { ArrowSwapHorizontal, Activity, Call, CalendarTick, Category2, Chart2, Element3, Gallery, Hierarchy, Layer, Location, Profile2User, TaskSquare, VolumeHigh } from "iconsax-react";
 import { NavItem } from "./SidebarPrimitives";
 
-// ── Sales Automation Workflow Lifecycle ──────────────────────────────────────
-// The sidebar strictly follows the natural sales funnel from inception to close:
-//
-//   1. Dashboard     → Operational overview (Sales, Marketing, Team Lead tabs)
-//      My Day        → One person's calls, visits and tasks for today
-//   2. Campaigns     → Lead Generation / Sourcing (Campaigns & Ads)
-//   3. Leads         → Inflow & Allocation (Inquiries → Distribution → All Leads)
-//   4. Engagement    → Daily Sales Work (Follow-Up calls → Site Visits → Activities → Tasks)
-//   5. Pipeline      → Deal Closing (Stage Kanban → Transfers / Reassignment)
-//   6. Finance       → Commercials (Marketing Invoices, Sales & Partner Commissions)
-//   7. Reports       → Analytics & Performance Metrics
-//
-// Masters & Config (Social Media, Distribution Rules, Teams, Channel Partners)
-// live exclusively in the Setup dropdown (setupMenus.ts → salesAutomationSetupItems).
-
+// Every page is listed openly under what it is for: the day's work first, then the leads, then the advertising that
+// brings them. Setup pages (Social Media, Distribution Rules, Teams, Channel Partners) are in the Setup dropdown
+// (setupMenus.ts → salesAutomationSetupItems).
 export const salesAutomationNavItems: NavItem[] = [
-  // ── 01. Single Unified Dashboard ───────────────────────────────────────────
-  { label: "Dashboard", icon: Category2, path: "/sales-automation", pageKey: "sa-leads", isDashboard: true },
+  { heading: "Overview", label: "Dashboard", icon: Category2, path: "/sales-automation", pageKey: "sa-leads", isDashboard: true },
+  { heading: "Overview", label: "Reports", icon: Chart2, path: "/sales-automation/reports", pageKey: "sa-reports" },
 
-  // What this person has to do today; a salesperson's module opens here (SaDashboard.tsx).
-  { label: "My Day", icon: CalendarTick, path: "/sales-automation/my-day", pageKey: "sa-leads" },
+  // What this person has to do today; a salesperson's module opens on My Day (SaDashboard.tsx).
+  { heading: "Daily Work", label: "My Day", icon: CalendarTick, path: "/sales-automation/my-day", pageKey: "sa-leads" },
+  { heading: "Daily Work", label: "Calls", icon: Call, path: "/sales-automation/calls", pageKey: "sa-inquiry", pageKeys: ["sa-inquiry", "sa-followups"] },
+  { heading: "Daily Work", label: "Site Visits", icon: Location, path: "/sales-automation/site-visits", pageKey: "sa-site-visits" },
+  { heading: "Daily Work", label: "Tasks", icon: TaskSquare, path: "/sales-automation/lead-tasks", pageKey: "sa-lead-tasks" },
+  { heading: "Daily Work", label: "Activities", icon: Activity, path: "/sales-automation/lead-activities", pageKey: "sa-lead-activities" },
 
-  // ── 02. Acquisition (Sourcing Leads) ───────────────────────────────────────
-  {
-    label: "Campaigns",
-    icon: VideoPlay,
-    children: [
-      { label: "Campaigns", path: "/sales-automation/campaigns", pageKey: "sa-campaigns" },
-      { label: "Ad Sets",   path: "/sales-automation/ad-sets",   pageKey: "sa-ads"       },
-      { label: "Ads",       path: "/sales-automation/ads",       pageKey: "sa-ads"       },
-    ],
-  },
+  { heading: "Leads", label: "All Leads", icon: Profile2User, path: "/sales-automation/leads", pageKey: "sa-leads" },
+  { heading: "Leads", label: "Stage Board", icon: Element3, path: "/sales-automation/pipeline", pageKey: "sa-leads" },
+  { heading: "Leads", label: "Distribution", icon: Hierarchy, path: "/sales-automation/distribution", pageKey: "sa-lead-distribution" },
+  { heading: "Leads", label: "Transfers", icon: ArrowSwapHorizontal, path: "/sales-automation/lead-transfers", pageKey: "sa-lead-transfers" },
 
-  // ── 03. Inflow & Allocation (Raw Inflow to Assigned Leads) ─────────────────
-  {
-    label: "Leads",
-    icon: Profile2User,
-    children: [
-      { label: "Distribution", path: "/sales-automation/distribution",   pageKey: "sa-lead-distribution" },
-      { label: "All Leads",    path: "/sales-automation/leads",          pageKey: "sa-leads"             },
-    ],
-  },
-
-  // ── 04. Engagement (Daily Sales Rep Workbench) ─────────────────────────────
-  {
-    label: "Engagement",
-    icon: Message2,
-    children: [
-      { label: "Calls",       path: "/sales-automation/calls",           pageKey: "sa-inquiry", pageKeys: ["sa-inquiry", "sa-followups"] },
-      { label: "Site Visits", path: "/sales-automation/site-visits",     pageKey: "sa-site-visits"       },
-      { label: "Activities",  path: "/sales-automation/lead-activities", pageKey: "sa-lead-activities"   },
-      { label: "Tasks",       path: "/sales-automation/lead-tasks",      pageKey: "sa-lead-tasks"        },
-    ],
-  },
-
-  // ── 05. Pipeline & Closing (Stage Progression & Transfers) ─────────────────
-  {
-    label: "Pipeline",
-    icon: Routing,
-    children: [
-      { label: "Stage Board", path: "/sales-automation/pipeline",        pageKey: "sa-leads"             },
-      { label: "Transfers",   path: "/sales-automation/lead-transfers",  pageKey: "sa-lead-transfers"    },
-    ],
-  },
-
-  // ── 06. Commercials (Expenditure & Payouts) ────────────────────────────────
-  {
-    label: "Finance",
-    icon: Receipt21,
-    children: [
-      { label: "Invoices",    path: "/sales-automation/invoices",        pageKey: "sa-marketing-invoices" },
-      { label: "Commissions", path: "/sales-automation/commissions",     pageKey: "sa-commissions"        },
-    ],
-  },
-
-  // ── 07. Reporting ──────────────────────────────────────────────────────────
-  { label: "Reports", icon: Chart2, path: "/sales-automation/reports", pageKey: "sa-reports" },
+  { heading: "Marketing", label: "Campaigns", icon: VolumeHigh, path: "/sales-automation/campaigns", pageKey: "sa-campaigns" },
+  { heading: "Marketing", label: "Ad Sets", icon: Layer, path: "/sales-automation/ad-sets", pageKey: "sa-ads" },
+  { heading: "Marketing", label: "Ads", icon: Gallery, path: "/sales-automation/ads", pageKey: "sa-ads" },
 ];
+
+// Which waiting count (GET /api/sa/dashboard/attention) each page shows, and what it counts.
+const WAITING: Record<string, [key: string, note: string]> = {
+  "/sales-automation/calls": ["followupsOverdue", "overdue"],
+  "/sales-automation/site-visits": ["visitsToday", "today"],
+  "/sales-automation/lead-tasks": ["tasksOverdue", "overdue"],
+  "/sales-automation/distribution": ["toDistribute", "to distribute"],
+  "/sales-automation/lead-transfers": ["transfersPending", "awaiting approval"],
+};
+
+export const withWaitingBadges = (items: NavItem[], waiting?: Record<string, number | null> | null): NavItem[] =>
+  items.map((it) => {
+    const [key, note] = WAITING[it.path ?? ""] ?? [];
+    return key && waiting?.[key] ? { ...it, badge: Number(waiting[key]), badgeNote: note } : it;
+  });

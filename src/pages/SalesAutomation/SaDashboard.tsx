@@ -4,7 +4,7 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
-import { fetchWithAuth } from "@/lib/fetchWithAuth";
+import { saDashboardPart } from "@/hooks/useLeadActivities";
 import { SHEET_CSS, Detail, Dimension, Skel, n0, fmtInt, money, share } from "@/components/sheet/Sheet";
 import { LEAD_CLASSIFICATIONS, LEAD_STAGES } from "@/components/sa/leadStages";
 import { getStatusLabel } from "@/components/StatusBadge";
@@ -19,18 +19,6 @@ import { getStatusLabel } from "@/components/StatusBadge";
 // sa-lead-distribution); a section the user can't read says so instead of
 // failing the page.
 
-const get = async (path: string) => {
-  const r = await fetchWithAuth(path);
-  return r.ok ? r.json() : null;
-};
-
-const section = (key: string) => ({
-  queryKey: ["sa-dashboard", key],
-  queryFn: () => get(`/api/sa/dashboard/${key}`),
-  staleTime: 60_000,
-  refetchInterval: 5 * 60_000,
-});
-
 // What "Waiting on someone" checks — counts from GET /api/sa/dashboard/attention.
 // Hot items are the ones costing leads right now. A null count (approvals,
 // for non-admins) leaves the item out entirely.
@@ -41,7 +29,6 @@ const ATTENTION = [
   { key: "toDistribute", label: "Waiting to be distributed", note: "No team lead or no salesperson yet", path: "/sales-automation/distribution", hot: false },
   { key: "tasksOverdue", label: "Tasks overdue", note: "Past their due date, not done", path: "/sales-automation/lead-tasks", hot: false },
   { key: "transfersPending", label: "Transfer requests", note: "Awaiting approval", path: "/sales-automation/lead-transfers", hot: false },
-  { key: "commissionsPending", label: "Commissions to approve", note: "Pending approval", path: "/sales-automation/commissions", hot: false },
 ];
 
 const FLOW = LEAD_STAGES.filter((s) => s.key !== "Lost");
@@ -73,11 +60,11 @@ const SaDashboard: React.FC = () => {
   const qc = useQueryClient();
   const [readAt, setReadAt] = useState(new Date());
 
-  const sales = useQuery(section("sales"));
-  const mkt = useQuery(section("marketing"));
-  const team = useQuery(section("team-lead"));
-  const trend = useQuery(section("trends"));
-  const waiting = useQuery({ ...section("attention"), staleTime: 0 });
+  const sales = useQuery(saDashboardPart("sales"));
+  const mkt = useQuery(saDashboardPart("marketing"));
+  const team = useQuery(saDashboardPart("team-lead"));
+  const trend = useQuery(saDashboardPart("trends"));
+  const waiting = useQuery({ ...saDashboardPart("attention"), staleTime: 0 });
 
   useEffect(() => { setReadAt(new Date()); }, [sales.data, mkt.data, team.data]);
   const fetching = sales.isFetching || mkt.isFetching || team.isFetching || waiting.isFetching;
@@ -246,7 +233,6 @@ const SaDashboard: React.FC = () => {
                 )}
                 <LineItem label="Campaigns" value={fmtInt(m.totalCampaigns)} onOpen={() => navigate("/sales-automation/campaigns")} />
                 <LineItem label="Ads running" value={fmtInt(m.activeAds)} onOpen={() => navigate("/sales-automation/ads")} />
-                <LineItem label="Invoices paid" value={money(m.invoicedPaid)} onOpen={() => navigate("/sales-automation/invoices")} />
               </>
             )}
           </Detail>

@@ -185,6 +185,9 @@ export interface ExpenseRecord {
   tdsAmount?: number;
 
   // ── Expense Allocation (Step 6 spec) ────────────────────────────────────────
+  /** Marketing campaign an "Other Expenses" bill is for (dbo.SaCampaign); its spend is counted from these bills */
+  campaignId?: number | null;
+  campaignName?: string | null;
   /** Cost Centre / Department for expense allocation */
   costCenter?: string;
   /** GL Account code or name for accounting entry (display label, legacy free-text fallback) */

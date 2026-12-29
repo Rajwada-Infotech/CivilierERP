@@ -27,6 +27,18 @@ export function useLeadActivityHistory(leadId: number | null | undefined) {
   });
 }
 
+/** One part of the Sales Automation dashboard's figures; null when this person may not see it. The module's menu reads
+ *  "attention" for its counts, so both show the same numbers. */
+export const saDashboardPart = (key: string) => ({
+  queryKey: ["sa-dashboard", key],
+  queryFn: async () => {
+    const r = await fetchWithAuth(`/api/sa/dashboard/${key}`);
+    return r.ok ? r.json() : null;
+  },
+  staleTime: 60_000,
+  refetchInterval: 5 * 60_000,
+});
+
 // The one refresh after saving anything in Sales Automation: every list and count of the module is read again, so no
 // page keeps an old figure. Only what is on screen reloads now; the rest reloads when it is opened.
 export const refreshSa = (qc: QueryClient) =>
@@ -138,3 +150,12 @@ export function useSendLeadMessage() {
 
   return { sendMessage, sending };
 }
+
+/** The campaigns a lead or a Finance bill can name. */
+export const useCampaignNames = (enabled = true) =>
+  useQuery<{ Id: number; Name: string }[]>({
+    queryKey: ["sa-campaign-names"],
+    queryFn: async () => { const r = await fetchWithAuth("/api/sa/campaigns/dropdown"); return r.ok ? r.json() : []; },
+    staleTime: 5 * 60_000,
+    enabled,
+  });

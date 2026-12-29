@@ -8,7 +8,7 @@ const { requirePageRight } = require("../middleware/requirePageRight");
 const { parseId } = require("../middleware/validateRequest");
 const { applyLeadScope, applyWorkScope, myLeadSql, actorId, isSaAdmin, isSaAdminUser, isSuperAdminOnly, isSaTeamLead, isSalesPerson } = require("../services/saAccess");
 const { DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
-const { CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, countedInvoiceSql, followupActivitySql, LATEST_FOLLOWUP_SQL, openVisitSql, overdueTaskSql, TALKED_SQL, undatedLeadSql } = require("../constants/saStatuses");
+const { CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, followupActivitySql, LATEST_FOLLOWUP_SQL, openVisitSql, overdueTaskSql, TALKED_SQL, undatedLeadSql } = require("../constants/saStatuses");
 router.use(authMiddleware);
 
 // Simple in-memory cache: { key: { data, expiresAt } }
@@ -32,11 +32,8 @@ router.get("/marketing", requirePageRight("sa-campaigns", "view"), async (req, r
 
     const totals = await pool.request().query(`
       WITH campaign_spend AS (${CAMPAIGN_SPEND_SQL}),
-      -- Every campaign's spend, plus invoices tied to neither a campaign nor an ad.
       ad_spend AS (
-        SELECT ISNULL((SELECT SUM(CostSpent) FROM campaign_spend), 0)
-          + ISNULL((SELECT SUM(i.TotalAmount) FROM dbo.SaMarketingInvoice i
-              WHERE i.CampaignId IS NULL AND i.AdId IS NULL AND i.IsActive = 1 AND ${countedInvoiceSql("i.")}), 0) AS MarketingSpend
+        SELECT ISNULL((SELECT SUM(CostSpent) FROM campaign_spend), 0) AS MarketingSpend
       ),
       booking_revenue AS (
         SELECT
@@ -53,7 +50,6 @@ router.get("/marketing", requirePageRight("sa-campaigns", "view"), async (req, r
         (SELECT COUNT(*) FROM dbo.SaAd WHERE IsActive = 1 AND Status = 'Active') AS ActiveAds,
         (SELECT COUNT(*) FROM dbo.SaLead WHERE IsActive = 1) AS TotalLeads,
         ISNULL((SELECT MarketingSpend FROM ad_spend), 0) AS MarketingSpend,
-        (SELECT ISNULL(SUM(TotalAmount), 0) FROM dbo.SaMarketingInvoice WHERE IsActive = 1 AND PaymentStatus = 'Paid') AS InvoicedPaid,
         ISNULL((SELECT BookingCount FROM booking_revenue), 0) AS BookingCount,
         ISNULL((SELECT RevenueGenerated FROM booking_revenue), 0) AS RevenueGenerated
     `);
@@ -86,7 +82,6 @@ router.get("/marketing", requirePageRight("sa-campaigns", "view"), async (req, r
       totalLeads: t.TotalLeads,
       marketingSpend: t.MarketingSpend,
       costPerLead: Math.round(costPerLead * 100) / 100,
-      invoicedPaid: t.InvoicedPaid,
       revenueGenerated: t.RevenueGenerated,
       roi: Math.round(roi * 100) / 100,
       bookingsGenerated: t.BookingCount,
@@ -262,7 +257,7 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
       return out.recordset[0]?.Cnt || 0;
     };
 
-    const [toDistribute, notCalled, followupsOverdue, visitsToday, tasksOverdue, transfersPending, commissionsPending] = await Promise.all([
+    const [toDistribute, notCalled, followupsOverdue, visitsToday, tasksOverdue, transfersPending] = await Promise.all([
       // New, or with a team lead but no salesperson yet.
       count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaLead l WHERE l.IsActive = 1 AND ${scope}
         AND (l.Status = 'New' OR (l.Status = 'Assigned' AND l.AssignedSalespersonId IS NULL))`),
@@ -283,10 +278,9 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
         WHERE l.IsActive = 1 AND ${scope} AND ${overdueTaskSql()}`, "t.AssignedTo"),
       // Approvals are SA-admin work and have no lead scope — null hides them for everyone else.
       admin ? pool.request().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLeadTransferRequest WHERE Status = 'Pending'`).then((r) => r.recordset[0].Cnt) : null,
-      admin ? pool.request().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaCommissionShare WHERE Status = 'Pending'`).then((r) => r.recordset[0].Cnt) : null,
     ]);
 
-    res.json({ toDistribute, notCalled, followupsOverdue, visitsToday, tasksOverdue, transfersPending, commissionsPending });
+    res.json({ toDistribute, notCalled, followupsOverdue, visitsToday, tasksOverdue, transfersPending });
   } catch (err) {
     console.error("[sa-dashboard/attention] error:", err.message);
     res.status(500).json({ error: err.message });
@@ -456,11 +450,7 @@ async function managerDay(pool, leadId) {
       ORDER BY u.name, u.email`) : [],
     // Approvals and campaign spend are SA-admin work, as on the dashboard.
     head ? q(`
-      SELECT 'transfers' AS Kind, COUNT(*) AS Cnt, MIN(CreatedAt) AS Oldest, CAST(NULL AS DECIMAL(18, 2)) AS Amount FROM dbo.SaLeadTransferRequest WHERE Status = 'Pending'
-      UNION ALL
-      SELECT 'commissions', COUNT(*), MIN(CreatedAt), SUM(Amount) FROM dbo.SaCommissionShare WHERE Status = 'Pending'
-      UNION ALL
-      SELECT 'invoices', COUNT(*), MIN(CreatedAt), SUM(TotalAmount) FROM dbo.SaMarketingInvoice WHERE IsActive = 1 AND ApprovalStatus = 'Pending' AND PaymentStatus <> 'Cancelled'`) : [],
+      SELECT 'transfers' AS Kind, COUNT(*) AS Cnt, MIN(CreatedAt) AS Oldest, CAST(NULL AS DECIMAL(18, 2)) AS Amount FROM dbo.SaLeadTransferRequest WHERE Status = 'Pending'`) : [],
     head ? q(`
       WITH spend AS (${CAMPAIGN_SPEND_SQL})
       SELECT TOP 8 c.Id, c.Name, p.Name AS PlatformName, s.CostSpent, x.Leads, x.LeadsToday,

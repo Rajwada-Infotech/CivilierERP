@@ -5,7 +5,6 @@ const fs = require("fs");
 const multer = require("multer");
 const express = require("express");
 const { getPool, sql } = require("../db");
-const { countedInvoiceSql } = require("../constants/saStatuses");
 const { columnSetter } = require("../validation/saLeadValidation");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
@@ -81,17 +80,6 @@ router.get(
            AND ISNULL(fb.IsActive, 1) = 1
           WHERE l.IsActive = 1
           GROUP BY l.AdId
-        ),
-        invoice_stats AS (
-          SELECT
-            i.AdId,
-            COUNT(*) AS InvoiceCount,
-            SUM(i.TotalAmount) AS InvoiceSpend
-          FROM dbo.SaMarketingInvoice i
-          WHERE i.IsActive = 1
-            AND i.AdId IS NOT NULL
-            AND ${countedInvoiceSql("i.")}
-          GROUP BY i.AdId
         )
         SELECT
           a.Id,
@@ -121,7 +109,7 @@ router.get(
           ISNULL(ls.TotalLeadsGenerated, 0) AS TotalLeadsGenerated,
           CASE
             WHEN ISNULL(ls.TotalLeadsGenerated, 0) > 0
-              THEN CAST(COALESCE(inv.InvoiceSpend, a.Spent, 0) AS FLOAT) / ls.TotalLeadsGenerated
+              THEN CAST(ISNULL(a.Spent, 0) AS FLOAT) / ls.TotalLeadsGenerated
             ELSE 0
           END AS CostPerLead,
           CASE
@@ -131,18 +119,16 @@ router.get(
           END AS ConversionRate,
           ISNULL(ls.BookingCount, 0) AS BookingCount,
           COALESCE(ls.RevenueGenerated, 0) AS RevenueGenerated,
-          COALESCE(inv.InvoiceSpend, a.Spent, 0) AS CostSpent,
-          ISNULL(inv.InvoiceCount, 0) AS InvoiceCount,
+          ISNULL(a.Spent, 0) AS CostSpent,
           CASE
-            WHEN COALESCE(inv.InvoiceSpend, a.Spent, 0) > 0
-              THEN (COALESCE(ls.RevenueGenerated, 0) - COALESCE(inv.InvoiceSpend, a.Spent, 0))
-                / COALESCE(inv.InvoiceSpend, a.Spent, 0) * 100
+            WHEN ISNULL(a.Spent, 0) > 0
+              THEN (COALESCE(ls.RevenueGenerated, 0) - ISNULL(a.Spent, 0))
+                / ISNULL(a.Spent, 0) * 100
             ELSE 0
           END AS ROI
         FROM dbo.SaAd a
         JOIN dbo.SaCampaign c ON c.Id = a.CampaignId
         LEFT JOIN lead_stats ls ON ls.AdId = a.Id
-        LEFT JOIN invoice_stats inv ON inv.AdId = a.Id
         WHERE ${where}
         ORDER BY a.CreatedAt DESC
       `);

@@ -650,15 +650,12 @@ router.get("/:id/journey", requirePageRight("sa-leads", "view"), async (req, res
     const lead = await openLead(pool, req, id);
     if (!lead) return res.status(404).json({ error: NOT_YOURS });
     const inCrm = lead.Status === SA_LEAD_CONVERTED || !!(lead.CrmApplicationId || lead.CrmBookingId);
-    // Amounts follow each person's own CRM and Commissions rights; the rest see how far it has come.
-    const [seesMoney, seesCommission] = await Promise.all([
-      inCrm && hasAnyPageAction(req, "crm-bookings", ["view"]),
-      inCrm && hasAnyPageAction(req, "sa-commissions", ["view"]),
-    ]);
+    // Amounts follow each person's own CRM rights; the rest see how far it has come.
+    const seesMoney = inCrm && (await hasAnyPageAction(req, "crm-bookings", ["view"]));
     const q = (text) => pool.request().input("id", sql.Int, id).input("me", sql.Int, actorId(req)).query(text).then((r) => r.recordset);
     const placeReq = pool.request().input("id", sql.Int, id);
     const mine = applyLeadScope(placeReq, req, "l");
-    const [stages, units, people, concerns, visits, tasks, figures, said, crm, commission, place] = await Promise.all([
+    const [stages, units, people, concerns, visits, tasks, figures, said, crm, place] = await Promise.all([
       // The date noted when the stage changed, else the first thing that shows it was reached (older leads).
       q(`SELECT l.CreatedAt AS New,
            ISNULL(a.Assigned, (SELECT MIN(DistributedAt) FROM dbo.SaLeadDistribution WHERE LeadId = l.Id)) AS Assigned,
@@ -696,10 +693,6 @@ router.get("/:id/journey", requirePageRight("sa-leads", "view"), async (req, res
            ${seesMoney ? ", ISNULL(b.GrandTotal, b.TotalValue) AS BookingValue, p.Received" : ""}
          FROM dbo.SaLead l LEFT JOIN dbo.CrmApplication a ON a.Id = l.CrmApplicationId LEFT JOIN dbo.CrmBooking b ON b.Id = l.CrmBookingId
          OUTER APPLY (SELECT ${bookingReceivedSql("b.")} AS Received) p WHERE l.Id = @id`),
-      // This person's own share (an admin: everyone's), at the step furthest behind.
-      !inCrm ? [] : q(`SELECT CASE MIN(CASE s.Status WHEN 'Pending' THEN 0 WHEN 'Approved' THEN 1 ELSE 2 END) WHEN 0 THEN 'Pending' WHEN 1 THEN 'Approved' ELSE 'Paid' END AS Status${seesCommission ? ", SUM(s.Amount) AS Amount" : ""}
-         FROM dbo.SaCommissionShare s JOIN dbo.SaCommission c ON c.Id = s.CommissionId
-         WHERE c.LeadId = @id AND s.Status <> 'Cancelled' AND ${isSaAdmin(req) ? "1=1" : "s.UserId = @me"} HAVING COUNT(*) > 0`),
       // Where it stands among this person's open leads, in the order All Leads lists them.
       placeReq.query(`SELECT * FROM (
            SELECT l.Id, ROW_NUMBER() OVER (ORDER BY l.CreatedAt DESC, l.Id DESC) AS Position, COUNT(*) OVER () AS Total,
@@ -708,7 +701,7 @@ router.get("/:id/journey", requirePageRight("sa-leads", "view"), async (req, res
     ]);
     res.json({
       stages: stages[0] ?? {}, units, people, concerns, visits, tasks, figures: figures[0] ?? {}, said: said[0] ?? null,
-      crm: inCrm ? crm[0] ?? {} : null, commission: commission[0] ?? null, place: place[0] ?? null, lostReasons: LOST_REASONS,
+      crm: inCrm ? crm[0] ?? {} : null, place: place[0] ?? null, lostReasons: LOST_REASONS,
     });
   } catch (e) {
     console.error("[sa-leads] GET /:id/journey error:", e.message);

@@ -2,7 +2,7 @@ const express = require("express");
 const { getPool, sql } = require("../db");
 const { CAMPAIGN_SPEND_SQL } = require("../constants/saStatuses");
 const authMiddleware = require("../middleware/auth");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const { getNextDocNumber } = require("../services/docNumber");
@@ -21,7 +21,8 @@ bumpCacheVersion("sa-campaigns").catch(() => {});
 router.get(
   "/",
   requirePageRight("sa-campaigns", "view"),
-  cache("sa-campaigns", 300),
+  // Spend comes from Finance bills, so any saved change refreshes it.
+  cache("sa-campaigns", 300, { dropOnAnyWrite: true }),
   async (req, res) => {
     try {
       const pool = getPool();
@@ -106,7 +107,8 @@ router.get(
 // GET /dropdown
 router.get(
   "/dropdown",
-  requirePageRight("sa-campaigns", "view"),
+  // Finance names the campaign on a bill.
+  requireAnyPageRight(["sa-campaigns", "expense-booking"], "view"),
   cache("sa-campaigns-dropdown", 600, { dropOnAnyWrite: true }),
   async (req, res) => {
     try {
