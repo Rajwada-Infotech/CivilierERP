@@ -229,7 +229,7 @@ async function submitUpdate(pool, { entryId, userId, text, photo, notUpdated = f
     .input("Now", sql.DateTime2(3), now).input("UserId", sql.Int, userId)
     .query(`
       UPDATE dbo.FollowUpRecurringEntry
-      SET Status = @Status, UpdateRemarks = @Text, Photo = @Photo, SubmittedAt = @Now, SubmittedBy = @UserId
+      SET Status = @Status, UpdateRemarks = @Text, Photo = @Photo, SubmittedAt = @Now, SubmittedBy = @UserId${notUpdated ? "" : ", Progress = 100"}
       WHERE Id = @Id AND Status IN (N'Pending'${notUpdated ? "" : ", N'NotUpdated'"})`);
   if ((r.rowsAffected?.[0] || 0) !== 1) throw new FollowupError("This period's update was posted or closed just now.", 409);
   // The bell's reminders for it are done with.
@@ -254,13 +254,156 @@ async function correctMissing(pool, { entryId, userId, note, markUpdated = false
     .query(`
       UPDATE dbo.FollowUpRecurringEntry
       SET CorrectedBy = @UserId, CorrectedAt = @Now, CorrectionNote = @Note
-          ${markUpdated ? ", Status = N'Updated'" : ""}
+          ${markUpdated ? ", Status = N'Updated', Progress = 100" : ""}
       WHERE Id = @Id AND Status = N'Missing' AND CorrectedAt IS NULL`);
   if ((r.rowsAffected?.[0] || 0) !== 1) throw new FollowupError("Only a Missing entry not corrected yet can be corrected.", 409);
+}
+
+// ── Follow-ups on an occurrence ─────────────────────────────────────────────
+
+const MAX_NOTE = 2000;
+/** Words in a reason, as the form counts them. */
+const wordCount = (s) => (String(s ?? "").trim().match(/\S+/g) || []).length;
+const MAX_REASON_WORDS = 100;
+const MAX_REASON_CHARS = 1000;
+
+/**
+ * The occurrence's assignee adds a follow-up: a note and the progress it now stands at. Any number of them; each is
+ * its own row and none is ever changed. Only while the period is open and the occurrence isn't completed, and only by
+ * whoever holds it now — so after a transfer the previous assignee can read the history but no longer add to it.
+ */
+async function addFollowUp(pool, { entryId, userId, note, progress, now = new Date() }) {
+  const text = String(note ?? "").trim();
+  if (!text) throw new FollowupError("Write the follow-up.");
+  if (text.length > MAX_NOTE) throw new FollowupError(`The follow-up is too long (${MAX_NOTE} characters at most).`);
+  const pct = Number(progress);
+  if (!Number.isInteger(pct) || pct < 0 || pct > 100) throw new FollowupError("Progress must be a whole number from 0 to 100.");
+
+  const e = (await pool.request().input("Id", sql.Int, entryId).query(`
+    SELECT Id, TaskId, AssigneeId, Status, PeriodStart, PeriodEnd FROM dbo.FollowUpRecurringEntry WHERE Id = @Id`)).recordset[0];
+  if (!e) throw new FollowupError("Occurrence not found.", 404);
+  if (Number(e.AssigneeId) !== Number(userId)) throw new FollowupError("Only the task's current assignee can add a follow-up.", 403);
+  if (e.Status === "Updated") throw new FollowupError("This occurrence is already completed.", 409);
+  const today = istToday(now);
+  if (e.Status === "Missing" || toYmd(e.PeriodEnd) < today) throw new FollowupError("This period has ended.", 409);
+  if (toYmd(e.PeriodStart) > today) throw new FollowupError("This period hasn't started yet.", 409);
+
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  try {
+    // The entry is claimed first: if it was transferred or completed a moment ago, nothing is written.
+    const u = await new sql.Request(tx)
+      .input("Id", sql.Int, entryId).input("UserId", sql.Int, userId).input("Progress", sql.TinyInt, pct)
+      .input("Now", sql.DateTime2(3), now).input("Last", sql.NVarChar(300), text.slice(0, 300))
+      .query(`
+        UPDATE dbo.FollowUpRecurringEntry
+        SET Progress = @Progress, FollowUpCount = FollowUpCount + 1, LastFollowUpAt = @Now, LastNote = @Last
+        WHERE Id = @Id AND AssigneeId = @UserId AND Status IN (N'Pending', N'NotUpdated')`);
+    if ((u.rowsAffected?.[0] || 0) !== 1) throw new FollowupError("This occurrence was transferred or completed just now.", 409);
+    const ins = await new sql.Request(tx)
+      .input("EntryId", sql.Int, entryId).input("TaskId", sql.Int, e.TaskId).input("UserId", sql.Int, userId)
+      .input("Note", sql.NVarChar(MAX_NOTE), text).input("Progress", sql.TinyInt, pct).input("Now", sql.DateTime2(3), now)
+      .query(`
+        INSERT INTO dbo.FollowUpRecurringFollowUp (EntryId, TaskId, UserId, Note, Progress, CreatedAt)
+        OUTPUT INSERTED.Id VALUES (@EntryId, @TaskId, @UserId, @Note, @Progress, @Now)`);
+    await tx.commit();
+    return ins.recordset[0].Id;
+  } catch (err) {
+    await tx.rollback().catch(() => {});
+    throw err;
+  }
+}
+
+// ── Transfers ────────────────────────────────────────────────────────────────
+
+/**
+ * Inside an open transaction: hands the task's current and future occurrences to `toUserId` and records the
+ * hand-over. The occurrences still open (Pending, or Not updated with the period running) move with their follow-ups
+ * and progress; finished ones stay credited to whoever held them. Returns { transferId, effectiveFrom, entryId } —
+ * entryId being the open occurrence that moved, if any.
+ */
+async function moveTask(tx, { task, toUserId, byUserId, reason, kind, now }) {
+  const today = istToday(now);
+  const open = (await new sql.Request(tx).input("TaskId", sql.Int, task.Id).input("Today", sql.Date, today).query(`
+    SELECT Id, PeriodStart FROM dbo.FollowUpRecurringEntry WITH (UPDLOCK)
+    WHERE TaskId = @TaskId AND (Status = N'Pending' OR (Status = N'NotUpdated' AND PeriodEnd >= @Today))
+    ORDER BY PeriodStart`)).recordset;
+  // The first period that changes hands: the earliest open one, else the next period to come.
+  const current = periodFor(task.Frequency, today);
+  const effectiveFrom = open.length ? toYmd(open[0].PeriodStart) : periodFor(task.Frequency, addDays(current.end, 1)).start;
+
+  await new sql.Request(tx)
+    .input("TaskId", sql.Int, task.Id).input("To", sql.Int, toUserId).input("By", sql.Int, byUserId).input("Today", sql.Date, today)
+    .query(`
+      UPDATE dbo.FollowUpRecurringTask SET AssigneeId = @To, UpdatedBy = @By, UpdatedAt = SYSUTCDATETIME() WHERE Id = @TaskId;
+      UPDATE dbo.FollowUpRecurringEntry SET AssigneeId = @To, OpenReminderAt = NULL, DueReminderAt = NULL
+      WHERE TaskId = @TaskId AND AssigneeId <> @To
+        AND (Status = N'Pending' OR (Status = N'NotUpdated' AND PeriodEnd >= @Today));`);
+  const t = await new sql.Request(tx)
+    .input("TaskId", sql.Int, task.Id).input("From", sql.Int, task.AssigneeId).input("To", sql.Int, toUserId)
+    .input("By", sql.Int, byUserId).input("Now", sql.DateTime2(3), now).input("EffectiveFrom", sql.Date, effectiveFrom)
+    .input("Reason", sql.NVarChar(MAX_REASON_CHARS), reason || null).input("Kind", sql.NVarChar(10), kind)
+    .query(`
+      INSERT INTO dbo.FollowUpRecurringTransfer (TaskId, FromUserId, ToUserId, TransferredBy, TransferredAt, EffectiveFrom, Reason, Kind)
+      OUTPUT INSERTED.Id VALUES (@TaskId, @From, @To, @By, @Now, @EffectiveFrom, @Reason, @Kind)`);
+  return { transferId: t.recordset[0].Id, effectiveFrom, entryId: open[0]?.Id ?? null };
+}
+
+/** The reason's rules, shared with the form: required, at most 100 words (and 1,000 characters). */
+function checkReason(reason) {
+  const text = String(reason ?? "").trim();
+  if (!text) throw new FollowupError("Give the reason for the transfer.");
+  const words = wordCount(text);
+  if (words > MAX_REASON_WORDS) throw new FollowupError(`The reason is ${words} words; keep it to ${MAX_REASON_WORDS}.`);
+  if (text.length > MAX_REASON_CHARS) throw new FollowupError(`The reason is too long (${MAX_REASON_CHARS} characters at most).`);
+  return text;
+}
+
+/**
+ * Transfers a task to another person (A -> B, B -> C, or back to A), with the reason. Refused for a task that has
+ * ended or been stopped, to the person who already holds it, and to a discontinued user. The new assignee is told
+ * on the bell. `mayActForAssignee` is the caller's right to transfer a task that isn't theirs (a manager).
+ */
+async function transferTask(pool, { taskId, userId, toUserId, reason, mayActForAssignee = false, now = new Date() }) {
+  const text = checkReason(reason);
+  const to = Number(toUserId);
+  if (!Number.isInteger(to) || to <= 0) throw new FollowupError("Choose who to transfer the task to.");
+
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  let result;
+  let task;
+  try {
+    task = (await new sql.Request(tx).input("Id", sql.Int, taskId).query(`
+      SELECT Id, Title, Frequency, AssigneeId, IsActive, EndDate FROM dbo.FollowUpRecurringTask WITH (UPDLOCK) WHERE Id = @Id`)).recordset[0];
+    if (!task) throw new FollowupError("Task not found.", 404);
+    if (Number(task.AssigneeId) !== Number(userId) && !mayActForAssignee) {
+      throw new FollowupError("Only the task's current assignee can transfer it.", 403);
+    }
+    const today = istToday(now);
+    if (!task.IsActive || (task.EndDate && toYmd(task.EndDate) < today)) throw new FollowupError("This task has ended; it can't be transferred.", 409);
+    if (to === Number(task.AssigneeId)) throw new FollowupError("The task is already with that person.");
+    const person = (await new sql.Request(tx).input("Id", sql.Int, to).query(
+      "SELECT id, name, ISNULL(discontinue, 0) AS discontinue FROM dbo.users WHERE id = @Id")).recordset[0];
+    if (!person) throw new FollowupError("That user doesn't exist.");
+    if (person.discontinue) throw new FollowupError(`${person.name} is no longer active; choose someone else.`);
+
+    result = await moveTask(tx, { task, toUserId: to, byUserId: userId, reason: text, kind: "Transfer", now });
+    await tx.commit();
+  } catch (err) {
+    await tx.rollback().catch(() => {});
+    throw err;
+  }
+  const by = (await pool.request().input("Id", sql.Int, userId).query("SELECT name FROM dbo.users WHERE id = @Id")).recordset[0]?.name || "Someone";
+  await emitNotification(pool, to, "followup_update", `Transferred to you: ${task.Title}`,
+    `${by} transferred this ${task.Frequency.toLowerCase()} task to you. Reason: ${text}`.slice(0, 500),
+    result.entryId, REF_TYPE, PUSH).catch((e) => console.error("[followup-recurring] transfer notice:", e.message));
+  return result;
 }
 
 module.exports = {
   FREQUENCIES, FollowupError, REF_TYPE, PHOTO_RE,
   istToday, periodFor, periodLabel, dueReminderAt, openReminderAt, toYmd, addDays,
   generateEntries, closeEndedEntries, sendReminders, runFollowupRecurringJob, submitUpdate, correctMissing,
+  addFollowUp, transferTask, moveTask, wordCount, MAX_REASON_WORDS,
 };

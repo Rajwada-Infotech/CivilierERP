@@ -226,7 +226,8 @@ function FilterField({
   );
 }
 
-const TaskPerformanceReport: React.FC = () => {
+/** embedded: shown as the Performance Report's One-off tasks tab (no page frame of its own). */
+const TaskPerformanceReport: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { glassCard } = useGlass();
   usePageRights("task-performance-report");
   const [filters, setFilters] = React.useState<Filters>(EMPTY_FILTERS);
@@ -436,22 +437,16 @@ const TaskPerformanceReport: React.FC = () => {
     window.print();
   };
 
-  return (
-    <>
-      <Breadcrumbs items={["Dashboard", "Follow-Up", "Task Performance"]} />
-      <FollowupShell
-        title="Task Performance Report"
-      subtitle="Completion time, delays and follow-up activity across all tasks"
-      icon={Chart2}
-      action={
+  const printButton = (
         <button
           onClick={handlePrint}
           className={`no-print ${KEY_LINE} h-9 px-4`}
         >
           <Printer size={12} /> Print
         </button>
-      }
-    >
+  );
+  const body = (
+    <>
       <style>{`
         @media print {
           body > *:not(#tpr-printable) { display: none !important; }
@@ -608,6 +603,20 @@ const TaskPerformanceReport: React.FC = () => {
           />
         </div>
       </div>
+    </>
+  );
+  if (embedded) return <div className="space-y-3"><div className="flex justify-end no-print">{printButton}</div>{body}</div>;
+
+  return (
+    <>
+      <Breadcrumbs items={["Dashboard", "Follow-Up", "Task Performance"]} />
+      <FollowupShell
+        title="Task Performance Report"
+      subtitle="Completion time, delays and follow-up activity across all tasks"
+      icon={Chart2}
+      action={printButton}
+    >
+      {body}
       </FollowupShell>
     </>
   );

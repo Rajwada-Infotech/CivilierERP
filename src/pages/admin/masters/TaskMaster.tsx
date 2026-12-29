@@ -1179,7 +1179,7 @@ const TaskMaster: React.FC = () => {
 
   return (
     <>
-      <Breadcrumbs items={["Dashboard", "Follow-Up", "Setup", "Task Master"]} />
+      <Breadcrumbs items={["Dashboard", "Follow-Up", "Task Master"]} />
       <FollowupShell
         title="Task Master"
         action={

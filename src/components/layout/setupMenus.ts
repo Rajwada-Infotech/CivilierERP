@@ -390,14 +390,7 @@ export const fixedAssetSetupItems: SetupItem[] = [
 ];
 
 export const followupSetupItems: SetupItem[] = [
-  // Task Master moved back to Setup — it is a reference/config list, not a daily transaction.
-  {
-    icon: ClipboardList,
-    label: "Task Master",
-    path: "/followup/setup/task-master",
-    color: "text-teal-500",
-    pageKey: "task-master",
-  },
+  // Task Master is in the Follow-Up sidebar (FollowupSidebar.ts).
   {
     icon: Users,
     label: "Department Master",

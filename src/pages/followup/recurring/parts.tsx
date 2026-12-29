@@ -1,4 +1,4 @@
-// Shared by Recurring Tasks (managers), My Updates (assignees) and the Recurring Report: the entry's mark and its photo.
+// Shared by Recurring Tasks (managers), My Updates (assignees) and the Performance Report: the entry's mark and its photo.
 // The sheet's keys and date helpers are in sheet.ts.
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";

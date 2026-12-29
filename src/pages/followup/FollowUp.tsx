@@ -1,336 +1,59 @@
-import { KEY, KEY_INK, KEY_LINE } from "@/components/sheet/sheetParts";
-import { SheetStats, PRIORITY_TONES } from "@/components/sheet/sheetParts";
 import React from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { useQuery, useQueryClient, useIsFetching } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Search, Flame, Clock3, CalendarDays, ArrowRight, ClipboardList, Pause, Check, ChevronRight, ChevronDown, CornerDownRight, CheckCircle2, XCircle, ListPlus } from "lucide-react";
-import { FollowupShell } from "@/components/followup/FollowupShell";
+import { Search } from "lucide-react";
+import { KEY, KEY_INK, KEY_LINE, SheetStats } from "@/components/sheet/sheetParts";
+import { SHEET_FRAME_CSS, Detail, Skel } from "@/components/sheet/Sheet";
 import { TaskDrawer } from "@/components/followup/TaskDrawer";
-import { ProgressBar } from "@/components/followup/ProgressBar";
-import { ExportMenu } from "@/components/ExportMenu";
-import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
-import { useTheme, isLightTheme } from "@/contexts/ThemeContext";
-import type { ExportColumn } from "@/lib/export";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { usePageRights } from "@/hooks/usePageRights";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { DateInput } from "@/components/ui/date-input";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
-import { fmtDate as fmtDateWith } from "@/lib/format";
+import {
+  API, PRIORITIES, PRIORITY_COLORS, BUCKET_LABELS, PERFORMANCE_QUERY, startOfDay, formatDate,
+  fetchFollowUpBoard, fetchClosedCount, fetchCancelledCount, fetchAssigneeOptions,
+  type Bucket, type Priority, type Task,
+} from "./dashboard/board";
+import { TaskGroup } from "./dashboard/TaskBoard";
+import { Performance } from "./dashboard/Performance";
 
-const API = "/api/task-master";
-const PRIORITIES = ["Very Important", "Important", "Normal"] as const;
+// The Follow-Up dashboard: the live task board (what is due, late, coming up, on hold) and, for those with the task
+// performance right, the performance figures that used to be the separate Task Management dashboard.
 
-// Ink on paper, like FollowupShell
-const ACCENT = "hsl(var(--foreground))";
-const ACCENT_SOFT = "hsl(var(--foreground))";
-
-interface Task {
-  Id: number;
-  TaskNo: string;
-  Subject: string;
-  Details: string | null;
-  Department: string | null;
-  DueDate: string | null;
-  CaseNumber: string | null;
-  Priority: string;
-  Status: string;
-  CaseCompanyName: string | null;
-  CaseProjectName: string | null;
-  CaseFinYearName: string | null;
-  NextFollowUpAt: string | null;
-  ParentTaskId: number | null;
-  ParentTaskNo: string | null;
-  ParentTaskSubject: string | null;
-  Tags: { Id: number; Name: string }[];
-  Progress: number;
-  EffectiveProgress: number;
-  HasChildren: boolean;
-}
-
-// Standalone data source — Follow-Up never reads Task Master's cache/shape,
-// it fetches its own board feed and refetches whenever a task is plugged in.
-async function fetchFollowUpBoard(): Promise<Task[]> {
-  const res = await fetchWithAuth(`${API}/followup-board`);
-  if (!res.ok) throw await failure(res, "Couldn't load the tasks.");
-  return res.json().catch(() => []);
-}
-
-// Closed tasks live entirely outside the Active/Hold board above (see
-// GET /closed-board in backend/routes/taskMaster.js) — fetched separately
-// here purely for the "Close" tile's count; the full list lives on its own
-// page at /followup/close-tasks (src/pages/followup/ClosedTasks.tsx).
-async function fetchClosedCount(): Promise<number> {
-  const res = await fetchWithAuth(`${API}/closed-board`);
-  if (!res.ok) return 0;
-  const rows = await res.json().catch(() => []);
-  return Array.isArray(rows) ? rows.length : 0;
-}
-
-// Same reasoning as fetchClosedCount — Cancelled tasks live entirely outside
-// the Active/Hold board, kept as their own separate history rather than
-// mixed into Closed, so cancelling a task never quietly inflates the
-// "Completed" count. Full list lives at /followup/cancelled-tasks.
-async function fetchCancelledCount(): Promise<number> {
-  const res = await fetchWithAuth(`${API}/cancelled-board`);
-  if (!res.ok) return 0;
-  const rows = await res.json().catch(() => []);
-  return Array.isArray(rows) ? rows.length : 0;
-}
-
-// Used only to populate the Assignee dropdown in the Create Subtask dialog —
-// same endpoint/shape Task Master's own quick-add subtask dialog uses.
-async function fetchAssigneeOptions(): Promise<{ value: string; label: string }[]> {
-  const res = await fetchWithAuth(`${API}/assignable-users`);
-  if (!res.ok) return [];
-  const data: { id: number; name: string }[] = await res.json().catch(() => []);
-  return data.map((u) => ({ value: String(u.id), label: u.name }));
-}
-
-function startOfDay(d: Date): number {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-}
-
-function formatDate(dueDate: string): string  {
-  return fmtDateWith(dueDate, { locale: undefined });
-}
-
-function dueLabel(dueDate: string | null): string {
-  if (!dueDate) return "";
-  const today = startOfDay(new Date());
-  const due = startOfDay(new Date(dueDate));
-  const diffDays = Math.round((due - today) / 86400000);
-  const dateStr = formatDate(dueDate);
-  if (diffDays < 0) return `${Math.abs(diffDays)}d overdue · ${dateStr}`;
-  if (diffDays === 0) return `Due Today · ${dateStr}`;
-  if (diffDays === 1) return `Due Tomorrow · ${dateStr}`;
-  return `Due in ${diffDays}d · ${dateStr}`;
-}
-
-const BUCKET_LABELS = {
-  dueToday: "Due Today",
-  overdue: "Overdue",
-  upcoming: "Upcoming",
-  onHold: "On Hold",
-} as const;
-
-const PRIORITY_COLORS: Record<(typeof PRIORITIES)[number], string> = {
-  "Very Important": "hsl(var(--destructive))",
-  Important: "hsl(var(--foreground))",
-  Normal: "hsl(var(--primary))",
-};
-
-function useGlass() {
-  const { theme } = useTheme();
-  const isDark = !isLightTheme(theme);
-  const glassCard = isDark
-    ? {
-        background: "hsl(var(--card))",
-        border: "1px solid hsl(var(--foreground) / 0.18)",
-      }
-    : {
-        background: "hsl(var(--card))",
-        border: "1px solid hsl(var(--foreground) / 0.20)",
-      };
-  return { isDark, glassCard };
-}
-
-// Row-wise replacement for the old TaskCard — same fields, same handlers,
-// laid out as a compact <tr> so many Follow-Ups are visible at once instead
-// of one per large card. All priority/progress/status/bucket logic below is
-// untouched; only the presentation changed from a card to a table row.
-const TaskRow: React.FC<{
-  task: Task;
-  index: number;
-  onClick: () => void;
-  onPriorityChange: (id: number, priority: (typeof PRIORITIES)[number]) => void;
-  onProgressChange: (id: number, progress: number) => void;
-  onCreateSubtask: (task: Task) => void;
-  depth?: number;
-  hasChildren?: boolean;
-  childCount?: number;
-  expanded?: boolean;
-  onToggleExpand?: () => void;
-}> = ({ task, index, onClick, onPriorityChange, onProgressChange, onCreateSubtask, depth = 0, hasChildren = false, childCount = 0, expanded = false, onToggleExpand }) => {
-  // A Held task isn't "overdue" in the actionable sense — it's paused — so
-  // skip the red urgency styling for anything that isn't Active.
-  const overdue = task.Status === "Active" && dueLabel(task.DueDate).includes("overdue");
-  const isChild = depth > 0;
-
-  return (
-    <motion.tr
-      role="button"
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onClick();
-        }
-      }}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.2, delay: Math.min(index, 10) * 0.02, ease: "easeOut" }}
-      className={`group cursor-pointer transition-colors hover:bg-muted/40 ${isChild ? "bg-muted/[0.06]" : ""}`}
-    >
-      <td className="pl-3 pr-2 py-2.5 align-top relative">
-        <div
-          className="absolute left-0 top-0 bottom-0 w-0.5"
-          style={{ background: overdue ? "hsl(var(--destructive))" : "transparent" }}
-        />
-        <div className="flex items-start gap-1.5" style={{ paddingLeft: depth * 18 }}>
-          {hasChildren ? (
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onToggleExpand?.(); }}
-              className="mt-0.5 p-0.5 -m-0.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors shrink-0"
-              title={expanded ? "Collapse subtasks" : "Expand subtasks"}
-            >
-              {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              <span className="sr-only">{childCount} subtasks</span>
-            </button>
-          ) : isChild ? (
-            <CornerDownRight size={11} className="mt-1 text-muted-foreground shrink-0" />
-          ) : (
-            <span className="w-[13px] shrink-0" />
-          )}
-          <div className="min-w-0">
-            <span className="flex items-center gap-1 tabular-nums text-[0.625rem] text-muted-foreground uppercase tracking-widest">
-              {task.TaskNo || "—"}
-              {hasChildren && <span className="text-muted-foreground/70 normal-case tracking-normal">({childCount})</span>}
-            </span>
-            <p className={`font-semibold text-foreground truncate ${isChild ? "text-xs" : "text-sm"}`}>{task.Subject}</p>
-            {task.CaseProjectName && (
-              <p className="text-[0.6875rem] text-muted-foreground truncate">{task.CaseProjectName}</p>
-            )}
-            {task.Tags?.length > 0 && (
-              <div className="flex flex-wrap gap-1 mt-1">
-                {task.Tags.map((tag) => (
-                  <span
-                    key={tag.Id}
-                    className="inline-flex items-center rounded-full font-medium truncate max-w-[100px] text-[0.5625rem] px-1.5 py-0.5"
-                    style={{ background: "hsl(var(--foreground) / 0.12)", border: "1px solid hsl(var(--foreground) / 0.3)", color: ACCENT }}
-                    title={tag.Name}
-                  >
-                    {tag.Name}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </td>
-      <td className={`px-2 py-2.5 align-top text-xs font-medium whitespace-nowrap ${overdue ? "text-destructive" : "text-muted-foreground"}`}>
-        {dueLabel(task.DueDate) || "—"}
-      </td>
-      <td className="px-2 py-2.5 align-top text-xs whitespace-nowrap">
-        {task.NextFollowUpAt ? (
-          <span className="inline-flex items-center gap-1 text-[0.6875rem] font-medium px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground border border-muted-foreground/25">
-            {formatDate(task.NextFollowUpAt)}
-          </span>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        )}
-      </td>
-      <td className="px-2 py-2.5 align-top" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-1 flex-wrap max-w-[220px]">
-          {PRIORITIES.map((p) => {
-            const color = PRIORITY_COLORS[p];
-            const checked = task.Priority === p;
-            return (
-              <button
-                key={p}
-                type="button"
-                onClick={() => onPriorityChange(task.Id, p)}
-                title={p}
-                className="inline-flex items-center gap-1 font-semibold rounded-md border text-[0.5625rem] px-1.5 py-0.5 transition-colors"
-                style={{
-                  borderColor: checked ? color : "hsl(var(--muted-foreground) / 0.3)",
-                  color: checked ? color : undefined,
-                  background: checked ? `color-mix(in srgb, ${color} 10%, transparent)` : "transparent",
-                }}
-              >
-                <span
-                  className="rounded-[3px] border w-2.5 h-2.5 flex items-center justify-center shrink-0"
-                  style={{ borderColor: color, background: checked ? color : "transparent" }}
-                >
-                  {checked && <Check size={7} color="hsl(var(--card))" strokeWidth={3} />}
-                </span>
-                {p}
-              </button>
-            );
-          })}
-        </div>
-      </td>
-      <td className="px-2 py-2.5 align-top text-xs text-muted-foreground whitespace-nowrap">
-        {task.Status}
-        {task.CaseNumber && <div className="tabular-nums text-[0.625rem] mt-0.5">{task.CaseNumber}</div>}
-      </td>
-      <td className="px-2 py-2.5 align-top w-[150px]" onClick={(e) => e.stopPropagation()}>
-        <ProgressBar
-          value={task.EffectiveProgress ?? task.Progress ?? 0}
-          onCommit={(v) => onProgressChange(task.Id, v)}
-          disabled={task.HasChildren}
-          size="sm"
-        />
-      </td>
-      <td className="pl-2 pr-3 py-2.5 align-top text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-        <button
-          type="button"
-          onClick={() => onCreateSubtask(task)}
-          className={`${KEY_LINE} h-8 px-3`}
-          title="Create a subtask under this follow-up"
-        >
-          <ListPlus size={12} /> Subtask
-        </button>
-      </td>
-    </motion.tr>
-  );
-};
+const FIELD = "w-full mt-1.5 h-9 border border-foreground/40 focus:border-foreground bg-card px-2.5 text-sm text-foreground outline-none";
+const FIELD_LABEL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 
 const FollowUp: React.FC = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   usePageRights("followup-dashboard");
-  const { glassCard } = useGlass();
+  const performance = usePageRights("task-performance-report");
   const [search, setSearch] = React.useState("");
-  const [priorityFilter, setPriorityFilter] = React.useState<(typeof PRIORITIES)[number] | null>(null);
-  const [bucketFilter, setBucketFilter] = React.useState<keyof typeof BUCKET_LABELS | null>(null);
+  const [priorityFilter, setPriorityFilter] = React.useState<Priority | null>(null);
+  const [bucketFilter, setBucketFilter] = React.useState<Bucket | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(
-    searchParams.get("view"),
-  );
+  const [selectedTaskId, setSelectedTaskId] = React.useState<string | null>(searchParams.get("view"));
 
-  // Collapsed by default — a parent card's subtasks only appear nested
-  // beneath it once its chevron is clicked.
+  // Collapsed by default — a task's subtasks appear under it once its chevron is clicked.
   const [expandedIds, setExpandedIds] = React.useState<Set<number>>(() => new Set());
-  const toggleExpanded = (id: number) => {
+  const toggleExpanded = (id: number) =>
     setExpandedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  };
 
-  // "Create Subtask" — a lightweight dialog opened from a row's action
-  // button, mirroring Task Master's own quick-add subtask dialog. The parent
-  // Follow-Up's Id is captured when the dialog opens and posted straight
-  // through as ParentTaskId — the user never picks a parent themselves.
-  // Department/CaseNumber are inherited from the parent (already present on
-  // the board feed); reuses the existing POST /api/task-master create
-  // endpoint unchanged, so all task-creation logic stays exactly as-is.
+  // Create Subtask: opened from a row; the parent's Id goes straight through as ParentTaskId, and Department and
+  // Case Number are inherited from it. Uses the same POST /api/task-master as Task Master.
   const [subtaskParent, setSubtaskParent] = React.useState<Task | null>(null);
   const [subtaskForm, setSubtaskForm] = React.useState({ subject: "", dueDate: "", assignedTo: "", priority: "Normal" as string });
   const [savingSubtask, setSavingSubtask] = React.useState(false);
 
-  const { data: assigneeOptions = [] } = useQuery({
-    queryKey: ["task-master-assignable-users"],
-    queryFn: fetchAssigneeOptions,
-    staleTime: 5 * 60 * 1000,
-  });
+  const { data: assigneeOptions = [] } = useQuery({ queryKey: ["task-master-assignable-users"], queryFn: fetchAssigneeOptions, staleTime: 5 * 60 * 1000 });
 
   const openSubtaskDialog = (task: Task) => {
     setSubtaskParent(task);
@@ -360,7 +83,6 @@ const FollowUp: React.FC = () => {
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't create the subtask.");
       toast.success("Subtask created");
-      // Auto-expand the parent row so the new subtask is visible right away.
       setExpandedIds((prev) => new Set(prev).add(subtaskParent.Id));
       setSubtaskParent(null);
       await queryClient.invalidateQueries({ queryKey: ["followup-board"] });
@@ -371,9 +93,7 @@ const FollowUp: React.FC = () => {
     }
   };
 
-  // Deep-link support (e.g. from the reminder bell's Follow-Up pill) — open
-  // straight to the task the ?view= param names, then drop the param so it
-  // doesn't reopen on a later back/refresh.
+  // Deep link (e.g. the reminder bell): open the task ?view= names, then drop the param so it doesn't reopen.
   React.useEffect(() => {
     const view = searchParams.get("view");
     if (!view) return;
@@ -384,44 +104,27 @@ const FollowUp: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const { data: tasks = [], isLoading } = useQuery({
-    queryKey: ["followup-board"],
-    queryFn: fetchFollowUpBoard,
-    staleTime: 60 * 1000,
-  });
+  const { data: tasks = [], isLoading, dataUpdatedAt } = useQuery({ queryKey: ["followup-board"], queryFn: fetchFollowUpBoard, staleTime: 60 * 1000 });
+  const { data: closedCount = 0 } = useQuery({ queryKey: ["closed-board-count"], queryFn: fetchClosedCount, staleTime: 60 * 1000 });
+  const { data: cancelledCount = 0 } = useQuery({ queryKey: ["cancelled-board-count"], queryFn: fetchCancelledCount, staleTime: 60 * 1000 });
+  const fetching = useIsFetching({ queryKey: ["followup-board"] }) + useIsFetching({ queryKey: [PERFORMANCE_QUERY] }) > 0;
+  const readAt = dataUpdatedAt ? new Date(dataUpdatedAt) : new Date();
 
-  const { data: closedCount = 0 } = useQuery({
-    queryKey: ["closed-board-count"],
-    queryFn: fetchClosedCount,
-    staleTime: 60 * 1000,
-  });
-
-  const { data: cancelledCount = 0 } = useQuery({
-    queryKey: ["cancelled-board-count"],
-    queryFn: fetchCancelledCount,
-    staleTime: 60 * 1000,
-  });
+  const reread = () => {
+    for (const key of ["followup-board", "closed-board-count", "cancelled-board-count", PERFORMANCE_QUERY]) {
+      queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  };
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     return tasks.filter((t) => {
       if (priorityFilter && t.Priority !== priorityFilter) return false;
       if (!q) return true;
-      // Search every field a case card could plausibly be found by — not just
-      // subject/project. Dates are matched both as the raw ISO string and as
-      // the "15 Aug 2026" label shown on the card, so either form works.
+      // Every field a task could be looked up by; dates both as stored and as shown.
       const haystack = [
-        t.TaskNo,
-        t.Subject,
-        t.Details,
-        t.Department,
-        t.CaseNumber,
-        t.Priority,
-        t.Status,
-        t.CaseCompanyName,
-        t.CaseProjectName,
-        t.CaseFinYearName,
-        t.DueDate,
+        t.TaskNo, t.Subject, t.Details, t.Department, t.CaseNumber, t.Priority, t.Status,
+        t.CaseCompanyName, t.CaseProjectName, t.CaseFinYearName, t.DueDate,
         t.DueDate ? formatDate(t.DueDate) : null,
         t.NextFollowUpAt ? formatDate(t.NextFollowUpAt) : null,
         ...(t.Tags?.map((tag) => tag.Name) ?? []),
@@ -430,35 +133,23 @@ const FollowUp: React.FC = () => {
     });
   }, [tasks, search, priorityFilter]);
 
-  // Subtasks nest under their parent's card (click to expand) rather than
-  // appearing as their own top-level cards — so bucketing (which drives the
-  // Overdue/Today/Upcoming/On Hold split) only ever looks at top-level
-  // tasks. A subtask's own due date still shows on its nested card, it just
-  // doesn't independently place it in a bucket.
+  // Subtasks sit under their parent, so only top-level tasks are bucketed; a subtask's own due date still shows.
   const childrenByParent = React.useMemo(() => {
     const map = new Map<number, Task[]>();
     for (const t of filtered) {
       if (!t.ParentTaskId) continue;
-      const arr = map.get(t.ParentTaskId) ?? [];
-      arr.push(t);
-      map.set(t.ParentTaskId, arr);
+      map.set(t.ParentTaskId, [...(map.get(t.ParentTaskId) ?? []), t]);
     }
     return map;
   }, [filtered]);
 
-  const topLevelFiltered = React.useMemo(
-    () => filtered.filter((t) => !t.ParentTaskId),
-    [filtered],
-  );
-
   const buckets = React.useMemo(() => {
-    const active = topLevelFiltered.filter((t) => t.Status === "Active" && t.DueDate);
-    const onHold = topLevelFiltered.filter((t) => t.Status === "Hold" && t.DueDate);
+    const top = filtered.filter((t) => !t.ParentTaskId && t.DueDate);
     const today = startOfDay(new Date());
     const overdue: Task[] = [];
     const dueToday: Task[] = [];
     const upcoming: Task[] = [];
-    for (const t of active) {
+    for (const t of top.filter((t) => t.Status === "Active")) {
       const due = startOfDay(new Date(t.DueDate as string));
       if (due < today) overdue.push(t);
       else if (due === today) dueToday.push(t);
@@ -469,12 +160,10 @@ const FollowUp: React.FC = () => {
       overdue: overdue.sort(byDue),
       dueToday: dueToday.sort(byDue),
       upcoming: upcoming.sort(byDue),
-      onHold: onHold.sort(byDue),
+      onHold: top.filter((t) => t.Status === "Hold").sort(byDue),
     };
-  }, [topLevelFiltered]);
-
-  const totalActive =
-    buckets.overdue.length + buckets.dueToday.length + buckets.upcoming.length + buckets.onHold.length;
+  }, [filtered]);
+  const totalActive = buckets.overdue.length + buckets.dueToday.length + buckets.upcoming.length + buckets.onHold.length;
 
   const handleStatusChange = async (id: string, status: string, cancelReasonId?: string) => {
     const res = await fetchWithAuth(`${API}/${id}/status`, {
@@ -491,10 +180,12 @@ const FollowUp: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["followup-board"] }),
       queryClient.invalidateQueries({ queryKey: ["followup-task", id] }),
       queryClient.invalidateQueries({ queryKey: ["cancelled-board-count"] }),
+      queryClient.invalidateQueries({ queryKey: ["closed-board-count"] }),
+      queryClient.invalidateQueries({ queryKey: [PERFORMANCE_QUERY] }),
     ]);
   };
 
-  const handlePriorityChange = async (id: number, priority: (typeof PRIORITIES)[number]) => {
+  const handlePriorityChange = async (id: number, priority: Priority) => {
     const res = await fetchWithAuth(`${API}/${id}/priority`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -515,363 +206,172 @@ const FollowUp: React.FC = () => {
       body: JSON.stringify({ Progress: progress }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      toast.error(data.error || "Couldn't update the progress.");
-      // Board still holds the stale value client-side — refetch so the bar
-      // snaps back to what's actually saved instead of the rejected drag.
-      await queryClient.invalidateQueries({ queryKey: ["followup-board"] });
-      return;
-    }
-    if (progress === 100) toast.success("Task marked Completed");
+    if (!res.ok) toast.error(data.error || "Couldn't update the progress.");
+    else if (progress === 100) toast.success("Task marked Completed");
+    // Refetch either way: on a refusal the bar snaps back to what is actually saved.
     await queryClient.invalidateQueries({ queryKey: ["followup-board"] });
   };
 
-  const exportColumns: ExportColumn[] = [
-    { header: "Task No.", accessor: "TaskNo" },
-    { header: "Subject", accessor: "Subject" },
-    { header: "Department", accessor: "Department" },
-    { header: "Due Date", accessor: "DueDate" },
-    { header: "Case Number", accessor: "CaseNumber" },
-    { header: "Priority", accessor: "Priority" },
-    { header: "Status", accessor: "Status" },
-    { header: "Company", accessor: "CaseCompanyName" },
-    { header: "Project", accessor: "CaseProjectName" },
-    { header: "Next Follow-Up", accessor: "NextFollowUpAt" },
-  ];
+  const rowHandlers = {
+    onSelect: setSelectedTaskId,
+    onPriorityChange: handlePriorityChange,
+    onProgressChange: handleProgressChange,
+    onCreateSubtask: openSubtaskDialog,
+    childrenByParent,
+    expandedIds,
+    onToggleExpand: toggleExpanded,
+  };
+  const pickBucket = (b: Bucket) => setBucketFilter((f) => (f === b ? null : b));
 
   return (
-    <>
+    <div>
+      <style>{SHEET_FRAME_CSS}</style>
       <Breadcrumbs items={["Dashboard", "Follow-Up"]} />
-      <FollowupShell
-        title="Follow-Up"
-      subtitle="Cases needing attention, sorted by urgency"
-      action={
-        <ExportMenu
-          data={filtered as unknown as Record<string, unknown>[]}
-          columns={exportColumns}
-          title="Follow-Up Cases"
-          filename="followup-cases"
-          disabled={filtered.length === 0}
-        />
-      }
-    >
-      <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.25 }}
-        className="relative rounded-xl overflow-hidden"
-        style={glassCard}
-      >
-        <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: ACCENT_SOFT }} />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search cases…"
-          className="w-full pl-10 pr-3 py-3 text-sm bg-transparent focus:outline-none placeholder:text-muted-foreground"
-        />
-      </motion.div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[0.6875rem] font-semibold uppercase tracking-widest text-muted-foreground mr-1">Priority</span>
-        {PRIORITIES.map((p) => {
-          const active = priorityFilter === p;
-          const color = PRIORITY_COLORS[p];
-          return (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setPriorityFilter(active ? null : p)}
-              className={`${KEY} h-8 px-3 border ${
-                active ? "" : "border-border text-muted-foreground hover:bg-muted"
-              }`}
-              style={active ? { background: `color-mix(in srgb, ${color} 16%, transparent)`, borderColor: `color-mix(in srgb, ${color} 45%, transparent)`, color } : undefined}
-            >
-              {p}
-            </button>
-          );
-        })}
-      </div>
-
-      <SheetStats
-        items={[
-          { label: "Due Today", value: buckets.dueToday.length, active: bucketFilter === "dueToday", onClick: () => setBucketFilter((f) => (f === "dueToday" ? null : "dueToday")) },
-          { label: "Overdue", value: buckets.overdue.length, red: buckets.overdue.length > 0, active: bucketFilter === "overdue", onClick: () => setBucketFilter((f) => (f === "overdue" ? null : "overdue")) },
-          { label: "Upcoming", value: buckets.upcoming.length, active: bucketFilter === "upcoming", onClick: () => setBucketFilter((f) => (f === "upcoming" ? null : "upcoming")) },
-          { label: "On Hold", value: buckets.onHold.length, active: bucketFilter === "onHold", onClick: () => setBucketFilter((f) => (f === "onHold" ? null : "onHold")) },
-          { label: "Close", value: closedCount, onClick: () => navigate("/followup/close-tasks") },
-          { label: "Cancelled", value: cancelledCount, onClick: () => navigate("/followup/cancelled-tasks") },
-        ]}
-      />
-
-      {bucketFilter && (
-        <div className="flex items-center gap-2 text-xs">
-          <span className="text-muted-foreground">Showing</span>
-          <span
-            className="inline-flex items-center gap-1.5 font-semibold px-2 py-1 rounded-lg"
-            style={{ background: "hsl(var(--foreground) / 0.14)", color: ACCENT }}
-          >
-            {BUCKET_LABELS[bucketFilter]}
-            <button
-              type="button"
-              onClick={() => setBucketFilter(null)}
-              className="hover:opacity-70 transition-opacity"
-              aria-label="Clear filter"
-            >
-              ×
-            </button>
-          </span>
+      <div className="sheet-frame sheet-in">
+        {/* Title block */}
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "stretch" }}>
+          <div style={{ flex: "1 1 320px", padding: "22px 22px 20px", minWidth: 0 }}>
+            <p className="label">CivilierERP · Follow-Up</p>
+            <h1 className="title" style={{ fontSize: "clamp(28px, 3.4vw, 44px)", margin: "8px 0 0", lineHeight: 1.05 }}>Follow-Up overview</h1>
+            <p style={{ margin: "8px 0 0", fontSize: 13, color: "var(--ink-2)", maxWidth: "60ch" }}>
+              The tasks needing attention, sorted by urgency, and how the work is moving across people, statuses and priorities.
+            </p>
+          </div>
+          <div className="mono titleblock" style={{ flex: "1 1 280px", maxWidth: 380, minWidth: 240, display: "grid", gridTemplateColumns: "1fr 1fr", borderLeft: "1px solid var(--ink)", fontSize: 13 }}>
+            <div style={{ gridColumn: "1 / -1", padding: "10px 14px", borderBottom: "1px solid var(--ink)" }}>
+              <span className="label" style={{ display: "block", marginBottom: 3 }}>Date</span>
+              {readAt.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+            </div>
+            <div style={{ padding: "10px 14px", borderRight: "1px solid var(--ink)" }}>
+              <span className="label" style={{ display: "block", marginBottom: 3 }}>Read at</span>
+              {readAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+            </div>
+            <div style={{ padding: "10px 14px", display: "flex", alignItems: "flex-end" }}>
+              <button onClick={reread} disabled={fetching} className="label link" style={{ color: "var(--blue)" }}>
+                {fetching ? "Reading…" : "Re-read"}
+              </button>
+            </div>
+          </div>
         </div>
-      )}
 
-      {isLoading ? (
-        <div className="flex items-center justify-center py-16">
-          <div
-            className="w-5 h-5 rounded-full border-2 animate-spin"
-            style={{ borderColor: "hsl(var(--foreground) / 0.2)", borderTopColor: ACCENT }}
+        {/* The strip: priority filter and the six counts; the first four filter the board below */}
+        <div className="cell">
+          <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 16 }}>
+            <span className="label" style={{ marginRight: 4 }}>Priority</span>
+            {PRIORITIES.map((p) => {
+              const active = priorityFilter === p;
+              const color = PRIORITY_COLORS[p];
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPriorityFilter(active ? null : p)}
+                  className={`${KEY} h-8 px-3 border ${active ? "" : "border-border text-muted-foreground hover:bg-muted"}`}
+                  style={active ? { background: `color-mix(in srgb, ${color} 16%, transparent)`, borderColor: `color-mix(in srgb, ${color} 45%, transparent)`, color } : undefined}
+                >
+                  {p}
+                </button>
+              );
+            })}
+            <div className="relative w-full sm:w-64 sm:ml-auto">
+              <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search tasks…"
+                aria-label="Search tasks"
+                className="w-full h-9 pl-9 pr-3 border border-foreground/40 focus:border-foreground bg-card text-sm text-foreground placeholder:text-muted-foreground/60 outline-none"
+              />
+            </div>
+          </div>
+          <SheetStats
+            loading={isLoading}
+            items={[
+              { label: "Due Today", value: buckets.dueToday.length, active: bucketFilter === "dueToday", onClick: () => pickBucket("dueToday") },
+              { label: "Overdue", value: buckets.overdue.length, red: buckets.overdue.length > 0, active: bucketFilter === "overdue", onClick: () => pickBucket("overdue") },
+              { label: "Upcoming", value: buckets.upcoming.length, active: bucketFilter === "upcoming", onClick: () => pickBucket("upcoming") },
+              { label: "On Hold", value: buckets.onHold.length, active: bucketFilter === "onHold", onClick: () => pickBucket("onHold") },
+              { label: "Close", value: closedCount, onClick: () => navigate("/followup/close-tasks") },
+              { label: "Cancelled", value: cancelledCount, onClick: () => navigate("/followup/cancelled-tasks") },
+            ]}
           />
         </div>
-      ) : totalActive === 0 ? (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="rounded-xl p-10 flex flex-col items-center gap-2 text-center"
-          style={glassCard}
-        >
-          <div
-            className="w-11 h-11 rounded-xl flex items-center justify-center mb-1"
-            style={{ background: "hsl(var(--foreground) / 0.14)", border: "1px solid hsl(var(--foreground) / 0.3)" }}
-          >
-            <ClipboardList size={18} style={{ color: ACCENT_SOFT }} />
-          </div>
-          <p className="text-sm font-medium text-foreground">No active tasks with a due date</p>
-          <p className="text-xs text-muted-foreground">Create one from Task Master to see it here.</p>
-        </motion.div>
-      ) : (
-        <>
-          {(!bucketFilter || bucketFilter === "overdue") && (
-            <TaskGroup title="Overdue" tasks={buckets.overdue} onSelect={setSelectedTaskId} onPriorityChange={handlePriorityChange} onProgressChange={handleProgressChange} onCreateSubtask={openSubtaskDialog} childrenByParent={childrenByParent} expandedIds={expandedIds} onToggleExpand={toggleExpanded} />
-          )}
-          {(!bucketFilter || bucketFilter === "dueToday") && (
-            <TaskGroup title="Today" tasks={buckets.dueToday} onSelect={setSelectedTaskId} onPriorityChange={handlePriorityChange} onProgressChange={handleProgressChange} onCreateSubtask={openSubtaskDialog} childrenByParent={childrenByParent} expandedIds={expandedIds} onToggleExpand={toggleExpanded} />
-          )}
-          {(!bucketFilter || bucketFilter === "upcoming") && (
-            <TaskGroup title="Upcoming" tasks={buckets.upcoming} onSelect={setSelectedTaskId} onPriorityChange={handlePriorityChange} onProgressChange={handleProgressChange} onCreateSubtask={openSubtaskDialog} childrenByParent={childrenByParent} expandedIds={expandedIds} onToggleExpand={toggleExpanded} />
-          )}
-          {(!bucketFilter || bucketFilter === "onHold") && (
-            <TaskGroup title="On Hold" tasks={buckets.onHold} onSelect={setSelectedTaskId} onPriorityChange={handlePriorityChange} onProgressChange={handleProgressChange} onCreateSubtask={openSubtaskDialog} childrenByParent={childrenByParent} expandedIds={expandedIds} onToggleExpand={toggleExpanded} />
-          )}
-          {bucketFilter && buckets[bucketFilter].length === 0 && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              className="rounded-xl p-8 flex flex-col items-center gap-1.5 text-center"
-              style={glassCard}
-            >
-              <p className="text-sm font-medium text-foreground">No {BUCKET_LABELS[bucketFilter].toLowerCase()} tasks</p>
-              <p className="text-xs text-muted-foreground">Nothing here right now.</p>
-            </motion.div>
-          )}
-        </>
-      )}
 
-      <TaskDrawer
-        taskId={selectedTaskId}
-        onClose={() => setSelectedTaskId(null)}
-        onStatusChange={handleStatusChange}
-      />
+        {/* A — the board */}
+        <Detail
+          tag="A"
+          title={bucketFilter ? BUCKET_LABELS[bucketFilter] : "Tasks"}
+          note={bucketFilter ? (
+            <button type="button" onClick={() => setBucketFilter(null)} className="label link" style={{ color: "var(--blue)" }}>Show all</button>
+          ) : `${totalActive} with a due date`}
+        >
+          {isLoading ? (
+            <><Skel h={26} /><Skel h={26} /><Skel h={26} /></>
+          ) : totalActive === 0 ? (
+            <p style={{ fontSize: 13, color: "var(--graphite)", margin: 0 }}>No active tasks with a due date. Create one from Task Master to see it here.</p>
+          ) : bucketFilter && buckets[bucketFilter].length === 0 ? (
+            <p style={{ fontSize: 13, color: "var(--graphite)", margin: 0 }}>No {BUCKET_LABELS[bucketFilter].toLowerCase()} tasks right now.</p>
+          ) : (
+            <div className="space-y-6">
+              {(!bucketFilter || bucketFilter === "overdue") && <TaskGroup title="Overdue" red tasks={buckets.overdue} {...rowHandlers} />}
+              {(!bucketFilter || bucketFilter === "dueToday") && <TaskGroup title="Today" tasks={buckets.dueToday} {...rowHandlers} />}
+              {(!bucketFilter || bucketFilter === "upcoming") && <TaskGroup title="Upcoming" tasks={buckets.upcoming} {...rowHandlers} />}
+              {(!bucketFilter || bucketFilter === "onHold") && <TaskGroup title="On Hold" tasks={buckets.onHold} {...rowHandlers} />}
+            </div>
+          )}
+        </Detail>
+
+        {/* B–E — task performance (the former Task Management dashboard) */}
+        {performance.canView && <Performance />}
+      </div>
+
+      <TaskDrawer taskId={selectedTaskId} onClose={() => setSelectedTaskId(null)} onStatusChange={handleStatusChange} />
 
       <Dialog open={!!subtaskParent} onOpenChange={(open) => !open && setSubtaskParent(null)}>
-        <DialogContent>
+        <DialogContent className="rounded-none p-5 gap-4">
           <DialogHeader>
-            <DialogTitle>
-              Create Subtask{subtaskParent ? ` — under ${subtaskParent.TaskNo}` : ""}
-            </DialogTitle>
+            <DialogTitle className="font-heading">Create subtask{subtaskParent ? ` — under ${subtaskParent.TaskNo}` : ""}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
-            <div>
-              <label className="text-xs font-medium text-muted-foreground">Subject *</label>
+            <label className="block">
+              <span className={FIELD_LABEL}>Subject *</span>
               <input
                 type="text"
                 autoFocus
                 value={subtaskForm.subject}
                 onChange={(e) => setSubtaskForm((f) => ({ ...f, subject: e.target.value }))}
-                className="w-full mt-1 px-3 py-2 rounded-lg text-sm bg-muted/40 border border-border focus:outline-none focus:ring-1 focus:ring-primary"
+                className={FIELD}
                 placeholder="What needs to be done?"
               />
-            </div>
+            </label>
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-medium text-muted-foreground">Due Date</label>
-                <DateInput
-                  value={subtaskForm.dueDate}
-                  onChange={(e) => setSubtaskForm((f) => ({ ...f, dueDate: e.target.value }))}
-                  className="w-full mt-1 px-3 py-2 rounded-lg text-sm bg-muted/40 border border-border focus:outline-none focus:ring-1 focus:ring-primary"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-muted-foreground">Priority</label>
-                <select
-                  value={subtaskForm.priority}
-                  onChange={(e) => setSubtaskForm((f) => ({ ...f, priority: e.target.value }))}
-                  className="w-full mt-1 px-3 py-2 rounded-lg text-sm bg-muted/40 border border-border focus:outline-none focus:ring-1 focus:ring-primary"
-                >
-                  {PRIORITIES.map((p) => (
-                    <option key={p} value={p}>{p}</option>
-                  ))}
+              <label className="block">
+                <span className={FIELD_LABEL}>Due date</span>
+                <DateInput value={subtaskForm.dueDate} onChange={(e) => setSubtaskForm((f) => ({ ...f, dueDate: e.target.value }))} className={FIELD} />
+              </label>
+              <label className="block">
+                <span className={FIELD_LABEL}>Priority</span>
+                <select value={subtaskForm.priority} onChange={(e) => setSubtaskForm((f) => ({ ...f, priority: e.target.value }))} className={FIELD}>
+                  {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
                 </select>
-              </div>
+              </label>
             </div>
-            <div>
-              <label className="text-xs font-medium text-muted-foreground">Assignee</label>
-              <SearchableNativeSelect
-                value={subtaskForm.assignedTo}
-                onChange={(e) => setSubtaskForm((f) => ({ ...f, assignedTo: e.target.value }))}
-                className="w-full mt-1 px-3 py-2 rounded-lg text-sm bg-muted/40 border border-border focus:outline-none focus:ring-1 focus:ring-primary"
-              >
+            <label className="block">
+              <span className={FIELD_LABEL}>Assignee</span>
+              <SearchableNativeSelect value={subtaskForm.assignedTo} onChange={(e) => setSubtaskForm((f) => ({ ...f, assignedTo: e.target.value }))} className={FIELD}>
                 <option value="">Unassigned</option>
-                {assigneeOptions.map((u) => (
-                  <option key={u.value} value={u.value}>{u.label}</option>
-                ))}
+                {assigneeOptions.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
               </SearchableNativeSelect>
-            </div>
+            </label>
           </div>
           <DialogFooter>
-            <button
-              type="button"
-              onClick={() => setSubtaskParent(null)}
-              className={`${KEY_LINE} h-9 px-4`}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleCreateSubtask}
-              disabled={savingSubtask}
-              className={`${KEY_INK} h-9 px-4`}
-            >
-              {savingSubtask ? "Creating…" : "Create Subtask"}
+            <button type="button" onClick={() => setSubtaskParent(null)} className={`${KEY_LINE} h-9 px-4`}>Cancel</button>
+            <button type="button" onClick={handleCreateSubtask} disabled={savingSubtask} className={`${KEY_INK} h-9 px-4`}>
+              {savingSubtask ? "Creating…" : "Create subtask"}
             </button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      </FollowupShell>
-    </>
-  );
-};
-
-// One top-level task plus its (possibly nested) subtasks, expanded/collapsed
-// as a unit — rendered as a run of <tr>s (own row first, then children's
-// rows immediately below when expanded) so a task's subtree stays visually
-// together inside the same table instead of scattering across grid cells.
-const TaskRowNode: React.FC<{
-  task: Task;
-  index: number;
-  depth: number;
-  onSelect: (id: string) => void;
-  onPriorityChange: (id: number, priority: (typeof PRIORITIES)[number]) => void;
-  onProgressChange: (id: number, progress: number) => void;
-  onCreateSubtask: (task: Task) => void;
-  childrenByParent: Map<number, Task[]>;
-  expandedIds: Set<number>;
-  onToggleExpand: (id: number) => void;
-}> = ({ task, index, depth, onSelect, onPriorityChange, onProgressChange, onCreateSubtask, childrenByParent, expandedIds, onToggleExpand }) => {
-  const children = childrenByParent.get(task.Id) ?? [];
-  const hasChildren = children.length > 0;
-  const expanded = expandedIds.has(task.Id);
-
-  return (
-    <>
-      <TaskRow
-        task={task}
-        index={index}
-        onClick={() => onSelect(String(task.Id))}
-        onPriorityChange={onPriorityChange}
-        onProgressChange={onProgressChange}
-        onCreateSubtask={onCreateSubtask}
-        depth={depth}
-        hasChildren={hasChildren}
-        childCount={children.length}
-        expanded={expanded}
-        onToggleExpand={() => onToggleExpand(task.Id)}
-      />
-      {hasChildren && expanded && children.map((c, i) => (
-        <TaskRowNode
-          key={c.Id}
-          task={c}
-          index={i}
-          depth={depth + 1}
-          onSelect={onSelect}
-          onPriorityChange={onPriorityChange}
-          onProgressChange={onProgressChange}
-          onCreateSubtask={onCreateSubtask}
-          childrenByParent={childrenByParent}
-          expandedIds={expandedIds}
-          onToggleExpand={onToggleExpand}
-        />
-      ))}
-    </>
-  );
-};
-
-const TABLE_HEAD_CLS = "px-2 py-2 text-left text-[0.625rem] font-semibold uppercase tracking-wider text-muted-foreground/80 whitespace-nowrap";
-
-const TaskGroup: React.FC<{
-  title: string;
-  tasks: Task[];
-  onSelect: (id: string) => void;
-  onPriorityChange: (id: number, priority: (typeof PRIORITIES)[number]) => void;
-  onProgressChange: (id: number, progress: number) => void;
-  onCreateSubtask: (task: Task) => void;
-  childrenByParent: Map<number, Task[]>;
-  expandedIds: Set<number>;
-  onToggleExpand: (id: number) => void;
-}> = ({ title, tasks, onSelect, onPriorityChange, onProgressChange, onCreateSubtask, childrenByParent, expandedIds, onToggleExpand }) => {
-  const { glassCard } = useGlass();
-  if (tasks.length === 0) return null;
-  return (
-    <div className="space-y-2.5">
-      <div className="flex items-center gap-2">
-        <p className="text-[0.6875rem] font-heading font-semibold uppercase tracking-widest" style={{ color: ACCENT_SOFT }}>
-          {title}
-        </p>
-        <span className="text-[0.625rem] text-muted-foreground">{tasks.length}</span>
-        <div className="flex-1 h-px" style={{ background: "linear-gradient(to right, hsl(var(--foreground) / 0.25), transparent)" }} />
-      </div>
-      <div className="rounded-xl overflow-hidden" style={glassCard}>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px]">
-            <thead>
-              <tr className="border-b" style={{ borderColor: "hsl(var(--foreground) / 0.15)" }}>
-                <th className={`${TABLE_HEAD_CLS} pl-3`}>Task</th>
-                <th className={TABLE_HEAD_CLS}>Due</th>
-                <th className={TABLE_HEAD_CLS}>Next Follow-up</th>
-                <th className={TABLE_HEAD_CLS}>Priority</th>
-                <th className={TABLE_HEAD_CLS}>Status</th>
-                <th className={TABLE_HEAD_CLS}>Progress</th>
-                <th className={`${TABLE_HEAD_CLS} pr-3 text-right`}>Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/30">
-              {tasks.map((t, i) => (
-                <TaskRowNode
-                  key={t.Id}
-                  task={t}
-                  index={i}
-                  depth={0}
-                  onSelect={onSelect}
-                  onPriorityChange={onPriorityChange}
-                  onProgressChange={onProgressChange}
-                  onCreateSubtask={onCreateSubtask}
-                  childrenByParent={childrenByParent}
-                  expandedIds={expandedIds}
-                  onToggleExpand={onToggleExpand}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
     </div>
   );
 };
