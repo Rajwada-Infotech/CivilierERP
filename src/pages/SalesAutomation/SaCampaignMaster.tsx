@@ -2,6 +2,7 @@ import React from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { SalesAutoShell, SalesAutoGlassCard } from "@/components/sa/SalesAutoShell";
 import { CodeCell, CountCell, fmtPct, MoneyCell, MoneyView, PctView, StatusCell, TitleCell } from "@/components/sa/saCells";
@@ -188,7 +189,7 @@ const SaCampaignMaster: React.FC = () => {
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the campaign.");
       toast.success("Campaign deleted");
     }
-    await queryClient.invalidateQueries({ queryKey: ["sa-campaigns"] });
+    await refreshSa(queryClient);
   };
 
   if (isLoading || error) return (

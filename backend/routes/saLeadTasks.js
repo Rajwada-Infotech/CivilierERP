@@ -6,6 +6,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { actorId, applyLeadScope, applyWorkScope } = require("../services/saAccess");
+const { overdueTaskSql, taskDueAt } = require("../constants/saStatuses");
 
 router.use(apiRateLimit);
 router.use(authMiddleware);
@@ -40,7 +41,7 @@ router.get("/", requirePageRight("sa-lead-tasks", "view"), async (req, res) => {
     }
     if (status)   { req0.input("status",   sql.NVarChar(20), status);   conditions.push("t.Status = @status"); }
     if (priority) { req0.input("priority", sql.NVarChar(10), priority); conditions.push("t.Priority = @priority"); }
-    if (overdue === "1") conditions.push("t.DueDate < SYSDATETIME() AND t.Status NOT IN ('Done','Cancelled')");
+    if (overdue === "1") conditions.push(overdueTaskSql());
 
     const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
     const result = await req0.query(`${LEAD_TASK_SELECT} ${where} ORDER BY t.DueDate ASC, t.Priority DESC`);
@@ -104,7 +105,7 @@ router.post("/lead/:leadId", requirePageRight("sa-lead-tasks", "create"), async 
       .input("title", sql.NVarChar(200),  b.Title.trim())
       .input("desc",  sql.NVarChar(sql.MAX), b.Description || null)
       .input("asgn",  sql.Int,            b.AssignedTo ? parseInt(b.AssignedTo) : actor)
-      .input("due",   sql.DateTime2(3),   b.DueDate || null)
+      .input("due",   sql.DateTime2(3),   taskDueAt(b.DueDate))
       .input("pri",   sql.NVarChar(10),   b.Priority || "Normal")
       .input("cb",    sql.Int,            actor)
       .query(`
@@ -146,7 +147,7 @@ router.put("/:id", requirePageRight("sa-lead-tasks", "edit"), async (req, res) =
       .input("title", sql.NVarChar(200), b.Title?.trim() || null)
       .input("desc",  sql.NVarChar(sql.MAX), b.Description || null)
       .input("asgn",  sql.Int,           b.AssignedTo ? parseInt(b.AssignedTo) : null)
-      .input("due",   sql.DateTime2(3),  b.DueDate || null)
+      .input("due",   sql.DateTime2(3),  taskDueAt(b.DueDate))
       // A status-only update (Mark done / Reopen) sends no DueDate — keep it.
       // Only a body that carries DueDate (even empty, to clear it) changes it.
       .input("dueSet", sql.Bit,          Object.prototype.hasOwnProperty.call(b, "DueDate") ? 1 : 0)

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { translateError } from "@/lib/translateError";
 import { SalesAutoShell, SalesAutoGlassCard } from "@/components/sa/SalesAutoShell";
@@ -400,7 +401,7 @@ const SaAdMaster: React.FC = () => {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Couldn't sync the ad.");
       toast.success(data.message || "Ad sync payload prepared");
-      await queryClient.invalidateQueries({ queryKey: ["sa-ads"] });
+      await refreshSa(queryClient);
     } catch (err: any) {
       toast.error(err.message || "Ad sync failed");
     }
@@ -430,7 +431,7 @@ const SaAdMaster: React.FC = () => {
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the ad.");
       toast.success("Ad deleted");
     }
-    await queryClient.invalidateQueries({ queryKey: ["sa-ads"] });
+    await refreshSa(queryClient);
   };
 
   if (isLoading || error) return (

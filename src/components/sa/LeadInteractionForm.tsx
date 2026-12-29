@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { toast } from "sonner";
 import { translateError } from "@/lib/translateError";
 import { DateInput } from "@/components/ui/date-input";
-import { useLogLeadActivity, type LeadActivityPayload } from "@/hooks/useLeadActivities";
+import { CALL_OUTCOMES, useLogLeadActivity, type LeadActivityPayload } from "@/hooks/useLeadActivities";
 
 const ACTIVITY_TYPES = ["Call", "WhatsApp", "Email", "Meeting", "Note", "SMS", "SiteVisit"];
 
@@ -10,9 +10,8 @@ const EMPTY: LeadActivityPayload = { ActivityType: "Call", Direction: "Outbound"
 
 interface LeadInteractionFormProps {
   leadId: number | null;
-  /** Compact (Followups' inline panel) hides Direction/Outcome — those two
-   * fields aren't part of its original field set; full (Activities' toolbar
-   * form) shows everything. Same shared logging call either way. */
+  /** Compact (Follow-Up's panel) leaves out Direction and asks the outcome of calls only; full (Activities) shows
+   * everything. Same shared logging call either way. */
   variant?: "full" | "compact";
   onLogged?: () => void;
   submitLabel?: string;
@@ -29,9 +28,12 @@ export const LeadInteractionForm: React.FC<LeadInteractionFormProps> = ({
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!leadId) return toast.warning("Select a lead");
-    if (!form.Summary?.trim()) return toast.warning("Add a summary");
+    // A call's outcome is enough by itself ("Not Answered" has nothing more to say).
+    const isCall = form.ActivityType === "Call";
+    const Summary = form.Summary.trim() || (isCall && form.Outcome) || "";
+    if (!Summary) return toast.warning(isCall ? "Choose an outcome or add a note" : "Add a summary");
     try {
-      await logActivity(leadId, form);
+      await logActivity(leadId, { ...form, Summary });
       toast.success(form.NextFollowupDate ? "Logged — next reminder set" : "Logged");
       setForm({ ...EMPTY });
       onLogged?.();
@@ -40,23 +42,38 @@ export const LeadInteractionForm: React.FC<LeadInteractionFormProps> = ({
     }
   };
 
+  // Switching to or from Call clears the outcome: a call picks from the list, anything else is typed.
+  const setType = (e: React.ChangeEvent<HTMLSelectElement>) => setForm((f) => ({ ...f, ActivityType: e.target.value, Outcome: "" }));
+  const callOutcome = (className: string) => (
+    <select aria-label="Outcome" value={form.Outcome || ""} onChange={(e) => setForm((f) => ({ ...f, Outcome: e.target.value }))} className={className}>
+      <option value="">Select outcome</option>
+      {CALL_OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}
+    </select>
+  );
+
   if (variant === "compact") {
     return (
       <form onSubmit={submit} className="grid grid-cols-2 gap-3">
         <div>
           <label className="text-xs text-muted-foreground block mb-1">Type</label>
-          <select value={form.ActivityType} onChange={(e) => setForm((f) => ({ ...f, ActivityType: e.target.value }))}
+          <select value={form.ActivityType} onChange={setType}
             className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background">
             {ACTIVITY_TYPES.filter((t) => t !== "SiteVisit").map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </div>
+        {form.ActivityType === "Call" && (
+          <div>
+            <label className="text-xs text-muted-foreground block mb-1">Outcome</label>
+            {callOutcome("w-full text-sm border border-border rounded px-2 py-1.5 bg-background")}
+          </div>
+        )}
         <div>
           <label className="text-xs text-muted-foreground block mb-1">Next Reminder Date</label>
           <DateInput value={form.NextFollowupDate || ""} onChange={(e) => setForm((f) => ({ ...f, NextFollowupDate: e.target.value }))}
             className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background" />
         </div>
         <div className="col-span-2">
-          <label className="text-xs text-muted-foreground block mb-1">Notes *</label>
+          <label className="text-xs text-muted-foreground block mb-1">{form.ActivityType === "Call" ? "Notes" : "Notes *"}</label>
           <textarea value={form.Summary} onChange={(e) => setForm((f) => ({ ...f, Summary: e.target.value }))}
             rows={2} className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background resize-none" placeholder="What was discussed, customer's response..." />
         </div>
@@ -72,7 +89,7 @@ export const LeadInteractionForm: React.FC<LeadInteractionFormProps> = ({
 
   return (
     <form onSubmit={submit} className="grid grid-cols-1 md:grid-cols-5 gap-3">
-      <select value={form.ActivityType} onChange={(e) => setForm((f) => ({ ...f, ActivityType: e.target.value }))}
+      <select value={form.ActivityType} onChange={setType}
         className="border border-border rounded-md bg-background px-3 py-2 text-sm">
         {ACTIVITY_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
       </select>
@@ -81,8 +98,10 @@ export const LeadInteractionForm: React.FC<LeadInteractionFormProps> = ({
         <option value="Outbound">Outbound</option>
         <option value="Inbound">Inbound</option>
       </select>
-      <input value={form.Outcome || ""} onChange={(e) => setForm((f) => ({ ...f, Outcome: e.target.value }))}
-        placeholder="Outcome" className="border border-border rounded-md bg-background px-3 py-2 text-sm" />
+      {form.ActivityType === "Call" ? callOutcome("border border-border rounded-md bg-background px-3 py-2 text-sm") : (
+        <input value={form.Outcome || ""} onChange={(e) => setForm((f) => ({ ...f, Outcome: e.target.value }))}
+          placeholder="Outcome" className="border border-border rounded-md bg-background px-3 py-2 text-sm" />
+      )}
       <DateInput value={form.NextFollowupDate || ""} onChange={(e) => setForm((f) => ({ ...f, NextFollowupDate: e.target.value }))}
         className="border border-border rounded-md bg-background px-3 py-2 text-sm" />
       <button disabled={saving} className="inline-flex items-center justify-center gap-2 h-10 rounded-md btn-module text-white px-4 text-sm font-medium shadow-sm disabled:opacity-40">

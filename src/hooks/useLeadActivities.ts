@@ -32,22 +32,13 @@ export function useLeadActivityHistory(leadId: number | null | undefined) {
   });
 }
 
-// Everything that shows a lead's activity, refreshed after a new entry.
-export const refreshLeadActivity = (qc: QueryClient, leadId: number) =>
-  Promise.all([
-    qc.invalidateQueries({ queryKey: ["sa-lead-activity-history", leadId] }),
-    qc.invalidateQueries({ queryKey: ["sa-lead-activities"] }),
-    qc.invalidateQueries({ queryKey: ["sa-pending-followups"] }),
-    qc.invalidateQueries({ queryKey: ["sa-leads"] }),
-    qc.invalidateQueries({ queryKey: ["sa-leads-options"] }),
-    qc.invalidateQueries({ queryKey: ["sa-inquiry-detail", leadId] }),
-    qc.invalidateQueries({ queryKey: ["sa-dashboard"] }),
-    qc.invalidateQueries({ queryKey: ["sa-my-day"] }),
-    qc.invalidateQueries({ queryKey: ["sa-report"] }),
-    qc.invalidateQueries({ queryKey: ["sa-site-visits"] }),
-    qc.invalidateQueries({ queryKey: ["sa-lead-tasks"] }),
-    qc.invalidateQueries({ queryKey: ["sa-lead", leadId] }),
-  ]);
+// The one refresh after saving anything in Sales Automation: every list and count of the module is read again, so no
+// page keeps an old figure. Only what is on screen reloads now; the rest reloads when it is opened.
+export const refreshSa = (qc: QueryClient) =>
+  qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("sa-") });
+
+// What a call can end in. "Not Answered", "Busy" and "Switched Off" set the next call for tomorrow when no date is given.
+export const CALL_OUTCOMES = ["Answered", "Not Answered", "Busy", "Switched Off", "Call Back Later", "Not Interested", "Interested"];
 
 export function useLogLeadActivity() {
   const qc = useQueryClient();
@@ -63,7 +54,7 @@ export function useLogLeadActivity() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Couldn't log the activity.");
-      await refreshLeadActivity(qc, leadId);
+      await refreshSa(qc);
       return true;
     } finally {
       setSaving(false);
@@ -111,7 +102,7 @@ export function useSendLeadMessage() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Message not sent");
-      await refreshLeadActivity(qc, leadId);
+      await refreshSa(qc);
     } finally {
       setSending(false);
     }

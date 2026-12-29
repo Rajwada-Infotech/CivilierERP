@@ -8,7 +8,7 @@ import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { fmtIstDateTime } from "@/lib/istTime";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePageRights } from "@/hooks/usePageRights";
-import { refreshLeadActivity } from "@/hooks/useLeadActivities";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { DateInput } from "@/components/ui/date-input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -91,7 +91,7 @@ const HistoryItem: React.FC<{ h: HistoryRow }> = ({ h }) => {
         )}
         {detail && <p className="text-sm text-muted-foreground whitespace-pre-line break-words">{detail}</p>}
         {h.DueDate && (
-          <p className="text-xs text-amber-700">{h.Kind === "activity" ? `Next reminder: ${fmtDay(h.DueDate)}` : h.Kind === "visit" ? `${fmtDay(h.DueDate)}${h.DueTime ? `, ${h.DueTime.slice(0, 5)}` : ""}` : `Due ${fmtDay(h.DueDate)}`}</p>
+          <p className="text-xs text-amber-700">{h.Kind === "activity" ? `Next reminder: ${fmtDay(h.DueDate)}` : h.Kind === "visit" ? `${fmtDay(h.DueDate)}${h.DueTime ? `, ${h.DueTime.slice(0, 5)}` : ""}` : `Due ${fmtDay(h.DueDate.slice(0, 10))}`}</p>
         )}
         <p className="text-xs text-muted-foreground">{[h.ByName || "System", h.ForName && h.Kind !== "given" ? `Assigned to ${h.ForName}` : ""].filter(Boolean).join(" · ")}</p>
       </div>
@@ -173,7 +173,7 @@ const FormDialog: React.FC<{ title: string; saveText?: string; canSave?: boolean
     const [saving, setSaving] = useState(false);
     const run = async (work: () => Promise<unknown>, message: string) => {
       setSaving(true);
-      try { await work(); toast.success(message); onClose(); await refreshLeadActivity(qc, leadId); }
+      try { await work(); toast.success(message); onClose(); await refreshSa(qc); }
       catch (e) { toast.error(translateError((e as Error).message)); }
       finally { setSaving(false); }
     };
@@ -438,7 +438,7 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
   const close = () => { setOpen(null); setUnitRow(undefined); setPicked(undefined); setPerson(undefined); setConcern(undefined); };
   const run = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true);
-    try { await work(); toast.success(done); await refreshLeadActivity(qc, leadId); return true; }
+    try { await work(); toast.success(done); await refreshSa(qc); return true; }
     catch (e) { toast.error(translateError((e as Error).message)); return false; }
     finally { setBusy(false); }
   };

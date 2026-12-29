@@ -1,5 +1,6 @@
 import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { SalesAutoShell, SalesAutoGlassCard } from "@/components/sa/SalesAutoShell";
@@ -107,7 +108,7 @@ const SaChannelPartners: React.FC = () => {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || "Operation failed");
     toast.success(event.action === "delete" ? "Channel partner deleted" : "Channel partner saved");
-    await queryClient.invalidateQueries({ queryKey: ["sa-channel-partners"] });
+    await refreshSa(queryClient);
   };
 
   if (isLoading || error) return (

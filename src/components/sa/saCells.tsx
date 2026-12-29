@@ -63,7 +63,7 @@ export const dueText = (d: unknown) => {
   const days = dueIn(d);
   if (days === null) return "No date set";
   if (days < 0) return `${-days} day${days === -1 ? "" : "s"} overdue`;
-  return days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : `Due ${fmtDay(d)}`;
+  return days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : `Due ${fmtDay(String(d).slice(0, 10))}`;
 };
 
 /** Where a lead's own page is. */

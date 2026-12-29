@@ -16,7 +16,7 @@ import { getStatusLabel } from "@/components/StatusBadge";
 import { LEAD_CLASSIFICATIONS } from "@/components/sa/leadStages";
 import { fmtDay, moneyText } from "@/components/sa/saCells";
 import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
-import { refreshLeadActivity, useSaMessagingStatus, type LeadMessageChannel } from "@/hooks/useLeadActivities";
+import { CALL_OUTCOMES, refreshSa, useSaMessagingStatus, type LeadMessageChannel } from "@/hooks/useLeadActivities";
 
 // What a salesperson does with a lead — call, WhatsApp, log the call, book a visit — the same on every Sales
 // Automation page: Inquiries, Follow-Up, My Day and the lead's own page.
@@ -39,7 +39,6 @@ export const LeadConfirm: React.FC<{ title: string; lead: object; onConfirm: () 
 
 export interface ActionLead { Id: number; CustomerName?: string; LeadUid?: string; Mobile?: string }
 
-const OUTCOMES = ["Answered", "Not Answered", "Busy", "Switched Off", "Call Back Later", "Not Interested", "Interested"];
 const EMPTY_CALL = { Outcome: "", Remarks: "", Classification: "", DurationSeconds: "", NextFollowupDate: "" };
 const EMPTY_VISIT = { ProjectName: "", PreferredDate: "", PreferredTime: "", ExecutiveId: "", PickupRequired: "No", CustomerNotes: "" };
 export const inputCls = "w-full text-sm border border-border rounded px-2 py-1.5 bg-background";
@@ -75,7 +74,7 @@ export const LeadCallForm: React.FC<{ leadId: number; onLogged?: () => void }> =
       toast.success("Call logged");
       setForm({ ...EMPTY_CALL });
       onLogged?.();
-      await refreshLeadActivity(qc, leadId);
+      await refreshSa(qc);
     } catch (e) {
       toast.error(translateError((e as Error).message));
     } finally {
@@ -89,7 +88,7 @@ export const LeadCallForm: React.FC<{ leadId: number; onLogged?: () => void }> =
         <Labelled text="Outcome">
           <select value={form.Outcome} onChange={set("Outcome")} className={inputCls}>
             <option value="">Select outcome</option>
-            {OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}
+            {CALL_OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
         </Labelled>
         <Labelled text="How interested?">
@@ -158,7 +157,7 @@ export const ScheduleVisitDialog: React.FC<{ lead: ActionLead; onClose: () => vo
       toast.success("Site visit scheduled");
       onClose();
       onScheduled?.();
-      await refreshLeadActivity(qc, lead.Id);
+      await refreshSa(qc);
     } catch (e) {
       toast.error(translateError((e as Error).message));
     } finally {
@@ -306,7 +305,7 @@ export const LostDialog: React.FC<{ lead: ActionLead & { Status?: string; LostRe
       await send(`/api/sa/leads/${lead.Id}`, "PUT", { Status: "Lost", LostReason: reason || null, ContactAgainOn: again || null }, "Couldn't update the lead.");
       toast.success(already ? "Reason saved" : "Lead marked as lost");
       onClose();
-      await refreshLeadActivity(qc, lead.Id);
+      await refreshSa(qc);
     } catch (e) { toast.error(translateError((e as Error).message)); }
     finally { setSaving(false); }
   };
@@ -384,7 +383,7 @@ export const RescheduleDialog: React.FC<{ items: Movable[]; onClose: () => void;
     if (r.done) toast.success(only ? `Moved to ${fmtDay(date)}` : `${r.done} moved to ${fmtDay(date)}`);
     if (r.failed) toast.error(only ? translateError(r.error) : `${r.failed} not moved. ${translateError(r.error)}`);
     if (r.done) { onDone?.(); onClose(); }
-    await refreshLeadActivity(qc, only?.lead.Id ?? 0);
+    await refreshSa(qc);
   };
 
   return (
@@ -438,7 +437,7 @@ export const MessageDialog: React.FC<{ leads: (ActionLead & { Email?: string })[
     if (r.done) toast.success(only ? `${picked} sent — recorded in the lead's history` : `${r.done} sent — recorded in each lead's history`);
     if (r.failed) toast.error(`${r.failed} not sent. ${translateError(r.error)}`);
     if (r.done) { onDone?.(); onClose(); }
-    await refreshLeadActivity(qc, only?.Id ?? 0);
+    await refreshSa(qc);
   };
 
   return (

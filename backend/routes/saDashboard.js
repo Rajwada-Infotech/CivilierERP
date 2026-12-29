@@ -8,7 +8,7 @@ const { requirePageRight } = require("../middleware/requirePageRight");
 const { parseId } = require("../middleware/validateRequest");
 const { applyLeadScope, applyWorkScope, myLeadSql, actorId, isSaAdmin, isSaAdminUser, isSuperAdminOnly, isSaTeamLead, isSalesPerson } = require("../services/saAccess");
 const { DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
-const { CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, countedInvoiceSql, followupActivitySql, openVisitSql, undatedLeadSql } = require("../constants/saStatuses");
+const { CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, countedInvoiceSql, followupActivitySql, openVisitSql, overdueTaskSql, undatedLeadSql } = require("../constants/saStatuses");
 router.use(authMiddleware);
 
 // Simple in-memory cache: { key: { data, expiresAt } }
@@ -280,7 +280,7 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
         WHERE v.IsActive = 1 AND ${scope} AND v.PreferredDate = CAST(SYSDATETIME() AS DATE)
           AND v.Status NOT IN ('Completed','Cancelled')`, "v.ExecutiveId"),
       count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaLeadTask t JOIN dbo.SaLead l ON l.Id = t.LeadId
-        WHERE ${scope} AND t.DueDate < SYSDATETIME() AND t.Status NOT IN ('Done','Cancelled')`, "t.AssignedTo"),
+        WHERE l.IsActive = 1 AND ${scope} AND ${overdueTaskSql()}`, "t.AssignedTo"),
       // Approvals are SA-admin work and have no lead scope — null hides them for everyone else.
       admin ? pool.request().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLeadTransferRequest WHERE Status = 'Pending'`).then((r) => r.recordset[0].Cnt) : null,
       admin ? pool.request().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaCommission WHERE Status = 'Pending'`).then((r) => r.recordset[0].Cnt) : null,

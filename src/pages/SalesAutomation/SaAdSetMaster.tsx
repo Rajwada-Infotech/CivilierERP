@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { Copy, Layers, Link2, RefreshCw, Users } from "lucide-react";
 import { SalesAutoShell, SalesAutoGlassCard } from "@/components/sa/SalesAutoShell";
@@ -276,8 +277,7 @@ const SaAdSetMaster: React.FC = () => {
     if (event.action === "add") { await send(API, "POST", toPayload(event.record), "Couldn't add the ad set."); toast.success("Ad set added — open its lead address to connect it to Meta"); }
     if (event.action === "update") { await send(`${API}/${event.id}`, "PUT", toPayload(event.record), "Couldn't update the ad set."); toast.success("Ad set updated"); }
     if (event.action === "delete") { await send(`${API}/${event.id}`, "DELETE", null, "Couldn't delete the ad set."); toast.success("Ad set deleted"); }
-    await queryClient.invalidateQueries({ queryKey: ["sa-ad-sets"] });
-    await queryClient.invalidateQueries({ queryKey: ["sa-ad-set-report"] });
+    await refreshSa(queryClient);
   };
 
   const totalLeads = mapped.reduce((s, r) => s + Number(r.totalLeads ?? 0), 0);

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { translateError } from "@/lib/translateError";
 import { RefreshButton } from "@/components/ui/RefreshButton";
@@ -86,13 +87,7 @@ const SaLeadTransfers: React.FC = () => {
       const resolvedId = actionDialog.id;
       setActionDialog(null);
       setAdminNotes("");
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["sa-lead-transfers"] }),
-        qc.invalidateQueries({ queryKey: ["sa-my-transfer-requests"] }),
-        qc.invalidateQueries({ queryKey: ["sa-leads"] }),
-        qc.invalidateQueries({ queryKey: ["sa-pending-leads"] }),
-        qc.invalidateQueries({ queryKey: ["sa-dashboard"] }),
-      ]);
+      await refreshSa(qc);
       // Refresh items cache for this request without failing the resolved toast
       try {
         const items = await fetchItems(resolvedId);

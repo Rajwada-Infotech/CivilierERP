@@ -271,6 +271,8 @@ interface MasterPageProps {
    */
   onPrint?: (row: RecordWithId) => void;
   rowActions?: (row: RecordWithId, data: RecordWithId[]) => React.ReactNode;
+  /** Keep the Actions column in view while a wide table scrolls sideways under it. */
+  pinActions?: boolean;
   /** Clicking a row (outside its buttons, links and inputs) calls this, e.g. to show the row's details. */
   onRowClick?: (row: RecordWithId) => void;
   /** Extra classes for a row, e.g. a tint by status. */
@@ -369,6 +371,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
   viewConfig,
   onPrint,
   rowActions,
+  pinActions = false,
   onRowClick,
   rowClassName,
   canCreate = true,
@@ -1265,7 +1268,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                       </th>
                     );
                   })}
-                  <th className="px-4 py-3 text-right text-[0.625rem] font-heading uppercase tracking-widest text-muted-foreground">
+                  <th className={`${pinActions ? "sticky right-0 z-10 bg-card px-2 sm:px-4" : "px-4"} py-3 text-right text-[0.625rem] font-heading uppercase tracking-widest text-muted-foreground`}>
                     Actions
                   </th>
                 </tr>
@@ -1347,7 +1350,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                           )}
                         </td>
                       ))}
-                      <td className="px-4 py-3">
+                      <td className={pinActions ? "sticky right-0 z-10 bg-card px-2 sm:px-4 py-3" : "px-4 py-3"}>
                         <div className="flex items-center justify-end gap-1">
                           {deleteConfirmId === row._id ? (
                             <>

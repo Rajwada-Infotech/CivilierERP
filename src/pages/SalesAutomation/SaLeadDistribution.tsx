@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import { fmtIstIso } from "@/lib/istTime";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
@@ -109,9 +110,7 @@ const SaLeadDistribution: React.FC = () => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Auto-distribution failed");
       toast.success(`Auto-distributed ${data.distributedCount} of ${data.eligibleCount} leads`);
-      await queryClient.invalidateQueries({ queryKey: ["sa-pending-leads"] });
-      await queryClient.invalidateQueries({ queryKey: ["sa-dist-history"] });
-      await queryClient.invalidateQueries({ queryKey: ["sa-leads"] });
+      await refreshSa(queryClient);
     } catch (err: any) {
       toast.error(err.message || "Auto-distribution failed");
     } finally {
@@ -162,9 +161,7 @@ const SaLeadDistribution: React.FC = () => {
       setSelectedLeads([]);
       setAssignments({});
       setPercentages({});
-      await queryClient.invalidateQueries({ queryKey: ["sa-pending-leads"] });
-      await queryClient.invalidateQueries({ queryKey: ["sa-dist-history"] });
-      await queryClient.invalidateQueries({ queryKey: ["sa-leads"] });
+      await refreshSa(queryClient);
     } catch (err: any) {
       toast.error(err.message || "Distribution failed");
     }

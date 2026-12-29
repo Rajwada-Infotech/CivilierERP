@@ -15,25 +15,44 @@ router.use(authMiddleware);
 
 const ACTIVITY_TYPES = ["Call","WhatsApp","Email","Meeting","Note","SMS","SiteVisit"];
 
-// GET / — recent activities across all accessible leads (latest 200)
+// GET /?q=&type=&page=&pageSize= — one page of the activities across all accessible leads, newest first: { rows, total
+// (matching), all, today, types: [{ type, count }] }. all, today and types count everything, whatever was searched.
 router.get("/", requirePageRight("sa-lead-activities", "view"), async (req, res) => {
   try {
     const pool = getPool();
-    const req0 = pool.request();
+    const q = String(req.query.q || "").trim();
+    const type = ACTIVITY_TYPES.includes(req.query.type) ? req.query.type : null;
+    const pageSize = Math.min(Math.max(parseInt(req.query.pageSize, 10) || 25, 1), 100);
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const from = `dbo.SaLeadActivity a
+      JOIN  dbo.SaLead l ON l.Id = a.LeadId
+      LEFT JOIN dbo.Users u ON u.id = a.CreatedBy`;
+    const req0 = pool.request().input("q", sql.NVarChar(200), q).input("type", sql.NVarChar(30), type)
+      .input("skip", sql.Int, (page - 1) * pageSize).input("take", sql.Int, pageSize);
     const scope = applyLeadScope(req0, req, "l");
-    const result = await req0.query(`
-      SELECT TOP 200
+    const countReq = pool.request();
+    const countScope = applyLeadScope(countReq, req, "l");
+    const [result, counts] = await Promise.all([req0.query(`
+      SELECT COUNT(*) OVER () AS Total,
         a.Id, a.LeadId, a.ActivityType, a.Direction, a.DurationSeconds,
         a.Outcome, a.Summary, a.NextFollowupDate, a.CreatedAt,
         u.name AS CreatedByName,
         l.LeadUid, l.CustomerName, l.Mobile, l.Status
-      FROM dbo.SaLeadActivity a
-      JOIN  dbo.SaLead l ON l.Id = a.LeadId
-      LEFT JOIN dbo.Users u ON u.id = a.CreatedBy
-      WHERE l.IsActive = 1 AND ${scope}
-      ORDER BY a.CreatedAt DESC
-    `);
-    res.json(result.recordset);
+      FROM ${from}
+      WHERE l.IsActive = 1 AND ${scope} AND (@type IS NULL OR a.ActivityType = @type)
+        AND (@q = '' OR CHARINDEX(@q, CONCAT_WS(' | ', l.LeadUid, l.CustomerName, l.Mobile, a.ActivityType, a.Outcome, a.Summary, u.name)) > 0)
+      ORDER BY a.CreatedAt DESC, a.Id DESC
+      OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY
+    `), countReq.query(`
+      SELECT a.ActivityType AS type, COUNT(*) AS count,
+        SUM(CASE WHEN a.CreatedAt >= CAST(SYSDATETIME() AS DATE) THEN 1 ELSE 0 END) AS today
+      FROM ${from} WHERE l.IsActive = 1 AND ${countScope} GROUP BY a.ActivityType ORDER BY a.ActivityType
+    `)]);
+    const sum = (key) => counts.recordset.reduce((n, r) => n + r[key], 0);
+    res.json({
+      rows: result.recordset.map(({ Total, ...row }) => row), total: result.recordset[0]?.Total ?? 0,
+      all: sum("count"), today: sum("today"), types: counts.recordset.map((r) => ({ type: r.type, count: r.count })),
+    });
   } catch (e) {
     console.error("[sa-lead-activities] GET error:", e.message);
     res.status(500).json({ error: e.message });

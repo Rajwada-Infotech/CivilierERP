@@ -2,6 +2,7 @@ import React, { useId, useMemo, useState } from "react";
 import { Search, X, Trash2, AlertTriangle, Info } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
@@ -288,11 +289,7 @@ const SaTeamManagement: React.FC = () => {
     },
   ];
 
-  const refresh = () => Promise.all([
-    qc.invalidateQueries({ queryKey: ["sa-teams"] }),
-    qc.invalidateQueries({ queryKey: ["sa-team-options"] }),
-    qc.invalidateQueries({ queryKey: ["sa-dashboard"] }),
-  ]);
+  const refresh = () => refreshSa(qc);
 
   const onDataEvent = async (event: DataChangeEvent) => {
     const body = (r: Record<string, unknown>) => ({

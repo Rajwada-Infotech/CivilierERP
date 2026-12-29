@@ -15,7 +15,7 @@ import { ScheduleVisitDialog } from "@/components/sa/LeadActions";
 import { dueIn, dueText, fmtDay, leadPath } from "@/components/sa/saCells";
 import { LeadInteractionForm } from "@/components/sa/LeadInteractionForm";
 import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
-import { useLeadActivityHistory } from "@/hooks/useLeadActivities";
+import { refreshSa, useLeadActivityHistory } from "@/hooks/useLeadActivities";
 
 const ACTIVITIES_API = "/api/sa/lead-activities";
 const LEADS_API = "/api/sa/leads";
@@ -73,8 +73,7 @@ const SaFollowups: React.FC = () => {
   const { data: history = [] } = useLeadActivityHistory(selectedLeadId);
 
   const invalidateAll = () => {
-    qc.invalidateQueries({ queryKey: ["sa-pending-followups"] });
-    qc.invalidateQueries({ queryKey: ["sa-leads"] });
+    refreshSa(qc);
   };
 
   const handleSetInterest = async (classification: string) => {

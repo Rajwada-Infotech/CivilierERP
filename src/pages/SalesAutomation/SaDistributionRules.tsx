@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { translateError } from "@/lib/translateError";
 import { RefreshButton } from "@/components/ui/RefreshButton";
@@ -73,7 +74,7 @@ const SaDistributionRules: React.FC = () => {
   const { data: userOptions = [] } = useQuery({ queryKey: ["sa-user-options"], queryFn: fetchUserOptions, staleTime: 5 * 60_000 });
   const { data: campaignOptions = [] } = useQuery({ queryKey: ["sa-campaign-options"], queryFn: fetchCampaignOptions, staleTime: 5 * 60_000 });
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["sa-distribution-rules"] });
+  const invalidate = () => refreshSa(qc);
 
   const toggle = (id: number) => setExpanded((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -97,7 +98,7 @@ const SaDistributionRules: React.FC = () => {
       const data = await r.json();
       if (!r.ok) throw new Error(data.error);
       toast.success(data.message);
-      await qc.invalidateQueries({ queryKey: ["sa-leads"] });
+      await refreshSa(qc);
     } catch (e: any) { toast.error(translateError(e.message)); }
     finally { setRunningLevel(null); }
   };

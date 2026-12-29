@@ -29,7 +29,7 @@ import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
 import { LeadImportDialog } from "@/components/sa/LeadImportDialog";
 import { LEAD_CLASSIFICATIONS, LEAD_SOURCES, LEAD_STAGES, LEAD_START_KEYS, LEAD_STATUS_KEYS, sourceLabel, stageLabel } from "@/components/sa/leadStages";
 import { leadPath, MoneyView, StageCell, TitleCell } from "@/components/sa/saCells";
-import { useLeadActivityHistory } from "@/hooks/useLeadActivities";
+import { refreshSa, useLeadActivityHistory } from "@/hooks/useLeadActivities";
 
 const API = "/api/sa/leads";
 
@@ -143,7 +143,7 @@ export const fields: FieldDef[] = [
 const columns = [
   { key: "CustomerName", label: "Lead" },
   { key: "CampaignName", label: "Came from", hideOnMobile: true },
-  { key: "Status", label: "Stage" },
+  { key: "Status", label: "Stage", hideOnMobile: true },
   { key: "Classification", label: "Interest", hideOnMobile: true },
   { key: "SalespersonName", label: "With", hideOnMobile: true },
   { key: "LastActivityAt", label: "Last touch", hideOnMobile: true },
@@ -157,7 +157,7 @@ const fmtWhen = (d: unknown) =>
 // The lead form's source fields, reused by Import from file to tag a whole file at once.
 const IMPORT_SOURCE_FIELDS = fields.filter((f) => ["SourceType", "PlatformId", "CampaignId", "AdId", "ChannelPartnerId"].includes(f.name));
 
-const actionBtn = "inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-muted-foreground hover:bg-muted hover:text-foreground transition-colors";
+const actionBtn = "whitespace-nowrap inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-muted-foreground hover:bg-muted hover:text-foreground transition-colors";
 
 const exportColumns: ExportColumn[] = [
   { header: "Lead ID", accessor: "LeadUid" },
@@ -410,15 +410,11 @@ const SaLeadManagement: React.FC = () => {
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the lead.");
       toast.success("Lead deleted");
     }
-    await queryClient.invalidateQueries({ queryKey: ["sa-leads"] });
+    await refreshSa(queryClient);
   };
 
   const invalidateLeadFlow = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["sa-leads"] }),
-      queryClient.invalidateQueries({ queryKey: ["sa-dashboard"] }),
-      queryClient.invalidateQueries({ queryKey: ["sa-report"] }),
-    ]);
+    await refreshSa(queryClient);
   };
 
   const promoteToFollowup = async (row: RecordWithId) => {
@@ -551,7 +547,7 @@ const SaLeadManagement: React.FC = () => {
           collapsibleAddForm
           gridCols={3}
           columnRenderers={{
-            CustomerName: (v, r) => TitleCell(v, [r.LeadUid, r.Mobile].filter(Boolean).join(" · "), leadPath(r._id)),
+            CustomerName: (v, r) => <>{TitleCell(v, [r.LeadUid, r.Mobile].filter(Boolean).join(" · "), leadPath(r._id))}<div className="sm:hidden">{StageCell(r.Status)}</div></>,
             CampaignName: (v, r) => TitleCell(v || r.ChannelPartnerName || sourceLabel(r.SourceType), [r.AdSetName, r.AdName, r.PlatformName].filter(Boolean).join(" · ")),
             Status: StageCell,
             Classification: (v) => (v ? <StatusBadge status={String(v)} /> : <span className="text-muted-foreground text-xs">—</span>),
@@ -566,6 +562,7 @@ const SaLeadManagement: React.FC = () => {
           initialData={displayedData}
           onDataEvent={handleDataEvent}
           exportConfig={{ title: "Lead Management", filename: "lead-management", columns: exportColumns }}
+          pinActions
           rowActions={(row) => {
             // Three distinct states now that converting a lead no longer
             // auto-creates a CrmApplication (see saHandoff.js convertLead):
@@ -579,14 +576,14 @@ const SaLeadManagement: React.FC = () => {
             const hasFollowup = Boolean(row.FollowupCustomerId); // CrmApplicationId, aliased in mappedData above
             const hasBooking = Boolean(row.BookingId);
             const auditBtn = (
-              <button type="button" onClick={() => setAuditLeadId(row._id)} className={actionBtn} title="Every change made to this lead">
-                <Clock size={13} /> Changes
+              <button type="button" onClick={() => setAuditLeadId(row._id)} className={`${actionBtn} shrink-0`} title="Every change made to this lead" aria-label="Changes">
+                <Clock size={13} />
               </button>
             );
             const interactionBtn = (
               <button type="button" onClick={() => setInteractionLead({ id: row._id, uid: String(row.LeadUid), mobile: row.Mobile ? String(row.Mobile) : undefined, email: row.Email ? String(row.Email) : undefined })} className={actionBtn}
-                title="Log a call, WhatsApp or meeting and see past ones">
-                <MessageSquarePlus size={13} /> Log call
+                title="Log a call, WhatsApp or meeting and see past ones" aria-label="Log call">
+                <MessageSquarePlus size={13} />
               </button>
             );
             if (hasBooking) {
@@ -612,11 +609,11 @@ const SaLeadManagement: React.FC = () => {
                     className={`${actionBtn} text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700 disabled:opacity-40`}
                     title="Hand to CRM — puts it in the CRM Leads pool"
                   >
-                    <CheckCircle2 size={13} /> {handoffLoading === `followup-${row._id}` ? "Sending…" : "Send to CRM"}
+                    <CheckCircle2 size={13} /> {handoffLoading === `followup-${row._id}` ? "Sending…" : <><span className="hidden sm:inline">Send to CRM</span><span className="sm:hidden">CRM</span></>}
                   </button>
                 )}
                 {isConverted && !hasFollowup && (
-                  <span className="px-2 py-1 text-[0.625rem] font-medium rounded-full bg-sky-500/10 text-sky-600" title="Converted — waiting for CRM staff to start an application from it">
+                  <span className="hidden sm:inline whitespace-nowrap px-2 py-1 text-[0.625rem] font-medium rounded-full bg-sky-500/10 text-sky-600" title="Converted — waiting for CRM staff to start an application from it">
                     In CRM Leads Pool
                   </span>
                 )}
@@ -627,7 +624,7 @@ const SaLeadManagement: React.FC = () => {
                     className={`${actionBtn} text-amber-600 hover:bg-amber-500/10 hover:text-amber-700`}
                     title="Unit, rate, payment plan and approval happen in the CRM application"
                   >
-                    <IndianRupee size={13} /> Open in CRM
+                    <IndianRupee size={13} /> <span className="hidden sm:inline">Open in CRM</span><span className="sm:hidden">CRM</span>
                   </button>
                 )}
               </>

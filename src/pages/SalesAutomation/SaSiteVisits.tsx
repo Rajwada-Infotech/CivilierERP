@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
@@ -131,8 +132,7 @@ const SaSiteVisits: React.FC = () => {
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't cancel the visit.");
       toast.success("Site visit cancelled");
     }
-    await queryClient.invalidateQueries({ queryKey: ["sa-site-visits"] });
-    await queryClient.invalidateQueries({ queryKey: ["sa-leads"] });
+    await refreshSa(queryClient);
   };
 
   if (isLoading || error) return (
@@ -162,8 +162,7 @@ const SaSiteVisits: React.FC = () => {
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't update the site visit.");
       toast.success(`${v.CustomerName}: visit ${STATUS_DONE[Status] ?? Status.toLowerCase()}`);
-      await queryClient.invalidateQueries({ queryKey: ["sa-site-visits"] });
-      await queryClient.invalidateQueries({ queryKey: ["sa-leads"] });
+      await refreshSa(queryClient);
     } catch (e: any) {
       toast.error(e.message);
     }

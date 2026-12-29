@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import React, { useEffect, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { MessageCircle, Phone, Search, Plus, X, Users, Mail } from "lucide-react";
 import { leadPath, TitleCell } from "@/components/sa/saCells";
@@ -13,10 +13,13 @@ import { LeadInteractionForm } from "@/components/sa/LeadInteractionForm";
 
 const API = "/api/sa/lead-activities";
 
-async function fetchActivities(): Promise<any[]> {
-  const res = await fetchWithAuth(API);
+interface ActivityPage { rows: any[]; total: number; all: number; today: number; types: { type: string; count: number }[] }
+const NO_ACTIVITIES: ActivityPage = { rows: [], total: 0, all: 0, today: 0, types: [] };
+
+async function fetchActivities(params: Record<string, string>): Promise<ActivityPage> {
+  const res = await fetchWithAuth(`${API}?${new URLSearchParams(params)}`);
   if (!res.ok) throw await failure(res, "Couldn't load the activities.");
-  return res.json().catch(() => []);
+  return res.json();
 }
 
 async function fetchLeads(): Promise<any[]> {
@@ -36,21 +39,22 @@ const SaLeadActivities: React.FC = () => {
   const { canDoAction } = useAuth();
   const [query, setQuery] = useState("");
   const [selectedLeadId, setSelectedLeadId] = useState("");
-  const { data: activities = [], isLoading, isFetching, dataUpdatedAt, refetch, error } = useQuery({ queryKey: ["sa-lead-activities"], queryFn: fetchActivities, staleTime: 30_000 });
+  const [type, setType] = useState("All");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  // What is typed is searched once the typing pauses.
+  const [searched, setSearched] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => { setSearched(query.trim()); setPage(1); }, 300);
+    return () => clearTimeout(t);
+  }, [query]);
+  const params = { q: searched, type: type === "All" ? "" : type, page: String(page), pageSize: String(pageSize) };
+  const { data = NO_ACTIVITIES, isLoading, isFetching, dataUpdatedAt, refetch, error } = useQuery({
+    queryKey: ["sa-lead-activities", params], queryFn: () => fetchActivities(params), staleTime: 30_000, placeholderData: keepPreviousData,
+  });
   const { data: leads = [] } = useQuery({ queryKey: ["sa-leads-options"], queryFn: fetchLeads, staleTime: 60_000 });
 
-  const [type, setType] = useState("All");
   const [formOpen, setFormOpen] = useState(false);
-  // Types come from the data itself, so a new activity type shows up here
-  // without a code change.
-  const types = useMemo(() => Array.from(new Set(activities.map((a) => a.ActivityType).filter(Boolean))).sort(), [activities]);
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return activities.filter((a) => (type === "All" || a.ActivityType === type)
-      && (!q || [a.LeadUid, a.CustomerName, a.Mobile, a.ActivityType, a.Outcome, a.Summary, a.CreatedByName]
-        .some((v) => String(v ?? "").toLowerCase().includes(q))));
-  }, [activities, query, type]);
-
   if (isLoading || error) return (
     <SalesAutoShell breadcrumbs={["Sales Automation", "Engagement", "Activities"]} title="Lead Activities">
       <div className={`p-6 text-sm ${error ? "text-red-500" : "text-muted-foreground"}`}>
@@ -59,9 +63,7 @@ const SaLeadActivities: React.FC = () => {
     </SalesAutoShell>
   );
 
-  const todayStr = new Date().toDateString();
-  const loggedToday = activities.filter((a) => a.CreatedAt && new Date(a.CreatedAt).toDateString() === todayStr).length;
-  const startToday = new Date(todayStr).getTime();
+  const startToday = new Date(new Date().toDateString()).getTime();
 
   const columns: ColumnDef<any, unknown>[] = [
     { accessorKey: "CreatedAt", header: "When", size: 120,
@@ -83,11 +85,11 @@ const SaLeadActivities: React.FC = () => {
         return <span className={`whitespace-nowrap text-sm ${late ? "text-red-600 font-medium" : ""}`}>{d ? fmtDay(d) : "—"}</span>;
       } },
     { accessorKey: "CreatedByName", header: "By", size: 100, cell: (i) => <span className="text-xs text-muted-foreground">{i.row.original.CreatedByName || "System"}</span> },
-  ];
+  ].map((c) => ({ ...c, enableSorting: false })); // the server gives one page, newest first
 
   return (
     <SalesAutoShell breadcrumbs={["Sales Automation", "Engagement", "Activities"]} title="Lead Activities"
-      subtitle={`Every call, message and meeting logged against a lead — ${loggedToday} logged today, ${activities.length} in all`}
+      subtitle={`Every call, message and meeting logged against a lead — ${data.today} logged today, ${data.all} in all`}
       action={<div className="flex items-center gap-2">
         {canDoAction("sa-lead-activities", "create") && (
           <button onClick={() => setFormOpen((v) => !v)}
@@ -115,10 +117,10 @@ const SaLeadActivities: React.FC = () => {
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1">
-            {["All", ...types].map((t) => (
-              <button key={t} onClick={() => setType(t)}
+            {[{ type: "All", count: data.all }, ...data.types].map(({ type: t, count }) => (
+              <button key={t} onClick={() => { setType(t); setPage(1); }}
                 className={`px-2.5 py-1 rounded-md text-xs border transition-colors ${type === t ? "bg-primary/10 border-primary/30 text-primary font-medium" : "border-border text-muted-foreground hover:bg-muted"}`}>
-                {t} <span className="tabular-nums opacity-70">{t === "All" ? activities.length : activities.filter((a) => a.ActivityType === t).length}</span>
+                {t} <span className="tabular-nums opacity-70">{count}</span>
               </button>
             ))}
           </div>
@@ -129,10 +131,11 @@ const SaLeadActivities: React.FC = () => {
         </div>
 
         <DataTable
-          data={filtered}
+          data={data.rows}
+          serverPagination={{ page, pageSize, total: data.total, onPageChange: setPage, onPageSizeChange: (n) => { setPageSize(n); setPage(1); } }}
           columns={columns}
           searchable={false}
-          emptyMessage={query || type !== "All" ? "Nothing matches." : "No activities logged yet."}
+          emptyMessage={searched || type !== "All" ? "Nothing matches." : "No activities logged yet."}
           className="rounded-xl border border-border overflow-hidden bg-card"
         />
       </div>

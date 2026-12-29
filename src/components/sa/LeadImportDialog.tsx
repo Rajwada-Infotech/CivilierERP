@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { CheckCircle2, Download, FileSpreadsheet, Loader2, Upload } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -131,7 +132,7 @@ export const LeadImportDialog: React.FC<Props> = ({ open, onClose, sourceFields 
         if (distributeNow && added > distributed) {
           toast.warning(`${added - distributed} not handed out — no active distribution rule covers them. Set one up in Lead Distribution, or hand them out there.`);
         }
-        qc.invalidateQueries({ queryKey: ["sa-leads"] });
+        refreshSa(qc);
       }
     } catch (e: any) {
       toast.error(e.message || "Import stopped");

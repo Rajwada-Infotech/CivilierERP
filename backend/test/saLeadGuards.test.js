@@ -324,5 +324,21 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       await request(app).post("/").send({ InvoiceNumber: "B", Amount: 5, PaymentStatus: "Paid" });
       expect(booked).toEqual([31]);
     });
+
+    test("a task's due time is kept as the clock time picked, whatever zone the server runs in", () => {
+      const { taskDueAt } = require("../constants/saStatuses");
+      expect(taskDueAt("2026-12-29T15:00").toISOString()).toBe("2026-12-29T15:00:00.000Z");
+      expect(taskDueAt("2026-12-29T15:00:00.000Z").toISOString()).toBe("2026-12-29T15:00:00.000Z");
+      expect(taskDueAt("2026-12-29").toISOString()).toBe("2026-12-29T00:00:00.000Z");
+      expect(taskDueAt("")).toBeNull();
+    });
+
+    test("the dashboard and the tasks list count overdue tasks by the same rule", () => {
+      const read = (f) => fs.readFileSync(path.join(__dirname, "../routes", f), "utf8");
+      for (const f of ["saDashboard.js", "saLeadTasks.js"]) {
+        expect(read(f)).toContain("overdueTaskSql()");
+        expect(read(f)).not.toContain("DueDate < SYSDATETIME()");
+      }
+    });
   });
 });

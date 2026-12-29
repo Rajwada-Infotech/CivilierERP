@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { fmtIstIso } from "@/lib/istTime";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { SalesAutoShell, SalesAutoGlassCard } from "@/components/sa/SalesAutoShell";
@@ -117,7 +118,7 @@ const SaMarketingInvoices: React.FC = () => {
       toast.success(approvalDialog.action === "approve" ? "Invoice approved!" : "Invoice rejected");
       setApprovalDialog(null);
       setApprovalNotes("");
-      await queryClient.invalidateQueries({ queryKey: ["sa-marketing-invoices"] });
+      await refreshSa(queryClient);
     } catch (err: any) {
       toast.error(err.message || "Operation failed");
     } finally {
@@ -180,7 +181,7 @@ const SaMarketingInvoices: React.FC = () => {
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the invoice.");
       toast.success("Invoice deleted");
     }
-    await queryClient.invalidateQueries({ queryKey: ["sa-marketing-invoices"] });
+    await refreshSa(queryClient);
   };
 
   if (isLoading || error) return (

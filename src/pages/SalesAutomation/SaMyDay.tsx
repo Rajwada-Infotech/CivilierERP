@@ -8,7 +8,7 @@ import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { formatCompactINR } from "@/utils/formatCurrency";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePageRights } from "@/hooks/usePageRights";
-import { refreshLeadActivity } from "@/hooks/useLeadActivities";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -108,7 +108,7 @@ const ItemRow: React.FC<{ i: Item; picked?: boolean; onPick?: () => void }> = ({
   const [busy, setBusy] = useState(false);
   const run = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true);
-    try { await work(); toast.success(done); await refreshLeadActivity(qc, i.lead.Id); }
+    try { await work(); toast.success(done); await refreshSa(qc); }
     catch (e) { toast.error(translateError((e as Error).message)); }
     finally { setBusy(false); }
   };
@@ -168,7 +168,7 @@ const CallRun: React.FC<{ items: Item[]; onClose: () => void }> = ({ items, onCl
   const next = (done: boolean) => { if (done) setLogged((n) => n + 1); setAt((n) => n + 1); };
   const missed = async (outcome: "Not Answered" | "Busy") => {
     setBusy(true);
-    try { await logMissedCall(i.lead.Id, outcome); next(true); await refreshLeadActivity(qc, i.lead.Id); }
+    try { await logMissedCall(i.lead.Id, outcome); next(true); await refreshSa(qc); }
     catch (e) { toast.error(translateError((e as Error).message)); }
     finally { setBusy(false); }
   };
@@ -223,7 +223,7 @@ const AssignLeads: React.FC<{ m: NonNullable<Day["manager"]> }> = ({ m }) => {
       toast.success(`${plural(data.distributed, "lead")} assigned to ${people.find((p) => p.Id === Number(to))?.Name}`);
       if (data.skipped) toast.warning(`${plural(data.skipped, "lead")} had already moved on and ${data.skipped === 1 ? "was" : "were"} skipped`);
       setPicked([]);
-      await refreshLeadActivity(qc, 0);
+      await refreshSa(qc);
     } catch (e) { toast.error(translateError((e as Error).message)); }
     finally { setBusy(false); }
   };

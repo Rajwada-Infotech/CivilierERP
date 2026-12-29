@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { CheckCircle2, Plus, Search, X, RotateCcw } from "lucide-react";
 import { SaTabs } from "@/components/sa/SaTabs";
-import { leadPath, StatusCell, TitleCell } from "@/components/sa/saCells";
+import { dueIn, leadPath, StatusCell, TitleCell } from "@/components/sa/saCells";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
@@ -37,8 +38,8 @@ const PRIORITIES = ["Low", "Normal", "High", "Urgent"];
 // Matches the backend's own "finished" set (saLeadTasks.js overdue filter).
 const FINISHED = ["Done", "Cancelled"];
 const isOpen = (t: any) => !FINISHED.includes(t.Status);
-const isOverdue = (t: any) => isOpen(t) && !!t.DueDate && new Date(t.DueDate).getTime() < Date.now();
-const isToday = (t: any) => isOpen(t) && !!t.DueDate && new Date(t.DueDate).toDateString() === new Date().toDateString();
+const isOverdue = (t: any) => isOpen(t) && (dueIn(t.DueDate) ?? 0) < 0;
+const isToday = (t: any) => isOpen(t) && dueIn(t.DueDate) === 0;
 
 const VIEWS = [
   { key: "open", label: "Open", test: isOpen },
@@ -49,8 +50,11 @@ const VIEWS = [
 ] as const;
 type TaskView = (typeof VIEWS)[number]["key"];
 
+// The due time is the clock time that was picked, so it is shown as stored; midnight means only a date was given.
 const fmtDue = (d: unknown) =>
-  d ? new Date(String(d)).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" }) : "No due date";
+  d ? new Date(String(d)).toLocaleString("en-IN", {
+    timeZone: "UTC", day: "2-digit", month: "short", ...(String(d).slice(11, 16) > "00:00" ? { hour: "numeric", minute: "2-digit" } : {}),
+  }) : "No due date";
 
 const inputCls = "w-full border border-border rounded-md bg-background px-3 py-2 text-sm";
 const Label: React.FC<{ text: string; required?: boolean; children: React.ReactNode; className?: string }> = ({ text, required, children, className }) => (
@@ -100,7 +104,7 @@ const SaLeadTasks: React.FC = () => {
       toast.success("Task created");
       setForm({ LeadId: "", Title: "", Description: "", AssignedTo: "", DueDate: "", Priority: "Normal" });
       setFormOpen(false);
-      await queryClient.invalidateQueries({ queryKey: ["sa-lead-tasks"] });
+      await refreshSa(queryClient);
     } catch (err: any) {
       toast.error(err.message || "Couldn't create the task.");
     }
@@ -116,7 +120,7 @@ const SaLeadTasks: React.FC = () => {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Couldn't update the task.");
       toast.success(Status === "Done" ? "Task completed" : "Task updated");
-      await queryClient.invalidateQueries({ queryKey: ["sa-lead-tasks"] });
+      await refreshSa(queryClient);
     } catch (err: any) {
       toast.error(err.message || "Couldn't update the task.");
     }

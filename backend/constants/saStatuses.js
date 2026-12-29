@@ -82,6 +82,13 @@ const stageChangeSql = (to, by, where = "1=1") => `
 const nextFollowupSql = (date, outcome) =>
   `ISNULL(${date}, CASE WHEN ${outcome} IN ${MISSED_CALLS_SQL} THEN DATEADD(DAY, 1, CAST(SYSDATETIME() AS DATE)) END)`;
 
+// A lead task's due time is kept as the clock time that was picked (3:00 pm is stored as 15:00), whatever time zone the
+// server runs in. A date alone is kept as midnight.
+const taskDueAt = (v) => (v ? new Date(/T/.test(v) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(v) ? `${v}Z` : v) : null);
+// An open task whose day has passed in India: the same day rule as calls and visits. `t` is dbo.SaLeadTask.
+const overdueTaskSql = (t = "t.") =>
+  `${t}DueDate < CAST(DATEADD(MINUTE, 330, SYSUTCDATETIME()) AS DATE) AND ${t}Status NOT IN ('Done', 'Cancelled')`;
+
 // A site visit still to happen. `v` as above.
 const openVisitSql = (v = "") => `${v}IsActive = 1 AND ${v}Status NOT IN ('Completed', 'Cancelled')`;
 
@@ -115,4 +122,4 @@ const CAMPAIGN_SPEND_SQL = `
   GROUP BY c.Id
 `;
 
-module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, CAMPAIGN_SPEND_SQL, followupActivitySql, nextFollowupSql, openVisitSql, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, CAMPAIGN_SPEND_SQL, followupActivitySql, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

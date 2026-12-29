@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { CheckCircle2, IndianRupee, Clock } from "lucide-react";
@@ -125,7 +126,7 @@ const SaCommissions: React.FC = () => {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || "Couldn't create the commission.");
     toast.success("Commission created");
-    await queryClient.invalidateQueries({ queryKey: ["sa-commissions"] });
+    await refreshSa(queryClient);
   };
 
   const updateStatus = async (commission: RecordWithId, Status: string) => {
@@ -138,7 +139,7 @@ const SaCommissions: React.FC = () => {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Couldn't update the commission.");
       toast.success(`Commission marked ${Status.toLowerCase()}`);
-      await queryClient.invalidateQueries({ queryKey: ["sa-commissions"] });
+      await refreshSa(queryClient);
     } catch (err: any) {
       toast.error(err.message || "Couldn't update the commission.");
     }
