@@ -14,6 +14,7 @@ import { LiveCamera } from "@/components/LiveCamera";
 import { getMyUpdates, reportNotUpdated, submitUpdate, type RecurringEntry } from "@/api/followupRecurringApi";
 import { EntryMark, PhotoDialog } from "./recurring/parts";
 import { FollowUpDialog, HistoryDialog, TransferDialog, TransferLine } from "./recurring/TaskDialogs";
+import { TRANSFER } from "./performance/grid";
 import { DIALOG, KEY_INK, KEY_LINE, LBL, RULE, RULE_SOFT, TH, endsIn, fmtWhen } from "./recurring/sheet";
 
 function PostDialog({ entry, today, onClose, onDone }: { entry: RecurringEntry | null; today: string; onClose: () => void; onDone: () => void }) {
@@ -186,8 +187,8 @@ export default function MyUpdates() {
                           <span>{e.followUpCount} follow-up{e.followUpCount === 1 ? "" : "s"}{e.lastNote ? ` · last: ${e.lastNote}` : ""}</span>
                         </div>
                         {cameFrom.get(e.taskId) && (
-                          <p className="mt-1 text-[0.6875rem]">
-                            <span className="font-semibold">Transferred from {cameFrom.get(e.taskId)!.fromName}</span>
+                          <p className="mt-1.5 pl-2 py-1 text-[0.6875rem]" style={{ borderLeft: `3px solid ${TRANSFER}`, background: `${TRANSFER}14` }}>
+                            <span className="font-semibold" style={{ color: TRANSFER }}>Transferred from {cameFrom.get(e.taskId)!.fromName}</span>
                             {cameFrom.get(e.taskId)!.reason && <span className="text-muted-foreground"> · {cameFrom.get(e.taskId)!.reason}</span>}
                           </p>
                         )}

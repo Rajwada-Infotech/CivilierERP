@@ -330,7 +330,7 @@ export const AppSidebar = () => {
       } else if (item.sections) {
         acc.push(item); // sections don't have individual pageKeys yet
       } else {
-        if (!item.pageKey || canAccessPage(item.pageKey)) {
+        if (item.pageKeys?.length ? item.pageKeys.some((k) => canAccessPage(k)) : !item.pageKey || canAccessPage(item.pageKey)) {
           acc.push(item);
         }
       }

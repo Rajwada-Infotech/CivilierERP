@@ -8,6 +8,7 @@ export const engineeringNavItems: NavItem[] = [
     icon: Receipt21,
     children: [
       { label: "BOQ",        path: "/engineering/boq",        pageKey: "boq" },
+      { label: "Checking",   path: "/engineering/checking",   pageKey: "engineering-checking" },
       { label: "Work Order", path: "/engineering/work-order", pageKey: "engineering-work-order" },
       { label: "Work Done",  path: "/engineering/work-done",  pageKey: "work-done" },
     ],

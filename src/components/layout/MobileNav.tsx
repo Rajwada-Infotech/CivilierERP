@@ -85,6 +85,8 @@ interface NavItem {
   count?: number;
   disabled?: boolean;
   pageKey?: string;
+  /** Shown when the user has any of these (an item that merges two pages). */
+  pageKeys?: string[];
 }
 
 
@@ -240,7 +242,7 @@ export const MobileNav: React.FC = () => {
         }
         return acc;
       }
-      if (item.pageKey && !canAccessPage(item.pageKey as any)) return acc;
+      if (item.pageKeys?.length ? !item.pageKeys.some((k) => canAccessPage(k as any)) : item.pageKey && !canAccessPage(item.pageKey as any)) return acc;
       if (item.path) {
         acc.push({ label: item.label, icon: item.icon, path: item.path });
       }
@@ -308,7 +310,7 @@ export const MobileNav: React.FC = () => {
         if (visibleChildren.length > 0) {
           acc.push({ ...item, children: visibleChildren });
         }
-      } else if (!item.pageKey || canAccessPage(item.pageKey)) {
+      } else if (item.pageKeys?.length ? item.pageKeys.some((k) => canAccessPage(k)) : !item.pageKey || canAccessPage(item.pageKey)) {
         acc.push(item);
       }
       return acc;

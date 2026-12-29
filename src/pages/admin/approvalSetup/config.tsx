@@ -169,6 +169,12 @@ export const MODULE_OPTIONS = [
     desc: "Measured work-done entry before certification",
   },
   {
+    id: "EngCheck",
+    label: "Engineering Check",
+    icon: "🔍",
+    desc: "A quality check on a BOQ line (depth boring, cage length, cover block …) before the next one opens",
+  },
+  {
     id: "crm-agreements",
     label: "CRM Agreement (Senior Approval)",
     icon: "📝",
@@ -416,7 +422,7 @@ export const MODULE_GROUPS = [
     id: "engineering",
     label: "Engineering",
     icon: "⚙️",
-    modules: ["WorkOrderHeader", "BOQ", "WorkDone", "activity-master", "engineering-activity-master"],
+    modules: ["WorkOrderHeader", "BOQ", "WorkDone", "EngCheck", "activity-master", "engineering-activity-master"],
   },
   {
     id: "finance",

@@ -380,6 +380,7 @@ const ALL_ROUTES = [
   { path: "/api/menu-types", file: "./routes/menuType" },
   { path: "/api/typeofdoc", file: "./routes/typeofdoc" },
   { path: "/api/boq", file: "./routes/boq" },
+  { path: "/api/eng-checks", file: "./routes/engChecks" },
   { path: "/api/engineering/dpr", file: "./routes/dpr" },
   { path: "/api/godowns", file: "./routes/godowns" },
   { path: "/api/stock-transfers", file: "./routes/stockTransfers" },

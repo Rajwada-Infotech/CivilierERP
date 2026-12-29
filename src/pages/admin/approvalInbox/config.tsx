@@ -168,6 +168,13 @@ export const MODULE_CONFIG: Record<
     apiEndpoint: "/api/boq",
     label: "BOQ",
   },
+  "eng-check": {
+    icon: ShieldCheck,
+    color: "text-indigo-500 bg-indigo-500/10",
+    navPath: "/engineering/checking",
+    apiEndpoint: "/api/eng-checks",
+    label: "Engineering Checks",
+  },
   "material-requests": {
     icon: ClipboardList,
     color: "text-orange-500 bg-orange-500/10",
@@ -454,6 +461,7 @@ export const MODULE_APPROVAL_TABLE: Record<string, ApprovalTable> = {
   "material-requests": "MaterialRequests",
   boq: "BOQ",
   "work-done": "WorkDone",
+  "eng-check": "EngCheck",
   "sale-orders": "SaleOrders",
   "vehicle-in-out": "VehicleInOut",
   "stock-transfers": "StockTransfers",
@@ -507,6 +515,7 @@ export const MODULE_CATEGORY: Record<string, CategoryId> = {
 
   "work-done": "engineering",
   boq: "engineering",
+  "eng-check": "engineering",
 
   // Civil Work DPR: an activity's final approval (and the engineer confirmations that used to come here).
   "civilworkdpr-approval": "civilworkdpr",
@@ -684,6 +693,7 @@ export const MODULE_ACCENT_BORDER: Record<string, string> = {
   "received-payment":     "border-teal-500",
   "work-done":            "border-emerald-600",
   boq:                    "border-indigo-500",
+  "eng-check":            "border-indigo-500",
   "material-requests":    "border-orange-500",
   "material-issues":      "border-cyan-500",
   "sale-orders":          "border-fuchsia-500",

@@ -171,6 +171,8 @@ const MODULE_MAP = {
   "crm-sales-deed-senior": { table: "dbo.CrmSalesDeed", pk: "Id", status: "SeniorApprovalStatus" },
   // Amendments to approved documents (services/docAmendment.js). Applied once fully approved — routes/docAmendments.js.
   "doc-amendment": { table: "dbo.DocAmendment", pk: "Id", status: "Status" },
+  // Engineering checks on a BOQ line's units (routes/engChecks.js).
+  "eng-check": { table: "dbo.EngCheck", pk: "Id", status: "Status" },
 };
 
 const MODULE_DOC_LINKS = {
@@ -254,6 +256,7 @@ const WORKFLOW_ID_MAP = {
   "inter-company-transfer": "InterCompanyTransfer",
   "fund-transfer": "FundTransfer",
   contracts: "Contract",
+  "eng-check": "EngCheck",
 };
 
 /**

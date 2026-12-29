@@ -14,6 +14,10 @@ import type {
 // super_admin, admin and dba keep full access in code; every other role gets what Role Rights and Approval Setup give.
 // ======================
 export const PRIVILEGED_ROLES: UserRole[] = ["super_admin", "admin", "dba"];
+
+/** Set by the sign-in page for the moment between signing in and opening the app (its "handover"): while it is set,
+ *  /login stays on the sign-in page instead of redirecting a signed-in user straight away. */
+export const LOGIN_HANDOVER_KEY = "__login_handover";
 /** A role name as one slug: "Super Admin" / "super-admin" -> "super_admin" (and "sa" / "superadmin"). */
 const roleSlug = (role: unknown): string => {
   const r = String(role ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
