@@ -8,6 +8,7 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const sheetSync = require("../services/candidateSheetSync");
+const { personName } = require("../utils/nameCase");
 
 const isUniqueViolation = (err) => /UQ_CandidateMaster_Code/i.test(err.message || "");
 
@@ -119,7 +120,7 @@ function parseSalary(raw) {
 function validateImportRow(cells) {
   const errors = [];
   const c = (k) => String(cells?.[k] ?? "").trim();
-  const name = c("name");
+  const name = personName(c("name"));
   if (!name) errors.push("Name is required");
   else if (name.length > 150) errors.push("Name is longer than 150 characters");
 

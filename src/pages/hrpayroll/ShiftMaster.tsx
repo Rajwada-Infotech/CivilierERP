@@ -90,7 +90,7 @@ const ShiftMaster: React.FC = () => {
   const mappedData: RecordWithId[] = rows.map(mapRow);
 
   const fields: FieldDef[] = [
-    { name: "shiftName", label: "Shift Name", type: "text", required: true },
+    { name: "shiftName", label: "Shift Name", type: "text", nameCase: "title", required: true },
     { name: "shiftCode", label: "Shift Code", type: "text", required: true, uppercase: true },
     {
       name: "inTime",
