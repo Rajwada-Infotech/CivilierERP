@@ -12,7 +12,7 @@ import { RefreshButton } from "@/components/ui/RefreshButton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { FreeUnits, isoDay, LeadActionButtons, leadBtn, LeadCallForm, logMissedCall, MessageDialog, RescheduleDialog, type ActionLead, type Movable } from "@/components/sa/LeadActions";
+import { isoDay, LeadActionButtons, leadBtn, LeadCallForm, logMissedCall, MatchingUnitsDialog, MessageDialog, RescheduleDialog, type ActionLead, type Movable } from "@/components/sa/LeadActions";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES, sourceLabel } from "@/components/sa/leadStages";
 import { ago, budgetText, dueIn, dueText, fmtDay, leadPath, plural, rupees, saidWords, StageCell } from "@/components/sa/saCells";
 
@@ -22,7 +22,7 @@ import { ago, budgetText, dueIn, dueText, fmtDay, leadPath, plural, rupees, said
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = any;
-type DayLead = ActionLead & { Email?: string };
+type DayLead = ActionLead & { Email?: string; Classification?: string };
 interface Day {
   person: { Id: number; Name: string; Email?: string; LeadId?: number; LeadName?: string; level: "head" | "admin" | "lead" | "salesperson" | "other" }; isMe: boolean;
   admins: { Id: number; Name: string; Email: string }[];
@@ -52,7 +52,7 @@ const wantsText = (r: Row) => [r.BhkPreference, r.PropertyType, r.PreferredLocat
 const fromText = (r: Row) => [r.CampaignName, r.PlatformName || (r.SourceType ? sourceLabel(r.SourceType) : "")].filter(Boolean).join(", ");
 
 const base = (r: Row, date: unknown) => ({
-  lead: { Id: r.LeadId, CustomerName: r.CustomerName, LeadUid: r.LeadUid, Mobile: r.Mobile, Email: r.Email },
+  lead: { Id: r.LeadId, Classification: r.Classification, CustomerName: r.CustomerName, LeadUid: r.LeadUid, Mobile: r.Mobile, Email: r.Email },
   days: dueIn(date), fresh: false, cold: false, wants: wantsText(r), classification: r.Classification,
   closed: LEAD_CLOSED_STATUSES.includes(r.LeadStatus), bhk: r.BhkPreference, budget: r.BudgetMax,
 });
@@ -81,17 +81,6 @@ const Figures: React.FC<{ rows: [string, React.ReactNode][] }> = ({ rows }) => (
   <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3 p-4">
     {rows.map(([k, v]) => <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="text-lg font-semibold tabular-nums text-foreground">{v}</dd></div>)}
   </dl>
-);
-
-/** Available units that suit what the customer wants. */
-const MatchingUnits: React.FC<{ item: Item; onClose: () => void }> = ({ item, onClose }) => (
-  <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-    <DialogContent className="max-w-lg">
-      <DialogHeader><DialogTitle className="font-heading text-base">Matching units</DialogTitle></DialogHeader>
-      <p className="text-sm text-muted-foreground">{item.lead.CustomerName} · {item.wants}</p>
-      <FreeUnits leadId={item.lead.Id} />
-    </DialogContent>
-  </Dialog>
 );
 
 const ItemRow: React.FC<{ i: Item; picked?: boolean; onPick?: () => void }> = ({ i, picked, onPick }) => {
@@ -145,7 +134,7 @@ const ItemRow: React.FC<{ i: Item; picked?: boolean; onPick?: () => void }> = ({
       </div>
       {open === "move" && <RescheduleDialog items={[i]} onClose={() => setOpen(null)} />}
       {open === "message" && <MessageDialog leads={[i.lead]} onClose={() => setOpen(null)} />}
-      {open === "units" && <MatchingUnits item={i} onClose={() => setOpen(null)} />}
+      {open === "units" && <MatchingUnitsDialog lead={i.lead} wants={i.wants} onClose={() => setOpen(null)} />}
     </li>
   );
 };
@@ -188,7 +177,7 @@ const CallRun: React.FC<{ items: Item[]; onClose: () => void }> = ({ items, onCl
               <button type="button" disabled={busy} onClick={() => missed("Busy")} className={`${leadBtn} disabled:opacity-40`}>Busy</button>
               <button type="button" onClick={() => next(false)} className={`${leadBtn} ml-auto`}>Skip <ArrowRight size={13} /></button>
             </div>
-            <LeadCallForm leadId={i.lead.Id} onLogged={() => next(true)} />
+            <LeadCallForm leadId={i.lead.Id} interest={i.classification} onLogged={() => next(true)} />
           </div>
         )}
       </DialogContent>

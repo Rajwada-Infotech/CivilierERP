@@ -63,6 +63,7 @@ import { GENIE_CSS } from "@/components/navbar/navPanelStyles";
 import { useGeniePanel } from "@/components/navbar/useGeniePanel";
 import { loanNavItems } from "./sidebars/LoanSidebar";
 import { legalNavItems } from "./sidebars/LegalSidebar";
+import { navItemAllowed } from "./sidebars/SidebarPrimitives";
 import type {
   NavItem as DesktopNavItem,
   SubItem as DesktopSubItem,
@@ -75,6 +76,7 @@ interface NavItemChild {
   icon?: React.ElementType;
   count?: number;
   pageKey?: string;
+  pageKeys?: string[];
 }
 
 interface NavItem {
@@ -210,12 +212,13 @@ export const MobileNav: React.FC = () => {
 
   // ── Nav item definitions ────────────────────────────────────────────────────
   const adaptChild = (child: DesktopSubItem): NavItemChild | null => {
-    if (child.pageKey && !canAccessPage(child.pageKey as any)) return null;
+    if (!navItemAllowed(child, canAccessPage)) return null;
     return {
       label: child.label,
       path: child.path,
       count: child.badge,
       pageKey: child.pageKey,
+      pageKeys: child.pageKeys,
     };
   };
 
@@ -303,7 +306,7 @@ export const MobileNav: React.FC = () => {
     return items.reduce<NavItem[]>((acc, item) => {
       if (item.children) {
         const visibleChildren = item.children.filter(
-          (child) => !child.pageKey || canAccessPage(child.pageKey),
+          (child) => navItemAllowed(child, canAccessPage),
         );
         if (visibleChildren.length > 0) {
           acc.push({ ...item, children: visibleChildren });

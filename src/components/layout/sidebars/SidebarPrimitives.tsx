@@ -65,7 +65,15 @@ export interface SubItem {
   state?: Record<string, unknown>;
   /** Page key that must appear in user's pagePermissions to show this item */
   pageKey?: string;
+  /** For a page that several rights open: any one of them shows it. */
+  pageKeys?: string[];
 }
+
+/** Whether the user's page rights show this menu item. */
+export const navItemAllowed = (item: { pageKey?: string; pageKeys?: string[] }, canAccessPage: (key: string) => boolean) => {
+  const keys = item.pageKeys ?? (item.pageKey ? [item.pageKey] : []);
+  return !keys.length || keys.some((k) => canAccessPage(k));
+};
 
 export interface SubSection {
   label: string;

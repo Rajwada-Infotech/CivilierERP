@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { MapPin, MessageCircle, MessageSquarePlus, Phone } from "lucide-react";
+import { ArrowRight, MapPin, MessageCircle, MessageSquarePlus, Phone } from "lucide-react";
 import { translateError } from "@/lib/translateError";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { toWhatsAppNumber } from "@/lib/phone";
@@ -15,10 +15,10 @@ import { getStatusLabel } from "@/components/StatusBadge";
 import { LEAD_CLASSIFICATIONS } from "@/components/sa/leadStages";
 import { fmtDay, moneyText, plural } from "@/components/sa/saCells";
 import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
-import { CALL_OUTCOMES, refreshSa, useSaMessagingStatus, type LeadMessageChannel } from "@/hooks/useLeadActivities";
+import { CALL_OUTCOMES, MISSED_CALLS, refreshSa, useSaMessagingStatus, type LeadMessageChannel } from "@/hooks/useLeadActivities";
 
 // What a salesperson does with a lead — call, WhatsApp, log the call, book a visit — the same on every Sales
-// Automation page: Inquiries, Follow-Up, My Day and the lead's own page.
+// Automation page: Calls, All Leads, My Day and the lead's own page.
 
 /** Asks before a lead is sent to CRM, lost or reopened. The title is also the button. */
 export const LeadConfirm: React.FC<{ title: string; lead: object; onConfirm: () => void; onClose: () => void }> = ({ title, lead, onConfirm, onClose }) => (
@@ -38,7 +38,7 @@ export const LeadConfirm: React.FC<{ title: string; lead: object; onConfirm: () 
 
 export interface ActionLead { Id: number; CustomerName?: string; LeadUid?: string; Mobile?: string }
 
-const EMPTY_CALL = { Outcome: "", Remarks: "", Classification: "", DurationSeconds: "", NextFollowupDate: "" };
+const EMPTY_CALL = { Type: "Call", Outcome: "", Remarks: "", Classification: "", Minutes: "", NextFollowupDate: "" };
 const EMPTY_VISIT = { ProjectName: "", PreferredDate: "", PreferredTime: "", ExecutiveId: "", PickupRequired: "No", CustomerNotes: "" };
 export const inputCls = "w-full text-sm border border-border rounded px-2 py-1.5 bg-background";
 export const Labelled: React.FC<{ text: string; className?: string; children: React.ReactNode }> = ({ text, className, children }) => (
@@ -53,26 +53,73 @@ export async function send(url: string, method: "POST" | "PUT" | "DELETE", body:
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || fallback);
 }
 
-export const LeadCallForm: React.FC<{ leadId: number; onLogged?: () => void }> = ({ leadId, onLogged }) => {
+/** One choice out of a few, as buttons. */
+const Choices: React.FC<{ label: string; hideLabel?: boolean; options: { value: string; label: string }[]; value: string; onPick: (v: string) => void; children?: React.ReactNode }> = ({ label, hideLabel, options, value, onPick, children }) => (
+  <fieldset className="min-w-0">
+    <legend className={hideLabel ? "sr-only" : "text-xs text-muted-foreground mb-1.5"}>{label}</legend>
+    <div className="flex flex-wrap items-center gap-1.5">
+      {options.map((o) => (
+        <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onPick(o.value)}
+          className={`${btn} ${value === o.value ? "border-primary text-primary bg-primary/10" : "border-border text-foreground hover:bg-muted"}`}>{o.label}</button>
+      ))}
+      {children}
+    </div>
+  </fieldset>
+);
+const same = (list: string[]) => list.map((v) => ({ value: v, label: v }));
+// What an outcome says about interest. A call back later doesn't replace an interest already known.
+const interestFrom = (outcome: string, now?: string) =>
+  outcome === "Not Interested" ? "NotInterested" : outcome === "Call Back Later" && !now ? "CallBackLater" : "";
+const CONTACT_TYPES = ["Call", "WhatsApp", "Meeting", "Email", "SMS", "Note"];
+const nextDays = () => [["Tomorrow", 1], ["In 3 days", 3], ["Next week", 7]].map(([label, days]) => ({ label: String(label), value: isoDay(Number(days)) }));
+
+/** The one form for what happened with a customer: what it was, what they said, how interested they are and when to call
+ *  next, in one save. `interest` is the lead's interest now. `onNext` adds "Save and next", `onSkip` adds "Skip". */
+export const LeadCallForm: React.FC<{ leadId: number; interest?: string; onLogged?: () => void; onNext?: () => void; onSkip?: () => void }> = ({ leadId, interest, onLogged, onNext, onSkip }) => {
   const qc = useQueryClient();
+  const { canDoAction } = useAuth();
+  const canCall = canDoAction("sa-inquiry", "create");
+  const canNote = canDoAction("sa-lead-activities", "create");
+  const canRate = canCall || canDoAction("sa-leads", "edit");
   const [form, setForm] = useState({ ...EMPTY_CALL });
   const [saving, setSaving] = useState(false);
-  const set = (key: keyof typeof EMPTY_CALL) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }));
-  const empty = !form.Outcome && !form.Remarks.trim() && !form.Classification;
+  const [logged, setLogged] = useState(false);
+  const put = (patch: Partial<typeof EMPTY_CALL>) => setForm((f) => ({ ...f, ...patch }));
+  const isCall = form.Type === "Call";
+  const words = form.Remarks.trim();
+  const empty = isCall ? !form.Outcome && !words && !form.Classification : !words;
+  const missed = isCall && MISSED_CALLS.includes(form.Outcome);
 
-  const save = async () => {
+  const rated = form.Classification || (canRate ? interestFrom(form.Outcome, interest) : "");
+  const seconds = isCall ? Math.round(Number(form.Minutes) * 60) || null : null;
+  const hint = empty && (isCall ? "Choose an outcome or add a note first." : "Write what was said first.");
+
+  const save = async (then?: () => void) => {
     setSaving(true);
     try {
-      await send(`/api/sa/inquiry/${leadId}/call`, "POST", {
-        Outcome: form.Outcome || null,
-        Remarks: form.Remarks || null,
-        Classification: form.Classification || null,
-        DurationSeconds: form.DurationSeconds ? parseInt(form.DurationSeconds) : null,
-        NextFollowupDate: form.NextFollowupDate || null,
-      }, "Couldn't log the call.");
-      toast.success("Call logged");
+      if (isCall && canCall) {
+        await send(`/api/sa/inquiry/${leadId}/call`, "POST", {
+          Outcome: form.Outcome || null,
+          Remarks: form.Remarks || null,
+          Classification: rated || null,
+          DurationSeconds: seconds,
+          NextFollowupDate: form.NextFollowupDate || null,
+        }, "Couldn't log the call.");
+      } else {
+        await send(`/api/sa/lead-activities/lead/${leadId}`, "POST", {
+          ActivityType: form.Type, Direction: "Outbound",
+          Outcome: (isCall && form.Outcome) || null,
+          Summary: words || form.Outcome || "Call logged",
+          Classification: rated || null,
+          DurationSeconds: seconds,
+          NextFollowupDate: form.NextFollowupDate || null,
+        }, "Couldn't log the activity.");
+      }
+      toast.success(isCall ? "Call logged" : "Logged");
       setForm({ ...EMPTY_CALL });
+      setLogged(true);
       onLogged?.();
+      then?.();
       await refreshSa(qc);
     } catch (e) {
       toast.error(translateError((e as Error).message));
@@ -81,37 +128,38 @@ export const LeadCallForm: React.FC<{ leadId: number; onLogged?: () => void }> =
     }
   };
 
+  if (!canCall && !canNote) return <p className="text-sm text-muted-foreground">You can read this lead but not log calls.</p>;
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Labelled text="Outcome">
-          <select value={form.Outcome} onChange={set("Outcome")} className={inputCls}>
-            <option value="">Select outcome</option>
-            {CALL_OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Labelled>
-        <Labelled text="How interested?">
-          <select value={form.Classification} onChange={set("Classification")} className={inputCls}>
-            <option value="">No change</option>
-            {LEAD_CLASSIFICATIONS.map((c) => <option key={c} value={c}>{getStatusLabel(c)}</option>)}
-          </select>
-        </Labelled>
-        <Labelled text="Duration (seconds)">
-          <input type="number" value={form.DurationSeconds} onChange={set("DurationSeconds")} className={inputCls} placeholder="e.g. 120" />
-        </Labelled>
-        <Labelled text="Next Reminder Date">
-          <DateInput value={form.NextFollowupDate} onChange={set("NextFollowupDate")} className={inputCls} />
-        </Labelled>
-        <Labelled text="What they said" className="sm:col-span-2">
-          <textarea value={form.Remarks} onChange={set("Remarks")} rows={2} className={`${inputCls} resize-none`} placeholder="Customer response..." />
-        </Labelled>
-      </div>
-      <div className="flex items-center gap-3">
-        <button type="button" onClick={save} disabled={saving || empty}
-          className="px-4 py-2 btn-module text-white text-sm font-medium rounded-lg disabled:opacity-40 transition-colors">
-          {saving ? "Saving…" : "Log call"}
-        </button>
-        {empty && <span className="text-xs text-muted-foreground">Choose an outcome or add a note first.</span>}
+    <div className="space-y-4">
+      {canNote && <Choices label="Type" hideLabel options={same(CONTACT_TYPES)} value={form.Type} onPick={(Type) => put({ Type, Outcome: "", Minutes: "" })} />}
+      {isCall && <Choices label="Outcome" options={same(CALL_OUTCOMES)} value={form.Outcome} onPick={(o) => put({ Outcome: form.Outcome === o ? "" : o })} />}
+      <Labelled text="What they said">
+        <textarea value={form.Remarks} onChange={(e) => put({ Remarks: e.target.value })} rows={2} className={`${inputCls} resize-none`} placeholder="Customer response..." />
+      </Labelled>
+      {canRate && (
+        <Choices label="How interested?" options={LEAD_CLASSIFICATIONS.map((c) => ({ value: c, label: getStatusLabel(c) }))} value={rated || interest || ""}
+          onPick={(c) => put({ Classification: form.Classification === c ? "" : c })} />
+      )}
+      <Choices label="Next call" options={nextDays()} value={form.NextFollowupDate || (missed ? isoDay(1) : "")} onPick={(d) => put({ NextFollowupDate: form.NextFollowupDate === d ? "" : d })}>
+        <span className="w-40"><DateInput aria-label="Next call date" value={form.NextFollowupDate} onChange={(e) => put({ NextFollowupDate: e.target.value })} className={inputCls} /></span>
+      </Choices>
+      <div className={`flex flex-wrap items-end gap-2 ${onNext ? "max-lg:contents" : ""}`}>
+        {isCall && <Labelled text="Duration (minutes)" className={`w-36 ${onNext ? "max-lg:mt-4" : ""}`}><input type="number" min={0} step="any" inputMode="decimal" value={form.Minutes} onChange={(e) => put({ Minutes: e.target.value })} className={inputCls} placeholder="e.g. 2" /></Labelled>}
+        {/* Going through a list on a phone, the buttons stay in view above the app's bottom bar. */}
+        <div className={onNext ? "max-lg:sticky max-lg:mt-4 bottom-[calc(4rem+env(safe-area-inset-bottom))] md:bottom-0 max-lg:-mx-4 max-lg:px-4 max-lg:py-2 max-lg:border-t border-border max-lg:bg-card lg:ml-auto flex flex-wrap items-center justify-end gap-2" : "ml-auto flex flex-wrap items-center justify-end gap-2"}>
+          {hint && <span className={`text-xs text-muted-foreground ${onNext ? "max-lg:w-full max-lg:text-right" : ""}`}>{hint}</span>}
+          {onSkip && <button type="button" onClick={onSkip} disabled={saving} className={leadBtn}>{logged ? "Next" : "Skip"}</button>}
+          <button type="button" onClick={() => save()} disabled={saving || empty}
+            className={onNext ? `${leadBtn} disabled:opacity-40` : "min-h-9 px-4 btn-module text-white text-sm font-medium rounded-lg disabled:opacity-40 transition-colors"}>
+            {saving && !onNext ? "Saving…" : onNext ? "Save" : isCall ? "Log call" : "Save"}
+          </button>
+          {onNext && (
+            <button type="button" onClick={() => save(onNext)} disabled={saving || empty}
+              className="inline-flex items-center gap-1.5 min-h-9 px-4 btn-module text-white text-sm font-medium rounded-lg disabled:opacity-40 transition-colors">
+              {saving ? "Saving…" : "Save and next"} <ArrowRight size={14} />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -204,8 +252,8 @@ const btn = "inline-flex items-center justify-center gap-1.5 min-h-9 px-3 rounde
 export const leadBtn = `${btn} border-border text-foreground hover:bg-muted`;
 
 /** Call, WhatsApp, Log a call, Schedule Visit — each shown only to someone allowed to do it. `compact` is for a row of
- *  a list: icons only, and no Schedule Visit (the row's menu has it). */
-export const LeadActionButtons: React.FC<{ lead: ActionLead; closed?: boolean; compact?: boolean }> = ({ lead, closed, compact }) => {
+ *  a list: icons only, and no Schedule Visit (the row's menu has it). `noLog` where the call form is already open. */
+export const LeadActionButtons: React.FC<{ lead: ActionLead & { Classification?: string }; closed?: boolean; compact?: boolean; noLog?: boolean }> = ({ lead, closed, compact, noLog }) => {
   const { canDoAction } = useAuth();
   const [open, setOpen] = useState<"call" | "log" | "visit" | null>(null);
   const close = () => setOpen(null);
@@ -224,7 +272,7 @@ export const LeadActionButtons: React.FC<{ lead: ActionLead; closed?: boolean; c
           <a href={`https://wa.me/${toWhatsAppNumber(lead.Mobile)}`} target="_blank" rel="noreferrer" title="WhatsApp" className={`${leadBtn} ${small}`}><MessageCircle size={13} /> {text("WhatsApp")}</a>
         </>
       )}
-      {canDoAction("sa-inquiry", "create") && (
+      {!noLog && canDoAction("sa-inquiry", "create") && (
         <button type="button" onClick={() => setOpen("log")} title="Log a call" className={`${leadBtn} ${small}`}><MessageSquarePlus size={13} /> {text("Log a call")}</button>
       )}
       {!closed && !compact && canDoAction("sa-site-visits", "create") && (
@@ -237,7 +285,7 @@ export const LeadActionButtons: React.FC<{ lead: ActionLead; closed?: boolean; c
         <DialogContent className="max-w-lg">
           <DialogHeader><DialogTitle className="font-heading text-base">Log a call</DialogTitle></DialogHeader>
           <LeadLine lead={lead} />
-          <LeadCallForm leadId={lead.Id} onLogged={close} />
+          <LeadCallForm leadId={lead.Id} interest={lead.Classification} onLogged={close} />
         </DialogContent>
       </Dialog>
     </>
@@ -292,6 +340,17 @@ export const FreeUnits: React.FC<{ leadId: number; onPick?: (u: FreeUnit) => voi
     </div>
   );
 };
+
+/** Available units that suit what the customer wants. */
+export const MatchingUnitsDialog: React.FC<{ lead: ActionLead; wants: string; onClose: () => void }> = ({ lead, wants, onClose }) => (
+  <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+    <DialogContent className="max-w-lg">
+      <DialogHeader><DialogTitle className="font-heading text-base">Matching units</DialogTitle></DialogHeader>
+      <p className="text-sm text-muted-foreground">{lead.CustomerName} · {wants}</p>
+      <FreeUnits leadId={lead.Id} />
+    </DialogContent>
+  </Dialog>
+);
 
 /** Marks a lead Lost, or fills in the reason later. Both answers can be left out. */
 export const LostDialog: React.FC<{ lead: ActionLead & { Status?: string; LostReason?: string; ContactAgainOn?: string }; reasons: string[]; onClose: () => void }> = ({ lead, reasons, onClose }) => {
@@ -453,9 +512,9 @@ export const RescheduleDialog: React.FC<{ items: Movable[]; onClose: () => void;
         <DialogHeader><DialogTitle className="font-heading text-base">Reschedule</DialogTitle></DialogHeader>
         {only ? <LeadLine lead={only.lead} /> : <p className="text-sm text-muted-foreground">{items.length} leads selected</p>}
         <div className="flex flex-wrap gap-1.5">
-          {([["Tomorrow", 1], ["In 3 days", 3], ["Next week", 7]] as const).map(([label, days]) => (
-            <button key={label} type="button" aria-pressed={date === isoDay(days)} onClick={() => setDate(isoDay(days))}
-              className={`${btn} ${date === isoDay(days) ? "border-primary text-primary bg-primary/10" : "border-border text-foreground hover:bg-muted"}`}>{label}</button>
+          {nextDays().map(({ label, value }) => (
+            <button key={label} type="button" aria-pressed={date === value} onClick={() => setDate(value)}
+              className={`${btn} ${date === value ? "border-primary text-primary bg-primary/10" : "border-border text-foreground hover:bg-muted"}`}>{label}</button>
           ))}
         </div>
         <div className="grid grid-cols-2 gap-3">

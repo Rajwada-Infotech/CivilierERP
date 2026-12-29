@@ -52,7 +52,7 @@ import { maintenanceNavFor } from "./sidebars/MaintenanceSidebar";
 
 import { hrPayrollNavItems } from "./sidebars/HrPayrollSidebar";
 import { legalNavItems } from "./sidebars/LegalSidebar";
-import { SidebarNav, NavItem, SubItem } from "./sidebars/SidebarPrimitives";
+import { navItemAllowed, SidebarNav, NavItem, SubItem } from "./sidebars/SidebarPrimitives";
 
 import { isPrivilegedRole, isSuperAdminRole } from "@/contexts/auth.utils";
 import { getSocket } from "@/lib/socket";
@@ -321,8 +321,7 @@ export const AppSidebar = () => {
     return items.reduce<NavItem[]>((acc, item) => {
       if (item.children) {
         const visibleChildren = item.children.filter(
-          (child: SubItem) =>
-            !child.pageKey || canAccessPage(child.pageKey),
+          (child: SubItem) => navItemAllowed(child, canAccessPage),
         );
         if (visibleChildren.length > 0) {
           acc.push({ ...item, children: visibleChildren });

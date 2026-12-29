@@ -88,6 +88,20 @@ const stageChangeSql = (to, by, where = "1=1") => `
       INSERT INTO dbo.SaLeadAudit (LeadId, Field, OldValue, NewValue, ChangedBy)
       SELECT l.Id, 'Status', l.Status, ${to}, ${by} FROM dbo.SaLead l WHERE l.Id = @lid AND l.Status <> ${to} AND ${where};`;
 
+// Where a lead stands after someone was in touch: a first contact, or a Hot customer who moves on to follow-up. A note
+// moves nothing. Saves how interested the customer is with it. Reads @lid, @type, @cl (interest, or null) and @cb.
+const AFTER_CONTACT = `CASE
+        WHEN @type = 'Note' THEN l.Status
+        WHEN @cl = 'Hot' AND l.Status IN ('New', 'Assigned', 'Contacted') THEN 'FollowUp'
+        WHEN l.Status IN ('New', 'Assigned') THEN 'Contacted'
+        ELSE l.Status END`;
+const AFTER_CONTACT_SQL = `
+      INSERT INTO dbo.SaLeadAudit (LeadId, Field, OldValue, NewValue, ChangedBy)
+      SELECT l.Id, 'Classification', l.Classification, @cl, @cb FROM dbo.SaLead l WHERE l.Id = @lid AND @cl IS NOT NULL AND ISNULL(l.Classification, '') <> @cl;
+      ${stageChangeSql(AFTER_CONTACT, "@cb")}
+      UPDATE l SET Classification = ISNULL(@cl, l.Classification), Status = ${AFTER_CONTACT}, LastActivityAt = SYSDATETIME(), UpdatedAt = SYSDATETIME()
+      FROM dbo.SaLead l WHERE l.Id = @lid`;
+
 // The next follow-up to save with a call: the date given, or tomorrow when nobody picked up.
 const nextFollowupSql = (date, outcome) =>
   `ISNULL(${date}, CASE WHEN ${outcome} IN ${MISSED_CALLS_SQL} THEN DATEADD(DAY, 1, CAST(SYSDATETIME() AS DATE)) END)`;
@@ -132,4 +146,4 @@ const CAMPAIGN_SPEND_SQL = `
   GROUP BY c.Id
 `;
 
-module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

@@ -10,17 +10,13 @@ const EMPTY: LeadActivityPayload = { ActivityType: "Call", Direction: "Outbound"
 
 interface LeadInteractionFormProps {
   leadId: number | null;
-  /** Compact (Follow-Up's panel) leaves out Direction and asks the outcome of calls only; full (Activities) shows
-   * everything. Same shared logging call either way. */
-  variant?: "full" | "compact";
   onLogged?: () => void;
   submitLabel?: string;
 }
 
-/** The one shared "log an interaction against a lead" form — see
- * useLeadActivities.ts for why this replaced two independent copies. */
+/** Logs any kind of activity against a lead, with its direction: the Activities page. Elsewhere it is LeadCallForm. */
 export const LeadInteractionForm: React.FC<LeadInteractionFormProps> = ({
-  leadId, variant = "full", onLogged, submitLabel = "Log",
+  leadId, onLogged, submitLabel = "Log",
 }) => {
   const [form, setForm] = useState<LeadActivityPayload>({ ...EMPTY });
   const { logActivity, saving } = useLogLeadActivity();
@@ -44,49 +40,6 @@ export const LeadInteractionForm: React.FC<LeadInteractionFormProps> = ({
 
   // Switching to or from Call clears the outcome: a call picks from the list, anything else is typed.
   const setType = (e: React.ChangeEvent<HTMLSelectElement>) => setForm((f) => ({ ...f, ActivityType: e.target.value, Outcome: "" }));
-  const callOutcome = (className: string) => (
-    <select aria-label="Outcome" value={form.Outcome || ""} onChange={(e) => setForm((f) => ({ ...f, Outcome: e.target.value }))} className={className}>
-      <option value="">Select outcome</option>
-      {CALL_OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}
-    </select>
-  );
-
-  if (variant === "compact") {
-    return (
-      <form onSubmit={submit} className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="text-xs text-muted-foreground block mb-1">Type</label>
-          <select value={form.ActivityType} onChange={setType}
-            className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background">
-            {ACTIVITY_TYPES.filter((t) => t !== "SiteVisit").map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
-        </div>
-        {form.ActivityType === "Call" && (
-          <div>
-            <label className="text-xs text-muted-foreground block mb-1">Outcome</label>
-            {callOutcome("w-full text-sm border border-border rounded px-2 py-1.5 bg-background")}
-          </div>
-        )}
-        <div>
-          <label className="text-xs text-muted-foreground block mb-1">Next Reminder Date</label>
-          <DateInput value={form.NextFollowupDate || ""} onChange={(e) => setForm((f) => ({ ...f, NextFollowupDate: e.target.value }))}
-            className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background" />
-        </div>
-        <div className="col-span-2">
-          <label className="text-xs text-muted-foreground block mb-1">{form.ActivityType === "Call" ? "Notes" : "Notes *"}</label>
-          <textarea value={form.Summary} onChange={(e) => setForm((f) => ({ ...f, Summary: e.target.value }))}
-            rows={2} className="w-full text-sm border border-border rounded px-2 py-1.5 bg-background resize-none" placeholder="What was discussed, customer's response..." />
-        </div>
-        <div className="col-span-2">
-          <button type="submit" disabled={saving}
-            className="px-4 py-2 btn-module text-white text-sm font-medium rounded-lg disabled:opacity-40 transition-colors">
-            {saving ? "Logging..." : submitLabel}
-          </button>
-        </div>
-      </form>
-    );
-  }
-
   return (
     <form onSubmit={submit} className="grid grid-cols-1 md:grid-cols-5 gap-3">
       <select value={form.ActivityType} onChange={setType}
@@ -98,7 +51,12 @@ export const LeadInteractionForm: React.FC<LeadInteractionFormProps> = ({
         <option value="Outbound">Outbound</option>
         <option value="Inbound">Inbound</option>
       </select>
-      {form.ActivityType === "Call" ? callOutcome("border border-border rounded-md bg-background px-3 py-2 text-sm") : (
+      {form.ActivityType === "Call" ? (
+        <select aria-label="Outcome" value={form.Outcome || ""} onChange={(e) => setForm((f) => ({ ...f, Outcome: e.target.value }))} className="border border-border rounded-md bg-background px-3 py-2 text-sm">
+          <option value="">Select outcome</option>
+          {CALL_OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      ) : (
         <input value={form.Outcome || ""} onChange={(e) => setForm((f) => ({ ...f, Outcome: e.target.value }))}
           placeholder="Outcome" className="border border-border rounded-md bg-background px-3 py-2 text-sm" />
       )}

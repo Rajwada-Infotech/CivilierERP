@@ -4,9 +4,9 @@ const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
-const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
+const { requirePageRight, hasAnyPageAction } = require("../middleware/requirePageRight");
 const { applyLeadScope, applyHelperScope, actorId } = require("../services/saAccess");
-const { CLOSED_LEAD_SQL, followupActivitySql, nextFollowupSql, stageChangeSql, undatedLeadSql } = require("../constants/saStatuses");
+const { nextFollowupSql, AFTER_CONTACT_SQL } = require("../constants/saStatuses");
 const { messagingStatus, PROVIDER_CHANNEL } = require("../services/messageProviders");
 const { LEAD_CHANNELS, messageLead } = require("../services/saMessaging");
 
@@ -90,39 +90,6 @@ router.get("/lead/:leadId", requirePageRight("sa-lead-activities", "view"), asyn
   }
 });
 
-// GET /pending-followups — open leads whose follow-up is due. ?all=1 adds the open leads nobody has set a next
-// follow-up for (never contacted, or left without a date), so none can go quiet unseen; NextFollowupDate is null on
-// those. Left out of them: New leads still waiting to be given out, the not interested, and those with a visit coming.
-router.get("/pending-followups", requireAnyPageRight(["sa-lead-activities", "sa-leads"], "view"), async (req, res) => {
-  try {
-    const pool = getPool();
-    const req0 = pool.request();
-    const scope = applyLeadScope(req0, req, "l");
-    const undated = req.query.all === "1" ? `OR ${undatedLeadSql("l.", "last.")}` : "";
-    const result = await req0.query(`
-      SELECT
-        last.Id, l.Id AS LeadId, last.ActivityType, last.Summary, last.NextFollowupDate, last.CreatedAt,
-        l.LeadUid, l.CustomerName, l.Mobile, l.Email, l.Status, l.Classification, l.LastActivityAt
-      FROM dbo.SaLead l
-      OUTER APPLY (
-        SELECT TOP 1 a.Id, a.ActivityType, a.Summary, a.NextFollowupDate, a.CreatedAt
-        FROM dbo.SaLeadActivity a
-        WHERE a.LeadId = l.Id AND ${followupActivitySql("a.")}
-        ORDER BY a.CreatedAt DESC
-      ) last
-      WHERE l.IsActive = 1
-        AND l.Status NOT IN ${CLOSED_LEAD_SQL}
-        AND (last.NextFollowupDate <= CAST(SYSDATETIME() AS DATE) ${undated})
-        AND ${scope}
-      ORDER BY last.NextFollowupDate ASC
-    `);
-    res.json(result.recordset);
-  } catch (e) {
-    console.error("[sa-lead-activities] GET /pending-followups error:", e.message);
-    res.status(500).json({ error: "Internal server error" });
-  }
-});
-
 // POST /lead/:leadId — log a new activity
 router.post("/lead/:leadId", requirePageRight("sa-lead-activities", "create"), async (req, res) => {
   try {
@@ -145,6 +112,9 @@ router.post("/lead/:leadId", requirePageRight("sa-lead-activities", "create"), a
       return res.status(400).json({ error: `Invalid ActivityType. Must be one of: ${ACTIVITY_TYPES.join(", ")}` });
     if (!b.Summary?.trim())
       return res.status(400).json({ error: "Summary is required" });
+    // How interested the customer is belongs to the lead: it takes the right to log calls or to edit leads.
+    if (b.Classification && !(await hasAnyPageAction(req, "sa-inquiry", ["create"])) && !(await hasAnyPageAction(req, "sa-leads", ["edit"])))
+      return res.status(403).json({ error: "You can't change how interested this customer is." });
 
     const parsedDur = b.DurationSeconds ? parseInt(b.DurationSeconds, 10) : null;
     const tx = pool.transaction();
@@ -165,18 +135,12 @@ router.post("/lead/:leadId", requirePageRight("sa-lead-activities", "create"), a
           VALUES (@lid, @type, @dir, @dur, @outcome, @summary, ${nextFollowupSql("@followup", "@outcome")}, @cb)
         `);
 
-      // Stamp LastActivityAt and advance New/Assigned -> Contacted on non-Note outreach
       await tx.request()
         .input("lid", sql.Int, lid)
         .input("type", sql.NVarChar(30), b.ActivityType)
+        .input("cl", sql.NVarChar(30), b.Classification || null)
         .input("cb", sql.Int, actor)
-        .query(`${stageChangeSql("'Contacted'", "@cb", "@type <> 'Note' AND l.Status IN ('New', 'Assigned')")}
-          UPDATE dbo.SaLead
-          SET LastActivityAt = SYSDATETIME(),
-              Status = CASE WHEN @type <> 'Note' AND Status IN ('New', 'Assigned') THEN 'Contacted' ELSE Status END,
-              UpdatedAt = SYSDATETIME()
-          WHERE Id = @lid
-        `);
+        .query(AFTER_CONTACT_SQL);
       await tx.commit();
     } catch (txErr) {
       await tx.rollback();

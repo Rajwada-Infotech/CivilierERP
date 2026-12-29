@@ -35,7 +35,7 @@ const section = (key: string) => ({
 // Hot items are the ones costing leads right now. A null count (approvals,
 // for non-admins) leaves the item out entirely.
 const ATTENTION = [
-  { key: "followupsOverdue", label: "Follow-ups overdue", note: "Promised call date has passed", path: "/sales-automation/followups", hot: true },
+  { key: "followupsOverdue", label: "Follow-ups overdue", note: "Promised call date has passed", path: "/sales-automation/calls?figure=Overdue", hot: true },
   { key: "notCalled", label: "Leads never called", note: "With a salesperson over a day, no call yet", path: "/sales-automation/leads", hot: true },
   { key: "visitsToday", label: "Site visits today", note: "Scheduled for today, not yet completed", path: "/sales-automation/site-visits", hot: false },
   { key: "toDistribute", label: "Waiting to be distributed", note: "No team lead or no salesperson yet", path: "/sales-automation/distribution", hot: false },

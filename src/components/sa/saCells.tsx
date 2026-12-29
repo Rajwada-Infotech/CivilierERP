@@ -1,9 +1,9 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { formatCompactINR, formatINR } from "@/utils/formatCurrency";
-import { StatusBadge } from "@/components/StatusBadge";
+import { getStatusLabel, StatusBadge } from "@/components/StatusBadge";
 import type { RecordWithId } from "@/components/MasterPage";
-import { LEAD_STAGES, stageLabel } from "@/components/sa/leadStages";
+import { LEAD_CLOSED_STATUSES, LEAD_STAGES, stageLabel } from "@/components/sa/leadStages";
 
 // Shared cell/value renderers for Sales Automation masters (Ads, Campaigns,
 // ...) so every SA list formats money, ROI and status the same way.
@@ -74,6 +74,20 @@ export const rupees = (v: unknown) => `₹${formatCompactINR(Number(v))}`;
 export const budgetText = (l: Record<string, unknown>) => [...new Set([l.BudgetMin, l.BudgetMax].filter((v) => Number(v) > 0).map(rupees))].join(" – ");
 /** What was said on a call. Its summary starts with the outcome, which is dropped when there is more to read. */
 export const saidWords = (summary?: string, outcome?: string) => (outcome && summary?.startsWith(`${outcome} — `) ? summary.slice(outcome.length + 3) : summary);
+
+/** "3Months" as "3 Months". */
+export const spaced = (v: string) => getStatusLabel(v).replace(/([a-z\d])([A-Z])/g, "$1 $2");
+
+/** When to call a lead of GET /api/sa/leads/list, and the last thing the customer said or when the lead came. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const nextCall = (l: Record<string, any>) => {
+  const days = dueIn(l.NextFollowupDate);
+  const note = l.SaidAt ? saidWords(l.Said, l.SaidOutcome) || l.SaidOutcome || `Last call ${ago(l.SaidAt)}` : `Came ${ago(l.CreatedAt)}`;
+  if (LEAD_CLOSED_STATUSES.includes(l.Status)) return { text: "", tone: "", note };
+  if (days !== null) return { note, text: days < 0 ? `${plural(-days, "day")} overdue` : days === 0 ? "Today" : days === 1 ? "Tomorrow" : fmtDay(l.NextFollowupDate), tone: days < 0 ? "text-red-600" : days === 0 ? "text-amber-600" : "text-foreground" };
+  if (l.SaidAt) return { note, text: "No date set", tone: "text-amber-600" };
+  return dueIn(l.CreatedAt) === 0 ? { text: "Came today", tone: "text-amber-600", note: "Never contacted" } : { text: "Never contacted", tone: "text-red-600", note };
+};
 
 /** Where a lead's own page is. */
 export const leadPath = (id: unknown) => `/sales-automation/leads/${id}`;

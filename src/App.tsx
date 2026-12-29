@@ -495,10 +495,9 @@ const SaChannelPartners = lazy(() => import("./pages/SalesAutomation/SaChannelPa
 const SaLeadActivities = lazy(() => import("./pages/SalesAutomation/SaLeadActivities"));
 const SaMyDay = lazy(() => import("./pages/SalesAutomation/SaMyDay"));
 const SaLeadPage = lazy(() => import("./pages/SalesAutomation/SaLeadPage"));
-const SaFollowups = lazy(() => import("./pages/SalesAutomation/SaFollowups"));
+const SaCalls = lazy(() => import("./pages/SalesAutomation/SaCalls"));
 const SaLeadTasks = lazy(() => import("./pages/SalesAutomation/SaLeadTasks"));
 const SaLeadDistribution = lazy(() => import("./pages/SalesAutomation/SaLeadDistribution"));
-const SaInquiryDashboard = withCountUp(lazy(() => import("./pages/SalesAutomation/SaInquiryDashboard")));
 const SaSiteVisits = lazy(() => import("./pages/SalesAutomation/SaSiteVisits"));
 const SaMarketingInvoices = lazy(() => import("./pages/SalesAutomation/SaMarketingInvoices"));
 const SaDashboard = withCountUp(lazy(() => import("./pages/SalesAutomation/SaDashboard")));
@@ -3009,10 +3008,12 @@ function AppRoutes() {
       <Route path="/sales-automation/pipeline" element={<ProtectedRoute pageKey="sa-leads"><SaLeadPipeline /></ProtectedRoute>} />
       <Route path="/sales-automation/channel-partners" element={<ProtectedRoute pageKey="sa-channel-partners"><SaChannelPartners /></ProtectedRoute>} />
       <Route path="/sales-automation/lead-activities" element={<ProtectedRoute pageKey="sa-lead-activities"><SaLeadActivities /></ProtectedRoute>} />
-      <Route path="/sales-automation/followups" element={<ProtectedRoute pageKey="sa-followups"><SaFollowups /></ProtectedRoute>} />
+      <Route path="/sales-automation/calls" element={<ProtectedRoute pageKeys={["sa-inquiry", "sa-followups"]}><SaCalls /></ProtectedRoute>} />
+      {/* The two pages Calls took the place of */}
+      <Route path="/sales-automation/followups" element={<Navigate to="/sales-automation/calls" replace />} />
+      <Route path="/sales-automation/inquiry" element={<Navigate to="/sales-automation/calls" replace />} />
       <Route path="/sales-automation/lead-tasks" element={<ProtectedRoute pageKey="sa-lead-tasks"><SaLeadTasks /></ProtectedRoute>} />
       <Route path="/sales-automation/distribution" element={<ProtectedRoute pageKey="sa-lead-distribution"><SaLeadDistribution /></ProtectedRoute>} />
-      <Route path="/sales-automation/inquiry" element={<ProtectedRoute pageKey="sa-inquiry"><SaInquiryDashboard /></ProtectedRoute>} />
       <Route path="/sales-automation/site-visits" element={<ProtectedRoute pageKey="sa-site-visits"><SaSiteVisits /></ProtectedRoute>} />
       <Route path="/sales-automation/invoices" element={<ProtectedRoute pageKey="sa-marketing-invoices"><SaMarketingInvoices /></ProtectedRoute>} />
       <Route path="/sales-automation/commissions" element={<ProtectedRoute pageKey="sa-commissions"><SaCommissions /></ProtectedRoute>} />

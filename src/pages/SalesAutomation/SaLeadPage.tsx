@@ -17,13 +17,13 @@ import type { FieldDef } from "@/components/MasterPage";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { FreeUnits, inputCls, isoDay, Labelled, LeadActionButtons, leadBtn, LeadConfirm, logMissedCall, LostDialog, OwnerDialog, RescheduleDialog, send, unitLine, useFreeUnits, type FreeUnit, type Movable } from "@/components/sa/LeadActions";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES, sourceLabel, stageLabel } from "@/components/sa/leadStages";
-import { budgetText, dueIn, dueText, fmtDay, leadPath, moneyText, plural, saidWords } from "@/components/sa/saCells";
+import { budgetText, dueIn, dueText, fmtDay, leadPath, moneyText, plural, saidWords, spaced } from "@/components/sa/saCells";
 import { fields as LEAD_FIELDS } from "@/pages/SalesAutomation/SaLeadManagement";
 
 // One customer from first enquiry to booking or loss: what to do next, what was learnt while selling, and, once sent to
 // CRM, how the sale goes on there (GET /api/sa/leads/:id/journey).
 
-interface HistoryRow {
+export interface HistoryRow {
   Kind: "activity" | "visit" | "task" | "given" | "change";
   Id: number; At: string; ByName?: string; ForName?: string; Title?: string; Outcome?: string; Status?: string; Detail?: string;
   DurationSeconds?: number; DueDate?: string; DueTime?: string; Field?: string; OldValue?: string; NewValue?: string;
@@ -106,7 +106,7 @@ const kindOfHistory = (h: HistoryRow) =>
 const HISTORY_KINDS = ["Calls", "Messages", "Visits", "Tasks", "Notes", "Changes"];
 const FIRST = 30;
 
-const History: React.FC<{ rows: HistoryRow[] }> = ({ rows }) => {
+export const LeadHistory: React.FC<{ rows: HistoryRow[] }> = ({ rows }) => {
   const [kind, setKind] = useState("All");
   const [all, setAll] = useState(false);
   const chosen = kind === "All" ? rows : rows.filter((h) => kindOfHistory(h) === kind);
@@ -265,7 +265,6 @@ const TaskDialog: React.FC<{ leadId: number; onClose: () => void }> = ({ leadId,
 };
 
 /** "3Months" and "JustExploring" as they are stored, in words. */
-const spaced = (v: string) => getStatusLabel(v).replace(/([a-z\d])([A-Z])/g, "$1 $2");
 type Option = { value: string; label: string };
 const EditField: React.FC<{ field: FieldDef; value: string; onChange: (v: string) => void }> = ({ field, value, onChange }) => {
   const { data } = useQuery<Option[]>({ queryKey: ["sa-lead-field", field.name], queryFn: field.asyncOptions ?? (async () => []), enabled: !!field.asyncOptions, staleTime: 5 * 60_000 });
@@ -406,7 +405,7 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
     </SalesAutoShell>
   );
 
-  const lead = { Id: leadId, CustomerName: l.CustomerName, LeadUid: l.LeadUid, Mobile: l.Mobile };
+  const lead = { Id: leadId, CustomerName: l.CustomerName, LeadUid: l.LeadUid, Mobile: l.Mobile, Classification: l.Classification };
   const canEdit = canDoAction("sa-leads", "edit");
   const canManage = l.CanManage && canEdit;
   const canLearn = canEdit && !closed;
@@ -623,7 +622,7 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
         </div>
       </div>
 
-      {historyQuery.error ? <p className="text-sm text-red-500">{(historyQuery.error as Error).message}</p> : historyQuery.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : <History rows={historyQuery.data ?? []} />}
+      {historyQuery.error ? <p className="text-sm text-red-500">{(historyQuery.error as Error).message}</p> : historyQuery.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : <LeadHistory rows={historyQuery.data ?? []} />}
 
       {open === "Send to CRM" && <LeadConfirm title={open} lead={l} onClose={close} onConfirm={() => run(() => send(`/api/sa/leads/${leadId}/convert`, "PUT", {}, "Couldn't update the lead."), "Lead sent to CRM")} />}
       {open === "Reopen Lead" && <LeadConfirm title={open} lead={l} onClose={close} onConfirm={() => run(() => send(`/api/sa/leads/${leadId}`, "PUT", { Status: "FollowUp" }, "Couldn't update the lead."), "Lead reopened")} />}

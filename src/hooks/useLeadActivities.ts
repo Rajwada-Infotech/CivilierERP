@@ -1,15 +1,10 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 
-// Single shared source for "log an interaction against a lead" — was
-// reimplemented independently in SaLeadActivities.tsx and SaFollowups.tsx
-// (same /api/sa/lead-activities endpoints, near-identical field sets, two
-// separate fetch-and-toast implementations). NOT used by
-// SaInquiryDashboard.tsx's "Log Call" — that's backed by a genuinely
-// different endpoint (/api/sa/inquiry) and schema (Outcome/Classification/
-// DurationSeconds/Remarks, with a Classification side-effect on the lead),
-// not a UI duplicate of this one despite looking similar.
+// What the Sales Automation pages share: reading and logging a lead's activities, the paged lead list and its filters.
+// A call is logged through /api/sa/inquiry (LeadCallForm), anything else through this endpoint.
 const ACTIVITIES_API = "/api/sa/lead-activities";
 
 export interface LeadActivityPayload {
@@ -39,6 +34,39 @@ export const refreshSa = (qc: QueryClient) =>
 
 // What a call can end in. "Not Answered", "Busy" and "Switched Off" set the next call for tomorrow when no date is given.
 export const CALL_OUTCOMES = ["Answered", "Not Answered", "Busy", "Switched Off", "Call Back Later", "Not Interested", "Interested"];
+// Those where nobody was spoken to.
+export const MISSED_CALLS = ["Not Answered", "Busy", "Switched Off"];
+
+/** A list's filters kept in the address, so Back returns to the same list and a view can be shared. Changing a filter
+ *  goes back to page 1. `typed` is the search box; it reaches the address as `q` when typing stops. */
+export function useAddressFilters() {
+  const [params, setParams] = useSearchParams();
+  const get = (k: string) => params.get(k) ?? "";
+  // The address as last set: a search still waiting to be sent must not bring back filters cleared meanwhile.
+  const latest = useRef(params);
+  useEffect(() => { latest.current = params; }, [params]);
+  const change = (patch: Record<string, string>, replace = true) => {
+    const next = new URLSearchParams(latest.current);
+    if (!("page" in patch)) next.delete("page");
+    Object.entries(patch).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
+    latest.current = next;
+    setParams(next, { replace });
+  };
+  const [typed, setTyped] = useState(get("q"));
+  useEffect(() => {
+    const t = setTimeout(() => { if (typed.trim() !== (latest.current.get("q") ?? "")) change({ q: typed.trim(), lead: "" }); }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typed]);
+  return { params, get, change, typed, setTyped };
+}
+
+/** GET /api/sa/leads/list: a page of leads, with the counts and figures. */
+export async function fetchLeadList<T>(query: string): Promise<T> {
+  const res = await fetchWithAuth(`/api/sa/leads/list?${query}`);
+  if (!res.ok) throw await failure(res, "Couldn't load the leads.");
+  return res.json();
+}
 
 export function useLogLeadActivity() {
   const qc = useQueryClient();

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { toast } from "sonner";
@@ -9,7 +9,7 @@ import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import type { ExportColumn } from "@/lib/export";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePageRights } from "@/hooks/usePageRights";
-import { refreshSa, useLeadActivityHistory } from "@/hooks/useLeadActivities";
+import { fetchLeadList, refreshSa, useAddressFilters, useLeadActivityHistory } from "@/hooks/useLeadActivities";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { DataTable } from "@/components/ui/DataTable";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -20,12 +20,11 @@ import { MasterPage, type DataChangeEvent, type RecordWithId, type FieldDef } fr
 import { CrmSideDrawer } from "@/components/crm/CrmSideDrawer";
 import { getStatusClasses, getStatusLabel, StatusBadge } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { inputCls, Labelled, LeadActionButtons, leadBtn, LeadConfirm, MessageDialog, OwnerDialog, RescheduleDialog, ScheduleVisitDialog, send, useSalespeople, useSalesUsers, type ActionLead } from "@/components/sa/LeadActions";
-import { LeadInteractionForm } from "@/components/sa/LeadInteractionForm";
+import { inputCls, Labelled, LeadActionButtons, leadBtn, LeadCallForm, LeadConfirm, MessageDialog, OwnerDialog, RescheduleDialog, ScheduleVisitDialog, send, useSalespeople, useSalesUsers, type ActionLead } from "@/components/sa/LeadActions";
 import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
 import { LeadImportDialog } from "@/components/sa/LeadImportDialog";
 import { LEAD_CLASSIFICATIONS, LEAD_CLOSED_STATUSES, LEAD_SOURCES, LEAD_STAGES, LEAD_START_KEYS, LEAD_STATUS_KEYS, sourceLabel, stageLabel } from "@/components/sa/leadStages";
-import { ago, budgetText, dueIn, fmtDay, leadPath, MoneyView, plural, rupees, saidWords, StageCell } from "@/components/sa/saCells";
+import { budgetText, fmtDay, leadPath, MoneyView, nextCall, plural, rupees, StageCell } from "@/components/sa/saCells";
 
 const API = "/api/sa/leads";
 
@@ -348,15 +347,6 @@ const FILTER_KEYS = ["q", "stage", "crm", "figure", "interest", "salesperson", "
 const isClosed = (l: Lead) => LEAD_CLOSED_STATUSES.includes(l.Status);
 const nameOf = (l: Lead) => l.CustomerName || l.LeadUid || "Lead";
 
-/** When to call, and under it the last thing the customer said or when the lead came. */
-const nextCall = (l: Lead) => {
-  const days = dueIn(l.NextFollowupDate);
-  const note = l.SaidAt ? saidWords(l.Said, l.SaidOutcome) || l.SaidOutcome || `Last call ${ago(l.SaidAt)}` : `Came ${ago(l.CreatedAt)}`;
-  if (isClosed(l)) return { text: "", tone: "", note };
-  if (days !== null) return { note, text: days < 0 ? `${plural(-days, "day")} overdue` : days === 0 ? "Today" : days === 1 ? "Tomorrow" : fmtDay(l.NextFollowupDate), tone: days < 0 ? "text-red-600" : days === 0 ? "text-amber-600" : "text-foreground" };
-  if (l.SaidAt) return { note, text: "No date set", tone: "text-amber-600" };
-  return dueIn(l.CreatedAt) === 0 ? { text: "Came today", tone: "text-amber-600", note: "Never contacted" } : { text: "Never contacted", tone: "text-red-600", note };
-};
 const inCrm = (l: Lead) => (l.CrmBookingId ? "Booked" : l.CrmApplicationId ? "In CRM App" : l.Status === "Converted" ? "In CRM Leads Pool" : "");
 
 const LeadName: React.FC<{ l: Lead }> = ({ l }) => (
@@ -443,26 +433,8 @@ const SaLeadManagement: React.FC = () => {
   const canVisit = canDoAction("sa-site-visits", "create");
   const canPick = canGive || canNote || isTL;
 
-  // The filters live in the address, so Back from a lead returns to the same list and a view can be shared.
-  const [params, setParams] = useSearchParams();
-  const get = (k: string) => params.get(k) ?? "";
-  // The address as last set: a search still waiting to be sent must not bring back filters cleared meanwhile.
-  const latest = useRef(params);
-  useEffect(() => { latest.current = params; }, [params]);
-  const change = (patch: Record<string, string>) => {
-    const next = new URLSearchParams(latest.current);
-    if (!("page" in patch)) next.delete("page");
-    Object.entries(patch).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
-    latest.current = next;
-    setParams(next, { replace: true });
-  };
+  const { params, get, change, typed, setTyped } = useAddressFilters();
   const only = (patch: Record<string, string>) => { setTyped(patch.q ?? ""); change({ ...Object.fromEntries(FILTER_KEYS.map((k) => [k, ""])), ...patch }); };
-  const [typed, setTyped] = useState(get("q"));
-  useEffect(() => {
-    const t = setTimeout(() => { if (typed.trim() !== (latest.current.get("q") ?? "")) change({ q: typed.trim() }); }, 300);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typed]);
   const [showFilters, setShowFilters] = useState(false);
   const [picked, setPicked] = useState<Map<number, Lead>>(new Map());
   const [open, setOpen] = useState<Open | null>(null);
@@ -485,11 +457,7 @@ const SaLeadManagement: React.FC = () => {
     }
     return out.toString();
   }, [params]);
-  const load = async (query: string): Promise<LeadList> => {
-    const res = await fetchWithAuth(`${API}/list?${query}`);
-    if (!res.ok) throw await failure(res, "Couldn't load the leads.");
-    return res.json();
-  };
+  const load = (query: string) => fetchLeadList<LeadList>(query);
   const { data, error, isLoading, isFetching, dataUpdatedAt, refetch } = useQuery({
     queryKey: ["sa-lead-list", filters, page, pageSize],
     queryFn: () => load(`${filters}&page=${page}&pageSize=${pageSize}`),
@@ -731,7 +699,7 @@ const SaLeadManagement: React.FC = () => {
       {open?.what === "visit" && <ScheduleVisitDialog lead={open.leads[0]} onClose={close} />}
       {open?.what === "crm" && <LeadConfirm title="Send to CRM" lead={open.leads[0]} onClose={close} onConfirm={() => sendToCrm(open.leads[0])} />}
       <CrmSideDrawer open={open?.what === "log"} onClose={close} title="Log or Send" subtitle={open?.leads[0].LeadUid}>
-        {open?.what === "log" && <LeadInteractionPanelContent leadId={open.leads[0].Id} mobile={open.leads[0].Mobile} email={open.leads[0].Email} />}
+        {open?.what === "log" && <LeadInteractionPanelContent leadId={open.leads[0].Id} interest={open.leads[0].Classification} mobile={open.leads[0].Mobile} email={open.leads[0].Email} />}
       </CrmSideDrawer>
       <CrmSideDrawer open={open?.what === "details"} onClose={close} title="Lead Details" subtitle={open?.leads[0].LeadUid}>
         {open?.what === "details" && (
@@ -774,15 +742,12 @@ const SaLeadManagement: React.FC = () => {
   );
 };
 
-// Small history + form combo for the "Log Interaction" drawer above — not
-// hoisted into useLeadActivities.ts/LeadInteractionForm.tsx since this is
-// the only call site; if a second one shows up, promote it there instead
-// of copying this.
-const LeadInteractionPanelContent: React.FC<{ leadId: number; mobile?: string; email?: string }> = ({ leadId, mobile, email }) => {
+// Calls and messages of one lead, for the side panel above.
+const LeadInteractionPanelContent: React.FC<{ leadId: number; interest?: string; mobile?: string; email?: string }> = ({ leadId, interest, mobile, email }) => {
   const { data: history = [] } = useLeadActivityHistory(leadId);
   return (
     <div className="space-y-4">
-      <LeadInteractionForm leadId={leadId} variant="compact" />
+      <LeadCallForm leadId={leadId} interest={interest} />
       <div className="rounded-lg border border-border p-3 space-y-2">
         <h3 className="text-xs font-semibold text-foreground">Send message</h3>
         <LeadMessageForm leadId={leadId} mobile={mobile} email={email} />

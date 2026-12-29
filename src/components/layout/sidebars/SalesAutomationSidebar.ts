@@ -39,7 +39,6 @@ export const salesAutomationNavItems: NavItem[] = [
     label: "Leads",
     icon: Profile2User,
     children: [
-      { label: "Inquiries",    path: "/sales-automation/inquiry",        pageKey: "sa-inquiry"           },
       { label: "Distribution", path: "/sales-automation/distribution",   pageKey: "sa-lead-distribution" },
       { label: "All Leads",    path: "/sales-automation/leads",          pageKey: "sa-leads"             },
     ],
@@ -50,7 +49,7 @@ export const salesAutomationNavItems: NavItem[] = [
     label: "Engagement",
     icon: Message2,
     children: [
-      { label: "Follow-Up",   path: "/sales-automation/followups",       pageKey: "sa-followups"         },
+      { label: "Calls",       path: "/sales-automation/calls",           pageKey: "sa-inquiry", pageKeys: ["sa-inquiry", "sa-followups"] },
       { label: "Site Visits", path: "/sales-automation/site-visits",     pageKey: "sa-site-visits"       },
       { label: "Activities",  path: "/sales-automation/lead-activities", pageKey: "sa-lead-activities"   },
       { label: "Tasks",       path: "/sales-automation/lead-tasks",      pageKey: "sa-lead-tasks"        },

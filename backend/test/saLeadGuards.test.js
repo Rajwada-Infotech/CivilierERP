@@ -141,6 +141,38 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect(calls[0].sql).not.toContain("OFFSET");
     });
 
+    test("Calls: one lead is read within the person's own leads, and who to call includes those left without a date", async () => {
+      answer = () => ({ recordset: [] });
+      await request(app).get("/leads/list?all=1&lead=7").set("x-role", "sales_person");
+      expect(calls[0].inputs).toMatchObject({ lead: 7 });
+      expect(calls[0].sql).toContain("l.Id = @lead");
+      expect(calls[0].sql).toContain("l.AssignedSalespersonId = @ActorUserId");
+      await request(app).get("/leads/list?all=1&figure=ToCall");
+      expect(calls[1].sql).toMatch(/last\.NextFollowupDate <= [\s\S]*OR \(last\.NextFollowupDate IS NULL/);
+    });
+
+    test("Calls: picking a salesperson narrows the list, the stages and the figures, within the person's own leads", async () => {
+      answer = () => ({ recordset: [] });
+      await request(app).get("/leads/list?whose=26").set("x-role", "sales_team_lead");
+      expect(calls).toHaveLength(3);
+      for (const c of calls) {
+        expect(c.inputs).toMatchObject({ whose: 26 });
+        expect(c.sql).toContain("l.AssignedSalespersonId = @whose");
+        expect(c.sql).toContain("@ActorUserId");
+      }
+    });
+
+    test("a call and any other contact move the lead and keep its interest by one shared rule", () => {
+      const read = (f) => fs.readFileSync(path.join(__dirname, "../routes", f), "utf8");
+      for (const f of ["saInquiry.js", "saLeadActivities.js"]) {
+        expect(read(f)).toContain(".query(AFTER_CONTACT_SQL)");
+        expect(read(f)).not.toMatch(/UPDATE dbo\.SaLead\s/);
+      }
+      const { AFTER_CONTACT_SQL } = require("../constants/saStatuses");
+      expect(AFTER_CONTACT_SQL).toContain("WHEN @type = 'Note' THEN l.Status");
+      expect(AFTER_CONTACT_SQL).toContain("Classification = ISNULL(@cl, l.Classification)");
+    });
+
     test("a field sent blank is cleared; one not sent is kept", async () => {
       answer = (q) => (/SELECT LeadUid, Status/.test(q) ? { recordset: [lead] } : null);
       const res = await request(app).put("/leads/7").send({ Email: null, PropertyType: "", CustomerName: null });
@@ -192,7 +224,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       const { followupActivitySql, nextFollowupSql } = require("../constants/saStatuses");
       expect(followupActivitySql("a.")).toBe("(a.NextFollowupDate IS NOT NULL OR a.ActivityType IN ('Call', 'Meeting', 'SiteVisit'))");
       expect(nextFollowupSql("@d", "@o")).toContain("'Not Answered', 'Busy', 'Switched Off'");
-      for (const file of ["saDashboard.js", "saLeadActivities.js", "widgets.js"])
+      for (const file of ["saDashboard.js", "widgets.js"])
         expect(fs.readFileSync(path.join(__dirname, "..", "routes", file), "utf8")).toContain('followupActivitySql("a.")');
     });
 

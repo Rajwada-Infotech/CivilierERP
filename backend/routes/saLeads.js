@@ -19,7 +19,7 @@ router.use(authMiddleware);
 
 const { validateSourceChain } = require("../services/sourceChain");
 
-const { STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, followupActivitySql, openVisitSql, readyForCrmSql } = require("../constants/saStatuses");
+const { STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
 const { bookingReceivedSql } = require("../constants/crmStatuses");
 const { projectPredicate } = require("../services/projectScope");
 const { findFreeUnits, FREE_UNIT_SQL } = require("./unitMatrix");
@@ -103,6 +103,10 @@ const LEAD_FIGURES = {
   Hot: `${OPEN} AND l.Classification = 'Hot'`,
   NotGiven: `${OPEN} AND l.AssignedSalespersonId IS NULL`,
   Ready: `${readyForCrmSql("l.")} AND l.CrmApplicationId IS NULL`,
+  // Calls: who to call now. ToCall is the overdue, today's, the never contacted and those left without a date together.
+  ToCall: `${OPEN} AND (last.NextFollowupDate <= ${DAY_SQL} OR ${undatedLeadSql()})`,
+  NewCall: `${OPEN} AND said.CreatedAt IS NULL AND ${undatedLeadSql()}`,
+  NoDate: `${OPEN} AND said.CreatedAt IS NOT NULL AND ${undatedLeadSql()}`,
 };
 const LEAD_IN_CRM = { app: "l.CrmApplicationId IS NOT NULL", booked: "l.CrmBookingId IS NOT NULL" };
 // A lead nobody has called yet is due from the day it came, unless it is not interested; a finished one comes last.
@@ -114,24 +118,30 @@ const LEAD_SORTS = {
   name: "l.CustomerName",
 };
 
-// GET /list — one page of All Leads, with the filters, the figures above it and how many leads are at each stage.
-// `all=1` gives every matching lead (export). Stage counts follow every filter except the stage itself.
-router.get("/list", requirePageRight("sa-leads", "view"), async (req, res) => {
+// Calls reads leads too, and is opened with the Inquiry or the Follow-Up right.
+const readLeads = requireAnyPageRight(["sa-leads", "sa-inquiry", "sa-followups"], "view");
+
+// GET /list — one page of All Leads or Calls, with the filters, the figures above it and how many leads are at each stage.
+// `all=1` gives every matching lead (export), `lead` just that one. Stage counts follow every filter except the stage itself.
+// `whose` narrows everything to one salesperson, the figures and the calls done today too (Calls).
+router.get("/list", readLeads, async (req, res) => {
   try {
     const q = req.query;
     const pool = getPool();
     const text = (v) => (typeof v === "string" ? v.trim() : "");
     const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, text(key)) ? map[text(key)] : null);
+    const whose = parseId(q.whose);
+    const ofWhom = (request) => (whose === null ? "1=1" : (request.input("whose", sql.Int, whose), "l.AssignedSalespersonId = @whose"));
     // The same conditions on each of the three queries: every request needs its own inputs.
     const filtered = (request) => {
-      const conds = ["l.IsActive = 1", applyLeadScope(request, req, "l")];
+      const conds = ["l.IsActive = 1", applyLeadScope(request, req, "l"), ofWhom(request)];
       const search = text(q.q);
       if (search) {
         request.input("q", sql.NVarChar(200), search);
         conds.push("CHARINDEX(@q, CONCAT_WS(' ', l.CustomerName, l.Mobile, l.AltMobile, l.LeadUid)) > 0");
       }
       if (text(q.interest)) { request.input("interest", sql.NVarChar(30), text(q.interest)); conds.push("l.Classification = @interest"); }
-      for (const [key, column] of [["salesperson", "l.AssignedSalespersonId"], ["campaign", "l.CampaignId"]]) {
+      for (const [key, column] of [["salesperson", "l.AssignedSalespersonId"], ["campaign", "l.CampaignId"], ["lead", "l.Id"]]) {
         const id = parseId(q[key]);
         if (id !== null) { request.input(key, sql.Int, id); conds.push(`${column} = @${key}`); }
       }
@@ -151,9 +161,10 @@ router.get("/list", requirePageRight("sa-leads", "view"), async (req, res) => {
     if (text(q.stage)) { pageReq.input("stage", sql.NVarChar(30), text(q.stage)); conds.push("l.Status = @stage"); }
     const stageReq = pool.request();
     const stageConds = filtered(stageReq);
-    const sumReq = pool.request();
-    const counted = { OpenLeads: OPEN, ...LEAD_FIGURES, InCrm: LEAD_IN_CRM.app, Booked: LEAD_IN_CRM.booked };
+    const sumReq = pool.request().input("me", sql.Int, actorId(req));
+    const counted = { AllLeads: "1=1", OpenLeads: OPEN, ...LEAD_FIGURES, InCrm: LEAD_IN_CRM.app, Booked: LEAD_IN_CRM.booked };
     const sumScope = applyLeadScope(sumReq, req, "l");
+    const sumOf = ofWhom(sumReq);
     const [found, stages, sums] = await Promise.all([
       pageReq.query(`
         SELECT l.Id, last.NextFollowupDate, said.Summary AS Said, said.Outcome AS SaidOutcome, said.CreatedAt AS SaidAt
@@ -164,10 +175,11 @@ router.get("/list", requirePageRight("sa-leads", "view"), async (req, res) => {
       all ? null : stageReq.query(`
         SELECT l.Status, COUNT(*) AS Leads FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL} WHERE ${stageConds.join(" AND ")} GROUP BY l.Status`),
       all ? null : sumReq.query(`
-        SELECT SUM(x.OpenBudget) AS OpenBudget, ${Object.keys(counted).map((k) => `ISNULL(SUM(x.${k}), 0) AS ${k}`).join(", ")}
+        SELECT (SELECT COUNT(*) FROM dbo.SaLeadActivity a ${whose === null ? "WHERE a.CreatedBy = @me" : `JOIN dbo.SaLead l ON l.Id = a.LeadId WHERE a.CreatedBy = @whose AND ${sumScope}`} AND a.ActivityType = 'Call' AND a.CreatedAt >= ${DAY_SQL}) AS CallsDone,
+          SUM(x.OpenBudget) AS OpenBudget, ${Object.keys(counted).map((k) => `ISNULL(SUM(x.${k}), 0) AS ${k}`).join(", ")}
         FROM (SELECT CASE WHEN ${OPEN} THEN ISNULL(l.BudgetMax, l.BudgetMin) END AS OpenBudget,
             ${Object.entries(counted).map(([k, cond]) => `CASE WHEN ${cond} THEN 1 ELSE 0 END AS ${k}`).join(", ")}
-          FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL} WHERE l.IsActive = 1 AND ${sumScope}) x`),
+          FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL} WHERE l.IsActive = 1 AND ${sumScope} AND ${sumOf}) x`),
     ]);
     const ids = found.recordset.map((r) => r.Id);
     const leads = !ids.length ? [] : (await pool.request().input("ids", sql.NVarChar(sql.MAX), JSON.stringify(ids))
@@ -485,7 +497,7 @@ router.get("/:id", requirePageRight("sa-leads", "view"), async (req, res) => {
 
 // GET /:id/history — everything that happened on a lead, newest first: calls and messages, visits, tasks, who it was
 // given to, and changes. Title is what it was; Field / OldValue / NewValue only on a change.
-router.get("/:id/history", requirePageRight("sa-leads", "view"), async (req, res) => {
+router.get("/:id/history", readLeads, async (req, res) => {
   try {
     const pool = getPool();
     const id = parseId(req.params.id);
