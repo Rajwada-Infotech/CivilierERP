@@ -162,6 +162,8 @@ export interface CheckRecord {
   id: number;
   unitId: number;
   checkTypeId: number;
+  boqId: number | null;
+  activityId: number | null;
   values: CheckValues;
   checkDate: string;
   remarks: string | null;
@@ -185,9 +187,7 @@ export const createCheck = (unitId: number, checkTypeId: number, body: CheckInpu
 export const updateCheck = (id: number, body: CheckInput) => send(`${BASE}/checks/${id}`, "PUT", body);
 export const deleteCheck = (id: number) => send(`${BASE}/checks/${id}`, "DELETE");
 export const submitCheck = (id: number) => send(`${BASE}/checks/${id}/submit`, "PUT", {});
-export const approveCheck = (id: number) => send(`${BASE}/${id}/approve`, "PUT", {});
-export const rejectCheck = (id: number, note: string) => send(`${BASE}/${id}/reject`, "PUT", { note });
-export const reviseCheck = (id: number, note: string) => send(`${BASE}/${id}/revision`, "PUT", { note });
+// Approving, sending back and rejecting happen in the Approval Inbox (ApprovalActions → /:id/approve, /:id/reject).
 
 export const uploadCheckFile = (id: number, slotKey: string, file: File) => {
   const form = new FormData();

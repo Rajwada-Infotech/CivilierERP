@@ -4,12 +4,12 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { SheetMark, statusTone } from "@/components/sheet/Sheet";
 import { ApprovalActions } from "@/components/ApprovalActions";
-import { bookingSendBackChoices } from "@/constants/crmStatuses";
 import { Button } from "@/components/ui/button";
 import { confirmEngineerAssignment } from "@/api/dependencyActivityAssignmentApi";
 import { ClipboardCheck, ArrowUpRight, Inbox, CheckCircle2, XCircle, ArrowLeftRight, Warehouse, Building2, Eye, X, Loader2 } from "lucide-react";
 import { ApprovalReviewPanel } from "../ApprovalReviewPanel";
-import { InboxItem, MODULE_CONFIG, SUB_GATE_SUFFIX, needsBankReview, REVIEW_INSTEAD_LABEL, openInModulePath, fmtDate, fmtAmount, getEffectiveAmount } from "./config";
+import { InboxItem, MODULE_CONFIG, SUB_GATE_SUFFIX, sendBackChoicesFor, needsBankReview, REVIEW_INSTEAD_LABEL, openInModulePath, fmtDate, fmtAmount, getEffectiveAmount } from "./config";
+
 
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 const RULE = "1px solid hsl(var(--foreground))";
@@ -119,7 +119,7 @@ export const InboxRow: React.FC<{
           // took the "waiting" branch above.
           canAct={item._canAct !== false}
           // A booking at an approval stage: where its send-back may go (server rule, default first).
-          sendBackChoices={item.SendBackTo ? bookingSendBackChoices(item.SendBackTo) : undefined}
+          sendBackChoices={sendBackChoicesFor(item)}
           // crm-applications'/crm-bookings' own PUT /:id/approve routes 400
           // until every Level-1/Level-2 checklist item is ticked — a one-click
           // Approve here can never succeed on its own, it can only ever
@@ -309,10 +309,10 @@ export const InboxRow: React.FC<{
             <Icon size={14} />
           </div>
           <div className="min-w-0">
-            <p className="text-[0.8125rem] font-semibold text-foreground truncate leading-tight">
+            <p className="text-[0.8125rem] font-semibold text-foreground truncate leading-tight" title={item.ModuleLabel}>
               {item.ModuleLabel}
             </p>
-            <p className="text-[0.6875rem] text-muted-foreground font-heading tabular-nums truncate mt-0.5">
+            <p className="text-[0.6875rem] text-muted-foreground font-heading tabular-nums truncate mt-0.5" title={item.Reference || undefined}>
               {item.Reference || `#${item.RecordId}`}
             </p>
           </div>

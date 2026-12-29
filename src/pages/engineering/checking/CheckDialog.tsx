@@ -1,5 +1,6 @@
 // One check of one unit: its readings, files, approval and history. A new check is saved as a draft first (files hang
-// off the saved check), then submitted; an approver approves it, sends it back for revision, or rejects it.
+// off the saved check), then submitted; the approver approves it, sends it back for revision, or rejects it in the
+// Approval Inbox — not here.
 import React, { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -7,18 +8,15 @@ import { FileText, Loader2, Trash2, Upload } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SheetMark } from "@/components/sheet/Sheet";
 import { KEY_INK, KEY_LINE, KEY_RED } from "@/components/sheet/sheetParts";
-import { useCanApprove } from "@/hooks/useCanApprove";
+import { Link } from "react-router-dom";
 import { fmtDate } from "@/lib/format";
 import {
-  approveCheck,
   cellState,
   checkFileUrl,
   createCheck,
   deleteCheck,
   deleteCheckFile,
   getCheck,
-  rejectCheck,
-  reviseCheck,
   submitCheck,
   updateCheck,
   uploadCheckFile,
@@ -189,8 +187,6 @@ export const CheckDialog: React.FC<{
   const [remarks, setRemarks] = useState("");
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [decision, setDecision] = useState<"revision" | "reject" | null>(null);
-  const [note, setNote] = useState("");
 
   useEffect(() => {
     if (!record) return;
@@ -202,7 +198,6 @@ export const CheckDialog: React.FC<{
 
   const status = record?.status ?? (checkId ? cell?.status : undefined);
   const editableNow = !checkId ? rights.canCreate : (status === "Draft" || status === "Rejected") && rights.canEdit;
-  const canAct = useCanApprove("eng-check", checkId ?? undefined, status === "Pending");
   const state = cellState(record ? { id: record.id, status: record.status, outcome: record.outcome, checkDate: record.checkDate, fileCount: record.files.length } : cell, true);
   const order = detail.checks.findIndex((c) => c.checkTypeId === check.checkTypeId) + 1;
 
@@ -261,18 +256,6 @@ export const CheckDialog: React.FC<{
     }
   };
   const onRemoveFile = (id: number) => run("file", () => deleteCheckFile(id));
-  const onApprove = () => run("approve", () => approveCheck(checkId as number), "Check approved");
-  const onDecide = () => {
-    if (!checkId || !decision) return;
-    const fn = decision === "revision" ? () => reviseCheck(checkId, note.trim()) : () => rejectCheck(checkId, note.trim());
-    run("decide", fn, decision === "revision" ? "Sent back for revision" : "Check rejected").then((ok) => {
-      if (ok) {
-        setDecision(null);
-        setNote("");
-      }
-    });
-  };
-
   const setValue = (key: string, v: string) => {
     setValues((cur) => {
       const next = { ...cur };
@@ -372,35 +355,17 @@ export const CheckDialog: React.FC<{
               </div>
             )}
 
-            {status === "Pending" && canAct && decision && (
-              <div className="space-y-2">
-                <p className={LBL}>{decision === "revision" ? "What needs correcting" : "Why it failed"}</p>
-                <textarea autoFocus value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} className={`${INPUT} h-auto py-2`} />
-              </div>
-            )}
-
             <div className="flex flex-wrap items-center gap-2 pt-4" style={{ borderTop: RULE }}>
               {checkId && status === "Draft" && rights.canDelete && (
                 <button type="button" onClick={onDelete} disabled={!!busy} className={`${KEY_RED} h-9 px-4`}>Delete draft</button>
               )}
               <span className="flex-1" />
-              {status === "Pending" && !canAct && <p className="text-xs text-muted-foreground">Waiting for approval.</p>}
+              {status === "Pending" && (
+                <p className="text-xs text-muted-foreground">
+                  Waiting for approval — approved, sent back or rejected in <Link to="/admin/approval/inbox" className="underline text-foreground">Approval Inbox</Link>.
+                </p>
+              )}
               {status === "Approved" && <p className="text-xs text-muted-foreground">Approved — {order < detail.checks.length ? `${detail.checks[order].name} is open for this ${detail.line.unitName?.toLowerCase() || "line"}.` : "the last check is done."}</p>}
-              {status === "Pending" && canAct && !decision && (
-                <>
-                  <button type="button" onClick={() => setDecision("reject")} disabled={!!busy} className={`${KEY_RED} h-9 px-4`}>Reject</button>
-                  <button type="button" onClick={() => setDecision("revision")} disabled={!!busy} className={`${KEY_LINE} h-9 px-4`}>Send for revision</button>
-                  <button type="button" onClick={onApprove} disabled={!!busy} className={`${KEY_INK} h-9 px-5`}>{busy === "approve" ? "Approving…" : "Approve"}</button>
-                </>
-              )}
-              {status === "Pending" && canAct && decision && (
-                <>
-                  <button type="button" onClick={() => { setDecision(null); setNote(""); }} disabled={!!busy} className={`${KEY_LINE} h-9 px-4`}>Cancel</button>
-                  <button type="button" onClick={onDecide} disabled={!!busy || !note.trim()} className={`${decision === "reject" ? KEY_RED : KEY_INK} h-9 px-5`}>
-                    {decision === "revision" ? "Send back" : "Reject check"}
-                  </button>
-                </>
-              )}
               {editableNow && (
                 <>
                   <button type="button" onClick={onSave} disabled={!!busy || (!!checkId && !dirty)} className={`${KEY_LINE} h-9 px-4`}>{busy === "save" ? "Saving…" : "Save draft"}</button>

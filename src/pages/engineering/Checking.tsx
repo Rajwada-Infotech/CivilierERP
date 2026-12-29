@@ -3,7 +3,7 @@
 // opens once the one before it is approved for that unit. Parts under ./checking: CheckDialog (one check),
 // MaterialsDialog (material used per unit). Checks and their order are set in Engineering Activity Master; the checks
 // themselves in Check Master.
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Package, RefreshCw, Search } from "lucide-react";
@@ -13,7 +13,7 @@ import { SheetShell, SheetMark } from "@/components/sheet/Sheet";
 import { KEY_LINE, SheetStats } from "@/components/sheet/sheetParts";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fmtDate } from "@/lib/format";
-import { cellState, getCheckBoqs, getLine, type CheckBoq, type CheckUnit, type LineCheck, type LineDetail } from "@/api/engChecksApi";
+import { cellState, getCheck, getCheckBoqs, getLine, type CheckBoq, type CheckUnit, type LineCheck, type LineDetail } from "@/api/engChecksApi";
 import { CheckDialog, INPUT, LBL, RULE } from "./checking/CheckDialog";
 import { MaterialsDialog } from "./checking/MaterialsDialog";
 
@@ -30,7 +30,7 @@ function unitState(unit: CheckUnit, checks: LineCheck[]): "done" | "waiting" | "
   return "action";
 }
 
-const LineGrid: React.FC<{ detail: LineDetail; rights: ReturnType<typeof usePageRights> }> = ({ detail, rights }) => {
+const LineGrid: React.FC<{ detail: LineDetail; rights: ReturnType<typeof usePageRights>; openCheckId?: number | null }> = ({ detail, rights, openCheckId }) => {
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(PAGE_ROWS);
@@ -38,6 +38,19 @@ const LineGrid: React.FC<{ detail: LineDetail; rights: ReturnType<typeof usePage
   const [materials, setMaterials] = useState<CheckUnit | null>(null);
   const { checks, units } = detail;
   const approvedBoq = detail.boq.status === "Approved";
+
+  // Opened from the Approval Inbox (?check=): open that check once its line is here.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!openCheckId || opened.current) return;
+    for (const u of units) for (const c of checks) {
+      if (u.checks[c.checkTypeId]?.id === openCheckId) {
+        opened.current = true;
+        setOpen({ unit: u, check: c });
+        return;
+      }
+    }
+  }, [openCheckId, units, checks]);
 
   const counts = useMemo(() => {
     let approved = 0, pending = 0, sentBack = 0;
@@ -264,7 +277,14 @@ export default function Checking() {
   const rights = usePageRights("engineering-checking");
   const [params, setParams] = useSearchParams();
   const boqId = Number(params.get("boq")) || null;
+  const checkParam = Number(params.get("check")) || null;
   const [q, setQ] = useState("");
+
+  // ?check=<id> alone (from the Approval Inbox): find its BOQ line, then keep the id so the line opens that check.
+  const { data: linked } = useQuery({ queryKey: ["eng-check", checkParam], queryFn: () => getCheck(checkParam as number), enabled: rights.canView && !!checkParam && !boqId });
+  useEffect(() => {
+    if (linked?.boqId && linked.activityId && !boqId) setParams({ boq: String(linked.boqId), activity: String(linked.activityId), check: String(linked.id) }, { replace: true });
+  }, [linked, boqId, setParams]);
 
   const { data: boqs = [], isLoading, refetch, isFetching } = useQuery({ queryKey: ["eng-check-boqs"], queryFn: getCheckBoqs, enabled: rights.canView });
   const boq = boqs.find((b) => b.boqId === boqId) || null;
@@ -369,7 +389,7 @@ export default function Checking() {
                 ) : error ? (
                   <div className="p-6 text-sm text-destructive" style={{ border: "1px solid hsl(var(--destructive))" }}>{(error as Error).message}</div>
                 ) : detail ? (
-                  <LineGrid key={`${boqId}-${activityId}`} detail={detail} rights={rights} />
+                  <LineGrid key={`${boqId}-${activityId}`} detail={detail} rights={rights} openCheckId={checkParam} />
                 ) : null}
               </>
             )}

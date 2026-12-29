@@ -646,11 +646,14 @@ router.get("/checks/:checkId", requirePageRight(PAGE, "view"), async (req, res) 
     const r = await pool.request().input("id", sql.Int, id).query(`
       SELECT Id, SlotKey, FileName, MimeType, SizeBytes, UploadedBy, UploadedAt FROM dbo.EngCheckFile WHERE CheckId = @id ORDER BY Id;
       SELECT Level, ApproverEmail, ActionStatus, Note, ActionAt FROM dbo.ApprovalAuditLog
-      WHERE TableName = 'EngCheck' AND RecordId = @id ORDER BY ActionAt, Id;`);
+      WHERE TableName = 'EngCheck' AND RecordId = @id ORDER BY ActionAt, Id;
+      SELECT BoqID, ActivityId FROM dbo.EngCheckUnit WHERE Id = (SELECT UnitId FROM dbo.EngCheck WHERE Id = @id);`);
     res.json({
       id: c.Id,
       unitId: c.UnitId,
       checkTypeId: c.CheckTypeId,
+      boqId: r.recordsets[2][0]?.BoqID ?? null,
+      activityId: r.recordsets[2][0]?.ActivityId ?? null,
       values: parseObj(c.ValuesJson),
       checkDate: c.CheckDate,
       remarks: c.Remarks,
@@ -863,7 +866,8 @@ const sendBack = (outcome) => async (req, res) => {
     res.status(/not authorized/i.test(err.message) ? 403 : 400).json({ error: err.message });
   }
 };
-router.put("/:checkId/reject", sendBack("Rejected"));
+// The Approval Inbox's Reject sends `toStage`: "revision" sends the check back for correcting, anything else rejects it.
+router.put("/:checkId/reject", (req, res) => sendBack(req.body?.toStage === "revision" ? "Revision" : "Rejected")(req, res));
 router.put("/:checkId/revision", sendBack("Revision"));
 
 // ── Material used per unit (reference only) ──────────────────────────────────────────────────────────────────────────
@@ -999,6 +1003,93 @@ router.get("/summary", async (req, res) => {
     res.json([...lines.values()]);
   } catch (err) {
     fail(res, err, "GET /summary");
+  }
+});
+
+// ── Approval Inbox review ─────────────────────────────────────────────────────────────────────────────────────────────
+// Checks are approved in the Approval Inbox, not on the Progress page. Its review panel loads the record from
+// `${apiEndpoint}/:id`; approvers hold the inbox right, not necessarily this page's. Declared last so the named routes
+// above (/types, /boqs, /summary …) match first.
+const INBOX_PAGE = "approval-inbox";
+
+async function readForReview(pool, req, id) {
+  const c = await readCheck(pool, id);
+  const ctx = await readContext(pool, c.UnitId, c.CheckTypeId);
+  if (!projectAllowed(req.projectScope, ctx.unit.ProjectId)) throw httpError(403, "You don't have access to this project.");
+  return { c, ctx };
+}
+
+router.get("/:checkId", requirePageRight(INBOX_PAGE, "view"), async (req, res) => {
+  const id = toId(req.params.checkId);
+  if (!id) return res.status(404).json({ error: "Not found" });
+  try {
+    const pool = getPool();
+    const { c, ctx } = await readForReview(pool, req, id);
+    const r = await pool.request().input("id", sql.Int, id).input("u", sql.Int, c.UnitId).query(`
+      SELECT Id, SlotKey, FileName, MimeType, SizeBytes FROM dbo.EngCheckFile WHERE CheckId = @id ORDER BY Id;
+      SELECT u.UnitLabel, u.UnitType, COALESCE(b.DocNo, b.BoqNo) AS BoqNo, b.BoqID, b.FloorNo, pr.name AS ProjectName,
+             bm.BlockName, am.activity_name AS ActivityName
+      FROM dbo.EngCheckUnit u JOIN dbo.BOQ b ON b.BoqID = u.BoqID
+      LEFT JOIN dbo.enterprise pr ON pr.id = b.ProjectId
+      LEFT JOIN dbo.BlockMaster bm ON bm.Id = b.BlockId
+      LEFT JOIN dbo.EngineeringActivityMaster am ON am.id = u.ActivityId
+      WHERE u.Id = @u;
+      SELECT x.CheckTypeId, x.Status FROM dbo.EngCheck x WHERE x.UnitId = @u;`);
+    const head = r.recordsets[1][0] || {};
+    const statusOf = Object.fromEntries(r.recordsets[2].map((x) => [x.CheckTypeId, x.Status]));
+    const values = parseObj(c.ValuesJson);
+    const files = r.recordsets[0];
+    res.json({
+      engCheck: {
+        id: c.Id,
+        status: c.Status,
+        checkName: ctx.type.name,
+        order: ctx.index + 1,
+        of: ctx.template.checks.length,
+        checkDate: c.CheckDate,
+        remarks: c.Remarks,
+        boqId: head.BoqID,
+        boqNo: head.BoqNo,
+        place: [head.ProjectName, head.BlockName, head.FloorNo ? `Floor ${head.FloorNo}` : null].filter(Boolean).join(" · "),
+        activityId: ctx.unit.ActivityId,
+        activityName: head.ActivityName,
+        // A typed unit's label starts with its type ("Pile 600 mm · Pile 3"): give the type and the unit apart.
+        unitLabel: head.UnitType && String(head.UnitLabel || "").startsWith(`${head.UnitType} · `) ? head.UnitLabel.slice(head.UnitType.length + 3) : head.UnitLabel,
+        unitType: head.UnitType,
+        readings: ctx.type.fields.map((f) => ({ label: f.label, kind: f.kind, unit: f.unit || null, required: !!f.required, value: values[f.key] ?? null })),
+        files: ctx.type.files.map((slot) => ({
+          label: slot.label,
+          required: !!slot.required,
+          items: files.filter((f) => f.SlotKey === slot.key).map((f) => ({ id: f.Id, fileName: f.FileName, mimeType: f.MimeType, size: f.SizeBytes })),
+        })),
+        // The checks before and after this one on the same unit, in order.
+        steps: ctx.template.checks.map((t) => ({ name: t.name, status: statusOf[t.checkTypeId] || null, current: t.checkTypeId === c.CheckTypeId })),
+      },
+    });
+  } catch (err) {
+    fail(res, err, "GET /:id (review)");
+  }
+});
+
+// A file of that check, for the review panel.
+router.get("/:checkId/files/:fileId", requirePageRight(INBOX_PAGE, "view"), async (req, res) => {
+  const id = toId(req.params.checkId);
+  const fileId = toId(req.params.fileId);
+  if (!id || !fileId) return res.status(400).json({ error: "Invalid id" });
+  try {
+    const pool = getPool();
+    await readForReview(pool, req, id);
+    const r = await pool.request().input("id", sql.Int, id).input("f", sql.Int, fileId)
+      .query("SELECT FileName, MimeType, FileData FROM dbo.EngCheckFile WHERE Id = @f AND CheckId = @id");
+    const f = r.recordset[0];
+    if (!f) return res.status(404).json({ error: "File not found" });
+    res.setHeader("Content-Type", f.MimeType);
+    res.setHeader("Content-Disposition", `inline; filename="${encodeURIComponent(f.FileName)}"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, max-age=300");
+    res.send(f.FileData);
+  } catch (err) {
+    fail(res, err, "GET /:id/files/:fileId (review)");
   }
 });
 

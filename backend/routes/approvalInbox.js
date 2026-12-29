@@ -1059,9 +1059,13 @@ function buildInboxQueries(module, projectScope = null) {
       queries.push(`
         SELECT
           'eng-check'                          AS Module,
-          'Engineering Check'                  AS ModuleLabel,
+          -- The row reads "Cage Length · Pile 3" over "DEMO-BOQ-01 · PILING01 · Pile 600 mm dia, 17 m".
+          CAST(CONCAT(t.Name, ' · ',
+            CASE WHEN u.UnitType IS NULL THEN u.UnitLabel ELSE CONCAT(COALESCE(cs.UnitName, 'No.'), ' ', u.TypeNo) END
+          ) AS NVARCHAR(255))                  AS ModuleLabel,
           CAST(c.Id AS NVARCHAR)               AS RecordId,
-          CAST(CONCAT(COALESCE(b.DocNo, b.BoqNo, CONCAT('BOQ#', b.BoqID)), ' · ', u.UnitLabel, ' · ', t.Name) AS NVARCHAR(255)) AS Reference,
+          CAST(CONCAT(COALESCE(b.DocNo, b.BoqNo, CONCAT('BOQ#', b.BoqID)), ' · ', COALESCE(am.activity_name, 'Activity'),
+            CASE WHEN u.UnitType IS NOT NULL THEN CONCAT(' · ', u.UnitType) ELSE '' END) AS NVARCHAR(255)) AS Reference,
           c.CheckDate                          AS RecordDate,
           c.Status                             AS Status,
           CAST(pr.name AS NVARCHAR(255))       AS ContractorName,
@@ -1089,6 +1093,8 @@ function buildInboxQueries(module, projectScope = null) {
         JOIN dbo.EngCheckUnit u ON u.Id = c.UnitId
         JOIN dbo.EngCheckType t ON t.Id = c.CheckTypeId
         JOIN dbo.BOQ b ON b.BoqID = u.BoqID
+        LEFT JOIN dbo.EngActivityCheckSetup cs ON cs.ActivityId = u.ActivityId
+        LEFT JOIN dbo.EngineeringActivityMaster am ON am.id = u.ActivityId
         LEFT JOIN dbo.enterprise co ON co.id = b.CompanyId
         LEFT JOIN dbo.enterprise pr ON pr.id = b.ProjectId
         WHERE c.Status = 'Pending'${pp("b.ProjectId")}
