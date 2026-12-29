@@ -633,7 +633,6 @@ export default function EmployeeMaster() {
     { name: "aadhaar", label: "Aadhaar", type: "text" },
     { name: "uan", label: "UAN", type: "text" },
     { name: "esicNumber", label: "ESIC Number", type: "text" },
-    { name: "pfNumber", label: "PF Number", type: "text" },
 
     { name: "sec-nominee", label: "Nominee Details", type: "section" },
     { name: "nomineeName", label: "Nominee Name", type: "text" },
