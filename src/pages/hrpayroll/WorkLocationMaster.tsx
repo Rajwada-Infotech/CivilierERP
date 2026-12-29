@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { HrPayrollShell } from "@/components/hrpayroll/HrPayrollShell";
 import { HR_FIELD, HR_HEAD, HR_LBL, HR_NUM, HR_RULE, HrError, HrSkeleton, HrStatStrip } from "@/components/hrpayroll/HrUi";
 import { LocationMapView, LocationWorkspace, emptyGeo, geoMissing, type GeoValue, type SavedPlace } from "@/components/hrpayroll/LocationAreaPicker";
+import { PinMoveWarning } from "@/components/hrpayroll/PinMoveWarning";
 import { ICON_ACT, ICON_ACT_RED } from "@/components/maintenance/maintParts";
 import { SheetMark } from "@/components/sheet/Sheet";
 import { KEY_INK, KEY_LINE, KEY_RED_SOLID } from "@/components/sheet/sheetParts";
@@ -22,7 +23,9 @@ import {
   getLocationEmployees,
   getWorkLocations,
   updateWorkLocation,
+  PinMoveError,
   type LocationEmployee,
+  type PinMoveImpact,
   type WorkLocationRow,
 } from "@/api/workLocationMasterApi";
 
@@ -128,6 +131,7 @@ const WorkLocationMaster: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState | null>(readDraft);
   const [saving, setSaving] = useState(false);
+  const [impact, setImpact] = useState<PinMoveImpact | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -186,7 +190,8 @@ const WorkLocationMaster: React.FC = () => {
   const needed = form ? [...(form.name.trim() ? [] : ["Location Name"]), ...(form.code.trim() ? [] : ["Location Code"]), ...geoMissing(form.geo)] : [];
   const allowed = form?.id ? rights.canEdit : rights.canCreate;
 
-  const save = async () => {
+  /** `confirmMove`: the user has seen the old and new pin and confirmed the change. */
+  const save = async (confirmMove = false) => {
     if (!form || needed.length || !allowed || saving) return;
     setSaving(true);
     const code = form.code.trim();
@@ -200,9 +205,10 @@ const WorkLocationMaster: React.FC = () => {
       IsActive: form.active,
     };
     try {
-      if (form.id) await updateWorkLocation(Number(form.id), payload);
+      if (form.id) await updateWorkLocation(Number(form.id), { ...payload, confirmMove });
       else await addWorkLocation(payload);
       toast.success(`Work Location ${form.id ? "updated" : "saved"}`);
+      setImpact(null);
       await queryClient.invalidateQueries({ queryKey: LIST_KEY });
       // Back to the list, on the location just saved, with nothing hiding it.
       const row = queryClient.getQueryData<WorkLocationRow[]>(LIST_KEY)?.find((r) => r.LocationCode === code);
@@ -212,7 +218,8 @@ const WorkLocationMaster: React.FC = () => {
       setView((v) => (v === "all" || (v === "active") === form.active ? v : "all"));
       setSelectedId(row ? String(row.LocationId) : null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save. Please try again.");
+      if (err instanceof PinMoveError) setImpact(err.impact);
+      else toast.error(err instanceof Error ? err.message : "Failed to save. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -387,6 +394,7 @@ const WorkLocationMaster: React.FC = () => {
               <LocationWorkspace
                 value={form?.geo ?? null}
                 onChange={(geo) => setForm((f) => f && { ...f, geo })}
+                home={form?.id ? places.find((p) => p.id === form.id) : undefined}
                 saved={form ? places : shown}
                 currentId={form ? (form.id ?? "new") : undefined}
                 selectedId={form ? null : selectedId}
@@ -398,6 +406,7 @@ const WorkLocationMaster: React.FC = () => {
             </div>
           </>
         )}
+        {impact && <PinMoveWarning impact={impact} saving={saving} onBack={() => setImpact(null)} onConfirm={() => void save(true)} />}
         {detail && (
           <Dialog open onOpenChange={(o) => { if (!o) setDetailId(null); }}>
             <DialogContent className="sheet-frame max-w-2xl" style={{ margin: 0 }}>

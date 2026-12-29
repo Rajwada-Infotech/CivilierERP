@@ -6,7 +6,7 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { Circle, CircleMarker, MapContainer, Marker, Popup, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import L from "leaflet";
-import { Crosshair, Expand, Focus, Loader2, MapPin, Pencil, Search } from "lucide-react";
+import { Crosshair, Expand, Focus, Loader2, Lock, LockOpen, MapPin, Pencil, Search } from "lucide-react";
 import { toast } from "sonner";
 import "leaflet/dist/leaflet.css";
 import pin from "leaflet/dist/images/marker-icon.png";
@@ -237,10 +237,13 @@ const SavedPlaces = memo(function SavedPlaces({ places, selectedId, onSelect, on
   );
 });
 
-export function LocationWorkspace({ value, onChange, saved, currentId, selectedId, onSelect, onEditSaved, children }: {
+export function LocationWorkspace({ value, onChange, home, saved, currentId, selectedId, onSelect, onEditSaved, children }: {
   /** The point being placed; null while browsing the saved locations. */
   value: GeoValue | null;
   onChange: (v: GeoValue) => void;
+  /** Where the location being edited is saved. Its pin is locked until "Move pin" is pressed, so a stray touch on the map
+   *  can't move an office. Leave out for a new location. */
+  home?: Pick<SavedPlace, "lat" | "lng"> & { address: string };
   /** Saved locations to draw. */
   saved: SavedPlace[];
   /** What the form is open on (the location's id, or any other key for a new one); undefined while browsing. The one being
@@ -254,7 +257,9 @@ export function LocationWorkspace({ value, onChange, saved, currentId, selectedI
   children: (geoFields: React.ReactNode) => React.ReactNode;
 }) {
   patchIcon();
-  const placing = value != null;
+  const [unlocked, setUnlocked] = useState(false);
+  const locked = value != null && !!home && !unlocked;
+  const placing = value != null && !locked;
   const form = withDefaults(value);
   // While the slider moves, its value stays here, so only the map redraws and not the whole page; the form gets it when
   // the slider is let go or pauses.
@@ -281,6 +286,8 @@ export function LocationWorkspace({ value, onChange, saved, currentId, selectedI
   const radius = radiusOk ? num(v.radius) : Number(emptyGeo.radius);
   const others = useMemo(() => saved.filter((s) => s.id !== currentId && validPoint(s.lat, s.lng)), [saved, currentId]);
   const editSaved = useMemo(() => onEditSaved && ((id: string) => { setFull(false); onEditSaved(id); }), [onEditSaved]);
+
+  const movedBy = point && home ? L.latLng(home.lat, home.lng).distanceTo(point) : 0;
 
   const near = point ? neighbours(point, radius, others) : null;
 
@@ -315,6 +322,7 @@ export function LocationWorkspace({ value, onChange, saved, currentId, selectedI
     setBusy("");
     setPlaces([]);
     setQuery("");
+    setUnlocked(false);
   }, [currentId]);
 
   const endSlide = useRef<() => void>(() => undefined);
@@ -367,7 +375,7 @@ export function LocationWorkspace({ value, onChange, saved, currentId, selectedI
   /** "22.5726, 88.3639" pasted into either box fills both. */
   const pasteCoord = (e: React.ClipboardEvent) => {
     const pair = parsePair(e.clipboardData.getData("text"));
-    if (!pair) return;
+    if (!pair || locked) return;
     e.preventDefault();
     setPoint(pair[0], pair[1]);
   };
@@ -412,15 +420,26 @@ export function LocationWorkspace({ value, onChange, saved, currentId, selectedI
         <div className="grid grid-cols-2 gap-3">
           <label>
             <span className={`block mb-1.5 ${HR_LBL}`}>Latitude {star}</span>
-            <input className={HR_FIELD} inputMode="decimal" value={v.latitude} placeholder="e.g. 22.572600" onPaste={pasteCoord} onChange={(e) => typeCoord({ latitude: e.target.value })} />
+            <input className={HR_FIELD} inputMode="decimal" readOnly={locked} aria-readonly={locked} value={v.latitude} placeholder="e.g. 22.572600" onPaste={pasteCoord} onChange={(e) => typeCoord({ latitude: e.target.value })} />
           </label>
           <label>
             <span className={`block mb-1.5 ${HR_LBL}`}>Longitude {star}</span>
-            <input className={HR_FIELD} inputMode="decimal" value={v.longitude} placeholder="e.g. 88.363900" onPaste={pasteCoord} onChange={(e) => typeCoord({ longitude: e.target.value })} />
+            <input className={HR_FIELD} inputMode="decimal" readOnly={locked} aria-readonly={locked} value={v.longitude} placeholder="e.g. 88.363900" onPaste={pasteCoord} onChange={(e) => typeCoord({ longitude: e.target.value })} />
           </label>
         </div>
         {v.latitude.trim() !== "" && !within(lat, 90) && <p className={errCls}>Latitude must be a number between -90 and 90</p>}
         {v.longitude.trim() !== "" && !within(lng, 180) && <p className={errCls}>Longitude must be a number between -180 and 180</p>}
+        {home && (locked ? (
+          <div className="mt-2 flex items-center justify-between gap-3 text-xs">
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground"><Lock size={12} className="shrink-0" /> Pin locked</span>
+            <button type="button" onClick={() => setUnlocked(true)} className={`${KEY_LINE} h-8 px-3`}><LockOpen size={12} /> Move pin</button>
+          </div>
+        ) : (
+          <div className="mt-2 flex items-center justify-between gap-3 text-xs" aria-live="polite">
+            <span className={movedBy > 0 ? "font-semibold text-destructive" : "text-muted-foreground"}>{movedBy > 0 ? `Pin moved ${distanceText(movedBy)} from its saved place` : "Pin unlocked: it can be moved now"}</span>
+            <button type="button" onClick={() => { if (movedBy > 0) setPoint(home.lat, home.lng, home.address); setUnlocked(false); }} className={`${KEY_LINE} h-8 shrink-0 px-3`}><Lock size={12} /> {movedBy > 0 ? "Put it back" : "Lock"}</button>
+          </div>
+        ))}
       </div>
       <div>
         <label>
@@ -493,13 +512,13 @@ export function LocationWorkspace({ value, onChange, saved, currentId, selectedI
               <>
                 <Circle ref={circle} center={point} radius={radius} interactive={false} pathOptions={areaStyle} />
                 {/* The area follows the pin while it is dragged, moved directly on the map (the form is updated on release). */}
-                <Marker position={point} draggable autoPan eventHandlers={{ drag: (e) => circle.current?.setLatLng((e.target as L.Marker).getLatLng()), dragend: (e) => { const p = (e.target as L.Marker).getLatLng(); setPoint(p.lat, p.lng); } }} />
+                <Marker position={point} draggable={!locked} autoPan eventHandlers={{ drag: (e) => circle.current?.setLatLng((e.target as L.Marker).getLatLng()), dragend: (e) => { const p = (e.target as L.Marker).getLatLng(); setPoint(p.lat, p.lng); } }} />
               </>
             )}
-            <MapBehaviour point={point} radius={radius} saved={others} onPick={(la, ln) => { if (placing) setPoint(la, ln); }} />
+            <MapBehaviour point={point} radius={radius} saved={others} onPick={(la, ln) => { if (placing) setPoint(la, ln); else if (locked) toast.info("The pin is locked. Press Move pin to change this location.", { id: "pin-locked" }); }} />
           </MapContainer>
         </div>
-        {placing && <p className="flex items-start gap-1.5 px-3 py-2 text-xs text-muted-foreground" style={{ borderTop: HR_RULE }}><MapPin size={12} className="mt-0.5 shrink-0" /> Click the map or drag the pin to set the location. The shaded circle is the marked work area.</p>}
+        {value != null && <p className="flex items-start gap-1.5 px-3 py-2 text-xs text-muted-foreground" style={{ borderTop: HR_RULE }}><MapPin size={12} className="mt-0.5 shrink-0" /> {locked ? "The pin is locked, so touching the map can't move it. Press Move pin to change this location." : "Click the map or drag the pin to set the location. The shaded circle is the marked work area."}</p>}
       </div>
     </div>
   );
