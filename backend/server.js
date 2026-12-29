@@ -700,6 +700,8 @@ async function createApp() {
   app.use("/api", attachProjectScope);
   // The Marketing Head switch (Approval Setup), read once per request: req.marketingHead.
   app.use("/api", require("./services/saAccess").attachMarketingHead);
+  // HR & Payroll and Legal: names saved and shown in Title Case.
+  { const names = require("./middleware/titleCaseNames"); app.use(names.PATHS, names.middleware); }
 
   // CRM paged lists: served from Redis on repeat (per user + scope), dropped on any successful write.
   {

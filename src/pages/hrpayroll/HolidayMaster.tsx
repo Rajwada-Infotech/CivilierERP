@@ -64,7 +64,7 @@ const HolidayMaster: React.FC = () => {
   // outer query's `data` risks a race where that query hasn't resolved yet
   // and an empty options list gets cached for the rest of the page's life.
   const fields: FieldDef[] = [
-    { name: "holidayName", label: "Holiday Name", type: "text", required: true },
+    { name: "holidayName", label: "Holiday Name", type: "text", nameCase: "title", required: true },
     { name: "holidayDate", label: "Date", type: "date", required: true },
     {
       name: "finYearId",

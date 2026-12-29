@@ -501,7 +501,7 @@ export default function EmployeeMaster() {
       name: "employeeCode", label: "Employee ID / Employee Code", type: "custom",
       render: (p) => <EmployeeCodeField existing={p.formData._id ? String(p.formData.employeeCode ?? "") : null} companyId={String(p.formData.companyId ?? "")} />,
     },
-    { name: "employeeName", label: "Employee Name", type: "text", required: true },
+    { name: "employeeName", label: "Employee Name", type: "text", nameCase: "person", required: true },
     // MasterPage calls asyncOptions once, when the form first mounts — so it fetches (via the shared query cache)
     // instead of returning companyOptions, which is still empty if the query hadn't finished yet.
     {
@@ -514,7 +514,7 @@ export default function EmployeeMaster() {
     { name: "email", label: "Email", type: "text" },
     { name: "dateOfBirth", label: "Date of Birth", type: "date" },
     { name: "gender", label: "Gender", type: "select", options: GENDERS },
-    { name: "emergencyContactName", label: "Emergency Contact Name", type: "text" },
+    { name: "emergencyContactName", label: "Emergency Contact Name", type: "text", nameCase: "person" },
     { name: "emergencyContactPhone", label: "Emergency Contact Phone", type: "text" },
     { name: "photoBase64", label: "Photo", type: "custom", fullWidth: true, render: (p) => <PhotoField value={p.value} onChange={p.onChange} /> },
     { name: "address", label: "Address", type: "textarea", fullWidth: true },
@@ -624,7 +624,7 @@ export default function EmployeeMaster() {
     },
 
     { name: "sec-bank", label: "Bank Details", type: "section" },
-    { name: "bankName", label: "Bank Name", type: "text" },
+    { name: "bankName", label: "Bank Name", type: "text", nameCase: "title" },
     { name: "bankAccountNumber", label: "Account Number", type: "text" },
     { name: "bankIFSC", label: "IFSC Code", type: "text", uppercase: true },
 
@@ -633,11 +633,10 @@ export default function EmployeeMaster() {
     { name: "aadhaar", label: "Aadhaar", type: "text" },
     { name: "uan", label: "UAN", type: "text" },
     { name: "esicNumber", label: "ESIC Number", type: "text" },
-    { name: "pfNumber", label: "PF Number", type: "text" },
 
     { name: "sec-nominee", label: "Nominee Details", type: "section" },
-    { name: "nomineeName", label: "Nominee Name", type: "text" },
-    { name: "nomineeRelationship", label: "Nominee Relationship", type: "text" },
+    { name: "nomineeName", label: "Nominee Name", type: "text", nameCase: "person" },
+    { name: "nomineeRelationship", label: "Nominee Relationship", type: "text", nameCase: "person" },
     { name: "nomineeContact", label: "Nominee Contact", type: "text" },
 
     { name: "isActive", label: "Active", type: "toggle", defaultValue: true },
