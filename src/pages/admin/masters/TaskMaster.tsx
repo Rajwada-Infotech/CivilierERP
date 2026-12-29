@@ -952,7 +952,7 @@ const TaskMaster: React.FC = () => {
 
   const flatMapped: RecordWithId[] = React.useMemo(() => {
     if (!Array.isArray(tasks)) return [];
-    return tasks.map((t) => ({
+    return tasks.map((t): RecordWithId => ({
       _id: String(t.Id),
       taskNo: t.TaskNo ?? "",
       subject: t.Subject ?? "",
@@ -1088,8 +1088,8 @@ const TaskMaster: React.FC = () => {
 
   // The form shows "Task saved / updated / deleted" itself; this only saves (and throws the reason when it can't).
   const handleDataEvent = async (event: DataChangeEvent) => {
-    const repeat = event.action === "add" ? repeatOf((event.record as Record<string, unknown>).repeat) : null;
-    if (repeat) {
+    const repeat = event.action === "add" ? repeatOf(event.record.repeat) : null;
+    if (event.action === "add" && repeat) {
       const r = event.record as Record<string, any>;
       if (!r.assignedTo) throw new Error("Choose the assignee: a repeating task needs someone to post its updates.");
       if (repeat.end && repeat.end < repeat.start) throw new Error("The end date can't be before the start.");

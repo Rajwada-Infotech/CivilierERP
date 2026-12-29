@@ -85,6 +85,8 @@ interface NavItem {
   count?: number;
   disabled?: boolean;
   pageKey?: string;
+  /** Shown when the user has any of these (an item that merges two pages). */
+  pageKeys?: string[];
 }
 
 
