@@ -5,6 +5,7 @@ const { bumpCacheVersion } = require("../redis");
 const apiRateLimit = require("../middleware/apiRateLimit");
 const { getPool, sql } = require("../db");
 const { hasAccessType } = require("../services/workLocationAccess");
+const { moveImpact } = require("../services/pinMove");
 
 const router = express.Router();
 router.use(apiRateLimit);
@@ -97,6 +98,9 @@ router.put("/:id", pageRightByMethod("work-location-master"), async (req, res) =
   const p = parse(req.body || {});
   if (p.error) return res.status(400).json({ error: p.error });
   try {
+    // A change that would leave people's usual punches outside the circle is saved only after the user has seen that.
+    const impact = req.body.confirmMove === true ? null : await moveImpact(getPool(), id, p.v);
+    if (impact) return res.status(409).json({ code: "PIN_MOVE", impact, error: "This change would stop employees from punching here. Refresh the page and save again to see who." });
     const r = await bind(getPool().request(), p.v).input("Id", sql.Int, id).input("UpdatedBy", sql.Int, req.user?.userId || null).query(`
       UPDATE dbo.WorkLocationMaster SET LocationName=@Name, LocationCode=@Code, Latitude=@Lat, Longitude=@Lng, Address=@Address,
         RadiusMeters=@Radius, IsActive=@IsActive, UpdatedBy=@UpdatedBy, UpdatedAt=SYSUTCDATETIME()
