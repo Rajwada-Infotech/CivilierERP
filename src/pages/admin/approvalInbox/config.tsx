@@ -478,9 +478,12 @@ export const ALL_MODULES = Object.keys(MODULE_CONFIG);
 
 // Where a Reject in the inbox may send the record (default first): a CRM booking by its stage; an engineering check
 // back for correcting or out as failed. Shared by the row and the review panel's footer.
+// The reason is required: it is what the site reads to correct the check, or why it failed.
 const ENG_CHECK_SEND_BACK: SendBackChoice[] = [
-  { value: "revision", label: "Send for revision", note: "the site corrects it and submits again" },
-  { value: "reject", label: "Reject", note: "the check failed" },
+  { value: "revision", label: "Send for revision", note: "the site corrects it and submits again", needsReason: true,
+    reasonLabel: "What needs correcting (required)", confirmLabel: "Send back", doneMessage: "Check sent back for revision" },
+  { value: "reject", label: "Reject", note: "the check failed", needsReason: true,
+    reasonLabel: "Why the check failed (required)", confirmLabel: "Reject check", doneMessage: "Check rejected" },
 ];
 export function sendBackChoicesFor(item: InboxItem): SendBackChoice[] | undefined {
   if (item.SendBackTo) return bookingSendBackChoices(item.SendBackTo);
